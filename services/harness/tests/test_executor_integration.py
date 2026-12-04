@@ -105,7 +105,7 @@ from planner.records import (
     RelativePeriod,
     RollingWindow,
 )
-from planner.workflow import OpenEntityAxis, ResolvedEntity, SelectedSource, ToolId
+from planner.workflow import OpenEntityAxis, ResolvedEntity, SelectedSource
 from presentation_mcp.platform_contract import RESOLVED_PAYLOAD_META_KEY
 from translator.mechanical import build_translation
 
@@ -1473,14 +1473,12 @@ class _CountingSurface:
     async def call_tool(
         self,
         *,
-        tool: ToolId,
+        op: str,
         arguments: Mapping[str, object],
         on_progress: ProgressCallback | None = None,
     ) -> ToolCallResult:
-        self.calls.append((tool.name, dict(arguments)))
-        return await self._surface.call_tool(
-            tool=tool, arguments=arguments, on_progress=on_progress
-        )
+        self.calls.append((op, dict(arguments)))
+        return await self._surface.call_tool(op=op, arguments=arguments, on_progress=on_progress)
 
 
 @pytest.fixture
@@ -1604,9 +1602,7 @@ class _Platform:
 
     async def call_tool(self, tool: str, arguments: dict[str, Any], **_: Any) -> SimpleNamespace:
         if tool == "get_data":
-            result = await self._surface.call_tool(
-                tool=ToolId(server="data-mcp", name="get_data"), arguments=arguments
-            )
+            result = await self._surface.call_tool(op="get_data", arguments=arguments)
             return self._result(result.structured_content or {}, is_error=result.is_error)
         if tool == "describe_frame":
             return self._result(await self._view(arguments["frame_ref"]))
@@ -1741,11 +1737,20 @@ async def studio(
         return httpx2.Response(200, json=minted())
 
     def registry_handler(request: httpx2.Request) -> httpx2.Response:
-        # dfo-apis' manifest of the minted version, which a card's window read asks for a
-        # definition no store holds.
-        version = f"/api/datasets/{ROLLING_SPEC}/{mint_response['content_version']}"
+        # dfo-apis' definition route for the minted version, which a card's window read
+        # asks for a definition no store holds.
+        version = f"/api/datasets/{ROLLING_SPEC}/{mint_response['content_version']}/definition"
         if request.method == "GET" and request.url.path == version:
-            return httpx2.Response(200, json=minted())
+            answer = minted()
+            return httpx2.Response(
+                200,
+                json={
+                    "schema_version": 1,
+                    "spec_id": ROLLING_SPEC,
+                    "content_version": answer["content_version"],
+                    "definition": answer["definition"],
+                },
+            )
         problem = {"code": "snapshot_not_found", "retryable": False, "detail": "not held"}
         return httpx2.Response(404, json=problem)
 
@@ -1794,9 +1799,7 @@ async def _studio_session(
 
         async def analysis(*, name: str, arguments: Mapping[str, object]) -> ToolCallResult:
             replay_calls.append(name)
-            return await surface.call_tool(
-                tool=ToolId(server="analysis-mcp", name=name), arguments=arguments
-            )
+            return await surface.call_tool(op=name, arguments=arguments)
 
         async def card_replay(
             recipe: Mapping[str, Any],
@@ -2295,7 +2298,7 @@ def _serve_gdp_in_both_renderings(
     return fetched
 
 
-_GET_DATA = ToolId(server="data-mcp", name="get_data")
+_GET_DATA = "get_data"
 
 
 async def test_a_level_filtered_rank_after_a_plain_read_of_the_same_mint_keeps_the_countries(
@@ -2313,7 +2316,7 @@ async def test_a_level_filtered_rank_after_a_plain_read_of_the_same_mint_keeps_t
 
     async with running_lifespan(app):
         surface = _gdp_surface()
-        plain = await surface.call_tool(tool=_GET_DATA, arguments={"spec_id": GDP_SPEC})
+        plain = await surface.call_tool(op=_GET_DATA, arguments={"spec_id": GDP_SPEC})
         assert not plain.is_error, plain.text
         schemas = {schema.name: schema for schema in await surface.list_tools()}
         approved = _top_countries_by_gdp_plan(decision, schemas)
@@ -2346,11 +2349,11 @@ async def test_a_plain_total_after_a_level_filtered_rank_of_the_same_mint_reads_
         _finished, outcome = await execute_approved_plan(approved, surface=surface)
         assert isinstance(outcome, Accepted), outcome
 
-        plain = await surface.call_tool(tool=_GET_DATA, arguments={"spec_id": GDP_SPEC})
+        plain = await surface.call_tool(op=_GET_DATA, arguments={"spec_id": GDP_SPEC})
         assert not plain.is_error, plain.text
         plain_content: dict[str, Any] = plain.structured_content or {}
         total = await surface.call_tool(
-            tool=ToolId(server="analysis-mcp", name="aggregate"),
+            op="aggregate",
             arguments={
                 "frame_ref": plain_content["frame_ref"],
                 "aggregation": "sum",
@@ -2381,7 +2384,7 @@ async def test_a_reads_freshness_date_is_its_own_renderings_beside_a_sibling(
     async with running_lifespan(app):
         surface = _gdp_surface()
         read = await surface.call_tool(
-            tool=_GET_DATA, arguments={"spec_id": GDP_SPEC, "place_types": typed}
+            op=_GET_DATA, arguments={"spec_id": GDP_SPEC, "place_types": typed}
         )
 
     assert not read.is_error, read.text
@@ -2909,7 +2912,7 @@ async def test_get_data_with_default_flags_on_a_spec_binding_the_official_total_
 
     async with running_lifespan(app):
         surface = _flow_surface()
-        read = await surface.call_tool(tool=_GET_DATA, arguments={"spec_id": OFFICIAL_ONLY_SPEC})
+        read = await surface.call_tool(op=_GET_DATA, arguments={"spec_id": OFFICIAL_ONLY_SPEC})
         assert not read.is_error, read.text
         held = await get_frame_store().get(
             FrameRef.model_validate((read.structured_content or {})["frame_ref"])
@@ -2938,7 +2941,7 @@ async def test_an_outside_client_sums_a_pair_of_whole_totals_after_asking_for_pl
 
     async def total(surface: ParentSurface, frame_ref: dict[str, Any]) -> Any:
         return await surface.call_tool(
-            tool=ToolId(server="analysis-mcp", name="aggregate"),
+            op="aggregate",
             arguments={
                 "frame_ref": frame_ref,
                 "aggregation": "sum",
@@ -2948,7 +2951,7 @@ async def test_an_outside_client_sums_a_pair_of_whole_totals_after_asking_for_pl
 
     async with running_lifespan(app):
         surface = _flow_surface()
-        plain = await surface.call_tool(tool=_GET_DATA, arguments={"spec_id": BOTH_TOTALS_SPEC})
+        plain = await surface.call_tool(op=_GET_DATA, arguments={"spec_id": BOTH_TOTALS_SPEC})
         assert not plain.is_error, plain.text
         plain_content: dict[str, Any] = plain.structured_content or {}
         plain_held = await get_frame_store().get(
@@ -2956,7 +2959,7 @@ async def test_an_outside_client_sums_a_pair_of_whole_totals_after_asking_for_pl
         )
         refused = await total(surface, plain_content["frame_ref"])
         typed = await surface.call_tool(
-            tool=_GET_DATA, arguments={"spec_id": BOTH_TOTALS_SPEC, "place_types": True}
+            op=_GET_DATA, arguments={"spec_id": BOTH_TOTALS_SPEC, "place_types": True}
         )
         assert not typed.is_error, typed.text
         typed_content: dict[str, Any] = typed.structured_content or {}

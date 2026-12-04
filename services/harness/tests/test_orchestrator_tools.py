@@ -188,7 +188,6 @@ from planner.stated_scope import (
     read_stated_scope,
 )
 from planner.tool_results import ProblemCode
-from planner.workflow import ToolId
 from presentation_mcp import server as presentation_server
 from presentation_mcp.platform_contract import Refusal, RetryMode
 from submission import service as submission_service
@@ -1919,14 +1918,14 @@ class SurfaceExecutor(FakeExecutor):
 
     async def __call__(self, *, tool: str, args: dict[str, Any], on_progress: Any = None):
         if tool == "get_data":
-            await self.surface.call_tool(tool=ToolId(server="data-mcp", name=tool), arguments=args)
+            await self.surface.call_tool(op=tool, arguments=args)
         return await super().__call__(tool=tool, args=args, on_progress=on_progress)
 
 
 class UncoveredServerSurface:
     """A surface that covers no server, whose failure no retry changes."""
 
-    async def call_tool(self, *, tool: ToolId, arguments: Any, on_progress: Any = None):
+    async def call_tool(self, *, op: str, arguments: Any, on_progress: Any = None):
         raise ToolSurfaceUnavailableError("no server named 'data-mcp' is covered", retryable=False)
 
 
@@ -3599,7 +3598,9 @@ class WideFrameExecutor(FakeExecutor):
 
     def __init__(self, *, providers: int = 30, view: dict[str, Any] | None = None) -> None:
         super().__init__()
-        self.view = view or WIDE_VIEW
+        # A copy: the count below would otherwise edit `WIDE_VIEW`, or the dimensions a
+        # caller's `{**WIDE_VIEW, ...}` shares with it, for every later test.
+        self.view = copy.deepcopy(view or WIDE_VIEW)
         self.view["dimensions"][1]["total_count"] = providers
         self.refusals: list[Refusal] = []
         # The scope each retrieval of the wide frame was minted with.
@@ -6715,8 +6716,8 @@ async def test_a_fetch_of_a_sibling_reads_its_own_block_and_gains_a_reading(offe
 
     found = await tools["fetch"](FRANCE_KENYA_NET, ctx)
 
-    ((tool, arguments),) = surface.calls
-    assert (tool.name, arguments["spec_id"]) == ("resolve_definition", FRANCE_KENYA_NET)
+    ((op, arguments),) = surface.calls
+    assert (op, arguments["spec_id"]) == ("resolve_definition", FRANCE_KENYA_NET)
     assert [args for tool, args in executor.calls if tool == "get_data"] == [
         {"spec_id": FRANCE_KENYA_NET, "stat_vars": "sum"}
     ]
@@ -6777,7 +6778,7 @@ class _BySpecId:
     async def list_tools(self) -> list[Any]:
         return []
 
-    async def call_tool(self, *, tool, arguments, on_progress=None) -> ToolCallResult:
+    async def call_tool(self, *, op, arguments, on_progress=None) -> ToolCallResult:
         envelope = self.envelopes[arguments["spec_id"]]
         return ToolCallResult(is_error=False, **search_result_parts(envelope))
 
@@ -7266,8 +7267,8 @@ class FakeSurface:
     async def list_tools(self):
         return []
 
-    async def call_tool(self, *, tool, arguments, on_progress=None) -> ToolCallResult:
-        self.calls.append((tool, arguments))
+    async def call_tool(self, *, op, arguments, on_progress=None) -> ToolCallResult:
+        self.calls.append((op, arguments))
         return self.result
 
 
@@ -7277,7 +7278,7 @@ async def test_get_skill_loads_a_skill_through_the_tool_surface():
 
     loaded = await tools["get_skill"]("oda-measures", ctx)
 
-    assert (surface.calls[0][0].server, surface.calls[0][0].name) == ("data-mcp", "get_skill")
+    assert surface.calls[0][0] == "get_skill"
     assert surface.calls[0][1] == {"skill_id": "oda-measures"}
     assert loaded == {"skill": "---\nname: ODA\n---\nAid is..."}
 
@@ -7291,7 +7292,7 @@ async def test_get_skill_reads_a_file_and_on_with_the_offset_and_digest_a_page_n
     )
     first = await tools["get_skill"]("oda-measures", ctx, path="references/grant.md")
 
-    assert {(tool.server, tool.name) for tool, _ in surface.calls} == {("data-mcp", "get_skill")}
+    assert {op for op, _ in surface.calls} == {"get_skill"}
     assert [arguments for _, arguments in surface.calls] == [
         {
             "skill_id": "oda-measures",
@@ -7361,11 +7362,9 @@ class UnreachableSurface(FakeSurface):
         super().__init__(result)
         self.retryable = retryable
 
-    async def call_tool(self, *, tool, arguments, on_progress=None) -> ToolCallResult:
-        self.calls.append((tool, arguments))
-        raise ToolSurfaceUnavailableError(
-            f"{tool.name} timed out after 30s", retryable=self.retryable
-        )
+    async def call_tool(self, *, op, arguments, on_progress=None) -> ToolCallResult:
+        self.calls.append((op, arguments))
+        raise ToolSurfaceUnavailableError(f"{op} timed out after 30s", retryable=self.retryable)
 
 
 async def test_a_skill_read_that_does_not_complete_is_a_retryable_error_for_the_model():
@@ -7478,9 +7477,7 @@ async def test_explain_dfo_reads_dfo_faq_through_the_surface_and_the_counts_from
     finally:
         client_holder.set_client(None)
 
-    assert [(tool.name, arguments) for tool, arguments in bare.calls] == [
-        ("get_skill", {"skill_id": "dfo-faq"})
-    ]
+    assert bare.calls == [("get_skill", {"skill_id": "dfo-faq"})]
     assert recorded.calls == []
     assert client.requests == [("GET", "/api/search/catalogue")]
     assert explained == {"explainer": "# The DFO\nBuilt by ONE Data.", "counts": counts}
@@ -7503,9 +7500,7 @@ async def test_sources_reads_data_mcp_s_catalogue_off_the_activity_feed(
     assert "sources" in tools
     read = await tools["sources"](ctx, ref=ref)
 
-    assert [(tool.server, tool.name, sent) for tool, sent in bare.calls] == [
-        ("data-mcp", "sources", arguments)
-    ]
+    assert bare.calls == [("sources", arguments)]
     assert recorded.calls == []
     assert read == {key: "## A publisher"}
 
@@ -7569,8 +7564,8 @@ async def test_a_transient_sources_failure_and_its_retry_leave_room_for_the_ref_
     so a transient failure, its retry and the `ref` call all run, and a fourth is refused."""
 
     class FailsOnce(FakeSurface):
-        async def call_tool(self, *, tool, arguments, on_progress=None) -> ToolCallResult:
-            self.calls.append((tool, arguments))
+        async def call_tool(self, *, op, arguments, on_progress=None) -> ToolCallResult:
+            self.calls.append((op, arguments))
             if len(self.calls) == 1:
                 raise ToolSurfaceUnavailableError("sources timed out after 60s", retryable=True)
             return self.result
@@ -8971,8 +8966,8 @@ class _UnitSearch:
     async def list_tools(self) -> list[Any]:
         return []
 
-    async def call_tool(self, *, tool, arguments, on_progress=None) -> ToolCallResult:
-        del tool, on_progress
+    async def call_tool(self, *, op, arguments, on_progress=None) -> ToolCallResult:
+        del op, on_progress
         if self.raises is not None:
             raise self.raises
         self.posted.append(dict(arguments))
@@ -10441,10 +10436,10 @@ class _GatedUnitSearch(_UnitSearch):
         self.entered = asyncio.Event()
         self.release = asyncio.Event()
 
-    async def call_tool(self, *, tool, arguments, on_progress=None) -> ToolCallResult:
+    async def call_tool(self, *, op, arguments, on_progress=None) -> ToolCallResult:
         self.entered.set()
         await self.release.wait()
-        return await super().call_tool(tool=tool, arguments=arguments, on_progress=on_progress)
+        return await super().call_tool(op=op, arguments=arguments, on_progress=on_progress)
 
 
 class _GatedExecutor(FakeExecutor):

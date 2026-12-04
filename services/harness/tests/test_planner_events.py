@@ -72,9 +72,9 @@ class _Skills:
         return []
 
     async def call_tool(
-        self, *, tool: Any, arguments: Mapping[str, object], on_progress: Any = None
+        self, *, op: Any, arguments: Mapping[str, object], on_progress: Any = None
     ) -> ToolCallResult:
-        del tool, on_progress
+        del op, on_progress
         skill = str(arguments["skill_id"])
         if skill == "stuck":
             self.started.set()

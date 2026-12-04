@@ -62,7 +62,7 @@ from planner.plan import (
 )
 from planner.records import EvidenceIssueCode
 from planner.tool_results import Outcome, ProblemCode
-from planner.workflow import ResolvedGroup, ToolId
+from planner.workflow import ResolvedGroup
 from submission.service import statement
 from translator.discovery import build_discover_source
 
@@ -171,10 +171,10 @@ class _Resubmits:
         return []
 
     async def call_tool(
-        self, *, tool: ToolId, arguments: Mapping[str, Any], on_progress: Any = None
+        self, *, op: str, arguments: Mapping[str, Any], on_progress: Any = None
     ) -> ToolCallResult:
         del on_progress
-        if tool.name != "resolve_definition":
+        if op != "resolve_definition":
             return ToolCallResult(is_error=True, structured_content={"code": "unreachable"})
         option = arguments["scope_entries"][-1]["option_id"]
         self.posted.append(option)
@@ -431,10 +431,10 @@ class _ProviderResubmits:
         return []
 
     async def call_tool(
-        self, *, tool: ToolId, arguments: Mapping[str, Any], on_progress: Any = None
+        self, *, op: str, arguments: Mapping[str, Any], on_progress: Any = None
     ) -> ToolCallResult:
         del on_progress
-        if tool.name != "resolve_definition":
+        if op != "resolve_definition":
             return ToolCallResult(is_error=True, structured_content={"code": "unreachable"})
         posted = {e["axis"]: e["option_id"] for e in arguments["scope_entries"]}
         self.posted.append((arguments["spec_id"], posted))
@@ -736,13 +736,13 @@ class _Resolves:
         return []
 
     async def call_tool(
-        self, *, tool: ToolId, arguments: Mapping[str, Any], on_progress: Any = None
+        self, *, op: str, arguments: Mapping[str, Any], on_progress: Any = None
     ) -> ToolCallResult:
         del on_progress
-        if tool.name == "search" and self.searched is not None:
+        if op == "search" and self.searched is not None:
             envelope = {"parts": [json.loads(json.dumps(self.searched))]}
             return ToolCallResult(is_error=False, meta={SEARCH_ENVELOPE_META_KEY: envelope})
-        if tool.name != "resolve_definition" or "scope_entries" not in arguments:
+        if op != "resolve_definition" or "scope_entries" not in arguments:
             return ToolCallResult(is_error=True, structured_content={"code": "unreachable"})
         self.calls.append(arguments)
         posted = {e["axis"]: e["option_id"] for e in arguments["scope_entries"]}
@@ -973,14 +973,14 @@ class _ResolvesCopies:
         return []
 
     async def call_tool(
-        self, *, tool: ToolId, arguments: Mapping[str, Any], on_progress: Any = None
+        self, *, op: str, arguments: Mapping[str, Any], on_progress: Any = None
     ) -> ToolCallResult:
         del on_progress
-        self.tools.append(tool.name)
+        self.tools.append(op)
         spec_id = arguments.get("spec_id") or ""
         copy = windowed_pins(self._ctx.state).get(spec_id)
         held = held_sources(self._ctx.state)
-        if tool.name != "resolve_definition" or (copy is None and spec_id not in held):
+        if op != "resolve_definition" or (copy is None and spec_id not in held):
             return ToolCallResult(is_error=True, structured_content={"code": "unreachable"})
         if copy is None:
             block = json.loads(json.dumps(held[spec_id].block))
@@ -1414,7 +1414,7 @@ class _KenyaCompiles:
         return []
 
     async def call_tool(
-        self, *, tool: ToolId, arguments: Mapping[str, Any], on_progress: Any = None
+        self, *, op: str, arguments: Mapping[str, Any], on_progress: Any = None
     ) -> ToolCallResult:
         del on_progress
         self.calls.append(arguments)
@@ -1423,7 +1423,7 @@ class _KenyaCompiles:
             tuple(e["option_id"] for e in arguments.get("scope_entries") or ()),
         )
         compiled = {(_KENYA["total"]["spec"]["spec_id"], ("measure_basis:gross",)): "total_gross"}
-        if tool.name != "resolve_definition" or posted not in compiled:
+        if op != "resolve_definition" or posted not in compiled:
             return ToolCallResult(is_error=True, structured_content={"code": "unreachable"})
         part = json.loads(json.dumps(_KENYA[compiled[posted]]))
         return ToolCallResult(is_error=False, meta={SEARCH_ENVELOPE_META_KEY: {"parts": [part]}})

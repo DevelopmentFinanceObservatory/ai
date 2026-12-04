@@ -149,15 +149,15 @@ class WindowDefinitions:
 def apis_definitions(
     window: Mapping[str, Any] | None, *, held: bool = True, asked: list[str] | None = None
 ) -> LiveApisClient:
-    """A dfo-apis client whose `GET /api/datasets/{spec_id}/{content_version}` answers the
-    recorded manifest with its definition under that id stating `window` (none when `None`),
+    """A dfo-apis client whose `GET /api/datasets/{spec_id}/{content_version}/definition`
+    answers the recorded manifest's definition under that id stating `window` (none when `None`),
     or refuses `snapshot_not_found` when `held` is false. Each path asked is added to
     `asked`."""
 
     def answer(request: httpx2.Request) -> httpx2.Response:
         if asked is not None:
             asked.append(request.url.path)
-        _, _, _, spec_id, content_version = request.url.path.split("/")
+        _, _, _, spec_id, content_version, _ = request.url.path.split("/")
         if not held:
             problem = {"code": "snapshot_not_found", "retryable": False, "detail": spec_id}
             return httpx2.Response(404, json=problem)
@@ -168,7 +168,15 @@ def apis_definitions(
         if window is not None:
             identity["requested_window"] = dict(window)
         manifest["definition"]["spec_id"] = spec_id
-        return httpx2.Response(200, json=manifest)
+        return httpx2.Response(
+            200,
+            json={
+                "schema_version": 1,
+                "spec_id": spec_id,
+                "content_version": content_version,
+                "definition": manifest["definition"],
+            },
+        )
 
     return LiveApisClient(
         base_url="http://apis.test", transport=httpx2.MockTransport(answer), max_attempts=1
@@ -2270,8 +2278,8 @@ async def test_the_window_is_read_only_for_a_card_the_closed_window_rule_judges(
 async def test_a_definition_the_store_misses_is_read_from_dfo_apis(scene: Scene) -> None:
     """The window of a derived frame resting on one retrieval is that of the definition its
     root names. A definition store that misses it, as on an instance that never fetched the
-    data, reads it from dfo-apis' manifest of the dataset version the root was minted from
-    (`GET /api/datasets/{spec_id}/{content_version}`), so a relative period on a definition
+    data, reads it from dfo-apis' definition of the dataset version the root was minted from
+    (`GET /api/datasets/{spec_id}/{content_version}/definition`), so a relative period on a definition
     ending at 2020 is refused there too; a store that holds it asks dfo-apis nothing."""
     ref, recipe = await scene.fixed()
     dataset = read_mint_record(recipe["roots"][0]).dataset
@@ -2291,7 +2299,7 @@ async def test_a_definition_the_store_misses_is_read_from_dfo_apis(scene: Scene)
         await reset_record_lookup()
 
     assert withheld.value.refusal["code"] == HarnessCode.RELATIVE_PERIOD_ON_CLOSED_WINDOW
-    assert missed == [f"/api/datasets/{dataset.spec_id}/{dataset.content_version}"]
+    assert missed == [f"/api/datasets/{dataset.spec_id}/{dataset.content_version}/definition"]
     assert admitted == card
     assert asked == missed
 

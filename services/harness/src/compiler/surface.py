@@ -32,7 +32,6 @@ from google.auth import exceptions as google_auth_errors
 from google.genai import errors as genai_errors
 from mcp import MCPError
 from mcp.types import CONNECTION_CLOSED, REQUEST_TIMEOUT, Tool
-from planner.workflow import ToolId
 from pydantic import BaseModel, Field
 from sqlalchemy import exc as sa_exc
 
@@ -459,11 +458,12 @@ class ToolSurface(Protocol):
     async def call_tool(
         self,
         *,
-        tool: ToolId,
+        op: str,
         arguments: Mapping[str, object],
         on_progress: ProgressCallback | None = None,
     ) -> ToolCallResult:
-        """Call `tool` with `arguments` and return what it answered, refusal included.
+        """Call the op `op`, named by its catalogue name, with `arguments` and return
+        what it answered, refusal included.
 
         `on_progress`, when given, receives each progress report the server
         sends for this call, before the call returns. A surface whose tools
@@ -759,13 +759,11 @@ class FixtureSurface:
     async def call_tool(
         self,
         *,
-        tool: ToolId,
+        op: str,
         arguments: Mapping[str, object],
         on_progress: ProgressCallback | None = None,
     ) -> ToolCallResult:
         del arguments, on_progress  # a canned answer depends on neither
-        if tool.name not in self._responses:
-            raise ToolSurfaceUnavailableError(
-                f"no canned answer for {tool.name!r}", retryable=False
-            )
-        return self._responses[tool.name]
+        if op not in self._responses:
+            raise ToolSurfaceUnavailableError(f"no canned answer for {op!r}", retryable=False)
+        return self._responses[op]

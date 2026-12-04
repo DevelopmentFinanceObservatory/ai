@@ -57,14 +57,13 @@ from harness.mcp_client import McpExecutor
 from harness.public_mcp.ops import vouched_executor
 from harness.server import create_app
 from harness.settings import Settings
-from planner.workflow import ToolId
 from presentation_mcp import server as presentation_server
 from presentation_mcp.client import WRITE_TOKEN_HEADER, PlatformAssembler
 
 from .resolved_revision import resolved_revision
 
 _SPEC_ID = "spec_" + "1" * 32
-_AGGREGATE = ToolId(server="analysis-mcp", name="aggregate")
+_AGGREGATE = "aggregate"
 
 # (tool, caller), one row per call the probes served.
 type Seen = list[tuple[str, str | None]]
@@ -120,7 +119,7 @@ async def test_each_conversation_names_itself_on_every_call_on_both_paths(
     async def _step() -> None:
         fetched = await executor(tool="get_data", args={"spec_id": _SPEC_ID})
         assert fetched["outcome"] == "ok"
-        computed = await surface.call_tool(tool=_AGGREGATE, arguments={})
+        computed = await surface.call_tool(op=_AGGREGATE, arguments={})
         assert computed.is_error is False
 
     await _step()  # outside any conversation
@@ -190,7 +189,7 @@ async def test_each_call_on_both_paths_leaves_one_tool_result_and_a_fetch_names_
     token = current_spec_uses.set(lambda use, spec_id: uses.append((use, spec_id)))
     try:
         assert (await executor(tool="get_data", args={"spec_id": _SPEC_ID}))["outcome"] == "ok"
-        assert (await surface.call_tool(tool=_AGGREGATE, arguments={})).is_error is False
+        assert (await surface.call_tool(op=_AGGREGATE, arguments={})).is_error is False
     finally:
         current_spec_uses.reset(token)
 
@@ -375,7 +374,7 @@ async def test_each_turn_reaches_dfo_apis_under_its_own_id_through_every_child(
                 current_turn_id.set(turn)
                 await executor(tool="get_data", args={"spec_id": _SEARCHED_SPEC})
                 await surface.call_tool(
-                    tool=_AGGREGATE, arguments={"frame_ref": _FRAME, "aggregation": "sum"}
+                    op=_AGGREGATE, arguments={"frame_ref": _FRAME, "aggregation": "sum"}
                 )
                 written.append(await executor(tool="write_component", args=write))
 
@@ -391,7 +390,7 @@ async def test_each_turn_reaches_dfo_apis_under_its_own_id_through_every_child(
                     },
                 )
                 await surface.call_tool(
-                    tool=_AGGREGATE, arguments={"frame_ref": _FRAME, "aggregation": "sum"}
+                    op=_AGGREGATE, arguments={"frame_ref": _FRAME, "aggregation": "sum"}
                 )
 
             apis.turn = "shared"

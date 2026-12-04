@@ -4063,13 +4063,11 @@ class _ResolveOnly:
     async def list_tools(self) -> list[Any]:
         return []
 
-    async def call_tool(self, *, tool: ToolId, arguments: Any, on_progress: Any = None) -> Any:
-        if tool.name != "resolve_definition":
-            self.other_calls.append(tool.name)
-            raise AssertionError(f"{tool.name} called")
-        return await self.resolving.call_tool(
-            tool=tool, arguments=arguments, on_progress=on_progress
-        )
+    async def call_tool(self, *, op: str, arguments: Any, on_progress: Any = None) -> Any:
+        if op != "resolve_definition":
+            self.other_calls.append(op)
+            raise AssertionError(f"{op} called")
+        return await self.resolving.call_tool(op=op, arguments=arguments, on_progress=on_progress)
 
 
 @pytest.mark.parametrize("from_translator", [False, True], ids=["search", "translator-session"])
@@ -4849,9 +4847,9 @@ class _ResolveUnavailable(BasisCompiles):
 
     @override
     async def call_tool(
-        self, *, tool: ToolId, arguments: Mapping[str, Any], on_progress: Any = None
+        self, *, op: str, arguments: Mapping[str, Any], on_progress: Any = None
     ) -> ToolCallResult:
-        self.tools.append(tool.name)
+        self.tools.append(op)
         return ToolCallResult(
             is_error=True,
             structured_content={"code": "upstream_unavailable", "retry_mode": "retry_after_delay"},
@@ -4918,10 +4916,10 @@ class _FirstResolveUnavailable(BasisCompiles):
 
     @override
     async def call_tool(
-        self, *, tool: ToolId, arguments: Mapping[str, Any], on_progress: Any = None
+        self, *, op: str, arguments: Mapping[str, Any], on_progress: Any = None
     ) -> ToolCallResult:
-        if tool.name == "resolve_definition" and "resolve_definition" not in self.tools:
-            self.tools.append(tool.name)
+        if op == "resolve_definition" and "resolve_definition" not in self.tools:
+            self.tools.append(op)
             return ToolCallResult(
                 is_error=True,
                 structured_content={
@@ -4929,7 +4927,7 @@ class _FirstResolveUnavailable(BasisCompiles):
                     "retry_mode": "retry_after_delay",
                 },
             )
-        return await super().call_tool(tool=tool, arguments=arguments)
+        return await super().call_tool(op=op, arguments=arguments)
 
 
 async def test_a_compile_search_could_not_answer_is_made_again_when_proposed_again() -> None:
@@ -6069,10 +6067,10 @@ class _FirstSearchUnavailable(BasisCompiles):
 
     @override
     async def call_tool(
-        self, *, tool: ToolId, arguments: Mapping[str, Any], on_progress: Any = None
+        self, *, op: str, arguments: Mapping[str, Any], on_progress: Any = None
     ) -> ToolCallResult:
-        if tool.name != "search":
-            return await super().call_tool(tool=tool, arguments=arguments)
+        if op != "search":
+            return await super().call_tool(op=op, arguments=arguments)
         (part,) = arguments["parts"]
         self.parts_searched.append(part["text"])
         if part["text"] == self.unavailable and self.parts_searched.count(part["text"]) == 1:
@@ -6083,7 +6081,7 @@ class _FirstSearchUnavailable(BasisCompiles):
                     "retry_mode": "retry_after_delay",
                 },
             )
-        return await super().call_tool(tool=tool, arguments=arguments)
+        return await super().call_tool(op=op, arguments=arguments)
 
 
 async def test_a_reproposal_searches_again_only_for_the_input_search_could_not_answer() -> None:
@@ -6133,11 +6131,11 @@ class _FirstSearchUnavailableOthersSilent(_FirstSearchUnavailable):
 
     @override
     async def call_tool(
-        self, *, tool: ToolId, arguments: Mapping[str, Any], on_progress: Any = None
+        self, *, op: str, arguments: Mapping[str, Any], on_progress: Any = None
     ) -> ToolCallResult:
-        if tool.name == "search" and arguments["parts"][0]["text"] != self.unavailable:
+        if op == "search" and arguments["parts"][0]["text"] != self.unavailable:
             await asyncio.Event().wait()
-        return await super().call_tool(tool=tool, arguments=arguments)
+        return await super().call_tool(op=op, arguments=arguments)
 
 
 async def test_the_first_search_refused_is_answered_without_waiting_for_later_ones() -> None:
@@ -8913,10 +8911,10 @@ class _OpenedWholeCompiles:
         return []
 
     async def call_tool(
-        self, *, tool: ToolId, arguments: Mapping[str, Any], on_progress: Any = None
+        self, *, op: str, arguments: Mapping[str, Any], on_progress: Any = None
     ) -> ToolCallResult:
         del on_progress
-        assert tool.name == "resolve_definition", tool
+        assert op == "resolve_definition", op
         self.calls.append(arguments)
         axis = arguments["whole"]["axis"]
         opened = "origin" if axis == "donor" else "destination"
@@ -9612,7 +9610,7 @@ class _NoInclusiveWithoutDonor(_OpenedWholeCompiles):
 
     @override
     async def call_tool(
-        self, *, tool: ToolId, arguments: Mapping[str, Any], on_progress: Any = None
+        self, *, op: str, arguments: Mapping[str, Any], on_progress: Any = None
     ) -> ToolCallResult:
         entries = arguments["scope_entries"]
         position, provider = next(
@@ -9621,7 +9619,7 @@ class _NoInclusiveWithoutDonor(_OpenedWholeCompiles):
         if "origin" in arguments["identity"]["entities"] or provider["option_id"] != (
             "provider:inclusive"
         ):
-            return await super().call_tool(tool=tool, arguments=arguments)
+            return await super().call_tool(op=op, arguments=arguments)
         if provider["provenance"] == "explicit":
             self.calls.append(arguments)
             refused = to_tool_result(
@@ -9634,7 +9632,7 @@ class _NoInclusiveWithoutDonor(_OpenedWholeCompiles):
                 )
             )
             return ToolCallResult(is_error=True, structured_content=refused.structured_content)
-        answer = await super().call_tool(tool=tool, arguments=arguments)
+        answer = await super().call_tool(op=op, arguments=arguments)
         (part,) = cast(dict[str, Any], answer.meta)[SEARCH_ENVELOPE_META_KEY]["parts"]
         scope = part["spec"]["resolved"]["scope_choices"]
         scope["entries"] = [entry for entry in entries if entry is not provider]
@@ -9714,10 +9712,10 @@ class _RecordedWhole:
         return []
 
     async def call_tool(
-        self, *, tool: ToolId, arguments: Mapping[str, Any], on_progress: Any = None
+        self, *, op: str, arguments: Mapping[str, Any], on_progress: Any = None
     ) -> ToolCallResult:
         del on_progress
-        assert tool.name == "resolve_definition", tool
+        assert op == "resolve_definition", op
         self.calls.append(arguments)
         posted = self.recorded["posted"]
         assert arguments["identity"] == posted["identity"]
@@ -9804,10 +9802,10 @@ class _SearchRefused:
     async def list_tools(self) -> list[Any]:
         return []
 
-    async def call_tool(self, *, tool: ToolId, arguments: Any, on_progress: Any = None) -> Any:
+    async def call_tool(self, *, op: str, arguments: Any, on_progress: Any = None) -> Any:
         del arguments, on_progress
-        self.calls.append(tool.name)
-        raise AssertionError(f"{tool.name} called")
+        self.calls.append(op)
+        raise AssertionError(f"{op} called")
 
 
 # Search's parts and the wholes it derives from them, as dfo-apis answered the
@@ -9832,10 +9830,10 @@ class _SearchWhole:
         return []
 
     async def call_tool(
-        self, *, tool: ToolId, arguments: Mapping[str, Any], on_progress: Any = None
+        self, *, op: str, arguments: Mapping[str, Any], on_progress: Any = None
     ) -> ToolCallResult:
         del on_progress
-        assert tool.name == "resolve_definition", tool
+        assert op == "resolve_definition", op
         self.calls.append(arguments)
         posted = {key: arguments.get(key) for key in ("identity", "scope_entries", "whole")}
         assert posted == self.recorded["posted"]
@@ -19402,10 +19400,10 @@ class _DefinitionReads:
         return []
 
     async def call_tool(
-        self, *, tool: ToolId, arguments: Mapping[str, object], on_progress: Any = None
+        self, *, op: str, arguments: Mapping[str, object], on_progress: Any = None
     ) -> ToolCallResult:
         del on_progress
-        assert tool.name == "resolve_definition", tool
+        assert op == "resolve_definition", op
         self.calls.append(arguments)
         block = {
             "spec_id": _AID_EVERY_YEAR_ID,

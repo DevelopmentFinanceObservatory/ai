@@ -12,6 +12,7 @@ from collections.abc import (
 from dataclasses import dataclass
 from typing import Any, cast
 
+from compiler.arguments import step_verbs
 from compiler.evidence import EvidenceIssue, EvidenceIssueCode, errors
 from compiler.surface import ProgressReport, ToolSurface
 from executor.classify import (
@@ -303,13 +304,20 @@ def _card_places(plan: PlannerPlan) -> dict[str, _CardPlace]:
 
 
 def _step_progress(
-    step_id: str, report: ProgressReport, *, tool: str, place: _CardPlace | None
+    step_id: str,
+    report: ProgressReport,
+    *,
+    tool: str,
+    verbs: Mapping[str, str],
+    place: _CardPlace | None,
 ) -> StepProgress:
-    """Step `step_id`'s progress report, with its `place` on the plan card,
-    each row field `None` when the card shows no row for the step."""
+    """Step `step_id`'s progress report, naming the verb it computes
+    (`compiler.arguments.step_verbs`), with its `place` on the plan card, each row
+    field `None` when the card shows no row for the step."""
     return StepProgress(
         step_id=step_id,
         tool=tool,
+        verb=verbs.get(step_id, tool),
         message=report.message,
         position=place.position if place else None,
         count=place.count if place else None,
@@ -610,6 +618,7 @@ def execute_node(
         if plan is None or plan.status is PlanStatus.PENDING_APPROVAL:
             return _not_run(ctx, plan)
         tools = {step.id: step.tool.name for step in plan.workflow.steps} if plan.workflow else {}
+        verbs = step_verbs(plan.workflow)
         try:
             places = _card_places(plan)
         except Exception:
@@ -623,7 +632,11 @@ def execute_node(
         def on_progress(step_id: str, report: ProgressReport) -> None:
             ctx.emit(
                 _step_progress(
-                    step_id, report, tool=tools.get(step_id, ""), place=places.get(step_id)
+                    step_id,
+                    report,
+                    tool=tools.get(step_id, ""),
+                    verbs=verbs,
+                    place=places.get(step_id),
                 )
             )
 

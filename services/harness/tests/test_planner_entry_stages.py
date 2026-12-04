@@ -103,17 +103,17 @@ class _Dev:
     async def describe_nodes(self, dcids: Any) -> Any:
         return await self.translation.describe_nodes(dcids)
 
-    async def call_tool(self, *, tool: Any, arguments: Any, on_progress: Any = None) -> Any:
-        if tool.name == "resolve_definition" and str(arguments.get("spec_id")).startswith(DEFINED):
+    async def call_tool(self, *, op: Any, arguments: Any, on_progress: Any = None) -> Any:
+        if op == "resolve_definition" and str(arguments.get("spec_id")).startswith(DEFINED):
             self.registered.add(arguments["spec_id"])
             return ToolCallResult(is_error=False, text="registered")
         try:
-            result = await self.planner.call_tool(tool=tool, arguments=arguments)
+            result = await self.planner.call_tool(op=op, arguments=arguments)
             stage = "draft"
         except ToolSurfaceUnavailableError:
             self.planner.misses.clear()
             result = await self.translation.call_tool(
-                tool=tool, arguments=arguments, on_progress=on_progress
+                op=op, arguments=arguments, on_progress=on_progress
             )
             stage = "translate"
             self.translate_calls += 1

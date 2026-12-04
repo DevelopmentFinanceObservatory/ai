@@ -98,6 +98,7 @@ from functools import cached_property
 from typing import Any, Literal, NamedTuple, cast
 
 from common.telemetry import current_trace_id
+from compiler.arguments import step_verbs
 from compiler.surface import ToolSurface
 from executor.classify import RECOVERABLE_SPEC_CODES
 from google.genai import Client
@@ -237,7 +238,7 @@ _UNSUPPORTED_BY_RUN_TIME_CODE: Mapping[str, UnsupportedOperation] = {
     "cross_frame_unit_unbound": UnsupportedOperation.NO_OPERATION_COVERS,
 }
 
-# The run-time refusal codes a `share_of` step answers for two sides whose
+# The run-time refusal codes a step computing `share_of` answers for two sides whose
 # units it does not pair. `quotient_of` divides the same two sides, so a replan
 # over one carries the repair translation gives `SHARE_UNITS_DIFFER` and earns
 # no decline.
@@ -361,7 +362,8 @@ def open_entry(
     (`submission.service.admit`). `pick` is the option the user picked on the card,
     which admission holds the plan to (`submission.service._picked_decision`); any
     other entry clears it. The unsupported answers go, less those the refusal earned
-    (`_earned_by_refusal`), and the compile failures with them.
+    (`_earned_by_refusal`) against the plan on record, the one the refused run ran,
+    and the compile failures with them.
 
     A `first_draft` clears the plan on record and its alignments (`clear_plan`), so
     no amendment of the new draft reads an input the old plan moved, and the spec_ids
@@ -377,7 +379,9 @@ def open_entry(
     save_amendment_entry(state, amending)
     save_decision_pick(state, pick)
     clear_unsupported(state)
-    for operation in _earned_by_refusal(refusal):
+    ran = load_plan(state) if refusal is not None else None
+    verbs = step_verbs(ran.workflow if ran is not None else None)
+    for operation in _earned_by_refusal(refusal, verbs=verbs):
         record_unsupported(state, operation)
     clear_compile_failures(state)
     if first_draft:
@@ -1463,20 +1467,32 @@ def _stops(refusal: dict[str, Any] | None) -> list[dict[str, Any]]:
     return [payload for payload in payloads if isinstance(payload, dict)]
 
 
-def _share_units_refused(stop: dict[str, Any]) -> bool:
-    """Whether `stop` is a `share_of` step refusing its two sides on their units.
+def _share_units_refused(stop: dict[str, Any], *, verbs: Mapping[str, str]) -> bool:
+    """Whether `stop` is a step computing `share_of` refusing its two sides on their units.
 
     `MethodChoiceNeeded`'s shape (`harness.graph.execute`'s `_refusal_shape`) names the
-    refusing step's tool by its name on analysis-mcp, which is the verb.
+    refusing step and its op (`tool`). The verb the step computes is read from `verbs`,
+    by step id (`compiler.arguments.step_verbs`), so a `share_of` dividing its sides
+    reads `quotient_of`. A stop with no step id, or one `verbs` lacks, reads its op.
+
+    The payload names a step the split added by the step the model wrote in its place
+    (`plan_done.authored_report`): a rolling copy by its origin, an added sum by its
+    whole. Both are steps of the plan, so the lookup reads the named step's verb. A
+    copy and its origin are retrievals, and a whole and the sum over it a retrieval and
+    an `aggregate`, so no renamed step reads `share_of` under either id.
     """
-    return stop.get("tool") == OperationKind.SHARE_OF and stop.get("code") in _SHARE_UNIT_CODES
+    step_id = stop.get("step_id")
+    verb = verbs.get(step_id, stop.get("tool")) if isinstance(step_id, str) else stop.get("tool")
+    return verb == OperationKind.SHARE_OF and stop.get("code") in _SHARE_UNIT_CODES
 
 
-def _earned_by_refusal(refusal: dict[str, Any] | None) -> set[UnsupportedOperation]:
+def _earned_by_refusal(
+    refusal: dict[str, Any] | None, *, verbs: Mapping[str, str]
+) -> set[UnsupportedOperation]:
     """The declines a replan's `refusal` earns: one per stop in it, the
     primary's or an `also_stopped` sibling's, whose `code` is in
-    `_UNSUPPORTED_BY_RUN_TIME_CODE`. A `share_of` step's unit refusal earns
-    none (`_share_units_refused`).
+    `_UNSUPPORTED_BY_RUN_TIME_CODE`. The unit refusal of a step computing
+    `share_of`, by `verbs`, earns none (`_share_units_refused`).
 
     Only `MethodChoiceNeeded`'s shape (`harness.graph.execute`'s `_refusal_shape`)
     carries a tool's `code` at its top level.
@@ -1486,7 +1502,7 @@ def _earned_by_refusal(refusal: dict[str, Any] | None) -> set[UnsupportedOperati
         for stop in _stops(refusal)
         if isinstance(code := stop.get("code"), str)
         and code in _UNSUPPORTED_BY_RUN_TIME_CODE
-        and not _share_units_refused(stop)
+        and not _share_units_refused(stop, verbs=verbs)
     }
 
 

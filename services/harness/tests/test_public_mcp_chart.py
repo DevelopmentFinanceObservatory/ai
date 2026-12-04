@@ -1925,12 +1925,33 @@ async def test_a_chart_step_lists_no_write_in_its_expansion(catalogue: Catalogue
     assert "write_token=cmw_Su0XPAJuAnbLHSi2OA4haA" in result.content[0].text
 
 
+_CHANGE_LEFT_OUT = {
+    "kind": "change_left_out",
+    "periods": ["2020"],
+    "reason": "basis_unobserved",
+    "text": "The change from 2015 to 2020 is left out: 2020 has no value.",
+}
+
+
+@pytest.mark.parametrize(
+    ("caveat", "kind", "sentence"),
+    [
+        (
+            None,
+            "provisional",
+            "Values of infectious disease control in 2024 are provisional.",
+        ),
+        (_CHANGE_LEFT_OUT, "change_left_out", _CHANGE_LEFT_OUT["text"]),
+    ],
+    ids=["provisional", "change-left-out"],
+)
 async def test_a_chart_step_the_plan_does_not_return_names_its_cards_caveats(
-    catalogue: Catalogue,
+    catalogue: Catalogue, caveat: dict[str, Any] | None, kind: str, sentence: str
 ) -> None:
     """presentation-mcp lists a card's caveats in its projection's footer, which a step
     the plan does not return leaves out, so the step's line names each caveat the
-    card's resolved revision states, its kind and its sentence."""
+    card's resolved revision states, its kind and its sentence, a kind the relay has
+    never seen (a stat card's `change_left_out`) included."""
     replay = _Replay(full_writes=True)
     key = _key("write_component", {"intent": DEU_TREND})
     recorded = replay.replies[key]
@@ -1940,6 +1961,8 @@ async def test_a_chart_step_the_plan_does_not_return_names_its_cards_caveats(
             / "presentation-mcp/tests/fixtures/resolved_revision/line_chart_description.json"
         ).read_text()
     )
+    if caveat is not None:
+        envelope["description"]["caveats"] = [caveat]
     replay.replies[key] = ToolResult(
         content=recorded.content,
         structured_content=recorded.structured_content,
@@ -1965,11 +1988,8 @@ async def test_a_chart_step_the_plan_does_not_return_names_its_cards_caveats(
     )
 
     [line] = [ln for ln in result.content[0].text.splitlines() if ln.startswith("- c chart ok")]
-    assert "warnings: provisional" in line
-    assert (
-        "caveats: provisional: Values of infectious disease control in 2024 are provisional."
-        in line
-    )
+    assert f"warnings: {kind}" in line
+    assert f"caveats: {kind}: {sentence}" in line
 
 
 async def test_a_failed_plan_hands_back_a_finished_charts_component_in_completed(

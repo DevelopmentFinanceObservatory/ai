@@ -76,7 +76,7 @@ from typing import Any, cast
 import tiktoken
 from attribution import FAULT_OUTCOMES, TRANSIENT_ANSWER
 from common.live_apis import LiveApisError
-from compiler.surface import ToolCallResult, ToolId, ToolSchema
+from compiler.surface import ToolCallResult, ToolSchema
 from entry import (
     TRANSLATION_CANCELLED,
     Attempt,
@@ -299,19 +299,19 @@ class ToolLog:
     async def call_tool(
         self,
         *,
-        tool: ToolId,
+        op: str,
         arguments: Mapping[str, object],
         on_progress: Any = None,
     ) -> ToolCallResult:
         held: dict[str, Any] = {
             "generation": len(self.responses),
-            "tool": tool.name,
+            "tool": op,
             "arguments": json.loads(json.dumps(dict(arguments), default=str)),
         }
         self.calls.append(held)
         try:
             result = await self._surface.call_tool(
-                tool=tool, arguments=arguments, on_progress=on_progress
+                op=op, arguments=arguments, on_progress=on_progress
             )
         except Exception as exc:
             held["raised"] = _raised(exc)

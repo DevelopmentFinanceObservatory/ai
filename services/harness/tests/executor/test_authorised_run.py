@@ -65,7 +65,7 @@ from harness.studio_state import SegmentLost
 from harness.studio_store import ConversationStale
 from planner.operations import RetrieveOperation, Translation
 from planner.plan import AnswerMode, DatasetRequirement, Decision, Plan, PlanStatus
-from planner.workflow import SelectedSource, ToolId
+from planner.workflow import SelectedSource
 from pydantic import JsonValue
 
 from .conftest import (
@@ -204,13 +204,13 @@ async def test_a_run_is_admitted_and_each_attempt_recorded_before_its_call_goes_
         async def call_tool(
             self,
             *,
-            tool: ToolId,
+            op: str,
             arguments: Mapping[str, Any],
             on_progress: ProgressCallback | None = None,
         ) -> ToolCallResult:
             (run,) = await ledger.unfinished()
             seen.append((current_step_id.get(), run.status, tuple(a.step_id for a in run.attempts)))
-            return await super().call_tool(tool=tool, arguments=arguments, on_progress=on_progress)
+            return await super().call_tool(op=op, arguments=arguments, on_progress=on_progress)
 
     surface = _Watching(
         schemas=real_schemas,
@@ -257,10 +257,11 @@ async def test_approving_the_same_revision_again_carries_on_the_run_a_dead_proce
     assert outcome.run_id == left.run_id
     run = await alive.get(left.run_id)
     assert run is not None and run.status is RunStatus.COMPLETED
-    assert [(a.step_id, a.attempt) for a in run.attempts] == [
-        ("debt", 1),
-        ("debt", 2),
-        ("totals", 1),
+    # Each attempt names the op its step called.
+    assert [(a.step_id, a.tool, a.attempt) for a in run.attempts] == [
+        ("debt", "get_data", 1),
+        ("debt", "get_data", 2),
+        ("totals", "aggregate", 1),
     ]
 
 
@@ -1487,14 +1488,14 @@ class _LeaksCancel(ScriptedSurface):
     async def call_tool(
         self,
         *,
-        tool: ToolId,
+        op: str,
         arguments: Mapping[str, object],
         on_progress: ProgressCallback | None = None,
     ) -> ToolCallResult:
-        if tool.name == "get_data":
-            self.calls.append((tool.name, dict(arguments)))
+        if op == "get_data":
+            self.calls.append((op, dict(arguments)))
             raise asyncio.CancelledError
-        return await super().call_tool(tool=tool, arguments=arguments, on_progress=on_progress)
+        return await super().call_tool(op=op, arguments=arguments, on_progress=on_progress)
 
 
 async def test_a_cancellation_a_step_leaks_records_the_run_failed_by_a_defect(

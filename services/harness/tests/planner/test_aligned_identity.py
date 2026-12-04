@@ -50,7 +50,7 @@ from planner.plan import (
     save_pin_sources,
 )
 from planner.tool_results import Outcome, ProblemCode
-from planner.workflow import SelectedSource, ToolId, Workflow
+from planner.workflow import SelectedSource, Workflow
 from submission.service import COMBINE_OPTION
 from translator.discovery import build_discover_source, load_log
 from translator.mechanical import build_translation
@@ -151,10 +151,10 @@ class _Compiles:
         ).list_tools()
 
     async def call_tool(
-        self, *, tool: ToolId, arguments: Mapping[str, Any], on_progress: Any = None
+        self, *, op: str, arguments: Mapping[str, Any], on_progress: Any = None
     ) -> ToolCallResult:
         del on_progress
-        if tool.name != "resolve_definition":
+        if op != "resolve_definition":
             return ToolCallResult(is_error=True, structured_content={"code": "refused"})
         self.calls.append(arguments)
         if not arguments.get("scope_entries"):
