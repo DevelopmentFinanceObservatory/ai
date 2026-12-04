@@ -503,8 +503,8 @@ class _Answers(Middleware):
 async def test_the_real_children_route_each_op_to_the_server_that_serves_it(
     op: str, server: str
 ) -> None:
-    """Over data-mcp and analysis-mcp as Studio composes them, an op the orchestrator
-    and planner call by name alone reaches the child that serves it."""
+    """Over the real data-mcp and analysis-mcp servers, an op the orchestrator and
+    planner call by name alone reaches the child that serves it."""
     children = (data_server.mcp, analysis_server.mcp)
     answers = [_Answers(child.name) for child in children]
     for child, answer in zip(children, answers, strict=True):

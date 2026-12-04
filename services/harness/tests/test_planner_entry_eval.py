@@ -2309,7 +2309,7 @@ async def test_the_recorded_surface_answers_the_planners_one_skill_tool(
 async def test_the_recorded_surface_records_a_skill_file_page_under_the_file_key() -> None:
     """A skill file's page the recording lacks is called live as `get_skill`, the op
     data-mcp serves, with the arguments its key names, and kept under the key
-    `get_skill_file`. A live call named `get_skill_file` reached no data-mcp tool."""
+    `get_skill_file`; data-mcp serves no tool named `get_skill_file`."""
     called: list[tuple[str, dict[str, Any]]] = []
 
     async def live(op: str, arguments: Mapping[str, object]) -> dict[str, Any]:

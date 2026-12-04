@@ -21,8 +21,8 @@ _NAMED_DEFINITIONS = {"harness/live_refresh.py"}
 _NAMED_CALLS = {"harness/recipe_replay.py"}
 # MCP clients and FastMCP servers, which take the tool name positionally.
 _POSITIONAL_CALLS = {"harness/public_mcp/ops.py", "planner_entry/record.py"}
-# The counts when the guard was written; fewer means a surface or a caller left
-# the guard's sight, such as one renamed from `call_tool`.
+# Floors on what the guard reads; fewer means a surface or a caller left its
+# sight, such as one renamed from `call_tool`.
 _MIN_DEFINITIONS = 15
 _MIN_CALLS = 21
 
