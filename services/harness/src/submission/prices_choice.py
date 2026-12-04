@@ -743,13 +743,27 @@ def measure_key(block: Mapping[str, Any]) -> str | None:
     """What `block` measures, its window and prices left out, with its currency,
     as one comparable key: two parts with equal keys measure the same thing,
     as `Parts.same_measure` reads it, and take one prices choice. `None` when
-    the block states no identity."""
-    identity = _priceless(block)
-    if identity is None:
+    the block states no identity (`identity_measure_key`)."""
+    identity = (block.get("definition") or {}).get("identity")
+    return identity_measure_key(identity, readable_source(block))
+
+
+def source_measure_key(source: SelectedSource) -> str | None:
+    """`measure_key` of the block `source` was read from, from `source`
+    alone (`identity_measure_key`)."""
+    return identity_measure_key(source.identity, source)
+
+
+def identity_measure_key(identity: object, source: SelectedSource | None) -> str | None:
+    """The measure key of a part whose identity is `identity` and whose
+    source is `source`: the identity less its window and prices
+    (`_priceless`), with the currency `source_unit` reads (`None` with no
+    source). `None` when `identity` is no identity."""
+    priceless = _priceless({"definition": {"identity": identity}})
+    if priceless is None:
         return None
-    source = readable_source(block)
     currency = source_unit(source).currency if source is not None else None
-    return json.dumps([identity, currency], sort_keys=True)
+    return json.dumps([priceless, currency], sort_keys=True)
 
 
 def _priceless(block: Mapping[str, Any] | None) -> dict[str, Any] | None:

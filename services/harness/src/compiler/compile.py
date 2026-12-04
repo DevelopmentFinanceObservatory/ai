@@ -38,7 +38,7 @@ from dfo_analysis_engine.rolling import (
     PopulationEmptyError,
     PopulationLevelColumnMissingError,
 )
-from dfo_analysis_engine.unit_refs import PERCENT_UNIT
+from dfo_analysis_engine.unit_refs import PERCENT_UNIT, RELATIVE_CHANGE_UNIT
 from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN, VALUE_COLUMN, normalize_role_keys
 from harness.surface import studio_surface
 from planner.operations import (
@@ -182,6 +182,14 @@ from compiler.sources import (
     stat_var_reading,
 )
 from compiler.surface import ToolSchema, schema_hash_error
+from compiler.unit_pairs import (
+    Carried,
+    Composed,
+    DerivedUnit,
+    Retrieved,
+    frame_unit_source,
+    paired_sides,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -450,9 +458,12 @@ def sources_named_by_parts(
 
 
 class _Ratio(Enum):
-    """The ratio a frame holds (`_Build._ratio_held`), a share in `PERCENT_UNIT` or one with no unit."""
+    """The ratio a frame holds (`_Build._ratio_held`): a share, in `PERCENT_UNIT`; a
+    relative growth, a fraction in `RELATIVE_CHANGE_UNIT`, or a change of one; or a rank
+    position, which has no unit."""
 
     SHARE = "share"
+    CHANGE = "change"
     UNITLESS = "unitless"
 
 
@@ -936,9 +947,19 @@ class _Build:
             elif isinstance(operation, GrowthOperation):
                 self._check_growth(operation)
             elif isinstance(operation, CompareOperation):
-                self._check_two_sided(operation.id, operation.left, operation.right)
+                self._check_two_sided(
+                    operation.id,
+                    operation.left,
+                    operation.right,
+                    any_units=paired_sides(operation) is None,
+                )
             elif isinstance(operation, SumOfOperation):
-                self._check_two_sided(operation.id, operation.left, operation.right)
+                self._check_two_sided(
+                    operation.id,
+                    operation.left,
+                    operation.right,
+                    any_units=paired_sides(operation) is None,
+                )
                 self._check_sum_of(operation)
             elif isinstance(operation, RankOperation):
                 self._check_rank(operation)
@@ -948,19 +969,22 @@ class _Build:
                     operation.numerator,
                     operation.denominator,
                     keyed=_keyed_axes(operation),
+                    any_units=paired_sides(operation) is None,
                 )
                 self._check_key_axes(operation)
                 self._check_share_holds_part(operation)
+                self._check_ratio_sides(operation)
             elif isinstance(operation, QuotientOfOperation):
                 self._check_two_sided(
                     operation.id,
                     operation.numerator,
                     operation.denominator,
                     keyed=_keyed_axes(operation),
-                    any_units=True,
+                    any_units=paired_sides(operation) is None,
                 )
                 self._check_key_axes(operation)
                 self._check_quotient_parts(operation)
+                self._check_ratio_sides(operation)
             elif isinstance(operation, JoinOperation):
                 self._check_join_keys_overlap(operation)
                 self._check_join_keys_unique(operation)
@@ -1395,6 +1419,42 @@ class _Build:
             operation_id=operation.id,
         )
 
+    def _check_ratio_sides(self, operation: ShareOfOperation | QuotientOfOperation) -> None:
+        """Report `FRAME_UNIT_UNBOUND` for the first side of a `share_of` or `quotient_of`
+        that holds a ratio already (`_ratio_held`): a share, or a relative growth in
+        `RELATIVE_CHANGE_UNIT` or a change of one. Neither is an amount to
+        divide, so analysis-mcp refuses it as a `quotient_of` side
+        (`quotient_of_side_unit_unsupported`), the harness refuses it as a `share_of`
+        side, and no operation computes the share or quotient from it. A source that
+        publishes its values in per cent is an amount here, as analysis-mcp reads it.
+
+        A side whose value kind is `ValueKind.RATIO`, a share or a relative growth,
+        is refused by its shape already (`planner.shapes.rejects`), so this reports
+        the sides the shape does not show to hold a ratio: an absolute change of a
+        share or of a growth rate, or a sum with such a side (`_ratio_held`).
+        """
+        sides = (("numerator", operation.numerator), ("denominator", operation.denominator))
+        for name, side in sides:
+            resolved = self.shapes.get(side.input)
+            if resolved is None or resolved.shape.value is ValueKind.RATIO:
+                continue
+            ratio = self._ratio_held(side.input)
+            if ratio not in (_Ratio.SHARE, _Ratio.CHANGE):
+                continue
+            unit = self._side_unit(side.input)
+            # A ratio is read from its unit (`_ratio_held`), so it has one.
+            assert not isinstance(unit, _ComposedUnit | _PerRowUnit)
+            tool = operation.kind.value
+            self._issue(
+                CompileIssueCode.FRAME_UNIT_UNBOUND,
+                f"operation {operation.id!r} takes its {name} from {side.input!r}, in "
+                f"{self._unit_words(side.input, unit)}, a ratio already. {tool} divides an "
+                "amount, so no operation computes this from that side; divide the measured "
+                "series it was computed from",
+                operation_id=operation.id,
+            )
+            return
+
     def _check_quotient_parts(self, operation: QuotientOfOperation) -> None:
         """Report `FRAME_UNIT_UNBOUND` for a side that has no part in a composed unit.
 
@@ -1670,9 +1730,16 @@ class _Build:
         two sides bound to one request compile and analysis-mcp refuses them
         at run time when their bases differ.
         A frame downstream of a `quotient_of` declares the composed pair of
-        its two sides' units, and one holding a `share_of` result declares
-        `PERCENT_UNIT` (`_side_unit`). A side whose unit cannot be known
-        ahead is left to analysis-mcp.
+        its two sides' units, one holding a `share_of` result declares
+        `PERCENT_UNIT`, a relative `growth` declares `RELATIVE_CHANGE_UNIT`, and a
+        `sum_of` its sides' one unit (`_side_unit`). A side whose unit cannot be
+        known ahead is left to analysis-mcp.
+
+        A pair of sides each holding the unit of its one upstream source
+        (`_source_held`) is reported by what those sources declare
+        (`_report_source_units`), and its repairs name the requirement whose
+        source to change. Any other pair (`_report_derived_units`) names a
+        requirement only where a change to it clears the pair.
 
         `FRAME_UNIT_UNBOUND` when exactly one side's source declares no unit:
         `compare`, `share_of` and `sum_of` each refuse that pair
@@ -1682,10 +1749,8 @@ class _Build:
 
         `FRAME_UNIT_FORMS_DIFFER` when both denote one currency and price
         basis (`_denoted_unit`) and only the form differs, a ref against a
-        request: every side whose source binds no unit is named (both, when
-        both are refs), with what to change so it is retrieved by request too.
-        apis writes a natively satisfied request as the request object and
-        an unbound definition as its ref.
+        request: every requirement behind a side in a ref is named, with what
+        to change so it is retrieved by request too (`_report_unit_forms`).
 
         A requirement may ask for current prices or for constant prices of
         one base year, and a pinned side is always served in its source's own
@@ -1696,7 +1761,8 @@ class _Build:
         (`_report_irreconcilable_units`); the issue names the pinned side's
         requirement. `FRAME_PRICE_BASES_DIFFER` when either side states
         constant prices otherwise, whose repair is one unit on both sides,
-        in current prices or in constant prices of one base year.
+        in current prices or in constant prices of one base year. Both read
+        a pair of source-held sides only.
         `FRAME_UNITS_DIFFER` for any other pair.
 
         A `share_of` reports `SHARE_UNITS_DIFFER` in place of
@@ -1706,13 +1772,20 @@ class _Build:
         included, since a quotient is not divided again by `quotient_of`.
 
         A side holding a ratio (`_ratio_held`) is read too. A share is in
-        `PERCENT_UNIT`, and a relative growth or a rank position has no unit.
-        A pair holding a ratio whose two units differ is `FRAME_UNIT_UNBOUND`
-        for every verb (`_report_ratio_side_units`). analysis-mcp refuses it
+        `PERCENT_UNIT`, a relative growth in `RELATIVE_CHANGE_UNIT`, an absolute
+        change of either in its input's unit, and a rank position has no
+        unit. A pair holding a ratio whose two units differ, a growth rate
+        against a share among them, is `FRAME_UNIT_UNBOUND` for every verb
+        (`_report_ratio_side_units`). analysis-mcp refuses it
         (`cross_frame_unit_unbound`, `cross_frame_unit_mismatch`), and
         `quotient_of` divides no ratio, so no operation computes it.
         """
         shares = isinstance(self.operations[op_id], ShareOfOperation)
+        if shares and any(
+            self._ratio_held(side.input) in (_Ratio.SHARE, _Ratio.CHANGE) for side in (left, right)
+        ):
+            # `_check_ratio_sides` reports a share of a ratio.
+            return
         units: list[JsonValue | _ComposedUnit] = []
         ratios: list[_Ratio | None] = []
         for side in (left, right):
@@ -1737,16 +1810,151 @@ class _Build:
                 op_id, list(zip((left, right), ratios, units, strict=True))
             )
             return
-        if any(isinstance(unit, _ComposedUnit) for unit in units):
-            self._issue(
-                CompileIssueCode.FRAME_UNITS_DIFFER,
-                f"operation {op_id!r} pairs a side in {self._unit_words(left.input, units[0])} "
-                f"with one in {self._unit_words(right.input, units[1])}, and two frames in "
-                "different units cannot be set against each other",
-                operation_id=op_id,
-            )
+        held = [
+            self._source_held(side.input, unit)
+            for side, unit in zip((left, right), units, strict=True)
+        ]
+        if all(held):
+            self._report_source_units(op_id, left, right, shares=shares)
             return
-        self._report_source_units(op_id, left, right, shares=shares)
+        self._report_derived_units(op_id, (left, right), units, held, shares=shares)
+
+    def _source_held(self, op_id: str, unit: JsonValue | _ComposedUnit) -> bool:
+        """Whether `unit`, the frame unit at `op_id` (`_side_unit`), is the one its single
+        upstream source declares (`_frame_unit`), so a change to that source's
+        requirement changes it."""
+        source = self._source_upstream(op_id)
+        return (
+            source is not None
+            and not isinstance(unit, _ComposedUnit)
+            and _frame_unit(source) == unit
+        )
+
+    def _report_derived_units(
+        self,
+        op_id: str,
+        sides: tuple[Side, Side],
+        units: list[JsonValue | _ComposedUnit],
+        held: list[bool],
+        *,
+        shares: bool,
+    ) -> None:
+        """Report two sides in different `units`, for `_check_frame_units`, when a side's
+        unit is not its one source's (`_source_held`, which `held` gives for each):
+        it is in a composed unit, or rests on more than one source, as a `sum_of`
+        of two requirements does.
+
+        A composed side is `FRAME_UNITS_DIFFER` for every verb. Two units that
+        denote one currency and price basis (`_side_denoted`) are
+        `FRAME_UNIT_FORMS_DIFFER` (`_report_unit_forms`). Otherwise a share reports
+        `SHARE_UNITS_DIFFER`, a unit-less side against one in a unit
+        `FRAME_UNIT_UNBOUND`, and any other pair `FRAME_UNITS_DIFFER`. Only a
+        source-held unit-less side names its requirement as one a source in the
+        other side's unit would clear; no one source states another side's unit.
+        """
+        left, right = sides
+        left_words, right_words = (
+            self._unit_words(side.input, unit) for side, unit in zip(sides, units, strict=True)
+        )
+        if not any(isinstance(unit, _ComposedUnit) for unit in units):
+            if None in units and not shares:
+                (unbound, unbound_held), (bound, bound_unit) = (
+                    ((left, held[0]), (right, units[1]))
+                    if units[0] is None
+                    else ((right, held[1]), (left, units[0]))
+                )
+                assert not isinstance(bound_unit, _ComposedUnit)
+                bound_denoted = self._side_denoted(bound.input, bound_unit)
+                self._report_unit_unbound(
+                    op_id,
+                    unbound=self._requirement_upstream(unbound.input) if unbound_held else None,
+                    bound=self._requirement_upstream(bound.input),
+                    # A unit requested by role is named as one; any other exactly.
+                    bound_unit=(
+                        _unit_cell(bound_unit, bound_denoted)
+                        if isinstance(bound_unit, dict)
+                        else _bound_unit_words(bound_unit, bound_denoted)
+                    ),
+                )
+                return
+            denoted = [
+                self._side_denoted(side.input, unit)
+                for side, unit in zip(sides, units, strict=True)
+            ]
+            if (
+                denoted[0] is not None
+                and denoted[0] == denoted[1]
+                and self._report_unit_forms(op_id, denoted[0], sides, units)
+            ):
+                return
+            if shares:
+                self._report_share_units(op_id, left_words, right_words)
+                return
+        self._issue(
+            CompileIssueCode.FRAME_UNITS_DIFFER,
+            f"operation {op_id!r} pairs a side in {left_words} with one in {right_words}, "
+            "and two frames in different units cannot be set against each other",
+            operation_id=op_id,
+        )
+
+    def _side_denoted(self, op_id: str, unit: JsonValue | _ComposedUnit) -> Unit | None:
+        """What `unit`, the frame unit at `op_id` (`_side_unit`), denotes (`_denoted_unit`),
+        read through every source the frame rests on; `None` for a composed unit, or
+        when the sources read it differently or none is known."""
+        if isinstance(unit, _ComposedUnit):
+            return None
+        readings = [
+            _denoted_unit(source, unit)
+            for root in self._root_requirement_ids(op_id)
+            if (source := self._source_of(root)) is not None
+        ]
+        if not readings or any(reading != readings[0] for reading in readings):
+            return None
+        return readings[0]
+
+    def _report_unit_forms(
+        self,
+        op_id: str,
+        denoted: Unit,
+        sides: tuple[Side, Side],
+        units: Sequence[JsonValue | _ComposedUnit],
+    ) -> bool:
+        """Report `FRAME_UNIT_FORMS_DIFFER` for two sides whose units both denote
+        `denoted` in different forms, a ref against a request.
+
+        Names every dataset requirement behind a side in a ref, whose source
+        binds no unit by request, with what to change so it is retrieved by
+        request too: stating `denoted` on each turns its frame, and a sum of
+        them, into the request object. apis writes a natively satisfied request
+        as the request object and an unbound definition as its ref. Returns
+        whether it reported, which it does not when no side holds a ref.
+        """
+        unbound = [
+            requirement
+            for side, unit in zip(sides, units, strict=True)
+            if not isinstance(unit, dict)
+            for root in self._root_requirement_ids(side.input)
+            if isinstance(requirement := self.requirements.get(root), DatasetRequirement)
+        ]
+        if not unbound:
+            return False
+        subject = (
+            f"requirement {unbound[0].id!r}"
+            if len(unbound) == 1
+            else "requirements " + " and ".join(repr(req.id) for req in unbound)
+        )
+        self._issue(
+            CompileIssueCode.FRAME_UNIT_FORMS_DIFFER,
+            f"operation {op_id!r} pairs two sides in {_denoted_words(denoted)}, but "
+            f"the unit of {subject} is not bound by request, so the frames state it "
+            "differently and the two are not paired; state unit "
+            f"{denoted.model_dump_json(exclude_none=True)} on {subject} and leave "
+            "source_spec_id unset, so the search runs again and retrieves the data bound "
+            "to that unit",
+            operation_id=op_id,
+            requirement_id=unbound[0].id,
+        )
+        return True
 
     def _report_ratio_side_units(
         self, op_id: str, sides: list[tuple[Side, _Ratio | None, JsonValue | _ComposedUnit]]
@@ -1755,26 +1963,33 @@ class _Build:
 
         `sides` holds each side with the ratio it holds (`_ratio_held`) and
         its unit. The issue is about the side holding no ratio, when there is
-        one. A source for its requirement in the ratio side's unit would
-        pair, such as a published share in `PERCENT_UNIT` against a computed
-        one.
+        one. Against a share or a rank position, a source for that side's
+        requirement in the ratio side's unit would pair, such as a published
+        share in `PERCENT_UNIT` against a computed share, so the issue names
+        the requirement. A relative growth's `RELATIVE_CHANGE_UNIT` is one only
+        `growth` writes, so no source clears a pair with one and the issue
+        names no requirement.
         """
-        (ratio_side, ratio, _), (other, other_ratio, other_unit) = (
+        (ratio_side, ratio, ratio_unit), (other, other_ratio, other_unit) = (
             sides if sides[0][1] is not None else sides[::-1]
         )
         held = (
-            "a share, in per cent"
-            if ratio is _Ratio.SHARE
-            else "a relative growth or a rank position, which has no unit"
+            "a rank position, which has no unit"
+            if ratio is _Ratio.UNITLESS
+            else f"in {self._unit_words(ratio_side.input, ratio_unit)}"
         )
         tool = self.operations[op_id].kind.value
-        requirement = self._requirement_upstream(other.input) if other_ratio is None else None
+        requirement = (
+            self._requirement_upstream(other.input)
+            if other_ratio is None and ratio is not _Ratio.CHANGE
+            else None
+        )
         other_side = (
             f"requirement {requirement.id!r}" if requirement is not None else repr(other.input)
         )
         clears = (
             f"; a source for {other_side} that declares "
-            f"{PERCENT_UNIT if ratio is _Ratio.SHARE else 'no unit'} would also clear it"
+            f"{'no unit' if ratio is _Ratio.UNITLESS else ratio_unit} would also clear it"
             if requirement is not None
             else ""
         )
@@ -1783,42 +1998,55 @@ class _Build:
             f"operation {op_id!r} sets {other_side}, in "
             f"{self._unit_words(other.input, other_unit)}, against {ratio_side.input!r}, "
             f"{held}. {tool} pairs two sides in one unit or two with none, and quotient_of "
-            f"divides no share, relative growth or rank position, so no operation computes "
+            f"divides no share, growth rate or rank position, so no operation computes "
             f"this from these sources{clears}",
             operation_id=op_id,
             requirement_id=requirement.id if requirement is not None else None,
         )
 
-    def _holds_share(self, op_id: str) -> bool:
-        """Whether the frame at `op_id` holds a `share_of` result, or its absolute change."""
-        return self._ratio_held(op_id) is _Ratio.SHARE
-
     def _ratio_held(self, op_id: str) -> _Ratio | None:
         """The ratio the frame at `op_id` holds, or `None` when it holds none.
 
-        `_Ratio.UNITLESS` for a rank position, or a frame reading a relative
-        growth through single-input operations. `_Ratio.SHARE` for one
-        reading a `share_of` that way. An aggregate, a filter or a rank with
-        a limit keeps the share's value, and an absolute growth reads it in
-        percentage points, all in `PERCENT_UNIT`.
+        `_Ratio.UNITLESS` for a rank position. `_Ratio.CHANGE` for a frame in
+        `RELATIVE_CHANGE_UNIT`, a relative growth or an absolute change of one, and
+        `_Ratio.SHARE` for one in `PERCENT_UNIT` that reads a `share_of`
+        (`_reads_share`).
         """
         resolved = self.shapes.get(op_id)
         if resolved is None:
             return None
         if resolved.shape.value is ValueKind.ORDINAL:
             return _Ratio.UNITLESS
-        seen: set[str] = set()
+        unit = self._side_unit(op_id)
+        if unit == RELATIVE_CHANGE_UNIT:
+            return _Ratio.CHANGE
+        if unit == PERCENT_UNIT and self._reads_share(op_id, seen=frozenset()):
+            return _Ratio.SHARE
+        return None
+
+    def _reads_share(self, op_id: str, *, seen: frozenset[str]) -> bool:
+        """Whether the frame at `op_id` reads a `share_of` result, through single-input
+        operations and either side of a `sum_of`.
+
+        analysis-mcp marks a share's result as a ratio already and carries the
+        mark through every later verb, a sum taking it from either side
+        (`dfo_analysis_engine.calls`), and `quotient_of` refuses a side so marked
+        (`quotient_of_side_unit_unsupported`).
+        """
         while op_id not in seen:
-            seen.add(op_id)
+            seen |= {op_id}
             operation = self.operations.get(op_id)
             if isinstance(operation, ShareOfOperation):
-                return _Ratio.SHARE
-            if isinstance(operation, GrowthOperation) and operation.change is GrowthChange.RELATIVE:
-                return _Ratio.UNITLESS
+                return True
+            if isinstance(operation, SumOfOperation):
+                return any(
+                    self._reads_share(side.input, seen=seen)
+                    for side in (operation.left, operation.right)
+                )
             if not isinstance(operation, _SINGLE_INPUT):
-                return None
+                return False
             op_id = operation.input
-        return None
+        return False
 
     def _report_source_units(self, op_id: str, left: Side, right: Side, *, shares: bool) -> None:
         """Report two sides whose sources declare different units, for `_check_frame_units`.
@@ -1866,28 +2094,11 @@ class _Build:
                 bound_unit=_bound_unit_words(bound_unit, bound_denoted),
             )
             return
-        unbound = [
-            req
-            for unit, req in ((left_unit, left_req), (right_unit, right_req))
-            if not isinstance(unit, dict) and req is not None
-        ]
-        if left_denoted is not None and left_denoted == right_denoted and unbound:
-            subject = (
-                f"requirement {unbound[0].id!r}"
-                if len(unbound) == 1
-                else "requirements " + " and ".join(repr(req.id) for req in unbound)
-            )
-            self._issue(
-                CompileIssueCode.FRAME_UNIT_FORMS_DIFFER,
-                f"operation {op_id!r} pairs two sides in {_denoted_words(left_denoted)}, but "
-                f"the unit of {subject} is not bound by request, so the frames state it "
-                "differently and the two are not paired; state unit "
-                f"{left_denoted.model_dump_json(exclude_none=True)} on {subject} and leave "
-                "source_spec_id unset, so the search runs again and retrieves the data bound "
-                "to that unit",
-                operation_id=op_id,
-                requirement_id=unbound[0].id,
-            )
+        if (
+            left_denoted is not None
+            and left_denoted == right_denoted
+            and self._report_unit_forms(op_id, left_denoted, (left, right), (left_unit, right_unit))
+        ):
             return
         if shares:
             self._report_share_units(
@@ -1952,25 +2163,69 @@ class _Build:
             return True
         return False
 
-    def _side_unit(self, op_id: str) -> FrameUnit | _ComposedUnit:
+    def _side_unit(  # noqa: PLR0911 -- one branch per operation kind
+        self, op_id: str, *, seen: frozenset[str] = frozenset()
+    ) -> FrameUnit | _ComposedUnit:
         """The unit the frame at `op_id` declares in its `unit` cells, as far as it is known ahead.
 
-        A frame holding a `share_of` result declares `PERCENT_UNIT`
-        (`_holds_share`). A frame read from one retrieval through
-        single-input operations declares its source's unit (`_frame_unit`).
-        A `quotient_of` result, and every frame read from one through
-        single-input operations, declares the composed pair of its two
-        sides' units (`_composed_part`). `_PerRowUnit.PER_ROW` when no
-        reading applies or a part of the pair cannot be named.
+        Where the unit comes from is `compiler.unit_pairs.frame_unit_source`'s,
+        which plan pricing reads too (`compiler.unit_pairs.unit_groups`). A
+        retrieval declares its source's unit (`_frame_unit`), and an aggregate,
+        a filter or a rank keeps its input's. A `share_of` result declares
+        `PERCENT_UNIT`. A relative `growth` declares `RELATIVE_CHANGE_UNIT`, a
+        fraction of the start value, and an absolute one its input's unit, as the
+        runner writes them. A `quotient_of` result declares the composed pair of its
+        two sides' units (`_composed_part`), and a `sum_of` result its two sides'
+        one unit (`_summed_unit`).
+        `_PerRowUnit.PER_ROW` when no reading applies, as for a cycle (`seen`), or a
+        part of the pair cannot be named. So is a `compare` or `join` result: each
+        is terminal, as plan validation refuses a calculation over either
+        (`UnsupportedOperation.CALCULATION_OVER_COMBINED`) and `_check_graph` an
+        operation reading one (`INPUT_IS_TERMINAL`), so no reader pairs or divides
+        its unit.
         """
-        if self._holds_share(op_id):
+        operation = None if op_id in seen else self.operations.get(op_id)
+        if operation is None:
+            return _PerRowUnit.PER_ROW
+        walked = seen | {op_id}
+        source = frame_unit_source(operation)
+        if isinstance(source, Retrieved):
+            upstream = self._source_upstream(op_id)
+            return _frame_unit(upstream) if upstream is not None else _PerRowUnit.PER_ROW
+        if isinstance(source, Carried):
+            if isinstance(operation, SumOfOperation):
+                return self._summed_unit(operation, seen=walked)
+            (input_id,) = source.inputs
+            return self._side_unit(input_id, seen=walked)
+        if source is DerivedUnit.PERCENT:
             return PERCENT_UNIT
-        quotient = self.operations.get(self._behind(op_id, QuotientOfOperation) or "")
-        if not isinstance(quotient, QuotientOfOperation):
-            source = self._source_upstream(op_id)
-            return _frame_unit(source) if source is not None else _PerRowUnit.PER_ROW
-        numerator = self._composed_part(quotient.numerator.input)
-        denominator = self._composed_part(quotient.denominator.input)
+        if source is DerivedUnit.RELATIVE_CHANGE:
+            return RELATIVE_CHANGE_UNIT
+        if isinstance(source, Composed):
+            assert isinstance(operation, QuotientOfOperation)
+            return self._quotient_unit(operation)
+        return _PerRowUnit.PER_ROW
+
+    def _summed_unit(
+        self, operation: SumOfOperation, *, seen: frozenset[str]
+    ) -> FrameUnit | _ComposedUnit:
+        """The unit of `operation`'s result, read from its two sides' units.
+
+        `sum_of` writes its left side's unit and refuses two sides whose units
+        differ (`cross_frame_unit_mismatch`), so two sides in one unit give the
+        result that unit. Two sides in different units, or a side whose unit
+        cannot be known ahead, give `_PerRowUnit.PER_ROW`.
+        """
+        left, right = (
+            self._side_unit(side.input, seen=seen) for side in (operation.left, operation.right)
+        )
+        return left if left == right else _PerRowUnit.PER_ROW
+
+    def _quotient_unit(self, operation: QuotientOfOperation) -> _ComposedUnit | _PerRowUnit:
+        """The composed unit of `operation`'s result, `_PerRowUnit.PER_ROW` when a part of
+        it cannot be named (`_composed_part`)."""
+        numerator = self._composed_part(operation.numerator.input)
+        denominator = self._composed_part(operation.denominator.input)
         if numerator is None or denominator is None:
             return _PerRowUnit.PER_ROW
         return _ComposedUnit(numerator=numerator, denominator=denominator)
@@ -1999,10 +2254,17 @@ class _Build:
             return f"{_part_words(unit.numerator)} per {_part_words(unit.denominator)}"
         if unit is None:
             return "no unit"
-        if self._holds_share(op_id):
+        if unit == RELATIVE_CHANGE_UNIT:
+            resolved = self.shapes.get(op_id)
+            if resolved is not None and resolved.shape.value is ValueKind.DIFFERENCE:
+                return (
+                    "a difference of two growth rates, each a fraction of the start value, "
+                    "read in percentage points"
+                )
+            return "a fraction of the start value, as a relative growth"
+        if self._ratio_held(op_id) is _Ratio.SHARE:
             return "per cent, as a share"
-        source = self._source_upstream(op_id)
-        return _unit_cell(unit, _denoted_unit(source, unit) if source is not None else None)
+        return _unit_cell(unit, self._side_denoted(op_id, unit))
 
     def _derived_whole_of(self, part: Mapping[str, object], whole: Mapping[str, object]) -> bool:
         """Whether a requirement of `whole`, the requirement ids a denominator rests
@@ -2270,15 +2532,31 @@ class _Build:
         bound: DatasetRequirement | None,
         bound_unit: str,
     ) -> None:
+        """Report `FRAME_UNIT_UNBOUND` for a side declaring no unit against one in `bound_unit`.
+
+        `unbound` is the requirement whose one source states the unit-less
+        side's unit, and the issue names it as one a source declaring
+        `bound_unit` would clear. `None` when no one source does, as for a sum
+        of two unit-less sources, and the issue names no requirement change.
+        """
         tool = self.operations[op_id].kind.value
-        unbound_side = f"requirement {unbound.id!r}" if unbound is not None else "one side"
+        unbound_side = (
+            f"requirement {unbound.id!r}, whose source declares no unit,"
+            if unbound is not None
+            else "one side, which declares no unit,"
+        )
         bound_side = f"requirement {bound.id!r}" if bound is not None else "the other"
+        clears = (
+            f"; a source for requirement {unbound.id!r} that declares {bound_unit} would also "
+            "clear it"
+            if unbound is not None
+            else ""
+        )
         self._issue(
             CompileIssueCode.FRAME_UNIT_UNBOUND,
-            f"operation {op_id!r} sets {unbound_side}, whose source declares no unit, against "
-            f"{bound_side} in {bound_unit}. {tool} pairs two sides in one unit or two with "
-            "none, so no operation computes this from these sources; a source for "
-            f"{unbound_side} that declares {bound_unit} would also clear it",
+            f"operation {op_id!r} sets {unbound_side} against {bound_side} in {bound_unit}. "
+            f"{tool} pairs two sides in one unit or two with none, so no operation computes "
+            f"this from these sources{clears}",
             operation_id=op_id,
             requirement_id=unbound.id if unbound is not None else None,
         )

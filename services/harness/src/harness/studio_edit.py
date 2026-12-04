@@ -89,7 +89,6 @@ from harness.graph.state import (
     ORCHESTRATOR_SEARCHES_KEY,
     ORCHESTRATOR_SPECS_KEY,
     ORCHESTRATOR_UNIT_DEFAULTS_KEY,
-    price_decision,
     store_search,
 )
 from harness.price_decisions import (
@@ -97,9 +96,8 @@ from harness.price_decisions import (
     decision_keys,
     merged_decisions,
     merged_links,
-    part_identity,
 )
-from harness.price_gate import serve_part
+from harness.price_gate import PartRead, part_unit, serve_part
 from harness.provenance import CARD_FRAME_KEY, CardLineage, ProvenanceStore
 from harness.scope_choices import mark_planner_axes
 from harness.studio_state import (
@@ -742,13 +740,13 @@ def _decision_unit_facets(
 ) -> dict[str, Any] | None:
     """`facets`, the facets a change reads `part` over, less the unit axis
     when the part holds a `user` or `default` decision in another unit than
-    that axis names (`harness.graph.state.price_decision` over `view`), so
+    that axis names (`harness.price_gate.part_unit` over `view`), so
     the decision picks the unit the gate reads it in. A unit axis in the
     unit decided, or on a part no such decision holds, is kept, so the
     data API elects no other."""
     if not facets or "unit" not in facets:
         return facets
-    decision = price_decision(view, part_identity(block, part), part) or {}
+    decision = part_unit(view, PartRead(part, block=block), None).decision or {}
     held = decision.get("unit") if decision.get("source") in ("user", "default") else None
     if not held:
         return facets

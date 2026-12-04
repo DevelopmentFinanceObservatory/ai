@@ -35,6 +35,7 @@ from data_mcp.tool_errors import ToolErrorCode
 from planner.plan import scope_unread
 from translator.discovery import (
     DefinitionNotResolvedError,
+    PartFault,
     PartNotResolvedError,
     resolve_definition,
     resolved_spec,
@@ -70,6 +71,14 @@ SERIES_REFUSALS = frozenset(
         ToolErrorCode.FRAME_INTEGRITY_FAILED.value,
     }
 )
+
+
+# Why no series serves a part, by how Search's answer for its identity fell short.
+PART_FAULTS = {
+    PartFault.NOT_DEFINITE: "Search did not answer it with one dataset.",
+    PartFault.ANOTHER_DATASET: "Search answered another dataset for it.",
+    PartFault.NO_DEFINITION: "Search answered it with no definition.",
+}
 
 
 @dataclass(frozen=True)
@@ -149,7 +158,7 @@ def series_identity(
     return spec_id_for(canonicalize(edited)), edited
 
 
-def _sibling_identity(block: Mapping[str, Any], spec_id: str) -> Mapping[str, Any] | None:
+def sibling_identity(block: Mapping[str, Any], spec_id: str) -> Mapping[str, Any] | None:
     """The identity of `spec_id` among `block`'s `resolved.alternative_measures`."""
     for alternative in (block.get("resolved") or {}).get("alternative_measures") or ():
         definition = alternative.get("definition") if isinstance(alternative, Mapping) else None
@@ -190,7 +199,7 @@ async def resolve_series(
     identity = definition.get("identity") if isinstance(definition, Mapping) else None
     stated: UnitChoice | Mapping[str, Any] = unit
     if sibling is not None:
-        identity = _sibling_identity(part_block, sibling)
+        identity = sibling_identity(part_block, sibling)
         stated = ((identity or {}).get("facets") or {}).get("unit") or {}
     groups = readable_wire_groups(part_block)
     if not isinstance(identity, Mapping) or not stated or groups is None:
@@ -212,8 +221,8 @@ async def resolve_series(
             return Refused("Search could not be reached just now.", retryable=True)
         return Refused(str(exc), retryable=False)
     except PartNotResolvedError as exc:
-        logger.info("series in unit answered as another dataset: %s: %s", spec_id, exc)
-        return Refused("Search answered another dataset for it.", retryable=False)
+        logger.info("series in unit not answered as itself: %s: %s", spec_id, exc)
+        return Refused(PART_FAULTS[exc.fault], retryable=False)
     link = {
         "part": part,
         "unit": unit.model_dump(mode="json", exclude_none=True),
