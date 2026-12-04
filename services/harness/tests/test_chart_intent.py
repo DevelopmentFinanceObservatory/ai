@@ -49,6 +49,7 @@ from harness.chart_intent import (
     Reads,
     decide,
     latest_window,
+    revise_patch,
     revised_request,
     same_select,
 )
@@ -2148,6 +2149,25 @@ _OTHER_SELECT = {"financingProvider": [_PROVIDERS[0], _PROVIDERS[5]]}
             id="new-frame-restating-select-and-window",
         ),
         pytest.param(
+            _STORED_LINE,
+            Edit(
+                type="table",
+                select=_STORED_LINE["select"],
+                window=_STORED_LINE["window"],
+                order=_PERIOD_2023,
+            ),
+            _PERIOD_2023,
+            {"by": "value", "direction": "descending", "period": "2023"},
+            id="new-type-restating-select-and-window",
+        ),
+        pytest.param(
+            _STORED_LINE,
+            Edit(type="table", select=_STORED_LINE["select"], order=_PERIOD_2023),
+            Order("descending"),
+            {"by": "value", "direction": "descending"},
+            id="new-type-with-another-window",
+        ),
+        pytest.param(
             {**_STORED_LINE, "type": "bar_chart", "window": {"start": "2024", "end": "2024"}},
             Edit(order=Order("descending", "2024")),
             Order("descending", "2024"),
@@ -2381,3 +2401,86 @@ async def test_a_show_restating_a_cuts_members_keeps_its_select_and_period() -> 
     assert revised.order == stored["order"] == _LARGEST_FIRST_2024
     assert other.order == Order("descending")
     assert other.select == {"stat_var": "dcid:aid", "financingProvider": list(members[:3])}
+
+
+# The patch a revise writes: `revise_patch` of a decided intent over the stored one
+
+
+_STORED_HEADLINE = {
+    "type": "stat_card",
+    "title": "Aid",
+    "select": {"financingProvider": ["country/FRA"]},
+    "window": {"start": "2020", "end": "2023"},
+    "change": {"derivation": "percent_change", "basis": ["2020", "2023"]},
+}
+_BY_LABEL = {**_STORED_LINE, "order": {"by": "label", "direction": "ascending"}}
+
+
+@pytest.mark.parametrize(
+    ("stored", "intent", "kwargs", "patch"),
+    [
+        pytest.param(
+            _BY_LABEL,
+            {**_BY_LABEL, "select": _OTHER_SELECT, "order": None},
+            {},
+            {"select": _OTHER_SELECT},
+            id="unstated-order-stays",
+        ),
+        pytest.param(
+            _BY_LABEL,
+            {**_BY_LABEL, "order": None},
+            {"order_named": True},
+            {"order": None},
+            id="named-order-clears-it",
+        ),
+        pytest.param(
+            _STORED_HEADLINE,
+            {**_STORED_HEADLINE, "title": "Aid from France", "change": None},
+            {"asked_change": _STORED_HEADLINE["change"], "change_dropped": "unread"},
+            {"title": "Aid from France"},
+            id="unread-change-over-the-stored-card-stays",
+        ),
+        pytest.param(
+            _STORED_HEADLINE,
+            {**_STORED_HEADLINE, "title": "Aid from France", "change": None},
+            {"asked_change": {"derivation": "percent_change"}, "change_dropped": "unread"},
+            {"title": "Aid from France"},
+            id="unread-derived-change-over-the-stored-card-stays",
+        ),
+        pytest.param(
+            _STORED_HEADLINE,
+            {**_STORED_HEADLINE, "window": {"start": "2021", "end": "2023"}, "change": None},
+            {"asked_change": {"derivation": "percent_change"}, "change_dropped": "unread"},
+            {"window": {"start": "2021", "end": "2023"}, "change": None},
+            id="unread-change-over-a-new-window-drops",
+        ),
+        pytest.param(
+            _STORED_HEADLINE,
+            {**_STORED_HEADLINE, "change": None},
+            {
+                "asked_change": {"derivation": "percent_change", "basis": ["2021", "2023"]},
+                "change_dropped": "unread",
+            },
+            {"change": None},
+            id="unread-fresh-basis-drops",
+        ),
+        pytest.param(
+            _STORED_HEADLINE,
+            {**_STORED_HEADLINE, "change": None},
+            {"asked_change": _STORED_HEADLINE["change"], "change_dropped": "not_held"},
+            {"change": None},
+            id="change-not-held-drops",
+        ),
+    ],
+)
+def test_a_revise_patch_keeps_what_the_revise_could_not_state_or_read(
+    stored: dict[str, Any], intent: dict[str, Any], kwargs: dict[str, Any], patch: dict[str, Any]
+) -> None:
+    """A revise patches each field its decided intent changes, null for one it drops,
+    except two it keeps as stored: an order an `Order` cannot state when the revise
+    names no order, and a change dropped only because the rows went unread over the
+    stored select, window and basis, which the platform checked when it was written."""
+    written = {key: value for key, value in intent.items() if value is not None}
+    options = {"order_named": False, "asked_change": None, "change_dropped": None, **kwargs}
+
+    assert revise_patch(written, stored, **options) == patch

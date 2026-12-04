@@ -72,9 +72,10 @@ stored list and the fixes a revise takes: `show` with fewer values, or `compare`
 to draw the largest.
 
 - On the same frame and type, `write_component` gets a merge patch holding only the
-  members that came out different (`select` and `_REVISED`), each whole, since the
-  platform puts each top-level member a patch names in place of the stored one. A
-  stored member the chart does not write, such as a `scale`, is left as it is.
+  members that came out different (`harness.chart_intent.revise_patch`), each whole,
+  since the platform puts each top-level member a patch names in place of the stored
+  one. A stored member the chart does not write, such as a `scale`, is left as it is,
+  and so is a headline's change when only an unread row kept it from being checked.
 - A new `frame_ref`, or a recipe whose type differs from the stored one, cannot be
   patched: `write_component` takes neither in a revise. The chart creates a new
   component from the call, keeping only the stored compare and title: a window or show
@@ -182,6 +183,7 @@ from harness.chart_intent import (
     DERIVED_SUFFIXES,
     NON_SERIES,
     PLACEMENT_FAULT,
+    ChangeDropped,
     ChartFacts,
     ChartIntent,
     ChartRefusal,
@@ -192,11 +194,11 @@ from harness.chart_intent import (
     Order,
     Placement,
     decide_with_reads,
+    revise_patch,
     revised_request,
     same_select,
     shown_select,
     stored_compare,
-    stored_order,
     window_of,
 )
 from harness.frame_rows import (
@@ -256,9 +258,6 @@ MEMBER: dict[str, ChartType] = {
 }
 RECIPE_OF = {member: recipe for recipe, member in MEMBER.items()}
 DEFAULT_RECIPE = "trend"
-# The members of a stored intent a revise works out again, beside `select`. Any other
-# member, such as a `scale` another writer set, is left as stored.
-_REVISED = ("title", "window", "order", "change")
 
 # Words for the period axis, which no column names.
 _TIME_WORDS = frozenset({"time_period", "time", "period", "periods", "year", "years", "date"})
@@ -1035,17 +1034,22 @@ async def _drawn_of(
         intent=_intent_of(request, view, decided, title=title),
         compare=request.compare,
         note=_note(request, decided, compare=named),
+        asked_change=request.change,
+        change_dropped=decided.change_dropped,
     )
 
 
 @dataclass(frozen=True, kw_only=True)
 class _Drawn:
-    """What a chart draws: the `write_component` `intent`, the `compare` it binds and
-    the `note` on how its values were chosen."""
+    """What a chart draws: the `write_component` `intent`, the `compare` it binds, the
+    `note` on how its values were chosen, and the change it asked for
+    (`asked_change`) with why `decide` dropped it (`change_dropped`)."""
 
     intent: dict[str, Any]
     compare: str | None
     note: str
+    asked_change: dict[str, Any] | None = None
+    change_dropped: ChangeDropped | None = None
 
 
 def _intent_of(
@@ -1610,10 +1614,13 @@ async def _revise(arguments: Mapping[str, Any], run: _Run) -> OpResult:
         # Nothing the chart draws is named, so its select and window stay as stored.
         patch = {"title": title} if title != stored.get("title") else {}
     else:
-        patch = _patch(drawn, stored)
-        if edit.order is None and "order" not in drawn.intent and stored_order(stored) is None:
-            # An order `/mcp` cannot state, such as one by label, stays as stored.
-            patch.pop("order", None)
+        patch = revise_patch(
+            drawn.intent,
+            stored,
+            order_named=edit.order is not None,
+            asked_change=drawn.asked_change,
+            change_dropped=drawn.change_dropped,
+        )
     if not patch:
         # The stored chart read as a write answers: its table under the projection a write
         # asks for, and its payload, view layout and bound values, so a view draws it and
@@ -1708,22 +1715,6 @@ async def _bound_edit(
         if shown is not None and same_select(stored.get("select") or {}, shown):
             order = None
     return dataclasses.replace(edit, compare=compare, show=show, order=order)
-
-
-def _patch(drawn: _Drawn, stored: Mapping[str, Any]) -> dict[str, Any]:
-    """The fields of `drawn`'s intent a revise patches: each of `_REVISED` that differs
-    from the `stored` intent, and the select when it draws other series
-    (`harness.chart_intent.same_select`). A field absent from the intent is patched
-    null, which the platform reads as clearing it."""
-    intent = drawn.intent
-    patch = {key: intent.get(key) for key in _REVISED if intent.get(key) != stored.get(key)}
-    if window_of(intent.get("window")) == window_of(stored.get("window")):
-        # A window is compared as the periods it bounds, a null end as no end.
-        patch.pop("window", None)
-    if not same_select(stored.get("select") or {}, intent["select"]):
-        # The platform puts the select a patch names in place of the stored one.
-        patch["select"] = intent["select"]
-    return patch
 
 
 def _stored_revision(read: OpResult) -> int | None:

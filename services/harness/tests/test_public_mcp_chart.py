@@ -65,7 +65,14 @@ from dfo_analysis_engine.engine.aggregate import run_aggregate
 from dfo_frame_grammar import Frame
 from fastmcp import Client
 from fastmcp.tools.base import ToolResult
-from harness import chart_intent, combined_mcp, frame_rows, orchestrator_tools, rolling_cards
+from harness import (
+    chart_intent,
+    combined_mcp,
+    frame_rows,
+    orchestrator_tools,
+    rolling_cards,
+    studio_edit,
+)
 from harness.chart_binding import (
     ChartLimits,
     FrameColumns,
@@ -1428,6 +1435,106 @@ async def test_a_members_revise_keeps_a_pinned_bars_window(held: Hold, late: boo
     assert _write_of(executor)["intent"] == {"select": {"financingProvider": sorted(show)}}
 
 
+class _NoCalls:
+    """A Studio recorder for an edit whose frame holds its kinds and names no rolling
+    frame, so the edit decides with no call of its own."""
+
+    async def __call__(self, *, tool: str, args: dict[str, Any]) -> dict[str, Any]:
+        raise AssertionError(f"the edit called {tool}({args})")
+
+
+def _pinned_late() -> dict[str, dict[str, float]]:
+    """Ten donors over 2015 to 2022, and an eleventh with no value after 2020."""
+    values = _growing(_MEMBERS[:10], _years(2015, 2022))
+    values[_MEMBERS[10]] = dict.fromkeys(_years(2015, 2020), 1.0)
+    return values
+
+
+_PARITY_ROWS = [
+    pytest.param(
+        _rising_then_reversed,
+        {"recipe": "trend", "compare": "financingProvider"},
+        {"show": _MEMBERS[:3]},
+        id="cut-trend-other-members",
+    ),
+    pytest.param(
+        _rising_then_reversed,
+        {"recipe": "trend", "compare": "financingProvider"},
+        {"window": {"start": "2015", "end": "2022"}},
+        id="cut-trend-window",
+    ),
+    pytest.param(
+        _pinned_late,
+        {"recipe": "ranked_bar", "compare": "financingProvider", "show": _MEMBERS[:5]},
+        {"show": [*_MEMBERS[5:9], _MEMBERS[10]]},
+        id="pinned-bar-member-without-the-pin",
+    ),
+    pytest.param(
+        _pinned_late,
+        {"recipe": "ranked_bar", "compare": "financingProvider", "show": _MEMBERS[:5]},
+        {"window": {"start": "2019", "end": "2019"}},
+        id="pinned-bar-window",
+    ),
+    pytest.param(
+        _pinned_late,
+        {"recipe": "headline", "compare": "financingProvider", "show": [_MEMBERS[2]]},
+        {"window": {"start": "2018", "end": "2021"}},
+        id="headline-window",
+    ),
+]
+
+
+@pytest.mark.parametrize(("values", "created", "sent"), _PARITY_ROWS)
+async def test_studio_and_mcp_revise_a_card_alike(
+    held: Hold,
+    values: Callable[[], dict[str, dict[str, float]]],
+    created: dict[str, Any],
+    sent: dict[str, Any],
+) -> None:
+    """A card `/mcp` drew is revised by `/mcp`'s `chart` and by Studio's Edit Card, each
+    naming the same members (`show` on `/mcp`, with the order a create of them takes;
+    the `select` holding them and that order in Studio) or the same window, over the
+    frame's rows. Both decide through
+    `harness.chart_intent`, so both write the same patch: a cut line's members and
+    order, a pinned bar's window kept beside a member holding no value at the pin, and
+    a headline's change worked out again over its new window."""
+    await held(DEU, values())
+    donors = sorted(values())
+    view = _view(donors, coverage=["2015", "2023" if "2023" in values()[donors[0]] else "2022"])
+    stored = await _created(view, created)
+    executor = _Answers(
+        describe_component=[_described("cmp_1", stored), _stored_chart("cmp_1", stored)],
+        describe_frame=[view],
+        write_component=[_written("cmp_1", "cmw_1")],
+    )
+    result = await run_chart({"component_id": "cmp_1", "write_token": "cmw_1", **sent}, executor)
+    assert result.ok, result.text
+    mcp_patch = _write_of(executor)["intent"]
+
+    patch: dict[str, Any] = {}
+    if "show" in sent:
+        # A `show` names the order a create of its members takes (`_bound_edit`).
+        patch["select"] = {**stored["select"], "financingProvider": list(sent["show"])}
+        patch["order"] = _LARGEST_FIRST if created["recipe"] == "ranked_bar" else None
+    if "window" in sent:
+        patch["window"] = sent["window"]
+    edit = studio_edit._drafted_edit(stored, patch=patch, recreate=None)
+    described = {"outcome": "ok", "view": json.loads(view.content[0].text)}
+    studio = await studio_edit._decided_edit(
+        _NoCalls(),  # ty: ignore[invalid-argument-type] -- an edit that makes no call
+        component_id="cmp_1",
+        stored=stored,
+        edit=edit,
+        drafted=patch,
+        recreate=False,
+        viewed=described,
+        write_deadline_s=60.0,
+    )
+
+    assert isinstance(studio, studio_edit._EditDecided), studio
+    assert studio.patch == mcp_patch
+
+
 _LOWERED = ChartLimits(
     line_chart_series=3, series_per_component=5, table_rows=40, points_per_series=7
 )
@@ -1753,6 +1860,39 @@ async def test_a_headline_revise_of_show_alone_keeps_its_compare(held: Hold) -> 
 
     assert result.ok, result.text
     assert _write_of(executor)["intent"] == {"select": {"financingProvider": _MEMBERS[1]}}
+
+
+async def test_a_headline_revise_over_unread_rows_keeps_its_stored_change() -> None:
+    """A headline revise that keeps its member and window, over a frame whose rows
+    cannot be read just now, cannot check the change again. The change stays as
+    stored, since the platform checked it when it was written: the patch leaves it out
+    in place of clearing it."""
+    stored = {
+        "type": "stat_card",
+        "frame_ref": DEU,
+        "select": {"financingProvider": _MEMBERS[0]},
+        "window": {"start": "2021", "end": "2022"},
+        "change": {"basis": ["2021", "2022"], "derivation": "percent_change"},
+        "title": "Aid",
+    }
+    executor = _Answers(
+        describe_component=[_described("cmp_1", stored)],
+        describe_frame=[_view(_MEMBERS[:5], coverage=["2015", "2022"])],
+        write_component=[_written("cmp_1", "cmw_1")],
+    )
+
+    result = await run_chart(
+        {
+            "component_id": "cmp_1",
+            "write_token": "cmw_1",
+            "title": "Aid from one donor",
+            "window": {"start": "2021", "end": "2022"},
+        },
+        executor,
+    )
+
+    assert result.ok, result.text
+    assert _write_of(executor)["intent"] == {"title": "Aid from one donor"}
 
 
 @pytest.mark.parametrize("offset", ["x", None, 1.5, True])

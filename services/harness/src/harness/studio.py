@@ -3092,6 +3092,7 @@ def create_studio_router(studio: StudioRunner, *, settings: Settings) -> APIRout
                             component_id=body.component_ref.component_id,
                             message=body.message,
                             places=places_offered(studio.place_options),
+                            write_deadline_s=settings.mcp_call_timeout_s,
                         ),
                     ),
                     owners=studio.owners,

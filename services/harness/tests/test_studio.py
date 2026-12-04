@@ -51,6 +51,12 @@ from analysis_mcp.server import mcp as analysis_mcp
 from common import telemetry
 from common.caller import CALLER_HEADER, CALLER_PRINCIPAL_HEADER, TURN_HEADER, conversation_caller
 from common.logging import JSON_FIELDS
+from common.materialisation import (
+    FrameRef,
+    InMemoryMaterialisationStore,
+    MaterialisationTrace,
+    set_store,
+)
 from common.telemetry import record_event
 from compiler.parent_surface import CallerTurn, ParentSurface
 from compiler.surface import (
@@ -71,9 +77,11 @@ from data_mcp.definition_store import (
 from data_mcp.definition_store import set_store as set_definition_store
 from data_mcp.server import mcp as data_mcp
 from data_mcp.settings import Settings as DataMcpSettings
+from dfo_frame_grammar import Frame
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from google.genai import types
+from harness import studio_edit
 from harness.conversation import (
     NO_CONVERSATION,
     current_caller_turn,
@@ -81,6 +89,7 @@ from harness.conversation import (
     current_turn_id,
 )
 from harness.early_mint import EarlyMints
+from harness.frame_rows import KindsUnread
 from harness.graph.state import (
     ORCHESTRATOR_PLAN_RECORDS_KEY,
     ORCHESTRATOR_PRIOR_LEDGER_KEY,
@@ -131,6 +140,7 @@ from harness.studio_translate import (
     STREAM_RETRY_AFTER_S,
     _RecordingExecutor,
     _stream_fatal,
+    failure_detail,
     keep_turn_records,
 )
 from harness.tool_contracts import HarnessCode, ResolverError, harness_refusal
@@ -186,6 +196,7 @@ from .failure_text import classed_sentence, is_user_sentence
 from .graph_turns import agent_read
 from .planner_host import served_planner
 from .resolved_revision import resolved_revision
+from .runner_frames import hold_root
 from .scope_scenarios import _hashed_scope, _switched_answer
 from .scripted_genai import ScriptedGenai, call_part, empty_reply, reply, text_part
 from .scripted_tools import (
@@ -268,6 +279,13 @@ _VIEW = {
     "frame_refs": [],
     "view": {"dimensions": [{"name": "stat_var", "values": ["dcid:Aid"], "plural": False}]},
 }
+
+
+def _view_with(name: str, value: str) -> dict[str, Any]:
+    """`_VIEW` with a dimension `name` holding the one `value`, which an edit selects."""
+    dimension = {"name": name, "values": [value], "plural": False}
+    view = {"dimensions": [*_VIEW["view"]["dimensions"], dimension]}
+    return {**_VIEW, "view": view}
 
 
 def _get_data_manifest(*, spec_id: str = SPEC_A) -> dict[str, Any]:
@@ -6169,11 +6187,12 @@ async def _edit_without_a_write_token(
     *,
     stored_intent: dict[str, Any] = STORED_INTENT,
     removed: bool = False,
+    view: dict[str, Any] = _VIEW,
 ) -> tuple[list[dict[str, Any]], ScriptedExecutor]:
     """An Edit Card patch on a card this conversation holds no write
     token for: its create returned none, as a fork, a gallery card or a
     card made before tokens would. `removed` takes the card off the canvas
-    before the edit."""
+    before the edit, and `describe_frame` answers `view`."""
     recreated = {
         **COMPONENT,
         "component_id": "cmp_01test0002",
@@ -6188,7 +6207,7 @@ async def _edit_without_a_write_token(
         [
             *_card_results(),
             _described(stored_intent=stored_intent),
-            _VIEW,
+            view,
             {"outcome": "ok", "frame_refs": [], "component": recreated},
         ],
         strict=True,
@@ -6218,7 +6237,8 @@ async def test_an_edit_patch_on_a_card_holding_no_write_token_recreates_it_in_it
     revised, so the patch is merged into the stored intent and written as
     a create, and the new card takes the old block's slot."""
     frames, executor = await _edit_without_a_write_token(
-        {"title": "Aid to Kenya, 2018-2024", "select": {"unit": "USD"}}
+        {"title": "Aid to Kenya, 2018-2024", "select": {"unit": "USD"}},
+        view=_view_with("unit", "USD"),
     )
 
     assert "component.revised" not in _events(frames)
@@ -6369,7 +6389,7 @@ class _TokenIssuingPlatform:
     ) -> SimpleNamespace:
         self.calls.append((tool, dict(arguments)))
         if tool == "describe_frame":
-            return self._result({})
+            return self._result(copy.deepcopy(_VIEW["view"]))
         if tool == "describe_component":
             component_id = arguments["component_id"]
             return self._result(
@@ -6516,7 +6536,11 @@ async def test_a_write_token_reaches_the_revise_and_nothing_the_client_sees(
             {
                 "text": "Rebuilt.",
                 "patch": None,
-                "recreate": {"type": "stat_card", "title": "Aid", "select": {}},
+                "recreate": {
+                    "type": "stat_card",
+                    "title": "Aid",
+                    "select": {"stat_var": "dcid:Aid"},
+                },
             },
             "component.created",
             id="recreate",
@@ -6897,7 +6921,7 @@ async def test_component_ref_edit_refusal_is_an_honest_message() -> None:
         [
             *_card_results(),
             _described(),
-            _VIEW,
+            _view_with("observationAbout", "country/KEN"),
             {
                 "outcome": "refusal",
                 "refusal": {
@@ -7127,7 +7151,11 @@ _REBUILT = {
             {
                 "text": "Rebuilt as a line chart.",
                 "patch": None,
-                "recreate": {"type": "line_chart", "title": "Aid over time", "select": {"s": "v"}},
+                "recreate": {
+                    "type": "line_chart",
+                    "title": "Aid over time",
+                    "select": {"stat_var": "dcid:Aid"},
+                },
             },
             _REBUILT,
             ("cmp_01test0002", 1),
@@ -7330,7 +7358,7 @@ async def test_a_revise_that_needs_another_frame_is_written_as_a_new_card_in_its
         [
             *_card_results(write_token=WRITE_TOKEN),
             _described(),
-            _VIEW,
+            _view_with("donor", "country/FRA"),
             {
                 "outcome": "refusal",
                 "refusal": {
@@ -7529,6 +7557,686 @@ async def test_an_edit_patch_writes_the_order_it_names(
     write = executor.calls[-1]
     assert write["tool"] == "write_component"
     assert write["args"]["intent"].get("order") == written_order
+
+
+# --- an edit decided over its frame's rows -------------------------------------------
+
+_DONORS = [f"country/C{n:02d}" for n in range(12)]
+_DONOR_KIND = "financingProvider_party_kind"
+
+
+@pytest.fixture
+async def held_rows() -> AsyncIterator[Callable[..., Any]]:
+    """Holds a frame of each donor's `dcid:Aid` by period under REF_A, as `get_data`
+    holds a fetched frame, in the store an edit reads its card's rows from; with each
+    donor's kind unless `kinds` is False."""
+    store = InMemoryMaterialisationStore()
+
+    async def hold(values: Mapping[str, Mapping[str, float]], *, kinds: bool = True) -> None:
+        frame = Frame.build(
+            role_keys=["financingProvider", *([_DONOR_KIND] if kinds else [])],
+            rows=[
+                {
+                    "stat_var": "dcid:Aid",
+                    "financingProvider": donor,
+                    **({_DONOR_KIND: "party"} if kinds else {}),
+                    "time_period": period,
+                    "value": value,
+                    "unit": "USDollar",
+                }
+                for donor, by_period in values.items()
+                for period, value in by_period.items()
+            ],
+        )
+        trace = MaterialisationTrace(
+            upstream_trace={"graph_revision": "rev_test", "facets": []}, **REF_A
+        )
+        await hold_root(store, FrameRef(**REF_A), frame=frame, trace=trace)
+
+    set_store(store)
+    try:
+        yield hold
+    finally:
+        set_store(None)
+
+
+def _donor_values(
+    donors: Sequence[str] = _DONORS, periods: Sequence[str] = ("2018", "2020", "2023")
+) -> dict[str, dict[str, float]]:
+    """Each donor's value at each period: its place in `donors` plus one, so the last
+    donors are the largest, and growing by a tenth each period."""
+    return {
+        donor: {period: (n + 1) * (1 + 0.1 * p) for p, period in enumerate(periods)}
+        for n, donor in enumerate(donors)
+    }
+
+
+def _donor_view(donors: Sequence[str] = _DONORS, *, kinds: bool = True) -> dict[str, Any]:
+    """`describe_frame`'s answer for the frame `_donor_values` holds."""
+    dimensions = [
+        {"name": "stat_var", "values": ["dcid:Aid"], "total_count": 1},
+        {"name": "financingProvider", "values": list(donors), "total_count": len(donors)},
+    ]
+    if kinds:
+        dimensions.append({"name": _DONOR_KIND, "values": ["party"], "total_count": 1})
+    view = {"dimensions": dimensions, "coverage": ["2018", "2023"], "series_count": len(donors)}
+    return {"outcome": "ok", "frame_refs": [], "view": view}
+
+
+_REVISED = {
+    **COMPONENT,
+    "revision": 2,
+    "fact_summary": {**COMPONENT["fact_summary"], "revision": 2},
+}
+
+
+async def _edited(
+    stored: dict[str, Any],
+    draft: dict[str, Any],
+    *,
+    view: dict[str, Any] | None = None,
+    writes: Sequence[dict[str, Any]] = (),
+    hold: Callable[..., Any] | None = None,
+    values: Mapping[str, Mapping[str, float]] | None = None,
+    card: Sequence[dict[str, Any]] | None = None,
+    kinds: bool = True,
+) -> tuple[list[dict[str, Any]], ScriptedExecutor]:
+    """A card drawn by one turn, then edited by `draft` from `stored`, its frame
+    described by `view` (none when `view` is None) and its rows `values` held once the
+    card is drawn. `writes` answer the edit's writes in order; any further call fails."""
+    executor = ScriptedExecutor(
+        [
+            *(card if card is not None else _card_results(write_token=WRITE_TOKEN)),
+            _described(stored_intent=stored),
+            *([] if view is None else [view]),
+            *writes,
+        ],
+        strict=True,
+    )
+    app = _app(*_card(), resolver=_search(), executor=executor, edit_model=ScriptedEditModel(draft))
+    async with _client(app) as client:
+        await _conversation_with_component(client)
+        if hold is not None and values is not None:
+            await hold(values, kinds=kinds)
+        frames = await _stream(client, "/api/studio/turn", _edit_body("edit it"))
+    return frames, executor
+
+
+def _edit_writes(executor: ScriptedExecutor) -> list[dict[str, Any]]:
+    """The `write_component` calls the edit made, after the card turn's three calls."""
+    return [call["args"] for call in executor.calls[3:] if call["tool"] == "write_component"]
+
+
+_STORED_LINE_OF_THREE = {
+    "type": "line_chart",
+    "title": "Aid by donor",
+    "select": {"stat_var": "dcid:Aid", "financingProvider": _DONORS[:3]},
+    "frame_ref": REF_A,
+}
+
+
+async def test_an_edit_patch_listing_more_members_than_the_chart_draws_is_refused(
+    held_rows: Any,
+) -> None:
+    """A line chart draws at most 8 series. A patch listing 10 donors is refused before
+    any write, with the sentence a chart showing more than it draws is refused with,
+    as a create naming them is."""
+    patch = {"select": {"stat_var": "dcid:Aid", "financingProvider": _DONORS[:10]}}
+
+    frames, executor = await _edited(
+        _STORED_LINE_OF_THREE,
+        {"text": "Done.", "patch": patch, "recreate": None},
+        view=_donor_view(),
+        hold=held_rows,
+        values=_donor_values(),
+    )
+
+    assert _edit_writes(executor) == []
+    failed = next(
+        frame
+        for frame in frames
+        if frame["event"] == "activity.step" and frame.get("status") == "failed"
+    )
+    assert failed["detail"] == classed_sentence("show_over_cap", "correct_and_retry")
+    assert _frame(frames, "message.complete")["text"] == f"The edit was refused. {failed['detail']}"
+
+
+async def test_an_edit_cut_to_the_largest_members_says_so_and_offers_no_years_or_places(
+    held_rows: Any,
+) -> None:
+    """A patch leaving the donors unbound on a line chart of 12 is cut to the 8
+    largest, as a create is. The reply states the cut after the model's own sentence,
+    and the revised card offers no other years or places."""
+    patch = {"select": {"stat_var": "dcid:Aid"}}
+
+    frames, executor = await _edited(
+        _STORED_LINE_OF_THREE,
+        {"text": "Done.", "patch": patch, "recreate": None},
+        view=_donor_view(),
+        writes=[{"outcome": "ok", "frame_refs": [], "component": _REVISED}],
+        hold=held_rows,
+        values=_donor_values(),
+    )
+
+    (write,) = _edit_writes(executor)
+    assert sorted(write["intent"]["select"]["financingProvider"]) == _DONORS[4:]
+    assert _frame(frames, "message.complete")["text"] == (
+        "Done. The chart shows the 8 largest of 12 with a value in 2023."
+    )
+    assert _frame(frames, "component.revised").get("card_changes") is None
+
+
+_STORED_HEADLINE = {
+    "type": "stat_card",
+    "title": "Aid from C00",
+    "select": {"stat_var": "dcid:Aid", "financingProvider": "country/C00"},
+    "frame_ref": REF_A,
+    "window": {"start": "2020", "end": "2023"},
+    "change": {"derivation": "percent_change", "basis": ["2020", "2023"]},
+}
+_WIDER = {"start": "2018", "end": "2023"}
+
+
+@pytest.mark.parametrize(
+    ("draft", "basis"),
+    [
+        pytest.param(
+            {
+                "recreate": {
+                    **{k: v for k, v in _STORED_HEADLINE.items() if k != "frame_ref"},
+                    "window": _WIDER,
+                }
+            },
+            ["2018", "2023"],
+            id="recreate-restating-the-stored-basis",
+        ),
+        pytest.param({"patch": {"window": _WIDER}}, ["2018", "2023"], id="patch-of-window"),
+        pytest.param(
+            {
+                "recreate": {
+                    **{k: v for k, v in _STORED_HEADLINE.items() if k != "frame_ref"},
+                    "window": _WIDER,
+                    "change": {"derivation": "percent_change", "basis": ["2018", "2020"]},
+                }
+            },
+            ["2018", "2020"],
+            id="fresh-basis-stands",
+        ),
+    ],
+)
+async def test_an_edit_moving_a_headlines_window_moves_the_change_it_kept(
+    held_rows: Any, draft: dict[str, Any], basis: list[str]
+) -> None:
+    """A headline compares 2020 with 2023 over a 2020 to 2023 window. An edit moving
+    the window to 2018 keeps the change, so the change it writes compares the new
+    window's ends, whether the model restated the stored basis or left the change
+    out. A basis the model names afresh stands."""
+    frames, executor = await _edited(
+        _STORED_HEADLINE,
+        {"text": "Done.", "patch": None, "recreate": None, **draft},
+        view=_donor_view(),
+        writes=[
+            {"outcome": "ok", "frame_refs": [], "component": _REVISED}
+            if "patch" in draft
+            else {
+                "outcome": "ok",
+                "frame_refs": [],
+                "component": {**COMPONENT, "component_id": "cmp_01test0002"},
+            }
+        ],
+        hold=held_rows,
+        values=_donor_values(),
+    )
+
+    (write,) = _edit_writes(executor)
+    assert write["intent"]["change"] == {"derivation": "percent_change", "basis": basis}
+    assert _frame(frames, "message.complete")["text"] == "Done."
+
+
+_TITLE_PATCH = {"text": "Renamed.", "patch": {"title": "Aid, renamed"}, "recreate": None}
+_TYPE_RECREATE = {
+    "text": "Rebuilt.",
+    "patch": None,
+    "recreate": {"type": "line_chart", "title": "Aid", "select": {"stat_var": "dcid:Aid"}},
+}
+
+
+@pytest.mark.parametrize(
+    ("stored", "view", "sentence"),
+    [
+        pytest.param(
+            {k: v for k, v in STORED_INTENT.items() if k != "frame_ref"},
+            None,
+            None,
+            id="no-frame-ref",
+        ),
+        pytest.param(
+            STORED_INTENT,
+            {
+                "outcome": "refusal",
+                "refusal": {
+                    "code": "frame_unknown",
+                    "origin": "harness",
+                    "retry_mode": "do_not_retry",
+                    "message": "no such frame",
+                },
+            },
+            classed_sentence("frame_unknown", "do_not_retry"),
+            id="describe-frame-refused",
+        ),
+        pytest.param(STORED_INTENT, {"outcome": "ok", "frame_refs": []}, None, id="empty-view"),
+    ],
+)
+@pytest.mark.parametrize("drafted", [_TITLE_PATCH, _TYPE_RECREATE], ids=["title", "rebuild"])
+async def test_an_edit_whose_frame_cannot_be_described_applies_a_title_alone(
+    stored: dict[str, Any],
+    view: dict[str, Any] | None,
+    sentence: str | None,
+    drafted: dict[str, Any],
+) -> None:
+    """An edit decides what its card draws from its frame's view. With no view (no
+    frame named, a refused description, or an empty one) an edit drawing anything is
+    refused and nothing is written, while a new title, which draws nothing, applies."""
+    title_only = drafted is _TITLE_PATCH
+    frames, executor = await _edited(
+        stored,
+        drafted,
+        view=view,
+        writes=[{"outcome": "ok", "frame_refs": [], "component": _REVISED}] if title_only else [],
+    )
+
+    writes = _edit_writes(executor)
+    closing = _frame(frames, "message.complete")["text"]
+    if title_only:
+        assert [write["intent"] for write in writes] == [{"title": "Aid, renamed"}]
+        assert closing == "Renamed."
+    else:
+        assert writes == []
+        expected = sentence if sentence is not None else failure_detail({})
+        assert closing == f"The edit was refused. {expected}"
+
+
+async def test_a_stat_card_patch_naming_only_an_order_is_not_possible() -> None:
+    """A stat card draws one value and takes no order, so a patch naming only an order
+    names nothing the card can change, and nothing is written."""
+    frames, executor = await _edited(
+        STORED_INTENT,
+        {
+            "text": "Sorted.",
+            "patch": {"order": {"by": "value", "direction": "ascending"}},
+            "recreate": None,
+        },
+        view=_VIEW,
+    )
+
+    assert _edit_writes(executor) == []
+    assert (
+        _frame(frames, "message.complete")["text"]
+        == "That edit isn't possible for this card's data."
+    )
+
+
+_STORED_UNBOUND = {
+    **_STORED_LINE_OF_THREE,
+    "select": {"stat_var": "dcid:Aid", "financingProvider": _DONORS[:3]},
+}
+
+
+@pytest.mark.parametrize("failure", ["unread", "timed-out", "no-time-left"])
+async def test_an_edit_needing_its_members_kinds_it_cannot_read_is_refused_to_repeat(
+    held_rows: Any, monkeypatch: pytest.MonkeyPatch, failure: str
+) -> None:
+    """An edit cut to the largest donors needs the donors' kinds when the frame's rows
+    carry none. A kinds read that fails for now, runs out of time, or has no time left
+    before the edit's writes refuses the edit as one to repeat, as a create is refused,
+    and nothing is written uncut."""
+    sent: list[Any] = []
+
+    async def kinds(ref: Any, read: Any, **_: Any) -> Any:
+        sent.append(ref)
+        if failure == "unread":
+            raise KindsUnread("get_data refused the kinds read for now")
+        await asyncio.sleep(1)
+        return {}
+
+    async def reads(ref: Any, view: Any) -> bool:
+        return True
+
+    monkeypatch.setattr(studio_edit, "member_kinds", kinds)
+    monkeypatch.setattr(studio_edit, "reads_kinds", reads)
+    monkeypatch.setattr(studio_edit, "_EDIT_READ_S", 0.05)
+    if failure == "no-time-left":
+        # The rows are read with time to spare; the kinds reads after them have none.
+        left = iter([600.0])
+        monkeypatch.setattr(studio_edit, "turn_time_left", lambda: next(left, 1.0))
+    patch = {"select": {"stat_var": "dcid:Aid"}}
+
+    frames, executor = await _edited(
+        _STORED_UNBOUND,
+        {"text": "Done.", "patch": patch, "recreate": None},
+        view=_donor_view(kinds=False),
+        hold=held_rows,
+        values=_donor_values(),
+        kinds=False,
+    )
+
+    assert _edit_writes(executor) == []
+    assert _frame(frames, "message.complete")["text"] == (
+        f"The edit was refused. {classed_sentence('transient_unavailable', 'retry_after_delay')}"
+    )
+    assert len(sent) == (0 if failure == "no-time-left" else 1)
+
+
+async def test_an_edit_under_the_cap_reads_no_kinds(
+    held_rows: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An edit listing donors under the cap is cut by nothing, so it never pays for a
+    kinds read."""
+
+    async def kinds(*_: Any, **__: Any) -> Any:
+        raise AssertionError("an edit under the cap read its members' kinds")
+
+    monkeypatch.setattr(studio_edit, "member_kinds", kinds)
+    patch = {"select": {"stat_var": "dcid:Aid", "financingProvider": _DONORS[:5]}}
+
+    _, executor = await _edited(
+        _STORED_UNBOUND,
+        {"text": "Done.", "patch": patch, "recreate": None},
+        view=_donor_view(kinds=False),
+        writes=[{"outcome": "ok", "frame_refs": [], "component": _REVISED}],
+        hold=held_rows,
+        values=_donor_values(),
+        kinds=False,
+    )
+
+    (write,) = _edit_writes(executor)
+    assert write["intent"] == {"select": patch["select"]}
+
+
+@pytest.mark.parametrize("stall", ["runs-out", "no-time-left"])
+async def test_an_edit_whose_row_read_stalls_is_written_as_asked_and_logged(
+    held_rows: Any, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, stall: str
+) -> None:
+    """A headline's change over a moved window is checked against the frame's rows. A
+    row read that runs past the edit's read bound, or has no time left before the
+    edit's writes, leaves them unread: the edit is never refused for it. The change
+    cannot be checked, so the card is written with none, the reply says why, and a
+    WARNING names the card and the pair its rows are stored under."""
+    sent: list[Any] = []
+
+    async def stalls(pair: Any, query: Any) -> Any:
+        sent.append(pair)
+        await asyncio.sleep(1)
+
+    monkeypatch.setattr(studio_edit, "placement_facts", stalls)
+    monkeypatch.setattr(studio_edit, "_EDIT_READ_S", 0.05)
+    if stall == "no-time-left":
+        monkeypatch.setattr(studio_edit, "turn_time_left", lambda: 1.0)
+
+    with caplog.at_level(logging.WARNING, logger="harness.studio_edit"):
+        frames, executor = await _edited(
+            _STORED_HEADLINE,
+            {"text": "Done.", "patch": {"window": _WIDER}, "recreate": None},
+            view=_donor_view(),
+            writes=[{"outcome": "ok", "frame_refs": [], "component": _REVISED}],
+            hold=held_rows,
+            values=_donor_values(),
+        )
+
+    (write,) = _edit_writes(executor)
+    assert write["intent"] == {"window": _WIDER, "change": None}
+    assert _frame(frames, "message.complete")["text"] == (
+        "Done. The card shows its value with no change: the data could not be read just "
+        "now to check it."
+    )
+    assert len(sent) == (0 if stall == "no-time-left" else 1)
+    (unread,) = [r.getMessage() for r in caplog.records if "were unread" in r.getMessage()]
+    assert "cmp_01test0001" in unread
+    assert SPEC_A in unread
+
+
+async def test_an_edit_keeping_a_headline_over_unread_rows_keeps_its_change() -> None:
+    """An edit restating a headline's member and renaming it, over rows that cannot be
+    read, cannot check the stored change again. The change stays as stored, so the
+    patch leaves it out, and the reply adds nothing about it."""
+    patch = {"title": "Aid, renamed", "select": _STORED_HEADLINE["select"]}
+
+    frames, executor = await _edited(
+        _STORED_HEADLINE,
+        {"text": "Renamed.", "patch": patch, "recreate": None},
+        view=_donor_view(),
+        writes=[{"outcome": "ok", "frame_refs": [], "component": _REVISED}],
+    )
+
+    (write,) = _edit_writes(executor)
+    assert write["intent"] == {"title": "Aid, renamed"}
+    assert _frame(frames, "message.complete")["text"] == "Renamed."
+
+
+_REPLAY = {"spec_id": "ops_" + "7" * 32, "content_version": "ocv_" + "7" * 32}
+_ROLLING = {"spec_id": "ops_" + "8" * 32, "content_version": "ocv_" + "8" * 32}
+
+
+async def test_an_edit_keeps_a_stored_order_by_label_under_a_members_patch(
+    held_rows: Any,
+) -> None:
+    """An order by label is one Studio's edits cannot state. A patch naming other
+    members leaves it unnamed, so the patch leaves it out and the card keeps it."""
+    stored = {
+        **_STORED_LINE_OF_THREE,
+        "type": "bar_chart",
+        "window": {"start": "2023", "end": "2023"},
+        "order": {"by": "label"},
+    }
+    patch = {"select": {"stat_var": "dcid:Aid", "financingProvider": _DONORS[3:6]}}
+
+    _, executor = await _edited(
+        stored,
+        {"text": "Done.", "patch": patch, "recreate": None},
+        view=_donor_view(),
+        writes=[{"outcome": "ok", "frame_refs": [], "component": _REVISED}],
+        hold=held_rows,
+        values=_donor_values(),
+    )
+
+    (write,) = _edit_writes(executor)
+    assert write["intent"] == patch
+
+
+async def test_an_edit_of_a_narration_note_is_written_as_drafted() -> None:
+    """A narration note draws no chart and names no frame, so its draft goes to the
+    platform as drafted, which states what a note takes."""
+    stored = {"type": "note_narration", "text": "Aid rose."}
+    patch = {"text": "Aid rose fast.", "select": {"stat_var": "dcid:Aid"}}
+    refused = {
+        "outcome": "refusal",
+        "refusal": {
+            "code": "schema_invalid",
+            "origin": "presentation",
+            "retry_mode": "do_not_retry",
+            "message": "note_narration takes no select",
+        },
+    }
+
+    frames, executor = await _edited(
+        stored, {"text": "Done.", "patch": patch, "recreate": None}, writes=[refused]
+    )
+
+    (write,) = _edit_writes(executor)
+    assert write["intent"] == patch
+    assert _frame(frames, "message.complete")["text"] == (
+        f"The edit was refused. {classed_sentence('schema_invalid', 'do_not_retry')}"
+    )
+
+
+def _lineage(
+    frame: Mapping[str, str],
+    members: Sequence[tuple[Mapping[str, str], Mapping[str, Any]]] = (),
+    *,
+    requested: Mapping[str, str] | None = None,
+) -> CardLineage:
+    return CardLineage(
+        component_id="cmp_01test0001",
+        frame=(frame["spec_id"], frame["content_version"]),
+        lineage=tuple(
+            ProvenanceInput(ref["spec_id"], ref["content_version"], dict(manifest))
+            for ref, manifest in members
+        ),
+        requested=None
+        if requested is None
+        else (requested["spec_id"], requested["content_version"]),
+    )
+
+
+_STORE = {"spec_id": SPEC_A, "content_version": "cv_" + "2" * 32}
+_DERIVED = {"spec_id": "ops_" + "6" * 32, "content_version": "ocv_" + "6" * 32}
+
+
+@pytest.mark.parametrize(
+    ("lineage", "stored", "other_members", "frame", "pair"),
+    [
+        pytest.param(None, REF_A, True, REF_A, REF_A, id="no-lineage"),
+        pytest.param(
+            _lineage(REF_A, [(REF_A, {"frame_ref": REF_A})]),
+            REF_A,
+            True,
+            REF_A,
+            REF_A,
+            id="plain-retrieval",
+        ),
+        pytest.param(
+            _lineage(
+                REF_A,
+                [
+                    (
+                        _STORE,
+                        {
+                            "frame_ref": _STORE,
+                            "definition": {"spec_id": SPEC_A},
+                            "content_version": REF_A["content_version"],
+                        },
+                    )
+                ],
+            ),
+            REF_A,
+            False,
+            REF_A,
+            _STORE,
+            id="retrieval-stored-under-its-own-pair",
+        ),
+        pytest.param(_lineage(_DERIVED), _DERIVED, True, _DERIVED, _DERIVED, id="derived"),
+        pytest.param(
+            _lineage(_REPLAY, requested=_ROLLING),
+            _REPLAY,
+            True,
+            _ROLLING,
+            _ROLLING,
+            id="rolling-other-members",
+        ),
+        pytest.param(
+            _lineage(_REPLAY, requested=_ROLLING),
+            _REPLAY,
+            False,
+            _REPLAY,
+            _REPLAY,
+            id="rolling-same-members",
+        ),
+        pytest.param(
+            _lineage(REF_A, requested=_ROLLING),
+            _REPLAY,
+            True,
+            _REPLAY,
+            _REPLAY,
+            id="requested-of-another-frame",
+        ),
+    ],
+)
+def test_an_edit_reads_the_frame_and_pair_its_card_was_drawn_from(
+    lineage: CardLineage | None,
+    stored: dict[str, str],
+    other_members: bool,
+    frame: dict[str, str],
+    pair: dict[str, str],
+) -> None:
+    """An edit decides over the card's stored frame, read at the pair `make_charts`
+    read it at: a retrieval's own store pair where its lineage member states one, else
+    the frame's own. A card on a rolling frame is stored on a replay of it, the frame
+    its lineage was drawn from, and names the rolling frame it asked for; an edit naming
+    other members reads the rolling frame, which holds every series. A lineage whose
+    frame is not the card's stored one names no rolling card."""
+    chosen = studio_edit._edit_frame_ref(stored, lineage, other_members=other_members)
+
+    assert chosen == frame
+    assert studio_edit._row_pair(chosen, lineage) == pair
+
+
+async def test_a_rolling_card_edited_to_other_members_reads_its_rolling_frame(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A card on a rolling frame was written on a replay of it holding the card's own
+    series. An edit naming other members decides them over the rolling frame, which
+    holds every series, and creates the card on it for the executor to replay. A
+    window naming a period the replay lacks is refused by the platform's window check:
+    the edit closes on that refusal's sentence and nothing is drawn."""
+    stored = {
+        "type": "bar_chart",
+        "title": "Growth by donor",
+        "select": {"stat_var": "dcid:Aid", "financingProvider": _DONORS[:3]},
+        "frame_ref": _REPLAY,
+        "window": {"start": "2019", "end": "2019"},
+    }
+    lineage = CardLineage(
+        component_id="cmp_01test0001",
+        frame=(_REPLAY["spec_id"], _REPLAY["content_version"]),
+        lineage=(ProvenanceInput(SPEC_A, "cv_" + "1" * 32, {}),),
+        requested=(_ROLLING["spec_id"], _ROLLING["content_version"]),
+    )
+    window_refused = {
+        "outcome": "refusal",
+        "refusal": {
+            "code": "binding_invalid",
+            "origin": "presentation",
+            "retry_mode": "correct_and_retry",
+            "message": "the window names a period the frame does not hold",
+        },
+    }
+    read: list[Any] = []
+
+    async def rows(ref: Any, query: Any) -> None:
+        read.append(ref)
+
+    monkeypatch.setattr(studio_edit, "placement_facts", rows)
+    patch = {"select": {"stat_var": "dcid:Aid", "financingProvider": _DONORS[3:5]}}
+
+    frames, executor = await _edited(
+        stored,
+        {"text": "Done.", "patch": patch, "recreate": None},
+        view=_donor_view(),
+        writes=[
+            _donor_view(),
+            {
+                "outcome": "refusal",
+                "refusal": {
+                    "code": "rolling_select_needs_new_frame",
+                    "origin": "harness",
+                    "retry_mode": "do_not_retry",
+                    "message": "The card cannot be changed in place.",
+                },
+            },
+            window_refused,
+        ],
+        card=_card_results(write_token=WRITE_TOKEN, **{CARD_LINEAGE_KEY: lineage}),
+    )
+
+    described = [c["args"] for c in executor.calls[3:] if c["tool"] == "describe_frame"]
+    assert described == [{"frame_ref": _REPLAY}, {"frame_ref": _ROLLING}]
+    assert read == [_ROLLING]
+    _, create = _edit_writes(executor)
+    assert create["intent"]["frame_ref"] == _ROLLING
+    assert "component.created" not in _events(frames)
+    assert _frame(frames, "message.complete")["text"] == (
+        f"The edit was refused. {classed_sentence('binding_invalid', 'correct_and_retry')}"
+    )
 
 
 # --- the canvas digest -----------------------------------------------------------
@@ -10995,7 +11703,11 @@ async def test_a_recreated_edit_card_reaches_the_turn_record() -> None:
             return {
                 "text": "Changed it to a bar chart.",
                 "patch": None,
-                "recreate": {"type": "bar_chart", "title": "Aid to Kenya", "select": {"s": "v"}},
+                "recreate": {
+                    "type": "bar_chart",
+                    "title": "Aid to Kenya",
+                    "select": {"stat_var": "dcid:Aid"},
+                },
             }
 
     rebuilt = {**COMPONENT, "component_id": "cmp_01test0002", "type": "bar_chart"}
@@ -11011,9 +11723,9 @@ async def test_a_recreated_edit_card_reaches_the_turn_record() -> None:
                 {
                     "outcome": "ok",
                     "frame_refs": [],
-                    "component_body": {"stored_intent": {"frame_ref": REF_A}},
+                    "component_body": {"stored_intent": STORED_INTENT},
                 },
-                {"outcome": "ok", "frame_refs": []},
+                _VIEW,
                 {"outcome": "ok", "frame_refs": [], "component": rebuilt},
             ]
         ),
@@ -11129,16 +11841,20 @@ async def test_an_edited_card_drawing_a_partial_year_says_so_and_records_its_run
         reply = {
             "text": "Done -- the card was rebuilt with your change.",
             "patch": None,
-            "recreate": {"type": "bar_chart", "title": "Aid to Kenya", "select": {"s": "v"}},
+            "recreate": {
+                "type": "bar_chart",
+                "title": "Aid to Kenya",
+                "select": {"stat_var": "dcid:Aid"},
+            },
         }
         results = [
             *_card_results(),
             {
                 "outcome": "ok",
                 "frame_refs": [],
-                "component_body": {"stored_intent": {"frame_ref": REF_A}},
+                "component_body": {"stored_intent": STORED_INTENT},
             },
-            {"outcome": "ok", "frame_refs": []},
+            _VIEW,
             {
                 "outcome": "ok",
                 "frame_refs": [],
@@ -11228,7 +11944,11 @@ async def test_a_recreated_edit_cards_resolved_window_reaches_the_turn_record() 
             return {
                 "text": "Changed it to a bar chart.",
                 "patch": None,
-                "recreate": {"type": "bar_chart", "title": "Aid to Kenya", "select": {"s": "v"}},
+                "recreate": {
+                    "type": "bar_chart",
+                    "title": "Aid to Kenya",
+                    "select": {"stat_var": "dcid:Aid"},
+                },
             }
 
     rebuilt = {
@@ -11252,9 +11972,9 @@ async def test_a_recreated_edit_cards_resolved_window_reaches_the_turn_record() 
                 {
                     "outcome": "ok",
                     "frame_refs": [],
-                    "component_body": {"stored_intent": {"frame_ref": REF_A}},
+                    "component_body": {"stored_intent": STORED_INTENT},
                 },
-                {"outcome": "ok", "frame_refs": []},
+                _VIEW,
                 {"outcome": "ok", "frame_refs": [], "component": rebuilt},
             ]
         ),
