@@ -68,8 +68,10 @@ The tool has no restore. The before-images are for inspection, and
 wrote. A faulty apply is fixed forward.
 
 Output: a start line naming the mode and the `rewrite_id`, one JSON line per
-conversation with a change or a problem, then one summary line. None holds a
-user's text.
+conversation with a change or a problem, then one summary line. A
+conversation's line lists up to 20 problems in `details`, each with its reason,
+its row, and, for `unreadable` and `model_drift`, the code and path or the hash
+and its prefixes. None holds a user's text.
 
 Exit status: 0 when nothing is left over. 1 when the database refused or when a
 conversation lands in the remainder for a reason other than `busy`. Among those
@@ -517,6 +519,11 @@ def live_graph_digest(workflow: JsonValue) -> str:
 # --- the analysis of one conversation ------------------------------------------------
 
 
+# Where a problem was read: table, row key, and column (`None` when the check
+# reads more than one of the row's columns).
+type _Where = tuple[str, tuple[Any, ...], str | None]
+
+
 @dataclass
 class Analysis:
     """What one conversation stores and what a rewrite would write.
@@ -543,13 +550,56 @@ class Analysis:
     updates: dict[tuple[str, tuple[Any, ...]], dict[str, str]] = field(default_factory=dict)
     run_plans: list[tuple[str, str]] | None = None
     run_keys: list[tuple[str, str]] | None = None
+    # One entry per refusal, in the order found: its reason, where it was read,
+    # and, for `unreadable` and `model_drift`, what failed.
+    details: list[dict[str, JsonValue]] = field(default_factory=list)
 
     @property
     def changes(self) -> bool:
         return bool(self.updates) or self.run_plans is not None or self.run_keys is not None
 
-    def refuse(self, reason: Reason) -> None:
+    def refuse(self, reason: Reason, at: _Where | None = None, **detail: JsonValue) -> None:
+        """Count `reason`, and record it with the row it was read from (`at`:
+        table, row key, and column, or `None` for a check over several rows)."""
         self.problems[reason] += 1
+        entry: dict[str, JsonValue] = {"reason": reason.value}
+        if at is not None:
+            table, key, column = at
+            entry["table"] = table
+            entry["key"] = [part if isinstance(part, int | str) else str(part) for part in key]
+            if column is not None:
+                entry["column"] = column
+        self.details.append({**entry, **detail})
+
+
+# A field name; any other part of a validation error's location is a stored key,
+# which can hold a user's words.
+_FIELD: Final = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+
+
+def _unreadable(exc: Exception) -> dict[str, JsonValue]:
+    """The code and path of a read error, holding no stored value: an
+    `UnreadablePlanError`'s own, or a validation error's first type and
+    location, with `[key]` for each part that is not a field name."""
+    if isinstance(exc, UnreadablePlanError):
+        return {"code": exc.code.value, "path": exc.path}
+    assert isinstance(exc, pydantic.ValidationError)
+    first = exc.errors()[0]
+    path = ""
+    for part in first["loc"]:
+        if isinstance(part, int):
+            path += f"[{part}]"
+        elif _FIELD.fullmatch(part):
+            path += f".{part}" if path else part
+        else:
+            path += "[key]"
+    return {"code": f"validation.{first['type']}", "path": path}
+
+
+def _drift(name: str, stored: str, live: str) -> dict[str, JsonValue]:
+    """Which hash the frozen and live models disagree on, with each value's
+    prefix."""
+    return {"hash": name, "stored": stored[:_PREFIX], "live": live[:_PREFIX]}
 
 
 # The order a conversation's first reason is chosen in.
@@ -633,7 +683,7 @@ def _map_plans(found: Analysis, rows: Sequence[Row], values: _Values, targets: T
     row is stored under one of the two. Returns every stored revision read."""
     seen: set[str] = set()
     fingerprints: set[str] = set()
-    for (table, _, _), value in values.items():
+    for (table, key, column), value in values.items():
         if _BY_NAME[table].transcript:
             continue
         for plan in _plans(value):
@@ -647,15 +697,17 @@ def _map_plans(found: Analysis, rows: Sequence[Row], values: _Values, targets: T
                 target = targets.plan(plan)
                 new = legacy_revision(target)
                 live = plan_revision(Plan.model_validate_json(json.dumps(target)))
-            except _READ_ERRORS:
-                found.refuse(Reason.UNREADABLE)
+            except _READ_ERRORS as exc:
+                found.refuse(Reason.UNREADABLE, (table, key, column), **_unreadable(exc))
                 continue
             seen.add(old)
             approved = plan.get("approved_revision")
             if approved is not None and approved != old:
-                found.refuse(Reason.VERIFY_FAILED)
+                found.refuse(Reason.VERIFY_FAILED, (table, key, column))
             if new != live:
-                found.refuse(Reason.MODEL_DRIFT)
+                found.refuse(
+                    Reason.MODEL_DRIFT, (table, key, column), **_drift("plan_revision", new, live)
+                )
             elif new != old:
                 _move(found, old, new)
     for row in rows:
@@ -669,15 +721,19 @@ def _map_plans(found: Analysis, rows: Sequence[Row], values: _Values, targets: T
                 continue
             workflow = plan.get("workflow") if plan is not None else None
             if plan is None or workflow is None or legacy_graph_digest(workflow) != revision:
-                found.refuse(Reason.RUN_PLANS_MISMATCH)
+                found.refuse(Reason.RUN_PLANS_MISMATCH, ("run_plans", row.key, "plan"))
                 continue
             moved = targets.plan(plan).get("workflow")
             new, live = legacy_graph_digest(moved), live_graph_digest(moved)
-        except _READ_ERRORS:
-            found.refuse(Reason.UNREADABLE)
+        except _READ_ERRORS as exc:
+            found.refuse(Reason.UNREADABLE, ("run_plans", row.key, "plan"), **_unreadable(exc))
             continue
         if new != live:
-            found.refuse(Reason.MODEL_DRIFT)
+            found.refuse(
+                Reason.MODEL_DRIFT,
+                ("run_plans", row.key, "plan"),
+                **_drift("graph_digest", new, live),
+            )
         elif new != revision:
             _move(found, revision, new)
     return seen
@@ -814,7 +870,7 @@ def _check_runs(
         record = values[("runs", row.key, "record")]
         submission = values[("runs", row.key, "submission")]
         if not isinstance(record, dict) or not isinstance(submission, dict | None):
-            found.refuse(Reason.VERIFY_FAILED)
+            found.refuse(Reason.VERIFY_FAILED, ("runs", row.key, None))
             continue
         held = record.get("authorisation")
         authorisation = held if isinstance(held, dict) else {}
@@ -828,11 +884,11 @@ def _check_runs(
             try:
                 key = legacy_key(record, principal=principal, conversation_id=ledger_id)
                 stored_run(record)
-            except _READ_ERRORS:
-                found.refuse(Reason.UNREADABLE)
+            except _READ_ERRORS as exc:
+                found.refuse(Reason.UNREADABLE, ("runs", row.key, "record"), **_unreadable(exc))
                 continue
             if key != record.get("idempotency_key") or key not in keys:
-                found.refuse(Reason.VERIFY_FAILED)
+                found.refuse(Reason.VERIFY_FAILED, ("runs", row.key, "record"))
             else:
                 runs.append(_Run(row.key, record, request, submitted=False))
             continue
@@ -844,8 +900,8 @@ def _check_runs(
                 source_policy=stored_run(record).authorisation.source_policy,
             )
             graph = legacy_graph_digest(submission.get("workflow")) if request else None
-        except _READ_ERRORS:
-            found.refuse(Reason.UNREADABLE)
+        except _READ_ERRORS as exc:
+            found.refuse(Reason.UNREADABLE, ("runs", row.key, None), **_unreadable(exc))
             continue
         keyed_by_its_workflow = not request or (
             graph == submission.get("revision") == authorisation.get("graph_digest")
@@ -856,9 +912,13 @@ def _check_runs(
             or key not in keys
             or not keyed_by_its_workflow
         ):
-            found.refuse(Reason.VERIFY_FAILED)
+            found.refuse(Reason.VERIFY_FAILED, ("runs", row.key, None))
         elif live != digest:
-            found.refuse(Reason.MODEL_DRIFT)
+            found.refuse(
+                Reason.MODEL_DRIFT,
+                ("runs", row.key, "submission"),
+                **_drift("submission_digest", digest, live),
+            )
         else:
             runs.append(_Run(row.key, record, request))
     return runs
@@ -871,7 +931,7 @@ def _check_specs(found: Analysis, rows: Sequence[Row]) -> None:
             continue
         block = row.texts["block"]
         if block is None or hashlib.sha256(block.encode()).hexdigest() != row.plain["digest"]:
-            found.refuse(Reason.VERIFY_FAILED)
+            found.refuse(Reason.VERIFY_FAILED, ("turn_specs", row.key, "block"))
 
 
 def _rewrite(
@@ -898,26 +958,26 @@ def _rewrite(
             try:
                 shaped = _shaped(table, column, values[where], text, targets)
             except _NotRoundTripError:
-                found.refuse(Reason.NOT_ROUND_TRIP)
+                found.refuse(Reason.NOT_ROUND_TRIP, where)
                 continue
-            except _READ_ERRORS:
-                found.refuse(Reason.UNREADABLE)
+            except _READ_ERRORS as exc:
+                found.refuse(Reason.UNREADABLE, where, **_unreadable(exc))
                 continue
             texts[where] = shaped
             if not lookup:
                 continue
             before = json.loads(shaped)
             if _counted(before, arriving):
-                found.refuse(Reason.COLLISION)
+                found.refuse(Reason.COLLISION, where)
                 continue
             try:
                 written, replaced = substitute(shaped, lookup)
             except EscapedTokenError:
-                found.refuse(Reason.TOKEN_MISMATCH)
+                found.refuse(Reason.TOKEN_MISMATCH, where)
                 found.token_refused[f"{row.table}.{column}"] += 1
                 continue
             if replaced != _counted(before, lookup) or _counted(json.loads(written), lookup):
-                found.refuse(Reason.TOKEN_MISMATCH)
+                found.refuse(Reason.TOKEN_MISMATCH, where)
                 continue
             found.references[f"{row.table}.{column}"] += replaced
             texts[where] = written
@@ -1021,12 +1081,12 @@ def _rekey_runs(
         old_key = str(run.record["idempotency_key"])
         try:
             key = legacy_key(record, principal=principal, conversation_id=ledger_id)
-        except UnreadablePlanError:
-            found.refuse(Reason.UNREADABLE)
+        except UnreadablePlanError as exc:
+            found.refuse(Reason.UNREADABLE, ("runs", run.key, "record"), **_unreadable(exc))
             continue
         if key != old_key:
             if moves.setdefault(old_key, key) != key:
-                found.refuse(Reason.COLLISION)
+                found.refuse(Reason.COLLISION, ("runs", run.key, "record"))
                 continue
             found.runs_rekeyed += 1
             record["idempotency_key"] = key
@@ -1056,16 +1116,20 @@ def _redigested(
             source_policy=stored_run(record).authorisation.source_policy,
         )
         graph = legacy_graph_digest(submission["workflow"]) if run.request else None
-    except _READ_ERRORS:
-        found.refuse(Reason.UNREADABLE)
+    except _READ_ERRORS as exc:
+        found.refuse(Reason.UNREADABLE, ("runs", run.key, None), **_unreadable(exc))
         return False
     if live != digest:
-        found.refuse(Reason.MODEL_DRIFT)
+        found.refuse(
+            Reason.MODEL_DRIFT,
+            ("runs", run.key, "submission"),
+            **_drift("submission_digest", digest, live),
+        )
         return False
     if run.request and not (
         graph == submission["revision"] == record["authorisation"]["graph_digest"]
     ):
-        found.refuse(Reason.VERIFY_FAILED)
+        found.refuse(Reason.VERIFY_FAILED, ("runs", run.key, "submission"))
         return False
     if digest != record["submission_digest"]:
         found.digests_recomputed += 1
@@ -1364,12 +1428,19 @@ def _bare_line(pk: int, outcome: str, reason: Reason | None) -> dict[str, JsonVa
     }
 
 
+# How many of a conversation's problems its line lists.
+_DETAILS_SHOWN: Final = 20
+
+
 def _conversation_line(pk: int, outcome: str, found: Analysis) -> dict[str, JsonValue]:
     line = {
         **_bare_line(pk, outcome, found.reason),
         "problems": dict(sorted(found.problems.items())),
         "token_refused": dict(sorted(found.token_refused.items())),
     }
+    if found.details:
+        line["details"] = found.details[:_DETAILS_SHOWN]
+        line["details_omitted"] = max(len(found.details) - _DETAILS_SHOWN, 0)
     if found.reason is None:
         line["revisions_moving"] = len(found.revisions)
         line["runs_rekeyed"] = found.runs_rekeyed

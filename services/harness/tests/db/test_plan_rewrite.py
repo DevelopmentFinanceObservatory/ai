@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Any, Final
 from unittest.mock import ANY
 
+import pydantic
 import pytest
 import rfc8785
 from dfo_analysis_engine.hashed_fields import revision_content
@@ -525,11 +526,23 @@ async def test_a_plan_the_live_model_hashes_otherwise_is_drift_and_left_whole(
         await store_plan_on(conn, seeded.pk, legacy_revision(accepting), json.dumps(accepting))
     before = await _snapshot(pg_engine)
 
+    target = _MOVED.plan(accepting)
+    drift = {
+        "reason": "model_drift",
+        "table": "run_plans",
+        "key": [seeded.pk, legacy_revision(accepting)],
+        "column": "plan",
+        "hash": "plan_revision",
+        "stored": legacy_revision(target)[:12],
+        "live": plan_revision(Plan.model_validate(target))[:12],
+    }
+
     for mode in (Mode.COUNT, Mode.APPLY):
         status, summary, lines = await _run(pg_engine, mode, targets=_MOVED)
         assert (status, summary["model_drift"], summary["rewritten"]) == (1, 1, 0)
         assert summary["remainder"] == {"model_drift": [seeded.pk]}
         assert lines[0]["reason"] == "model_drift"
+        assert (lines[0]["details"], lines[0]["details_omitted"]) == ([drift], 0)
     assert await _snapshot(pg_engine) == before
 
 
@@ -637,9 +650,9 @@ async def test_an_unreadable_target_skips_its_conversation_and_the_run_goes_on(
     before = await _snapshot(pg_engine)
 
     def unreadable(record: _Json) -> _Json:
-        raise UnreadablePlanError("", UnreadableCode.NOT_OBJECT, "not an object")
+        raise UnreadablePlanError("authorisation", UnreadableCode.NOT_OBJECT, "not an object")
 
-    status, summary, _ = await _run(
+    status, summary, lines = await _run(
         pg_engine,
         Mode.APPLY,
         targets=Targets(name="test-unreadable", plan=_MOVED.plan, record=unreadable),
@@ -647,6 +660,19 @@ async def test_an_unreadable_target_skips_its_conversation_and_the_run_goes_on(
 
     assert (status, summary["conversations"]) == (1, 2)
     assert summary["remainder"] == {"unreadable": [first.pk, second.pk]}
+    assert [line["details"] for line in lines] == [
+        [
+            {
+                "reason": "unreadable",
+                "table": "runs",
+                "key": [one.pk, one.run_id],
+                "column": "record",
+                "code": "not_object",
+                "path": "authorisation",
+            }
+        ]
+        for one in (first, second)
+    ]
     assert await _snapshot(pg_engine) == before
 
 
@@ -1065,6 +1091,31 @@ def test_a_text_still_naming_a_moved_revision_fails_the_check_after(
     )
 
     assert found.problems == problems
+
+
+def test_a_validation_error_names_its_type_and_field_path_and_hides_stored_keys() -> None:
+    class Held(pydantic.BaseModel):
+        steps: list[dict[str, int]]
+
+    with pytest.raises(pydantic.ValidationError) as raised:
+        Held.model_validate({"steps": [{"total aid to my village": "x"}]})
+
+    assert plan_rewrite._unreadable(raised.value) == {
+        "code": "validation.int_parsing",
+        "path": "steps[0][key]",
+    }
+
+
+def test_a_conversation_line_lists_twenty_problems_and_counts_the_rest() -> None:
+    found = plan_rewrite.Analysis()
+    for index in range(25):
+        found.refuse(plan_rewrite.Reason.VERIFY_FAILED, ("runs", (1, f"run_{index}"), None))
+    found.reason = plan_rewrite.Reason.VERIFY_FAILED
+
+    line = json.loads(json.dumps(plan_rewrite._conversation_line(1, "skipped", found)))
+
+    assert (line["problems"], line["details_omitted"]) == ({"verify_failed": 25}, 5)
+    assert [detail["key"] for detail in line["details"]] == [[1, f"run_{i}"] for i in range(20)]
 
 
 async def test_a_conversation_that_is_gone_is_reported(
