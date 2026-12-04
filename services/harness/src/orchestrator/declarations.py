@@ -17,6 +17,12 @@ tool's description and each parameter description come from `orchestrator.minima
 the name, types, enums, required fields and structure stay as built. A text the
 minimal surface lacks keeps the full one, logged once per process, unless
 `MINIMAL_FULL_PATHS` keeps it on purpose.
+
+Last, `tool_declaration` states the chart limits of the admitted release
+where the texts of any variant hold `harness.model_facing_limits`' tokens
+(`model_facing_limits.state`). `unstated_declaration` leaves the tokens in
+place, for a declaration built before presentation-mcp admits a release and
+stated per model request (`orchestrator.agent`).
 """
 
 from __future__ import annotations
@@ -29,6 +35,7 @@ from types import FunctionType
 from typing import TYPE_CHECKING, Annotated, Any, get_origin, get_type_hints
 
 from google.genai import types
+from harness import model_facing_limits
 from pydantic import create_model
 from pydantic.fields import FieldInfo
 from pydantic_core import PydanticUndefined
@@ -58,13 +65,31 @@ def tool_declaration(
     descriptions: ToolDescriptions = "full",
 ) -> types.FunctionDeclaration:
     """The declaration of `tool`, from its name, docstring and parameters,
-    with the texts `variant` and `descriptions` name (see the module docstring).
+    with the texts `variant` and `descriptions` name (see the module docstring)
+    and the admitted release's chart limits stated.
 
     A wrapper made with `functools.wraps` declares the function it wraps.
 
     Raises:
         TypeError: A parameter is positional-only, `*args` or `**kwargs`, which
             no model call can fill by name.
+        RuntimeError: No release is admitted (`model_facing_limits.limits`).
+    """
+    declaration = unstated_declaration(tool, variant=variant, descriptions=descriptions)
+    return model_facing_limits.state(declaration, model_facing_limits.limits())
+
+
+def unstated_declaration(
+    tool: FunctionType,
+    *,
+    variant: PromptVariant = "flash",
+    descriptions: ToolDescriptions = "full",
+) -> types.FunctionDeclaration:
+    """`tool_declaration` with `harness.model_facing_limits`' tokens left in
+    place, so it needs no admitted release.
+
+    Raises:
+        TypeError: As `tool_declaration`.
     """
     name = tool.__name__
     declaration = types.FunctionDeclaration(name=name, description=inspect.getdoc(tool) or None)
@@ -76,7 +101,7 @@ def tool_declaration(
     if variant != "flash":
         declaration = _hydrogen(declaration)
     if descriptions != "full":
-        return _minimal(declaration)
+        declaration = _minimal(declaration)
     return declaration
 
 
@@ -279,4 +304,10 @@ def _fields(tool: FunctionType) -> dict[str, Any]:
     return fields
 
 
-__all__ = ["CALL_PARAMETER", "described_declaration", "described_paths", "tool_declaration"]
+__all__ = [
+    "CALL_PARAMETER",
+    "described_declaration",
+    "described_paths",
+    "tool_declaration",
+    "unstated_declaration",
+]

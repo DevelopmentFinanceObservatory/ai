@@ -86,6 +86,63 @@ def period_members(body: Mapping[str, Any]) -> dict[str, Any]:
     return members
 
 
+# The four limits `ChartLimits` reads from the release document's `limits` table, by
+# the `limit_name` a refusal of each states.
+_LIMIT_NAMES = (
+    "MAX_LINE_CHART_SERIES",
+    "MAX_SERIES_PER_COMPONENT",
+    "MAX_TABLE_ROWS",
+    "MAX_POINTS_PER_SERIES",
+)
+
+
+@dataclass(frozen=True, kw_only=True)
+class ChartLimits:
+    """dfo-apis' four chart limits, which every chart the harness counts is
+    held within (`harness.chart_binding.over_limits`): the series a `line_chart`
+    draws (`MAX_LINE_CHART_SERIES`), the series one component draws
+    (`MAX_SERIES_PER_COMPONENT`), the rows a `table` draws, series times
+    periods (`MAX_TABLE_ROWS`), and the periods one series draws
+    (`MAX_POINTS_PER_SERIES`)."""
+
+    line_chart_series: int
+    series_per_component: int
+    table_rows: int
+    points_per_series: int
+
+    @classmethod
+    def from_mapping(cls, limits: Mapping[str, Any]) -> ChartLimits:
+        """The table a release document's `limits` states, keyed by limit name.
+
+        Names other than the four are ignored. Raises `ValueError` naming the
+        limit when one of the four is missing or is not a positive int (a bool
+        is not one)."""
+        caps: list[int] = []
+        for name in _LIMIT_NAMES:
+            cap = limits.get(name)
+            if not isinstance(cap, int) or isinstance(cap, bool) or cap <= 0:
+                msg = f"limit {name} must be a positive integer, got {cap!r}"
+                raise ValueError(msg)
+            caps.append(cap)
+        line_chart_series, series_per_component, table_rows, points_per_series = caps
+        return cls(
+            line_chart_series=line_chart_series,
+            series_per_component=series_per_component,
+            table_rows=table_rows,
+            points_per_series=points_per_series,
+        )
+
+
+@dataclass(frozen=True, kw_only=True)
+class AdmittedRelease:
+    """What this service keeps of the release it admitted at startup: its
+    `catalog_version`, which each write reply is checked against, and its chart
+    `limits`."""
+
+    catalog_version: str
+    limits: ChartLimits
+
+
 class Caller(StrEnum):
     """Who is calling, determined by transport, never by a client claim."""
 

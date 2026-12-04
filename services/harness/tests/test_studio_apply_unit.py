@@ -33,7 +33,6 @@ from harness import card_unit, studio_edit
 from harness.card_unit import UNIT_GONE_NOTE, ChangeMove, UnitCard
 from harness.conversation import current_conversation_id
 from harness.graph.state import frame_id_for, price_decision
-from harness.model_facing_limits import MAX_LINE_CHART_SERIES
 from harness.place_options import PLACE_OPTIONS_TTL_S, ApisPlaceOptions, PlacesNotServedError
 from harness.price_decisions import decided, part_identity
 from harness.provenance import CARD_LINEAGE_KEY, CardLineage, ProvenanceInput, ProvenanceStore
@@ -59,6 +58,7 @@ from harness.wire import (
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from .chart_limits import LIMITS
 from .resolved_revision import resolved_revision
 from .scripted_genai import call_part, text_part
 from .scripted_tools import CannedSearch, chart, fetch_call, make_charts_call, search_call
@@ -1418,14 +1418,14 @@ async def test_a_card_offers_its_places_and_a_change_swaps_one(pg_engine: AsyncE
             "role": "destination",
             "multiple": True,
             "chosen": [{"id": "country/KEN", "label": "Kenya"}],
-            "max": MAX_LINE_CHART_SERIES,
+            "max": LIMITS.line_chart_series,
             "label": _RECIPIENTS["noun"],
         },
         {
             "role": "origin",
             "multiple": True,
             "chosen": [{"id": "country/FRA", "label": "France"}],
-            "max": MAX_LINE_CHART_SERIES,
+            "max": LIMITS.line_chart_series,
         },
     ]
     (fetched,) = changer.fetched()
@@ -2434,7 +2434,7 @@ async def test_a_card_offers_no_places_with_the_door_off(pg_engine: AsyncEngine)
     [
         (["country/TZA"], ["destination"]),
         (["country/KEN"], []),
-        ([f"country/C{n}" for n in range(MAX_LINE_CHART_SERIES + 1)], []),
+        ([f"country/C{n}" for n in range(LIMITS.line_chart_series + 1)], []),
     ],
     ids=["unlisted", "the-place-it-shows", "more-than-the-chart-draws"],
 )

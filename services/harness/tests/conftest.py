@@ -47,6 +47,10 @@ dfo-apis' analysis runner, and every read of a frame it stored, from the replies
 recorded in `fixtures/runner_replies.json`, through analysis-mcp's own replay
 (`services/analysis-mcp/tests/runner_replay.py`, which says how to record more).
 
+The autouse `_admitted_release` holds `chart_limits.RELEASE` as the release
+presentation-mcp admitted, so every chart decision reads its limits;
+`chart_limits.admit` holds another table for one test.
+
 `pg_empty_engine` and `pg_engine` give a test its own Postgres schema on a
 database each xdist worker (or the one process) gets for the run, on the
 server `HARNESS_TEST_DATABASE_URL` names (an asyncpg SQLAlchemy URL, see
@@ -122,9 +126,12 @@ from planner.plan import (
 )
 from planner.settings import AgentSettings
 from planner.workflow import ResolvedEntity, SelectedSource
+from presentation_mcp import server as presentation_server
 from sqlalchemy import text
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
+
+from .chart_limits import LIMITS, admit
 
 SPEC_KENYA = "spec_" + "a" * 32
 
@@ -152,6 +159,35 @@ def runner(monkeypatch: pytest.MonkeyPatch) -> Iterator[Any]:
     network."""
     yield _runner_replay.replayed_runner(monkeypatch, replies_path=_RUNNER_REPLIES)
     runner_holder.set(None)
+
+
+# An address nothing listens on, which every dfo-apis origin a test does not set reads.
+# A developer's local dfo-apis proxy listens on the settings' default, `localhost:8083`.
+_UNREACHABLE_APIS = "http://127.0.0.1:9"
+
+
+@pytest.fixture(autouse=True)
+def _no_dfo_apis(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Point every dfo-apis origin a test does not set at `_UNREACHABLE_APIS`, so a
+    test reaches no dfo-apis on any machine. presentation-mcp reads its settings once,
+    at import (`presentation_mcp.server.settings`), so its origin is replaced there;
+    settings built later read `DFO_APIS_URL`. A test that needs a platform patches
+    `presentation_mcp.server.PlatformAssembler` or sets the origin itself."""
+    monkeypatch.setenv("DFO_APIS_URL", _UNREACHABLE_APIS)
+    monkeypatch.setattr(
+        presentation_server,
+        "settings",
+        presentation_server.settings.model_copy(update={"dfo_apis_url": _UNREACHABLE_APIS}),
+    )
+
+
+@pytest.fixture(autouse=True)
+def _admitted_release(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Hold `chart_limits.RELEASE` as the release presentation-mcp admitted, so
+    `harness.model_facing_limits.limits()` reads its table in a test that runs
+    no presentation-mcp lifespan. A lifespan a test runs replaces it while it
+    runs; the hold is undone after every test."""
+    admit(monkeypatch, LIMITS)
 
 
 @pytest.fixture(autouse=True)

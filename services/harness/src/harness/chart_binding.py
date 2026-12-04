@@ -42,35 +42,9 @@ from dfo_frame_grammar.grammar import (
     VALUE_COLUMN,
 )
 from dfo_frame_grammar.rolling import RollingError, latest_anchor, shift_period
+from presentation_mcp.platform_contract import ChartLimits
 
 from harness.tool_contracts import HarnessCode, harness_refusal
-
-
-@dataclass(frozen=True, kw_only=True)
-class ChartLimits:
-    """dfo-apis' four chart limits, which every chart the harness counts is
-    held within (`over_limits`): the series a `line_chart` draws
-    (`MAX_LINE_CHART_SERIES`), the series one component draws
-    (`MAX_SERIES_PER_COMPONENT`), the rows a `table` draws, series times
-    periods (`MAX_TABLE_ROWS`), and the periods one series draws
-    (`MAX_POINTS_PER_SERIES`)."""
-
-    line_chart_series: int
-    series_per_component: int
-    table_rows: int
-    points_per_series: int
-
-    @classmethod
-    def from_mapping(cls, limits: Mapping[str, int]) -> ChartLimits:
-        """The table `limits` states, keyed by limit name. A name missing
-        raises `KeyError`."""
-        return cls(
-            line_chart_series=int(limits["MAX_LINE_CHART_SERIES"]),
-            series_per_component=int(limits["MAX_SERIES_PER_COMPONENT"]),
-            table_rows=int(limits["MAX_TABLE_ROWS"]),
-            points_per_series=int(limits["MAX_POINTS_PER_SERIES"]),
-        )
-
 
 # Charts one make_charts call may draw.
 MAX_CHARTS_PER_CALL = 8
@@ -747,13 +721,12 @@ def empty_select_refusal(
     )
 
 
-def pick_is_unfollowed(*, rolling: bool, latest_periods: bool = False) -> bool:
+def pick_is_unfollowed(*, rolling: bool) -> bool:
     """Whether a list of the largest members of a dimension, picked from today's data,
-    would not follow the chart: its period moves with the data (`rolling`, a card on a
-    rolling frame, or `latest_periods`, a chart that states periods back from the latest).
-    Such a chart is not cut to a pick, and an over-cap one is refused instead; both the
-    Studio card path and `/mcp`'s `chart` ask this."""
-    return rolling or latest_periods
+    would not follow a card on a `rolling` frame, whose period moves with the data. Such
+    a chart is not cut to a pick, and an over-cap one is refused instead, as is a chart
+    whose window counts from the latest (`harness.chart_intent._moves`)."""
+    return rolling
 
 
 def cut_dimension_of(
@@ -1251,7 +1224,10 @@ def frame_latest_shared_period(
     the window's grain (`period_inside`), so a series with no value inside it
     leaves none shared. A series is the rows sharing every coordinate among
     `columns`, and cells are compared as apis spells them in a select
-    (`coordinate_text`)."""
+    (`coordinate_text`). dfo-apis refuses a frame holding a span beside another
+    period, or points of two grains (`assembler/frame_view._period_grain_and_span`),
+    so no frame placed here mixes grains, and on one grain text order is period
+    order."""
     valued = array_kernel("is_valid", frame.column(VALUE_COLUMN))
     rows = _positions(array_kernel("and", valued, frame.matching(select)))
     if not len(rows):
@@ -1275,7 +1251,6 @@ def frame_latest_shared_period(
         for label in (str(periods.cells[code]) for code in shared)
         if period_inside(label, within)
     ]
-    # The latest label as apis orders labels, which one grain orders as its periods.
     return max(inside, default=None)
 
 

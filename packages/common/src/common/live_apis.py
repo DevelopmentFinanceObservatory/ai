@@ -1,8 +1,10 @@
 """One async client for the apis routes live Studio shares use.
 
-Three consumers share it: the harness refresh endpoint and replayer,
-presentation-mcp's rebuild of a lost summed or cut frame, and the planner's read of
-the provider scope the user's words state (`read_stated_scopes`). Each call is one apis
+Four consumers share it: the harness refresh endpoint and replayer,
+presentation-mcp's rebuild of a lost summed or cut frame, the planner's read of
+the provider scope the user's words state (`read_stated_scopes`), and the harness's
+read of a dataset version's definition its own store misses
+(`read_version_definition`). Each call is one apis
 route and returns a small typed result or raises `LiveApisError`.
 
 Two credentials, sent in apis' principal header (`PRINCIPAL_HEADER`):
@@ -12,7 +14,7 @@ Two credentials, sent in apis' principal header (`PRINCIPAL_HEADER`):
 - `live_refresh_principal` (`LIVE_REFRESH_PRINCIPAL`) on `refresh_frame`,
   `render` and `stream_render_data`.
 
-`read_component`, `list_versions`, `read_rendering_name`,
+`read_component`, `read_version_definition`, `list_versions`, `read_rendering_name`,
 `analysis_execution_identity`, `read_stated_scopes` and `read_search_doors` need neither.
 A call whose principal is unset or blank raises `LiveApisNotConfigured` before any
 request is made. Neither value appears in an exception message, an attribute or a
@@ -69,6 +71,7 @@ PRINCIPAL_HEADER = "x-dfo-principal"
 
 _RECIPE_PATH = "/api/datasets/frames/{spec_id}/{content_version}/recipe"
 _REPLAY_PATH = "/api/datasets/recipes/replays/{replay_key}"
+_VERSION_PATH = "/api/datasets/{spec_id}/{content_version}"
 _VERSIONS_PATH = "/api/datasets/{spec_id}/versions"
 _RENDERING_NAME_PATH = "/api/datasets/{spec_id}/renderings/{frame_version}"
 _REFRESH_PATH = "/api/datasets/frames/refresh"
@@ -697,6 +700,29 @@ class LiveApisClient:
             raise LiveApisUnreadableAnswerError(detail=type(exc).__name__) from exc
 
     # No credential.
+
+    async def read_version_definition(
+        self, *, spec_id: str, content_version: str
+    ) -> dict[str, Any]:
+        """The definition a stored dataset version was minted under, as the version's
+        immutable manifest states it (`GET /api/datasets/{spec_id}/{content_version}`):
+        `{schema_version, spec_id, identity}`. The route reads the stored version alone, so
+        the call starts no work on apis.
+
+        Raises:
+            LiveApisError: apis refused the call, `snapshot_not_found` or `spec_not_found`
+                for a version it does not hold and `snapshot_revoked` or `artifact_expired`
+                for one taken down or aged out included, or answered a body outside the
+                contract (`response_invalid`).
+        """
+        path = _VERSION_PATH.format(
+            spec_id=_segment(spec_id), content_version=_segment(content_version)
+        )
+        response = await self._send("GET", path)
+        definition = _json_object(response, "version manifest").get("definition")
+        if not isinstance(definition, dict) or not isinstance(definition.get("identity"), dict):
+            raise _invalid(response, "version manifest")
+        return definition
 
     async def list_versions(self, *, spec_id: str) -> tuple[DatasetVersion, ...]:
         """Every stored version of the dataset, newest first, each with its own

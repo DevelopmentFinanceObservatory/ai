@@ -21,7 +21,11 @@ a model or an upstream would answer:
 - search answers from the case's canned envelopes, run through the digest the
   served resolver builds (`harness.tool_contracts.resolver_digest`);
 - the tool surface and executor are `harness.scripted`'s, wrapped to log
-  every call and to refuse a retrieval the case names.
+  every call and to refuse a retrieval the case names;
+- the release presentation-mcp admits at startup is the one it recorded from
+  dfo-apis (`services/presentation-mcp/tests/fixtures/release.json`), held for
+  the life of the client, so the orchestrator states its chart limits as
+  served.
 
 Every model call is recorded as a plain dict (`log`), next to the calls the
 plan's steps make, so `checks.py`'s request checks read what each model was
@@ -86,6 +90,8 @@ from planner.settings import AgentSettings
 from planner.specs import planner_specs
 from planner.stated_scope import StatedScopeReader, TextReading
 from planner.tool_spec import ToolSpec
+from presentation_mcp import assembler_holder
+from presentation_mcp.platform_contract import AdmittedRelease, ChartLimits
 from sqlalchemy.ext.asyncio import AsyncEngine
 from translator.tool import build_translate
 
@@ -470,6 +476,21 @@ _STATED_SCOPE_READINGS = (
 )
 
 
+# The release document presentation-mcp recorded from dfo-apis.
+_RECORDED_RELEASE = (
+    Path(__file__).resolve().parents[2] / "services/presentation-mcp/tests/fixtures/release.json"
+)
+
+
+def _recorded_release() -> AdmittedRelease:
+    """The `catalog_version` and chart limits `release.json` states."""
+    document = json.loads(_RECORDED_RELEASE.read_text())
+    return AdmittedRelease(
+        catalog_version=document["catalog_version"],
+        limits=ChartLimits.from_mapping(document["limits"]),
+    )
+
+
 class CannedStatedScope:
     """Search's reader of stated scope answering each text as dfo-apis' route did
     (`stated_scope_readings.json`), recording each call's texts in `calls`. A text
@@ -656,22 +677,31 @@ async def orchestrator_client(
     scenario: Mapping[str, Any], *, engine: AsyncEngine
 ) -> AsyncIterator[tuple[httpx2.AsyncClient, Log]]:
     """An in-process client on the studio for `scenario`, and its log. The
-    studio stores its conversations on `engine`."""
+    studio stores its conversations on `engine`, and the recorded release is
+    held as the admitted one while the client is open."""
     log = Log()
-    app = build_studio(scenario, log=log, engine=engine)
-    token = app.state.settings.studio_api_token or _TOKEN
-    transport = httpx2.ASGITransport(app=app)
-    async with httpx2.AsyncClient(
-        transport=transport,
-        base_url="http://studio-eval.local",
-        timeout=30.0,
-        headers={"Authorization": f"Bearer {token}"},
-    ) as client:
-        try:
-            yield client, log
-        finally:
-            if app.state.stated_scope is not None:
-                await app.state.stated_scope.aclose()
+    # The scripted studio writes through `scripted_publish_result`, so it holds
+    # the release with no assembler, as presentation-mcp's lifespan would hold
+    # it with one, and puts back what was held before.
+    before = assembler_holder.held()
+    assembler_holder.restore((None, _recorded_release()))
+    try:
+        app = build_studio(scenario, log=log, engine=engine)
+        token = app.state.settings.studio_api_token or _TOKEN
+        transport = httpx2.ASGITransport(app=app)
+        async with httpx2.AsyncClient(
+            transport=transport,
+            base_url="http://studio-eval.local",
+            timeout=30.0,
+            headers={"Authorization": f"Bearer {token}"},
+        ) as client:
+            try:
+                yield client, log
+            finally:
+                if app.state.stated_scope is not None:
+                    await app.state.stated_scope.aclose()
+    finally:
+        assembler_holder.restore(before)
 
 
 __all__ = ["CannedStatedScope", "Log", "build_studio", "orchestrator_client", "search_envelope"]

@@ -1,7 +1,7 @@
 {
   "recorded_with": {
-    "dfo_apis": "67040b20ecd54c7d110c4a3268115b84c2e05447",
-    "dfo_spec_kit": "47958e74772e07f202b1f82fd87ad352d5fbe6c3"
+    "dfo_apis": "54f8e6c20d91a80f1325b77a950f1cae491a022d",
+    "dfo_spec_kit": "8cb1969dcce21161611fc53654a42dc96e0f9bd1"
   },
   "/api/datasets/analysis {\"latest\":false,\"rolling\":\"tree\",\"tree\":{\"arguments\":{\"left_entity\":{},\"right_entity\":{}},\"inputs\":{\"data\":{\"content_version\":\"ocv_176afd2faad2161b261c4f446e024ecc\",\"spec_id\":\"ops_2719a7dd1ebc0c15567f9fb24ff4c75c\"},\"other\":{\"content_version\":\"ocv_ba4115e9215ab63ab0de4904d4f09366\",\"spec_id\":\"ops_a5234dfadca6deb24f4d31c07140e0e6\"}},\"verb\":\"compare\"}}": {
     "status": 200,

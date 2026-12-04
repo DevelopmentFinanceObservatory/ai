@@ -19,8 +19,9 @@ from harness.frame_rows import (
     PlacementFacts,
     PlacementQuery,
 )
-from harness.model_facing_limits import LIMITS
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+
+from .chart_limits import LIMITS
 
 _PROVIDER, _KIND = "financingProvider", "financingProvider_party_kind"
 _REF = {"spec_id": "spec_" + "a" * 32, "content_version": "cv_" + "a" * 32}
