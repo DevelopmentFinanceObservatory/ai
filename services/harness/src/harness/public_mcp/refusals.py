@@ -860,7 +860,8 @@ class ChildRefusal:
             it: `pointer`, its `fix.pointer`; `detail`, its `_meta` `detail`, or else its
             `fix.detail` when that one is empty or absent. It is never shown:
             `harness.public_mcp.ops.public_refusal` logs it beside a seam gap, each value
-            cut there to a cap.
+            quoted and cut to `harness.public_mcp.ops._LOGGED_CHARS` (4,000 characters)
+            by `harness.public_mcp.ops._clipped`.
     """
 
     tool: str
@@ -952,8 +953,9 @@ def public_envelope(
     row = row_of(child.tool, child.code, name=name)
     mode = row.retry_mode if row is not None and row.retry_mode is not None else child.retry_mode
     envelope: dict[str, Any] = {"code": child.code, "retry_mode": mode.value}
-    # A wait means nothing beside a mode the row states other than waiting.
-    if child.retry_after_s is not None and mode in (child.retry_mode, RetryMode.RETRY_AFTER_DELAY):
+    # A row that states a mode of its own other than waiting drops the child's wait.
+    waits = row is None or row.retry_mode in (None, RetryMode.RETRY_AFTER_DELAY)
+    if child.retry_after_s is not None and waits:
         envelope["retry_after_s"] = child.retry_after_s
     envelope["message"] = public_message(child.tool, child.code, name=name)
     if row is not None and row.listed is not None:

@@ -135,8 +135,9 @@ latest period is not yet worked out refuses `rolling_replay_pending`, which
 Before any child call, the chart refuses with its own code what presentation-mcp would
 refuse in its own words (`_check_ids`): a `frame_ref` `catalogue.frame_pair` does not
 admit, and a `component_id` or `write_token` outside presentation-mcp's patterns. A
-`show` list that names a value missing from the frame's full list of that dimension, or,
-against a list cut short, a value no select can name, refuses `show_not_in_frame`, and
+`show` that names a value no select can name (empty, or over 200 characters), or a list
+that names a value missing from the frame's full list of that dimension, refuses
+`show_not_in_frame`, and
 one longer than the recipe draws refuses `show_over_cap`, each before the write.
 
 A refusal of a child call is the chart's own (`harness.public_mcp.ops.public_refusal`):
@@ -1133,26 +1134,24 @@ def _note(request: ChartRequest, decided: ChartIntent, *, compare: str | None) -
 
 async def _shown(view: FrameView, compare: str, *, show: Any, run: _Run) -> list[str] | None:
     """The values of `compare` the call's `show` names: a list, checked against the
-    frame's values, or a ranked frame's values of it; `None` for no `show`.
+    frame's values, or a ranked frame's values of it; `None` for no `show`. Each must be
+    one a select can name (`_named_by_select`).
 
     Raises:
-        ChartRefusalError: `show` names a value the frame does not hold, or, when the
-            frame's listing is cut short, one no select can name; a frame with no
-            `compare` column; or neither a list nor a frame.
+        ChartRefusalError: `show` names a value no select can name, or one the frame's
+            full listing does not hold; a frame with no `compare` column; or neither a
+            list nor a frame.
     """
     dim = view.dimensions[compare]
     if isinstance(show, list):
-        values = [str(v) for v in show]
+        values = _named_by_select([str(v) for v in show], compare)
         missing = [value for value in values if value not in dim.values]
-        # A frame value the select cannot name is one no chart draws, so a listing cut
-        # short cannot hold a value of that length.
-        unnamable = [v for v in missing if not 0 < len(v) <= _SELECT_VALUE_CHARS]
-        refused = unnamable if dim.truncated else missing
-        if refused:
+        if missing and not dim.truncated:
+            named = ", ".join(truncate_value(value) for value in missing[:3])
             raise ChartRefusalError(
                 "show_not_in_frame",
-                f"The frame holds no {compare} {', '.join(refused[:3])}. show names values "
-                f"of {compare} the frame holds; fix lists the first of them.",
+                f"The frame holds no {compare} {named}. show names values of {compare} the "
+                "frame holds; fix lists the first of them.",
                 {"argument": "show", "values": dim.values[:_LISTED_VALUES]},
             )
         return values
@@ -1166,7 +1165,7 @@ async def _shown(view: FrameView, compare: str, *, show: Any, run: _Run) -> list
                 f"The show frame has no {compare} column.",
                 {"columns": list(ranked.dimensions)},
             )
-        return list(ranked.dimensions[compare].values)
+        return _named_by_select(list(ranked.dimensions[compare].values), compare)
     if show is not None:
         raise ChartRefusalError(
             "show_invalid",
@@ -1174,6 +1173,25 @@ async def _shown(view: FrameView, compare: str, *, show: Any, run: _Run) -> list
             {"argument": "show"},
         )
     return None
+
+
+def _named_by_select(values: list[str], compare: str) -> list[str]:
+    """`values`, each of 1 to `_SELECT_VALUE_CHARS` characters, as a select names a value.
+
+    Raises:
+        ChartRefusalError: `show_not_in_frame` for a value outside that length, which no
+            chart can draw whether or not the frame holds it.
+    """
+    unnamable = [value for value in values if not 0 < len(value) <= _SELECT_VALUE_CHARS]
+    if unnamable:
+        raise ChartRefusalError(
+            "show_not_in_frame",
+            f"A chart names a value of {compare} in 1 to {_SELECT_VALUE_CHARS} characters, "
+            f"and show names {len(unnamable)} outside that length, the first "
+            f"{len(unnamable[0])} characters long. Leave those values out of show.",
+            {"argument": "show"},
+        )
+    return values
 
 
 def _shown_over_cap(

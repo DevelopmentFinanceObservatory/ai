@@ -889,8 +889,6 @@ async def test_a_table_over_any_coverage_cuts_to_the_most_it_draws(
         pytest.param(_MEMBERS[:9], False, "show_over_cap", id="over-the-cap"),
         pytest.param(["country/ZZZ"], False, "show_not_in_frame", id="outside-the-frame"),
         pytest.param(["country/ZZZ"], True, None, id="outside-a-truncated-listing"),
-        pytest.param(["c" * 201], True, "show_not_in_frame", id="too-long-to-select"),
-        pytest.param([""], True, "show_not_in_frame", id="empty"),
     ],
 )
 async def test_a_chart_refuses_a_show_it_cannot_draw_before_writing(
@@ -898,8 +896,7 @@ async def test_a_chart_refuses_a_show_it_cannot_draw_before_writing(
 ) -> None:
     """A trend draws at most its cap of values, each a value of the compare dimension
     the frame holds; a dimension listed only in part cannot be checked, so the write
-    judges it, unless the value is one no select can name (1 to 200 characters), which
-    the platform would refuse as a fault of the chart's own."""
+    judges it."""
     executor = _Answers(
         describe_frame=[_view(_MEMBERS[:20], coverage=["2015", "2020"], truncated=truncated)],
         write_component=[_WROTE],
@@ -913,6 +910,46 @@ async def test_a_chart_refuses_a_show_it_cannot_draw_before_writing(
         assert (result.refusal or {})["fix"] == {"argument": "show", "cap": 8}
     if code == "show_not_in_frame":
         assert (result.refusal or {})["fix"] == {"argument": "show", "values": _MEMBERS[:10]}
+
+
+_LONG = "c" * 201
+
+
+@pytest.mark.parametrize(
+    ("listed", "truncated", "show", "refused"),
+    [
+        pytest.param(_MEMBERS[:20], True, ["c" * 200], False, id="200-characters-unlisted"),
+        pytest.param(_MEMBERS[:20], True, [_LONG], True, id="201-characters-unlisted"),
+        pytest.param(_MEMBERS[:20], True, [""], True, id="empty"),
+        pytest.param([*_MEMBERS[:19], _LONG], False, [_LONG], True, id="201-characters-held"),
+        pytest.param([_LONG], False, GBR, True, id="201-characters-in-a-ranked-frame"),
+    ],
+)
+async def test_a_show_value_no_select_can_name_is_refused_before_writing(
+    listed: list[str], truncated: bool, show: Any, refused: bool
+) -> None:
+    """A select names a value of 1 to 200 characters, so a `show` value outside that
+    length is the caller's to correct, listed, held by the frame or read off a ranked
+    frame, and the platform never sees it to refuse as a fault of the chart's own."""
+    views = [_view(_MEMBERS[:20], coverage=["2015", "2020"], truncated=truncated)]
+    if isinstance(show, dict):
+        views.append(_view(listed, coverage=["2015", "2020"]))
+    else:
+        views = [_view(listed, coverage=["2015", "2020"], truncated=truncated)]
+    executor = _Answers(describe_frame=views, write_component=[_WROTE])
+
+    result = await run_chart(
+        {"frame_ref": DEU, "recipe": "table", "compare": "financingProvider", "show": show},
+        executor,
+    )
+
+    assert ("write_component" in executor.tools()) is not refused
+    if refused:
+        assert result.code == "show_not_in_frame"
+        assert (result.refusal or {})["fix"] == {"argument": "show"}
+        assert _LONG not in (result.refusal or {})["message"]
+    else:
+        assert result.ok, result.refusal
 
 
 async def test_a_frame_presentation_mcp_does_not_hold_keeps_its_own_words_on_a_fixed_year_chart() -> (
@@ -943,8 +980,18 @@ async def test_a_frame_presentation_mcp_does_not_hold_keeps_its_own_words_on_a_f
     )
 
 
-# The gaps dfo-apis listed for the joined frame's card, 131 past a cap of 100.
+# The 128 summed-variable gaps dfo-apis listed for the joined frame's card, of the 131
+# that passed its cap of 100.
 _GAPS = [f"steps.{step}.summed.variables.{n}.label" for step in ("s1", "s3") for n in range(64)]
+
+
+@pytest.mark.parametrize("limit", [5, 25, 30, 4_000])
+def test_a_logged_value_is_cut_to_its_limit(limit: int) -> None:
+    """A cut value fits its limit, a limit too short for the count of cut characters
+    included."""
+    text = "x" * 5_000
+
+    assert len(ops._clipped(text, limit=limit)) == limit
 
 
 @pytest.mark.parametrize(

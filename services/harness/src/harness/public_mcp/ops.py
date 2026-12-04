@@ -483,9 +483,12 @@ def _gap_details(child: ChildRefusal) -> str:
 
 def _clipped(text: str, *, limit: int = _LOGGED_CHARS) -> str:
     """`text` within `limit` characters: whole when it fits, else its head and its tail
-    around a marker counting the characters cut."""
+    around a marker counting the characters cut, or its head alone when `limit` leaves no
+    room beside the marker."""
     if len(text) <= limit:
         return text
+    if limit <= len(f"...[{len(text)} chars cut]..."):
+        return text[:limit]
     cut = len(text) - limit
     while True:
         marker = f"...[{cut} chars cut]..."
