@@ -1,10 +1,10 @@
 """The pins a planner entry admits, read off the conversation's search readings.
 
-`pin_sources` gives each spec_id the planner's brief shows a `planner.plan.PinSource`:
-the block and warnings Search stored for it this turn, or the block an earlier turn
-stored, and whether a reading settled on it. The served planner's brief
-(`planner.minimal.agent`) and the draft vocabulary's readings (`planner.draft`) read
-pins this way, so a pin admits as it was shown.
+`pin_sources` gives each spec_id a reading in the conversation names a
+`planner.plan.PinSource`: the block and warnings Search stored for it this turn, or
+the block an earlier turn stored, and whether a reading settled on it. The served
+planner's pin sources (`planner.minimal.agent`) and the draft vocabulary's readings
+(`planner.draft`) read pins this way, so a pin admits as lowering read it.
 """
 
 from __future__ import annotations

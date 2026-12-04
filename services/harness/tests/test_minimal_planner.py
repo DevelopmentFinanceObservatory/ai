@@ -275,33 +275,49 @@ def _answer_codes(request: Any) -> list[str]:
     ]
 
 
-async def test_the_brief_cuts_the_oldest_earlier_readings_and_no_pin_reads_them() -> None:
+@pytest.mark.parametrize("entry", ["first-draft", "resume"])
+async def test_the_brief_cuts_the_oldest_earlier_readings_and_a_pin_reads_them(
+    entry: str,
+) -> None:
     """Past `MAX_READINGS`, the brief lists this turn's reading and the newest earlier
-    ones, counting the oldest as held back; a pin of one held back is refused as a pin
-    of a spec the readings do not list."""
+    ones, counting the oldest as held back. The cut is the brief's alone: a pin of the
+    oldest reading, held back, lands, and a pin of a spec no reading names is refused.
+    On a resume, the asking entry lists the oldest reading, and the resume holds it
+    back once the asking entry has stored one more reading of the turn; a pin of it
+    still lands."""
     turn = await _Turn.open(MALAWI)
     (this,) = turn.state[ORCHESTRATOR_SEARCHES_KEY]
-    earlier = [{**this, "spec_id": f"spec_{n:032x}"} for n in range(25)]
+    count = 25 if entry == "first-draft" else MAX_READINGS - 2
+    # The plan's own reading is the oldest earlier one, then readings naming no
+    # spec the plan reads.
+    earlier = [this, *({**this, "spec_id": f"spec_{n:032x}"} for n in range(count))]
     turn.state[ORCHESTRATOR_PRIOR_LEDGER_KEY] = {"readings": earlier, "warnings": {}}
-    cut = len(earlier) + 1 - MAX_READINGS
-    oldest = earlier[0]["spec_id"]
+    turn.state[ORCHESTRATOR_SEARCHES_KEY] = [{**this, "spec_id": "spec_" + "c" * 32}]
+    unlisted = {
+        "steps": [{**MALAWI_PROGRAM["steps"][0], "spec": "spec_" + "f" * 32}],
+    }
 
-    def reading(spec_id: str) -> dict[str, Any]:
-        return {
-            "steps": [{**MALAWI_PROGRAM["steps"][0], "spec": spec_id}, *MALAWI_PROGRAM["steps"][1:]]
-        }
+    if entry == "first-draft":
+        await turn.script([[("plan", unlisted)], [("plan", MALAWI_PROGRAM)]])
+        done = await turn.run()
+        assert _answer_codes(turn.model.requests[1]) == ["unknown_spec"]
+    else:
+        ask = {"questions": [{"question": "Which years should the ranking cover?"}]}
+        await turn.script([[("ask_user", ask)], [("plan", MALAWI_PROGRAM)]])
+        paused = await turn.run()
+        assert isinstance(paused, Pause)
+        assert MALAWI_SPEC in turn.brief()
+        # One more reading of the turn, as the asking entry stores a pin it searched
+        # (`harness.planner_adapter.store_searched_pin_readings`).
+        turn.state[ORCHESTRATOR_SEARCHES_KEY].append({**this, "spec_id": "spec_" + "b" * 32})
+        done = await turn.resume({}, _text_answer("Since 2015."))
 
-    await turn.script([[("plan", reading(oldest))], [("plan", reading("spec_" + "f" * 32))]])
-
-    await turn.run()
-
-    brief = turn.brief()
-    assert MALAWI_SPEC in brief
+    cut = len(earlier) + len(turn.state[ORCHESTRATOR_SEARCHES_KEY]) - MAX_READINGS
+    brief = turn.brief(-1)
     assert f"\n{cut} older readings, held back\n" in brief
     assert [e["spec_id"] in brief for e in earlier] == [n >= cut for n in range(len(earlier))]
-    assert oldest not in turn.state[PIN_SOURCES_STATE_KEY]
-    held_back, unlisted = [_answer_codes(request) for request in turn.model.requests[1:3]]
-    assert held_back == unlisted == ["unknown_spec"]
+    assert MALAWI_SPEC in turn.state[PIN_SOURCES_STATE_KEY]
+    assert isinstance(done, Next) and done.label == "ok"
 
 
 @pytest.mark.parametrize(
@@ -317,8 +333,7 @@ async def test_a_candidate_live_state_references_keeps_its_reading_past_the_cut(
     entry: str, lands: bool
 ) -> None:
     """A spec only the oldest reading names, as a candidate, stays listed past
-    `MAX_READINGS` while live state references it, so a pin of it has a source: a pin
-    of the plan being changed, on a redraft; a candidate the user picked answering an
+    `MAX_READINGS` while live state references it: a pin of the plan being changed, on a redraft; a candidate the user picked answering an
     earlier ask; and on a resume, after the asking entry stored one more reading of the
     turn, the candidate the user picked or one the held ask offered. A read of a
     candidate lowers once the user has picked it."""

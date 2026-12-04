@@ -399,8 +399,8 @@ class PlannerAdapter:
     - the planner's own, before any write: what its run reads of the plan the entry
       changes, and a refusal that ends the entry with the state as it found it
       (`_prepare`, answered by `_prepared_refusal`);
-    - shared: the plan the entry changes is saved as the plan on record, unless the
-      entry resumes on the user's answer, which keeps what it drafted before asking;
+    - shared: the plan the entry changes, where it changes one, is saved as the plan
+      on record on every entry, a resume included;
     - shared: the pending ask is read, then cleared, so every entry starts with no ask
       waiting (`_forget_ask`);
     - shared, unless resuming (`open_entry`): the round count is reset, the entry is
@@ -426,8 +426,8 @@ class PlannerAdapter:
       budget, else the run's `not_ready`; a pick's refusal goes through
       `_revision_refused` with the plan's words, any other through `_refused`; a plan
       not awaiting approval raises `PlannerAdapterError`;
-    - the planner's own: the pins its brief shows (`save_pin_sources`), the
-      transcript records and events of its responses and answers, its usage logs, the
+    - the planner's own: a pin source for every reading on record
+      (`save_pin_sources`), the transcript records and events of its responses and answers, its usage logs, the
       spans of its run naming the conversation (`gen_ai.conversation.id`), a tool's
       failure as `StopCode.PLANNER_TOOL_FAILED`, and a stream resumed over output
       raised as `StreamResumedError`; the keep question's slot cleared on a resume

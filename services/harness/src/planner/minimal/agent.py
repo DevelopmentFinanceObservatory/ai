@@ -65,7 +65,7 @@ import time
 from collections import Counter
 from collections.abc import Callable, Collection, Mapping, Sequence
 from contextlib import aclosing
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from typing import Any, Literal, cast
 
 from common.telemetry import current_trace_id
@@ -84,7 +84,7 @@ from harness.settings import ThinkingLevelName
 from harness.shared_tools import ASK_USER_NAME, GET_SKILL_NAME, AskQuestion, get_skill_fields
 from harness.tool_contracts import resolver_digest
 from harness.turn_budget import TurnBudget, current_turn_budget
-from harness.turn_records import named_spec_ids
+from harness.turn_records import SearchReading, named_spec_ids, newest_per_spec_id
 from harness.usage import log_usage
 from pydantic import ConfigDict, Field, ValidationError, create_model
 from pydantic_ai import RunContext
@@ -117,7 +117,7 @@ from planner.draft import (
     year_of,
 )
 from planner.draft import Step as DraftStep
-from planner.minimal.brief import Brief, listed_readings, render_brief
+from planner.minimal.brief import Brief, render_brief
 from planner.minimal.declaration import NOT_RUN, PLAN_NAME, declarations
 from planner.minimal.instruction import INSTRUCTION
 from planner.minimal.refusals import (
@@ -243,9 +243,9 @@ class MinimalRun:
     that raised, ending the run `refused` on `TOOL_FAILED`, and `tool_error` is what it
     raised. `picks_not_held` names the user's picks a draft could not hold, ending
     the run `refused` on `ProblemCode.USER_PICK_NOT_HELD`, by step id. `closing` is
-    the refusal that ended the run `refused` on its own code, as it ends the Pydantic
-    AI planner's entry: admission's answer to a program declining every ask
-    (`ProblemCode.NOTHING_TO_PLAN`), or what a translation's referral ends the entry on
+    the refusal that ended the run `refused` on its own code, which ends the entry
+    final (`harness.planner_adapter.PlannerAdapter._FINAL_CODES`): admission's answer
+    to a program declining every ask (`ProblemCode.NOTHING_TO_PLAN`), or what a translation's referral ends the entry on
     (`harness.planner_run.closing_refusal`), such as a failure repeated.
     """
 
@@ -372,25 +372,25 @@ def note_answer(
     )
 
 
-def _save_shown_pins(state: dict[str, Any], *, referenced: Collection[str] = ()) -> None:
-    """Write the pin sources the brief shows (`planner.plan.save_pin_sources`): one for
-    each spec_id the readings it lists name, less those a run refused that no later
-    search lifted. The rest of the entry's opening is `harness.planner_adapter.open_entry`'s."""
-    save_pin_sources(state, _pin_sources(state, referenced=referenced))
+def _save_pin_sources(state: dict[str, Any]) -> None:
+    """Write the entry's pin sources (`planner.plan.save_pin_sources`, `_pin_sources`).
+    The rest of the entry's opening is `harness.planner_adapter.open_entry`'s."""
+    save_pin_sources(state, _pin_sources(state))
 
 
-def _pin_sources(state: dict[str, Any], *, referenced: Collection[str] = ()) -> dict[str, Any]:
-    """A pin source for each spec_id the readings the brief lists name
-    (`planner.minimal.brief.listed_readings`, `referenced` as `_referenced_spec_ids`
-    gives), less those a run refused, by `harness.reading_pins.pin_sources`, the
-    derivation the draft vocabulary's readings share, so a pin admits as it was shown,
-    and a reading the brief holds back is no pin."""
+def _pin_sources(state: dict[str, Any]) -> dict[str, Any]:
+    """A pin source for each spec_id the newest reading of each spec id names, in the
+    order the brief lists readings (`newest_per_spec_id`), less those a run refused
+    that no later search lifted, by `harness.reading_pins.pin_sources`, the
+    derivation the draft vocabulary's readings share
+    (`planner.draft.Readings.from_state`). A pin of a reading the brief holds back
+    (`planner.minimal.brief.listed_readings`) admits as one it lists does."""
     readings = conversation_readings(state)
-    listed, _ = listed_readings(state, referenced=referenced)
-    shown = list(
-        dict.fromkeys(spec_id for reading in listed for spec_id in named_spec_ids(reading))
+    newest = newest_per_spec_id([SearchReading.model_validate(raw) for raw in readings])
+    named = list(
+        dict.fromkeys(spec_id for reading in newest for spec_id in named_spec_ids(reading))
     )
-    return pin_sources(state, readings, shown, excluded=refused_in_force(state, readings))
+    return pin_sources(state, readings, named, excluded=refused_in_force(state, readings))
 
 
 def _referenced_spec_ids(
@@ -401,9 +401,9 @@ def _referenced_spec_ids(
     resuming: bool,
 ) -> frozenset[str]:
     """The spec ids live state references, whose readings the brief lists whatever
-    their age, so a read of one stays readable: each the plan being changed pins, a
-    windowed copy also by the spec id it copies (`planner.plan.windowed_origins`); on
-    an entry `resuming` on the user's answer, each candidate the ask it answers offered,
+    their age (`planner.minimal.brief.listed_readings`): each the plan being changed
+    pins, a windowed copy also by the spec id it copies (`planner.plan.windowed_origins`);
+    on an entry `resuming` on the user's answer, each candidate the ask it answers offered,
     the last the session's steps hold, which `note_answer` answers; and each candidate
     the user picked answering an earlier ask (`planner.draft.picked_candidates`)."""
     held = (
@@ -430,25 +430,6 @@ def _referenced_spec_ids(
         | {origins[spec_id] for spec_id in stated if spec_id in origins}
         | offered
         | set(picked_candidates(state))
-    )
-
-
-def _entry_readings(
-    state: dict[str, Any], *, plan: Plan | None, referenced: Collection[str]
-) -> Readings:
-    """What lowering reads on `state` (`planner.draft.Readings.from_state`), less the
-    spec ids only the readings the brief holds back name (`listed_readings`), so a read
-    of one is refused as a read of any spec the readings do not list."""
-    readings = Readings.from_state(state, plan=plan)
-    listed, cut = listed_readings(state, referenced=referenced)
-    shown = {spec_id for reading in listed for spec_id in named_spec_ids(reading)}
-    held = {spec_id for reading in cut for spec_id in named_spec_ids(reading)} - shown
-    if not held:
-        return readings
-    return replace(
-        readings,
-        readings={k: v for k, v in readings.readings.items() if k not in held},
-        candidates=readings.candidates - held,
     )
 
 
@@ -517,7 +498,7 @@ async def run_minimal_planner(
         prior_program=prior_program,
         resuming=answered is not None,
     )
-    _save_shown_pins(state, referenced=referenced)
+    _save_pin_sources(state)
     if answered is not None:
         note_answer(state, answered[1], reply=reply)
     replanned = prior_plan is not None and prior_program is None
@@ -546,7 +527,6 @@ async def run_minimal_planner(
         prior_plan=prior_plan,
         prior_answered=_answered_asks(prior_plan),
         prior_program=prior_program,
-        referenced=referenced,
         kind=_entry_kind(state),
         prefix_cache=prefix_cache,
         conversation_id=conversation_id,
@@ -597,8 +577,6 @@ class _Run:
     nudged: bool = False
     # The plan the user's change amends as a draft, whose steps carry the user's picks.
     prior_program: Draft | None = None
-    # The spec ids live state references, whose readings the brief always lists.
-    referenced: frozenset[str] = frozenset()
     # Who opened the entry (`_entry_kind`), read once as the run starts.
     kind: EntryKind = "repair"
     prefix_cache: PrefixCache | None = None
@@ -1030,7 +1008,7 @@ class _Run:
         """`draft` lowered (`lowered_draft`), or, on an entry the user's words did not
         open, the user's picks of a share denominator on a share it makes a share of
         one total (`scope_picks_not_held`), which no such draft may drop."""
-        readings = _entry_readings(self.state, plan=self.prior_plan, referenced=self.referenced)
+        readings = Readings.from_state(self.state, plan=self.prior_plan)
         # The user's words on an amendment replace a pick (`carried_picks`); a draft
         # the model makes on its own does not.
         unheld = (
@@ -1046,7 +1024,6 @@ class _Run:
             prior_program=self.prior_program,
             prior_plan=self.prior_plan,
             kind=self.kind,
-            referenced=self.referenced,
         )
         self.record.server_set += server_set
         if not isinstance(found, Lowered):
@@ -1374,7 +1351,6 @@ def lowered_draft(
     prior_program: Draft | None,
     kind: EntryKind,
     prior_plan: Plan | None = None,
-    referenced: Collection[str] = (),
 ) -> tuple[Lowered | list[dict[str, Any]], list[dict[str, Any]], Draft]:
     """What a `plan` call's `draft` lowers to on `state`, or its problems; the fields
     the server set; and the draft as lowering took it, which a compiled plan stores:
@@ -1382,11 +1358,11 @@ def lowered_draft(
     steps the entry has warned of, by reason, `_warned_steps`), then lowering with the
     fixes the
     server settles alone (`lower_settling`), reading the user's prices against
-    `prior_plan`, the plan admission reads the draft against (`on_record`), on the
-    readings the brief lists (`_entry_readings`, `referenced` as `_referenced_spec_ids`
-    gives)."""
+    `prior_plan`, the plan admission reads the draft against (`on_record`), on every
+    reading in the conversation (`planner.draft.Readings.from_state`), whatever the
+    brief lists."""
     warned = frozenset(_warned_steps(state, PICKS_WARNED_STATE_KEY))
-    readings = _entry_readings(state, plan=prior_plan, referenced=referenced)
+    readings = Readings.from_state(state, plan=prior_plan)
     # The user's words may make a picked share a share of one total, which drops the pick.
     one_total = shares_of_one_total(draft, readings) if kind == "amendment" else frozenset()
     draft, problems, restored = carried_picks(

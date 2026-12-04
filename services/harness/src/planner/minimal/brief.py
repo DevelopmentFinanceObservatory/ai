@@ -126,10 +126,9 @@ def listed_readings(
     first. Of the conversation's readings, newest per spec id (`newest_per_spec_id`),
     this turn's and those naming a spec id in `referenced`, as their own or as a
     candidate (`harness.turn_records.named_spec_ids`), are all listed, and earlier turns'
-    fill the room left up to `MAX_READINGS`, newest first. A pin source is written
-    only for the spec ids the listed readings name (`planner.minimal.agent._pin_sources`),
-    and lowering reads no reading held back, so a pin admits only what the brief
-    shows."""
+    fill the room left up to `MAX_READINGS`, newest first. The cut is the brief's
+    alone: pin sources (`planner.minimal.agent._pin_sources`) and lowering read every
+    reading in the conversation, so a pin of a reading held back admits."""
     earlier = [
         SearchReading.model_validate(raw)
         for raw in stored_mapping(state, ORCHESTRATOR_PRIOR_LEDGER_KEY).get("readings", [])
