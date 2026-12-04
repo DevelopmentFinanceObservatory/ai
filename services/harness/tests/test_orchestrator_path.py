@@ -521,12 +521,13 @@ async def test_only_a_refusal_another_brief_could_avoid_offers_another_plan(
 ):
     """A final refusal (an internal or repeated failure, or a question declined
     whole) fails the same way for any brief, so the plan call is not given back
-    and the hand-back does not offer one."""
+    and the hand-back does not offer one. Either names the code the planner's
+    last draft was refused on, when it names one."""
     runner, model = orchestrator_runner(
         pg_engine,
         call("plan", brief="Kenya's aid as a share of GDP", asks=["Kenya's aid as a share of GDP"]),
         text_part("Could not be calculated."),
-        planner=RefusingPlanner(final=final),
+        planner=RefusingPlanner(final=final, last_refusal="unknown_spec"),
     )
     await open_session(runner)
 
@@ -536,6 +537,7 @@ async def test_only_a_refusal_another_brief_could_avoid_offers_another_plan(
     calls = state[ORCHESTRATOR_CALLS_KEY]
     assert bool(calls.get("plan_given_back")) is not final
     assert ("planned once more" in request_text(model.requests[-1])) is not final
+    assert _the_hand_back(model.requests[-1], "plan")["last_refusal"] == "unknown_spec"
 
 
 async def test_each_plan_call_holds_the_planner_to_its_own_asks_alone(pg_engine: AsyncEngine):

@@ -22,6 +22,7 @@ from types import ModuleType
 from typing import Any
 
 import httpx
+import jsonschema
 import pytest
 import tiktoken
 from compiler.compile import CompileIssueCode
@@ -45,7 +46,7 @@ from harness.turn_records import SearchReading
 from orchestrator.declarations import tool_declaration
 from planner import tools as planner_tools
 from planner.call import Step as CallStep
-from planner.draft import Draft, DraftError, Readings, lower, note_step, project
+from planner.draft import Draft, DraftError, Op, Readings, lower, note_step, project
 from planner.draft import Step as DraftStep
 from planner.minimal import agent
 from planner.minimal.agent import MAX_PROBLEMS, NO_CALL_NUDGE
@@ -685,6 +686,36 @@ async def test_a_new_question_hands_back_the_words_of_the_message_the_entry_read
     assert run.fields["new_question"] == task.amendment.handed_back(named)
 
 
+@pytest.mark.parametrize(
+    ("oof", "first"),
+    [
+        # The spec Search answered the part with: a provider's flows, as the ODA is.
+        ("spec_777360501c3644608f2bea108c761b02", None),
+        # An alternative measure of the part, which the brief shows as no reading.
+        ("spec_954d8b34e66d21aedec8737e844a6732", ProblemCode.COMBINATION_UNASKED.value),
+    ],
+    ids=["the-shown-specs", "an-unshown-spec"],
+)
+async def test_a_sum_of_the_shown_provider_flows_is_admitted_unasked(
+    oof: str, first: str | None
+) -> None:
+    """Admission adds two tables of a provider's flows the plan pins with no ask of the
+    user (`submission.service._combination_unasked`), as the task's reference plan
+    does. A sum pinning another spec asks the user first."""
+    task = next(task for task in entry.load_tasks() if task.id == "sum-oda-oof-ethiopia")
+    body = copy.deepcopy(task.reference_payload)
+    (oof_read,) = [r for r in body["evidence_requirements"] if r["id"] == "oof"]
+    oof_read["source_spec_id"] = oof
+    payload = validate.Payload("pinned", body, None, entry.PeriodReduction.NONE)
+
+    admitted = await validate.accepted_run(task, entry.load_recording(task.id), payload)
+
+    assert admitted.error is None
+    answer = admitted.calls[0]["response"]
+    assert answer.get("code") == first
+    assert (answer["outcome"] == Outcome.OK.value) is (first is None)
+
+
 async def test_a_sum_the_user_agrees_to_add_is_admitted_as_theirs_on_resume(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -693,7 +724,11 @@ async def test_a_sum_the_user_agrees_to_add_is_admitted_as_theirs_on_resume(
     replay of the run's record puts them back before the resumed draft."""
     task_id = "sum-oda-oof-ethiopia"
     task = next(task for task in entry.load_tasks() if task.id == task_id)
-    (payload, *_) = validate.task_payloads(task)
+    (payload,) = [
+        payload
+        for payload in validate.task_payloads(task)
+        if payload.refusal == ProblemCode.COMBINATION_UNASKED.value
+    ]
     admitted = await validate.accepted_run(task, entry.load_recording(task.id), payload)
     readings = Readings.from_state(admitted.state, picks={"combine": COMBINE_OPTION})
     program = project(Proposal(**payload.body), readings).model_dump(
@@ -1023,6 +1058,39 @@ async def test_the_brief_lists_sector_among_a_crs_readings_open_sides() -> None:
     run, _ = await _run([], task_id="series-oda-by-sector-kenya")
 
     assert "open donor, sector |" in run.output["brief"]
+
+
+# The first draft of a recorded run on sum-oda-debt-disbursements-kenya, its reads sent
+# apart: its compare names no `of`.
+_COMPARE_WITHOUT_OF = {
+    "reads": [
+        {"id": "r1", "spec": "spec_0ee20478f9e6641ad176d9b80e4dc898", "from": "2015", "to": "2022"},
+        {"id": "r2", "spec": "spec_4256dc4098cfbfde4f19ba4554c4c6f1", "from": "2015", "to": "2022"},
+    ],
+    "steps": [
+        {"id": "agg_debt", "op": "aggregate", "of": "r2", "how": "sum"},
+        {"id": "total", "op": "compare", "with": "agg_debt", "how": "sum", "ask": [0]},
+    ],
+}
+
+
+def test_the_plan_declaration_takes_reads_apart_and_of_on_every_other_step() -> None:
+    """Every op but a read takes `of` (`planner.draft.lower`), so the declaration
+    requires it on each step, and reads go apart: a compare sent without it is no
+    call the declaration allows."""
+    schema = plan_declaration().parameters_json_schema
+    ops = schema["properties"]["steps"]["items"]["properties"]["op"]["enum"]
+    with_of = copy.deepcopy(_COMPARE_WITHOUT_OF)
+    with_of["steps"][1]["of"] = "r1"
+
+    jsonschema.validate(with_of, schema)
+    with pytest.raises(jsonschema.ValidationError, match="'of' is a required property"):
+        jsonschema.validate(_COMPARE_WITHOUT_OF, schema)
+    assert set(ops) == {op.value for op in Op} - {Op.READ.value}
+    for op in ops:
+        with pytest.raises(DraftError) as raised:
+            lower(Draft(steps=(DraftStep(id="step", op=op),)), Readings(question="q"))
+        assert ("of", "field_missing") in {(p.field, p.code) for p in raised.value.problems}
 
 
 def test_the_share_of_line_says_which_how_each_pair_of_sides_takes() -> None:
@@ -1422,6 +1490,34 @@ async def test_a_translation_before_the_last_leaves_its_misses_out_of_the_record
     run, _ = await _run([[("plan", MALAWI_PROGRAM)], [("plan", MALAWI_PROGRAM)]])
 
     assert (run.stop_reason, run.translation_misses, run.compiled) == ("accepted", [], True)
+
+
+async def test_unasked_units_count_the_models_reads_apart_from_the_plan() -> None:
+    """The model's read states no unit; lowering writes the reading's current US
+    dollars on the dataset requirement, and the summary counts each apart, as on a task
+    whose question names no unit."""
+    task_id = "comparison-uganda-health-education-aid"
+    task = next(task for task in entry.load_tasks() if task.id == task_id)
+    program = {
+        "reads": [{"id": "health", "spec": "spec_c939f71122b74bcc420f57a2555dda4c"}],
+        "steps": [{"id": "total", "op": "aggregate", "of": "health", "ask": [0]}],
+    }
+    run, _ = await _run([[("plan", program)]], task_id=task_id)
+    record = entry.entry_record(
+        task=task,
+        run=run,
+        arm="baseline",
+        rep=1,
+        model="m",
+        revision="r",
+        experiment="e",
+        treatment={},
+    )
+
+    reduced = summarise.reduce_run(record, task.model_copy(update={"unit_asked": False}))
+
+    assert (reduced.unit_said, reduced.reads_said) == (0, 1)
+    assert (reduced.unit_stated, reduced.datasets) == (1, 1)
 
 
 async def test_each_plan_call_has_its_entry_among_the_proposals() -> None:

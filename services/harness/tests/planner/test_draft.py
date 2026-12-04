@@ -68,6 +68,7 @@ from planner.draft import (
     lowered,
     project,
     store_program,
+    wire_form,
 )
 from planner.minimal import agent as minimal_agent
 from planner.minimal.agent import lower_settling
@@ -397,23 +398,55 @@ def test_a_pinned_read_takes_its_parties_from_the_reading() -> None:
     }
     assert lowered.evidence_requirements[0]["entities"] == [{"name": "Kenya", "role": "recipient"}]
 
-    stated = Step(
-        id="oda",
-        op="read",
-        spec="spec_00000000000000000000000000000000",
-        who=(Party(name="France", role="donor"),),
-    )
+
+@pytest.mark.parametrize(
+    ("who", "fixed"),
+    [
+        (
+            (Party(name="Kenya", role="recipient"),),
+            {"id": "oda", "op": "read", "spec": "spec_00000000000000000000000000000000"},
+        ),
+        (
+            (Party(name="France", role="donor"),),
+            {
+                "id": "oda",
+                "op": "read",
+                "measure": "ODA to Kenya",
+                "who": [
+                    {"name": "Kenya", "role": "recipient"},
+                    {"name": "France", "role": "donor"},
+                ],
+                "from": "2015",
+                "to": "2024",
+            },
+        ),
+    ],
+    ids=["a-party-it-names", "a-party-it-does-not-name"],
+)
+def test_a_pinned_read_stating_who_is_fixed_to_a_read_lowering_takes(
+    who: tuple[Party, ...], fixed: dict[str, Any]
+) -> None:
+    """A read of a reading takes its parties from the reading. Naming one the reading
+    names, the fix reads the reading as it stands. Naming one it does not, a filter
+    keeping that party is refused, as admission refuses it, so the fix reads the
+    reading's measure naming its parties and that one."""
+    readings = _oda_readings()
+    stated = Step(id="oda", op="read", spec="spec_00000000000000000000000000000000", who=who)
     with pytest.raises(DraftError) as raised:
         lower(Draft(steps=(stated,)), readings)
     [problem] = raised.value.problems
     assert (problem.code, problem.field) == ("field_not_taken", "who")
-    assert [step["op"] for step in problem.fix] == ["read", "filter"]
-    assert problem.fix[0] == {
-        "id": "oda",
-        "op": "read",
-        "spec": "spec_00000000000000000000000000000000",
-    }
-    assert problem.fix[1]["keep"] == ["France"]
+    assert problem.fix == (fixed,)
+    assert lower(Draft(steps=tuple(map(Step.model_validate, problem.fix))), readings)
+
+    kept = Step(id="kept", op="filter", of="oda", keep=tuple(party.name for party in who))
+    pinned = Step(id="oda", op="read", spec="spec_00000000000000000000000000000000")
+    if "spec" in fixed:
+        assert lower(Draft(steps=(pinned, kept)), readings)
+    else:
+        with pytest.raises(DraftError) as raised:
+            lower(Draft(steps=(pinned, kept)), readings)
+        assert [p.code for p in raised.value.problems] == ["unnamed_member"]
 
 
 def _oda_readings(*, open_end: bool = False, **fields: Any) -> Readings:
@@ -432,6 +465,17 @@ def _oda_readings(*, open_end: bool = False, **fields: Any) -> Readings:
         readings={"spec_00000000000000000000000000000000": reading},
         **fields,
     )
+
+
+def _named_oda_readings() -> Readings:
+    """`_oda_readings` with its reading naming its donor too, so it holds no side open:
+    a step over two results takes it as either side."""
+    readings = _oda_readings()
+    spec, reading = next(iter(readings.readings.items()))
+    named = dataclasses.replace(
+        reading, parties=(*reading.parties, Party(name="United States", role="donor")), across=()
+    )
+    return dataclasses.replace(readings, readings={spec: named})
 
 
 @pytest.mark.parametrize(
@@ -757,7 +801,7 @@ def test_a_sum_is_offered_apart_only_where_no_step_reads_it(read: bool) -> None:
     """Lowering names a sum's choice of adding its two series as a site the server
     edits only where no step reads the sum: taking out a sum another step reads
     would break that step, so the card offers no such switch."""
-    base = _oda_readings()
+    base = _named_oda_readings()
     spec = next(iter(base.readings))
     steps: list[dict[str, Any]] = [
         {"id": "a", "op": "read", "spec": spec},
@@ -903,11 +947,11 @@ def test_a_plan_adding_a_sum_the_user_agreed_to_projects_with_their_pick() -> No
             Step(id="both", op="compare", of="oda", with_="gdp", how="sum", ask=(0,)),
         )
     )
-    picked = dataclasses.replace(_oda_readings(), picks={"both_combine": COMBINE_OPTION})
+    picked = dataclasses.replace(_named_oda_readings(), picks={"both_combine": COMBINE_OPTION})
     lowered = lower(draft, picked)
     assert [d["resolved_by"] for d in lowered.decisions] == ["user"]
 
-    assert project(lowered, _oda_readings()).steps == draft.steps
+    assert project(lowered, _named_oda_readings()).steps == draft.steps
 
 
 def test_a_removed_ask_drops_the_steps_that_answered_only_it() -> None:
@@ -1128,6 +1172,136 @@ def test_an_aggregate_takes_average_and_total(how: str, reduction: str) -> None:
         )
     )
     assert lower(draft, readings).evidence_requirements[1]["reduction"] == reduction
+
+
+def test_reads_sent_apart_are_the_draft_s_first_steps() -> None:
+    """The `plan` tool sends reads under `reads`, which a draft holds before the steps
+    computed from them, a read whether or not it states its op; `wire_form` writes a
+    draft back in that shape."""
+    flat = Draft.model_validate({"steps": [_ODA, _TOP]})
+    reads = {key: value for key, value in _ODA.items() if key != "op"}
+
+    apart = Draft.model_validate({"reads": [reads], "steps": [_TOP]})
+
+    assert apart == flat
+    assert wire_form(apart) == {"reads": [reads], "steps": [_TOP]}
+    assert Draft.model_validate(wire_form(apart)) == flat
+    assert lower(apart, _oda_readings()) == lower(flat, _oda_readings())
+
+
+@pytest.mark.parametrize(
+    ("declined", "problems"),
+    [([0], [("", "declined", "field_missing")]), ([0, 1], [])],
+    ids=["one-of-two-asks", "every-ask"],
+)
+def test_a_draft_of_declines_alone_declines_every_ask(
+    declined: list[int], problems: list[tuple[str, str, str]]
+) -> None:
+    """A draft with no steps is a plan declining every ask; one leaving an ask
+    undeclined is a problem, since no step answers that ask."""
+    draft = Draft.model_validate(
+        {"steps": [], "declined": [{"ask": ask, "why": "no data"} for ask in declined]}
+    )
+
+    if problems:
+        with pytest.raises(DraftError) as raised:
+            lower(draft, _oda_readings())
+        assert [(p.step, p.field, p.code) for p in raised.value.problems] == problems
+    else:
+        proposal = lower(draft, _oda_readings())
+        assert proposal.evidence_requirements == ()
+        assert [d["ask_ref"] for d in proposal.declined] == declined
+
+
+# The first drafts of two recorded runs whose two-sided step takes a read of every
+# donor as one side: a difference of two sector reads, and a share of the whole.
+_OPEN_TWICE = {"id": "oda_2", "op": "read", "spec": "spec_00000000000000000000000000000000"}
+
+
+@pytest.mark.parametrize(
+    ("step", "fields"),
+    [
+        (
+            {"id": "gap", "op": "compare", "of": "oda", "with": "oda_2", "how": "difference"},
+            {"of": "oda_total", "with": "oda_2_total"},
+        ),
+        (
+            {"id": "part", "op": "share_of", "of": "oda", "per": "oda_2", "how": "share"},
+            {"of": "oda_total", "per": "oda_2_total"},
+        ),
+    ],
+    ids=["compare", "share_of"],
+)
+def test_a_side_reading_every_member_whole_is_a_problem_its_fix_totals(
+    step: dict[str, Any], fields: dict[str, str]
+) -> None:
+    draft = Draft.model_validate({"steps": [_ODA, _OPEN_TWICE, {**step, "ask": [0]}]})
+
+    with pytest.raises(DraftError) as raised:
+        lower(draft, _oda_readings())
+
+    (found,) = raised.value.problems
+    assert (found.step, found.code) == (step["id"], "side_read_whole")
+    *totals, fixed = found.fix
+    assert totals == [
+        {"id": "oda_total", "op": "aggregate", "of": "oda"},
+        {"id": "oda_2_total", "op": "aggregate", "of": "oda_2"},
+    ]
+    assert fixed == {**step, "ask": [0], **fields}
+    lower(Draft.model_validate({"steps": [_ODA, _OPEN_TWICE, *totals, fixed]}), _oda_readings())
+
+
+@pytest.mark.parametrize(
+    ("keep", "sector", "fix"),
+    [
+        (["Saudi Arabia"], False, ()),
+        (
+            ["Health"],
+            True,
+            ({"id": "oda_by_sector", "op": "aggregate", "of": "oda", "by": "sector"},),
+        ),
+    ],
+    ids=["open-party", "sector"],
+)
+def test_a_filter_keeping_a_name_no_read_names_is_a_problem(
+    keep: list[str], sector: bool, fix: tuple[dict[str, Any], ...]
+) -> None:
+    """A filter keeps a party by the name a read under it states; a sector's code is no
+    party, and a reading open by sector is totalled by sector instead. A name the
+    reading states is kept."""
+    readings = _oda_readings()
+    reading = dataclasses.replace(readings.readings[_ODA["spec"]], sector=sector)
+    readings = dataclasses.replace(readings, readings={_ODA["spec"]: reading})
+    kept = {"id": "kept", "op": "filter", "of": "oda", "ask": [0]}
+
+    with pytest.raises(DraftError) as raised:
+        lower(Draft.model_validate({"steps": [_ODA, {**kept, "keep": keep}]}), readings)
+    lower(Draft.model_validate({"steps": [_ODA, {**kept, "keep": ["Kenya"]}]}), readings)
+
+    (found,) = raised.value.problems
+    assert (found.step, found.field, found.code, found.fix) == (
+        "kept",
+        "keep",
+        "unnamed_member",
+        fix,
+    )
+
+
+def test_a_read_of_a_measure_naming_no_party_is_a_problem() -> None:
+    """A read of a measure names who it is about, or the sides it reads member by
+    member; sector is no party."""
+    read = {"id": "health", "op": "read", "measure": "ODA for health", "from": "2015", "to": "2024"}
+
+    for stated in ({}, {"across": ["sector"]}):
+        with pytest.raises(DraftError) as raised:
+            lower(
+                Draft.model_validate({"steps": [{**read, **stated, "ask": [0]}]}), _oda_readings()
+            )
+        assert [(p.step, p.code) for p in raised.value.problems] == [("health", "field_missing")]
+    lower(
+        Draft.model_validate({"steps": [{**read, "across": ["donor"], "ask": [0]}]}),
+        _oda_readings(),
+    )
 
 
 @pytest.mark.parametrize("word", ["country", "Country", "COUNTRY"])

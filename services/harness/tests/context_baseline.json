@@ -4,13 +4,13 @@
       "agent": "planner",
       "scenario": "answered",
       "call_index": 0,
-      "total_chars": 8524,
-      "system_instruction_chars": 1073,
-      "declaration_total_chars": 6613,
+      "total_chars": 8502,
+      "system_instruction_chars": 1068,
+      "declaration_total_chars": 6614,
       "declarations": [
         {
           "name": "plan",
-          "chars": 4174
+          "chars": 4175
         },
         {
           "name": "ask_user",
@@ -36,13 +36,13 @@
       "agent": "planner",
       "scenario": "answered",
       "call_index": 1,
-      "total_chars": 8611,
-      "system_instruction_chars": 1073,
-      "declaration_total_chars": 6613,
+      "total_chars": 8589,
+      "system_instruction_chars": 1068,
+      "declaration_total_chars": 6614,
       "declarations": [
         {
           "name": "plan",
-          "chars": 4174
+          "chars": 4175
         },
         {
           "name": "ask_user",
@@ -68,13 +68,13 @@
       "agent": "planner",
       "scenario": "answered",
       "call_index": 2,
-      "total_chars": 8735,
-      "system_instruction_chars": 1073,
-      "declaration_total_chars": 6613,
+      "total_chars": 8762,
+      "system_instruction_chars": 1068,
+      "declaration_total_chars": 6614,
       "declarations": [
         {
           "name": "plan",
-          "chars": 4174
+          "chars": 4175
         },
         {
           "name": "ask_user",
@@ -86,7 +86,7 @@
         }
       ],
       "contents": {
-        "total_chars": 945,
+        "total_chars": 994,
         "buckets": [
           {
             "bucket": "text(planner-brief)",
@@ -96,7 +96,7 @@
           {
             "bucket": "text",
             "count": 2,
-            "chars": 47
+            "chars": 96
           }
         ]
       }
@@ -105,13 +105,13 @@
       "agent": "planner",
       "scenario": "realistic",
       "call_index": 0,
-      "total_chars": 8524,
-      "system_instruction_chars": 1073,
-      "declaration_total_chars": 6613,
+      "total_chars": 8502,
+      "system_instruction_chars": 1068,
+      "declaration_total_chars": 6614,
       "declarations": [
         {
           "name": "plan",
-          "chars": 4174
+          "chars": 4175
         },
         {
           "name": "ask_user",
@@ -137,13 +137,13 @@
       "agent": "planner",
       "scenario": "realistic",
       "call_index": 1,
-      "total_chars": 41405,
-      "system_instruction_chars": 1073,
-      "declaration_total_chars": 6613,
+      "total_chars": 41383,
+      "system_instruction_chars": 1068,
+      "declaration_total_chars": 6614,
       "declarations": [
         {
           "name": "plan",
-          "chars": 4174
+          "chars": 4175
         },
         {
           "name": "ask_user",
@@ -179,13 +179,13 @@
       "agent": "planner",
       "scenario": "realistic",
       "call_index": 2,
-      "total_chars": 41993,
-      "system_instruction_chars": 1073,
-      "declaration_total_chars": 6613,
+      "total_chars": 41971,
+      "system_instruction_chars": 1068,
+      "declaration_total_chars": 6614,
       "declarations": [
         {
           "name": "plan",
-          "chars": 4174
+          "chars": 4175
         },
         {
           "name": "ask_user",
@@ -231,13 +231,13 @@
       "agent": "planner",
       "scenario": "realistic",
       "call_index": 3,
-      "total_chars": 42117,
-      "system_instruction_chars": 1073,
-      "declaration_total_chars": 6613,
+      "total_chars": 42144,
+      "system_instruction_chars": 1068,
+      "declaration_total_chars": 6614,
       "declarations": [
         {
           "name": "plan",
-          "chars": 4174
+          "chars": 4175
         },
         {
           "name": "ask_user",
@@ -249,7 +249,7 @@
         }
       ],
       "contents": {
-        "total_chars": 34008,
+        "total_chars": 34057,
         "buckets": [
           {
             "bucket": "functionResponse:get_skill",
@@ -272,20 +272,20 @@
             "chars": 188
           },
           {
+            "bucket": "text",
+            "count": 2,
+            "chars": 96
+          },
+          {
             "bucket": "functionCall:get_skill",
             "count": 1,
             "chars": 50
-          },
-          {
-            "bucket": "text",
-            "count": 2,
-            "chars": 47
           }
         ]
       }
     }
   ],
   "declaration_digests": {
-    "served": "f51514fb8a337bbf9420c307a45ca090bd67244e5e24b97e31e3a531dfbe8944"
+    "served": "ce8b259df957d923446d296b539f63b277baa84430ac896939b7893da2ce5e0b"
   }
 }

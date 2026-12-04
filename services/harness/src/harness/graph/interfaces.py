@@ -64,7 +64,8 @@ class PlannerModel(Protocol):
     "code": <refusal code>}}` when the planner ends the entry without one
     (`harness.planner_adapter.PlannerAdapter._refused`); `final` says no other plan
     for the same ask can succeed, and `code` names the refusal for a caller
-    that tells refusals apart. It returns `{"asked": {"call_id", "args"}}`
+    that tells refusals apart; a planner that spent its drafts also names, under
+    `last_refusal`, the code its last draft was refused on. It returns `{"asked": {"call_id", "args"}}`
     when the planner's run ended on a question for the user, which the node
     pauses on; the resume calls the planner again with the user's `answer`
     to it. The node validates a drafted plan itself, so a malformed one

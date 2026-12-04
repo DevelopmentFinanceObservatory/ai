@@ -29,6 +29,7 @@ from harness.graph.events import PlannerStarted
 from harness.graph.planning import plan_start, planner_node
 from harness.graph.state import (
     NEW_QUESTION_KEY,
+    ORCHESTRATOR_BRIEF_KEY,
     ORCHESTRATOR_PENDING_KEY,
     ORCHESTRATOR_PRIOR_LEDGER_KEY,
     ORCHESTRATOR_SEARCHES_KEY,
@@ -320,6 +321,25 @@ async def test_the_brief_cuts_the_oldest_earlier_readings_and_a_pin_reads_them(
     assert isinstance(done, Next) and done.label == "ok"
 
 
+async def test_a_spec_the_orchestrators_brief_names_keeps_its_reading_past_the_cut() -> None:
+    """The orchestrator's brief names the spec the user chose, and the planner's brief
+    lists that spec's reading however old, so the model reads what it holds; the
+    reading after it in age is held back."""
+    turn = await _Turn.open(MALAWI)
+    (this,) = turn.state[ORCHESTRATOR_SEARCHES_KEY]
+    earlier = [this, *({**this, "spec_id": f"spec_{n:032x}"} for n in range(MAX_READINGS + 5))]
+    turn.state[ORCHESTRATOR_PRIOR_LEDGER_KEY] = {"readings": earlier, "warnings": {}}
+    turn.state[ORCHESTRATOR_SEARCHES_KEY] = [{**this, "spec_id": "spec_" + "c" * 32}]
+    turn.state[ORCHESTRATOR_BRIEF_KEY] += f" The user chose this source ({MALAWI_SPEC})."
+    await turn.script([[("plan", MALAWI_PROGRAM)]])
+
+    done = await turn.run()
+
+    assert isinstance(done, Next) and done.label == "ok"
+    assert f"\n{MALAWI_SPEC}: " in turn.brief()
+    assert earlier[1]["spec_id"] not in turn.brief()
+
+
 @pytest.mark.parametrize(
     ("entry", "lands"),
     [
@@ -557,6 +577,9 @@ async def test_a_run_that_compiles_nothing_refuses_as_a_plan_not_ready(pending: 
     else:
         assert done.label == "refused"
         assert done.output["code"] == StopCode.PLAN_NOT_READY
+        # The code the last of the three drafts was refused on, so the
+        # orchestrator can say why.
+        assert done.output["last_refusal"] == "unknown_spec"
 
 
 async def test_a_call_the_turns_budget_closes_refuses_on_that_bound() -> None:

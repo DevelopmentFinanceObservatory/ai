@@ -14,7 +14,8 @@ Sections, each opened by a one-line header:
   counted as held back (`listed_readings`);
 - the skills the listed readings name: id and description, cut at `SKILL_DESCRIPTION_CHARS`,
   at most `MAX_SKILLS`, the rest counted;
-- on an amendment, the prior program as its own steps and the user's change, or,
+- on an amendment, the prior program as the `plan` tool takes it
+  (`planner.draft.wire_form`) and the user's change, or,
   for a prior plan the draft vocabulary cannot state, the plan card's step lines
   under "Rebuild this plan with the change"; on a resume, the question asked and the
   user's answer; on a repair, the problems to fix.
@@ -37,7 +38,7 @@ from harness.graph.state import ORCHESTRATOR_BRIEF_KEY
 from harness.reading_pins import HeldReadings
 from harness.turn_records import SearchReading, named_spec_ids, newest_per_spec_id
 
-from planner.draft import Draft, Reading, Readings
+from planner.draft import Draft, Reading, Readings, wire_form
 from planner.plan import (
     MAX_QUESTION_CHARS,
     cut_user_text,
@@ -102,7 +103,7 @@ def render_brief(
     if skills:
         sections.append(skills)
     if prior_program is not None:
-        program = prior_program.model_dump(mode="json", by_alias=True, exclude_defaults=True)
+        program = wire_form(prior_program)
         sections.append(f"Program to change:\n{json.dumps(program, separators=(',', ':'))}")
     elif prior_lines:
         listed = "\n".join(f"- {line}" for line in prior_lines)

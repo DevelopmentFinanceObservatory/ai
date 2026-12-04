@@ -52,6 +52,7 @@ from entry import (
     load_every_task,
     record_period_reduction,
 )
+from planner.draft import Op, raw_steps
 from score_result import Verdict
 
 BOOTSTRAP_RESAMPLES = 4000
@@ -113,8 +114,15 @@ class Run:
     expected_ending: bool
     kind_pass: bool
     first_code: str | None
+    # The dataset requirements of the first proposal, and those stating a unit: on a
+    # task whose question names none, a unit is one the planner wrote.
     unit_stated: int
     datasets: int
+    # The reads the model's own first call wrote, and those stating a unit: the draft's
+    # reads for a planner whose `plan` call the server lowers, which writes a reading's
+    # unit on its own (`planner.draft`), else the first proposal's datasets.
+    unit_said: int
+    reads_said: int
     calls: int
     # Whether every model call the run started finished, so its tokens are known.
     usage_known: bool
@@ -176,6 +184,16 @@ def _plan_kinds(record: Mapping[str, Any]) -> set[str]:
     return set(proposals[-1].get("kinds", ())) if proposals else set()
 
 
+def _first_reads(record: Mapping[str, Any]) -> list[Mapping[str, Any]] | None:
+    """The reads of the model's first `plan` call (`output.drafts`), `None` for a record
+    holding no draft, whose model wrote its proposal's arguments itself."""
+    drafts = (record.get("output") or {}).get("drafts")
+    if not drafts:
+        return None
+    steps = raw_steps(drafts[0]) or []
+    return [s for s in steps if isinstance(s, Mapping) and s.get("op") == Op.READ.value]
+
+
 def _first_datasets(record: Mapping[str, Any]) -> list[Mapping[str, Any]]:
     proposals = record.get("proposals") or []
     if not proposals or proposals[0] is None:
@@ -219,6 +237,7 @@ def reduce_run(record: Mapping[str, Any], task: Task) -> Run:
     first = record.get("first_proposal") or {}
     proposals = record.get("proposals") or []
     datasets = [] if task.unit_asked else _first_datasets(record)
+    said = datasets if task.unit_asked or (reads := _first_reads(record)) is None else reads
     calls = record["calls"]
     finished = [call for call in calls if call["prompt_tokens"] is not None]
     reduction = record_period_reduction(record, task)
@@ -267,6 +286,8 @@ def reduce_run(record: Mapping[str, Any], task: Task) -> Run:
         else refusal_class(proposals[0]),
         unit_stated=sum(bool(r.get("unit")) for r in datasets),
         datasets=len(datasets),
+        unit_said=sum(bool(r.get("unit")) for r in said),
+        reads_said=len(said),
         calls=len(calls),
         usage_known=len(finished) == len(calls),
         input_tokens=sum(c["prompt_tokens"] for c in finished),
@@ -408,6 +429,8 @@ def arm_numbers(runs: Sequence[Run]) -> dict[str, Any]:
         "expected_ending": sum(r.expected_ending for r in refusal),
         "unit_stated": sum(r.unit_stated for r in shaped),
         "datasets": sum(r.datasets for r in shaped),
+        "unit_said": sum(r.unit_said for r in shaped),
+        "reads_said": sum(r.reads_said for r in shaped),
         "mean_calls": _fmean(r.calls for r in runs),
         "usage_unknown": len(runs) - len(known),
         "mean_input_tokens": _fmean(r.input_tokens for r in known),
@@ -531,7 +554,8 @@ def arm_table(
                 _share(n["kind_pass"], n["scored_runs"]),
                 _share(n["kind_pass_tasks"], n["kind_tasks"]),
                 _share(n["expected_ending"], n["refusal_runs"]),
-                f"{n['unit_stated']} of {n['datasets']}",
+                f"model {n['unit_said']} of {n['reads_said']}; "
+                f"plan {n['unit_stated']} of {n['datasets']}",
                 _share(n["compiled"], n["compiled_runs"]),
                 _share(n["result_match"], n["result_runs"]),
                 f"{n['mean_calls']:.2f}",
@@ -819,8 +843,10 @@ def build_report(
         "whether they ended in that refusal and an ask. Runs that errored or missed their "
         "recording are left out of every figure, as are cells left unscored because dev failed a "
         "stage on each attempt; attempts count every entry started, "
-        "retries included. Unasked units count dataset requirements stating a unit in first "
-        "proposals of tasks whose question and brief name none. Tokens are means over runs "
+        "retries included. Unasked units count, on tasks whose question and brief name none, "
+        "the reads stating a unit in the model's first call and the dataset requirements "
+        "stating one in the first proposal, which for a planner whose draft the server "
+        "lowers holds the units lowering writes. Tokens are means over runs "
         "whose every model call finished, input including cached. Compiled and result match "
         "count the runs where each is known; a generation is one model call.",
         "## Per arm",

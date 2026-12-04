@@ -365,9 +365,15 @@ def _refused_entry(
     if unreadable:
         lead = STALE_WHOLE_UNPLANNED_NOTE if stale_whole else UNREADABLE_PLAN_UNPLANNED_NOTE
         text = f"{lead} {text}".rstrip()
+    last = refused.get("last_refusal")
     return Next(
         "refused",
-        {"text": text, "final": bool(refused.get("final")), "code": refused.get("code")},
+        {
+            "text": text,
+            "final": bool(refused.get("final")),
+            "code": refused.get("code"),
+            **({"last_refusal": last} if isinstance(last, str) else {}),
+        },
     )
 
 

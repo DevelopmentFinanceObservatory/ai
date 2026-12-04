@@ -66,7 +66,8 @@ The run's endings answer the graph's contract: a compiled plan, the ask it pause
 a new question handed back (`QUESTION_FIXED` with `new_question_in`), or a refusal
 (`_ended`). Each refusal of the run's own (`no_call`, `generations_spent`,
 `plan_not_compiled`, `declined_answered_ask`) is `StopCode.PLAN_NOT_READY` to the
-user, unless a bound of the turn's budget closed, at the entry's start or by its end,
+user, a run that spent its `plan` calls naming the code its last one was refused on,
+unless a bound of the turn's budget closed, at the entry's start or by its end,
 whose code it then carries; a tool that raised refuses `StopCode.PLANNER_TOOL_FAILED`,
 naming it; and a draft that could not hold the user's picks (`user_pick_not_held`, on
 a repair or a pick's replan) refuses as final, `ProblemCode.USER_PICK_NOT_HELD`,
@@ -102,7 +103,12 @@ from executor.classify import RECOVERABLE_SPEC_CODES
 from google.genai import Client
 from planner.call import PLAN_READ_STATE_KEY, CallSession, Step
 from planner.draft import Draft, note_step, session_steps, store_program
-from planner.minimal.agent import TOOL_FAILED, MinimalRun, run_minimal_planner
+from planner.minimal.agent import (
+    PLAN_CALLS_SPENT,
+    TOOL_FAILED,
+    MinimalRun,
+    run_minimal_planner,
+)
 from planner.minimal.refusals import problem
 from planner.model import refuse_vertex_ai
 from planner.operations import OperationKind
@@ -979,15 +985,19 @@ class PlannerAdapter:
         the orchestrator read, whether another plan for the same ask could
         succeed, and its code. A `QUESTION_FIXED` refusal also carries,
         under `new_question_in`, which of the user's messages the call named
-        as asking the new question, when it named one."""
+        as asking the new question, when it named one, and a run that spent its
+        `plan` calls, under `last_refusal`, the code the last one was refused on
+        (`_ended`)."""
         detail = refused.get("detail")
-        source = detail.get("new_question_in") if isinstance(detail, Mapping) else None
+        detail = detail if isinstance(detail, Mapping) else {}
+        source, last = detail.get("new_question_in"), detail.get("last_refusal")
         return {
             "refused": {
                 "text": refusal_sentence(refused),
                 "final": refused.get("code") in PlannerAdapter._FINAL_CODES,
                 "code": refused.get("code"),
                 **({"new_question_in": source} if isinstance(source, str) else {}),
+                **({"last_refusal": last} if isinstance(last, str) else {}),
             }
         }
 
@@ -1140,7 +1150,8 @@ def _ended(run: MinimalRun) -> RunEnd:  # noqa: PLR0911 -- one return per way a 
     run), or neither. An ask leaves its pending ask for the entry to pause on. Each
     refusal of the run's own is no refusal here: the entry ends it on the closed bound
     of the turn's budget, else on `not_ready`, its code where it is a bound's, else
-    `StopCode.PLAN_NOT_READY`."""
+    `StopCode.PLAN_NOT_READY`, naming under `last_refusal` the code the last `plan`
+    call was refused on when the run spent its `plan` calls (`_last_refusal`)."""
     if run.ending == "compiled":
         assert run.plan is not None and run.summary is not None
         return RunEnd(plan=run.plan, summary=run.summary)
@@ -1166,7 +1177,18 @@ def _ended(run: MinimalRun) -> RunEnd:  # noqa: PLR0911 -- one return per way a 
         )
     code = run.code if run.code in _BUDGET_CODES else StopCode.PLAN_NOT_READY
     logger.info("minimal planner refused: code=%s shown=%s", run.code, code)
-    return RunEnd(not_ready={"code": code, "detail": {}})
+    last = _last_refusal(run) if run.code == PLAN_CALLS_SPENT else None
+    return RunEnd(not_ready={"code": code, "detail": {"last_refusal": last} if last else {}})
+
+
+def _last_refusal(run: MinimalRun) -> str | None:
+    """The code the last answered `plan` call of `run` was refused on: admission's,
+    or the first problem of an answer given before admission
+    (`MinimalRun.proposals`)."""
+    return next(
+        (str(entry["code"]) for entry in reversed(run.proposals) if entry and entry.get("code")),
+        None,
+    )
 
 
 def _picks_in_words(plan: Plan, step_ids: Sequence[str]) -> list[str]:

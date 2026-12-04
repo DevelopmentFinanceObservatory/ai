@@ -301,15 +301,17 @@ class RefusingPlanner:
     """A planner that refuses to draft, as `PlannerAdapter` does at its round cap.
 
     It records each entry's question and readings, and the asks, their
-    breakdowns and the asks across years the entry's state holds."""
+    breakdowns and the asks across years the entry's state holds. Its refusal
+    names `last_refusal` when given, as a planner that spent its drafts does."""
 
-    def __init__(self, *, final: bool = False) -> None:
+    def __init__(self, *, final: bool = False, last_refusal: str | None = None) -> None:
         self.questions: list[str] = []
         self.readings: list[Any] = []
         self.asks: list[tuple[str, ...]] = []
         self.breakdowns: list[tuple[AskBreakdown, ...]] = []
         self.across_years: list[tuple[int, ...]] = []
         self.final = final
+        self.last_refusal = last_refusal
 
     async def __call__(self, **kwargs: Any) -> dict[str, Any]:
         state = kwargs["ctx"].state
@@ -318,4 +320,5 @@ class RefusingPlanner:
         self.asks.append(load_asks(state))
         self.breakdowns.append(load_ask_breakdowns(state))
         self.across_years.append(load_asks_across_years(state))
-        return {"refused": {"text": "the planner ran out of rounds", "final": self.final}}
+        last = {"last_refusal": self.last_refusal} if self.last_refusal else {}
+        return {"refused": {"text": "the planner ran out of rounds", "final": self.final, **last}}

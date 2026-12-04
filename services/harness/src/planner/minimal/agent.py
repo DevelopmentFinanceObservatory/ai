@@ -15,9 +15,9 @@ is asked, or the run gives up:
   problem whose one fix is the step without the fields it may not state is applied by
   the server, which records it under `server_set`. A second `plan` call in one
   generation is refused unread. After `MAX_PLAN_CALLS` first calls that did not
-  compile, the run ends on a typed refusal. A program of declines with no steps goes
-  to admission as a plan stating no requirement; where admission finds every decline
-  earned it answers `ProblemCode.NOTHING_TO_PLAN`, which ends the run refused on that
+  compile, the run ends on a typed refusal. A program of declines with no steps, which
+  lowering takes only where they cover every ask, goes to admission as a plan stating
+  no requirement; where admission finds every decline earned it answers `ProblemCode.NOTHING_TO_PLAN`, which ends the run refused on that
   answer, naming the declined asks. A translation whose referral closes the entry
   (`harness.planner_run.closing_refusal`: a failure repeated, an internal one, or one
   past a bound of the turn's budget) ends the run refused on that refusal.
@@ -61,6 +61,7 @@ from __future__ import annotations
 
 import copy
 import logging
+import re
 import time
 from collections import Counter
 from collections.abc import Callable, Collection, Mapping, Sequence
@@ -75,6 +76,7 @@ from google.genai import Client, types
 from harness import plan_display
 from harness.gemini_agent import declared_tool
 from harness.gemini_wire import StreamResumedError, added_usage, resumed_over_output
+from harness.graph.state import ORCHESTRATOR_BRIEF_KEY
 from harness.planner_run import closing_refusal, failed_tool_answer, referral_of
 from harness.prefix_cache import PrefixCache
 from harness.reading_pins import HeldReadings, pin_sources
@@ -85,7 +87,7 @@ from harness.tool_contracts import resolver_digest
 from harness.turn_budget import TurnBudget, current_turn_budget
 from harness.turn_records import named_spec_ids, newest_per_spec_id
 from harness.usage import log_usage
-from pydantic import ConfigDict, Field, ValidationError, create_model
+from pydantic import ConfigDict, ValidationError, create_model
 from pydantic_ai import RunContext
 from pydantic_ai.messages import ModelMessage
 from pydantic_ai.tool_manager import ToolManager
@@ -109,6 +111,7 @@ from planner.draft import (
     lowered,
     note_step,
     picked_candidates,
+    raw_steps,
     session_steps,
     shares_of_one_total,
     store_program,
@@ -159,6 +162,8 @@ from planner.tools import PROPOSE_PLAN
 
 logger = logging.getLogger(__name__)
 
+# A spec id as text states it.
+_SPEC_ID = re.compile(r"spec_[0-9a-f]{32}")
 # The most `plan` calls one run makes before it refuses.
 MAX_PLAN_CALLS = 3
 # The most generations one run makes, skill reads included.
@@ -170,7 +175,7 @@ PROBLEMS = "problems"
 # The longest a `bad_question` problem quotes of the validation's text.
 _SAY_CHARS = 300
 # What a generation that called no tool is answered with, once.
-NO_CALL_NUDGE = "Call plan, or decline the ask."
+NO_CALL_NUDGE = "Call plan. To decline every ask, send each in declined, with no reads or steps."
 # The answer to a call made after an earlier call of its response ended the run. The
 # run sends no further request, so the model never reads it.
 RUN_ENDED: dict[str, Any] = {"outcome": NOT_RUN}
@@ -182,6 +187,8 @@ MINIMAL_AGENT_NAME = "dfo_minimal_planner"
 type Ending = Literal["compiled", "asked", "new_question", "refused"]
 # Why a run whose tool raised ended, the tool named on its record (`MinimalRun.failed_tool`).
 TOOL_FAILED = "tool_failed"
+# Why a run whose `MAX_PLAN_CALLS` `plan` calls compiled nothing ended.
+PLAN_CALLS_SPENT = "plan_not_compiled"
 # Why a program that declines an ask the prior plan answered is not offered.
 DECLINED_ANSWERED = "declined_answered_ask"
 DECLINED_ANSWERED_TEXT = (
@@ -409,7 +416,8 @@ def _referenced_spec_ids(
     pins, a windowed copy also by the spec id it copies (`planner.plan.windowed_origins`);
     on an entry `resuming` on the user's answer, each candidate the ask it answers offered,
     the last the session's steps hold, which `note_answer` answers; and each candidate
-    the user picked answering an earlier ask (`planner.draft.picked_candidates`)."""
+    the user picked answering an earlier ask (`planner.draft.picked_candidates`); and
+    each the orchestrator's brief names, as it names the user's choice of one."""
     held = (
         next((step for step in reversed(session_steps(state)) if step.kind == "call"), None)
         if resuming
@@ -434,6 +442,7 @@ def _referenced_spec_ids(
         | {origins[spec_id] for spec_id in stated if spec_id in origins}
         | offered
         | set(picked_candidates(state))
+        | set(_SPEC_ID.findall(str(state.get(ORCHESTRATOR_BRIEF_KEY) or "")))
     )
 
 
@@ -545,13 +554,6 @@ async def run_minimal_planner(
         records.append(run.record)
     await run.drive()
     return run.record
-
-
-class _DeclinesOnly(Draft):
-    """A program of declines with no steps, which lowers to a plan stating no
-    requirement, for admission to answer as one declining every ask."""
-
-    steps: tuple[DraftStep, ...] = Field(default=(), max_length=0)
 
 
 @dataclass(frozen=True)
@@ -705,7 +707,7 @@ class _Run:
                 and self.planned
                 and (len(self.record.drafts) - len(self.record.second_plans) >= MAX_PLAN_CALLS)
             ):
-                self.end("refused", "plan_not_compiled")
+                self.end("refused", PLAN_CALLS_SPENT)
             if not self.ended and len(self.record.generations) >= MAX_GENERATIONS:
                 self.end("refused", "generations_spent")
             self.warn()
@@ -952,7 +954,7 @@ class _Run:
 
     def _new_question(self, args: Mapping[str, Any]) -> dict[str, Any]:
         """End the run as a hand-back of the change's words, or the problem with the call."""
-        if args.get("steps"):
+        if raw_steps(args):
             return self._answer(
                 [
                     problem(
@@ -988,9 +990,8 @@ class _Run:
     ) -> Proposal | list[dict[str, Any]] | _PicksNotHeld:
         """The proposal `args`, a `plan` call's arguments, lower to, its problems, or the
         user's picks it cannot hold (`_lowered`)."""
-        declines_only = not args.get("steps") and bool(args.get("declined"))
         try:
-            draft = (_DeclinesOnly if declines_only else Draft).model_validate(args)
+            draft = Draft.model_validate(args)
         except ValidationError as exc:
             return _validation_problems(exc, args)
         self.draft_ids = tuple(step.id for step in draft.steps)
@@ -1613,8 +1614,9 @@ def _requirement_problems(exc: ValidationError, step_id: str) -> list[dict[str, 
 
 
 def _validation_problems(exc: ValidationError, args: Mapping[str, Any]) -> list[dict[str, Any]]:
-    raw_steps = args.get("steps")
-    steps: list[Any] = raw_steps if isinstance(raw_steps, list) else []
+    """A `bad_field` problem for each error, on the step it names, counted as a draft
+    holds its steps (`planner.draft.raw_steps`)."""
+    steps = raw_steps(args) or []
     problems = []
     for error in exc.errors(include_url=False, include_input=False):
         loc = error["loc"]
@@ -1638,6 +1640,7 @@ __all__ = [
     "MAX_PLAN_CALLS",
     "MAX_PROBLEMS",
     "NO_CALL_NUDGE",
+    "PLAN_CALLS_SPENT",
     "DraftCall",
     "EntryKind",
     "Generation",
