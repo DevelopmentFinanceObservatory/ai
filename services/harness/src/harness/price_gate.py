@@ -1275,16 +1275,17 @@ def _targets(
     """The unit and form each read is moved to, by requirement, for the reads
     that move; each read moves at most once.
 
-    A read's unit is its stated unit, else its key's. A read with no unit
-    keeps its form and links no reads. In a component (`_components`) of
-    two or more reads with a unit, holding one unit, every member is read
-    in one form: by ref where each is already in the unit by
-    ref, so none moves; otherwise by request, each not already read by
-    request in the unit moving onto the series requesting it, a stated read
-    included, into the unit it states. A component holding two units moves
-    no read by form; the compile refers it. Any other read with a unit
-    moves where its own source is not in it, by the part's own route
-    (`_series_wanted`). A
+    A read's unit is its stated unit, else its key's. A read with no unit,
+    or whose own source's unit cannot be read (`_own_unit`), keeps its form
+    and links no reads. In a component (`_components`) of two or more
+    reads with a unit, holding one unit, every member is read in one form:
+    by ref where each is already in the unit by ref, so none moves;
+    otherwise by request, each not already read by request in the unit
+    moving onto the series requesting it, a stated read included, into the
+    unit it states. A component holding two units moves no read by form;
+    the compile refers it. Any other unstated read with a unit moves where
+    its own source is not known to be in it, by the part's own route
+    (`_series_wanted`), as a fetch of the part does (`serve_part`). A
     conversation whose parts take no default (`choosing` unset) forms only
     components holding a part the user picked, and reads any other as
     discovered.
@@ -1316,9 +1317,13 @@ def _targets(
                     if read.stated is not None
                     else _key_why(entry, neighbours.get(read.requirement.id, ()))
                 )
+    own = {rid: _own_unit(state, read) for rid, (read, _) in unit_of.items()}
+    # A read whose own source's unit cannot be read cannot be judged in or
+    # out of its unit, so pricing settles no form for it or through it.
+    placed = {rid for rid, unit in own.items() if unit is not None}
     targets: dict[str, _Target] = {}
     formed: set[str] = set()
-    for component in _components(groups, unit_of):
+    for component in _components(groups, placed):
         if len(component) < 2:
             continue
         if not choosing and not any(
@@ -1332,7 +1337,7 @@ def _targets(
         if len({unit.model_dump_json() for _, unit in held}) != 1:
             continue
         at = {
-            read.requirement.id: (_own_unit(state, read) == unit, _by_request(read.source))
+            read.requirement.id: (own[read.requirement.id] == unit, _by_request(read.source))
             for read, unit in held
         }
         formed.update(at)
@@ -1360,7 +1365,7 @@ def _targets(
     for requirement_id, (read, unit) in unit_of.items():
         if requirement_id in formed or read.stated is not None:
             continue
-        if _own_unit(state, read) != unit:
+        if own[requirement_id] != unit:
             targets[requirement_id] = _Target(unit, False, why_of[requirement_id])
     return targets
 
