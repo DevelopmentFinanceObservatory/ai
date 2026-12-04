@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import socket
 import subprocess
 import sys
 import uuid
@@ -658,14 +659,25 @@ async def test_mounted_analysis_mcp_aggregate_returns_a_real_digest_through_the_
 
 
 async def test_mounted_presentation_mcp_reports_zero_tools_when_no_platform_is_reachable(
-    pg_database_url: str,
+    pg_database_url: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """presentation-mcp's own lifespan fetches apis' `/api/presentation/release`
     at startup and mounts its tools from that document; with no platform
     reachable in this in-process test, it comes up tool-less and degraded
     instead (see `presentation_mcp.server`'s tests, which mock that fetch and
-    pin the three-tools-mounted case).
+    pin the three-tools-mounted case). Its platform URL is a port this test bound and
+    released, so a dfo-apis proxy on the default port is not reached.
     """
+    with socket.socket() as closed:
+        closed.bind(("127.0.0.1", 0))
+        port = closed.getsockname()[1]
+    monkeypatch.setattr(
+        presentation_server,
+        "settings",
+        presentation_server.settings.model_copy(
+            update={"dfo_apis_url": f"http://127.0.0.1:{port}"}
+        ),
+    )
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token="test-token"))
 
     async with _running_lifespan(app):

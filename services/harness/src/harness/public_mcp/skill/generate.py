@@ -180,7 +180,9 @@ def generated_parts(
     index = source_skill_lines(source_skills or ())
     plans = worked_plans()
     steps_schema = catalogue.run_steps_schema()["properties"]["steps"]
-    recipe = catalogue.op_schema(CHART)["properties"]["recipe"]
+    # With no `chart` op the recipes part is empty.
+    chart = catalogue.schemas.get(CHART)
+    recipes = chart["properties"]["recipe"]["description"] if chart is not None else ""
     return {
         SKILL_MAIN_FILE: {
             "tools": "\n".join(tool_lines(catalogue)),
@@ -197,7 +199,7 @@ def generated_parts(
             "signatures": "\n".join(catalogue.signature(op) for op in catalogue.ops),
             "types": catalogue.types_line(),
             "role_words": "\n".join(role_word_lines()),
-            "recipes": recipe["description"],
+            "recipes": recipes,
             "describe_ids": str(MAX_DESCRIBE_IDS),
             **{f"plan_{name}": plan_json(plan) for name, plan in plans.items()},
         },
@@ -224,18 +226,22 @@ def source_skill_lines(skills: Sequence[SkillSummary]) -> list[str]:
 
 
 def tool_lines(catalogue: Catalogue) -> list[str]:
-    """One signature per listed tool, in listing order, from the schema it lists."""
+    """One signature per listed tool, in listing order, from the schema it lists; `chart`
+    only when the catalogue has its op."""
     declared = {
         RUN_STEPS: catalogue.run_steps_schema(),
-        CHART: catalogue.op_schema(CHART),
         DESCRIBE: DESCRIBE_SCHEMA,
     }
+    if CHART in catalogue.schemas:
+        declared[CHART] = catalogue.op_schema(CHART)
     lines = []
     for name in TOOL_ORDER:
         if name in PASSTHROUGH_TOOLS:
             schema = trim(catalogue.tools[name].parameters)
-        else:
+        elif name in declared:
             schema = declared[name]
+        else:
+            continue
         lines.append(signature(name, schema, "").removesuffix(": "))
     return lines
 

@@ -71,6 +71,11 @@ jobs:
       - name: ty check -- evals
         run: uv run ty check evals
 
+      # The count-vector fixture is a copy of one in dfo-apis at the pinned rev.
+      - name: Copied fixtures match dfo-apis
+        timeout-minutes: 2
+        run: uv run python .github/scripts/check_apis_copies.py
+
   test:
     if: >-
       github.event.pull_request.draft != true &&

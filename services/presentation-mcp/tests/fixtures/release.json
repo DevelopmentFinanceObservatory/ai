@@ -1,5 +1,5 @@
 {
-  "catalog_version": "2026.10.0",
+  "catalog_version": "2026.12.1",
   "schema_version": 1,
   "member_types": [
     "bar_chart",
@@ -24,7 +24,7 @@
     "write_refused": "do_not_retry",
     "not_found": "do_not_retry",
     "request_invalid": "correct_and_retry",
-    "resource_exhausted": "do_not_retry",
+    "resource_exhausted": "correct_and_retry",
     "frame_unavailable": "refresh_then_retry",
     "release_mismatch": "retry_after_delay",
     "refresh_not_permitted": "do_not_retry",
@@ -37,7 +37,7 @@
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "$id": "https://developmentfinance.org/presentation/schema/v1/envelope.schema.json",
     "title": "Presentation envelope",
-    "description": "Every resolved component payload has this one shape (Contract - Presentation Primitive, \"The envelope\"). `component` is closed to the members this catalogue release ships (line_chart, bar_chart, table, stat_card, note_narration, source_card); a member added later is a new catalogue release, per \"The union is closed per release\".",
+    "description": "Every resolved component payload has this one shape (Contract - Presentation Primitive, \"The envelope\"). `description` is the card revision's description, a `card_revision` description under `https://developmentfinance.org/descriptions/schema/v1/description.schema.json` (package `dfo-spec-kit-descriptions`); a card that carries one holds only lineage in `provenance`, and a data card issued without one keeps its sources, freshness, warnings and citation there, and a narration note, which draws no data, carries lineage alone. `component` is closed to the members this catalogue release ships (line_chart, bar_chart, table, stat_card, note_narration, source_card); a member added later is a new catalogue release, per \"The union is closed per release\".",
     "type": "object",
     "additionalProperties": false,
     "unevaluatedProperties": false,
@@ -61,6 +61,9 @@
       "component_id": {
         "type": "string",
         "pattern": "^cmp_[A-Za-z0-9]{8,32}$",
+        "not": {
+          "pattern": "\\n"
+        },
         "description": "globally unique, minted at creation; the id every edit tool targets"
       },
       "revision": {
@@ -70,6 +73,9 @@
       },
       "provenance": {
         "$ref": "#/$defs/provenance"
+      },
+      "description": {
+        "$ref": "#/$defs/description"
       },
       "component": {
         "oneOf": [
@@ -94,6 +100,21 @@
         ]
       }
     },
+    "dependentSchemas": {
+      "description": {
+        "$comment": "A card with a description keeps lineage alone in provenance: sources, freshness, caveats and its citation live in the description.",
+        "properties": {
+          "provenance": {
+            "properties": {
+              "sources": false,
+              "freshness": false,
+              "warnings": false,
+              "citation": false
+            }
+          }
+        }
+      }
+    },
     "if": {
       "properties": {
         "component": {
@@ -112,12 +133,58 @@
       ]
     },
     "else": {
-      "$comment": "Every member but note_narration resolves a frame, so provenance.inputs names at least the one frame it resolved; note_narration carries no frame_ref and its own inputs stays empty, the base bound (minItems 0) the $defs/provenance schema declares.",
+      "$comment": "Every member but note_narration resolves a frame, so provenance.inputs names at least the one frame it resolved; note_narration carries no frame_ref and its own inputs stays empty, the base bound (minItems 0) the $defs/provenance schema declares. A data card issued without a description keeps its sources, freshness, warnings and citation in provenance; note_narration draws no data and carries lineage alone. Such a card names each source by its `provenance.sources[].id`, so every `source_ref` and `source_refs[]` entry holds to `$defs/source_id`; a described card names `description.sources[].ref`, and that the named entry exists is checked in code.",
       "properties": {
         "provenance": {
           "properties": {
             "inputs": {
               "minItems": 1
+            }
+          }
+        }
+      },
+      "if": {
+        "not": {
+          "required": [
+            "description"
+          ]
+        }
+      },
+      "then": {
+        "properties": {
+          "provenance": {
+            "required": [
+              "sources",
+              "freshness",
+              "warnings",
+              "citation"
+            ]
+          },
+          "component": {
+            "properties": {
+              "series": {
+                "items": {
+                  "properties": {
+                    "source_ref": {
+                      "$ref": "#/$defs/source_id"
+                    }
+                  }
+                }
+              },
+              "rows": {
+                "items": {
+                  "properties": {
+                    "source_ref": {
+                      "$ref": "#/$defs/source_id"
+                    }
+                  }
+                }
+              },
+              "source_refs": {
+                "items": {
+                  "$ref": "#/$defs/source_id"
+                }
+              }
             }
           }
         }
@@ -128,17 +195,26 @@
         "type": "string",
         "$comment": "Calver, provisional; redefined in place pre-freeze rather than bumped, until a first real freeze fixes it.",
         "pattern": "^[0-9]{4}\\.[0-9]{1,2}\\.[0-9]+$",
+        "not": {
+          "pattern": "\\n"
+        },
         "maxLength": 32
       },
       "spec_id": {
         "type": "string",
         "$comment": "spec_ (Datasets) or ops_ (Analysis Toolkit) prefix per \"Frame and series references\"; hex-length bound is loose because the contract itself calls identifier spellings illustrative pending the identifier decision.",
-        "pattern": "^(spec|ops)_[0-9a-f]{6,64}$"
+        "pattern": "^(spec|ops)_[0-9a-f]{6,64}$",
+        "not": {
+          "pattern": "\\n"
+        }
       },
       "content_version": {
         "type": "string",
         "$comment": "cv_ (Datasets) or ocv_ (Analysis Toolkit) prefix per \"Frame and series references\", matching the prefixes `spec_id` accepts; hex-length bound is loose for the same reason.",
-        "pattern": "^(cv|ocv)_[0-9a-f]{6,64}$"
+        "pattern": "^(cv|ocv)_[0-9a-f]{6,64}$",
+        "not": {
+          "pattern": "\\n"
+        }
       },
       "data_commons_id": {
         "type": "string",
@@ -169,18 +245,36 @@
           }
         }
       },
+      "description": {
+        "$comment": "The description schema ships in dfo-spec-kit-descriptions and is resolved by its $id. A card describes its own revision.",
+        "$ref": "https://developmentfinance.org/descriptions/schema/v1/description.schema.json",
+        "properties": {
+          "describes": {
+            "properties": {
+              "kind": {
+                "const": "card_revision"
+              }
+            }
+          }
+        }
+      },
+      "source_id": {
+        "description": "the id of an entry in `provenance.sources`",
+        "type": "string",
+        "pattern": "^src_[a-z0-9_]{1,60}$",
+        "not": {
+          "pattern": "\\n"
+        }
+      },
       "provenance": {
         "type": "object",
+        "description": "Lineage: the frames a component resolved, the replay key, when it was generated and the revision it was refreshed from. `sources`, `freshness`, `warnings` and `citation` appear only on a component issued without a `description`.",
         "additionalProperties": false,
         "unevaluatedProperties": false,
         "required": [
           "inputs",
           "execution_ref",
-          "sources",
-          "freshness",
-          "warnings",
           "generated_at",
-          "citation",
           "refreshed_from"
         ],
         "properties": {
@@ -213,7 +307,7 @@
               "null"
             ],
             "maxLength": 200,
-            "description": "content-addressed identity of the Analysis Toolkit execution behind derived values; null for a direct read"
+            "description": "the key the recipe of the derived frame the component resolved replays it under; null when the component resolves a dataset frame, a frame with no recipe or no frame, and on every revision issued before components wrote a replay key"
           },
           "sources": {
             "type": "array",
@@ -231,8 +325,7 @@
               ],
               "properties": {
                 "id": {
-                  "type": "string",
-                  "pattern": "^src_[a-z0-9_]{1,60}$"
+                  "$ref": "#/$defs/source_id"
                 },
                 "name": {
                   "type": "string",
@@ -321,7 +414,8 @@
                 "maxLength": 10
               },
               "partial_period": {
-                "type": "boolean"
+                "type": "boolean",
+                "$comment": "true means a source marked a period the card draws as partial; false means no source marked one."
               }
             }
           },
@@ -338,7 +432,7 @@
               ],
               "properties": {
                 "kind": {
-                  "$comment": "Closed vocabulary drawn from the contract's own examples (\"provisional status, estimates, imputations, coverage gaps, comparability breaks\"); the taxonomy is owed to the Datasets/Analysis layers that populate it.",
+                  "$comment": "Closed vocabulary drawn from the contract's own examples (\"provisional status, estimates, imputations, coverage gaps, comparability breaks\"); the taxonomy is seam-owed to the Datasets/Analysis layers that populate it.",
                   "enum": [
                     "provisional",
                     "estimated",
@@ -515,7 +609,7 @@
           }
         },
         "unit": {
-          "$comment": "Pass-through unit slot: null, an opaque graph-ref string, or a structured object. No conversion happens in Presentation; the structured object's own field set is owed to the upstream unit design.",
+          "$comment": "Pass-through unit slot: null, an opaque graph-ref string, a structured object, or a composed unit, the unit of a quotient of two measures. No conversion happens in Presentation; the structured object's own field set is seam-owed to the upstream unit design.",
           "oneOf": [
             {
               "type": "null"
@@ -527,14 +621,30 @@
             },
             {
               "$ref": "#/$defs/structured_unit"
+            },
+            {
+              "$ref": "#/$defs/composed_unit"
             }
           ]
         },
         "structured_unit": {
+          "$comment": "`deflation_basis` says whose prices deflated a constant-price amount, as the frame grammar's converted unit cell states it, and is valid only when `prices` is `constant`. Two units that differ in it, or where one carries it and the other does not, are not comparable.",
           "type": "object",
           "additionalProperties": false,
           "unevaluatedProperties": false,
           "minProperties": 1,
+          "dependentSchemas": {
+            "deflation_basis": {
+              "required": [
+                "prices"
+              ],
+              "properties": {
+                "prices": {
+                  "const": "constant"
+                }
+              }
+            }
+          },
           "properties": {
             "currency": {
               "type": "string",
@@ -563,6 +673,69 @@
               ],
               "minimum": 1900,
               "maximum": 2100
+            },
+            "deflation_basis": {
+              "enum": [
+                "donor",
+                "recipient",
+                "national"
+              ]
+            }
+          }
+        },
+        "composed_unit": {
+          "$comment": "The unit of a quotient of two measures, read `<numerator> per <denominator>`. Each part is a unit_part, so a part is never null and never itself a composed unit.",
+          "type": "object",
+          "additionalProperties": false,
+          "unevaluatedProperties": false,
+          "required": [
+            "numerator",
+            "denominator"
+          ],
+          "properties": {
+            "numerator": {
+              "$ref": "#/$defs/unit_part"
+            },
+            "denominator": {
+              "$ref": "#/$defs/unit_part"
+            }
+          }
+        },
+        "unit_part": {
+          "$comment": "One side of a composed unit: the side's unit as a string or a structured object, or, for a measure that declares no unit, the StatVar it counts.",
+          "oneOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            {
+              "$ref": "#/$defs/structured_unit"
+            },
+            {
+              "$ref": "#/$defs/counted_stat_var"
+            }
+          ]
+        },
+        "counted_stat_var": {
+          "$comment": "A unit-less measure named by its StatVar. `stat_var` is the `dcid:`-prefixed reference the frame grammar pins; `label` is the StatVar's graph name, or the reference without `dcid:` when the graph has none.",
+          "type": "object",
+          "additionalProperties": false,
+          "unevaluatedProperties": false,
+          "required": [
+            "stat_var",
+            "label"
+          ],
+          "properties": {
+            "stat_var": {
+              "type": "string",
+              "pattern": "^dcid:.",
+              "maxLength": 200
+            },
+            "label": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
             }
           }
         },
@@ -623,6 +796,9 @@
             "id": {
               "type": "string",
               "pattern": "^[a-z0-9_]{1,64}$",
+              "not": {
+                "pattern": "\\n"
+              },
               "description": "derived by the assembler from the series' coordinates; the same selection always yields the same id"
             },
             "label": {
@@ -634,8 +810,7 @@
               "$ref": "#/$defs/unit"
             },
             "source_ref": {
-              "type": "string",
-              "pattern": "^src_[a-z0-9_]{1,60}$"
+              "$ref": "#/$defs/source_ref"
             },
             "points": {
               "type": "array",
@@ -646,6 +821,12 @@
               }
             }
           }
+        },
+        "source_ref": {
+          "description": "the source a value came from: on a payload with a `description`, the `ref` of an entry in `description.sources` (a provenance dcid such as `provenance/OECDCreditorReportingSystem`); otherwise the `src_` id of an entry in `provenance.sources`, which the envelope schema holds to the `src_` pattern",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
         }
       }
     },
@@ -703,7 +884,7 @@
           "$ref": "#/$defs/observed_period"
         },
         "unit": {
-          "$comment": "Pass-through unit slot, identical shape to line_chart's; no conversion happens in Presentation.",
+          "$comment": "Pass-through unit slot, identical shape to line_chart's: null, an opaque graph-ref string, a structured object, or a composed unit. No conversion happens in Presentation.",
           "oneOf": [
             {
               "type": "null"
@@ -715,6 +896,9 @@
             },
             {
               "$ref": "#/$defs/structured_unit"
+            },
+            {
+              "$ref": "#/$defs/composed_unit"
             }
           ]
         },
@@ -763,10 +947,23 @@
           "maxLength": 21
         },
         "structured_unit": {
+          "$comment": "`deflation_basis` says whose prices deflated a constant-price amount, as the frame grammar's converted unit cell states it, and is valid only when `prices` is `constant`. Two units that differ in it, or where one carries it and the other does not, are not comparable.",
           "type": "object",
           "additionalProperties": false,
           "unevaluatedProperties": false,
           "minProperties": 1,
+          "dependentSchemas": {
+            "deflation_basis": {
+              "required": [
+                "prices"
+              ],
+              "properties": {
+                "prices": {
+                  "const": "constant"
+                }
+              }
+            }
+          },
           "properties": {
             "currency": {
               "type": "string",
@@ -795,6 +992,69 @@
               ],
               "minimum": 1900,
               "maximum": 2100
+            },
+            "deflation_basis": {
+              "enum": [
+                "donor",
+                "recipient",
+                "national"
+              ]
+            }
+          }
+        },
+        "composed_unit": {
+          "$comment": "The unit of a quotient of two measures, read `<numerator> per <denominator>`. Each part is a unit_part, so a part is never null and never itself a composed unit.",
+          "type": "object",
+          "additionalProperties": false,
+          "unevaluatedProperties": false,
+          "required": [
+            "numerator",
+            "denominator"
+          ],
+          "properties": {
+            "numerator": {
+              "$ref": "#/$defs/unit_part"
+            },
+            "denominator": {
+              "$ref": "#/$defs/unit_part"
+            }
+          }
+        },
+        "unit_part": {
+          "$comment": "One side of a composed unit: the side's unit as a string or a structured object, or, for a measure that declares no unit, the StatVar it counts.",
+          "oneOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            {
+              "$ref": "#/$defs/structured_unit"
+            },
+            {
+              "$ref": "#/$defs/counted_stat_var"
+            }
+          ]
+        },
+        "counted_stat_var": {
+          "$comment": "A unit-less measure named by its StatVar. `stat_var` is the `dcid:`-prefixed reference the frame grammar pins; `label` is the StatVar's graph name, or the reference without `dcid:` when the graph has none.",
+          "type": "object",
+          "additionalProperties": false,
+          "unevaluatedProperties": false,
+          "required": [
+            "stat_var",
+            "label"
+          ],
+          "properties": {
+            "stat_var": {
+              "type": "string",
+              "pattern": "^dcid:.",
+              "maxLength": 200
+            },
+            "label": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
             }
           }
         }
@@ -1011,7 +1271,7 @@
           }
         },
         "unit": {
-          "$comment": "Pass-through unit slot: null, an opaque graph-ref string, or a structured object. No conversion happens in Presentation; the structured object's own field set is owed to the upstream unit design.",
+          "$comment": "Pass-through unit slot: null, an opaque graph-ref string, a structured object, or a composed unit, the unit of a quotient of two measures. No conversion happens in Presentation; the structured object's own field set is seam-owed to the upstream unit design.",
           "oneOf": [
             {
               "type": "null"
@@ -1023,14 +1283,30 @@
             },
             {
               "$ref": "#/$defs/structured_unit"
+            },
+            {
+              "$ref": "#/$defs/composed_unit"
             }
           ]
         },
         "structured_unit": {
+          "$comment": "`deflation_basis` says whose prices deflated a constant-price amount, as the frame grammar's converted unit cell states it, and is valid only when `prices` is `constant`. Two units that differ in it, or where one carries it and the other does not, are not comparable.",
           "type": "object",
           "additionalProperties": false,
           "unevaluatedProperties": false,
           "minProperties": 1,
+          "dependentSchemas": {
+            "deflation_basis": {
+              "required": [
+                "prices"
+              ],
+              "properties": {
+                "prices": {
+                  "const": "constant"
+                }
+              }
+            }
+          },
           "properties": {
             "currency": {
               "type": "string",
@@ -1059,6 +1335,69 @@
               ],
               "minimum": 1900,
               "maximum": 2100
+            },
+            "deflation_basis": {
+              "enum": [
+                "donor",
+                "recipient",
+                "national"
+              ]
+            }
+          }
+        },
+        "composed_unit": {
+          "$comment": "The unit of a quotient of two measures, read `<numerator> per <denominator>`. Each part is a unit_part, so a part is never null and never itself a composed unit.",
+          "type": "object",
+          "additionalProperties": false,
+          "unevaluatedProperties": false,
+          "required": [
+            "numerator",
+            "denominator"
+          ],
+          "properties": {
+            "numerator": {
+              "$ref": "#/$defs/unit_part"
+            },
+            "denominator": {
+              "$ref": "#/$defs/unit_part"
+            }
+          }
+        },
+        "unit_part": {
+          "$comment": "One side of a composed unit: the side's unit as a string or a structured object, or, for a measure that declares no unit, the StatVar it counts.",
+          "oneOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            {
+              "$ref": "#/$defs/structured_unit"
+            },
+            {
+              "$ref": "#/$defs/counted_stat_var"
+            }
+          ]
+        },
+        "counted_stat_var": {
+          "$comment": "A unit-less measure named by its StatVar. `stat_var` is the `dcid:`-prefixed reference the frame grammar pins; `label` is the StatVar's graph name, or the reference without `dcid:` when the graph has none.",
+          "type": "object",
+          "additionalProperties": false,
+          "unevaluatedProperties": false,
+          "required": [
+            "stat_var",
+            "label"
+          ],
+          "properties": {
+            "stat_var": {
+              "type": "string",
+              "pattern": "^dcid:.",
+              "maxLength": 200
+            },
+            "label": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
             }
           }
         },
@@ -1119,6 +1458,9 @@
             "id": {
               "type": "string",
               "pattern": "^[a-z0-9_]{1,64}$",
+              "not": {
+                "pattern": "\\n"
+              },
               "description": "derived by the assembler from the series' coordinates; the same selection always yields the same id"
             },
             "label": {
@@ -1130,8 +1472,7 @@
               "$ref": "#/$defs/unit"
             },
             "source_ref": {
-              "type": "string",
-              "pattern": "^src_[a-z0-9_]{1,60}$"
+              "$ref": "#/$defs/source_ref"
             },
             "points": {
               "type": "array",
@@ -1142,6 +1483,12 @@
               }
             }
           }
+        },
+        "source_ref": {
+          "description": "the source a value came from: on a payload with a `description`, the `ref` of an entry in `description.sources` (a provenance dcid such as `provenance/OECDCreditorReportingSystem`); otherwise the `src_` id of an entry in `provenance.sources`, which the envelope schema holds to the `src_` pattern",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
         }
       }
     },
@@ -1236,7 +1583,7 @@
           }
         },
         "unit": {
-          "$comment": "Pass-through unit slot: null, an opaque graph-ref string, or a structured object. No conversion happens in Presentation; the structured object's own field set is owed to the upstream unit design.",
+          "$comment": "Pass-through unit slot: null, an opaque graph-ref string, a structured object, or a composed unit, the unit of a quotient of two measures. No conversion happens in Presentation; the structured object's own field set is seam-owed to the upstream unit design.",
           "oneOf": [
             {
               "type": "null"
@@ -1248,14 +1595,30 @@
             },
             {
               "$ref": "#/$defs/structured_unit"
+            },
+            {
+              "$ref": "#/$defs/composed_unit"
             }
           ]
         },
         "structured_unit": {
+          "$comment": "`deflation_basis` says whose prices deflated a constant-price amount, as the frame grammar's converted unit cell states it, and is valid only when `prices` is `constant`. Two units that differ in it, or where one carries it and the other does not, are not comparable.",
           "type": "object",
           "additionalProperties": false,
           "unevaluatedProperties": false,
           "minProperties": 1,
+          "dependentSchemas": {
+            "deflation_basis": {
+              "required": [
+                "prices"
+              ],
+              "properties": {
+                "prices": {
+                  "const": "constant"
+                }
+              }
+            }
+          },
           "properties": {
             "currency": {
               "type": "string",
@@ -1284,6 +1647,69 @@
               ],
               "minimum": 1900,
               "maximum": 2100
+            },
+            "deflation_basis": {
+              "enum": [
+                "donor",
+                "recipient",
+                "national"
+              ]
+            }
+          }
+        },
+        "composed_unit": {
+          "$comment": "The unit of a quotient of two measures, read `<numerator> per <denominator>`. Each part is a unit_part, so a part is never null and never itself a composed unit.",
+          "type": "object",
+          "additionalProperties": false,
+          "unevaluatedProperties": false,
+          "required": [
+            "numerator",
+            "denominator"
+          ],
+          "properties": {
+            "numerator": {
+              "$ref": "#/$defs/unit_part"
+            },
+            "denominator": {
+              "$ref": "#/$defs/unit_part"
+            }
+          }
+        },
+        "unit_part": {
+          "$comment": "One side of a composed unit: the side's unit as a string or a structured object, or, for a measure that declares no unit, the StatVar it counts.",
+          "oneOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            {
+              "$ref": "#/$defs/structured_unit"
+            },
+            {
+              "$ref": "#/$defs/counted_stat_var"
+            }
+          ]
+        },
+        "counted_stat_var": {
+          "$comment": "A unit-less measure named by its StatVar. `stat_var` is the `dcid:`-prefixed reference the frame grammar pins; `label` is the StatVar's graph name, or the reference without `dcid:` when the graph has none.",
+          "type": "object",
+          "additionalProperties": false,
+          "unevaluatedProperties": false,
+          "required": [
+            "stat_var",
+            "label"
+          ],
+          "properties": {
+            "stat_var": {
+              "type": "string",
+              "pattern": "^dcid:.",
+              "maxLength": 200
+            },
+            "label": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
             }
           }
         },
@@ -1301,6 +1727,9 @@
             "series_id": {
               "type": "string",
               "pattern": "^[a-z0-9_]{1,64}$",
+              "not": {
+                "pattern": "\\n"
+              },
               "description": "the series identity the row belongs to, equal to the id a bar or line series would carry for the same coordinates"
             },
             "dimensions": {
@@ -1316,8 +1745,7 @@
               "$ref": "#/$defs/observed_period"
             },
             "source_ref": {
-              "type": "string",
-              "pattern": "^src_[a-z0-9_]{1,60}$"
+              "$ref": "#/$defs/source_ref"
             },
             "unit": {
               "$ref": "#/$defs/unit"
@@ -1351,6 +1779,12 @@
               }
             }
           ]
+        },
+        "source_ref": {
+          "description": "the source a value came from: on a payload with a `description`, the `ref` of an entry in `description.sources` (a provenance dcid such as `provenance/OECDCreditorReportingSystem`); otherwise the `src_` id of an entry in `provenance.sources`, which the envelope schema holds to the `src_` pattern",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
         }
       }
     },
@@ -1388,7 +1822,7 @@
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "$id": "https://developmentfinance.org/presentation/schema/v1/component/source_card.schema.json",
       "title": "source_card component",
-      "description": "Resolved payload for the `source_card` catalogue member: which of the envelope's own provenance.sources this card presents. Carries no duplicated source objects; provenance stays the single source of truth and this component is the presentation instruction.",
+      "description": "Resolved payload for the `source_card` catalogue member: which of the envelope's sources this card presents, named in `description.sources` on a payload with a description and in `provenance.sources` otherwise. Carries no duplicated source objects; the envelope stays the single source of truth and this component is the presentation instruction.",
       "type": "object",
       "additionalProperties": false,
       "unevaluatedProperties": false,
@@ -1405,9 +1839,16 @@
           "minItems": 1,
           "maxItems": 20,
           "items": {
-            "type": "string",
-            "pattern": "^src_[a-z0-9_]{1,60}$"
+            "$ref": "#/$defs/source_ref"
           }
+        }
+      },
+      "$defs": {
+        "source_ref": {
+          "description": "the source a value came from: on a payload with a `description`, the `ref` of an entry in `description.sources` (a provenance dcid such as `provenance/OECDCreditorReportingSystem`); otherwise the `src_` id of an entry in `provenance.sources`, which the envelope schema holds to the `src_` pattern",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
         }
       }
     }
@@ -1504,6 +1945,38 @@
               "required": [
                 "min",
                 "max"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "order": {
+          "anyOf": [
+            {
+              "description": "Draws the series in value order instead of member-id order. Each series moves whole, so a table's rows keep their period order within a series. `by` is \"value\" and `direction` is \"descending\" (largest first) or \"ascending\". `period` names the period the series are ranked at; omitted, they are ranked at the period where the most drawn series hold a value, the later period on a tie. A series with no value at that period comes last. A table needs one unit across its series to be ordered. A refresh that can no longer rank as asked still draws the series, and the fact summary's `order` reports what it did.",
+              "type": "object",
+              "properties": {
+                "by": {
+                  "const": "value"
+                },
+                "direction": {
+                  "enum": [
+                    "descending",
+                    "ascending"
+                  ]
+                },
+                "period": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 21
+                }
+              },
+              "required": [
+                "by",
+                "direction"
               ],
               "additionalProperties": false
             },
@@ -1661,6 +2134,31 @@
                 "max"
               ],
               "additionalProperties": false
+            },
+            "order": {
+              "description": "Draws the series in value order instead of member-id order. Each series moves whole, so a table's rows keep their period order within a series. `by` is \"value\" and `direction` is \"descending\" (largest first) or \"ascending\". `period` names the period the series are ranked at; omitted, they are ranked at the period where the most drawn series hold a value, the later period on a tie. A series with no value at that period comes last. A table needs one unit across its series to be ordered. A refresh that can no longer rank as asked still draws the series, and the fact summary's `order` reports what it did.",
+              "type": "object",
+              "properties": {
+                "by": {
+                  "const": "value"
+                },
+                "direction": {
+                  "enum": [
+                    "descending",
+                    "ascending"
+                  ]
+                },
+                "period": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 21
+                }
+              },
+              "required": [
+                "by",
+                "direction"
+              ],
+              "additionalProperties": false
             }
           },
           "required": [
@@ -1738,6 +2236,26 @@
                 "max"
               ],
               "additionalProperties": false
+            },
+            "order": {
+              "description": "Draws the series in value order instead of member-id order. `by` is \"value\" and `direction` is \"descending\" (largest first) or \"ascending\". The bars are ranked at the period they stand at, which the platform chooses, so no `period` is named.",
+              "type": "object",
+              "properties": {
+                "by": {
+                  "const": "value"
+                },
+                "direction": {
+                  "enum": [
+                    "descending",
+                    "ascending"
+                  ]
+                }
+              },
+              "required": [
+                "by",
+                "direction"
+              ],
+              "additionalProperties": false
             }
           },
           "required": [
@@ -1784,6 +2302,31 @@
             },
             "title": {
               "$ref": "#/$defs/title"
+            },
+            "order": {
+              "description": "Draws the series in value order instead of member-id order. Each series moves whole, so a table's rows keep their period order within a series. `by` is \"value\" and `direction` is \"descending\" (largest first) or \"ascending\". `period` names the period the series are ranked at; omitted, they are ranked at the period where the most drawn series hold a value, the later period on a tie. A series with no value at that period comes last. A table needs one unit across its series to be ordered. A refresh that can no longer rank as asked still draws the series, and the fact summary's `order` reports what it did.",
+              "type": "object",
+              "properties": {
+                "by": {
+                  "const": "value"
+                },
+                "direction": {
+                  "enum": [
+                    "descending",
+                    "ascending"
+                  ]
+                },
+                "period": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 21
+                }
+              },
+              "required": [
+                "by",
+                "direction"
+              ],
+              "additionalProperties": false
             }
           },
           "required": [
@@ -2131,6 +2674,31 @@
                 "max"
               ],
               "additionalProperties": false
+            },
+            "order": {
+              "description": "Draws the series in value order instead of member-id order. Each series moves whole, so a table's rows keep their period order within a series. `by` is \"value\" and `direction` is \"descending\" (largest first) or \"ascending\". `period` names the period the series are ranked at; omitted, they are ranked at the period where the most drawn series hold a value, the later period on a tie. A series with no value at that period comes last. A table needs one unit across its series to be ordered. A refresh that can no longer rank as asked still draws the series, and the fact summary's `order` reports what it did.",
+              "type": "object",
+              "properties": {
+                "by": {
+                  "const": "value"
+                },
+                "direction": {
+                  "enum": [
+                    "descending",
+                    "ascending"
+                  ]
+                },
+                "period": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 21
+                }
+              },
+              "required": [
+                "by",
+                "direction"
+              ],
+              "additionalProperties": false
             }
           },
           "required": [
@@ -2208,6 +2776,26 @@
                 "max"
               ],
               "additionalProperties": false
+            },
+            "order": {
+              "description": "Draws the series in value order instead of member-id order. `by` is \"value\" and `direction` is \"descending\" (largest first) or \"ascending\". The bars are ranked at the period they stand at, which the platform chooses, so no `period` is named.",
+              "type": "object",
+              "properties": {
+                "by": {
+                  "const": "value"
+                },
+                "direction": {
+                  "enum": [
+                    "descending",
+                    "ascending"
+                  ]
+                }
+              },
+              "required": [
+                "by",
+                "direction"
+              ],
+              "additionalProperties": false
             }
           },
           "required": [
@@ -2254,6 +2842,31 @@
             },
             "title": {
               "$ref": "#/$defs/title"
+            },
+            "order": {
+              "description": "Draws the series in value order instead of member-id order. Each series moves whole, so a table's rows keep their period order within a series. `by` is \"value\" and `direction` is \"descending\" (largest first) or \"ascending\". `period` names the period the series are ranked at; omitted, they are ranked at the period where the most drawn series hold a value, the later period on a tie. A series with no value at that period comes last. A table needs one unit across its series to be ordered. A refresh that can no longer rank as asked still draws the series, and the fact summary's `order` reports what it did.",
+              "type": "object",
+              "properties": {
+                "by": {
+                  "const": "value"
+                },
+                "direction": {
+                  "enum": [
+                    "descending",
+                    "ascending"
+                  ]
+                },
+                "period": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 21
+                }
+              },
+              "required": [
+                "by",
+                "direction"
+              ],
+              "additionalProperties": false
             }
           },
           "required": [
@@ -2467,6 +3080,33 @@
               "type": "null"
             }
           ]
+        },
+        "order": {
+          "anyOf": [
+            {
+              "description": "Draws the series in value order instead of member-id order. `by` is \"value\" and `direction` is \"descending\" (largest first) or \"ascending\". The bars are ranked at the period they stand at, which the platform chooses, so no `period` is named.",
+              "type": "object",
+              "properties": {
+                "by": {
+                  "const": "value"
+                },
+                "direction": {
+                  "enum": [
+                    "descending",
+                    "ascending"
+                  ]
+                }
+              },
+              "required": [
+                "by",
+                "direction"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [],
@@ -2617,6 +3257,31 @@
                 "max"
               ],
               "additionalProperties": false
+            },
+            "order": {
+              "description": "Draws the series in value order instead of member-id order. Each series moves whole, so a table's rows keep their period order within a series. `by` is \"value\" and `direction` is \"descending\" (largest first) or \"ascending\". `period` names the period the series are ranked at; omitted, they are ranked at the period where the most drawn series hold a value, the later period on a tie. A series with no value at that period comes last. A table needs one unit across its series to be ordered. A refresh that can no longer rank as asked still draws the series, and the fact summary's `order` reports what it did.",
+              "type": "object",
+              "properties": {
+                "by": {
+                  "const": "value"
+                },
+                "direction": {
+                  "enum": [
+                    "descending",
+                    "ascending"
+                  ]
+                },
+                "period": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 21
+                }
+              },
+              "required": [
+                "by",
+                "direction"
+              ],
+              "additionalProperties": false
             }
           },
           "required": [
@@ -2694,6 +3359,26 @@
                 "max"
               ],
               "additionalProperties": false
+            },
+            "order": {
+              "description": "Draws the series in value order instead of member-id order. `by` is \"value\" and `direction` is \"descending\" (largest first) or \"ascending\". The bars are ranked at the period they stand at, which the platform chooses, so no `period` is named.",
+              "type": "object",
+              "properties": {
+                "by": {
+                  "const": "value"
+                },
+                "direction": {
+                  "enum": [
+                    "descending",
+                    "ascending"
+                  ]
+                }
+              },
+              "required": [
+                "by",
+                "direction"
+              ],
+              "additionalProperties": false
             }
           },
           "required": [
@@ -2740,6 +3425,31 @@
             },
             "title": {
               "$ref": "#/$defs/title"
+            },
+            "order": {
+              "description": "Draws the series in value order instead of member-id order. Each series moves whole, so a table's rows keep their period order within a series. `by` is \"value\" and `direction` is \"descending\" (largest first) or \"ascending\". `period` names the period the series are ranked at; omitted, they are ranked at the period where the most drawn series hold a value, the later period on a tie. A series with no value at that period comes last. A table needs one unit across its series to be ordered. A refresh that can no longer rank as asked still draws the series, and the fact summary's `order` reports what it did.",
+              "type": "object",
+              "properties": {
+                "by": {
+                  "const": "value"
+                },
+                "direction": {
+                  "enum": [
+                    "descending",
+                    "ascending"
+                  ]
+                },
+                "period": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 21
+                }
+              },
+              "required": [
+                "by",
+                "direction"
+              ],
+              "additionalProperties": false
             }
           },
           "required": [
@@ -2908,6 +3618,38 @@
               "type": "null"
             }
           ]
+        },
+        "order": {
+          "anyOf": [
+            {
+              "description": "Draws the series in value order instead of member-id order. Each series moves whole, so a table's rows keep their period order within a series. `by` is \"value\" and `direction` is \"descending\" (largest first) or \"ascending\". `period` names the period the series are ranked at; omitted, they are ranked at the period where the most drawn series hold a value, the later period on a tie. A series with no value at that period comes last. A table needs one unit across its series to be ordered. A refresh that can no longer rank as asked still draws the series, and the fact summary's `order` reports what it did.",
+              "type": "object",
+              "properties": {
+                "by": {
+                  "const": "value"
+                },
+                "direction": {
+                  "enum": [
+                    "descending",
+                    "ascending"
+                  ]
+                },
+                "period": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 21
+                }
+              },
+              "required": [
+                "by",
+                "direction"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [],
@@ -3058,6 +3800,31 @@
                 "max"
               ],
               "additionalProperties": false
+            },
+            "order": {
+              "description": "Draws the series in value order instead of member-id order. Each series moves whole, so a table's rows keep their period order within a series. `by` is \"value\" and `direction` is \"descending\" (largest first) or \"ascending\". `period` names the period the series are ranked at; omitted, they are ranked at the period where the most drawn series hold a value, the later period on a tie. A series with no value at that period comes last. A table needs one unit across its series to be ordered. A refresh that can no longer rank as asked still draws the series, and the fact summary's `order` reports what it did.",
+              "type": "object",
+              "properties": {
+                "by": {
+                  "const": "value"
+                },
+                "direction": {
+                  "enum": [
+                    "descending",
+                    "ascending"
+                  ]
+                },
+                "period": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 21
+                }
+              },
+              "required": [
+                "by",
+                "direction"
+              ],
+              "additionalProperties": false
             }
           },
           "required": [
@@ -3135,6 +3902,26 @@
                 "max"
               ],
               "additionalProperties": false
+            },
+            "order": {
+              "description": "Draws the series in value order instead of member-id order. `by` is \"value\" and `direction` is \"descending\" (largest first) or \"ascending\". The bars are ranked at the period they stand at, which the platform chooses, so no `period` is named.",
+              "type": "object",
+              "properties": {
+                "by": {
+                  "const": "value"
+                },
+                "direction": {
+                  "enum": [
+                    "descending",
+                    "ascending"
+                  ]
+                }
+              },
+              "required": [
+                "by",
+                "direction"
+              ],
+              "additionalProperties": false
             }
           },
           "required": [
@@ -3181,6 +3968,31 @@
             },
             "title": {
               "$ref": "#/$defs/title"
+            },
+            "order": {
+              "description": "Draws the series in value order instead of member-id order. Each series moves whole, so a table's rows keep their period order within a series. `by` is \"value\" and `direction` is \"descending\" (largest first) or \"ascending\". `period` names the period the series are ranked at; omitted, they are ranked at the period where the most drawn series hold a value, the later period on a tie. A series with no value at that period comes last. A table needs one unit across its series to be ordered. A refresh that can no longer rank as asked still draws the series, and the fact summary's `order` reports what it did.",
+              "type": "object",
+              "properties": {
+                "by": {
+                  "const": "value"
+                },
+                "direction": {
+                  "enum": [
+                    "descending",
+                    "ascending"
+                  ]
+                },
+                "period": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 21
+                }
+              },
+              "required": [
+                "by",
+                "direction"
+              ],
+              "additionalProperties": false
             }
           },
           "required": [
@@ -3466,6 +4278,31 @@
                 "max"
               ],
               "additionalProperties": false
+            },
+            "order": {
+              "description": "Draws the series in value order instead of member-id order. Each series moves whole, so a table's rows keep their period order within a series. `by` is \"value\" and `direction` is \"descending\" (largest first) or \"ascending\". `period` names the period the series are ranked at; omitted, they are ranked at the period where the most drawn series hold a value, the later period on a tie. A series with no value at that period comes last. A table needs one unit across its series to be ordered. A refresh that can no longer rank as asked still draws the series, and the fact summary's `order` reports what it did.",
+              "type": "object",
+              "properties": {
+                "by": {
+                  "const": "value"
+                },
+                "direction": {
+                  "enum": [
+                    "descending",
+                    "ascending"
+                  ]
+                },
+                "period": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 21
+                }
+              },
+              "required": [
+                "by",
+                "direction"
+              ],
+              "additionalProperties": false
             }
           },
           "required": [
@@ -3543,6 +4380,26 @@
                 "max"
               ],
               "additionalProperties": false
+            },
+            "order": {
+              "description": "Draws the series in value order instead of member-id order. `by` is \"value\" and `direction` is \"descending\" (largest first) or \"ascending\". The bars are ranked at the period they stand at, which the platform chooses, so no `period` is named.",
+              "type": "object",
+              "properties": {
+                "by": {
+                  "const": "value"
+                },
+                "direction": {
+                  "enum": [
+                    "descending",
+                    "ascending"
+                  ]
+                }
+              },
+              "required": [
+                "by",
+                "direction"
+              ],
+              "additionalProperties": false
             }
           },
           "required": [
@@ -3589,6 +4446,31 @@
             },
             "title": {
               "$ref": "#/$defs/title"
+            },
+            "order": {
+              "description": "Draws the series in value order instead of member-id order. Each series moves whole, so a table's rows keep their period order within a series. `by` is \"value\" and `direction` is \"descending\" (largest first) or \"ascending\". `period` names the period the series are ranked at; omitted, they are ranked at the period where the most drawn series hold a value, the later period on a tie. A series with no value at that period comes last. A table needs one unit across its series to be ordered. A refresh that can no longer rank as asked still draws the series, and the fact summary's `order` reports what it did.",
+              "type": "object",
+              "properties": {
+                "by": {
+                  "const": "value"
+                },
+                "direction": {
+                  "enum": [
+                    "descending",
+                    "ascending"
+                  ]
+                },
+                "period": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 21
+                }
+              },
+              "required": [
+                "by",
+                "direction"
+              ],
+              "additionalProperties": false
             }
           },
           "required": [
@@ -3865,6 +4747,31 @@
                 "max"
               ],
               "additionalProperties": false
+            },
+            "order": {
+              "description": "Draws the series in value order instead of member-id order. Each series moves whole, so a table's rows keep their period order within a series. `by` is \"value\" and `direction` is \"descending\" (largest first) or \"ascending\". `period` names the period the series are ranked at; omitted, they are ranked at the period where the most drawn series hold a value, the later period on a tie. A series with no value at that period comes last. A table needs one unit across its series to be ordered. A refresh that can no longer rank as asked still draws the series, and the fact summary's `order` reports what it did.",
+              "type": "object",
+              "properties": {
+                "by": {
+                  "const": "value"
+                },
+                "direction": {
+                  "enum": [
+                    "descending",
+                    "ascending"
+                  ]
+                },
+                "period": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 21
+                }
+              },
+              "required": [
+                "by",
+                "direction"
+              ],
+              "additionalProperties": false
             }
           },
           "required": [
@@ -3942,6 +4849,26 @@
                 "max"
               ],
               "additionalProperties": false
+            },
+            "order": {
+              "description": "Draws the series in value order instead of member-id order. `by` is \"value\" and `direction` is \"descending\" (largest first) or \"ascending\". The bars are ranked at the period they stand at, which the platform chooses, so no `period` is named.",
+              "type": "object",
+              "properties": {
+                "by": {
+                  "const": "value"
+                },
+                "direction": {
+                  "enum": [
+                    "descending",
+                    "ascending"
+                  ]
+                }
+              },
+              "required": [
+                "by",
+                "direction"
+              ],
+              "additionalProperties": false
             }
           },
           "required": [
@@ -3988,6 +4915,31 @@
             },
             "title": {
               "$ref": "#/$defs/title"
+            },
+            "order": {
+              "description": "Draws the series in value order instead of member-id order. Each series moves whole, so a table's rows keep their period order within a series. `by` is \"value\" and `direction` is \"descending\" (largest first) or \"ascending\". `period` names the period the series are ranked at; omitted, they are ranked at the period where the most drawn series hold a value, the later period on a tie. A series with no value at that period comes last. A table needs one unit across its series to be ordered. A refresh that can no longer rank as asked still draws the series, and the fact summary's `order` reports what it did.",
+              "type": "object",
+              "properties": {
+                "by": {
+                  "const": "value"
+                },
+                "direction": {
+                  "enum": [
+                    "descending",
+                    "ascending"
+                  ]
+                },
+                "period": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 21
+                }
+              },
+              "required": [
+                "by",
+                "direction"
+              ],
+              "additionalProperties": false
             }
           },
           "required": [
@@ -4156,5 +5108,11 @@
         "content_version": "cv_f4a81c22d9075e3ba61c2ee98f83b405"
       }
     }
+  },
+  "limits": {
+    "MAX_LINE_CHART_SERIES": 8,
+    "MAX_SERIES_PER_COMPONENT": 24,
+    "MAX_TABLE_ROWS": 2000,
+    "MAX_POINTS_PER_SERIES": 500
   }
 }

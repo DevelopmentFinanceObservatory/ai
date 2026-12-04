@@ -31,8 +31,9 @@ from harness.chart_binding import (
     unsplit_facets,
 )
 from harness.frame_rows import Unranked, narrowed
-from harness.model_facing_limits import LIMITS
 from harness.reply_figures import DrawnSeries
+
+from .chart_limits import LIMITS
 
 # The frame columns that are not coordinates of a series.
 _NOT_COORDINATES = frozenset({TIME_PERIOD_COLUMN, VALUE_COLUMN, STATUS_COLUMN})

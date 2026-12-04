@@ -75,7 +75,7 @@ _RELATIVE = {
     "end": {"anchor": "latest", "offset": 0},
 }
 _LISTED = ("country/FRA", "country/GBR", "country/USA")
-# Ten donors to Kenya, more than a line draws (`model_facing_limits.MAX_LINE_CHART_SERIES`, 8).
+# Ten donors to Kenya, more than a line draws (the release's `MAX_LINE_CHART_SERIES`, 8).
 _OVER_LINE_CAP = (
     *_LISTED,
     "country/CAN",
@@ -245,26 +245,9 @@ ROWS: dict[str, Row] = {
 }
 
 
-# Rows whose replies were recorded before the harness counted a chart against dfo-apis'
-# limits: they lack the derived-file reads the count makes, and dfo-apis refused them
-# `resource_exhausted` where the count now refuses them first. `record_chart_parity.py`
-# re-records them against dev; strict, so a re-record that makes them pass fails until
-# the mark is removed.
-_RECORDED_BEFORE_THE_COUNT = pytest.mark.xfail(
-    strict=True,
-    reason="replies recorded before the chart count; re-record against dev with "
-    "tests/record_chart_parity.py",
-)
-_MARKS: Mapping[str, pytest.MarkDecorator] = {
-    "rolling-trend-all": _RECORDED_BEFORE_THE_COUNT,
-    "rolling-bar-all": _RECORDED_BEFORE_THE_COUNT,
-}
-
-
 def _rows() -> Iterator[Any]:
     for row_id, row in ROWS.items():
-        marks = [_MARKS[row_id]] if row_id in _MARKS else []
-        yield pytest.param(row, id=row_id, marks=marks)
+        yield pytest.param(row, id=row_id)
 
 
 @pytest.mark.parametrize("row", list(_rows()))

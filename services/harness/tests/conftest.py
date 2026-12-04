@@ -47,6 +47,10 @@ dfo-apis' analysis runner, and every read of a frame it stored, from the replies
 recorded in `fixtures/runner_replies.json`, through analysis-mcp's own replay
 (`services/analysis-mcp/tests/runner_replay.py`, which says how to record more).
 
+The autouse `_admitted_release` holds `chart_limits.RELEASE` as the release
+presentation-mcp admitted, so every chart decision reads its limits;
+`chart_limits.admit` holds another table for one test.
+
 `pg_empty_engine` and `pg_engine` give a test its own Postgres schema on a
 database each xdist worker (or the one process) gets for the run, on the
 server `HARNESS_TEST_DATABASE_URL` names (an asyncpg SQLAlchemy URL, see
@@ -126,6 +130,8 @@ from sqlalchemy import text
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
+from .chart_limits import LIMITS, admit
+
 SPEC_KENYA = "spec_" + "a" * 32
 
 _RUNNER_REPLIES = Path(__file__).resolve().parent / "fixtures" / "runner_replies.json"
@@ -152,6 +158,15 @@ def runner(monkeypatch: pytest.MonkeyPatch) -> Iterator[Any]:
     network."""
     yield _runner_replay.replayed_runner(monkeypatch, replies_path=_RUNNER_REPLIES)
     runner_holder.set(None)
+
+
+@pytest.fixture(autouse=True)
+def _admitted_release(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Hold `chart_limits.RELEASE` as the release presentation-mcp admitted, so
+    `harness.model_facing_limits.limits()` reads its table in a test that runs
+    no presentation-mcp lifespan. A lifespan a test runs replaces it while it
+    runs; the hold is undone after every test."""
+    admit(monkeypatch, LIMITS)
 
 
 @pytest.fixture(autouse=True)

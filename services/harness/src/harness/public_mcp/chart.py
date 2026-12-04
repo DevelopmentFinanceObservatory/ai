@@ -11,9 +11,10 @@ order and a headline's change. Its reads run through the driver Studio shares
 (`harness.chart_intent.decide_with_reads`, at most two). With no compare the chart draws
 the frame's one StatVar (`_one_series`). The chart writes one `write_component` intent.
 
-Each recipe draws at most `CAPS[recipe]` series or bars, and a table no more series
-than fit `harness.model_facing_limits.MAX_TABLE_ROWS` rows over the periods its window
-draws (`chart_binding.chart_draws`). A `show` naming more values than that refuses
+Each recipe draws at most the series or bars the admitted release's limits allow it
+(`harness.public_mcp.catalogue.recipe_caps` over `harness.model_facing_limits.limits`),
+and a table no more series than fit the release's table rows over the periods its
+window draws (`chart_binding.chart_draws`). A `show` naming more values than that refuses
 `show_over_cap`, except on a headline, which draws one value and refuses a `show` of
 several, or of none, `headline_needs_one_series`. Before the write, when the view's bound
 could pass a limit, the series a select resolves to, and a table's rows, are counted
@@ -183,11 +184,9 @@ from harness.frame_rows import (
 from harness.public_mcp.catalogue import (
     CHART,
     CHART_DESCRIPTION,
-    RECIPE_CAPS,
     Catalogue,
-    ChartArgs,
+    chart_schema,
     frame_pair,
-    plain_schema,
 )
 from harness.public_mcp.ops import (
     REFUSING_VERDICTS,
@@ -227,8 +226,6 @@ MEMBER: dict[str, ChartType] = {
     "table": "table",
 }
 RECIPE_OF = {member: recipe for recipe, member in MEMBER.items()}
-# The most series or bars each recipe draws.
-CAPS = RECIPE_CAPS
 DEFAULT_RECIPE = "trend"
 # The members of a stored intent a revise works out again, beside `select`. Any other
 # member, such as a `scale` another writer set, is left as stored.
@@ -236,8 +233,6 @@ _REVISED = ("title", "window", "order", "change")
 # The arguments a chart's window and members depend on: a revise naming any of them
 # works them out again, and one naming none keeps the stored ones.
 _DRAWN_FROM = frozenset({"compare", "window", "show", "recipe", "frame_ref"})
-# The input schema of the `chart` tool and of a `chart` step.
-CHART_SCHEMA = plain_schema(ChartArgs)
 
 # Words for the period axis, which no column names.
 _TIME_WORDS = frozenset({"time_period", "time", "period", "periods", "year", "years", "date"})
@@ -1293,7 +1288,7 @@ async def _decided(
         Placement(),
         reader=_McpReader(view=view, run=run),
         frame_ref=view.frame,
-        limits=model_facing_limits.LIMITS,
+        limits=model_facing_limits.limits(),
     )
     return decided
 
@@ -1729,7 +1724,7 @@ def chart_handler(
 
 class ChartTool(Tool):
     """The `chart` tool: `run_chart` on the arguments a caller sends, checked first
-    against `CHART_SCHEMA`."""
+    against the catalogue's `chart` op schema. It lists `schema`, a `chart_schema`."""
 
     _executor: OpExecutor = PrivateAttr()
     _catalogue: CatalogueSource = PrivateAttr()
@@ -1744,12 +1739,18 @@ class ChartTool(Tool):
         catalogue: CatalogueSource,
         rolling: RollingCards | None = None,
         deadline_s: float = DEFAULT_DEADLINE_S,
+        schema: dict[str, Any] | None = None,
     ) -> ChartTool:
+        """The tool listing `schema`, or without one `chart_schema` over the admitted
+        release's limits (`harness.model_facing_limits.limits`), which raises
+        `RuntimeError` when no release is admitted."""
         tool = cls(
             name=CHART,
             title="Chart a frame",
             description=CHART_DESCRIPTION,
-            parameters=CHART_SCHEMA,
+            parameters=(
+                schema if schema is not None else chart_schema(model_facing_limits.limits())
+            ),
             annotations=ToolAnnotations(
                 title="Chart a frame",
                 readOnlyHint=False,
@@ -1783,4 +1784,4 @@ class ChartTool(Tool):
                 rolling=self._rolling,
                 deadline_s=self._deadline_s,
             )
-        return as_tool_result(result, tool=CHART, accepted=list(CHART_SCHEMA["properties"]))
+        return as_tool_result(result, tool=CHART, accepted=list(self.parameters["properties"]))
