@@ -1285,9 +1285,11 @@ def _targets(
     unit it states. A component holding two units moves no read by form;
     the compile refers it. Any other unstated read with a unit moves where
     its own source is not known to be in it, by the part's own route
-    (`_series_wanted`), as a fetch of the part does (`serve_part`). A
-    conversation whose parts take no default (`choosing` unset) forms only
-    components holding a part the user picked, and reads any other as
+    (`_series_wanted`), as a fetch of the part does (`serve_part`), and any
+    other stated read moves the same way where its own source is known to
+    be in another unit. A conversation whose parts take no default
+    (`choosing` unset) forms only components holding a part the user
+    picked, moves no stated read outside them, and reads any other as
     discovered.
 
     Each move carries why (`_Why`). A read out of its unit moves for the
@@ -1363,7 +1365,11 @@ def _targets(
                 because = replace(why_of[requirement_id], form=next(iter(by_request_near), None))
             targets[requirement_id] = _Target(unit, True, because)
     for requirement_id, (read, unit) in unit_of.items():
-        if requirement_id in formed or read.stated is not None:
+        if requirement_id in formed:
+            continue
+        # A stated read moves only from a source known to be in another unit,
+        # and in a conversation whose parts take no default it is unpicked.
+        if read.stated is not None and (not choosing or own[requirement_id] is None):
             continue
         if own[requirement_id] != unit:
             targets[requirement_id] = _Target(unit, False, why_of[requirement_id])
