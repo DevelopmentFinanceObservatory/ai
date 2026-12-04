@@ -1,6 +1,7 @@
 """Run the ai commit prod serves against dev apis, and fail if any analysis call breaks.
 
-    uv run --package harness python scripts/release_pair_check.py [--ai-ref SHA]
+    uv run --package harness python scripts/release_pair_check.py \
+        --expect-apis <apis release sha> [--ai-ref SHA]
 
 Run it before merging an apis release to main, once dev apis serves the release
 commit. Dev apis then serves the tree prod apis is about to get, and prod ai
@@ -10,30 +11,41 @@ The check:
 
 1. Resolves the ai commit: `--ai-ref`, or the commit in the image tag of
    dfo-prod-ai's service template (read with `gcloud run services describe`).
-2. Makes a detached worktree of that commit beside the other ai worktrees and
-   runs `uv sync --frozen --all-packages` in it.
-3. Runs a control first: the same flow against the deployed dev ai service.
-4. Starts `gcloud run services proxy dfo-dev-apis` and the worktree's harness on
-   free ports, the harness on a fresh database in the local Postgres
-   (`just pg-up`), so an old commit's tables never meet a newer schema. It
-   prints the commit dev apis reports in its health check's `build` field.
-5. Through the harness's public `/mcp`, runs search, get_data, and every
-   analysis verb the surface offers, each on the fetched frame: as tools on the
-   16-tool surface, one `run_steps` call per op on the 7-tool one. join, chart,
-   export_data and every tool that writes are never called.
+2. Starts `gcloud run services proxy dfo-dev-apis` on a free port and prints
+   the commit dev apis reports in its health check's `build` field. With
+   `--expect-apis`, a build that is unknown or does not start with that sha
+   stops the run.
+3. Runs a control: the same flow against the deployed dev ai service.
+4. Makes a detached worktree of the ai commit beside the other ai worktrees,
+   runs `uv sync --frozen --all-packages` in it, and starts its harness on a
+   free port, on a fresh database in the local Postgres (`just pg-up`), so an
+   old commit's tables never meet a newer schema.
+5. Through the harness's public `/mcp`, runs search, get_data, and each verb
+   the surface offers, on the fetched frame: as tools on the 16-tool surface,
+   one `run_steps` call per op on the 7-tool one. Each of growth, aggregate,
+   rank, share_of, compare and filter must be offered, and a listed tool or op
+   the check does not know fails the run. join, chart, export_data and every
+   tool that writes are never called.
 
-Exit 0 when every call returns a value, and 1 when the pairing breaks: a call
-answers isError, or a verb's digest states no figure. Exit 2 when the check
-cannot judge: the control fails, the proxy or the harness does not come up, or
-the proxy stops answering mid-run. A harness that exits at startup prints its
-log tail; read it, since an old ai refusing a newer apis release document also
-lands there. The servers and the database are stopped and dropped on every
-exit. Each run's MCP transcripts and server logs go to a fresh temporary
-directory, printed at the start.
+Exit 0 when every call returns a value. Exit 1 when the pairing breaks: a call
+answers isError or raises, a verb's digest states no figure in that verb's own
+result shape, a required verb is missing, an unknown tool or op is listed, or
+the ai's harness does not start or dies against dev apis. Exit 2 when the check
+cannot judge: a setup step fails (env file, git, uv, gcloud, docker, the
+database), the apis build does not match `--expect-apis`, the control fails,
+the proxy does not come up or stops answering, the commit needs a storage
+bucket, the run is interrupted, or the check itself raises.
 
-The environment comes from the main checkout's `.env` (`--env-file`): the
-harness gets its `GOOGLE_API_KEY` and the other keys there, and the control
-sends its `MCP_API_TOKEN` to the dev ai service.
+The harness gets the main checkout's `.env` (`--env-file`) and the shell
+environment, less every key ending in `_BUCKET` or starting with
+`SESSION_STORE_`, `LANGFUSE_` or `OTEL_`: storage stays local and in this run's
+database, and nothing is traced. The control sends the .env's `MCP_API_TOKEN`
+to the dev ai service.
+
+SIGINT, SIGTERM and SIGHUP stop the servers and drop the database; a second
+signal waits for that cleanup. SIGKILL leaves them running. Each run's MCP
+transcripts and server logs go to a fresh temporary directory, printed at the
+start.
 """
 
 from __future__ import annotations
@@ -52,6 +64,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import traceback
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -83,6 +96,9 @@ PROXY_READY_S = 60.0
 HARNESS_READY_S = 240.0
 CALL_TIMEOUT_S = 180.0
 LOG_TAIL_LINES = 40
+# Keys the harness never gets, besides every key ending in _BUCKET: storage stays
+# local and in this run's database, and nothing is traced.
+DROPPED_PREFIXES = ("SESSION_STORE_", "LANGFUSE_", "OTEL_")
 DETAIL_CHARS = {True: 100, False: 260}
 
 EXIT_OK, EXIT_PAIR_BROKEN, EXIT_ENVIRONMENT = 0, 1, 2
@@ -98,14 +114,21 @@ SEARCH_PART = {
     ],
     "time": "2019 to 2022",
 }
+# The verbs every surface must offer: the analysis tools of the 16-tool surface,
+# and ops of run_steps on the 7-tool one.
 VERBS = ("growth", "aggregate", "rank", "share_of", "compare", "filter")
-# Tools this check may call. Every other tool, chart and export_data among them,
-# can write and is refused.
-READ_ONLY_TOOLS = frozenset({"search", "get_data", "run_steps", *VERBS})
 
 
 class SetupError(Exception):
-    """The check could not set up what it needs; exit 2."""
+    """The check could not set up what it needs, or cannot judge; exit 2."""
+
+
+class PairBrokenError(Exception):
+    """The ai under test failed against dev apis outside a tool result; exit 1."""
+
+
+class ToolRefusedError(RuntimeError):
+    """The check tried to call a tool off its read-only allowlist: a bug in the check."""
 
 
 def _say(message: str) -> None:
@@ -113,8 +136,11 @@ def _say(message: str) -> None:
 
 
 def _run(cmd: list[str], *, cwd: Path | None = None, env: dict[str, str] | None = None) -> str:
-    """Runs a command to completion; a non-zero exit is an environment fault."""
-    done = subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True, check=False)
+    """Runs a command to completion; a missing binary or a non-zero exit is a SetupError."""
+    try:
+        done = subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True, check=False)
+    except OSError as exc:
+        raise SetupError(f"cannot run {cmd[0]}: {exc}") from exc
     if done.returncode != 0:
         tail = (done.stderr or done.stdout).strip()[-2000:]
         raise SetupError(f"`{' '.join(cmd[:4])} ...` exited {done.returncode}:\n{tail}")
@@ -154,13 +180,14 @@ def prod_ai_commit() -> str:
 def resolve_commit(ref: str) -> str:
     """The full sha of `ref`, fetching origin once if the commit is not local."""
     probe = ["git", "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"]
-    found = subprocess.run(probe, capture_output=True, text=True, check=False)
-    if found.returncode != 0:
+    try:
+        return _run(probe)
+    except SetupError:
         _run(["git", "fetch", "--quiet", "origin"])
-        found = subprocess.run(probe, capture_output=True, text=True, check=False)
-    if found.returncode != 0:
-        raise SetupError(f"no commit {ref!r} here or on origin")
-    return found.stdout.strip()
+    try:
+        return _run(probe)
+    except SetupError as exc:
+        raise SetupError(f"no commit {ref!r} here or on origin") from exc
 
 
 def ensure_worktree(sha: str, root: Path) -> Path:
@@ -174,6 +201,10 @@ def ensure_worktree(sha: str, root: Path) -> Path:
     else:
         _run(["git", "worktree", "add", "--detach", str(path), sha])
         _say(f"made worktree {path}")
+    # pydantic-settings reads a .env in the working directory, which would bring
+    # back every key `harness_env` drops.
+    if (path / ".env").exists():
+        raise SetupError(f"{path / '.env'} exists; remove it so the harness reads no .env")
     env = {k: v for k, v in os.environ.items() if k != "VIRTUAL_ENV"}
     _say("uv sync --frozen --all-packages ...")
     _run(["uv", "sync", "--frozen", "--all-packages", "--quiet"], cwd=path, env=env)
@@ -181,6 +212,26 @@ def ensure_worktree(sha: str, root: Path) -> Path:
 
 
 # Processes ------------------------------------------------------------------------
+
+STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+_signals_seen: list[int] = []
+
+
+def _on_stop_signal(signum: int, _frame: object) -> None:
+    """The first SIGINT, SIGTERM or SIGHUP unwinds the run; later ones are ignored."""
+    _signals_seen.append(signum)
+    if len(_signals_seen) == 1:
+        raise KeyboardInterrupt(signal.Signals(signum).name)
+
+
+@contextlib.contextmanager
+def _signals_deferred() -> Iterator[None]:
+    """Holds stop signals until the block ends, so a cleanup step runs whole."""
+    previous = signal.pthread_sigmask(signal.SIG_BLOCK, STOP_SIGNALS)
+    try:
+        yield
+    finally:
+        signal.pthread_sigmask(signal.SIG_SETMASK, previous)
 
 
 def free_port() -> int:
@@ -210,6 +261,10 @@ class Server:
         return True
 
     def stop(self) -> None:
+        with _signals_deferred():
+            self._stop()
+
+    def _stop(self) -> None:
         """Stops every process in the server's group, the leader's children too.
 
         The leader leads its own session and group (start_new_session), so the
@@ -224,7 +279,10 @@ class Server:
             deadline = time.monotonic() + grace_s
             while self._group_alive() and time.monotonic() < deadline:
                 time.sleep(0.2)
-        _say(f"stopped {self.name} (process group {self.process.pid})")
+        if self._group_alive():
+            _say(f"WARNING: {self.name}'s process group {self.process.pid} survived SIGKILL")
+        else:
+            _say(f"stopped {self.name} (process group {self.process.pid})")
 
 
 def start_server(
@@ -253,13 +311,14 @@ def start_server(
     return server
 
 
-def apis_build(apis_url: str) -> str:
-    """The commit apis reports in its search health check's `build` field."""
+def apis_build(apis_url: str) -> str | None:
+    """The commit apis reports in its search health check's `build` field, or None."""
     try:
         body = httpx2.get(f"{apis_url}{APIS_HEALTH_PATH}", timeout=10.0).json()
-    except (httpx2.HTTPError, ValueError) as exc:
-        return f"unknown ({type(exc).__name__})"
-    return str(body.get("build") or "unknown (no build field)")
+    except (httpx2.HTTPError, ValueError):
+        return None
+    build = body.get("build") if isinstance(body, dict) else None
+    return str(build) if build else None
 
 
 def _answers(url: str) -> bool:
@@ -332,11 +391,27 @@ def scratch_database(name: str) -> Iterator[str]:
     try:
         yield PG_URL.format(port=PG_HOST_PORT, database=name)
     finally:
-        try:
-            _run([*psql, "-c", f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'])
-            _say(f"dropped database {name}")
-        except SetupError as exc:
-            _say(f"could not drop database {name}: {exc}")
+        with _signals_deferred():
+            try:
+                _run([*psql, "-c", f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'])
+                _say(f"dropped database {name}")
+            except SetupError as exc:
+                _say(f"could not drop database {name}: {exc}")
+
+
+def _dropped(key: str) -> bool:
+    return key.endswith("_BUCKET") or key.startswith(DROPPED_PREFIXES)
+
+
+def harness_env(env_file: Path) -> dict[str, str]:
+    """The .env and the shell environment, the shell winning, less every dropped key.
+
+    Dropped keys are unset, not blanked: the services test a bucket setting with
+    `is not None`, so an empty value would name a bucket called "".
+    """
+    from_file = {k: v for k, v in dotenv_values(env_file).items() if v is not None}
+    from_shell = {k: v for k, v in os.environ.items() if k != "VIRTUAL_ENV"}
+    return {k: v for k, v in (from_file | from_shell).items() if not _dropped(k)}
 
 
 def start_harness(
@@ -351,9 +426,7 @@ def start_harness(
 ) -> tuple[Server, str]:
     port = free_port()
     base = f"http://127.0.0.1:{port}"
-    env = {k: v for k, v in os.environ.items() if k != "VIRTUAL_ENV"}
-    # `uv run --env-file` keeps a variable the environment already sets, so these
-    # win over the .env's values.
+    env = harness_env(env_file)
     env |= {
         "PORT": str(port),
         "DFO_APIS_URL": apis_url,
@@ -361,9 +434,6 @@ def start_harness(
         "DATABASE_URL": database_url,
         "PRESENTATION_PUBLIC_URL": f"{base}/mcp/presentation",
         "MCP_API_TOKEN": token,
-        # The local run sends nothing to Langfuse.
-        "LANGFUSE_PUBLIC_KEY": "",
-        "LANGFUSE_SECRET_KEY": "",
     }
     # The harness refuses to start on a model it has no surface for, and the
     # .env names today's models. Public /mcp calls no model, so the commit's own
@@ -372,7 +442,7 @@ def start_harness(
     env |= {k: v for k, v in example.items() if k.endswith("MODEL_NAME") and v}
     server = start_server(
         "harness",
-        ["uv", "run", "--frozen", "--env-file", str(env_file), "harness-server"],
+        ["uv", "run", "--frozen", "harness-server"],
         cwd=worktree,
         stack=stack,
         log=log_dir / "harness.log",
@@ -386,9 +456,9 @@ def start_harness(
 
 FRANCE, GERMANY = "country/FRA", "country/DEU"
 WINDOW = {"window_start": "2019", "window_end": "2022"}
-# Arguments for each verb over the fixed frame, valid on both surfaces. A verb
-# the surface offers that this table lacks is reported, so a new verb cannot
-# pass unchecked.
+# Arguments for each verb over the fixed frame, valid on both surfaces. A run_steps
+# op or a tool the check does not know fails the run, so a new verb cannot pass
+# unchecked.
 VERB_ARGS: dict[str, dict[str, Any]] = {
     "growth": {**WINDOW, "entity_by": ["origin"]},
     "aggregate": {"aggregation": "sum", "group_by": ["time_period"]},
@@ -405,6 +475,25 @@ VERB_ARGS: dict[str, dict[str, Any]] = {
 }
 # Ops a run_steps plan may hold that are no analysis verb over one frame.
 NOT_VERBS = frozenset({"chart", "join"})
+# Tools this check may call; calling any other raises ToolRefusedError.
+READ_ONLY_TOOLS = frozenset({"search", "get_data", "get_skill", "describe", "run_steps"}) | set(
+    VERB_ARGS
+)
+# Listed tools the check knows and leaves alone: they write, take two frames, or
+# describe. Any listed tool in neither set fails the run.
+KNOWN_OTHER_TOOLS = frozenset(
+    {
+        "chart",
+        "export_data",
+        "write_component",
+        "describe_component",
+        "describe_frame",
+        "sources",
+        "join",
+        "get_skill",
+        "describe",
+    }
+)
 
 
 @dataclass
@@ -437,15 +526,40 @@ def _head(text: str, *, ok: bool = False) -> str:
     return flat[: DETAIL_CHARS[ok]]
 
 
-# A digest's result line: indented, with a number straight after a colon, such as
-# "  time_period=2019 [2019, 3 rows]: 60367070000" or
-# "  financingProvider=France (country/FRA): +39.5% (...)".
-_FIGURE_LINE = re.compile(r"^\s+\S.*?:\s*[-+]?\d[\d,]*(\.\d+)?\b")
+_NUMBER = r"[-+]?\d[\d,]*(?:\.\d+)?"
+# A labelled value: "  time_period=2019 [2019, 3 rows]: 60367070000", or a kept
+# row "  stat_var=dcid:..., time_period=2019: 26900500000 [CurrencyUSD]". The
+# label before the last colon must hold an "=" or a year, which leaves out echoes
+# such as "  rows: 0".
+_VALUE = rf"^\s+.*(?:=|\b\d{{4}}\b)[^:]*:\s*{_NUMBER}(?:\s*\[[^\]]*\]|\s*\([^)]*\))?\s*$"
+# The result line each verb's digest states, as the 7-tool surface's digests
+# write them. growth and change_over state a percentage after the entity
+# ("...(country/DEU): +49.3% (value 0.49...)"); rank and top_n a numbered entity
+# and its value ("#1 ...(country/DEU): 135701510000 [...]"); share_of and
+# share_of_total a period's quotient ("2019: 14543970000 / 60367070000 =
+# 24.093%"); compare a period's two sides and delta ("2019: 145 -> 269 (delta
+# 124)").
+FIGURE_SHAPES: dict[str, re.Pattern[str]] = {
+    verb: re.compile(pattern)
+    for verb, pattern in {
+        "growth": rf"^\s+\S[^:]*:\s*{_NUMBER}%",
+        "change_over": rf"^\s+\S[^:]*:\s*{_NUMBER}%",
+        "aggregate": _VALUE,
+        "total_by": _VALUE,
+        "filter": _VALUE,
+        "rank": rf"^\s+#\d+\s[^:]*:\s*{_NUMBER}\b",
+        "top_n": rf"^\s+#\d+\s[^:]*:\s*{_NUMBER}\b",
+        "share_of": rf"^\s+\d{{4}}\S*:\s*{_NUMBER}\s*/\s*{_NUMBER}\s*=\s*{_NUMBER}%",
+        "share_of_total": rf"^\s+\d{{4}}\S*:\s*{_NUMBER}\s*/\s*{_NUMBER}\s*=\s*{_NUMBER}%",
+        "compare": rf"^\s+\d{{4}}\S*:\s*{_NUMBER}\s*->\s*{_NUMBER}\s*\(delta {_NUMBER}\)",
+    }.items()
+}
 
 
-def _figure_lines(text: str) -> list[str]:
-    """The lines of a verb's digest that state a result figure."""
-    return [line.strip() for line in text.splitlines() if _FIGURE_LINE.match(line)]
+def _figure_lines(verb: str, text: str) -> list[str]:
+    """The lines of `verb`'s digest that state a result figure in its own shape."""
+    shape = FIGURE_SHAPES[verb]
+    return [line.strip() for line in text.splitlines() if shape.match(line)]
 
 
 class Flow:
@@ -457,10 +571,10 @@ class Flow:
 
     async def call(self, tool: str, args: dict[str, Any]) -> Any:
         if tool not in READ_ONLY_TOOLS:
-            raise SystemExit(f"refusing MCP tool {tool!r}: not on the read-only list")
+            raise ToolRefusedError(f"refusing MCP tool {tool!r}: not on the read-only list")
         steps = args.get("steps", []) if tool == "run_steps" else []
         if any(step.get("op") in NOT_VERBS for step in steps):
-            raise SystemExit("refusing a run_steps plan with a chart or join step")
+            raise ToolRefusedError("refusing a run_steps plan with a chart or join step")
         result = await asyncio.wait_for(
             self.client.call_tool(tool, args, raise_on_error=False), CALL_TIMEOUT_S
         )
@@ -481,15 +595,31 @@ def _run_steps_ops(tool: Any) -> list[str]:
     return list(items.get("properties", {}).get("op", {}).get("enum", []))
 
 
-def _verb_outcome(verb: str, via: str, result: Any, start: float) -> Outcome:
-    elapsed = int((time.monotonic() - start) * 1000)
+def _ms(start: float) -> int:
+    return int((time.monotonic() - start) * 1000)
+
+
+async def _attempt(flow: Flow, tool: str, args: dict[str, Any]) -> tuple[Any, str]:
+    """Calls a tool; an exception other than ToolRefusedError becomes the error string."""
+    try:
+        return await flow.call(tool, args), ""
+    except ToolRefusedError:
+        raise
+    except Exception as exc:
+        return None, f"call raised {type(exc).__name__}: {exc}"
+
+
+def _verb_outcome(verb: str, via: str, result: Any, error: str, start: float) -> Outcome:
+    if result is None:
+        return Outcome(verb, False, via, _head(error), _ms(start))
     text = _text(result)
     if result.is_error:
-        return Outcome(verb, False, via, _head(text), elapsed)
-    figures = _figure_lines(text)
+        return Outcome(verb, False, via, _head(text), _ms(start))
+    figures = _figure_lines(verb, text)
     if not figures:
-        return Outcome(verb, False, via, f"no figure in the result: {_head(text)}", elapsed)
-    return Outcome(verb, True, via, _head(figures[0], ok=True), elapsed)
+        return Outcome(verb, False, via, f"no figure in the result: {_head(text)}", _ms(start))
+    detail = f"{len(figures)} figure lines; {figures[0]}"
+    return Outcome(verb, True, via, _head(detail, ok=True), _ms(start))
 
 
 async def run_flow(label: str, url: str, token: str, *, transcript: Path) -> FlowResult:
@@ -509,60 +639,55 @@ async def run_flow(label: str, url: str, token: str, *, transcript: Path) -> Flo
 async def _flow_calls(flow: Flow, flow_result: FlowResult) -> None:
     """search -> get_data -> every analysis verb, recording an Outcome per call."""
     outcomes = flow_result.outcomes
-    client = flow.client
-    tools = {tool.name: tool for tool in await client.list_tools()}
+    tools = {tool.name: tool for tool in await flow.client.list_tools()}
     flow_result.tools = sorted(tools)
 
     start = time.monotonic()
-    search = await flow.call("search", {"parts": [SEARCH_PART]})
-    text = _text(search)
+    search, error = await _attempt(flow, "search", {"parts": [SEARCH_PART]})
+    text = _text(search) if search else error
     spec_ids = re.findall(r"spec_[0-9a-f]{32}", text)
-    ok = not search.is_error and bool(spec_ids)
-    outcomes.append(
-        Outcome("search", ok, "tool", _head(text, ok=ok), int((time.monotonic() - start) * 1000))
-    )
+    ok = search is not None and not search.is_error and bool(spec_ids)
+    outcomes.append(Outcome("search", ok, "tool", _head(text, ok=ok), _ms(start)))
     if not ok:
         return
 
     start = time.monotonic()
-    data = await flow.call("get_data", {"spec_id": spec_ids[0]})
-    text = _text(data)
+    data, error = await _attempt(flow, "get_data", {"spec_id": spec_ids[0]})
+    text = _text(data) if data else error
     ref = re.search(r"spec_id=(spec_[0-9a-f]{32}), content_version=(cv_[0-9a-f]+)", text)
-    ok = not data.is_error and ref is not None
+    ok = data is not None and not data.is_error and ref is not None
     coverage = next((line for line in text.splitlines() if line.startswith("Coverage:")), "")
-    outcomes.append(
-        Outcome(
-            "get_data",
-            ok,
-            "tool",
-            coverage if ok else _head(text),
-            int((time.monotonic() - start) * 1000),
-        )
-    )
+    outcomes.append(Outcome("get_data", ok, "tool", coverage if ok else _head(text), _ms(start)))
     if ref is None or not ok:
         return
     frame_ref = {"spec_id": ref.group(1), "content_version": ref.group(2)}
 
     if "run_steps" in tools:
-        verbs = [op for op in _run_steps_ops(tools["run_steps"]) if op not in NOT_VERBS]
+        offered = [op for op in _run_steps_ops(tools["run_steps"]) if op not in NOT_VERBS]
         via = "run_steps"
     else:
-        verbs = [name for name in VERB_ARGS if name in tools]
+        offered = [name for name in tools if name not in KNOWN_OTHER_TOOLS]
         via = "tool"
-    if not verbs:
-        outcomes.append(Outcome("verbs", False, via, "the surface offers no analysis verb"))
-    for verb in verbs:
+    unknown_tools = sorted(set(tools) - READ_ONLY_TOOLS - KNOWN_OTHER_TOOLS)
+    if unknown_tools:
+        detail = f"listed tools this check does not know: {', '.join(unknown_tools)}"
+        outcomes.append(Outcome("surface", False, "tool", detail))
+    for verb in VERBS:
+        if verb not in offered:
+            outcomes.append(Outcome(verb, False, via, "the surface does not offer this verb"))
+    for verb in offered:
         if verb not in VERB_ARGS:
-            outcomes.append(Outcome(verb, False, via, "this check holds no arguments for the verb"))
+            if via == "run_steps":
+                outcomes.append(Outcome(verb, False, via, "this check holds no arguments for it"))
             continue
         args = {"frame_ref": frame_ref, **VERB_ARGS[verb]}
         start = time.monotonic()
         if via == "run_steps":
             plan = {"steps": [{"id": "s1", "op": verb, "args": args}]}
-            result = await flow.call("run_steps", plan)
+            result, error = await _attempt(flow, "run_steps", plan)
         else:
-            result = await flow.call(verb, args)
-        outcomes.append(_verb_outcome(verb, via, result, start))
+            result, error = await _attempt(flow, verb, args)
+        outcomes.append(_verb_outcome(verb, via, result, error, start))
 
 
 def print_table(result: FlowResult) -> None:
@@ -594,6 +719,11 @@ def _arguments() -> argparse.Namespace:
         help="where to make the commit's worktree (default: dfo-ai-worktrees beside the "
         "main checkout)",
     )
+    parser.add_argument(
+        "--expect-apis",
+        metavar="SHA",
+        help="the apis release commit; exit 2 unless dev apis reports a build starting with it",
+    )
     return parser.parse_args()
 
 
@@ -613,6 +743,22 @@ def _control_url() -> str:
     return f"{url}/mcp/"
 
 
+def _check_apis_build(build: str | None, expected: str | None) -> None:
+    if expected is None:
+        return
+    if build is None:
+        raise SetupError(f"dev apis reports no build, so it cannot be checked against {expected}")
+    if not build.startswith(expected.lower()):
+        raise SetupError(f"dev apis serves {build[:9]}, not the expected apis {expected}")
+
+
+def _pair_fault(message: str, *, proxy: Server, apis_url: str) -> Exception:
+    """A pair-phase failure: exit 1, unless the proxy stopped answering."""
+    if not _answers(f"{apis_url}{APIS_PROBE_PATH}"):
+        return SetupError(f"the dev apis proxy stopped answering; log tail:\n{proxy.tail()}")
+    return PairBrokenError(message)
+
+
 def check(arguments: argparse.Namespace) -> int:
     main_checkout = _main_checkout()
     env_file = arguments.env_file or main_checkout / ".env"
@@ -625,40 +771,58 @@ def check(arguments: argparse.Namespace) -> int:
     ref = arguments.ai_ref or prod_ai_commit()
     sha = resolve_commit(ref)
     _say(f"ai under test: {sha} ({'--ai-ref' if arguments.ai_ref else PROD_AI_SERVICE})")
-
     run_dir = Path(tempfile.mkdtemp(prefix="release-pair-check-"))
     _say(f"transcripts and logs: {run_dir}")
-    try:
-        control = asyncio.run(
-            run_flow(
-                "control (deployed dev ai)",
-                _control_url(),
-                dev_token,
-                transcript=run_dir / "control.json",
-            )
-        )
-    except (Exception, ExceptionGroup) as exc:
-        raise SetupError(f"the control against dev ai raised {type(exc).__name__}: {exc}") from exc
-    print_table(control)
-    if not control.ok:
-        raise SetupError("the control failed against dev ai, so a pair result means nothing")
 
-    root = arguments.worktrees or main_checkout.parent / "dfo-ai-worktrees"
-    worktree = ensure_worktree(sha, root)
-    token = secrets.token_urlsafe(24)
     with contextlib.ExitStack() as stack:
         proxy, apis_url = start_apis_proxy(stack, run_dir)
-        _say(f"dev apis build reached: {apis_build(apis_url)}")
+        build = apis_build(apis_url)
+        _say(f"dev apis build reached: {build or 'unknown'}")
+        _check_apis_build(build, arguments.expect_apis)
+
+        try:
+            control = asyncio.run(
+                run_flow(
+                    "control (deployed dev ai)",
+                    _control_url(),
+                    dev_token,
+                    transcript=run_dir / "control.json",
+                )
+            )
+        except ToolRefusedError:
+            raise
+        except Exception as exc:
+            raise SetupError(
+                f"the control against dev ai raised {type(exc).__name__}: {exc}"
+            ) from exc
+        print_table(control)
+        if not control.ok:
+            raise SetupError("the control failed against dev ai, so a pair result means nothing")
+
+        root = arguments.worktrees or main_checkout.parent / "dfo-ai-worktrees"
+        worktree = ensure_worktree(sha, root)
         database = stack.enter_context(scratch_database(f"pair_{sha[:9]}_{int(time.time())}"))
-        harness, base = start_harness(
-            worktree,
-            stack=stack,
-            env_file=env_file,
-            apis_url=apis_url,
-            database_url=database,
-            token=token,
-            log_dir=run_dir,
-        )
+        token = secrets.token_urlsafe(24)
+        try:
+            harness, base = start_harness(
+                worktree,
+                stack=stack,
+                env_file=env_file,
+                apis_url=apis_url,
+                database_url=database,
+                token=token,
+                log_dir=run_dir,
+            )
+        except SetupError as exc:
+            if "bucket" in str(exc).lower():
+                raise SetupError(
+                    f"ai {sha[:9]} needs a storage bucket, which this check withholds: {exc}"
+                ) from exc
+            raise _pair_fault(
+                f"ai {sha[:9]}'s harness did not start against dev apis: {exc}",
+                proxy=proxy,
+                apis_url=apis_url,
+            ) from exc
         try:
             pair = asyncio.run(
                 run_flow(
@@ -668,36 +832,47 @@ def check(arguments: argparse.Namespace) -> int:
                     transcript=run_dir / "pair.json",
                 )
             )
-        except (Exception, ExceptionGroup) as exc:
-            raise SetupError(
+        except ToolRefusedError:
+            raise
+        except Exception as exc:
+            raise _pair_fault(
                 f"the pair flow raised {type(exc).__name__}: {exc}; harness log tail:\n"
-                f"{harness.tail()}"
+                f"{harness.tail()}",
+                proxy=proxy,
+                apis_url=apis_url,
             ) from exc
-        # A proxy that stopped forwarding mid-run fails every call the same way a
-        # broken pairing does, so a red pair counts only while the proxy answers.
-        if not pair.ok and not _answers(f"{apis_url}{APIS_PROBE_PATH}"):
+        if not pair.ok:
             print_table(pair)
-            raise SetupError(f"the dev apis proxy stopped answering; log tail:\n{proxy.tail()}")
+            _say(f"\ntranscripts and logs: {run_dir}")
+            raise _pair_fault(
+                f"ai {sha[:9]} cannot serve every call against dev apis {(build or '')[:9]}.",
+                proxy=proxy,
+                apis_url=apis_url,
+            )
     print_table(pair)
     _say(f"\ntranscripts and logs: {run_dir}")
-    if not pair.ok:
-        _say(f"\nFAIL: ai {sha[:9]} cannot serve every call against dev apis.")
-        return EXIT_PAIR_BROKEN
     _say("\nPASS: every call returned a value.")
     return EXIT_OK
 
 
 def main() -> int:
     arguments = _arguments()
-    # SIGTERM unwinds like Ctrl-C, so the ExitStack stops the servers.
-    signal.signal(signal.SIGTERM, signal.default_int_handler)
+    for signum in STOP_SIGNALS:
+        signal.signal(signum, _on_stop_signal)
     try:
         return check(arguments)
+    except PairBrokenError as exc:
+        _say(f"\nFAIL: {exc}")
+        return EXIT_PAIR_BROKEN
     except SetupError as exc:
         _say(f"\nENVIRONMENT: {exc}")
         return EXIT_ENVIRONMENT
-    except KeyboardInterrupt:
-        _say("\ninterrupted; stopped what the check started")
+    except KeyboardInterrupt as exc:
+        _say(f"\ninterrupted ({exc}); stopped what the check started")
+        return EXIT_ENVIRONMENT
+    except Exception:
+        traceback.print_exc()
+        _say("\nERROR: the check itself failed, so it cannot judge the pairing")
         return EXIT_ENVIRONMENT
 
 
