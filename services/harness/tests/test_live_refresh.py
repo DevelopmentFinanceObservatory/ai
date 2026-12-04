@@ -11,6 +11,7 @@ import logging
 from collections.abc import Iterator, Mapping, Sequence
 from typing import Any
 
+import compiler.parent_surface as parent_surface_module
 import httpx2
 import pytest
 from common.apis_auth import ApisAuthError, IdTokenProvider
@@ -18,6 +19,7 @@ from common.call_limit import CallDeadline
 from common.live_apis import LiveApisClient
 from common.materialisation import FrameRef, MintRecord
 from common.recipe import replay_key, root_identity
+from compiler.parent_surface import ParentSurface
 from compiler.surface import ToolSurfaceUnavailableError
 from data_mcp.definition_store import (
     InMemoryDefinitionStore,
@@ -29,16 +31,18 @@ from data_mcp.get_data_tool import RootMint
 from dfo_analysis_engine.execution_identity import ExecutionIdentity
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
+from fastmcp import FastMCP
 from harness import server as server_module
 from harness.auth import principal_for
 from harness.live_refresh import (
     HARD_STOP_GRACE_S,
     REFRESH_CODES,
     LiveRefresh,
+    _analysis_tools,
     build_live_refresh,
     create_live_refresh_router,
 )
-from harness.public_mcp.ops import ChildExecutor
+from harness.public_mcp.ops import ChildExecutor, vouched_executor
 from harness.recipe_replay import Pending, Refused, Replayed
 from harness.server import create_app
 from harness.settings import (
@@ -1104,6 +1108,34 @@ async def test_a_tool_call_that_does_not_complete_is_refused_as_a_retry_would_fi
         response = await refresh(client)
 
     assert_refused(response, code)
+
+
+async def test_a_routing_listing_that_cannot_be_read_is_answered_with_a_refresh_code(
+    apis: RecordedApis, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A fault reading the analysis servers' listing to route a replay's call, outside
+    a server's own read, answers a code of the route's own."""
+    analysis = FastMCP(name="analysis-mcp")
+
+    @analysis.tool(name="aggregate")
+    def aggregate() -> str:
+        return "summed"
+
+    def unreadable(server: str, tool: object) -> Any:
+        raise ValueError("a schema the surface cannot read")
+
+    monkeypatch.setattr(parent_surface_module, "tool_schema", unreadable)
+
+    async def replay(recipe: Mapping[str, Any], *, call_tool: Any, **_: Any) -> Any:
+        await call_tool(name="aggregate", arguments={})
+        raise AssertionError("the call above raises")
+
+    surface = ParentSurface(servers=(analysis,), executor=vouched_executor)
+    service = service_over(apis, Replayer(apis), call_tool=_analysis_tools(surface), replay=replay)
+    async with client_of(service) as client:
+        response = await refresh(client)
+
+    assert_refused(response, "upstream_unavailable")
 
 
 async def test_without_the_datasets_principal_the_route_says_it_is_not_configured(

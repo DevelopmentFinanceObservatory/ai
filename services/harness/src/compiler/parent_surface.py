@@ -62,6 +62,7 @@ from compiler.surface import (
     DEFAULT_CALL_TIMEOUT_S,
     DEFAULT_LIST_TIMEOUT_S,
     DuplicateToolNameError,
+    ListingTimeoutError,
     ProgressCallback,
     ToolCallResult,
     ToolSchema,
@@ -218,13 +219,6 @@ async def list_tool_schemas(
     return unique_schemas(await read_listing(servers, list_timeout_s=list_timeout_s))
 
 
-class ListingTimeoutError(ToolSurfaceUnavailableError):
-    """A server's tools were not read within the listing's deadline. Retryable."""
-
-    def __init__(self, message: str) -> None:
-        super().__init__(message, retryable=True)
-
-
 async def _listed(server: FastMCP, list_timeout_s: float) -> Sequence[Any]:
     """The tools `server` lists, within `list_timeout_s`.
 
@@ -260,7 +254,10 @@ class ParentSurface:
     The surface holds the routes of its latest listing: `list_tools` replaces
     them on every call, and `call_tool` lists only when it holds none, so a child
     that adds or removes tools is routed as the latest listing found it. A
-    listing that fails is never held.
+    listing that could not be read is never held. One that was read is held even
+    when it holds a name more than one child lists, which `list_tools` raises
+    `DuplicateToolNameError` for: a call to that name is refused, and every other
+    op routes.
 
     Args:
         servers: The child servers it covers, each keyed by its own name, which is
@@ -309,7 +306,9 @@ class ParentSurface:
 
     async def list_tools(self) -> list[ToolSchema]:
         """Return every tool the covered servers serve, and route later calls by
-        what it found, a shared name included.
+        what it found. A listing holding a name more than one server lists is held
+        before `DuplicateToolNameError` is raised, so later calls route every other
+        op and refuse that name.
 
         Raises:
             ToolSurfaceUnavailableError: If a server's tools cannot be read.
@@ -339,21 +338,22 @@ class ParentSurface:
         op = tool.name
         try:
             listing = self._listing or await self._read()
-        except ListingTimeoutError as exc:
-            record_tool_failure(op, outcome="timeout")
-            raise ToolSurfaceUnavailableError(
-                f"could not call {op!r}: {exc}", retryable=True
-            ) from exc
         except ToolSurfaceUnavailableError as exc:
+            # A listing past `list_timeout_s` is recorded `timeout` (`failure_outcome`).
             record_call_failure(op, exc)
             raise ToolSurfaceUnavailableError(
                 f"could not call {op!r}: {exc}", retryable=exc.retryable
             ) from exc
-        except (asyncio.CancelledError, Exception) as exc:
-            # A cancel is recorded as `failure_outcome` names it; any other fault
-            # of the listing as `transport_failed`. Both are raised as they came.
+        except asyncio.CancelledError as exc:
             record_call_failure(op, exc)
             raise
+        except Exception as exc:
+            # A fault reading the listing outside a server's own read, such as a
+            # tool `tool_schema` cannot convert.
+            record_call_failure(op, exc)
+            raise ToolSurfaceUnavailableError(
+                f"could not call {op!r}: {exc}", retryable=retryable_failure(exc)
+            ) from exc
         if op in listing.shared:
             record_tool_failure(op, outcome="unrouted_op")
             raise ToolSurfaceUnavailableError(

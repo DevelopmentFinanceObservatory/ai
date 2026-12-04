@@ -404,13 +404,16 @@ type ToolFailure = Literal["timeout", "cancelled", "transport_failed", "unrouted
 
 
 def failure_outcome(exc: BaseException) -> ToolFailure:
-    """How a `call_tool` that raised `exc` ended: `timeout` for a server timeout
-    or a cancel by the step's expired budget (`step_budget`), `cancelled` for
-    any other cancel, and `transport_failed` otherwise."""
+    """How a `call_tool` that raised `exc` ended: `timeout` for a server timeout,
+    a cancel by the step's expired budget (`step_budget`), or a listing read to
+    route the call that ran past `list_timeout_s` (`ListingTimeoutError`);
+    `cancelled` for any other cancel, and `transport_failed` otherwise."""
     if isinstance(exc, asyncio.CancelledError):
         budget = step_budget.get()
         return "timeout" if budget is not None and budget.expired() else "cancelled"
-    if isinstance(exc, MCPError) and exc.error.code == REQUEST_TIMEOUT:
+    if isinstance(exc, ListingTimeoutError) or (
+        isinstance(exc, MCPError) and exc.error.code == REQUEST_TIMEOUT
+    ):
         return "timeout"
     return "transport_failed"
 
@@ -428,7 +431,8 @@ def record_tool_failure(
     background: bool = False,
 ) -> None:
     """Add one `TOOL_RESULT_EVENT` observation for a tool call that produced
-    no result: `outcome` is `timeout` for a call that ran past its deadline,
+    no result: `outcome` is `timeout` for a call that ran past its deadline or
+    whose routing listing ran past `list_timeout_s`,
     `cancelled` for one cancelled before either, `transport_failed` for one
     the connection or protocol failed, and `unrouted_op` for one whose op the
     surface's listing gives no single server. A `background` call's carries
@@ -505,6 +509,14 @@ class ToolSurfaceUnavailableError(RuntimeError):
         # the required keyword-only `retryable` and for a subclass with its own
         # signature. This rebuilds without `__init__` and restores `__dict__`.
         return _rebuild, (type(self), *self.args), self.__dict__
+
+
+class ListingTimeoutError(ToolSurfaceUnavailableError):
+    """A server's tools were not read within the listing's deadline,
+    `list_timeout_s`. Retryable."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message, retryable=True)
 
 
 class TransientFaultError(Exception):

@@ -256,8 +256,8 @@ REFRESH_CODES: Final[tuple[RefreshCode, ...]] = (
         when=(
             "this deployment cannot serve a refresh: DATASETS_FIRST_PARTY_PRINCIPAL is "
             "unset, so recipes cannot be read; an op the replay calls is listed by no "
-            "single server; or reading the servers' tools failed in a way a retry meets "
-            "again"
+            "single server; or reading the servers' tools, or an analysis tool call, "
+            "failed in a way a retry meets again, such as a certificate error"
         ),
     ),
 )

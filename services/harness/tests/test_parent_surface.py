@@ -585,14 +585,14 @@ class _ListingFails(Middleware):
 async def test_a_listing_that_fails_fails_the_call_as_the_listing_failed(
     monkeypatch: pytest.MonkeyPatch, fault: BaseException, retryable: bool
 ) -> None:
-    """A call whose routing listing fails raises naming the op, retryable exactly
-    when the listing's fault is, and is recorded `transport_failed`."""
+    """A call whose routing listing fails raises, retryable exactly when the
+    listing's fault is, and is recorded `transport_failed` under its op."""
     ran: list[str] = []
     data = _probe("data-mcp", "get_data", ran=ran)
     data.add_middleware(_ListingFails(fault))
     outcomes = _outcomes(monkeypatch)
 
-    with pytest.raises(ToolSurfaceUnavailableError, match="could not call 'get_data'") as raised:
+    with pytest.raises(ToolSurfaceUnavailableError) as raised:
         await ParentSurface(servers=(data,), executor=vouched_executor).call_tool(
             tool=ToolId(server="data-mcp", name="get_data"), arguments={}
         )
@@ -626,7 +626,8 @@ async def test_any_other_fault_of_the_routing_listing_is_recorded_and_raised(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A fault reading the listing outside a server's own read is recorded as one
-    failed call and raised as it came."""
+    failed call and raised as a `ToolSurfaceUnavailableError` from that fault,
+    retryable as `retryable_failure` reads it."""
     ran: list[str] = []
 
     def unreadable(server: str, tool: object) -> ToolSchema:
@@ -635,11 +636,13 @@ async def test_any_other_fault_of_the_routing_listing_is_recorded_and_raised(
     monkeypatch.setattr(parent_surface_module, "tool_schema", unreadable)
     outcomes = _outcomes(monkeypatch)
 
-    with pytest.raises(ValueError, match="cannot read"):
+    with pytest.raises(ToolSurfaceUnavailableError) as raised:
         await ParentSurface(
             servers=(_probe("data-mcp", "get_data", ran=ran),), executor=vouched_executor
         ).call_tool(tool=ToolId(server="data-mcp", name="get_data"), arguments={})
 
+    assert type(raised.value.__cause__) is ValueError
+    assert raised.value.retryable
     assert outcomes == [("get_data", "transport_failed")]
     assert ran == []
 
