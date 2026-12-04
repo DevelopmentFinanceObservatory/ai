@@ -91,7 +91,6 @@ from data_mcp.get_data_tool import RootMint
 from fastapi import APIRouter, Header, Request
 from fastapi.responses import JSONResponse
 from fastmcp.server.middleware.rate_limiting import TokenBucketRateLimiter
-from planner.workflow import ToolId
 from presentation_mcp.settings import Settings as PresentationSettings
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -246,14 +245,19 @@ REFRESH_CODES: Final[tuple[RefreshCode, ...]] = (
         retry_can_succeed=True,
         when=(
             "dfo-apis did not answer, answered 5xx, or marked its refusal retryable; "
-            "or an analysis tool call did not complete"
+            "or an analysis tool call did not complete and a retry can complete it"
         ),
     ),
     RefreshCode(
         code=NOT_CONFIGURED,
         status=503,
         retry_can_succeed=False,
-        when="DATASETS_FIRST_PARTY_PRINCIPAL is unset, so recipes cannot be read",
+        when=(
+            "this deployment cannot serve a refresh: DATASETS_FIRST_PARTY_PRINCIPAL is "
+            "unset, so recipes cannot be read; an op the replay calls is listed by no "
+            "single server; or reading the servers' tools, or an analysis tool call, "
+            "failed in a way a retry meets again, such as a certificate error"
+        ),
     ),
 )
 _STATUS_OF: Final = {row.code: row.status for row in REFRESH_CODES}
@@ -528,7 +532,7 @@ class LiveRefresh:
         self._runs: dict[tuple[str, int], asyncio.Task[_Answer]] = {}
 
     def call_tool(self, *, name: str, arguments: Mapping[str, object]) -> Awaitable[ToolAnswer]:
-        """Call the analysis-mcp tool `name` as the replayer does, refusal included."""
+        """Call the analysis op `name` as the replayer does, refusal included."""
         return self._call_tool(name=name, arguments=arguments)
 
     async def aclose(self) -> None:
@@ -589,7 +593,13 @@ class LiveRefresh:
         except LiveApisError as exc:
             return _apis_refusal(exc)
         except ToolSurfaceUnavailableError as exc:
-            return _refusal(UPSTREAM_UNAVAILABLE, f"an analysis tool call did not complete: {exc}")
+            # A failure a retry meets again, such as an op no server lists, is a
+            # fault of this deployment.
+            return (
+                _refusal(UPSTREAM_UNAVAILABLE, f"an analysis tool call did not complete: {exc}")
+                if exc.retryable
+                else _refusal(NOT_CONFIGURED, f"an analysis tool cannot be called here: {exc}")
+            )
 
     async def _refresh(
         self, *, component_id: str, revision: int, deadline: CallDeadline
@@ -806,9 +816,7 @@ def build_live_refresh(*, settings: Settings) -> LiveRefresh:
 
 def _analysis_tools(surface: ToolSurface) -> CallTool:
     async def call_tool(*, name: str, arguments: Mapping[str, object]) -> ToolAnswer:
-        return await surface.call_tool(
-            tool=ToolId(server="analysis-mcp", name=name), arguments=arguments
-        )
+        return await surface.call_tool(op=name, arguments=arguments)
 
     return call_tool
 

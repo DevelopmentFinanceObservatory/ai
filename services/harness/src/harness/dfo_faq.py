@@ -58,7 +58,7 @@ async def read_dfo_faq(surface: ToolSurface | None) -> str | DfoFaqUnavailable:
     if surface is None:
         return DfoFaqUnavailable(CANNOT_DESCRIBE_DFO)
     try:
-        result = await surface.call_tool(tool=GET_SKILL, arguments={"skill_id": DFO_FAQ_SKILL_ID})
+        result = await surface.call_tool(op=GET_SKILL, arguments={"skill_id": DFO_FAQ_SKILL_ID})
     except ToolSurfaceUnavailableError as exc:
         logger.warning("get_skill(%s) did not complete: %s", DFO_FAQ_SKILL_ID, exc)
         return DfoFaqUnavailable(DFO_FAQ_NOT_READ)

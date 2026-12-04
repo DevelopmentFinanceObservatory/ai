@@ -1,5 +1,5 @@
 {
-  "catalog_version": "2026.12.1",
+  "catalog_version": "2026.12.2",
   "schema_version": 1,
   "member_types": [
     "bar_chart",
@@ -13,8 +13,7 @@
     "bar_zero_in_domain",
     "comparable_units_required",
     "log_scale_requires_positive_values",
-    "range_contains_visible_data",
-    "stat_change_basis_observed"
+    "range_contains_visible_data"
   ],
   "retry_modes": {
     "schema_invalid": "correct_and_retry",
@@ -432,13 +431,14 @@
               ],
               "properties": {
                 "kind": {
-                  "$comment": "Closed vocabulary drawn from the contract's own examples (\"provisional status, estimates, imputations, coverage gaps, comparability breaks\"); the taxonomy is seam-owed to the Datasets/Analysis layers that populate it.",
+                  "$comment": "Closed vocabulary drawn from the contract's own examples (\"provisional status, estimates, imputations, coverage gaps, comparability breaks\"); the taxonomy is seam-owed to the Datasets/Analysis layers that populate it. `change_left_out` marks a stat_card drawn without the change its intent asks for, because the change's basis period is unobserved or the change is undefined there.",
                   "enum": [
                     "provisional",
                     "estimated",
                     "imputed",
                     "coverage_gap",
-                    "comparability_break"
+                    "comparability_break",
+                    "change_left_out"
                   ]
                 },
                 "detail": {
@@ -903,7 +903,7 @@
           ]
         },
         "change": {
-          "$comment": "Optional: a headline with no requested comparison period carries no change. When present, both fields are mandatory -- a change with no stated derivation or basis is exactly the ambiguity stat_change_basis_observed exists to prevent.",
+          "$comment": "Optional: a headline with no requested comparison period carries no change. When present, both fields are mandatory: a change with no stated derivation or basis is ambiguous. A change whose basis period is unobserved, or whose value is undefined, is left out, and the envelope carries a change_left_out warning or caveat.",
           "type": "object",
           "additionalProperties": false,
           "unevaluatedProperties": false,

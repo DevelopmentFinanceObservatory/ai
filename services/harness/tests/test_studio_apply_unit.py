@@ -26,7 +26,7 @@ import pytest
 from common.live_apis import LiveApisError
 from common.mcp_telemetry import WRITE_TOKEN_KEY
 from common.place_type import IDENTITY_KEY_AXES
-from compiler.surface import ProgressCallback, ToolCallResult, ToolId, ToolSurfaceUnavailableError
+from compiler.surface import ProgressCallback, ToolCallResult, ToolSurfaceUnavailableError
 from data_mcp.definition_store import canonicalize, spec_id_for
 from data_mcp.search_result import SEARCH_ENVELOPE_META_KEY
 from harness import card_unit, studio_edit
@@ -223,9 +223,9 @@ class _Search:
         return []
 
     async def call_tool(
-        self, *, tool: ToolId, arguments: Any, on_progress: ProgressCallback | None = None
+        self, *, op: str, arguments: Any, on_progress: ProgressCallback | None = None
     ) -> ToolCallResult:
-        del tool, on_progress
+        del op, on_progress
         self.posted.append(dict(arguments))
         part = _part_for(arguments["identity"], arguments["spec_id"])
         envelope = {**_ENVELOPE, "parts": [part]}
@@ -1678,10 +1678,10 @@ class _ResubmitSearch(_Search):
         self.cancelled = False
 
     async def call_tool(
-        self, *, tool: ToolId, arguments: Any, on_progress: ProgressCallback | None = None
+        self, *, op: str, arguments: Any, on_progress: ProgressCallback | None = None
     ) -> ToolCallResult:
         if arguments["spec_id"] not in self.changer.redrawn:
-            return await super().call_tool(tool=tool, arguments=arguments, on_progress=on_progress)
+            return await super().call_tool(op=op, arguments=arguments, on_progress=on_progress)
         self.resubmitted.append(arguments["spec_id"])
         self.entered.set()
         match self.answer:
@@ -1701,7 +1701,7 @@ class _ResubmitSearch(_Search):
                     raise
             case "other":
                 arguments = {**arguments, "spec_id": "spec_" + "9" * 32}
-        result = await super().call_tool(tool=tool, arguments=arguments, on_progress=on_progress)
+        result = await super().call_tool(op=op, arguments=arguments, on_progress=on_progress)
         if self.answer == "pending":
             envelope = copy.deepcopy((result.meta or {})[SEARCH_ENVELOPE_META_KEY])
             envelope["parts"][0]["status"] = "ambiguous"
@@ -1997,9 +1997,9 @@ class _ScopedSearch(_Search):
         self.unknown = unknown
 
     async def call_tool(
-        self, *, tool: ToolId, arguments: Any, on_progress: ProgressCallback | None = None
+        self, *, op: str, arguments: Any, on_progress: ProgressCallback | None = None
     ) -> ToolCallResult:
-        result = await super().call_tool(tool=tool, arguments=arguments, on_progress=on_progress)
+        result = await super().call_tool(op=op, arguments=arguments, on_progress=on_progress)
         if (arguments["identity"].get("entities") or {}).get("destination") != ["country/UGA"]:
             return result
         envelope = copy.deepcopy((result.meta or {})[SEARCH_ENVELOPE_META_KEY])
@@ -2071,10 +2071,10 @@ class _OverlappingSearch(_ScopedSearch):
         self.overlap = overlap
 
     async def call_tool(
-        self, *, tool: ToolId, arguments: Any, on_progress: ProgressCallback | None = None
+        self, *, op: str, arguments: Any, on_progress: ProgressCallback | None = None
     ) -> ToolCallResult:
         await self.overlap.run("years")
-        return await super().call_tool(tool=tool, arguments=arguments, on_progress=on_progress)
+        return await super().call_tool(op=op, arguments=arguments, on_progress=on_progress)
 
 
 class _OverlappingChanger(_Changer):
@@ -3599,9 +3599,9 @@ class _NarrowingSearch(_Search):
     answers a narrowed card."""
 
     async def call_tool(
-        self, *, tool: ToolId, arguments: Any, on_progress: ProgressCallback | None = None
+        self, *, op: str, arguments: Any, on_progress: ProgressCallback | None = None
     ) -> ToolCallResult:
-        answered = await super().call_tool(tool=tool, arguments=arguments, on_progress=on_progress)
+        answered = await super().call_tool(op=op, arguments=arguments, on_progress=on_progress)
         window = (arguments.get("identity") or {}).get("requested_window") or {}
         if window.get("kind") == "range":
             (part,) = answered.meta[SEARCH_ENVELOPE_META_KEY]["parts"]
@@ -3716,10 +3716,10 @@ class _SummingSearch(_Search):
         self.families: dict[str, str] = {}
 
     async def call_tool(
-        self, *, tool: ToolId, arguments: Any, on_progress: ProgressCallback | None = None
+        self, *, op: str, arguments: Any, on_progress: ProgressCallback | None = None
     ) -> ToolCallResult:
-        if tool.name != "aggregate":
-            return await super().call_tool(tool=tool, arguments=arguments, on_progress=on_progress)
+        if op != "aggregate":
+            return await super().call_tool(op=op, arguments=arguments, on_progress=on_progress)
         self.summed.append(dict(arguments))
         if self.refuse:
             return ToolCallResult(
@@ -4590,12 +4590,12 @@ class _DefaultSearch(_Search):
         self.refuses = False
 
     async def call_tool(
-        self, *, tool: ToolId, arguments: Any, on_progress: ProgressCallback | None = None
+        self, *, op: str, arguments: Any, on_progress: ProgressCallback | None = None
     ) -> ToolCallResult:
         if self.refuses:
             self.posted.append(dict(arguments))
             return ToolCallResult(is_error=True, structured_content=dict(_NOT_RESOLVED))
-        return await super().call_tool(tool=tool, arguments=arguments, on_progress=on_progress)
+        return await super().call_tool(op=op, arguments=arguments, on_progress=on_progress)
 
 
 def _default_series(facets: Mapping[str, Any] | None = None) -> str:

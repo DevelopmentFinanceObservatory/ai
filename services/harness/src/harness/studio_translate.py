@@ -55,6 +55,7 @@ from common.mcp_telemetry import WRITE_TOKEN_KEY
 from common.period_note import period_note
 from common.refusal import refusal_code
 from common.telemetry import record_event, record_span
+from compiler.arguments import step_verb
 from compiler.surface import (
     ProgressCallback,
     ToolCallResult,
@@ -76,7 +77,6 @@ from planner.plan import Plan as PlannerPlan
 from planner.pydantic_agent import PlannerAnswers, PlannerResponse
 from planner.tool_results import Outcome, ProblemCode
 from planner.tools import PROPOSE_PLAN
-from planner.workflow import ToolId
 from pydantic import ValidationError
 from submission.service import SEARCH_DEFAULT_RATIONALE
 
@@ -259,10 +259,12 @@ _WORKING_ON_PLAN = "Working on a plan"
 # reports, which covers the executor's start.
 _STARTING_PLAN = "Starting the plan"
 
-# The Activity feed's labels for a tool's calls. A plan step's line takes
-# the plan's own label for that step instead (`_RecordingSurface.
-# step_labels`); this is the fallback when the plan named none, such as a
-# plan proposed before step labels were kept.
+# The Activity feed's labels for a tool's calls, by the verb an analysis call
+# computes (`compiler.arguments.step_verb`) and by name for any other tool, so a
+# `compare` adding its sides reads as `sum_of`. A plan step's line takes the
+# plan's own label for that step instead (`_RecordingSurface.step_labels`); this
+# is the fallback when the plan named none, such as a plan proposed before step
+# labels were kept.
 _TOOL_LABELS = {
     "get_data": "Fetching data",
     "aggregate": "Combining values",
@@ -927,7 +929,7 @@ class _RecordingSurface:
     async def call_tool(
         self,
         *,
-        tool: ToolId,
+        op: str,
         arguments: Mapping[str, Any],
         on_progress: ProgressCallback | None = None,
     ) -> ToolCallResult:
@@ -938,7 +940,7 @@ class _RecordingSurface:
             self._in_flight[(current_conversation_id.get(), step_id)] = started
         try:
             result = await self._surface.call_tool(
-                tool=tool, arguments=arguments, on_progress=on_progress
+                op=op, arguments=arguments, on_progress=on_progress
             )
         except ToolSurfaceUnavailableError as exc:
             # The call never reached the server, or its answer never came
@@ -947,7 +949,7 @@ class _RecordingSurface:
             # belongs on the Activity feed -- otherwise a transport failure
             # shows nothing at all while the executor retries or stops.
             self._record(
-                tool.name,
+                op,
                 arguments,
                 {
                     "outcome": "refusal",
@@ -962,14 +964,14 @@ class _RecordingSurface:
                 segment=segment,
             )
             raise
-        if self._provenance is not None and tool.name == "get_data" and not result.is_error:
+        if self._provenance is not None and op == "get_data" and not result.is_error:
             manifest = await manifest_with_stat_vars(dict(result.structured_content or {}))
             result = result.model_copy(update={"structured_content": manifest})
             self._remember_manifest(manifest, requested_spec_id=arguments.get("spec_id"))
         self._record(
-            tool.name,
+            op,
             arguments,
-            _surface_call_outcome(tool.name, result),
+            _surface_call_outcome(op, result),
             started=started,
             segment=segment,
         )
@@ -1369,19 +1371,21 @@ def _charts_to_correct(args: Mapping[str, Any], answer: Mapping[str, Any]) -> fr
     return frozenset(refused)
 
 
-def _step_label(tool: str, plan_label: str | None = None) -> str:
-    return plan_label or _TOOL_LABELS.get(tool, _UNNAMED_TOOL_LABEL)
+def _step_label(verb: str, plan_label: str | None = None) -> str:
+    """The plan's label for a step, else the label of the `verb` it computes, the
+    tool's name for a tool that is no verb (`_TOOL_LABELS`)."""
+    return plan_label or _TOOL_LABELS.get(verb, _UNNAMED_TOOL_LABEL)
 
 
 def _record_label(record: _ExecutorRecord, plan_labels: Mapping[str, str]) -> str:
     """A recorded call's Activity line: a card's kind and title for a write
     (its summary reads `line_chart: <title>`), else the plan's label for
-    its step, else the tool's own."""
+    its step, else the label of the verb its arguments compute."""
     if record.tool == "write_component":
         kind, _, title = str(record.result.get("summary") or "").partition(": ")
         if title:
             return f"{kind.replace('_', ' ').capitalize()}: {title}"
-    return _step_label(record.tool, plan_labels.get(record.step_id or ""))
+    return _step_label(step_verb(record.tool, record.args), plan_labels.get(record.step_id or ""))
 
 
 def _data_phrase(plan: PlannerPlan) -> str | None:
@@ -1955,6 +1959,11 @@ class _Translator:
         # The wire `step_id` each step (`_ExecutorRecord.step_id`) was given
         # at its first frame, so its later frames update the same line.
         self._wire_step_ids: dict[str, str] = {}
+        # The label each step's line opened with, beside its wire id, which every
+        # later frame of the line reads: a call that never returned is recorded
+        # with no arguments (`_RecordingSurface.mark_step_failed`), so its own
+        # label could name another verb than the line's.
+        self._line_labels: dict[str, str] = {}
         self._final_text = ""
         # The text each response of the agent's run streamed beside its calls,
         # which stands as the reply of a turn whose cards answer it (`finish`).
@@ -2199,6 +2208,7 @@ class _Translator:
             # ids, so each of its steps opens a line of its own.
             self._answer_step = self._answer_detail = None
             self._wire_step_ids.clear()
+            self._line_labels.clear()
         return frames
 
     def _plan_of(self, record: _ExecutorRecord) -> PlanLink | None:
@@ -2368,6 +2378,14 @@ class _Translator:
             self._wire_step_ids[step] = wire_id
         return wire_id
 
+    def _line_label(self, record: _ExecutorRecord, plan_labels: Mapping[str, str]) -> str:
+        """`record`'s Activity label: the label its step's line opened with, which a
+        plan step's first frame sets (`_line_labels`), else its own (`_record_label`)."""
+        label = _record_label(record, plan_labels)
+        if record.step_id is None:
+            return label
+        return self._line_labels.setdefault(record.step_id, label)
+
     def _running_step(self, progress: StepProgress) -> ActivityStep:
         """A step's progress report as a `running` frame on the step's own
         wire id, with `_plan_step_detail` as `detail`. The label matches the
@@ -2384,7 +2402,9 @@ class _Translator:
             else {}
         )
         step_id = self._wire_step_id(step, seq=seq)
-        label = _step_label(tool, plan_labels.get(step))
+        label = self._line_labels.setdefault(
+            step, _step_label(progress.verb, plan_labels.get(step))
+        )
         self._running_plan_steps.setdefault(step, (step_id, label, tool, time.monotonic()))
         return ActivityStep(
             event="activity.step",
@@ -2540,7 +2560,7 @@ class _Translator:
                     event="activity.step",
                     seq=seq,
                     step_id=step_id,
-                    label=_record_label(record, plan_labels),
+                    label=self._line_label(record, plan_labels),
                     status=StepStatus.FAILED if refused else StepStatus.COMPLETE,
                     tool=record.tool,
                     duration_ms=record.duration_ms,

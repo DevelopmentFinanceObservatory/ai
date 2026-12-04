@@ -200,7 +200,7 @@ from planner.records import (
     warn_left_out,
 )
 from planner.tool_results import Action, Outcome, ProblemCode, ok, problem
-from planner.workflow import ResolvedGroup, SelectedSource, ToolId
+from planner.workflow import ResolvedGroup, SelectedSource
 from pydantic import Field, JsonValue, ValidationError
 
 from translator.referral import (
@@ -243,9 +243,10 @@ DISCOVERY_LOCK_TOKEN_KEY = "translator:discovery_lock_token"
 # so a lock is never collected out from under a blocked caller.
 _LOCKS: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
 
-SEARCH = ToolId(server="data-mcp", name="search")
-DESCRIBE = ToolId(server="data-mcp", name="describe")
-RESOLVE_DEFINITION = ToolId(server="data-mcp", name="resolve_definition")
+# The data-mcp ops discovery calls, by their catalogue names.
+SEARCH = "search"
+DESCRIBE = "describe"
+RESOLVE_DEFINITION = "resolve_definition"
 
 # `describe`'s own batch cap: "one to eight identifiers" (data-mcp's node door).
 DESCRIBE_ID_BATCH_MAX = 8
@@ -1585,7 +1586,7 @@ async def _describe_ids(
     for _ in range(len(ids)):
         if not remaining:
             return (), True
-        answer = await surface.call_tool(tool=DESCRIBE, arguments={"ids": remaining})
+        answer = await surface.call_tool(op=DESCRIBE, arguments={"ids": remaining})
         if not answer.is_error:
             return _nodes_of(answer), False
         structured = answer.structured_content or {}
@@ -2097,12 +2098,12 @@ class DefinitionNotResolvedError(RuntimeError):
 
 
 class CutCalls:
-    """The calls a planner entry cut off for lack of time and left running, by tool and arguments.
+    """The calls a planner entry cut off for lack of time and left running, by op and arguments.
 
     A `resolve_definition` the request's wall-clock bound cuts is shielded rather than
     cancelled, since Search often answers it moments later (a cold member
     walk) and the definition it stores is the same whichever call stores it.
-    The next call with the same tool and arguments in the same entry takes
+    The next call with the same op and arguments in the same entry takes
     the kept task (`call_within_entry`) and is served its answer once it
     has one. A call is kept from the moment it is issued until it finishes,
     so a caller cancelled mid-await leaves it here too. `close` cancels
@@ -2146,11 +2147,11 @@ current_cut_calls: ContextVar[CutCalls | None] = ContextVar("cut_calls", default
 async def call_within_entry(
     surface: ToolSurface,
     *,
-    tool: ToolId,
+    op: str,
     arguments: Mapping[str, object],
     keep_when_cut: bool = False,
 ) -> ToolCallResult:
-    """Call `tool` on `surface`, cut off when the planner entry it serves needs the time.
+    """Call `op` on `surface`, cut off when the planner entry it serves needs the time.
 
     Inside a planner entry the call may take `planner.plan.discovery_time_left`
     seconds, and the surface's own timeout, the capability row's
@@ -2158,7 +2159,7 @@ async def call_within_entry(
     not issued. Outside an entry it takes the row's timeout alone.
 
     With `keep_when_cut` and an entry holding `current_cut_calls`, a cut call
-    keeps running there, and a later call with the same `tool` and
+    keeps running there, and a later call with the same `op` and
     `arguments` waits on it within the time then left. A kept call that has
     answered by then serves that answer even with no time left.
 
@@ -2168,27 +2169,27 @@ async def call_within_entry(
     """
     time_left = discovery_time_left()
     if time_left is None:
-        return await surface.call_tool(tool=tool, arguments=arguments)
+        return await surface.call_tool(op=op, arguments=arguments)
     cut_calls = current_cut_calls.get() if keep_when_cut else None
     if cut_calls is None:
         if time_left <= 0:
-            raise _no_time_left(tool)
+            raise _no_time_left(op)
         try:
             async with asyncio.timeout(time_left):
-                return await surface.call_tool(tool=tool, arguments=arguments)
+                return await surface.call_tool(op=op, arguments=arguments)
         except TimeoutError as exc:
-            raise _cut_off(tool, time_left) from exc
+            raise _cut_off(op, time_left) from exc
 
-    key = rfc8785.dumps({"tool": tool.name, "arguments": dict(arguments)})
+    key = rfc8785.dumps({"tool": op, "arguments": dict(arguments)})
     task = cut_calls.take(key)
     if task is not None and task.done():
         return task.result()
     if time_left <= 0:
         if task is not None:
             cut_calls.keep(key, task)
-        raise _no_time_left(tool)
+        raise _no_time_left(op)
     if task is None:
-        task = asyncio.ensure_future(surface.call_tool(tool=tool, arguments=arguments))
+        task = asyncio.ensure_future(surface.call_tool(op=op, arguments=arguments))
     # Held while awaited, so a cut or a cancelled caller leaves it for the
     # entry's `CutCalls.close`; a finished call is served or raised here.
     cut_calls.keep(key, task)
@@ -2196,7 +2197,7 @@ async def call_within_entry(
         async with asyncio.timeout(time_left):
             return await asyncio.shield(task)
     except TimeoutError as exc:
-        raise _cut_off(tool, time_left) from exc
+        raise _cut_off(op, time_left) from exc
     finally:
         if task.done():
             cut_calls.release(key, task)
@@ -2212,15 +2213,13 @@ class NoTimeLeftError(ToolSurfaceUnavailableError):
         super().__init__(message, retryable=True)
 
 
-def _no_time_left(tool: ToolId) -> NoTimeLeftError:
-    return NoTimeLeftError(
-        f"{tool.name!r} was not called: the planner entry has no time left for it"
-    )
+def _no_time_left(op: str) -> NoTimeLeftError:
+    return NoTimeLeftError(f"{op!r} was not called: the planner entry has no time left for it")
 
 
-def _cut_off(tool: ToolId, time_left: float) -> ToolSurfaceUnavailableError:
+def _cut_off(op: str, time_left: float) -> ToolSurfaceUnavailableError:
     return ToolSurfaceUnavailableError(
-        f"{tool.name!r} did not answer in the {time_left:.0f} s the planner entry had left",
+        f"{op!r} did not answer in the {time_left:.0f} s the planner entry had left",
         retryable=True,
     )
 
@@ -2251,11 +2250,11 @@ def _answered_part(answer: ToolCallResult) -> Mapping[str, Any] | None:
 
 
 # A call of one invocation, as the tool called and its arguments as RFC 8785 JSON.
-type _CallKey = tuple[ToolId, bytes]
+type _CallKey = tuple[str, bytes]
 
 
 class _Invocation:
-    """The answers of one invocation (`resolving_once`), by tool and arguments.
+    """The answers of one invocation (`resolving_once`), by op and arguments.
 
     `answers` holds every answer the invocation had, a refusal included,
     unless it is one the same call can escape later (`refusal_retryable`),
@@ -2337,17 +2336,17 @@ class Answered(NamedTuple):
 
 
 async def answered_once(
-    tool: ToolId, arguments: Mapping[str, object], call: Callable[[], Awaitable[ToolCallResult]]
+    op: str, arguments: Mapping[str, object], call: Callable[[], Awaitable[ToolCallResult]]
 ) -> ToolCallResult:
-    """`call`'s answer, the call of `tool` with `arguments`, or the one the turn holds for it (`resolving_once`).
+    """`call`'s answer, the call of `op` with `arguments`, or the one the turn holds for it (`resolving_once`).
 
     Outside `resolving_once` the call is made.
     """
-    return (await answered_once_at(tool, arguments, call)).answer
+    return (await answered_once_at(op, arguments, call)).answer
 
 
 async def answered_once_at(
-    tool: ToolId, arguments: Mapping[str, object], call: Callable[[], Awaitable[ToolCallResult]]
+    op: str, arguments: Mapping[str, object], call: Callable[[], Awaitable[ToolCallResult]]
 ) -> Answered:
     """`answered_once`, with the time the call answering it was made.
 
@@ -2359,8 +2358,8 @@ async def answered_once_at(
         at = datetime.now(UTC)
         return Answered(await call(), at)
     invocation, state, retryable = resolving
-    key = (tool, rfc8785.dumps(dict(arguments)))
-    stored_key = _resolved_key(arguments) if tool == RESOLVE_DEFINITION else None
+    key = (op, rfc8785.dumps(dict(arguments)))
+    stored_key = _resolved_key(arguments) if op == RESOLVE_DEFINITION else None
     async with invocation.locks.setdefault(key, asyncio.Lock()):
         kept = invocation.answers.get(key)
         if kept is None and retryable is not None:
@@ -2474,7 +2473,7 @@ async def resolve_definition_at(
 
     def call() -> Awaitable[ToolCallResult]:
         return call_within_entry(
-            surface, tool=RESOLVE_DEFINITION, arguments=arguments, keep_when_cut=True
+            surface, op=RESOLVE_DEFINITION, arguments=arguments, keep_when_cut=True
         )
 
     try:
@@ -3892,7 +3891,7 @@ def build_discover_source(*, surface: ToolSurface) -> Callable[..., Awaitable[di
             )
 
         try:
-            answer = await call_within_entry(surface, tool=SEARCH, arguments={"parts": [part]})
+            answer = await call_within_entry(surface, op=SEARCH, arguments={"parts": [part]})
         except ToolSurfaceUnavailableError as exc:
             if isinstance(exc, NoTimeLeftError):
                 # Never issued, so nothing is spent: no record, and the

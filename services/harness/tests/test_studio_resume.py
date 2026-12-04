@@ -60,7 +60,6 @@ from harness.wire import (
     UnitChoice,
     UnitPrices,
 )
-from planner.workflow import ToolId
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -120,14 +119,14 @@ class _StepHangsOnce(ScriptedSurface):
     async def call_tool(
         self,
         *,
-        tool: ToolId,
+        op: str,
         arguments: Mapping[str, Any],
         on_progress: ProgressCallback | None = None,
     ) -> ToolCallResult:
         if not self.entered.is_set():
             self.entered.set()
             await asyncio.Event().wait()
-        return await super().call_tool(tool=tool, arguments=arguments, on_progress=on_progress)
+        return await super().call_tool(op=op, arguments=arguments, on_progress=on_progress)
 
 
 def _frames(chunks: list[bytes]) -> list[dict[str, Any]]:
@@ -917,7 +916,7 @@ class _BrokenSurface(ScriptedSurface):
     async def call_tool(
         self,
         *,
-        tool: ToolId,
+        op: str,
         arguments: Mapping[str, Any],
         on_progress: ProgressCallback | None = None,
     ) -> ToolCallResult:

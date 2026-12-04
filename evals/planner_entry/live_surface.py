@@ -60,7 +60,7 @@ from attribution import (
 from common.materialisation import FrameRef
 from common.materialisation import get_store as get_frame_store
 from compiler.parent_surface import ParentSurface
-from compiler.surface import ToolCallResult, ToolId, ToolSchema
+from compiler.surface import ToolCallResult, ToolSchema
 from data_mcp import resolution
 from data_mcp.get_data_digest import DEGRADED_FRAME_NOTE
 from data_mcp.node_lookup import NodeOutcome
@@ -73,9 +73,8 @@ from harness.public_mcp.ops import vouched_executor
 from harness.settings import Settings
 from translator.discovery import graph_describe, graph_resolve
 
-# The data-mcp tool that registers a definition in the server's store, and its server.
+# The data-mcp op that registers a definition in the server's store.
 RESOLVE_DEFINITION = "resolve_definition"
-DATA_SERVER = "data-mcp"
 # What `just apis-proxy` serves dev's dfo-apis on.
 DEFAULT_APIS_URL = "http://localhost:8083"
 WATCH_INTERVAL_S = 30.0
@@ -279,10 +278,10 @@ class LiveSurface:
         return await self.tools.list_tools()
 
     async def call_tool(
-        self, *, tool: ToolId, arguments: Mapping[str, object], on_progress: Any = None
+        self, *, op: str, arguments: Mapping[str, object], on_progress: Any = None
     ) -> ToolCallResult:
         self.watchdog.raise_if_down()
-        result = await self.tools.call_tool(tool=tool, arguments=arguments, on_progress=on_progress)
+        result = await self.tools.call_tool(op=op, arguments=arguments, on_progress=on_progress)
         self.watchdog.raise_if_down()
         return result
 
@@ -385,22 +384,22 @@ class FaultWatch:
             raise
 
     async def call_tool(
-        self, *, tool: ToolId, arguments: Mapping[str, object], on_progress: Any = None
+        self, *, op: str, arguments: Mapping[str, object], on_progress: Any = None
     ) -> ToolCallResult:
         try:
             result = await self._surface.call_tool(
-                tool=tool, arguments=arguments, on_progress=on_progress
+                op=op, arguments=arguments, on_progress=on_progress
             )
         except DevApisUnavailableError:
             raise
         except Exception as exc:
-            self._failed(tool.name, exc)
+            self._failed(op, exc)
             raise
         if DEGRADED_FRAME_NOTE in result.text:
-            self.faults.append({"kind": DEGRADED_FETCH, "detail": tool.name})
+            self.faults.append({"kind": DEGRADED_FETCH, "detail": op})
         if result.is_error and tool_refusal_is_dev_fault(result.structured_content):
-            self.faults.append({"kind": TRANSIENT_ANSWER, "detail": tool.name})
-        elif tool.name == RESOLVE_DEFINITION and not result.is_error:
+            self.faults.append({"kind": TRANSIENT_ANSWER, "detail": op})
+        elif op == RESOLVE_DEFINITION and not result.is_error:
             self.definitions.append(dict(arguments))
         return result
 

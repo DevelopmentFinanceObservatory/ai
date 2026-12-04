@@ -201,8 +201,8 @@ class _RegionWhole:
     async def list_tools(self) -> list[Any]:
         return []
 
-    async def call_tool(self, *, tool: Any, arguments: Any, on_progress: Any = None) -> Any:
-        del tool, on_progress
+    async def call_tool(self, *, op: Any, arguments: Any, on_progress: Any = None) -> Any:
+        del op, on_progress
         whole = _with_region(us_2023_block("health"), "region:members_only")
         whole["spec_id"] = f"spec_{'e' * 32}"
         whole["resolved"]["scope_choices"]["choices"][-1]["provenance"] = "default"

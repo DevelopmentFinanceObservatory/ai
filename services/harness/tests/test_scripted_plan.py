@@ -28,7 +28,6 @@ from harness.scripted import (
 )
 from harness.scripted_plan import scripted_fetch_series_stats, scripted_plan
 from planner.plan import CUT_MARKER, MAX_QUESTION_CHARS, Plan, PlanStatus, cut_user_text
-from planner.workflow import ToolId
 from pydantic import ValidationError
 
 
@@ -152,7 +151,7 @@ _SCRIPTED_PROGRESS = (
     ProgressReport(progress=0, message="submitted"),
     ProgressReport(progress=10, message="running"),
 )
-_GET_DATA = ToolId(server="data-mcp", name="get_data")
+_GET_DATA = "get_data"
 
 
 async def test_a_scripted_get_data_plays_its_progress_before_it_answers() -> None:
@@ -160,7 +159,7 @@ async def test_a_scripted_get_data_plays_its_progress_before_it_answers() -> Non
     reports: list[ProgressReport] = []
 
     result = await surface.call_tool(
-        tool=_GET_DATA, arguments={"spec_id": SCRIPTED_SPEC}, on_progress=reports.append
+        op=_GET_DATA, arguments={"spec_id": SCRIPTED_SPEC}, on_progress=reports.append
     )
 
     assert reports == list(_SCRIPTED_PROGRESS)
@@ -176,7 +175,7 @@ async def test_a_raising_callback_does_not_fail_a_scripted_get_data() -> None:
         raise RuntimeError("relay closed")
 
     result = await surface.call_tool(
-        tool=_GET_DATA, arguments={"spec_id": SCRIPTED_SPEC}, on_progress=_raises
+        op=_GET_DATA, arguments={"spec_id": SCRIPTED_SPEC}, on_progress=_raises
     )
 
     assert heard == list(_SCRIPTED_PROGRESS)
@@ -187,7 +186,7 @@ async def test_the_default_scripted_surface_reports_no_progress() -> None:
     reports: list[ProgressReport] = []
 
     await ScriptedSurface().call_tool(
-        tool=_GET_DATA, arguments={"spec_id": SCRIPTED_SPEC}, on_progress=reports.append
+        op=_GET_DATA, arguments={"spec_id": SCRIPTED_SPEC}, on_progress=reports.append
     )
 
     assert reports == []
@@ -195,9 +194,7 @@ async def test_the_default_scripted_surface_reports_no_progress() -> None:
 
 async def test_a_tool_the_scripted_surface_does_not_answer_is_not_retryable() -> None:
     with pytest.raises(ToolSurfaceUnavailableError) as excinfo:
-        await ScriptedSurface().call_tool(
-            tool=ToolId(server="data-mcp", name="search"), arguments={}
-        )
+        await ScriptedSurface().call_tool(op="search", arguments={})
 
     assert excinfo.value.retryable is False
 

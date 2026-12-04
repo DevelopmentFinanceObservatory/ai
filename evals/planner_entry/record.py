@@ -35,7 +35,7 @@ import sys
 from collections.abc import Mapping, Sequence
 from typing import Any, cast
 
-from compiler.surface import ToolCallResult, ToolId, ToolSchema
+from compiler.surface import ToolCallResult, ToolSchema
 from data_mcp.search_result import SEARCH_CONTEXT_META_KEY, SEARCH_ENVELOPE_META_KEY
 from data_mcp.search_tool import SearchContext
 from data_mcp.server import mcp
@@ -189,12 +189,12 @@ class _RecordingSurface:
         return []
 
     async def call_tool(
-        self, *, tool: ToolId, arguments: Mapping[str, object], on_progress: Any = None
+        self, *, op: str, arguments: Mapping[str, object], on_progress: Any = None
     ) -> ToolCallResult:
         del on_progress
-        key = surface_key(tool.name, arguments)
+        key = surface_key(op, arguments)
         if key not in self._held:
-            answer = await self._client.call_tool(tool.name, dict(arguments), raise_on_error=False)
+            answer = await self._client.call_tool(op, dict(arguments), raise_on_error=False)
             self.results[key] = _result(answer)
         return ToolCallResult.model_validate(self._held.get(key) or self.results[key])
 
@@ -242,11 +242,9 @@ async def _proposal_calls(
             payload and the call.
     """
 
-    async def live(tool: ToolId, arguments: Mapping[str, object]) -> dict[str, Any]:
+    async def live(op: str, arguments: Mapping[str, object]) -> dict[str, Any]:
         # `_meta` included: `resolve_definition` answers its envelope there.
-        return _call_result(
-            await client.call_tool(tool.name, dict(arguments), raise_on_error=False)
-        )
+        return _call_result(await client.call_tool(op, dict(arguments), raise_on_error=False))
 
     surface = RecordedSurface(recording["tools"], live=live)
     payloads = proposed(task)
@@ -290,10 +288,8 @@ async def _translation_calls(
             unissued. The message names the payload and the call.
     """
 
-    async def live(tool: ToolId, arguments: Mapping[str, object]) -> dict[str, Any]:
-        return _call_result(
-            await client.call_tool(tool.name, dict(arguments), raise_on_error=False)
-        )
+    async def live(op: str, arguments: Mapping[str, object]) -> dict[str, Any]:
+        return _call_result(await client.call_tool(op, dict(arguments), raise_on_error=False))
 
     schemas = await tool_schemas()
     calls = TranslationCalls(recording.get("translation") or {}, schemas=schemas, live=live)

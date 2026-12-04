@@ -59,7 +59,6 @@ from orchestrator.call import OrchestratorCall
 from orchestrator.run import ModelResponded, TextDelta, ToolsAnswered
 from planner.plan import plan_revision
 from planner.tool_results import ProblemCode
-from planner.workflow import ToolId
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from .failure_text import classed_sentence, is_user_sentence
@@ -1720,12 +1719,12 @@ class _PlanSurface:
     async def call_tool(
         self,
         *,
-        tool: ToolId,
+        op: str,
         arguments: Mapping[str, Any],
         on_progress: ProgressCallback | None = None,
     ) -> ToolCallResult:
         return ToolCallResult(
-            text="digest", structured_content=dict(self._results[tool.name]), is_error=False
+            text="digest", structured_content=dict(self._results[op]), is_error=False
         )
 
 
@@ -1740,10 +1739,9 @@ async def _plan_steps(results: Mapping[str, Mapping[str, Any]]) -> dict[str, Act
         surface_recorder=surface,
     )
     for name in results:
-        server = "data-mcp" if name == "get_data" else "analysis-mcp"
         token = current_step_id.set(f"step_{name}")
         try:
-            await surface.call_tool(tool=ToolId(server=server, name=name), arguments={})
+            await surface.call_tool(op=name, arguments={})
         finally:
             current_step_id.reset(token)
     return {f.tool: f for f in await translator._drain_recorder() if f.event == "activity.step"}
@@ -1926,6 +1924,7 @@ async def test_plan_path_step_progress_becomes_a_running_fetch_line():
     progress = StepProgress(
         step_id="req_1",
         tool="get_data",
+        verb="get_data",
         message="minting",
         position=None,
         count=None,
@@ -2053,7 +2052,7 @@ class _NoSurface:
     async def call_tool(
         self,
         *,
-        tool: ToolId,
+        op: str,
         arguments: Mapping[str, Any],
         on_progress: ProgressCallback | None = None,
     ) -> ToolCallResult:

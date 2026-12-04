@@ -155,11 +155,18 @@ async def test_read_recipe_raises_other_refusals() -> None:
 
 # read_version_definition
 
-# A dataset version's manifest as dfo-apis served it: the `Manifest` every materialising door
-# answers, `GET /api/datasets/{spec_id}/{content_version}` included.
+# A dataset version's manifest as dfo-apis served it, the `definition` of which is the
+# `VersionDefinition` answer's own.
 VERSION_MANIFEST: dict[str, Any] = json.loads(
     (Path(__file__).parent / "fixtures" / "dfo_apis_definition_manifest.json").read_text()
 )
+# `GET /api/datasets/{spec_id}/{content_version}/definition`'s answer for that version.
+VERSION_DEFINITION: dict[str, Any] = {
+    "schema_version": 1,
+    "spec_id": VERSION_MANIFEST["definition"]["spec_id"],
+    "content_version": VERSION_MANIFEST["content_version"],
+    "definition": VERSION_MANIFEST["definition"],
+}
 
 
 async def test_read_version_definition_returns_the_manifests_definition_with_no_credential() -> (
@@ -167,7 +174,7 @@ async def test_read_version_definition_returns_the_manifests_definition_with_no_
 ):
     spec_id = VERSION_MANIFEST["definition"]["spec_id"]
     content_version = VERSION_MANIFEST["content_version"]
-    calls = Calls(ok(VERSION_MANIFEST))
+    calls = Calls(ok(VERSION_DEFINITION))
 
     async with make_client(calls, datasets_principal=None, live_refresh_principal=None) as client:
         definition = await client.read_version_definition(
@@ -177,7 +184,7 @@ async def test_read_version_definition_returns_the_manifests_definition_with_no_
     (request,) = calls.requests
     assert (request.method, request.url.path) == (
         "GET",
-        f"/api/datasets/{spec_id}/{content_version}",
+        f"/api/datasets/{spec_id}/{content_version}/definition",
     )
     assert PRINCIPAL_HEADER not in request.headers
     assert definition == VERSION_MANIFEST["definition"]
@@ -206,8 +213,8 @@ async def test_read_version_definition_raises_a_version_apis_does_not_hold(
 @pytest.mark.parametrize(
     "answer",
     [
-        {**VERSION_MANIFEST, "definition": None},
-        {**VERSION_MANIFEST, "definition": {"spec_id": SPEC}},
+        {**VERSION_DEFINITION, "definition": None},
+        {**VERSION_DEFINITION, "definition": {"spec_id": SPEC}},
         [],
     ],
     ids=["no-definition", "no-identity", "not-an-object"],

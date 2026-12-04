@@ -879,7 +879,7 @@ class _CountingSurface(ScriptedSurface):
         self.calls: list[str] = []
 
     async def call_tool(self, **kwargs: Any) -> ToolCallResult:
-        self.calls.append(kwargs["tool"].name)
+        self.calls.append(kwargs["op"])
         return await super().call_tool(**kwargs)
 
 
@@ -1232,7 +1232,7 @@ class _NoisySurface(ScriptedSurface):
 
     async def call_tool(self, **kwargs: Any) -> ToolCallResult:
         result = await super().call_tool(**kwargs)
-        if kwargs["tool"].name != "get_data":
+        if kwargs["op"] != "get_data":
             return result
         text = "\n\n".join(
             [
@@ -1316,7 +1316,7 @@ class _AggregateRefusingSurface(ScriptedSurface):
     """`ScriptedSurface` whose `aggregate` refuses with a code no replan reaches."""
 
     async def call_tool(self, **kwargs: Any) -> ToolCallResult:
-        if kwargs["tool"].name != "aggregate":
+        if kwargs["op"] != "aggregate":
             return await super().call_tool(**kwargs)
         refusal = {
             "code": "growth_gap_year",
@@ -1332,7 +1332,7 @@ class _EmptyAggregateSurface(ScriptedSurface):
 
     async def call_tool(self, **kwargs: Any) -> ToolCallResult:
         result = await super().call_tool(**kwargs)
-        if kwargs["tool"].name != "aggregate":
+        if kwargs["op"] != "aggregate":
             return result
         return result.model_copy(
             update={"structured_content": {**(result.structured_content or {}), "rows": 0}}
@@ -1376,7 +1376,7 @@ class _StoredApart:
 
     async def call_tool(self, **kwargs: Any) -> ToolCallResult:
         result = await self._surface.call_tool(**kwargs)
-        if kwargs["tool"].name != "get_data" or result.is_error:
+        if kwargs["op"] != "get_data" or result.is_error:
             return result
         content = result.structured_content or {}
         store_ref = {**content["frame_ref"], "content_version": _STORE_VERSION}
@@ -1602,7 +1602,7 @@ class _RetrievalRefusingOnReplanSurface(_EmptyAggregateSurface):
         self.retrievals = 0
 
     async def call_tool(self, **kwargs: Any) -> ToolCallResult:
-        if kwargs["tool"].name == "get_data":
+        if kwargs["op"] == "get_data":
             self.retrievals += 1
             if self.retrievals > 1:
                 refusal = {

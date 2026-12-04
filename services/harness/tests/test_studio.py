@@ -347,14 +347,12 @@ class _TimedSurface:
     async def call_tool(
         self,
         *,
-        tool: ToolId,
+        op: str,
         arguments: Mapping[str, Any],
         on_progress: ProgressCallback | None = None,
     ) -> ToolCallResult:
         await asyncio.sleep(0.002)
-        return await self._surface.call_tool(
-            tool=tool, arguments=arguments, on_progress=on_progress
-        )
+        return await self._surface.call_tool(op=op, arguments=arguments, on_progress=on_progress)
 
 
 def _fixture_surface(schemas: list[ToolSchema], *, analysis_tool: str) -> ToolSurface:
@@ -869,7 +867,7 @@ async def test_a_crash_mid_execute_reports_the_finished_steps_on_the_failing_tur
         async def call_tool(
             self,
             *,
-            tool: ToolId,
+            op: str,
             arguments: Mapping[str, Any],
             on_progress: ProgressCallback | None = None,
         ) -> ToolCallResult:
@@ -923,7 +921,7 @@ async def test_a_cancelled_turn_keeps_its_recorded_steps_out_of_the_next_turn(
         async def call_tool(
             self,
             *,
-            tool: ToolId,
+            op: str,
             arguments: Mapping[str, Any],
             on_progress: ProgressCallback | None = None,
         ) -> ToolCallResult:
@@ -2256,7 +2254,7 @@ class _HangingSurface(ScriptedSurface):
     async def call_tool(
         self,
         *,
-        tool: ToolId,
+        op: str,
         arguments: Mapping[str, Any],
         on_progress: ProgressCallback | None = None,
     ) -> ToolCallResult:
@@ -3158,14 +3156,14 @@ class _PollsOnceSurface(ScriptedSurface):
     async def call_tool(
         self,
         *,
-        tool: ToolId,
+        op: str,
         arguments: Mapping[str, Any],
         on_progress: ProgressCallback | None = None,
     ) -> ToolCallResult:
-        if tool.name == "get_data" and on_progress is not None:
+        if op == "get_data" and on_progress is not None:
             on_progress(ProgressReport(progress=12, message=_POLLING))
             await asyncio.sleep(0.05)
-        return await super().call_tool(tool=tool, arguments=arguments)
+        return await super().call_tool(op=op, arguments=arguments)
 
 
 async def test_a_polled_get_data_step_updates_one_activity_line_until_it_completes() -> None:
@@ -3204,15 +3202,15 @@ class _PollsThenHangsSurface(ScriptedSurface):
     async def call_tool(
         self,
         *,
-        tool: ToolId,
+        op: str,
         arguments: Mapping[str, Any],
         on_progress: ProgressCallback | None = None,
     ) -> ToolCallResult:
-        if tool.name == "get_data":
+        if op == "get_data":
             if on_progress is not None:
                 on_progress(ProgressReport(progress=12, message=_POLLING))
             await asyncio.Event().wait()
-        return await super().call_tool(tool=tool, arguments=arguments)
+        return await super().call_tool(op=op, arguments=arguments)
 
 
 class _BusySurface(ScriptedSurface):
@@ -3221,11 +3219,11 @@ class _BusySurface(ScriptedSurface):
     async def call_tool(
         self,
         *,
-        tool: ToolId,
+        op: str,
         arguments: Mapping[str, Any],
         on_progress: ProgressCallback | None = None,
     ) -> ToolCallResult:
-        if tool.name == "get_data":
+        if op == "get_data":
             refusal = {
                 "code": "service_unavailable",
                 "message": "the dataset service is busy",
@@ -3233,7 +3231,7 @@ class _BusySurface(ScriptedSurface):
                 "retry_after_s": 30,
             }
             return ToolCallResult(is_error=True, structured_content=refusal, text="busy")
-        return await super().call_tool(tool=tool, arguments=arguments)
+        return await super().call_tool(op=op, arguments=arguments)
 
 
 @pytest.mark.parametrize(
@@ -5263,12 +5261,12 @@ class _CallingSurface(ScriptedSurface):
     async def call_tool(
         self,
         *,
-        tool: ToolId,
+        op: str,
         arguments: Mapping[str, Any],
         on_progress: ProgressCallback | None = None,
     ) -> ToolCallResult:
-        self.calls.append(tool.name)
-        return await super().call_tool(tool=tool, arguments=arguments, on_progress=on_progress)
+        self.calls.append(op)
+        return await super().call_tool(op=op, arguments=arguments, on_progress=on_progress)
 
 
 async def test_a_retried_approval_is_dated_by_its_first_answer(
@@ -6717,12 +6715,12 @@ class _LineageWritingSurface(ScriptedSurface):
     async def call_tool(
         self,
         *,
-        tool: ToolId,
+        op: str,
         arguments: Mapping[str, Any],
         on_progress: ProgressCallback | None = None,
     ) -> ToolCallResult:
-        result = await super().call_tool(tool=tool, arguments=arguments, on_progress=on_progress)
-        if tool.name == "aggregate":
+        result = await super().call_tool(op=op, arguments=arguments, on_progress=on_progress)
+        if op == "aggregate":
             _plan_lineage(self._provenance)
         return result
 
@@ -14426,7 +14424,7 @@ async def test_the_graphs_in_process_dfo_apis_calls_name_the_conversation_and_tu
         async def call_tool(
             self,
             *,
-            tool: ToolId,
+            op: str,
             arguments: Mapping[str, Any],
             on_progress: ProgressCallback | None = None,
         ) -> ToolCallResult:

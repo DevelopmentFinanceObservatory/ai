@@ -62,7 +62,7 @@ from planner.plan import (
     PlanStatus,
 )
 from planner.records import PlaceLevel, PlaceType, StatVarReading
-from planner.workflow import OpenAxis, OpenEntityAxis, SelectedSource, ToolId
+from planner.workflow import OpenAxis, OpenEntityAxis, SelectedSource
 from translator.mechanical import build_translation
 
 from ..resolved_revision import resolved_revision
@@ -1311,18 +1311,16 @@ async def test_a_transport_failure_is_recorded_as_a_failed_activity(
         async def call_tool(
             self,
             *,
-            tool: ToolId,
+            op: str,
             arguments: dict[str, Any],
             on_progress: ProgressCallback | None = None,
         ) -> Any:
-            del tool, arguments
+            del op, arguments
             raise ToolSurfaceUnavailableError("data-mcp is unreachable", retryable=retryable)
 
     surface = _RecordingSurface(_Unreachable())
-    tool = ToolId(server="data-mcp", name="get_data")
-
     with pytest.raises(ToolSurfaceUnavailableError):
-        await surface.call_tool(tool=tool, arguments={"spec_id": SPEC_KENYA})
+        await surface.call_tool(op="get_data", arguments={"spec_id": SPEC_KENYA})
 
     records = surface.drain(current_conversation_id.get())
     assert len(records) == 1
@@ -1341,9 +1339,7 @@ async def test_a_call_to_a_server_that_is_down_is_recorded_as_one_to_retry() -> 
     surface = _RecordingSurface(unreachable_surface())
 
     with pytest.raises(ToolSurfaceUnavailableError):
-        await surface.call_tool(
-            tool=ToolId(server="data-mcp", name="get_data"), arguments={"spec_id": SPEC_KENYA}
-        )
+        await surface.call_tool(op="get_data", arguments={"spec_id": SPEC_KENYA})
 
     (record,) = surface.drain(current_conversation_id.get())
     refusal = record.result["refusal"]
@@ -1367,8 +1363,8 @@ async def test_a_plan_steps_summary_is_its_manifests_line_never_the_models_diges
     )
 
     returned = [
-        await surface.call_tool(tool=ToolId(server="data-mcp", name="get_data"), arguments={}),
-        await surface.call_tool(tool=ToolId(server="analysis-mcp", name="growth"), arguments={}),
+        await surface.call_tool(op="get_data", arguments={}),
+        await surface.call_tool(op="growth", arguments={}),
     ]
 
     # The run reads each result as the tool gave it, digest included.
@@ -1386,7 +1382,7 @@ async def test_a_calls_progress_reaches_the_callback_through_the_recording_surfa
     reports: list[ProgressReport] = []
 
     await surface.call_tool(
-        tool=ToolId(server="data-mcp", name="get_data"),
+        op="get_data",
         arguments={"spec_id": SCRIPTED_SPEC},
         on_progress=reports.append,
     )

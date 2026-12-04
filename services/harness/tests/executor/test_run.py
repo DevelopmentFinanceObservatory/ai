@@ -103,7 +103,6 @@ from planner.workflow import (
     OpenEntityAxis,
     ResolvedEntity,
     SelectedSource,
-    ToolId,
 )
 
 from ..unreachable_surface import unreachable_surface
@@ -434,16 +433,14 @@ class _AggregatesLostToADownServer(ScriptedSurface):
     async def call_tool(
         self,
         *,
-        tool: ToolId,
+        op: str,
         arguments: Mapping[str, object],
         on_progress: ProgressCallback | None = None,
     ) -> ToolCallResult:
-        if tool.name != "aggregate":
-            return await super().call_tool(tool=tool, arguments=arguments, on_progress=on_progress)
-        self.calls.append((tool.name, dict(arguments)))
-        return await unreachable_surface().call_tool(
-            tool=ToolId(server="data-mcp", name=tool.name), arguments=arguments
-        )
+        if op != "aggregate":
+            return await super().call_tool(op=op, arguments=arguments, on_progress=on_progress)
+        self.calls.append((op, dict(arguments)))
+        return await unreachable_surface().call_tool(op=op, arguments=arguments)
 
 
 async def test_a_call_to_a_server_that_is_down_is_retried_to_the_cap_and_stops_transient(
@@ -584,15 +581,15 @@ class _ReportingSurface(ScriptedSurface):
     async def call_tool(
         self,
         *,
-        tool: ToolId,
+        op: str,
         arguments: Mapping[str, object],
         on_progress: ProgressCallback | None = None,
     ) -> ToolCallResult:
-        if tool.name == "get_data" and on_progress is not None:
+        if op == "get_data" and on_progress is not None:
             for tick in range(2):
                 on_progress(ProgressReport(progress=tick, message=f"{arguments['spec_id']} {tick}"))
                 await asyncio.sleep(0)
-        return await super().call_tool(tool=tool, arguments=arguments, on_progress=on_progress)
+        return await super().call_tool(op=op, arguments=arguments, on_progress=on_progress)
 
 
 async def test_two_concurrent_steps_report_under_their_own_step_ids(
@@ -666,13 +663,13 @@ class _RefusedOnceSurface(ScriptedSurface):
     async def call_tool(
         self,
         *,
-        tool: ToolId,
+        op: str,
         arguments: Mapping[str, object],
         on_progress: ProgressCallback | None = None,
     ) -> ToolCallResult:
-        if tool.name != "get_data":
-            return await super().call_tool(tool=tool, arguments=arguments, on_progress=on_progress)
-        self.calls.append((tool.name, dict(arguments)))
+        if op != "get_data":
+            return await super().call_tool(op=op, arguments=arguments, on_progress=on_progress)
+        self.calls.append((op, dict(arguments)))
         spec_id = str(arguments["spec_id"])
         if spec_id not in self.refused:
             self.refused.add(spec_id)
@@ -1103,10 +1100,10 @@ class _RacingSurface:
         return list(self.schemas)
 
     async def call_tool(
-        self, *, tool: Any, arguments: dict[str, Any], on_progress: ProgressCallback | None = None
+        self, *, op: Any, arguments: dict[str, Any], on_progress: ProgressCallback | None = None
     ) -> Any:
-        self.calls.append((tool.name, dict(arguments)))
-        if tool.name == "aggregate":
+        self.calls.append((op, dict(arguments)))
+        if op == "aggregate":
             return ok(RESULT_FRAME)
         if arguments.get("spec_id") == SPEC_KENYA:
             await asyncio.sleep(0.01)
@@ -1172,13 +1169,13 @@ class _BySpecSurface(ScriptedSurface):
     async def call_tool(
         self,
         *,
-        tool: ToolId,
+        op: str,
         arguments: Mapping[str, object],
         on_progress: ProgressCallback | None = None,
     ) -> ToolCallResult:
-        if tool.name != "get_data":
-            return await super().call_tool(tool=tool, arguments=arguments, on_progress=on_progress)
-        self.calls.append((tool.name, dict(arguments)))
+        if op != "get_data":
+            return await super().call_tool(op=op, arguments=arguments, on_progress=on_progress)
+        self.calls.append((op, dict(arguments)))
         return ok(self.manifests[str(arguments["spec_id"])])
 
 
@@ -2302,7 +2299,7 @@ class _ConcurrencyProbeSurface:
     async def call_tool(
         self,
         *,
-        tool: ToolId,
+        op: str,
         arguments: dict[str, Any],
         on_progress: ProgressCallback | None = None,
     ) -> Any:
@@ -2310,7 +2307,7 @@ class _ConcurrencyProbeSurface:
         self.peak_in_flight = max(self.peak_in_flight, self._in_flight)
         await asyncio.sleep(0)
         try:
-            if tool.name == "get_data":
+            if op == "get_data":
                 return ok(self.manifests[arguments["spec_id"]])
             return ok(RESULT_FRAME)
         finally:

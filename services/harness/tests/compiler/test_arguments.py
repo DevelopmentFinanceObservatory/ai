@@ -10,6 +10,7 @@ from analysis_mcp import verbs
 from compiler.arguments import (
     literal_argument_errors,
     op_spec_errors,
+    step_verb,
     undeclared_parameters,
     unusable_schema_reason,
 )
@@ -175,6 +176,45 @@ def test_a_two_sided_call_written_with_its_operation_is_one_the_tool_accepts(
 )
 def test_a_null_on_means_no_on(tool: str, arguments: dict[str, str]) -> None:
     assert op_spec_errors(tool=tool, arguments={"frame_ref": _FRAME, "on": None, **arguments}) == []
+
+
+@pytest.mark.parametrize(
+    ("op", "arguments", "bound", "verb"),
+    [
+        ("compare", {"operation": "difference"}, ("frame_ref", "right_frame_ref"), "compare"),
+        ("compare", {"operation": "sum"}, ("frame_ref", "right_frame_ref"), "sum_of"),
+        ("share_of", {"operation": "share"}, ("frame_ref", "denominator_frame_ref"), "share_of"),
+        (
+            "share_of",
+            {"operation": "quotient"},
+            ("frame_ref", "denominator_frame_ref"),
+            "quotient_of",
+        ),
+        (
+            "compare",
+            {"frame_ref": _FRAME, "right_frame_ref": _FRAME, "operation": "sum"},
+            (),
+            "sum_of",
+        ),
+        ("get_data", {"spec_id": "spec_" + "a" * 32}, (), "get_data"),
+        ("compare", {"operation": "sum", "invented": 1}, ("frame_ref",), "compare"),
+        ("compare", {"frame_ref": {"spec_id": "spec_x"}, "operation": "sum"}, (), "compare"),
+    ],
+    ids=[
+        "compare-difference",
+        "compare-sum",
+        "share_of-share",
+        "share_of-quotient",
+        "literal-frames",
+        "no-verb",
+        "unbindable",
+        "invalid-op-spec",
+    ],
+)
+def test_a_step_computes_the_verb_its_op_spec_names_and_its_op_when_none_is_built(
+    op: str, arguments: dict[str, object], bound: tuple[str, ...], verb: str
+) -> None:
+    assert step_verb(op, arguments, bound=bound) == verb
 
 
 _REFUSALS = Path(__file__).parent.parent / "fixtures" / "op_spec_error_messages.json"

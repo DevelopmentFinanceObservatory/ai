@@ -39,7 +39,6 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from compiler.surface import ToolId
 from entry import (
     RECORDINGS_DIR,
     Alternative,
@@ -79,8 +78,8 @@ def planner_surface(live: LiveSurface) -> RecordedSurface:
     """The planner's tool surface over dev: a recorded surface that holds nothing, so
     every call goes to `live`."""
 
-    async def call(tool: ToolId, arguments: Mapping[str, object]) -> dict[str, Any]:
-        return (await live.call_tool(tool=tool, arguments=arguments)).model_dump(mode="json")
+    async def call(op: str, arguments: Mapping[str, object]) -> dict[str, Any]:
+        return (await live.call_tool(op=op, arguments=arguments)).model_dump(mode="json")
 
     return RecordedSurface({}, live=call)
 

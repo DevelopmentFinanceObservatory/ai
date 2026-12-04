@@ -119,7 +119,7 @@ from planner.plan import (
 from planner.plan import Plan as PlannerPlan
 from planner.records import RankAmong, RankDirection, Reduction, StatVarReading
 from planner.session import session_steps
-from planner.workflow import ReadingSetBy, ToolId
+from planner.workflow import ReadingSetBy
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 from submission.prices_choice import UNIT_ROWS_STATE_KEY
@@ -727,11 +727,11 @@ class _ReportsThenWaits(ScriptedSurface):
     async def call_tool(
         self,
         *,
-        tool: ToolId,
+        op: str,
         arguments: Mapping[str, Any],
         on_progress: ProgressCallback | None = None,
     ) -> ToolCallResult:
-        if tool.name == "get_data":
+        if op == "get_data":
             assert on_progress is not None
             on_progress(ProgressReport(progress=3, message="Preparing the dataset"))
             self.waiting = asyncio.current_task()
@@ -740,7 +740,7 @@ class _ReportsThenWaits(ScriptedSurface):
             except asyncio.CancelledError:
                 self.cancelled = True
                 raise
-        return await super().call_tool(tool=tool, arguments=arguments, on_progress=on_progress)
+        return await super().call_tool(op=op, arguments=arguments, on_progress=on_progress)
 
 
 async def test_stopping_a_turn_mid_step_cancels_the_run_and_leaves_no_task_behind(
@@ -1601,10 +1601,10 @@ class _RecordedFixtures(FixtureSurface):
 
     @override
     async def call_tool(
-        self, *, tool: ToolId, arguments: Mapping[str, object], on_progress: Any = None
+        self, *, op: str, arguments: Mapping[str, object], on_progress: Any = None
     ) -> ToolCallResult:
-        self.calls.append((tool.name, arguments))
-        return await super().call_tool(tool=tool, arguments=arguments, on_progress=on_progress)
+        self.calls.append((op, arguments))
+        return await super().call_tool(op=op, arguments=arguments, on_progress=on_progress)
 
 
 class _TranslatingPlanner(_Planner):
@@ -2662,7 +2662,7 @@ class _RefusingEarlyWindow(_UnitSearch):
         self.for_now = for_now
 
     async def call_tool(
-        self, *, tool: ToolId, arguments: Any, on_progress: ProgressCallback | None = None
+        self, *, op: str, arguments: Any, on_progress: ProgressCallback | None = None
     ) -> ToolCallResult:
         window = arguments["identity"].get("requested_window") or {}
         if window.get("start") == 2010:
@@ -2673,7 +2673,7 @@ class _RefusingEarlyWindow(_UnitSearch):
                 else {"code": "requested_option_unavailable"}
             )
             return ToolCallResult(is_error=True, structured_content=refusal, text="refused")
-        return await super().call_tool(tool=tool, arguments=arguments, on_progress=on_progress)
+        return await super().call_tool(op=op, arguments=arguments, on_progress=on_progress)
 
 
 async def _switch_unit(
