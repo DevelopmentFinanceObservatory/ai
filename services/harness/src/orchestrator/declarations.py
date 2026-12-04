@@ -18,9 +18,11 @@ the name, types, enums, required fields and structure stay as built. A text the
 minimal surface lacks keeps the full one, logged once per process, unless
 `MINIMAL_FULL_PATHS` keeps it on purpose.
 
-Last, every variant states the chart limits of the admitted release where its
-texts hold `harness.model_facing_limits`' tokens (`model_facing_limits.state`),
-so a declaration is built after presentation-mcp admitted a release.
+Last, `tool_declaration` states the chart limits of the admitted release
+where the texts of any variant hold `harness.model_facing_limits`' tokens
+(`model_facing_limits.state`). `unstated_declaration` leaves the tokens in
+place, for a declaration built before presentation-mcp admits a release and
+stated per model request (`orchestrator.agent`).
 """
 
 from __future__ import annotations
@@ -63,7 +65,8 @@ def tool_declaration(
     descriptions: ToolDescriptions = "full",
 ) -> types.FunctionDeclaration:
     """The declaration of `tool`, from its name, docstring and parameters,
-    with the texts `variant` and `descriptions` name (see the module docstring).
+    with the texts `variant` and `descriptions` name (see the module docstring)
+    and the admitted release's chart limits stated.
 
     A wrapper made with `functools.wraps` declares the function it wraps.
 
@@ -71,6 +74,22 @@ def tool_declaration(
         TypeError: A parameter is positional-only, `*args` or `**kwargs`, which
             no model call can fill by name.
         RuntimeError: No release is admitted (`model_facing_limits.limits`).
+    """
+    declaration = unstated_declaration(tool, variant=variant, descriptions=descriptions)
+    return model_facing_limits.state(declaration, model_facing_limits.limits())
+
+
+def unstated_declaration(
+    tool: FunctionType,
+    *,
+    variant: PromptVariant = "flash",
+    descriptions: ToolDescriptions = "full",
+) -> types.FunctionDeclaration:
+    """`tool_declaration` with `harness.model_facing_limits`' tokens left in
+    place, so it needs no admitted release.
+
+    Raises:
+        TypeError: As `tool_declaration`.
     """
     name = tool.__name__
     declaration = types.FunctionDeclaration(name=name, description=inspect.getdoc(tool) or None)
@@ -83,7 +102,7 @@ def tool_declaration(
         declaration = _hydrogen(declaration)
     if descriptions != "full":
         declaration = _minimal(declaration)
-    return model_facing_limits.state(declaration, model_facing_limits.limits())
+    return declaration
 
 
 def _hydrogen(declaration: types.FunctionDeclaration) -> types.FunctionDeclaration:
@@ -285,4 +304,10 @@ def _fields(tool: FunctionType) -> dict[str, Any]:
     return fields
 
 
-__all__ = ["CALL_PARAMETER", "described_declaration", "described_paths", "tool_declaration"]
+__all__ = [
+    "CALL_PARAMETER",
+    "described_declaration",
+    "described_paths",
+    "tool_declaration",
+    "unstated_declaration",
+]

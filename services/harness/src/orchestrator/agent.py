@@ -6,11 +6,12 @@ model (`orchestrator.model.orchestrator_model`) and is driven by
 `harness.orchestrator_tools.build_orchestrator_tools`, declared as
 `orchestrator.declarations.tool_declaration` states it, and run over the
 call's `orchestrator.call.OrchestratorCall` with the model's arguments as sent
-(`_tool_function`). A tool that raises is answered with `raised` and the run
-goes on. A `plan` or `ask_user` call that records its hand-off
-(`orchestrator.call.HANDED_OFF`) is deferred. The run ends on it, and the
-planner's result or the user's answer is the call's result when the run
-resumes.
+(`_tool_function`). The chart limits in a declaration are stated per model
+request, so the agent builds before a release is admitted (`_tool`). A tool
+that raises is answered with `raised` and the run goes on. A `plan` or
+`ask_user` call that records its hand-off (`orchestrator.call.HANDED_OFF`) is
+deferred. The run ends on it, and the planner's result or the user's answer
+is the call's result when the run resumes.
 
 Every request replays the run's messages less unsigned thought summaries, with
 a call to a tool the agent lacks answered as
@@ -25,12 +26,13 @@ from __future__ import annotations
 import inspect
 import logging
 from collections.abc import Awaitable, Callable, MutableMapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from types import FunctionType
 from typing import TYPE_CHECKING, Any
 
 from common.telemetry import current_trace_id
 from google.genai import types
+from harness import model_facing_limits
 from harness.gemini_agent import (
     UNLIMITED_RETRIES,
     RecordingState,
@@ -51,14 +53,16 @@ from pydantic_ai import (
 )
 from pydantic_ai.capabilities import Instrumentation, ProcessHistory
 from pydantic_ai.models.google import GoogleModelSettings
+from pydantic_ai.tools import ToolDefinition
 
 from orchestrator import AGENT_NAME
 from orchestrator.call import HANDED_OFF, OrchestratorCall
-from orchestrator.declarations import CALL_PARAMETER, tool_declaration
+from orchestrator.declarations import CALL_PARAMETER, unstated_declaration
 
 if TYPE_CHECKING:
     from harness.settings import ThinkingLevelName
     from harness.surface import ToolDescriptions
+    from presentation_mcp.platform_contract import ChartLimits
 
 logger = logging.getLogger(__name__)
 
@@ -739,11 +743,43 @@ def orchestrator_agent(
 def _tool(
     function: FunctionType, *, variant: PromptVariant, descriptions: ToolDescriptions
 ) -> Tool[OrchestratorDeps]:
-    return declared_tool(
+    """`function` served under its declaration with the chart limits left as
+    tokens, so the agent builds before presentation-mcp admits a release. Each
+    model request states the admitted limits (`_stated_definition`)."""
+    tool: Tool[OrchestratorDeps] = declared_tool(
         _tool_function(function),
         name=function.__name__,
-        declaration=tool_declaration(function, variant=variant, descriptions=descriptions),
+        declaration=unstated_declaration(function, variant=variant, descriptions=descriptions),
     )
+    tool.prepare = _stated_definition()
+    return tool
+
+
+def _stated_definition() -> Callable[
+    [RunContext[OrchestratorDeps], ToolDefinition], Awaitable[ToolDefinition]
+]:
+    """A `prepare` hook stating the admitted release's chart limits in a
+    tool's definition, as `tool_declaration` states them, once per table.
+
+    Raises `RuntimeError` naming the cause when no release is admitted
+    (`harness.model_facing_limits.limits`), which fails the run."""
+    stated: dict[ChartLimits, ToolDefinition] = {}
+
+    async def prepare(
+        ctx: RunContext[OrchestratorDeps], definition: ToolDefinition
+    ) -> ToolDefinition:
+        limits = model_facing_limits.limits()
+        if limits not in stated:
+            stated[limits] = replace(
+                definition,
+                description=model_facing_limits.stated(definition.description, limits),
+                parameters_json_schema=model_facing_limits.stated(
+                    definition.parameters_json_schema, limits
+                ),
+            )
+        return stated[limits]
+
+    return prepare
 
 
 def _tool_function(function: FunctionType) -> Callable[..., Awaitable[dict[str, Any]]]:
