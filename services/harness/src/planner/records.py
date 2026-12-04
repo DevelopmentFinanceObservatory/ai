@@ -74,9 +74,10 @@ Year = Annotated[int, Field(ge=1900, le=2100)]
 MAX_LISTED_YEARS = MAX_ENTITIES
 
 # How many places a rank keeps, as a rank requirement and its operation state
-# it. A component draws at most 24 series (the apis service's `MAX_SERIES_PER_COMPONENT`),
-# while the narration reads a longer ranking, and a question past 100 places asks
-# for a listing rather than a ranking.
+# it. A component draws at most the series the admitted release's
+# `MAX_SERIES_PER_COMPONENT` allows (`harness.model_facing_limits.limits`), while the
+# narration reads a longer ranking, and a question past 100 places asks for a listing
+# rather than a ranking.
 MAX_RANK_LIMIT = 100
 RankLimit = Annotated[int, Field(ge=1, le=MAX_RANK_LIMIT)]
 

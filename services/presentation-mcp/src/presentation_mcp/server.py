@@ -93,7 +93,7 @@ from starlette.responses import JSONResponse, Response
 
 from presentation_mcp import theme
 from presentation_mcp.app_view import app_shell, notice_view, plots_as_chart, view_state
-from presentation_mcp.assembler_holder import get_assembler, set_assembler
+from presentation_mcp.assembler_holder import get_assembler, held, restore, set_assembler
 from presentation_mcp.chart_worker import ChartWorker
 from presentation_mcp.client import PlatformAssembler
 from presentation_mcp.platform_contract import (
@@ -960,7 +960,8 @@ async def _platform_lifespan() -> AsyncIterator[None]:
     Unset, which only local development and tests do, the release is
     fetched once, and any failure brings the server up tool-less with
     `/healthz` reporting `degraded` until its next restart. Shutdown
-    unregisters whatever mounted, clears the holder, and closes the client.
+    unregisters whatever mounted, puts back what the holder held before startup
+    (nothing, in a deployment), and closes the client.
 
     `settings.frame_store_bucket` set installs the shared frame
     materialisation store here too, mirroring `data_mcp.server`'s own
@@ -988,6 +989,7 @@ async def _platform_lifespan() -> AsyncIterator[None]:
     startup under `settings.presentation_release_required`, and otherwise
     degrades `/healthz` with no tools.
     """
+    before = held()
     async with AsyncExitStack() as releases:
         if settings.frame_store_bucket is not None:
             try:
@@ -1043,7 +1045,7 @@ async def _platform_lifespan() -> AsyncIterator[None]:
         finally:
             for name in mounted:
                 mcp.local_provider.remove_tool(name)
-            set_assembler(None)
+            restore(before)
 
 
 mcp = FastMCP(name="presentation-mcp", lifespan=_lifespan, auth=BearerTokenVerifier())

@@ -22,14 +22,9 @@ from typing import Any, Literal, Self
 from common.next_moves import GOAL_DESCRIPTION
 from fastmcp import FastMCP
 from fastmcp.tools import Tool
+from presentation_mcp.assembler_holder import held_release
+from presentation_mcp.platform_contract import ChartLimits
 from pydantic import BaseModel, ConfigDict, Field
-
-# slice-4: `RECIPE_CAPS` and `ChartArgs.recipe`'s description state the chart limits
-# at these values; `recipe_caps` and `chart_schema`, built from the admitted release's
-# table at startup, take them over.
-_STATED_LINE_CHART_SERIES = 8
-_STATED_SERIES_PER_COMPONENT = 24
-_STATED_TABLE_ROWS = 2000
 
 VERBS = ("filter", "aggregate", "rank", "share_of", "growth", "compare", "join")
 MACROS = ("top_n", "share_of_total", "change_over", "total_by")
@@ -337,16 +332,29 @@ class TotalBy(BaseModel):
 
 type Recipe = Literal["trend", "ranked_bar", "headline", "table"]
 
-# The most series or bars each chart recipe draws: a `line_chart` select's most values,
-# and the most series the assembler draws in one component. A table draws fewer when its
-# series over the periods its window draws pass `MAX_TABLE_ROWS` rows
-# (`harness.chart_binding.chart_draws`).
-RECIPE_CAPS = {
-    "trend": _STATED_LINE_CHART_SERIES,
-    "ranked_bar": _STATED_SERIES_PER_COMPONENT,
-    "table": _STATED_SERIES_PER_COMPONENT,
-    "headline": 1,
-}
+
+def recipe_caps(limits: ChartLimits) -> dict[Recipe, int]:
+    """The most series or bars each chart recipe draws under `limits`: a `line_chart`
+    select's most values, and the most series the assembler draws in one component. A
+    table draws fewer when its series over the periods its window draws pass
+    `limits.table_rows` rows (`harness.chart_binding.chart_draws`)."""
+    return {
+        "trend": limits.line_chart_series,
+        "ranked_bar": limits.series_per_component,
+        "table": limits.series_per_component,
+        "headline": 1,
+    }
+
+
+def _recipe_description(limits: ChartLimits) -> str:
+    """`ChartArgs.recipe`'s description, stating the caps `limits` sets."""
+    caps = recipe_caps(limits)
+    return (
+        f"trend: over time, up to {caps['trend']} series; ranked_bar: entities at "
+        f"one period, up to {caps['ranked_bar']}; headline: one value and its "
+        f"change; table: detail, up to {caps['table']} series and "
+        f"{limits.table_rows} rows."
+    )
 
 
 class ChartWindow(BaseModel):
@@ -358,21 +366,25 @@ class ChartWindow(BaseModel):
     end: Any = Field(default=None, description="A period, as growth's window_end takes it.")
 
 
+# What a catalogue builds its `chart` op on (`Catalogue.from_public_tools`): a listed
+# `chart_schema`, `None` for no `chart` op, or `ADMITTED` for the schema over the
+# limits of the release presentation-mcp holds admitted when the catalogue is built.
+ADMITTED = "admitted"
+type ChartSource = Mapping[str, Any] | Literal["admitted"] | None
+
+# `ChartArgs.recipe`'s description in the model, which `chart_schema` replaces with
+# `_recipe_description` over the admitted release's limits.
+_RECIPE_STATED_AT_STARTUP = "<recipe caps: chart_schema states them>"
+
+
 class ChartArgs(BaseModel):
     """The arguments of one chart recipe call."""
 
     model_config = ConfigDict(extra="forbid")
 
     frame_ref: Frame | None = None
-    recipe: Recipe | None = Field(
-        default=None,
-        description=(
-            f"trend: over time, up to {RECIPE_CAPS['trend']} series; ranked_bar: entities at "
-            f"one period, up to {RECIPE_CAPS['ranked_bar']}; headline: one value and its "
-            f"change; table: detail, up to {RECIPE_CAPS['table']} series and "
-            f"{_STATED_TABLE_ROWS} rows."
-        ),
-    )
+    # `chart_schema` writes the description, which states the admitted release's limits.
+    recipe: Recipe | None = Field(default=None, description=_RECIPE_STATED_AT_STARTUP)
     compare: str | None = Field(
         default=None,
         description="The dimension drawn as series or bars; the server binds every other one.",
@@ -534,8 +546,14 @@ class Catalogue:
     child_schemas: Mapping[str, dict[str, Any]] = field(default_factory=dict)
 
     @classmethod
-    def from_public_tools(cls, tools: Iterable[Tool]) -> Self:
-        """Raises `ValueError` naming each verb or tool the mounted children lack."""
+    def from_public_tools(cls, tools: Iterable[Tool], *, chart: ChartSource = ADMITTED) -> Self:
+        """The catalogue over `tools`, its `chart` op built on `chart`, the listed
+        `chart_schema`. `ADMITTED`, the default, builds it from the limits of the release
+        presentation-mcp holds admitted now. With `None`, or `ADMITTED` and no release
+        admitted, as when presentation-mcp started without its tools, the catalogue has no
+        `chart` op: a `chart` step or `describe("op:chart")` refuses as an unknown op does.
+
+        Raises `ValueError` naming each verb or tool the mounted children lack."""
         by_name = {tool.name: tool for tool in tools}
         missing = [n for n in (*VERBS, *PASSTHROUGH_TOOLS) if n not in by_name]
         if missing:
@@ -544,7 +562,9 @@ class Catalogue:
         live = {name: schemas[verb] for name, verb in _LIVE_FRAGMENTS.items()}
         for macro, model in _MACRO_MODELS.items():
             schemas[macro] = _with_live_fragments(plain_schema(model), live)
-        schemas[CHART] = _chart_schema(live)
+        listed = _admitted_chart_schema() if chart == ADMITTED else chart
+        if isinstance(listed, Mapping):
+            schemas[CHART] = _chart_schema(listed, live)
         return cls(
             schemas=schemas,
             tools={n: by_name[n] for n in PASSTHROUGH_TOOLS},
@@ -557,8 +577,8 @@ class Catalogue:
 
     @property
     def ops(self) -> tuple[str, ...]:
-        """The `run_steps` op enum."""
-        return OPS
+        """The `run_steps` op enum: `OPS`, less `chart` when the catalogue has none."""
+        return tuple(op for op in OPS if op in self.schemas)
 
     def op_schema(self, op: str) -> dict[str, Any]:
         """The schema a step's `args` are checked against and a refusal shows."""
@@ -587,7 +607,7 @@ class Catalogue:
         )
 
     def run_steps_description(self) -> str:
-        lines = [self.signature(op) for op in OPS]
+        lines = [self.signature(op) for op in self.ops]
         return "\n".join([RUN_STEPS_HEAD, *lines, self.types_line()])
 
     def run_steps_schema(self) -> dict[str, Any]:
@@ -622,14 +642,18 @@ class Catalogue:
 
 
 async def read_catalogue(
-    children: Iterable[FastMCP], *, shape: Callable[[Tool], Tool]
+    children: Iterable[FastMCP],
+    *,
+    shape: Callable[[Tool], Tool],
+    chart: ChartSource = ADMITTED,
 ) -> Catalogue:
-    """The catalogue over every tool `children` serve, each as `shape` lists it.
+    """The catalogue over every tool `children` serve, each as `shape` lists it, its
+    `chart` op built on `chart` as `Catalogue.from_public_tools` builds it.
 
     Pass `harness.public_parent.public_tool` as `shape`, and call this once every
     child has its tools."""
     tools = [tool for child in children for tool in await child.list_tools(run_middleware=False)]
-    return Catalogue.from_public_tools(shape(tool) for tool in tools)
+    return Catalogue.from_public_tools((shape(tool) for tool in tools), chart=chart)
 
 
 # The arguments each op `/mcp` writes itself takes: the macros and `chart`, which answer
@@ -644,11 +668,27 @@ OP_ARGUMENTS: Mapping[str, frozenset[str]] = {
 }
 
 
-def _chart_schema(live: Mapping[str, dict[str, Any]]) -> dict[str, Any]:
-    """`ChartArgs`' schema with its window's `start` and `end` the live `growth`
-    `window_start` and `window_end` fragments, which `describe("op:chart")` shows and
-    a chart is checked against. The listed `CHART_SCHEMA` keeps the plain form."""
+def _admitted_chart_schema() -> dict[str, Any] | None:
+    release = held_release()
+    return chart_schema(release.limits) if release is not None else None
+
+
+def chart_schema(limits: ChartLimits) -> dict[str, Any]:
+    """The input schema of the `chart` tool and of a `chart` step: `ChartArgs`' plain
+    schema with `recipe`'s description stating the caps `limits` sets
+    (`_recipe_description`). `/mcp` builds it once, when it starts, from the release
+    presentation-mcp admitted."""
     schema = plain_schema(ChartArgs)
+    recipe = schema["properties"]["recipe"]
+    recipe["description"] = _recipe_description(limits)
+    return schema
+
+
+def _chart_schema(chart: Mapping[str, Any], live: Mapping[str, dict[str, Any]]) -> dict[str, Any]:
+    """`chart`, the listed `chart_schema`, with its window's `start` and `end` the live
+    `growth` `window_start` and `window_end` fragments, which `describe("op:chart")`
+    shows and a chart is checked against. The listed schema keeps the plain form."""
+    schema = dict(chart)
     window = schema["properties"]["window"]
     bounds = {
         "start": live["window_start"]["properties"]["window_start"],

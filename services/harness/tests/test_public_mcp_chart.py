@@ -81,9 +81,14 @@ from harness.derived_frames import DerivedFile
 from harness.frame_rows import PlacementQuery
 from harness.mcp_client import McpExecutor
 from harness.public_mcp import chart
-from harness.public_mcp.catalogue import CHART, DESCRIBE_SCHEMA, Catalogue, read_catalogue
+from harness.public_mcp.catalogue import (
+    CHART,
+    DESCRIBE_SCHEMA,
+    Catalogue,
+    read_catalogue,
+    recipe_caps,
+)
 from harness.public_mcp.chart import (
-    CAPS,
     ChartTool,
     chart_handler,
     run_chart,
@@ -117,6 +122,9 @@ from .runner_frames import hold_root
 from .test_chart_binding import COVERAGES
 from .test_recipe_replay import Scene
 from .test_rolling_cards import Platform, Replays, one_reporter_ahead
+
+# The most series or bars each recipe draws under the suite's admitted limits.
+CAPS = recipe_caps(LIMITS)
 
 TOKEN = "test-token"
 _FIXTURES = Path(__file__).parent / "fixtures"
@@ -2890,7 +2898,11 @@ async def test_the_chart_and_run_steps_run_under_the_call_limit_the_combined_ser
     )
     monkeypatch.setattr(combined_mcp, "chart_handler", spied("handler", combined_mcp.chart_handler))
 
-    build_combined_mcp(settings=Settings(mcp_api_token=TOKEN), call_limit_s=20.0)
+    # The server builds `chart` when it starts.
+    async with Client(
+        build_combined_mcp(settings=Settings(mcp_api_token=TOKEN), call_limit_s=20.0)
+    ):
+        pass
 
     expected = external_deadline_s(20.0)
     assert expected == 17.0

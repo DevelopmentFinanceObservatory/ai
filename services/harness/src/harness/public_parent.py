@@ -99,7 +99,7 @@ from collections.abc import (
     Mapping,
     Sequence,
 )
-from contextlib import asynccontextmanager, contextmanager
+from contextlib import AbstractAsyncContextManager, asynccontextmanager, contextmanager
 from dataclasses import dataclass
 from importlib import metadata
 from typing import Any, override
@@ -308,6 +308,7 @@ def build_public_parent(
     call_limit_s: float,
     skills_extension: Callable[[HandlerGuard], ServerExtension] = _skills_api_extension,
     registered_tools: frozenset[str] = frozenset(),
+    lifespan: Callable[[FastMCP], AbstractAsyncContextManager[None]] | None = None,
 ) -> FastMCP:
     """A public parent named `name` over data-mcp's, analysis-mcp's and
     presentation-mcp's server objects, listing every tool they serve.
@@ -333,6 +334,9 @@ def build_public_parent(
     `registered_tools` names the mounted child tools a call to which registers each bare
     `spec_` id it passes first (`_RegisterBareSpecs`); a call to any other name
     registers none.
+    `lifespan` is the parent's own, which FastMCP enters when the parent starts and
+    before the children's; where `harness.server.create_app` serves the children on
+    their own mounts first, they have started by then.
 
     `/healthz` reports each child's own `/healthz` payload under the child's
     name. It answers 200 with `status: "ok"` when every child answered 200
@@ -347,6 +351,7 @@ def build_public_parent(
         instructions=instructions,
         version=metadata.version("harness"),
         auth=BearerTokenVerifier(),
+        lifespan=lifespan,
     )
     for child, _ in _CHILDREN:
         parent.mount(child)

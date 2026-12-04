@@ -15,6 +15,14 @@ mounted children through a `harness.public_mcp.ops.ChildExecutor`. The parent's
 `run_steps`' listing reads the catalogue (`harness.public_mcp.catalogue`) over the
 children's tools as `public_tool` lists them, once, on first use.
 
+`chart` is registered when the parent starts (`_ChartAtStartup`), as presentation-mcp
+registers its own tools from the release it admits: its schema states the chart limits
+of that release (`harness.public_mcp.catalogue.chart_schema` over
+`harness.model_facing_limits.limits`). `harness.server.create_app` starts
+presentation-mcp's mount before the parent, so the release is admitted by then, and the
+tool list is complete before the first request is served. The catalogue's `chart` op,
+which `describe("op:chart")` and a `chart` step read, is built on the same schema.
+
 The `Next:` line offers a frame's moves as `run_steps` operations, complete calls as
 ready steps (`harness.public_mcp.next_projection`): after `get_data` through the
 parent's `harness.next_line.NextLine`, and after `run_steps` once per returned frame,
@@ -42,7 +50,9 @@ theme stylesheet a view's iframe loads, which the parent does not.
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, Sequence
+import logging
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
+from contextlib import asynccontextmanager
 from typing import Any, override
 
 from analysis_mcp.server import mcp as analysis_mcp
@@ -54,6 +64,7 @@ from fastmcp.server.providers.fastmcp_provider import FastMCPProvider
 from fastmcp.server.transforms import ToolTransform, Transform
 from fastmcp.tools.base import Tool
 from fastmcp.tools.tool_transform import ToolTransformConfig
+from presentation_mcp.assembler_holder import held_release
 from presentation_mcp.server import mcp as presentation_mcp
 
 from harness.next_line import NextLine
@@ -62,6 +73,7 @@ from harness.public_mcp.catalogue import (
     PASSTHROUGH_TOOLS,
     VERBS,
     Catalogue,
+    chart_schema,
     first_sentence,
     read_catalogue,
     trim_descriptions,
@@ -90,6 +102,8 @@ from harness.public_parent import (
 )
 from harness.rolling_cards import CardReplay, RollingCards
 from harness.settings import Settings
+
+logger = logging.getLogger(__name__)
 
 COMBINED_MCP_NAME = "dfo"
 
@@ -208,7 +222,23 @@ def build_combined_mcp(
     `rolling_replay_not_configured`. Call
     `common.auth.apply_gate` on the result before building its app.
     """
-    catalogue = _catalogue_once()
+    executor = ChildExecutor(servers=CHILDREN)
+    # Always built, so a deployment with no replay refuses `rolling_replay_not_configured`
+    # for a card whose period follows the latest data, as Studio does, instead of drawing it.
+    rolling = RollingCards(
+        replay=card_replay,
+        surface=MCP_SURFACE,
+        max_replays=settings.live_refresh_max_in_flight,
+        keep_recipes=True,
+    )
+    deadline_s = external_deadline_s(call_limit_s)
+    chart = _ChartAtStartup(
+        executor=executor,
+        rolling=rolling,
+        # The call's deadline ends before the limit that stops it, as `get_data`'s does.
+        deadline_s=deadline_s,
+    )
+    catalogue = chart.catalogue
     skill = DfoSkill(catalogue=catalogue)
     parent = build_public_parent(
         name=COMBINED_MCP_NAME,
@@ -220,17 +250,8 @@ def build_combined_mcp(
         call_limit_s=call_limit_s,
         skills_extension=lambda guard: DfoSkillsExtension(skill=skill, guard=guard),
         registered_tools=frozenset(PASSTHROUGH_TOOLS),
+        lifespan=chart.lifespan,
     )
-    executor = ChildExecutor(servers=CHILDREN)
-    # Always built, so a deployment with no replay refuses `rolling_replay_not_configured`
-    # for a card whose period follows the latest data, as Studio does, instead of drawing it.
-    rolling = RollingCards(
-        replay=card_replay,
-        surface=MCP_SURFACE,
-        max_replays=settings.live_refresh_max_in_flight,
-        keep_recipes=True,
-    )
-    deadline_s = external_deadline_s(call_limit_s)
     parent.add_tool(
         RunStepsTool.build(
             catalogue=catalogue,
@@ -240,15 +261,6 @@ def build_combined_mcp(
             },
             executor=executor,
             line=step_line(catalogue, facts_of=stated_facts),
-            deadline_s=deadline_s,
-        )
-    )
-    parent.add_tool(
-        ChartTool.build(
-            executor=executor,
-            catalogue=catalogue,
-            rolling=rolling,
-            # The call's deadline ends before the limit that stops it, as `get_data`'s does.
             deadline_s=deadline_s,
         )
     )
@@ -280,15 +292,64 @@ def _hide_data_mcp_describe(parent: FastMCP) -> None:
     raise ValueError("the public parent mounts no data-mcp")
 
 
-def _catalogue_once() -> Callable[[], Awaitable[Catalogue]]:
-    """The catalogue over the mounted children's tools as `public_tool` lists them,
-    read on first use, once every child has its tools, and kept."""
+class _ChartAtStartup:
+    """The `chart` tool, which the parent's lifespan registers with `chart_schema` over
+    the release presentation-mcp admitted, and removes on shutdown.
+
+    With no release admitted, as when presentation-mcp started without its tools
+    because `PRESENTATION_RELEASE_REQUIRED` is false, the parent starts without
+    `chart` and logs the cause at ERROR, and the catalogue has no `chart` op, so
+    `run_steps`, `describe` and the skill serve the rest."""
+
+    def __init__(
+        self, *, executor: ChildExecutor, rolling: RollingCards, deadline_s: float
+    ) -> None:
+        self._executor = executor
+        self._rolling = rolling
+        self._deadline_s = deadline_s
+        # The schema `chart` lists, set when the parent starts with a release admitted.
+        self.schema: dict[str, Any] | None = None
+        # The parent's catalogue, its `chart` op built on `schema`.
+        self.catalogue = _catalogue_once(lambda: self.schema)
+
+    @asynccontextmanager
+    async def lifespan(self, server: FastMCP) -> AsyncIterator[None]:
+        release = held_release()
+        if release is None:
+            logger.error(
+                "the /mcp server starts without chart: no release is admitted, so the "
+                "chart limits its schema states could not be read"
+            )
+            yield
+            return
+        self.schema = chart_schema(release.limits)
+        server.add_tool(
+            ChartTool.build(
+                executor=self._executor,
+                catalogue=self.catalogue,
+                rolling=self._rolling,
+                deadline_s=self._deadline_s,
+                schema=self.schema,
+            )
+        )
+        try:
+            yield
+        finally:
+            server.local_provider.remove_tool(CHART)
+
+
+def _catalogue_once(
+    chart: Callable[[], dict[str, Any] | None],
+) -> Callable[[], Awaitable[Catalogue]]:
+    """The catalogue over the mounted children's tools as `public_tool` lists them, its
+    `chart` op built on the schema `chart` returns, and none when it returns `None`
+    (`read_catalogue`), read on first use, once every child has its tools, and kept."""
     read: Catalogue | None = None
 
     async def catalogue() -> Catalogue:
         nonlocal read
         if read is None:
-            read = await read_catalogue(CHILDREN, shape=public_tool)
+            read = await read_catalogue(CHILDREN, shape=public_tool, chart=chart())
         return read
 
     return catalogue

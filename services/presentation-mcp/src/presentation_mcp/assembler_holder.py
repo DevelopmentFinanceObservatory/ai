@@ -8,6 +8,9 @@ raising when nothing has been set is fail-closed and unreachable in normal
 operation -- no tool exists for a caller to invoke before that window opens
 or after shutdown clears it.
 
+The lifespan saves what the holder held before startup (`held`) and puts it back on
+shutdown (`restore`).
+
 `admitted_release` serves the harness the release's `catalog_version` and chart
 limits, fixed for the life of the process like the mounted tool schemas.
 """
@@ -71,6 +74,18 @@ def admitted_release() -> AdmittedRelease:
 def held_release() -> AdmittedRelease | None:
     """The release `admitted_release` returns, or `None` when none is held."""
     return _holder.admitted()
+
+
+def held() -> tuple[Assembler | None, AdmittedRelease | None]:
+    """What the holder holds now, for `restore` to put back."""
+    return _holder._assembler, _holder._release
+
+
+def restore(state: tuple[Assembler | None, AdmittedRelease | None]) -> None:
+    """Put back what `held` returned. The lifespan calls it on shutdown, so it leaves
+    the holder as it found it: empty in a deployment, and in a test holding a release
+    of its own, that release."""
+    _holder._assembler, _holder._release = state
 
 
 def set_assembler(assembler: Assembler | None, release: AdmittedRelease | None = None) -> None:
