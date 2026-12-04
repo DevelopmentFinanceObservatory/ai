@@ -9,17 +9,25 @@ must keep reading it during the window between the apis and ai releases.
 
 The check:
 
-1. Resolves the ai commit: `--ai-ref`, or the commit in the image tag of
-   dfo-prod-ai's service template (read with `gcloud run services describe`).
+1. Resolves the ai commit: `--ai-ref`, or the commit of every revision
+   dfo-prod-ai's traffic split gives more than 0 percent (a `latestRevision`
+   entry names the latest ready revision). A revision records its image by
+   digest only, so a commit is readable for the revision the service template
+   made, whose image tag names it; any other serving revision stops the run.
+   With `--ai-ref` the serving commits are printed beside it.
 2. Starts `gcloud run services proxy dfo-dev-apis` on a free port and prints
    the commit dev apis reports in its health check's `build` field. With
    `--expect-apis`, a build that is unknown or does not start with that sha
    stops the run.
 3. Runs a control: the same flow against the deployed dev ai service.
-4. Makes a detached worktree of the ai commit beside the other ai worktrees,
-   runs `uv sync --frozen --all-packages` in it, and starts its harness on a
-   free port, on a fresh database in the local Postgres (`just pg-up`), so an
-   old commit's tables never meet a newer schema.
+4. Makes a detached worktree of the ai commit beside the other ai worktrees (a
+   reused one must hold no change or untracked file outside .gitignore), runs
+   `uv sync --frozen --all-packages` in it, and starts its harness on a free
+   port, on a fresh database in the local Postgres (`just pg-up`), so an old
+   commit's tables never meet a newer schema. The harness reaches apis through
+   a local forwarder that checks the `x-dfo-commit` header apis stamps on every
+   response against the expected build (`--expect-apis`, or the build step 2
+   read), so a dev deploy that moves traffic mid-run cannot pass.
 5. Through the harness's public `/mcp`, runs search, get_data, and each verb
    the surface offers, on the fetched frame: as tools on the 16-tool surface,
    one `run_steps` call per op on the 7-tool one. Each of growth, aggregate,
@@ -32,14 +40,16 @@ answers isError or raises, a verb's digest states no figure in that verb's own
 result shape, a required verb is missing, an unknown tool or op is listed, or
 the ai's harness does not start or dies against dev apis. Exit 2 when the check
 cannot judge: a setup step fails (env file, git, uv, gcloud, docker, the
-database), the apis build does not match `--expect-apis`, the control fails,
+database, a reused worktree with changes), the apis build does not match
+`--expect-apis`, any apis response the harness got names another build or none,
+the harness made no apis call, the control fails,
 the proxy does not come up or stops answering, the commit needs a storage
 bucket, the run is interrupted, or the check itself raises.
 
 The harness gets the main checkout's `.env` (`--env-file`) and the shell
-environment, less every key ending in `_BUCKET` or starting with
-`SESSION_STORE_`, `LANGFUSE_` or `OTEL_`: storage stays local and in this run's
-database, and nothing is traced. The control sends the .env's `MCP_API_TOKEN`
+environment, keys upper-cased, less every key ending in `_BUCKET` or starting
+with `SESSION_STORE_`, `LANGFUSE_` or `OTEL_`: storage stays local and in this
+run's database, and nothing is traced. The control sends the .env's `MCP_API_TOKEN`
 to the dev ai service.
 
 SIGINT, SIGTERM and SIGHUP stop the servers and drop the database; a second
@@ -63,18 +73,25 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import traceback
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 import httpx2
+import uvicorn
 from dotenv import dotenv_values
 from fastmcp import Client
 from fastmcp.client.transports import StreamableHttpTransport
 from mcp.types import Implementation
+from starlette.applications import Starlette
+from starlette.background import BackgroundTask
+from starlette.requests import Request
+from starlette.responses import Response, StreamingResponse
+from starlette.routing import Route
 
 PROD_PROJECT = "prod-fin-observatory"
 PROD_REGION = "europe-west1"
@@ -155,26 +172,86 @@ def _main_checkout() -> Path:
     return Path(common).parent
 
 
-def prod_ai_commit() -> str:
-    """The commit in the image tag of dfo-prod-ai's service template."""
-    image = _run(
-        [
-            "gcloud",
-            "run",
-            "services",
-            "describe",
-            PROD_AI_SERVICE,
-            f"--project={PROD_PROJECT}",
-            f"--region={PROD_REGION}",
-            "--format=value(spec.template.spec.containers[0].image)",
-        ]
+def _gcloud_json(*args: str, project: str, region: str) -> Any:
+    out = _run(["gcloud", *args, f"--project={project}", f"--region={region}", "--format=json"])
+    try:
+        return json.loads(out)
+    except ValueError as exc:
+        raise SetupError(f"gcloud {' '.join(args[:3])} answered no JSON") from exc
+
+
+def serving_revisions(service: str, status: dict[str, Any]) -> list[str]:
+    """The revisions `status`'s traffic split gives more than 0 percent.
+
+    A `latestRevision` entry names the latest ready revision. A service with no
+    traffic split, or a serving entry that names no revision, is a SetupError.
+    """
+    if not status.get("traffic"):
+        raise SetupError(f"{service} describes no status.traffic")
+    revisions: dict[str, None] = {}
+    for entry in status["traffic"]:
+        if (entry.get("percent") or 0) <= 0:
+            continue
+        name = entry.get("revisionName")
+        if not name and entry.get("latestRevision"):
+            name = status.get("latestReadyRevisionName")
+        if not name:
+            raise SetupError(f"{service} serves a traffic entry that names no revision: {entry}")
+        revisions[name] = None
+    if not revisions:
+        raise SetupError(f"{service} gives no revision any traffic")
+    return list(revisions)
+
+
+def prod_ai_commits() -> dict[str, str]:
+    """Each revision dfo-prod-ai serves, mapped to the commit its image was tagged with.
+
+    A revision records its image by digest only. The service template keeps the
+    `<image>:<commit>` tag the deploy set, and that template made the latest
+    created revision, so the tag names exactly that revision's commit. A serving
+    revision that is not the latest created one has no readable commit.
+    """
+    described = _gcloud_json(
+        "run", "services", "describe", PROD_AI_SERVICE, project=PROD_PROJECT, region=PROD_REGION
     )
+    status = described.get("status") or {}
+    revisions = serving_revisions(PROD_AI_SERVICE, status)
+    containers = (((described.get("spec") or {}).get("template") or {}).get("spec") or {}).get(
+        "containers"
+    ) or [{}]
+    image = containers[0].get("image") or ""
     tag = image.rsplit(":", 1)[-1] if "@" not in image else ""
     if not re.fullmatch(r"[0-9a-f]{40}", tag):
+        raise SetupError(f"{PROD_AI_SERVICE}'s template image {image!r} carries no commit tag")
+    template_revision = status.get("latestCreatedRevisionName")
+    unreadable = [revision for revision in revisions if revision != template_revision]
+    if unreadable:
         raise SetupError(
-            f"{PROD_AI_SERVICE}'s image {image!r} carries no commit tag; pass --ai-ref"
+            f"{PROD_AI_SERVICE} serves {', '.join(unreadable)}, which the template "
+            f"({template_revision}, {tag[:9]}) did not make, so their commit cannot be read"
         )
-    return tag
+    return dict.fromkeys(revisions, tag)
+
+
+def resolve_ai_under_test(ai_ref: str | None) -> str:
+    """`ai_ref`, or the one commit every serving revision of dfo-prod-ai runs."""
+    try:
+        commits = prod_ai_commits()
+    except SetupError as exc:
+        if ai_ref is None:
+            raise SetupError(f"cannot read the commit prod ai serves: {exc}") from exc
+        _say(f"{PROD_AI_SERVICE} serves: unreadable ({exc})")
+        return ai_ref
+    serving = ", ".join(f"{revision} -> {sha[:9]}" for revision, sha in commits.items())
+    _say(f"{PROD_AI_SERVICE} serves: {serving}")
+    if ai_ref is not None:
+        return ai_ref
+    distinct = set(commits.values())
+    if len(distinct) != 1:
+        raise SetupError(
+            f"{PROD_AI_SERVICE} serves {len(distinct)} commits ({serving}); pass --ai-ref"
+        )
+    return distinct.pop()
 
 
 def resolve_commit(ref: str) -> str:
@@ -197,6 +274,9 @@ def ensure_worktree(sha: str, root: Path) -> Path:
         head = _run(["git", "-C", str(path), "rev-parse", "HEAD"])
         if head != sha:
             raise SetupError(f"{path} holds {head[:9]}, not {sha[:9]}; remove it")
+        changed = _run(["git", "-C", str(path), "status", "--porcelain", "--untracked-files=all"])
+        if changed:
+            raise SetupError(f"{path} differs from {sha[:9]}; clean or remove it:\n{changed}")
         _say(f"reusing worktree {path}")
     else:
         _run(["git", "worktree", "add", "--detach", str(path), sha])
@@ -214,24 +294,38 @@ def ensure_worktree(sha: str, root: Path) -> Path:
 # Processes ------------------------------------------------------------------------
 
 STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
-_signals_seen: list[int] = []
+# `deferring` counts open _signals_deferred blocks; `pending` holds a signal one
+# of them held back; `raised` is set once a stop signal has unwound the run.
+_signal_state: dict[str, Any] = {"deferring": 0, "pending": None, "raised": False}
 
 
 def _on_stop_signal(signum: int, _frame: object) -> None:
     """The first SIGINT, SIGTERM or SIGHUP unwinds the run; later ones are ignored."""
-    _signals_seen.append(signum)
-    if len(_signals_seen) == 1:
-        raise KeyboardInterrupt(signal.Signals(signum).name)
+    if _signal_state["raised"]:
+        return
+    if _signal_state["deferring"]:
+        _signal_state["pending"] = signum
+        return
+    _signal_state["raised"] = True
+    raise KeyboardInterrupt(signal.Signals(signum).name)
 
 
 @contextlib.contextmanager
 def _signals_deferred() -> Iterator[None]:
-    """Holds stop signals until the block ends, so a cleanup step runs whole."""
-    previous = signal.pthread_sigmask(signal.SIG_BLOCK, STOP_SIGNALS)
+    """Holds stop signals until the block ends, so a step and its cleanup run whole.
+
+    A flag, not a signal mask: Python runs handlers on the main thread whichever
+    thread the kernel delivers to, and the apis forwarder runs its own thread.
+    """
+    _signal_state["deferring"] += 1
     try:
         yield
     finally:
-        signal.pthread_sigmask(signal.SIG_SETMASK, previous)
+        _signal_state["deferring"] -= 1
+        pending = _signal_state["pending"]
+        if not _signal_state["deferring"] and pending and not _signal_state["raised"]:
+            _signal_state["raised"] = True
+            raise KeyboardInterrupt(signal.Signals(pending).name)
 
 
 def free_port() -> int:
@@ -295,7 +389,7 @@ def start_server(
     env: dict[str, str],
 ) -> Server:
     """Starts `cmd` in its own session; `stack` stops it on exit."""
-    with log.open("wb") as out:
+    with _signals_deferred(), log.open("wb") as out:
         process = subprocess.Popen(
             cmd,
             cwd=cwd,
@@ -305,8 +399,8 @@ def start_server(
             stderr=subprocess.STDOUT,
             start_new_session=True,
         )
-    server = Server(name, process, log)
-    stack.callback(server.stop)
+        server = Server(name, process, log)
+        stack.callback(server.stop)
     _say(f"started {name} (pid {process.pid}), log {log}")
     return server
 
@@ -379,6 +473,128 @@ def start_apis_proxy(stack: contextlib.ExitStack, log_dir: Path) -> tuple[Server
     return server, url
 
 
+# Headers a proxy hop owns; the forwarder neither passes them on nor copies them back.
+_HOP_HEADERS = frozenset(
+    {
+        "host",
+        "connection",
+        "keep-alive",
+        "transfer-encoding",
+        "te",  # codespell:ignore te
+        "trailer",
+        "upgrade",
+    }
+)
+COMMIT_HEADER = "x-dfo-commit"
+
+
+class ApisForwarder:
+    """A local HTTP forwarder between the harness and the gcloud proxy.
+
+    apis stamps its build commit on every response in `x-dfo-commit`. Each
+    response the harness gets is checked against the expected build, so a dev
+    deploy that moves traffic mid-run cannot pass as the release: a response with
+    the header missing or naming another commit is a fault. It runs uvicorn on its
+    own thread.
+    """
+
+    def __init__(self, upstream: str, expected: str) -> None:
+        self.upstream = upstream
+        self.expected = expected
+        self.verified = 0
+        self.faults: list[str] = []
+        self.port = free_port()
+        self.url = f"http://127.0.0.1:{self.port}"
+        self._client: httpx2.AsyncClient | None = None
+        app = Starlette(
+            routes=[Route("/{path:path}", self._forward, methods=_METHODS)],
+            lifespan=self._lifespan,
+        )
+        config = uvicorn.Config(
+            app, host="127.0.0.1", port=self.port, log_level="warning", access_log=False
+        )
+        self._server = uvicorn.Server(config)
+        self._thread = threading.Thread(target=self._server.run, name="apis-forwarder")
+
+    @contextlib.asynccontextmanager
+    async def _lifespan(self, _app: Starlette) -> AsyncIterator[None]:
+        async with httpx2.AsyncClient(timeout=httpx2.Timeout(CALL_TIMEOUT_S)) as client:
+            self._client = client
+            yield
+
+    async def _forward(self, request: Request) -> Response:
+        assert self._client is not None
+        route = f"{request.method} {request.url.path}"
+        url = f"{self.upstream}{request.url.path}"
+        if request.url.query:
+            url = f"{url}?{request.url.query}"
+        headers = [
+            (k, v)
+            for k, v in request.headers.items()
+            if k not in _HOP_HEADERS and k != "content-length"
+        ]
+        upstream_request = self._client.build_request(
+            request.method, url, headers=headers, content=await request.body()
+        )
+        try:
+            upstream = await self._client.send(upstream_request, stream=True)
+        except httpx2.HTTPError as exc:
+            self.faults.append(f"{route}: no answer ({type(exc).__name__})")
+            return Response(status_code=502)
+        commit = upstream.headers.get(COMMIT_HEADER)
+        if commit and commit.startswith(self.expected):
+            self.verified += 1
+        else:
+            self.faults.append(f"{route}: {COMMIT_HEADER} {commit or 'missing'}")
+        response = StreamingResponse(
+            upstream.aiter_raw(),
+            status_code=upstream.status_code,
+            background=BackgroundTask(upstream.aclose),
+        )
+        response.raw_headers = [
+            (k.encode("latin-1"), v.encode("latin-1"))
+            for k, v in upstream.headers.multi_items()
+            if k.lower() not in _HOP_HEADERS
+        ]
+        return response
+
+    def start(self, stack: contextlib.ExitStack) -> None:
+        with _signals_deferred():
+            self._thread.start()
+            stack.callback(self.stop)
+        deadline = time.monotonic() + 10.0
+        while not self._server.started:
+            if not self._thread.is_alive() or time.monotonic() > deadline:
+                raise SetupError("the apis forwarder did not start")
+            time.sleep(0.05)
+        _say(f"apis forwarder on {self.url}, checking {COMMIT_HEADER} {self.expected[:9]}")
+
+    def stop(self) -> None:
+        self._server.should_exit = True
+        self._thread.join(timeout=10.0)
+        state = "still running" if self._thread.is_alive() else "stopped"
+        _say(f"{state}: apis forwarder")
+
+    def check_faults(self) -> None:
+        """Raises SetupError when a response came from another build or none."""
+        if self.faults:
+            shown = "\n".join(self.faults[:10])
+            raise SetupError(
+                f"{len(self.faults)} apis responses did not come from build "
+                f"{self.expected[:9]}:\n{shown}"
+            )
+
+    def verdict(self) -> None:
+        """Raises SetupError unless every response named the build, and some came."""
+        self.check_faults()
+        if self.verified == 0:
+            raise SetupError("the harness made no apis call, so nothing bound the run to a build")
+        _say(f"apis responses verified as build {self.expected[:9]}: {self.verified}")
+
+
+_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]
+
+
 @contextlib.contextmanager
 def scratch_database(name: str) -> Iterator[str]:
     """A fresh database in the local Postgres container, dropped on exit."""
@@ -406,11 +622,15 @@ def _dropped(key: str) -> bool:
 def harness_env(env_file: Path) -> dict[str, str]:
     """The .env and the shell environment, the shell winning, less every dropped key.
 
+    Keys are upper-cased first, as the services' settings read them case-blind, so
+    `frame_store_bucket` is dropped like `FRAME_STORE_BUCKET` and each forced
+    override replaces every case variant.
+
     Dropped keys are unset, not blanked: the services test a bucket setting with
     `is not None`, so an empty value would name a bucket called "".
     """
-    from_file = {k: v for k, v in dotenv_values(env_file).items() if v is not None}
-    from_shell = {k: v for k, v in os.environ.items() if k != "VIRTUAL_ENV"}
+    from_file = {k.upper(): v for k, v in dotenv_values(env_file).items() if v is not None}
+    from_shell = {k.upper(): v for k, v in os.environ.items() if k.upper() != "VIRTUAL_ENV"}
     return {k: v for k, v in (from_file | from_shell).items() if not _dropped(k)}
 
 
@@ -439,7 +659,7 @@ def start_harness(
     # .env names today's models. Public /mcp calls no model, so the commit's own
     # .env.example defaults serve.
     example = dotenv_values(worktree / ".env.example")
-    env |= {k: v for k, v in example.items() if k.endswith("MODEL_NAME") and v}
+    env |= {k.upper(): v for k, v in example.items() if k.upper().endswith("MODEL_NAME") and v}
     server = start_server(
         "harness",
         ["uv", "run", "--frozen", "harness-server"],
@@ -752,8 +972,15 @@ def _check_apis_build(build: str | None, expected: str | None) -> None:
         raise SetupError(f"dev apis serves {build[:9]}, not the expected apis {expected}")
 
 
-def _pair_fault(message: str, *, proxy: Server, apis_url: str) -> Exception:
-    """A pair-phase failure: exit 1, unless the proxy stopped answering."""
+def _pair_fault(
+    message: str, *, proxy: Server, apis_url: str, forwarder: ApisForwarder
+) -> Exception:
+    """A pair-phase failure: exit 1, unless apis answered from another build or the
+    proxy stopped answering."""
+    try:
+        forwarder.check_faults()
+    except SetupError as exc:
+        return exc
     if not _answers(f"{apis_url}{APIS_PROBE_PATH}"):
         return SetupError(f"the dev apis proxy stopped answering; log tail:\n{proxy.tail()}")
     return PairBrokenError(message)
@@ -768,8 +995,7 @@ def check(arguments: argparse.Namespace) -> int:
     if not dev_token:
         raise SetupError(f"{env_file} sets no MCP_API_TOKEN for the dev ai control")
 
-    ref = arguments.ai_ref or prod_ai_commit()
-    sha = resolve_commit(ref)
+    sha = resolve_commit(resolve_ai_under_test(arguments.ai_ref))
     _say(f"ai under test: {sha} ({'--ai-ref' if arguments.ai_ref else PROD_AI_SERVICE})")
     run_dir = Path(tempfile.mkdtemp(prefix="release-pair-check-"))
     _say(f"transcripts and logs: {run_dir}")
@@ -779,6 +1005,8 @@ def check(arguments: argparse.Namespace) -> int:
         build = apis_build(apis_url)
         _say(f"dev apis build reached: {build or 'unknown'}")
         _check_apis_build(build, arguments.expect_apis)
+        if build is None:
+            raise SetupError("dev apis reports no build, so the run cannot be bound to one")
 
         try:
             control = asyncio.run(
@@ -801,14 +1029,17 @@ def check(arguments: argparse.Namespace) -> int:
 
         root = arguments.worktrees or main_checkout.parent / "dfo-ai-worktrees"
         worktree = ensure_worktree(sha, root)
-        database = stack.enter_context(scratch_database(f"pair_{sha[:9]}_{int(time.time())}"))
+        with _signals_deferred():
+            database = stack.enter_context(scratch_database(f"pair_{sha[:9]}_{int(time.time())}"))
+        forwarder = ApisForwarder(apis_url, arguments.expect_apis or build)
+        forwarder.start(stack)
         token = secrets.token_urlsafe(24)
         try:
             harness, base = start_harness(
                 worktree,
                 stack=stack,
                 env_file=env_file,
-                apis_url=apis_url,
+                apis_url=forwarder.url,
                 database_url=database,
                 token=token,
                 log_dir=run_dir,
@@ -822,6 +1053,7 @@ def check(arguments: argparse.Namespace) -> int:
                 f"ai {sha[:9]}'s harness did not start against dev apis: {exc}",
                 proxy=proxy,
                 apis_url=apis_url,
+                forwarder=forwarder,
             ) from exc
         try:
             pair = asyncio.run(
@@ -840,18 +1072,25 @@ def check(arguments: argparse.Namespace) -> int:
                 f"{harness.tail()}",
                 proxy=proxy,
                 apis_url=apis_url,
+                forwarder=forwarder,
             ) from exc
         if not pair.ok:
             print_table(pair)
+            forwarder.check_faults()
             _say(f"\ntranscripts and logs: {run_dir}")
             raise _pair_fault(
                 f"ai {sha[:9]} cannot serve every call against dev apis {(build or '')[:9]}.",
                 proxy=proxy,
                 apis_url=apis_url,
+                forwarder=forwarder,
             )
+        forwarder.verdict()
     print_table(pair)
     _say(f"\ntranscripts and logs: {run_dir}")
-    _say("\nPASS: every call returned a value.")
+    _say(
+        f"\nPASS: every call returned a value, and all {forwarder.verified} apis responses "
+        f"came from build {forwarder.expected[:9]}."
+    )
     return EXIT_OK
 
 
