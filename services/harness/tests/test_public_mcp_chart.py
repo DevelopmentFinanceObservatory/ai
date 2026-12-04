@@ -12,7 +12,9 @@ from __future__ import annotations
 import ast
 import asyncio
 import contextlib
+import dataclasses
 import gc
+import io
 import json
 import logging
 import re
@@ -24,6 +26,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pyarrow as pa
+import pyarrow.parquet as pq
 import pytest
 from analysis_mcp.runner_client import DerivedUnread
 from common.call_limit import CallDeadline, use_call_deadline
@@ -55,15 +58,16 @@ from data_mcp.definition_store.identity import IdentityMismatch
 from dfo_frame_grammar import Frame
 from fastmcp import Client
 from fastmcp.tools.base import ToolResult
-from harness import chart_binding, chart_intent, combined_mcp, rolling_cards
+from harness import chart_intent, combined_mcp, frame_rows, model_facing_limits, rolling_cards
 from harness.chart_binding import (
-    MAX_SERIES_PER_COMPONENT,
     FrameColumns,
     chart_draws,
     frame_latest_shared_period,
+    window_periods,
 )
 from harness.chart_intent import (
     ChartFacts,
+    ChartIntent,
     ChartRefusal,
     ChartRequest,
     Placement,
@@ -71,8 +75,10 @@ from harness.chart_intent import (
     previous_period,
 )
 from harness.combined_mcp import CHILDREN, build_combined_mcp
+from harness.derived_frames import DerivedFile
 from harness.frame_rows import PlacementQuery
 from harness.mcp_client import McpExecutor
+from harness.model_facing_limits import LIMITS, MAX_SERIES_PER_COMPONENT
 from harness.public_mcp import chart
 from harness.public_mcp.catalogue import CHART, DESCRIBE_SCHEMA, Catalogue, read_catalogue
 from harness.public_mcp.chart import (
@@ -767,6 +773,33 @@ async def test_a_new_chart_without_a_whole_frame_pair_is_refused_before_any_call
 _MEMBERS = [f"country/C{n:02d}" for n in range(30)]
 
 
+def _serve_derived(
+    monkeypatch: pytest.MonkeyPatch, dimension: str, members: list[str], stat_var: str
+) -> None:
+    """Serve every derived frame's file as dfo-apis' analysis runner would, holding
+    each of `members` of `dimension` from 2015 to 2022, its value its place in
+    `members`, so the chart's rows are counted."""
+    rows = [
+        {
+            "stat_var": stat_var,
+            dimension: member,
+            "time_period": str(year),
+            "value": float(number + 1),
+            "unit": "USDollar",
+        }
+        for number, member in enumerate(members)
+        for year in range(2015, 2023)
+    ]
+    buffer = io.BytesIO()
+    pq.write_table(pa.Table.from_pylist(rows), buffer)
+    served = DerivedFile(data=buffer.getvalue(), num_rows=len(rows), rank_positions=False)
+
+    async def derived(_: FrameRef) -> DerivedFile:
+        return served
+
+    monkeypatch.setattr(frame_rows, "derived_file", derived)
+
+
 def _view(values: list[str], *, coverage: list[str] | None, truncated: bool = False) -> ToolResult:
     """`describe_frame`'s view of a frame of one StatVar over `values` donors."""
     view = {
@@ -823,7 +856,8 @@ async def test_a_table_over_any_coverage_cuts_to_the_most_it_draws(
 
     assert result.ok, result.refusal
     drawn = _write_of(executor)["intent"]["select"]["financingProvider"]
-    assert len(drawn) == chart_draws(type_="table", view={"coverage": coverage})
+    periods = window_periods(None, {"coverage": coverage})
+    assert len(drawn) == chart_draws(type_="table", periods=periods, limits=LIMITS)
 
 
 @pytest.mark.parametrize(
@@ -3071,7 +3105,10 @@ async def test_a_chart_over_the_cap_on_a_rolling_frame_is_refused_before_any_wri
     """Studio cuts no select over the cap on a rolling frame, since a list of the largest
     values picked today would not follow a period that moves. `/mcp` refuses it
     `show_over_cap` with no write, and draws it once `show` names the values."""
-    monkeypatch.setattr(chart_binding, "LINE_CHART_MAX_VALUES", 2)
+    monkeypatch.setattr(
+        model_facing_limits, "LIMITS", dataclasses.replace(LIMITS, line_chart_series=2)
+    )
+    _serve_derived(monkeypatch, "reporter", list(REPORTERS), STAT_VAR)
     ref, _ = await rolling_scene.rolling()
     cards = RollingCards(replay=Replays(rolling_scene), surface=MCP_SURFACE)
     arguments = {"frame_ref": ref.model_dump(), "recipe": "trend", "compare": "reporter"}
@@ -3134,8 +3171,8 @@ async def test_a_title_revise_on_a_frame_with_an_unsettled_anchorless_recipe_is_
 async def test_a_frame_whose_view_rolls_is_not_cut_though_its_recipe_cannot_be_read() -> None:
     """Studio reads whether a frame rolls from its `describe_frame` view. An `ops_` frame
     whose view rolls and whose recipe dfo-apis does not hold (`DerivedUnread` that is not
-    retryable) is refused over the cap, as Studio refuses it, though `RollingCards.frame`
-    finds it fixed."""
+    retryable) is refused over the cap, its rows counting thirty providers, as Studio
+    refuses it, though `RollingCards.frame` finds it fixed."""
     frame = {"spec_id": "ops_" + "a" * 32, "content_version": "ocv_" + "a" * 32}
     view = {
         "rolling": True,
@@ -3155,6 +3192,7 @@ async def test_a_frame_whose_view_rolls_is_not_cut_though_its_recipe_cannot_be_r
 
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(rolling_cards, "derived_recipe", unheld)
+        _serve_derived(patch, "financingProvider", _MEMBERS, ODA)
         result = await run_chart(
             {"frame_ref": frame, "recipe": "trend"},
             executor,
@@ -3391,8 +3429,16 @@ def _studio_cuts(total: int) -> bool:
 
 def _studio_reads_to_cut(request: ChartRequest, view: dict[str, Any], *, rolls: bool) -> bool:
     """Whether Studio's `decide`, on a frame whose view rolls as `rolls` says, reads the
-    frame's rows to plan a cut of `request`, its StatVar bound as a Studio chart binds
-    it (`PlacementQuery.cuts`)."""
+    frame's rows to plan a cut of `request` (`PlacementQuery.cuts`)."""
+    decided = _studio_decides(request, view, rolls=rolls)
+    return isinstance(decided, Reads) and decided.query.cuts
+
+
+def _studio_decides(
+    request: ChartRequest, view: dict[str, Any], *, rolls: bool
+) -> ChartIntent | ChartRefusal | Reads | None:
+    """Studio's `decide` of `request` before any read, on a frame whose view rolls as
+    `rolls` says, its StatVar bound as a Studio chart binds it."""
     bound = {
         **view,
         "dimensions": [
@@ -3401,8 +3447,7 @@ def _studio_reads_to_cut(request: ChartRequest, view: dict[str, Any], *, rolls: 
         ],
     }
     request = replace(request, select={"stat_var": "dcid:aid"})
-    decided = chart_intent.decide(request, bound, ChartFacts(rolls=rolls), Placement())
-    return isinstance(decided, Reads) and decided.query.cuts
+    return chart_intent.decide(request, bound, ChartFacts(rolls=rolls), Placement(), limits=LIMITS)
 
 
 @pytest.mark.parametrize(
@@ -3510,11 +3555,15 @@ async def test_studio_and_mcp_cut_an_over_cap_compare_on_the_same_frames(
     rolling_scene: Scene, monkeypatch: pytest.MonkeyPatch, rolling: bool, latest: bool
 ) -> None:
     """A compare past the cap may be cut to its largest members on a frame whose period
-    does not move (Studio's `decide`), and `/mcp` writes it, to be cut if the
-    platform refuses it. Neither cuts a rolling frame, nor a chart counting its periods
-    from the latest data (Studio's `latest_periods`, `/mcp`'s relative window): both
-    refuse it `show_over_cap` before any write."""
-    monkeypatch.setattr(chart_binding, "LINE_CHART_MAX_VALUES", 2)
+    does not move (Studio's `decide`), and `/mcp` cuts and writes it. Neither cuts a
+    rolling frame, nor a chart counting its periods from the latest data (Studio's
+    `latest_periods`, `/mcp`'s relative window): both refuse it `show_over_cap` before
+    any write, once its rows count more members than it draws. A window counted from
+    the latest on a rolling frame is left uncounted, so both write it as asked."""
+    monkeypatch.setattr(
+        model_facing_limits, "LIMITS", dataclasses.replace(LIMITS, line_chart_series=2)
+    )
+    _serve_derived(monkeypatch, "reporter", list(REPORTERS), STAT_VAR)
     ref, _ = await rolling_scene.rolling() if rolling else await rolling_scene.fixed()
     frame = ref.model_dump()
     view = {
@@ -3522,7 +3571,9 @@ async def test_studio_and_mcp_cut_an_over_cap_compare_on_the_same_frames(
         "dimensions": [{"name": "reporter", "values": [], "plural": True, "total_count": 30}],
     }
     request = ChartRequest(type="line_chart", select={}, latest_periods=3 if latest else None)
-    studio_cuts = _studio_reads_to_cut(request, view, rolls=rolling)
+    studio = _studio_decides(request, view, rolls=rolling)
+    studio_cuts = isinstance(studio, Reads) and studio.query.cuts
+    uncounted = rolling and latest
     executor = _Rolling()
     arguments: dict[str, Any] = {"frame_ref": frame, "recipe": "trend", "compare": "reporter"}
     if latest:
@@ -3536,8 +3587,9 @@ async def test_studio_and_mcp_cut_an_over_cap_compare_on_the_same_frames(
 
     written = any(tool == "write_component" for tool, _ in executor.calls)
     refused_over_cap = result.refusal is not None and result.refusal["code"] == "show_over_cap"
-    assert studio_cuts == written
-    assert studio_cuts != refused_over_cap
+    assert isinstance(studio, ChartIntent) == uncounted
+    assert (studio_cuts or uncounted) == written
+    assert written != refused_over_cap
 
 
 # ----------------------------------------------------------------------------
@@ -3573,22 +3625,11 @@ async def test_a_headline_window_of_years_reads_its_change_at_the_frames_grain(
     assert intent["window"] == {"start": "2023", "end": "2024"}
 
 
-_SERIES_REFUSED = refusal_result(
-    code="resource_exhausted",
-    retry_mode=RetryMode.CORRECT_AND_RETRY,
-    message="the selection resolves to 12 series, and a line chart draws at most 8",
-    fix={},
-    meta_extra={"limit_name": "MAX_LINE_CHART_SERIES"},
-)
-
-
 @pytest.mark.parametrize("revise", [False, True], ids=["create", "revise"])
-async def test_a_trend_the_platform_refuses_for_its_lines_is_cut_and_written_again(
-    held: Hold, revise: bool
-) -> None:
-    """Twelve providers pass the 24-series estimate, so a trend of them is written uncut,
-    and the platform refuses it for its lines. A create and a revise both cut it to the 8
-    largest and write it again, through the one write path."""
+async def test_a_trend_over_its_lines_is_cut_before_its_one_write(held: Hold, revise: bool) -> None:
+    """Twelve providers are counted past the eight lines a trend draws, so a create and
+    a revise both cut it to the 8 largest before its one write, through the one write
+    path."""
     await held(DEU, _growing(_MEMBERS[:12], _years(2015, 2022)))
     view = _view(_MEMBERS[:12], coverage=["2015", "2022"])
     if revise:
@@ -3596,7 +3637,7 @@ async def test_a_trend_the_platform_refuses_for_its_lines_is_cut_and_written_aga
         executor = _Answers(
             describe_component=[_described("cmp_1", stored)],
             describe_frame=[view],
-            write_component=[_SERIES_REFUSED, _written("cmp_1", "cmw_1")],
+            write_component=[_written("cmp_1", "cmw_1")],
         )
         arguments: dict[str, Any] = {
             "component_id": "cmp_1",
@@ -3605,18 +3646,16 @@ async def test_a_trend_the_platform_refuses_for_its_lines_is_cut_and_written_aga
             "title": "Aid",
         }
     else:
-        executor = _Answers(
-            describe_frame=[view], write_component=[_SERIES_REFUSED, _written("cmp_1", "cmw_1")]
-        )
+        executor = _Answers(describe_frame=[view], write_component=[_written("cmp_1", "cmw_1")])
         arguments = {"frame_ref": DEU, "recipe": "trend", "compare": "financingProvider"}
 
     result = await run_chart(arguments, executor)
 
     assert result.ok, result.text
-    first, second = [args for tool, args in executor.calls if tool == "write_component"]
-    assert "financingProvider" not in first["intent"]["select"]
-    assert sorted(second["intent"]["select"]["financingProvider"]) == _MEMBERS[4:12]
+    (cut,) = [args for tool, args in executor.calls if tool == "write_component"]
+    assert sorted(cut["intent"]["select"]["financingProvider"]) == _MEMBERS[4:12]
     assert "Drew the 8 largest of the 12 financingProvider" in result.text
+    assert result.expansion == ("write_component",)
 
 
 def _headline(show: str, **arguments: Any) -> dict[str, Any]:
@@ -4088,46 +4127,27 @@ async def test_a_cancelled_chart_leaves_no_read_s_failure_unretrieved() -> None:
 
 
 @pytest.mark.parametrize(
-    ("stage", "fault", "code", "mode"),
+    ("fault", "code", "mode"),
     [
+        pytest.param(RuntimeError, "chart_not_drawn", "do_not_retry", id="fault"),
         pytest.param(
-            "first-write", RuntimeError, "chart_not_drawn", "do_not_retry", id="first-write"
-        ),
-        pytest.param(
-            "after-a-refusal",
-            RuntimeError,
-            "resource_exhausted",
-            "correct_and_retry",
-            id="after-a-refusal",
-        ),
-        pytest.param(
-            "first-write",
-            pa.ArrowMemoryError,
-            "service_unavailable",
-            "retry_after_delay",
-            id="memory-short",
+            pa.ArrowMemoryError, "service_unavailable", "retry_after_delay", id="memory-short"
         ),
     ],
 )
 async def test_a_fault_placing_a_chart_refuses_it_and_raises_nothing(
-    monkeypatch: pytest.MonkeyPatch, stage: str, fault: type[Exception], code: str, mode: str
+    monkeypatch: pytest.MonkeyPatch, fault: type[Exception], code: str, mode: str
 ) -> None:
-    """A fault raised while placing a chart refuses that chart, as Studio refuses it, and
-    nothing raises out of `run_chart`: before its first write `chart_not_drawn`, not to
-    repeat; after the platform refused the write, that refusal stands; and memory
-    running short `service_unavailable`, to repeat after a wait."""
-    decide = chart_intent.decide
+    """A fault raised while placing a chart refuses that chart before its write, as
+    Studio refuses it, and nothing raises out of `run_chart`: `chart_not_drawn`, not
+    to repeat, and memory running short `service_unavailable`, to repeat after a
+    wait."""
 
-    def faults(*args: Any, refused: Any = None, **kwargs: Any) -> Any:
-        if stage == "first-write" or refused is not None:
-            raise fault("placement failed")
-        return decide(*args, refused=refused, **kwargs)
+    def faults(*_: Any, **__: Any) -> Any:
+        raise fault("placement failed")
 
     monkeypatch.setattr(chart_intent, "decide", faults)
-    executor = _Answers(
-        describe_frame=[_view(_MEMBERS[:12], coverage=["2015", "2022"])],
-        write_component=[_SERIES_REFUSED],
-    )
+    executor = _Answers(describe_frame=[_view(_MEMBERS[:12], coverage=["2015", "2022"])])
 
     result = await run_chart(
         {"frame_ref": DEU, "recipe": "trend", "compare": "financingProvider"}, executor
@@ -4364,12 +4384,11 @@ async def test_a_headline_on_a_frame_whose_recipe_is_pending_is_told_to_wait(
     assert result.refusal["retry_after_s"] == rolling_cards.CALLER_WAIT_RETRY_S
 
 
-async def test_a_chart_cut_after_the_platforms_refusal_reads_whether_it_rolls_once(
+async def test_a_chart_cut_before_its_write_reads_whether_it_rolls_once(
     held: Hold, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A trend of twelve providers the platform refuses for its lines is cut and written
-    again; whether its frame rolls is read once, for the first write, and the cut reads
-    it from that write's reads."""
+    """A trend of twelve providers is counted past its lines and cut before its one write;
+    whether its frame rolls is read once."""
     await held(DEU, _growing(_MEMBERS[:12], _years(2015, 2022)))
     asked: list[Any] = []
     rolls = chart._McpReader.rolls
@@ -4381,7 +4400,7 @@ async def test_a_chart_cut_after_the_platforms_refusal_reads_whether_it_rolls_on
     monkeypatch.setattr(chart._McpReader, "rolls", counted)
     executor = _Answers(
         describe_frame=[_view(_MEMBERS[:12], coverage=["2015", "2022"])],
-        write_component=[_SERIES_REFUSED, _written("cmp_1", "cmw_1")],
+        write_component=[_written("cmp_1", "cmw_1")],
     )
 
     result = await run_chart(
@@ -4392,3 +4411,4 @@ async def test_a_chart_cut_after_the_platforms_refusal_reads_whether_it_rolls_on
 
     assert result.ok, result.text
     assert len(asked) == 1
+    assert result.expansion == ("write_component",)

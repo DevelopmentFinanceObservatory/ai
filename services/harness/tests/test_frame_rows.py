@@ -19,15 +19,19 @@ from harness.frame_rows import (
     PlacementFacts,
     PlacementQuery,
 )
+from harness.model_facing_limits import LIMITS
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
 _PROVIDER, _KIND = "financingProvider", "financingProvider_party_kind"
 _REF = {"spec_id": "spec_" + "a" * 32, "content_version": "cv_" + "a" * 32}
 
 
-def _frame(providers: int) -> Frame:
+def _frame(providers: int, *, earlier: int = 0) -> Frame:
     """`providers` providers' aid to Kenya, each provider's 2024 value its
-    number and 2023 value its reverse."""
+    number and 2023 value its reverse, and `earlier` providers more holding
+    only a 2015 value."""
+    held = [(number, period) for number in range(providers) for period in ("2023", "2024")]
+    held += [(number, "2015") for number in range(providers, providers + earlier)]
     return Frame.build(
         role_keys=[_PROVIDER, "financingRecipient", _KIND],
         rows=[
@@ -40,8 +44,7 @@ def _frame(providers: int) -> Frame:
                 "value": float(number if period == "2024" else 100 - number),
                 "unit": "USDollar",
             }
-            for number in range(providers)
-            for period in ("2023", "2024")
+            for number, period in held
         ],
     )
 
@@ -95,19 +98,28 @@ async def test_one_read_gives_the_covering_select_the_cut_and_each_written_perio
 ) -> None:
     """An empty select's covering select, its cut to the bars a bar chart
     draws and the period of each select it may write uncut at one period come
-    from one open of the frame, as the passes give them over the same rows. A
-    cut that lists every provider the rows hold (twenty of the thirty the view
-    counts) states no cut, and its select's period is read; a cut that leaves
-    members out states its own. The covering select and the empty select,
-    which list no dimension, so a bar chart draws them at every period, have
-    none read. A chart whose period moves with the data is
-    not cut."""
-    frame = _frame(providers)
+    from one open of the frame, as the passes give them over the same rows.
+    Thirty providers are counted, over the 24 bars: the whole cut's frame holds
+    ten of them only in 2015, before the window of 2023 to 2024, so a cut
+    inside the window lists every provider it holds, twenty, states no cut,
+    and its select's period is read; a cut that leaves members out states its
+    own. The covering select, which lists no dimension, so a bar chart draws
+    it at every period, has none read. A chart whose period moves with the
+    data is not cut."""
+    frame = _frame(providers, earlier=30 - providers)
     store = _Store(frame)
     monkeypatch.setattr(frame_rows, "get_frame_store", lambda: store)
     candidates = tuple(every_series_selects(type_="bar_chart", view=_VIEW))
+    within = {"window": ("2023", "2024")} if whole else {}
     query = PlacementQuery(
-        type="bar_chart", select={}, view=_VIEW, candidates=candidates, cuts=cuts, periods=True
+        type="bar_chart",
+        select={},
+        view=_VIEW,
+        candidates=candidates,
+        cuts=cuts,
+        periods=True,
+        limits=LIMITS,
+        **within,
     )
 
     facts = await frame_rows.placement_facts(_REF, query)
@@ -115,10 +127,19 @@ async def test_one_read_gives_the_covering_select_the_cut_and_each_written_perio
     held = FrameRows(frame=FrameColumns(frame), rank_positions=False)
     select = frame_rows.covering_selects(held, selects=candidates)[0]
     cut = frame_rows.plan_cut(
-        held, type_="bar_chart", select=select, dimension=_PROVIDER, view=_VIEW, kinds=None
+        held,
+        type_="bar_chart",
+        select=select,
+        dimension=_PROVIDER,
+        view=_VIEW,
+        kinds=None,
+        limits=LIMITS,
+        periods=2,
+        within=query.window,
     )
     assert store.opens == 1
     assert isinstance(facts, PlacementFacts)
+    assert facts.series == 30
     assert isinstance(cut, Narrowed)
     assert (cut.cut is None) is whole
     assert len(cut.select[_PROVIDER]) == (20 if whole else 24)
@@ -129,7 +150,9 @@ async def test_one_read_gives_the_covering_select_the_cut_and_each_written_perio
     )
     assert not frame_rows.drawn_at_one("bar_chart", select)
     assert facts.period_at(cut.select) == (
-        frame_rows.drawn_period(held, select=cut.select) if cuts and whole else None
+        frame_rows.drawn_period(held, select=cut.select, view=_VIEW, within=query.window)
+        if cuts and whole
+        else None
     )
     assert len(facts.periods) == (1 if cuts and whole else 0)
 
@@ -252,10 +275,12 @@ def test_a_window_of_years_or_quarters_holds_every_period_of_its_ends(
         dimension=_PROVIDER,
         view=_VIEW,
         kinds=None,
+        limits=LIMITS,
+        periods=None,
         within=within,
     )
 
-    assert frame_rows.drawn_period(held, select={}, within=within) == at
+    assert frame_rows.drawn_period(held, select={}, view=_VIEW, within=within) == at
     assert isinstance(cut, Narrowed)
     assert cut.cut is not None
     assert cut.cut.period == at
@@ -291,15 +316,18 @@ def test_a_fiscal_span_no_grain_reads_is_placed_in_its_window_as_text() -> None:
         rank_positions=False,
     )
 
-    assert frame_rows.drawn_period(held, select={}, within=("2018/19", "2019/20")) == "2019/20"
+    within = ("2018/19", "2019/20")
+    assert frame_rows.drawn_period(held, select={}, view=_VIEW, within=within) == "2019/20"
 
 
-def test_a_cut_along_a_named_compare_is_tried_beside_another_plural_dimension() -> None:
-    """Thirty StatVars, each of one of three recipients, compared on a trend: with the
-    compare named, the read tries the cut along it, though the recipients multiply the
-    series too; with no compare, no one dimension multiplies and none is tried. The
-    ranking reads members whose rows share every other coordinate, so this frame, whose
-    recipients differ by StatVar, gives no ranking."""
+def test_a_cut_is_tried_along_the_one_dimension_the_rows_count_multiplying() -> None:
+    """Thirty StatVars, each of one of three recipients, on a trend, which the view
+    counts as two plural dimensions. Each StatVar determines its recipient, so the
+    rows count the StatVars as the one dimension multiplying the series: with the
+    compare named the read cuts along it, and with none the count names it. The
+    ranking leaves the recipient out of its key, as the count leaves it out of the
+    dimensions the series multiply over, and both cuts list the eight largest
+    StatVars."""
     stat_vars = [f"dcid:Var{n:02d}" for n in range(30)]
     frame = Frame.build(
         role_keys=[_PROVIDER, "financingRecipient"],
@@ -328,11 +356,117 @@ def test_a_cut_along_a_named_compare_is_tried_beside_another_plural_dimension() 
 
     named = frame_rows._placement(
         held,
-        query=PlacementQuery(type="line_chart", select=select, view=view, compare="stat_var"),
+        query=PlacementQuery(
+            type="line_chart", select=select, view=view, compare="stat_var", limits=LIMITS
+        ),
     )
     unnamed = frame_rows._placement(
-        held, query=PlacementQuery(type="line_chart", select=select, view=view)
+        held, query=PlacementQuery(type="line_chart", select=select, view=view, limits=LIMITS)
     )
 
-    assert (named.dimension, unnamed.dimension) == (("stat_var", 30), None)
-    assert (named.cut, unnamed.cut) == (frame_rows.Unranked("not_ranked"), None)
+    assert named.dimension == unnamed.dimension == ("stat_var", 30)
+    assert isinstance(named.cut, frame_rows.Narrowed)
+    assert named.cut.select["stat_var"] == stat_vars[:21:-1]
+    assert unnamed.cut == named.cut
+
+
+def _rows_frame(rows: list[dict[str, Any]]) -> FrameRows:
+    """A frame of `rows`, whose provider cell may be None, read column by column."""
+    sample = Frame.build(
+        role_keys=[_PROVIDER, "financingRecipient"],
+        rows=[
+            {
+                "stat_var": "dcid:aid",
+                _PROVIDER: "donor/00",
+                "financingRecipient": "country/KEN",
+                "time_period": "2024",
+                "value": 1.0,
+                "unit": "USDollar",
+                "reporting_organisation": "OECD",
+            }
+        ],
+    )
+    schema = sample.table.schema
+    table = pa.table(
+        {
+            name: pa.array([row.get(name) for row in rows], schema.field(name).type)
+            for name in sample.columns
+        },
+        schema=schema,
+    )
+    frame = Frame.from_table(columns=sample.columns, table=table)
+    return FrameRows(frame=FrameColumns(frame), rank_positions=False)
+
+
+def _aid(provider: str | None, period: str, unit: str, organisation: str) -> dict[str, Any]:
+    return {
+        "stat_var": "dcid:aid",
+        _PROVIDER: provider,
+        "financingRecipient": "country/KEN",
+        "time_period": period,
+        "value": 1.0,
+        "unit": {"ref": unit, "request": None, "composed": None},
+        "measurementMethod": None,
+        "provenance": None,
+        "reporting_organisation": organisation,
+        "status": None,
+    }
+
+
+# donor/01 reports in two units, donor/02 under two reporting organisations,
+# donor/03 only before the window, and one row names no provider.
+_COUNTED_ROWS = [
+    _aid("donor/01", "2023", "dcid:USDollar", "OECD"),
+    _aid("donor/01", "2024", "dcid:USDollar", "OECD"),
+    _aid("donor/01", "2024", "dcid:EUR", "OECD"),
+    _aid("donor/02", "2023", "dcid:USDollar", "OECD"),
+    _aid("donor/02", "2023", "dcid:USDollar", "IATI"),
+    _aid("donor/03", "2010", "dcid:USDollar", "OECD"),
+    _aid(None, "2024", "dcid:USDollar", "OECD"),
+]
+
+
+@pytest.mark.parametrize(
+    ("units", "series", "dimensions"),
+    [
+        # The unit is left unbound: it keys no series.
+        (None, 4, {_PROVIDER: 4}),
+        # A unit list keys a series for each unit a provider holds.
+        (["dcid:USDollar", "dcid:EUR"], 5, {_PROVIDER: 4, "unit": 2}),
+    ],
+    ids=["unit-unbound", "unit-listed"],
+)
+def test_series_are_counted_as_dfo_apis_resolves_them(
+    units: list[str] | None, series: int, dimensions: dict[str, int]
+) -> None:
+    """A select's series are its rows' distinct keys, as dfo-apis resolves them:
+    every row matching its coordinates counts, inside the window or not, a null
+    provider is a series of its own, a facet keys a series only when the select
+    binds it, and a reporting organisation keys none. A table's rows are its
+    series times the periods its window draws."""
+    held = _rows_frame(_COUNTED_ROWS)
+    select: dict[str, Any] = {"financingRecipient": "country/KEN"}
+    if units is not None:
+        select["unit"] = units
+    view = {
+        "dimensions": [
+            {"name": _PROVIDER, "values": [], "plural": True, "total_count": 3},
+            {"name": "unit", "values": [], "plural": True, "total_count": 2},
+        ],
+        "coverage": ["2010", "2024"],
+    }
+    query = PlacementQuery(
+        type="table",
+        select=select,
+        view=view,
+        window=("2023", "2024"),
+        limits=LIMITS,
+        table_periods=2,
+    )
+
+    facts = frame_rows._placement(held, query=query)
+
+    count = facts.count_at(select)
+    assert count is not None
+    assert (facts.series, facts.rows) == (series, series * 2)
+    assert count.multiplying == dimensions

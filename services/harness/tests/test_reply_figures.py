@@ -431,7 +431,12 @@ def _frame_rows(series: dict[str, dict[str, float]]) -> FrameColumns:
 
 
 def _placed(series: list[DrawnSeries], frame: FrameColumns) -> list[DrawnSeries]:
-    return frame_with_coordinates(series, frame, columns=frame.columns)
+    view = {
+        "dimensions": [
+            {"name": name} for name in frame.columns if name not in ("time_period", "value")
+        ]
+    }
+    return frame_with_coordinates(series, frame, select={}, view=view, columns=frame.columns)
 
 
 def test_a_series_past_the_summarys_twelfth_is_named_by_its_code_through_the_frames_rows() -> None:
