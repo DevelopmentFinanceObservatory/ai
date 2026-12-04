@@ -148,6 +148,10 @@ The gate's exceptions are dfo-apis' to set: `SPEC_ID@CONTENT_VERSION=DISPOSITION
 
 To deploy without the gate, run the listing by hand, then dispatch `deploy-dev.yml` or `deploy-prod.yml` with `recipe_gate_override` set to the environment's name (`dev` or `production`). The step then runs nothing and writes a `::warning::` to the run. A push cannot carry the input, so every deploy that skips the gate is a dispatch.
 
+## Release pairing check
+
+An apis release reaches prod before the ai release that reads it, so for a while prod's ai serves against the new apis. Before merging an apis release to `main`, once dev apis serves the release commit, run `uv run --package harness python scripts/release_pair_check.py` from the repo root. It runs the ai commit in dfo-prod-ai's image tag locally against dev apis, through a gcloud proxy and a fresh database in `just pg-up`'s Postgres, and calls search, get_data and every analysis verb through that harness's public `/mcp`. Exit 1 means prod's ai cannot read what the apis release serves: merging the apis release would break those calls in prod until ai deploys, so release ai first or keep the old response shape in apis for one more release. Exit 2 means the check could not judge, because the control against deployed dev ai failed or the proxy or harness did not come up; the printed log tail says which.
+
 ## GCP prerequisites (infra)
 
 Before the first real deploy, infra needs to set up, per environment:
