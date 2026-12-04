@@ -82,7 +82,8 @@ from harness.scope_choices import (
     dropped_changed_nothing,
 )
 from harness.tool_contracts import reading_facts, requested_range, series_description
-from harness.wire import SuggestionItem
+from harness.unit_offer import constant_unit, served_unit
+from harness.wire import SuggestionItem, UnitChoice, UnitPrices
 
 # Where a source or reading came from: the orchestrator's `search`, the
 # translator's own discovery, or a dataset the user brought from Search
@@ -633,7 +634,7 @@ class WindowReading(StrictModel):
     `source` is `requested` when the window echoes the question's own range,
     `coverage` when it is the span the resolved items hold data across, and
     `elected` when it is the one year Search chose for a question naming no
-    period (`harness.tool_contracts._window`).
+    period (`harness.tool_contracts.settled_window`).
     """
 
     start: int
@@ -736,7 +737,9 @@ class SearchReading(StrictModel):
     alone (`planner.parties.open_party`). `share_over` is the role column
     of each side a `share_of` operation of the part runs over, whose whole
     spans every member of it. `refusal_code` is the reason code a `no_data`
-    part gave. `unbound_qualifiers` and `flagged_match` explain a
+    part gave, and `category` its category: `unresolved` when search
+    could not read the words, `absent` when it read them and found nothing.
+    `unbound_qualifiers` and `flagged_match` explain a
     `qualifier_not_bound` refusal: its rejected phrase and the broader match
     search left unused. `fetch` is what a later `fetch` of `spec_id` returned.
     `counted_as` is the measure the part's block names, `alternatives`
@@ -791,6 +794,7 @@ class SearchReading(StrictModel):
     share_over: tuple[str, ...] = Field(default=(), exclude_if=lambda sides: not sides)
     recent_years: tuple[YearCount, ...] = ()
     refusal_code: str | None = None
+    category: str | None = Field(default=None, exclude_if=lambda category: category is None)
     # Search may refuse a same-variable match rather than silently widen the
     # request. These carry the rejected user language and the broader match it
     # deliberately left unused; neither is a source a later turn may fetch.
@@ -854,7 +858,8 @@ class SearchReading(StrictModel):
         `open_roles` (`harness.orchestrator_tools`) when present, `scope`
         among them, `planner_axes`, `entity_groups`,
         `entity_groups_unreadable` and `held_back` too. A `no_data` part's `reason` is the
-        reading's `refusal_code`, and `counted_as`, `alternatives` and
+        reading's `refusal_code` and its `category` the reading's own, and
+        `counted_as`, `alternatives` and
         `other_prices` are `harness.tool_contracts.measure_choice`'s.
         """
         window = part.get("window")
@@ -903,6 +908,7 @@ class SearchReading(StrictModel):
             open_roles=tuple(str(role) for role in part.get("open_roles") or ()),
             share_over=tuple(str(side) for side in part.get("share_over") or ()),
             refusal_code=_str_or_none(part.get("reason")),
+            category=_str_or_none(part.get("category")),
             unbound_qualifiers=tuple(
                 dict.fromkeys(
                     qualifier
@@ -1067,21 +1073,57 @@ def _converts_both_bases(resolved: Mapping[str, Any]) -> bool:
     )
 
 
-def _prices_open(block: Mapping[str, Any], window: Mapping[str, Any] | None) -> bool:
-    """True when the part's window spans several years of money the request left in
+# Why a part's prices take no default (`price_default`): its window covers one
+# period or none (`single_period`), the request bound the prices
+# (`prices_bound`), the part is not money in current prices
+# (`not_current_money`), Search states no `price_bases` (`bases_not_listed`)
+# or serves no constant route the harness can read (`constant_not_served`),
+# the parts share no constant unit in the currency they are served in
+# (`no_shared_unit`), or the constant reading offered names no base year in
+# its unit id (`sibling_unit_unread`).
+type PriceDefaultOff = Literal[
+    "single_period",
+    "prices_bound",
+    "not_current_money",
+    "bases_not_listed",
+    "constant_not_served",
+    "no_shared_unit",
+    "sibling_unit_unread",
+]
+
+
+def single_period(window: Mapping[str, Any] | None) -> bool:
+    """Whether `window`, a settled window (`harness.tool_contracts.settled_window`),
+    covers one period or none: figures over it take no price default."""
+    return not isinstance(window, Mapping) or window.get("start") == window.get("end")
+
+
+def _prices_closed(
+    block: Mapping[str, Any], window: Mapping[str, Any] | None
+) -> PriceDefaultOff | None:
+    """Why the part's prices are closed by its window, its request or its unit,
+    `None` when the window spans several years of money the request left in
     current prices."""
-    if not isinstance(window, Mapping) or window.get("start") == window.get("end"):
-        return False
+    if single_period(window):
+        return "single_period"
     unit = ((block.get("resolved") or {}).get("facets") or {}).get("unit") or {}
     if (unit.get("request_basis") or {}).get("prices") == "bound":
-        return False
+        return "prices_bound"
     identity = (block.get("definition") or {}).get("identity") or {}
     request = ((identity.get("facets") or {}).get("unit") or {}).get("request")
     if isinstance(request, Mapping) and request.get("prices") is not None:
-        return request["prices"] == "current"
+        return None if request["prices"] == "current" else "not_current_money"
     ref = unit.get("ref")
     reading = read_unit_dcid(ref if isinstance(ref, str) else None)
-    return reading.currency not in (None, "PPP") and reading.prices != "constant"
+    if reading.currency in (None, "PPP") or reading.prices == "constant":
+        return "not_current_money"
+    return None
+
+
+def _prices_open(block: Mapping[str, Any], window: Mapping[str, Any] | None) -> bool:
+    """True when the part's window spans several years of money the request left in
+    current prices."""
+    return _prices_closed(block, window) is None
 
 
 def prices_form(
@@ -1092,7 +1134,7 @@ def prices_form(
 ) -> PricesForm:
     """How a `definite` part's prices question is asked: "unit", "options" or "closed".
 
-    Prices are open when the part's `window` (`harness.tool_contracts._window`)
+    Prices are open when the part's `window` (`harness.tool_contracts.settled_window`)
     spans more than one year, its spec block's unit is money in current
     prices, and the request did not bind the prices. The unit's prices are
     the request's (`definition.identity.facets.unit.request.prices`) when
@@ -1121,6 +1163,101 @@ def prices_form(
     if any(offer.get("spec_id") for offer in other_prices):
         return "options"
     return "closed"
+
+
+class PriceDefault(NamedTuple):
+    """The unit figures read over several years default to (`price_default`):
+    `unit`, constant prices at a base year, and `route`, how its series is
+    read: `unit_request`, the part re-read in `unit` through Search's request
+    form (`harness.unit_series.resolve_series`), or `sibling`, the
+    constant reading Search offered beside the part, `spec_id`."""
+
+    unit: UnitChoice
+    route: Literal["unit_request", "sibling"]
+    spec_id: str | None = None
+
+
+class NoPriceDefault(NamedTuple):
+    """Figures that keep the prices they are served in, and why (`PriceDefaultOff`)."""
+
+    reason: PriceDefaultOff
+
+
+def price_default(
+    blocks: Sequence[Mapping[str, Any]],
+    *,
+    window: Mapping[str, Any] | None,
+    other_prices: Sequence[Mapping[str, Any]],
+) -> PriceDefault | NoPriceDefault:
+    """The unit the parts `blocks`, which must share one unit, are read in when
+    the user left their prices open, DFO's house basis for figures read over
+    several years: constant prices at the latest base year.
+
+    It fires when `window` spans more than one period and every part's prices
+    are open in the "unit" or "options" form (`prices_form`): money in
+    current prices whose request did not bind the prices, with Search listing
+    both bases. A part whose unit the user settled is the caller's to leave
+    out, since a choice the user made replaces the default.
+
+    - "unit" form: constant prices in the currency the parts are served in
+      (`harness.unit_offer.served_unit`), at the first part's
+      `unit_conversion.default_base_year` clamped into the base years every
+      part serves (`harness.unit_offer.constant_unit`), read by `unit_request`.
+    - "options" form, for one part: the first reading of `other_prices` whose
+      unit id (`compiler.evidence.read_unit_dcid` on its identity's unit
+      facet) names constant prices, at that base year, read as that `sibling`.
+
+    The parts move together or not at all: one part closed, a part on the
+    options route beside others, parts served in different currencies, or no
+    constant unit every part serves leaves every part in its own prices.
+    """
+    for block in blocks:
+        if (closed := _prices_closed(block, window)) is not None:
+            return NoPriceDefault(closed)
+        routes = (block.get("resolved") or {}).get("price_bases")
+        if not isinstance(routes, Sequence) or isinstance(routes, str):
+            return NoPriceDefault("bases_not_listed")
+    offered = other_prices if len(blocks) == 1 else ()
+    forms = [prices_form(block, window=window, other_prices=offered) for block in blocks]
+    if not forms or "closed" in forms:
+        return NoPriceDefault("constant_not_served")
+    if forms == ["options"]:
+        return _sibling_default(blocks[0], other_prices)
+    served = [served_unit(block) for block in blocks]
+    currencies = {unit.currency for unit in served if unit is not None}
+    shared = None not in served and len(currencies) == 1
+    unit = constant_unit(blocks, currency=currencies.pop()) if shared else None
+    if unit is None:
+        return NoPriceDefault("no_shared_unit")
+    return PriceDefault(unit, "unit_request")
+
+
+def _sibling_default(
+    block: Mapping[str, Any], other_prices: Sequence[Mapping[str, Any]]
+) -> PriceDefault | NoPriceDefault:
+    """The first of `other_prices` whose definition among `block`'s
+    `resolved.alternative_measures` states constant prices at a base year in
+    its unit id."""
+    definitions = {
+        definition.get("spec_id"): definition
+        for alternative in (block.get("resolved") or {}).get("alternative_measures") or ()
+        if isinstance(alternative, Mapping)
+        and isinstance(definition := alternative.get("definition"), Mapping)
+    }
+    for offer in other_prices:
+        definition = definitions.get(offer.get("spec_id"))
+        if definition is None:
+            continue
+        identity = definition.get("identity") or {}
+        ref = ((identity.get("facets") or {}).get("unit") or {}).get("ref")
+        reading = read_unit_dcid(ref if isinstance(ref, str) else None)
+        if reading.currency is None or reading.prices != "constant" or reading.base_year is None:
+            continue
+        unit = UnitChoice(
+            currency=reading.currency, prices=UnitPrices.CONSTANT, base_year=reading.base_year
+        )
+        return PriceDefault(unit, "sibling", str(offer["spec_id"]))
+    return NoPriceDefault("sibling_unit_unread")
 
 
 def open_prices(
@@ -2186,6 +2323,8 @@ def _ledger(
 
 def _reading_lines(number: int, reading: SearchReading, *, detail: int, folded: bool) -> list[str]:
     status = f"no data: {reading.refusal_code}" if reading.refusal_code else reading.status
+    if reading.category:
+        status += f" ({reading.category})"
     head = f'{number}. "{reading.text}" {status}' if reading.text else f"{number}. {status}"
     if reading.spec_id:
         head += f" {reading.spec_id}"

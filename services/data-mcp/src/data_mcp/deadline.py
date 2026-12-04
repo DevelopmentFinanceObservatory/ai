@@ -13,6 +13,7 @@ from common.call_limit import (
     EXTERNAL_CALL_LIMIT_S,
     EXTERNAL_CALL_MARGIN_S,
     CallDeadline,
+    current_call_deadline,
     use_call_deadline,
 )
 
@@ -22,6 +23,17 @@ UPSTREAM_SYNC_MINT_TIMEOUT_S = 120.0
 
 # The wait a caller is told before repeating a `get_data` call its deadline refused.
 DEADLINE_RETRY_AFTER_S = 5.0
+
+
+def within_current_call(own: CallDeadline) -> CallDeadline:
+    """`own`, or the deadline of the call running now
+    (`common.call_limit.current_call_deadline`) when that one ends first, so a tool
+    with its own budget still ends before the server that called it gives up."""
+    outer = current_call_deadline()
+    if outer is None or own.remaining() <= outer.remaining():
+        return own
+    return outer
+
 
 # An outside `get_data` call's own deadline ends `EXTERNAL_CALL_MARGIN_S` before the
 # combined server's `EXTERNAL_CALL_LIMIT_S` (`common.call_limit`), so its refusal at that

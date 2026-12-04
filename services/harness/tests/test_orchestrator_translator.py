@@ -1945,8 +1945,9 @@ def test_tool_call_labels_come_from_the_arguments():
         _tool_call_label("recall", {"part": "canvas", "component_id": "cmp_1"})
         == "Looking back at an earlier turn"
     )
+    assert _tool_call_label("sources", {}) == "Checking the datasets DFO holds"
     # A tool with no label is never shown by its machine name.
-    assert _tool_call_label("sources", {}) == "Working on your request"
+    assert _tool_call_label("export_data", {}) == "Working on your request"
 
 
 def test_a_card_line_names_its_kind_and_title_and_repeats_neither_in_its_detail():
@@ -2121,6 +2122,7 @@ async def test_one_fetch_names_its_measure_and_the_years_its_retrieval_covers(wi
             None,
         ),
         ([("explain_dfo", {}, {"explainer": "DFO is"})], "Going over the notes on DFO"),
+        ([("sources", {}, {"sources": []})], "Going over the datasets DFO holds"),
         # A refused hand-off leaves the agent to choose its next move.
         (
             [

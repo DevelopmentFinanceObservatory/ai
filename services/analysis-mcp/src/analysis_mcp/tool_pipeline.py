@@ -357,6 +357,7 @@ async def _run_on_runner(
             tree.node,
             anchor=tree.anchor,
             refs_by_root=tree.refs_by_root,
+            refs_by_pin=tree.refs_by_pin,
             spec_roots=tree.spec_roots,
             follows_tree=follows_tree,
         )

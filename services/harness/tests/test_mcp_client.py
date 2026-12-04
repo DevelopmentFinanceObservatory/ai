@@ -50,7 +50,7 @@ from data_mcp.client import UpstreamClient
 from data_mcp.digest import render_answer
 from data_mcp.manifest import Manifest
 from data_mcp.operations import PollUpdate
-from data_mcp.search_result import SEARCH_ENVELOPE_META_KEY
+from data_mcp.search_result import SEARCH_DOCUMENTS_META_KEY, SEARCH_ENVELOPE_META_KEY
 from data_mcp.search_tool import SearchContext
 from data_mcp.server import mcp as data_mcp
 from data_mcp.settings import Settings as DataMcpSettings
@@ -2505,6 +2505,27 @@ async def test_the_resolver_reads_a_search_envelope_from_meta_whole(
     expected["kind"] = envelope.get("kind") or "resolution"
     assert digest == expected
     assert all("spec_block" in summary for summary in digest["part_digests"])
+
+
+async def test_the_resolver_reads_a_catalogue_answers_documents_from_meta(
+    scripted_presentation_client: Callable[[list[Any]], _ScriptedMcpClient],
+) -> None:
+    """The documentation data-mcp read for each source a catalogue answer names
+    reaches the digest beside the source it documents."""
+    census = {
+        "ref": "dc/d/OpenDataForAfrica_KenyaCensus",
+        "label": "Kenya Census",
+        "kind": "dataset",
+    }
+    envelope = {"kind": "catalogue", "scope": {"sources": [census]}}
+    result = _search_success(envelope)
+    result.meta[SEARCH_DOCUMENTS_META_KEY] = {census["ref"]: "# Kenya Census"}
+    scripted_presentation_client([result])
+    resolver = McpResolver(settings=Settings())
+
+    digest = await resolver(question="Kenya Census data", parts=[], raw_text=True)
+
+    assert digest["sources"] == [{**census, "documentation": "# Kenya Census"}]
 
 
 async def test_the_resolver_puts_each_parts_block_kind_and_skills_on_the_digest(

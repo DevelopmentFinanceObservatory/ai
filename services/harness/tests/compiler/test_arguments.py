@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 import pytest
 from analysis_mcp import verbs
 from compiler.arguments import (
@@ -136,16 +139,33 @@ async def test_an_on_pairing_two_columns_with_one_is_refused_as_the_tool_refuses
     assert refused.structured_content["fix"]["detail"].startswith(error)
 
 
-@pytest.mark.parametrize("operation", ["difference", "sum"])
-def test_a_compare_written_with_its_operation_is_one_the_tool_accepts(operation: str) -> None:
-    on = {"financingRecipient": "observationAbout"}
+async def test_a_frame_named_by_another_id_alone_is_refused_as_the_tool_refuses_it() -> None:
+    """A frame argument naming an id other than a `spec_` id without its
+    `content_version` is refused before any op-spec is built, in the tool's words."""
+    written = {"frame_ref": {"spec_id": "ops_" + "c" * 32}, "predicates": []}
 
-    assert (
-        op_spec_errors(
-            tool="compare", arguments={"frame_ref": _FRAME, "on": on, "operation": operation}
-        )
-        == []
-    )
+    errors = op_spec_errors(tool="filter", arguments=written)
+    refused = await verbs.filter_verb(**written)
+
+    assert refused.structured_content is not None
+    assert refused.structured_content["code"] == "frame_ref_incomplete"
+    assert errors == [refused.structured_content["message"]]
+
+
+@pytest.mark.parametrize(
+    ("tool", "arguments"),
+    [
+        ("compare", {"on": {"financingRecipient": "observationAbout"}, "operation": "difference"}),
+        ("compare", {"on": {"financingRecipient": "observationAbout"}, "operation": "sum"}),
+        ("share_of", {"denominator_frame_ref": _FRAME, "operation": "share"}),
+        ("share_of", {"denominator_frame_ref": _FRAME, "operation": "quotient"}),
+    ],
+    ids=["compare-difference", "compare-sum", "share_of-share", "share_of-quotient"],
+)
+def test_a_two_sided_call_written_with_its_operation_is_one_the_tool_accepts(
+    tool: str, arguments: dict[str, object]
+) -> None:
+    assert op_spec_errors(tool=tool, arguments={"frame_ref": _FRAME, **arguments}) == []
 
 
 @pytest.mark.parametrize(
@@ -155,3 +175,19 @@ def test_a_compare_written_with_its_operation_is_one_the_tool_accepts(operation:
 )
 def test_a_null_on_means_no_on(tool: str, arguments: dict[str, str]) -> None:
     assert op_spec_errors(tool=tool, arguments={"frame_ref": _FRAME, "on": None, **arguments}) == []
+
+
+_REFUSALS = Path(__file__).parent.parent / "fixtures" / "op_spec_error_messages.json"
+
+
+def test_each_argument_set_on_record_is_refused_in_the_words_on_record() -> None:
+    """The messages reach the planner as repair text. The record holds the argument
+    sets this file's and `test_rolling.py`'s compiles check, and a set refused at each
+    depth of an op-spec: a field, a nested field, a tagged union member, a model rule
+    and the identity step."""
+    recorded = json.loads(_REFUSALS.read_text())
+
+    assert [
+        op_spec_errors(tool=entry["tool"], arguments=entry["arguments"], bound=entry["bound"])
+        for entry in recorded
+    ] == [entry["errors"] for entry in recorded]

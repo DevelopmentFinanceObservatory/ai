@@ -819,6 +819,8 @@ def public_message(child: str, code: str, *, name: str) -> str:
 # The `fix` keys a public tool writes itself, which no row's data names.
 RESERVED = frozenset({"tool", "op", "accepted", "argument", "verb", "cause", "step", "problems"})
 _TOKEN = re.compile(r"^[a-z][a-z0-9_]*$")
+# A platform limit's name, such as `MAX_TABLE_ROWS`.
+_LIMIT = re.compile(r"^[A-Z][A-Z0-9_]*$")
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -835,6 +837,9 @@ class ChildRefusal:
             (`Row.data`).
         argument: The argument the child's `fix` names (`argument` or `parameter`),
             `None` when it names none as one string.
+        limit_name: The limit a `resource_exhausted` refusal's `_meta` names, a token
+            such as `MAX_LINE_CHART_SERIES`, which `chart` reads to cut a chart the
+            platform refused; `None` when it names none. It is never shown.
     """
 
     tool: str
@@ -844,11 +849,14 @@ class ChildRefusal:
     upstream_code: str | None
     data: Mapping[str, Any]
     argument: str | None
+    limit_name: str | None = None
 
 
-def narrowed(tool: str, envelope: Mapping[str, Any], *, upstream_code: object) -> ChildRefusal:
+def narrowed(
+    tool: str, envelope: Mapping[str, Any], *, upstream_code: object, limit_name: object = None
+) -> ChildRefusal:
     """`envelope`, the refusal envelope of the child tool `tool`, as a `ChildRefusal`.
-    `upstream_code` is the one the refusal's `_meta` states."""
+    `upstream_code` and `limit_name` are the ones the refusal's `_meta` states."""
     code = envelope.get("code")
     code = code if isinstance(code, str) and _TOKEN.match(code) else "internal_error"
     try:
@@ -880,6 +888,7 @@ def narrowed(tool: str, envelope: Mapping[str, Any], *, upstream_code: object) -
         else None,
         data=MappingProxyType({key: _capped(row, key, fix[key]) for key in keys if key in fix}),
         argument=argument,
+        limit_name=limit_name if isinstance(limit_name, str) and _LIMIT.match(limit_name) else None,
     )
 
 

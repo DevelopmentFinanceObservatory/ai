@@ -330,7 +330,8 @@ EXCLUDED_TOOLS: tuple[ExcludedTool, ...] = (
         tool=_data("sources"),
         reason=(
             "Serves the source catalogue and a dataset's documentation to an outside "
-            "model answering a question about the data itself; no workflow step reads it."
+            "model and to the orchestrator's sources tool, for a question about the data "
+            "itself; no workflow step reads it."
         ),
     ),
     ExcludedTool(

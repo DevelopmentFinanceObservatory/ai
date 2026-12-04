@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 from common.live_apis import LiveApisError
 from data_mcp.get_data_tool import _SUM_STAT_VARS_GROUPBY, Breakdown
-from harness import card_unit, chart_binding, derived_frames, place_options
+from harness import card_unit, chart_binding, derived_frames, model_facing_limits, place_options
 from harness.card_unit import frame_arguments, retitled, unit_card
 from harness.provenance import CardLineage, ProvenanceInput, lineage_from_json, lineage_json
 from harness.studio import _read_card_change
@@ -716,8 +716,16 @@ async def test_concurrent_reads_of_one_role_make_one_call(fails: bool) -> None:
 
 @pytest.mark.parametrize(
     ("start", "end", "periods"),
-    [("2015", "2024", 10), ("2015-01", "2024-12", 120), ("2015-Q1", "2024-Q4", None)],
-    ids=["years", "months", "quarters"],
+    [
+        ("2015", "2024", 10),
+        ("2015-01", "2024-12", 120),
+        # 400 calendar days, and seven days the calendar lacks that the frame
+        # may hold: 2023-02-29 to 2023-02-31 and the 31st of April, June,
+        # September and November.
+        ("2023-01-01", "2024-02-04", 407),
+        ("2015-Q1", "2024-Q4", None),
+    ],
+    ids=["years", "months", "days", "quarters"],
 )
 def test_a_tables_place_limit_counts_the_periods_it_draws(
     start: str, end: str, periods: int | None
@@ -725,8 +733,10 @@ def test_a_tables_place_limit_counts_the_periods_it_draws(
     """A table draws its places' rows at every period of its window, so the
     most places it can draw is the most whose rows at every period fit the
     row cap, months counted as months, and no more series than a component
-    draws. A window whose periods the harness cannot count states no
-    limit."""
+    draws. The card's frame is not read, so a day window counts every day the
+    calendar lacks that the frame may hold, and the places it states fit
+    whichever it holds. A window whose periods the harness cannot count states
+    no limit."""
     card = card_unit.UnitCard(spec_id="spec_x", args={}, roles={"destination": True})
     component = {"fact_summary": {"window": {"start": start, "end": end}}}
 
@@ -737,10 +747,10 @@ def test_a_tables_place_limit_counts_the_periods_it_draws(
         assert most is None
         return
     assert most is not None
-    assert most <= chart_binding.MAX_SERIES_PER_COMPONENT
-    assert most * periods <= chart_binding.MAX_TABLE_ROWS
-    assert most == chart_binding.MAX_SERIES_PER_COMPONENT or (
-        (most + 1) * periods > chart_binding.MAX_TABLE_ROWS
+    assert most <= model_facing_limits.MAX_SERIES_PER_COMPONENT
+    assert most * periods <= model_facing_limits.MAX_TABLE_ROWS
+    assert most == model_facing_limits.MAX_SERIES_PER_COMPONENT or (
+        (most + 1) * periods > model_facing_limits.MAX_TABLE_ROWS
     )
 
 

@@ -365,7 +365,9 @@ def op_result(op: str, result: ToolResult) -> OpResult:
         stated = (result.meta or {}).get(REFUSAL_META_KEY) or {}
         envelope = _child_envelope(result)
         upstream_code = stated.get("upstream_code", envelope.get("upstream_code"))
-        child = narrowed(op, envelope, upstream_code=upstream_code)
+        child = narrowed(
+            op, envelope, upstream_code=upstream_code, limit_name=stated.get("limit_name")
+        )
         return OpResult(op=op, content=[], child=child, expansion=(op,))
     return OpResult(
         op=op,

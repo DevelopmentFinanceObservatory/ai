@@ -1,0 +1,6792 @@
+[
+  {
+    "arguments": {
+      "aggregation": "mean",
+      "frame_ref": {
+        "content_version": "cv_6fb384eaaf6c9321a8b220da4354cd31",
+        "spec_id": "spec_6fb384eaaf6c9321a8b220da4354cd31"
+      },
+      "group_by": [
+        "donor"
+      ],
+      "unit": {
+        "denominator": "dcid:SquareKilometer",
+        "numerator": {
+          "base_year": 2020,
+          "currency": "EUR",
+          "deflation_basis": "donor",
+          "prices": "constant",
+          "recipe": null
+        }
+      }
+    },
+    "op": "aggregate",
+    "sent": {
+      "refused": "op_spec_invalid"
+    }
+  },
+  {
+    "arguments": {
+      "aggregation": "mean",
+      "frame_ref": {
+        "content_version": "cv_6fb384eaaf6c9321a8b220da4354cd31",
+        "spec_id": "spec_6fb384eaaf6c9321a8b220da4354cd31"
+      },
+      "group_by": [
+        "donor"
+      ],
+      "unit": {
+        "denominator": {
+          "stat_var": "dcid:Count_Person"
+        },
+        "numerator": "dcid:USDollar"
+      }
+    },
+    "op": "aggregate",
+    "sent": {
+      "op_spec": {
+        "aggregation": "mean",
+        "allow_sparse_breakdowns": false,
+        "frame_ref": {
+          "content_version": "cv_6fb384eaaf6c9321a8b220da4354cd31",
+          "spec_id": "spec_6fb384eaaf6c9321a8b220da4354cd31"
+        },
+        "group_by": [
+          "donor"
+        ],
+        "unit": {
+          "denominator": {
+            "stat_var": "dcid:Count_Person"
+          },
+          "numerator": "dcid:USDollar"
+        },
+        "verb": "aggregate"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "aggregation": "sum",
+      "allow_sparse_breakdowns": true,
+      "frame_ref": {
+        "content_version": "cv_3daeed884375e2a0977e2525ce446979",
+        "spec_id": "spec_979644ec5252e7790a2e573488deead3"
+      },
+      "group_by": [
+        "recipient",
+        "stat_var_crsPurpose"
+      ]
+    },
+    "op": "aggregate",
+    "sent": {
+      "op_spec": {
+        "aggregation": "sum",
+        "allow_sparse_breakdowns": true,
+        "frame_ref": {
+          "content_version": "cv_3daeed884375e2a0977e2525ce446979",
+          "spec_id": "spec_979644ec5252e7790a2e573488deead3"
+        },
+        "group_by": [
+          "recipient",
+          "stat_var_crsPurpose"
+        ],
+        "unit": null,
+        "verb": "aggregate"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "aggregation": "sum",
+      "frame_ref": "not-a-pair"
+    },
+    "op": "aggregate",
+    "sent": {
+      "refused": "op_spec_invalid"
+    }
+  },
+  {
+    "arguments": {
+      "aggregation": "sum",
+      "frame_ref": {
+        "content_version": "cv_0bc0c4704a356776238ef98c8b5a5237",
+        "spec_id": "spec_7325a5b8c89fe832677653a4074c0cb0"
+      }
+    },
+    "op": "aggregate",
+    "sent": {
+      "op_spec": {
+        "aggregation": "sum",
+        "allow_sparse_breakdowns": false,
+        "frame_ref": {
+          "content_version": "cv_0bc0c4704a356776238ef98c8b5a5237",
+          "spec_id": "spec_7325a5b8c89fe832677653a4074c0cb0"
+        },
+        "group_by": [],
+        "unit": null,
+        "verb": "aggregate"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "aggregation": "sum",
+      "frame_ref": {
+        "content_version": "cv_14e6deef78d23128e638273c4450039e",
+        "spec_id": "spec_14e6deef78d23128e638273c4450039e"
+      },
+      "group_by": [
+        "donor"
+      ],
+      "unit": {
+        "base_year": 2020,
+        "currency": "EUR",
+        "deflation_basis": "donor",
+        "prices": "constant",
+        "recipe": null
+      }
+    },
+    "op": "aggregate",
+    "sent": {
+      "refused": "op_spec_invalid"
+    }
+  },
+  {
+    "arguments": {
+      "aggregation": "sum",
+      "frame_ref": {
+        "content_version": "cv_14e6deef78d23128e638273c4450039e",
+        "spec_id": "spec_14e6deef78d23128e638273c4450039e"
+      },
+      "group_by": [
+        "donor"
+      ],
+      "unit": {
+        "base_year": null,
+        "currency": "GBP",
+        "deflation_basis": null,
+        "prices": "current",
+        "recipe": null
+      }
+    },
+    "op": "aggregate",
+    "sent": {
+      "refused": "op_spec_invalid"
+    }
+  },
+  {
+    "arguments": {
+      "aggregation": "sum",
+      "frame_ref": {
+        "content_version": "cv_14e6deef78d23128e638273c4450039e",
+        "spec_id": "spec_14e6deef78d23128e638273c4450039e"
+      },
+      "group_by": [
+        "donor"
+      ],
+      "unit": {
+        "base_year": null,
+        "currency": "USD",
+        "deflation_basis": null,
+        "prices": "current",
+        "recipe": null
+      }
+    },
+    "op": "aggregate",
+    "sent": {
+      "refused": "op_spec_invalid"
+    }
+  },
+  {
+    "arguments": {
+      "aggregation": "sum",
+      "frame_ref": {
+        "content_version": "cv_14e6deef78d23128e638273c4450039e",
+        "spec_id": "spec_14e6deef78d23128e638273c4450039e"
+      },
+      "group_by": [
+        "donor"
+      ]
+    },
+    "op": "aggregate",
+    "sent": {
+      "op_spec": {
+        "aggregation": "sum",
+        "allow_sparse_breakdowns": false,
+        "frame_ref": {
+          "content_version": "cv_14e6deef78d23128e638273c4450039e",
+          "spec_id": "spec_14e6deef78d23128e638273c4450039e"
+        },
+        "group_by": [
+          "donor"
+        ],
+        "unit": null,
+        "verb": "aggregate"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "aggregation": "sum",
+      "frame_ref": {
+        "content_version": "cv_22222222222222222222222222222222",
+        "spec_id": "spec_11111111111111111111111111111111"
+      },
+      "group_by": [
+        "financingRecipient"
+      ]
+    },
+    "op": "aggregate",
+    "sent": {
+      "op_spec": {
+        "aggregation": "sum",
+        "allow_sparse_breakdowns": false,
+        "frame_ref": {
+          "content_version": "cv_22222222222222222222222222222222",
+          "spec_id": "spec_11111111111111111111111111111111"
+        },
+        "group_by": [
+          "financingRecipient"
+        ],
+        "unit": null,
+        "verb": "aggregate"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "aggregation": "sum",
+      "frame_ref": {
+        "content_version": "cv_22222222222222222222222222222222",
+        "spec_id": "spec_11111111111111111111111111111111"
+      },
+      "group_by": [
+        "sector"
+      ]
+    },
+    "op": "aggregate",
+    "sent": {
+      "op_spec": {
+        "aggregation": "sum",
+        "allow_sparse_breakdowns": false,
+        "frame_ref": {
+          "content_version": "cv_22222222222222222222222222222222",
+          "spec_id": "spec_11111111111111111111111111111111"
+        },
+        "group_by": [
+          "sector"
+        ],
+        "unit": null,
+        "verb": "aggregate"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "aggregation": "sum",
+      "frame_ref": {
+        "content_version": "cv_22222222222222222222222222222222",
+        "spec_id": "spec_11111111111111111111111111111111"
+      },
+      "rebuild_lost_frames": true,
+      "rolling_follows_tree": true
+    },
+    "op": "aggregate",
+    "sent": {
+      "op_spec": {
+        "aggregation": "sum",
+        "allow_sparse_breakdowns": false,
+        "frame_ref": {
+          "content_version": "cv_22222222222222222222222222222222",
+          "spec_id": "spec_11111111111111111111111111111111"
+        },
+        "group_by": [],
+        "unit": null,
+        "verb": "aggregate"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "aggregation": "sum",
+      "frame_ref": {
+        "content_version": "cv_22222222222222222222222222222222",
+        "spec_id": "spec_11111111111111111111111111111111"
+      },
+      "rebuild_lost_frames": true
+    },
+    "op": "aggregate",
+    "sent": {
+      "op_spec": {
+        "aggregation": "sum",
+        "allow_sparse_breakdowns": false,
+        "frame_ref": {
+          "content_version": "cv_22222222222222222222222222222222",
+          "spec_id": "spec_11111111111111111111111111111111"
+        },
+        "group_by": [],
+        "unit": null,
+        "verb": "aggregate"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "aggregation": "sum",
+      "frame_ref": {
+        "content_version": "cv_22222222222222222222222222222222",
+        "spec_id": "spec_11111111111111111111111111111111"
+      },
+      "rolling_follows_tree": true
+    },
+    "op": "aggregate",
+    "sent": {
+      "op_spec": {
+        "aggregation": "sum",
+        "allow_sparse_breakdowns": false,
+        "frame_ref": {
+          "content_version": "cv_22222222222222222222222222222222",
+          "spec_id": "spec_11111111111111111111111111111111"
+        },
+        "group_by": [],
+        "unit": null,
+        "verb": "aggregate"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "aggregation": "sum",
+      "frame_ref": {
+        "content_version": "cv_22222222222222222222222222222222",
+        "spec_id": "spec_11111111111111111111111111111111"
+      }
+    },
+    "op": "aggregate",
+    "sent": {
+      "op_spec": {
+        "aggregation": "sum",
+        "allow_sparse_breakdowns": false,
+        "frame_ref": {
+          "content_version": "cv_22222222222222222222222222222222",
+          "spec_id": "spec_11111111111111111111111111111111"
+        },
+        "group_by": [],
+        "unit": null,
+        "verb": "aggregate"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "aggregation": "sum",
+      "frame_ref": {
+        "content_version": "cv_3daeed884375e2a0977e2525ce446979",
+        "spec_id": "spec_979644ec5252e7790a2e573488deead3"
+      },
+      "group_by": [
+        "recipient",
+        "stat_var_crsPurpose"
+      ]
+    },
+    "op": "aggregate",
+    "sent": {
+      "op_spec": {
+        "aggregation": "sum",
+        "allow_sparse_breakdowns": false,
+        "frame_ref": {
+          "content_version": "cv_3daeed884375e2a0977e2525ce446979",
+          "spec_id": "spec_979644ec5252e7790a2e573488deead3"
+        },
+        "group_by": [
+          "recipient",
+          "stat_var_crsPurpose"
+        ],
+        "unit": null,
+        "verb": "aggregate"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "aggregation": "sum",
+      "frame_ref": {
+        "content_version": "cv_6fb384eaaf6c9321a8b220da4354cd31",
+        "spec_id": "spec_6fb384eaaf6c9321a8b220da4354cd31"
+      },
+      "group_by": [
+        "donor"
+      ],
+      "unit": {
+        "denominator": "dcid:SquareKilometer",
+        "numerator": "dcid:USDollar"
+      }
+    },
+    "op": "aggregate",
+    "sent": {
+      "op_spec": {
+        "aggregation": "sum",
+        "allow_sparse_breakdowns": false,
+        "frame_ref": {
+          "content_version": "cv_6fb384eaaf6c9321a8b220da4354cd31",
+          "spec_id": "spec_6fb384eaaf6c9321a8b220da4354cd31"
+        },
+        "group_by": [
+          "donor"
+        ],
+        "unit": {
+          "denominator": "dcid:SquareKilometer",
+          "numerator": "dcid:USDollar"
+        },
+        "verb": "aggregate"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "aggregation": "sum",
+      "frame_ref": {
+        "content_version": "cv_6fb384eaaf6c9321a8b220da4354cd31",
+        "spec_id": "spec_6fb384eaaf6c9321a8b220da4354cd31"
+      },
+      "group_by": [
+        "donor"
+      ],
+      "unit": {
+        "denominator": "dcid:SquareKilometer",
+        "numerator": {
+          "base_year": 2020,
+          "currency": "EUR",
+          "deflation_basis": "donor",
+          "prices": "constant",
+          "recipe": null
+        }
+      }
+    },
+    "op": "aggregate",
+    "sent": {
+      "refused": "op_spec_invalid"
+    }
+  },
+  {
+    "arguments": {
+      "aggregation": "sum",
+      "frame_ref": {
+        "content_version": "cv_6fb384eaaf6c9321a8b220da4354cd31",
+        "spec_id": "spec_6fb384eaaf6c9321a8b220da4354cd31"
+      },
+      "group_by": [
+        "donor"
+      ],
+      "unit": {
+        "denominator": {
+          "stat_var": "dcid:Count_Person"
+        },
+        "numerator": "dcid:USDollar"
+      }
+    },
+    "op": "aggregate",
+    "sent": {
+      "op_spec": {
+        "aggregation": "sum",
+        "allow_sparse_breakdowns": false,
+        "frame_ref": {
+          "content_version": "cv_6fb384eaaf6c9321a8b220da4354cd31",
+          "spec_id": "spec_6fb384eaaf6c9321a8b220da4354cd31"
+        },
+        "group_by": [
+          "donor"
+        ],
+        "unit": {
+          "denominator": {
+            "stat_var": "dcid:Count_Person"
+          },
+          "numerator": "dcid:USDollar"
+        },
+        "verb": "aggregate"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "aggregation": "sum",
+      "frame_ref": {
+        "content_version": "cv_6fb384eaaf6c9321a8b220da4354cd31",
+        "spec_id": "spec_6fb384eaaf6c9321a8b220da4354cd31"
+      },
+      "group_by": [
+        "donor"
+      ]
+    },
+    "op": "aggregate",
+    "sent": {
+      "op_spec": {
+        "aggregation": "sum",
+        "allow_sparse_breakdowns": false,
+        "frame_ref": {
+          "content_version": "cv_6fb384eaaf6c9321a8b220da4354cd31",
+          "spec_id": "spec_6fb384eaaf6c9321a8b220da4354cd31"
+        },
+        "group_by": [
+          "donor"
+        ],
+        "unit": null,
+        "verb": "aggregate"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "aggregation": "sum",
+      "frame_ref": {
+        "content_version": "cv_72ed3e117dc140e357377ee2717c90c6",
+        "spec_id": "spec_6c09c7172ee773753e041cd711e3de27"
+      },
+      "group_by": [
+        "time_period"
+      ]
+    },
+    "op": "aggregate",
+    "sent": {
+      "op_spec": {
+        "aggregation": "sum",
+        "allow_sparse_breakdowns": false,
+        "frame_ref": {
+          "content_version": "cv_72ed3e117dc140e357377ee2717c90c6",
+          "spec_id": "spec_6c09c7172ee773753e041cd711e3de27"
+        },
+        "group_by": [
+          "time_period"
+        ],
+        "unit": null,
+        "verb": "aggregate"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "aggregation": "sum",
+      "frame_ref": {
+        "content_version": "cv_8512afd2e89c57d9414f744b5f52e928",
+        "spec_id": "spec_6c09c7172ee773753e041cd711e3de27"
+      },
+      "group_by": [
+        "observationAbout",
+        "time_period"
+      ]
+    },
+    "op": "aggregate",
+    "sent": {
+      "op_spec": {
+        "aggregation": "sum",
+        "allow_sparse_breakdowns": false,
+        "frame_ref": {
+          "content_version": "cv_8512afd2e89c57d9414f744b5f52e928",
+          "spec_id": "spec_6c09c7172ee773753e041cd711e3de27"
+        },
+        "group_by": [
+          "observationAbout",
+          "time_period"
+        ],
+        "unit": null,
+        "verb": "aggregate"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "aggregation": "sum",
+      "frame_ref": {
+        "content_version": "cv_bc51ed4587d891b8424aff8a2a54970c",
+        "spec_id": "spec_c07945a2a8ffa4248b198d7854de15cb"
+      },
+      "group_by": [
+        "time_period"
+      ]
+    },
+    "op": "aggregate",
+    "sent": {
+      "op_spec": {
+        "aggregation": "sum",
+        "allow_sparse_breakdowns": false,
+        "frame_ref": {
+          "content_version": "cv_bc51ed4587d891b8424aff8a2a54970c",
+          "spec_id": "spec_c07945a2a8ffa4248b198d7854de15cb"
+        },
+        "group_by": [
+          "time_period"
+        ],
+        "unit": null,
+        "verb": "aggregate"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "aggregation": "sum",
+      "frame_ref": {
+        "content_version": "cv_cde10164f5e725151da12ed2de524124",
+        "spec_id": "spec_11111111111111111111111111111111"
+      },
+      "rebuild_lost_frames": true
+    },
+    "op": "aggregate",
+    "sent": {
+      "op_spec": {
+        "aggregation": "sum",
+        "allow_sparse_breakdowns": false,
+        "frame_ref": {
+          "content_version": "cv_cde10164f5e725151da12ed2de524124",
+          "spec_id": "spec_11111111111111111111111111111111"
+        },
+        "group_by": [],
+        "unit": null,
+        "verb": "aggregate"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "aggregation": "sum",
+      "frame_ref": {
+        "content_version": "cv_cde10164f5e725151da12ed2de524124",
+        "spec_id": "spec_11111111111111111111111111111111"
+      }
+    },
+    "op": "aggregate",
+    "sent": {
+      "op_spec": {
+        "aggregation": "sum",
+        "allow_sparse_breakdowns": false,
+        "frame_ref": {
+          "content_version": "cv_cde10164f5e725151da12ed2de524124",
+          "spec_id": "spec_11111111111111111111111111111111"
+        },
+        "group_by": [],
+        "unit": null,
+        "verb": "aggregate"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "aggregation": "sum",
+      "frame_ref": {
+        "content_version": "cv_fdf343db22646eac2d6e30d8cac9a5f9",
+        "spec_id": "spec_fdf343db22646eac2d6e30d8cac9a5f9"
+      },
+      "group_by": [
+        "reporter"
+      ]
+    },
+    "op": "aggregate",
+    "sent": {
+      "op_spec": {
+        "aggregation": "sum",
+        "allow_sparse_breakdowns": false,
+        "frame_ref": {
+          "content_version": "cv_fdf343db22646eac2d6e30d8cac9a5f9",
+          "spec_id": "spec_fdf343db22646eac2d6e30d8cac9a5f9"
+        },
+        "group_by": [
+          "reporter"
+        ],
+        "unit": null,
+        "verb": "aggregate"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "aggregation": "sum",
+      "frame_ref": {
+        "content_version": "cv_fdf343db22646eac2d6e30d8cac9a5f9",
+        "spec_id": "spec_fdf343db22646eac2d6e30d8cac9a5f9"
+      }
+    },
+    "op": "aggregate",
+    "sent": {
+      "op_spec": {
+        "aggregation": "sum",
+        "allow_sparse_breakdowns": false,
+        "frame_ref": {
+          "content_version": "cv_fdf343db22646eac2d6e30d8cac9a5f9",
+          "spec_id": "spec_fdf343db22646eac2d6e30d8cac9a5f9"
+        },
+        "group_by": [],
+        "unit": null,
+        "verb": "aggregate"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "aggregation": "sum",
+      "frame_ref": {
+        "content_version": "ocv_01c4360a9be7f7ba3c018df0cdfb0f8d",
+        "spec_id": "ops_6e2867f140f19b2219b101e6fbfec51d"
+      },
+      "group_by": [
+        "time_period"
+      ]
+    },
+    "op": "aggregate",
+    "sent": {
+      "op_spec": {
+        "aggregation": "sum",
+        "allow_sparse_breakdowns": false,
+        "frame_ref": {
+          "content_version": "ocv_01c4360a9be7f7ba3c018df0cdfb0f8d",
+          "spec_id": "ops_6e2867f140f19b2219b101e6fbfec51d"
+        },
+        "group_by": [
+          "time_period"
+        ],
+        "unit": null,
+        "verb": "aggregate"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "aggregation": "sum",
+      "frame_ref": {
+        "content_version": "ocv_01c4360a9be7f7ba3c018df0cdfb0f8d",
+        "spec_id": "ops_6e2867f140f19b2219b101e6fbfec51d"
+      }
+    },
+    "op": "aggregate",
+    "sent": {
+      "op_spec": {
+        "aggregation": "sum",
+        "allow_sparse_breakdowns": false,
+        "frame_ref": {
+          "content_version": "ocv_01c4360a9be7f7ba3c018df0cdfb0f8d",
+          "spec_id": "ops_6e2867f140f19b2219b101e6fbfec51d"
+        },
+        "group_by": [],
+        "unit": null,
+        "verb": "aggregate"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "aggregation": "sum",
+      "frame_ref": {
+        "content_version": "ocv_55555555555555555555555555555555",
+        "spec_id": "ops_44444444444444444444444444444444"
+      },
+      "rebuild_lost_frames": true
+    },
+    "op": "aggregate",
+    "sent": {
+      "op_spec": {
+        "aggregation": "sum",
+        "allow_sparse_breakdowns": false,
+        "frame_ref": {
+          "content_version": "ocv_55555555555555555555555555555555",
+          "spec_id": "ops_44444444444444444444444444444444"
+        },
+        "group_by": [],
+        "unit": null,
+        "verb": "aggregate"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "aggregation": "sum",
+      "frame_ref": {
+        "content_version": "ocv_55555555555555555555555555555555",
+        "spec_id": "ops_44444444444444444444444444444444"
+      }
+    },
+    "op": "aggregate",
+    "sent": {
+      "op_spec": {
+        "aggregation": "sum",
+        "allow_sparse_breakdowns": false,
+        "frame_ref": {
+          "content_version": "ocv_55555555555555555555555555555555",
+          "spec_id": "ops_44444444444444444444444444444444"
+        },
+        "group_by": [],
+        "unit": null,
+        "verb": "aggregate"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "aggregation": "sum",
+      "frame_ref": {
+        "spec_id": "spec_11111111111111111111111111111111"
+      },
+      "rebuild_lost_frames": true,
+      "rolling_follows_tree": true
+    },
+    "op": "aggregate",
+    "sent": {
+      "op_spec": {
+        "aggregation": "sum",
+        "allow_sparse_breakdowns": false,
+        "frame_ref": {
+          "content_version": "cv_00000000000000000000000000000000",
+          "spec_id": "spec_11111111111111111111111111111111"
+        },
+        "group_by": [],
+        "unit": null,
+        "verb": "aggregate"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "aggregation": "sum",
+      "frame_ref": {
+        "spec_id": "spec_11111111111111111111111111111111"
+      }
+    },
+    "op": "aggregate",
+    "sent": {
+      "op_spec": {
+        "aggregation": "sum",
+        "allow_sparse_breakdowns": false,
+        "frame_ref": {
+          "content_version": "cv_00000000000000000000000000000000",
+          "spec_id": "spec_11111111111111111111111111111111"
+        },
+        "group_by": [],
+        "unit": null,
+        "verb": "aggregate"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "aggregation": "sum",
+      "frame_ref": {
+        "spec_id": "spec_6c09c7172ee773753e041cd711e3de27"
+      },
+      "group_by": [
+        "observationAbout",
+        "time_period"
+      ]
+    },
+    "op": "aggregate",
+    "sent": {
+      "op_spec": {
+        "aggregation": "sum",
+        "allow_sparse_breakdowns": false,
+        "frame_ref": {
+          "content_version": "cv_00000000000000000000000000000000",
+          "spec_id": "spec_6c09c7172ee773753e041cd711e3de27"
+        },
+        "group_by": [
+          "observationAbout",
+          "time_period"
+        ],
+        "unit": null,
+        "verb": "aggregate"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_0bc0c4704a356776238ef98c8b5a5237",
+        "spec_id": "spec_7325a5b8c89fe832677653a4074c0cb0"
+      },
+      "left_entity": {
+        "reporter": "dcid:KEN"
+      },
+      "right_frame_ref": {
+        "content_version": "cv_7036563918a7a63090908c043c902de6",
+        "spec_id": "spec_6ed209c340c80909036a7a8193656307"
+      }
+    },
+    "op": "compare",
+    "sent": {
+      "op_spec": {
+        "frame_ref": {
+          "content_version": "cv_0bc0c4704a356776238ef98c8b5a5237",
+          "spec_id": "spec_7325a5b8c89fe832677653a4074c0cb0"
+        },
+        "left_entity": {
+          "reporter": "dcid:KEN"
+        },
+        "left_unit": null,
+        "on": {},
+        "right_entity": {},
+        "right_frame_ref": {
+          "content_version": "cv_7036563918a7a63090908c043c902de6",
+          "spec_id": "spec_6ed209c340c80909036a7a8193656307"
+        },
+        "right_unit": null,
+        "verb": "compare"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_14e6deef78d23128e638273c4450039e",
+        "spec_id": "spec_14e6deef78d23128e638273c4450039e"
+      },
+      "left_entity": {
+        "donor": "dcid:DonorA"
+      },
+      "left_unit": {
+        "base_year": 2020,
+        "currency": "EUR",
+        "deflation_basis": "donor",
+        "prices": "constant",
+        "recipe": null
+      },
+      "right_entity": {
+        "donor": "dcid:DonorB"
+      },
+      "right_unit": {
+        "base_year": 2020,
+        "currency": "EUR",
+        "deflation_basis": "donor",
+        "prices": "constant",
+        "recipe": null
+      }
+    },
+    "op": "compare",
+    "sent": {
+      "refused": "op_spec_invalid"
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_14e6deef78d23128e638273c4450039e",
+        "spec_id": "spec_14e6deef78d23128e638273c4450039e"
+      },
+      "left_entity": {
+        "donor": "dcid:DonorA"
+      },
+      "left_unit": {
+        "base_year": null,
+        "currency": "USD",
+        "deflation_basis": null,
+        "prices": "current",
+        "recipe": null
+      },
+      "right_entity": {
+        "donor": "dcid:DonorB"
+      },
+      "right_unit": {
+        "base_year": null,
+        "currency": "USD",
+        "deflation_basis": null,
+        "prices": "current",
+        "recipe": null
+      }
+    },
+    "op": "compare",
+    "sent": {
+      "refused": "op_spec_invalid"
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_14e6deef78d23128e638273c4450039e",
+        "spec_id": "spec_14e6deef78d23128e638273c4450039e"
+      },
+      "left_entity": {
+        "donor": "dcid:DonorA"
+      },
+      "right_entity": {
+        "donor": "dcid:DonorB"
+      }
+    },
+    "op": "compare",
+    "sent": {
+      "op_spec": {
+        "frame_ref": {
+          "content_version": "cv_14e6deef78d23128e638273c4450039e",
+          "spec_id": "spec_14e6deef78d23128e638273c4450039e"
+        },
+        "left_entity": {
+          "donor": "dcid:DonorA"
+        },
+        "left_unit": null,
+        "on": {},
+        "right_entity": {
+          "donor": "dcid:DonorB"
+        },
+        "right_frame_ref": null,
+        "right_unit": null,
+        "verb": "compare"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_22222222222222222222222222222222",
+        "spec_id": "spec_11111111111111111111111111111111"
+      },
+      "on": {
+        "donor": "provider"
+      },
+      "operation": "sum",
+      "right_frame_ref": {
+        "content_version": "cv_88888888888888888888888888888888",
+        "spec_id": "spec_77777777777777777777777777777777"
+      }
+    },
+    "op": "compare",
+    "sent": {
+      "op_spec": {
+        "frame_ref": {
+          "content_version": "cv_22222222222222222222222222222222",
+          "spec_id": "spec_11111111111111111111111111111111"
+        },
+        "left_entity": {},
+        "left_unit": null,
+        "on": {
+          "donor": "provider"
+        },
+        "right_entity": {},
+        "right_frame_ref": {
+          "content_version": "cv_88888888888888888888888888888888",
+          "spec_id": "spec_77777777777777777777777777777777"
+        },
+        "right_unit": null,
+        "verb": "sum_of"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_22222222222222222222222222222222",
+        "spec_id": "spec_11111111111111111111111111111111"
+      },
+      "on": {
+        "donor": "provider"
+      },
+      "right_frame_ref": {
+        "content_version": "cv_88888888888888888888888888888888",
+        "spec_id": "spec_77777777777777777777777777777777"
+      }
+    },
+    "op": "compare",
+    "sent": {
+      "op_spec": {
+        "frame_ref": {
+          "content_version": "cv_22222222222222222222222222222222",
+          "spec_id": "spec_11111111111111111111111111111111"
+        },
+        "left_entity": {},
+        "left_unit": null,
+        "on": {
+          "provider": "donor"
+        },
+        "right_entity": {},
+        "right_frame_ref": {
+          "content_version": "cv_88888888888888888888888888888888",
+          "spec_id": "spec_77777777777777777777777777777777"
+        },
+        "right_unit": null,
+        "verb": "compare"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_22222222222222222222222222222222",
+        "spec_id": "spec_11111111111111111111111111111111"
+      },
+      "on": {
+        "financingRecipient": "observationAbout"
+      },
+      "right_frame_ref": {
+        "content_version": "ocv_55555555555555555555555555555555",
+        "spec_id": "ops_44444444444444444444444444444444"
+      }
+    },
+    "op": "compare",
+    "sent": {
+      "op_spec": {
+        "frame_ref": {
+          "content_version": "cv_22222222222222222222222222222222",
+          "spec_id": "spec_11111111111111111111111111111111"
+        },
+        "left_entity": {},
+        "left_unit": null,
+        "on": {
+          "observationAbout": "financingRecipient"
+        },
+        "right_entity": {},
+        "right_frame_ref": {
+          "content_version": "ocv_55555555555555555555555555555555",
+          "spec_id": "ops_44444444444444444444444444444444"
+        },
+        "right_unit": null,
+        "verb": "compare"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_22222222222222222222222222222222",
+        "spec_id": "spec_11111111111111111111111111111111"
+      },
+      "operation": "sum",
+      "right_frame_ref": {
+        "content_version": "cv_88888888888888888888888888888888",
+        "spec_id": "spec_77777777777777777777777777777777"
+      }
+    },
+    "op": "compare",
+    "sent": {
+      "op_spec": {
+        "frame_ref": {
+          "content_version": "cv_22222222222222222222222222222222",
+          "spec_id": "spec_11111111111111111111111111111111"
+        },
+        "left_entity": {},
+        "left_unit": null,
+        "on": {},
+        "right_entity": {},
+        "right_frame_ref": {
+          "content_version": "cv_88888888888888888888888888888888",
+          "spec_id": "spec_77777777777777777777777777777777"
+        },
+        "right_unit": null,
+        "verb": "sum_of"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_22222222222222222222222222222222",
+        "spec_id": "spec_11111111111111111111111111111111"
+      },
+      "operation": "sum",
+      "right_frame_ref": {
+        "content_version": "ocv_55555555555555555555555555555555",
+        "spec_id": "ops_44444444444444444444444444444444"
+      },
+      "rolling_follows_tree": true
+    },
+    "op": "compare",
+    "sent": {
+      "op_spec": {
+        "frame_ref": {
+          "content_version": "cv_22222222222222222222222222222222",
+          "spec_id": "spec_11111111111111111111111111111111"
+        },
+        "left_entity": {},
+        "left_unit": null,
+        "on": {},
+        "right_entity": {},
+        "right_frame_ref": {
+          "content_version": "ocv_55555555555555555555555555555555",
+          "spec_id": "ops_44444444444444444444444444444444"
+        },
+        "right_unit": null,
+        "verb": "sum_of"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_22222222222222222222222222222222",
+        "spec_id": "spec_11111111111111111111111111111111"
+      },
+      "operation": "sum",
+      "right_frame_ref": {
+        "content_version": "ocv_55555555555555555555555555555555",
+        "spec_id": "ops_44444444444444444444444444444444"
+      }
+    },
+    "op": "compare",
+    "sent": {
+      "op_spec": {
+        "frame_ref": {
+          "content_version": "cv_22222222222222222222222222222222",
+          "spec_id": "spec_11111111111111111111111111111111"
+        },
+        "left_entity": {},
+        "left_unit": null,
+        "on": {},
+        "right_entity": {},
+        "right_frame_ref": {
+          "content_version": "ocv_55555555555555555555555555555555",
+          "spec_id": "ops_44444444444444444444444444444444"
+        },
+        "right_unit": null,
+        "verb": "sum_of"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_22222222222222222222222222222222",
+        "spec_id": "spec_11111111111111111111111111111111"
+      },
+      "operation": "sum"
+    },
+    "op": "compare",
+    "sent": {
+      "op_spec": {
+        "frame_ref": {
+          "content_version": "cv_22222222222222222222222222222222",
+          "spec_id": "spec_11111111111111111111111111111111"
+        },
+        "left_entity": {},
+        "left_unit": null,
+        "on": {},
+        "right_entity": {},
+        "right_frame_ref": null,
+        "right_unit": null,
+        "verb": "sum_of"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_22222222222222222222222222222222",
+        "spec_id": "spec_11111111111111111111111111111111"
+      },
+      "rebuild_lost_frames": true,
+      "right_frame_ref": {
+        "content_version": "cv_88888888888888888888888888888888",
+        "spec_id": "spec_77777777777777777777777777777777"
+      }
+    },
+    "op": "compare",
+    "sent": {
+      "op_spec": {
+        "frame_ref": {
+          "content_version": "cv_22222222222222222222222222222222",
+          "spec_id": "spec_11111111111111111111111111111111"
+        },
+        "left_entity": {},
+        "left_unit": null,
+        "on": {},
+        "right_entity": {},
+        "right_frame_ref": {
+          "content_version": "cv_88888888888888888888888888888888",
+          "spec_id": "spec_77777777777777777777777777777777"
+        },
+        "right_unit": null,
+        "verb": "compare"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_22222222222222222222222222222222",
+        "spec_id": "spec_11111111111111111111111111111111"
+      },
+      "rebuild_lost_frames": true,
+      "right_frame_ref": {
+        "content_version": "ocv_55555555555555555555555555555555",
+        "spec_id": "ops_44444444444444444444444444444444"
+      },
+      "rolling_follows_tree": true
+    },
+    "op": "compare",
+    "sent": {
+      "op_spec": {
+        "frame_ref": {
+          "content_version": "cv_22222222222222222222222222222222",
+          "spec_id": "spec_11111111111111111111111111111111"
+        },
+        "left_entity": {},
+        "left_unit": null,
+        "on": {},
+        "right_entity": {},
+        "right_frame_ref": {
+          "content_version": "ocv_55555555555555555555555555555555",
+          "spec_id": "ops_44444444444444444444444444444444"
+        },
+        "right_unit": null,
+        "verb": "compare"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_22222222222222222222222222222222",
+        "spec_id": "spec_11111111111111111111111111111111"
+      },
+      "right_frame_ref": {
+        "content_version": "cv_33333333333333333333333333333333",
+        "spec_id": "spec_11111111111111111111111111111111"
+      }
+    },
+    "op": "compare",
+    "sent": {
+      "op_spec": {
+        "frame_ref": {
+          "content_version": "cv_22222222222222222222222222222222",
+          "spec_id": "spec_11111111111111111111111111111111"
+        },
+        "left_entity": {},
+        "left_unit": null,
+        "on": {},
+        "right_entity": {},
+        "right_frame_ref": {
+          "content_version": "cv_33333333333333333333333333333333",
+          "spec_id": "spec_11111111111111111111111111111111"
+        },
+        "right_unit": null,
+        "verb": "compare"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_22222222222222222222222222222222",
+        "spec_id": "spec_11111111111111111111111111111111"
+      },
+      "right_frame_ref": {
+        "content_version": "cv_66666666666666666666666666666666",
+        "spec_id": "spec_66666666666666666666666666666666"
+      }
+    },
+    "op": "compare",
+    "sent": {
+      "op_spec": {
+        "frame_ref": {
+          "content_version": "cv_22222222222222222222222222222222",
+          "spec_id": "spec_11111111111111111111111111111111"
+        },
+        "left_entity": {},
+        "left_unit": null,
+        "on": {},
+        "right_entity": {},
+        "right_frame_ref": {
+          "content_version": "cv_66666666666666666666666666666666",
+          "spec_id": "spec_66666666666666666666666666666666"
+        },
+        "right_unit": null,
+        "verb": "compare"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_22222222222222222222222222222222",
+        "spec_id": "spec_11111111111111111111111111111111"
+      },
+      "right_frame_ref": {
+        "content_version": "cv_88888888888888888888888888888888",
+        "spec_id": "spec_77777777777777777777777777777777"
+      },
+      "rolling_follows_tree": true
+    },
+    "op": "compare",
+    "sent": {
+      "op_spec": {
+        "frame_ref": {
+          "content_version": "cv_22222222222222222222222222222222",
+          "spec_id": "spec_11111111111111111111111111111111"
+        },
+        "left_entity": {},
+        "left_unit": null,
+        "on": {},
+        "right_entity": {},
+        "right_frame_ref": {
+          "content_version": "cv_88888888888888888888888888888888",
+          "spec_id": "spec_77777777777777777777777777777777"
+        },
+        "right_unit": null,
+        "verb": "compare"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_22222222222222222222222222222222",
+        "spec_id": "spec_11111111111111111111111111111111"
+      },
+      "right_frame_ref": {
+        "content_version": "cv_dddddddddddddddddddddddddddddddd",
+        "spec_id": "spec_dddddddddddddddddddddddddddddddd"
+      }
+    },
+    "op": "compare",
+    "sent": {
+      "op_spec": {
+        "frame_ref": {
+          "content_version": "cv_22222222222222222222222222222222",
+          "spec_id": "spec_11111111111111111111111111111111"
+        },
+        "left_entity": {},
+        "left_unit": null,
+        "on": {},
+        "right_entity": {},
+        "right_frame_ref": {
+          "content_version": "cv_dddddddddddddddddddddddddddddddd",
+          "spec_id": "spec_dddddddddddddddddddddddddddddddd"
+        },
+        "right_unit": null,
+        "verb": "compare"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_22222222222222222222222222222222",
+        "spec_id": "spec_11111111111111111111111111111111"
+      },
+      "right_frame_ref": {
+        "content_version": "ocv_55555555555555555555555555555555",
+        "spec_id": "ops_44444444444444444444444444444444"
+      },
+      "rolling_follows_tree": true
+    },
+    "op": "compare",
+    "sent": {
+      "op_spec": {
+        "frame_ref": {
+          "content_version": "cv_22222222222222222222222222222222",
+          "spec_id": "spec_11111111111111111111111111111111"
+        },
+        "left_entity": {},
+        "left_unit": null,
+        "on": {},
+        "right_entity": {},
+        "right_frame_ref": {
+          "content_version": "ocv_55555555555555555555555555555555",
+          "spec_id": "ops_44444444444444444444444444444444"
+        },
+        "right_unit": null,
+        "verb": "compare"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_22222222222222222222222222222222",
+        "spec_id": "spec_11111111111111111111111111111111"
+      },
+      "right_frame_ref": {
+        "content_version": "ocv_55555555555555555555555555555555",
+        "spec_id": "ops_44444444444444444444444444444444"
+      }
+    },
+    "op": "compare",
+    "sent": {
+      "op_spec": {
+        "frame_ref": {
+          "content_version": "cv_22222222222222222222222222222222",
+          "spec_id": "spec_11111111111111111111111111111111"
+        },
+        "left_entity": {},
+        "left_unit": null,
+        "on": {},
+        "right_entity": {},
+        "right_frame_ref": {
+          "content_version": "ocv_55555555555555555555555555555555",
+          "spec_id": "ops_44444444444444444444444444444444"
+        },
+        "right_unit": null,
+        "verb": "compare"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_22222222222222222222222222222222",
+        "spec_id": "spec_11111111111111111111111111111111"
+      }
+    },
+    "op": "compare",
+    "sent": {
+      "op_spec": {
+        "frame_ref": {
+          "content_version": "cv_22222222222222222222222222222222",
+          "spec_id": "spec_11111111111111111111111111111111"
+        },
+        "left_entity": {},
+        "left_unit": null,
+        "on": {},
+        "right_entity": {},
+        "right_frame_ref": null,
+        "right_unit": null,
+        "verb": "compare"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_22ae574fe0535237d66d2eafef5ad7ff",
+        "spec_id": "spec_22ae574fe0535237d66d2eafef5ad7ff"
+      },
+      "on": {
+        "donor": "observationAbout",
+        "financingRecipient": "observationAbout"
+      },
+      "operation": "sum",
+      "right_frame_ref": {
+        "content_version": "cv_7cdc1165a96c5b07d31f2bcaf1658606",
+        "spec_id": "spec_7cdc1165a96c5b07d31f2bcaf1658606"
+      }
+    },
+    "op": "compare",
+    "sent": {
+      "refused": "op_spec_invalid"
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_22ae574fe0535237d66d2eafef5ad7ff",
+        "spec_id": "spec_22ae574fe0535237d66d2eafef5ad7ff"
+      },
+      "on": {
+        "donor": "observationAbout",
+        "financingRecipient": "observationAbout"
+      },
+      "right_frame_ref": {
+        "content_version": "cv_7cdc1165a96c5b07d31f2bcaf1658606",
+        "spec_id": "spec_7cdc1165a96c5b07d31f2bcaf1658606"
+      }
+    },
+    "op": "compare",
+    "sent": {
+      "refused": "op_spec_invalid"
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_22ae574fe0535237d66d2eafef5ad7ff",
+        "spec_id": "spec_22ae574fe0535237d66d2eafef5ad7ff"
+      },
+      "on": {
+        "financingRecipient": "observationAbout"
+      },
+      "operation": "sum",
+      "right_frame_ref": {
+        "content_version": "cv_7cdc1165a96c5b07d31f2bcaf1658606",
+        "spec_id": "spec_7cdc1165a96c5b07d31f2bcaf1658606"
+      }
+    },
+    "op": "compare",
+    "sent": {
+      "op_spec": {
+        "frame_ref": {
+          "content_version": "cv_22ae574fe0535237d66d2eafef5ad7ff",
+          "spec_id": "spec_22ae574fe0535237d66d2eafef5ad7ff"
+        },
+        "left_entity": {},
+        "left_unit": null,
+        "on": {
+          "financingRecipient": "observationAbout"
+        },
+        "right_entity": {},
+        "right_frame_ref": {
+          "content_version": "cv_7cdc1165a96c5b07d31f2bcaf1658606",
+          "spec_id": "spec_7cdc1165a96c5b07d31f2bcaf1658606"
+        },
+        "right_unit": null,
+        "verb": "sum_of"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_6fb384eaaf6c9321a8b220da4354cd31",
+        "spec_id": "spec_6fb384eaaf6c9321a8b220da4354cd31"
+      },
+      "left_entity": {
+        "donor": "dcid:DonorA"
+      },
+      "left_unit": {
+        "denominator": "dcid:SquareKilometer",
+        "numerator": {
+          "base_year": 2020,
+          "currency": "EUR",
+          "deflation_basis": "donor",
+          "prices": "constant",
+          "recipe": null
+        }
+      },
+      "right_entity": {
+        "donor": "dcid:DonorB"
+      },
+      "right_unit": {
+        "denominator": "dcid:SquareKilometer",
+        "numerator": {
+          "base_year": 2020,
+          "currency": "EUR",
+          "deflation_basis": "donor",
+          "prices": "constant",
+          "recipe": null
+        }
+      }
+    },
+    "op": "compare",
+    "sent": {
+      "refused": "op_spec_invalid"
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_6fb384eaaf6c9321a8b220da4354cd31",
+        "spec_id": "spec_6fb384eaaf6c9321a8b220da4354cd31"
+      },
+      "left_entity": {
+        "donor": "dcid:DonorA"
+      },
+      "left_unit": {
+        "denominator": {
+          "stat_var": "dcid:Count_Person"
+        },
+        "numerator": "dcid:USDollar"
+      },
+      "right_entity": {
+        "donor": "dcid:DonorB"
+      },
+      "right_unit": {
+        "denominator": {
+          "stat_var": "dcid:Count_Person"
+        },
+        "numerator": "dcid:USDollar"
+      }
+    },
+    "op": "compare",
+    "sent": {
+      "op_spec": {
+        "frame_ref": {
+          "content_version": "cv_6fb384eaaf6c9321a8b220da4354cd31",
+          "spec_id": "spec_6fb384eaaf6c9321a8b220da4354cd31"
+        },
+        "left_entity": {
+          "donor": "dcid:DonorA"
+        },
+        "left_unit": {
+          "denominator": {
+            "stat_var": "dcid:Count_Person"
+          },
+          "numerator": "dcid:USDollar"
+        },
+        "on": {},
+        "right_entity": {
+          "donor": "dcid:DonorB"
+        },
+        "right_frame_ref": null,
+        "right_unit": {
+          "denominator": {
+            "stat_var": "dcid:Count_Person"
+          },
+          "numerator": "dcid:USDollar"
+        },
+        "verb": "compare"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_6fb384eaaf6c9321a8b220da4354cd31",
+        "spec_id": "spec_6fb384eaaf6c9321a8b220da4354cd31"
+      },
+      "left_entity": {
+        "donor": "dcid:DonorA"
+      },
+      "right_entity": {
+        "donor": "dcid:DonorB"
+      }
+    },
+    "op": "compare",
+    "sent": {
+      "op_spec": {
+        "frame_ref": {
+          "content_version": "cv_6fb384eaaf6c9321a8b220da4354cd31",
+          "spec_id": "spec_6fb384eaaf6c9321a8b220da4354cd31"
+        },
+        "left_entity": {
+          "donor": "dcid:DonorA"
+        },
+        "left_unit": null,
+        "on": {},
+        "right_entity": {
+          "donor": "dcid:DonorB"
+        },
+        "right_frame_ref": null,
+        "right_unit": null,
+        "verb": "compare"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_7cdc1165a96c5b07d31f2bcaf1658606",
+        "spec_id": "spec_7cdc1165a96c5b07d31f2bcaf1658606"
+      },
+      "on": {
+        "observationAbout": "financingRecipient"
+      },
+      "right_frame_ref": {
+        "content_version": "cv_22ae574fe0535237d66d2eafef5ad7ff",
+        "spec_id": "spec_22ae574fe0535237d66d2eafef5ad7ff"
+      }
+    },
+    "op": "compare",
+    "sent": {
+      "op_spec": {
+        "frame_ref": {
+          "content_version": "cv_7cdc1165a96c5b07d31f2bcaf1658606",
+          "spec_id": "spec_7cdc1165a96c5b07d31f2bcaf1658606"
+        },
+        "left_entity": {},
+        "left_unit": null,
+        "on": {
+          "financingRecipient": "observationAbout"
+        },
+        "right_entity": {},
+        "right_frame_ref": {
+          "content_version": "cv_22ae574fe0535237d66d2eafef5ad7ff",
+          "spec_id": "spec_22ae574fe0535237d66d2eafef5ad7ff"
+        },
+        "right_unit": null,
+        "verb": "compare"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_855fef7938b6486ae29911bc74cc0c5a",
+        "spec_id": "spec_855fef7938b6486ae29911bc74cc0c5a"
+      },
+      "left_entity": {
+        "financingProvider": "country/USA"
+      },
+      "on": [
+        "financingRecipient"
+      ],
+      "right_entity": {
+        "financingProvider": "country/GBR"
+      }
+    },
+    "op": "compare",
+    "sent": {
+      "op_spec": {
+        "frame_ref": {
+          "content_version": "cv_855fef7938b6486ae29911bc74cc0c5a",
+          "spec_id": "spec_855fef7938b6486ae29911bc74cc0c5a"
+        },
+        "left_entity": {
+          "financingProvider": "country/USA"
+        },
+        "left_unit": null,
+        "on": {
+          "financingRecipient": "financingRecipient"
+        },
+        "right_entity": {
+          "financingProvider": "country/GBR"
+        },
+        "right_frame_ref": null,
+        "right_unit": null,
+        "verb": "compare"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_a05116b5512cd7bfe964c3a57fc3e93f",
+        "spec_id": "spec_a05116b5512cd7bfe964c3a57fc3e93f"
+      },
+      "left_entity": {},
+      "on": {
+        "financingRecipient": "financingProvider"
+      },
+      "right_entity": {},
+      "right_frame_ref": {
+        "content_version": "cv_9771b3e3852e20713fd369076f256124",
+        "spec_id": "spec_9771b3e3852e20713fd369076f256124"
+      }
+    },
+    "op": "compare",
+    "sent": {
+      "op_spec": {
+        "frame_ref": {
+          "content_version": "cv_a05116b5512cd7bfe964c3a57fc3e93f",
+          "spec_id": "spec_a05116b5512cd7bfe964c3a57fc3e93f"
+        },
+        "left_entity": {},
+        "left_unit": null,
+        "on": {
+          "financingProvider": "financingRecipient"
+        },
+        "right_entity": {},
+        "right_frame_ref": {
+          "content_version": "cv_9771b3e3852e20713fd369076f256124",
+          "spec_id": "spec_9771b3e3852e20713fd369076f256124"
+        },
+        "right_unit": null,
+        "verb": "compare"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_a05116b5512cd7bfe964c3a57fc3e93f",
+        "spec_id": "spec_a05116b5512cd7bfe964c3a57fc3e93f"
+      },
+      "on": {
+        "financingRecipient": "financingProvider"
+      },
+      "right_frame_ref": {
+        "content_version": "cv_9771b3e3852e20713fd369076f256124",
+        "spec_id": "spec_9771b3e3852e20713fd369076f256124"
+      }
+    },
+    "op": "compare",
+    "sent": {
+      "op_spec": {
+        "frame_ref": {
+          "content_version": "cv_a05116b5512cd7bfe964c3a57fc3e93f",
+          "spec_id": "spec_a05116b5512cd7bfe964c3a57fc3e93f"
+        },
+        "left_entity": {},
+        "left_unit": null,
+        "on": {
+          "financingProvider": "financingRecipient"
+        },
+        "right_entity": {},
+        "right_frame_ref": {
+          "content_version": "cv_9771b3e3852e20713fd369076f256124",
+          "spec_id": "spec_9771b3e3852e20713fd369076f256124"
+        },
+        "right_unit": null,
+        "verb": "compare"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_ae1abd0f3103ce2a477b6c6429e8dff4",
+        "spec_id": "spec_ae1abd0f3103ce2a477b6c6429e8dff4"
+      },
+      "on": {
+        "observationAbout": "financingRecipient"
+      },
+      "right_frame_ref": {
+        "content_version": "cv_b9a3a4d4a3e64c9be10fc2557e389ec7",
+        "spec_id": "spec_b9a3a4d4a3e64c9be10fc2557e389ec7"
+      }
+    },
+    "op": "compare",
+    "sent": {
+      "op_spec": {
+        "frame_ref": {
+          "content_version": "cv_ae1abd0f3103ce2a477b6c6429e8dff4",
+          "spec_id": "spec_ae1abd0f3103ce2a477b6c6429e8dff4"
+        },
+        "left_entity": {},
+        "left_unit": null,
+        "on": {
+          "financingRecipient": "observationAbout"
+        },
+        "right_entity": {},
+        "right_frame_ref": {
+          "content_version": "cv_b9a3a4d4a3e64c9be10fc2557e389ec7",
+          "spec_id": "spec_b9a3a4d4a3e64c9be10fc2557e389ec7"
+        },
+        "right_unit": null,
+        "verb": "compare"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "on": null,
+      "operation": "sum"
+    },
+    "op": "compare",
+    "sent": {
+      "op_spec": {
+        "frame_ref": {
+          "content_version": "cv_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "left_entity": {},
+        "left_unit": null,
+        "on": {},
+        "right_entity": {},
+        "right_frame_ref": null,
+        "right_unit": null,
+        "verb": "sum_of"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "on": {
+        "financingProvider": "observationAbout",
+        "financingRecipient": "observationAbout"
+      },
+      "operation": "sum"
+    },
+    "op": "compare",
+    "sent": {
+      "refused": "op_spec_invalid"
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "on": {
+        "financingProvider": "observationAbout",
+        "financingRecipient": "observationAbout"
+      }
+    },
+    "op": "compare",
+    "sent": {
+      "refused": "op_spec_invalid"
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "on": {
+        "financingRecipient": "observationAbout"
+      },
+      "operation": "difference"
+    },
+    "op": "compare",
+    "sent": {
+      "op_spec": {
+        "frame_ref": {
+          "content_version": "cv_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "left_entity": {},
+        "left_unit": null,
+        "on": {
+          "observationAbout": "financingRecipient"
+        },
+        "right_entity": {},
+        "right_frame_ref": null,
+        "right_unit": null,
+        "verb": "compare"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "on": {
+        "financingRecipient": "observationAbout"
+      },
+      "operation": "sum"
+    },
+    "op": "compare",
+    "sent": {
+      "op_spec": {
+        "frame_ref": {
+          "content_version": "cv_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "left_entity": {},
+        "left_unit": null,
+        "on": {
+          "financingRecipient": "observationAbout"
+        },
+        "right_entity": {},
+        "right_frame_ref": null,
+        "right_unit": null,
+        "verb": "sum_of"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_c4148c5840e3949ec8581d88bea89371",
+        "spec_id": "spec_c4148c5840e3949ec8581d88bea89371"
+      },
+      "on": {
+        "observationAbout": "financingRecipient"
+      },
+      "right_frame_ref": {
+        "content_version": "cv_def059b065494a92e7c33f71eed41ae9",
+        "spec_id": "spec_def059b065494a92e7c33f71eed41ae9"
+      }
+    },
+    "op": "compare",
+    "sent": {
+      "op_spec": {
+        "frame_ref": {
+          "content_version": "cv_c4148c5840e3949ec8581d88bea89371",
+          "spec_id": "spec_c4148c5840e3949ec8581d88bea89371"
+        },
+        "left_entity": {},
+        "left_unit": null,
+        "on": {
+          "financingRecipient": "observationAbout"
+        },
+        "right_entity": {},
+        "right_frame_ref": {
+          "content_version": "cv_def059b065494a92e7c33f71eed41ae9",
+          "spec_id": "spec_def059b065494a92e7c33f71eed41ae9"
+        },
+        "right_unit": null,
+        "verb": "compare"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_fdf343db22646eac2d6e30d8cac9a5f9",
+        "spec_id": "spec_fdf343db22646eac2d6e30d8cac9a5f9"
+      },
+      "left_entity": {
+        "reporter": "dcid:USA"
+      },
+      "right_entity": {
+        "reporter": "dcid:GBR"
+      }
+    },
+    "op": "compare",
+    "sent": {
+      "op_spec": {
+        "frame_ref": {
+          "content_version": "cv_fdf343db22646eac2d6e30d8cac9a5f9",
+          "spec_id": "spec_fdf343db22646eac2d6e30d8cac9a5f9"
+        },
+        "left_entity": {
+          "reporter": "dcid:USA"
+        },
+        "left_unit": null,
+        "on": {},
+        "right_entity": {
+          "reporter": "dcid:GBR"
+        },
+        "right_frame_ref": null,
+        "right_unit": null,
+        "verb": "compare"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "ocv_ba4115e9215ab63ab0de4904d4f09366",
+        "spec_id": "ops_a5234dfadca6deb24f4d31c07140e0e6"
+      },
+      "right_frame_ref": {
+        "content_version": "ocv_176afd2faad2161b261c4f446e024ecc",
+        "spec_id": "ops_2719a7dd1ebc0c15567f9fb24ff4c75c"
+      },
+      "rolling_follows_tree": true
+    },
+    "op": "compare",
+    "sent": {
+      "op_spec": {
+        "frame_ref": {
+          "content_version": "ocv_ba4115e9215ab63ab0de4904d4f09366",
+          "spec_id": "ops_a5234dfadca6deb24f4d31c07140e0e6"
+        },
+        "left_entity": {},
+        "left_unit": null,
+        "on": {},
+        "right_entity": {},
+        "right_frame_ref": {
+          "content_version": "ocv_176afd2faad2161b261c4f446e024ecc",
+          "spec_id": "ops_2719a7dd1ebc0c15567f9fb24ff4c75c"
+        },
+        "right_unit": null,
+        "verb": "compare"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "spec_id": "spec_11111111111111111111111111111111"
+      },
+      "rebuild_lost_frames": true,
+      "right_frame_ref": {
+        "content_version": "ocv_55555555555555555555555555555555",
+        "spec_id": "ops_44444444444444444444444444444444"
+      }
+    },
+    "op": "compare",
+    "sent": {
+      "op_spec": {
+        "frame_ref": {
+          "content_version": "cv_00000000000000000000000000000000",
+          "spec_id": "spec_11111111111111111111111111111111"
+        },
+        "left_entity": {},
+        "left_unit": null,
+        "on": {},
+        "right_entity": {},
+        "right_frame_ref": {
+          "content_version": "ocv_55555555555555555555555555555555",
+          "spec_id": "ops_44444444444444444444444444444444"
+        },
+        "right_unit": null,
+        "verb": "compare"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "spec_id": "spec_11111111111111111111111111111111"
+      },
+      "right_frame_ref": {
+        "spec_id": "spec_77777777777777777777777777777777"
+      }
+    },
+    "op": "compare",
+    "sent": {
+      "op_spec": {
+        "frame_ref": {
+          "content_version": "cv_00000000000000000000000000000000",
+          "spec_id": "spec_11111111111111111111111111111111"
+        },
+        "left_entity": {},
+        "left_unit": null,
+        "on": {},
+        "right_entity": {},
+        "right_frame_ref": {
+          "content_version": "cv_00000000000000000000000000000000",
+          "spec_id": "spec_77777777777777777777777777777777"
+        },
+        "right_unit": null,
+        "verb": "compare"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "anchor_key": "rak_00000000000000000000000000000000",
+      "frame_ref": {
+        "content_version": "cv_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "predicates": []
+    },
+    "op": "filter",
+    "sent": {
+      "refused": "op_spec_invalid"
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_0bc0c4704a356776238ef98c8b5a5237",
+        "spec_id": "spec_7325a5b8c89fe832677653a4074c0cb0"
+      },
+      "predicates": [
+        {
+          "column": "value",
+          "kind": "ordered_threshold",
+          "op": "gte",
+          "value": 20
+        }
+      ]
+    },
+    "op": "filter",
+    "sent": {
+      "op_spec": {
+        "frame_ref": {
+          "content_version": "cv_0bc0c4704a356776238ef98c8b5a5237",
+          "spec_id": "spec_7325a5b8c89fe832677653a4074c0cb0"
+        },
+        "predicates": [
+          {
+            "column": "value",
+            "kind": "ordered_threshold",
+            "op": "gte",
+            "rolling": null,
+            "value": 20.0
+          }
+        ],
+        "rolling": null,
+        "verb": "filter"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_22222222222222222222222222222222",
+        "spec_id": "spec_11111111111111111111111111111111"
+      },
+      "predicates": [
+        {
+          "column": "financingRecipient_type",
+          "kind": "place_level",
+          "level": "Country"
+        }
+      ]
+    },
+    "op": "filter",
+    "sent": {
+      "op_spec": {
+        "frame_ref": {
+          "content_version": "cv_22222222222222222222222222222222",
+          "spec_id": "spec_11111111111111111111111111111111"
+        },
+        "predicates": [
+          {
+            "column": "financingRecipient_type",
+            "kind": "place_level",
+            "level": "Country",
+            "strict": false
+          }
+        ],
+        "rolling": null,
+        "verb": "filter"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_22222222222222222222222222222222",
+        "spec_id": "spec_11111111111111111111111111111111"
+      },
+      "predicates": [
+        {
+          "column": "observationAbout_type",
+          "kind": "place_level",
+          "level": "Country"
+        }
+      ]
+    },
+    "op": "filter",
+    "sent": {
+      "op_spec": {
+        "frame_ref": {
+          "content_version": "cv_22222222222222222222222222222222",
+          "spec_id": "spec_11111111111111111111111111111111"
+        },
+        "predicates": [
+          {
+            "column": "observationAbout_type",
+            "kind": "place_level",
+            "level": "Country",
+            "strict": false
+          }
+        ],
+        "rolling": null,
+        "verb": "filter"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_5bf676aa9f0e28481a901cf10af9c4b6",
+        "spec_id": "spec_5bf676aa9f0e28481a901cf10af9c4b6"
+      },
+      "predicates": [
+        {
+          "column": "time_period",
+          "kind": "ordered_threshold",
+          "op": "gte",
+          "value": {
+            "anchor": "latest",
+            "offset": -2
+          }
+        }
+      ]
+    },
+    "op": "filter",
+    "sent": {
+      "op_spec": {
+        "frame_ref": {
+          "content_version": "cv_5bf676aa9f0e28481a901cf10af9c4b6",
+          "spec_id": "spec_5bf676aa9f0e28481a901cf10af9c4b6"
+        },
+        "predicates": [
+          {
+            "column": "time_period",
+            "kind": "ordered_threshold",
+            "op": "gte",
+            "rolling": null,
+            "value": {
+              "anchor": "latest",
+              "offset": -2
+            }
+          }
+        ],
+        "rolling": null,
+        "verb": "filter"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_72ed3e117dc140e357377ee2717c90c6",
+        "spec_id": "spec_6c09c7172ee773753e041cd711e3de27"
+      },
+      "predicates": [
+        {
+          "column": "observationAbout_type",
+          "kind": "place_level",
+          "level": "Country"
+        }
+      ]
+    },
+    "op": "filter",
+    "sent": {
+      "op_spec": {
+        "frame_ref": {
+          "content_version": "cv_72ed3e117dc140e357377ee2717c90c6",
+          "spec_id": "spec_6c09c7172ee773753e041cd711e3de27"
+        },
+        "predicates": [
+          {
+            "column": "observationAbout_type",
+            "kind": "place_level",
+            "level": "Country",
+            "strict": false
+          }
+        ],
+        "rolling": null,
+        "verb": "filter"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_88888888888888888888888888888888",
+        "spec_id": "spec_77777777777777777777777777777777"
+      },
+      "predicates": [
+        {
+          "column": "financingRecipient_type",
+          "kind": "place_level",
+          "level": "Country"
+        }
+      ]
+    },
+    "op": "filter",
+    "sent": {
+      "op_spec": {
+        "frame_ref": {
+          "content_version": "cv_88888888888888888888888888888888",
+          "spec_id": "spec_77777777777777777777777777777777"
+        },
+        "predicates": [
+          {
+            "column": "financingRecipient_type",
+            "kind": "place_level",
+            "level": "Country",
+            "strict": false
+          }
+        ],
+        "rolling": null,
+        "verb": "filter"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "predicates": [
+        {
+          "column": "time_period",
+          "kind": "ordered_threshold",
+          "op": "eq",
+          "rolling": {
+            "anchor": "latest",
+            "offset": 0,
+            "rule": "half1"
+          },
+          "value": "2024"
+        }
+      ],
+      "rolling": {
+        "population": [
+          {
+            "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        ]
+      }
+    },
+    "op": "filter",
+    "sent": {
+      "refused": "op_spec_invalid"
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_fdf343db22646eac2d6e30d8cac9a5f9",
+        "spec_id": "spec_fdf343db22646eac2d6e30d8cac9a5f9"
+      }
+    },
+    "op": "filter",
+    "sent": {
+      "op_spec": {
+        "frame_ref": {
+          "content_version": "cv_fdf343db22646eac2d6e30d8cac9a5f9",
+          "spec_id": "spec_fdf343db22646eac2d6e30d8cac9a5f9"
+        },
+        "predicates": [],
+        "rolling": null,
+        "verb": "filter"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "anchor_key": "rak_00000000000000000000000000000000",
+      "frame_ref": {
+        "content_version": "cv_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "window_end": "2024",
+      "window_start": "2019"
+    },
+    "op": "growth",
+    "sent": {
+      "refused": "op_spec_invalid"
+    }
+  },
+  {
+    "arguments": {
+      "anchor_key": "rak_2250732a274c01e127785320f6a65c22",
+      "frame_ref": {
+        "content_version": "cv_22222222222222222222222222222222",
+        "spec_id": "spec_11111111111111111111111111111111"
+      },
+      "rolling": {
+        "population": [
+          {
+            "bindings": {},
+            "spec_id": "spec_11111111111111111111111111111111"
+          },
+          {
+            "bindings": {},
+            "spec_id": "spec_77777777777777777777777777777777"
+          }
+        ],
+        "window_end": {
+          "anchor": "latest",
+          "offset": 0,
+          "rule": "half1"
+        },
+        "window_start": {
+          "anchor": "latest",
+          "offset": -1,
+          "rule": "half1"
+        }
+      },
+      "window_end": "2022",
+      "window_start": "2021"
+    },
+    "op": "growth",
+    "sent": {
+      "op_spec": {
+        "change": "relative",
+        "entity_by": [],
+        "frame_ref": {
+          "content_version": "cv_22222222222222222222222222222222",
+          "spec_id": "spec_11111111111111111111111111111111"
+        },
+        "rolling": {
+          "population": [
+            {
+              "bindings": {},
+              "spec_id": "spec_11111111111111111111111111111111"
+            },
+            {
+              "bindings": {},
+              "spec_id": "spec_77777777777777777777777777777777"
+            }
+          ],
+          "window_end": {
+            "anchor": "latest",
+            "offset": 0,
+            "rule": "half1"
+          },
+          "window_start": {
+            "anchor": "latest",
+            "offset": -1,
+            "rule": "half1"
+          }
+        },
+        "unit": null,
+        "verb": "growth",
+        "window_end": "2022",
+        "window_start": "2021"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "anchor_key": "rak_66666666666666666666666666666666",
+      "frame_ref": {
+        "content_version": "cv_22222222222222222222222222222222",
+        "spec_id": "spec_11111111111111111111111111111111"
+      },
+      "rolling": {
+        "population": [
+          {
+            "bindings": {},
+            "spec_id": "spec_11111111111111111111111111111111"
+          }
+        ],
+        "window_end": {
+          "anchor": "latest",
+          "offset": 0,
+          "rule": "half1"
+        },
+        "window_start": {
+          "anchor": "latest",
+          "offset": -1,
+          "rule": "half1"
+        }
+      },
+      "window_end": "2022",
+      "window_start": "2021"
+    },
+    "op": "growth",
+    "sent": {
+      "op_spec": {
+        "change": "relative",
+        "entity_by": [],
+        "frame_ref": {
+          "content_version": "cv_22222222222222222222222222222222",
+          "spec_id": "spec_11111111111111111111111111111111"
+        },
+        "rolling": {
+          "population": [
+            {
+              "bindings": {},
+              "spec_id": "spec_11111111111111111111111111111111"
+            }
+          ],
+          "window_end": {
+            "anchor": "latest",
+            "offset": 0,
+            "rule": "half1"
+          },
+          "window_start": {
+            "anchor": "latest",
+            "offset": -1,
+            "rule": "half1"
+          }
+        },
+        "unit": null,
+        "verb": "growth",
+        "window_end": "2022",
+        "window_start": "2021"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "anchor_key": "rak_8fc6d2da1dea24f6b9e52bde7a5db0b6",
+      "frame_ref": {
+        "content_version": "cv_22222222222222222222222222222222",
+        "spec_id": "spec_11111111111111111111111111111111"
+      },
+      "rolling": {
+        "population": [
+          {
+            "bindings": {},
+            "spec_id": "spec_11111111111111111111111111111111"
+          },
+          {
+            "bindings": {},
+            "spec_id": "spec_77777777777777777777777777777777"
+          }
+        ],
+        "window_end": {
+          "anchor": "latest",
+          "offset": 0,
+          "rule": "half1"
+        },
+        "window_start": {
+          "anchor": "latest",
+          "offset": -1,
+          "rule": "half1"
+        }
+      },
+      "window_end": "2022",
+      "window_start": "2021"
+    },
+    "op": "growth",
+    "sent": {
+      "op_spec": {
+        "change": "relative",
+        "entity_by": [],
+        "frame_ref": {
+          "content_version": "cv_22222222222222222222222222222222",
+          "spec_id": "spec_11111111111111111111111111111111"
+        },
+        "rolling": {
+          "population": [
+            {
+              "bindings": {},
+              "spec_id": "spec_11111111111111111111111111111111"
+            },
+            {
+              "bindings": {},
+              "spec_id": "spec_77777777777777777777777777777777"
+            }
+          ],
+          "window_end": {
+            "anchor": "latest",
+            "offset": 0,
+            "rule": "half1"
+          },
+          "window_start": {
+            "anchor": "latest",
+            "offset": -1,
+            "rule": "half1"
+          }
+        },
+        "unit": null,
+        "verb": "growth",
+        "window_end": "2022",
+        "window_start": "2021"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "anchor_key": "rak_8fc6d2da1dea24f6b9e52bde7a5db0b6",
+      "frame_ref": {
+        "content_version": "cv_22222222222222222222222222222222",
+        "spec_id": "spec_11111111111111111111111111111111"
+      },
+      "rolling": {
+        "population": [
+          {
+            "bindings": {},
+            "spec_id": "spec_11111111111111111111111111111111"
+          }
+        ],
+        "window_end": {
+          "anchor": "latest",
+          "offset": 0,
+          "rule": "half1"
+        },
+        "window_start": {
+          "anchor": "latest",
+          "offset": -1,
+          "rule": "half1"
+        }
+      },
+      "window_end": "2022",
+      "window_start": "2021"
+    },
+    "op": "growth",
+    "sent": {
+      "op_spec": {
+        "change": "relative",
+        "entity_by": [],
+        "frame_ref": {
+          "content_version": "cv_22222222222222222222222222222222",
+          "spec_id": "spec_11111111111111111111111111111111"
+        },
+        "rolling": {
+          "population": [
+            {
+              "bindings": {},
+              "spec_id": "spec_11111111111111111111111111111111"
+            }
+          ],
+          "window_end": {
+            "anchor": "latest",
+            "offset": 0,
+            "rule": "half1"
+          },
+          "window_start": {
+            "anchor": "latest",
+            "offset": -1,
+            "rule": "half1"
+          }
+        },
+        "unit": null,
+        "verb": "growth",
+        "window_end": "2022",
+        "window_start": "2021"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "anchor_key": "rak_8fc6d2da1dea24f6b9e52bde7a5db0b6",
+      "frame_ref": {
+        "content_version": "cv_99999999999999999999999999999999",
+        "spec_id": "spec_99999999999999999999999999999999"
+      },
+      "rolling": {
+        "population": [
+          {
+            "bindings": {},
+            "spec_id": "spec_11111111111111111111111111111111"
+          },
+          {
+            "bindings": {},
+            "spec_id": "spec_77777777777777777777777777777777"
+          }
+        ],
+        "window_end": {
+          "anchor": "latest",
+          "offset": 0,
+          "rule": "half1"
+        },
+        "window_start": {
+          "anchor": "latest",
+          "offset": -1,
+          "rule": "half1"
+        }
+      },
+      "window_end": "2022",
+      "window_start": "2021"
+    },
+    "op": "growth",
+    "sent": {
+      "op_spec": {
+        "change": "relative",
+        "entity_by": [],
+        "frame_ref": {
+          "content_version": "cv_99999999999999999999999999999999",
+          "spec_id": "spec_99999999999999999999999999999999"
+        },
+        "rolling": {
+          "population": [
+            {
+              "bindings": {},
+              "spec_id": "spec_11111111111111111111111111111111"
+            },
+            {
+              "bindings": {},
+              "spec_id": "spec_77777777777777777777777777777777"
+            }
+          ],
+          "window_end": {
+            "anchor": "latest",
+            "offset": 0,
+            "rule": "half1"
+          },
+          "window_start": {
+            "anchor": "latest",
+            "offset": -1,
+            "rule": "half1"
+          }
+        },
+        "unit": null,
+        "verb": "growth",
+        "window_end": "2022",
+        "window_start": "2021"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "anchor_key": "rak_8fc6d2da1dea24f6b9e52bde7a5db0b6",
+      "frame_ref": {
+        "content_version": "ocv_55555555555555555555555555555555",
+        "spec_id": "ops_44444444444444444444444444444444"
+      },
+      "rolling": {
+        "population": [
+          {
+            "bindings": {},
+            "spec_id": "spec_11111111111111111111111111111111"
+          },
+          {
+            "bindings": {},
+            "spec_id": "spec_77777777777777777777777777777777"
+          }
+        ],
+        "window_end": {
+          "anchor": "latest",
+          "offset": 0,
+          "rule": "half1"
+        },
+        "window_start": {
+          "anchor": "latest",
+          "offset": -1,
+          "rule": "half1"
+        }
+      },
+      "window_end": "2022",
+      "window_start": "2021"
+    },
+    "op": "growth",
+    "sent": {
+      "op_spec": {
+        "change": "relative",
+        "entity_by": [],
+        "frame_ref": {
+          "content_version": "ocv_55555555555555555555555555555555",
+          "spec_id": "ops_44444444444444444444444444444444"
+        },
+        "rolling": {
+          "population": [
+            {
+              "bindings": {},
+              "spec_id": "spec_11111111111111111111111111111111"
+            },
+            {
+              "bindings": {},
+              "spec_id": "spec_77777777777777777777777777777777"
+            }
+          ],
+          "window_end": {
+            "anchor": "latest",
+            "offset": 0,
+            "rule": "half1"
+          },
+          "window_start": {
+            "anchor": "latest",
+            "offset": -1,
+            "rule": "half1"
+          }
+        },
+        "unit": null,
+        "verb": "growth",
+        "window_end": "2022",
+        "window_start": "2021"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "anchor_key": "rak_f5e9feca574e8ee095dc83755e45a147",
+      "frame_ref": {
+        "content_version": "cv_22222222222222222222222222222222",
+        "spec_id": "spec_11111111111111111111111111111111"
+      },
+      "rolling": {
+        "population": [
+          {
+            "bindings": {},
+            "spec_id": "spec_11111111111111111111111111111111"
+          }
+        ],
+        "window_end": {
+          "anchor": "latest",
+          "offset": 0,
+          "rule": "half1"
+        },
+        "window_start": {
+          "anchor": "latest",
+          "offset": -1,
+          "rule": "half1"
+        }
+      },
+      "window_end": "2022",
+      "window_start": "2021"
+    },
+    "op": "growth",
+    "sent": {
+      "op_spec": {
+        "change": "relative",
+        "entity_by": [],
+        "frame_ref": {
+          "content_version": "cv_22222222222222222222222222222222",
+          "spec_id": "spec_11111111111111111111111111111111"
+        },
+        "rolling": {
+          "population": [
+            {
+              "bindings": {},
+              "spec_id": "spec_11111111111111111111111111111111"
+            }
+          ],
+          "window_end": {
+            "anchor": "latest",
+            "offset": 0,
+            "rule": "half1"
+          },
+          "window_start": {
+            "anchor": "latest",
+            "offset": -1,
+            "rule": "half1"
+          }
+        },
+        "unit": null,
+        "verb": "growth",
+        "window_end": "2022",
+        "window_start": "2021"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "entity_by": [
+        "donor"
+      ],
+      "frame_ref": {
+        "content_version": "cv_14e6deef78d23128e638273c4450039e",
+        "spec_id": "spec_14e6deef78d23128e638273c4450039e"
+      },
+      "unit": {
+        "base_year": 2020,
+        "currency": "EUR",
+        "deflation_basis": "donor",
+        "prices": "constant",
+        "recipe": null
+      },
+      "window_end": "2021",
+      "window_start": "2020"
+    },
+    "op": "growth",
+    "sent": {
+      "refused": "op_spec_invalid"
+    }
+  },
+  {
+    "arguments": {
+      "entity_by": [
+        "donor"
+      ],
+      "frame_ref": {
+        "content_version": "cv_14e6deef78d23128e638273c4450039e",
+        "spec_id": "spec_14e6deef78d23128e638273c4450039e"
+      },
+      "unit": {
+        "base_year": null,
+        "currency": "USD",
+        "deflation_basis": null,
+        "prices": "current",
+        "recipe": null
+      },
+      "window_end": "2021",
+      "window_start": "2020"
+    },
+    "op": "growth",
+    "sent": {
+      "refused": "op_spec_invalid"
+    }
+  },
+  {
+    "arguments": {
+      "entity_by": [
+        "donor"
+      ],
+      "frame_ref": {
+        "content_version": "cv_14e6deef78d23128e638273c4450039e",
+        "spec_id": "spec_14e6deef78d23128e638273c4450039e"
+      },
+      "window_end": "2021",
+      "window_start": "2020"
+    },
+    "op": "growth",
+    "sent": {
+      "op_spec": {
+        "change": "relative",
+        "entity_by": [
+          "donor"
+        ],
+        "frame_ref": {
+          "content_version": "cv_14e6deef78d23128e638273c4450039e",
+          "spec_id": "spec_14e6deef78d23128e638273c4450039e"
+        },
+        "rolling": null,
+        "unit": null,
+        "verb": "growth",
+        "window_end": "2021",
+        "window_start": "2020"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "entity_by": [
+        "donor"
+      ],
+      "frame_ref": {
+        "content_version": "cv_6fb384eaaf6c9321a8b220da4354cd31",
+        "spec_id": "spec_6fb384eaaf6c9321a8b220da4354cd31"
+      },
+      "unit": {
+        "denominator": "dcid:SquareKilometer",
+        "numerator": {
+          "base_year": 2020,
+          "currency": "EUR",
+          "deflation_basis": "donor",
+          "prices": "constant",
+          "recipe": null
+        }
+      },
+      "window_end": "2021",
+      "window_start": "2020"
+    },
+    "op": "growth",
+    "sent": {
+      "refused": "op_spec_invalid"
+    }
+  },
+  {
+    "arguments": {
+      "entity_by": [
+        "donor"
+      ],
+      "frame_ref": {
+        "content_version": "cv_6fb384eaaf6c9321a8b220da4354cd31",
+        "spec_id": "spec_6fb384eaaf6c9321a8b220da4354cd31"
+      },
+      "unit": {
+        "denominator": {
+          "stat_var": "dcid:Count_Person"
+        },
+        "numerator": "dcid:USDollar"
+      },
+      "window_end": "2021",
+      "window_start": "2020"
+    },
+    "op": "growth",
+    "sent": {
+      "op_spec": {
+        "change": "relative",
+        "entity_by": [
+          "donor"
+        ],
+        "frame_ref": {
+          "content_version": "cv_6fb384eaaf6c9321a8b220da4354cd31",
+          "spec_id": "spec_6fb384eaaf6c9321a8b220da4354cd31"
+        },
+        "rolling": null,
+        "unit": {
+          "denominator": {
+            "stat_var": "dcid:Count_Person"
+          },
+          "numerator": "dcid:USDollar"
+        },
+        "verb": "growth",
+        "window_end": "2021",
+        "window_start": "2020"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "entity_by": [
+        "donor"
+      ],
+      "frame_ref": {
+        "content_version": "cv_6fb384eaaf6c9321a8b220da4354cd31",
+        "spec_id": "spec_6fb384eaaf6c9321a8b220da4354cd31"
+      },
+      "window_end": "2021",
+      "window_start": "2020"
+    },
+    "op": "growth",
+    "sent": {
+      "op_spec": {
+        "change": "relative",
+        "entity_by": [
+          "donor"
+        ],
+        "frame_ref": {
+          "content_version": "cv_6fb384eaaf6c9321a8b220da4354cd31",
+          "spec_id": "spec_6fb384eaaf6c9321a8b220da4354cd31"
+        },
+        "rolling": null,
+        "unit": null,
+        "verb": "growth",
+        "window_end": "2021",
+        "window_start": "2020"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "entity_by": [
+        "observationAbout"
+      ],
+      "frame_ref": {
+        "content_version": "cv_72ed3e117dc140e357377ee2717c90c6",
+        "spec_id": "spec_6c09c7172ee773753e041cd711e3de27"
+      },
+      "rebuild_lost_frames": true,
+      "window_end": "2023",
+      "window_start": "2022"
+    },
+    "op": "growth",
+    "sent": {
+      "op_spec": {
+        "change": "relative",
+        "entity_by": [
+          "observationAbout"
+        ],
+        "frame_ref": {
+          "content_version": "cv_72ed3e117dc140e357377ee2717c90c6",
+          "spec_id": "spec_6c09c7172ee773753e041cd711e3de27"
+        },
+        "rolling": null,
+        "unit": null,
+        "verb": "growth",
+        "window_end": "2023",
+        "window_start": "2022"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "entity_by": [
+        "observationAbout"
+      ],
+      "frame_ref": {
+        "content_version": "cv_72ed3e117dc140e357377ee2717c90c6",
+        "spec_id": "spec_6c09c7172ee773753e041cd711e3de27"
+      },
+      "window_end": "2023",
+      "window_start": "2022"
+    },
+    "op": "growth",
+    "sent": {
+      "op_spec": {
+        "change": "relative",
+        "entity_by": [
+          "observationAbout"
+        ],
+        "frame_ref": {
+          "content_version": "cv_72ed3e117dc140e357377ee2717c90c6",
+          "spec_id": "spec_6c09c7172ee773753e041cd711e3de27"
+        },
+        "rolling": null,
+        "unit": null,
+        "verb": "growth",
+        "window_end": "2023",
+        "window_start": "2022"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "entity_by": [
+        "observationAbout"
+      ],
+      "frame_ref": {
+        "spec_id": "spec_6c09c7172ee773753e041cd711e3de27"
+      },
+      "window_end": "2023",
+      "window_start": "2022"
+    },
+    "op": "growth",
+    "sent": {
+      "op_spec": {
+        "change": "relative",
+        "entity_by": [
+          "observationAbout"
+        ],
+        "frame_ref": {
+          "content_version": "cv_00000000000000000000000000000000",
+          "spec_id": "spec_6c09c7172ee773753e041cd711e3de27"
+        },
+        "rolling": null,
+        "unit": null,
+        "verb": "growth",
+        "window_end": "2023",
+        "window_start": "2022"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_22222222222222222222222222222222",
+        "spec_id": "spec_11111111111111111111111111111111"
+      },
+      "window_end": "2021",
+      "window_start": "2020"
+    },
+    "op": "growth",
+    "sent": {
+      "op_spec": {
+        "change": "relative",
+        "entity_by": [],
+        "frame_ref": {
+          "content_version": "cv_22222222222222222222222222222222",
+          "spec_id": "spec_11111111111111111111111111111111"
+        },
+        "rolling": null,
+        "unit": null,
+        "verb": "growth",
+        "window_end": "2021",
+        "window_start": "2020"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_22222222222222222222222222222222",
+        "spec_id": "spec_11111111111111111111111111111111"
+      },
+      "window_end": "2024",
+      "window_start": "2017"
+    },
+    "op": "growth",
+    "sent": {
+      "op_spec": {
+        "change": "relative",
+        "entity_by": [],
+        "frame_ref": {
+          "content_version": "cv_22222222222222222222222222222222",
+          "spec_id": "spec_11111111111111111111111111111111"
+        },
+        "rolling": null,
+        "unit": null,
+        "verb": "growth",
+        "window_end": "2024",
+        "window_start": "2017"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_22222222222222222222222222222222",
+        "spec_id": "spec_11111111111111111111111111111111"
+      },
+      "window_end": {
+        "anchor": "latest",
+        "offset": 0
+      },
+      "window_start": {
+        "anchor": "latest",
+        "offset": -5
+      }
+    },
+    "op": "growth",
+    "sent": {
+      "op_spec": {
+        "change": "relative",
+        "entity_by": [],
+        "frame_ref": {
+          "content_version": "cv_22222222222222222222222222222222",
+          "spec_id": "spec_11111111111111111111111111111111"
+        },
+        "rolling": null,
+        "unit": null,
+        "verb": "growth",
+        "window_end": {
+          "anchor": "latest",
+          "offset": 0
+        },
+        "window_start": {
+          "anchor": "latest",
+          "offset": -5
+        }
+      }
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_5bf676aa9f0e28481a901cf10af9c4b6",
+        "spec_id": "spec_5bf676aa9f0e28481a901cf10af9c4b6"
+      },
+      "window_end": {
+        "anchor": "latest",
+        "offset": 0
+      },
+      "window_start": {
+        "anchor": "latest",
+        "offset": -9
+      }
+    },
+    "op": "growth",
+    "sent": {
+      "op_spec": {
+        "change": "relative",
+        "entity_by": [],
+        "frame_ref": {
+          "content_version": "cv_5bf676aa9f0e28481a901cf10af9c4b6",
+          "spec_id": "spec_5bf676aa9f0e28481a901cf10af9c4b6"
+        },
+        "rolling": null,
+        "unit": null,
+        "verb": "growth",
+        "window_end": {
+          "anchor": "latest",
+          "offset": 0
+        },
+        "window_start": {
+          "anchor": "latest",
+          "offset": -9
+        }
+      }
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_6929bac734227b316ed99b66b65ffbfc",
+        "spec_id": "spec_6929bac734227b316ed99b66b65ffbfc"
+      },
+      "window_end": "2018",
+      "window_start": "2017"
+    },
+    "op": "growth",
+    "sent": {
+      "op_spec": {
+        "change": "relative",
+        "entity_by": [],
+        "frame_ref": {
+          "content_version": "cv_6929bac734227b316ed99b66b65ffbfc",
+          "spec_id": "spec_6929bac734227b316ed99b66b65ffbfc"
+        },
+        "rolling": null,
+        "unit": null,
+        "verb": "growth",
+        "window_end": "2018",
+        "window_start": "2017"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_7036563918a7a63090908c043c902de6",
+        "spec_id": "spec_6ed209c340c80909036a7a8193656307"
+      },
+      "window_end": "2022",
+      "window_start": "2021"
+    },
+    "op": "growth",
+    "sent": {
+      "op_spec": {
+        "change": "relative",
+        "entity_by": [],
+        "frame_ref": {
+          "content_version": "cv_7036563918a7a63090908c043c902de6",
+          "spec_id": "spec_6ed209c340c80909036a7a8193656307"
+        },
+        "rolling": null,
+        "unit": null,
+        "verb": "growth",
+        "window_end": "2022",
+        "window_start": "2021"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_96d6efc2c8851bce26501fe3a365c94d",
+        "spec_id": "spec_96d6efc2c8851bce26501fe3a365c94d"
+      },
+      "window_end": {
+        "anchor": "latest",
+        "offset": 0
+      },
+      "window_start": {
+        "anchor": "latest",
+        "offset": -9
+      }
+    },
+    "op": "growth",
+    "sent": {
+      "op_spec": {
+        "change": "relative",
+        "entity_by": [],
+        "frame_ref": {
+          "content_version": "cv_96d6efc2c8851bce26501fe3a365c94d",
+          "spec_id": "spec_96d6efc2c8851bce26501fe3a365c94d"
+        },
+        "rolling": null,
+        "unit": null,
+        "verb": "growth",
+        "window_end": {
+          "anchor": "latest",
+          "offset": 0
+        },
+        "window_start": {
+          "anchor": "latest",
+          "offset": -9
+        }
+      }
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "rolling": {
+        "population": [
+          {
+            "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        ],
+        "window_end": {
+          "anchor": "latest",
+          "offset": 0,
+          "rule": "half1"
+        }
+      },
+      "window_end": "2024",
+      "window_start": "2019"
+    },
+    "op": "growth",
+    "sent": {
+      "refused": "op_spec_invalid"
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "ocv_55555555555555555555555555555555",
+        "spec_id": "ops_44444444444444444444444444444444"
+      },
+      "window_end": "2022",
+      "window_start": "2021"
+    },
+    "op": "growth",
+    "sent": {
+      "op_spec": {
+        "change": "relative",
+        "entity_by": [],
+        "frame_ref": {
+          "content_version": "ocv_55555555555555555555555555555555",
+          "spec_id": "ops_44444444444444444444444444444444"
+        },
+        "rolling": null,
+        "unit": null,
+        "verb": "growth",
+        "window_end": "2022",
+        "window_start": "2021"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "spec_id": "spec_abc"
+      },
+      "window_end": "2022",
+      "window_start": "2021"
+    },
+    "op": "growth",
+    "sent": {
+      "refused": "op_spec_invalid"
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_0bc0c4704a356776238ef98c8b5a5237",
+        "spec_id": "spec_7325a5b8c89fe832677653a4074c0cb0"
+      },
+      "join_keys": [
+        "reporter"
+      ],
+      "right_frame_ref": {
+        "content_version": "cv_1007483c145376f426e499aa26a8332c",
+        "spec_id": "spec_c2338a62aa994e624f673541c3847001"
+      }
+    },
+    "op": "join",
+    "sent": {
+      "op_spec": {
+        "frame_ref": {
+          "content_version": "cv_0bc0c4704a356776238ef98c8b5a5237",
+          "spec_id": "spec_7325a5b8c89fe832677653a4074c0cb0"
+        },
+        "join_keys": [
+          "reporter"
+        ],
+        "left_unit": null,
+        "right_frame_ref": {
+          "content_version": "cv_1007483c145376f426e499aa26a8332c",
+          "spec_id": "spec_c2338a62aa994e624f673541c3847001"
+        },
+        "right_keys": {},
+        "right_unit": null,
+        "verb": "join"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_14e6deef78d23128e638273c4450039e",
+        "spec_id": "spec_14e6deef78d23128e638273c4450039e"
+      },
+      "left_unit": {
+        "base_year": 2020,
+        "currency": "EUR",
+        "deflation_basis": "donor",
+        "prices": "constant",
+        "recipe": null
+      },
+      "right_frame_ref": {
+        "content_version": "cv_b20fa6b8c5c00843194850ec6edf7f64",
+        "spec_id": "spec_b20fa6b8c5c00843194850ec6edf7f64"
+      },
+      "right_unit": {
+        "base_year": 2020,
+        "currency": "EUR",
+        "deflation_basis": "donor",
+        "prices": "constant",
+        "recipe": null
+      }
+    },
+    "op": "join",
+    "sent": {
+      "refused": "op_spec_invalid"
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_14e6deef78d23128e638273c4450039e",
+        "spec_id": "spec_14e6deef78d23128e638273c4450039e"
+      },
+      "left_unit": {
+        "base_year": null,
+        "currency": "USD",
+        "deflation_basis": null,
+        "prices": "current",
+        "recipe": null
+      },
+      "right_frame_ref": {
+        "content_version": "cv_b20fa6b8c5c00843194850ec6edf7f64",
+        "spec_id": "spec_b20fa6b8c5c00843194850ec6edf7f64"
+      },
+      "right_unit": {
+        "base_year": null,
+        "currency": "USD",
+        "deflation_basis": null,
+        "prices": "current",
+        "recipe": null
+      }
+    },
+    "op": "join",
+    "sent": {
+      "refused": "op_spec_invalid"
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_14e6deef78d23128e638273c4450039e",
+        "spec_id": "spec_14e6deef78d23128e638273c4450039e"
+      },
+      "right_frame_ref": {
+        "content_version": "cv_b20fa6b8c5c00843194850ec6edf7f64",
+        "spec_id": "spec_b20fa6b8c5c00843194850ec6edf7f64"
+      }
+    },
+    "op": "join",
+    "sent": {
+      "op_spec": {
+        "frame_ref": {
+          "content_version": "cv_14e6deef78d23128e638273c4450039e",
+          "spec_id": "spec_14e6deef78d23128e638273c4450039e"
+        },
+        "join_keys": [],
+        "left_unit": null,
+        "right_frame_ref": {
+          "content_version": "cv_b20fa6b8c5c00843194850ec6edf7f64",
+          "spec_id": "spec_b20fa6b8c5c00843194850ec6edf7f64"
+        },
+        "right_keys": {},
+        "right_unit": null,
+        "verb": "join"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_2cbdc368aba869090220b0fb5f8e960f",
+        "spec_id": "spec_2cbdc368aba869090220b0fb5f8e960f"
+      },
+      "right_frame_ref": {
+        "content_version": "cv_0071a441f4077d72094ae7689000bc2c",
+        "spec_id": "spec_0071a441f4077d72094ae7689000bc2c"
+      }
+    },
+    "op": "join",
+    "sent": {
+      "op_spec": {
+        "frame_ref": {
+          "content_version": "cv_2cbdc368aba869090220b0fb5f8e960f",
+          "spec_id": "spec_2cbdc368aba869090220b0fb5f8e960f"
+        },
+        "join_keys": [],
+        "left_unit": null,
+        "right_frame_ref": {
+          "content_version": "cv_0071a441f4077d72094ae7689000bc2c",
+          "spec_id": "spec_0071a441f4077d72094ae7689000bc2c"
+        },
+        "right_keys": {},
+        "right_unit": null,
+        "verb": "join"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_6fb384eaaf6c9321a8b220da4354cd31",
+        "spec_id": "spec_6fb384eaaf6c9321a8b220da4354cd31"
+      },
+      "left_unit": {
+        "denominator": "dcid:SquareKilometer",
+        "numerator": {
+          "base_year": 2020,
+          "currency": "EUR",
+          "deflation_basis": "donor",
+          "prices": "constant",
+          "recipe": null
+        }
+      },
+      "right_frame_ref": {
+        "content_version": "cv_59147e5212ff607fe24e9fb2eecb312a",
+        "spec_id": "spec_59147e5212ff607fe24e9fb2eecb312a"
+      },
+      "right_unit": {
+        "denominator": "dcid:SquareKilometer",
+        "numerator": {
+          "base_year": 2020,
+          "currency": "EUR",
+          "deflation_basis": "donor",
+          "prices": "constant",
+          "recipe": null
+        }
+      }
+    },
+    "op": "join",
+    "sent": {
+      "refused": "op_spec_invalid"
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_6fb384eaaf6c9321a8b220da4354cd31",
+        "spec_id": "spec_6fb384eaaf6c9321a8b220da4354cd31"
+      },
+      "left_unit": {
+        "denominator": {
+          "stat_var": "dcid:Count_Person"
+        },
+        "numerator": "dcid:USDollar"
+      },
+      "right_frame_ref": {
+        "content_version": "cv_59147e5212ff607fe24e9fb2eecb312a",
+        "spec_id": "spec_59147e5212ff607fe24e9fb2eecb312a"
+      },
+      "right_unit": {
+        "denominator": {
+          "stat_var": "dcid:Count_Person"
+        },
+        "numerator": "dcid:USDollar"
+      }
+    },
+    "op": "join",
+    "sent": {
+      "op_spec": {
+        "frame_ref": {
+          "content_version": "cv_6fb384eaaf6c9321a8b220da4354cd31",
+          "spec_id": "spec_6fb384eaaf6c9321a8b220da4354cd31"
+        },
+        "join_keys": [],
+        "left_unit": {
+          "denominator": {
+            "stat_var": "dcid:Count_Person"
+          },
+          "numerator": "dcid:USDollar"
+        },
+        "right_frame_ref": {
+          "content_version": "cv_59147e5212ff607fe24e9fb2eecb312a",
+          "spec_id": "spec_59147e5212ff607fe24e9fb2eecb312a"
+        },
+        "right_keys": {},
+        "right_unit": {
+          "denominator": {
+            "stat_var": "dcid:Count_Person"
+          },
+          "numerator": "dcid:USDollar"
+        },
+        "verb": "join"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_6fb384eaaf6c9321a8b220da4354cd31",
+        "spec_id": "spec_6fb384eaaf6c9321a8b220da4354cd31"
+      },
+      "right_frame_ref": {
+        "content_version": "cv_59147e5212ff607fe24e9fb2eecb312a",
+        "spec_id": "spec_59147e5212ff607fe24e9fb2eecb312a"
+      }
+    },
+    "op": "join",
+    "sent": {
+      "op_spec": {
+        "frame_ref": {
+          "content_version": "cv_6fb384eaaf6c9321a8b220da4354cd31",
+          "spec_id": "spec_6fb384eaaf6c9321a8b220da4354cd31"
+        },
+        "join_keys": [],
+        "left_unit": null,
+        "right_frame_ref": {
+          "content_version": "cv_59147e5212ff607fe24e9fb2eecb312a",
+          "spec_id": "spec_59147e5212ff607fe24e9fb2eecb312a"
+        },
+        "right_keys": {},
+        "right_unit": null,
+        "verb": "join"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "ocv_55555555555555555555555555555555",
+        "spec_id": "ops_44444444444444444444444444444444"
+      },
+      "right_frame_ref": {
+        "content_version": "cv_22222222222222222222222222222222",
+        "spec_id": "spec_11111111111111111111111111111111"
+      }
+    },
+    "op": "join",
+    "sent": {
+      "op_spec": {
+        "frame_ref": {
+          "content_version": "ocv_55555555555555555555555555555555",
+          "spec_id": "ops_44444444444444444444444444444444"
+        },
+        "join_keys": [],
+        "left_unit": null,
+        "right_frame_ref": {
+          "content_version": "cv_22222222222222222222222222222222",
+          "spec_id": "spec_11111111111111111111111111111111"
+        },
+        "right_keys": {},
+        "right_unit": null,
+        "verb": "join"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "denominator_by": {
+        "recipient": "observationAbout"
+      },
+      "denominator_frame_ref": {
+        "content_version": "ocv_55555555555555555555555555555555",
+        "spec_id": "ops_44444444444444444444444444444444"
+      },
+      "frame_ref": {
+        "content_version": "cv_22222222222222222222222222222222",
+        "spec_id": "spec_11111111111111111111111111111111"
+      },
+      "numerator_by": [
+        "recipient"
+      ]
+    },
+    "op": "quotient_of",
+    "sent": {
+      "op_spec": {
+        "denominator_by": {
+          "recipient": "observationAbout"
+        },
+        "denominator_entity": {},
+        "denominator_frame_ref": {
+          "content_version": "ocv_55555555555555555555555555555555",
+          "spec_id": "ops_44444444444444444444444444444444"
+        },
+        "denominator_unit": null,
+        "frame_ref": {
+          "content_version": "cv_22222222222222222222222222222222",
+          "spec_id": "spec_11111111111111111111111111111111"
+        },
+        "numerator_by": [
+          "recipient"
+        ],
+        "numerator_entity": {},
+        "numerator_unit": null,
+        "verb": "quotient_of"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "denominator_entity": {
+        "donor": "dcid:DonorB"
+      },
+      "denominator_unit": {
+        "base_year": 2020,
+        "currency": "EUR",
+        "deflation_basis": "donor",
+        "prices": "constant",
+        "recipe": null
+      },
+      "frame_ref": {
+        "content_version": "cv_14e6deef78d23128e638273c4450039e",
+        "spec_id": "spec_14e6deef78d23128e638273c4450039e"
+      },
+      "numerator_entity": {
+        "donor": "dcid:DonorA"
+      },
+      "numerator_unit": {
+        "base_year": 2020,
+        "currency": "EUR",
+        "deflation_basis": "donor",
+        "prices": "constant",
+        "recipe": null
+      }
+    },
+    "op": "quotient_of",
+    "sent": {
+      "refused": "op_spec_invalid"
+    }
+  },
+  {
+    "arguments": {
+      "denominator_entity": {
+        "donor": "dcid:DonorB"
+      },
+      "denominator_unit": {
+        "base_year": null,
+        "currency": "USD",
+        "deflation_basis": null,
+        "prices": "current",
+        "recipe": null
+      },
+      "frame_ref": {
+        "content_version": "cv_14e6deef78d23128e638273c4450039e",
+        "spec_id": "spec_14e6deef78d23128e638273c4450039e"
+      },
+      "numerator_entity": {
+        "donor": "dcid:DonorA"
+      },
+      "numerator_unit": {
+        "base_year": null,
+        "currency": "USD",
+        "deflation_basis": null,
+        "prices": "current",
+        "recipe": null
+      }
+    },
+    "op": "quotient_of",
+    "sent": {
+      "refused": "op_spec_invalid"
+    }
+  },
+  {
+    "arguments": {
+      "denominator_entity": {
+        "donor": "dcid:DonorB"
+      },
+      "denominator_unit": {
+        "denominator": "dcid:SquareKilometer",
+        "numerator": {
+          "base_year": 2020,
+          "currency": "EUR",
+          "deflation_basis": "donor",
+          "prices": "constant",
+          "recipe": null
+        }
+      },
+      "frame_ref": {
+        "content_version": "cv_6fb384eaaf6c9321a8b220da4354cd31",
+        "spec_id": "spec_6fb384eaaf6c9321a8b220da4354cd31"
+      },
+      "numerator_entity": {
+        "donor": "dcid:DonorA"
+      },
+      "numerator_unit": {
+        "denominator": "dcid:SquareKilometer",
+        "numerator": {
+          "base_year": 2020,
+          "currency": "EUR",
+          "deflation_basis": "donor",
+          "prices": "constant",
+          "recipe": null
+        }
+      }
+    },
+    "op": "quotient_of",
+    "sent": {
+      "refused": "op_spec_invalid"
+    }
+  },
+  {
+    "arguments": {
+      "denominator_entity": {
+        "donor": "dcid:DonorB"
+      },
+      "denominator_unit": {
+        "denominator": {
+          "stat_var": "dcid:Count_Person"
+        },
+        "numerator": "dcid:USDollar"
+      },
+      "frame_ref": {
+        "content_version": "cv_6fb384eaaf6c9321a8b220da4354cd31",
+        "spec_id": "spec_6fb384eaaf6c9321a8b220da4354cd31"
+      },
+      "numerator_entity": {
+        "donor": "dcid:DonorA"
+      },
+      "numerator_unit": {
+        "denominator": {
+          "stat_var": "dcid:Count_Person"
+        },
+        "numerator": "dcid:USDollar"
+      }
+    },
+    "op": "quotient_of",
+    "sent": {
+      "op_spec": {
+        "denominator_by": {},
+        "denominator_entity": {
+          "donor": "dcid:DonorB"
+        },
+        "denominator_frame_ref": null,
+        "denominator_unit": {
+          "denominator": {
+            "stat_var": "dcid:Count_Person"
+          },
+          "numerator": "dcid:USDollar"
+        },
+        "frame_ref": {
+          "content_version": "cv_6fb384eaaf6c9321a8b220da4354cd31",
+          "spec_id": "spec_6fb384eaaf6c9321a8b220da4354cd31"
+        },
+        "numerator_by": [],
+        "numerator_entity": {
+          "donor": "dcid:DonorA"
+        },
+        "numerator_unit": {
+          "denominator": {
+            "stat_var": "dcid:Count_Person"
+          },
+          "numerator": "dcid:USDollar"
+        },
+        "verb": "quotient_of"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "denominator_entity": {
+        "donor": "dcid:DonorB"
+      },
+      "frame_ref": {
+        "content_version": "cv_14e6deef78d23128e638273c4450039e",
+        "spec_id": "spec_14e6deef78d23128e638273c4450039e"
+      },
+      "numerator_entity": {
+        "donor": "dcid:DonorA"
+      }
+    },
+    "op": "quotient_of",
+    "sent": {
+      "op_spec": {
+        "denominator_by": {},
+        "denominator_entity": {
+          "donor": "dcid:DonorB"
+        },
+        "denominator_frame_ref": null,
+        "denominator_unit": null,
+        "frame_ref": {
+          "content_version": "cv_14e6deef78d23128e638273c4450039e",
+          "spec_id": "spec_14e6deef78d23128e638273c4450039e"
+        },
+        "numerator_by": [],
+        "numerator_entity": {
+          "donor": "dcid:DonorA"
+        },
+        "numerator_unit": null,
+        "verb": "quotient_of"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "denominator_entity": {
+        "donor": "dcid:DonorB"
+      },
+      "frame_ref": {
+        "content_version": "cv_6fb384eaaf6c9321a8b220da4354cd31",
+        "spec_id": "spec_6fb384eaaf6c9321a8b220da4354cd31"
+      },
+      "numerator_entity": {
+        "donor": "dcid:DonorA"
+      }
+    },
+    "op": "quotient_of",
+    "sent": {
+      "op_spec": {
+        "denominator_by": {},
+        "denominator_entity": {
+          "donor": "dcid:DonorB"
+        },
+        "denominator_frame_ref": null,
+        "denominator_unit": null,
+        "frame_ref": {
+          "content_version": "cv_6fb384eaaf6c9321a8b220da4354cd31",
+          "spec_id": "spec_6fb384eaaf6c9321a8b220da4354cd31"
+        },
+        "numerator_by": [],
+        "numerator_entity": {
+          "donor": "dcid:DonorA"
+        },
+        "numerator_unit": null,
+        "verb": "quotient_of"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "denominator_entity": {
+        "reporter": "dcid:GBR"
+      },
+      "frame_ref": {
+        "content_version": "cv_fdf343db22646eac2d6e30d8cac9a5f9",
+        "spec_id": "spec_fdf343db22646eac2d6e30d8cac9a5f9"
+      },
+      "numerator_entity": {
+        "reporter": "dcid:USA"
+      }
+    },
+    "op": "quotient_of",
+    "sent": {
+      "op_spec": {
+        "denominator_by": {},
+        "denominator_entity": {
+          "reporter": "dcid:GBR"
+        },
+        "denominator_frame_ref": null,
+        "denominator_unit": null,
+        "frame_ref": {
+          "content_version": "cv_fdf343db22646eac2d6e30d8cac9a5f9",
+          "spec_id": "spec_fdf343db22646eac2d6e30d8cac9a5f9"
+        },
+        "numerator_by": [],
+        "numerator_entity": {
+          "reporter": "dcid:USA"
+        },
+        "numerator_unit": null,
+        "verb": "quotient_of"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "denominator_frame_ref": {
+        "content_version": "cv_7036563918a7a63090908c043c902de6",
+        "spec_id": "spec_6ed209c340c80909036a7a8193656307"
+      },
+      "frame_ref": {
+        "content_version": "cv_0bc0c4704a356776238ef98c8b5a5237",
+        "spec_id": "spec_7325a5b8c89fe832677653a4074c0cb0"
+      },
+      "numerator_entity": {
+        "reporter": "dcid:KEN"
+      }
+    },
+    "op": "quotient_of",
+    "sent": {
+      "op_spec": {
+        "denominator_by": {},
+        "denominator_entity": {},
+        "denominator_frame_ref": {
+          "content_version": "cv_7036563918a7a63090908c043c902de6",
+          "spec_id": "spec_6ed209c340c80909036a7a8193656307"
+        },
+        "denominator_unit": null,
+        "frame_ref": {
+          "content_version": "cv_0bc0c4704a356776238ef98c8b5a5237",
+          "spec_id": "spec_7325a5b8c89fe832677653a4074c0cb0"
+        },
+        "numerator_by": [],
+        "numerator_entity": {
+          "reporter": "dcid:KEN"
+        },
+        "numerator_unit": null,
+        "verb": "quotient_of"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "denominator_frame_ref": {
+        "content_version": "cv_88888888888888888888888888888888",
+        "spec_id": "spec_77777777777777777777777777777777"
+      },
+      "frame_ref": {
+        "content_version": "cv_22222222222222222222222222222222",
+        "spec_id": "spec_11111111111111111111111111111111"
+      },
+      "numerator_unit": "USD"
+    },
+    "op": "quotient_of",
+    "sent": {
+      "op_spec": {
+        "denominator_by": {},
+        "denominator_entity": {},
+        "denominator_frame_ref": {
+          "content_version": "cv_88888888888888888888888888888888",
+          "spec_id": "spec_77777777777777777777777777777777"
+        },
+        "denominator_unit": null,
+        "frame_ref": {
+          "content_version": "cv_22222222222222222222222222222222",
+          "spec_id": "spec_11111111111111111111111111111111"
+        },
+        "numerator_by": [],
+        "numerator_entity": {},
+        "numerator_unit": "USD",
+        "verb": "quotient_of"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "denominator_frame_ref": {
+        "content_version": "ocv_55555555555555555555555555555555",
+        "spec_id": "ops_44444444444444444444444444444444"
+      },
+      "frame_ref": {
+        "content_version": "cv_22222222222222222222222222222222",
+        "spec_id": "spec_11111111111111111111111111111111"
+      }
+    },
+    "op": "quotient_of",
+    "sent": {
+      "op_spec": {
+        "denominator_by": {},
+        "denominator_entity": {},
+        "denominator_frame_ref": {
+          "content_version": "ocv_55555555555555555555555555555555",
+          "spec_id": "ops_44444444444444444444444444444444"
+        },
+        "denominator_unit": null,
+        "frame_ref": {
+          "content_version": "cv_22222222222222222222222222222222",
+          "spec_id": "spec_11111111111111111111111111111111"
+        },
+        "numerator_by": [],
+        "numerator_entity": {},
+        "numerator_unit": null,
+        "verb": "quotient_of"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "aggregation": "mean",
+      "frame_ref": {
+        "content_version": "cv_6fb384eaaf6c9321a8b220da4354cd31",
+        "spec_id": "spec_6fb384eaaf6c9321a8b220da4354cd31"
+      },
+      "rank_by": [
+        "donor"
+      ],
+      "unit": {
+        "denominator": "dcid:SquareKilometer",
+        "numerator": {
+          "base_year": 2020,
+          "currency": "EUR",
+          "deflation_basis": "donor",
+          "prices": "constant",
+          "recipe": null
+        }
+      }
+    },
+    "op": "rank",
+    "sent": {
+      "refused": "op_spec_invalid"
+    }
+  },
+  {
+    "arguments": {
+      "aggregation": "mean",
+      "frame_ref": {
+        "content_version": "cv_6fb384eaaf6c9321a8b220da4354cd31",
+        "spec_id": "spec_6fb384eaaf6c9321a8b220da4354cd31"
+      },
+      "rank_by": [
+        "donor"
+      ],
+      "unit": {
+        "denominator": {
+          "stat_var": "dcid:Count_Person"
+        },
+        "numerator": "dcid:USDollar"
+      }
+    },
+    "op": "rank",
+    "sent": {
+      "op_spec": {
+        "aggregation": "mean",
+        "allow_sparse_breakdowns": false,
+        "ascending": false,
+        "frame_ref": {
+          "content_version": "cv_6fb384eaaf6c9321a8b220da4354cd31",
+          "spec_id": "spec_6fb384eaaf6c9321a8b220da4354cd31"
+        },
+        "limit": null,
+        "partition_by": [],
+        "per_period": false,
+        "rank_by": [
+          "donor"
+        ],
+        "rolling": null,
+        "unit": {
+          "denominator": {
+            "stat_var": "dcid:Count_Person"
+          },
+          "numerator": "dcid:USDollar"
+        },
+        "verb": "rank",
+        "window_end": null,
+        "window_start": null
+      }
+    }
+  },
+  {
+    "arguments": {
+      "aggregation": "sum",
+      "allow_sparse_breakdowns": true,
+      "frame_ref": {
+        "content_version": "cv_3daeed884375e2a0977e2525ce446979",
+        "spec_id": "spec_979644ec5252e7790a2e573488deead3"
+      },
+      "limit": 1,
+      "partition_by": [
+        "recipient"
+      ],
+      "rank_by": [
+        "stat_var_crsPurpose"
+      ]
+    },
+    "op": "rank",
+    "sent": {
+      "op_spec": {
+        "aggregation": "sum",
+        "allow_sparse_breakdowns": true,
+        "ascending": false,
+        "frame_ref": {
+          "content_version": "cv_3daeed884375e2a0977e2525ce446979",
+          "spec_id": "spec_979644ec5252e7790a2e573488deead3"
+        },
+        "limit": 1,
+        "partition_by": [
+          "recipient"
+        ],
+        "per_period": false,
+        "rank_by": [
+          "stat_var_crsPurpose"
+        ],
+        "rolling": null,
+        "unit": null,
+        "verb": "rank",
+        "window_end": null,
+        "window_start": null
+      }
+    }
+  },
+  {
+    "arguments": {
+      "aggregation": "sum",
+      "anchor_key": "rak_00000000000000000000000000000000",
+      "frame_ref": {
+        "content_version": "cv_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "rank_by": [
+        "destination"
+      ],
+      "window_end": "2024",
+      "window_start": "2019"
+    },
+    "op": "rank",
+    "sent": {
+      "refused": "op_spec_invalid"
+    }
+  },
+  {
+    "arguments": {
+      "aggregation": "sum",
+      "frame_ref": {
+        "content_version": "cv_09d74ede2d6536141eed3004973fe04d",
+        "spec_id": "spec_d40ef3794003dee1416356d2ede47d90"
+      },
+      "rank_by": [
+        "observationAbout"
+      ],
+      "rolling_follows_tree": true,
+      "window_end": {
+        "anchor": "latest",
+        "offset": 0
+      },
+      "window_start": {
+        "anchor": "latest",
+        "offset": -1
+      }
+    },
+    "op": "rank",
+    "sent": {
+      "op_spec": {
+        "aggregation": "sum",
+        "allow_sparse_breakdowns": false,
+        "ascending": false,
+        "frame_ref": {
+          "content_version": "cv_09d74ede2d6536141eed3004973fe04d",
+          "spec_id": "spec_d40ef3794003dee1416356d2ede47d90"
+        },
+        "limit": null,
+        "partition_by": [],
+        "per_period": false,
+        "rank_by": [
+          "observationAbout"
+        ],
+        "rolling": null,
+        "unit": null,
+        "verb": "rank",
+        "window_end": {
+          "anchor": "latest",
+          "offset": 0
+        },
+        "window_start": {
+          "anchor": "latest",
+          "offset": -1
+        }
+      }
+    }
+  },
+  {
+    "arguments": {
+      "aggregation": "sum",
+      "frame_ref": {
+        "content_version": "cv_0bc0c4704a356776238ef98c8b5a5237",
+        "spec_id": "spec_7325a5b8c89fe832677653a4074c0cb0"
+      },
+      "rank_by": [
+        "reporter"
+      ]
+    },
+    "op": "rank",
+    "sent": {
+      "op_spec": {
+        "aggregation": "sum",
+        "allow_sparse_breakdowns": false,
+        "ascending": false,
+        "frame_ref": {
+          "content_version": "cv_0bc0c4704a356776238ef98c8b5a5237",
+          "spec_id": "spec_7325a5b8c89fe832677653a4074c0cb0"
+        },
+        "limit": null,
+        "partition_by": [],
+        "per_period": false,
+        "rank_by": [
+          "reporter"
+        ],
+        "rolling": null,
+        "unit": null,
+        "verb": "rank",
+        "window_end": null,
+        "window_start": null
+      }
+    }
+  },
+  {
+    "arguments": {
+      "aggregation": "sum",
+      "frame_ref": {
+        "content_version": "cv_14e6deef78d23128e638273c4450039e",
+        "spec_id": "spec_14e6deef78d23128e638273c4450039e"
+      },
+      "rank_by": [
+        "donor"
+      ],
+      "unit": {
+        "base_year": 2020,
+        "currency": "EUR",
+        "deflation_basis": "donor",
+        "prices": "constant",
+        "recipe": null
+      }
+    },
+    "op": "rank",
+    "sent": {
+      "refused": "op_spec_invalid"
+    }
+  },
+  {
+    "arguments": {
+      "aggregation": "sum",
+      "frame_ref": {
+        "content_version": "cv_14e6deef78d23128e638273c4450039e",
+        "spec_id": "spec_14e6deef78d23128e638273c4450039e"
+      },
+      "rank_by": [
+        "donor"
+      ],
+      "unit": {
+        "base_year": null,
+        "currency": "USD",
+        "deflation_basis": null,
+        "prices": "current",
+        "recipe": null
+      }
+    },
+    "op": "rank",
+    "sent": {
+      "refused": "op_spec_invalid"
+    }
+  },
+  {
+    "arguments": {
+      "aggregation": "sum",
+      "frame_ref": {
+        "content_version": "cv_14e6deef78d23128e638273c4450039e",
+        "spec_id": "spec_14e6deef78d23128e638273c4450039e"
+      },
+      "rank_by": [
+        "donor"
+      ]
+    },
+    "op": "rank",
+    "sent": {
+      "op_spec": {
+        "aggregation": "sum",
+        "allow_sparse_breakdowns": false,
+        "ascending": false,
+        "frame_ref": {
+          "content_version": "cv_14e6deef78d23128e638273c4450039e",
+          "spec_id": "spec_14e6deef78d23128e638273c4450039e"
+        },
+        "limit": null,
+        "partition_by": [],
+        "per_period": false,
+        "rank_by": [
+          "donor"
+        ],
+        "rolling": null,
+        "unit": null,
+        "verb": "rank",
+        "window_end": null,
+        "window_start": null
+      }
+    }
+  },
+  {
+    "arguments": {
+      "aggregation": "sum",
+      "frame_ref": {
+        "content_version": "cv_6fb384eaaf6c9321a8b220da4354cd31",
+        "spec_id": "spec_6fb384eaaf6c9321a8b220da4354cd31"
+      },
+      "rank_by": [
+        "donor"
+      ],
+      "unit": {
+        "denominator": "dcid:SquareKilometer",
+        "numerator": {
+          "base_year": 2020,
+          "currency": "EUR",
+          "deflation_basis": "donor",
+          "prices": "constant",
+          "recipe": null
+        }
+      }
+    },
+    "op": "rank",
+    "sent": {
+      "refused": "op_spec_invalid"
+    }
+  },
+  {
+    "arguments": {
+      "aggregation": "sum",
+      "frame_ref": {
+        "content_version": "cv_6fb384eaaf6c9321a8b220da4354cd31",
+        "spec_id": "spec_6fb384eaaf6c9321a8b220da4354cd31"
+      },
+      "rank_by": [
+        "donor"
+      ],
+      "unit": {
+        "denominator": {
+          "stat_var": "dcid:Count_Person"
+        },
+        "numerator": "dcid:USDollar"
+      }
+    },
+    "op": "rank",
+    "sent": {
+      "op_spec": {
+        "aggregation": "sum",
+        "allow_sparse_breakdowns": false,
+        "ascending": false,
+        "frame_ref": {
+          "content_version": "cv_6fb384eaaf6c9321a8b220da4354cd31",
+          "spec_id": "spec_6fb384eaaf6c9321a8b220da4354cd31"
+        },
+        "limit": null,
+        "partition_by": [],
+        "per_period": false,
+        "rank_by": [
+          "donor"
+        ],
+        "rolling": null,
+        "unit": {
+          "denominator": {
+            "stat_var": "dcid:Count_Person"
+          },
+          "numerator": "dcid:USDollar"
+        },
+        "verb": "rank",
+        "window_end": null,
+        "window_start": null
+      }
+    }
+  },
+  {
+    "arguments": {
+      "aggregation": "sum",
+      "frame_ref": {
+        "content_version": "cv_6fb384eaaf6c9321a8b220da4354cd31",
+        "spec_id": "spec_6fb384eaaf6c9321a8b220da4354cd31"
+      },
+      "rank_by": [
+        "donor"
+      ]
+    },
+    "op": "rank",
+    "sent": {
+      "op_spec": {
+        "aggregation": "sum",
+        "allow_sparse_breakdowns": false,
+        "ascending": false,
+        "frame_ref": {
+          "content_version": "cv_6fb384eaaf6c9321a8b220da4354cd31",
+          "spec_id": "spec_6fb384eaaf6c9321a8b220da4354cd31"
+        },
+        "limit": null,
+        "partition_by": [],
+        "per_period": false,
+        "rank_by": [
+          "donor"
+        ],
+        "rolling": null,
+        "unit": null,
+        "verb": "rank",
+        "window_end": null,
+        "window_start": null
+      }
+    }
+  },
+  {
+    "arguments": {
+      "aggregation": "sum",
+      "frame_ref": {
+        "content_version": "cv_72ed3e117dc140e357377ee2717c90c6",
+        "spec_id": "spec_6c09c7172ee773753e041cd711e3de27"
+      },
+      "rank_by": [
+        "observationAbout"
+      ]
+    },
+    "op": "rank",
+    "sent": {
+      "op_spec": {
+        "aggregation": "sum",
+        "allow_sparse_breakdowns": false,
+        "ascending": false,
+        "frame_ref": {
+          "content_version": "cv_72ed3e117dc140e357377ee2717c90c6",
+          "spec_id": "spec_6c09c7172ee773753e041cd711e3de27"
+        },
+        "limit": null,
+        "partition_by": [],
+        "per_period": false,
+        "rank_by": [
+          "observationAbout"
+        ],
+        "rolling": null,
+        "unit": null,
+        "verb": "rank",
+        "window_end": null,
+        "window_start": null
+      }
+    }
+  },
+  {
+    "arguments": {
+      "aggregation": "sum",
+      "frame_ref": {
+        "content_version": "cv_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "rank_by": [
+        "destination"
+      ],
+      "rolling": {
+        "population": [
+          {
+            "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        ],
+        "window_end": {
+          "anchor": "latest",
+          "offset": 0,
+          "rule": "half1"
+        }
+      },
+      "window_end": "2024",
+      "window_start": "2019"
+    },
+    "op": "rank",
+    "sent": {
+      "refused": "op_spec_invalid"
+    }
+  },
+  {
+    "arguments": {
+      "aggregation": "sum",
+      "frame_ref": {
+        "content_version": "cv_fdf343db22646eac2d6e30d8cac9a5f9",
+        "spec_id": "spec_fdf343db22646eac2d6e30d8cac9a5f9"
+      },
+      "rank_by": [
+        "reporter"
+      ]
+    },
+    "op": "rank",
+    "sent": {
+      "op_spec": {
+        "aggregation": "sum",
+        "allow_sparse_breakdowns": false,
+        "ascending": false,
+        "frame_ref": {
+          "content_version": "cv_fdf343db22646eac2d6e30d8cac9a5f9",
+          "spec_id": "spec_fdf343db22646eac2d6e30d8cac9a5f9"
+        },
+        "limit": null,
+        "partition_by": [],
+        "per_period": false,
+        "rank_by": [
+          "reporter"
+        ],
+        "rolling": null,
+        "unit": null,
+        "verb": "rank",
+        "window_end": null,
+        "window_start": null
+      }
+    }
+  },
+  {
+    "arguments": {
+      "aggregation": "sum",
+      "frame_ref": {
+        "content_version": "ocv_01c4360a9be7f7ba3c018df0cdfb0f8d",
+        "spec_id": "ops_6e2867f140f19b2219b101e6fbfec51d"
+      },
+      "rank_by": [
+        "observationAbout"
+      ]
+    },
+    "op": "rank",
+    "sent": {
+      "op_spec": {
+        "aggregation": "sum",
+        "allow_sparse_breakdowns": false,
+        "ascending": false,
+        "frame_ref": {
+          "content_version": "ocv_01c4360a9be7f7ba3c018df0cdfb0f8d",
+          "spec_id": "ops_6e2867f140f19b2219b101e6fbfec51d"
+        },
+        "limit": null,
+        "partition_by": [],
+        "per_period": false,
+        "rank_by": [
+          "observationAbout"
+        ],
+        "rolling": null,
+        "unit": null,
+        "verb": "rank",
+        "window_end": null,
+        "window_start": null
+      }
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_22222222222222222222222222222222",
+        "spec_id": "spec_11111111111111111111111111111111"
+      },
+      "partition_by": [
+        "financingRecipient"
+      ],
+      "rank_by": [
+        "stat_var_crsPurpose"
+      ]
+    },
+    "op": "rank",
+    "sent": {
+      "op_spec": {
+        "aggregation": null,
+        "allow_sparse_breakdowns": false,
+        "ascending": false,
+        "frame_ref": {
+          "content_version": "cv_22222222222222222222222222222222",
+          "spec_id": "spec_11111111111111111111111111111111"
+        },
+        "limit": null,
+        "partition_by": [
+          "financingRecipient"
+        ],
+        "per_period": false,
+        "rank_by": [
+          "stat_var_crsPurpose"
+        ],
+        "rolling": null,
+        "unit": null,
+        "verb": "rank",
+        "window_end": null,
+        "window_start": null
+      }
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_22222222222222222222222222222222",
+        "spec_id": "spec_11111111111111111111111111111111"
+      },
+      "per_period": true,
+      "rank_by": [
+        "reporter"
+      ]
+    },
+    "op": "rank",
+    "sent": {
+      "op_spec": {
+        "aggregation": null,
+        "allow_sparse_breakdowns": false,
+        "ascending": false,
+        "frame_ref": {
+          "content_version": "cv_22222222222222222222222222222222",
+          "spec_id": "spec_11111111111111111111111111111111"
+        },
+        "limit": null,
+        "partition_by": [],
+        "per_period": true,
+        "rank_by": [
+          "reporter"
+        ],
+        "rolling": null,
+        "unit": null,
+        "verb": "rank",
+        "window_end": null,
+        "window_start": null
+      }
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_22222222222222222222222222222222",
+        "spec_id": "spec_11111111111111111111111111111111"
+      },
+      "rank_by": [
+        "channel"
+      ]
+    },
+    "op": "rank",
+    "sent": {
+      "op_spec": {
+        "aggregation": null,
+        "allow_sparse_breakdowns": false,
+        "ascending": false,
+        "frame_ref": {
+          "content_version": "cv_22222222222222222222222222222222",
+          "spec_id": "spec_11111111111111111111111111111111"
+        },
+        "limit": null,
+        "partition_by": [],
+        "per_period": false,
+        "rank_by": [
+          "channel"
+        ],
+        "rolling": null,
+        "unit": null,
+        "verb": "rank",
+        "window_end": null,
+        "window_start": null
+      }
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_22222222222222222222222222222222",
+        "spec_id": "spec_11111111111111111111111111111111"
+      },
+      "rank_by": [
+        "donor"
+      ]
+    },
+    "op": "rank",
+    "sent": {
+      "op_spec": {
+        "aggregation": null,
+        "allow_sparse_breakdowns": false,
+        "ascending": false,
+        "frame_ref": {
+          "content_version": "cv_22222222222222222222222222222222",
+          "spec_id": "spec_11111111111111111111111111111111"
+        },
+        "limit": null,
+        "partition_by": [],
+        "per_period": false,
+        "rank_by": [
+          "donor"
+        ],
+        "rolling": null,
+        "unit": null,
+        "verb": "rank",
+        "window_end": null,
+        "window_start": null
+      }
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_22222222222222222222222222222222",
+        "spec_id": "spec_11111111111111111111111111111111"
+      },
+      "rank_by": [
+        "financingProvider_party_class"
+      ]
+    },
+    "op": "rank",
+    "sent": {
+      "op_spec": {
+        "aggregation": null,
+        "allow_sparse_breakdowns": false,
+        "ascending": false,
+        "frame_ref": {
+          "content_version": "cv_22222222222222222222222222222222",
+          "spec_id": "spec_11111111111111111111111111111111"
+        },
+        "limit": null,
+        "partition_by": [],
+        "per_period": false,
+        "rank_by": [
+          "financingProvider_party_class"
+        ],
+        "rolling": null,
+        "unit": null,
+        "verb": "rank",
+        "window_end": null,
+        "window_start": null
+      }
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_22222222222222222222222222222222",
+        "spec_id": "spec_11111111111111111111111111111111"
+      },
+      "rank_by": [
+        "financingRecipient"
+      ]
+    },
+    "op": "rank",
+    "sent": {
+      "op_spec": {
+        "aggregation": null,
+        "allow_sparse_breakdowns": false,
+        "ascending": false,
+        "frame_ref": {
+          "content_version": "cv_22222222222222222222222222222222",
+          "spec_id": "spec_11111111111111111111111111111111"
+        },
+        "limit": null,
+        "partition_by": [],
+        "per_period": false,
+        "rank_by": [
+          "financingRecipient"
+        ],
+        "rolling": null,
+        "unit": null,
+        "verb": "rank",
+        "window_end": null,
+        "window_start": null
+      }
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_22222222222222222222222222222222",
+        "spec_id": "spec_11111111111111111111111111111111"
+      },
+      "rank_by": [
+        "observationAbout"
+      ]
+    },
+    "op": "rank",
+    "sent": {
+      "op_spec": {
+        "aggregation": null,
+        "allow_sparse_breakdowns": false,
+        "ascending": false,
+        "frame_ref": {
+          "content_version": "cv_22222222222222222222222222222222",
+          "spec_id": "spec_11111111111111111111111111111111"
+        },
+        "limit": null,
+        "partition_by": [],
+        "per_period": false,
+        "rank_by": [
+          "observationAbout"
+        ],
+        "rolling": null,
+        "unit": null,
+        "verb": "rank",
+        "window_end": null,
+        "window_start": null
+      }
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_22222222222222222222222222222222",
+        "spec_id": "spec_11111111111111111111111111111111"
+      },
+      "rank_by": [
+        "sector"
+      ]
+    },
+    "op": "rank",
+    "sent": {
+      "op_spec": {
+        "aggregation": null,
+        "allow_sparse_breakdowns": false,
+        "ascending": false,
+        "frame_ref": {
+          "content_version": "cv_22222222222222222222222222222222",
+          "spec_id": "spec_11111111111111111111111111111111"
+        },
+        "limit": null,
+        "partition_by": [],
+        "per_period": false,
+        "rank_by": [
+          "sector"
+        ],
+        "rolling": null,
+        "unit": null,
+        "verb": "rank",
+        "window_end": null,
+        "window_start": null
+      }
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_fdf343db22646eac2d6e30d8cac9a5f9",
+        "spec_id": "spec_fdf343db22646eac2d6e30d8cac9a5f9"
+      },
+      "rank_by": [
+        "reporter"
+      ]
+    },
+    "op": "rank",
+    "sent": {
+      "op_spec": {
+        "aggregation": null,
+        "allow_sparse_breakdowns": false,
+        "ascending": false,
+        "frame_ref": {
+          "content_version": "cv_fdf343db22646eac2d6e30d8cac9a5f9",
+          "spec_id": "spec_fdf343db22646eac2d6e30d8cac9a5f9"
+        },
+        "limit": null,
+        "partition_by": [],
+        "per_period": false,
+        "rank_by": [
+          "reporter"
+        ],
+        "rolling": null,
+        "unit": null,
+        "verb": "rank",
+        "window_end": null,
+        "window_start": null
+      }
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "ocv_01c4360a9be7f7ba3c018df0cdfb0f8d",
+        "spec_id": "ops_6e2867f140f19b2219b101e6fbfec51d"
+      },
+      "rank_by": [
+        "sector"
+      ]
+    },
+    "op": "rank",
+    "sent": {
+      "op_spec": {
+        "aggregation": null,
+        "allow_sparse_breakdowns": false,
+        "ascending": false,
+        "frame_ref": {
+          "content_version": "ocv_01c4360a9be7f7ba3c018df0cdfb0f8d",
+          "spec_id": "ops_6e2867f140f19b2219b101e6fbfec51d"
+        },
+        "limit": null,
+        "partition_by": [],
+        "per_period": false,
+        "rank_by": [
+          "sector"
+        ],
+        "rolling": null,
+        "unit": null,
+        "verb": "rank",
+        "window_end": null,
+        "window_start": null
+      }
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "ocv_55555555555555555555555555555555",
+        "spec_id": "ops_44444444444444444444444444444444"
+      },
+      "rank_by": [
+        "financingRecipient"
+      ]
+    },
+    "op": "rank",
+    "sent": {
+      "op_spec": {
+        "aggregation": null,
+        "allow_sparse_breakdowns": false,
+        "ascending": false,
+        "frame_ref": {
+          "content_version": "ocv_55555555555555555555555555555555",
+          "spec_id": "ops_44444444444444444444444444444444"
+        },
+        "limit": null,
+        "partition_by": [],
+        "per_period": false,
+        "rank_by": [
+          "financingRecipient"
+        ],
+        "rolling": null,
+        "unit": null,
+        "verb": "rank",
+        "window_end": null,
+        "window_start": null
+      }
+    }
+  },
+  {
+    "arguments": {
+      "denominator_by": {
+        "financingRecipient": "observationAbout"
+      },
+      "denominator_frame_ref": {
+        "content_version": "cv_88888888888888888888888888888888",
+        "spec_id": "spec_77777777777777777777777777777777"
+      },
+      "frame_ref": {
+        "content_version": "cv_22222222222222222222222222222222",
+        "spec_id": "spec_11111111111111111111111111111111"
+      },
+      "numerator_by": [
+        "financingRecipient"
+      ]
+    },
+    "op": "share_of",
+    "sent": {
+      "op_spec": {
+        "denominator_by": {
+          "financingRecipient": "observationAbout"
+        },
+        "denominator_entity": {},
+        "denominator_frame_ref": {
+          "content_version": "cv_88888888888888888888888888888888",
+          "spec_id": "spec_77777777777777777777777777777777"
+        },
+        "denominator_unit": null,
+        "frame_ref": {
+          "content_version": "cv_22222222222222222222222222222222",
+          "spec_id": "spec_11111111111111111111111111111111"
+        },
+        "numerator_by": [
+          "financingRecipient"
+        ],
+        "numerator_entity": {},
+        "numerator_unit": null,
+        "verb": "share_of"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "denominator_by": {
+        "recipient": "observationAbout"
+      },
+      "denominator_frame_ref": {
+        "content_version": "ocv_55555555555555555555555555555555",
+        "spec_id": "ops_44444444444444444444444444444444"
+      },
+      "frame_ref": {
+        "content_version": "cv_22222222222222222222222222222222",
+        "spec_id": "spec_11111111111111111111111111111111"
+      },
+      "numerator_by": [
+        "recipient"
+      ],
+      "operation": "quotient"
+    },
+    "op": "share_of",
+    "sent": {
+      "op_spec": {
+        "denominator_by": {
+          "recipient": "observationAbout"
+        },
+        "denominator_entity": {},
+        "denominator_frame_ref": {
+          "content_version": "ocv_55555555555555555555555555555555",
+          "spec_id": "ops_44444444444444444444444444444444"
+        },
+        "denominator_unit": null,
+        "frame_ref": {
+          "content_version": "cv_22222222222222222222222222222222",
+          "spec_id": "spec_11111111111111111111111111111111"
+        },
+        "numerator_by": [
+          "recipient"
+        ],
+        "numerator_entity": {},
+        "numerator_unit": null,
+        "verb": "quotient_of"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "denominator_by": {
+        "recipient": "observationAbout"
+      },
+      "denominator_frame_ref": {
+        "content_version": "ocv_55555555555555555555555555555555",
+        "spec_id": "ops_44444444444444444444444444444444"
+      },
+      "frame_ref": {
+        "content_version": "cv_22222222222222222222222222222222",
+        "spec_id": "spec_11111111111111111111111111111111"
+      },
+      "numerator_by": [
+        "recipient"
+      ]
+    },
+    "op": "share_of",
+    "sent": {
+      "op_spec": {
+        "denominator_by": {
+          "recipient": "observationAbout"
+        },
+        "denominator_entity": {},
+        "denominator_frame_ref": {
+          "content_version": "ocv_55555555555555555555555555555555",
+          "spec_id": "ops_44444444444444444444444444444444"
+        },
+        "denominator_unit": null,
+        "frame_ref": {
+          "content_version": "cv_22222222222222222222222222222222",
+          "spec_id": "spec_11111111111111111111111111111111"
+        },
+        "numerator_by": [
+          "recipient"
+        ],
+        "numerator_entity": {},
+        "numerator_unit": null,
+        "verb": "share_of"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "denominator_entity": {
+        "donor": "dcid:DonorA"
+      },
+      "denominator_unit": {
+        "denominator": "dcid:SquareKilometer",
+        "numerator": {
+          "base_year": 2020,
+          "currency": "EUR",
+          "deflation_basis": "donor",
+          "prices": "constant",
+          "recipe": null
+        }
+      },
+      "frame_ref": {
+        "content_version": "cv_6fb384eaaf6c9321a8b220da4354cd31",
+        "spec_id": "spec_6fb384eaaf6c9321a8b220da4354cd31"
+      },
+      "numerator_entity": {
+        "donor": "dcid:DonorA"
+      },
+      "numerator_unit": {
+        "denominator": "dcid:SquareKilometer",
+        "numerator": {
+          "base_year": 2020,
+          "currency": "EUR",
+          "deflation_basis": "donor",
+          "prices": "constant",
+          "recipe": null
+        }
+      }
+    },
+    "op": "share_of",
+    "sent": {
+      "refused": "op_spec_invalid"
+    }
+  },
+  {
+    "arguments": {
+      "denominator_entity": {
+        "donor": "dcid:DonorA"
+      },
+      "denominator_unit": {
+        "denominator": {
+          "stat_var": "dcid:Count_Person"
+        },
+        "numerator": "dcid:USDollar"
+      },
+      "frame_ref": {
+        "content_version": "cv_6fb384eaaf6c9321a8b220da4354cd31",
+        "spec_id": "spec_6fb384eaaf6c9321a8b220da4354cd31"
+      },
+      "numerator_entity": {
+        "donor": "dcid:DonorA"
+      },
+      "numerator_unit": {
+        "denominator": {
+          "stat_var": "dcid:Count_Person"
+        },
+        "numerator": "dcid:USDollar"
+      }
+    },
+    "op": "share_of",
+    "sent": {
+      "op_spec": {
+        "denominator_by": {},
+        "denominator_entity": {
+          "donor": "dcid:DonorA"
+        },
+        "denominator_frame_ref": null,
+        "denominator_unit": {
+          "denominator": {
+            "stat_var": "dcid:Count_Person"
+          },
+          "numerator": "dcid:USDollar"
+        },
+        "frame_ref": {
+          "content_version": "cv_6fb384eaaf6c9321a8b220da4354cd31",
+          "spec_id": "spec_6fb384eaaf6c9321a8b220da4354cd31"
+        },
+        "numerator_by": [],
+        "numerator_entity": {
+          "donor": "dcid:DonorA"
+        },
+        "numerator_unit": {
+          "denominator": {
+            "stat_var": "dcid:Count_Person"
+          },
+          "numerator": "dcid:USDollar"
+        },
+        "verb": "share_of"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "denominator_entity": {
+        "reporter": "dcid:USA"
+      },
+      "denominator_frame_ref": {
+        "content_version": "cv_0071a441f4077d72094ae7689000bc2c",
+        "spec_id": "spec_0071a441f4077d72094ae7689000bc2c"
+      },
+      "frame_ref": {
+        "content_version": "cv_2cbdc368aba869090220b0fb5f8e960f",
+        "spec_id": "spec_2cbdc368aba869090220b0fb5f8e960f"
+      },
+      "numerator_entity": {
+        "reporter": "dcid:USA"
+      }
+    },
+    "op": "share_of",
+    "sent": {
+      "op_spec": {
+        "denominator_by": {},
+        "denominator_entity": {
+          "reporter": "dcid:USA"
+        },
+        "denominator_frame_ref": {
+          "content_version": "cv_0071a441f4077d72094ae7689000bc2c",
+          "spec_id": "spec_0071a441f4077d72094ae7689000bc2c"
+        },
+        "denominator_unit": null,
+        "frame_ref": {
+          "content_version": "cv_2cbdc368aba869090220b0fb5f8e960f",
+          "spec_id": "spec_2cbdc368aba869090220b0fb5f8e960f"
+        },
+        "numerator_by": [],
+        "numerator_entity": {
+          "reporter": "dcid:USA"
+        },
+        "numerator_unit": null,
+        "verb": "share_of"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "denominator_frame_ref": {
+        "content_version": "cv_7036563918a7a63090908c043c902de6",
+        "spec_id": "spec_6ed209c340c80909036a7a8193656307"
+      },
+      "frame_ref": {
+        "content_version": "cv_0bc0c4704a356776238ef98c8b5a5237",
+        "spec_id": "spec_7325a5b8c89fe832677653a4074c0cb0"
+      },
+      "numerator_entity": {
+        "reporter": "dcid:KEN"
+      }
+    },
+    "op": "share_of",
+    "sent": {
+      "op_spec": {
+        "denominator_by": {},
+        "denominator_entity": {},
+        "denominator_frame_ref": {
+          "content_version": "cv_7036563918a7a63090908c043c902de6",
+          "spec_id": "spec_6ed209c340c80909036a7a8193656307"
+        },
+        "denominator_unit": null,
+        "frame_ref": {
+          "content_version": "cv_0bc0c4704a356776238ef98c8b5a5237",
+          "spec_id": "spec_7325a5b8c89fe832677653a4074c0cb0"
+        },
+        "numerator_by": [],
+        "numerator_entity": {
+          "reporter": "dcid:KEN"
+        },
+        "numerator_unit": null,
+        "verb": "share_of"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "denominator_frame_ref": {
+        "content_version": "cv_88888888888888888888888888888888",
+        "spec_id": "spec_77777777777777777777777777777777"
+      },
+      "frame_ref": {
+        "content_version": "cv_22222222222222222222222222222222",
+        "spec_id": "spec_11111111111111111111111111111111"
+      },
+      "numerator_by": [
+        "financingRecipient"
+      ]
+    },
+    "op": "share_of",
+    "sent": {
+      "op_spec": {
+        "denominator_by": {},
+        "denominator_entity": {},
+        "denominator_frame_ref": {
+          "content_version": "cv_88888888888888888888888888888888",
+          "spec_id": "spec_77777777777777777777777777777777"
+        },
+        "denominator_unit": null,
+        "frame_ref": {
+          "content_version": "cv_22222222222222222222222222222222",
+          "spec_id": "spec_11111111111111111111111111111111"
+        },
+        "numerator_by": [
+          "financingRecipient"
+        ],
+        "numerator_entity": {},
+        "numerator_unit": null,
+        "verb": "share_of"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "denominator_frame_ref": {
+        "content_version": "cv_88888888888888888888888888888888",
+        "spec_id": "spec_77777777777777777777777777777777"
+      },
+      "frame_ref": {
+        "content_version": "cv_22222222222222222222222222222222",
+        "spec_id": "spec_11111111111111111111111111111111"
+      },
+      "operation": "quotient"
+    },
+    "op": "share_of",
+    "sent": {
+      "op_spec": {
+        "denominator_by": {},
+        "denominator_entity": {},
+        "denominator_frame_ref": {
+          "content_version": "cv_88888888888888888888888888888888",
+          "spec_id": "spec_77777777777777777777777777777777"
+        },
+        "denominator_unit": null,
+        "frame_ref": {
+          "content_version": "cv_22222222222222222222222222222222",
+          "spec_id": "spec_11111111111111111111111111111111"
+        },
+        "numerator_by": [],
+        "numerator_entity": {},
+        "numerator_unit": null,
+        "verb": "quotient_of"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "denominator_frame_ref": {
+        "content_version": "cv_88888888888888888888888888888888",
+        "spec_id": "spec_77777777777777777777777777777777"
+      },
+      "frame_ref": {
+        "content_version": "cv_22222222222222222222222222222222",
+        "spec_id": "spec_11111111111111111111111111111111"
+      },
+      "rebuild_lost_frames": true
+    },
+    "op": "share_of",
+    "sent": {
+      "op_spec": {
+        "denominator_by": {},
+        "denominator_entity": {},
+        "denominator_frame_ref": {
+          "content_version": "cv_88888888888888888888888888888888",
+          "spec_id": "spec_77777777777777777777777777777777"
+        },
+        "denominator_unit": null,
+        "frame_ref": {
+          "content_version": "cv_22222222222222222222222222222222",
+          "spec_id": "spec_11111111111111111111111111111111"
+        },
+        "numerator_by": [],
+        "numerator_entity": {},
+        "numerator_unit": null,
+        "verb": "share_of"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "denominator_frame_ref": {
+        "content_version": "cv_88888888888888888888888888888888",
+        "spec_id": "spec_77777777777777777777777777777777"
+      },
+      "frame_ref": {
+        "content_version": "cv_22222222222222222222222222222222",
+        "spec_id": "spec_11111111111111111111111111111111"
+      }
+    },
+    "op": "share_of",
+    "sent": {
+      "op_spec": {
+        "denominator_by": {},
+        "denominator_entity": {},
+        "denominator_frame_ref": {
+          "content_version": "cv_88888888888888888888888888888888",
+          "spec_id": "spec_77777777777777777777777777777777"
+        },
+        "denominator_unit": null,
+        "frame_ref": {
+          "content_version": "cv_22222222222222222222222222222222",
+          "spec_id": "spec_11111111111111111111111111111111"
+        },
+        "numerator_by": [],
+        "numerator_entity": {},
+        "numerator_unit": null,
+        "verb": "share_of"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "denominator_frame_ref": {
+        "content_version": "cv_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "frame_ref": {
+        "content_version": "cv_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "operation": "quotient"
+    },
+    "op": "share_of",
+    "sent": {
+      "op_spec": {
+        "denominator_by": {},
+        "denominator_entity": {},
+        "denominator_frame_ref": {
+          "content_version": "cv_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "denominator_unit": null,
+        "frame_ref": {
+          "content_version": "cv_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "numerator_by": [],
+        "numerator_entity": {},
+        "numerator_unit": null,
+        "verb": "quotient_of"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "denominator_frame_ref": {
+        "content_version": "cv_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "frame_ref": {
+        "content_version": "cv_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "operation": "share"
+    },
+    "op": "share_of",
+    "sent": {
+      "op_spec": {
+        "denominator_by": {},
+        "denominator_entity": {},
+        "denominator_frame_ref": {
+          "content_version": "cv_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "denominator_unit": null,
+        "frame_ref": {
+          "content_version": "cv_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "numerator_by": [],
+        "numerator_entity": {},
+        "numerator_unit": null,
+        "verb": "share_of"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "denominator_frame_ref": {
+        "content_version": "ocv_01c4360a9be7f7ba3c018df0cdfb0f8d",
+        "spec_id": "ops_6e2867f140f19b2219b101e6fbfec51d"
+      },
+      "frame_ref": {
+        "content_version": "ocv_01c4360a9be7f7ba3c018df0cdfb0f8d",
+        "spec_id": "ops_6e2867f140f19b2219b101e6fbfec51d"
+      }
+    },
+    "op": "share_of",
+    "sent": {
+      "op_spec": {
+        "denominator_by": {},
+        "denominator_entity": {},
+        "denominator_frame_ref": {
+          "content_version": "ocv_01c4360a9be7f7ba3c018df0cdfb0f8d",
+          "spec_id": "ops_6e2867f140f19b2219b101e6fbfec51d"
+        },
+        "denominator_unit": null,
+        "frame_ref": {
+          "content_version": "ocv_01c4360a9be7f7ba3c018df0cdfb0f8d",
+          "spec_id": "ops_6e2867f140f19b2219b101e6fbfec51d"
+        },
+        "numerator_by": [],
+        "numerator_entity": {},
+        "numerator_unit": null,
+        "verb": "share_of"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "denominator_frame_ref": {
+        "content_version": "ocv_04115607f5ace3a563c80e7ea0c8a2ea",
+        "spec_id": "ops_62912ab2da177820e0b5f69311eb6b4a"
+      },
+      "frame_ref": {
+        "content_version": "cv_bc51ed4587d891b8424aff8a2a54970c",
+        "spec_id": "spec_c07945a2a8ffa4248b198d7854de15cb"
+      },
+      "numerator_by": [
+        "financingProvider"
+      ]
+    },
+    "op": "share_of",
+    "sent": {
+      "op_spec": {
+        "denominator_by": {},
+        "denominator_entity": {},
+        "denominator_frame_ref": {
+          "content_version": "ocv_04115607f5ace3a563c80e7ea0c8a2ea",
+          "spec_id": "ops_62912ab2da177820e0b5f69311eb6b4a"
+        },
+        "denominator_unit": null,
+        "frame_ref": {
+          "content_version": "cv_bc51ed4587d891b8424aff8a2a54970c",
+          "spec_id": "spec_c07945a2a8ffa4248b198d7854de15cb"
+        },
+        "numerator_by": [
+          "financingProvider"
+        ],
+        "numerator_entity": {},
+        "numerator_unit": null,
+        "verb": "share_of"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "denominator_frame_ref": {
+        "content_version": "ocv_55555555555555555555555555555555",
+        "spec_id": "ops_44444444444444444444444444444444"
+      },
+      "frame_ref": {
+        "content_version": "cv_22222222222222222222222222222222",
+        "spec_id": "spec_11111111111111111111111111111111"
+      },
+      "operation": "quotient",
+      "rolling_follows_tree": true
+    },
+    "op": "share_of",
+    "sent": {
+      "op_spec": {
+        "denominator_by": {},
+        "denominator_entity": {},
+        "denominator_frame_ref": {
+          "content_version": "ocv_55555555555555555555555555555555",
+          "spec_id": "ops_44444444444444444444444444444444"
+        },
+        "denominator_unit": null,
+        "frame_ref": {
+          "content_version": "cv_22222222222222222222222222222222",
+          "spec_id": "spec_11111111111111111111111111111111"
+        },
+        "numerator_by": [],
+        "numerator_entity": {},
+        "numerator_unit": null,
+        "verb": "quotient_of"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "denominator_frame_ref": {
+        "content_version": "ocv_55555555555555555555555555555555",
+        "spec_id": "ops_44444444444444444444444444444444"
+      },
+      "frame_ref": {
+        "content_version": "cv_22222222222222222222222222222222",
+        "spec_id": "spec_11111111111111111111111111111111"
+      },
+      "operation": "quotient"
+    },
+    "op": "share_of",
+    "sent": {
+      "op_spec": {
+        "denominator_by": {},
+        "denominator_entity": {},
+        "denominator_frame_ref": {
+          "content_version": "ocv_55555555555555555555555555555555",
+          "spec_id": "ops_44444444444444444444444444444444"
+        },
+        "denominator_unit": null,
+        "frame_ref": {
+          "content_version": "cv_22222222222222222222222222222222",
+          "spec_id": "spec_11111111111111111111111111111111"
+        },
+        "numerator_by": [],
+        "numerator_entity": {},
+        "numerator_unit": null,
+        "verb": "quotient_of"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "denominator_frame_ref": {
+        "content_version": "ocv_55555555555555555555555555555555",
+        "spec_id": "ops_44444444444444444444444444444444"
+      },
+      "frame_ref": {
+        "content_version": "cv_22222222222222222222222222222222",
+        "spec_id": "spec_11111111111111111111111111111111"
+      },
+      "rolling_follows_tree": true
+    },
+    "op": "share_of",
+    "sent": {
+      "op_spec": {
+        "denominator_by": {},
+        "denominator_entity": {},
+        "denominator_frame_ref": {
+          "content_version": "ocv_55555555555555555555555555555555",
+          "spec_id": "ops_44444444444444444444444444444444"
+        },
+        "denominator_unit": null,
+        "frame_ref": {
+          "content_version": "cv_22222222222222222222222222222222",
+          "spec_id": "spec_11111111111111111111111111111111"
+        },
+        "numerator_by": [],
+        "numerator_entity": {},
+        "numerator_unit": null,
+        "verb": "share_of"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "denominator_frame_ref": {
+        "content_version": "ocv_55555555555555555555555555555555",
+        "spec_id": "ops_44444444444444444444444444444444"
+      },
+      "frame_ref": {
+        "content_version": "cv_22222222222222222222222222222222",
+        "spec_id": "spec_11111111111111111111111111111111"
+      }
+    },
+    "op": "share_of",
+    "sent": {
+      "op_spec": {
+        "denominator_by": {},
+        "denominator_entity": {},
+        "denominator_frame_ref": {
+          "content_version": "ocv_55555555555555555555555555555555",
+          "spec_id": "ops_44444444444444444444444444444444"
+        },
+        "denominator_unit": null,
+        "frame_ref": {
+          "content_version": "cv_22222222222222222222222222222222",
+          "spec_id": "spec_11111111111111111111111111111111"
+        },
+        "numerator_by": [],
+        "numerator_entity": {},
+        "numerator_unit": null,
+        "verb": "share_of"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "denominator_frame_ref": {
+        "content_version": "ocv_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "spec_id": "ops_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "frame_ref": {
+        "content_version": "ocv_55555555555555555555555555555555",
+        "spec_id": "ops_44444444444444444444444444444444"
+      }
+    },
+    "op": "share_of",
+    "sent": {
+      "op_spec": {
+        "denominator_by": {},
+        "denominator_entity": {},
+        "denominator_frame_ref": {
+          "content_version": "ocv_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "spec_id": "ops_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "denominator_unit": null,
+        "frame_ref": {
+          "content_version": "ocv_55555555555555555555555555555555",
+          "spec_id": "ops_44444444444444444444444444444444"
+        },
+        "numerator_by": [],
+        "numerator_entity": {},
+        "numerator_unit": null,
+        "verb": "share_of"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "denominator_unit": {
+        "base_year": 2020,
+        "currency": "EUR",
+        "deflation_basis": "donor",
+        "prices": "constant",
+        "recipe": null
+      },
+      "frame_ref": {
+        "content_version": "cv_14e6deef78d23128e638273c4450039e",
+        "spec_id": "spec_14e6deef78d23128e638273c4450039e"
+      },
+      "numerator_entity": {
+        "donor": "dcid:DonorA"
+      },
+      "numerator_unit": {
+        "base_year": 2020,
+        "currency": "EUR",
+        "deflation_basis": "donor",
+        "prices": "constant",
+        "recipe": null
+      }
+    },
+    "op": "share_of",
+    "sent": {
+      "refused": "op_spec_invalid"
+    }
+  },
+  {
+    "arguments": {
+      "denominator_unit": {
+        "base_year": null,
+        "currency": "USD",
+        "deflation_basis": null,
+        "prices": "current",
+        "recipe": null
+      },
+      "frame_ref": {
+        "content_version": "cv_14e6deef78d23128e638273c4450039e",
+        "spec_id": "spec_14e6deef78d23128e638273c4450039e"
+      },
+      "numerator_entity": {
+        "donor": "dcid:DonorA"
+      },
+      "numerator_unit": {
+        "base_year": null,
+        "currency": "USD",
+        "deflation_basis": null,
+        "prices": "current",
+        "recipe": null
+      }
+    },
+    "op": "share_of",
+    "sent": {
+      "refused": "op_spec_invalid"
+    }
+  },
+  {
+    "arguments": {
+      "denominator_unit": {
+        "denominator": "dcid:SquareKilometer",
+        "numerator": {
+          "base_year": 2020,
+          "currency": "EUR",
+          "deflation_basis": "donor",
+          "prices": "constant",
+          "recipe": null
+        }
+      },
+      "frame_ref": {
+        "content_version": "cv_6fb384eaaf6c9321a8b220da4354cd31",
+        "spec_id": "spec_6fb384eaaf6c9321a8b220da4354cd31"
+      },
+      "numerator_entity": {
+        "donor": "dcid:DonorA"
+      },
+      "numerator_unit": {
+        "denominator": "dcid:SquareKilometer",
+        "numerator": {
+          "base_year": 2020,
+          "currency": "EUR",
+          "deflation_basis": "donor",
+          "prices": "constant",
+          "recipe": null
+        }
+      }
+    },
+    "op": "share_of",
+    "sent": {
+      "refused": "op_spec_invalid"
+    }
+  },
+  {
+    "arguments": {
+      "denominator_unit": {
+        "denominator": {
+          "stat_var": "dcid:Count_Person"
+        },
+        "numerator": "dcid:USDollar"
+      },
+      "frame_ref": {
+        "content_version": "cv_6fb384eaaf6c9321a8b220da4354cd31",
+        "spec_id": "spec_6fb384eaaf6c9321a8b220da4354cd31"
+      },
+      "numerator_entity": {
+        "donor": "dcid:DonorA"
+      },
+      "numerator_unit": {
+        "denominator": {
+          "stat_var": "dcid:Count_Person"
+        },
+        "numerator": "dcid:USDollar"
+      }
+    },
+    "op": "share_of",
+    "sent": {
+      "op_spec": {
+        "denominator_by": {},
+        "denominator_entity": {},
+        "denominator_frame_ref": null,
+        "denominator_unit": {
+          "denominator": {
+            "stat_var": "dcid:Count_Person"
+          },
+          "numerator": "dcid:USDollar"
+        },
+        "frame_ref": {
+          "content_version": "cv_6fb384eaaf6c9321a8b220da4354cd31",
+          "spec_id": "spec_6fb384eaaf6c9321a8b220da4354cd31"
+        },
+        "numerator_by": [],
+        "numerator_entity": {
+          "donor": "dcid:DonorA"
+        },
+        "numerator_unit": {
+          "denominator": {
+            "stat_var": "dcid:Count_Person"
+          },
+          "numerator": "dcid:USDollar"
+        },
+        "verb": "share_of"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_14e6deef78d23128e638273c4450039e",
+        "spec_id": "spec_14e6deef78d23128e638273c4450039e"
+      },
+      "numerator_entity": {
+        "donor": "dcid:DonorA"
+      }
+    },
+    "op": "share_of",
+    "sent": {
+      "op_spec": {
+        "denominator_by": {},
+        "denominator_entity": {},
+        "denominator_frame_ref": null,
+        "denominator_unit": null,
+        "frame_ref": {
+          "content_version": "cv_14e6deef78d23128e638273c4450039e",
+          "spec_id": "spec_14e6deef78d23128e638273c4450039e"
+        },
+        "numerator_by": [],
+        "numerator_entity": {
+          "donor": "dcid:DonorA"
+        },
+        "numerator_unit": null,
+        "verb": "share_of"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_6fb384eaaf6c9321a8b220da4354cd31",
+        "spec_id": "spec_6fb384eaaf6c9321a8b220da4354cd31"
+      },
+      "numerator_entity": {
+        "donor": "dcid:DonorA"
+      }
+    },
+    "op": "share_of",
+    "sent": {
+      "op_spec": {
+        "denominator_by": {},
+        "denominator_entity": {},
+        "denominator_frame_ref": null,
+        "denominator_unit": null,
+        "frame_ref": {
+          "content_version": "cv_6fb384eaaf6c9321a8b220da4354cd31",
+          "spec_id": "spec_6fb384eaaf6c9321a8b220da4354cd31"
+        },
+        "numerator_by": [],
+        "numerator_entity": {
+          "donor": "dcid:DonorA"
+        },
+        "numerator_unit": null,
+        "verb": "share_of"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_72ed3e117dc140e357377ee2717c90c6",
+        "spec_id": "spec_6c09c7172ee773753e041cd711e3de27"
+      },
+      "numerator_by": [
+        "observationAbout"
+      ]
+    },
+    "op": "share_of",
+    "sent": {
+      "op_spec": {
+        "denominator_by": {},
+        "denominator_entity": {},
+        "denominator_frame_ref": null,
+        "denominator_unit": null,
+        "frame_ref": {
+          "content_version": "cv_72ed3e117dc140e357377ee2717c90c6",
+          "spec_id": "spec_6c09c7172ee773753e041cd711e3de27"
+        },
+        "numerator_by": [
+          "observationAbout"
+        ],
+        "numerator_entity": {},
+        "numerator_unit": null,
+        "verb": "share_of"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "ocv_01c4360a9be7f7ba3c018df0cdfb0f8d",
+        "spec_id": "ops_6e2867f140f19b2219b101e6fbfec51d"
+      },
+      "numerator_by": [
+        "observationAbout"
+      ]
+    },
+    "op": "share_of",
+    "sent": {
+      "op_spec": {
+        "denominator_by": {},
+        "denominator_entity": {},
+        "denominator_frame_ref": null,
+        "denominator_unit": null,
+        "frame_ref": {
+          "content_version": "ocv_01c4360a9be7f7ba3c018df0cdfb0f8d",
+          "spec_id": "ops_6e2867f140f19b2219b101e6fbfec51d"
+        },
+        "numerator_by": [
+          "observationAbout"
+        ],
+        "numerator_entity": {},
+        "numerator_unit": null,
+        "verb": "share_of"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_0bc0c4704a356776238ef98c8b5a5237",
+        "spec_id": "spec_7325a5b8c89fe832677653a4074c0cb0"
+      },
+      "left_entity": {
+        "reporter": "dcid:KEN"
+      },
+      "right_frame_ref": {
+        "content_version": "cv_7036563918a7a63090908c043c902de6",
+        "spec_id": "spec_6ed209c340c80909036a7a8193656307"
+      }
+    },
+    "op": "sum_of",
+    "sent": {
+      "op_spec": {
+        "frame_ref": {
+          "content_version": "cv_0bc0c4704a356776238ef98c8b5a5237",
+          "spec_id": "spec_7325a5b8c89fe832677653a4074c0cb0"
+        },
+        "left_entity": {
+          "reporter": "dcid:KEN"
+        },
+        "left_unit": null,
+        "on": {},
+        "right_entity": {},
+        "right_frame_ref": {
+          "content_version": "cv_7036563918a7a63090908c043c902de6",
+          "spec_id": "spec_6ed209c340c80909036a7a8193656307"
+        },
+        "right_unit": null,
+        "verb": "sum_of"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_14e6deef78d23128e638273c4450039e",
+        "spec_id": "spec_14e6deef78d23128e638273c4450039e"
+      },
+      "left_entity": {
+        "donor": "dcid:DonorA"
+      },
+      "left_unit": {
+        "base_year": 2020,
+        "currency": "EUR",
+        "deflation_basis": "donor",
+        "prices": "constant",
+        "recipe": null
+      },
+      "right_entity": {
+        "donor": "dcid:DonorB"
+      },
+      "right_unit": {
+        "base_year": 2020,
+        "currency": "EUR",
+        "deflation_basis": "donor",
+        "prices": "constant",
+        "recipe": null
+      }
+    },
+    "op": "sum_of",
+    "sent": {
+      "refused": "op_spec_invalid"
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_14e6deef78d23128e638273c4450039e",
+        "spec_id": "spec_14e6deef78d23128e638273c4450039e"
+      },
+      "left_entity": {
+        "donor": "dcid:DonorA"
+      },
+      "left_unit": {
+        "base_year": null,
+        "currency": "USD",
+        "deflation_basis": null,
+        "prices": "current",
+        "recipe": null
+      },
+      "right_entity": {
+        "donor": "dcid:DonorB"
+      },
+      "right_unit": {
+        "base_year": null,
+        "currency": "USD",
+        "deflation_basis": null,
+        "prices": "current",
+        "recipe": null
+      }
+    },
+    "op": "sum_of",
+    "sent": {
+      "refused": "op_spec_invalid"
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_14e6deef78d23128e638273c4450039e",
+        "spec_id": "spec_14e6deef78d23128e638273c4450039e"
+      },
+      "left_entity": {
+        "donor": "dcid:DonorA"
+      },
+      "right_entity": {
+        "donor": "dcid:DonorB"
+      }
+    },
+    "op": "sum_of",
+    "sent": {
+      "op_spec": {
+        "frame_ref": {
+          "content_version": "cv_14e6deef78d23128e638273c4450039e",
+          "spec_id": "spec_14e6deef78d23128e638273c4450039e"
+        },
+        "left_entity": {
+          "donor": "dcid:DonorA"
+        },
+        "left_unit": null,
+        "on": {},
+        "right_entity": {
+          "donor": "dcid:DonorB"
+        },
+        "right_frame_ref": null,
+        "right_unit": null,
+        "verb": "sum_of"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_22222222222222222222222222222222",
+        "spec_id": "spec_11111111111111111111111111111111"
+      },
+      "on": {
+        "donor": "provider"
+      },
+      "right_frame_ref": {
+        "content_version": "cv_88888888888888888888888888888888",
+        "spec_id": "spec_77777777777777777777777777777777"
+      }
+    },
+    "op": "sum_of",
+    "sent": {
+      "op_spec": {
+        "frame_ref": {
+          "content_version": "cv_22222222222222222222222222222222",
+          "spec_id": "spec_11111111111111111111111111111111"
+        },
+        "left_entity": {},
+        "left_unit": null,
+        "on": {
+          "donor": "provider"
+        },
+        "right_entity": {},
+        "right_frame_ref": {
+          "content_version": "cv_88888888888888888888888888888888",
+          "spec_id": "spec_77777777777777777777777777777777"
+        },
+        "right_unit": null,
+        "verb": "sum_of"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_22222222222222222222222222222222",
+        "spec_id": "spec_11111111111111111111111111111111"
+      },
+      "right_frame_ref": {
+        "content_version": "ocv_55555555555555555555555555555555",
+        "spec_id": "ops_44444444444444444444444444444444"
+      }
+    },
+    "op": "sum_of",
+    "sent": {
+      "op_spec": {
+        "frame_ref": {
+          "content_version": "cv_22222222222222222222222222222222",
+          "spec_id": "spec_11111111111111111111111111111111"
+        },
+        "left_entity": {},
+        "left_unit": null,
+        "on": {},
+        "right_entity": {},
+        "right_frame_ref": {
+          "content_version": "ocv_55555555555555555555555555555555",
+          "spec_id": "ops_44444444444444444444444444444444"
+        },
+        "right_unit": null,
+        "verb": "sum_of"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_22222222222222222222222222222222",
+        "spec_id": "spec_11111111111111111111111111111111"
+      }
+    },
+    "op": "sum_of",
+    "sent": {
+      "op_spec": {
+        "frame_ref": {
+          "content_version": "cv_22222222222222222222222222222222",
+          "spec_id": "spec_11111111111111111111111111111111"
+        },
+        "left_entity": {},
+        "left_unit": null,
+        "on": {},
+        "right_entity": {},
+        "right_frame_ref": null,
+        "right_unit": null,
+        "verb": "sum_of"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_22ae574fe0535237d66d2eafef5ad7ff",
+        "spec_id": "spec_22ae574fe0535237d66d2eafef5ad7ff"
+      },
+      "on": {
+        "donor": "observationAbout",
+        "financingRecipient": "observationAbout"
+      },
+      "right_frame_ref": {
+        "content_version": "cv_7cdc1165a96c5b07d31f2bcaf1658606",
+        "spec_id": "spec_7cdc1165a96c5b07d31f2bcaf1658606"
+      }
+    },
+    "op": "sum_of",
+    "sent": {
+      "refused": "op_spec_invalid"
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_22ae574fe0535237d66d2eafef5ad7ff",
+        "spec_id": "spec_22ae574fe0535237d66d2eafef5ad7ff"
+      },
+      "on": {
+        "financingRecipient": "observationAbout"
+      },
+      "right_frame_ref": {
+        "content_version": "cv_7cdc1165a96c5b07d31f2bcaf1658606",
+        "spec_id": "spec_7cdc1165a96c5b07d31f2bcaf1658606"
+      }
+    },
+    "op": "sum_of",
+    "sent": {
+      "op_spec": {
+        "frame_ref": {
+          "content_version": "cv_22ae574fe0535237d66d2eafef5ad7ff",
+          "spec_id": "spec_22ae574fe0535237d66d2eafef5ad7ff"
+        },
+        "left_entity": {},
+        "left_unit": null,
+        "on": {
+          "financingRecipient": "observationAbout"
+        },
+        "right_entity": {},
+        "right_frame_ref": {
+          "content_version": "cv_7cdc1165a96c5b07d31f2bcaf1658606",
+          "spec_id": "spec_7cdc1165a96c5b07d31f2bcaf1658606"
+        },
+        "right_unit": null,
+        "verb": "sum_of"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_6fb384eaaf6c9321a8b220da4354cd31",
+        "spec_id": "spec_6fb384eaaf6c9321a8b220da4354cd31"
+      },
+      "left_entity": {
+        "donor": "dcid:DonorA"
+      },
+      "left_unit": {
+        "denominator": "dcid:SquareKilometer",
+        "numerator": {
+          "base_year": 2020,
+          "currency": "EUR",
+          "deflation_basis": "donor",
+          "prices": "constant",
+          "recipe": null
+        }
+      },
+      "right_entity": {
+        "donor": "dcid:DonorB"
+      },
+      "right_unit": {
+        "denominator": "dcid:SquareKilometer",
+        "numerator": {
+          "base_year": 2020,
+          "currency": "EUR",
+          "deflation_basis": "donor",
+          "prices": "constant",
+          "recipe": null
+        }
+      }
+    },
+    "op": "sum_of",
+    "sent": {
+      "refused": "op_spec_invalid"
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_6fb384eaaf6c9321a8b220da4354cd31",
+        "spec_id": "spec_6fb384eaaf6c9321a8b220da4354cd31"
+      },
+      "left_entity": {
+        "donor": "dcid:DonorA"
+      },
+      "left_unit": {
+        "denominator": {
+          "stat_var": "dcid:Count_Person"
+        },
+        "numerator": "dcid:USDollar"
+      },
+      "right_entity": {
+        "donor": "dcid:DonorB"
+      },
+      "right_unit": {
+        "denominator": {
+          "stat_var": "dcid:Count_Person"
+        },
+        "numerator": "dcid:USDollar"
+      }
+    },
+    "op": "sum_of",
+    "sent": {
+      "op_spec": {
+        "frame_ref": {
+          "content_version": "cv_6fb384eaaf6c9321a8b220da4354cd31",
+          "spec_id": "spec_6fb384eaaf6c9321a8b220da4354cd31"
+        },
+        "left_entity": {
+          "donor": "dcid:DonorA"
+        },
+        "left_unit": {
+          "denominator": {
+            "stat_var": "dcid:Count_Person"
+          },
+          "numerator": "dcid:USDollar"
+        },
+        "on": {},
+        "right_entity": {
+          "donor": "dcid:DonorB"
+        },
+        "right_frame_ref": null,
+        "right_unit": {
+          "denominator": {
+            "stat_var": "dcid:Count_Person"
+          },
+          "numerator": "dcid:USDollar"
+        },
+        "verb": "sum_of"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_6fb384eaaf6c9321a8b220da4354cd31",
+        "spec_id": "spec_6fb384eaaf6c9321a8b220da4354cd31"
+      },
+      "left_entity": {
+        "donor": "dcid:DonorA"
+      },
+      "right_entity": {
+        "donor": "dcid:DonorB"
+      }
+    },
+    "op": "sum_of",
+    "sent": {
+      "op_spec": {
+        "frame_ref": {
+          "content_version": "cv_6fb384eaaf6c9321a8b220da4354cd31",
+          "spec_id": "spec_6fb384eaaf6c9321a8b220da4354cd31"
+        },
+        "left_entity": {
+          "donor": "dcid:DonorA"
+        },
+        "left_unit": null,
+        "on": {},
+        "right_entity": {
+          "donor": "dcid:DonorB"
+        },
+        "right_frame_ref": null,
+        "right_unit": null,
+        "verb": "sum_of"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_855fef7938b6486ae29911bc74cc0c5a",
+        "spec_id": "spec_855fef7938b6486ae29911bc74cc0c5a"
+      },
+      "left_entity": {
+        "financingProvider": "country/USA"
+      },
+      "on": [
+        "financingRecipient"
+      ],
+      "right_entity": {
+        "financingProvider": "country/GBR"
+      }
+    },
+    "op": "sum_of",
+    "sent": {
+      "op_spec": {
+        "frame_ref": {
+          "content_version": "cv_855fef7938b6486ae29911bc74cc0c5a",
+          "spec_id": "spec_855fef7938b6486ae29911bc74cc0c5a"
+        },
+        "left_entity": {
+          "financingProvider": "country/USA"
+        },
+        "left_unit": null,
+        "on": {
+          "financingRecipient": "financingRecipient"
+        },
+        "right_entity": {
+          "financingProvider": "country/GBR"
+        },
+        "right_frame_ref": null,
+        "right_unit": null,
+        "verb": "sum_of"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_a05116b5512cd7bfe964c3a57fc3e93f",
+        "spec_id": "spec_a05116b5512cd7bfe964c3a57fc3e93f"
+      },
+      "left_entity": {},
+      "on": {
+        "financingProvider": "financingRecipient"
+      },
+      "right_entity": {},
+      "right_frame_ref": {
+        "content_version": "cv_9771b3e3852e20713fd369076f256124",
+        "spec_id": "spec_9771b3e3852e20713fd369076f256124"
+      }
+    },
+    "op": "sum_of",
+    "sent": {
+      "op_spec": {
+        "frame_ref": {
+          "content_version": "cv_a05116b5512cd7bfe964c3a57fc3e93f",
+          "spec_id": "spec_a05116b5512cd7bfe964c3a57fc3e93f"
+        },
+        "left_entity": {},
+        "left_unit": null,
+        "on": {
+          "financingProvider": "financingRecipient"
+        },
+        "right_entity": {},
+        "right_frame_ref": {
+          "content_version": "cv_9771b3e3852e20713fd369076f256124",
+          "spec_id": "spec_9771b3e3852e20713fd369076f256124"
+        },
+        "right_unit": null,
+        "verb": "sum_of"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_a05116b5512cd7bfe964c3a57fc3e93f",
+        "spec_id": "spec_a05116b5512cd7bfe964c3a57fc3e93f"
+      },
+      "on": {
+        "financingProvider": "financingRecipient"
+      },
+      "right_frame_ref": {
+        "content_version": "cv_9771b3e3852e20713fd369076f256124",
+        "spec_id": "spec_9771b3e3852e20713fd369076f256124"
+      }
+    },
+    "op": "sum_of",
+    "sent": {
+      "op_spec": {
+        "frame_ref": {
+          "content_version": "cv_a05116b5512cd7bfe964c3a57fc3e93f",
+          "spec_id": "spec_a05116b5512cd7bfe964c3a57fc3e93f"
+        },
+        "left_entity": {},
+        "left_unit": null,
+        "on": {
+          "financingProvider": "financingRecipient"
+        },
+        "right_entity": {},
+        "right_frame_ref": {
+          "content_version": "cv_9771b3e3852e20713fd369076f256124",
+          "spec_id": "spec_9771b3e3852e20713fd369076f256124"
+        },
+        "right_unit": null,
+        "verb": "sum_of"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_b9a3a4d4a3e64c9be10fc2557e389ec7",
+        "spec_id": "spec_b9a3a4d4a3e64c9be10fc2557e389ec7"
+      },
+      "on": {
+        "financingRecipient": "observationAbout"
+      },
+      "right_frame_ref": {
+        "content_version": "cv_ae1abd0f3103ce2a477b6c6429e8dff4",
+        "spec_id": "spec_ae1abd0f3103ce2a477b6c6429e8dff4"
+      }
+    },
+    "op": "sum_of",
+    "sent": {
+      "op_spec": {
+        "frame_ref": {
+          "content_version": "cv_b9a3a4d4a3e64c9be10fc2557e389ec7",
+          "spec_id": "spec_b9a3a4d4a3e64c9be10fc2557e389ec7"
+        },
+        "left_entity": {},
+        "left_unit": null,
+        "on": {
+          "financingRecipient": "observationAbout"
+        },
+        "right_entity": {},
+        "right_frame_ref": {
+          "content_version": "cv_ae1abd0f3103ce2a477b6c6429e8dff4",
+          "spec_id": "spec_ae1abd0f3103ce2a477b6c6429e8dff4"
+        },
+        "right_unit": null,
+        "verb": "sum_of"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "on": null
+    },
+    "op": "sum_of",
+    "sent": {
+      "op_spec": {
+        "frame_ref": {
+          "content_version": "cv_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "left_entity": {},
+        "left_unit": null,
+        "on": {},
+        "right_entity": {},
+        "right_frame_ref": null,
+        "right_unit": null,
+        "verb": "sum_of"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "on": {
+        "financingProvider": "observationAbout",
+        "financingRecipient": "observationAbout"
+      }
+    },
+    "op": "sum_of",
+    "sent": {
+      "refused": "op_spec_invalid"
+    }
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_def059b065494a92e7c33f71eed41ae9",
+        "spec_id": "spec_def059b065494a92e7c33f71eed41ae9"
+      },
+      "on": {
+        "financingRecipient": "observationAbout"
+      },
+      "right_frame_ref": {
+        "content_version": "cv_c4148c5840e3949ec8581d88bea89371",
+        "spec_id": "spec_c4148c5840e3949ec8581d88bea89371"
+      }
+    },
+    "op": "sum_of",
+    "sent": {
+      "op_spec": {
+        "frame_ref": {
+          "content_version": "cv_def059b065494a92e7c33f71eed41ae9",
+          "spec_id": "spec_def059b065494a92e7c33f71eed41ae9"
+        },
+        "left_entity": {},
+        "left_unit": null,
+        "on": {
+          "financingRecipient": "observationAbout"
+        },
+        "right_entity": {},
+        "right_frame_ref": {
+          "content_version": "cv_c4148c5840e3949ec8581d88bea89371",
+          "spec_id": "spec_c4148c5840e3949ec8581d88bea89371"
+        },
+        "right_unit": null,
+        "verb": "sum_of"
+      }
+    }
+  }
+]
