@@ -198,7 +198,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "common", editable = "packages/common" },
-    { name = "dfo-analysis-engine", git = "https://github.com/DevelopmentFinanceObservatory/apis.git?subdirectory=packages%2Fdfo-analysis-engine&rev=eafbd42ae34623a2b0327230e81f323886a396d9" },
+    { name = "dfo-analysis-engine", git = "https://github.com/DevelopmentFinanceObservatory/apis.git?subdirectory=packages%2Fdfo-analysis-engine&rev=14c6ec7889632003c3105ee0dda2ba1ee870300d" },
     { name = "dfo-spec-kit", git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git?subdirectory=python%2Fspec-kit&rev=7955fef0eff77934146f35ced98ced8a2202e277" },
     { name = "dfo-spec-kit-client-contract", git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git?subdirectory=python%2Fclient-contract&rev=7955fef0eff77934146f35ced98ced8a2202e277" },
     { name = "dfo-spec-kit-frame-grammar", git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git?subdirectory=python%2Fframe-grammar&rev=7955fef0eff77934146f35ced98ced8a2202e277" },
@@ -602,7 +602,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "dfo-analysis-engine", git = "https://github.com/DevelopmentFinanceObservatory/apis.git?subdirectory=packages%2Fdfo-analysis-engine&rev=eafbd42ae34623a2b0327230e81f323886a396d9" },
+    { name = "dfo-analysis-engine", git = "https://github.com/DevelopmentFinanceObservatory/apis.git?subdirectory=packages%2Fdfo-analysis-engine&rev=14c6ec7889632003c3105ee0dda2ba1ee870300d" },
     { name = "dfo-spec-kit-frame-grammar", git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git?subdirectory=python%2Fframe-grammar&rev=7955fef0eff77934146f35ced98ced8a2202e277" },
     { name = "fastmcp", specifier = ">=4.2.6,<5" },
     { name = "google-cloud-storage", specifier = ">=2.18" },
@@ -754,7 +754,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "common", editable = "packages/common" },
-    { name = "dfo-analysis-engine", git = "https://github.com/DevelopmentFinanceObservatory/apis.git?subdirectory=packages%2Fdfo-analysis-engine&rev=eafbd42ae34623a2b0327230e81f323886a396d9" },
+    { name = "dfo-analysis-engine", git = "https://github.com/DevelopmentFinanceObservatory/apis.git?subdirectory=packages%2Fdfo-analysis-engine&rev=14c6ec7889632003c3105ee0dda2ba1ee870300d" },
     { name = "dfo-spec-kit", git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git?subdirectory=python%2Fspec-kit&rev=7955fef0eff77934146f35ced98ced8a2202e277" },
     { name = "dfo-spec-kit-frame-grammar", git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git?subdirectory=python%2Fframe-grammar&rev=7955fef0eff77934146f35ced98ced8a2202e277" },
     { name = "fastmcp", specifier = ">=4.2.6,<5" },
@@ -828,7 +828,7 @@ dev = [
 [[package]]
 name = "dfo-analysis-engine"
 version = "0.1.0"
-source = { git = "https://github.com/DevelopmentFinanceObservatory/apis.git?subdirectory=packages%2Fdfo-analysis-engine&rev=eafbd42ae34623a2b0327230e81f323886a396d9#eafbd42ae34623a2b0327230e81f323886a396d9" }
+source = { git = "https://github.com/DevelopmentFinanceObservatory/apis.git?subdirectory=packages%2Fdfo-analysis-engine&rev=14c6ec7889632003c3105ee0dda2ba1ee870300d#14c6ec7889632003c3105ee0dda2ba1ee870300d" }
 dependencies = [
     { name = "dfo-spec-kit" },
     { name = "dfo-spec-kit-client-contract" },
@@ -1497,7 +1497,7 @@ requires-dist = [
     { name = "cloud-sql-python-connector", extras = ["asyncpg"], specifier = ">=1.15" },
     { name = "common", editable = "packages/common" },
     { name = "data-mcp", editable = "services/data-mcp" },
-    { name = "dfo-analysis-engine", git = "https://github.com/DevelopmentFinanceObservatory/apis.git?subdirectory=packages%2Fdfo-analysis-engine&rev=eafbd42ae34623a2b0327230e81f323886a396d9" },
+    { name = "dfo-analysis-engine", git = "https://github.com/DevelopmentFinanceObservatory/apis.git?subdirectory=packages%2Fdfo-analysis-engine&rev=14c6ec7889632003c3105ee0dda2ba1ee870300d" },
     { name = "dfo-spec-kit-frame-grammar", git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git?subdirectory=python%2Fframe-grammar&rev=7955fef0eff77934146f35ced98ced8a2202e277" },
     { name = "fastapi", specifier = ">=0.139.1" },
     { name = "fastmcp", specifier = ">=4.2.6,<5" },

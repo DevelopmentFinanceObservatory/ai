@@ -526,6 +526,15 @@ def _walk_withheld(exc: Exception, fault: bool) -> CardWithheld:
     return _withheld(HarnessCode.ROLLING_REPLAY_REFUSED, _REFUSED_MESSAGE, exc, engine_fault=fault)
 
 
+def recipe_pending(cause: object) -> CardWithheld:
+    """The refusal of a card whose frame's recipe could not be read in time to tell
+    whether it rolls: `rolling_replay_pending`, to repeat after
+    `CALLER_WAIT_RETRY_S`, as a retryable recipe read refuses (`RollingCards.frame`)."""
+    logger.warning("whether %s rolls was not known in time", cause)
+    refusal = harness_refusal(code=HarnessCode.ROLLING_REPLAY_PENDING, message=_PENDING_MESSAGE)
+    return CardWithheld(refusal, held_for_s=CALLER_WAIT_RETRY_S)
+
+
 def _withheld(
     code: HarnessCode,
     message: str,

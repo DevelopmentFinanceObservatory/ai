@@ -876,6 +876,7 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
             "composed_unit_sum_unsupported",
             "quotient_of_side_unit_unsupported",
             "recipe_not_declared",
+            HarnessCode.UNIT_NOT_SERVED,
         }
     ),
     FailureClass.CANNOT_CALCULATE: frozenset(
@@ -980,6 +981,7 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
             "unsupported_component_type",
             "release_mismatch",
             HarnessCode.SELECT_INVALID,
+            HarnessCode.SHOW_OVER_CAP,
             HarnessCode.CHART_NOT_DRAWN,
             HarnessCode.TITLE_NAMES_PERIOD,
             HarnessCode.FIELD_CREATE_ONLY,
@@ -1149,6 +1151,7 @@ CODE_SENTENCES: Mapping[str, FailureText] = {
         "That part of a card is set when the card is made", "so ask for a new card instead"
     ),
     HarnessCode.SELECT_INVALID: _MODEL_MAY_CORRECT,
+    HarnessCode.SHOW_OVER_CAP: _MODEL_MAY_CORRECT,
     HarnessCode.TITLE_NAMES_PERIOD: _MODEL_MAY_CORRECT,
     HarnessCode.TITLE_QUOTES_ROLLING_PERIOD: FailureText(
         "The title names a period this card will move past as newer data arrives",

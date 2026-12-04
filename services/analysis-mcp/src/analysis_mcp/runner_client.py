@@ -32,6 +32,18 @@ answer, or the `ToolRefusal` its reply maps to:
   runner computes again from its stored recipe, so that input is
   `derived_input_unrecoverable`. The refusal names only the derived inputs
   whose manifest lists the root, and every one when a manifest cannot be read.
+  A root node that pins its file (`runner_tree.root_node`) refuses with a `fix`
+  naming `call: "fetch"`, which names the request's pinned nodes
+  (`_pinned_refusal`, `_named_pins`): the node of the file and version it names,
+  the nodes of the version it names, or, naming its dataset alone, every pinned
+  node of that dataset when they share one version. The caller's frames read from
+  those nodes, with every frame of their version when the version is lost, are
+  `ToolRefusal.frame_file_gone` for `artifact_expired`, since
+  `get_data` names the frame by the file linked now, `frame_not_held` for
+  `snapshot_not_found` and `frame_revoked` for `snapshot_revoked`, each saying
+  to call `get_data`; an anchor root alone is `anchor_root_lost`. A pinned fix
+  that names no pinned node, or a dataset whose pinned nodes span versions, maps
+  as an unpinned root's refusal does, below.
   `over_ceiling` is `frame_too_large`, and a busy runner's retryable
   `service_unavailable` keeps its code with a delay. A code this service
   defines for its own failures (`_LOCAL_CODES`) is `upstream_error` naming it.
@@ -184,6 +196,13 @@ _RECIPE_MISSING_CODE = "recipe_not_found"
 # What dfo-apis answers when it cannot serve a Spec root. These refusals carry no `fix`.
 _SPEC_ROOT_CODES = _ROOT_CODES | {"spec_not_found"}
 _OVER_CEILING_CODE = "over_ceiling"
+# The `fix.call` of a refused root that pins a file (dfo-apis `analysis.pin_fix`). Only a
+# replaced file's fix names the `content_version` and `artifact_digest` it pinned; every
+# other names the dataset alone.
+_PIN_FIX_CALL = "fetch"
+_REVOKED_CODE = "snapshot_revoked"
+# The codes a root that pins a file refuses with a fetch.
+_PINNED_ROOT_CODES = frozenset({"snapshot_not_found", _EXPIRED_ROOT_CODE, _REVOKED_CODE})
 # The refusals of a paired `compare` or `sum_of`, written again in the tools' terms.
 _PAIRED_NO_KEY_CODES = frozenset(
     {ToolErrorCode.COMPARE_NO_KEY_MATCHED, ToolErrorCode.SUM_OF_NO_KEY_MATCHED}
@@ -203,6 +222,19 @@ type Pair = tuple[str, str]
 # The caller's frame refs each root pair of a request stands for: two sides
 # fetched from one dataset version with different options share one root.
 type RefsByRoot = Mapping[Pair, tuple[FrameRef, ...]]
+# A root node that pins its file: its `spec_id`, `content_version` and `artifact_digest`.
+type Pin = tuple[str, str, str]
+# The caller's frame refs each pinned root node of a request stands for, by its pin.
+type RefsByPin = Mapping[Pin, tuple[FrameRef, ...]]
+
+
+def node_pin(node: Mapping[str, Any]) -> Pin | None:
+    """The pin of the root node `node` (`runner_tree.root_node`), `None` for one that
+    pins no file."""
+    digest = node.get("artifact_digest")
+    if not isinstance(digest, str):
+        return None
+    return (node["spec_id"], node["content_version"], digest)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -214,6 +246,11 @@ class Anchor:
     key: str
     nodes: tuple[dict[str, Any], ...]
     pairs: frozenset[Pair]
+
+    @property
+    def pins(self) -> tuple[Pin, ...]:
+        """The pin of each node that pins its file (`node_pin`)."""
+        return tuple(pin for node in self.nodes if (pin := node_pin(node)) is not None)
 
 
 class AnchorAnswer(BaseModel):
@@ -354,6 +391,61 @@ async def _derived_inputs_over(root: Pair, refs_by_root: RefsByRoot) -> list[dic
     return [ref.model_dump() for ref in derived]
 
 
+def _named_pins(fix: Mapping[str, Any], pins: Sequence[Pin]) -> list[Pin]:
+    """The pins of `pins` the fix of a pinned root's refusal names. A fix naming a file
+    (`analysis.PinnedFileReplaced`) names the pin of that file at its version, and one
+    naming a version names that version's pins. A fix naming its dataset alone names
+    the dataset's pins when they share one version, and none when they span several,
+    since the fix cannot say which version it refused."""
+    spec_id = fix.get("spec_id")
+    if "artifact_digest" in fix:
+        named = (spec_id, fix.get("content_version"), fix["artifact_digest"])
+        return [pin for pin in pins if pin == named]
+    if "content_version" in fix:
+        return [pin for pin in pins if pin[:2] == (spec_id, fix["content_version"])]
+    of_dataset = [pin for pin in pins if pin[0] == spec_id]
+    return of_dataset if len({pin[1] for pin in of_dataset}) == 1 else []
+
+
+def _pinned_refusal(
+    code: str,
+    fix: Mapping[str, Any],
+    *,
+    refs_by_pin: RefsByPin,
+    refs_by_root: RefsByRoot,
+    anchor: Anchor | None,
+) -> ToolRefusal | None:
+    """The refusal of a root that pins its file, for the pinned nodes of the request the
+    runner's `fix` names (`_named_pins`), among the caller's frames and the anchor roots:
+    the frames read from them, and for a version not stored or taken down every other
+    frame read from that version too, else the anchor record, `None` when the fix names no
+    pinned node, which `refusal_for` then maps as an unpinned root's. A frame whose file
+    was replaced or aged out is `frame_file_gone`, since `get_data` names it by the file
+    linked now, one whose version is not stored `frame_not_held`, and one whose version
+    was taken down `frame_revoked`, each saying to call `get_data`."""
+    anchor_pins = anchor.pins if anchor is not None else ()
+    named = _named_pins(fix, (*refs_by_pin, *anchor_pins))
+    refs: list[FrameRef] = []
+    for pin in named:
+        refs.extend(ref for ref in refs_by_pin.get(pin, ()) if ref not in refs)
+    if code != _EXPIRED_ROOT_CODE:
+        # The whole version is lost, so every frame read from it is, pinned or not.
+        for spec_id, content_version, _ in named:
+            held = refs_by_root.get((spec_id, content_version), ())
+            refs.extend(ref for ref in held if ref not in refs)
+    if refs:
+        frame_refs = [ref.model_dump() for ref in refs]
+        if code == _REVOKED_CODE:
+            return ToolRefusal.frames_revoked(frame_refs=frame_refs)
+        return ToolRefusal.frames_lost(
+            frame_refs=frame_refs, expired=code == _EXPIRED_ROOT_CODE, pinned=True
+        )
+    if anchor is not None and (anchored := [pin for pin in named if pin in anchor_pins]):
+        spec_id, content_version, _ = anchored[0]
+        return _anchor_root_lost(anchor, (spec_id, content_version), code)
+    return None
+
+
 def _anchor_root_lost(anchor: Anchor, root: Pair, code: str) -> ToolRefusal:
     spec_id, content_version = root
     return ToolRefusal.rolling_anchor_unresolved(
@@ -373,6 +465,7 @@ async def refusal_for(
     response: httpx2.Response,
     *,
     refs_by_root: RefsByRoot,
+    refs_by_pin: RefsByPin | None = None,
     spec_roots: Collection[str] = (),
     anchor: Anchor | None = None,
     tree_rolling: bool = False,
@@ -380,7 +473,8 @@ async def refusal_for(
     """The refusal a runner's non-2xx `response` maps to. See the module docstring.
 
     `refs_by_root` maps each root pair the request named as a frame to the
-    caller's frame refs, `spec_roots` are the Specs it sent alone, `anchor` is a
+    caller's frame refs, `refs_by_pin` each pinned root node among them by its pin
+    (`node_pin`), `spec_roots` are the Specs it sent alone, `anchor` is a
     rolling call's anchor record, and `tree_rolling` says the request sent
     `rolling: "tree"`.
     """
@@ -398,7 +492,22 @@ async def refusal_for(
     fix: dict[str, Any] = dict(given) if isinstance(given, Mapping) else {}
     retryable = problem.get("retryable") is True
     root: Pair = (str(fix.get("spec_id")), str(fix.get("content_version")))
-    if code == ToolErrorCode.PLACE_LEVELS_MIXED and isinstance(fix.get("column"), str):
+    if (
+        fix.get("call") == _PIN_FIX_CALL
+        and code in _PINNED_ROOT_CODES
+        and (
+            pinned := _pinned_refusal(
+                code,
+                fix,
+                refs_by_pin=refs_by_pin or {},
+                refs_by_root=refs_by_root,
+                anchor=anchor,
+            )
+        )
+        is not None
+    ):
+        refusal = pinned
+    elif code == ToolErrorCode.PLACE_LEVELS_MIXED and isinstance(fix.get("column"), str):
         refusal = _place_levels_mixed(fix)
     elif code in _PAIRED_NO_KEY_CODES and response.status_code < 500:
         refusal = ToolRefusal.paired_no_key_matched(code=ToolErrorCode(code), fix=fix)
@@ -613,6 +722,7 @@ async def run_tree(
     *,
     anchor: Anchor | None = None,
     refs_by_root: RefsByRoot,
+    refs_by_pin: RefsByPin | None = None,
     spec_roots: Collection[str] = (),
     follows_tree: bool = False,
 ) -> VerbSummary | ToolRefusal:
@@ -646,6 +756,7 @@ async def run_tree(
         return await refusal_for(
             response,
             refs_by_root=refs_by_root,
+            refs_by_pin=refs_by_pin,
             spec_roots=spec_roots,
             anchor=anchor,
             tree_rolling=tree_rolling,
@@ -789,6 +900,7 @@ async def find_anchor(
     populations: Sequence[Mapping[str, Any]],
     *,
     refs_by_root: RefsByRoot,
+    refs_by_pin: RefsByPin | None = None,
 ) -> AnchorAnswer | ToolRefusal:
     """The latest period of `roots` over `populations`, or the refusal."""
     response = await runner_holder.get().post(
@@ -799,7 +911,7 @@ async def find_anchor(
     if response.status_code == httpx2.codes.ACCEPTED:
         return _pending(response)
     if not response.is_success:
-        return await refusal_for(response, refs_by_root=refs_by_root)
+        return await refusal_for(response, refs_by_root=refs_by_root, refs_by_pin=refs_by_pin)
     body = _json(response)
     try:
         return AnchorAnswer.model_validate(body)

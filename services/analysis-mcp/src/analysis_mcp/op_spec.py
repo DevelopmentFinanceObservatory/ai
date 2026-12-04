@@ -686,23 +686,6 @@ def _one_partner_each(on: Mapping[Any, Any]) -> dict[str, str]:
     return dict(on)
 
 
-def pairing_mapping(on: object) -> dict[str, str]:
-    """A tool call's `on` as the mapping its op-spec holds: a list of columns
-    both sides name alike pairs each column with itself, and a mapping is kept
-    as given.
-
-    Raises:
-        PairingInvalidError: A list names a column twice or holds something
-            other than a column name, or a mapping pairs two columns with one
-            or holds something other than column names.
-    """
-    if isinstance(on, Mapping):
-        return _one_partner_each(on)
-    if not isinstance(on, list | tuple):
-        raise PairingInvalidError(f"on is neither a list of columns nor a mapping: {on!r}")
-    return _listed_columns(on)
-
-
 class _SlicePairOpSpec(_OpSpecBase):
     """The two-slice parameters `compare` and `sum_of` share.
 

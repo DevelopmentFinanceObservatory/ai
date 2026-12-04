@@ -15,6 +15,7 @@ sentence, so every figure quoted comes from a live catalogue.
 
 from __future__ import annotations
 
+from common.call_limit import CallDeadline
 from pydantic import BaseModel, ConfigDict
 
 from data_mcp.client_holder import get_client
@@ -62,19 +63,21 @@ class _CatalogueBody(BaseModel):
     counts: CatalogueCounts
 
 
-async def read_catalogue_counts() -> tuple[str, CatalogueCounts]:
+async def read_catalogue_counts(
+    *, deadline: CallDeadline | None = None
+) -> tuple[str, CatalogueCounts]:
     """The live catalogue's version and global counts, in one read.
 
     The read is not retried: a 503 means no catalogue is published, which a
     retry within the same call does not change, and the callers give no
-    count rather than wait.
+    count rather than wait. `deadline` bounds the read.
 
     Raises:
         UpstreamError: The route refused, or never answered.
         ValueError: The body did not match the route's shape.
     """
     response = await get_client().request(
-        "GET", CATALOGUE_ROUTE, route=CATALOGUE_ROUTE, retry=False
+        "GET", CATALOGUE_ROUTE, route=CATALOGUE_ROUTE, retry=False, deadline=deadline
     )
     body = _CatalogueBody.model_validate(response.json())
     return body.catalogue_version, body.counts

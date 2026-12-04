@@ -31,7 +31,6 @@ from dataclasses import dataclass
 from enum import Enum, StrEnum
 from typing import Any, Literal, NamedTuple
 
-from analysis_mcp.op_spec import PairingInvalidError
 from dfo_analysis_engine.place_type import type_column
 from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_analysis_engine.rolling import (
@@ -121,6 +120,7 @@ from compiler.arguments import (
     op_spec_errors,
     undeclared_parameters,
     unusable_schema_reason,
+    with_bound_population,
 )
 from compiler.capabilities import (
     CAPABILITIES,
@@ -142,10 +142,13 @@ from compiler.evidence import (
 )
 from compiler.frame_columns import ROLLING_PARAMETER
 from compiler.rolling import (
+    GroupPopulation,
+    OpSpecUnbuiltError,
     Root,
     anchor_groups,
+    group_populations,
     rolling_ref,
-    step_populations,
+    step_groups,
     window_overlay,
     with_population,
 )
@@ -2874,36 +2877,65 @@ class _Build:
         A rolling step's arguments name the population the newest period is
         taken over, which rests on what the steps above and below it keep, so
         the rolling steps are completed once every step's arguments are
-        written.
+        written. Every other step's arguments are checked first. A rolling step's
+        are checked before the walk with a placeholder population
+        (`compiler.arguments.with_bound_population`), which tells the walk the steps
+        it is to pass over (`_populations`). When the walk states the step's
+        population, the step is checked with it instead, as the tool reads it, and a
+        population that breaks a rule of the tool's, such as the length of an
+        entity ref, is refused with the rest. Otherwise the placeholder check's
+        refusals are reported and the step is left unbuilt. Either way a rolling
+        step is checked, and reports `BAD_ARGS`, once.
+
+        A walk that passed over a refused step's chains states a part of the
+        group's population, and a rule it breaks the whole population breaks too.
+        So each rolling step of the group the placeholder check passed is checked
+        with that part and left unbuilt, and a refusal only the chains passed over
+        would show waits until the refused step is repaired.
         """
         written: dict[str, Arguments] = {}
+        unchecked: dict[str, list[str]] = {}
         for op_id in self.order:
             operation = self.operations[op_id]
             if op_id not in self.tools:
                 continue
-            capability, _schema = self.tools[op_id]
+            capability, schema = self.tools[op_id]
             built = self._arguments(operation)
             if built is None:
                 continue
             written[op_id] = built
             self._check_bindings(operation, capability, built[1])
-            if ROLLING_PARAMETER not in built[0]:
-                self._build_step(op_id, *built)
-        rolling = [op_id for op_id, (args, _) in written.items() if ROLLING_PARAMETER in args]
-        if not rolling:
+            if ROLLING_PARAMETER in built[0]:
+                unchecked[op_id] = self._argument_errors(
+                    operation, capability, schema, with_bound_population(built[0]), built[1]
+                )
+                continue
+            self._check_arguments(operation, capability, schema, *built)
+            self._build_step(op_id, *built)
+        if not unchecked:
             return
-        populations = self._populations(written)
-        if populations is None:
-            return
-        for op_id in rolling:
+        populations = self._populations(
+            written, refused={op_id for op_id, errors in unchecked.items() if errors}
+        )
+        for op_id, placeholder_errors in unchecked.items():
+            operation = self.operations[op_id]
+            capability, schema = self.tools[op_id]
+            walked = populations.get(op_id)
+            if walked is None or (
+                walked.skipped is not None and (placeholder_errors or not walked.population)
+            ):
+                self._report_bad_args(operation, capability, placeholder_errors)
+                continue
             args, bindings = written[op_id]
-            self._build_step(op_id, with_population(args, populations[op_id]), bindings)
+            completed = with_population(args, walked.population)
+            self._check_arguments(operation, capability, schema, completed, bindings)
+            if walked.skipped is None:
+                self._build_step(op_id, completed, bindings)
 
     def _build_step(
         self, op_id: str, args: dict[str, JsonValue], bindings: dict[str, Binding]
     ) -> None:
         capability, schema = self.tools[op_id]
-        self._check_arguments(self.operations[op_id], capability, schema, args, bindings)
         self.steps[op_id] = WorkflowStep(
             id=op_id,
             operation_id=op_id,
@@ -2917,22 +2949,42 @@ class _Build:
         )
 
     def _populations(
-        self, written: Mapping[str, Arguments]
-    ) -> dict[str, list[dict[str, Any]]] | None:
-        """The population each rolling step carries, or `None` when it cannot be built.
+        self, written: Mapping[str, Arguments], *, refused: Collection[str]
+    ) -> dict[str, GroupPopulation]:
+        """The population each rolling step carries, by step id, for the groups whose
+        population can be built, in whole or in part.
 
-        The steps that stand on one newest period carry one population: one
-        entry for each chain from a terminal step, through one of them, down
-        to a retrieval (`compiler.rolling.step_populations`). `None` when a
-        step has no arguments, which an issue already explains, or, reported as
-        `ROLLING_POPULATION_UNUSABLE`, when the chains keep no series of a
-        retrieval. An engine refusal to walk the steps (`AnalysisRefused`), a
-        pairing that states no keys, or an `on` that pairs no columns member by
-        member (`PairingInvalidError`) is the compiler's own fault, reported as
-        `ROLLING_STEPS_REFUSED` on the plan's first rolling step.
+        The steps that stand on one newest period form a group and carry one
+        population: one entry for each chain from a terminal step, through one of
+        them, down to a retrieval (`compiler.rolling.group_populations`). Each group
+        is walked alone, over the chains through it, so a step on none of them is
+        never read. No group is walked when a step has no arguments, which an issue
+        already explains.
+
+        A step refused as `BAD_ARGS`, or a rolling step of `refused`, whose
+        arguments form no op-spec ends the walk of its terminal's tree; the
+        group's other trees are still walked, so their faults are reported, and
+        the group's population is the part they state, naming that step as
+        `skipped`. Any other step whose arguments form no op-spec
+        (`OpSpecUnbuiltError`) passed the argument check, which builds it as the
+        walk does, so the two builds disagree. That, an engine refusal to walk the steps
+        (`AnalysisRefused`), or a pairing that states no keys is the compiler's own
+        fault, which no revision of the plan repairs: it is logged and reported as
+        `ROLLING_STEPS_REFUSED` on the group's first rolling step. A group whose
+        chains keep no series of a retrieval is reported as
+        `ROLLING_POPULATION_UNUSABLE` on that retrieval. A retrieval or step that
+        two groups share reports each fault once.
         """
         if set(written) != set(self.order):
-            return None
+            return {}
+        refused = {
+            *refused,
+            *(
+                issue.operation_id
+                for issue in self.issues
+                if issue.code is CompileIssueCode.BAD_ARGS and issue.operation_id is not None
+            ),
+        }
         roots = {
             op_id: self._root(operation, written[op_id][0])
             for op_id in self.order
@@ -2949,46 +3001,51 @@ class _Build:
         }
         verbs = {op_id: self.tools[op_id][0].tool.name for op_id in frame_slots}
         terminal = set(self.translation.terminal)
-        try:
-            return step_populations(
-                written,
-                terminal=[op_id for op_id in self.order if op_id in terminal],
-                roots=roots,
-                verbs=verbs,
-                frame_slots=frame_slots,
-            )
-        except (PopulationEmptyError, PopulationLevelColumnMissingError) as exc:
-            retrieve = next(
-                self.operations[op_id]
-                for op_id, root in roots.items()
-                if root.spec_id == exc.spec_id
-            )
-            self._issue(
-                CompileIssueCode.ROLLING_POPULATION_UNUSABLE,
-                f"a period of this plan follows the newest data, and {exc}",
-                operation_id=retrieve.id,
-                requirement_id=retrieve.requirement_id,
-            )
-            return None
-        except (AnalysisRefused, PairingKeysUnstatedError, PairingInvalidError) as exc:
-            # The compiler writes every argument the walk reads, the verb of every step
-            # included, so a refusal or a bad pairing is its own fault, and no
-            # revision of the plan repairs it. It names no retrieval, so the issue names
-            # the first rolling step.
-            logger.error("the engine refused the compiled rolling steps: %s", exc)
-            rolling = next(
-                self.operations[op_id]
-                for op_id in self.order
-                if ROLLING_PARAMETER in written[op_id][0]
-            )
-            self._issue(
-                CompileIssueCode.ROLLING_STEPS_REFUSED,
-                "a period of this plan follows the newest data, and the compiler wrote "
-                "steps whose population it cannot state",
-                operation_id=rolling.id,
-                requirement_id=rolling.requirement_id,
-            )
-            return None
+        populations: dict[str, GroupPopulation] = {}
+        reported: set[tuple[CompileIssueCode, str]] = set()
+        for members in step_groups(written):
+            try:
+                group = group_populations(
+                    written,
+                    members=members,
+                    terminal=[op_id for op_id in self.order if op_id in terminal],
+                    roots=roots,
+                    verbs=verbs,
+                    frame_slots=frame_slots,
+                    refused=refused,
+                )
+            except (PopulationEmptyError, PopulationLevelColumnMissingError) as exc:
+                named = next(
+                    self.operations[op_id]
+                    for op_id, root in roots.items()
+                    if root.spec_id == exc.spec_id
+                )
+                code = CompileIssueCode.ROLLING_POPULATION_UNUSABLE
+                reason = f"a period of this plan follows the newest data, and {exc}"
+            except (OpSpecUnbuiltError, AnalysisRefused, PairingKeysUnstatedError):
+                # The compiler writes every argument the walk reads, the verb of every
+                # step included, and checked each step the walk builds, so a step it
+                # cannot build or a refusal is its own fault. It names no retrieval,
+                # so the issue names the group's first rolling step.
+                logger.exception("the populations walk refused the compiled rolling steps")
+                named = self.operations[members[0]]
+                code = CompileIssueCode.ROLLING_STEPS_REFUSED
+                reason = (
+                    "a period of this plan follows the newest data, and the compiler wrote "
+                    "steps whose population it cannot state"
+                )
+            else:
+                populations.update(dict.fromkeys(members, group))
+                continue
+            if (code, named.id) not in reported:
+                reported.add((code, named.id))
+                self._issue(
+                    code,
+                    reason,
+                    operation_id=named.id,
+                    requirement_id=named.requirement_id,
+                )
+        return populations
 
     def _root(self, operation: RetrieveOperation, args: Mapping[str, JsonValue]) -> Root:
         """`operation`'s retrieval as a population reads it.
@@ -3572,23 +3629,34 @@ class _Build:
         args: Mapping[str, JsonValue],
         bindings: Mapping[str, Binding],
     ) -> None:
-        """Report `BAD_ARGS` for arguments the tool refuses.
+        """Report `BAD_ARGS` for each refusal `_argument_errors` finds."""
+        self._report_bad_args(
+            operation,
+            capability,
+            self._argument_errors(operation, capability, schema, args, bindings),
+        )
 
-        The arguments are checked against the tool's JSON Schema first and,
-        once they fit it, for an analysis-mcp verb, against the verb's own
-        op-spec checks (`compiler.arguments.op_spec_errors`). Two entity
-        filters naming one entity, one under its role and one under none,
-        both write the same `category_match`, which analysis-mcp refuses as
-        a predicate stated twice.
+    def _argument_errors(
+        self,
+        operation: Operation,
+        capability: ToolCapability,
+        schema: ToolSchema,
+        args: Mapping[str, JsonValue],
+        bindings: Mapping[str, Binding],
+    ) -> list[str]:
+        """Why the tool refuses the arguments, one message per refusal.
+
+        A binding the tool does not declare is refused first. The arguments are
+        checked against the tool's JSON Schema and, once they fit it, for an
+        analysis-mcp verb, against the verb's own op-spec checks
+        (`compiler.arguments.op_spec_errors`). Two entity filters naming one
+        entity, one under its role and one under none, both write the same
+        `category_match`, which analysis-mcp refuses as a predicate stated twice.
         """
-        undeclared = undeclared_parameters(bindings, schema.parameters)
-        for name in undeclared:
-            self._issue(
-                CompileIssueCode.BAD_ARGS,
-                f"{capability.tool.name!r} takes no argument named {name!r}",
-                operation_id=operation.id,
-                tool=capability.tool,
-            )
+        undeclared = [
+            f"{capability.tool.name!r} takes no argument named {name!r}"
+            for name in undeclared_parameters(bindings, schema.parameters)
+        ]
         messages = literal_argument_errors(arguments=args, schema=schema.parameters, bound=bindings)
         if not (undeclared or messages) and capability.tool.server == "analysis-mcp":
             messages = [
@@ -3598,6 +3666,11 @@ class _Build:
                     tool=capability.tool.name, arguments=args, bound=bindings
                 )
             ]
+        return [*undeclared, *messages]
+
+    def _report_bad_args(
+        self, operation: Operation, capability: ToolCapability, messages: Sequence[str]
+    ) -> None:
         for message in messages:
             self._issue(
                 CompileIssueCode.BAD_ARGS, message, operation_id=operation.id, tool=capability.tool

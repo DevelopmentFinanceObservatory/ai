@@ -396,6 +396,13 @@ _MEMBER_KINDS: tuple[PartyKind, ...] = ("party",)
 _POOLED_MEMBER_KINDS: tuple[PartyKind, ...] = ("party", "residual")
 
 
+# The sentence that ends a refusal over several lost frames (`ToolRefusal._naming_all`).
+# An unpinned frame is fetched again the same way. A pinned frame's `get_data` call
+# returns another frame_ref.
+_FETCH_AGAIN_TAIL = "fetch each again the same way and retry with the new frame_refs."
+_GET_DATA_TAIL = "call get_data for each spec_id and retry with the frame_refs it returns."
+
+
 @dataclass(frozen=True, kw_only=True)
 class ToolRefusal:
     """A tool's structured refusal, built by one of its typed factories, or passed
@@ -556,25 +563,56 @@ class ToolRefusal:
         )
 
     @classmethod
-    def frames_lost(cls, *, frame_refs: Sequence[Mapping[str, str]], expired: bool) -> Self:
-        """`frame_expired` (`expired`) or `frame_not_held` for the caller's frames
-        `frame_refs`, which the runner read as one dataset version it no longer holds.
-        Two sides fetched from one version with different options are two frames over
-        one root, so the refusal names both and one round of fetches mends the call."""
-        first, *others = frame_refs
-        lost = cls.frame_expired if expired else cls.frame_not_held
-        refusal = lost(spec_id=first["spec_id"], content_version=first["content_version"])
+    def frames_lost(
+        cls, *, frame_refs: Sequence[Mapping[str, str]], expired: bool, pinned: bool = False
+    ) -> Self:
+        """The refusal of the caller's frames `frame_refs`, which the runner read as one
+        dataset version it no longer holds: `frame_expired` (`expired`) or
+        `frame_not_held`. Two sides fetched from one version with different options are
+        two frames over one root, so the refusal names both and one round of fetches
+        mends the call.
+
+        `pinned` says the runner read the frames as roots pinned to their files. An
+        `expired` file aged out or was replaced, so the refusal is `frame_file_gone`,
+        and `get_data` returns another frame_ref. A version not held is `frame_not_held`
+        with `tool: get_data`. Over several frames, each refusal says to call `get_data`
+        for each spec_id."""
+        first, *_ = frame_refs
+        pair = {"spec_id": first["spec_id"], "content_version": first["content_version"]}
+        if not pinned:
+            lost = cls.frame_expired if expired else cls.frame_not_held
+            return lost(**pair)._naming_all(frame_refs, tail=_FETCH_AGAIN_TAIL)
+        if expired:
+            refusal = cls.frame_file_gone(**pair)
+        else:
+            held = cls.frame_not_held(**pair)
+            refusal = replace(held, fix={**held.fix, "tool": "get_data"})
+        return refusal._naming_all(frame_refs, tail=_GET_DATA_TAIL)
+
+    @classmethod
+    def frames_revoked(cls, *, frame_refs: Sequence[Mapping[str, str]]) -> Self:
+        """`frame_revoked` for the caller's frames `frame_refs`, read from one dataset
+        version dfo-apis took down, naming each as `frames_lost` does for pinned frames."""
+        first, *_ = frame_refs
+        refusal = cls.frame_revoked(
+            spec_id=first["spec_id"], content_version=first["content_version"]
+        )
+        return refusal._naming_all(frame_refs, tail=_GET_DATA_TAIL)
+
+    def _naming_all(self, frame_refs: Sequence[Mapping[str, str]], *, tail: str) -> Self:
+        """This refusal of the first of `frame_refs`, naming the others with the sentence
+        `tail` when there are any, and every one of them under `frame_refs` in its fix."""
+        _, *others = frame_refs
         if not others:
-            return refusal
+            return self
         named = ", ".join(f"{ref['spec_id']}/{ref['content_version']}" for ref in others)
-        return cls(
-            code=refusal.code,
+        return replace(
+            self,
             message=(
-                f"{refusal.message} The frame(s) {named} of this call were read from the "
-                "same data and are lost with it: fetch each again the same way and retry "
-                "with the new frame_refs."
+                f"{self.message} The frame(s) {named} of this call were read from the "
+                f"same data and are lost with it: {tail}"
             ),
-            fix={**refusal.fix, "frame_refs": [dict(ref) for ref in frame_refs]},
+            fix={**self.fix, "frame_refs": [dict(ref) for ref in frame_refs]},
         )
 
     @classmethod

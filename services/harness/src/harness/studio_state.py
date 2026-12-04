@@ -52,6 +52,15 @@ from pydantic import BaseModel, ValidationError
 from harness.approval import ApprovalRecord
 from harness.card_unit import CARD_UNIT_KEY
 from harness.conversation import current_conversation_key
+from harness.price_decisions import (
+    PRICES_BEFORE_DECISIONS,
+    decided,
+    decision_keys,
+    held_decision,
+    lasting,
+    merged_decisions,
+    merged_links,
+)
 from harness.reply_figures import drawn_series
 from harness.settings import DIGEST_HISTORY, HistorySettings, StudioHistory
 from harness.turn_records import (
@@ -89,6 +98,7 @@ from harness.wire import (
     SetLayoutHintsOp,
     StudioFrame,
     ToolError,
+    UnitChoice,
     UnitOffer,
 )
 
@@ -781,6 +791,16 @@ class ConversationState:
     # keeps those its readings name under `skills`.
     turn_skills: dict[str, str] = field(default_factory=dict)
     turn_specs: dict[str, Any] = field(default_factory=dict)
+    # This turn's lasting decisions on prices, part spec_id -> decision
+    # (`harness.price_decisions`, `harness.graph.state.
+    # ORCHESTRATOR_PRICE_DECISIONS_KEY`), and the links of each series a
+    # `fetch` or a card change served a part through by default, `{"part",
+    # "unit", "sibling", "facets"}` (`ORCHESTRATOR_UNIT_DEFAULTS_KEY`).
+    # `close_turn` keeps them with the turn's record as `price_decisions` and
+    # `unit_defaults`, which a later turn reads in its prior ledger
+    # (`prior_ledger_state`).
+    turn_price_decisions: dict[str, dict[str, Any]] = field(default_factory=dict)
+    turn_unit_defaults: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
     # The `RecordedIdentity` JSON of each retrieval a card change drew, by the
     # spec_id it is served under, as the written card's lineage states it
     # (`harness.studio_edit.change_events`). Written with the card, so a turn
@@ -1331,6 +1351,11 @@ class ConversationState:
             }
             if error:
                 record["error"] = error
+        # Kept on every record, the minimal one included, empty or not, so a
+        # record without it reads as one written before (`earlier_decisions`).
+        record["price_decisions"] = lasting(self.turn_price_decisions)
+        if self.turn_unit_defaults:
+            record["unit_defaults"] = dict(self.turn_unit_defaults)
         if new_question:
             record["ended_by"] = NEW_QUESTION
             record["new_question"] = new_question
@@ -1417,7 +1442,8 @@ class ConversationState:
         # (`harness.card_unit`), which a later turn's unit change reads. A block
         # can run to about 120 KB and the record is kept for the whole
         # conversation, so no other is kept but the block of each retrieval a
-        # card change drew (`turn_identities`).
+        # card change drew (`turn_identities`), and of the part each card's
+        # default series stood for.
         identities = _turn_identities(self.turn_specs, plans, held=self._held_identities())
         copied = _copied_sources(
             [source for plan in plans for source in plan.sources],
@@ -1434,6 +1460,13 @@ class ConversationState:
             | self._unit_card_specs()
             | set(self.turn_identities)
         )
+        # A later turn serves a part a read linked to a series here through
+        # that series, a card drawn on the series offers its changes from the
+        # series' block, and a change of its years or places reads the part
+        # (`harness.studio_edit._gated_fetch`), so the block of each linked
+        # series and part is kept (`earlier_block`).
+        used |= set(self.turn_unit_defaults)
+        used |= {link["part"] for links in self.turn_unit_defaults.values() for link in links}
         specs = {spec_id: block for spec_id, block in self.turn_specs.items() if spec_id in used}
         if specs:
             record["specs"] = specs
@@ -1535,12 +1568,19 @@ class ConversationState:
         graph.ORCHESTRATOR_SPEC_WARNINGS_KEY` holds a turn's own; the newest
         reading that names a spec_id decides. `spec_ids` lists the spec_ids
         `earlier_block` resolves. No block is included. A pin or a fetch
-        reads one through `earlier_block`. `skills`, present when any is
-        stored, holds the description of each skill a kept reading names, by
-        skill id, the newest turn's deciding.
+        reads one through `earlier_block`. `price_decisions` holds those
+        turns' lasting decisions on prices and `unit_defaults` the links of
+        each series a fetch or a card change served by default
+        (`earlier_decisions`), each left out when empty.
+        `prices_before_decisions` is `True` in a conversation holding a turn
+        recorded before then (`prices_before_decisions`), left out otherwise.
+        `skills`, present when any is stored, holds the description of each
+        skill a kept reading names, by skill id, the newest turn's deciding.
         """
         readings, blocks, warnings = self._earlier_ledger()
-        if not readings:
+        decisions, defaults = self.earlier_decisions()
+        before = self.prices_before_decisions()
+        if not readings and not decisions and not defaults and not before:
             return None
         kept = newest_per_spec_id(readings)
         named = {skill for reading in kept for skill in reading.skills}
@@ -1551,15 +1591,87 @@ class ConversationState:
             "readings": [r.model_dump(mode="json") for r in kept],
             "warnings": warnings,
             "spec_ids": list(blocks),
+            **({"price_decisions": decisions} if decisions else {}),
+            **({"unit_defaults": defaults} if defaults else {}),
+            **({PRICES_BEFORE_DECISIONS: True} if before else {}),
         }
         if skills := {s: d for s, d in described.items() if s in named}:
             ledger["skills"] = skills
         return ledger
 
+    def earlier_decisions(
+        self,
+    ) -> tuple[dict[str, dict[str, Any]], dict[str, list[dict[str, Any]]]]:
+        """The earlier turns' lasting decisions on prices, oldest first, a
+        `user` decision replacing any other (`harness.price_decisions.
+        merged_decisions`), and the links of each series a `fetch` or a card
+        change served by default in them (`unit_defaults`). A turn recorded
+        before records kept `price_decisions` holds none, and marks the
+        conversation (`prices_before_decisions`)."""
+        decisions: dict[str, dict[str, Any]] = {}
+        defaults: dict[str, list[dict[str, Any]]] = {}
+        for turn in self.turns:
+            held = turn.get("price_decisions")
+            if isinstance(held, Mapping):
+                decisions = merged_decisions(decisions, held)
+            defaults = merged_links(defaults, turn.get("unit_defaults") or {})
+        return decisions, defaults
+
+    def prices_before_decisions(self) -> bool:
+        """Whether the conversation holds a turn recorded before turn records
+        kept `price_decisions`: what such a turn served its parts in is not
+        recorded, so no part of the conversation is served in a default unit
+        (`harness.price_gate.serve_part`). The turn records are kept for the
+        conversation's life, so the mark lasts as long."""
+        return any(not isinstance(turn.get("price_decisions"), Mapping) for turn in self.turns)
+
+    def _held_block(self, spec_id: str) -> dict[str, Any] | None:
+        """The block of `spec_id` the open turn or the newest earlier turn's
+        record holds, `None` when none does."""
+        block = self.turn_specs.get(spec_id)
+        if isinstance(block, dict):
+            return block
+        for turn in reversed(self.turns):
+            block = (turn.get("specs") or {}).get(spec_id)
+            if isinstance(block, dict):
+                return block
+        return None
+
+    def unit_defaults(self) -> dict[str, list[dict[str, Any]]]:
+        """The links of each series a `fetch` or a card change served by
+        default, over the conversation: the earlier turns' and the open turn's
+        (`harness.graph.state.unit_defaults`)."""
+        return merged_links(self.earlier_decisions()[1], self.turn_unit_defaults)
+
+    def price_decision(self, spec_id: str) -> dict[str, Any] | None:
+        """The decision on the prices of the part `spec_id` stands for
+        (`decision_keys`), read by each identity with `spec_id` beside it,
+        as `harness.graph.state.spec_price_decision` reads a turn's: the
+        open turn's else the earlier turns', a `user` decision winning
+        (`held_decision`)."""
+        earlier = self.earlier_decisions()[0]
+        for key in decision_keys([spec_id], self._held_block, self.unit_defaults()):
+            held = held_decision(self.turn_price_decisions, earlier, [key, spec_id])
+            if held is not None:
+                return held
+        return None
+
+    def user_prices(self, spec_ids: Iterable[str], unit: UnitChoice) -> None:
+        """Write that the user picked `unit` for the parts `spec_ids` stand
+        for this turn (`turn_price_decisions`, `harness.price_decisions.
+        decision_keys`), as `harness.graph.state.user_prices` writes a turn's
+        own."""
+        keys = decision_keys(spec_ids, self._held_block, self.unit_defaults())
+        self.turn_price_decisions = merged_decisions(
+            self.turn_price_decisions, {key: decided(unit, source="user") for key in keys}
+        )
+
     def earlier_block(self, spec_id: str) -> dict[str, Any] | None:
         """The spec block an earlier turn stored for `spec_id`, decided by the
         newest reading that names it; None when that reading's turn stored
-        none.
+        none. A spec_id no reading names, a series a read served a part
+        through, reads the block of the newest turn that linked it
+        (`unit_defaults`), so a card drawn on it offers its changes.
 
         A reading whose requested window is `latest` contributes no block,
         since the latest year may have moved and a pin of it is confirmed by
@@ -1567,7 +1679,14 @@ class ConversationState:
         only the translator found or a spec_id no plan of its turn used,
         contributes none either.
         """
-        return self._earlier_ledger()[1].get(spec_id)
+        readings, blocks, _ = self._earlier_ledger()
+        if spec_id in blocks or any(reading.spec_id == spec_id for reading in readings):
+            return blocks.get(spec_id)
+        for turn in reversed(self.turns):
+            linked = (turn.get("specs") or {}).get(spec_id)
+            if spec_id in (turn.get("unit_defaults") or {}) and isinstance(linked, dict):
+                return linked
+        return None
 
     def _earlier_ledger(
         self,
@@ -1675,6 +1794,8 @@ class ConversationState:
         self.turn_readings = []
         self.turn_skills = {}
         self.turn_specs = {}
+        self.turn_price_decisions = {}
+        self.turn_unit_defaults = {}
         self.turn_identities = {}
         self.turn_applied_choice = None
         self.turn_card_change = None

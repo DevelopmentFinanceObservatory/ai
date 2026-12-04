@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import importlib.util
 import sys
+from contextlib import suppress
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -105,26 +106,44 @@ def test_a_call_after_dev_stopped_answering_raises(fail_during: bool) -> None:
     assert tools.calls == (1 if fail_during else 0)
 
 
-def test_the_watchdog_keeps_the_first_failed_read(monkeypatch: pytest.MonkeyPatch) -> None:
-    reads: list[str] = []
+@pytest.mark.parametrize(
+    ("answers", "reads", "failure"),
+    [
+        # One slow answer is read again and the watch goes on.
+        ([True, False, True, True], 4, None),
+        # Every read of one check fails: dev is down and the watch stops.
+        ([True, False, False, False], 4, "dev dfo-apis did not answer 4"),
+    ],
+    ids=["one-failed-read", "every-read-failed"],
+)
+def test_the_watchdog_stops_only_when_every_read_of_a_check_fails(
+    monkeypatch: pytest.MonkeyPatch, answers: list[bool], reads: int, failure: str | None
+) -> None:
+    made: list[str] = []
 
     async def probe(url: str) -> None:
-        reads.append(url)
-        if len(reads) == 2:
-            raise live.DevApisUnavailableError("dev dfo-apis did not answer")
+        made.append(url)
+        if len(made) > len(answers):
+            raise asyncio.CancelledError
+        if not answers[len(made) - 1]:
+            raise live.DevApisUnavailableError(f"dev dfo-apis did not answer {len(made)}")
 
     monkeypatch.setattr(live, "probe_apis", probe)
 
     async def watch() -> Any:
-        watchdog = live.ApisWatchdog("http://localhost:8083", interval_s=0)
+        watchdog = live.ApisWatchdog("http://localhost:8083", interval_s=0, read_again_s=0)
         watchdog.start()
-        await asyncio.wait_for(watchdog.wait(), timeout=5)
+        with suppress(asyncio.CancelledError):
+            await asyncio.wait_for(watchdog.wait(), timeout=5)
         return watchdog
 
     watchdog = asyncio.run(watch())
-    assert (len(reads), watchdog.failure) == (2, "dev dfo-apis did not answer")
-    with pytest.raises(live.DevApisUnavailableError):
+    assert (len(made) >= reads, watchdog.failure) == (True, failure)
+    if failure is None:
         watchdog.raise_if_down()
+    else:
+        with pytest.raises(live.DevApisUnavailableError):
+            watchdog.raise_if_down()
 
 
 def test_a_dropped_session_leaves_the_stores_intact(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -17,7 +17,7 @@ import pyarrow as pa
 import pytest
 from analysis_mcp.coordinates import coordinate_text
 from dfo_frame_grammar import Frame, UnitCell
-from harness import orchestrator_tools
+from harness import frame_rows, orchestrator_tools
 from harness.chart_binding import FrameColumns
 from harness.reply_figures import DrawnSeries, Point, drawn_series
 
@@ -101,7 +101,7 @@ def _frame(rng: random.Random) -> Frame:
 
 
 def _held(frame: Frame, *, rank_positions: bool = False) -> Any:
-    return orchestrator_tools._FrameRows(frame=FrameColumns(frame), rank_positions=rank_positions)
+    return frame_rows.FrameRows(frame=FrameColumns(frame), rank_positions=rank_positions)
 
 
 def _texts(frame: Frame, name: str) -> list[Any]:
@@ -184,7 +184,7 @@ def test_the_columnar_passes_decide_as_the_row_passes(seed: int) -> None:
     held = _held(frame)
     selects = [_select(rng, frame) for _ in range(4)]
 
-    assert orchestrator_tools._covering_selects(held, selects=selects) == (
+    assert frame_rows.covering_selects(held, selects=selects) == (
         row_binding.covering_selects(held, selects=selects)
     )
     # The kinds read keeps its members in the order the rows first name them.
@@ -192,7 +192,7 @@ def test_the_columnar_passes_decide_as_the_row_passes(seed: int) -> None:
         json.dumps(row_binding.role_cells(held))
     )
     for select in selects:
-        assert orchestrator_tools._drawn_period(held, select=select) == (
+        assert frame_rows.drawn_period(held, select=select) == (
             row_binding.drawn_period(held, select=select)
         )
         for dimension in (_PROVIDER, _RECIPIENT, "stat_var", "measurementMethod"):
@@ -204,7 +204,7 @@ def test_the_columnar_passes_decide_as_the_row_passes(seed: int) -> None:
                 "kinds": rng.choice([None, {}, {"donor/1": "party", "country/C0": "Country"}]),
             }
             for ranked in (held, _held(frame, rank_positions=True)):
-                assert orchestrator_tools._plan_cut(ranked, **arguments) == (
+                assert frame_rows.plan_cut(ranked, **arguments) == (
                     row_binding.plan_cut(ranked, **arguments)
                 )
     series = _drawn(rng, frame)

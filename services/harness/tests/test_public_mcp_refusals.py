@@ -287,7 +287,7 @@ _CONSTRUCTOR_NOT_CARRIED = {
     "derived_input_unrecoverable": {"frame_refs", "root"},
     "frame_expired": {"spec_id", "content_version", "spec_ids", "tool"},
     "frame_integrity_failed": {"spec_id", "content_version", "reason"},
-    "frame_not_held": {"spec_id", "content_version", "spec_ids"},
+    "frame_not_held": {"spec_id", "content_version", "spec_ids", "tool"},
     "frame_ref_incomplete": {"argument", "spec_id"},
     "internal_error": {"tool"},
     "op_spec_invalid": {"detail"},
@@ -713,12 +713,10 @@ _WHOLE_MARKED = _text(
     }
 )
 
-# The child calls a chart sends over a frame holding more donors than a trend draws:
-# the frame's read, the over-cap rank, the ranked frame's read and the write.
+# The child calls a chart sends over a frame holding more donors than a trend draws,
+# whose rows no store holds: the frame's read and the write.
 _CHART_CREATE = (
     ("describe_frame", _frame_view(_DONORS)),
-    ("rank", _verb_frame(_RANKED)),
-    ("describe_frame", _frame_view(_DONORS[:8])),
     ("write_component", _WRITTEN),
 )
 # The child calls a revise of a chart's title sends.
@@ -768,10 +766,6 @@ class _Scripted:
         return op_result(tool, success)
 
 
-async def _no_facts(frame: Mapping[str, str]) -> None:
-    return None
-
-
 type _Serve = Callable[[OpExecutor, Catalogue], Awaitable[ToolResult]]
 
 
@@ -785,7 +779,7 @@ def _steps(plan: Mapping[str, Any]) -> _Serve:
         handlers = {
             **{verb: verb_handler(verb) for verb in VERBS},
             **macro_handlers(facts_of=facts_of),
-            "chart": chart_handler(facts_of=_no_facts),
+            "chart": chart_handler(),
         }
         return await run_steps(plan, catalogue=catalogue, handlers=handlers, executor=executor)
 
@@ -801,7 +795,7 @@ def _chart_tool(args: Mapping[str, Any]) -> _Serve:
         async def source() -> Catalogue:
             return catalogue
 
-        tool = ChartTool.build(executor=executor, facts_of=_no_facts, catalogue=source)
+        tool = ChartTool.build(executor=executor, catalogue=source)
         return await tool.run(dict(args))
 
     return serve

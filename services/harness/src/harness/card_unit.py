@@ -620,7 +620,7 @@ def strayed_facets(card: UnitCard, fact_summary: Mapping[str, Any] | None) -> li
 def one_value(intent: Mapping[str, Any] | None) -> bool:
     """Whether a card drawn from `intent` shows one value per series: a stat
     card, or a bar chart whose select lists one of its dimensions, which
-    `make_charts` draws at one period (`orchestrator_tools._card_period`)."""
+    `make_charts` draws at one period (`harness.chart_intent.decide`)."""
     if not isinstance(intent, Mapping):
         return False
     select = intent.get("select")

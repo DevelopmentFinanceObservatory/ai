@@ -44,10 +44,11 @@ import asyncio
 import functools
 import json
 import logging
+import re
 import time
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, Literal, cast, get_args
+from typing import Any, Literal, NamedTuple, cast, get_args
 
 from common.mcp_telemetry import WRITE_TOKEN_KEY
 from common.period_note import period_note
@@ -213,6 +214,12 @@ _STEP_DETAIL_CAP = 400
 # plan's answer). The chat's status line shows about 43 characters of it on
 # one line, so each detail leads with its point.
 _LINE_DETAIL_CAP = 110
+
+# The bound on the facts a `sources` read or a catalogue search shows as a
+# step's detail, which the Studio UI renders and the turn stores. Facts are
+# kept whole, the counts sentence and the named dataset's first.
+_FACTS_DETAIL_CAP = 1200
+_FACT_SEPARATOR = " \u00b7 "
 
 # What a running status line shows while a skill read runs beside it, for
 # the agent's and the planner's reads alike. The skill's id and description
@@ -3413,7 +3420,8 @@ class _Translator:
         """The status line the agent's next model call runs under, naming
         what it reads: the batch's latest stage (`_READING_STAGES`), with the
         limits its results state as `detail`. A batch with no reading stage
-        reads about DFO after `explain_dfo`, and otherwise, after a refused
+        reads about DFO after `explain_dfo`, the datasets DFO holds after
+        `sources`, and otherwise, after a refused
         hand-off, works out the next step; a batch of skill reads alone opens
         none, so the line it ran under keeps running. `records` are the calls
         the batch's tools made, drained with its responses; `responded` names
@@ -3425,6 +3433,8 @@ class _Translator:
         if stage is None:
             if "explain_dfo" in responded:
                 return self._open_status(_READING_ABOUT_DFO)
+            if "sources" in responded:
+                return self._open_status(_READING_DFO_HOLDINGS)
             if responded - _SKILL_READS:
                 return self._open_status(_WORKING_OUT_NEXT_STEP)
             return []
@@ -3508,6 +3518,8 @@ class _Translator:
             return _charts_outcome(args, answer)
         if name == "explain_dfo":
             return StepStatus.COMPLETE, _explain_detail(answer)
+        if name == "sources":
+            return StepStatus.COMPLETE, _sources_detail(answer)
         return StepStatus.COMPLETE, None
 
     def _measure(self, spec_id: Any) -> str | None:
@@ -3846,6 +3858,7 @@ _READING_LABELS = {
 _LOOKING_AT_DATA = "Looking at the data"
 _READING_CANVAS = "Going over your canvas"
 _READING_ABOUT_DFO = "Going over the notes on DFO"
+_READING_DFO_HOLDINGS = "Going over the datasets DFO holds"
 _WORKING_OUT_NEXT_STEP = "Working out the next step"
 # Recorded calls an agent tool makes on its own behalf (`fetch` retrieves
 # and checks its data, a skill read goes through the surface, `make_charts`
@@ -3860,6 +3873,7 @@ _ORCHESTRATOR_TOOL_LABELS = {
     "ask_user": "Asking you a question",
     "plan": _WORKING_ON_PLAN,
     "explain_dfo": "Reading about DFO",
+    "sources": "Checking the datasets DFO holds",
     "recall": "Looking back at an earlier turn",
     "remove_cards": "Removing cards from the canvas",
     "get_skill": "Reading background notes",
@@ -4032,7 +4046,11 @@ def _search_detail(searched: str | None, answer: dict[str, Any]) -> str | None:
         outcome.append(str(answer["kind"]))
     words = "; ".join(outcome)
     text = " · ".join(str(piece) for piece in (searched, words) if piece)
-    return text[:_STEP_DETAIL_CAP] or None
+    text = text[:_STEP_DETAIL_CAP]
+    if answer.get("kind") == "catalogue":
+        read = _named_source_facts(answer.get("sources"))
+        return _capped_facts([text, *read.counts, *read.named, *read.listing])
+    return text or None
 
 
 def _search_limits(answer: dict[str, Any]) -> str | None:
@@ -4061,6 +4079,97 @@ def _search_limits(answer: dict[str, Any]) -> str | None:
 
 def _year_span(start: int, end: int) -> str:
     return str(start) if start == end else f"{start}\u2013{end}"
+
+
+# A line of a `sources` digest that states facts a reply may quote: the counts
+# sentence, a dataset's heading, a dataset's `Coverage:` line, or a catalogue
+# line `- label [ref] (years; cadence; licence)`.
+_DOCUMENT_HEADING = re.compile(r"^# (?P<label>.+?) \[[^\]]+\]\s*$")
+# How a named publisher's summary heading opens (`data_mcp.sources_tool._publisher_summary`).
+_PUBLISHER_HEADING = "Datasets DFO holds from "
+# The facts run to the last `)` before the line end or the ` -- ` that opens a
+# description, so a licence holding its own parentheses stays whole.
+_CATALOGUE_LINE = re.compile(r"^- (?P<label>.+?) \[[^\]]+\](?: \((?P<facts>.*?)\))?(?: -- .*)?$")
+
+
+class _DocumentFacts(NamedTuple):
+    """The facts of one `sources` digest, in the order a capped detail keeps
+    them: the counts sentence, the dataset's own facts (heading and
+    `Coverage:` line), then the catalogue's listing lines."""
+
+    counts: list[str]
+    named: list[str]
+    listing: list[str]
+
+
+def _document_facts(text: object) -> _DocumentFacts:
+    """The facts a `sources` digest (`data_mcp.sources_tool`) states for a
+    reply to quote: its counts sentence, each dataset's label, and its
+    years and other parenthesised facts or `Coverage:` line. Descriptions,
+    methodology and notes stay out, so the grounding check reads the figures
+    the model may cite."""
+    facts = _DocumentFacts([], [], [])
+    for line in str(text or "").splitlines():
+        if line.startswith("DFO holds "):
+            facts.counts.append(line)
+        elif line.startswith("Coverage:"):
+            facts.named.append(line)
+        elif heading := _DOCUMENT_HEADING.match(line):
+            # A named publisher's heading names no dataset.
+            if not heading["label"].startswith(_PUBLISHER_HEADING):
+                facts.named.append(heading["label"])
+        elif entry := _CATALOGUE_LINE.match(line):
+            facts.listing.append(
+                f"{entry['label']} ({entry['facts']})" if entry["facts"] else entry["label"]
+            )
+    return facts
+
+
+def _named_source_facts(named: object) -> _DocumentFacts:
+    """The `_document_facts` of each source a catalogue answer names, each
+    source's label first, the groups of all sources joined. A document heading that
+    repeats the label is left out. A source with no `documentation` or
+    `datasets` (unlisted, or refused) adds nothing, its label included."""
+    facts = _DocumentFacts([], [], [])
+    for source in named if isinstance(named, list) else ():
+        if not isinstance(source, Mapping):
+            continue
+        text = source.get("documentation") or source.get("datasets")
+        if not text:
+            continue
+        read = _document_facts(text)
+        label = str(source.get("label") or "")
+        if label:
+            facts.named.append(label)
+        facts.counts.extend(read.counts)
+        facts.named.extend(fact for fact in read.named if fact != label)
+        facts.listing.extend(read.listing)
+    return facts
+
+
+def _capped_facts(facts: Sequence[str]) -> str | None:
+    """`facts` joined by " \u00b7 ", the whole facts that fit in
+    `_FACTS_DETAIL_CAP` characters and none cut. A first fact that alone
+    exceeds the cap is cut at a word."""
+    kept: list[str] = []
+    length = 0
+    for fact in filter(None, facts):
+        length += len(fact) + (len(_FACT_SEPARATOR) if kept else 0)
+        if length > _FACTS_DETAIL_CAP:
+            if not kept:
+                return _cut_at_word(fact, _FACTS_DETAIL_CAP)
+            break
+        kept.append(fact)
+    return _FACT_SEPARATOR.join(kept) or None
+
+
+def _sources_detail(answer: dict[str, Any]) -> str | None:
+    """The facts a `sources` answer states, shown where the user and the Studio
+    eval's grounding check read a step's facts (`_document_facts`), the counts
+    sentence and the dataset's own facts ahead of the catalogue's listing, cut
+    at a whole fact to `_FACTS_DETAIL_CAP`; `None` when it states none."""
+    read = _document_facts(answer.get("catalogue") or answer.get("documentation"))
+    return _capped_facts([*read.counts, *read.named, *read.listing])
 
 
 def _explain_detail(answer: dict[str, Any]) -> str | None:

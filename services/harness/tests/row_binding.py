@@ -1,8 +1,9 @@
 """The passes `make_charts` runs over a stored frame, computed over the
 frame's rows as mappings. Each row goes through `Frame.rows`, then each check
 runs row by row, with series keyed by sorted `(column, coordinate_text)` pairs
-and the ranking by `harness.chart_binding.top_members`. They take the same arguments
-as the passes of `harness.orchestrator_tools`, so a test holds the columnar
+and the ranking by `harness.chart_binding.top_members`. They take the same
+arguments as the columnar passes of `harness.frame_rows`, which reads the
+frame, and of `harness.orchestrator_tools`, so a test holds the columnar
 passes to them."""
 
 from __future__ import annotations
@@ -11,6 +12,7 @@ import json
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
+from types import ModuleType
 from typing import Any
 
 from analysis_mcp.coordinates import coordinate_text
@@ -18,8 +20,10 @@ from dfo_analysis_engine.place_type import TYPED_ROLES, enrichment_role, kind_co
 from dfo_frame_grammar import Frame
 from dfo_frame_grammar.grammar import STATUS_COLUMN, TIME_PERIOD_COLUMN, VALUE_COLUMN
 from dfo_frame_grammar.rolling import RollingError
+from harness import frame_rows as columnar_rows
 from harness import orchestrator_tools
 from harness.chart_binding import chart_draws, top_members, unsplit_facets
+from harness.frame_rows import Unranked, narrowed
 from harness.reply_figures import DrawnSeries
 
 # The frame columns that are not coordinates of a series.
@@ -150,12 +154,12 @@ def plan_cut(
     kinds: Mapping[str, str] | None,
 ) -> Any:
     if held.rank_positions:
-        return orchestrator_tools._Unranked("not_ranked")
+        return Unranked("not_ranked")
     cells = None
     if dimension in TYPED_ROLES:
         cells = held_cells(dimension, frame_rows(held)) or kinds
         if cells is None:
-            return orchestrator_tools._Unranked("kinds_needed")
+            return Unranked("kinds_needed")
     unsplit = unsplit_facets(view)
     rows = [
         {
@@ -175,10 +179,10 @@ def plan_cut(
             cells=cells,
         )
     except RollingError:
-        return orchestrator_tools._Unranked("not_ranked")
+        return Unranked("not_ranked")
     if top is None or not top.members:
-        return orchestrator_tools._Unranked("not_ranked")
-    return orchestrator_tools._narrowed(select, dimension=dimension, top=top)
+        return Unranked("not_ranked")
+    return narrowed(select, dimension=dimension, top=top)
 
 
 def coordinate_rows(held: Any, *, series: Sequence[DrawnSeries]) -> list[DrawnSeries]:
@@ -193,20 +197,22 @@ def coordinate_rows(held: Any, *, series: Sequence[DrawnSeries]) -> list[DrawnSe
     return with_coordinates(series, rows)
 
 
-# Each columnar pass of `harness.orchestrator_tools` by name, with its row form.
-PASSES = {
-    "_covering_selects": covering_selects,
-    "_role_cells": role_cells,
-    "_drawn_period": drawn_period,
-    "_plan_cut": plan_cut,
-    "_coordinate_rows": coordinate_rows,
+# Each columnar pass, by the module that calls it and its name there, with its
+# row form: the placement passes of `harness.frame_rows`, and the kinds read and
+# the coordinates of `harness.orchestrator_tools`.
+PASSES: dict[tuple[ModuleType, str], Callable[..., Any]] = {
+    (columnar_rows, "covering_selects"): covering_selects,
+    (orchestrator_tools, "_role_cells"): role_cells,
+    (columnar_rows, "drawn_period"): drawn_period,
+    (columnar_rows, "plan_cut"): plan_cut,
+    (orchestrator_tools, "_coordinate_rows"): coordinate_rows,
 }
 
 
-def checked_pass(name: str) -> Callable[..., Any]:
-    """The pass `name` of `harness.orchestrator_tools`, failing where its result
-    differs from its row form's, compared as JSON text so key order counts."""
-    columnar, rows = getattr(orchestrator_tools, name), PASSES[name]
+def checked_pass(module: ModuleType, name: str) -> Callable[..., Any]:
+    """The pass `name` of `module`, failing where its result differs from its
+    row form's, compared as JSON text so key order counts."""
+    columnar, rows = getattr(module, name), PASSES[module, name]
 
     def both(held: Any, **arguments: Any) -> Any:
         got = columnar(held, **arguments)

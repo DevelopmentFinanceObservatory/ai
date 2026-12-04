@@ -21,6 +21,7 @@ from analysis_mcp.runner_client import (
     DEFAULT_RETRY_AFTER_S,
     RunnerClient,
     read_derived_manifest,
+    refusal_for,
     run_tree,
     runner_holder,
 )
@@ -493,6 +494,50 @@ async def test_a_lost_anchor_root_refuses_the_anchor_not_a_frame_the_call_never_
     assert "resolve_anchor" in structured["message"]
 
 
+async def test_an_anchor_root_pinned_to_another_file_of_a_passed_frames_version_refuses_the_anchor(
+    store: InMemoryMaterialisationStore,
+) -> None:
+    # The record was resolved over a frame of the call's own dataset version read from
+    # a file since replaced; the frame the call passed pins the file linked now.
+    await store.put_mint_record(_record_pinned())
+    old = {"spec_id": "spec_" + "c" * 32, "content_version": "cv_" + "c" * 32}
+    await store.put_mint_record(
+        MintRecord(
+            frame=FrameRef(**old),
+            dataset=FrameRef(spec_id=_SPEC, content_version=_DATASET_CV),
+            options={"format": "parquet", "columns": ["observationAbout_type"]},
+            artifact_digest=_LINKED_DIGEST,
+        )
+    )
+    record = AnchorRecord(
+        populations=_POPULATIONS,
+        roots=(FrameRef(**_FRAME), FrameRef(**old)),
+        rule="half1",
+        period="2022",
+    )
+    await store.put_anchor_record(record)
+    replaced = {
+        "call": "fetch",
+        "advice": "same_version",
+        "spec_id": _SPEC,
+        "content_version": _DATASET_CV,
+        "artifact_digest": _LINKED_DIGEST,
+        "linked": _PINNED_DIGEST,
+    }
+    _install(_problem(410, "artifact_expired", fix=replaced))
+
+    result = await _rolling_growth(_FRAME, record.anchor_key)
+
+    structured = result.structured_content
+    assert structured is not None
+    assert structured["code"] == "rolling_anchor_unresolved"
+    assert structured["fix"] == {
+        "detail": "anchor_root_lost",
+        "anchor_key": record.anchor_key,
+        "root": {"spec_id": _SPEC, "content_version": _DATASET_CV},
+    }
+
+
 async def _anchor_over_a_derived_root(store: InMemoryMaterialisationStore) -> str:
     record = AnchorRecord(
         populations=[{"spec_id": _SPEC, "bindings": {}}],
@@ -540,12 +585,24 @@ async def test_a_rolling_call_whose_anchor_record_cannot_be_sent_refuses_before_
 # The root a frame ref becomes ------------------------------------------------------
 
 
-def _record(options: dict[str, Any]) -> MintRecord:
+def _record(options: dict[str, Any], *, artifact_digest: str | None = None) -> MintRecord:
     return MintRecord(
         frame=FrameRef(**_FRAME),
         dataset=FrameRef(spec_id=_SPEC, content_version=_DATASET_CV),
         options=options,
+        artifact_digest=artifact_digest,
     )
+
+
+_PINNED_DIGEST = "sha256:" + "9" * 64
+_LINKED_DIGEST = "sha256:" + "a" * 64
+
+
+def _record_pinned() -> MintRecord:
+    """The record of `_FRAME` read from the file `_PINNED_DIGEST` of a rendering with
+    one enrichment column."""
+    options = {"format": "parquet", "columns": ["observationAbout_type"]}
+    return _record(options, artifact_digest=_PINNED_DIGEST)
 
 
 @pytest.mark.parametrize(
@@ -625,6 +682,16 @@ def _record(options: dict[str, Any]) -> MintRecord:
                 },
             },
         ),
+        (
+            # A record that names the file its frame was read from pins that file.
+            _record_pinned(),
+            {
+                "spec_id": _SPEC,
+                "content_version": _DATASET_CV,
+                "rendering": {"without_party_totals": False, "columns": ["observationAbout_type"]},
+                "artifact_digest": _PINNED_DIGEST,
+            },
+        ),
     ],
     ids=[
         "no-mint-record",
@@ -632,6 +699,7 @@ def _record(options: dict[str, Any]) -> MintRecord:
         "stat-vars-sum",
         "breakdown-with-columns",
         "flow-columns-sorted-once",
+        "pinned-file",
     ],
 )
 async def test_a_get_data_frame_is_sent_as_the_dataset_version_its_mint_record_names(
@@ -773,10 +841,195 @@ async def test_a_frame_the_store_lacks_is_sent_as_the_version_dfo_apis_names(
             "spec_id": _SPEC,
             "content_version": _DATASET_CV,
             "rendering": {"without_party_totals": True, "columns": [], "groupby": _SUM},
+            "artifact_digest": _NAMED_DIGEST,
         }
     }
     assert paths == [f"/api/datasets/{_SPEC}/renderings/{_NAMED_FRAME.content_version}"]
     assert (await store.get_mint_record(_NAMED_FRAME)) is None
+
+
+_GET_DATA_FIX = {**_FRAME, "tool": "get_data"}
+# The fix dfo-apis gives a pinned root that names its dataset alone (`analysis.pin_fix`).
+_NEWEST_FIX = {"call": "fetch", "advice": "newest", "spec_id": _SPEC}
+
+
+@pytest.mark.parametrize(
+    ("status", "upstream", "fix", "code", "expected"),
+    [
+        (
+            410,
+            "artifact_expired",
+            {
+                "call": "fetch",
+                "advice": "same_version",
+                "spec_id": _SPEC,
+                "content_version": _DATASET_CV,
+                "artifact_digest": _PINNED_DIGEST,
+                "linked": _LINKED_DIGEST,
+            },
+            "frame_expired",
+            _GET_DATA_FIX,
+        ),
+        (410, "artifact_expired", _NEWEST_FIX, "frame_expired", _GET_DATA_FIX),
+        (404, "snapshot_not_found", _NEWEST_FIX, "frame_not_held", _GET_DATA_FIX),
+        (
+            404,
+            "snapshot_not_found",
+            {**_NEWEST_FIX, "content_version": _DATASET_CV},
+            "frame_not_held",
+            _GET_DATA_FIX,
+        ),
+        (410, "snapshot_revoked", _NEWEST_FIX, "snapshot_revoked", _GET_DATA_FIX),
+    ],
+    ids=["file-replaced", "aged-out", "not-stored", "not-stored-version", "revoked"],
+)
+async def test_a_pinned_root_the_runner_cannot_read_refuses_as_the_frame_lost(
+    store: InMemoryMaterialisationStore,
+    status: int,
+    upstream: str,
+    fix: dict[str, Any],
+    code: str,
+    expected: dict[str, Any],
+) -> None:
+    # A pinned root's fix names a fetch, and only a replaced file's names the version
+    # and file. A file gone either way changes the frame_ref get_data returns.
+    await store.put_mint_record(_record_pinned())
+    _install(_problem(status, upstream, fix=fix))
+
+    result = await verbs.aggregate(frame_ref=_FRAME, aggregation="sum")
+
+    structured = result.structured_content
+    assert structured is not None
+    assert (structured["code"], structured["retry_mode"]) == (code, "correct_and_retry")
+    assert structured["fix"] == expected
+
+
+@pytest.mark.parametrize(
+    ("status", "upstream", "code"),
+    [
+        (410, "artifact_expired", "frame_expired"),
+        (404, "snapshot_not_found", "frame_not_held"),
+        (410, "snapshot_revoked", "snapshot_revoked"),
+    ],
+    ids=["file-gone", "not-stored", "revoked"],
+)
+async def test_two_pinned_frames_of_one_version_are_named_with_a_get_data_call(
+    store: InMemoryMaterialisationStore, status: int, upstream: str, code: str
+) -> None:
+    second = {"spec_id": "spec_" + "d" * 32, "content_version": "cv_" + "d" * 32}
+    await store.put_mint_record(_record_pinned())
+    await store.put_mint_record(
+        MintRecord(
+            frame=FrameRef(**second),
+            dataset=FrameRef(spec_id=_SPEC, content_version=_DATASET_CV),
+            options={"format": "parquet", "groupby": _SUM},
+            artifact_digest=_LINKED_DIGEST,
+        )
+    )
+    _install(_problem(status, upstream, fix=_NEWEST_FIX))
+
+    result = await verbs.compare(frame_ref=_FRAME, right_frame_ref=second)
+
+    structured = result.structured_content
+    assert structured is not None
+    assert structured["code"] == code
+    assert structured["fix"]["tool"] == "get_data"
+    assert sorted(structured["fix"]["frame_refs"], key=str) == sorted([_FRAME, second], key=str)
+
+
+_OTHER_DATASET_CV = "cv_" + "e" * 32
+_SECOND_FRAME = FrameRef(spec_id="spec_" + "f" * 32, content_version="cv_" + "f" * 32)
+
+
+@pytest.mark.parametrize(
+    ("upstream", "fix", "refs_by_pin"),
+    [
+        (
+            "artifact_expired",
+            {
+                "call": "fetch",
+                "advice": "same_version",
+                "spec_id": _SPEC,
+                "content_version": _DATASET_CV,
+                "artifact_digest": _LINKED_DIGEST,
+                "linked": None,
+            },
+            {(_SPEC, _DATASET_CV, _PINNED_DIGEST): (FrameRef(**_FRAME),)},
+        ),
+        (
+            "artifact_expired",
+            _NEWEST_FIX,
+            {(_OTHER_SPEC, _DATASET_CV, _PINNED_DIGEST): (FrameRef(**_OTHER_FRAME),)},
+        ),
+        (
+            "artifact_expired",
+            _NEWEST_FIX,
+            {
+                (_SPEC, _DATASET_CV, _PINNED_DIGEST): (FrameRef(**_FRAME),),
+                (_SPEC, _OTHER_DATASET_CV, _LINKED_DIGEST): (_SECOND_FRAME,),
+            },
+        ),
+        (
+            "recipe_not_found",
+            _NEWEST_FIX,
+            {(_SPEC, _DATASET_CV, _PINNED_DIGEST): (FrameRef(**_FRAME),)},
+        ),
+    ],
+    ids=["digest-of-no-pin", "dataset-of-no-pin", "dataset-over-two-versions", "recipe-missing"],
+)
+async def test_a_pinned_fix_naming_no_single_pinned_version_maps_as_an_unpinned_root(
+    upstream: str, fix: dict[str, Any], refs_by_pin: dict[Any, tuple[FrameRef, ...]]
+) -> None:
+    # The pins say nothing of a fix that names none of them, nor of one whose dataset
+    # holds pins of two versions, since it cannot say which version it refused.
+    refs_by_root = {(pin[0], pin[1]): refs for pin, refs in refs_by_pin.items()}
+    response = _problem(410, upstream, fix=fix)
+
+    pinned = await refusal_for(response, refs_by_root=refs_by_root, refs_by_pin=refs_by_pin)
+
+    assert pinned == await refusal_for(response, refs_by_root=refs_by_root, refs_by_pin={})
+
+
+@pytest.mark.parametrize(
+    ("status", "upstream", "code"),
+    [(404, "snapshot_not_found", "frame_not_held"), (410, "snapshot_revoked", "snapshot_revoked")],
+    ids=["not-stored", "revoked"],
+)
+async def test_a_pinned_root_whose_version_is_lost_names_the_unpinned_frames_of_it(
+    store: InMemoryMaterialisationStore, status: int, upstream: str, code: str
+) -> None:
+    # The version's own frame pins no file, but it is read from the version that is gone.
+    plain = {"spec_id": _SPEC, "content_version": _DATASET_CV}
+    await store.put_mint_record(_record_pinned())
+    await store.put_mint_record(
+        MintRecord(frame=FrameRef(**plain), dataset=FrameRef(**plain), options={})
+    )
+    _install(_problem(status, upstream, fix=_NEWEST_FIX))
+
+    result = await verbs.compare(frame_ref=_FRAME, right_frame_ref=plain)
+
+    structured = result.structured_content
+    assert structured is not None
+    assert structured["code"] == code
+    assert sorted(structured["fix"]["frame_refs"], key=str) == sorted([_FRAME, plain], key=str)
+
+
+async def test_a_pinned_refusal_names_no_unpinned_frame_of_the_same_version(
+    store: InMemoryMaterialisationStore,
+) -> None:
+    # The version's own frame pins no file, so a pinned file gone leaves it readable.
+    plain = {"spec_id": _SPEC, "content_version": _DATASET_CV}
+    await store.put_mint_record(_record_pinned())
+    await store.put_mint_record(
+        MintRecord(frame=FrameRef(**plain), dataset=FrameRef(**plain), options={})
+    )
+    _install(_problem(410, "artifact_expired", fix=_NEWEST_FIX))
+
+    result = await verbs.compare(frame_ref=_FRAME, right_frame_ref=plain)
+
+    structured = result.structured_content
+    assert structured is not None
+    assert (structured["code"], structured["fix"]) == ("frame_expired", _GET_DATA_FIX)
 
 
 @pytest.mark.usefixtures("_lookup_cleared")
