@@ -122,6 +122,7 @@ from planner.plan import (
 )
 from planner.settings import AgentSettings
 from planner.workflow import ResolvedEntity, SelectedSource
+from presentation_mcp import server as presentation_server
 from sqlalchemy import text
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
@@ -152,6 +153,26 @@ def runner(monkeypatch: pytest.MonkeyPatch) -> Iterator[Any]:
     network."""
     yield _runner_replay.replayed_runner(monkeypatch, replies_path=_RUNNER_REPLIES)
     runner_holder.set(None)
+
+
+# An address nothing listens on, which every dfo-apis origin a test does not set reads.
+# A developer's local dfo-apis proxy listens on the settings' default, `localhost:8083`.
+_UNREACHABLE_APIS = "http://127.0.0.1:9"
+
+
+@pytest.fixture(autouse=True)
+def _no_dfo_apis(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Point every dfo-apis origin a test does not set at `_UNREACHABLE_APIS`, so a
+    test reaches no dfo-apis on any machine. presentation-mcp reads its settings once,
+    at import (`presentation_mcp.server.settings`), so its origin is replaced there;
+    settings built later read `DFO_APIS_URL`. A test that needs a platform patches
+    `presentation_mcp.server.PlatformAssembler` or sets the origin itself."""
+    monkeypatch.setenv("DFO_APIS_URL", _UNREACHABLE_APIS)
+    monkeypatch.setattr(
+        presentation_server,
+        "settings",
+        presentation_server.settings.model_copy(update={"dfo_apis_url": _UNREACHABLE_APIS}),
+    )
 
 
 @pytest.fixture(autouse=True)
