@@ -358,7 +358,7 @@ def _recipe_description(limits: ChartLimits) -> str:
 
 
 class ChartWindow(BaseModel):
-    """The years drawn; a revise's window replaces the stored one."""
+    """Years drawn; on a revise, {} clears it."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -392,8 +392,8 @@ class ChartArgs(BaseModel):
     show: list[str] | Frame | None = Field(
         default=None,
         description=(
-            "Values of compare to draw, or a ranked frame whose members to draw; omitted, "
-            "every value, or past the cap the largest."
+            "Values of compare, or a ranked frame's members; omitted, all or past the cap "
+            "the largest; on a revise without compare, the stored ones."
         ),
     )
     window: ChartWindow | None = None
@@ -403,8 +403,9 @@ class ChartArgs(BaseModel):
     component_id: str | None = Field(
         default=None,
         description=(
-            "Revise this component: sending compare, window, show, recipe or frame_ref "
-            "redoes unsent window and show; none keeps both."
+            "Revise: unsent compare, show, window keep the stored ones; compare alone "
+            "redraws members. A new recipe or frame_ref creates from the call, keeping only "
+            "compare and title."
         ),
     )
     write_token: str | None = Field(

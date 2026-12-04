@@ -3,8 +3,8 @@
 `ToolSurface` is the interface the compiler depends on.
 `compiler.parent_surface.ParentSurface` serves it over the child servers in
 process, and `FixtureSurface` serves a surface a test pins itself. Each server is
-named by its own name, which is how a `ToolId` names the server a tool belongs
-to.
+named by its own name, the `ToolSchema.server` its tools are listed under, and a
+call reaches the server that lists its op.
 """
 
 from __future__ import annotations
@@ -400,17 +400,20 @@ def _record_tool_result(
 
 
 # How a tool call that produced no result ended (`record_tool_failure`).
-type ToolFailure = Literal["timeout", "cancelled", "transport_failed", "uncovered_server"]
+type ToolFailure = Literal["timeout", "cancelled", "transport_failed", "unrouted_op"]
 
 
 def failure_outcome(exc: BaseException) -> ToolFailure:
-    """How a `call_tool` that raised `exc` ended: `timeout` for a server timeout
-    or a cancel by the step's expired budget (`step_budget`), `cancelled` for
-    any other cancel, and `transport_failed` otherwise."""
+    """How a `call_tool` that raised `exc` ended: `timeout` for a server timeout,
+    a cancel by the step's expired budget (`step_budget`), or a listing read to
+    route the call that ran past `list_timeout_s` (`ListingTimeoutError`);
+    `cancelled` for any other cancel, and `transport_failed` otherwise."""
     if isinstance(exc, asyncio.CancelledError):
         budget = step_budget.get()
         return "timeout" if budget is not None and budget.expired() else "cancelled"
-    if isinstance(exc, MCPError) and exc.error.code == REQUEST_TIMEOUT:
+    if isinstance(exc, ListingTimeoutError) or (
+        isinstance(exc, MCPError) and exc.error.code == REQUEST_TIMEOUT
+    ):
         return "timeout"
     return "transport_failed"
 
@@ -428,10 +431,11 @@ def record_tool_failure(
     background: bool = False,
 ) -> None:
     """Add one `TOOL_RESULT_EVENT` observation for a tool call that produced
-    no result: `outcome` is `timeout` for a call that ran past its deadline,
+    no result: `outcome` is `timeout` for a call that ran past its deadline or
+    whose routing listing ran past `list_timeout_s`,
     `cancelled` for one cancelled before either, `transport_failed` for one
-    the connection or protocol failed, and `uncovered_server` for one whose
-    server the surface does not cover. A `background` call's carries
+    the connection or protocol failed, and `unrouted_op` for one whose op the
+    surface's listing gives no single server. A `background` call's carries
     `mint: background`, as `record_tool_result`'s does. Never raises, as
     `record_tool_result` never does."""
     try:
@@ -478,7 +482,8 @@ class DuplicateToolNameError(ValueError):
 
 
 class ToolSurfaceUnavailableError(RuntimeError):
-    """Raised when a covered server cannot be read.
+    """Raised when a covered server cannot be read or called, or when a call's op
+    is listed by no single covered server.
 
     Separate from `DuplicateToolNameError` because the two call for different
     responses. A duplicate name is a misconfiguration that persists until
@@ -490,7 +495,7 @@ class ToolSurfaceUnavailableError(RuntimeError):
     explicit `False` is final. A raise site that wraps an exception it did not
     classify itself sets it to `retryable_failure(cause)`: retryable unless
     the cause chain holds a fault a retry meets again. A site that knows the
-    fault is permanent, such as a server this surface does not cover, sets it
+    fault is permanent, such as an op no covered server lists, sets it
     `False`, and one whose call was cut off or never issued for lack of time
     sets it `True`.
     """
@@ -504,6 +509,14 @@ class ToolSurfaceUnavailableError(RuntimeError):
         # the required keyword-only `retryable` and for a subclass with its own
         # signature. This rebuilds without `__init__` and restores `__dict__`.
         return _rebuild, (type(self), *self.args), self.__dict__
+
+
+class ListingTimeoutError(ToolSurfaceUnavailableError):
+    """A server's tools were not read within the listing's deadline,
+    `list_timeout_s`. Retryable."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message, retryable=True)
 
 
 class TransientFaultError(Exception):

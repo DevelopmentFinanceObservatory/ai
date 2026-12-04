@@ -598,7 +598,8 @@ def _surface_unlisted(exc: ToolSurfaceUnavailableError) -> dict[str, object]:
     """The problem for a tool surface that could not be listed.
 
     `SURFACE_UNAVAILABLE` when a later attempt can succeed; `OPERATION_UNSUPPORTED`
-    when the error says none can, such as a server the surface does not cover.
+    when the error says none can, such as a fault reading a server that a retry
+    meets again.
     """
     if exc.retryable:
         return problem(ProblemCode.SURFACE_UNAVAILABLE, str(exc), outcome=Outcome.REFUSED)

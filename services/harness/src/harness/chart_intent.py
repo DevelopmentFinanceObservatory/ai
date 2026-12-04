@@ -24,6 +24,7 @@ import logging
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
+from enum import Enum
 from typing import Any, Literal, Protocol, get_args
 
 from dfo_analysis_engine.place_type import TYPED_ROLES, kind_column, type_column
@@ -63,6 +64,15 @@ logger = logging.getLogger(__name__)
 type ChartType = Literal["line_chart", "bar_chart", "stat_card", "table"]
 
 
+@dataclass(frozen=True)
+class Order:
+    """An order of a chart's members by value: its `direction`, and the `period` it
+    ranks at, None for the platform's own choice."""
+
+    direction: Literal["ascending", "descending"]
+    period: str | None = None
+
+
 @dataclass(frozen=True, kw_only=True)
 class ChartRequest:
     """A chart as its caller asks for it.
@@ -80,8 +90,9 @@ class ChartRequest:
     `window` states the periods drawn, each end a period label or a period
     counted back from the latest (`{"anchor": "latest", "offset": -1}`), and
     is written as stated; a chart of the latest N periods names
-    `latest_window(N)`. `order_by_value` draws the members largest first. `change` is the
-    change a headline states beside its value; one with no `basis` compares
+    `latest_window(N)`. `order` ranks the members by value, in its direction and at its
+    period when it names one (`_card_order`); None draws them unranked unless a cut
+    ranks them. `change` is the change a headline states beside its value; one with no `basis` compares
     the window's ends, on a frame that rolls the period before the latest and
     the latest, or else the period the card draws and the one before it
     (`_basis_of`).
@@ -93,7 +104,7 @@ class ChartRequest:
     show: tuple[str, ...] | None = None
     lists_every: bool = False
     window: dict[str, Any] | None = None
-    order_by_value: bool = False
+    order: Order | None = None
     change: dict[str, Any] | None = None
 
     @property
@@ -839,20 +850,27 @@ def _basis_dropped(labels: list[str], values: Mapping[str, float]) -> ChangeDrop
 
 
 def _card_order(request: ChartRequest, cut: TopMembers | None) -> dict[str, str] | None:
-    """The `order` a card's intent names: largest first on a chart cut to its
-    largest members and on one asked to be ordered by value, and None on any
-    other chart and on a stat card, which draws one value. A cut line chart or
-    table ranks at the period the cut ranked at, the one its title names, since
-    the platform's own choice among the drawn members can fall on another. A
-    bar chart takes no period: a cut one is pinned to the cut's period by its
-    window. An uncut chart names none, as neither its select nor its window
-    fixes one period, and the platform ranks at the period where the most drawn
-    series hold a value, the later on a tie."""
-    if request.type == "stat_card" or (cut is None and not request.order_by_value):
+    """The `order` a card's intent names: None on a stat card, which draws one value.
+    A chart cut to its largest members is ranked largest first, whatever the request
+    asks; a cut line chart or table ranks at the period the cut ranked at, the one its
+    title names, since the platform's own choice among the drawn members can fall on
+    another. Any other chart is ranked as `request.order` asks, at its period on a line
+    chart or table; None names no order. A bar chart takes no period: a cut or pinned
+    one is held at its period by its window. Without a period the platform ranks at
+    the period where the most drawn series hold a value, the later on a tie."""
+    if request.type == "stat_card":
         return None
-    order = {"by": "value", "direction": "descending"}
-    if cut is not None and request.type in {"line_chart", "table"}:
-        order["period"] = cut.period
+    at_period = request.type in {"line_chart", "table"}
+    if cut is not None:
+        order = {"by": "value", "direction": "descending"}
+        if at_period:
+            order["period"] = cut.period
+        return order
+    if request.order is None:
+        return None
+    order = {"by": "value", "direction": request.order.direction}
+    if at_period and request.order.period is not None:
+        order["period"] = request.order.period
     return order
 
 
@@ -1634,3 +1652,256 @@ async def _placed(reads: Reads, prior: Placement, reader: RowReader) -> Placemen
     if facts is None:
         return tried
     return replace(prior, facts=facts, read=True, kinds_tried=True)
+
+
+# ----------------------------------------------------------------------------
+# Revises
+
+
+class Cleared(Enum):
+    """The state of an edit's field the caller cleared (`CLEARED`), beside a value it
+    sets and None for a field it does not name."""
+
+    CLEARED = "cleared"
+
+
+CLEARED = Cleared.CLEARED
+
+# A field of an `Edit`: a value the caller sets, `CLEARED` when it clears the field,
+# or None when it does not name it.
+type Named[T] = T | Literal[Cleared.CLEARED] | None
+
+# Columns a frame derives from a role, and columns that name no series: neither is a
+# chart's compare.
+DERIVED_SUFFIXES = ("_type", "_party_class", "_party_kind", "_party_whole", "_party_total")
+NON_SERIES = frozenset({"provenance", "measurementMethod"})
+
+
+@dataclass(frozen=True, kw_only=True)
+class Edit:
+    """What a revise names of a stored chart, in terms each surface maps its own to.
+
+    `select`, `window` and `order` each say one of three things: None, not named, so
+    the stored one stays; `CLEARED`, cleared (every series, no window, no order); or a
+    value, which replaces the stored one whole. `type` is a type other than the
+    stored one, None for the stored one. `new_frame` says the chart is drawn on
+    another frame than the stored one. Either makes the revise a create
+    (`revised_request`).
+
+    `compare` and `show` name members as `/mcp` does; an edit naming them and a
+    `select` raises `ValueError` in `revised_request`. In place, a `compare` with no
+    `show` leaves that dimension unbound, so `decide` cuts it or lists every member
+    afresh, and a `show` lists members of the `compare`, else of the stored compare
+    (`stored_compare`), beside every other key of the stored select (`shown_select`). On a create,
+    `compare` is the dimension the surface bound as the series, the stored one
+    unless the caller named another. `show` may be a ranked frame (a mapping) a
+    surface resolves to its members before `revised_request`, which raises
+    `ValueError` on one still unresolved."""
+
+    type: ChartType | None = None
+    select: Named[dict[str, Any]] = None
+    compare: str | None = None
+    show: tuple[str, ...] | Mapping[str, Any] | None = None
+    window: Named[dict[str, Any]] = None
+    order: Named[Order] = None
+    new_frame: bool = False
+
+    @property
+    def draws(self) -> bool:
+        """Whether the edit names anything the chart draws: a type, a select, members,
+        a window, an order or a new frame. One naming none, such as a new title
+        alone, reads no frame."""
+        named = (self.type, self.select, self.compare, self.show, self.window, self.order)
+        return self.new_frame or any(value is not None for value in named)
+
+
+def same_select(stored: Mapping[str, Any], new: Mapping[str, Any]) -> bool:
+    """Whether `new`, a `select`, selects what `stored` does. The platform stores a
+    dimension's list of values sorted with its repeats dropped (dfo-apis
+    `canonical_select`), so lists compare in that form."""
+
+    def canonical(select: Mapping[str, Any]) -> dict[str, Any]:
+        return {
+            key: sorted(set(map(str, value))) if isinstance(value, list) else value
+            for key, value in select.items()
+        }
+
+    return canonical(stored) == canonical(new)
+
+
+def stored_compare(stored: Mapping[str, Any], view: Mapping[str, Any]) -> str | None:
+    """The compare dimension of a stored chart: the `select` key whose value is a list,
+    or, for a stat card, which `decide` binds to one value of its compare
+    (`bound_select`), the key binding a dimension the frame's `view` holds several
+    values of, the StatVar included, neither derived from a role nor naming no series
+    (`DERIVED_SUFFIXES`, `NON_SERIES`). A one-series chart binds no such dimension and
+    has none."""
+    select = stored.get("select") or {}
+    for key, value in select.items():
+        if isinstance(value, list):
+            return key
+    if stored.get("type") != "stat_card":
+        return None
+    plural = {
+        str(dim.get("name"))
+        for dim in view.get("dimensions") or []
+        if isinstance(dim, Mapping)
+        and dimension_count(dim) > 1
+        and not str(dim.get("name")).endswith(DERIVED_SUFFIXES)
+        and dim.get("name") not in NON_SERIES
+    }
+    return next((key for key, value in select.items() if key in plural and value), None)
+
+
+def window_of(window: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    """`window` with the ends it leaves null dropped, None for no window or one naming
+    neither end, which bounds nothing: a chart drawn with no window. dfo-apis reads
+    `{}` as a stated window over the frame's coverage on some paths and as none on
+    others, so no card is written with one."""
+    ends = {key: end for key, end in (window or {}).items() if end is not None}
+    return ends or None
+
+
+def stored_order(stored: Mapping[str, Any]) -> Order | None:
+    """The order a stored intent names, None for none and for one an `Order` cannot
+    state: one by anything but value, or with no direction. A surface keeps such an
+    order as stored when its edit names none."""
+    order = stored.get("order")
+    if not isinstance(order, Mapping) or order.get("by", "value") != "value":
+        return None
+    direction = order.get("direction")
+    if direction not in ("ascending", "descending"):
+        return None
+    period = order.get("period")
+    return Order(direction, None if period is None else str(period))
+
+
+def revised_request(
+    stored: Mapping[str, Any], edit: Edit, view: Mapping[str, Any]
+) -> ChartRequest | None:
+    """The request a revise of the `stored` intent (as the platform returns it) by
+    `edit` asks `decide` for, on the frame `view` describes; None when the edit names
+    nothing the chart draws (`Edit.draws`) or only the stored type, so a title revise
+    reads no frame.
+
+    In place, the request's type, select, window and order are the stored ones with
+    the edit's applied: a field not named stays, a cleared one is gone (`{}` for the
+    select, every series), and a set one replaces the stored one whole. A window edit
+    alone keeps the stored select, so a cut card keeps the members ranked in the old
+    window; a `compare` with no `show` leaves its dimension to be cut or listed
+    afresh. A stored window naming neither end reads as none (`window_of`). The
+    request's `lists_every` is False, so a stored list of every member is a listed
+    select to `decide`, and `ChartIntent.members` after a revise says `listed`.
+
+    A type other than the stored one, or a new frame, is a create from the stored
+    compare and the edit: the edit's select, else its compare (or the stored one) and
+    its show, and its window and order; nothing else of the stored intent.
+
+    The order's period is the stored one only when the request's select, window,
+    frame and type are the stored ones and no `compare` is named without a `show`;
+    otherwise it drops, and the platform ranks at its own period. A period the edit
+    names afresh stands; one equal to the stored period counts as stored.
+
+    `change` is None: each surface sets a headline's change from its own recipe.
+
+    Raises:
+        ValueError: The edit names a select beside a compare or a show, a show of a
+            frame not yet resolved to its members, or a show on a chart with no
+            compare to list it of.
+    """
+    members_named = edit.compare is not None or edit.show is not None
+    if edit.select is not None and members_named:
+        raise ValueError("an edit names a select or members, not both")
+    if isinstance(edit.show, Mapping):
+        raise ValueError("an edit's show frame is resolved to its members first")
+    stored_type = stored.get("type")
+    retyped = edit.type is not None and edit.type != stored_type
+    if not (retyped or replace(edit, type=None).draws):
+        return None
+    creates = retyped or edit.new_frame
+    type_: ChartType = stored["type"] if edit.type is None else edit.type
+    stored_select = dict(stored.get("select") or {})
+    stored_window = window_of(stored.get("window"))
+    stored_order_ = stored_order(stored)
+
+    select: dict[str, Any] = {}
+    compare: str | None = None
+    show: tuple[str, ...] | None = None
+    if edit.select is not None:
+        select = {} if edit.select is CLEARED else dict(edit.select)
+    elif members_named or creates:
+        compare = edit.compare if edit.compare is not None else stored_compare(stored, view)
+        show = None if edit.show is None else tuple(edit.show)
+        if show is not None and compare is None:
+            raise ValueError("an edit's show names members of a compare the chart has none of")
+        shown = None
+        if show is not None and compare is not None and not creates:
+            shown = shown_select(stored, compare=compare, show=show, view=view, type_=type_)
+        if shown is not None:
+            select, compare, show = shown, None, None
+    else:
+        select = stored_select
+
+    if edit.window is CLEARED:
+        window = None
+    elif edit.window is not None:
+        window = window_of(edit.window)
+    else:
+        window = None if creates else stored_window
+
+    if edit.order is CLEARED:
+        order = None
+    elif edit.order is not None:
+        order = edit.order
+    else:
+        order = None if creates else stored_order_
+
+    if order is not None and order.period is not None:
+        fresh = isinstance(edit.order, Order) and (
+            stored_order_ is None or edit.order.period != stored_order_.period
+        )
+        ranked = (
+            not creates
+            and window == stored_window
+            and (drawn := _revised_select(type_, select, compare, show)) is not None
+            and same_select(stored_select, drawn)
+        )
+        if not (fresh or ranked):
+            order = replace(order, period=None)
+
+    return ChartRequest(
+        type=type_, select=select, compare=compare, show=show, window=window, order=order
+    )
+
+
+def _revised_select(
+    type_: str, select: dict[str, Any], compare: str | None, show: tuple[str, ...] | None
+) -> dict[str, Any] | None:
+    """The select a revised request draws as far as it is known before `decide`: its
+    select, or the members its `show` lists; None for a compare left unbound, whose
+    members `decide` chooses."""
+    if compare is None:
+        return select
+    if show is None:
+        return None
+    return {compare: show[0] if type_ == "stat_card" and len(show) == 1 else list(show)}
+
+
+def shown_select(
+    stored: Mapping[str, Any],
+    *,
+    compare: str,
+    show: tuple[str, ...],
+    view: Mapping[str, Any],
+    type_: str,
+) -> dict[str, Any] | None:
+    """The select an in-place `show` of `compare` draws on the `stored` chart: every
+    key of the stored select but `compare` and the stored compare
+    (`stored_compare`), with `compare` bound to the members `show` names, one value
+    on a stat card. None for a stat card shown more or fewer than one member, which
+    `bound_select` refuses as a create would."""
+    if type_ == "stat_card" and len(show) != 1:
+        return None
+    dropped = {compare, stored_compare(stored, view)}
+    kept = {key: value for key, value in (stored.get("select") or {}).items() if key not in dropped}
+    return {**kept, compare: show[0] if type_ == "stat_card" else list(show)}
