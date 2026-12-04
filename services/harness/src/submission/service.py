@@ -97,9 +97,10 @@ from harness.scope_choices import (
     scope_money,
 )
 from harness.sentences import PlanWords
+from harness.shared_tool_texts import ASK_USER_NAME
 from harness.surface import studio_surface
 from harness.turn_events import PLANNER_ASK
-from harness.turn_records import refusals_in_force, settled_by_readings
+from harness.turn_records import SearchReading, refusals_in_force, settled_by_readings
 from planner.licence import Licence, endpoint_licensed, pin_block_held_back, unlicensed_year
 from planner.parties import (
     PARTY_ROLES,
@@ -148,7 +149,6 @@ from planner.plan import (
     FixDisagreement,
     FullHistory,
     GrowthRequirement,
-    NewQuestionSource,
     OneYearRead,
     PinSource,
     PinVerdict,
@@ -176,7 +176,6 @@ from planner.plan import (
     alignments,
     amendment_entry,
     answer_mode_of,
-    answered_in_words,
     authored,
     bound_fixes,
     check_acyclic,
@@ -290,6 +289,7 @@ from submission.prices_choice import (
     Parts,
     PricesAnswers,
     PricesChoice,
+    _wanted,
     absorbed,
     absorbed_rows,
     base_year_refusal,
@@ -416,8 +416,6 @@ class Proposal:
     removed_asks: Sequence[Any] = ()
     across_years: Sequence[Any] = ()
     amends_version: int | None = None
-    starts_new_plan: bool = False
-    new_question_in: NewQuestionSource | str | None = None
 
 
 # The most failing fields one `propose_plan` refusal names. A plan can fail on
@@ -444,7 +442,7 @@ class Proposer:
         return Action(call=self.call, arguments=arguments or None, needs=needs)
 
 
-# The proposer of `propose_plan`, which `planner.specs` declares.
+# The proposer of `propose_plan`, the call a plan is admitted under (`planner.tools.propose`).
 PROPOSE_PLAN = Proposer(call="propose_plan")
 
 
@@ -523,12 +521,12 @@ def admit(  # noqa: PLR0911 -- one return per stage of the chain that can refuse
     (`SessionView.record_reduction_refused`).
     """
     try:
-        # `planner.tool_spec.convert_arguments` silently falls back to raw
-        # dicts for the *whole* list if any single item fails validation (e.g. a
-        # Decision's `chosen` not in `options`), and skips conversion
-        # entirely for a value that isn't a list at all. Re-validating here
-        # turns either case into a retryable tool problem, keeping
-        # unvalidated dicts out of a Plan and the exception out of the turn.
+        # A `Proposal` holds its lists as raw dicts, as lowering or a stored
+        # call wrote them, so an item that fails validation (e.g. a
+        # Decision's `chosen` not in `options`), or a value that isn't a list
+        # at all, reaches here unconverted. Validating here turns either case
+        # into a retryable tool problem, keeping unvalidated dicts out of a
+        # Plan and the exception out of the turn.
         patch = _Patch.model_validate(
             {
                 "decisions": proposal.decisions,
@@ -552,9 +550,8 @@ def admit(  # noqa: PLR0911 -- one return per stage of the chain that can refuse
         return base_year_refusal(
             exc,
             stated,
-            choices=_user_prices(
+            choices=held_prices(
                 view,
-                view.prices_answers(),
                 statement(
                     amended,
                     to_origin={
@@ -763,7 +760,7 @@ def admit(  # noqa: PLR0911 -- one return per stage of the chain that can refuse
         previous, evidence_requirements, removed_evidence_requirements
     )
     answers = view.prices_answers()
-    chosen = _user_prices(view, answers, previous)
+    chosen = held_prices(view, previous)
     if left := _rows_left(view, answers, previous):
         # A requirement reading a member that left its unit row stops citing
         # the row, so the row's unit is the one its other requirements state.
@@ -1057,13 +1054,39 @@ def _intent(view: SessionView, proposal: Proposal) -> tuple[Plan | None, int] | 
     return _resolve_intent(
         load_plan(view.state),
         amends_version=proposal.amends_version,
-        starts_new_plan=proposal.starts_new_plan,
-        amendment_entry=amendment_entry(view.state),
         rounds_so_far=load_plan_rounds(view.state),
         question=proposal.question,
-        new_question_in=_new_question_source(proposal.new_question_in),
-        answered_in_words=answered_in_words(view.state),
     )
+
+
+def held_prices(view: SessionView, previous: Plan | None) -> Mapping[str, PricesChoice]:
+    """The prices admission holds a proposal amending `previous`, the plan as the
+    planner states it (`statement`), to: the user's answers on prices as `view`
+    reads them (`SessionView.prices_answers`), with every unit row `previous`
+    holds (`_user_prices`)."""
+    return _user_prices(view, view.prices_answers(), previous)
+
+
+def held_units(view: SessionView, previous: Plan | None) -> dict[str, Unit]:
+    """The unit admission holds a read pinning each part the user chose prices for
+    to, by the part's spec id: each choice `held_prices` holds, put as a unit by the
+    rule `prices_decisions` checks a requirement pinning the part itself against
+    (`submission.prices_choice._wanted`). A part whose prices only another series
+    serves, or that no series shown serves, has none, and admission says what such a
+    read needs."""
+    chosen = held_prices(view, previous)
+    if not chosen:
+        return {}
+    sources = SourceReadings.of_shown(held_sources(view.state))
+    parts = Parts.of_shown(
+        pin_sources(view.state), sources.get, sources.block, pinned=list(chosen)
+    ).priced_by(chosen)
+    units: dict[str, Unit] = {}
+    for part, choice in chosen.items():
+        wanted = _wanted(part, None, part, choice, parts)
+        if wanted.unit is not None and wanted.pin is None:
+            units[part] = wanted.unit
+    return units
 
 
 def _user_prices(
@@ -1359,10 +1382,8 @@ def _slot_code_writes(slot: str) -> bool:
 class _Patch(BaseModel):
     """The lists one `propose_plan` call states, checked before they reach a `Plan`.
 
-    `planner.tool_spec.convert_arguments` hands `propose_plan` raw values
-    wherever it could not convert them, and the tool's declaration is built
-    from the signature with every `Annotated` limit stripped, so the count
-    and shape of each list is enforced here. A
+    A `Proposal` carries raw values, and no declaration states a list's
+    limits, so the count and shape of each list is enforced here. A
     removal names a slot or an id, so it is held to `Identifier`; each list
     holds no more items than a plan does.
     """
@@ -1807,7 +1828,9 @@ def _removed_asks_refused(
     return None
 
 
-def refused_in_force(state: SessionState, readings: Iterable[Mapping[str, Any]]) -> frozenset[str]:
+def refused_in_force(
+    state: SessionState, readings: Iterable[Mapping[str, Any] | SearchReading]
+) -> frozenset[str]:
     """Every spec_id the executor refused since the entry's first draft that no later search lifted (`harness.turn_records.refusals_in_force`).
 
     A search settles a spec_id as a reading of the conversation (`readings`),
@@ -2206,88 +2229,44 @@ _BUDGET_APPROVABLE = (
 )
 _BUDGET_FRESH = "The user's next message opens a fresh budget."
 
-# The refusal for a `starts_new_plan` call while a plan is recorded, with or
-# without `amends_version`. The call is how the model tells the harness the
-# user's reply asks a different question, so the message says what happened
-# and that nothing further is needed from it. `harness.planner_adapter` ends
-# the planner's run on this code as it does on `BUDGET_EXHAUSTED`, and the
-# graph's `planner` node ends the turn, handing the reply on as the next
-# turn's question.
-_QUESTION_FIXED_RESTART = (
-    "This turn's question is fixed, so `starts_new_plan` cannot open a plan for a "
-    "different one; nothing is recorded, and the plan already on record stands "
-    "unchanged. This is exactly how a different question is reported: the turn ends "
-    "here, the user is told to send it as its own message, and nothing further is "
-    "needed from you."
-)
-
 
 def _resolve_intent(
     existing: Plan | None,
     *,
     amends_version: int | None,
-    starts_new_plan: bool,
     rounds_so_far: int,
     question: str | None = None,
-    amendment_entry: bool = False,
-    new_question_in: NewQuestionSource | None = None,
-    answered_in_words: bool = False,
 ) -> tuple[Plan | None, int] | dict[str, object]:
     """Which plan a `propose_plan` call means, from what the call states.
 
     Returns `(previous, rounds)` (the plan to patch, and the proposal count
     this call brings the entry to) or, when the call does not state its
     intent unambiguously, the problem to answer with. Which of the two a call
-    is comes from the call's own `amends_version`/`starts_new_plan` alone,
-    regardless of how `question`'s wording compares to the recorded plan's. A
-    model that rewords the question while meaning to amend would otherwise be
-    read as starting a fresh plan and drop every item it did not restate.
+    is comes from the call's own `amends_version` alone, regardless of how
+    `question`'s wording compares to the recorded plan's. A model that rewords
+    the question while meaning to amend would otherwise be read as starting a
+    fresh plan and drop every item it did not restate.
 
-    With nothing recorded, the call is a first draft. With a plan recorded,
-    a call stating `starts_new_plan` alone reports a different question. On
-    an entry the user's amendment opened (`amendment_entry`), so does a call
-    stating it beside `amends_version`: the user's words are what the call
-    classifies, and reading the pair as a patch would record an empty
-    amendment and drop the user's question. On any other entry (a replan
-    after a run, a pick's replan) there are no words of the user's to hand
-    on, so the pair is read as the patch its payload is. Otherwise an
-    `amends_version` naming the recorded version patches it. Anything else
-    is refused, naming the version to pass so the next call is correct. `rounds_so_far` counts the proposals made in this
-    entry into the planner. `PlannerAdapter` zeroes it on every entry that is not
-    a mid-turn resume. An amendment increments it, since every version opens a
-    fresh discovery budget, and past `MAX_PLAN_ROUNDS` the call is refused
-    rather than recorded, with no `action` named, since any tool named there
-    would restart the loop.
+    With nothing recorded, the call is a first draft. With a plan recorded, an
+    `amends_version` naming the recorded version patches it. Anything else is
+    refused, naming the version to pass so the next call is correct.
+    `rounds_so_far` counts the proposals made in this entry into the planner.
+    `PlannerAdapter` zeroes it on every entry that is not a mid-turn resume. An
+    amendment increments it, since every version opens a fresh discovery
+    budget, and past `MAX_PLAN_ROUNDS` the call is refused rather than
+    recorded, with no `action` named, since any tool named there would restart
+    the loop.
 
-    The turn's question is fixed, so once a plan is recorded both readings are
-    held to `existing.question` rather than the call's own wording of the
-    question it is answering:
-
-    - A restart, as above, is refused with
-      `QUESTION_FIXED` before the round cap is even checked, ahead of
-      `BUDGET_EXHAUSTED`. Both refusals record nothing, so nothing is lost
-      by checking this one first, and a restart can never succeed under a
-      fixed question however fresh the budget is. Leading with a budget
-      message here would read as an invitation to retry once the user's next
-      message opens one, which is false.
-    - An amendment (`amends_version` naming the recorded version) whose own
-      `question` states something other than what is recorded is refused as
-      `INVALID_PLAN`, checked after the round cap like the shape checks below
-      it: a correctly-shaped amendment that merely lost the race for the last
-      round in this entry is exactly what the cap exists to stop, so the round
-      check still takes priority there, the opposite ordering from the restart
-      case above.
+    The turn's question is fixed, so an amendment whose own `question` states
+    something other than what is recorded (`existing.question`) is refused as
+    `INVALID_PLAN`, checked after the round cap like the shape checks: a
+    correctly-shaped amendment that merely lost the race for the last round in
+    this entry is exactly what the cap exists to stop, so the round check takes
+    priority.
     """
     if existing is None:
         return None, 1
-    restart = starts_new_plan and (amends_version is None or amendment_entry)
-    blocked = _restart_blocked(
-        existing,
-        restart=restart,
-        new_question_in=new_question_in if amendment_entry else None,
-        amendment_entry=amendment_entry,
-        answered_in_words=answered_in_words,
-    ) or _round_cap_blocked(existing, rounds_so_far=rounds_so_far)
+    blocked = _round_cap_blocked(existing, rounds_so_far=rounds_so_far)
     if blocked is not None:
         return blocked
     invalid = _amendment_version_invalid(existing, amends_version) or _question_changed(
@@ -2298,74 +2277,11 @@ def _resolve_intent(
     return existing, rounds_so_far + 1
 
 
-def _restart_blocked(
-    existing: Plan,
-    *,
-    restart: bool,
-    new_question_in: NewQuestionSource | None,
-    amendment_entry: bool,
-    answered_in_words: bool,
-) -> dict[str, object] | None:
-    """Return the refusal for a restart, or `None`: `QUESTION_FIXED`, whose
-    detail carries the call's `new_question_in` on an entry the user's
-    amendment opened: which of the user's messages asks the new question,
-    whose stored text the harness hands back as the next turn, or `none`
-    (`harness.graph.planning`). There, a restart that names no message, or
-    names `answer` while the run reads no own-words answer
-    (`answered_in_words`), is refused `INVALID_PLAN` first, correctable
-    within the round, since the harness would have no message to hand back.
-
-    Split out of `_resolve_intent` to keep its own branch count within this
-    project's `PLR0911` budget.
-    """
-    if not restart:
-        return None
-    if amendment_entry and (
-        new_question_in is None
-        or (new_question_in is NewQuestionSource.ANSWER and not answered_in_words)
-    ):
-        stated = (
-            "names none"
-            if new_question_in is None
-            else "names `answer`, and the user answered no question of yours in their own words"
-        )
-        return problem(
-            ProblemCode.INVALID_PLAN,
-            "`starts_new_plan` names in `new_question_in` the user's message that states the "
-            f"new question, and this call {stated}. Name `amendment`, `answer` or `none` and "
-            "call again.",
-            outcome=Outcome.INVALID_INPUT,
-            action=Action(
-                call=PROPOSE_PLAN.call,
-                arguments={"starts_new_plan": True},
-                needs=("new_question_in",),
-            ),
-        )
-    return problem(
-        ProblemCode.QUESTION_FIXED,
-        _QUESTION_FIXED_RESTART,
-        outcome=Outcome.REFUSED,
-        detail={
-            "version": existing.version,
-            **({"new_question_in": new_question_in.value} if new_question_in else {}),
-        },
-    )
-
-
-def _new_question_source(value: object) -> NewQuestionSource | None:
-    """`value`, a call's `new_question_in` as it arrived, as the message it
-    names, or `None` for no value or one that names no message."""
-    try:
-        return NewQuestionSource(value) if value is not None else None
-    except ValueError:
-        return None
-
-
 def _round_cap_blocked(existing: Plan, *, rounds_so_far: int) -> dict[str, object] | None:
     """Return the `BUDGET_EXHAUSTED` refusal past `MAX_PLAN_ROUNDS`, or `None`.
 
-    Split out of `_resolve_intent` for the same reason as
-    `_restart_blocked`, above.
+    Split out of `_resolve_intent` to keep its branch count within this
+    project's `PLR0911` budget.
     """
     if rounds_so_far + 1 <= MAX_PLAN_ROUNDS:
         return None
@@ -2389,23 +2305,19 @@ def _amendment_version_invalid(
     one, or `None` when `amends_version` is exactly `existing.version`.
 
     Split out of `_resolve_intent` for the same reason as
-    `_restart_blocked`, above.
+    `_round_cap_blocked`, above.
     """
     if amends_version is None:
         return _invalid_plan(
             f"A plan is already recorded (version {existing.version}), so this call has "
             "to say which it is: pass "
-            f"`amends_version={existing.version}` to patch that plan, or "
-            "`starts_new_plan=true` if the user's reply asks a different question, which "
-            "ends the turn and records no plan for it. A patch states only what changes; "
-            "everything it does not mention is carried forward.",
+            f"`amends_version={existing.version}` to patch that plan. A patch states only "
+            "what changes; everything it does not mention is carried forward.",
         )
     if amends_version != existing.version:
         return _invalid_plan(
             f"This call amends version {amends_version}, but version {existing.version} is "
-            f"the one recorded. Pass `amends_version={existing.version}`, or "
-            "`starts_new_plan=true` if the user's reply asks a different question, which "
-            "ends the turn and records no plan for it.",
+            f"the one recorded. Pass `amends_version={existing.version}`.",
         )
     return None
 
@@ -2414,7 +2326,7 @@ def _question_changed(existing: Plan, *, question: str | None) -> dict[str, obje
     """Return the `INVALID_PLAN` refusal for an amendment that rewords a fixed question, or `None`.
 
     Split out of `_resolve_intent` for the same reason as
-    `_restart_blocked`, above.
+    `_round_cap_blocked`, above.
     """
     if question is None or question == existing.question:
         return None
@@ -2422,9 +2334,7 @@ def _question_changed(existing: Plan, *, question: str | None) -> dict[str, obje
         f"This call amends version {existing.version}, but its `question` "
         f"({question!r}) does not match the one recorded ({existing.question!r}) -- "
         "the question is fixed for this turn, so a patch may not change it. Omit "
-        "`question` to leave it as recorded, or restate it unchanged. Pass "
-        "`starts_new_plan=true` instead if the user's reply genuinely asks a "
-        "different question; that ends the turn rather than recording a plan for it.",
+        "`question` to leave it as recorded, or restate it unchanged.",
     )
 
 
@@ -2455,7 +2365,7 @@ def _referral_unanswered(
         ProblemCode.REFERRAL_PENDING,
         f"The translator handed requirement `{referral.requirement_id}` back as "
         f"{referral.kind.value}, and the user has said nothing since. Tell them what "
-        f"cannot be done and put the choice to them through `{PLANNER_ASK}` "
+        f"cannot be done and put the choice to them through `{ASK_USER_NAME}` "
         "before proposing again.",
         outcome=Outcome.REFUSED,
         action=Action(call=PLANNER_ASK),
@@ -2623,7 +2533,7 @@ def _withheld_scope_dropped(
         + (
             f"Make the referral's repair, {repair}, and propose again."
             if repair is not None
-            else f"Ask the user through `{PLANNER_ASK}` what to change."
+            else f"Ask the user through `{ASK_USER_NAME}` what to change."
         ),
         outcome=Outcome.REFUSED,
         detail={"requirement_id": requirement.id, "repair": repair},
@@ -2887,7 +2797,7 @@ def _combination_unasked(
             ProblemCode.COMBINATION_UNASKED,
             f"{requirement.id!r} adds two datasets, and whether they add up without "
             "counting a flow twice is the user's to decide: ODA loans, for one, count in "
-            f"both aid and debt flows. Ask the user through `{PLANNER_ASK}` "
+            f"both aid and debt flows. Ask the user through `{ASK_USER_NAME}` "
             "with this action's `options` unchanged and a `message` naming that overlap. "
             f"If they pick {COMBINE_OPTION!r}, cite a `Decision` resolved by `user` whose "
             "`options` are those option ids and whose `chosen` is the one they picked; "
@@ -7298,76 +7208,15 @@ def _aligns(step: EvidenceRequirement, axis: str) -> bool:
     return isinstance(step, _PROVIDER_ALIGNED)
 
 
-# The words the brief and the plan card's provider rows name each provider option in
-# (`_stated_label`, `_provider_line`). An option missing here is named by the label the
-# pin's provider choice gives it, else by the user's own words.
+# The words the plan card's provider rows name each provider option in
+# (`_provider_line`). An option missing here is named by the label the pin's provider
+# choice gives it.
 _PROVIDER_OPTION_LABELS: Mapping[str, str] = {
     "provider:bilateral": "bilateral aid only",
     "provider:multilateral": "core contributions to multilateral agencies",
     "provider:inclusive": "bilateral aid plus imputed multilateral aid",
     "provider:contributions": "bilateral aid plus core contributions to multilateral agencies",
 }
-
-
-def _stated_label(option_id: str, *, words: str, offered: str | None = None) -> str:
-    """How text the user or the planner reads names the provider option `option_id`,
-    stated in the user's `words`: by `_PROVIDER_OPTION_LABELS`, else by `offered`, the
-    label a pin's provider choice gives it, else by the words, else by the option's
-    provider scope in words ("pooled total spending" for `provider:pooled_total`).
-    Never empty."""
-    scope = option_id.partition(":")[2].replace("_", " ").strip()
-    return (
-        _PROVIDER_OPTION_LABELS.get(option_id)
-        or offered
-        or words.strip()
-        or (f"{scope} spending" if scope else "the providers' spending asked for")
-    )
-
-
-def stated_scope_line(record: StatedScopeRecord | None, shown: Mapping[str, PinSource]) -> str:
-    """The brief's line on the provider option the turn's words state (`record`,
-    `planner.stated_scope.read_stated_scope`): the user's phrase, the option's label and
-    id, and each dataset on record (`shown`) whose provider choice offers it, other than
-    unavailable, which a requirement declaring it (`DatasetRequirement.scope_options`)
-    is counted on. Empty where no reading of the turn's words is held, or they state no
-    one option. Words summing the bilateral and multilateral lines are offered by a
-    choice's option counting core contributions, else by the option Search read."""
-    turn = record.readings.get(record.words) if record is not None else None
-    stated = turn.stated if turn is not None else None
-    if stated is None:
-        return ""
-    sources = SourceReadings.of_shown(shown)
-    offering: dict[str, Option] = {}
-    for spec_id in shown:
-        choice = _provider_choice(part_scope(spec_id, sources.block(spec_id)))
-        available = [
-            option
-            for option in (choice.options if choice is not None else ())
-            if option.availability.status != "unavailable"
-        ]
-        summing = [
-            o for o in available if stated.sums_providers and o.provider_scope == "contributions"
-        ]
-        named = summing or [o for o in available if o.option_id == stated.option_id]
-        if named:
-            offering[spec_id] = named[0]
-    # Words summing the lines name the summing option a dataset on record offers,
-    # which is the option the line labels, not the one Search read.
-    first = next(iter(offering.values()), None)
-    option_id = first.option_id if first is not None else stated.option_id
-    label = _stated_label(
-        option_id, words=stated.words, offered=first.label if first is not None else None
-    )
-    pins = (
-        f"which {', '.join(offering)} on record can be counted as"
-        if offering
-        else "which no dataset on record can be counted as"
-    )
-    return (
-        f"\nThe user's words {stated.words!r} ask for {label} ({option_id}), {pins}. "
-        "Declare it in `scope_options` on each dataset requirement it qualifies; one "
-        "requirement counts it, not a `sum_of`.\n"
-    )
 
 
 def _declared_claims(
@@ -7626,8 +7475,7 @@ def _provider_records(
     `counted` holds the option alignment moved each input to. `words` are the options
     the user's words name (`_scope_words`); words summing the bilateral and
     multilateral lines name a choice's option counting core contributions, which
-    stands for the option Search read, as the brief reads them
-    (`stated_scope_line`). Words asking for a total (`ScopeWords.total`) read as
+    stands for the option Search read. Words asking for a total (`ScopeWords.total`) read as
     naming the option a row is counted on that counts core contributions, in
     `words` only: no option is wanted for it, since a dataset that does not publish
     one would then read as one the words name and it lacks. An option is held
@@ -9227,7 +9075,7 @@ def _user_decision_dropped(decision: Decision, *, removed: bool) -> dict[str, ob
         f"The user decided {decision.chosen!r} in decision {decision.slot!r}, and this patch "
         f"{how}. They have said nothing since the plan was recorded, so it stands: keep it "
         "cited on the requirements it fixes, or ask them through "
-        f"`{PLANNER_ASK}`; once they answer, a patch may drop it.",
+        f"`{ASK_USER_NAME}`; once they answer, a patch may drop it.",
         outcome=Outcome.REFUSED,
         action=Action(call=PLANNER_ASK),
         detail={"slot": decision.slot, "chosen": decision.chosen, "removed": removed},
@@ -9253,7 +9101,7 @@ def _user_decision_contradicted(
         f"{where} {field} {now}, but the user decided {decided} in decision "
         f"{decision.slot!r} ({decision.chosen!r}), and they have said nothing since the plan "
         f"was recorded, so it stands as they made it. Keep {field} as they decided, or ask "
-        f"them through `{PLANNER_ASK}`; once they answer, a patch may "
+        f"them through `{ASK_USER_NAME}`; once they answer, a patch may "
         "change it.",
         outcome=Outcome.REFUSED,
         action=Action(call=PLANNER_ASK),

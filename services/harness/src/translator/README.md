@@ -1,7 +1,7 @@
 # translator
 
 The translator turns a plan the planner has drafted into the workflow the user
-approves, as code that `propose_plan` runs on every plan it records. It finds the data
+approves, as code that admission runs on every plan it records. It finds the data
 each evidence requirement needs, proposes the operations that carry the plan's
 decisions out, and has the compiler build and check the result. What cannot be
 carried out goes back to the planner as a typed referral rather than being
@@ -13,9 +13,11 @@ Its tests live in `services/harness/tests/translator/`.
 
 ## What it does
 
-One function, built by `translator.tool.build_translate()` and attached by
-`harness.planner_adapter.PlannerAdapter`, which the planner's
-`propose_plan` calls on every plan it records. `propose_plan` writes the plan
+One function, built by `translator.tool.build_translate()` and handed to the
+planner's run by `harness.planner_adapter.PlannerAdapter`. Each `plan` call lowers
+the model's draft program to a plan and admits it as a `propose_plan` call
+(`planner.tools.propose_and_translate`), which runs translation on every plan it
+records. Admission writes the plan
 to session state (`planner.plan.save_plan`, keyed on `PLAN_STATE_KEY`), and
 translation reads it back itself (`translator.discovery.current_draft`,
 `planner.plan.load_plan`). The planner's model never calls it, so it spends
@@ -25,7 +27,7 @@ Translation runs the whole discover-then-compile loop as code
 (`translator.mechanical.run_translate`): `discover_source` for every dataset
 requirement, then `propose_operations`, following each step's own next
 action. None of that costs a model call. It answers one verdict from a
-closed set, which `propose_plan` returns under `translation`:
+closed set, which admission returns under `translation`:
 
 | Outcome           | Meaning                                                                        |
 | ----------------- | ------------------------------------------------------------------------------ |

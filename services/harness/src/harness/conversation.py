@@ -1,20 +1,17 @@
 """The conversation-identity contextvar shared by the studio layer and tools.
 
 `harness.studio` sets it for the duration of each streamed segment. Every
-MCP client registry the harness holds reads it through `current_caller_turn`
-to pick the client of the conversation's current turn, which names the
-conversation to the MCP servers in its `x-dfo-caller` header
-(`common.caller`), which data-mcp and analysis-mcp record as a stored frame's
-`writer`. It is a contextvar
+child call the harness makes reads it through `current_caller_turn`, which
+names the conversation to the child servers (`common.caller`,
+`compiler.parent_surface.call_child`), and data-mcp and analysis-mcp record it
+as a stored frame's `writer`. It is a contextvar
 because the value has to cross the graph: studio -> turn engine -> graph
 node -> executor, and none of those layers carries wire identity, since the
 graph must stay runnable without any studio layer at all.
 
 `current_turn_id` holds the Studio turn's wire trace id beside it, which the
-same clients send in their `x-dfo-turn` header (`current_caller_turn`), so a
-dfo-apis call names the turn that caused it. A header is fixed when a client
-is built, so each turn gets clients of its own
-(`compiler.caller_clients.CallerClients`). `shared_work_context` clears both
+same calls name (`current_caller_turn`), so a dfo-apis call names the turn that
+caused it. `shared_work_context` clears both
 for a task several requests join, names the Studio surface in their place,
 and detaches it from the turn's trace.
 
@@ -42,7 +39,7 @@ from typing import TYPE_CHECKING, Literal, NamedTuple
 
 from common import caller as common_caller
 from common.caller import conversation_caller
-from compiler.caller_clients import CallerTurn
+from compiler.parent_surface import CallerTurn
 from compiler.surface import current_spec_uses
 from google.genai import types
 from opentelemetry import context as otel_context
@@ -96,9 +93,9 @@ class TurnHistory(NamedTuple):
 current_history: ContextVar[TurnHistory | None] = ContextVar("studio_history", default=None)
 
 
-# The agent a model call serves: the orchestrator, the planner, or the Edit
-# Card (`harness.generative.GeminiEdit`).
-type ModelRole = Literal["orchestrator", "planner", "edit"]
+# The agent a model call serves: the orchestrator, the planner, the minimal planner
+# (`planner.minimal.agent`), or the Edit Card (`harness.generative.GeminiEdit`).
+type ModelRole = Literal["orchestrator", "planner", "minimal_planner", "edit"]
 
 
 class ModelCall(NamedTuple):
@@ -157,7 +154,7 @@ def current_conversation_caller() -> str | None:
 
 
 def current_caller_turn() -> CallerTurn:
-    """The caller and turn the harness names in its MCP calls: the current
+    """The caller and turn the harness names in its child calls: the current
     conversation's caller (`current_conversation_caller`) and, inside one, the
     current Studio turn. Outside any conversation it names neither, and inside
     shared work it names the surface the work serves

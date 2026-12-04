@@ -68,7 +68,7 @@ from harness import (
     frame_rows,
     model_facing_limits,
     orchestrator_tools,
-    planner_adapter,
+    reading_pins,
 )
 from harness.chart_binding import ChartLimits, empty_select_refusal
 from harness.chart_intent import ChartIntent, ChartRefusal, Reads
@@ -175,7 +175,7 @@ from planner.plan import (
     SCOPE_UNREAD_BLOCK_KEY,
     AskBreakdown,
     DatasetRequirement,
-    current_earlier_block,
+    current_earlier_blocks,
     current_recorded_identity,
 )
 from planner.records import Period
@@ -1772,11 +1772,11 @@ async def test_fetch_reads_a_family_as_its_total_and_a_single_indicator_as_is(
     stored: dict[str, Any], earlier: dict[str, Any]
 ):
     """An earlier turn's block is read through the conversation
-    (`current_earlier_block`), not from the turn's session state."""
+    (`current_earlier_blocks`), not from the turn's session state."""
     executor = FakeExecutor()
     tools, ctx = _tools(executor=executor)
     ctx.state.update(stored)
-    current_earlier_block.set(earlier.get)
+    current_earlier_blocks.set(lambda: earlier.get)
 
     aid = await tools["fetch"](SPEC_AID, ctx)
     life = await tools["fetch"](SPEC_LIFE, ctx)
@@ -6819,8 +6819,8 @@ async def test_a_round_trip_through_another_count_reads_the_elected_count_as_ele
         "gross disbursements",
     )
     ledger = _later_turn(readings, 4).state[ORCHESTRATOR_PRIOR_LEDGER_KEY]["readings"]
-    pins = planner_adapter._reading_pin_sources(
-        ledger,
+    pins = reading_pins._pin_sources(
+        [SearchReading.model_validate(r) for r in ledger],
         [gross],
         blocks={gross: FRANCE_KENYA["parts"][0]["spec"]},
         earlier=(),
@@ -6907,8 +6907,8 @@ async def test_a_fetched_sibling_states_the_measure_search_elected(
     gross = FRANCE_KENYA["parts"][0]["spec"]["spec_id"]
     shown = [gross, FRANCE_KENYA_NET] if gross_first else [FRANCE_KENYA_NET, gross]
 
-    pins = planner_adapter._reading_pin_sources(
-        ctx.state["orchestrator:searches"],
+    pins = reading_pins._pin_sources(
+        [SearchReading.model_validate(r) for r in ctx.state["orchestrator:searches"]],
         shown,
         blocks=ctx.state["orchestrator:specs"],
         earlier=(),
@@ -9183,7 +9183,7 @@ def _next_turn(conversation: ConversationState, state: Any, turn: int) -> Orches
     keep_turn_records(conversation, state)
     conversation.close_turn(final_text="Here it is.")
     conversation.begin_turn()
-    current_earlier_block.set(conversation.earlier_block)
+    current_earlier_blocks.set(conversation.earlier_blocks)
     current_recorded_identity.set(conversation.recorded_identity)
     return OrchestratorCall(
         state={

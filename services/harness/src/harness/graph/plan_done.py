@@ -981,7 +981,9 @@ def plan_done_node(*, executor: Executor, run_ledger: RunLedger) -> Node[GraphEv
 
         A planner refusal the planner did not mark final gives the plan call
         back, unless it refused to replan past a stop
-        (`ORCHESTRATOR_REPLANNED_STOP_KEY`) whose remedy is not a new plan.
+        (`ORCHESTRATOR_REPLANNED_STOP_KEY`) whose remedy is not a new plan. A
+        planner that spent its drafts names, under `last_refusal`, the code its
+        last draft was refused on, so the agent can say why.
         A stopped run gives the plan call back (`_give_plan_back`) only when
         a new plan is its remedy (`executor.outcomes.remedy`), and leaves the
         next plan card a note naming the step it stopped at
@@ -1121,7 +1123,15 @@ def plan_done_node(*, executor: Executor, run_ledger: RunLedger) -> Node[GraphEv
                 failure={"code": node_input.get("code")},
                 text="The planner could not make a plan: "
                 f"{str(node_input['text'])[:_HAND_BACK_CAP]}\n{computed}{_refusal_step()}" + after,
-                body={**listing, **amendments},
+                body={
+                    **listing,
+                    **amendments,
+                    **(
+                        {"last_refusal": last}
+                        if isinstance(last := node_input.get("last_refusal"), str)
+                        else {}
+                    ),
+                },
             )
             return Next("next", refused.model_dump(mode="json"))
         plan = readable_plan(ctx, ctx.state.get("plan"))

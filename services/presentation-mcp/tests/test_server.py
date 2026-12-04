@@ -51,8 +51,8 @@ from common.materialisation import (
     set_store,
 )
 from common.materialisation import content_version as content_version_module
-from common.mcp_telemetry import LOOPBACK_SCOPE_KEY
 from common.refusal import REFUSAL_META_KEY, internal_error_message, refusal_text
+from common.supplied_call import supplying_call
 from fastmcp import Client
 from fastmcp.apps import UI_EXTENSION_ID, UI_MIME_TYPE, ResourceCSP
 from fastmcp.client.client import CallToolResult
@@ -113,7 +113,14 @@ from .net_guard import no_network  # noqa: F401 -- imported for its autouse fixt
 from .stub_assembler import StubAssembler, load_release, resolved_revision
 
 RELEASE = load_release()
-_BASE_URL = server.settings.presentation_public_url
+_BASE_URL = server.settings().presentation_public_url
+
+
+def _use_settings(monkeypatch: pytest.MonkeyPatch, value: Settings) -> None:
+    """Have the server read `value` as its settings for the test."""
+    monkeypatch.setattr(server, "settings", lambda: value)
+
+
 _KNOWN_TRACE_ID = "0af7651916cd43dd8448eb211c80319c"
 _RENDERER_URI = renderer_uri(_BASE_URL)
 
@@ -423,9 +430,7 @@ async def test_on_cloud_run_the_assembler_sends_an_id_token_for_the_apis_origin(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("K_SERVICE", "dfo-dev-ai")
-    monkeypatch.setattr(
-        server, "settings", Settings(dfo_apis_url="https://dfo-dev-apis-abc123.a.run.app/")
-    )
+    _use_settings(monkeypatch, Settings(dfo_apis_url="https://dfo-dev-apis-abc123.a.run.app/"))
     stub_factory = _stub_platform_assembler(StubAssembler())
     auths: list[AuthProvider | None] = []
 
@@ -452,7 +457,7 @@ async def test_the_lifespan_closes_the_record_lookup_only_when_no_other_service_
 ) -> None:
     monkeypatch.setattr(server, "PlatformAssembler", _mock_platform_assembler(RELEASE))
     monkeypatch.setattr(server, "install_store_if_unset", lambda **_: None)
-    monkeypatch.setattr(server, "settings", Settings(frame_store_bucket="test-bucket"))
+    _use_settings(monkeypatch, Settings(frame_store_bucket="test-bucket"))
     if installed_before:
         # Another service of the process holds the lookup already.
         install_record_lookup(base_url="http://apis.test")
@@ -494,7 +499,7 @@ async def test_the_lifespan_releases_the_record_lookup_when_its_assembler_fails(
 ) -> None:
     monkeypatch.setattr(server, "PlatformAssembler", _assembler_that_fails(where))
     monkeypatch.setattr(server, "install_store_if_unset", lambda **_: None)
-    monkeypatch.setattr(server, "settings", Settings(frame_store_bucket="test-bucket"))
+    _use_settings(monkeypatch, Settings(frame_store_bucket="test-bucket"))
 
     with pytest.raises(RuntimeError, match=f"assembler {where}"):
         async with server._lifespan(mcp):
@@ -512,7 +517,7 @@ async def test_a_failed_record_lookup_install_degrades_healthz_with_its_own_reas
 
     monkeypatch.setattr(server, "install_store_if_unset", lambda **_: None)
     monkeypatch.setattr(server, "install_record_lookup", failing)
-    monkeypatch.setattr(server, "settings", Settings(frame_store_bucket="test-bucket"))
+    _use_settings(monkeypatch, Settings(frame_store_bucket="test-bucket"))
 
     with caplog.at_level(logging.ERROR, logger=server.logger.name):
         async with Client(mcp) as client:
@@ -540,9 +545,8 @@ async def test_frame_store_install_failure_mounts_nothing_and_degrades_healthz(
     """
     # Importing `analysis_mcp` registers a deriver for the whole process.
     monkeypatch.setattr(content_version_module, "_deriver", None)
-    monkeypatch.setattr(
-        server,
-        "settings",
+    _use_settings(
+        monkeypatch,
         Settings(frame_store_bucket="test-bucket", frame_store_verify_content_version=True),
     )
 
@@ -558,9 +562,8 @@ async def test_frame_store_install_failure_fails_startup_when_release_is_require
 ) -> None:
     # Importing `analysis_mcp` registers a deriver for the whole process.
     monkeypatch.setattr(content_version_module, "_deriver", None)
-    monkeypatch.setattr(
-        server,
-        "settings",
+    _use_settings(
+        monkeypatch,
         Settings(
             frame_store_bucket="test-bucket",
             frame_store_verify_content_version=True,
@@ -579,7 +582,7 @@ async def test_frame_store_install_failure_fails_startup_when_release_is_require
 async def test_a_newer_schema_version_mounts_nothing_and_degrades_healthz(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    newer = RELEASE | {"schema_version": server.settings.max_schema_version + 1}
+    newer = RELEASE | {"schema_version": server.settings().max_schema_version + 1}
     monkeypatch.setattr(server, "PlatformAssembler", _mock_platform_assembler(newer))
 
     async with Client(mcp) as client:
@@ -592,9 +595,9 @@ async def test_a_newer_schema_version_mounts_nothing_and_degrades_healthz(
 async def test_newer_schema_version_fails_startup_when_release_is_required(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    newer = RELEASE | {"schema_version": server.settings.max_schema_version + 1}
+    newer = RELEASE | {"schema_version": server.settings().max_schema_version + 1}
     monkeypatch.setattr(server, "PlatformAssembler", _mock_platform_assembler(newer))
-    monkeypatch.setattr(server, "settings", Settings(presentation_release_required=True))
+    _use_settings(monkeypatch, Settings(presentation_release_required=True))
 
     with pytest.raises(RuntimeError, match="schema_version"):
         async with Client(mcp):
@@ -622,7 +625,7 @@ async def test_missing_schema_version_fails_startup_when_release_is_required(
 ) -> None:
     missing = {k: v for k, v in RELEASE.items() if k != "schema_version"}
     monkeypatch.setattr(server, "PlatformAssembler", _mock_platform_assembler(missing))
-    monkeypatch.setattr(server, "settings", Settings(presentation_release_required=True))
+    _use_settings(monkeypatch, Settings(presentation_release_required=True))
 
     with pytest.raises(RuntimeError, match="schema_version"):
         async with Client(mcp):
@@ -647,7 +650,7 @@ async def test_non_comparable_schema_version_fails_startup_when_release_is_requi
 ) -> None:
     stringy = RELEASE | {"schema_version": "not-a-number"}
     monkeypatch.setattr(server, "PlatformAssembler", _mock_platform_assembler(stringy))
-    monkeypatch.setattr(server, "settings", Settings(presentation_release_required=True))
+    _use_settings(monkeypatch, Settings(presentation_release_required=True))
 
     with pytest.raises(RuntimeError, match="schema_version"):
         async with Client(mcp):
@@ -750,7 +753,7 @@ async def test_an_unmountable_release_fails_startup_when_release_is_required(
 ) -> None:
     release, reason = _UNMOUNTABLE_RELEASES[case]
     monkeypatch.setattr(server, "PlatformAssembler", _mock_platform_assembler(release))
-    monkeypatch.setattr(server, "settings", Settings(presentation_release_required=True))
+    _use_settings(monkeypatch, Settings(presentation_release_required=True))
 
     with pytest.raises(RuntimeError, match=reason):
         async with Client(mcp):
@@ -800,7 +803,7 @@ async def test_an_unreachable_platform_fails_startup_without_ever_yielding_when_
     never mounted its tools: the lifespan raises before it yields."""
     platform = _PlatformDownAtBoot(failures=10**6)
     monkeypatch.setattr(server, "PlatformAssembler", _stub_platform_assembler(platform))
-    monkeypatch.setattr(server, "settings", _required(deadline_s=0.1))
+    _use_settings(monkeypatch, _required(deadline_s=0.1))
 
     with pytest.raises(
         RuntimeError, match=r"could not reach the platform within 0.1s \(fetches: \d+"
@@ -819,7 +822,7 @@ async def test_a_platform_that_answers_on_the_third_attempt_mounts_every_tool_be
 ) -> None:
     platform = _PlatformDownAtBoot(failures=2)
     monkeypatch.setattr(server, "PlatformAssembler", _stub_platform_assembler(platform))
-    monkeypatch.setattr(server, "settings", _required())
+    _use_settings(monkeypatch, _required())
 
     async with server._lifespan(mcp):
         assert platform.fetches == 3
@@ -838,9 +841,9 @@ async def test_startup_ends_once_the_chart_worker_is_warm(
     monkeypatch.setattr(
         server, "PlatformAssembler", _stub_platform_assembler(_PlatformDownAtBoot(failures=0))
     )
-    monkeypatch.setattr(server, "settings", _required())
+    _use_settings(monkeypatch, _required())
     worker = ChartWorker(timeout_s=5.0, warm=True)
-    monkeypatch.setattr(server, "_chart_worker", worker)
+    monkeypatch.setattr(server, "_chart_worker", lambda: worker)
 
     async with server._lifespan(mcp):
         warming = worker._warming
@@ -858,7 +861,7 @@ async def test_an_in_flight_fetch_is_cancelled_at_the_deadline(
             await asyncio.sleep(3600)
 
     monkeypatch.setattr(server, "PlatformAssembler", _stub_platform_assembler(_HangingPlatform()))
-    monkeypatch.setattr(server, "settings", _required(deadline_s=0.05))
+    _use_settings(monkeypatch, _required(deadline_s=0.05))
 
     with pytest.raises(RuntimeError, match="TimeoutError"):
         async with asyncio.timeout(5), server._lifespan(mcp):
@@ -870,7 +873,7 @@ async def test_a_release_that_answers_inadmissible_during_retry_fails_startup_at
 ) -> None:
     platform = _PlatformDownAtBoot(failures=1, release={**RELEASE, "schema_version": 99})
     monkeypatch.setattr(server, "PlatformAssembler", _stub_platform_assembler(platform))
-    monkeypatch.setattr(server, "settings", _required())
+    _use_settings(monkeypatch, _required())
 
     with pytest.raises(RuntimeError, match="exceeds"):
         async with server._lifespan(mcp):
@@ -881,9 +884,8 @@ async def test_a_release_that_answers_inadmissible_during_retry_fails_startup_at
 
 async def test_the_retry_backoff_doubles_up_to_its_cap(monkeypatch: pytest.MonkeyPatch) -> None:
     platform = _PlatformDownAtBoot(failures=5)
-    monkeypatch.setattr(
-        server,
-        "settings",
+    _use_settings(
+        monkeypatch,
         _required(base_s=1.0, max_s=4.0, deadline_s=60),
     )
     delays: list[float] = []
@@ -912,7 +914,7 @@ async def test_an_unreachable_platform_mounts_nothing_and_degrades_healthz_when_
     that stays tool-less."""
     platform = _PlatformDownAtBoot(failures=1)
     monkeypatch.setattr(server, "PlatformAssembler", _stub_platform_assembler(platform))
-    monkeypatch.setattr(server, "settings", Settings(presentation_release_required=False))
+    _use_settings(monkeypatch, Settings(presentation_release_required=False))
 
     async with Client(mcp) as client:
         assert await client.list_tools() == []
@@ -922,6 +924,22 @@ async def test_an_unreachable_platform_mounts_nothing_and_degrades_healthz_when_
         assert await client.list_tools() == []
 
     assert platform.fetches == 1
+
+
+async def test_startup_without_the_public_url_fails_naming_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Importing the server reads no settings, so the lifespan is where a deployment
+    missing `PRESENTATION_PUBLIC_URL` fails to start."""
+    monkeypatch.setattr(server, "PlatformAssembler", _stub_platform_assembler(StubAssembler()))
+    monkeypatch.delenv("PRESENTATION_PUBLIC_URL")
+    server.settings.cache_clear()
+    try:
+        with pytest.raises(RuntimeError, match="PRESENTATION_PUBLIC_URL"):
+            async with Client(mcp):
+                pass
+    finally:
+        server.settings.cache_clear()
 
 
 # --- tool behaviour once mounted ----------------------------------------------
@@ -1458,7 +1476,7 @@ async def test_the_renderer_declares_the_csp_built_from_the_configured_public_ur
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The listing and the read, where MCP Apps hosts look, both carry
-    `renderer_csp` of `settings.presentation_public_url`. What that CSP holds is
+    `renderer_csp` of `settings().presentation_public_url`. What that CSP holds is
     pinned in test_theme.py."""
     monkeypatch.setattr(server, "PlatformAssembler", _stub_platform_assembler(StubAssembler()))
 
@@ -1749,11 +1767,11 @@ async def chart_worker() -> AsyncIterator[None]:
     """The server's chart worker, running and warm, for a test that calls
     `server._component_reply` outside the lifespan. The warm-up finishes
     before the test starts, so no render's timeout counts a spawn."""
-    server._chart_worker.start()
-    if (warming := server._chart_worker._warming) is not None:
+    server._chart_worker().start()
+    if (warming := server._chart_worker()._warming) is not None:
         await warming
     yield
-    await server._chart_worker.stop()
+    await server._chart_worker().stop()
 
 
 async def _reply_for(
@@ -1854,7 +1872,7 @@ def worker_calls(monkeypatch: pytest.MonkeyPatch) -> list[object]:
     async def _render(_: Any, *, component_id: object) -> None:
         calls.append(component_id)
 
-    monkeypatch.setattr(server._chart_worker, "render", _render)
+    monkeypatch.setattr(server._chart_worker(), "render", _render)
     return calls
 
 
@@ -1897,7 +1915,7 @@ async def test_a_render_that_raises_still_succeeds_without_an_image_and_logs_an_
         raise RuntimeError("resvg failed")
 
     monkeypatch.setattr(server, "PlatformAssembler", _stub_platform_assembler(StubAssembler()))
-    monkeypatch.setattr(server._chart_worker, "render", _raise)
+    monkeypatch.setattr(server._chart_worker(), "render", _raise)
     intent = RELEASE["minimal_intents"]["line_chart"]
 
     with caplog.at_level(logging.ERROR, logger=server.__name__):
@@ -1935,14 +1953,14 @@ async def test_the_chart_is_drawn_in_the_worker_process(
 
 async def test_the_lifespan_starts_the_chart_worker_and_stops_it() -> None:
     async with server._lifespan(mcp):
-        await server._chart_worker.render(resolved_revision("line_chart"), component_id="c")
-        process = server._chart_worker._process
+        await server._chart_worker().render(resolved_revision("line_chart"), component_id="c")
+        process = server._chart_worker()._process
         assert process is not None
         pid = process.pid
         assert pid is not None
         assert pid != os.getpid()
 
-    assert server._chart_worker._process is None
+    assert server._chart_worker()._process is None
     with pytest.raises(ProcessLookupError):
         os.kill(pid, 0)
 
@@ -2713,18 +2731,19 @@ async def test_a_component_id_alone_revises_and_describes_on_the_sessionless_rev
 
 
 @pytest.mark.parametrize(
-    ("loopback_mark", "expected"),
+    ("harness", "scope", "expected"),
     [
-        pytest.param(True, Caller.FIRST_PARTY, id="harness-loopback-mount"),
-        pytest.param(None, Caller.EXTERNAL, id="combined-or-standalone"),
-        pytest.param("yes", Caller.EXTERNAL, id="mark-not-true"),
+        pytest.param(True, {}, Caller.FIRST_PARTY, id="harness-in-process"),
+        pytest.param(False, {}, Caller.EXTERNAL, id="combined-or-standalone"),
+        pytest.param(False, {"dfo.loopback_peer": True}, Caller.EXTERNAL, id="retired-scope-mark"),
     ],
 )
-async def test_a_write_reads_its_caller_from_the_loopback_mark(
-    monkeypatch: pytest.MonkeyPatch, loopback_mark: object, expected: Caller
+async def test_a_write_reads_its_caller_from_the_in_process_mark(
+    monkeypatch: pytest.MonkeyPatch, harness: bool, scope: dict[str, Any], expected: Caller
 ) -> None:
-    """Only a request the harness's loopback guard marked writes as first
-    party, so only Studio's cards go out under the publish principal."""
+    """Only the harness's in-process call (`common.supplied_call`) writes as first
+    party, so only Studio's cards go out under the publish principal. A request
+    over HTTP is external whatever its ASGI scope carries."""
     seen: list[Caller] = []
 
     class _SpyAssembler(StubAssembler):
@@ -2740,10 +2759,13 @@ async def test_a_write_reads_its_caller_from_the_loopback_mark(
     monkeypatch.setattr(mcp, "auth", None)
     inner = mcp.http_app(path="/mcp")
 
-    async def marked(scope: Any, receive: Any, send: Any) -> None:
-        if loopback_mark is not None:
-            scope = {**scope, LOOPBACK_SCOPE_KEY: loopback_mark}
-        await inner(scope, receive, send)
+    async def marked(request_scope: Any, receive: Any, send: Any) -> None:
+        request_scope = {**request_scope, **scope}
+        if not harness:
+            await inner(request_scope, receive, send)
+            return
+        with supplying_call(meta=None, on_progress=None):
+            await inner(request_scope, receive, send)
 
     intent = RELEASE["minimal_intents"]["line_chart"]
     async with inner.router.lifespan_context(inner), _http_client(marked, caller=None) as client:
@@ -2821,7 +2843,7 @@ async def test_the_theme_url_a_payload_names_resolves_to_the_route() -> None:
 async def _platform_refusal(error: PlatformError) -> Refusal:
     """The refusal `PlatformAssembler` relays for the platform error `error`."""
     async with PlatformAssembler(
-        settings=server.settings, transport=_release_only_transport(RELEASE)
+        settings=server.settings(), transport=_release_only_transport(RELEASE)
     ) as assembler:
         return assembler._refusal(error)
 

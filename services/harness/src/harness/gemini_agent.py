@@ -160,17 +160,22 @@ def tool_not_found(name: str, tools: Sequence[str]) -> dict[str, str]:
 
 def replayed_history(
     tools: Sequence[str],
+    unknown: Callable[[str, Sequence[str]], dict[str, Any]] = tool_not_found,
 ) -> Callable[[list[ModelMessage]], Awaitable[list[ModelMessage]]]:
     """A history processor that puts a run's messages in the form they are
-    stored: each call to a tool not in `tools` answered with `tool_not_found`,
-    in place of the retry Pydantic AI answers it with, and each response less
+    stored: each call to a tool not in `tools` answered with `unknown`'s answer
+    (`tool_not_found` unless given), in place of the retry Pydantic AI answers it
+    with, and each response less
     its unsigned thought summaries (`without_unsigned_thoughts`). It runs
     before every model request, and Pydantic AI keeps what it returns as the
     run's messages."""
 
     async def process(messages: list[ModelMessage]) -> list[ModelMessage]:
         return [
-            replace(message, parts=[_answered_if_unknown(part, tools) for part in message.parts])
+            replace(
+                message,
+                parts=[_answered_if_unknown(part, tools, unknown) for part in message.parts],
+            )
             if isinstance(message, ModelRequest)
             else without_unsigned_thoughts(message)
             for message in messages
@@ -179,14 +184,18 @@ def replayed_history(
     return process
 
 
-def _answered_if_unknown(part: ModelRequestPart, tools: Sequence[str]) -> ModelRequestPart:
-    """`part`, or `tool_not_found`'s answer in its place when it answers a call
-    to a tool not in `tools`."""
+def _answered_if_unknown(
+    part: ModelRequestPart,
+    tools: Sequence[str],
+    unknown: Callable[[str, Sequence[str]], dict[str, Any]],
+) -> ModelRequestPart:
+    """`part`, or `unknown`'s answer in its place when it answers a call to a tool
+    not in `tools`."""
     if not isinstance(part, ToolReturnPart) or part.tool_name in tools:
         return part
     return ToolReturnPart(
         tool_name=part.tool_name,
-        content=tool_not_found(part.tool_name, tools),
+        content=unknown(part.tool_name, tools),
         tool_call_id=part.tool_call_id,
     )
 

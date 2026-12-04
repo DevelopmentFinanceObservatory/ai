@@ -49,12 +49,12 @@ def log_skill_read(
     """Write the `skill.read` line for one logical read.
 
     `skill_id` and `path` are the values the Skills API confirmed, or `None`.
-    `surface` is `studio` on the harness's own call, over loopback or in
-    process (`common.mcp_telemetry.from_harness`), and `external` otherwise;
+    `surface` is `studio` on the harness's own call, made in process
+    (`common.mcp_telemetry.from_harness`), and `external` otherwise;
     `turn` is logged on the harness's calls only, where it sets it. `outcome` is `ok` or the refusal code.
     """
-    loopback = from_harness()
-    surface = "studio" if loopback else "external"
+    harness = from_harness()
+    surface = "studio" if harness else "external"
     logger.info(
         "%s skill_id=%s kind=%s outcome=%s surface=%s via=%s",
         SKILL_READ_EVENT,
@@ -72,7 +72,7 @@ def log_skill_read(
                 "outcome": outcome,
                 "surface": surface,
                 "caller": current_caller(),
-                "turn": current_turn() if loopback else None,
+                "turn": current_turn() if harness else None,
                 "client": current_mcp_client(),
                 "via": via,
             }

@@ -31,6 +31,7 @@ from planner.plan import (
     SessionState,
     Unit,
     earlier_block,
+    earlier_blocks,
     held_sources,
     scope_unread,
     stored_plan,
@@ -111,6 +112,11 @@ ORCHESTRATOR_ALIGNED_SERVED_KEY = "orchestrator:aligned_served"
 # spec_id -> the warnings of the search part that returned it, as `search`
 # stores its block under `ORCHESTRATOR_SPECS_KEY`.
 ORCHESTRATOR_SPEC_WARNINGS_KEY = "orchestrator:spec_warnings"
+# skill id -> its description, as the search envelope that named it states it,
+# for each skill a search this turn named (`store_search`). The planner's brief
+# lists each skill its readings name with this description
+# (`planner.minimal.brief`).
+ORCHESTRATOR_SKILL_DESCRIPTIONS_KEY = "orchestrator:skill_descriptions"
 # The spec_ids whose unit the user settled this turn: each part a unit
 # question covered and the count picked beside it, whether Search served,
 # re-read or refused the chosen unit, and each spec_id it re-read them as.
@@ -231,15 +237,15 @@ ORCHESTRATOR_RETRY_NOTE_KEY = "orchestrator:retry_note"
 # may then ask for other outputs.
 ORCHESTRATOR_GIVEN_BACK_ASKS_KEY = "orchestrator:given_back_asks"
 # The user's words typed on the plan card that the planner read as a new
-# question (`starts_new_plan`), written by the `planner` node as it ends the
+# question (a `plan` call with `new_question`), written by the `planner` node as it ends the
 # turn on its `new_question` edge. The stream's `done` frame hands them to
 # the client to send as the next turn (`harness.studio_translate`).
 NEW_QUESTION_KEY = "orchestrator:new_question"
-# Set by the `planner` node as it ends the turn on its `new_question` edge
-# when the planner read the plan card's amendment as a new question that no
-# message of the user's states (`new_question_in` `none`). The turn closes
-# asking the user to send their question, and hands nothing back
-# (`harness.studio_translate`).
+# True on a turn the `planner` node ended on a new question no message of the
+# user's states, which the planner that named the message as `none` wrote. No
+# node writes it now. It stays because a turn that planner closed `done`, whose
+# closing write never stored its record, still holds it, and
+# `harness.studio_store.record_closed_turn` records such a turn as it ended.
 ASK_FOR_QUESTION_KEY = "orchestrator:ask_for_question"
 # The state a planner entry replanning for a pick on the plan card puts back
 # when the replan does not land (`harness.graph.planning`), written when the
@@ -768,8 +774,9 @@ def _blocks_on_record(state: SessionState) -> dict[str, Mapping[str, Any]]:
     (`ORCHESTRATOR_SPECS_KEY`), then the planner's held sources'
     (`planner.plan.held_sources`)."""
     blocks: dict[str, Mapping[str, Any]] = dict(stored_mapping(state, ORCHESTRATOR_SPECS_KEY))
+    earlier = earlier_blocks()
     for spec_id, source in held_sources(state).items():
-        if spec_id not in blocks and (block := source.spec_block(spec_id)) is not None:
+        if spec_id not in blocks and (block := source.spec_block(spec_id, earlier)) is not None:
             blocks[spec_id] = block
     return blocks
 
@@ -1367,8 +1374,9 @@ def store_search(
     `ORCHESTRATOR_SPECS_KEY`, each candidate's marked as one whose scope
     choices Search has not stated (`planner.plan.scope_unread`), and the
     part's warnings under `ORCHESTRATOR_SPEC_WARNINGS_KEY`, where `fetch`
-    finds them. The part holds each of its spec_ids with its own record and
-    warnings, and an earlier block of the spec_id, of an earlier part or
+    finds them. The description of each skill the digest names goes under
+    `ORCHESTRATOR_SKILL_DESCRIPTIONS_KEY`, by skill id. The part holds each
+    of its spec_ids with its own record and warnings, and an earlier block of the spec_id, of an earlier part or
     already stored, that says more about its scope choices keeps its scope
     content standing (`planner.plan.with_blocks`). The parts' blocks are
     merged first and joined to the store once, which copies it once. Each
@@ -1439,6 +1447,15 @@ def store_search(
     state[ORCHESTRATOR_SPECS_KEY] = with_blocks(specs, found)
     state[ORCHESTRATOR_SPEC_WARNINGS_KEY] = spec_warnings
     state[ORCHESTRATOR_SEARCHES_KEY] = searches
+    if described := {
+        skill["id"]: skill["description"]
+        for skill in digest.get("skills") or []
+        if skill.get("description")
+    }:
+        state[ORCHESTRATOR_SKILL_DESCRIPTIONS_KEY] = {
+            **dict(state.get(ORCHESTRATOR_SKILL_DESCRIPTIONS_KEY) or {}),
+            **described,
+        }
     return readings
 
 

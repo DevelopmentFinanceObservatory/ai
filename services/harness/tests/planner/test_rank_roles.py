@@ -33,11 +33,10 @@ from planner.plan import (
     save_pin_sources,
 )
 from planner.records import RankAmong, RankDirection
-from planner.specs import planner_tool_specs
 from planner.tool_results import Outcome, ProblemCode
 
 from ..decision_drafts import drafts
-from ..planner_tools import call_planner_tool
+from ..planner_tools import call_planner_tool, planner_tools
 
 _RECORDINGS = Path(__file__).parents[4] / "evals" / "planner_entry" / "recordings"
 
@@ -97,7 +96,7 @@ def _propose(
         axis=axis,
         limit=10,
     )
-    tools = {tool.name: tool for tool in planner_tool_specs()}
+    tools = planner_tools()
     result = call_planner_tool(
         tools["propose_plan"],
         question=ASK,

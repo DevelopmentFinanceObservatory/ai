@@ -52,8 +52,8 @@ from .test_get_data_tool import (
     _BACKGROUND_META,
     _SECTOR_BREAKDOWN,
     _SECTOR_BREAKDOWN_GROUPBY,
+    _as_the_harness,
     _call_get_data,
-    _over_loopback,
     _StubStore,
     mint_pair,
 )
@@ -262,7 +262,7 @@ async def test_a_background_mint_carries_no_moves(
     def handler(request: httpx2.Request) -> httpx2.Response:
         return httpx2.Response(200, json=copy.deepcopy(dict(manifest)))
 
-    with caplog.at_level(logging.INFO), _over_loopback():
+    with caplog.at_level(logging.INFO), _as_the_harness():
         result = await _call_get_data(
             handler,
             _StubStore(stored),

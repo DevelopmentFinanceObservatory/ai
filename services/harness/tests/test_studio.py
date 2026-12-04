@@ -52,10 +52,9 @@ from common import telemetry
 from common.caller import CALLER_HEADER, CALLER_PRINCIPAL_HEADER, TURN_HEADER, conversation_caller
 from common.logging import JSON_FIELDS
 from common.telemetry import record_event
-from compiler.caller_clients import CallerTurn
+from compiler.parent_surface import CallerTurn, ParentSurface
 from compiler.surface import (
     FixtureSurface,
-    McpSurface,
     ProgressCallback,
     ProgressReport,
     ToolCallResult,
@@ -90,9 +89,7 @@ from harness.graph.state import (
     frame_id_for,
 )
 from harness.mcp_client import McpExecutor
-from harness.mcp_deadlines import McpTimeoutPolicy
 from harness.plan_display import decision_option_id
-from harness.planner_adapter import PlannerAdapter, _reading_pin_sources
 from harness.provenance import (
     CARD_FRAME_KEY,
     CARD_LINEAGE_KEY,
@@ -100,9 +97,12 @@ from harness.provenance import (
     ProvenanceInput,
     ProvenanceStore,
 )
+from harness.public_mcp.ops import vouched_executor
+from harness.reading_pins import _pin_sources
 from harness.scripted import SCRIPTED_SPEC, ScriptedPlannerModel, ScriptedSurface
 from harness.sentences import FAILURE_CLASS, StopCode, refusal_sentence
 from harness.settings import Settings
+from harness.shared_tool_texts import ASK_USER_NAME
 from harness.studio import (
     _acquire_or_conflict,
     _spec_use_sink,
@@ -135,7 +135,6 @@ from harness.studio_translate import (
 )
 from harness.tool_contracts import HarnessCode, ResolverError, harness_refusal
 from harness.turn.store import CursorStale, TurnStatus, TurnStore
-from harness.turn_events import PLANNER_ASK
 from harness.turn_records import SearchReading
 from harness.wire import (
     MAX_CANCEL_REQUEST_BYTES,
@@ -161,6 +160,7 @@ from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from planner.operations import GrowthOperation, RetrieveOperation, Translation
+from planner.phrasing import CONSTANT_PRICES, CURRENT_PRICES
 from planner.plan import (
     DatasetRequirement,
     Decision,
@@ -184,6 +184,7 @@ from submission.service import measure_choices
 from .data_mcp_definitions import DataMcpDefinitions, SearchStub
 from .failure_text import classed_sentence, is_user_sentence
 from .graph_turns import agent_read
+from .planner_host import served_planner
 from .resolved_revision import resolved_revision
 from .scope_scenarios import _hashed_scope, _switched_answer
 from .scripted_genai import ScriptedGenai, call_part, empty_reply, reply, text_part
@@ -196,6 +197,7 @@ from .scripted_tools import (
     plan_call,
     search_call,
 )
+from .stand_in_child import serve_children
 from .store_clock import StoreClock
 from .studio_routes import (
     AUTH,
@@ -300,8 +302,8 @@ def _analysis_result(*, spec_id: str = "ops_" + "2" * 32) -> dict[str, Any]:
 async def real_schemas() -> list[ToolSchema]:
     """The real servers' tool schemas. A `WorkflowStep` hashed against one of
     these passes `execute_approved_plan`'s own surface check."""
-    return await McpSurface(
-        sources={"data-mcp": data_mcp, "analysis-mcp": analysis_mcp}
+    return await ParentSurface(
+        servers=(data_mcp, analysis_mcp), executor=vouched_executor
     ).list_tools()
 
 
@@ -850,7 +852,7 @@ async def test_a_crash_mid_execute_reports_the_finished_steps_on_the_failing_tur
                 return ToolCallResult(
                     is_error=False, structured_content=_get_data_manifest(), text="fetched"
                 )
-            raise RuntimeError("analysis mount went away")
+            raise RuntimeError("analysis-mcp went away")
 
     app = _app(
         *_plan(),
@@ -2241,7 +2243,7 @@ class _BrokenSurface(ScriptedSurface):
     """A plan step's tool call fails, so the node running it fails."""
 
     async def call_tool(self, **kwargs: Any) -> ToolCallResult:
-        raise RuntimeError("analysis mount went away")
+        raise RuntimeError("analysis-mcp went away")
 
 
 async def _paused_plan(client: httpx2.AsyncClient) -> dict[str, Any]:
@@ -3646,10 +3648,8 @@ _QUESTION_FIXED_TEXT = (
 
 class _RestartRefusingPlanner(_RefusingAmendPlanner):
     """`_RefusingAmendPlanner`, refusing every later call the way a real
-    `PlannerAdapter`, which holds the turn's question fixed
-    (`submission.service._resolve_intent`), refuses an amendment its model
-    reads as a different question (`starts_new_plan`, with or without
-    `amends_version`): `QUESTION_FIXED`. Records every call's own `question`
+    `PlannerAdapter` refuses an amendment its model reads as a different
+    question (a `plan` call with `new_question`): `QUESTION_FIXED`. Records every call's own `question`
     and `amendment`."""
 
     def __init__(self, schemas: list[ToolSchema]) -> None:
@@ -3744,9 +3744,8 @@ async def test_a_new_question_typed_on_the_plan_card_ends_the_turn_and_hands_it_
 class _AskingThenRestartRefusingPlanner(_RestartRefusingPlanner):
     """`_RestartRefusingPlanner`, whose amendment entry first asks the user a
     question, then refuses the answer as a different question the way a
-    real `PlannerAdapter` does, carrying the user's message its
-    `starts_new_plan` call named in `new_question_in` (`named`, none when
-    `None`)."""
+    real `PlannerAdapter` does, carrying the user's message its hand-back
+    named in `new_question_in` (`named`, none when `None`)."""
 
     def __init__(self, schemas: list[ToolSchema], *, named: str | None) -> None:
         super().__init__(schemas)
@@ -3761,23 +3760,7 @@ class _AskingThenRestartRefusingPlanner(_RestartRefusingPlanner):
         return answer
 
 
-class _NamingRestartRefusingPlanner(_RestartRefusingPlanner):
-    """`_RestartRefusingPlanner`, whose refusal carries the user's message
-    its `starts_new_plan` call named in `new_question_in` (`named`)."""
-
-    def __init__(self, schemas: list[ToolSchema], *, named: str) -> None:
-        super().__init__(schemas)
-        self.named = named
-
-    async def __call__(self, *, question: str, **kwargs: Any) -> dict[str, Any]:
-        answer = await super().__call__(question=question, **kwargs)
-        if "refused" in answer:
-            answer["refused"]["new_question_in"] = self.named
-        return answer
-
-
 _GHANA = "Actually, what is Ghana's GDP?"
-_ASK_ELSE = "I'd like to ask something else instead."
 _KENYA_ODA = "what was Kenya's ODA in 2023?"
 
 
@@ -3787,7 +3770,6 @@ _KENYA_ODA = "what was Kenya's ODA in 2023?"
         pytest.param("show it for Kenya instead", _GHANA, "answer", _GHANA, id="answer-asks-it"),
         pytest.param(_KENYA_ODA, "separately", "amendment", _KENYA_ODA, id="amendment-asks-it"),
         pytest.param(_KENYA_ODA, "separately", None, _KENYA_ODA, id="none-named"),
-        pytest.param(_ASK_ELSE, "never mind", "none", None, id="no-message-asks-it"),
     ],
 )
 async def test_a_new_question_reached_through_a_planner_question_is_the_message_the_planner_names(
@@ -3795,16 +3777,15 @@ async def test_a_new_question_reached_through_a_planner_question_is_the_message_
     amended: str,
     typed: str,
     named: str | None,
-    handed_back: str | None,
+    handed_back: str,
 ) -> None:
     """The user amends the plan card, the planner asks which years, and the
     planner reads the answer as a different question (`QUESTION_FIXED`).
     `done` hands back the stored text of the user's message the planner's
-    `starts_new_plan` call names, the answer or the amendment, and the
+    hand-back names, the answer or the amendment, and the
     amendment when it names none, so the question handed back is the user's
     words. An answer that is no question, such as "separately", is handed
-    back only when the planner names it. A call naming `none` hands back
-    nothing, and the reply asks the user for their question."""
+    back only when the planner names it."""
     app = _app(
         *_plan("kenya debt"),
         planner=_AskingThenRestartRefusingPlanner(schemas=real_schemas, named=named),
@@ -3832,60 +3813,7 @@ async def test_a_new_question_reached_through_a_planner_question_is_the_message_
     assert question["questions"][0]["question"] == "Which years?"
     assert answered[-1]["event"] == "done"
     assert answered[-1].get("new_question") == handed_back
-    assert _frame(answered, "message.complete")["text"] == (
-        studio_state_module.SET_ASIDE_REPLY
-        if handed_back
-        else studio_state_module.ASK_FOR_QUESTION_REPLY
-    )
-
-
-async def test_a_new_question_no_message_states_ends_the_turn_asking_for_it(
-    real_schemas: list[ToolSchema],
-) -> None:
-    """The user types on the plan card that they want to ask something
-    else, and the planner's `starts_new_plan` call names `none`. The turn
-    ends `done` with nothing handed back and a reply asking for the
-    question; the state read, the stored record and the next turn's history
-    say so."""
-    planner = _NamingRestartRefusingPlanner(schemas=real_schemas, named="none")
-    app = _app(
-        *_plan("kenya debt"),
-        _text("Ghana's GDP in 2022 was 77 billion dollars."),
-        planner=planner,
-        tool_surface=_fixture_surface(real_schemas, analysis_tool="growth"),
-    )
-    async with _client(app) as client:
-        first = await _stream(client, "/api/studio/turn", _turn_body("kenya debt"))
-        plan = _frame(first, "plan.proposed")
-        second = await _stream(
-            client,
-            "/api/studio/interrupt",
-            _interrupt_body(plan["interrupt_id"], "amend", _ASK_ELSE),
-        )
-        read = (
-            await client.get(
-                "/api/studio/state",
-                params={"conversation_id": CONVERSATION, "since": 0},
-                headers=AUTH,
-            )
-        ).json()
-        await _stream(client, "/api/studio/turn", _turn_body("what was Ghana's GDP in 2022?"))
-
-    assert "plan.proposed" not in _events(second)
-    assert second[-1]["event"] == "done"
-    assert "new_question" not in second[-1]
-    assert read["turn"]["status"] == "done"
-    (closed,) = read["closed_since"]
-    assert closed["reply"] == studio_state_module.ASK_FOR_QUESTION_REPLY
-    assert "new_question" not in closed
-    history = _digest(_model(app).requests[-1], "Earlier turns in this conversation")
-    assert history is not None
-    (record,) = history["turns"]
-    assert record["ended"] == studio_state_module._ASKED_FOR
-    reloaded = await StudioStore(_engine()).load(PRINCIPAL, CONVERSATION)
-    assert reloaded is not None
-    assert reloaded.turns[0]["ended_by"] == studio_state_module.ASKED_FOR_QUESTION
-    assert "new_question" not in reloaded.turns[0]
+    assert _frame(answered, "message.complete")["text"] == studio_state_module.SET_ASIDE_REPLY
 
 
 async def test_an_edit_card_turn_whose_closing_write_failed_reads_abandoned_with_its_record() -> (
@@ -4440,7 +4368,7 @@ async def test_an_ask_elicits_and_the_answer_resumes_on_a_new_stream() -> None:
 
 
 async def test_the_planner_s_ask_elicits_and_its_answer_resumes_the_planner() -> None:
-    """The planner's own ask, through a real `PlannerAdapter`, pauses the turn
+    """The planner's own ask, through the served planner, pauses the turn
     on its question. Studio's answer runs the planner again with the pick in
     its brief, the resumed stream asks nothing again, and the turn ends."""
     asked = {
@@ -4450,12 +4378,16 @@ async def test_the_planner_s_ask_elicits_and_its_answer_resumes_the_planner() ->
             {"spec_id": "spec_b", "label": "reading B"},
         ],
     }
+    options = [{"spec_id": c["spec_id"], "label": c["label"]} for c in asked["candidates"]]
+    ask = {"questions": [{"question": asked["message"], "options": options}]}
     llm = ScriptedGenai(
-        [reply(call_part(PLANNER_ASK, asked, id="call-1")), reply(text_part("done"))]
+        [
+            reply(call_part(ASK_USER_NAME, ask, id="call-1")),
+            reply(text_part("done")),
+            reply(text_part("done")),
+        ]
     )
-    adapter = PlannerAdapter(
-        settings=Settings(), surface=FixtureSurface(schemas=[]), client=llm.client
-    )
+    adapter = served_planner(llm)
     app = _app(*_plan(), _text("No plan came of it."), planner=adapter)
     async with _client(app) as client:
         first = await _stream(client, "/api/studio/turn", _turn_body("q with forks"))
@@ -4474,11 +4406,11 @@ async def test_the_planner_s_ask_elicits_and_its_answer_resumes_the_planner() ->
 
     assert "elicitation.request" not in _events(second)
     assert _events(second)[-1] == "done"
-    assert len(llm.requests) == 2
+    assert len(llm.requests) == 3
     brief = "".join(
-        part.text or "" for content in llm.requests[-1].content_list for part in content.parts or []
+        part.text or "" for content in llm.requests[1].content_list for part in content.parts or []
     )
-    assert "They picked 'reading B', id `spec_b`." in brief
+    assert f'You asked: "{asked["message"]}"\nThe user answered: reading B' in brief
 
 
 async def test_a_search_after_the_answer_reads_the_message_the_answer_refined() -> None:
@@ -5964,7 +5896,7 @@ async def test_an_unknown_conversation_is_a_404_on_composition() -> None:
 
 
 def _timeout_error(tool: str, arguments: dict[str, Any] | None = None) -> MCPError:
-    """What `mcp_client._call_tool` raises when a per-tool deadline elapses:
+    """What `mcp_client._raise_call_tool_error` raises when a per-tool deadline elapses:
     the same `MCPError` the transport raises, tagged with which tool hit it
     and a key of the call itself (tool + its own arguments) -- the same
     shape `mcp_client._McpTimeoutError`/`_canonical_arguments` build, so
@@ -6391,12 +6323,6 @@ class _TokenIssuingPlatform:
         self.calls: list[tuple[str, dict[str, Any]]] = []
         self.results: list[SimpleNamespace] = []
 
-    async def __aenter__(self) -> _TokenIssuingPlatform:
-        return self
-
-    async def __aexit__(self, *exc_info: object) -> None:
-        return None
-
     def _result(
         self,
         body: dict[str, Any],
@@ -6484,9 +6410,7 @@ async def test_a_write_token_reaches_the_revise_and_nothing_the_client_sees(
     turn record, executor record or state repr carries it. The ledger
     holds it apart from the component digest entries."""
     platform = _TokenIssuingPlatform()
-    monkeypatch.setattr(
-        McpTimeoutPolicy, "client", lambda self, url, *, auth, caller, tool=None: platform
-    )
+    serve_children(monkeypatch, lambda: platform)
     records: list[Any] = []
     drain = _RecordingExecutor.drain
 
@@ -6608,9 +6532,7 @@ async def test_an_edit_on_another_instance_states_the_sources_and_count_of_the_f
     card's write stored with it, so the edited card states the same sources
     and indicator count as the first draw."""
     platform = _TokenIssuingPlatform()
-    monkeypatch.setattr(
-        McpTimeoutPolicy, "client", lambda self, url, *, auth, caller, tool=None: platform
-    )
+    serve_children(monkeypatch, lambda: platform)
     conversation = f"{PRINCIPAL}/{CONVERSATION}"
     drawn = ProvenanceStore()
     retrievals = [
@@ -6850,9 +6772,7 @@ async def test_frames_a_turn_named_before_a_pause_draw_on_another_instance(
     draw on the first instance states. When the second instance cannot read
     the rows, the turn goes on and both cards are withheld."""
     platform = _FrameNamingPlatform()
-    monkeypatch.setattr(
-        McpTimeoutPolicy, "client", lambda self, url, *, auth, caller, tool=None: platform
-    )
+    serve_children(monkeypatch, lambda: platform)
     same = ProvenanceStore()
     alone = _drawing_app(*_FETCH_PLAN_ASK, *_CHARTS_BOTH, provenance=same)
     async with _client(alone) as client:
@@ -8455,8 +8375,9 @@ def test_a_switch_hands_the_approve_node_its_row_option_and_unit(
 
 
 class _AskingPickPlanner(ScriptedPlannerModel):
-    """`ScriptedPlannerModel` whose measure decision fixes the measure, so the
-    card offers it to switch, and whose replan for a pick asks the user a
+    """`ScriptedPlannerModel` whose plan states the user's current prices for its
+    part, a row the card offers to switch on a stored plan with no program
+    (`harness.switch_outcome`), and whose replan for a pick asks the user a
     question and then drafts until it is cancelled."""
 
     def __init__(self) -> None:
@@ -8466,8 +8387,22 @@ class _AskingPickPlanner(ScriptedPlannerModel):
     async def __call__(self, *, ctx: Any, **kwargs: Any) -> dict[str, Any]:
         if kwargs.get("pick") is None:
             drafted = await super().__call__(ctx=ctx, **kwargs)
-            (measure,) = drafted["plan"]["decisions"]
-            measure["fixes"] = {"measure": measure["chosen"]}
+            plan = drafted["plan"]
+            (dataset,) = [r for r in plan["evidence_requirements"] if r["kind"] == "dataset"]
+            slot = f"user_prices_{SCRIPTED_SPEC}"
+            plan["decisions"].append(
+                {
+                    "slot": slot,
+                    "description": "Which prices the part reads in.",
+                    "options": [CURRENT_PRICES, CONSTANT_PRICES],
+                    "chosen": CURRENT_PRICES,
+                    "resolved_by": "user",
+                    "rationale": "The user chose them.",
+                    "fixes": {"prices": "current"},
+                }
+            )
+            dataset["decision_ids"] = [*dataset["decision_ids"], slot]
+            dataset["unit"] = {"currency": "USD", "prices": "current"}
             return drafted
         if kwargs.get("answer") is None:
             return {"asked": {"call_id": "replan_ask", "args": {"message": "Which years?"}}}
@@ -9136,7 +9071,7 @@ async def _stop_whose_release_cannot_close_the_running_turn(row: _Row):
 
     class BrokenSurface(ScriptedSurface):
         async def call_tool(self, **kwargs: Any) -> ToolCallResult:
-            raise RuntimeError("analysis mount went away")
+            raise RuntimeError("analysis-mcp went away")
 
     app = await row.build(*_plan(), _text("Hello."), tool_surface=BrokenSurface(), clock=True)
     studio = app.state.studio
@@ -10274,8 +10209,8 @@ async def test_a_count_chip_fetches_the_other_count_as_the_answer_fetched_it() -
         (f"{gross}:count", FRANCE_KENYA_NET)
     ]
     # A plan pinning gross from the ledger, with the block Search answers for it.
-    pins = _reading_pin_sources(
-        ledger["readings"],
+    pins = _pin_sources(
+        [SearchReading.model_validate(r) for r in ledger["readings"]],
         [gross],
         blocks={gross: FRANCE_KENYA["parts"][0]["spec"]},
         earlier=(),
@@ -10707,7 +10642,7 @@ async def test_a_plain_answer_is_kept_in_history() -> None:
 async def test_a_failed_turn_is_recorded_with_its_error() -> None:
     class BrokenSurface(ScriptedSurface):
         async def call_tool(self, **kwargs: Any) -> ToolCallResult:
-            raise RuntimeError("analysis mount went away")
+            raise RuntimeError("analysis-mcp went away")
 
     store = StudioStore(
         _engine(),
@@ -10740,7 +10675,7 @@ async def test_a_failed_turn_whose_close_was_not_written_is_closed_by_its_closin
 
     class BrokenSurface(ScriptedSurface):
         async def call_tool(self, **kwargs: Any) -> ToolCallResult:
-            raise RuntimeError("analysis mount went away")
+            raise RuntimeError("analysis-mcp went away")
 
     store = StudioStore(_engine())
     app = _app(*_plan(), _text("Hello."), tool_surface=BrokenSurface(), store=store)
@@ -13010,16 +12945,10 @@ async def test_a_client_gone_before_the_first_chunk_leaves_the_conversation_free
 
 
 class _HangingDataClient:
-    """A `Client` stand-in whose every `call_tool` hangs until cancelled."""
+    """A data-mcp stand-in whose every `call_tool` hangs until cancelled."""
 
     def __init__(self) -> None:
         self.entered = asyncio.Event()
-
-    async def __aenter__(self) -> _HangingDataClient:
-        return self
-
-    async def __aexit__(self, *exc_info: object) -> None:
-        return None
 
     async def call_tool(self, tool: str, arguments: dict[str, Any], **_: Any) -> Any:
         self.entered.set()
@@ -13040,9 +12969,7 @@ async def test_an_early_retrieval_in_flight_when_its_plan_is_rejected_records_ca
         lambda name, *, level, metadata: events.append({"name": name, **metadata}),
     )
     data = _HangingDataClient()
-    monkeypatch.setattr(
-        McpTimeoutPolicy, "client", lambda self, url, *, auth, caller, tool=None: data
-    )
+    serve_children(monkeypatch, lambda: data)
     executor = McpExecutor(settings=Settings())
     early = EarlyMints(send=executor.get_data_in_background, max_concurrent=4, settle_s=0.05)
     app = _app(*_plan("q with forks"), tool_surface=ScriptedSurface(), early_mints=early)
@@ -13057,7 +12984,6 @@ async def test_an_early_retrieval_in_flight_when_its_plan_is_rejected_records_ca
             assert [event for event in events if event["tool"] == "get_data"] == []
     finally:
         await early.aclose()
-        await executor.aclose()
 
     assert [event for event in events if event["tool"] == "get_data"] == [
         {

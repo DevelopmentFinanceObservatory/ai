@@ -1,6 +1,6 @@
 """Run a named arm against the baseline on every task, and write the records and a summary.
 
-Each (arm, task, repetition) is one planner entry on a fresh session (`entry.run_entry`)
+Each (arm, task, repetition) is one planner entry on a fresh session (`arms.Arm.entry`)
 against the live planner model. One invocation runs the arm, the baseline and the
 baseline-replica together, repetition by repetition, then task, with the arms side
 by side, so an interrupted run leaves a balanced sample and all arms meet the same

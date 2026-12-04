@@ -1,15 +1,13 @@
 """CI's share of the planner entry eval (`evals/planner_entry`): its task set holds,
 and its summary scores runs as its README says.
 
-`validate.py` proposes each task's plans through the eval's own entry, the real
-orchestrator tools, graph nodes and `PlannerAdapter` over the task's recording, with a
-scripted model in place of the planner's. So a change to the planner's rules, the
-planner brief or the orchestrator's search storage that leaves a reference plan
-refused, a plan whose translation no longer compiles, or a recording that no longer
-replays or lacks a first-year read or a call the translation makes, fails here rather
-than in a paid run. No model, no network. The full-set test takes about 20 s. It runs
-one scripted entry for each of the tasks' plans, and one more per task for the datasets
-its adapter shows the planner.
+`validate.py` admits and translates each task's plans as the served planner does, over
+the state its entry (`minimal_entry`) opens on the task's recording, with no model
+call. So a change to the planner's rules, the planner brief or the orchestrator's
+search storage that leaves a reference plan refused, a plan whose translation no
+longer compiles, or a recording that no longer replays or lacks a first-year read or a
+call the translation makes, fails here rather than in a paid run. No model, no
+network. The full-set test takes about 45 s.
 
 `evals/` sits outside the workspace, so its modules are loaded by file path.
 """
@@ -34,20 +32,17 @@ import pytest
 from compiler.surface import ToolSurfaceUnavailableError
 from data_mcp.search_result import SEARCH_ENVELOPE_META_KEY
 from google.genai import Client, errors, types
-from harness.graph import planning
 from harness.settings import ThinkingLevelName
-from harness.turn.store import AgentRecord
-from harness.turn_events import PLANNER_ASK
 from langfuse.api import DatasetItem, NotFoundError
 from mcp.types import TextContent
-from planner import session
+from planner.draft import Readings, project
+from planner.minimal import agent as minimal_agent
 from planner.plan import EvidenceRequirement
 from planner.settings import agent_thinking_config
 from planner.skills import GET_SKILL
-from planner.tools import PENDING_ASK_STATE_KEY
 from planner.workflow import ToolId
 from pydantic import ValidationError
-from submission.service import COMBINATION_OPTIONS, COMBINE_OPTION
+from submission.service import COMBINATION_OPTIONS, Proposal
 
 EVAL_DIR = Path(__file__).resolve().parents[3] / "evals" / "planner_entry"
 
@@ -73,6 +68,7 @@ score_result = _load("score_result")
 house_policy = _load("house_policy")
 entry = _load("entry")
 validate = _load("validate")
+minimal_entry = _load("minimal_entry")
 summarise = _load("summarise")
 # `run.py` imports `arms` and `langfuse_store` by name, so they load first.
 arms = _load("arms")
@@ -97,27 +93,49 @@ async def test_every_task_validates_and_the_set_covers_every_kind() -> None:
     assert faults == {}
 
 
-@pytest.mark.parametrize("moved", [False, True], ids=["as-served", "hand-back-moved"])
+@pytest.mark.parametrize("reworded", [False, True], ids=["as-served", "other-words"])
 async def test_each_amendment_task_hands_back_the_message_it_names(
-    moved: bool, monkeypatch: pytest.MonkeyPatch
+    reworded: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A scripted planner names each value an amendment task asking a new question
-    accepts in `new_question_in`, and the turn hands back that message's words, or
-    nothing and asks the user for their question for `none`. A planner node that leaves
-    the hand-back under other keys is reported on every such task."""
+    """The served planner, scripted to read each amendment task asking a new question
+    as one, hands back the words of the message the task names in `new_question_in`.
+    A planner handing back other words is reported on every such task."""
     entry.quiet_logs()
     tasks = [task for task in entry.load_amendment_tasks() if task.amendment.asks_new]
     assert any(len(task.amendment.accepted) > 1 for task in tasks)
-    if moved:
-        monkeypatch.setattr(planning, "NEW_QUESTION_KEY", "moved:new_question")
-        monkeypatch.setattr(planning, "ASK_FOR_QUESTION_KEY", "moved:ask_for_question")
+    if reworded:
+        handed_back = minimal_agent._handed_back
+
+        def other_words(*args: Any) -> Any:
+            words = handed_back(*args)
+            return None if words is None else ("another question", words[1])
+
+        monkeypatch.setattr(minimal_agent, "_handed_back", other_words)
 
     faults = {}
     for task in tasks:
         if found := await validate.check_amendment(task):
             faults[task.id] = found
 
-    assert sorted(faults) == (sorted(task.id for task in tasks) if moved else []), faults
+    assert sorted(faults) == (sorted(task.id for task in tasks) if reworded else []), faults
+
+
+def test_validate_counts_the_amendment_tasks_it_checks(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`validate.py --only` over amendment tasks alone counts them, the one that
+    failed included."""
+    failing = "amend-new-question-unstated-kenya"
+    only = [failing, "amend-new-question-by-answer-malawi"]
+
+    async def check(task: Any) -> list[str]:
+        return ["boom"] if task.id == failing else []
+
+    monkeypatch.setattr(validate, "check_amendment", check)
+
+    assert validate.main(["--only", ",".join(only)]) == 1
+    last = capsys.readouterr().out.splitlines()[-1]
+    assert last == "2 tasks (2 amendments): 1 pass, 1 fail"
 
 
 @pytest.mark.parametrize(
@@ -298,8 +316,8 @@ async def test_a_pin_over_other_years_is_moved_to_its_copy_over_the_requirements
 
     run = await validate.accepted_run(task, recording, reference, calls)
 
-    assert run.probe.plan is not None
-    (oda,) = (item for item in run.probe.plan.evidence_requirements if item.id == "oda")
+    assert run.plan is not None
+    (oda,) = (item for item in run.plan.evidence_requirements if item.id == "oda")
     assert oda.source_spec_id not in {None, pinned}
     assert validate.translation_faults(run, calls) == []
 
@@ -319,7 +337,7 @@ async def test_the_g7_share_s_whole_search_binds_compiles_with_no_added_sum() ->
     run = await validate.accepted_run(task, recording, reference, calls)
 
     assert validate.translation_faults(run, calls) == []
-    plan = run.probe.plan
+    plan = run.plan
     assert plan is not None
     assert plan.whole_sums == ()
     assert [r.id for r in plan.evidence_requirements] == [
@@ -554,9 +572,56 @@ _SCRIPTED = (
 _UNKNOWN = (None, None, None, None)
 
 
+async def _program(task: Any, payload: dict[str, Any] | None = None) -> dict[str, Any]:
+    """`payload`, the task's reference payload by default, as a program of the served
+    planner (`planner.draft.project`), over the readings the task's entry opens on."""
+    served = await validate.served_state(task, entry.load_recording(task.recording_id))
+    proposal = Proposal(**(payload if payload is not None else task.reference_payload))
+    return project(proposal, Readings.from_state(served.state)).model_dump(
+        mode="json", by_alias=True, exclude_defaults=True
+    )
+
+
+def _entry_record(task: Any, found: Any) -> dict[str, Any]:
+    """The record of the served entry's run `found` of `task`."""
+    return entry.entry_record(
+        task=task,
+        run=found,
+        arm="a",
+        rep=1,
+        model="m",
+        revision="r",
+        experiment="e",
+        treatment=_TREATMENT,
+    )
+
+
+async def _served(
+    task: Any,
+    script: list[list[tuple[str, dict[str, Any]]]],
+    *,
+    model_type: type[Any] = validate.ScriptedModel,
+    timeout_s: float = 60.0,
+    translated: bool = True,
+) -> tuple[dict[str, Any], Any]:
+    """The record of the served planner's entry of `task` on `script`, and the scripted
+    model. Unless `translated`, the surface holds none of the recording's translation
+    calls."""
+    recording = entry.load_recording(task.recording_id)
+    held = recording if translated else {**recording, "translation": None}
+    model = model_type(script)
+    found = await minimal_entry.minimal_entry(
+        task,
+        recording,
+        entry.recorded_surface(held, schemas=await validate.tool_schemas()),
+        settings=entry.EntrySettings(prefix_cache=None, client=model.client, timeout_s=timeout_s),
+    )
+    return _entry_record(task, found), model
+
+
 # The stalled case waits out a one-second run limit. The scripted cases finish in a tenth
 # of a second, and their limit is one a loaded runner cannot reach. Allowed one model call,
-# the entry sends a refused proposal, and the turn budget answers the next call itself.
+# the entry sends a program with no steps, and the turn budget answers the next call itself.
 _SCRIPTED_LIMIT_S = 60.0
 _STALLED_LIMIT_S = 1.0
 
@@ -577,7 +642,7 @@ _STALLED_LIMIT_S = 1.0
         ("30", _StalledModel, ["plan"], "timeout", None, [_UNKNOWN], _STALLED_LIMIT_S),
     ],
 )
-async def test_a_record_counts_each_model_call_and_keeps_the_adapters_stop_code(
+async def test_a_record_counts_each_model_call_and_keeps_the_entrys_stop_code(
     monkeypatch: pytest.MonkeyPatch,
     calls_max: str,
     model_type: type[Any],
@@ -589,29 +654,14 @@ async def test_a_record_counts_each_model_call_and_keeps_the_adapters_stop_code(
 ) -> None:
     monkeypatch.setenv("TURN_MODEL_CALLS_MAX", calls_max)
     entry.quiet_logs()
-    task = next(task for task in entry.load_tasks() if task.id == "series-gdp-ghana")
-    payloads = {
-        "plan": dict(task.reference_payload),
-        "empty plan": {**task.reference_payload, "evidence_requirements": []},
-    }
-    model = model_type([[("propose_plan", payloads[name])] for name in script])
+    task = _task("series-gdp-ghana")
+    programs = {"plan": await _program(task), "empty plan": {"steps": []}}
 
-    run = await entry.run_entry(
+    record, model = await _served(
         task,
-        entry.load_recording(task.id),
-        prefix_cache=None,
-        client=model.client,
+        [[("plan", programs[name])] for name in script],
+        model_type=model_type,
         timeout_s=timeout_s,
-    )
-    record = entry.entry_record(
-        task=task,
-        run=entry.adapter_entry_run(run),
-        arm="a",
-        rep=1,
-        model="m",
-        revision="r",
-        experiment="e",
-        treatment=_TREATMENT,
     )
 
     assert (record["stop_reason"], record["budget_closed"]) == (stop, closed)
@@ -631,88 +681,40 @@ _PLAIN = "aggregate-total-oda-kenya"
 # Its first proposal is refused with `combination_unasked`.
 _REFUSAL = "sum-net-flows-aid-debt-ghana"
 _COMBINATION_ASK = (
-    PLANNER_ASK,
-    {"message": "Add these?", "options": [dict(option) for option in COMBINATION_OPTIONS]},
+    "ask_user",
+    {
+        "questions": [
+            {
+                "question": "Add these?",
+                "options": [{"label": option["label"]} for option in COMBINATION_OPTIONS],
+            }
+        ]
+    },
 )
-_UNOFFERED_ASK = (
-    PLANNER_ASK,
-    {"message": "Add these?", "options": [{"label": "Yes", "spec_id": "yes"}]},
-)
-_ADDED = [{"result": {"spec_id": COMBINE_OPTION}}]
 
 
-# A script step names the task's reference payload ("plan") or one with no requirements
-# ("empty plan"), or holds a call.
+# A script step names the task's reference program ("plan"), or holds a call.
 @pytest.mark.parametrize(
-    ("task_id", "script", "answers", "stop", "first"),
+    ("task_id", "script", "stop", "first"),
     [
-        # Two proposals in one response: the first records the plan, the second is rejected.
-        (_PLAIN, [["plan", "empty plan"]], [], "accepted", "ok"),
-        (_REFUSAL, [["plan"], [_COMBINATION_ASK]], [], "asked_user", "refused"),
-        # The tool rejects an ask whose options no refusal offered, and the planner then
-        # ends its turns with no plan.
-        (_REFUSAL, [["plan"], [_UNOFFERED_ASK]], [], "plan_not_ready", "refused"),
-        # The user answers the ask, and the planner then ends its turns with no plan.
-        (_REFUSAL, [["plan"], [_COMBINATION_ASK]], _ADDED, "plan_not_ready", "refused"),
+        # Two programs in one response: the first records the plan, the second is
+        # refused unread.
+        (_PLAIN, [["plan", "plan"]], "accepted", "ok"),
+        (_REFUSAL, [["plan"], [_COMBINATION_ASK]], "asked_user", "refused"),
     ],
 )
-async def test_a_record_credits_the_proposal_that_recorded_the_plan_and_an_ask_left_awaiting(
-    task_id: str, script: list[list[Any]], answers: list[Any], stop: str, first: str
+async def test_a_record_credits_the_program_that_recorded_the_plan_and_an_ask_left_awaiting(
+    task_id: str, script: list[list[Any]], stop: str, first: str
 ) -> None:
     entry.quiet_logs()
-    task = next(task for task in entry.load_tasks() if task.id == task_id)
-    payloads = {
-        "plan": dict(task.reference_payload),
-        "empty plan": {**task.reference_payload, "evidence_requirements": []},
-    }
-    model = validate.ScriptedModel(
-        [
-            [("propose_plan", payloads[call]) if isinstance(call, str) else call for call in step]
-            for step in script
-        ]
-    )
+    task = _task(task_id)
+    program = await _program(task)
 
-    run = await entry.run_entry(
-        task,
-        entry.load_recording(task.id),
-        prefix_cache=None,
-        client=model.client,
-        timeout_s=60.0,
-        answers=answers,
-    )
-    record = entry.entry_record(
-        task=task,
-        run=entry.adapter_entry_run(run),
-        arm="a",
-        rep=1,
-        model="m",
-        revision="r",
-        experiment="e",
-        treatment=_TREATMENT,
+    record, _ = await _served(
+        task, [[("plan", program) if call == "plan" else call for call in step] for step in script]
     )
 
     assert (record["stop_reason"], record["first_proposal"]["outcome"]) == (stop, first)
-
-
-@pytest.mark.parametrize(("refused_code", "stop"), [(None, "asked_user"), ("gave_up", "gave_up")])
-def test_a_refusal_the_entry_ended_on_wins_over_an_ask_left_on_record(
-    refused_code: str | None, stop: str
-) -> None:
-    probe = entry.Probe()
-    probe.refused_code = refused_code
-    run = entry.AdapterRun(
-        records=[],
-        state={PENDING_ASK_STATE_KEY: {"call_id": "c1", "args": {"message": "Which years?"}}},
-        probe=probe,
-        inputs="",
-        budget_closed=None,
-        surface_misses=[],
-        error=None,
-        timed_out=False,
-        wall_s=0.0,
-    )
-
-    assert entry.stop_reason(run) == stop
 
 
 def _summing_years(payload: dict[str, Any]) -> dict[str, Any]:
@@ -729,9 +731,9 @@ def _summing_years(payload: dict[str, Any]) -> dict[str, Any]:
 _COVERAGE_BRIEF = "aggregate-total-education-oda-kenya-coverage-brief"
 
 
-# Each task's reference plan, proposed after the same plan summing its years when
+# Each task's reference program, sent after the same program summing its years when
 # `summed_first`. The cases give the asks the plan holds as marked, what the record
-# says of the first proposal, and what it says of the accepted plan's years. A record
+# says of the first program, and what it says of the accepted plan's years. A record
 # stripped of the period-reduction fields and the plan's marks reads the same, from the
 # task's marks.
 @pytest.mark.parametrize(
@@ -758,24 +760,12 @@ async def test_a_record_says_what_the_accepted_plan_does_with_its_years(
     reduction: str,
 ) -> None:
     entry.quiet_logs()
-    task = next(task for task in entry.load_tasks() if task.id == task_id)
+    task = _task(task_id)
     payloads = [_summing_years(task.reference_payload)] if summed_first else []
     payloads.append(dict(task.reference_payload))
-    model = validate.ScriptedModel([[("propose_plan", payload)] for payload in payloads])
+    programs = [await _program(task, payload) for payload in payloads]
 
-    run = await entry.run_entry(
-        task, entry.load_recording(task.id), prefix_cache=None, client=model.client, timeout_s=60.0
-    )
-    record = entry.entry_record(
-        task=task,
-        run=entry.adapter_entry_run(run),
-        arm="a",
-        rep=1,
-        model="m",
-        revision="r",
-        experiment="e",
-        treatment=_TREATMENT,
-    )
+    record, _ = await _served(task, [[("plan", program)] for program in programs])
 
     assert record["stop_reason"] == "accepted"
     assert record["plan"]["asks_across_years"] == marked
@@ -785,121 +775,41 @@ async def test_a_record_says_what_the_accepted_plan_does_with_its_years(
     assert entry.record_period_reduction(_before_the_mark(record), task) == reduction
 
 
-def test_the_record_counts_the_calls_the_planner_reads_back_and_no_others() -> None:
-    call = {"function_call": {"id": "c1", "name": "propose_plan", "args": {}}}
-    answer = {"function_response": {"id": "c1", "name": "propose_plan", "response": {"ok": 1}}}
-    records = [
-        session.response_record([types.Part.model_validate(call)]),
-        session.answers_record(
-            [types.FunctionResponse.model_validate(answer["function_response"])]
-        ),
-        # A planner record of no kind the planner reads calls from.
-        AgentRecord(agent="planner", kind="note", body={"parts": [call]}),
-        AgentRecord(agent="loop", kind="response", body={"parts": [call]}),
-    ]
-
-    assert entry.tool_calls(records) == [
-        {"id": "c1", "name": "propose_plan", "args": {}, "response": {"ok": 1}}
-    ]
-
-
-# The planner node writes a value into the state that the turn store cannot hold, before
-# its step runs or in place of it.
-@pytest.mark.parametrize(
-    ("value", "raises", "fault"),
-    [
-        (float("nan"), False, "ValueError"),
-        (object(), True, "RuntimeError: the step's own fault"),
-    ],
-    ids=["nan", "step_raises"],
-)
-async def test_a_state_the_turn_store_refuses_ends_the_entry_with_the_steps_own_fault(
-    monkeypatch: pytest.MonkeyPatch, value: object, raises: bool, fault: str
+async def test_a_raise_in_the_planner_ends_the_entry_with_its_own_fault(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     entry.quiet_logs()
     task = _task(_PLAIN)
-    real = entry.planner_node
+    program = await _program(task)
 
-    def planner_node(*, planner: Any) -> Any:
-        node = real(planner=planner)
+    async def raising(self: Any, **kwargs: Any) -> Any:
+        raise RuntimeError("the planner's own fault")
 
-        async def run(ctx: Any, node_input: Any) -> Any:
-            ctx.state["unstorable"] = value
-            if raises:
-                raise RuntimeError("the step's own fault")
-            return await node.run(ctx, node_input)
+    monkeypatch.setattr(minimal_entry.PlannerAdapter, "__call__", raising)
 
-        return dataclasses.replace(node, run=run)
+    record, _ = await _served(task, [[("plan", program)]])
 
-    monkeypatch.setattr(entry, "planner_node", planner_node)
-    model = validate.ScriptedModel([[("propose_plan", dict(task.reference_payload))]])
-
-    run = await entry.run_entry(
-        task, entry.load_recording(task.id), prefix_cache=None, client=model.client, timeout_s=60.0
-    )
-
-    assert run.error is not None and run.error.startswith(fault), run.error
-    assert entry.stop_reason(run) == "error"
+    assert record["error"].startswith("RuntimeError: the planner's own fault"), record["error"]
+    assert record["stop_reason"] == "error"
 
 
-# A plain task, accepted on its first proposal, and a refusal task, refused first, then
-# asking the user and accepted once they answer.
-@pytest.mark.parametrize("task_id", [_PLAIN, _REFUSAL])
-async def test_a_scripted_entry_records_an_accepted_plan_and_each_model_call(
-    task_id: str,
-) -> None:
+# A plain task, accepted on its first program.
+async def test_a_scripted_entry_records_an_accepted_plan_and_each_model_call() -> None:
     entry.quiet_logs()
-    task = _task(task_id)
-    (reference, *_) = validate.task_payloads(task)
+    task = _task(_PLAIN)
 
-    run = await validate.accepted_run(task, entry.load_recording(task.id), reference)
-    record = entry.entry_record(
-        task=task,
-        run=entry.adapter_entry_run(run),
-        arm="a",
-        rep=1,
-        model="m",
-        revision="r",
-        experiment="e",
-        treatment=_TREATMENT,
-    )
+    record, _ = await _served(task, [[("plan", await _program(task))]])
 
     assert record["stop_reason"] == "accepted"
-    assert len(record["calls"]) == (1 if reference.refusal is None else 3)
-    # Every arm states how its first proposal landed, so a refusal task is scored on it.
-    assert record["first_refusal"] == task.first_proposal_refusal
-    assert record["first_outcome"] == ("ok" if task.first_proposal_refusal is None else "refused")
+    assert len(record["calls"]) == 1
+    # Every arm states how its first program landed, so a refusal task is scored on it.
+    assert (record["first_refusal"], record["first_outcome"]) == (None, "ok")
     assert record["faults"] == {}
-
-
-# The record fields an entry's translation adds, and those that move from run to run.
-_TRANSLATION_FIELDS = {
-    "output",
-    "compiled",
-    "plan",
-    "translation",
-    "translation_s",
-    "translation_misses",
-    "translation_error",
-    "result_match",
-}
-
-
-def _untimed(record: dict[str, Any]) -> dict[str, Any]:
-    """`record` without its timings and the fields translation adds."""
-    kept = {k: v for k, v in record.items() if k not in _TRANSLATION_FIELDS | {"wall_s", "draft_s"}}
-    kept["calls"] = [{k: v for k, v in call.items() if k != "latency_s"} for call in kept["calls"]]
-    return kept
-
-
-def _proposed(plan: dict[str, Any]) -> dict[str, Any]:
-    """`plan` without what translation writes into it."""
-    return {k: v for k, v in plan.items() if k not in {"status", "translation", "workflow"}}
 
 
 def _share_of_differing_units(task: Any) -> dict[str, Any]:
     """`task`'s reference payload dividing GDP by population with `share_of`, which
-    `propose_plan` admits and the compile refuses (`share_units_differ`)."""
+    admission admits and the compile refuses (`share_units_differ`)."""
     payload = copy.deepcopy(task.reference_payload)
     payload["evidence_requirements"][2] = {
         "kind": "share_of",
@@ -911,72 +821,39 @@ def _share_of_differing_units(task: Any) -> dict[str, Any]:
 
 
 # The served planner's entry, its plan translated over the recording: the reference
-# plan compiles; a plan the compile refuses compiles nothing; and a translation whose
-# recording holds none of its calls says nothing of whether it compiled.
+# plan compiles. Admission admits a plan the compile refuses, and one whose
+# translation the recording holds no call for, and each is answered to the model as a
+# problem, so a script that sends nothing more ends with no plan, and says nothing of
+# whether it compiled.
 @pytest.mark.parametrize(
-    ("task_id", "payload_of", "translated", "compiled"),
+    ("task_id", "payload_of", "translated", "stop", "compiled"),
     [
-        (_PLAIN, None, True, True),
-        ("join-population-gdp-kenya", _share_of_differing_units, True, False),
-        ("aggregate-peak-year-oda-kenya", None, False, None),
+        (_PLAIN, None, True, "accepted", True),
+        ("join-population-gdp-kenya", _share_of_differing_units, True, "no_call", None),
+        ("aggregate-peak-year-oda-kenya", None, False, "no_call", None),
     ],
     ids=["compiles", "compile-refuses", "unrecorded"],
 )
-async def test_the_baseline_entry_translates_its_plan_and_writes_the_record_it_wrote_before(
+async def test_the_served_entry_translates_its_plan_over_the_recording(
     task_id: str,
     payload_of: Callable[[Any], dict[str, Any]] | None,
     translated: bool,
+    stop: str,
     compiled: bool | None,
 ) -> None:
     entry.quiet_logs()
     task = _task(task_id)
     payload = payload_of(task) if payload_of is not None else dict(task.reference_payload)
-    recording = entry.load_recording(task.id)
-    held = recording if translated else {**recording, "translation": None}
-    surface = entry.recorded_surface(held, schemas=await validate.tool_schemas())
 
-    def record(run: Any) -> dict[str, Any]:
-        return entry.entry_record(
-            task=task,
-            run=run,
-            arm="a",
-            rep=1,
-            model="m",
-            revision="r",
-            experiment="e",
-            treatment=_TREATMENT,
-        )
-
-    found = record(
-        await entry.baseline_entry(
-            task,
-            recording,
-            surface,
-            settings=entry.EntrySettings(
-                prefix_cache=None,
-                client=validate.ScriptedModel([[("propose_plan", payload)]]).client,
-                timeout_s=60.0,
-            ),
-        )
-    )
-    untranslated = await entry.run_entry(
-        task,
-        recording,
-        prefix_cache=None,
-        client=validate.ScriptedModel([[("propose_plan", payload)]]).client,
-        timeout_s=60.0,
+    found, _ = await _served(
+        task, [[("plan", await _program(task, payload))]], translated=translated
     )
 
-    untranslated_record = record(entry.adapter_entry_run(untranslated))
-    assert _untimed(found) == _untimed(untranslated_record)
-    assert (found["stop_reason"], found["compiled"]) == ("accepted", compiled)
-    assert found["output"] is None
-    assert _proposed(found["plan"]) == _proposed(untranslated_record["plan"])
-    assert (found["plan"]["workflow"] is not None) is (compiled is True)
-    assert found["translation_s"] is not None
-    assert bool(found["translation_misses"]) is not translated
-    if compiled is False:
-        assert found["translation"]["kind"] == "requirement_needs_repair"
+    assert (found["stop_reason"], found["compiled"]) == (stop, compiled)
+    assert found["first_outcome"] == "ok"
+    if stop == "accepted":
+        assert found["plan"]["workflow"] is not None
+        assert found["translation_s"] is not None
 
 
 def test_an_arms_own_fields_may_not_reuse_a_field_every_record_holds() -> None:
@@ -1008,19 +885,19 @@ def test_an_arms_own_fields_may_not_reuse_a_field_every_record_holds() -> None:
 
 
 class _ProposingEachTasksPlan(validate.ScriptedModel):
-    """Answers each request by proposing the reference plan of the task whose brief
-    it carries."""
+    """Answers each request with the reference program of the task whose brief it
+    carries."""
 
-    def __init__(self, tasks: list[Any]) -> None:
+    def __init__(self, programs: dict[str, dict[str, Any]]) -> None:
         super().__init__()
-        self.payloads = {task.brief: dict(task.reference_payload) for task in tasks}
+        self.programs = programs
 
     async def _answer(self, index: int) -> Any:
         shown = json.dumps(
             [content.model_dump(mode="json") for content in self.requests[index].contents]
         )
-        (payload,) = [p for brief, p in self.payloads.items() if json.dumps(brief)[1:-1] in shown]
-        self.script = [[("propose_plan", payload)]] * (index + 1)
+        (program,) = [p for brief, p in self.programs.items() if json.dumps(brief)[1:-1] in shown]
+        self.script = [[("plan", program)]] * (index + 1)
         async for chunk in super()._answer(index):
             yield chunk
 
@@ -1034,7 +911,7 @@ async def _matches_when_a_workflow_compiled(task: Any, run: Any) -> Any:
     )
 
 
-# Six tasks, each arm proposing every task's reference plan. Broken, the arm loses
+# Six tasks, each arm sending every task's reference program. Broken, the arm loses
 # every task on both shape-free outcomes, more than the triggers' net margin, which fires
 # them; intact, it loses none.
 @pytest.mark.parametrize("broken", [False, True], ids=["intact", "broken"])
@@ -1053,8 +930,8 @@ async def test_a_broken_arm_fails_the_shape_free_triggers(
             "aggregate-combined-oda-kenya-uganda",
         )
     ]
-    model = _ProposingEachTasksPlan(tasks)
-    monkeypatch.setattr(entry, "live_client", lambda: model.client)
+    model = _ProposingEachTasksPlan({task.brief: await _program(task) for task in tasks})
+    monkeypatch.setattr(minimal_entry, "live_client", lambda: model.client)
     args = argparse.Namespace(out=tmp_path, run_timeout=60.0, concurrency=1, reps=1, passes=1)
 
     errors = await run.run_all(
@@ -1175,13 +1052,29 @@ def test_an_arm_making_no_proposals_pairs_only_on_shape_free_outcomes() -> None:
     assert machine["arms"]["drafted"]["scored_runs"] == 0
 
 
-def _describe_propose_plan(request: Any) -> None:
-    """An edit that describes `propose_plan`'s declaration as `edited`."""
-    request.declarations["propose_plan"].description = "edited"
+def _describe_plan(request: Any) -> None:
+    """An edit that describes `plan`'s declaration as `edited`."""
+    request.declarations["plan"].description = "edited"
 
 
-def _propose_plan_description(request: Any) -> str | None:
-    return request.declarations["propose_plan"].description
+def _plan_description(request: Any) -> str | None:
+    return request.declarations["plan"].description
+
+
+async def _probed(task: Any, script: list[Any], *, edits: tuple[Any, ...] = ()) -> Any:
+    """The served entry's run of `task` on `script`, its requests probed, the scripted
+    model beside it."""
+    model = validate.ScriptedModel(script)
+    recording = entry.load_recording(task.recording_id)
+    found = await minimal_entry.minimal_entry(
+        task,
+        recording,
+        entry.recorded_surface(recording, schemas=await validate.tool_schemas()),
+        settings=entry.EntrySettings(
+            prefix_cache=None, client=model.client, edits=edits, timeout_s=60.0
+        ),
+    )
+    return found, model
 
 
 async def test_a_request_sends_the_instruction_as_a_string_and_every_declaration_in_one_tool() -> (
@@ -1193,40 +1086,28 @@ async def test_a_request_sends_the_instruction_as_a_string_and_every_declaration
     instruction and every declaration from it."""
     entry.quiet_logs()
     task = _task(_PLAIN)
-    model = validate.ScriptedModel([[("propose_plan", dict(task.reference_payload))]])
 
-    run = await entry.run_entry(
-        task, entry.load_recording(task.id), prefix_cache=None, client=model.client
-    )
-    (request, *_) = run.probe.requests
+    _found, model = await _probed(task, [[("plan", await _program(task))]])
+    (request, *_) = model.requests
 
     assert isinstance(request.config.system_instruction, str)
     assert len(request.config.tools or []) == 1
     assert request.system_text
-    assert "propose_plan" in request.declarations
+    assert "plan" in request.declarations
 
 
-@pytest.mark.parametrize("edits", [(), (_describe_propose_plan,)], ids=["baseline", "edited"])
+@pytest.mark.parametrize("edits", [(), (_describe_plan,)], ids=["baseline", "edited"])
 async def test_an_arms_edit_reaches_the_model_and_the_probe_notes_each_request_sent(
     edits: tuple[Any, ...],
 ) -> None:
     entry.quiet_logs()
     task = _task(_REFUSAL)
-    model = validate.ScriptedModel([[("propose_plan", dict(task.reference_payload))]])
 
-    run = await entry.run_entry(
-        task,
-        entry.load_recording(task.id),
-        prefix_cache=None,
-        client=model.client,
-        edits=edits,
-        timeout_s=60.0,
-    )
+    found, model = await _probed(task, [[("plan", await _program(task))]], edits=edits)
 
-    assert len(model.requests) == len(run.probe.requests) == 2
-    assert run.probe.requests == model.requests
-    described = [_propose_plan_description(request) for request in model.requests]
-    assert (described == ["edited", "edited"]) == bool(edits)
+    assert len(model.requests) == len(found.calls) == 3
+    described = [_plan_description(request) for request in model.requests]
+    assert (described == ["edited"] * 3) == bool(edits)
 
 
 async def test_an_arms_edit_reaches_the_prefix_caches_create() -> None:
@@ -1241,7 +1122,7 @@ async def test_an_arms_edit_reaches_the_prefix_caches_create() -> None:
 
     client = Client(api_key="scripted")
     client.aio.caches.create = create  # ty: ignore[invalid-assignment]
-    declaration = types.FunctionDeclaration(name="propose_plan", description="as served")
+    declaration = types.FunctionDeclaration(name="plan", description="as served")
     config = types.CreateCachedContentConfig(
         system_instruction="the planner's instruction",
         tools=[types.Tool(function_declarations=[declaration])],
@@ -1249,7 +1130,7 @@ async def test_an_arms_edit_reaches_the_prefix_caches_create() -> None:
         display_name="prefix",
     )
 
-    probed = entry.Probe().client(client, edits=[_describe_propose_plan])
+    probed = entry.Probe().client(client, edits=[_describe_plan])
     await probed.aio.caches.create(model="gemini", config=config)
 
     ((model, sent),) = created
@@ -1454,7 +1335,7 @@ def test_kind_selection_needs_one_of_a_tasks_calculations(kinds: list[str], pass
             id="hand-back-naming-no-message",
         ),
         pytest.param(
-            "amend-new-question-unstated-kenya",
+            "amend-new-question-by-answer-malawi",
             {"stop": "new_question", "new_question_in": "amendment"},
             True,
             False,
@@ -1592,19 +1473,13 @@ def test_the_summary_pairs_by_task_and_leaves_out_what_it_cannot_vouch_for() -> 
 
 async def _unmarked_plan(task: entry.Task, payload: dict[str, Any]) -> dict[str, Any]:
     """`payload` as a plan stored without ask marks, accepted with the task's one ask
-    marked so that `propose_plan` takes its years summed."""
+    marked so that admission takes its years summed."""
     asked = entry.Task.model_validate(
         {**task.model_dump(), "asks": [{**task.asks[0].model_dump(), "across_years": True}]}
     )
-    run = await entry.run_entry(
-        asked,
-        entry.load_recording(task.id),
-        prefix_cache=None,
-        client=validate.ScriptedModel([[("propose_plan", payload)]]).client,
-        timeout_s=60.0,
-    )
-    assert run.probe.plan is not None
-    return run.probe.plan.model_dump(mode="json", exclude={"asks_across_years"})
+    record, _ = await _served(asked, [[("plan", await _program(task, payload))]])
+    assert record["plan"] is not None
+    return {k: v for k, v in record["plan"].items() if k != "asks_across_years"}
 
 
 async def test_the_summary_holds_each_accepted_plan_to_its_tasks_years() -> None:
@@ -1692,8 +1567,8 @@ async def test_an_exception_in_scoring_aborts_the_run_naming_the_task_and_the_ar
 ) -> None:
     entry.quiet_logs()
     tasks = [_task(t) for t in (_PLAIN, "series-gdp-ghana")]
-    model = _ProposingEachTasksPlan(tasks)
-    monkeypatch.setattr(entry, "live_client", lambda: model.client)
+    model = _ProposingEachTasksPlan({task.brief: await _program(task) for task in tasks})
+    monkeypatch.setattr(minimal_entry, "live_client", lambda: model.client)
     args = argparse.Namespace(out=tmp_path, run_timeout=60.0, concurrency=2, reps=1, passes=1)
 
     async def scorer(task: Any, run: Any) -> Any:

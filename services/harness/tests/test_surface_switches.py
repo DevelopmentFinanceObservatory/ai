@@ -240,7 +240,7 @@ async def test_a_turn_with_no_release_admitted_runs_without_make_charts(
 
 
 _IMPORT_UNDER_AN_UNMAPPED_MODEL = """
-import harness.server, orchestrator.agent, orchestrator.run, planner.instruction
+import harness.server, orchestrator.agent, orchestrator.run, planner.minimal.instruction
 from harness.surface import SurfaceRefusedError, studio_surface
 try:
     studio_surface()

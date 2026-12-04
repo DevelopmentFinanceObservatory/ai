@@ -20,6 +20,8 @@ from compiler.surface import ToolCallResult, ToolSurfaceUnavailableError
 from data_mcp.get_data_digest import DEGRADED_FRAME_NOTE
 from google.genai import errors as genai_errors
 from harness.gemini_agent import EmptyResponseError
+from planner.draft import Readings, project
+from submission.service import Proposal
 
 EVAL_DIR = Path(__file__).resolve().parents[3] / "evals" / "planner_entry"
 TASK = "share-health-oda-kenya"
@@ -47,6 +49,7 @@ score = _load("score_result")
 _load("house_policy")
 entry = _load("entry")
 validate = _load("validate")
+minimal_entry = _load("minimal_entry")
 _load("summarise")
 _load("arms")
 _load("langfuse_store")
@@ -130,6 +133,16 @@ async def _matches_when_compiled(task: Any, run_: Any) -> Any:
     return score.ResultMatch(score.Verdict.MATCH if compiled else score.Verdict.MISMATCH)
 
 
+async def _program(task: Any) -> dict[str, Any]:
+    """The task's reference payload as a program of the served planner
+    (`planner.draft.project`), over the readings the task's entry opens on."""
+    served = await validate.served_state(task, entry.load_recording(task.recording_id))
+    proposal = Proposal(**task.reference_payload)
+    return project(proposal, Readings.from_state(served.state)).model_dump(
+        mode="json", by_alias=True, exclude_defaults=True
+    )
+
+
 async def _cells(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -150,8 +163,7 @@ async def _cells(
     entry.quiet_logs()
     tmp_path.mkdir(parents=True, exist_ok=True)
     task = next(t for t in entry.load_tasks() if t.id == PLAIN)
-    payload = dict(task.reference_payload)
-    steps = [[("get_skill", {"skill_id": "oda-dac2a"})], [("propose_plan", payload)]]
+    steps = [[("get_skill", {"skill_id": "oda-dac2a"})], [("plan", await _program(task))]]
     model = validate.ScriptedModel(steps * 3)
     if model_error is not None:
 
@@ -163,7 +175,7 @@ async def _cells(
     async def no_texts(*_: Any, **__: Any) -> dict[str, Any]:
         return {}
 
-    monkeypatch.setattr(entry, "live_client", lambda: model.client)
+    monkeypatch.setattr(minimal_entry, "live_client", lambda: model.client)
     monkeypatch.setattr(run, "read_texts", no_texts)
     monkeypatch.setattr(run, "departures", lambda *_: [])
     dev = _Dev(entry.load_recording(task.id), await run.tool_schemas(), degrade, hang)
@@ -606,18 +618,22 @@ def test_a_snapshot_is_kept_only_for_an_unscored_translation() -> None:
     assert record(score.ResultMatch(score.Verdict.MATCH)) is None
 
 
-def test_a_session_state_the_store_refuses_ends_the_entry_untranslated(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    probe = entry.Probe()
-    probe.session = lambda: {"plan": float("nan")}
-    monkeypatch.setattr(entry, "load_plan", lambda state: object())
-    call = SimpleNamespace(state={}, call_id="c1")
+def test_a_session_state_the_store_refuses_ends_the_entry_untranslated() -> None:
+    sent: list[Any] = []
 
-    with pytest.raises(entry.PlanRecorded):
-        asyncio.run(probe.translate(call))
+    async def translate(call: Any) -> dict[str, object]:
+        sent.append(call)
+        return {"outcome": "ok"}
 
-    assert "not storable" in (probe.translation_error or "")
+    translation = minimal_entry._Translation(SimpleNamespace(misses=[]), translate=translate)
+    call = SimpleNamespace(state={"eval:unstorable": float("nan")}, call_id="c1")
+
+    with pytest.raises(minimal_entry.TranslationRaised):
+        asyncio.run(translation(call))
+
+    assert sent == []
+    assert translation.last is not None
+    assert "not storable" in (translation.last["error"] or "")
 
 
 def test_a_directory_that_joins_two_invocations_is_refused(

@@ -32,10 +32,10 @@ from common.telemetry import init_telemetry
 from compiler.surface import record_tool_result
 from data_mcp.mint_admission import BACKGROUND_OUTCOME_KEY
 from google.genai import types
+from harness import mcp_client
 from harness.conversation import current_conversation_caller
 from harness.early_mint import EarlyMints
 from harness.mcp_client import McpExecutor
-from harness.mcp_deadlines import McpTimeoutPolicy
 from harness.scripted import ScriptedExecutor, ScriptedSurface
 from harness.settings import Settings
 from harness.studio import StudioRunner
@@ -202,7 +202,7 @@ PRINCIPAL = "u_" + hashlib.sha256(b"test").hexdigest()[:16]
 class _ProbedSurface(ScriptedSurface):
     """`ScriptedSurface` that notes the caller the harness's MCP clients
     would name on each call (`current_conversation_caller`) and the spec of
-    each `get_data` call, and records each result as `McpSurface` does."""
+    each `get_data` call, and records each result as `ParentSurface` does."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -1024,18 +1024,12 @@ async def test_a_turn_that_ends_with_no_stream_flushes_the_abandoned_close_it_wr
 
 
 class _SlowDataClient:
-    """A `Client` stand-in whose `call_tool` answers a background mint as
+    """A data-mcp stand-in whose `call_tool` answers a background mint as
     `posted` once `release` is set."""
 
     def __init__(self) -> None:
         self.entered = asyncio.Event()
         self.release = asyncio.Event()
-
-    async def __aenter__(self) -> _SlowDataClient:
-        return self
-
-    async def __aexit__(self, *exc_info: object) -> None:
-        return None
 
     async def call_tool(self, tool: str, arguments: dict[str, Any], **_: Any) -> Any:
         self.entered.set()
@@ -1044,6 +1038,17 @@ class _SlowDataClient:
             is_error=False,
             structured_content={BACKGROUND_OUTCOME_KEY: "posted", "spec_id": arguments["spec_id"]},
         )
+
+
+def _answer_data_calls(monkeypatch: pytest.MonkeyPatch, data: _SlowDataClient) -> None:
+    """Answer the executor's data-mcp calls from `data` at the executor's own call
+    seam, past the child server, so a mint still in flight holds no child span
+    open."""
+
+    async def call(self: object, tool: str, arguments: dict[str, Any], **_: Any) -> Any:
+        return await data.call_tool(tool, arguments)
+
+    monkeypatch.setattr(mcp_client._InProcessCalls, "call", call)
 
 
 async def test_an_early_mint_that_ends_during_the_settle_wait_is_not_logged_unsent(
@@ -1064,9 +1069,7 @@ async def test_an_early_mint_that_ends_during_the_settle_wait_is_not_logged_unse
 
     monkeypatch.setattr(telemetry_module, "_flush_backend", slow_flush_backend)
     data = _SlowDataClient()
-    monkeypatch.setattr(
-        McpTimeoutPolicy, "client", lambda self, url, *, auth, caller, tool=None: data
-    )
+    _answer_data_calls(monkeypatch, data)
     executor = McpExecutor(settings=Settings())
     early = EarlyMints(send=executor.get_data_in_background, max_concurrent=4, settle_s=0.2)
     real_settle = early.settle
@@ -1090,7 +1093,6 @@ async def test_an_early_mint_that_ends_during_the_settle_wait_is_not_logged_unse
                 paused = await _stream(client, "/api/studio/turn", _turn_body(QUESTION))
     finally:
         await early.aclose()
-        await executor.aclose()
 
     assert paused[-1]["event"] == "plan.proposed"
     lines = [r.getMessage() for r in caplog.records if r.name == "harness.early_mint"]
@@ -1106,9 +1108,7 @@ async def test_an_early_mint_that_ends_after_its_pause_exports_its_result_on_the
     goes into a `turn.early_mint` root on the turn's trace, flushed at once, so
     it reaches the wire with no request left to flush it."""
     data = _SlowDataClient()
-    monkeypatch.setattr(
-        McpTimeoutPolicy, "client", lambda self, url, *, auth, caller, tool=None: data
-    )
+    _answer_data_calls(monkeypatch, data)
     executor = McpExecutor(settings=Settings())
     early = EarlyMints(send=executor.get_data_in_background, max_concurrent=4, settle_s=0.05)
     app, _model = orchestrator_app(
@@ -1135,7 +1135,6 @@ async def test_an_early_mint_that_ends_after_its_pause_exports_its_result_on_the
         )
     finally:
         await early.aclose()
-        await executor.aclose()
 
     spans = quiescence.fake.spans()
     (result,) = [span for span in spans if span.name == "dfo.tool_result"]

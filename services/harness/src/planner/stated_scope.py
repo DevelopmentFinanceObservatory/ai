@@ -526,9 +526,8 @@ def _holds_outcome(state: SessionState, words: str) -> bool:
 
 def _stated_scope_unreadable(*, status: int | None, code: str | None) -> dict[str, object]:
     """The `STATED_SCOPE_UNREADABLE` problem for a read Search refused in a way no retry
-    changes. It ends the entry (`harness.sentences.TERMINAL_PROPOSE_CODES`), since every
-    proposal of the turn would be refused the same way. `detail` names the read and
-    Search's answer for the logs."""
+    changes, which refuses every proposal of the turn the same way. `detail` names the
+    read and Search's answer for the logs."""
     return problem(
         ProblemCode.STATED_SCOPE_UNREADABLE,
         "Whose spending the user's words ask for cannot be read from Search, and proposing "
@@ -540,9 +539,8 @@ def _stated_scope_unreadable(*, status: int | None, code: str | None) -> dict[st
 
 def _stated_scope_unavailable(*, status: int | None, code: str | None) -> dict[str, object]:
     """The `STATED_SCOPE_UNAVAILABLE` problem for a read that failed in a way that can
-    pass, after the reader's own retries. It ends the entry
-    (`harness.sentences.TERMINAL_PROPOSE_CODES`), and its sentence asks the user to try
-    again shortly. `detail` names the read and Search's answer for the logs."""
+    pass, after the reader's own retries. Its sentence asks the user to try again
+    shortly. `detail` names the read and Search's answer for the logs."""
     return problem(
         ProblemCode.STATED_SCOPE_UNAVAILABLE,
         "Whose spending the user's words ask for could not be read from Search, which did "
@@ -557,9 +555,7 @@ def stated_compile_unreachable(*, spec_id: str, option_ids: Sequence[str]) -> di
     `option_ids`, which carry a provider option its requirement declares, that cannot
     reach Search for good (`planner.source_reads.compile_on_basis`). It is a fault of
     the system, no answer about the pin, so nothing is recorded against the option
-    and the user is asked nothing; it ends the entry
-    (`harness.sentences.TERMINAL_PROPOSE_CODES`). `detail` names the compile for the
-    logs."""
+    and the user is asked nothing. `detail` names the compile for the logs."""
     return problem(
         ProblemCode.STATED_COMPILE_UNREACHABLE,
         f"Search cannot be reached to compile {spec_id} on the option declared for it, and "

@@ -20,7 +20,8 @@ from typing import Any, cast
 import pytest
 from analysis_mcp.server import mcp as analysis_mcp
 from compiler.compile import CompileIssueCode, compile_plan
-from compiler.surface import McpSurface, ToolCallResult, ToolSchema
+from compiler.parent_surface import ParentSurface
+from compiler.surface import ToolCallResult, ToolSchema
 from data_mcp.definition_store import canonicalize, spec_id_for
 from data_mcp.definition_writes import windowed_identity
 from data_mcp.search_result import SEARCH_ENVELOPE_META_KEY
@@ -33,6 +34,7 @@ from harness.graph.state import (
 )
 from harness.price_decisions import PRICES_BEFORE_DECISIONS, decided, part_identity
 from harness.price_gate import PRICE_SERIES_KEY, UnitNotServed
+from harness.public_mcp.ops import vouched_executor
 from harness.studio_state import ConversationState
 from harness.unit_series import series_identity
 from harness.wire import UnitChoice
@@ -61,7 +63,6 @@ from planner.plan import (
     windowed_pins,
 )
 from planner.records import Reduction
-from planner.specs import planner_tool_specs
 from submission.service import statement
 from translator import tool as translator_tool
 from translator.discovery import NoTimeLeftError, PartFault
@@ -69,7 +70,7 @@ from translator.mechanical import COMPILE_FAILURES_STATE_KEY, _failure_fingerpri
 from translator.tool import _unit_not_served, build_translate
 
 from .planner.test_agent import _FakeToolContext
-from .planner_tools import call_planner_tool
+from .planner_tools import PROPOSE_PLAN, PlannerTool, call_planner_tool, planner_tools
 from .search_results import search_result_parts
 from .test_orchestrator_tools import (
     _CONSTANT_2024,
@@ -245,13 +246,13 @@ class _Conversation:
     def __init__(
         self,
         planner: _FakeToolContext,
-        specs: dict[str, Any],
+        planner_tools: Mapping[str, PlannerTool],
         fetch_search: _UnitSearch,
         translation: _Translation,
         tools: Mapping[str, Any],
     ) -> None:
         self.planner = planner
-        self.specs = specs
+        self.planner_tools = planner_tools
         self.fetch_search = fetch_search
         self.translation = translation
         self.tools = tools
@@ -279,7 +280,9 @@ class _Conversation:
             arguments["amends_version"] = amends_version
         answer = await cast(
             "Awaitable[dict[str, Any]]",
-            call_planner_tool(self.specs["propose_plan"], tool_context=self.planner, **arguments),
+            call_planner_tool(
+                self.planner_tools[PROPOSE_PLAN], tool_context=self.planner, **arguments
+            ),
         )
         if translated:
             assert answer.get("translation") == {"outcome": "ok"}, answer.get("translation")
@@ -356,13 +359,14 @@ async def _conversation(
                 for part in parts
             },
         )
-    schemas = await McpSurface(
-        sources={"data-mcp": data_mcp, "analysis-mcp": analysis_mcp}
+    schemas = await ParentSurface(
+        servers=(data_mcp, analysis_mcp), executor=vouched_executor
     ).list_tools()
     translation = _Translation(schemas, found)
     translate = build_translate(surface=translation)
-    specs = {spec.name: spec for spec in planner_tool_specs(translate=translate)}
-    return _Conversation(planner, specs, fetch_search, translation, tools)
+    return _Conversation(
+        planner, planner_tools(translate=translate), fetch_search, translation, tools
+    )
 
 
 def _dataset(

@@ -7,7 +7,7 @@ You plan how DFO answers a question from data. You receive the question, its \
 numbered asks, and readings: datasets a search found, each with an id, what it \
 holds, its open sides and its years.
 
-Call plan once with the whole program: read steps, then steps that compute from \
+Call plan once with the whole program: reads, then steps that compute from \
 them. Mark each step that answers an ask with that ask's number. Put an ask no \
 step can answer in declined, with the reason.
 

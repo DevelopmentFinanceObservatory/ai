@@ -22,7 +22,7 @@ def test_bearer_token_is_none_before_anything_resolves() -> None:
 
 async def test_verify_token_rejects_everything_before_apply_gate_runs() -> None:
     """The fail-closed default. A `FastMCP(auth=BearerTokenVerifier())` built
-    at import time, with no `apply_gate` call yet, locks its mount rather
+    at import time, with no `apply_gate` call yet, locks its server rather
     than leaving it open."""
     verifier = BearerTokenVerifier()
 
@@ -138,7 +138,7 @@ async def test_apply_gate_restores_the_gate_after_a_disabled_reset_re_enabled_cy
     `FastMCP` object and its ASGI app, not the `SimpleNamespace` stand-ins the
     rest of this file uses. A stand-in can't observe `RequireAuthMiddleware`,
     which is exactly why a disabled `apply_gate` call leaving a later,
-    enabled call's mount open went uncaught.
+    enabled call's server open went uncaught.
     """
     mcp = FastMCP("gate-restore-test", auth=BearerTokenVerifier())
     apply_gate(mcp, token=None, disabled=True)

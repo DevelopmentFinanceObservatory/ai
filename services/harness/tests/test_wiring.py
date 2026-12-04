@@ -4,7 +4,7 @@
 is what it does with `surface` -- pass it straight to `PlannerAdapter` so the
 planner's translator compiles against the one set of schemas
 `harness.server.create_app` already built for the `execute` node, rather
-than fetching its own copy through a separate `McpSurface`.
+than fetching its own copy through a surface of its own.
 """
 
 from __future__ import annotations
@@ -61,7 +61,8 @@ async def test_the_planner_looks_up_each_request_in_the_prefix_cache_it_is_given
 ) -> None:
     """The served planner sends each model call through the process's one prefix
     cache."""
-    scripted = ScriptedGenai([reply(text_part("No plan."))])
+    # The planner is told once to call a tool, so it calls the model twice.
+    scripted = ScriptedGenai([reply(text_part("No plan.")), reply(text_part("No plan."))])
     # The adapter builds its google-genai client from the environment.
     monkeypatch.setattr(planner_adapter, "Client", lambda: scripted.client)
     prefix_cache = _LookupSpy()
@@ -71,8 +72,10 @@ async def test_the_planner_looks_up_each_request_in_the_prefix_cache_it_is_given
     )
     await PlannerHarness().run(planner, question="kenya debt", readings=[])
 
-    (request,) = scripted.requests
-    assert prefix_cache.lookups == [(scripted.client, request.model, request.config)]
+    assert len(scripted.requests) == 2
+    assert prefix_cache.lookups == [
+        (scripted.client, request.model, request.config) for request in scripted.requests
+    ]
 
 
 async def test_the_stated_scope_reader_is_built_only_while_the_setting_is_on() -> None:

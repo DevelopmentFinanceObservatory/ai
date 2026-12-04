@@ -120,7 +120,7 @@ from harness.settings import Settings
 from harness.tool_contracts import HarnessCode, harness_refusal
 from mcp.types import TextContent
 from presentation_mcp.platform_contract import RESOLVED_PAYLOAD_META_KEY
-from presentation_mcp.server import APP_META, _write_result
+from presentation_mcp.server import _write_result, app_meta
 
 from . import drawn_cards
 from .chart_limits import LIMITS, admit
@@ -1858,8 +1858,8 @@ async def test_mcp_serves_its_own_describe_and_chart() -> None:
         "query",
         "revision",
     ]
-    assert listed("chart").meta["ui"] == APP_META["ui"]
-    assert APP_META["ui"]["resourceUri"].startswith("ui://")
+    assert listed("chart").meta["ui"] == app_meta()["ui"]
+    assert app_meta()["ui"]["resourceUri"].startswith("ui://")
     assert listed("describe").input_schema == DESCRIBE_SCHEMA
     assert described.is_error is False
     assert described.content[0].text.startswith("top_n(")

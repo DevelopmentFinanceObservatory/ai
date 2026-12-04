@@ -30,7 +30,7 @@
       ]
     }
   ],
-  "brief": "What share of gross ODA disbursements to Kenya did the United States provide in 2022? The user chose gross disbursements (spec_cab592cba40ca753825cc796a8b8a39b).",
+  "brief": "What share of gross ODA disbursements to Kenya did the United States provide in 2022? The user picked spec_de8a0ae97795306d56e0e2c7e268520d and chose gross disbursements.",
   "asks": [
     {
       "text": "The share of total gross ODA to Kenya provided by the United States in 2022",
@@ -55,7 +55,7 @@
   "unit_asked": false,
   "period_reduction": "none",
   "reference_payload": {
-    "question": "What share of gross ODA disbursements to Kenya did the United States provide in 2022? The user chose gross disbursements (spec_cab592cba40ca753825cc796a8b8a39b).",
+    "question": "What share of gross ODA disbursements to Kenya did the United States provide in 2022? The user picked spec_de8a0ae97795306d56e0e2c7e268520d and chose gross disbursements.",
     "answer_mode": "computed",
     "decisions": [],
     "evidence_requirements": [
@@ -77,7 +77,7 @@
           "start": 2022,
           "end": 2022
         },
-        "source_spec_id": "spec_cab592cba40ca753825cc796a8b8a39b"
+        "source_spec_id": "spec_de8a0ae97795306d56e0e2c7e268520d"
       },
       {
         "kind": "dataset",

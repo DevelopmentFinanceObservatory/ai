@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from compiler.parent_surface import ParentSurface
 from compiler.sources import (
     DiscoveryStatus,
     outcome_from_envelope,
@@ -24,7 +25,6 @@ from compiler.sources import (
 )
 from compiler.surface import (
     FixtureSurface,
-    McpSurface,
     ProgressCallback,
     ToolCallResult,
     ToolSurface,
@@ -54,7 +54,7 @@ from planner.plan import (
     Unit,
     WindowedPin,
     current_discovery_time_left,
-    current_earlier_block,
+    current_earlier_blocks,
     current_recorded_identity,
     found_sources,
     held_sources,
@@ -193,7 +193,7 @@ class _CountingSurface:
 
 
 async def test_a_definite_answer_names_one_source_the_compiler_may_use(
-    surface: McpSurface,
+    surface: ParentSurface,
     draft: DraftFactory,
     context_holding: ContextHolding,
 ) -> None:
@@ -219,7 +219,7 @@ async def test_a_definite_answer_names_one_source_the_compiler_may_use(
 
 
 async def test_the_ask_reaches_search_in_the_requirements_own_fields(
-    surface: McpSurface,
+    surface: ParentSurface,
     draft: DraftFactory,
     search_calls: list[dict[str, Any]],
     context_holding: ContextHolding,
@@ -240,7 +240,7 @@ async def test_the_ask_reaches_search_in_the_requirements_own_fields(
 
 
 async def test_a_named_source_reaches_search_as_an_included_source_and_moves_the_revision(
-    surface: McpSurface,
+    surface: ParentSurface,
     draft: DraftFactory,
     requirement: RequirementFactory,
     derived_requirement: DerivedRequirementFactory,
@@ -258,7 +258,7 @@ async def test_a_named_source_reaches_search_as_an_included_source_and_moves_the
 
 
 async def test_an_open_period_reaches_search_from_its_first_year_on(
-    surface: McpSurface,
+    surface: ParentSurface,
     draft: DraftFactory,
     requirement: RequirementFactory,
     derived_requirement: DerivedRequirementFactory,
@@ -282,7 +282,7 @@ async def test_an_open_period_reaches_search_from_its_first_year_on(
     ids=["axis-name", "plural-synonym", "place-noun"],
 )
 async def test_a_stored_role_reaches_search_as_the_party_word_it_stands_for(
-    surface: McpSurface,
+    surface: ParentSurface,
     draft: DraftFactory,
     requirement: RequirementFactory,
     derived_requirement: DerivedRequirementFactory,
@@ -325,7 +325,7 @@ async def test_a_stored_role_reaches_search_as_the_party_word_it_stands_for(
     ids=["set-alone", "set-members", "party-set-members", "pinned-node", "restated-group"],
 )
 async def test_an_entity_reaches_search_with_the_words_and_node_the_plan_states(
-    surface: McpSurface,
+    surface: ParentSurface,
     draft: DraftFactory,
     requirement: RequirementFactory,
     derived_requirement: DerivedRequirementFactory,
@@ -346,7 +346,7 @@ async def test_an_entity_reaches_search_with_the_words_and_node_the_plan_states(
 
 
 async def test_the_unit_sent_carries_the_price_basis_and_base_year(
-    surface: McpSurface,
+    surface: ParentSurface,
     draft: DraftFactory,
     requirement: RequirementFactory,
     derived_requirement: DerivedRequirementFactory,
@@ -390,7 +390,7 @@ _KENYA_DEBTOR = Entity(name="Kenya", role="debtor")
     ],
 )
 async def test_a_flow_party_stated_in_across_reaches_search_as_an_open_role(
-    surface: McpSurface,
+    surface: ParentSurface,
     draft: DraftFactory,
     requirement: RequirementFactory,
     search_calls: list[dict[str, Any]],
@@ -421,7 +421,7 @@ async def test_a_flow_party_stated_in_across_reaches_search_as_an_open_role(
 
 
 async def test_a_source_dumped_without_its_open_axes_is_not_selectable_for_across(
-    surface: McpSurface,
+    surface: ParentSurface,
     draft: DraftFactory,
     requirement: RequirementFactory,
     derived_requirement: DerivedRequirementFactory,
@@ -516,7 +516,7 @@ def test_a_source_with_no_open_axis_states_no_open_entity_axes(
 
 
 async def test_a_derived_requirement_id_is_not_a_dataset(
-    surface: McpSurface,
+    surface: ParentSurface,
     draft: DraftFactory,
     context_holding: ContextHolding,
 ) -> None:
@@ -537,7 +537,7 @@ async def test_a_derived_requirement_id_is_not_a_dataset(
     ids=["role", "time"],
 )
 async def test_an_answer_search_reached_by_dropping_a_phrase_is_refused(
-    surface: McpSurface,
+    surface: ParentSurface,
     draft: DraftFactory,
     requirement: RequirementFactory,
     derived_requirement: DerivedRequirementFactory,
@@ -575,7 +575,7 @@ async def test_an_answer_search_reached_by_dropping_a_phrase_is_refused(
 
 
 async def test_a_pin_cannot_resurrect_an_answer_search_reached_by_dropping_a_phrase(
-    surface: McpSurface,
+    surface: ParentSurface,
     draft: DraftFactory,
     pinning_decision: DecisionFactory,
     requirement: RequirementFactory,
@@ -604,7 +604,7 @@ async def test_a_pin_cannot_resurrect_an_answer_search_reached_by_dropping_a_phr
     ids=["search-narrows-again", "search-confirms"],
 )
 async def test_a_pin_from_a_narrowed_part_is_settled_only_by_a_search_confirming_it(
-    surface: McpSurface,
+    surface: ParentSurface,
     search_calls: list[dict[str, Any]],
     draft: DraftFactory,
     pinning_decision: DecisionFactory,
@@ -646,7 +646,7 @@ async def test_a_pin_from_a_narrowed_part_is_settled_only_by_a_search_confirming
 
 
 async def test_an_advisory_warning_rides_out_with_the_answer(
-    surface: McpSurface,
+    surface: ParentSurface,
     draft: DraftFactory,
     requirement: RequirementFactory,
     derived_requirement: DerivedRequirementFactory,
@@ -676,7 +676,7 @@ async def test_an_advisory_warning_rides_out_with_the_answer(
 
 
 async def test_candidates_are_recorded_but_not_selectable(
-    surface: McpSurface,
+    surface: ParentSurface,
     draft: DraftFactory,
     requirement: RequirementFactory,
     derived_requirement: DerivedRequirementFactory,
@@ -714,7 +714,7 @@ async def test_candidates_are_recorded_but_not_selectable(
 
 
 async def test_an_answer_that_is_not_definite_arrives_with_the_action_to_take(
-    surface: McpSurface,
+    surface: ParentSurface,
     draft: DraftFactory,
     requirement: RequirementFactory,
     derived_requirement: DerivedRequirementFactory,
@@ -769,7 +769,7 @@ async def test_an_answer_that_is_not_definite_arrives_with_the_action_to_take(
 
 
 async def test_a_re_pin_to_the_source_a_source_mismatch_referral_offers_reads_its_block(
-    surface: McpSurface,
+    surface: ParentSurface,
     draft: DraftFactory,
     requirement: RequirementFactory,
     derived_requirement: DerivedRequirementFactory,
@@ -806,7 +806,7 @@ async def test_a_re_pin_to_the_source_a_source_mismatch_referral_offers_reads_it
 @pytest.mark.parametrize("referral", ["stale pin", "source mismatch", "source ambiguous"])
 async def test_a_plan_a_referral_can_still_offer_a_found_source_from_keeps_its_block(
     referral: str,
-    surface: McpSurface,
+    surface: ParentSurface,
     draft: DraftFactory,
     pinning_decision: DecisionFactory,
     requirement: RequirementFactory,
@@ -859,7 +859,7 @@ async def test_a_plan_a_referral_can_still_offer_a_found_source_from_keeps_its_b
 
 
 async def test_no_data_and_unsupported_carry_the_servers_detail(
-    surface: McpSurface,
+    surface: ParentSurface,
     draft: DraftFactory,
     requirement: RequirementFactory,
     derived_requirement: DerivedRequirementFactory,
@@ -884,7 +884,7 @@ async def test_no_data_and_unsupported_carry_the_servers_detail(
 
 
 async def test_a_pinned_source_found_among_candidates_is_selectable(
-    surface: McpSurface,
+    surface: ParentSurface,
     draft: DraftFactory,
     pinning_decision: DecisionFactory,
     requirement: RequirementFactory,
@@ -923,7 +923,7 @@ async def test_a_pinned_source_found_among_candidates_is_selectable(
 
 
 async def test_a_pinned_source_a_definite_answer_names_is_selectable(
-    surface: McpSurface,
+    surface: ParentSurface,
     draft: DraftFactory,
     pinning_decision: DecisionFactory,
     requirement: RequirementFactory,
@@ -958,7 +958,7 @@ def _matching_window() -> dict[str, Any]:
 @pytest.mark.parametrize("stated_source", [None, "OECD DAC2a"], ids=["no_source", "its_source"])
 @pytest.mark.parametrize("earlier_turn", [False, True], ids=["this_turn", "an_earlier_turn"])
 async def test_a_pin_of_a_shown_dataset_builds_the_source_with_no_search(
-    surface: McpSurface,
+    surface: ParentSurface,
     search_calls: list[dict[str, Any]],
     draft: DraftFactory,
     pinning_decision: DecisionFactory,
@@ -995,7 +995,7 @@ async def test_a_pin_of_a_shown_dataset_builds_the_source_with_no_search(
         sources = pin_sources(context.state)
         sources[SPEC_KENYA] = PinSource(settled=True, earlier_turn=True)
         save_pin_sources(context.state, sources)
-        current_earlier_block.set({SPEC_KENYA: block}.get)
+        current_earlier_blocks.set(lambda: {SPEC_KENYA: block}.get)
     else:
         _shown(context, SPEC_KENYA, block)
 
@@ -1020,7 +1020,7 @@ def _shown(context: Any, spec_id: str, block: dict[str, Any] | None, *warnings: 
 
 
 async def test_two_requirements_pinning_one_shown_dataset_both_search(
-    surface: McpSurface,
+    surface: ParentSurface,
     search_calls: list[dict[str, Any]],
     draft: DraftFactory,
     pinning_decision: DecisionFactory,
@@ -1056,7 +1056,7 @@ async def test_two_requirements_pinning_one_shown_dataset_both_search(
 
 
 async def test_two_pins_of_shown_datasets_each_reuse_their_own_block(
-    surface: McpSurface,
+    surface: ParentSurface,
     search_calls: list[dict[str, Any]],
     draft: DraftFactory,
     decision: DecisionFactory,
@@ -1294,7 +1294,7 @@ class _SearchAndResolve:
 
 @pytest.mark.parametrize("on_record", ["copy", "identity", "shown", None])
 async def test_a_pin_whose_identity_is_on_record_is_read_from_searchs_answer_with_no_search(
-    surface: McpSurface,
+    surface: ParentSurface,
     search_calls: list[dict[str, Any]],
     draft: DraftFactory,
     pinning_decision: DecisionFactory,
@@ -1367,7 +1367,7 @@ async def test_a_pin_whose_identity_is_on_record_is_read_from_searchs_answer_wit
 async def test_admissions_verdict_on_a_copied_pin_is_the_one_the_translator_reads(
     stamped_with: str,
     honoured: bool,
-    surface: McpSurface,
+    surface: ParentSurface,
     search_calls: list[dict[str, Any]],
     draft: DraftFactory,
     pinning_decision: DecisionFactory,
@@ -1417,7 +1417,7 @@ async def test_admissions_verdict_on_a_copied_pin_is_the_one_the_translator_read
 
 @pytest.mark.parametrize("whole_history", [True, False], ids=["whole-history", "stated-period"])
 async def test_a_copy_with_no_end_year_is_read_from_the_year_the_plan_retrieves_it_from(
-    surface: McpSurface,
+    surface: ParentSurface,
     search_calls: list[dict[str, Any]],
     draft: DraftFactory,
     pinning_decision: DecisionFactory,
@@ -1487,7 +1487,7 @@ async def test_a_copy_with_no_end_year_is_read_from_the_year_the_plan_retrieves_
 
 @pytest.mark.parametrize("held_in", ["shown", "found"])
 async def test_a_copy_opting_into_a_partial_year_is_honoured_wherever_its_origins_block_is_held(
-    surface: McpSurface,
+    surface: ParentSurface,
     search_calls: list[dict[str, Any]],
     draft: DraftFactory,
     pinning_decision: DecisionFactory,
@@ -1617,7 +1617,7 @@ async def test_an_unpinned_search_opting_into_a_year_the_user_did_not_name_is_cu
 @pytest.mark.parametrize("axis_open", [True, False], ids=["axis-open", "axis-closed"])
 @pytest.mark.parametrize("path", ["shown-block", "recorded-identity"])
 async def test_a_pin_leaving_the_across_side_closed_is_searched_for_as_an_open_role(
-    surface: McpSurface,
+    surface: ParentSurface,
     search_calls: list[dict[str, Any]],
     draft: DraftFactory,
     pinning_decision: DecisionFactory,
@@ -1921,7 +1921,7 @@ def test_resolved_spec_names_how_a_part_is_not_the_dataset(
     ids=["over-its-period", "over-other-years"],
 )
 async def test_a_pin_whose_resolve_dropped_time_text_is_honoured_over_its_own_period(
-    surface: McpSurface,
+    surface: ParentSurface,
     search_calls: list[dict[str, Any]],
     draft: DraftFactory,
     pinning_decision: DecisionFactory,
@@ -1965,7 +1965,7 @@ async def test_a_pin_whose_resolve_dropped_time_text_is_honoured_over_its_own_pe
     ids=["exact-other-window", "breadth", "bare"],
 )
 async def test_a_pin_matching_the_resolve_id_still_searches_over_a_different_period(
-    surface: McpSurface,
+    surface: ParentSurface,
     search_calls: list[dict[str, Any]],
     draft: DraftFactory,
     pinning_decision: DecisionFactory,
@@ -1998,7 +1998,7 @@ async def test_a_pin_matching_the_resolve_id_still_searches_over_a_different_per
 
 
 async def test_a_pin_to_a_different_id_than_the_resolve_still_searches(
-    surface: McpSurface,
+    surface: ParentSurface,
     search_calls: list[dict[str, Any]],
     draft: DraftFactory,
     pinning_decision: DecisionFactory,
@@ -2026,7 +2026,7 @@ async def test_a_pin_to_a_different_id_than_the_resolve_still_searches(
 
 
 async def test_a_pin_matching_the_resolve_id_with_no_block_falls_back_to_search(
-    surface: McpSurface,
+    surface: ParentSurface,
     search_calls: list[dict[str, Any]],
     draft: DraftFactory,
     pinning_decision: DecisionFactory,
@@ -2055,7 +2055,7 @@ async def test_a_pin_matching_the_resolve_id_with_no_block_falls_back_to_search(
 
 
 async def test_a_pin_cannot_resurrect_a_no_data_answers_nearest_series(
-    surface: McpSurface,
+    surface: ParentSurface,
     draft: DraftFactory,
     pinning_decision: DecisionFactory,
     requirement: RequirementFactory,
@@ -2087,7 +2087,7 @@ async def test_a_pin_cannot_resurrect_a_no_data_answers_nearest_series(
 
 
 async def test_a_pinned_source_not_found_yields_the_referral_action(
-    surface: McpSurface,
+    surface: ParentSurface,
     draft: DraftFactory,
     pinning_decision: DecisionFactory,
     requirement: RequirementFactory,
@@ -2119,7 +2119,7 @@ async def test_a_pinned_source_not_found_yields_the_referral_action(
 
 
 async def test_a_pin_that_misses_an_ambiguous_answer_names_what_was_found(
-    surface: McpSurface,
+    surface: ParentSurface,
     draft: DraftFactory,
     pinning_decision: DecisionFactory,
     requirement: RequirementFactory,
@@ -2150,7 +2150,7 @@ async def test_a_pin_that_misses_an_ambiguous_answer_names_what_was_found(
 
 
 async def test_a_requirement_the_plan_lacks_is_refused_with_the_plans_own(
-    surface: McpSurface,
+    surface: ParentSurface,
     draft: DraftFactory,
     context_holding: ContextHolding,
 ) -> None:
@@ -2164,7 +2164,7 @@ async def test_a_requirement_the_plan_lacks_is_refused_with_the_plans_own(
 
 
 async def test_discovery_needs_a_draft_plan(
-    surface: McpSurface, draft: DraftFactory, context_holding: ContextHolding, empty_context: Any
+    surface: ParentSurface, draft: DraftFactory, context_holding: ContextHolding, empty_context: Any
 ) -> None:
     assert (await _discover(surface, empty_context))["code"] == "plan_missing"
 
@@ -2196,7 +2196,7 @@ def _three_requirement_plan(
 
 
 async def test_the_budget_stops_the_ninth_call_and_points_at_the_referral(
-    surface: McpSurface,
+    surface: ParentSurface,
     draft: DraftFactory,
     requirement: RequirementFactory,
     derived_requirement: DerivedRequirementFactory,
@@ -2233,7 +2233,7 @@ async def test_the_budget_stops_the_ninth_call_and_points_at_the_referral(
     ],
 )
 async def test_a_spent_budget_refers_an_outage_only_when_its_last_call_timed_out(
-    surface: McpSurface,
+    surface: ParentSurface,
     draft: DraftFactory,
     requirement: RequirementFactory,
     derived_requirement: DerivedRequirementFactory,
@@ -2265,7 +2265,7 @@ async def test_a_spent_budget_refers_an_outage_only_when_its_last_call_timed_out
 
 
 async def test_the_budget_counts_per_revision_not_per_session(
-    surface: McpSurface,
+    surface: ParentSurface,
     draft: DraftFactory,
     requirement: RequirementFactory,
     derived_requirement: DerivedRequirementFactory,
@@ -2289,7 +2289,7 @@ async def test_the_budget_counts_per_revision_not_per_session(
 
 
 async def test_a_single_requirement_stops_at_its_own_share_of_the_budget(
-    surface: McpSurface,
+    surface: ParentSurface,
     draft: DraftFactory,
     context_holding: ContextHolding,
 ) -> None:
@@ -2316,7 +2316,7 @@ async def test_a_single_requirement_stops_at_its_own_share_of_the_budget(
 
 
 async def test_a_describe_record_does_not_spend_the_search_budget(
-    surface: McpSurface,
+    surface: ParentSurface,
     draft: DraftFactory,
     context_holding: ContextHolding,
 ) -> None:
@@ -2356,7 +2356,7 @@ async def test_a_describe_record_does_not_spend_the_search_budget(
 
 
 async def test_an_amended_plan_has_a_fresh_budget_and_keeps_what_was_found(
-    surface: McpSurface,
+    surface: ParentSurface,
     draft: DraftFactory,
     context_holding: ContextHolding,
 ) -> None:
@@ -2383,7 +2383,7 @@ async def test_an_amended_plan_has_a_fresh_budget_and_keeps_what_was_found(
 
 
 async def test_an_unrelated_decision_edit_leaves_a_settled_requirements_discovery_intact(
-    surface: McpSurface,
+    surface: ParentSurface,
     draft: DraftFactory,
     decision: DecisionFactory,
     context_holding: ContextHolding,
@@ -2408,7 +2408,7 @@ async def test_an_unrelated_decision_edit_leaves_a_settled_requirements_discover
 
 
 async def test_a_source_found_for_one_requirement_is_not_selectable_for_another(
-    surface: McpSurface,
+    surface: ParentSurface,
     draft: DraftFactory,
     requirement: RequirementFactory,
     derived_requirement: DerivedRequirementFactory,
@@ -2432,7 +2432,7 @@ async def test_a_source_found_for_one_requirement_is_not_selectable_for_another(
 
 
 async def test_each_requirement_keeps_its_own_view_of_a_shared_source(
-    surface: McpSurface,
+    surface: ParentSurface,
     draft: DraftFactory,
     requirement: RequirementFactory,
     derived_requirement: DerivedRequirementFactory,
@@ -2465,7 +2465,7 @@ async def test_each_requirement_keeps_its_own_view_of_a_shared_source(
 
 
 async def test_a_pin_is_looked_up_only_among_the_requirements_own_sources(
-    surface: McpSurface,
+    surface: ParentSurface,
     draft: DraftFactory,
     decision: DecisionFactory,
     pinning_decision: DecisionFactory,
@@ -2520,7 +2520,7 @@ def test_a_source_is_recorded_against_the_requirement_that_found_it(
 
 
 async def test_a_refused_search_is_an_error_that_still_counts(
-    surface: McpSurface,
+    surface: ParentSurface,
     draft: DraftFactory,
     requirement: RequirementFactory,
     derived_requirement: DerivedRequirementFactory,
@@ -2538,7 +2538,7 @@ async def test_a_refused_search_is_an_error_that_still_counts(
 
 
 async def test_an_unrecognised_answer_is_an_error_that_still_counts(
-    surface: McpSurface,
+    surface: ParentSurface,
     draft: DraftFactory,
     requirement: RequirementFactory,
     derived_requirement: DerivedRequirementFactory,
@@ -2575,7 +2575,7 @@ async def test_an_unreachable_server_is_an_error_that_counts_against_the_budget(
     draft: DraftFactory, context_holding: ContextHolding
 ) -> None:
     context = context_holding(draft())
-    unreachable = McpSurface(sources={"data-mcp": "http://127.0.0.1:9/mcp"})
+    unreachable = unreachable_surface()
 
     result = await _discover(unreachable, context)
 
@@ -2895,7 +2895,7 @@ async def test_keeping_a_second_task_under_a_key_cancels_the_first() -> None:
 
 
 async def test_the_log_survives_a_round_trip_through_session_state(
-    surface: McpSurface,
+    surface: ParentSurface,
     draft: DraftFactory,
     context_holding: ContextHolding,
 ) -> None:
@@ -3037,7 +3037,7 @@ def _log_with_known_source(revision: str, requirement_id: str, ref: str) -> Disc
 
 
 async def test_fetch_definitions_enriches_a_definite_sources_own_definition(
-    surface: McpSurface, draft: DraftFactory, context_holding: ContextHolding
+    surface: ParentSurface, draft: DraftFactory, context_holding: ContextHolding
 ) -> None:
     context = context_holding(draft())
     await _discover(surface, context)  # records the source naming "DebtServicePaid"
@@ -3072,7 +3072,7 @@ async def test_fetch_definitions_enriches_a_definite_sources_own_definition(
     ids=["a-described-family", "one-served-by-a-described-identity"],
 )
 async def test_fetch_definitions_describes_only_a_pinned_identity(
-    surface: McpSurface,
+    surface: ParentSurface,
     draft: DraftFactory,
     context_holding: ContextHolding,
     family: dict[str, Any],
@@ -3099,7 +3099,7 @@ async def test_fetch_definitions_describes_only_a_pinned_identity(
 
 
 async def test_fetch_definitions_reads_the_memo_on_a_second_call_for_the_same_key(
-    surface: McpSurface, draft: DraftFactory, context_holding: ContextHolding
+    surface: ParentSurface, draft: DraftFactory, context_holding: ContextHolding
 ) -> None:
     # Stands in for a `COMPILE_FAILED` retry within one plan revision: the
     # requirement's own `requirement_key` has not changed, so the second call
@@ -3138,7 +3138,7 @@ async def test_fetch_definitions_reads_the_memo_on_a_second_call_for_the_same_ke
 
 
 async def test_fetch_definitions_leaves_the_definition_unset_on_a_refused_describe(
-    surface: McpSurface, draft: DraftFactory, context_holding: ContextHolding
+    surface: ParentSurface, draft: DraftFactory, context_holding: ContextHolding
 ) -> None:
     context = context_holding(draft())
     revision = _revision(context)
@@ -3170,7 +3170,7 @@ async def test_fetch_definitions_records_an_unreachable_describe_without_raising
     key = _requirement_key(context)
     log = _log_with_known_source(revision, "annual_debt_service", "DebtServicePaid")
     source = log.sources["annual_debt_service"][SPEC_KENYA]
-    unreachable = McpSurface(sources={"data-mcp": "http://127.0.0.1:9/mcp"})
+    unreachable = unreachable_surface()
 
     pairs = await fetch_definitions(
         unreachable,
@@ -3192,7 +3192,7 @@ def _valid_spec_id(n: int) -> str:
 
 
 async def test_fetch_definitions_retries_a_batch_that_refuses_over_one_unheld_dcid(
-    surface: McpSurface, draft: DraftFactory, context_holding: ContextHolding
+    surface: ParentSurface, draft: DraftFactory, context_holding: ContextHolding
 ) -> None:
     """`describe`'s own batch cap is `DESCRIBE_ID_BATCH_MAX` (8), and a batch
     mixes dcids across several requirements' own sources
@@ -3233,7 +3233,7 @@ async def test_fetch_definitions_retries_a_batch_that_refuses_over_one_unheld_dc
 
 
 async def test_definite_source_ids_includes_an_unpinned_definite_answer(
-    surface: McpSurface, draft: DraftFactory, context_holding: ContextHolding
+    surface: ParentSurface, draft: DraftFactory, context_holding: ContextHolding
 ) -> None:
     context = context_holding(draft())
     await _discover(surface, context)
@@ -3245,7 +3245,7 @@ async def test_definite_source_ids_includes_an_unpinned_definite_answer(
 
 
 async def test_definite_source_ids_includes_a_pin_honoured_from_a_definite_answer(
-    surface: McpSurface,
+    surface: ParentSurface,
     draft: DraftFactory,
     pinning_decision: DecisionFactory,
     requirement: RequirementFactory,
@@ -3270,7 +3270,7 @@ async def test_definite_source_ids_includes_a_pin_honoured_from_a_definite_answe
 
 
 async def test_definite_source_ids_excludes_a_pin_honoured_from_candidates(
-    surface: McpSurface,
+    surface: ParentSurface,
     draft: DraftFactory,
     pinning_decision: DecisionFactory,
     requirement: RequirementFactory,
@@ -3299,7 +3299,7 @@ async def test_definite_source_ids_excludes_a_pin_honoured_from_candidates(
 
 
 async def test_definite_source_ids_scans_back_past_a_later_transport_failure(
-    surface: McpSurface,
+    surface: ParentSurface,
     draft: DraftFactory,
     context_holding: ContextHolding,
 ) -> None:
@@ -3315,7 +3315,7 @@ async def test_definite_source_ids_scans_back_past_a_later_transport_failure(
     first = await _discover(surface, context)
     assert first["outcome"] == "ok"
 
-    unreachable = McpSurface(sources={"data-mcp": "http://127.0.0.1:9/mcp"})
+    unreachable = unreachable_surface()
     second = await _discover(unreachable, context)
     assert second["code"] == "surface_unavailable"
 

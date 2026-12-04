@@ -29,9 +29,9 @@ from typing import Any, NamedTuple, cast, override
 import httpx2
 import pytest
 from analysis_mcp.server import mcp as analysis_mcp
+from compiler.parent_surface import ParentSurface
 from compiler.surface import (
     FixtureSurface,
-    McpSurface,
     ProgressCallback,
     ProgressReport,
     ToolCallResult,
@@ -49,12 +49,14 @@ from executor.ledger import InMemoryRunLedger
 from executor.outcomes import Accepted
 from executor.run import execute_approved_plan
 from fastmcp import Client
+from google.genai import types
 from harness.decision_pick import DecisionPick
 from harness.graph import approve as approve_module
 from harness.graph import switch as switch_module
 from harness.graph.approve import offer
 from harness.graph.plan_done import record_plan
 from harness.graph.state import (
+    ORCHESTRATOR_PENDING_KEY,
     ORCHESTRATOR_SEARCHES_KEY,
     ORCHESTRATOR_SPECS_KEY,
     ORCHESTRATOR_UNIT_READ_KEY,
@@ -72,7 +74,8 @@ from harness.graph.switch import SCOPE_CHOICE_NOT_APPLIED, SWITCH_CANCELLED, Swi
 from harness.mcp_client import McpResolver
 from harness.orchestrator_tools import build_orchestrator_tools
 from harness.plan_display import choice_id, count_choice_id, decision_option_id
-from harness.planner_adapter import PlannerAdapter, store_searched_pin_readings
+from harness.planner_adapter import store_searched_pin_readings
+from harness.public_mcp.ops import vouched_executor
 from harness.scope_choices import PLANNER_AXES_BLOCK_KEY, PartScope
 from harness.scripted import ScriptedPlannerModel, ScriptedSurface
 from harness.scripted_plan import scripted_fetch_series_stats
@@ -88,6 +91,7 @@ from harness.turn_records import SearchReading
 from harness.wire import UnitChoice
 from orchestrator.call import OrchestratorCall
 from planner.call import PLAN_READ_STATE_KEY, PlannerCall
+from planner.phrasing import CONSTANT_PRICES, CURRENT_PRICES
 from planner.plan import (
     DECISION_PICK_STATE_KEY,
     AnswerMode,
@@ -114,7 +118,7 @@ from planner.plan import (
 )
 from planner.plan import Plan as PlannerPlan
 from planner.records import RankAmong, RankDirection, Reduction, StatVarReading
-from planner.specs import PROPOSE_PLAN
+from planner.session import session_steps
 from planner.workflow import ReadingSetBy, ToolId
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -127,11 +131,13 @@ from submission.service import (
     scope_choice_decisions,
 )
 from translator.discovery import RESOLVED_STATE_PREFIX, _PinRecords, _resolve_pin_block
+from translator.tool import build_translate
 
 from .data_mcp_definitions import DataMcpDefinitions, SearchStub
 from .graph_turns import given, opening_graph
 from .plan_cards import (
     _PLAN_WINDOW,
+    SPEC_A,
     ScriptedExecutor,
     _fixture_surface,
     _get_data_manifest,
@@ -141,9 +147,8 @@ from .plan_cards import (
     _scoped_plan,
 )
 from .plan_turns import approve_answer, plan_nodes
-from .planner.planner_pairs import adapter_specs
-from .planner_expectations import expect, expectation_name
-from .planner_host import node_ctx
+from .planner_host import node_ctx, served_planner
+from .planner_host import plan_call as minimal_plan
 from .scope_scenarios import (
     _AFRICA_TOTAL,
     _AFRICA_UNKNOWN_CLASS,
@@ -151,10 +156,10 @@ from .scope_scenarios import (
     _hashed_scope,
     _switched_answer,
 )
-from .scripted_genai import ScriptedGenai, call_part, reply
-from .scripted_planner import SIGNED
+from .scripted_genai import ScriptedGenai, call_part, reply, text_part
 from .scripted_tools import plan_call, scripted_orchestrator
 from .session_events import one_answer, turn_pause, user_answer
+from .test_minimal_planner import _base_program
 from .test_orchestrate_ask import (
     _AID,
     _BOTH_BASES,
@@ -166,7 +171,6 @@ from .test_orchestrate_ask import (
     _UnitSearch,
 )
 from .test_planner_entry_eval import entry, validate
-from .test_planner_node import _ask_call, _proposals, _steps
 from .turn_driver import SegmentRun, TurnDriver, numbered_call_ids, scripted_models
 
 _BRIEF = "kenya debt"
@@ -175,8 +179,8 @@ _BRIEF = "kenya debt"
 @pytest.fixture
 async def real_schemas() -> list[ToolSchema]:
     """The real servers' tool schemas, which `_planner_plan`'s steps are hashed against."""
-    return await McpSurface(
-        sources={"data-mcp": data_mcp, "analysis-mcp": analysis_mcp}
+    return await ParentSurface(
+        servers=(data_mcp, analysis_mcp), executor=vouched_executor
     ).list_tools()
 
 
@@ -188,12 +192,13 @@ def _driver(
     tool_surface: Any = None,
     specs: Mapping[str, Any] | None = None,
     state: Mapping[str, Any] | None = None,
+    handover: types.Part | None = None,
 ) -> TurnDriver:
-    """One instance whose agent hands `_BRIEF` to `planner`, which drafts the
+    """One instance whose agent hands `_BRIEF`, or the `plan` call `handover`, to `planner`, which drafts the
     card and revises its switches, posting through data-mcp over `search`.
     The turn opens with `specs` and `state` when given, as earlier searches
     would have left them."""
-    models = scripted_models(orchestrator=[reply(plan_call(_BRIEF))])
+    models = scripted_models(orchestrator=[reply(handover or plan_call(_BRIEF))])
     nodes = plan_nodes(
         scripted_orchestrator(),
         models,
@@ -236,28 +241,73 @@ _PLANNER_ASK = "planner_ask"
 _ASKED = {"asked": {"call_id": "a1", "args": {"message": "Which years?"}}}
 
 
+# The row of the prices the user chose for `_planner_plan`'s part, which a stored plan
+# with no program states (`submission.prices_choice.prices_slot`): a pick of
+# the other prices is one the card offers on such a plan, and it reaches the planner
+# node (`harness.switch_outcome`).
+_PRICES_SLOT = f"user_prices_{SPEC_A}"
+
+
 def _picked_window(plan: PlannerPlan) -> DecisionPick:
     """The pick of a planner decision the card offers to switch
-    (`plan_display.switchable_decision`): `_planner_plan`'s window, fixing the
-    period, switched to its other option on `plan`."""
-    return DecisionPick.on_card(authored(plan), slot="window", chosen="2018-2024")
+    (`plan_display.switchable_decision`): `_pickable_plan`'s prices row switched to
+    constant prices on `plan`."""
+    return DecisionPick.on_card(authored(plan), slot=_PRICES_SLOT, chosen=CONSTANT_PRICES)
 
 
-_PICK_SWITCH = {"choice_id": "decision/window", "option_id": decision_option_id("2018-2024")}
+_PICK_SWITCH = {
+    "choice_id": f"decision/{_PRICES_SLOT}",
+    "option_id": decision_option_id(CONSTANT_PRICES),
+}
 # A drafting key the replan writes, which a replan that does not land puts back.
 _DRAFTING_KEY = "planner:replan_scratch"
+
+
+def _with_prices_row(plan: PlannerPlan, *, picked: bool = False) -> PlannerPlan:
+    """`plan` with the user's prices for its part on each dataset it reads: current,
+    or constant 2023 prices where the replan `picked` the other option."""
+    prices = Decision(
+        slot=_PRICES_SLOT,
+        description="Which prices the part reads in.",
+        options=[CURRENT_PRICES, CONSTANT_PRICES],
+        chosen=CONSTANT_PRICES if picked else CURRENT_PRICES,
+        resolved_by=ResolvedBy.USER,
+        rationale="The user chose them.",
+        fixes=DecisionFixes(prices="constant" if picked else "current"),
+    )
+    unit = (
+        Unit(currency="USD", prices="constant", base_year=2023)
+        if picked
+        else Unit(currency="USD", prices="current")
+    )
+    return plan.model_copy(
+        update={
+            "decisions": (*plan.decisions, prices),
+            "evidence_requirements": tuple(
+                r.model_copy(update={"unit": unit, "decision_ids": (*r.decision_ids, _PRICES_SLOT)})
+                if isinstance(r, DatasetRequirement)
+                else r
+                for r in plan.evidence_requirements
+            ),
+        }
+    )
 
 
 def _pickable_plan(
     *, schemas: list[ToolSchema], chosen: str = "2015-2024", version: int = 1
 ) -> PlannerPlan:
-    """`_planner_plan` with its window decision fixing the period, so the card offers it."""
+    """`_planner_plan` with its window decision fixing the period, and the user's
+    prices for its part, so the card offers the prices row. `chosen` is the window's
+    option, and its other option stands for the plan a replan of the prices pick
+    drafts, in constant prices."""
     plan = _planner_plan(schemas=schemas, version=version)
     (window,) = plan.decisions
     fixed = window.model_copy(
         update={"chosen": chosen, "fixes": DecisionFixes(period=Period(start=2015, end=2024))}
     )
-    return plan.model_copy(update={"decisions": (fixed,)})
+    return _with_prices_row(
+        plan.model_copy(update={"decisions": (fixed,)}), picked=chosen != "2015-2024"
+    )
 
 
 class _ReplanPlanner(_Planner):
@@ -1559,7 +1609,7 @@ class _RecordedFixtures(FixtureSurface):
 
 class _TranslatingPlanner(_Planner):
     """A `PlannerModel` drafting `plans` and revising through the real
-    `harness.planner_adapter.PlannerAdapter.revise`: the proposal chain, the
+    the served planner's `revise`: the proposal chain, the
     translation's discovery and the compile, over `schemas`, answering
     `responses`, with no model."""
 
@@ -1572,7 +1622,7 @@ class _TranslatingPlanner(_Planner):
     ) -> None:
         super().__init__(plans)
         self.surface = _RecordedFixtures(schemas=schemas, responses=responses or {})
-        self._adapter = PlannerAdapter(settings=Settings(), surface=self.surface)
+        self._adapter = served_planner(ScriptedGenai([]), surface=self.surface)
 
     async def revise(self, **kwargs: Any) -> dict[str, Any]:
         return await self._adapter.revise(**kwargs)
@@ -1589,38 +1639,15 @@ class _SwitchedOff(NamedTuple):
     copy_pin: str
 
 
-class _RefusingPickPlanner(_TranslatingPlanner):
-    """A `_TranslatingPlanner` whose replan for a pick asks the user a question,
-    after recording the pick and drafting state as `PlannerAdapter` does, and is
-    refused once resumed."""
-
-    async def __call__(self, **kwargs: Any) -> dict[str, Any]:
-        pick = kwargs.get("pick")
-        if pick is None:
-            return await super().__call__(**kwargs)
-        self.calls.append(kwargs)
-        ctx = kwargs["ctx"]
-        if kwargs.get("answer") is not None:
-            return {"refused": {"text": "No plan.", "final": False, "code": "plan_not_ready"}}
-        save_decision_pick(ctx.state, pick)
-        ctx.state[_DRAFTING_KEY] = "draft"
-        return _ASKED
-
-
 async def _switch_off_a_stated_source(
-    engine: AsyncEngine, real_schemas: list[ToolSchema], *, before_switch: str | None = None
+    engine: AsyncEngine, real_schemas: list[ToolSchema]
 ) -> _SwitchedOff:
     """The deployed failure: the planner stated the CRS as the health
     numerator's source, and the user switched it to bilateral plus imputed
     multilateral, a dataset Search names otherwise and holds from 1995. The
     switch posts the identity over every year its search answered, which the
     plan pins. Admission copies the pin over the years the plan reads, and the
-    translation resolves the copy, which Search answers over those years.
-
-    `before_switch` is what happened on the card before the switch:
-    `"refused_pick_replan"` switches the window decision, which then fixes
-    the period, and the planner's replan asks a question and is refused once
-    answered (`_RefusingPickPlanner`)."""
+    translation resolves the copy, which Search answers over those years."""
     scope = _hashed_scope()
     pin = scope["compiled"]["spec_id"]
     new_pin, envelope = _switched_answer(scope)
@@ -1649,19 +1676,6 @@ async def _switch_off_a_stated_source(
             ],
         }
     )
-    if before_switch == "refused_pick_replan":
-        plan = plan.model_copy(
-            update={
-                "decisions": tuple(
-                    d.model_copy(
-                        update={"fixes": DecisionFixes(period=Period(start=2015, end=2024))}
-                    )
-                    if d.slot == "window"
-                    else d
-                    for d in plan.decisions
-                )
-            }
-        )
     identity = block["definition"]["identity"]
     copy_pin, copied = windowed_identity(identity, _PLAN_WINDOW)
     over_window = copy.deepcopy(envelope)
@@ -1669,9 +1683,7 @@ async def _switch_off_a_stated_source(
     copied_block["spec_id"] = copied_block["definition"]["spec_id"] = copy_pin
     copied_block["definition"]["identity"] = copied
     copied_block["resolved"]["coverage"]["window"]["start_year"] = 2015
-    planner = (
-        _RefusingPickPlanner if before_switch == "refused_pick_replan" else _TranslatingPlanner
-    )(
+    planner = _TranslatingPlanner(
         [{"plan": plan.model_dump(mode="json"), "summary": {}}],
         schemas=real_schemas,
         responses={
@@ -1690,13 +1702,6 @@ async def _switch_off_a_stated_source(
         state={ORCHESTRATOR_SEARCHES_KEY: [reading.model_dump(mode="json")]},
     )
     card = (await _carded(driver)).pause
-    if before_switch == "refused_pick_replan":
-        paused = await driver.answer(_answer_switch(_PICK_SWITCH), to=card)
-        assert paused.pause.kind == _PLANNER_ASK
-        refused = await driver.answer({"answer": "2018"}, to=paused.pause)
-        assert _output_of(refused, "planner")["switch_failed"]["code"] == "plan_not_ready"
-        card = refused.pause
-
     run = await driver.answer(
         _answer_switch({"choice_id": _row_id(plan, "sector"), "option_id": "sector:120+130"}),
         to=card,
@@ -1704,20 +1709,15 @@ async def _switch_off_a_stated_source(
     return _SwitchedOff(run, planner, new_pin, copy_pin)
 
 
-@pytest.mark.parametrize("before_switch", [None, "refused_pick_replan"])
 async def test_a_switch_moves_a_requirement_off_the_source_it_stated_and_the_plan_runs(
-    pg_engine: AsyncEngine, real_schemas: list[ToolSchema], before_switch: str | None
+    pg_engine: AsyncEngine, real_schemas: list[ToolSchema]
 ) -> None:
     """A switch off a stated source (`_switch_off_a_stated_source`) drops the
     stated source with the pin it left, so the translation takes the new pin
     with no search, the plan compiles, and its run accepts what the new
     dataset returns. The translation resolves the copy admission made over the
-    plan's years, and searches nothing. A pick on the card belongs to its
-    planner entry, so the revision holds none after a replan for one was
-    refused following a question the planner asked."""
-    run, planner, _, copy_pin = await _switch_off_a_stated_source(
-        pg_engine, real_schemas, before_switch=before_switch
-    )
+    plan's years, and searches nothing."""
+    run, planner, _, copy_pin = await _switch_off_a_stated_source(pg_engine, real_schemas)
 
     assert [(tool, arguments.get("spec_id")) for tool, arguments in planner.surface.calls] == [
         ("resolve_definition", copy_pin)
@@ -1988,16 +1988,9 @@ async def test_a_search_after_a_provider_switch_posts_the_switched_provider_to_s
         UpstreamClient(settings=DataMcpSettings(), transport=httpx2.MockTransport(search_api))
     )
     try:
-        async with Client(data_mcp) as client:
-
-            async def get() -> Client:
-                return client
-
-            async def release(_client: Client) -> None:
-                return None
-
+        # A session held open runs data-mcp's lifespan; the resolver calls it in process.
+        async with Client(data_mcp):
             resolver = McpResolver(settings=Settings())
-            monkeypatch.setattr(resolver, "_clients", SimpleNamespace(get=get, release=release))
             tools = {
                 tool.__name__: tool
                 for tool in build_orchestrator_tools(
@@ -2065,94 +2058,157 @@ async def _hold_state(engine: AsyncEngine, cursor: Cursor, state: Mapping[str, A
         )
 
 
-async def test_a_switch_after_an_entry_revises_the_plan(
-    pg_engine: AsyncEngine, real_schemas: list[ToolSchema], request: pytest.FixtureRequest
-) -> None:
-    """A turn whose planner asks which source the user means, is answered with
-    the scope's pin, and drafts the plan pinning it; the card then takes a
-    sector switch through the real `switch` node, which re-pins the plan
-    through `PlannerAdapter.revise` with no model call. The revision reads the
-    entry's stored ask and answer, so the sector decision it makes is the
-    user's, and the plan pins the copy, over the plan's years, of the dataset
-    Search answered the switch with. The turn's transcript, the steps the
-    planner reads from it, the state and the spec blocks are the stored ones."""
-    scope = _hashed_scope()
-    pin = scope["compiled"]["spec_id"]
-    scoped = _scoped_plan(pin, scope, schemas=real_schemas)
-    # The plan answers the brief's one ask, as the switch's revision checks.
-    plan = PlannerPlan.model_validate(
-        {**scoped.model_dump(), "asks": [_BRIEF], "answered": [{"ask": 0, "outputs": ["totals"]}]}
+# --- an entry, then a switch of its sector row, in one turn -----------------------------
+
+_SHARE_TASK = "share-kenya-health-of-oda-2024"
+# The reading the share's health part searched, whose block offers the sector row.
+_HEALTH_SPEC = "spec_b0aaab8a459bac00041b9681016cdbdc"
+
+
+class _SectorSwitchedSearch(SearchStub):
+    """Search answering each resubmit with the block of `block`, its sector choice on
+    `option`, held as the user's explicit choice, and its compiled identity the posted
+    one with the CRS purpose bound to that option's one code: the least a switch's
+    post reads of the answer."""
+
+    def __init__(self, block: Mapping[str, Any], option: str, code: str) -> None:
+        super().__init__()
+        self._block = block
+        self._option = option
+        self._code = code
+
+    async def __call__(self, request: httpx2.Request) -> httpx2.Response:
+        body = json.loads(request.content)
+        self.posted.append(body)
+        (posted,) = body["input"]["entries"]
+        identity = copy.deepcopy(posted["identity"])
+        for slot in identity["slots"]:
+            if slot["property"] == "crsPurpose":
+                slot["binding"] = {"ref": self._code, "state": "value"}
+        spec_id = spec_id_for(canonicalize(identity))
+        block = copy.deepcopy(self._block)
+        block["spec_id"] = spec_id
+        block["definition"] = {"schema_version": 1, "spec_id": spec_id, "identity": identity}
+        scope = block["resolved"]["scope_choices"]
+        scope["compiled"] = {"spec_id": spec_id, "identity": identity, "components": []}
+        (sector,) = [c for c in scope["choices"] if c["axis"] == "sector"]
+        sector["active"] = self._option
+        sector["provenance"] = "explicit"
+        scope["entries"] = [
+            *(e for e in scope.get("entries", []) if e["axis"] != "sector"),
+            {
+                "axis": "sector",
+                "option_id": self._option,
+                "provenance": "explicit",
+                "concept": "health",
+                "origin": {"kind": "choice", "choice_id": sector["id"]},
+            },
+        ]
+        return httpx2.Response(
+            200,
+            json={
+                "schema_version": 1,
+                "status": "definite",
+                "parts": [{"status": "definite", "spec": block}],
+            },
+        )
+
+
+async def test_a_switch_after_an_entry_revises_the_plan(pg_engine: AsyncEngine) -> None:
+    """A turn on the recorded share of Kenya's ODA that goes to health: the planner
+    asks which reading the user means, is answered, and drafts the plan from the
+    reading they picked; the card then takes a switch of the health part's sector row
+    to CRS 120 alone through the real `switch` node, which posts the switch to Search
+    and re-pins the part to what Search answers, with no model call. The revised
+    plan holds the switched option on the new pin, and the turn's transcript still
+    holds the ask and the answer."""
+    entry.quiet_logs()
+    task = next(task for task in entry.load_every_task() if task.id == _SHARE_TASK)
+    recording = entry.load_recording(task.recording_id)
+    state = await entry.orchestrator_state(task, entry.RecordedResolver(recording["searches"]))
+    state.pop(ORCHESTRATOR_PENDING_KEY)
+    state.pop("orchestrator:calls")
+    block = state[ORCHESTRATOR_SPECS_KEY][_HEALTH_SPEC]
+    surface = entry.recorded_surface(recording, schemas=await validate.tool_schemas())
+    recorded = surface.translation
+    translate_recorded = build_translate(
+        surface=recorded,
+        resolve_entities=recorded.resolve_entities,
+        anchor_read=entry.no_anchor_read,
+        describe_nodes=recorded.describe_nodes,
     )
-    _, envelope = _switched_answer(scope)
-    # Admission copies the pin Search answered over the years the plan reads.
-    copy_pin, _ = windowed_identity(
-        envelope["parts"][0]["spec"]["definition"]["identity"], _PLAN_WINDOW
-    )
+    drafted: list[PlannerPlan] = []
 
     async def translate(call: PlannerCall) -> dict[str, object]:
-        draft = load_plan(call.state)
-        assert draft is not None
-        assert plan.translation is not None and plan.workflow is not None
+        """The recording's translation of the first draft; the revision keeps that
+        draft's translation and workflow, for the recording holds no answer to the
+        revised pin."""
+        if not drafted:
+            answer = await translate_recorded(call)
+            first = load_plan(call.state)
+            assert first is not None
+            drafted.append(first)
+            return answer
+        revised = load_plan(call.state)
+        assert revised is not None
         save_plan(
             call.state,
-            draft.with_translation(translation=plan.translation, workflow=plan.workflow),
+            revised.with_translation(
+                translation=drafted[0].translation, workflow=drafted[0].workflow
+            ),
         )
         return {"outcome": "ok"}
 
+    ask = call_part(
+        "ask_user",
+        {
+            "questions": [
+                {
+                    "question": "Which reading did you mean?",
+                    "options": [{"spec_id": _HEALTH_SPEC, "label": "health aid"}],
+                }
+            ]
+        },
+        id="a1",
+    )
+    program = await _base_program(_SHARE_TASK)
     scripted = ScriptedGenai(
-        [
-            reply(_ask_call("a1", candidates=[{"spec_id": pin, "label": "health aid"}])),
-            reply(call_part(PROPOSE_PLAN, {}, id="p1", signature=SIGNED)),
-        ]
+        [reply(ask), reply(minimal_plan(program)), reply(text_part("Planned."))]
     )
-    surface = FixtureSurface(schemas=[])
-    adapter = PlannerAdapter(
-        settings=Settings(),
-        surface=surface,
-        translate=translate,
-        specs=_proposals(records=plan)(adapter_specs(surface=surface, translate=translate)),
-        client=scripted.client,
+    adapter = served_planner(scripted, surface=surface.tools, translate=translate)
+    search = _SectorSwitchedSearch(block, "sector:120", "CRSPurposeCode120")
+    handover = call_part(
+        "plan",
+        {"brief": task.brief, "asks": [ask_.model_dump(mode="json") for ask_ in task.asks]},
     )
-    driver = _driver(pg_engine, adapter, search=SearchStub(answer={scope["id"]: envelope}))
+    driver = _driver(pg_engine, adapter, search=search, state=state, handover=handover)
     with numbered_call_ids():
         asked = await driver.turn(_BRIEF)
         assert asked.pause.kind == _PLANNER_ASK, "the planner's ask pauses the turn"
-        carded = await driver.answer(one_answer({"spec_id": pin}), to=asked.pause)
+        carded = await driver.answer(one_answer({"spec_id": _HEALTH_SPEC}), to=asked.pause)
         assert _pauses_on_the_card(carded)
-        reading = SearchReading.from_part(
-            {"variable": "health aid", "status": "definite", "spec_id": pin, "scope": scope}
-        )
-        await _hold_state(
-            pg_engine,
-            carded.cursor,
-            {**carded.cursor.state, ORCHESTRATOR_SEARCHES_KEY: [reading.model_dump(mode="json")]},
-        )
-        switch = {"choice_id": _row_id(plan, "sector"), "option_id": "sector:120+130"}
+        plan = PlannerPlan.model_validate_json(carded.cursor.state["plan"])
+        (row,) = [d for d in plan.decisions if d.slot.startswith("scope_sector_")]
+        switch = {"choice_id": choice_id(plan, row), "option_id": "sector:120"}
         switched = await driver.answer(_answer_switch(switch), to=carded.pause)
 
     offered = _output_of(switched, "switch")
     assert "switch_failed" not in offered, offered.get("switch_failed")
-    state = switched.cursor.state
-    revised = PlannerPlan.model_validate_json(state["plan"])
-    (dataset,) = [r for r in revised.evidence_requirements if isinstance(r, DatasetRequirement)]
-    assert dataset.source_spec_id == copy_pin
-    sector = next(d for d in revised.decisions if d.slot.startswith("scope_sector_"))
-    assert sector.resolved_by is ResolvedBy.USER
+    assert len(search.posted) == 1, "the switch is the one post to Search"
+    revised = PlannerPlan.model_validate_json(switched.cursor.state["plan"])
+    assert revised.version > plan.version
+    (sector,) = [d for d in revised.decisions if d.slot.startswith("scope_sector_")]
+    assert (sector.chosen, sector.resolved_by) == ("health, CRS 120 alone", ResolvedBy.USER)
+    (health,) = [r for r in revised.evidence_requirements if r.id == "health_oda_kenya"]
+    (before,) = [r for r in plan.evidence_requirements if r.id == "health_oda_kenya"]
+    assert isinstance(health, DatasetRequirement) and isinstance(before, DatasetRequirement)
+    assert health.source_spec_id != before.source_spec_id
     records = await driver.records(switched.cursor)
-    expect(
-        expectation_name(request),
-        _stable(
-            {
-                "records": [{"agent": r.agent, "kind": r.kind, "body": r.body} for r in records],
-                "steps": _steps(records),
-                # The spec blocks are recorded on their own, as the store keeps them.
-                "state": {
-                    key: value for key, value in state.items() if key != ORCHESTRATOR_SPECS_KEY
-                },
-                "specs": await driver.turns.specs(switched.cursor),
-            }
-        ),
-    )
+    steps = list(session_steps(records))
+    held = [(step.kind, step.call_id) for step in steps if step.call_id == "a1"]
+    assert held == [("call", "a1"), ("answer", "a1")]
+    (answer,) = [step for step in steps if step.kind == "answer" and step.call_id == "a1"]
+    assert answer.body == {"result": one_answer({"spec_id": _HEALTH_SPEC})}
 
 
 # --- a switch of the row stating how a pin is counted ---------------------------------
@@ -2165,20 +2221,17 @@ class _Admitted(Exception):  # noqa: N818 -- a stop signal, not a fault
 async def _counted_entry(
     task_id: str = "aggregate-total-oda-kenya",
 ) -> tuple[PlannerPlan, dict[str, Any], dict[str, Any]]:
-    """The plan the planner entry eval lands for task `task_id`
-    (`evals/planner_entry`), its reference plan proposed over the task's
-    recording, with the turn's state and the recording. For total ODA to
-    Kenya, the default, admission wrote the row stating how its one pin is
-    counted, gross disbursements, beside net disbursements."""
+    """The plan admission records for task `task_id` (`evals/planner_entry`), its
+    reference plan proposed over the task's recording, with the turn's state and the
+    recording. For total ODA to Kenya, the default, admission wrote the row stating
+    how its one pin is counted, gross disbursements, beside net disbursements."""
     task = next(task for task in entry.load_tasks() if task.id == task_id)
     (payload,) = [p for p in validate.task_payloads(task) if p.label == "reference"]
     recording = entry.load_recording(task.id)
-    scripted = ScriptedGenai([reply(call_part(PROPOSE_PLAN, dict(payload.body)))])
-    with numbered_call_ids():
-        run = await entry.run_entry(task, recording, prefix_cache=None, client=scripted.client)
+    run = await validate.accepted_run(task, recording, payload)
     assert run.error is None, run.error
-    assert run.probe.plan is not None
-    return run.probe.plan, run.state, recording
+    assert run.plan is not None
+    return run.plan, run.state, recording
 
 
 async def test_a_count_row_switch_repins_the_plan_to_the_other_count_with_no_search() -> None:
@@ -2207,7 +2260,7 @@ async def test_a_count_row_switch_repins_the_plan_to_the_other_count_with_no_sea
         raise _Admitted
 
     surface = entry.RecordedSurface(recording.get("tools") or {})
-    adapter = PlannerAdapter(settings=Settings(), surface=surface, translate=translate)
+    adapter = served_planner(ScriptedGenai([]), surface=surface, translate=translate)
     conversation = ConversationState(conversation_id="c1")
     conversation.turn_specs = dict(state[ORCHESTRATOR_SPECS_KEY])
     token = current_recorded_identity.set(conversation.recorded_identity)
@@ -2264,7 +2317,7 @@ async def test_a_revision_landing_records_what_it_read_and_a_failed_switch_puts_
         raise SwitchFailedError("The plan cannot be read.", code="plan_not_ready")
 
     surface = entry.RecordedSurface(recording.get("tools") or {})
-    adapter = PlannerAdapter(settings=Settings(), surface=surface, translate=translate)
+    adapter = served_planner(ScriptedGenai([]), surface=surface, translate=translate)
     conversation = ConversationState(conversation_id="c1")
     conversation.turn_specs = dict(state[ORCHESTRATOR_SPECS_KEY])
     records = [
@@ -2323,7 +2376,7 @@ async def test_a_count_row_standing_for_two_pins_switches_both() -> None:
         raise _Admitted
 
     surface = entry.RecordedSurface(recording.get("tools") or {})
-    adapter = PlannerAdapter(settings=Settings(), surface=surface, translate=translate)
+    adapter = served_planner(ScriptedGenai([]), surface=surface, translate=translate)
     conversation = ConversationState(conversation_id="c1")
     conversation.turn_specs = dict(state[ORCHESTRATOR_SPECS_KEY])
     token = current_recorded_identity.set(conversation.recorded_identity)

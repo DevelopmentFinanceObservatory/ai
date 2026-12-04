@@ -28,6 +28,7 @@ from harness.scope_choices import (
 )
 from harness.tool_contracts import reading_facts
 from harness.turn_records import (
+    CandidateReading,
     NoPriceDefault,
     PlanAsk,
     PlanRecord,
@@ -39,10 +40,12 @@ from harness.turn_records import (
     basis_line,
     chip_kept,
     loose_match_notes,
+    measure_choice_text,
     open_prices,
     part_name,
     price_default,
     prices_form,
+    refusals_in_force,
     render_readings,
     scope_chips,
     stored_count,
@@ -55,6 +58,7 @@ from planner.plan import (
     DecisionFixes,
     Decline,
     Plan,
+    RefusedSpec,
     ResolvedBy,
     UnsupportedOperation,
     plan_revision,
@@ -2505,3 +2509,86 @@ def test_the_recorded_trend_block_is_one_whose_prices_are_open() -> None:
     """The control: dev Search's US total ODA block over 2010 to 2022 asks its
     prices in the "unit" form, served in current US dollars."""
     assert prices_form(_US_TOTAL, window=_TREND, other_prices=[]) == "unit"
+
+
+def test_a_scope_choice_counts_the_options_served_for_some_years_apart() -> None:
+    part = _scoped_part()
+    basis = next(c for c in part["scope"]["choices"] if c["axis"] == "measure_basis")
+    grant = next(o for o in basis["options"] if o["option_id"] == "measure_basis:grant_equivalent")
+    grant["availability"] = {"status": "partial", "detail": {}}
+
+    text = render_readings([SearchReading.from_part(part)], budget=10_000).text
+
+    assert (
+        "   scope measure_basis: measure_basis:gross gross disbursements "
+        "(default; 0 of 2 other options available, 1 partial)"
+    ) in text.splitlines()
+
+
+_COUNTS = [CandidateReading(spec_id=f"spec_{n}", label=f"count {n}") for n in "ab"]
+_PRICES = [CandidateReading(spec_id="spec_p", label="constant prices")]
+
+
+@pytest.mark.parametrize(
+    ("cap", "text"),
+    [
+        pytest.param(
+            None,
+            "counted as gross; other counts: count a [spec_a], count b [spec_b]; "
+            "other prices: constant prices [spec_p]",
+            id="no-cap",
+        ),
+        pytest.param(
+            64,
+            "counted as gross; other counts: count a [spec_a]",
+            id="the-second-count-is-left-out-whole-and-every-offer-after-it",
+        ),
+        pytest.param(20, "", id="nothing-fits"),
+    ],
+)
+def test_a_count_text_leaves_out_an_offer_past_the_cap_whole_with_every_offer_after_it(
+    cap: int | None, text: str
+) -> None:
+    assert measure_choice_text("gross", _COUNTS, other_prices=_PRICES, cap=cap) == text
+
+
+def test_a_count_text_lists_no_prices_once_a_count_was_left_out() -> None:
+    """The prices would fit the cap on their own; they follow a left-out count, so go too."""
+    counts = [
+        CandidateReading(spec_id="spec_a", label="a"),
+        CandidateReading(spec_id="spec_b", label="b" * 60),
+    ]
+    prices = [CandidateReading(spec_id="spec_p", label="p")]
+
+    text = measure_choice_text("gross", counts, other_prices=prices, cap=80)
+
+    assert text == "counted as gross; other counts: a [spec_a]"
+
+
+_SPEC = "spec_" + "1" * 32
+_REFUSED_AT = datetime(2026, 10, 1, tzinfo=UTC)
+
+
+@pytest.mark.parametrize(
+    ("code", "settled_at", "in_force"),
+    [
+        pytest.param(
+            "upstream_version_changed", datetime(2026, 10, 2, tzinfo=UTC), False, id="settled-after"
+        ),
+        pytest.param(
+            "upstream_version_changed", datetime(2026, 9, 30, tzinfo=UTC), True, id="settled-before"
+        ),
+        pytest.param("upstream_version_changed", None, True, id="settled-at-no-known-time"),
+        pytest.param(
+            "unsupported_scope", datetime(2026, 10, 2, tzinfo=UTC), True, id="not-recoverable"
+        ),
+    ],
+)
+def test_a_recoverable_refusal_is_lifted_only_by_a_search_settling_on_the_spec_after_it(
+    code: str, settled_at: datetime | None, in_force: bool
+) -> None:
+    refused = [RefusedSpec(spec_id=_SPEC, code=code, refused_at=_REFUSED_AT)]
+
+    assert refusals_in_force(refused, [(_SPEC, settled_at)]) == (
+        frozenset({_SPEC}) if in_force else frozenset()
+    )

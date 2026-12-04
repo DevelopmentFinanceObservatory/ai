@@ -13,6 +13,9 @@ appended. The planner's tools read those records as they would in a turn
 `node_ctx` and `in_node` give a test that calls the adapter directly the
 context a node runs on.
 
+`served_planner` builds the served planner's adapter over a `ScriptedGenai`, whose
+replies a test writes in the minimal planner's own calls (`plan_call`, `ask_call`).
+
 `RefusingPlanner` and `FailingPlanner` are `PlannerModel`s with no model: one
 refuses to draft, as `PlannerAdapter` does at its round cap, and one raises
 `PlannerAdapterError`, as `PlannerAdapter` does when it cannot finish an entry.
@@ -28,14 +31,20 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from compiler.surface import FixtureSurface, ToolSurface
+from google.genai import types
 from harness.graph import switch
 from harness.graph.planning import planner_ask_pause
+from harness.planner_adapter import PlannerAdapter
 from harness.planner_run import PlannerAdapterError
+from harness.settings import Settings
+from harness.shared_tool_texts import ASK_USER_NAME
 from harness.studio_state import _wire_id
 from harness.turn import transcript
 from harness.turn.node import NodeCtx, StopScope, TurnKey
 from harness.turn.store import AgentRecord
 from harness.turn.transcript import Transcript
+from planner.minimal.declaration import PLAN_NAME
 from planner.plan import (
     AskBreakdown,
     SessionState,
@@ -44,6 +53,10 @@ from planner.plan import (
     load_asks_across_years,
 )
 from planner.session import ANSWERS, RESPONSE
+from planner.stated_scope import StatedScopeReader
+from translator.tool import Translate, build_translate
+
+from .scripted_genai import ScriptedGenai, call_part
 
 KEY = TurnKey("user-1", "conv_01test0000", 1)
 # The message a run opens the turn on when the test names none.
@@ -196,6 +209,40 @@ class PlannerHarness:
         self._state[key] = value
 
 
+def served_planner(
+    scripted: ScriptedGenai,
+    *,
+    surface: ToolSurface | None = None,
+    translate: Translate | None = None,
+    stated_scope: StatedScopeReader | None = None,
+) -> PlannerAdapter:
+    """The served planner's adapter over `surface` (an empty `FixtureSurface` by
+    default), translating on `translate` (`build_translate` over `surface` by
+    default), its model calls answered by `scripted`."""
+    surface = surface if surface is not None else FixtureSurface(schemas=[])
+    return PlannerAdapter(
+        settings=Settings(),
+        surface=surface,
+        translate=translate if translate is not None else build_translate(surface=surface),
+        stated_scope=stated_scope,
+        client=scripted.client,
+    )
+
+
+def plan_call(program: Mapping[str, Any], *, id: str | None = None) -> types.Part:
+    """The minimal planner's `plan` call drafting `program`, a `planner.draft.Draft`
+    as the model writes it."""
+    return call_part(PLAN_NAME, dict(program), id=id)
+
+
+def ask_call(question: str, *, options: Sequence[str] = (), id: str | None = None) -> types.Part:
+    """The minimal planner's `ask_user` call putting `question` to the user, offering
+    `options` by their labels: the labels of the fixed options a refusal carries, the
+    only ones `planner.tools.ask_refusal` accepts."""
+    asked = {"question": question, "options": [{"label": label} for label in options]}
+    return call_part(ASK_USER_NAME, {"questions": [asked]}, id=id)
+
+
 def _as_stored(state: dict[str, Any]) -> dict[str, Any]:
     """`state` as the turn's cursor stores it: through JSON."""
     return json.loads(json.dumps(state))
@@ -254,15 +301,17 @@ class RefusingPlanner:
     """A planner that refuses to draft, as `PlannerAdapter` does at its round cap.
 
     It records each entry's question and readings, and the asks, their
-    breakdowns and the asks across years the entry's state holds."""
+    breakdowns and the asks across years the entry's state holds. Its refusal
+    names `last_refusal` when given, as a planner that spent its drafts does."""
 
-    def __init__(self, *, final: bool = False) -> None:
+    def __init__(self, *, final: bool = False, last_refusal: str | None = None) -> None:
         self.questions: list[str] = []
         self.readings: list[Any] = []
         self.asks: list[tuple[str, ...]] = []
         self.breakdowns: list[tuple[AskBreakdown, ...]] = []
         self.across_years: list[tuple[int, ...]] = []
         self.final = final
+        self.last_refusal = last_refusal
 
     async def __call__(self, **kwargs: Any) -> dict[str, Any]:
         state = kwargs["ctx"].state
@@ -271,4 +320,5 @@ class RefusingPlanner:
         self.asks.append(load_asks(state))
         self.breakdowns.append(load_ask_breakdowns(state))
         self.across_years.append(load_asks_across_years(state))
-        return {"refused": {"text": "the planner ran out of rounds", "final": self.final}}
+        last = {"last_refusal": self.last_refusal} if self.last_refusal else {}
+        return {"refused": {"text": "the planner ran out of rounds", "final": self.final, **last}}

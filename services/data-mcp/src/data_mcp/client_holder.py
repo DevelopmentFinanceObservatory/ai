@@ -1,7 +1,7 @@
 """The process-wide upstream client shared by every data-mcp tool.
 
-Built lazily on first use: the deployed topology mounts data-mcp's FastMCP
-app in-process and never calls `data_mcp.server.main()`, so nothing would
+Built lazily on first use: the deployed topology runs data-mcp's FastMCP
+server in the harness's process and never calls `data_mcp.server.main()`, so nothing would
 otherwise wire a client. `set_client()` (tests, and `main()` for a
 standalone data-mcp run) preempts the lazy default. `aclose_client()` is
 called from `server.py`'s lifespan on shutdown.

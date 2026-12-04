@@ -1,14 +1,45 @@
-"""A data-mcp that cannot be reached, as `McpSurface` meets it."""
+"""A data-mcp whose every read and call fails, as `ParentSurface` meets it."""
 
-from compiler.surface import McpSurface
+from typing import override
 
-# Nothing listens on the discard port, so the connection is refused at once.
-UNREACHABLE_URL = "http://127.0.0.1:9/mcp"
+import mcp.types as mt
+from compiler.parent_surface import ParentSurface
+from fastmcp import FastMCP
+from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
+from fastmcp.tools import Tool, ToolResult
+from harness.public_mcp.ops import vouched_executor
 
 
-def unreachable_surface() -> McpSurface:
-    """A real `McpSurface` over a server that is down. Its `list_tools` and `call_tool`
-    raise the `ToolSurfaceUnavailableError` a restarting data-mcp gives: fastmcp's
-    `RuntimeError('Client failed to connect: ...')` raised from the transport's
-    `ConnectError`, marked retryable because a later attempt may find the server up."""
-    return McpSurface(sources={"data-mcp": UNREACHABLE_URL})
+class _Refused(Middleware):
+    """Refuses every tool listing and call with the error a dropped connection
+    raises."""
+
+    @override
+    async def on_list_tools(
+        self,
+        context: MiddlewareContext[mt.ListToolsRequest],
+        call_next: CallNext[mt.ListToolsRequest, list[Tool]],
+    ) -> list[Tool]:
+        raise ConnectionRefusedError("data-mcp refused the connection")
+
+    @override
+    async def on_call_tool(
+        self,
+        context: MiddlewareContext[mt.CallToolRequestParams],
+        call_next: CallNext[mt.CallToolRequestParams, ToolResult],
+    ) -> ToolResult:
+        raise ConnectionRefusedError("data-mcp refused the connection")
+
+
+def refusing_data_mcp() -> FastMCP:
+    """A data-mcp that fails every read and call."""
+    server = FastMCP(name="data-mcp")
+    server.add_middleware(_Refused())
+    return server
+
+
+def unreachable_surface() -> ParentSurface:
+    """A real `ParentSurface` over a data-mcp that fails every read and call. Its
+    `list_tools` and `call_tool` raise the `ToolSurfaceUnavailableError` a failing
+    data-mcp gives, marked retryable because a later attempt may find it well."""
+    return ParentSurface(servers=(refusing_data_mcp(),), executor=vouched_executor)

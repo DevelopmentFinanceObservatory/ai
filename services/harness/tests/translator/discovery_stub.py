@@ -34,7 +34,8 @@ from collections.abc import Mapping
 from typing import Any
 
 from analysis_mcp.server import mcp as analysis_mcp
-from compiler.surface import McpSurface, ToolCallResult, ToolSchema
+from compiler.parent_surface import ParentSurface
+from compiler.surface import ToolCallResult, ToolSchema
 from data_mcp.describe_digest import render_describe_digest
 from data_mcp.digest import render_answer
 from data_mcp.graph_wire import (
@@ -51,6 +52,7 @@ from data_mcp.server import mcp as data_mcp
 from data_mcp.tool_errors import ToolRefusal, to_tool_result
 from fastmcp import FastMCP
 from fastmcp.tools import ToolResult
+from harness.public_mcp.ops import vouched_executor
 from planner.workflow import ToolId
 
 DEBT_SPEC = "spec_" + "d" * 32
@@ -385,8 +387,8 @@ class EvalSurface:
     """
 
     def __init__(self) -> None:
-        self._schemas = McpSurface(sources={"data-mcp": data_mcp, "analysis-mcp": analysis_mcp})
-        self._discovery = McpSurface(sources={"data-mcp": make_discovery()})
+        self._schemas = ParentSurface(servers=(data_mcp, analysis_mcp), executor=vouched_executor)
+        self._discovery = ParentSurface(servers=(make_discovery(),), executor=vouched_executor)
 
     async def list_tools(self) -> list[ToolSchema]:
         return await self._schemas.list_tools()

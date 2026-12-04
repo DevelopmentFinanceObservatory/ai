@@ -54,9 +54,10 @@ from enum import StrEnum
 
 from analysis_mcp.server import mcp as analysis_mcp
 from compiler.compile import CompileResult, compile_plan
+from compiler.parent_surface import list_tool_schemas
 from compiler.rolling import anchor_groups
 from compiler.sources import member_digest
-from compiler.surface import McpSurface, ToolSchema
+from compiler.surface import ToolSchema
 from data_mcp.server import mcp as data_mcp
 from dfo_frame_grammar import latest_anchor
 from executor.outcomes import AnchorResult
@@ -190,8 +191,8 @@ class Translated:
 @functools.cache
 def _schemas() -> dict[str, ToolSchema]:
     """The live servers' tool schemas, read in process once."""
-    surface = McpSurface(sources={"data-mcp": data_mcp, "analysis-mcp": analysis_mcp})
-    return {schema.name: schema for schema in asyncio.run(surface.list_tools())}
+    listed = asyncio.run(list_tool_schemas((data_mcp, analysis_mcp)))
+    return {schema.name: schema for schema in listed}
 
 
 def _datasets(plan: Plan) -> list[str]:

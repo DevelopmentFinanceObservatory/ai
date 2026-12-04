@@ -1,43 +1,847 @@
 {
   "answers": [
+    "0d12ae616f0c84c0",
     "38f63a981689014a",
-    "73bbfdcb2008afe2",
-    "88c31d340ee71e2d",
+    "3a11de1397380d46",
+    "89226df12e7ba677",
     "9099e045960c63ae",
-    "a25aed12b2ed890f",
     "b076e9ccad77d481",
-    "c15387b113e9d59e",
-    "c2ffed250abb8895"
+    "ba9adcfa02298968",
+    "fb2afa26d1e71f6a"
   ],
   "dfo_apis_url": "http://localhost:8083",
-  "recorded_at": "2026-10-24T09:35:15+00:00",
+  "recorded_at": "2026-12-04T09:46:56+00:00",
   "schema": 2,
   "searches": [
     {
       "envelope": {
         "diagnostics": {
-          "engine_build": "a6d8b2b706e3debb2e21c2d31f62cc3786253d07",
+          "engine_build": "54f8e6c20d91a80f1325b77a950f1cae491a022d",
           "llm_usage": {
             "cached_tokens": 0,
             "input_tokens": 0,
-            "jev_input_tokens": 15353,
-            "jev_output_tokens": 3350,
             "output_tokens": 0
           },
           "timed_out": false,
           "timing_ms": {
             "by_step": {
-              "coverage": 0
+              "coverage": 0,
+              "response_cache_layer2": 1
             },
-            "total": 3191
+            "total": 8
           },
-          "trace_id": "0ca32e0bcc2b4a60b01c08af16279171",
+          "trace_id": "5f00fca1110b44d8b309fd2d03d6b0c9",
           "warnings": []
         },
         "kind": "resolution",
         "parts": [
           {
+            "asked": {
+              "excluded_datasets": [],
+              "exclusions": [],
+              "measure": [
+                {
+                  "axis": "populationType",
+                  "kind": "elected",
+                  "value": "FinancialFlow"
+                },
+                {
+                  "axis": "measuredProperty",
+                  "kind": "elected",
+                  "value": "amount"
+                },
+                {
+                  "axis": "measurementQualifier",
+                  "kind": "elected",
+                  "value": "Nominal"
+                },
+                {
+                  "axis": "financialFlowType",
+                  "kind": "elected",
+                  "value": "Disbursement"
+                },
+                {
+                  "axis": "nettingBasis",
+                  "kind": "elected",
+                  "value": "Net"
+                }
+              ],
+              "question": {
+                "dataset": "provenance/OECDDAC2A",
+                "entity_words": {},
+                "members_in_words": false,
+                "named_sets": [],
+                "named_sides": [
+                  "destination"
+                ],
+                "noted_words": [
+                  "official development assistance"
+                ],
+                "whole_named": [],
+                "whole_sides": [
+                  {
+                    "axis": "origin",
+                    "entities": [
+                      "DACOfficialDonors"
+                    ]
+                  }
+                ]
+              },
+              "warnings": [
+                {
+                  "code": "retrieval_score_weak",
+                  "measure": "measure_846999976ffa2a0a3299b323514f5152",
+                  "message": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
+                  "on": "part",
+                  "severity": "info"
+                }
+              ],
+              "window": "named"
+            },
             "assumptions": [],
+            "dataset_options": [
+              {
+                "dataset": {
+                  "label": "OECD Creditor Reporting System (CRS)",
+                  "ref": "provenance/OECDCreditorReportingSystem"
+                },
+                "input": {
+                  "entries": [
+                    {
+                      "entry_kind": "identity",
+                      "identity": {
+                        "entities": {
+                          "destination": [
+                            "country/ETH"
+                          ]
+                        },
+                        "identity_version": "spec1",
+                        "requested_window": {
+                          "end_year": 2022,
+                          "kind": "range",
+                          "start_year": 2015
+                        },
+                        "shape": {
+                          "kind": "statvar_schema",
+                          "measured_property": "amount",
+                          "measurement_qualifier": "Nominal",
+                          "population_type": "FinancialFlow",
+                          "stat_type": "measuredValue"
+                        },
+                        "slots": [
+                          {
+                            "binding": {
+                              "state": "unbound"
+                            },
+                            "property": "crsCooperationModality"
+                          },
+                          {
+                            "binding": {
+                              "state": "unbound"
+                            },
+                            "property": "crsPurpose"
+                          },
+                          {
+                            "binding": {
+                              "state": "unbound"
+                            },
+                            "property": "crsTypeOfFinance"
+                          },
+                          {
+                            "binding": {
+                              "ref": "CRSTypeOfFlow10",
+                              "state": "value"
+                            },
+                            "property": "crsTypeOfFlow"
+                          },
+                          {
+                            "binding": {
+                              "ref": "Disbursement",
+                              "state": "value"
+                            },
+                            "property": "financialFlowType"
+                          },
+                          {
+                            "binding": {
+                              "ref": "Net",
+                              "state": "value"
+                            },
+                            "property": "nettingBasis"
+                          }
+                        ]
+                      },
+                      "operations": [],
+                      "origin": {
+                        "asked": {
+                          "excluded_datasets": [],
+                          "exclusions": [],
+                          "measure": [
+                            {
+                              "axis": "populationType",
+                              "kind": "elected",
+                              "value": "FinancialFlow"
+                            },
+                            {
+                              "axis": "measuredProperty",
+                              "kind": "elected",
+                              "value": "amount"
+                            },
+                            {
+                              "axis": "measurementQualifier",
+                              "kind": "elected",
+                              "value": "Nominal"
+                            },
+                            {
+                              "axis": "financialFlowType",
+                              "kind": "elected",
+                              "value": "Disbursement"
+                            },
+                            {
+                              "axis": "nettingBasis",
+                              "kind": "elected",
+                              "value": "Net"
+                            }
+                          ],
+                          "question": {
+                            "dataset": "provenance/OECDDAC2A",
+                            "entity_words": {},
+                            "members_in_words": false,
+                            "named_sets": [],
+                            "named_sides": [
+                              "destination"
+                            ],
+                            "noted_words": [
+                              "official development assistance"
+                            ],
+                            "whole_named": [],
+                            "whole_sides": [
+                              {
+                                "axis": "origin",
+                                "entities": [
+                                  "DACOfficialDonors"
+                                ]
+                              }
+                            ]
+                          },
+                          "warnings": [
+                            {
+                              "code": "retrieval_score_weak",
+                              "measure": "measure_846999976ffa2a0a3299b323514f5152",
+                              "message": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
+                              "on": "part",
+                              "severity": "info"
+                            }
+                          ],
+                          "window": "named"
+                        },
+                        "assumptions": [],
+                        "entity_groups": {
+                          "origin": {
+                            "holds_multilaterals": true,
+                            "label": "official donors (DAC)",
+                            "side_classes": [
+                              "official",
+                              "private",
+                              "residual"
+                            ],
+                            "total": "DACOfficialDonors",
+                            "whole_of": [
+                              "official"
+                            ]
+                          }
+                        },
+                        "identity": {
+                          "entities": {
+                            "destination": [
+                              "country/ETH"
+                            ],
+                            "origin": [
+                              "DACOfficialDonors"
+                            ]
+                          },
+                          "facets": {
+                            "provenance": {
+                              "ref": "provenance/ONEDAC2aBilateral",
+                              "state": "value"
+                            }
+                          },
+                          "identity_version": "spec1",
+                          "requested_window": {
+                            "end_year": 2022,
+                            "kind": "range",
+                            "start_year": 2015
+                          },
+                          "shape": {
+                            "kind": "statvar_schema",
+                            "measured_property": "amount",
+                            "measurement_qualifier": "Nominal",
+                            "population_type": "FinancialFlow",
+                            "stat_type": "measuredValue"
+                          },
+                          "slots": [
+                            {
+                              "binding": {
+                                "ref": "DAC2aAidType206",
+                                "state": "value"
+                              },
+                              "property": "dac2aAidType"
+                            },
+                            {
+                              "binding": {
+                                "state": "unbound"
+                              },
+                              "property": "dacTypeOfFinance"
+                            },
+                            {
+                              "binding": {
+                                "ref": "Disbursement",
+                                "state": "value"
+                              },
+                              "property": "financialFlowType"
+                            },
+                            {
+                              "binding": {
+                                "ref": "Net",
+                                "state": "value"
+                              },
+                              "property": "nettingBasis"
+                            }
+                          ]
+                        },
+                        "offers": [
+                          "spec_f46f93d49ec6de58260b1a5df9cea133",
+                          "spec_73dd3a2166c61592147965e814c86eed"
+                        ],
+                        "publishers": [
+                          {
+                            "label": "OECD DAC2A",
+                            "ref": "provenance/OECDDAC2A"
+                          }
+                        ]
+                      },
+                      "separate": true,
+                      "variable_text": "official development assistance"
+                    },
+                    {
+                      "asked": {
+                        "excluded_datasets": [],
+                        "exclusions": [],
+                        "measure": [
+                          {
+                            "axis": "populationType",
+                            "kind": "elected",
+                            "value": "FinancialFlow"
+                          },
+                          {
+                            "axis": "measuredProperty",
+                            "kind": "elected",
+                            "value": "amount"
+                          },
+                          {
+                            "axis": "measurementQualifier",
+                            "kind": "elected",
+                            "value": "Nominal"
+                          },
+                          {
+                            "axis": "financialFlowType",
+                            "kind": "elected",
+                            "value": "Disbursement"
+                          },
+                          {
+                            "axis": "nettingBasis",
+                            "kind": "elected",
+                            "value": "Gross"
+                          }
+                        ],
+                        "question": {
+                          "dataset": "provenance/OECDDAC2B",
+                          "entity_words": {},
+                          "members_in_words": false,
+                          "named_sets": [],
+                          "named_sides": [
+                            "destination"
+                          ],
+                          "whole_named": [],
+                          "whole_sides": [
+                            {
+                              "axis": "origin",
+                              "entities": [
+                                "DACOfficialDonors"
+                              ]
+                            }
+                          ]
+                        },
+                        "warnings": [
+                          {
+                            "code": "retrieval_score_weak",
+                            "measure": "measure_e936547552a40ab8c19fe083cb9455b4",
+                            "message": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
+                            "on": "part",
+                            "severity": "info"
+                          }
+                        ],
+                        "window": "named"
+                      },
+                      "assumptions": [],
+                      "entity_groups": {
+                        "origin": {
+                          "holds_multilaterals": true,
+                          "label": "official donors (DAC)",
+                          "side_classes": [
+                            "official",
+                            "residual"
+                          ],
+                          "total": "DACOfficialDonors",
+                          "whole_of": [
+                            "official"
+                          ]
+                        }
+                      },
+                      "entry_kind": "identity",
+                      "identity": {
+                        "entities": {
+                          "destination": [
+                            "country/ETH"
+                          ],
+                          "origin": [
+                            "DACOfficialDonors"
+                          ]
+                        },
+                        "identity_version": "spec1",
+                        "requested_window": {
+                          "end_year": 2022,
+                          "kind": "range",
+                          "start_year": 2015
+                        },
+                        "shape": {
+                          "kind": "statvar_schema",
+                          "measured_property": "amount",
+                          "measurement_qualifier": "Nominal",
+                          "population_type": "FinancialFlow",
+                          "stat_type": "measuredValue"
+                        },
+                        "slots": [
+                          {
+                            "binding": {
+                              "ref": "DAC2bAidType972",
+                              "state": "value"
+                            },
+                            "property": "dac2bAidType"
+                          },
+                          {
+                            "binding": {
+                              "state": "unbound"
+                            },
+                            "property": "dacTypeOfFinance"
+                          },
+                          {
+                            "binding": {
+                              "ref": "Disbursement",
+                              "state": "value"
+                            },
+                            "property": "financialFlowType"
+                          },
+                          {
+                            "binding": {
+                              "ref": "Gross",
+                              "state": "value"
+                            },
+                            "property": "nettingBasis"
+                          }
+                        ]
+                      },
+                      "operations": [],
+                      "separate": true,
+                      "variable_text": "other official flows"
+                    }
+                  ],
+                  "kind": "dataset_resubmit"
+                },
+                "measure_differs": false,
+                "measure_label": "net disbursements",
+                "years": [
+                  2015,
+                  2016,
+                  2017,
+                  2018,
+                  2019,
+                  2020,
+                  2021,
+                  2022
+                ]
+              },
+              {
+                "dataset": {
+                  "label": "IATI",
+                  "ref": "dataset/InternationalAidTransparencyInitiative"
+                },
+                "input": {
+                  "entries": [
+                    {
+                      "entry_kind": "identity",
+                      "identity": {
+                        "entities": {
+                          "destination": [
+                            "country/ETH"
+                          ]
+                        },
+                        "identity_version": "spec1",
+                        "requested_window": {
+                          "end_year": 2022,
+                          "kind": "range",
+                          "start_year": 2015
+                        },
+                        "shape": {
+                          "kind": "statvar_schema",
+                          "measured_property": "amount",
+                          "measurement_qualifier": "Nominal",
+                          "population_type": "FinancialFlow",
+                          "stat_type": "measuredValue"
+                        },
+                        "slots": [
+                          {
+                            "binding": {
+                              "state": "unbound"
+                            },
+                            "property": "crsCooperationModality"
+                          },
+                          {
+                            "binding": {
+                              "state": "unbound"
+                            },
+                            "property": "crsPurpose"
+                          },
+                          {
+                            "binding": {
+                              "state": "unbound"
+                            },
+                            "property": "crsTypeOfFinance"
+                          },
+                          {
+                            "binding": {
+                              "ref": "CRSTypeOfFlow10",
+                              "state": "value"
+                            },
+                            "property": "crsTypeOfFlow"
+                          },
+                          {
+                            "binding": {
+                              "ref": "IATITransactionTypeDisbursements",
+                              "state": "value"
+                            },
+                            "property": "iatiTransactionType"
+                          },
+                          {
+                            "binding": {
+                              "ref": "Disbursement",
+                              "state": "value"
+                            },
+                            "property": "financialFlowType"
+                          },
+                          {
+                            "binding": {
+                              "ref": "Gross",
+                              "state": "value"
+                            },
+                            "property": "nettingBasis"
+                          }
+                        ]
+                      },
+                      "operations": [],
+                      "origin": {
+                        "asked": {
+                          "excluded_datasets": [],
+                          "exclusions": [],
+                          "measure": [
+                            {
+                              "axis": "populationType",
+                              "kind": "elected",
+                              "value": "FinancialFlow"
+                            },
+                            {
+                              "axis": "measuredProperty",
+                              "kind": "elected",
+                              "value": "amount"
+                            },
+                            {
+                              "axis": "measurementQualifier",
+                              "kind": "elected",
+                              "value": "Nominal"
+                            },
+                            {
+                              "axis": "financialFlowType",
+                              "kind": "elected",
+                              "value": "Disbursement"
+                            },
+                            {
+                              "axis": "nettingBasis",
+                              "kind": "elected",
+                              "value": "Net"
+                            }
+                          ],
+                          "question": {
+                            "dataset": "provenance/OECDDAC2A",
+                            "entity_words": {},
+                            "members_in_words": false,
+                            "named_sets": [],
+                            "named_sides": [
+                              "destination"
+                            ],
+                            "noted_words": [
+                              "official development assistance"
+                            ],
+                            "whole_named": [],
+                            "whole_sides": [
+                              {
+                                "axis": "origin",
+                                "entities": [
+                                  "DACOfficialDonors"
+                                ]
+                              }
+                            ]
+                          },
+                          "warnings": [
+                            {
+                              "code": "retrieval_score_weak",
+                              "measure": "measure_846999976ffa2a0a3299b323514f5152",
+                              "message": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
+                              "on": "part",
+                              "severity": "info"
+                            }
+                          ],
+                          "window": "named"
+                        },
+                        "assumptions": [],
+                        "entity_groups": {
+                          "origin": {
+                            "holds_multilaterals": true,
+                            "label": "official donors (DAC)",
+                            "side_classes": [
+                              "official",
+                              "private",
+                              "residual"
+                            ],
+                            "total": "DACOfficialDonors",
+                            "whole_of": [
+                              "official"
+                            ]
+                          }
+                        },
+                        "identity": {
+                          "entities": {
+                            "destination": [
+                              "country/ETH"
+                            ],
+                            "origin": [
+                              "DACOfficialDonors"
+                            ]
+                          },
+                          "facets": {
+                            "provenance": {
+                              "ref": "provenance/ONEDAC2aBilateral",
+                              "state": "value"
+                            }
+                          },
+                          "identity_version": "spec1",
+                          "requested_window": {
+                            "end_year": 2022,
+                            "kind": "range",
+                            "start_year": 2015
+                          },
+                          "shape": {
+                            "kind": "statvar_schema",
+                            "measured_property": "amount",
+                            "measurement_qualifier": "Nominal",
+                            "population_type": "FinancialFlow",
+                            "stat_type": "measuredValue"
+                          },
+                          "slots": [
+                            {
+                              "binding": {
+                                "ref": "DAC2aAidType206",
+                                "state": "value"
+                              },
+                              "property": "dac2aAidType"
+                            },
+                            {
+                              "binding": {
+                                "state": "unbound"
+                              },
+                              "property": "dacTypeOfFinance"
+                            },
+                            {
+                              "binding": {
+                                "ref": "Disbursement",
+                                "state": "value"
+                              },
+                              "property": "financialFlowType"
+                            },
+                            {
+                              "binding": {
+                                "ref": "Net",
+                                "state": "value"
+                              },
+                              "property": "nettingBasis"
+                            }
+                          ]
+                        },
+                        "offers": [
+                          "spec_f46f93d49ec6de58260b1a5df9cea133",
+                          "spec_73dd3a2166c61592147965e814c86eed"
+                        ],
+                        "publishers": [
+                          {
+                            "label": "OECD DAC2A",
+                            "ref": "provenance/OECDDAC2A"
+                          }
+                        ]
+                      },
+                      "separate": true,
+                      "variable_text": "official development assistance"
+                    },
+                    {
+                      "asked": {
+                        "excluded_datasets": [],
+                        "exclusions": [],
+                        "measure": [
+                          {
+                            "axis": "populationType",
+                            "kind": "elected",
+                            "value": "FinancialFlow"
+                          },
+                          {
+                            "axis": "measuredProperty",
+                            "kind": "elected",
+                            "value": "amount"
+                          },
+                          {
+                            "axis": "measurementQualifier",
+                            "kind": "elected",
+                            "value": "Nominal"
+                          },
+                          {
+                            "axis": "financialFlowType",
+                            "kind": "elected",
+                            "value": "Disbursement"
+                          },
+                          {
+                            "axis": "nettingBasis",
+                            "kind": "elected",
+                            "value": "Gross"
+                          }
+                        ],
+                        "question": {
+                          "dataset": "provenance/OECDDAC2B",
+                          "entity_words": {},
+                          "members_in_words": false,
+                          "named_sets": [],
+                          "named_sides": [
+                            "destination"
+                          ],
+                          "whole_named": [],
+                          "whole_sides": [
+                            {
+                              "axis": "origin",
+                              "entities": [
+                                "DACOfficialDonors"
+                              ]
+                            }
+                          ]
+                        },
+                        "warnings": [
+                          {
+                            "code": "retrieval_score_weak",
+                            "measure": "measure_e936547552a40ab8c19fe083cb9455b4",
+                            "message": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
+                            "on": "part",
+                            "severity": "info"
+                          }
+                        ],
+                        "window": "named"
+                      },
+                      "assumptions": [],
+                      "entity_groups": {
+                        "origin": {
+                          "holds_multilaterals": true,
+                          "label": "official donors (DAC)",
+                          "side_classes": [
+                            "official",
+                            "residual"
+                          ],
+                          "total": "DACOfficialDonors",
+                          "whole_of": [
+                            "official"
+                          ]
+                        }
+                      },
+                      "entry_kind": "identity",
+                      "identity": {
+                        "entities": {
+                          "destination": [
+                            "country/ETH"
+                          ],
+                          "origin": [
+                            "DACOfficialDonors"
+                          ]
+                        },
+                        "identity_version": "spec1",
+                        "requested_window": {
+                          "end_year": 2022,
+                          "kind": "range",
+                          "start_year": 2015
+                        },
+                        "shape": {
+                          "kind": "statvar_schema",
+                          "measured_property": "amount",
+                          "measurement_qualifier": "Nominal",
+                          "population_type": "FinancialFlow",
+                          "stat_type": "measuredValue"
+                        },
+                        "slots": [
+                          {
+                            "binding": {
+                              "ref": "DAC2bAidType972",
+                              "state": "value"
+                            },
+                            "property": "dac2bAidType"
+                          },
+                          {
+                            "binding": {
+                              "state": "unbound"
+                            },
+                            "property": "dacTypeOfFinance"
+                          },
+                          {
+                            "binding": {
+                              "ref": "Disbursement",
+                              "state": "value"
+                            },
+                            "property": "financialFlowType"
+                          },
+                          {
+                            "binding": {
+                              "ref": "Gross",
+                              "state": "value"
+                            },
+                            "property": "nettingBasis"
+                          }
+                        ]
+                      },
+                      "operations": [],
+                      "separate": true,
+                      "variable_text": "other official flows"
+                    }
+                  ],
+                  "kind": "dataset_resubmit"
+                },
+                "measure_differs": true,
+                "measure_label": "disbursements",
+                "years": [
+                  2021,
+                  2022
+                ]
+              }
+            ],
             "departures": [
               {
                 "binding_ref": "origin:",
@@ -45,6 +849,156 @@
                 "text": "No donor was named, so this shows official donors (DAC), the source's total for every official donor. Private donors are outside it. To list each donor, search again with open_roles ['donor']."
               }
             ],
+            "entity_refs": [
+              {
+                "refs": [
+                  "country/ETH"
+                ],
+                "text": "Ethiopia"
+              }
+            ],
+            "entry": {
+              "asked": {
+                "excluded_datasets": [],
+                "exclusions": [],
+                "measure": [
+                  {
+                    "axis": "populationType",
+                    "kind": "elected",
+                    "value": "FinancialFlow"
+                  },
+                  {
+                    "axis": "measuredProperty",
+                    "kind": "elected",
+                    "value": "amount"
+                  },
+                  {
+                    "axis": "measurementQualifier",
+                    "kind": "elected",
+                    "value": "Nominal"
+                  },
+                  {
+                    "axis": "financialFlowType",
+                    "kind": "elected",
+                    "value": "Disbursement"
+                  },
+                  {
+                    "axis": "nettingBasis",
+                    "kind": "elected",
+                    "value": "Net"
+                  }
+                ],
+                "question": {
+                  "dataset": "provenance/OECDDAC2A",
+                  "entity_words": {},
+                  "members_in_words": false,
+                  "named_sets": [],
+                  "named_sides": [
+                    "destination"
+                  ],
+                  "noted_words": [
+                    "official development assistance"
+                  ],
+                  "whole_named": [],
+                  "whole_sides": [
+                    {
+                      "axis": "origin",
+                      "entities": [
+                        "DACOfficialDonors"
+                      ]
+                    }
+                  ]
+                },
+                "warnings": [
+                  {
+                    "code": "retrieval_score_weak",
+                    "measure": "measure_846999976ffa2a0a3299b323514f5152",
+                    "message": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
+                    "on": "part",
+                    "severity": "info"
+                  }
+                ],
+                "window": "named"
+              },
+              "assumptions": [],
+              "entity_groups": {
+                "origin": {
+                  "holds_multilaterals": true,
+                  "label": "official donors (DAC)",
+                  "side_classes": [
+                    "official",
+                    "private",
+                    "residual"
+                  ],
+                  "total": "DACOfficialDonors",
+                  "whole_of": [
+                    "official"
+                  ]
+                }
+              },
+              "entry_kind": "identity",
+              "identity": {
+                "entities": {
+                  "destination": [
+                    "country/ETH"
+                  ],
+                  "origin": [
+                    "DACOfficialDonors"
+                  ]
+                },
+                "facets": {
+                  "provenance": {
+                    "ref": "provenance/ONEDAC2aBilateral",
+                    "state": "value"
+                  }
+                },
+                "identity_version": "spec1",
+                "requested_window": {
+                  "end_year": 2022,
+                  "kind": "range",
+                  "start_year": 2015
+                },
+                "shape": {
+                  "kind": "statvar_schema",
+                  "measured_property": "amount",
+                  "measurement_qualifier": "Nominal",
+                  "population_type": "FinancialFlow",
+                  "stat_type": "measuredValue"
+                },
+                "slots": [
+                  {
+                    "binding": {
+                      "ref": "DAC2aAidType206",
+                      "state": "value"
+                    },
+                    "property": "dac2aAidType"
+                  },
+                  {
+                    "binding": {
+                      "state": "unbound"
+                    },
+                    "property": "dacTypeOfFinance"
+                  },
+                  {
+                    "binding": {
+                      "ref": "Disbursement",
+                      "state": "value"
+                    },
+                    "property": "financialFlowType"
+                  },
+                  {
+                    "binding": {
+                      "ref": "Net",
+                      "state": "value"
+                    },
+                    "property": "nettingBasis"
+                  }
+                ]
+              },
+              "operations": [],
+              "separate": true,
+              "variable_text": "official development assistance"
+            },
             "operations": [],
             "restatement": {
               "entities": [
@@ -60,6 +1014,782 @@
               "variable_text": "official development assistance"
             },
             "separate": true,
+            "sources": [
+              {
+                "current": false,
+                "key": "provenance/OECDCreditorReportingSystem",
+                "kind": "equivalent",
+                "label": "OECD Creditor Reporting System (CRS)",
+                "measure_differs": false,
+                "measure_label": "net disbursements",
+                "request": {
+                  "entries": [
+                    {
+                      "entry_kind": "identity",
+                      "identity": {
+                        "entities": {
+                          "destination": [
+                            "country/ETH"
+                          ]
+                        },
+                        "identity_version": "spec1",
+                        "requested_window": {
+                          "end_year": 2022,
+                          "kind": "range",
+                          "start_year": 2015
+                        },
+                        "shape": {
+                          "kind": "statvar_schema",
+                          "measured_property": "amount",
+                          "measurement_qualifier": "Nominal",
+                          "population_type": "FinancialFlow",
+                          "stat_type": "measuredValue"
+                        },
+                        "slots": [
+                          {
+                            "binding": {
+                              "state": "unbound"
+                            },
+                            "property": "crsCooperationModality"
+                          },
+                          {
+                            "binding": {
+                              "state": "unbound"
+                            },
+                            "property": "crsPurpose"
+                          },
+                          {
+                            "binding": {
+                              "state": "unbound"
+                            },
+                            "property": "crsTypeOfFinance"
+                          },
+                          {
+                            "binding": {
+                              "ref": "CRSTypeOfFlow10",
+                              "state": "value"
+                            },
+                            "property": "crsTypeOfFlow"
+                          },
+                          {
+                            "binding": {
+                              "ref": "Disbursement",
+                              "state": "value"
+                            },
+                            "property": "financialFlowType"
+                          },
+                          {
+                            "binding": {
+                              "ref": "Net",
+                              "state": "value"
+                            },
+                            "property": "nettingBasis"
+                          }
+                        ]
+                      },
+                      "operations": [],
+                      "origin": {
+                        "asked": {
+                          "excluded_datasets": [],
+                          "exclusions": [],
+                          "measure": [
+                            {
+                              "axis": "populationType",
+                              "kind": "elected",
+                              "value": "FinancialFlow"
+                            },
+                            {
+                              "axis": "measuredProperty",
+                              "kind": "elected",
+                              "value": "amount"
+                            },
+                            {
+                              "axis": "measurementQualifier",
+                              "kind": "elected",
+                              "value": "Nominal"
+                            },
+                            {
+                              "axis": "financialFlowType",
+                              "kind": "elected",
+                              "value": "Disbursement"
+                            },
+                            {
+                              "axis": "nettingBasis",
+                              "kind": "elected",
+                              "value": "Net"
+                            }
+                          ],
+                          "question": {
+                            "dataset": "provenance/OECDDAC2A",
+                            "entity_words": {},
+                            "members_in_words": false,
+                            "named_sets": [],
+                            "named_sides": [
+                              "destination"
+                            ],
+                            "noted_words": [
+                              "official development assistance"
+                            ],
+                            "whole_named": [],
+                            "whole_sides": [
+                              {
+                                "axis": "origin",
+                                "entities": [
+                                  "DACOfficialDonors"
+                                ]
+                              }
+                            ]
+                          },
+                          "warnings": [
+                            {
+                              "code": "retrieval_score_weak",
+                              "measure": "measure_846999976ffa2a0a3299b323514f5152",
+                              "message": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
+                              "on": "part",
+                              "severity": "info"
+                            }
+                          ],
+                          "window": "named"
+                        },
+                        "assumptions": [],
+                        "entity_groups": {
+                          "origin": {
+                            "holds_multilaterals": true,
+                            "label": "official donors (DAC)",
+                            "side_classes": [
+                              "official",
+                              "private",
+                              "residual"
+                            ],
+                            "total": "DACOfficialDonors",
+                            "whole_of": [
+                              "official"
+                            ]
+                          }
+                        },
+                        "identity": {
+                          "entities": {
+                            "destination": [
+                              "country/ETH"
+                            ],
+                            "origin": [
+                              "DACOfficialDonors"
+                            ]
+                          },
+                          "facets": {
+                            "provenance": {
+                              "ref": "provenance/ONEDAC2aBilateral",
+                              "state": "value"
+                            }
+                          },
+                          "identity_version": "spec1",
+                          "requested_window": {
+                            "end_year": 2022,
+                            "kind": "range",
+                            "start_year": 2015
+                          },
+                          "shape": {
+                            "kind": "statvar_schema",
+                            "measured_property": "amount",
+                            "measurement_qualifier": "Nominal",
+                            "population_type": "FinancialFlow",
+                            "stat_type": "measuredValue"
+                          },
+                          "slots": [
+                            {
+                              "binding": {
+                                "ref": "DAC2aAidType206",
+                                "state": "value"
+                              },
+                              "property": "dac2aAidType"
+                            },
+                            {
+                              "binding": {
+                                "state": "unbound"
+                              },
+                              "property": "dacTypeOfFinance"
+                            },
+                            {
+                              "binding": {
+                                "ref": "Disbursement",
+                                "state": "value"
+                              },
+                              "property": "financialFlowType"
+                            },
+                            {
+                              "binding": {
+                                "ref": "Net",
+                                "state": "value"
+                              },
+                              "property": "nettingBasis"
+                            }
+                          ]
+                        },
+                        "offers": [
+                          "spec_f46f93d49ec6de58260b1a5df9cea133",
+                          "spec_73dd3a2166c61592147965e814c86eed"
+                        ],
+                        "publishers": [
+                          {
+                            "label": "OECD DAC2A",
+                            "ref": "provenance/OECDDAC2A"
+                          }
+                        ]
+                      },
+                      "separate": true,
+                      "variable_text": "official development assistance"
+                    },
+                    {
+                      "asked": {
+                        "excluded_datasets": [],
+                        "exclusions": [],
+                        "measure": [
+                          {
+                            "axis": "populationType",
+                            "kind": "elected",
+                            "value": "FinancialFlow"
+                          },
+                          {
+                            "axis": "measuredProperty",
+                            "kind": "elected",
+                            "value": "amount"
+                          },
+                          {
+                            "axis": "measurementQualifier",
+                            "kind": "elected",
+                            "value": "Nominal"
+                          },
+                          {
+                            "axis": "financialFlowType",
+                            "kind": "elected",
+                            "value": "Disbursement"
+                          },
+                          {
+                            "axis": "nettingBasis",
+                            "kind": "elected",
+                            "value": "Gross"
+                          }
+                        ],
+                        "question": {
+                          "dataset": "provenance/OECDDAC2B",
+                          "entity_words": {},
+                          "members_in_words": false,
+                          "named_sets": [],
+                          "named_sides": [
+                            "destination"
+                          ],
+                          "whole_named": [],
+                          "whole_sides": [
+                            {
+                              "axis": "origin",
+                              "entities": [
+                                "DACOfficialDonors"
+                              ]
+                            }
+                          ]
+                        },
+                        "warnings": [
+                          {
+                            "code": "retrieval_score_weak",
+                            "measure": "measure_e936547552a40ab8c19fe083cb9455b4",
+                            "message": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
+                            "on": "part",
+                            "severity": "info"
+                          }
+                        ],
+                        "window": "named"
+                      },
+                      "assumptions": [],
+                      "entity_groups": {
+                        "origin": {
+                          "holds_multilaterals": true,
+                          "label": "official donors (DAC)",
+                          "side_classes": [
+                            "official",
+                            "residual"
+                          ],
+                          "total": "DACOfficialDonors",
+                          "whole_of": [
+                            "official"
+                          ]
+                        }
+                      },
+                      "entry_kind": "identity",
+                      "identity": {
+                        "entities": {
+                          "destination": [
+                            "country/ETH"
+                          ],
+                          "origin": [
+                            "DACOfficialDonors"
+                          ]
+                        },
+                        "identity_version": "spec1",
+                        "requested_window": {
+                          "end_year": 2022,
+                          "kind": "range",
+                          "start_year": 2015
+                        },
+                        "shape": {
+                          "kind": "statvar_schema",
+                          "measured_property": "amount",
+                          "measurement_qualifier": "Nominal",
+                          "population_type": "FinancialFlow",
+                          "stat_type": "measuredValue"
+                        },
+                        "slots": [
+                          {
+                            "binding": {
+                              "ref": "DAC2bAidType972",
+                              "state": "value"
+                            },
+                            "property": "dac2bAidType"
+                          },
+                          {
+                            "binding": {
+                              "state": "unbound"
+                            },
+                            "property": "dacTypeOfFinance"
+                          },
+                          {
+                            "binding": {
+                              "ref": "Disbursement",
+                              "state": "value"
+                            },
+                            "property": "financialFlowType"
+                          },
+                          {
+                            "binding": {
+                              "ref": "Gross",
+                              "state": "value"
+                            },
+                            "property": "nettingBasis"
+                          }
+                        ]
+                      },
+                      "operations": [],
+                      "separate": true,
+                      "variable_text": "other official flows"
+                    }
+                  ],
+                  "kind": "dataset_resubmit"
+                },
+                "series": 1667,
+                "status": "offered",
+                "years": {
+                  "first": 2015,
+                  "last": 2022
+                }
+              },
+              {
+                "current": false,
+                "key": "provenance/OECDDAC1",
+                "kind": "equivalent",
+                "label": "OECD DAC1",
+                "measure_differs": false,
+                "reason": "role_not_published",
+                "status": "greyed"
+              },
+              {
+                "current": true,
+                "key": "provenance/OECDDAC2A",
+                "kind": "equivalent",
+                "label": "OECD DAC2a",
+                "measure_differs": false,
+                "measure_label": "net disbursements (bilateral flows)",
+                "series": 1,
+                "status": "offered",
+                "years": {
+                  "first": 2015,
+                  "last": 2022
+                }
+              },
+              {
+                "current": false,
+                "key": "provenance/OECDDAC2B",
+                "kind": "equivalent",
+                "label": "OECD DAC2b",
+                "measure_differs": false,
+                "reason": "no_counterpart",
+                "status": "greyed"
+              },
+              {
+                "caveats": [
+                  "overlapping_reporters"
+                ],
+                "current": false,
+                "key": "dataset/InternationalAidTransparencyInitiative",
+                "kind": "equivalent",
+                "label": "IATI",
+                "measure_differs": true,
+                "measure_label": "disbursements",
+                "request": {
+                  "entries": [
+                    {
+                      "entry_kind": "identity",
+                      "identity": {
+                        "entities": {
+                          "destination": [
+                            "country/ETH"
+                          ]
+                        },
+                        "identity_version": "spec1",
+                        "requested_window": {
+                          "end_year": 2022,
+                          "kind": "range",
+                          "start_year": 2015
+                        },
+                        "shape": {
+                          "kind": "statvar_schema",
+                          "measured_property": "amount",
+                          "measurement_qualifier": "Nominal",
+                          "population_type": "FinancialFlow",
+                          "stat_type": "measuredValue"
+                        },
+                        "slots": [
+                          {
+                            "binding": {
+                              "state": "unbound"
+                            },
+                            "property": "crsCooperationModality"
+                          },
+                          {
+                            "binding": {
+                              "state": "unbound"
+                            },
+                            "property": "crsPurpose"
+                          },
+                          {
+                            "binding": {
+                              "state": "unbound"
+                            },
+                            "property": "crsTypeOfFinance"
+                          },
+                          {
+                            "binding": {
+                              "ref": "CRSTypeOfFlow10",
+                              "state": "value"
+                            },
+                            "property": "crsTypeOfFlow"
+                          },
+                          {
+                            "binding": {
+                              "ref": "IATITransactionTypeDisbursements",
+                              "state": "value"
+                            },
+                            "property": "iatiTransactionType"
+                          },
+                          {
+                            "binding": {
+                              "ref": "Disbursement",
+                              "state": "value"
+                            },
+                            "property": "financialFlowType"
+                          },
+                          {
+                            "binding": {
+                              "ref": "Gross",
+                              "state": "value"
+                            },
+                            "property": "nettingBasis"
+                          }
+                        ]
+                      },
+                      "operations": [],
+                      "origin": {
+                        "asked": {
+                          "excluded_datasets": [],
+                          "exclusions": [],
+                          "measure": [
+                            {
+                              "axis": "populationType",
+                              "kind": "elected",
+                              "value": "FinancialFlow"
+                            },
+                            {
+                              "axis": "measuredProperty",
+                              "kind": "elected",
+                              "value": "amount"
+                            },
+                            {
+                              "axis": "measurementQualifier",
+                              "kind": "elected",
+                              "value": "Nominal"
+                            },
+                            {
+                              "axis": "financialFlowType",
+                              "kind": "elected",
+                              "value": "Disbursement"
+                            },
+                            {
+                              "axis": "nettingBasis",
+                              "kind": "elected",
+                              "value": "Net"
+                            }
+                          ],
+                          "question": {
+                            "dataset": "provenance/OECDDAC2A",
+                            "entity_words": {},
+                            "members_in_words": false,
+                            "named_sets": [],
+                            "named_sides": [
+                              "destination"
+                            ],
+                            "noted_words": [
+                              "official development assistance"
+                            ],
+                            "whole_named": [],
+                            "whole_sides": [
+                              {
+                                "axis": "origin",
+                                "entities": [
+                                  "DACOfficialDonors"
+                                ]
+                              }
+                            ]
+                          },
+                          "warnings": [
+                            {
+                              "code": "retrieval_score_weak",
+                              "measure": "measure_846999976ffa2a0a3299b323514f5152",
+                              "message": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
+                              "on": "part",
+                              "severity": "info"
+                            }
+                          ],
+                          "window": "named"
+                        },
+                        "assumptions": [],
+                        "entity_groups": {
+                          "origin": {
+                            "holds_multilaterals": true,
+                            "label": "official donors (DAC)",
+                            "side_classes": [
+                              "official",
+                              "private",
+                              "residual"
+                            ],
+                            "total": "DACOfficialDonors",
+                            "whole_of": [
+                              "official"
+                            ]
+                          }
+                        },
+                        "identity": {
+                          "entities": {
+                            "destination": [
+                              "country/ETH"
+                            ],
+                            "origin": [
+                              "DACOfficialDonors"
+                            ]
+                          },
+                          "facets": {
+                            "provenance": {
+                              "ref": "provenance/ONEDAC2aBilateral",
+                              "state": "value"
+                            }
+                          },
+                          "identity_version": "spec1",
+                          "requested_window": {
+                            "end_year": 2022,
+                            "kind": "range",
+                            "start_year": 2015
+                          },
+                          "shape": {
+                            "kind": "statvar_schema",
+                            "measured_property": "amount",
+                            "measurement_qualifier": "Nominal",
+                            "population_type": "FinancialFlow",
+                            "stat_type": "measuredValue"
+                          },
+                          "slots": [
+                            {
+                              "binding": {
+                                "ref": "DAC2aAidType206",
+                                "state": "value"
+                              },
+                              "property": "dac2aAidType"
+                            },
+                            {
+                              "binding": {
+                                "state": "unbound"
+                              },
+                              "property": "dacTypeOfFinance"
+                            },
+                            {
+                              "binding": {
+                                "ref": "Disbursement",
+                                "state": "value"
+                              },
+                              "property": "financialFlowType"
+                            },
+                            {
+                              "binding": {
+                                "ref": "Net",
+                                "state": "value"
+                              },
+                              "property": "nettingBasis"
+                            }
+                          ]
+                        },
+                        "offers": [
+                          "spec_f46f93d49ec6de58260b1a5df9cea133",
+                          "spec_73dd3a2166c61592147965e814c86eed"
+                        ],
+                        "publishers": [
+                          {
+                            "label": "OECD DAC2A",
+                            "ref": "provenance/OECDDAC2A"
+                          }
+                        ]
+                      },
+                      "separate": true,
+                      "variable_text": "official development assistance"
+                    },
+                    {
+                      "asked": {
+                        "excluded_datasets": [],
+                        "exclusions": [],
+                        "measure": [
+                          {
+                            "axis": "populationType",
+                            "kind": "elected",
+                            "value": "FinancialFlow"
+                          },
+                          {
+                            "axis": "measuredProperty",
+                            "kind": "elected",
+                            "value": "amount"
+                          },
+                          {
+                            "axis": "measurementQualifier",
+                            "kind": "elected",
+                            "value": "Nominal"
+                          },
+                          {
+                            "axis": "financialFlowType",
+                            "kind": "elected",
+                            "value": "Disbursement"
+                          },
+                          {
+                            "axis": "nettingBasis",
+                            "kind": "elected",
+                            "value": "Gross"
+                          }
+                        ],
+                        "question": {
+                          "dataset": "provenance/OECDDAC2B",
+                          "entity_words": {},
+                          "members_in_words": false,
+                          "named_sets": [],
+                          "named_sides": [
+                            "destination"
+                          ],
+                          "whole_named": [],
+                          "whole_sides": [
+                            {
+                              "axis": "origin",
+                              "entities": [
+                                "DACOfficialDonors"
+                              ]
+                            }
+                          ]
+                        },
+                        "warnings": [
+                          {
+                            "code": "retrieval_score_weak",
+                            "measure": "measure_e936547552a40ab8c19fe083cb9455b4",
+                            "message": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
+                            "on": "part",
+                            "severity": "info"
+                          }
+                        ],
+                        "window": "named"
+                      },
+                      "assumptions": [],
+                      "entity_groups": {
+                        "origin": {
+                          "holds_multilaterals": true,
+                          "label": "official donors (DAC)",
+                          "side_classes": [
+                            "official",
+                            "residual"
+                          ],
+                          "total": "DACOfficialDonors",
+                          "whole_of": [
+                            "official"
+                          ]
+                        }
+                      },
+                      "entry_kind": "identity",
+                      "identity": {
+                        "entities": {
+                          "destination": [
+                            "country/ETH"
+                          ],
+                          "origin": [
+                            "DACOfficialDonors"
+                          ]
+                        },
+                        "identity_version": "spec1",
+                        "requested_window": {
+                          "end_year": 2022,
+                          "kind": "range",
+                          "start_year": 2015
+                        },
+                        "shape": {
+                          "kind": "statvar_schema",
+                          "measured_property": "amount",
+                          "measurement_qualifier": "Nominal",
+                          "population_type": "FinancialFlow",
+                          "stat_type": "measuredValue"
+                        },
+                        "slots": [
+                          {
+                            "binding": {
+                              "ref": "DAC2bAidType972",
+                              "state": "value"
+                            },
+                            "property": "dac2bAidType"
+                          },
+                          {
+                            "binding": {
+                              "state": "unbound"
+                            },
+                            "property": "dacTypeOfFinance"
+                          },
+                          {
+                            "binding": {
+                              "ref": "Disbursement",
+                              "state": "value"
+                            },
+                            "property": "financialFlowType"
+                          },
+                          {
+                            "binding": {
+                              "ref": "Gross",
+                              "state": "value"
+                            },
+                            "property": "nettingBasis"
+                          }
+                        ]
+                      },
+                      "operations": [],
+                      "separate": true,
+                      "variable_text": "other official flows"
+                    }
+                  ],
+                  "kind": "dataset_resubmit"
+                },
+                "series": 252,
+                "status": "offered",
+                "years": {
+                  "first": 2021,
+                  "last": 2022
+                }
+              }
+            ],
             "spec": {
               "definition": {
                 "identity": {
@@ -70,6 +1800,12 @@
                     "origin": [
                       "DACOfficialDonors"
                     ]
+                  },
+                  "facets": {
+                    "provenance": {
+                      "ref": "provenance/ONEDAC2aBilateral",
+                      "state": "value"
+                    }
                   },
                   "identity_version": "spec1",
                   "requested_window": {
@@ -107,7 +1843,7 @@
                     },
                     {
                       "binding": {
-                        "ref": "Gross",
+                        "ref": "Net",
                         "state": "value"
                       },
                       "property": "nettingBasis"
@@ -115,127 +1851,14 @@
                   ]
                 },
                 "schema_version": 1,
-                "spec_id": "spec_8dc3f3185c6b30b0e957c63c46dc0623"
+                "spec_id": "spec_cc30b9a4f336c5a5432d47f011b8b91b"
               },
               "resolved": {
-                "alternative_measures": [
-                  {
-                    "axis": "what",
-                    "definition": {
-                      "identity": {
-                        "entities": {
-                          "destination": [
-                            "country/ETH"
-                          ],
-                          "origin": [
-                            "DACOfficialDonors"
-                          ]
-                        },
-                        "identity_version": "spec1",
-                        "requested_window": {
-                          "end_year": 2022,
-                          "kind": "range",
-                          "start_year": 2015
-                        },
-                        "shape": {
-                          "kind": "statvar_schema",
-                          "measured_property": "amount",
-                          "measurement_qualifier": "Nominal",
-                          "population_type": "FinancialFlow",
-                          "stat_type": "measuredValue"
-                        },
-                        "slots": [
-                          {
-                            "binding": {
-                              "ref": "DAC2aAidType206",
-                              "state": "value"
-                            },
-                            "property": "dac2aAidType"
-                          },
-                          {
-                            "binding": {
-                              "state": "unbound"
-                            },
-                            "property": "dacTypeOfFinance"
-                          },
-                          {
-                            "binding": {
-                              "ref": "Disbursement",
-                              "state": "value"
-                            },
-                            "property": "financialFlowType"
-                          },
-                          {
-                            "binding": {
-                              "ref": "Net",
-                              "state": "value"
-                            },
-                            "property": "nettingBasis"
-                          }
-                        ]
-                      },
-                      "schema_version": 1,
-                      "spec_id": "spec_65ebe603843a7031cd5f6c2ea6bfe162"
-                    },
-                    "label": "net disbursements",
-                    "measure_axis_values": [
-                      {
-                        "axis": "populationType",
-                        "value": {
-                          "label": "financial flow",
-                          "ref": "FinancialFlow"
-                        }
-                      },
-                      {
-                        "axis": "measuredProperty",
-                        "value": {
-                          "label": "amount",
-                          "ref": "amount"
-                        }
-                      },
-                      {
-                        "axis": "measurementQualifier",
-                        "value": {
-                          "label": "nominal",
-                          "ref": "Nominal"
-                        }
-                      },
-                      {
-                        "axis": "financialFlowType",
-                        "value": {
-                          "label": "disbursement",
-                          "ref": "Disbursement"
-                        }
-                      },
-                      {
-                        "axis": "nettingBasis",
-                        "value": {
-                          "label": "net",
-                          "ref": "Net"
-                        }
-                      }
-                    ],
-                    "served_rows": 8,
-                    "served_rows_exact": true
-                  }
-                ],
+                "alternative_measures": [],
                 "available_at_place": true,
+                "concept_label": "official development assistance",
                 "confidence": "high",
                 "coverage": {
-                  "dimensions": [
-                    {
-                      "count": 1,
-                      "label": "sources"
-                    },
-                    {
-                      "count": 8,
-                      "label": "observations"
-                    },
-                    {
-                      "count": 1,
-                      "label": "variables"
-                    }
-                  ],
                   "evidence": "facet_metadata",
                   "has_data": true,
                   "kind": "exact",
@@ -245,13 +1868,13 @@
                     "start_year": 2015
                   }
                 },
-                "coverage_stamp": "a96c17447553d3838f26ba0be30e0b3ddbd9f9620c086aa63cae5e36a47751e0",
+                "coverage_stamp": "f11c1f2dee6ecfc2b065184da77b9afd858c338afc975b60aa45e64cccef65ae",
                 "download": {
                   "licence": {
                     "label": "OECD Terms and Conditions"
                   },
                   "rows": 8,
-                  "rows_exact": true,
+                  "rows_exact": false,
                   "series": 1,
                   "window": {
                     "end_year": 2022,
@@ -262,18 +1885,24 @@
                   {
                     "entity_type": "Country",
                     "label": "Ethiopia",
+                    "party_class": "official",
+                    "party_kind": "party",
                     "ref": "country/ETH",
                     "role": "destination"
                   },
                   {
                     "entity_type": "DACGroup",
                     "label": "official donors (DAC)",
+                    "multilateral": false,
+                    "party_class": "official",
+                    "party_kind": "total",
                     "ref": "DACOfficialDonors",
                     "role": "origin"
                   }
                 ],
                 "entity_groups": {
                   "origin": {
+                    "holds_multilaterals": true,
                     "label": "official donors (DAC)",
                     "side_classes": [
                       "official",
@@ -324,14 +1953,13 @@
                 "facets": {
                   "provenance": {
                     "account": "provider",
-                    "basis": "fallback",
+                    "basis": "bound",
                     "data_commons": {
                       "id": "dfo",
                       "label": "Development Finance Observatory"
                     },
-                    "documentation": "/api/graph/documentation/provenance/OECDDAC2A",
-                    "label": "OECD DAC2A",
-                    "ref": "provenance/OECDDAC2A",
+                    "label": "OECD DAC2a (bilateral flows)",
+                    "ref": "provenance/ONEDAC2aBilateral",
                     "source": {
                       "label": "Organisation for Economic Co-operation and Development (OECD)",
                       "ref": "dc/s/OrganisationForEconomicCo-operationAndDevelopmentOecd"
@@ -341,7 +1969,13 @@
                     "basis": "fallback",
                     "currency": "USD",
                     "label": "US Dollar",
-                    "ref": "CurrencyUSD"
+                    "prices": [
+                      "current"
+                    ],
+                    "ref": "CurrencyUSD",
+                    "stated_prices": [
+                      "current"
+                    ]
                   }
                 },
                 "headline": {
@@ -423,12 +2057,12 @@
                   {
                     "axis": "nettingBasis",
                     "value": {
-                      "label": "gross",
-                      "ref": "Gross"
+                      "label": "net",
+                      "ref": "Net"
                     }
                   }
                 ],
-                "measure_label": "gross disbursements",
+                "measure_label": "net disbursements (bilateral flows)",
                 "measure_label_axes": [
                   "populationType",
                   "measuredProperty",
@@ -436,7 +2070,282 @@
                   "financialFlowType",
                   "nettingBasis"
                 ],
-                "rendered_sentence": "Gross disbursements to Ethiopia from official donors (DAC) for official development assistance, 2015 to 2022. Current US dollars \u00b7 OECD DAC2a.",
+                "price_bases": [
+                  {
+                    "prices": "current",
+                    "via": "served"
+                  },
+                  {
+                    "prices": "constant",
+                    "via": "unit_request"
+                  }
+                ],
+                "published_tables": "OECD DAC2a",
+                "rendered_sentence": "Net disbursements (bilateral flows) to Ethiopia from official donors (DAC) for official development assistance, 2015 to 2022. Current US dollars \u00b7 OECD DAC2a.",
+                "scope_choices": {
+                  "base": {
+                    "identity": {
+                      "entities": {
+                        "destination": [
+                          "country/ETH"
+                        ],
+                        "origin": [
+                          "DACOfficialDonors"
+                        ]
+                      },
+                      "facets": {
+                        "provenance": {
+                          "ref": "provenance/ONEDAC2aBilateral",
+                          "state": "value"
+                        }
+                      },
+                      "identity_version": "spec1",
+                      "requested_window": {
+                        "end_year": 2022,
+                        "kind": "range",
+                        "start_year": 2015
+                      },
+                      "shape": {
+                        "kind": "statvar_schema",
+                        "measured_property": "amount",
+                        "measurement_qualifier": "Nominal",
+                        "population_type": "FinancialFlow",
+                        "stat_type": "measuredValue"
+                      },
+                      "slots": [
+                        {
+                          "binding": {
+                            "ref": "DAC2aAidType206",
+                            "state": "value"
+                          },
+                          "property": "dac2aAidType"
+                        },
+                        {
+                          "binding": {
+                            "state": "unbound"
+                          },
+                          "property": "dacTypeOfFinance"
+                        },
+                        {
+                          "binding": {
+                            "ref": "Disbursement",
+                            "state": "value"
+                          },
+                          "property": "financialFlowType"
+                        },
+                        {
+                          "binding": {
+                            "ref": "Net",
+                            "state": "value"
+                          },
+                          "property": "nettingBasis"
+                        }
+                      ]
+                    },
+                    "schema_version": 1,
+                    "spec_id": "spec_cc30b9a4f336c5a5432d47f011b8b91b"
+                  },
+                  "choices": [
+                    {
+                      "active": "measure_basis:net",
+                      "axis": "measure_basis",
+                      "id": "spec_cc30b9a4f336c5a5432d47f011b8b91b:measure_basis",
+                      "options": [
+                        {
+                          "availability": {
+                            "detail": {},
+                            "status": "available"
+                          },
+                          "binding": {
+                            "kind": "shape",
+                            "measured_property": "amount",
+                            "netting_basis": "Gross"
+                          },
+                          "label": "gross disbursements, current USD",
+                          "option_id": "measure_basis:gross"
+                        },
+                        {
+                          "availability": {
+                            "detail": {},
+                            "status": "available"
+                          },
+                          "binding": {
+                            "kind": "shape",
+                            "measured_property": "amount",
+                            "netting_basis": "Net"
+                          },
+                          "label": "net disbursements, current USD",
+                          "option_id": "measure_basis:net"
+                        },
+                        {
+                          "availability": {
+                            "code": "basis_not_published",
+                            "detail": {
+                              "dataset": "provenance/OECDDAC2A"
+                            },
+                            "status": "unavailable"
+                          },
+                          "binding": {
+                            "kind": "shape",
+                            "measured_property": "grantEquivalent",
+                            "netting_basis": null
+                          },
+                          "label": "grant equivalents, current USD",
+                          "option_id": "measure_basis:grant_equivalent"
+                        },
+                        {
+                          "availability": {
+                            "code": "basis_not_published",
+                            "detail": {
+                              "dataset": "provenance/OECDDAC2A"
+                            },
+                            "status": "unavailable"
+                          },
+                          "binding": {
+                            "kind": "shape",
+                            "measured_property": "amount",
+                            "netting_basis": null
+                          },
+                          "label": "commitments, current USD",
+                          "option_id": "measure_basis:commitments"
+                        }
+                      ],
+                      "provenance": "default",
+                      "rule": "measure_basis_convention"
+                    }
+                  ],
+                  "compiled": {
+                    "components": [
+                      {
+                        "identity": {
+                          "entities": {
+                            "destination": [
+                              "country/ETH"
+                            ],
+                            "origin": [
+                              "DACOfficialDonors"
+                            ]
+                          },
+                          "identity_version": "spec1",
+                          "requested_window": {
+                            "end_year": 2022,
+                            "kind": "range",
+                            "start_year": 2015
+                          },
+                          "shape": {
+                            "kind": "statvar_schema",
+                            "measured_property": "amount",
+                            "measurement_qualifier": "Nominal",
+                            "population_type": "FinancialFlow",
+                            "stat_type": "measuredValue"
+                          },
+                          "slots": [
+                            {
+                              "binding": {
+                                "ref": "DAC2aAidType206",
+                                "state": "value"
+                              },
+                              "property": "dac2aAidType"
+                            },
+                            {
+                              "binding": {
+                                "state": "unbound"
+                              },
+                              "property": "dacTypeOfFinance"
+                            },
+                            {
+                              "binding": {
+                                "ref": "Disbursement",
+                                "state": "value"
+                              },
+                              "property": "financialFlowType"
+                            },
+                            {
+                              "binding": {
+                                "ref": "Net",
+                                "state": "value"
+                              },
+                              "property": "nettingBasis"
+                            }
+                          ]
+                        },
+                        "periods": [
+                          [
+                            2015,
+                            2022
+                          ]
+                        ],
+                        "provenance": "provenance/OECDDAC2A",
+                        "role": "bilateral",
+                        "stat_vars": 1
+                      }
+                    ],
+                    "identity": {
+                      "entities": {
+                        "destination": [
+                          "country/ETH"
+                        ],
+                        "origin": [
+                          "DACOfficialDonors"
+                        ]
+                      },
+                      "facets": {
+                        "provenance": {
+                          "ref": "provenance/ONEDAC2aBilateral",
+                          "state": "value"
+                        }
+                      },
+                      "identity_version": "spec1",
+                      "requested_window": {
+                        "end_year": 2022,
+                        "kind": "range",
+                        "start_year": 2015
+                      },
+                      "shape": {
+                        "kind": "statvar_schema",
+                        "measured_property": "amount",
+                        "measurement_qualifier": "Nominal",
+                        "population_type": "FinancialFlow",
+                        "stat_type": "measuredValue"
+                      },
+                      "slots": [
+                        {
+                          "binding": {
+                            "ref": "DAC2aAidType206",
+                            "state": "value"
+                          },
+                          "property": "dac2aAidType"
+                        },
+                        {
+                          "binding": {
+                            "state": "unbound"
+                          },
+                          "property": "dacTypeOfFinance"
+                        },
+                        {
+                          "binding": {
+                            "ref": "Disbursement",
+                            "state": "value"
+                          },
+                          "property": "financialFlowType"
+                        },
+                        {
+                          "binding": {
+                            "ref": "Net",
+                            "state": "value"
+                          },
+                          "property": "nettingBasis"
+                        }
+                      ]
+                    },
+                    "spec_id": "spec_cc30b9a4f336c5a5432d47f011b8b91b"
+                  },
+                  "dropped_entries": [],
+                  "entries": [],
+                  "id": "spec_cc30b9a4f336c5a5432d47f011b8b91b",
+                  "ledger": [],
+                  "rule_version": "scope1:53882235e0394c954e2f07d945a163aa"
+                },
                 "sentence_plan": [
                   {
                     "axis": "what",
@@ -449,7 +2358,7 @@
                       "axis:populationType",
                       "axis:measuredProperty"
                     ],
-                    "text": "Gross disbursements"
+                    "text": "Net disbursements (bilateral flows)"
                   },
                   {
                     "entity_refs": [],
@@ -617,7 +2526,7 @@
                       "label": "Development Finance Observatory"
                     }
                   ],
-                  "label": "gross disbursements (official development assistance)",
+                  "label": "net disbursements (official development assistance)",
                   "measured_property": {
                     "label": "amount",
                     "ref": "amount"
@@ -628,7 +2537,7 @@
                     "ref": "Nominal"
                   },
                   "member_count": 1,
-                  "member_digest": "1a36e1a7292b1bfff95a5415de0be74cac7bb033217ed50e79faa8ce51a224c0",
+                  "member_digest": "c2d373442ac21a31377df76cd343f156c72a530649757c399c6661cbf56c9a71",
                   "population_type": {
                     "label": "financial flow",
                     "ref": "FinancialFlow"
@@ -722,8 +2631,8 @@
                         "served_rows_exact": true,
                         "value": {
                           "ref": {
-                            "label": "ODA grant",
-                            "ref": "DAC2aAidType201"
+                            "label": "recovery on ODA grants and capital subscriptions",
+                            "ref": "DAC2aAidType219"
                           },
                           "value_kind": "enum_value"
                         }
@@ -735,8 +2644,8 @@
                         "served_rows_exact": true,
                         "value": {
                           "ref": {
-                            "label": "free-standing technical co-operation",
-                            "ref": "DAC2aAidType207"
+                            "label": "interest received on ODA lending",
+                            "ref": "DAC2aAidType209"
                           },
                           "value_kind": "enum_value"
                         }
@@ -748,8 +2657,8 @@
                         "served_rows_exact": true,
                         "value": {
                           "ref": {
-                            "label": "developmental food aid",
-                            "ref": "DAC2aAidType213"
+                            "label": "official development assistance excluding debt relief",
+                            "ref": "DAC2aAidType250"
                           },
                           "value_kind": "enum_value"
                         }
@@ -757,12 +2666,12 @@
                       {
                         "member_count": 1,
                         "relation": "root",
-                        "served_rows": 8,
+                        "served_rows": 6,
                         "served_rows_exact": true,
                         "value": {
                           "ref": {
-                            "label": "humanitarian aid",
-                            "ref": "DAC2aAidType216"
+                            "label": "debt relief",
+                            "ref": "DAC2aAidType255"
                           },
                           "value_kind": "enum_value"
                         }
@@ -820,8 +2729,8 @@
                       "kind": "value",
                       "value": {
                         "ref": {
-                          "label": "gross",
-                          "ref": "Gross"
+                          "label": "net",
+                          "ref": "Net"
                         },
                         "value_kind": "enum_value"
                       }
@@ -902,10 +2811,11 @@
                   },
                   "member_count": 1,
                   "member_count_exact": true,
-                  "served_count": 1
+                  "served_count": 1,
+                  "sums_components": true
                 },
                 "trace": {
-                  "capability_version": "cap_94e25737d859392c",
+                  "capability_version": "cap_1331d31bedfeae92",
                   "default_reading": {
                     "applied": true,
                     "removed_stat_vars": []
@@ -913,6 +2823,7 @@
                   "query_qualifiers": [
                     {
                       "disposition": "bound",
+                      "held_by": [],
                       "named": [
                         {
                           "label": "official development assistance",
@@ -982,7 +2893,7 @@
                           "ref": "financialFlowType"
                         }
                       },
-                      "provenance": "measure_elected",
+                      "provenance": "binder",
                       "refs": [
                         {
                           "label": "disbursement",
@@ -1003,8 +2914,8 @@
                       "provenance": "measure_elected",
                       "refs": [
                         {
-                          "label": "gross",
-                          "ref": "Gross"
+                          "label": "net",
+                          "ref": "Net"
                         }
                       ]
                     },
@@ -3016,41 +4927,48 @@
                     }
                   ],
                   "default_base_year": 2024,
+                  "deflation_basis": "donor",
                   "role_currencies": {
                     "destination": "ETB"
                   }
                 },
                 "unresolved_slots": []
               },
-              "spec_id": "spec_8dc3f3185c6b30b0e957c63c46dc0623"
+              "spec_id": "spec_cc30b9a4f336c5a5432d47f011b8b91b"
             },
             "status": "definite",
             "timing_ms": {
               "by_step": {
-                "answer": 1182,
-                "bind": 151,
-                "materialise": 24,
-                "options": 52,
-                "phase_bind": 303,
+                "answer": 20,
+                "bind": 15,
+                "composite_plans": 1,
+                "jev_bind": 98,
+                "materialise": 120,
+                "options": 53,
+                "phase_bind": 233,
                 "phase_check_entities": 0,
                 "phase_derive_shapes": 0,
                 "phase_facet_requests": 0,
-                "phase_materialise": 0,
-                "phase_outcome": 144,
-                "phase_place_bindings": 97,
+                "phase_materialise": 5,
+                "phase_outcome": 249,
+                "phase_place_bindings": 1241,
                 "phase_prune_and_rank": 0,
                 "phase_resolve_places": 0,
-                "phase_settle": 80,
-                "recall": 1,
-                "shape": 546,
-                "shape_admission": 0,
+                "phase_settle": 192,
+                "phase_unit_hold_shape": 0,
+                "recall": 6,
+                "shape": 1708,
+                "shape_admission": 7,
                 "shape_arcs": 1,
-                "shape_groups": 57,
+                "shape_denominators": 5,
+                "shape_groups": 263,
                 "shape_labels": 0,
-                "shape_probe": 85,
-                "shape_probe_coverage": 6
+                "shape_probe": 140,
+                "shape_probe_coverage": 2,
+                "shape_quantity": 972,
+                "shape_rank": 253
               },
-              "total": 2580
+              "total": 3941
             },
             "variable_text": "official development assistance",
             "warnings": [
@@ -3062,7 +4980,808 @@
             ]
           },
           {
+            "asked": {
+              "excluded_datasets": [],
+              "exclusions": [],
+              "measure": [
+                {
+                  "axis": "populationType",
+                  "kind": "elected",
+                  "value": "FinancialFlow"
+                },
+                {
+                  "axis": "measuredProperty",
+                  "kind": "elected",
+                  "value": "amount"
+                },
+                {
+                  "axis": "measurementQualifier",
+                  "kind": "elected",
+                  "value": "Nominal"
+                },
+                {
+                  "axis": "financialFlowType",
+                  "kind": "elected",
+                  "value": "Disbursement"
+                },
+                {
+                  "axis": "nettingBasis",
+                  "kind": "elected",
+                  "value": "Gross"
+                }
+              ],
+              "question": {
+                "dataset": "provenance/OECDDAC2B",
+                "entity_words": {},
+                "members_in_words": false,
+                "named_sets": [],
+                "named_sides": [
+                  "destination"
+                ],
+                "whole_named": [],
+                "whole_sides": [
+                  {
+                    "axis": "origin",
+                    "entities": [
+                      "DACOfficialDonors"
+                    ]
+                  }
+                ]
+              },
+              "warnings": [
+                {
+                  "code": "retrieval_score_weak",
+                  "measure": "measure_e936547552a40ab8c19fe083cb9455b4",
+                  "message": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
+                  "on": "part",
+                  "severity": "info"
+                }
+              ],
+              "window": "named"
+            },
             "assumptions": [],
+            "dataset_options": [
+              {
+                "dataset": {
+                  "label": "OECD Creditor Reporting System (CRS)",
+                  "ref": "provenance/OECDCreditorReportingSystem"
+                },
+                "input": {
+                  "entries": [
+                    {
+                      "asked": {
+                        "excluded_datasets": [],
+                        "exclusions": [],
+                        "measure": [
+                          {
+                            "axis": "populationType",
+                            "kind": "elected",
+                            "value": "FinancialFlow"
+                          },
+                          {
+                            "axis": "measuredProperty",
+                            "kind": "elected",
+                            "value": "amount"
+                          },
+                          {
+                            "axis": "measurementQualifier",
+                            "kind": "elected",
+                            "value": "Nominal"
+                          },
+                          {
+                            "axis": "financialFlowType",
+                            "kind": "elected",
+                            "value": "Disbursement"
+                          },
+                          {
+                            "axis": "nettingBasis",
+                            "kind": "elected",
+                            "value": "Net"
+                          }
+                        ],
+                        "question": {
+                          "dataset": "provenance/OECDDAC2A",
+                          "entity_words": {},
+                          "members_in_words": false,
+                          "named_sets": [],
+                          "named_sides": [
+                            "destination"
+                          ],
+                          "noted_words": [
+                            "official development assistance"
+                          ],
+                          "whole_named": [],
+                          "whole_sides": [
+                            {
+                              "axis": "origin",
+                              "entities": [
+                                "DACOfficialDonors"
+                              ]
+                            }
+                          ]
+                        },
+                        "warnings": [
+                          {
+                            "code": "retrieval_score_weak",
+                            "measure": "measure_846999976ffa2a0a3299b323514f5152",
+                            "message": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
+                            "on": "part",
+                            "severity": "info"
+                          }
+                        ],
+                        "window": "named"
+                      },
+                      "assumptions": [],
+                      "entity_groups": {
+                        "origin": {
+                          "holds_multilaterals": true,
+                          "label": "official donors (DAC)",
+                          "side_classes": [
+                            "official",
+                            "private",
+                            "residual"
+                          ],
+                          "total": "DACOfficialDonors",
+                          "whole_of": [
+                            "official"
+                          ]
+                        }
+                      },
+                      "entry_kind": "identity",
+                      "identity": {
+                        "entities": {
+                          "destination": [
+                            "country/ETH"
+                          ],
+                          "origin": [
+                            "DACOfficialDonors"
+                          ]
+                        },
+                        "facets": {
+                          "provenance": {
+                            "ref": "provenance/ONEDAC2aBilateral",
+                            "state": "value"
+                          }
+                        },
+                        "identity_version": "spec1",
+                        "requested_window": {
+                          "end_year": 2022,
+                          "kind": "range",
+                          "start_year": 2015
+                        },
+                        "shape": {
+                          "kind": "statvar_schema",
+                          "measured_property": "amount",
+                          "measurement_qualifier": "Nominal",
+                          "population_type": "FinancialFlow",
+                          "stat_type": "measuredValue"
+                        },
+                        "slots": [
+                          {
+                            "binding": {
+                              "ref": "DAC2aAidType206",
+                              "state": "value"
+                            },
+                            "property": "dac2aAidType"
+                          },
+                          {
+                            "binding": {
+                              "state": "unbound"
+                            },
+                            "property": "dacTypeOfFinance"
+                          },
+                          {
+                            "binding": {
+                              "ref": "Disbursement",
+                              "state": "value"
+                            },
+                            "property": "financialFlowType"
+                          },
+                          {
+                            "binding": {
+                              "ref": "Net",
+                              "state": "value"
+                            },
+                            "property": "nettingBasis"
+                          }
+                        ]
+                      },
+                      "operations": [],
+                      "separate": true,
+                      "variable_text": "official development assistance"
+                    },
+                    {
+                      "entry_kind": "identity",
+                      "identity": {
+                        "entities": {
+                          "destination": [
+                            "country/ETH"
+                          ]
+                        },
+                        "identity_version": "spec1",
+                        "requested_window": {
+                          "end_year": 2022,
+                          "kind": "range",
+                          "start_year": 2015
+                        },
+                        "shape": {
+                          "kind": "statvar_schema",
+                          "measured_property": "amount",
+                          "measurement_qualifier": "Nominal",
+                          "population_type": "FinancialFlow",
+                          "stat_type": "measuredValue"
+                        },
+                        "slots": [
+                          {
+                            "binding": {
+                              "state": "unbound"
+                            },
+                            "property": "crsCooperationModality"
+                          },
+                          {
+                            "binding": {
+                              "state": "unbound"
+                            },
+                            "property": "crsPurpose"
+                          },
+                          {
+                            "binding": {
+                              "state": "unbound"
+                            },
+                            "property": "crsTypeOfFinance"
+                          },
+                          {
+                            "binding": {
+                              "ref": "CRSTypeOfFlow21",
+                              "state": "value"
+                            },
+                            "property": "crsTypeOfFlow"
+                          },
+                          {
+                            "binding": {
+                              "ref": "Disbursement",
+                              "state": "value"
+                            },
+                            "property": "financialFlowType"
+                          },
+                          {
+                            "binding": {
+                              "ref": "Gross",
+                              "state": "value"
+                            },
+                            "property": "nettingBasis"
+                          }
+                        ]
+                      },
+                      "operations": [],
+                      "origin": {
+                        "asked": {
+                          "excluded_datasets": [],
+                          "exclusions": [],
+                          "measure": [
+                            {
+                              "axis": "populationType",
+                              "kind": "elected",
+                              "value": "FinancialFlow"
+                            },
+                            {
+                              "axis": "measuredProperty",
+                              "kind": "elected",
+                              "value": "amount"
+                            },
+                            {
+                              "axis": "measurementQualifier",
+                              "kind": "elected",
+                              "value": "Nominal"
+                            },
+                            {
+                              "axis": "financialFlowType",
+                              "kind": "elected",
+                              "value": "Disbursement"
+                            },
+                            {
+                              "axis": "nettingBasis",
+                              "kind": "elected",
+                              "value": "Gross"
+                            }
+                          ],
+                          "question": {
+                            "dataset": "provenance/OECDDAC2B",
+                            "entity_words": {},
+                            "members_in_words": false,
+                            "named_sets": [],
+                            "named_sides": [
+                              "destination"
+                            ],
+                            "whole_named": [],
+                            "whole_sides": [
+                              {
+                                "axis": "origin",
+                                "entities": [
+                                  "DACOfficialDonors"
+                                ]
+                              }
+                            ]
+                          },
+                          "warnings": [
+                            {
+                              "code": "retrieval_score_weak",
+                              "measure": "measure_e936547552a40ab8c19fe083cb9455b4",
+                              "message": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
+                              "on": "part",
+                              "severity": "info"
+                            }
+                          ],
+                          "window": "named"
+                        },
+                        "assumptions": [],
+                        "entity_groups": {
+                          "origin": {
+                            "holds_multilaterals": true,
+                            "label": "official donors (DAC)",
+                            "side_classes": [
+                              "official",
+                              "residual"
+                            ],
+                            "total": "DACOfficialDonors",
+                            "whole_of": [
+                              "official"
+                            ]
+                          }
+                        },
+                        "identity": {
+                          "entities": {
+                            "destination": [
+                              "country/ETH"
+                            ],
+                            "origin": [
+                              "DACOfficialDonors"
+                            ]
+                          },
+                          "identity_version": "spec1",
+                          "requested_window": {
+                            "end_year": 2022,
+                            "kind": "range",
+                            "start_year": 2015
+                          },
+                          "shape": {
+                            "kind": "statvar_schema",
+                            "measured_property": "amount",
+                            "measurement_qualifier": "Nominal",
+                            "population_type": "FinancialFlow",
+                            "stat_type": "measuredValue"
+                          },
+                          "slots": [
+                            {
+                              "binding": {
+                                "ref": "DAC2bAidType972",
+                                "state": "value"
+                              },
+                              "property": "dac2bAidType"
+                            },
+                            {
+                              "binding": {
+                                "state": "unbound"
+                              },
+                              "property": "dacTypeOfFinance"
+                            },
+                            {
+                              "binding": {
+                                "ref": "Disbursement",
+                                "state": "value"
+                              },
+                              "property": "financialFlowType"
+                            },
+                            {
+                              "binding": {
+                                "ref": "Gross",
+                                "state": "value"
+                              },
+                              "property": "nettingBasis"
+                            }
+                          ]
+                        },
+                        "offers": [
+                          "spec_9d063c5dcd47d7a83b3cc2f7d6d9db50",
+                          "spec_c284facb6e9016fd63b7c9ee2d48e271"
+                        ],
+                        "publishers": [
+                          {
+                            "label": "OECD DAC2B",
+                            "ref": "provenance/OECDDAC2B"
+                          }
+                        ]
+                      },
+                      "separate": true,
+                      "variable_text": "other official flows"
+                    }
+                  ],
+                  "kind": "dataset_resubmit"
+                },
+                "measure_differs": false,
+                "measure_label": "gross disbursements",
+                "years": [
+                  2015,
+                  2016,
+                  2017,
+                  2018,
+                  2019,
+                  2020,
+                  2021,
+                  2022
+                ]
+              },
+              {
+                "dataset": {
+                  "label": "IATI",
+                  "ref": "dataset/InternationalAidTransparencyInitiative"
+                },
+                "input": {
+                  "entries": [
+                    {
+                      "asked": {
+                        "excluded_datasets": [],
+                        "exclusions": [],
+                        "measure": [
+                          {
+                            "axis": "populationType",
+                            "kind": "elected",
+                            "value": "FinancialFlow"
+                          },
+                          {
+                            "axis": "measuredProperty",
+                            "kind": "elected",
+                            "value": "amount"
+                          },
+                          {
+                            "axis": "measurementQualifier",
+                            "kind": "elected",
+                            "value": "Nominal"
+                          },
+                          {
+                            "axis": "financialFlowType",
+                            "kind": "elected",
+                            "value": "Disbursement"
+                          },
+                          {
+                            "axis": "nettingBasis",
+                            "kind": "elected",
+                            "value": "Net"
+                          }
+                        ],
+                        "question": {
+                          "dataset": "provenance/OECDDAC2A",
+                          "entity_words": {},
+                          "members_in_words": false,
+                          "named_sets": [],
+                          "named_sides": [
+                            "destination"
+                          ],
+                          "noted_words": [
+                            "official development assistance"
+                          ],
+                          "whole_named": [],
+                          "whole_sides": [
+                            {
+                              "axis": "origin",
+                              "entities": [
+                                "DACOfficialDonors"
+                              ]
+                            }
+                          ]
+                        },
+                        "warnings": [
+                          {
+                            "code": "retrieval_score_weak",
+                            "measure": "measure_846999976ffa2a0a3299b323514f5152",
+                            "message": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
+                            "on": "part",
+                            "severity": "info"
+                          }
+                        ],
+                        "window": "named"
+                      },
+                      "assumptions": [],
+                      "entity_groups": {
+                        "origin": {
+                          "holds_multilaterals": true,
+                          "label": "official donors (DAC)",
+                          "side_classes": [
+                            "official",
+                            "private",
+                            "residual"
+                          ],
+                          "total": "DACOfficialDonors",
+                          "whole_of": [
+                            "official"
+                          ]
+                        }
+                      },
+                      "entry_kind": "identity",
+                      "identity": {
+                        "entities": {
+                          "destination": [
+                            "country/ETH"
+                          ],
+                          "origin": [
+                            "DACOfficialDonors"
+                          ]
+                        },
+                        "facets": {
+                          "provenance": {
+                            "ref": "provenance/ONEDAC2aBilateral",
+                            "state": "value"
+                          }
+                        },
+                        "identity_version": "spec1",
+                        "requested_window": {
+                          "end_year": 2022,
+                          "kind": "range",
+                          "start_year": 2015
+                        },
+                        "shape": {
+                          "kind": "statvar_schema",
+                          "measured_property": "amount",
+                          "measurement_qualifier": "Nominal",
+                          "population_type": "FinancialFlow",
+                          "stat_type": "measuredValue"
+                        },
+                        "slots": [
+                          {
+                            "binding": {
+                              "ref": "DAC2aAidType206",
+                              "state": "value"
+                            },
+                            "property": "dac2aAidType"
+                          },
+                          {
+                            "binding": {
+                              "state": "unbound"
+                            },
+                            "property": "dacTypeOfFinance"
+                          },
+                          {
+                            "binding": {
+                              "ref": "Disbursement",
+                              "state": "value"
+                            },
+                            "property": "financialFlowType"
+                          },
+                          {
+                            "binding": {
+                              "ref": "Net",
+                              "state": "value"
+                            },
+                            "property": "nettingBasis"
+                          }
+                        ]
+                      },
+                      "operations": [],
+                      "separate": true,
+                      "variable_text": "official development assistance"
+                    },
+                    {
+                      "entry_kind": "identity",
+                      "identity": {
+                        "entities": {
+                          "destination": [
+                            "country/ETH"
+                          ]
+                        },
+                        "identity_version": "spec1",
+                        "requested_window": {
+                          "end_year": 2022,
+                          "kind": "range",
+                          "start_year": 2015
+                        },
+                        "shape": {
+                          "kind": "statvar_schema",
+                          "measured_property": "amount",
+                          "measurement_qualifier": "Nominal",
+                          "population_type": "FinancialFlow",
+                          "stat_type": "measuredValue"
+                        },
+                        "slots": [
+                          {
+                            "binding": {
+                              "state": "unbound"
+                            },
+                            "property": "crsCooperationModality"
+                          },
+                          {
+                            "binding": {
+                              "state": "unbound"
+                            },
+                            "property": "crsPurpose"
+                          },
+                          {
+                            "binding": {
+                              "state": "unbound"
+                            },
+                            "property": "crsTypeOfFinance"
+                          },
+                          {
+                            "binding": {
+                              "ref": "CRSTypeOfFlow21",
+                              "state": "value"
+                            },
+                            "property": "crsTypeOfFlow"
+                          },
+                          {
+                            "binding": {
+                              "ref": "IATITransactionTypeDisbursements",
+                              "state": "value"
+                            },
+                            "property": "iatiTransactionType"
+                          },
+                          {
+                            "binding": {
+                              "ref": "Disbursement",
+                              "state": "value"
+                            },
+                            "property": "financialFlowType"
+                          },
+                          {
+                            "binding": {
+                              "ref": "Gross",
+                              "state": "value"
+                            },
+                            "property": "nettingBasis"
+                          }
+                        ]
+                      },
+                      "operations": [],
+                      "origin": {
+                        "asked": {
+                          "excluded_datasets": [],
+                          "exclusions": [],
+                          "measure": [
+                            {
+                              "axis": "populationType",
+                              "kind": "elected",
+                              "value": "FinancialFlow"
+                            },
+                            {
+                              "axis": "measuredProperty",
+                              "kind": "elected",
+                              "value": "amount"
+                            },
+                            {
+                              "axis": "measurementQualifier",
+                              "kind": "elected",
+                              "value": "Nominal"
+                            },
+                            {
+                              "axis": "financialFlowType",
+                              "kind": "elected",
+                              "value": "Disbursement"
+                            },
+                            {
+                              "axis": "nettingBasis",
+                              "kind": "elected",
+                              "value": "Gross"
+                            }
+                          ],
+                          "question": {
+                            "dataset": "provenance/OECDDAC2B",
+                            "entity_words": {},
+                            "members_in_words": false,
+                            "named_sets": [],
+                            "named_sides": [
+                              "destination"
+                            ],
+                            "whole_named": [],
+                            "whole_sides": [
+                              {
+                                "axis": "origin",
+                                "entities": [
+                                  "DACOfficialDonors"
+                                ]
+                              }
+                            ]
+                          },
+                          "warnings": [
+                            {
+                              "code": "retrieval_score_weak",
+                              "measure": "measure_e936547552a40ab8c19fe083cb9455b4",
+                              "message": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
+                              "on": "part",
+                              "severity": "info"
+                            }
+                          ],
+                          "window": "named"
+                        },
+                        "assumptions": [],
+                        "entity_groups": {
+                          "origin": {
+                            "holds_multilaterals": true,
+                            "label": "official donors (DAC)",
+                            "side_classes": [
+                              "official",
+                              "residual"
+                            ],
+                            "total": "DACOfficialDonors",
+                            "whole_of": [
+                              "official"
+                            ]
+                          }
+                        },
+                        "identity": {
+                          "entities": {
+                            "destination": [
+                              "country/ETH"
+                            ],
+                            "origin": [
+                              "DACOfficialDonors"
+                            ]
+                          },
+                          "identity_version": "spec1",
+                          "requested_window": {
+                            "end_year": 2022,
+                            "kind": "range",
+                            "start_year": 2015
+                          },
+                          "shape": {
+                            "kind": "statvar_schema",
+                            "measured_property": "amount",
+                            "measurement_qualifier": "Nominal",
+                            "population_type": "FinancialFlow",
+                            "stat_type": "measuredValue"
+                          },
+                          "slots": [
+                            {
+                              "binding": {
+                                "ref": "DAC2bAidType972",
+                                "state": "value"
+                              },
+                              "property": "dac2bAidType"
+                            },
+                            {
+                              "binding": {
+                                "state": "unbound"
+                              },
+                              "property": "dacTypeOfFinance"
+                            },
+                            {
+                              "binding": {
+                                "ref": "Disbursement",
+                                "state": "value"
+                              },
+                              "property": "financialFlowType"
+                            },
+                            {
+                              "binding": {
+                                "ref": "Gross",
+                                "state": "value"
+                              },
+                              "property": "nettingBasis"
+                            }
+                          ]
+                        },
+                        "offers": [
+                          "spec_9d063c5dcd47d7a83b3cc2f7d6d9db50",
+                          "spec_c284facb6e9016fd63b7c9ee2d48e271"
+                        ],
+                        "publishers": [
+                          {
+                            "label": "OECD DAC2B",
+                            "ref": "provenance/OECDDAC2B"
+                          }
+                        ]
+                      },
+                      "separate": true,
+                      "variable_text": "other official flows"
+                    }
+                  ],
+                  "kind": "dataset_resubmit"
+                },
+                "measure_differs": false,
+                "measure_label": "disbursements",
+                "years": [
+                  2022
+                ]
+              }
+            ],
             "departures": [
               {
                 "binding_ref": "origin:",
@@ -3070,6 +5789,146 @@
                 "text": "No donor was named, so this shows official donors (DAC), the source's total for every official donor. To list each donor, search again with open_roles ['donor']."
               }
             ],
+            "entity_refs": [
+              {
+                "refs": [
+                  "country/ETH"
+                ],
+                "text": "Ethiopia"
+              }
+            ],
+            "entry": {
+              "asked": {
+                "excluded_datasets": [],
+                "exclusions": [],
+                "measure": [
+                  {
+                    "axis": "populationType",
+                    "kind": "elected",
+                    "value": "FinancialFlow"
+                  },
+                  {
+                    "axis": "measuredProperty",
+                    "kind": "elected",
+                    "value": "amount"
+                  },
+                  {
+                    "axis": "measurementQualifier",
+                    "kind": "elected",
+                    "value": "Nominal"
+                  },
+                  {
+                    "axis": "financialFlowType",
+                    "kind": "elected",
+                    "value": "Disbursement"
+                  },
+                  {
+                    "axis": "nettingBasis",
+                    "kind": "elected",
+                    "value": "Gross"
+                  }
+                ],
+                "question": {
+                  "dataset": "provenance/OECDDAC2B",
+                  "entity_words": {},
+                  "members_in_words": false,
+                  "named_sets": [],
+                  "named_sides": [
+                    "destination"
+                  ],
+                  "whole_named": [],
+                  "whole_sides": [
+                    {
+                      "axis": "origin",
+                      "entities": [
+                        "DACOfficialDonors"
+                      ]
+                    }
+                  ]
+                },
+                "warnings": [
+                  {
+                    "code": "retrieval_score_weak",
+                    "measure": "measure_e936547552a40ab8c19fe083cb9455b4",
+                    "message": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
+                    "on": "part",
+                    "severity": "info"
+                  }
+                ],
+                "window": "named"
+              },
+              "assumptions": [],
+              "entity_groups": {
+                "origin": {
+                  "holds_multilaterals": true,
+                  "label": "official donors (DAC)",
+                  "side_classes": [
+                    "official",
+                    "residual"
+                  ],
+                  "total": "DACOfficialDonors",
+                  "whole_of": [
+                    "official"
+                  ]
+                }
+              },
+              "entry_kind": "identity",
+              "identity": {
+                "entities": {
+                  "destination": [
+                    "country/ETH"
+                  ],
+                  "origin": [
+                    "DACOfficialDonors"
+                  ]
+                },
+                "identity_version": "spec1",
+                "requested_window": {
+                  "end_year": 2022,
+                  "kind": "range",
+                  "start_year": 2015
+                },
+                "shape": {
+                  "kind": "statvar_schema",
+                  "measured_property": "amount",
+                  "measurement_qualifier": "Nominal",
+                  "population_type": "FinancialFlow",
+                  "stat_type": "measuredValue"
+                },
+                "slots": [
+                  {
+                    "binding": {
+                      "ref": "DAC2bAidType972",
+                      "state": "value"
+                    },
+                    "property": "dac2bAidType"
+                  },
+                  {
+                    "binding": {
+                      "state": "unbound"
+                    },
+                    "property": "dacTypeOfFinance"
+                  },
+                  {
+                    "binding": {
+                      "ref": "Disbursement",
+                      "state": "value"
+                    },
+                    "property": "financialFlowType"
+                  },
+                  {
+                    "binding": {
+                      "ref": "Gross",
+                      "state": "value"
+                    },
+                    "property": "nettingBasis"
+                  }
+                ]
+              },
+              "operations": [],
+              "separate": true,
+              "variable_text": "other official flows"
+            },
             "operations": [],
             "restatement": {
               "entities": [
@@ -3085,6 +5944,782 @@
               "variable_text": "other official flows"
             },
             "separate": true,
+            "sources": [
+              {
+                "current": false,
+                "key": "provenance/OECDCreditorReportingSystem",
+                "kind": "equivalent",
+                "label": "OECD Creditor Reporting System (CRS)",
+                "measure_differs": false,
+                "measure_label": "gross disbursements",
+                "request": {
+                  "entries": [
+                    {
+                      "asked": {
+                        "excluded_datasets": [],
+                        "exclusions": [],
+                        "measure": [
+                          {
+                            "axis": "populationType",
+                            "kind": "elected",
+                            "value": "FinancialFlow"
+                          },
+                          {
+                            "axis": "measuredProperty",
+                            "kind": "elected",
+                            "value": "amount"
+                          },
+                          {
+                            "axis": "measurementQualifier",
+                            "kind": "elected",
+                            "value": "Nominal"
+                          },
+                          {
+                            "axis": "financialFlowType",
+                            "kind": "elected",
+                            "value": "Disbursement"
+                          },
+                          {
+                            "axis": "nettingBasis",
+                            "kind": "elected",
+                            "value": "Net"
+                          }
+                        ],
+                        "question": {
+                          "dataset": "provenance/OECDDAC2A",
+                          "entity_words": {},
+                          "members_in_words": false,
+                          "named_sets": [],
+                          "named_sides": [
+                            "destination"
+                          ],
+                          "noted_words": [
+                            "official development assistance"
+                          ],
+                          "whole_named": [],
+                          "whole_sides": [
+                            {
+                              "axis": "origin",
+                              "entities": [
+                                "DACOfficialDonors"
+                              ]
+                            }
+                          ]
+                        },
+                        "warnings": [
+                          {
+                            "code": "retrieval_score_weak",
+                            "measure": "measure_846999976ffa2a0a3299b323514f5152",
+                            "message": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
+                            "on": "part",
+                            "severity": "info"
+                          }
+                        ],
+                        "window": "named"
+                      },
+                      "assumptions": [],
+                      "entity_groups": {
+                        "origin": {
+                          "holds_multilaterals": true,
+                          "label": "official donors (DAC)",
+                          "side_classes": [
+                            "official",
+                            "private",
+                            "residual"
+                          ],
+                          "total": "DACOfficialDonors",
+                          "whole_of": [
+                            "official"
+                          ]
+                        }
+                      },
+                      "entry_kind": "identity",
+                      "identity": {
+                        "entities": {
+                          "destination": [
+                            "country/ETH"
+                          ],
+                          "origin": [
+                            "DACOfficialDonors"
+                          ]
+                        },
+                        "facets": {
+                          "provenance": {
+                            "ref": "provenance/ONEDAC2aBilateral",
+                            "state": "value"
+                          }
+                        },
+                        "identity_version": "spec1",
+                        "requested_window": {
+                          "end_year": 2022,
+                          "kind": "range",
+                          "start_year": 2015
+                        },
+                        "shape": {
+                          "kind": "statvar_schema",
+                          "measured_property": "amount",
+                          "measurement_qualifier": "Nominal",
+                          "population_type": "FinancialFlow",
+                          "stat_type": "measuredValue"
+                        },
+                        "slots": [
+                          {
+                            "binding": {
+                              "ref": "DAC2aAidType206",
+                              "state": "value"
+                            },
+                            "property": "dac2aAidType"
+                          },
+                          {
+                            "binding": {
+                              "state": "unbound"
+                            },
+                            "property": "dacTypeOfFinance"
+                          },
+                          {
+                            "binding": {
+                              "ref": "Disbursement",
+                              "state": "value"
+                            },
+                            "property": "financialFlowType"
+                          },
+                          {
+                            "binding": {
+                              "ref": "Net",
+                              "state": "value"
+                            },
+                            "property": "nettingBasis"
+                          }
+                        ]
+                      },
+                      "operations": [],
+                      "separate": true,
+                      "variable_text": "official development assistance"
+                    },
+                    {
+                      "entry_kind": "identity",
+                      "identity": {
+                        "entities": {
+                          "destination": [
+                            "country/ETH"
+                          ]
+                        },
+                        "identity_version": "spec1",
+                        "requested_window": {
+                          "end_year": 2022,
+                          "kind": "range",
+                          "start_year": 2015
+                        },
+                        "shape": {
+                          "kind": "statvar_schema",
+                          "measured_property": "amount",
+                          "measurement_qualifier": "Nominal",
+                          "population_type": "FinancialFlow",
+                          "stat_type": "measuredValue"
+                        },
+                        "slots": [
+                          {
+                            "binding": {
+                              "state": "unbound"
+                            },
+                            "property": "crsCooperationModality"
+                          },
+                          {
+                            "binding": {
+                              "state": "unbound"
+                            },
+                            "property": "crsPurpose"
+                          },
+                          {
+                            "binding": {
+                              "state": "unbound"
+                            },
+                            "property": "crsTypeOfFinance"
+                          },
+                          {
+                            "binding": {
+                              "ref": "CRSTypeOfFlow21",
+                              "state": "value"
+                            },
+                            "property": "crsTypeOfFlow"
+                          },
+                          {
+                            "binding": {
+                              "ref": "Disbursement",
+                              "state": "value"
+                            },
+                            "property": "financialFlowType"
+                          },
+                          {
+                            "binding": {
+                              "ref": "Gross",
+                              "state": "value"
+                            },
+                            "property": "nettingBasis"
+                          }
+                        ]
+                      },
+                      "operations": [],
+                      "origin": {
+                        "asked": {
+                          "excluded_datasets": [],
+                          "exclusions": [],
+                          "measure": [
+                            {
+                              "axis": "populationType",
+                              "kind": "elected",
+                              "value": "FinancialFlow"
+                            },
+                            {
+                              "axis": "measuredProperty",
+                              "kind": "elected",
+                              "value": "amount"
+                            },
+                            {
+                              "axis": "measurementQualifier",
+                              "kind": "elected",
+                              "value": "Nominal"
+                            },
+                            {
+                              "axis": "financialFlowType",
+                              "kind": "elected",
+                              "value": "Disbursement"
+                            },
+                            {
+                              "axis": "nettingBasis",
+                              "kind": "elected",
+                              "value": "Gross"
+                            }
+                          ],
+                          "question": {
+                            "dataset": "provenance/OECDDAC2B",
+                            "entity_words": {},
+                            "members_in_words": false,
+                            "named_sets": [],
+                            "named_sides": [
+                              "destination"
+                            ],
+                            "whole_named": [],
+                            "whole_sides": [
+                              {
+                                "axis": "origin",
+                                "entities": [
+                                  "DACOfficialDonors"
+                                ]
+                              }
+                            ]
+                          },
+                          "warnings": [
+                            {
+                              "code": "retrieval_score_weak",
+                              "measure": "measure_e936547552a40ab8c19fe083cb9455b4",
+                              "message": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
+                              "on": "part",
+                              "severity": "info"
+                            }
+                          ],
+                          "window": "named"
+                        },
+                        "assumptions": [],
+                        "entity_groups": {
+                          "origin": {
+                            "holds_multilaterals": true,
+                            "label": "official donors (DAC)",
+                            "side_classes": [
+                              "official",
+                              "residual"
+                            ],
+                            "total": "DACOfficialDonors",
+                            "whole_of": [
+                              "official"
+                            ]
+                          }
+                        },
+                        "identity": {
+                          "entities": {
+                            "destination": [
+                              "country/ETH"
+                            ],
+                            "origin": [
+                              "DACOfficialDonors"
+                            ]
+                          },
+                          "identity_version": "spec1",
+                          "requested_window": {
+                            "end_year": 2022,
+                            "kind": "range",
+                            "start_year": 2015
+                          },
+                          "shape": {
+                            "kind": "statvar_schema",
+                            "measured_property": "amount",
+                            "measurement_qualifier": "Nominal",
+                            "population_type": "FinancialFlow",
+                            "stat_type": "measuredValue"
+                          },
+                          "slots": [
+                            {
+                              "binding": {
+                                "ref": "DAC2bAidType972",
+                                "state": "value"
+                              },
+                              "property": "dac2bAidType"
+                            },
+                            {
+                              "binding": {
+                                "state": "unbound"
+                              },
+                              "property": "dacTypeOfFinance"
+                            },
+                            {
+                              "binding": {
+                                "ref": "Disbursement",
+                                "state": "value"
+                              },
+                              "property": "financialFlowType"
+                            },
+                            {
+                              "binding": {
+                                "ref": "Gross",
+                                "state": "value"
+                              },
+                              "property": "nettingBasis"
+                            }
+                          ]
+                        },
+                        "offers": [
+                          "spec_9d063c5dcd47d7a83b3cc2f7d6d9db50",
+                          "spec_c284facb6e9016fd63b7c9ee2d48e271"
+                        ],
+                        "publishers": [
+                          {
+                            "label": "OECD DAC2B",
+                            "ref": "provenance/OECDDAC2B"
+                          }
+                        ]
+                      },
+                      "separate": true,
+                      "variable_text": "other official flows"
+                    }
+                  ],
+                  "kind": "dataset_resubmit"
+                },
+                "series": 30,
+                "status": "offered",
+                "years": {
+                  "first": 2015,
+                  "last": 2022
+                }
+              },
+              {
+                "current": false,
+                "key": "provenance/OECDDAC1",
+                "kind": "equivalent",
+                "label": "OECD DAC1",
+                "measure_differs": false,
+                "reason": "role_not_published",
+                "status": "greyed"
+              },
+              {
+                "current": false,
+                "key": "provenance/OECDDAC2A",
+                "kind": "equivalent",
+                "label": "OECD DAC2a",
+                "measure_differs": false,
+                "reason": "no_counterpart",
+                "status": "greyed"
+              },
+              {
+                "current": true,
+                "key": "provenance/OECDDAC2B",
+                "kind": "equivalent",
+                "label": "OECD DAC2b",
+                "measure_differs": false,
+                "measure_label": "gross disbursements",
+                "series": 1,
+                "status": "offered",
+                "years": {
+                  "first": 2015,
+                  "last": 2022
+                }
+              },
+              {
+                "caveats": [
+                  "overlapping_reporters"
+                ],
+                "current": false,
+                "key": "dataset/InternationalAidTransparencyInitiative",
+                "kind": "equivalent",
+                "label": "IATI",
+                "measure_differs": false,
+                "measure_label": "disbursements",
+                "request": {
+                  "entries": [
+                    {
+                      "asked": {
+                        "excluded_datasets": [],
+                        "exclusions": [],
+                        "measure": [
+                          {
+                            "axis": "populationType",
+                            "kind": "elected",
+                            "value": "FinancialFlow"
+                          },
+                          {
+                            "axis": "measuredProperty",
+                            "kind": "elected",
+                            "value": "amount"
+                          },
+                          {
+                            "axis": "measurementQualifier",
+                            "kind": "elected",
+                            "value": "Nominal"
+                          },
+                          {
+                            "axis": "financialFlowType",
+                            "kind": "elected",
+                            "value": "Disbursement"
+                          },
+                          {
+                            "axis": "nettingBasis",
+                            "kind": "elected",
+                            "value": "Net"
+                          }
+                        ],
+                        "question": {
+                          "dataset": "provenance/OECDDAC2A",
+                          "entity_words": {},
+                          "members_in_words": false,
+                          "named_sets": [],
+                          "named_sides": [
+                            "destination"
+                          ],
+                          "noted_words": [
+                            "official development assistance"
+                          ],
+                          "whole_named": [],
+                          "whole_sides": [
+                            {
+                              "axis": "origin",
+                              "entities": [
+                                "DACOfficialDonors"
+                              ]
+                            }
+                          ]
+                        },
+                        "warnings": [
+                          {
+                            "code": "retrieval_score_weak",
+                            "measure": "measure_846999976ffa2a0a3299b323514f5152",
+                            "message": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
+                            "on": "part",
+                            "severity": "info"
+                          }
+                        ],
+                        "window": "named"
+                      },
+                      "assumptions": [],
+                      "entity_groups": {
+                        "origin": {
+                          "holds_multilaterals": true,
+                          "label": "official donors (DAC)",
+                          "side_classes": [
+                            "official",
+                            "private",
+                            "residual"
+                          ],
+                          "total": "DACOfficialDonors",
+                          "whole_of": [
+                            "official"
+                          ]
+                        }
+                      },
+                      "entry_kind": "identity",
+                      "identity": {
+                        "entities": {
+                          "destination": [
+                            "country/ETH"
+                          ],
+                          "origin": [
+                            "DACOfficialDonors"
+                          ]
+                        },
+                        "facets": {
+                          "provenance": {
+                            "ref": "provenance/ONEDAC2aBilateral",
+                            "state": "value"
+                          }
+                        },
+                        "identity_version": "spec1",
+                        "requested_window": {
+                          "end_year": 2022,
+                          "kind": "range",
+                          "start_year": 2015
+                        },
+                        "shape": {
+                          "kind": "statvar_schema",
+                          "measured_property": "amount",
+                          "measurement_qualifier": "Nominal",
+                          "population_type": "FinancialFlow",
+                          "stat_type": "measuredValue"
+                        },
+                        "slots": [
+                          {
+                            "binding": {
+                              "ref": "DAC2aAidType206",
+                              "state": "value"
+                            },
+                            "property": "dac2aAidType"
+                          },
+                          {
+                            "binding": {
+                              "state": "unbound"
+                            },
+                            "property": "dacTypeOfFinance"
+                          },
+                          {
+                            "binding": {
+                              "ref": "Disbursement",
+                              "state": "value"
+                            },
+                            "property": "financialFlowType"
+                          },
+                          {
+                            "binding": {
+                              "ref": "Net",
+                              "state": "value"
+                            },
+                            "property": "nettingBasis"
+                          }
+                        ]
+                      },
+                      "operations": [],
+                      "separate": true,
+                      "variable_text": "official development assistance"
+                    },
+                    {
+                      "entry_kind": "identity",
+                      "identity": {
+                        "entities": {
+                          "destination": [
+                            "country/ETH"
+                          ]
+                        },
+                        "identity_version": "spec1",
+                        "requested_window": {
+                          "end_year": 2022,
+                          "kind": "range",
+                          "start_year": 2015
+                        },
+                        "shape": {
+                          "kind": "statvar_schema",
+                          "measured_property": "amount",
+                          "measurement_qualifier": "Nominal",
+                          "population_type": "FinancialFlow",
+                          "stat_type": "measuredValue"
+                        },
+                        "slots": [
+                          {
+                            "binding": {
+                              "state": "unbound"
+                            },
+                            "property": "crsCooperationModality"
+                          },
+                          {
+                            "binding": {
+                              "state": "unbound"
+                            },
+                            "property": "crsPurpose"
+                          },
+                          {
+                            "binding": {
+                              "state": "unbound"
+                            },
+                            "property": "crsTypeOfFinance"
+                          },
+                          {
+                            "binding": {
+                              "ref": "CRSTypeOfFlow21",
+                              "state": "value"
+                            },
+                            "property": "crsTypeOfFlow"
+                          },
+                          {
+                            "binding": {
+                              "ref": "IATITransactionTypeDisbursements",
+                              "state": "value"
+                            },
+                            "property": "iatiTransactionType"
+                          },
+                          {
+                            "binding": {
+                              "ref": "Disbursement",
+                              "state": "value"
+                            },
+                            "property": "financialFlowType"
+                          },
+                          {
+                            "binding": {
+                              "ref": "Gross",
+                              "state": "value"
+                            },
+                            "property": "nettingBasis"
+                          }
+                        ]
+                      },
+                      "operations": [],
+                      "origin": {
+                        "asked": {
+                          "excluded_datasets": [],
+                          "exclusions": [],
+                          "measure": [
+                            {
+                              "axis": "populationType",
+                              "kind": "elected",
+                              "value": "FinancialFlow"
+                            },
+                            {
+                              "axis": "measuredProperty",
+                              "kind": "elected",
+                              "value": "amount"
+                            },
+                            {
+                              "axis": "measurementQualifier",
+                              "kind": "elected",
+                              "value": "Nominal"
+                            },
+                            {
+                              "axis": "financialFlowType",
+                              "kind": "elected",
+                              "value": "Disbursement"
+                            },
+                            {
+                              "axis": "nettingBasis",
+                              "kind": "elected",
+                              "value": "Gross"
+                            }
+                          ],
+                          "question": {
+                            "dataset": "provenance/OECDDAC2B",
+                            "entity_words": {},
+                            "members_in_words": false,
+                            "named_sets": [],
+                            "named_sides": [
+                              "destination"
+                            ],
+                            "whole_named": [],
+                            "whole_sides": [
+                              {
+                                "axis": "origin",
+                                "entities": [
+                                  "DACOfficialDonors"
+                                ]
+                              }
+                            ]
+                          },
+                          "warnings": [
+                            {
+                              "code": "retrieval_score_weak",
+                              "measure": "measure_e936547552a40ab8c19fe083cb9455b4",
+                              "message": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
+                              "on": "part",
+                              "severity": "info"
+                            }
+                          ],
+                          "window": "named"
+                        },
+                        "assumptions": [],
+                        "entity_groups": {
+                          "origin": {
+                            "holds_multilaterals": true,
+                            "label": "official donors (DAC)",
+                            "side_classes": [
+                              "official",
+                              "residual"
+                            ],
+                            "total": "DACOfficialDonors",
+                            "whole_of": [
+                              "official"
+                            ]
+                          }
+                        },
+                        "identity": {
+                          "entities": {
+                            "destination": [
+                              "country/ETH"
+                            ],
+                            "origin": [
+                              "DACOfficialDonors"
+                            ]
+                          },
+                          "identity_version": "spec1",
+                          "requested_window": {
+                            "end_year": 2022,
+                            "kind": "range",
+                            "start_year": 2015
+                          },
+                          "shape": {
+                            "kind": "statvar_schema",
+                            "measured_property": "amount",
+                            "measurement_qualifier": "Nominal",
+                            "population_type": "FinancialFlow",
+                            "stat_type": "measuredValue"
+                          },
+                          "slots": [
+                            {
+                              "binding": {
+                                "ref": "DAC2bAidType972",
+                                "state": "value"
+                              },
+                              "property": "dac2bAidType"
+                            },
+                            {
+                              "binding": {
+                                "state": "unbound"
+                              },
+                              "property": "dacTypeOfFinance"
+                            },
+                            {
+                              "binding": {
+                                "ref": "Disbursement",
+                                "state": "value"
+                              },
+                              "property": "financialFlowType"
+                            },
+                            {
+                              "binding": {
+                                "ref": "Gross",
+                                "state": "value"
+                              },
+                              "property": "nettingBasis"
+                            }
+                          ]
+                        },
+                        "offers": [
+                          "spec_9d063c5dcd47d7a83b3cc2f7d6d9db50",
+                          "spec_c284facb6e9016fd63b7c9ee2d48e271"
+                        ],
+                        "publishers": [
+                          {
+                            "label": "OECD DAC2B",
+                            "ref": "provenance/OECDDAC2B"
+                          }
+                        ]
+                      },
+                      "separate": true,
+                      "variable_text": "other official flows"
+                    }
+                  ],
+                  "kind": "dataset_resubmit"
+                },
+                "series": 3,
+                "status": "offered",
+                "years": {
+                  "first": 2022,
+                  "last": 2022
+                }
+              }
+            ],
             "spec": {
               "definition": {
                 "identity": {
@@ -3245,6 +6880,7 @@
                   }
                 ],
                 "available_at_place": true,
+                "concept_label": "other official flow",
                 "confidence": "high",
                 "coverage": {
                   "dimensions": [
@@ -3270,7 +6906,7 @@
                     "start_year": 2015
                   }
                 },
-                "coverage_stamp": "a96c17447553d3838f26ba0be30e0b3ddbd9f9620c086aa63cae5e36a47751e0",
+                "coverage_stamp": "f11c1f2dee6ecfc2b065184da77b9afd858c338afc975b60aa45e64cccef65ae",
                 "download": {
                   "licence": {
                     "label": "OECD Terms and Conditions"
@@ -3287,18 +6923,24 @@
                   {
                     "entity_type": "Country",
                     "label": "Ethiopia",
+                    "party_class": "official",
+                    "party_kind": "party",
                     "ref": "country/ETH",
                     "role": "destination"
                   },
                   {
                     "entity_type": "DACGroup",
                     "label": "official donors (DAC)",
+                    "multilateral": false,
+                    "party_class": "official",
+                    "party_kind": "total",
                     "ref": "DACOfficialDonors",
                     "role": "origin"
                   }
                 ],
                 "entity_groups": {
                   "origin": {
+                    "holds_multilaterals": true,
                     "label": "official donors (DAC)",
                     "side_classes": [
                       "official",
@@ -3365,7 +7007,13 @@
                     "basis": "fallback",
                     "currency": "USD",
                     "label": "US Dollar",
-                    "ref": "CurrencyUSD"
+                    "prices": [
+                      "current"
+                    ],
+                    "ref": "CurrencyUSD",
+                    "stated_prices": [
+                      "current"
+                    ]
                   }
                 },
                 "headline": {
@@ -3460,6 +7108,17 @@
                   "financialFlowType",
                   "nettingBasis"
                 ],
+                "price_bases": [
+                  {
+                    "prices": "current",
+                    "via": "served"
+                  },
+                  {
+                    "prices": "constant",
+                    "via": "unit_request"
+                  }
+                ],
+                "published_tables": "OECD DAC2b",
                 "rendered_sentence": "Gross disbursements to Ethiopia from official donors (DAC) for other official flow, 2015 to 2022. Current US dollars \u00b7 OECD DAC2b.",
                 "sentence_plan": [
                   {
@@ -3890,7 +7549,7 @@
                   "served_count": 1
                 },
                 "trace": {
-                  "capability_version": "cap_94e25737d859392c",
+                  "capability_version": "cap_1331d31bedfeae92",
                   "default_reading": {
                     "applied": true,
                     "removed_stat_vars": []
@@ -3898,6 +7557,7 @@
                   "query_qualifiers": [
                     {
                       "disposition": "bound",
+                      "held_by": [],
                       "named": [
                         {
                           "label": "other official flow",
@@ -3967,7 +7627,7 @@
                           "ref": "financialFlowType"
                         }
                       },
-                      "provenance": "measure_elected",
+                      "provenance": "binder",
                       "refs": [
                         {
                           "label": "disbursement",
@@ -6001,6 +9661,7 @@
                     }
                   ],
                   "default_base_year": 2024,
+                  "deflation_basis": "donor",
                   "role_currencies": {
                     "destination": "ETB"
                   }
@@ -6012,30 +9673,35 @@
             "status": "definite",
             "timing_ms": {
               "by_step": {
-                "answer": 165,
-                "bind": 184,
-                "materialise": 30,
-                "options": 11,
-                "phase_bind": 290,
+                "answer": 256,
+                "bind": 14,
+                "jev_bind": 628,
+                "materialise": 66,
+                "options": 20,
+                "phase_bind": 234,
                 "phase_check_entities": 0,
                 "phase_derive_shapes": 0,
                 "phase_facet_requests": 0,
-                "phase_materialise": 0,
-                "phase_outcome": 151,
-                "phase_place_bindings": 81,
+                "phase_materialise": 5,
+                "phase_outcome": 227,
+                "phase_place_bindings": 978,
                 "phase_prune_and_rank": 0,
                 "phase_resolve_places": 0,
-                "phase_settle": 11,
-                "recall": 859,
-                "shape": 1325,
-                "shape_admission": 1,
+                "phase_settle": 13,
+                "phase_unit_hold_shape": 0,
+                "recall": 13,
+                "shape": 1148,
+                "shape_admission": 4,
                 "shape_arcs": 1,
-                "shape_groups": 88,
-                "shape_labels": 11,
-                "shape_probe": 115,
-                "shape_probe_coverage": 10
+                "shape_denominators": 0,
+                "shape_groups": 283,
+                "shape_labels": 22,
+                "shape_probe": 119,
+                "shape_probe_coverage": 1,
+                "shape_quantity": 1,
+                "shape_rank": 218
               },
-              "total": 3107
+              "total": 3602
             },
             "variable_text": "other official flows",
             "warnings": [
@@ -6049,10 +9715,9 @@
         ],
         "query_echo": {
           "entry_path": "parsed",
-          "extract_skipped": true,
-          "raw_query": "Add up the ODA Ethiopia received and the other official flows it received in each year from 2015 to 2022."
+          "extract_skipped": true
         },
-        "rendered_sentence": "Gross disbursements to Ethiopia from official donors (DAC) for official development assistance, 2015 to 2022. Current US dollars \u00b7 OECD DAC2a. No donor was named, so this shows official donors (DAC), the source's total for every official donor. Private donors are outside it. To list each donor, search again with open_roles ['donor']. Gross disbursements to Ethiopia from official donors (DAC) for other official flow, 2015 to 2022. Current US dollars \u00b7 OECD DAC2b. No donor was named, so this shows official donors (DAC), the source's total for every official donor. To list each donor, search again with open_roles ['donor'].",
+        "rendered_sentence": "Net disbursements (bilateral flows) to Ethiopia from official donors (DAC) for official development assistance, 2015 to 2022. Current US dollars \u00b7 OECD DAC2a. No donor was named, so this shows official donors (DAC), the source's total for every official donor. Private donors are outside it. To list each donor, search again with open_roles ['donor']. Gross disbursements to Ethiopia from official donors (DAC) for other official flow, 2015 to 2022. Current US dollars \u00b7 OECD DAC2b. No donor was named, so this shows official donors (DAC), the source's total for every official donor. To list each donor, search again with open_roles ['donor'].",
         "schema_version": 1,
         "sentence_plan": [
           {
@@ -6067,7 +9732,7 @@
               "axis:populationType",
               "axis:measuredProperty"
             ],
-            "text": "Gross disbursements"
+            "text": "Net disbursements (bilateral flows)"
           },
           {
             "entity_refs": [],
@@ -6481,7 +10146,7 @@
             "name": "oda-dac2a"
           },
           "oda-dac2b": {
-            "content_version": "sha256:7c50836a3773a526d54d2546136166a710bbb0038c543f598de62dd2cc3a9267",
+            "content_version": "sha256:fceef264fb6eba7388f84b5d3a1395f7c1ef084551257368bf34ac9d75ad2f52",
             "description": "Context for working with the OECD DAC2B table, other official flows (OOF) and officially supported export credits by donor and recipient. Covers its measures, why bilateral donors' figures sit at regional or income-group level while country detail comes from multilateral lenders, and the double-counting traps with donor and recipient aggregates and nested measures. Load once DAC2B has been chosen for an analysis, or when working with DAC2B figures. For choosing between DAC datasets, use oda-dataset-selection.",
             "id": "oda-dac2b",
             "name": "oda-dac2b"
@@ -6513,15 +10178,15 @@
           "variable": "other official flows"
         }
       ],
-      "question": "Add up the ODA Ethiopia received and the other official flows it received in each year from 2015 to 2022.",
+      "question": null,
       "raw_text": false
     }
   ],
   "task": "sum-oda-oof-ethiopia",
   "translation": {
     "answers": [
-      "a957fcc99ed9d6c0",
-      "c6a9e2f6ce3b1f75"
+      "39e9dfa3135b48ee",
+      "b6e5f4af8bee6525"
     ],
     "resolved": {}
   }

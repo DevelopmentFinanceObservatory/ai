@@ -1,32 +1,28 @@
 """Tests for `planner.skills`: the planner's one skill tool, `get_skill`.
 
-It calls data-mcp's `get_skill` through the surface it was built over, with the
-switch that makes pages name `get_skill`, and answers with data-mcp's text, a
-refusal's included. It records each page or file read without an error in
-session state.
+It calls data-mcp's `get_skill` through the surface it was built over, and answers
+with data-mcp's text, a refusal's included. It records each page or file read
+without an error in session state.
 """
 
 from __future__ import annotations
 
 import functools
-import json
 import logging
 from collections.abc import Mapping
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from compiler.surface import (
     ProgressCallback,
     ToolCallResult,
+    ToolSurface,
     ToolSurfaceUnavailableError,
 )
-from planner.instruction import planner_instruction
-from planner.skills import SKILLS_READ_STATE_KEY, skill_page_key
-from planner.specs import planner_specs, skill_tool_spec
 from planner.workflow import ToolId
 
-from ..planner_tools import call_planner_tool, planner_tool_declaration
+from ..planner_tools import call_planner_tool, planner_tools
 
 
 class _RecordingSurface:
@@ -53,59 +49,20 @@ class _RecordingSurface:
         return self.answer
 
 
-def _tools(surface: _RecordingSurface, state: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Each tool's function, called with a tool context over `state`."""
+def _tools(surface: _RecordingSurface) -> dict[str, Any]:
+    """Each tool's function, called with a tool context over an empty state."""
     tool_context = SimpleNamespace(
-        state={} if state is None else state,
+        state={},
         records=[],
         function_call_id=None,
     )
     return {
-        tool.name: functools.partial(call_planner_tool, tool, tool_context=tool_context)
-        for tool in [skill_tool_spec(surface)]
+        name: functools.partial(call_planner_tool, tool, tool_context=tool_context)
+        for name, tool in planner_tools(surface=cast(ToolSurface, surface)).items()
     }
 
 
 _SKILL_TEXT = "---\nname: oda-concepts\n---\n\n# ODA concepts\n"
-
-
-async def _translate(call: Any) -> dict[str, object]:
-    raise AssertionError("no test here runs a translation")
-
-
-def _get_skill_declaration(surface: _RecordingSurface) -> Any:
-    get_skill = next(
-        spec
-        for spec in planner_specs(translate=_translate, surface=surface)
-        if spec.name == "get_skill"
-    )
-    declaration = planner_tool_declaration(get_skill)
-    assert declaration is not None
-    return declaration
-
-
-def test_a_planner_built_with_a_surface_carries_one_skill_tool_and_names_dfo_faq() -> None:
-    surface = _RecordingSurface(ToolCallResult(is_error=False))
-
-    names = {spec.name for spec in planner_specs(translate=_translate, surface=surface)}
-    assert "get_skill" in names
-    assert "get_skill_file" not in names
-    instruction = planner_instruction()
-    assert "`get_skill`" in instruction
-    assert "get_skill_file" not in instruction
-    declaration = _get_skill_declaration(surface)
-    assert "`dfo-faq`" in json.dumps(declaration.parameters_json_schema)
-
-
-# Keep the description to one short sentence: a longer one makes Gemini reason at
-# length before some calls.
-SKILL_DESCRIPTION_CEILING = 200
-
-
-def test_the_skill_tools_description_stays_short() -> None:
-    declaration = _get_skill_declaration(_RecordingSurface(ToolCallResult(is_error=False)))
-
-    assert len(declaration.description) <= SKILL_DESCRIPTION_CEILING
 
 
 async def test_get_skill_calls_data_mcps_get_skill_and_returns_its_text() -> None:
@@ -189,39 +146,3 @@ async def test_a_call_that_does_not_complete_answers_with_one_sentence(
         "planner get_skill({'skill_id': 'dfo-faq'}) did not complete; drafting without it: "
         "could not call 'get_skill'"
     )
-
-
-async def test_each_page_read_without_an_error_is_recorded_once_in_read_order() -> None:
-    state: dict[str, Any] = {}
-    tools = _tools(_RecordingSurface(ToolCallResult(is_error=False, text=_SKILL_TEXT)), state)
-
-    await tools["get_skill"](skill_id="oda-concepts")
-    await tools["get_skill"](skill_id="oda-concepts", path="references/core-oda.md")
-    await tools["get_skill"](skill_id="oda-concepts")
-
-    pages = [
-        {"skill_id": "oda-concepts", "path": None, "offset": 0},
-        {"skill_id": "oda-concepts", "path": "references/core-oda.md", "offset": 0},
-    ]
-    assert state == {
-        SKILLS_READ_STATE_KEY: pages,
-        **{skill_page_key(page): _SKILL_TEXT for page in pages},
-    }
-
-
-@pytest.mark.parametrize(
-    "answer",
-    [
-        ToolCallResult(is_error=True, text="skill_not_found: no skill has that id."),
-        ToolSurfaceUnavailableError("could not call 'get_skill'", retryable=True),
-    ],
-    ids=["refusal", "not-completed"],
-)
-async def test_a_read_that_returns_no_skill_is_not_recorded(
-    answer: ToolCallResult | Exception,
-) -> None:
-    state: dict[str, Any] = {}
-
-    await _tools(_RecordingSurface(answer), state)["get_skill"](skill_id="dfo-faq")
-
-    assert state == {}

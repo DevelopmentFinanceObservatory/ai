@@ -1,7 +1,7 @@
 """`POST /api/studio/refresh` against the real services: a card drawn on a
 filter-then-growth frame is refreshed after its dataset moves.
 
-The verbs run through the mounted analysis-mcp app on dfo-apis' analysis runner,
+The verbs run through analysis-mcp in process on dfo-apis' analysis runner,
 replayed from its recorded answers (`conftest.runner`), and the root is minted
 through data-mcp's `mint_recorded_root` over a canned mint, as in
 `test_recipe_replay_integration.py`. apis is
@@ -27,14 +27,12 @@ from common.materialisation import FrameRef
 from compiler.surface import ToolCallResult
 from data_mcp import client_holder, frame_materialisation
 from fastapi import FastAPI
-from fastmcp.client.transports import http as fastmcp_http
 from harness.agents import build_studio_surface
 from harness.live_refresh import LiveRefresh
 from harness.recipe_replay import Pending, Refused, Replayed, replay_recipe
 from harness.server import create_app
-from harness.settings import ANALYSIS_MCP_MOUNT_PATH, DATA_MCP_MOUNT_PATH, Settings
+from harness.settings import Settings
 from planner.workflow import ToolId
-from starlette.types import ASGIApp
 
 from .live_refresh_support import (
     CARD,
@@ -58,7 +56,7 @@ async def _no_token() -> Mapping[str, str]:
 
 @pytest.fixture(autouse=True)
 def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    for var in ("DATA_MCP_URL", "ANALYSIS_MCP_URL", "PRESENTATION_MCP_URL", "DATABASE_URL", "PORT"):
+    for var in ("DATABASE_URL", "PORT"):
         monkeypatch.delenv(var, raising=False)
 
 
@@ -71,7 +69,7 @@ async def _reset_data_mcp_client() -> AsyncIterator[None]:
 
 
 class Harness:
-    """The served app with its mounted tools, the canned mint, and apis.
+    """The served app with its in-process tools, the canned mint, and apis.
 
     `service` builds a `LiveRefresh` over them as `build_live_refresh` wires the
     served one, on the transport the test runs on, counting the replays and the verb
@@ -173,25 +171,8 @@ class Harness:
         return {row["reporter"]: row["value"] for row in rows}
 
 
-def _routed_into(app: ASGIApp) -> Callable[..., httpx2.AsyncClient]:
-    """fastmcp's httpx factory, routed into `app` in process, for the loopback URLs."""
-
-    def factory(
-        headers: dict[str, str] | None = None,
-        timeout: httpx2.Timeout | None = None,
-        auth: httpx2.Auth | None = None,
-    ) -> httpx2.AsyncClient:
-        kwargs: dict[str, Any] = {"headers": headers, "auth": auth}
-        if timeout is not None:
-            kwargs["timeout"] = timeout
-        return httpx2.AsyncClient(transport=httpx2.ASGITransport(app=app), **kwargs)
-
-    return factory
-
-
-@pytest.fixture(params=["loopback", "in_process"])
+@pytest.fixture
 async def harness(
-    request: pytest.FixtureRequest,
     monkeypatch: pytest.MonkeyPatch,
     running_lifespan: Callable[..., Any],
     runner: Any,
@@ -200,28 +181,14 @@ async def harness(
     upstream = Upstream()
     monkeypatch.setattr(frame_materialisation, "_fetch_artifact_bytes", upstream.fetch)
     client_holder.set_client(data_mcp_client(upstream.handler))
-    base = {
-        "database_url": pg_database_url,
-        "mcp_api_token": "test-token",
-        "live_refresh_principal": LIVE_PRINCIPAL,
-    }
-    if request.param == "loopback":
-        settings = Settings(
-            **base,
-            data_mcp_url=f"http://127.0.0.1{DATA_MCP_MOUNT_PATH}/mcp",
-            analysis_mcp_url=f"http://127.0.0.1{ANALYSIS_MCP_MOUNT_PATH}/mcp",
-        )
-        app = create_app(settings=settings)
-        monkeypatch.setattr(fastmcp_http, "create_mcp_http_client", _routed_into(app))
-    else:
-        # The MCP URLs are unset, which reads as this process's own mounts, as
-        # in-process validation requires.
-        settings = Settings(**base, studio_tool_transport="in_process")
-        app = create_app(settings=settings)
+    settings = Settings(
+        database_url=pg_database_url,
+        mcp_api_token="test-token",
+        live_refresh_principal=LIVE_PRINCIPAL,
+    )
+    app = create_app(settings=settings)
     async with running_lifespan(app), AsyncExitStack() as stack:
-        if request.param == "in_process":
-            # After startup, whose own probe of the mounts is an MCP client.
-            refuse_mcp_http(monkeypatch)
+        refuse_mcp_http(monkeypatch)
         made = Harness(app, settings, upstream, runner)
         stack.push_async_callback(made.served.aclose)
         stack.push_async_callback(made.surface.aclose)

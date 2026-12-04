@@ -24,11 +24,13 @@ from typing import Any, cast
 
 from analysis_mcp.server import mcp as analysis_mcp
 from compiler.compile import compile_plan
-from compiler.surface import McpSurface, ToolCallResult, ToolSurface
+from compiler.parent_surface import ParentSurface
+from compiler.surface import ToolCallResult, ToolSurface
 from data_mcp.definition_store import canonicalize, spec_id_for
 from data_mcp.search_result import SEARCH_ENVELOPE_META_KEY
 from data_mcp.server import mcp as data_mcp
 from harness.plan_display import choice_id, shown_decisions
+from harness.public_mcp.ops import vouched_executor
 from harness.scope_choices import planner_axes
 from planner.plan import (
     ASKS_STATE_KEY,
@@ -56,7 +58,7 @@ from translator.referral import Referral, ReferralKind, save_referral
 
 from ..basis_alignment import us_2023_block
 from ..decision_drafts import drafts
-from ..planner_tools import call_planner_tool
+from ..planner_tools import call_planner_tool, planner_tools
 from .test_agent import (
     _COMPARE,
     _GHANA_DEBT_IDENTITY,
@@ -78,8 +80,6 @@ from .test_agent import (
     _share,
     _show_blocks,
     _sum_of_two_sources,
-    _tools_by_name,
-    _tools_reading,
 )
 
 # --- a gross total compared with a net average ------------------------------------
@@ -146,8 +146,8 @@ class _Compiles:
     async def list_tools(self) -> list[Any]:
         if not self._translates:
             return []
-        return await McpSurface(
-            sources={"data-mcp": data_mcp, "analysis-mcp": analysis_mcp}
+        return await ParentSurface(
+            servers=(data_mcp, analysis_mcp), executor=vouched_executor
         ).list_tools()
 
     async def call_tool(
@@ -214,7 +214,7 @@ async def _gross_compared_with_net_average(
         )
 
     result = await call_planner_tool(
-        _tools_reading(cast(ToolSurface, surface))["propose_plan"],
+        planner_tools(surface=cast(ToolSurface, surface))["propose_plan"],
         question=question,
         answer_mode=AnswerMode.COMPUTED,
         decisions=drafts([decision()]),
@@ -250,8 +250,8 @@ async def _compiled(ctx: _FakeToolContext) -> Workflow:
     assert refused.calls == []
     recorded = load_log(ctx.state).sources
     discovered = {rid: recorded[rid][pin] for rid, pin in pins.items()}
-    tools = await McpSurface(
-        sources={"data-mcp": data_mcp, "analysis-mcp": analysis_mcp}
+    tools = await ParentSurface(
+        servers=(data_mcp, analysis_mcp), executor=vouched_executor
     ).list_tools()
     compiled = compile_plan(
         plan=plan,
@@ -363,7 +363,7 @@ def _proposing() -> Callable[..., Any]:
     row (`_multilateral_compiles`)."""
     return functools.partial(
         call_planner_tool,
-        _tools_reading(cast(ToolSurface, _multilateral_compiles()))["propose_plan"],
+        planner_tools(surface=cast(ToolSurface, _multilateral_compiles()))["propose_plan"],
     )
 
 
@@ -456,7 +456,7 @@ def test_propose_plan_reads_a_carried_sum_s_earlier_datasets_off_the_plan_it_ame
     """The user agreed to add aid and debt. The amendment re-pins `debt`, under the
     same id, to a third dataset: the earlier plan's sum read IDS, so the sum now adds
     a pair the user was never asked about."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     ctx.records.extend(_combination_asked({"spec_id": COMBINE_OPTION}))
     summed = _sum_of_two_sources(
@@ -519,7 +519,7 @@ async def test_an_amendment_dropping_the_comparison_reads_the_average_on_its_own
     plan = await _gross_compared_with_net_average(ctx, decision)
 
     result = await call_planner_tool(
-        _tools_reading(cast(ToolSurface, _gross_compiles()))["propose_plan"],
+        planner_tools(surface=cast(ToolSurface, _gross_compiles()))["propose_plan"],
         question=plan.question,
         removed_evidence_requirements=["first", "one", _COMPARE],
         answered=[AskAnswer(ask=0, outputs=("two",))],
@@ -555,7 +555,8 @@ async def test_a_new_plan_reads_a_pin_on_an_old_compile_as_its_own(
     await _gross_compared_with_net_average(ctx, decision)
     ctx.state[PLAN_STATE_KEY] = None
     propose = functools.partial(
-        call_planner_tool, _tools_reading(cast(ToolSurface, _gross_compiles()))["propose_plan"]
+        call_planner_tool,
+        planner_tools(surface=cast(ToolSurface, _gross_compiles()))["propose_plan"],
     )
 
     result = await propose(
@@ -615,7 +616,7 @@ async def test_a_pending_source_choice_admits_its_offered_pin_alignment_moves(
     ctx.records.append(_referred_event(ReferralKind.SOURCE_AMBIGUOUS, "second"))
 
     result = await call_planner_tool(
-        _tools_reading(cast(ToolSurface, _gross_compiles()))["propose_plan"],
+        planner_tools(surface=cast(ToolSurface, _gross_compiles()))["propose_plan"],
         question=plan.question,
         evidence_requirements=[
             plan.requirement("second").model_copy(update={"source_spec_id": _NET})

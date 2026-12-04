@@ -14,10 +14,9 @@ own tools (`services/harness/src/orchestrator/README.md`) inside the turn
 graph (`harness.graph`), whose nodes run on the harness's own turn loop
 (`harness.turn`) and own routing, approval and execution; card edits, canvas
 mutations, and cancellation are direct studio routes (see
-`services/harness/README.md`). It mounts data-mcp, analysis-mcp, and
-presentation-mcp as FastMCP ASGI sub-apps inside its own process,
-reachable over streamable HTTP at in-container loopback paths
-(`/mcp/data`, `/mcp/analysis`, `/mcp/presentation`).
+`services/harness/README.md`). It runs data-mcp, analysis-mcp, and
+presentation-mcp inside its own process and calls them in process, and
+serves them to outside MCP clients through the combined server at `/mcp/`.
 
 The agent keeps its message history across its runs in a turn
 (`orchestrator.run.StoredHistory`), so each run reads its own earlier calls
@@ -36,12 +35,13 @@ the alternatives it considered, and the evidence an acceptable answer rests on.
 It holds the plan at the user's approval, ships inside `harness` as a sibling
 top-level module, and knows nothing about execution. The DFO Studio runs the
 modules described below, adapted for its workflow by
-`harness.planner_adapter.PlannerAdapter`. The planner is a Pydantic AI agent
-that runs inside the turn's `planner` node (`harness.graph.planning`). Its
-model calls go through `planner.model` over `harness.gemini_wire`, and the
-adapter writes each response and its tools' answers to the turn's transcript
-(`planner.session`). The adapter builds the tool specs and the instruction the
-agent serves.
+`harness.planner_adapter.PlannerAdapter`. The planner runs inside the turn's
+`planner` node (`harness.graph.planning`) as a Pydantic AI run
+(`planner.minimal.agent.run_minimal_planner`) with a short instruction, a brief
+rendered from the turn's state, and three tools: `plan`, which takes the whole
+draft program, `ask_user` and `get_skill`. Its model calls go through
+`planner.model` over `harness.gemini_wire`, and the adapter writes each response
+and its tools' answers to the turn's transcript (`planner.session`).
 
 The plan-approve-execute workflow spans four top-level modules beside it,
 `planner`, `translator`, `compiler` and `executor`. The planner settles
@@ -58,12 +58,12 @@ requirement (an aggregate, a growth, a comparison, and so on), alongside the
 dataset requirements that feed them, and the planner's tools answer with a
 typed result carrying a stable code, rather than an unstructured error string,
 so a caller can branch on what stopped a call without parsing its message.
-`harness.planner_adapter.PlannerAdapter` attaches the translator to the planner's
-`propose_plan`. An accepted proposal runs translation on the
-plan it recorded, the plan passes through session state, and the proposal's
-answer carries a `translation` verdict, `{"outcome": "ok"}` for a compiled plan
-or the referral translation stopped on.
-Nothing runs until the user approves. A `propose_plan` whose translation
+The server lowers each draft program to a plan (`planner.draft.lower`) and
+admits it as a `propose_plan` call (`planner.tools.propose_and_translate`),
+which runs translation on the plan it recorded. The plan passes through session
+state, and a draft that does not compile comes back to the model as a list of
+problems in the draft's own words (`planner.minimal.refusals`).
+Nothing runs until the user approves. A proposal whose translation
 compiles declares the plan ready for the user's answer in code
 (`planner.tools.declare_ready`). It approves nothing and executes nothing.
 The gate is the workflow's approval interrupt, raised by its `approve` node and answered through `POST /api/studio/interrupt`, keyed
@@ -104,7 +104,7 @@ and `share_of` takes `quotient_of`'s with `operation="quotient"`.
 
 **`packages/common`** holds the small pieces of shared internals every
 service needs: a settings base class, a logging setup, a telemetry
-bootstrap, and the bearer-token verifier the three MCP mounts share
+bootstrap, and the bearer-token verifier the MCP servers share
 (`common.auth`). It's the analogue of a `_shared` package in a typical
 monorepo. Nothing in it is deployed on its own.
 
@@ -129,14 +129,12 @@ Reasons for consolidating:
   presentation-mcp) happen inside a single request. A cold-starting MCP
   service on the critical path would show up as latency in every chat turn
   that uses a tool.
-- **Loopback instead of network hops.** Mounted in-process, the MCP servers
-  are reachable over loopback HTTP rather than a real network call, cutting
-  a hop out of every tool call.
+- **No network hops.** Run in the harness's process, the MCP servers are
+  called in process, with no transport between, rather than over a network
+  call.
 
 Each service stays its own uv workspace package with its own dependencies and
-tests, and the harness reaches them through `DATA_MCP_URL` /
-`ANALYSIS_MCP_URL` / `PRESENTATION_MCP_URL` env vars that default to the
-mounted loopback paths but can point anywhere.
+tests.
 
 GitHub Actions builds one image (`ai`) and updates the Cloud Run dev
 service on every merge to `dev` that touches its inputs. Production deploys on
@@ -144,43 +142,22 @@ every push to `main`. The `infra` repo owns the Cloud Run service
 _definition_ (service account, scaling, secrets). This repo's CI only swaps
 the image on the service `infra` already provisioned.
 
-**Harness-to-MCP traffic.** The harness talks to `data-mcp`,
-`analysis-mcp`, and `presentation-mcp` over streamable HTTP, configured via
-environment variables (`DATA_MCP_URL`, `ANALYSIS_MCP_URL`,
-`PRESENTATION_MCP_URL`). At launch those default to the in-container
-loopback paths of the mounted apps.
-This traffic never transits the public website's proxy, loopback or
-not.
-`STUDIO_TOOL_TRANSPORT=in_process` takes Studio's own calls off HTTP: the
-planner, compiler and `execute` node (`compiler.parent_surface.ParentSurface`)
+**Harness-to-MCP traffic.** Studio calls `data-mcp`, `analysis-mcp`, and
+`presentation-mcp` in process, with no MCP transport between: the planner,
+compiler and `execute` node through `compiler.parent_surface.ParentSurface`,
 and `harness.mcp_client`'s `McpResolver` and `McpExecutor` (search, fetch,
-early mint, card writes) call the child servers this process mounts directly,
-under the vouched argument profile, with the same per-tool deadlines, caller,
-turn and `_meta` (`compiler.parent_surface.call_child`). Settings refuses it
-when `DATA_MCP_URL`, `ANALYSIS_MCP_URL` or `PRESENTATION_MCP_URL` names a
-server other than this process's own mount. Live refresh's analysis verbs follow the setting too, through the
-same surface as Studio's.
-The per-server mounts refuse any client off loopback with 403, apart from
-their `/healthz` routes and presentation-mcp's theme stylesheet, so outside
-MCP clients reach data-mcp, analysis-mcp and presentation-mcp only through the
-combined server at `/mcp/`.
+early mint, card writes), under the vouched argument profile, with each
+tool's deadline, the caller, turn and `_meta` (`compiler.parent_surface.call_child`).
+Live refresh's analysis verbs run through the same surface as Studio's. This
+traffic never transits the public website's proxy. The three servers have no
+path of their own: outside MCP clients reach them only through the combined
+server at `/mcp/`, and `/mcp/presentation` serves presentation-mcp's theme
+stylesheet alone.
 
-**MCP mount auth.** Each mounted FastMCP server requires a bearer token
-(`FastMCP(auth=...)`, `common.auth`). fastmcp's auth wrapper covers only the
-streamable-HTTP MCP route, so `custom_route` health probes like
-`/mcp/data/healthz` are unaffected. Setting `MCP_API_TOKEN` makes that
+**MCP auth.** The combined server at `/mcp/` requires a bearer token
+(`FastMCP(auth=...)`, `common.auth`). Setting `MCP_API_TOKEN` makes that
 token the one required. Left unset (the default), the harness mints one at
-startup and hands it to its own `data-mcp` / `analysis-mcp` /
-`presentation-mcp` clients, so self-calls work and every other caller is
-refused. That default holds only as long as every mount shares the
-harness's process, since nothing outside it can ever know a token minted
-inside it. Pointing `DATA_MCP_URL` / `ANALYSIS_MCP_URL` /
-`PRESENTATION_MCP_URL` off loopback with `MCP_API_TOKEN` still unset
-refuses at startup rather than serving a split deployment that 401s on
-every call. With `MCP_API_TOKEN` set, pointing those URLs off loopback
-over anything but `https` refuses too: the harness attaches that shared
-bearer to every request, and plain HTTP would put it on the wire in the
-open. `MCP_AUTH_DISABLED=true` turns the gate off, for a raw client
+startup, so every caller is refused. `MCP_AUTH_DISABLED=true` turns the gate off, for a raw client
 with no bearer token to present. It logs at error level and is never
 appropriate on a deployment reachable beyond one machine. The gate is a
 capability check: whoever holds the shared token gets in, and reads carry
@@ -207,12 +184,12 @@ through `compiler.sources.outcome_from_envelope` and answers with
 source out of a `describe` answer. `executor.run` keeps each server's digest
 text as its step's `StepRecord.digest`, which the workflow's `plan_done`
 node hands to the agent as `step_summaries`. The planner's model reaches
-these Python functions through the planner's tool specs (`planner.specs`),
-which `harness.planner_adapter.PlannerAdapter` serves, so no
-`CallToolResult` dump is built for them. Where a tool does answer with a
+these Python functions through its three declarations
+(`planner.minimal.declaration`), so no `CallToolResult` dump is built for
+them. Where a tool does answer with a
 digest, a refusal's machine-readable detail rides the same call. data-mcp and
 analysis-mcp put the actionable recovery grammar in `structuredContent`, and
-the harness's own mounted consumers read it there.
+the harness's own in-process consumers read it there.
 
 **Telemetry.** The harness records agent usage through its own Langfuse and
 OpenTelemetry traces. The website proxy's analytics cover other usage, so
@@ -220,8 +197,8 @@ proxy-level metrics do not dilute the agent traces.
 
 A deployed service with the Langfuse variables set sends Langfuse Cloud (EU
 region) the text of each Studio question and the assistant's replies; the
-orchestrator and planner prompts, which include the canvas and conversation
-digests, and each model response, on Pydantic AI's `chat` spans; tool
+orchestrator's prompt, which includes the canvas and conversation digests, the
+planner's brief, and each model response, on Pydantic AI's `chat` spans; tool
 arguments and results at digest level, on its `execute_tool` spans; and
 refusal codes with the refusal fields recorded on the trace events below.
 `common.telemetry.init_telemetry` sets
@@ -303,10 +280,9 @@ Config uses `pydantic-settings`, subclassing `common.settings.BaseServiceSetting
 driven entirely by environment variables. Each service has one `Settings`
 class for the service itself; harness carries a second,
 `planner.settings.AgentSettings`, so the planner pins its own model without
-a caller reading a model string having to import the service's MCP URLs and
-session backend. Recognised names include `DFO_APIS_URL`, `DFO_SITE_ORIGIN`
-(required on Cloud Run), `DATA_MCP_URL`, `ANALYSIS_MCP_URL`,
-`PRESENTATION_MCP_URL`, `PRESENTATION_PUBLIC_URL` (required), `MODEL_NAME`,
+a caller reading a model string having to import the service's session
+backend. Recognised names include `DFO_APIS_URL`, `DFO_SITE_ORIGIN`
+(required on Cloud Run), `PRESENTATION_PUBLIC_URL` (required), `MODEL_NAME`,
 `PLANNER_MODEL_NAME`, `DATABASE_URL` or the `SESSION_STORE_*` family
 (required: the harness's Postgres database, `postgresql+asyncpg://...`,
 which `just pg-up` starts locally; see `services/harness/README.md`),

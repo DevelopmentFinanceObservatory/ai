@@ -243,7 +243,7 @@ _secret NAME:
 #
 # The harness runs on the database `_local-database-url` picks.
 #
-# Run the harness locally, with the MCP services mounted in-process
+# Run the harness locally, with the MCP services running in its process
 dev: _check-env
     #!/usr/bin/env bash
     set -euo pipefail
@@ -252,10 +252,8 @@ dev: _check-env
         exit 1
     fi
     echo "Harness → http://localhost:{{PORT}}/healthz"
-    echo "  data-mcp         → http://localhost:{{PORT}}/mcp/data/mcp"
-    echo "  analysis-mcp     → http://localhost:{{PORT}}/mcp/analysis/mcp"
-    echo "  presentation-mcp → http://localhost:{{PORT}}/mcp/presentation/mcp"
-    echo "    (presentation-mcp fetches its release once at startup and mounts no tools"
+    echo "  combined MCP     → http://localhost:{{PORT}}/mcp/"
+    echo "    (presentation-mcp fetches its release once at startup and registers no tools"
     echo "     unless an apis instance with DFO_PRESENTATION_SURFACE=1 answers)"
     database_url="$({{just_executable()}} --justfile {{justfile()}} _local-database-url)"
     if [ -n "$database_url" ]; then
@@ -391,7 +389,7 @@ sync:
 # Never run in CI: these drive the real agent through the real model, so they
 # need a live credential. See evals/README.md.
 #
-# The real workflow and planner adapter run with scripted models, and every model
+# The real workflow and the served planner run with scripted models, and every model
 # request is recorded and checked. Cases marked xfail hold a known gap (see
 # evals/studio/README.md). CI runs the same battery via
 # services/harness/tests/test_studio_orchestrator_eval.py.
@@ -530,9 +528,9 @@ digest-baseline:
 analysis-digest-baseline:
     DIGEST_BASELINE_UPDATE=1 uv run pytest services/analysis-mcp/tests/test_digest_budget.py -q
 
-# Re-measure what the planner model is handed and rewrite the committed
+# Re-measure what the served planner's model is handed and rewrite the committed
 # composition baseline. Run after any deliberate change to the planner's
-# instruction text, tool surface or history handling. The
+# instruction, its tool declarations, its brief or the history a run sends. The
 # diff of services/harness/tests/context_baseline.json is the review artifact.
 context-baseline:
     CONTEXT_BASELINE_UPDATE=1 uv run pytest services/harness/tests/test_context_budget.py --confcutdir=. -q

@@ -24,13 +24,15 @@ from typing import Any
 
 import pytest
 from analysis_mcp.server import mcp as analysis_mcp
-from compiler.surface import McpSurface, ToolSchema
+from compiler.parent_surface import ParentSurface
+from compiler.surface import ToolSchema
 from data_mcp.digest import render_answer
 from data_mcp.search_result import SEARCH_ENVELOPE_META_KEY
 from data_mcp.server import mcp as data_mcp
 from fastmcp import FastMCP
 from fastmcp.tools import ToolResult
-from planner.call import ResponseCall, Step
+from harness.public_mcp.ops import vouched_executor
+from planner.call import Step
 from planner.plan import PLAN_STATE_KEY, Decision, EvidenceRequirement, Plan, PlanStatus
 
 from ..described_nodes import stat_var_node
@@ -203,16 +205,16 @@ def data_server(search_calls: list[dict[str, Any]]) -> FastMCP:
 
 
 @pytest.fixture
-def surface(data_server: FastMCP) -> McpSurface:
+def surface(data_server: FastMCP) -> ParentSurface:
     """The canned data server, reached over the MCP protocol in-process."""
-    return McpSurface(sources={"data-mcp": data_server})
+    return ParentSurface(servers=(data_server,), executor=vouched_executor)
 
 
 @pytest.fixture
 async def real_schemas() -> list[ToolSchema]:
     """The real servers' tool schemas, which the capability table is pinned to."""
-    return await McpSurface(
-        sources={"data-mcp": data_mcp, "analysis-mcp": analysis_mcp}
+    return await ParentSurface(
+        servers=(data_mcp, analysis_mcp), executor=vouched_executor
     ).list_tools()
 
 
@@ -249,9 +251,6 @@ class FakeCall:
     call_id: str | None = None
 
     def steps(self) -> Sequence[Step]:
-        return ()
-
-    def response_calls(self) -> Sequence[ResponseCall]:
         return ()
 
     def records_read(self) -> int:

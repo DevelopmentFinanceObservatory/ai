@@ -1,6 +1,6 @@
 """Stored expectations for the tests that run one planner script and check its output.
 
-Each test runs the Pydantic AI planner and checks what the run produced
+Each test runs the planner and checks what the run produced
 against one JSON file, `fixtures/planner_runs/<name>.json`, named for the test
 module, the test and its parameters (`expectation_name`).
 
@@ -10,22 +10,12 @@ planner's instruction and tool declarations, is stored once as
 holds `{"shared": "<name>"}` in its place (`shared`). Comparisons put each such
 value back first, so they stay whole.
 
-Two kinds of value are stored in a fixed form, so that an edit to them moves no
-file (`as_json`): the planner brief, harness prose with tests of its own, is
-stored as `BRIEF`, and a package version in a request's HTTP headers as
-`<version>` (`versionless_headers`).
-
 Rewrite the files after a change that moves what the planner produces, then run
 the same tests again without the variable to check them:
 
     PLANNER_EXPECTATIONS=write \\
-        uv run --package harness pytest services/harness/tests/test_planner_node.py \\
-        services/harness/tests/test_planner_turns.py \\
+        uv run --package harness pytest services/harness/tests/test_planner_turns.py \\
         services/harness/tests/test_planner_events.py \\
-        services/harness/tests/test_switch.py \\
-        services/harness/tests/planner/test_recorded_requests.py \\
-        services/harness/tests/planner/test_pydantic_agent.py \\
-        services/harness/tests/planner/test_pydantic_endings.py \\
         services/harness/tests/telemetry/test_planner_spans.py
 
 A write run writes only a file whose JSON value it changes, and keeps each key of a
@@ -44,27 +34,16 @@ from __future__ import annotations
 import difflib
 import json
 import os
-import re
 from collections.abc import Collection, Mapping
 from pathlib import Path
 from typing import Any
 
 import pytest
-from harness.planner_adapter import _READINGS_CONTEXT
-
-from .scripted_genai import Request
 
 PLANNER_RUNS = Path(__file__).parent / "fixtures" / "planner_runs"
 _SHARED = PLANNER_RUNS / "shared"
 _WRITING = os.environ.get("PLANNER_EXPECTATIONS") == "write"
 
-# What a stored value holds in place of the planner brief, the text the planner is
-# shown after the turn's question (`planner.pydantic_agent.run_planner`), which opens
-# with `BRIEF_OPENING`.
-BRIEF = "<brief>"
-BRIEF_OPENING = _READINGS_CONTEXT.partition(".")[0] + "."
-# A package version in an HTTP header: `pydantic-ai/2.66.0`, `gl-python/3.13.14`.
-_PACKAGE_VERSION = re.compile(r"\b([A-Za-z][\w.-]*)/\d[\w.+-]*")
 
 # Each shared value this session produced, by name.
 _PRODUCED: dict[str, Any] = {}
@@ -84,63 +63,14 @@ def expectation_name(request: pytest.FixtureRequest) -> str:
 
 
 def as_json(value: Any) -> Any:
-    """`value` as a JSON file holds it: tuples as lists, any mapping as an object,
-    and each string that opens with `BRIEF_OPENING` as `BRIEF`."""
-    return _marked(json.loads(json.dumps(value, default=_mapping, allow_nan=False)))
+    """`value` as a JSON file holds it: tuples as lists, any mapping as an object."""
+    return json.loads(json.dumps(value, default=_mapping, allow_nan=False))
 
 
 def _mapping(value: object) -> dict[str, Any]:
     if isinstance(value, Mapping):
         return dict(value)
     raise TypeError(f"{type(value).__name__} is not JSON: {value!r}")
-
-
-def _marked(value: Any) -> Any:
-    if isinstance(value, str):
-        return BRIEF if value.startswith(BRIEF_OPENING) else value
-    if isinstance(value, dict):
-        return {key: _marked(item) for key, item in value.items()}
-    if isinstance(value, list):
-        return [_marked(item) for item in value]
-    return value
-
-
-def versionless_headers(config: Mapping[str, Any]) -> dict[str, Any]:
-    """`config`, a dumped request config, with each package version in its HTTP
-    headers put as `<version>`, the header names and the rest kept."""
-    options = config.get("http_options")
-    if not options or "headers" not in options:
-        return dict(config)
-    headers = {
-        name: _PACKAGE_VERSION.sub(r"\1/<version>", value)
-        for name, value in options["headers"].items()
-    }
-    return {**config, "http_options": {**options, "headers": headers}}
-
-
-def request_dumped(request: Request) -> dict[str, Any]:
-    """`request`'s model, config and contents, dumped, each package version in the
-    config's HTTP headers put as `<version>` (`versionless_headers`)."""
-    return {
-        "model": request.model,
-        "config": versionless_headers(
-            request.generate_config.model_dump(mode="json", exclude_none=True)
-        ),
-        "contents": [
-            content.model_dump(mode="json", exclude_none=True) for content in request.content_list
-        ],
-    }
-
-
-def briefs(request: Request) -> list[str]:
-    """The text of each part of `request` that holds the planner brief."""
-    return [
-        part.text
-        for content in request.content_list
-        if content.role == "user"
-        for part in content.parts or ()
-        if part.text is not None and part.text.startswith(BRIEF_OPENING)
-    ]
 
 
 def _dumped(value: Any) -> str:

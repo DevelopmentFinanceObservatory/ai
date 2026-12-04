@@ -7,9 +7,11 @@ from typing import Any, cast
 
 from analysis_mcp.server import mcp as analysis_mcp
 from compiler.compile import compile_plan
+from compiler.parent_surface import ParentSurface
 from compiler.sources import source_from_spec_block
-from compiler.surface import McpSurface, ToolSurface
+from compiler.surface import ToolSurface
 from data_mcp.server import mcp as data_mcp
+from harness.public_mcp.ops import vouched_executor
 from planner.plan import AnswerMode, load_plan, pin_sources
 from planner.tool_results import Outcome
 from planner.workflow import Workflow
@@ -17,7 +19,7 @@ from translator.discovery import build_discover_source
 from translator.mechanical import build_translation
 
 from ..decision_drafts import drafts
-from ..planner_tools import call_planner_tool
+from ..planner_tools import call_planner_tool, planner_tools
 from .test_agent import (
     _SHARE,
     _SUM_BLOCKS,
@@ -30,7 +32,6 @@ from .test_agent import (
     _SearchRefused,
     _share,
     _show_blocks,
-    _tools_reading,
 )
 
 
@@ -52,8 +53,8 @@ async def _compiled(ctx: _FakeToolContext) -> Workflow:
         for rid, spec_id in pins.items()
         if spec_id is not None
     }
-    tools = await McpSurface(
-        sources={"data-mcp": data_mcp, "analysis-mcp": analysis_mcp}
+    tools = await ParentSurface(
+        servers=(data_mcp, analysis_mcp), executor=vouched_executor
     ).list_tools()
     compiled = compile_plan(
         plan=plan,
@@ -95,7 +96,7 @@ async def test_the_share_of_us_oda_going_to_multilaterals_compiles_on_each_rows_
     _show_blocks(ctx, *blocks.values())
 
     result = await call_planner_tool(
-        _tools_reading(cast(ToolSurface, _SearchRefused()))["propose_plan"],
+        planner_tools(surface=cast(ToolSurface, _SearchRefused()))["propose_plan"],
         question="What share of US ODA goes to multilaterals?",
         answer_mode=AnswerMode.COMPUTED,
         decisions=drafts([decision()]),

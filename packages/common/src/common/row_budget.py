@@ -12,7 +12,7 @@ the download, its checks and the decode all run under the claim. A frame stored
 without a recorded row count is claimed at the service's `max_frame_rows`, and its
 read refuses a frame holding more rows than the claim before decoding it.
 
-The harness mounts data-mcp in its process, and claims rows itself for the frames its own
+The harness runs data-mcp in its process, and claims rows itself for the frames its own
 tools read (`harness.frame_rows`, `harness.rolling_cards`), so one budget serves
 them all. `row_budget()` builds it on first use from `BaseServiceSettings.frame_rows_in_flight_max`,
 which every service's settings inherit from the same env var. A service run on its own

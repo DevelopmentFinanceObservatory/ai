@@ -4,7 +4,7 @@
 that it is a pure, deterministic function of a plan's own requirements (plus
 the sources discovery found), never a fresh choice. `run_translate` is then
 driven end to end through `translator.tool.build_translator_core`, against
-an `McpSurface` combining the shared canned `data_server` (data-mcp's
+an `ParentSurface` combining the shared canned `data_server` (data-mcp's
 `search`/`describe`, so `discover_source` answers stay under this suite's
 control) with the real `get_data` tool object (`data_mcp.server`, added onto
 the same server so its capability schema matches production and
@@ -23,11 +23,13 @@ from typing import Any, cast
 
 import pytest
 from analysis_mcp.server import mcp as analysis_mcp
+from compiler.parent_surface import ParentSurface
 from compiler.sources import DiscoveryStatus
-from compiler.surface import McpSurface, ToolSurfaceUnavailableError
+from compiler.surface import ToolSurfaceUnavailableError
 from data_mcp import resolution
 from data_mcp.server import mcp as real_data_mcp
 from fastmcp import FastMCP
+from harness.public_mcp.ops import vouched_executor
 
 # The key set and the walker that hold the model-facing boundary, shared
 # with the module that established it on the discovery and refusal paths.
@@ -117,7 +119,7 @@ SPEC_THIRD = "spec_" + "c" * 32
 
 
 @pytest.fixture
-async def combined_surface(data_server: FastMCP) -> McpSurface:
+async def combined_surface(data_server: FastMCP) -> ParentSurface:
     """The canned `data_server` (search, describe) plus the real `get_data` and
     `resolve_definition` tool objects.
 
@@ -132,11 +134,11 @@ async def combined_surface(data_server: FastMCP) -> McpSurface:
     data_server.local_provider.remove_tool("get_data")
     data_server.add_tool(await real_data_mcp.get_tool("get_data"))
     data_server.add_tool(await real_data_mcp.get_tool("resolve_definition"))
-    return McpSurface(sources={"data-mcp": data_server, "analysis-mcp": analysis_mcp})
+    return ParentSurface(servers=(data_server, analysis_mcp), executor=vouched_executor)
 
 
 @pytest.fixture
-def core(combined_surface: McpSurface) -> TranslatorCore:
+def core(combined_surface: ParentSurface) -> TranslatorCore:
     return build_translator_core(surface=combined_surface)
 
 
@@ -443,7 +445,7 @@ async def test_a_compiled_plan_reaches_the_model_carrying_no_upstream_envelope(
 
 
 async def _planner_reads(
-    plan: Plan, surface: McpSurface, context_holding: ContextHolding
+    plan: Plan, surface: ParentSurface, context_holding: ContextHolding
 ) -> dict[str, Any]:
     """The verdict translation answers for `plan`, which `propose_plan` hands the
     planner's model under `translation`."""
@@ -470,7 +472,7 @@ async def test_a_referral_reaches_the_caller_with_its_outcome_and_candidates(
     requirement: RequirementFactory,
     derived_requirement: DerivedRequirementFactory,
     decision: DecisionFactory,
-    combined_surface: McpSurface,
+    combined_surface: ParentSurface,
     context_holding: ContextHolding,
 ) -> None:
     """Translation answers with the referral itself, its `outcome` on top.
@@ -492,7 +494,7 @@ async def test_a_no_data_referral_reaches_the_caller_with_its_nearest_sources_un
     requirement: RequirementFactory,
     derived_requirement: DerivedRequirementFactory,
     decision: DecisionFactory,
-    combined_surface: McpSurface,
+    combined_surface: ParentSurface,
     context_holding: ContextHolding,
 ) -> None:
     plan = _ranking_plan(requirement, derived_requirement, decision, measure="nearly aid")
@@ -507,7 +509,7 @@ async def test_a_no_data_referral_reaches_the_caller_with_its_nearest_sources_un
 
 
 async def test_a_compiled_plan_answers_the_outcome_alone(
-    draft: DraftFactory, combined_surface: McpSurface, context_holding: ContextHolding
+    draft: DraftFactory, combined_surface: ParentSurface, context_holding: ContextHolding
 ) -> None:
     """The version, revision and warnings are `declare_ready`'s to answer, and
     the sources and steps are on the approval card, so the caller reads
@@ -606,7 +608,7 @@ async def test_run_translate_refers_a_timed_out_search_as_discovery_unavailable(
     other stopping path produces, and never on `discover_source`'s own raw
     refusal handed back unwrapped.
     """
-    unreachable = McpSurface(sources={"data-mcp": "http://127.0.0.1:9/mcp"})
+    unreachable = unreachable_surface()
     core = build_translator_core(surface=unreachable)
     context = context_holding(draft())
 
@@ -628,7 +630,7 @@ async def test_a_budget_spent_on_timed_out_searches_stays_a_transient_referral(
     # revision, until the requirement's share of the budget is gone. The
     # refusals that follow name the outage, not a plan too big, and are
     # marked so the planner entry ends on them.
-    unreachable = McpSurface(sources={"data-mcp": "http://127.0.0.1:9/mcp"})
+    unreachable = unreachable_surface()
     core = build_translator_core(surface=unreachable)
     plan = draft()
     context = context_holding(plan)

@@ -12,13 +12,13 @@ class BaseServiceSettings(BaseSettings):
     """Env-driven config shared by every dfo-ai service.
 
     Subclass per service and add service-specific fields, e.g. `DFO_APIS_URL`
-    on data-mcp, or `DATA_MCP_URL` and `ANALYSIS_MCP_URL` on harness. Reads
+    on data-mcp, or `DATABASE_URL` on harness. Reads
     from process env vars first, then an optional `.env` file; unknown env
     vars are ignored so services can share one `.env` in local dev.
 
-    `mcp_api_token` and `mcp_auth_disabled` gate every service's MCP mount
+    `mcp_api_token` and `mcp_auth_disabled` gate every service's MCP endpoint
     (`common.auth`). Every one of the four services reads the same env vars,
-    since the harness co-mounts the other three in-process and the token has
+    since the harness runs the other three in process and the token has
     to agree with whatever `common.auth.apply_gate` resolves first. A blank
     `MCP_API_TOKEN=` in an env file leaves the setting unset, matching
     `harness.settings.Settings.studio_api_token`'s own precedent.

@@ -103,6 +103,7 @@ from compiler.sources import readable_wire_groups, source_from_spec_block
 from compiler.surface import ToolSurface
 from data_mcp.scope import ScopeEntry
 from orchestrator.call import OrchestratorCall
+from planner.draft import repinned_program
 from planner.plan import (
     AlignedInput,
     DatasetRequirement,
@@ -112,6 +113,7 @@ from planner.plan import (
     alignments,
     compiled_pin,
     earlier_block,
+    earlier_blocks,
     exact_codes,
     held_sources,
     is_scope_choice,
@@ -619,6 +621,8 @@ async def _switched_plan(
         )
     revised_plan = PlannerPlan.model_validate(revised["plan"])
     ctx.state["plan"] = revised_plan.model_dump_json()
+    # The minimal planner's program, re-pinned as the revision re-pinned its reads.
+    repinned_program(ctx.state, plan, revised_plan, requirements)
     for item, digest in zip(switched, digests, strict=True):
         store_search(
             ctx.state,
@@ -699,6 +703,7 @@ async def _switched_count(
         moves[pin] = new
     stated = _statement_of(plan, state)
     blocks = stored_mapping(ctx.state, ORCHESTRATOR_SPECS_KEY)
+    earlier = earlier_blocks()
     requirements: list[dict[str, Any]] = []
     for requirement in stated.evidence_requirements:
         if not isinstance(requirement, DatasetRequirement):
@@ -706,7 +711,7 @@ async def _switched_count(
         new = moves.get(requirement.source_spec_id or "")
         if new is None:
             continue
-        block = blocks.get(new) or earlier_block(new)
+        block = blocks.get(new) or earlier(new)
         requirements.append(repinned(requirement, new, exact_codes(block)).model_dump(mode="json"))
     if {r["source_spec_id"] for r in requirements} != set(moves.values()):
         raise _choice_gone()
@@ -728,6 +733,8 @@ async def _switched_count(
         )
     revised_plan = PlannerPlan.model_validate(revised["plan"])
     ctx.state["plan"] = revised_plan.model_dump_json()
+    # The minimal planner's program, re-pinned as the revision re-pinned its reads.
+    repinned_program(ctx.state, plan, revised_plan, requirements)
     logger.info(
         "plan count switched: choice_id=%s moves=%s version=%d",
         choice_id,
@@ -846,11 +853,12 @@ async def _switched_unit(
     moves = {pin: read.spec_id for pin, read in read_as.items() if pin in pins}
     _hold_read_sources(ctx, read_as)
     blocks = stored_mapping(ctx.state, ORCHESTRATOR_SPECS_KEY)
+    earlier = earlier_blocks()
     requirements: list[dict[str, Any]] = []
     for requirement in covered:
         new = moves.get(requirement.source_spec_id or "")
         moved = (
-            repinned(requirement, new, exact_codes(blocks.get(new) or earlier_block(new)))
+            repinned(requirement, new, exact_codes(blocks.get(new) or earlier(new)))
             if new is not None and new != requirement.source_spec_id
             else requirement
         )
@@ -874,6 +882,8 @@ async def _switched_unit(
         )
     revised_plan = PlannerPlan.model_validate(revised["plan"])
     ctx.state["plan"] = revised_plan.model_dump_json()
+    # The minimal planner's program, re-pinned as the revision re-pinned its reads.
+    repinned_program(ctx.state, plan, revised_plan, requirements)
     record_units_reread(
         state,
         {
@@ -1077,15 +1087,16 @@ def _count_spec_ids(ctx: NodeCtx[GraphEvent], pin: str) -> dict[str, str]:
     counts.
     """
     state = cast(SessionState, ctx.state)
+    earlier = earlier_blocks()
     blocks = {
         spec_id: block
         for spec_id, source in held_sources(state).items()
-        if (block := source.spec_block(spec_id)) is not None
+        if (block := source.spec_block(spec_id, earlier)) is not None
     }
     for spec_id, block in stored_mapping(ctx.state, ORCHESTRATOR_SPECS_KEY).items():
         blocks.setdefault(spec_id, block)
-    if pin not in blocks and (earlier := earlier_block(pin)) is not None:
-        blocks[pin] = earlier
+    if pin not in blocks and (own := earlier(pin)) is not None:
+        blocks[pin] = own
     offers: list[tuple[str, Mapping[str, Any]]] = [(pin, blocks[pin])] if pin in blocks else []
     offers += [(spec_id, block) for spec_id, block in blocks.items() if spec_id != pin]
     for spec_id, block in offers:

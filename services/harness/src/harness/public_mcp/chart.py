@@ -77,7 +77,7 @@ left out, and a `run_steps` step lists the analysis verbs alone
 
 `chart_handler` runs it as a `run_steps` op, and `ChartTool` as the `chart` tool;
 both run their child calls through an `harness.public_mcp.ops.OpExecutor`. The tool
-declares the MCP App view `write_component` declares (`APP_META`), and its answer
+declares the MCP App view `write_component` declares (`app_meta`), and its answer
 carries the write's `structuredContent` and `_meta`, so a host that draws views draws
 the chart. `run_steps` declares no view, so a chart step's write asks for the
 projection in full (`include_projection` `full`) and its answer carries the Markdown
@@ -159,7 +159,7 @@ from mcp.types import ContentBlock, TextContent, ToolAnnotations
 from presentation_mcp.client import COMPONENT_ID_PATTERN, WRITE_TOKEN_PATTERN
 from presentation_mcp.platform_contract import RESOLVED_PAYLOAD_META_KEY
 from presentation_mcp.projection import ROWLESS_NOTICE, UNKNOWN_HOST_ROWLESS_NOTICE, card_facts
-from presentation_mcp.server import APP_META
+from presentation_mcp.server import app_meta
 from pydantic import PrivateAttr
 
 from harness import model_facing_limits
@@ -622,7 +622,7 @@ class _Run:
         """The chart's answer: `lead`, then `result`'s content in `/mcp`'s words, or
         `result`'s refusal as the chart's own. A write's `structuredContent` (the view's
         layout) and `_meta` (the values the view binds) pass through, since `chart`
-        declares the view `write_component` does (`APP_META`). The caveats of the card
+        declares the view `write_component` does (`app_meta`). The caveats of the card
         it wrote are its warnings (`card_warnings`), and `component` is the handle of the
         component it wrote or left as it was."""
         if not result.ok:
@@ -1804,7 +1804,7 @@ class ChartTool(Tool):
                 destructiveHint=False,
                 openWorldHint=False,
             ),
-            meta=APP_META,
+            meta=app_meta(),
         )
         tool._executor = executor
         tool._catalogue = catalogue

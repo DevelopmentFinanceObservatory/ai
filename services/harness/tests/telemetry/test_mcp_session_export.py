@@ -2,10 +2,10 @@
 the spans its MCP calls open.
 
 The real Langfuse SDK, tracer provider, span filter, composed harness app and
-the harness's own MCP clients (`McpExecutor`, `McpSurface`) run; only the
-Langfuse server is fake (`fake_langfuse`). The clients reach the mounts over
-`httpx2.ASGITransport`, which gives the mounts a loopback peer as a real
-request from `127.0.0.1` would.
+the harness's own call paths (`McpExecutor` and the surface `build_studio_surface`
+builds), which call the child servers in process, run; only the Langfuse server
+is fake (`fake_langfuse`). An outside client reaches the combined `/mcp/` mount
+over `httpx2.ASGITransport`.
 """
 
 from __future__ import annotations
@@ -13,33 +13,24 @@ from __future__ import annotations
 import asyncio
 import contextvars
 import json
-import urllib.parse
 from collections.abc import AsyncIterator, Callable
 from typing import Any, cast
 
 import httpx2
 import pytest
-from common.caller import CALLER_HEADER
 from common.mcp_telemetry import OBSERVATION_INPUT, OBSERVATION_OUTPUT
 from common.telemetry import (
     SESSION_META_KEY,
     flush_telemetry,
     turn_segment,
 )
-from compiler.surface import McpSurface
 from fastapi import FastAPI
 from fastmcp import Client
 from fastmcp.client.transports import StreamableHttpTransport
-from harness import mcp_deadlines
+from harness.agents import build_studio_surface
 from harness.mcp_client import McpExecutor
 from harness.server import create_app
-from harness.settings import (
-    ANALYSIS_MCP_MOUNT_PATH,
-    COMBINED_MCP_MOUNT_PATH,
-    DATA_MCP_MOUNT_PATH,
-    PRESENTATION_MCP_MOUNT_PATH,
-    Settings,
-)
+from harness.settings import COMBINED_MCP_MOUNT_PATH, Settings
 from langfuse import Langfuse
 from mcp.shared._httpx_utils import McpHttpClientFactory
 from opentelemetry.proto.trace.v1.trace_pb2 import Span
@@ -75,13 +66,9 @@ def _in_a_fresh_context(app: ASGIApp) -> ASGIApp:
     return isolated
 
 
-def _asgi_transport(
-    app: FastAPI, path: str, *, caller: str | None = None, host: str = "127.0.0.1"
-) -> StreamableHttpTransport:
-    """A streamable-HTTP transport to `path` on `app`, in process, whose URL is
-    on `host` (loopback by default, as the harness's own mounts are), carrying
-    the bearer and `caller`. The app sees a request from a loopback peer
-    whatever `host` is."""
+def _asgi_transport(app: FastAPI, path: str) -> StreamableHttpTransport:
+    """A streamable-HTTP transport to `path` on `app`, in process, carrying the
+    bearer."""
 
     def factory(**kwargs: Any) -> httpx2.AsyncClient:
         return httpx2.AsyncClient(
@@ -91,8 +78,7 @@ def _asgi_transport(
         )
 
     return StreamableHttpTransport(
-        f"http://{host}{path}",
-        headers={CALLER_HEADER: caller} if caller is not None else {},
+        f"http://127.0.0.1{path}",
         auth=TOKEN,
         httpx_client_factory=cast(McpHttpClientFactory, factory),
     )
@@ -111,31 +97,17 @@ def _tool_call_spans(fake: FakeLangfuse, tool: str) -> list[Span]:
 async def composed_app(
     fake_langfuse: FakeLangfuse,
     running_lifespan: Callable[[FastAPI], Any],
-    monkeypatch: pytest.MonkeyPatch,
     pg_database_url: str,
 ) -> AsyncIterator[FastAPI]:
-    """The composed harness app with its lifespan running and the harness's
-    own clients' transports pointed at it in process."""
+    """The composed harness app with its lifespan running, which starts the child
+    servers the harness's own calls reach."""
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
-
-    def transport(
-        url: str,
-        *,
-        caller: str | None,
-        auth: str | None,
-        turn: str | None = None,
-        surface: str | None = None,
-    ) -> StreamableHttpTransport:
-        parts = urllib.parse.urlparse(url)
-        return _asgi_transport(app, parts.path, caller=caller, host=parts.hostname or "")
-
-    monkeypatch.setattr(mcp_deadlines, "caller_transport", transport)
     async with running_lifespan(app):
         yield app
 
 
 # One call per harness client path: `McpExecutor` reaches presentation-mcp
-# (`describe_frame`), `McpSurface` reaches data-mcp (`sources`) and
+# (`describe_frame`), the Studio surface reaches data-mcp (`sources`) and
 # analysis-mcp (`filter`). Each is answered without a backend, by a refusal or
 # a catalogue read.
 CALLED_TOOLS = ("describe_frame", "sources", "filter")
@@ -143,29 +115,15 @@ ABSENT_FRAME = {"spec_id": "absent", "content_version": "absent"}
 
 
 async def _call_through_the_harness_clients(app: FastAPI) -> None:
-    surface = McpSurface(
-        sources={
-            "data-mcp": _asgi_transport(app, f"{DATA_MCP_MOUNT_PATH}/mcp"),
-            "analysis-mcp": _asgi_transport(app, f"{ANALYSIS_MCP_MOUNT_PATH}/mcp"),
-        }
-    )
-    executor = McpExecutor(
-        settings=Settings(
-            mcp_api_token=TOKEN,
-            data_mcp_url=f"http://127.0.0.1{DATA_MCP_MOUNT_PATH}/mcp",
-            presentation_mcp_url=f"http://127.0.0.1{PRESENTATION_MCP_MOUNT_PATH}/mcp",
-        )
-    )
+    settings = Settings(mcp_api_token=TOKEN)
+    surface = build_studio_surface(settings=settings)
+    executor = McpExecutor(settings=settings)
     frame_ref = ABSENT_FRAME
-    try:
-        await executor(tool="describe_frame", args={"frame_ref": frame_ref})
-        await surface.call_tool(tool=ToolId(server="data-mcp", name="sources"), arguments={})
-        await surface.call_tool(
-            tool=ToolId(server="analysis-mcp", name="filter"), arguments={"frame_ref": frame_ref}
-        )
-    finally:
-        await executor.aclose()
-        await surface.aclose()
+    await executor(tool="describe_frame", args={"frame_ref": frame_ref})
+    await surface.call_tool(tool=ToolId(server="data-mcp", name="sources"), arguments={})
+    await surface.call_tool(
+        tool=ToolId(server="analysis-mcp", name="filter"), arguments={"frame_ref": frame_ref}
+    )
 
 
 async def test_a_turns_mcp_server_spans_carry_the_session_and_trace_name_its_segment_does(
@@ -192,11 +150,10 @@ async def test_every_span_a_turns_mcp_calls_export_reaches_the_segment(
     composed_app: FastAPI, fake_langfuse: FakeLangfuse
 ) -> None:
     """Each exported span's parent is on the wire, up to the `turn.segment`,
-    the one root. The server's `tools/call` span takes as its parent the `mcp`
-    SDK's `MCP send` span, whose id the request's `_meta` carries. That span is
-    exported too, since the server span would otherwise hang off a parent
-    Langfuse never receives. The test uses a trace of its own, so no span a
-    sibling test left behind on `TURN`'s trace is read."""
+    the one root. The child's `tools/call` span takes as its parent the harness
+    span the call runs under, which is exported too, since the child's span would
+    otherwise hang off a parent Langfuse never receives. The test uses a trace of
+    its own, so no span a sibling test left behind on `TURN`'s trace is read."""
     with turn_segment("tr_mcp_session_chain", session_id=CONVERSATION):
         await _call_through_the_harness_clients(composed_app)
     await flush_telemetry()
@@ -247,39 +204,11 @@ async def test_a_harness_mcp_call_records_its_arguments_and_result_on_its_server
     assert json.loads(filter_input) == {"frame_ref": ABSENT_FRAME}
 
 
-async def test_a_call_to_a_server_off_loopback_sends_no_session(
-    composed_app: FastAPI, fake_langfuse: FakeLangfuse
-) -> None:
-    """The mounts stamp a loopback peer's session, and `ASGITransport` makes
-    every request a loopback peer's, so a session on the wire would show on the
-    server span. A client whose URL is a remote host sends none."""
-    surface = McpSurface(
-        sources={
-            "data-mcp": _asgi_transport(
-                composed_app, f"{DATA_MCP_MOUNT_PATH}/mcp", host="dfo-data.run.app"
-            )
-        }
-    )
-    try:
-        with turn_segment(TURN, session_id=CONVERSATION):
-            await surface.call_tool(tool=ToolId(server="data-mcp", name="sources"), arguments={})
-    finally:
-        await surface.aclose()
-    await flush_telemetry()
-
-    # Control: the call reached the server and its span is in the turn's trace.
-    (turn,) = [span for span in fake_langfuse.spans() if span.name == "turn.segment"]
-    (span,) = _tool_call_spans(fake_langfuse, "sources")
-    assert span.trace_id == turn.trace_id
-    assert _attribute(span, "session.id") is None
-
-
 async def test_a_call_through_the_public_combined_mount_has_no_session_input_or_output(
     composed_app: FastAPI, fake_langfuse: FakeLangfuse
 ) -> None:
-    """The combined `/mcp/` mount never passes `_loopback_only`, so even a
-    client at loopback cannot set a session in `_meta`, and its arguments and
-    result stay off the span."""
+    """An outside client cannot set a session in `_meta` on the combined `/mcp/`
+    mount, and its arguments and result stay off the span."""
     async with Client(_asgi_transport(composed_app, f"{COMBINED_MCP_MOUNT_PATH}/")) as client:
         await client.call_tool(
             "describe",

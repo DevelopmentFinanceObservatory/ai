@@ -1,6 +1,6 @@
-"""`LangfuseSessionMiddleware` reads the session from the request context fastmcp
-binds and enters `use_call_session` only for a request marked as loopback.
-`LangfuseToolIoMiddleware` sets a loopback call's input and output on the
+"""`LangfuseSessionMiddleware` reads the session from the `_meta` the harness's
+in-process call supplies and enters `use_call_session` only for that call.
+`LangfuseToolIoMiddleware` sets the harness's call's input and output on the
 current span. Their behaviour through a served app is tested where the servers
 are composed."""
 
@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from types import SimpleNamespace
 from typing import Any
 
@@ -17,13 +17,11 @@ import pytest
 from common import mcp_telemetry
 from common.mcp_telemetry import (
     IO_ATTRIBUTE_LIMIT,
-    LOOPBACK_SCOPE_KEY,
     OBSERVATION_INPUT,
     OBSERVATION_OUTPUT,
     TRUNCATION_MARKER,
     LangfuseSessionMiddleware,
     LangfuseToolIoMiddleware,
-    is_loopback_url,
 )
 from common.supplied_call import supplying_call
 from common.telemetry import SESSION_META_KEY, TAGS_META_KEY, USER_META_KEY
@@ -78,58 +76,46 @@ async def _call(middleware: LangfuseSessionMiddleware) -> list[str]:
     return ran
 
 
-async def test_a_loopback_request_with_a_session_runs_the_call_inside_that_session(
-    entered: list[str | None],
-) -> None:
-    with _request(scope={LOOPBACK_SCOPE_KEY: True}, meta={SESSION_META_KEY: "conv-1"}):
-        assert await _call(LangfuseSessionMiddleware()) == ["tool"]
-
-    assert entered == ["conv-1"]
-    assert extras == [{}]
-
-
-async def test_a_loopback_request_with_a_user_and_tags_passes_them_on(
-    entered: list[str | None],
-) -> None:
-    meta = {SESSION_META_KEY: "conv-1", USER_META_KEY: "u-1", TAGS_META_KEY: ["studio"]}
-    with _request(scope={LOOPBACK_SCOPE_KEY: True}, meta=meta):
-        await _call(LangfuseSessionMiddleware())
-
-    assert entered == ["conv-1"]
-    assert extras == [{"user_id": "u-1", "tags": ["studio"]}]
-
-
-@pytest.mark.parametrize(
-    ("scope", "meta"),
-    [
-        pytest.param(None, {SESSION_META_KEY: "conv-1"}, id="no-http-request"),
-        pytest.param({}, {SESSION_META_KEY: "conv-1"}, id="no-loopback-mark"),
-        pytest.param({LOOPBACK_SCOPE_KEY: "yes"}, {SESSION_META_KEY: "conv-1"}, id="mark-not-true"),
-        pytest.param({LOOPBACK_SCOPE_KEY: True}, None, id="no-meta"),
-        pytest.param({LOOPBACK_SCOPE_KEY: True}, {}, id="no-key"),
-        pytest.param({LOOPBACK_SCOPE_KEY: True}, {SESSION_META_KEY: 7}, id="key-not-a-string"),
-    ],
-)
-async def test_a_call_that_names_no_trusted_session_runs_untouched(
-    entered: list[str | None], scope: dict[str, Any] | None, meta: Any
-) -> None:
-    with _request(scope=scope, meta=meta):
-        assert await _call(LangfuseSessionMiddleware()) == ["tool"]
-
-    assert entered == [None]
+def _harness_call(meta: Any) -> AbstractContextManager[None]:
+    """The harness's in-process call supplying `meta` (`common.supplied_call`)."""
+    return supplying_call(meta=meta, on_progress=None)
 
 
 async def test_an_in_process_call_runs_inside_the_session_it_supplies(
     entered: list[str | None],
 ) -> None:
     """The harness's in-process call has no HTTP request; its mark and its supplied
-    `_meta` (`common.supplied_call`) stand in for the loopback mark and the request's."""
-    meta = {SESSION_META_KEY: "conv-1", USER_META_KEY: "u-1"}
-    with supplying_call(meta=meta, on_progress=None):
+    `_meta` (`common.supplied_call`) carry the session, user and tags."""
+    meta = {SESSION_META_KEY: "conv-1", USER_META_KEY: "u-1", TAGS_META_KEY: ["studio"]}
+    with _harness_call(meta):
         assert await _call(LangfuseSessionMiddleware()) == ["tool"]
 
     assert entered == ["conv-1"]
-    assert extras == [{"user_id": "u-1"}]
+    assert extras == [{"user_id": "u-1", "tags": ["studio"]}]
+
+
+@pytest.mark.parametrize(
+    ("harness", "scope", "meta"),
+    [
+        pytest.param(False, None, {SESSION_META_KEY: "conv-1"}, id="no-http-request"),
+        pytest.param(False, {}, {SESSION_META_KEY: "conv-1"}, id="an-outside-request"),
+        pytest.param(True, None, None, id="no-meta"),
+        pytest.param(True, None, {}, id="no-key"),
+        pytest.param(True, None, {SESSION_META_KEY: 7}, id="key-not-a-string"),
+        pytest.param(True, None, 3, id="meta-not-a-mapping"),
+    ],
+)
+async def test_a_call_that_names_no_trusted_session_runs_untouched(
+    entered: list[str | None], harness: bool, scope: dict[str, Any] | None, meta: Any
+) -> None:
+    """A call over HTTP is never the harness's, whatever `_meta` its request
+    carries, and a harness call whose `_meta` names no well-formed session runs
+    outside one."""
+    supplied = _harness_call(meta) if harness else nullcontext()
+    with _request(scope=scope, meta=None if harness else meta), supplied:
+        assert await _call(LangfuseSessionMiddleware()) == ["tool"]
+
+    assert entered == [None]
 
 
 async def test_an_in_process_call_supplying_no_meta_reads_none_from_the_request(
@@ -138,12 +124,12 @@ async def test_an_in_process_call_supplying_no_meta_reads_none_from_the_request(
     """An in-process call that supplies no `_meta` has none, even while an MCP
     request with a session is in flight around it, such as a tool calling another
     in process."""
-    marked = Request({"type": "http", LOOPBACK_SCOPE_KEY: True})
+    request = Request({"type": "http", "headers": []})
     token = fastmcp_request_ctx.set(
-        SimpleNamespace(request=marked, meta={SESSION_META_KEY: "the-request's"})
+        SimpleNamespace(request=request, meta={SESSION_META_KEY: "the-request's"})
     )
     try:
-        with supplying_call(meta=None, on_progress=None):
+        with _harness_call(None):
             assert await _call(LangfuseSessionMiddleware()) == ["tool"]
     finally:
         fastmcp_request_ctx.reset(token)
@@ -157,42 +143,17 @@ async def test_a_call_with_no_request_context_runs_untouched(entered: list[str |
     assert entered == [None]
 
 
-async def test_an_unreadable_request_context_runs_the_call_untouched(
-    entered: list[str | None],
-) -> None:
-    marked = Request({"type": "http", LOOPBACK_SCOPE_KEY: True})
-    token = fastmcp_request_ctx.set(SimpleNamespace(request=marked, meta=3))
-    try:
-        assert await _call(LangfuseSessionMiddleware()) == ["tool"]
-    finally:
-        fastmcp_request_ctx.reset(token)
-
-    assert entered == [None]
-
-
-@pytest.mark.parametrize(
-    ("url", "loopback"),
-    [
-        ("http://127.0.0.1:8080/mcp/data", True),
-        ("http://localhost/mcp", True),
-        ("http://[::1]:8080/mcp", True),
-        ("https://dfo-data-abc.a.run.app/mcp", False),
-        ("http://127.0.0.1.example.com/mcp", False),
-        ("not a url", False),
-    ],
-)
-def test_is_loopback_url_reads_the_host(url: str, loopback: bool) -> None:
-    assert is_loopback_url(url) is loopback
-
-
-LOOPBACK = {LOOPBACK_SCOPE_KEY: True}
-
-
 async def _call_io(
-    *, scope: dict[str, Any] | None, arguments: Any, outcome: ToolResult | Exception
+    *,
+    arguments: Any,
+    outcome: ToolResult | Exception,
+    harness: bool = True,
+    scope: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Run `LangfuseToolIoMiddleware` around a call with `arguments` that returns
-    or raises `outcome`, inside a recording span, and return the span's attributes."""
+    or raises `outcome`, inside a recording span, and return the span's attributes.
+    The call is the harness's in-process call when `harness`, else one over an HTTP
+    request with `scope` (none when `None`)."""
     exporter = InMemorySpanExporter()
     provider = TracerProvider()
     provider.add_span_processor(SimpleSpanProcessor(exporter))
@@ -205,6 +166,7 @@ async def _call_io(
     context = SimpleNamespace(message=SimpleNamespace(arguments=arguments))
     with (
         _request(scope=scope, meta=None),
+        _harness_call(None) if harness else nullcontext(),
         provider.get_tracer("test").start_as_current_span("tools/call"),
     ):
         try:
@@ -235,25 +197,15 @@ async def _call_io(
         ),
     ],
 )
-async def test_a_loopback_call_records_its_arguments_and_its_result_or_refusal(
+async def test_a_harness_call_records_its_arguments_and_its_result_or_refusal(
     outcome: ToolResult | Exception, output: dict[str, Any]
 ) -> None:
-    attributes = await _call_io(scope=LOOPBACK, arguments={"ids": ["dc/1"]}, outcome=outcome)
+    """The harness's in-process call, with no HTTP request, is the harness's own
+    (`common.mcp_telemetry.from_harness`)."""
+    attributes = await _call_io(arguments={"ids": ["dc/1"]}, outcome=outcome)
 
     assert json.loads(attributes[OBSERVATION_INPUT]) == {"ids": ["dc/1"]}
     assert json.loads(attributes[OBSERVATION_OUTPUT]) == output
-
-
-async def test_an_in_process_call_records_its_arguments_and_its_result() -> None:
-    """The harness's in-process call, with no HTTP request, is the harness's own
-    (`common.mcp_telemetry.from_harness`)."""
-    with supplying_call(meta=None, on_progress=None):
-        attributes = await _call_io(
-            scope=None, arguments={"ids": ["dc/1"]}, outcome=ToolResult(structured_content={"a": 1})
-        )
-
-    assert json.loads(attributes[OBSERVATION_INPUT]) == {"ids": ["dc/1"]}
-    assert json.loads(attributes[OBSERVATION_OUTPUT]) == {"a": 1}
 
 
 async def test_a_result_with_no_structured_content_records_its_text() -> None:
@@ -261,7 +213,7 @@ async def test_a_result_with_no_structured_content_records_its_text() -> None:
         content=[mt.TextContent(type="text", text="a"), mt.TextContent(type="text", text="b")]
     )
 
-    attributes = await _call_io(scope=LOOPBACK, arguments=None, outcome=result)
+    attributes = await _call_io(arguments=None, outcome=result)
 
     assert attributes[OBSERVATION_INPUT] == "{}"
     assert attributes[OBSERVATION_OUTPUT] == "a\nb"
@@ -271,13 +223,15 @@ async def test_a_result_with_no_structured_content_records_its_text() -> None:
     "scope",
     [
         pytest.param(None, id="no-http-request"),
-        pytest.param({}, id="no-loopback-mark"),
-        pytest.param({LOOPBACK_SCOPE_KEY: "yes"}, id="mark-not-true"),
+        pytest.param({}, id="an-outside-request"),
     ],
 )
-async def test_a_call_off_loopback_records_nothing(scope: dict[str, Any] | None) -> None:
+async def test_a_call_not_the_harnesss_records_nothing(scope: dict[str, Any] | None) -> None:
     attributes = await _call_io(
-        scope=scope, arguments={"ids": ["dc/1"]}, outcome=ToolResult(structured_content={"a": 1})
+        harness=False,
+        scope=scope,
+        arguments={"ids": ["dc/1"]},
+        outcome=ToolResult(structured_content={"a": 1}),
     )
 
     assert OBSERVATION_INPUT not in attributes
@@ -288,7 +242,7 @@ async def test_a_long_value_is_redacted_then_cut_to_the_limit_with_a_marker() ->
     signed = "https://storage.googleapis.com/b/o.parquet?X-Goog-Signature=" + "f" * 64
     result = ToolResult(structured_content={"url": signed, "pad": "x" * (2 * IO_ATTRIBUTE_LIMIT)})
 
-    attributes = await _call_io(scope=LOOPBACK, arguments={"url": signed}, outcome=result)
+    attributes = await _call_io(arguments={"url": signed}, outcome=result)
 
     assert "X-Goog-Signature" not in attributes[OBSERVATION_INPUT]
     assert "storage.googleapis.com/b/o.parquet" in attributes[OBSERVATION_INPUT]
@@ -302,9 +256,7 @@ async def test_arguments_that_cannot_be_serialised_leave_the_call_running() -> N
     circular: dict[str, Any] = {}
     circular["self"] = circular
 
-    attributes = await _call_io(
-        scope=LOOPBACK, arguments=circular, outcome=ToolResult(structured_content={"a": 1})
-    )
+    attributes = await _call_io(arguments=circular, outcome=ToolResult(structured_content={"a": 1}))
 
     assert OBSERVATION_INPUT not in attributes
     assert json.loads(attributes[OBSERVATION_OUTPUT]) == {"a": 1}
@@ -323,7 +275,7 @@ async def test_a_goal_is_exported_in_no_form() -> None:
     arguments = {"frame_ref": {"spec_id": "spec_1"}, "goal": goal}
 
     attributes = await _call_io(
-        scope=LOOPBACK, arguments=arguments, outcome=ToolResult(structured_content={"rows": 3})
+        arguments=arguments, outcome=ToolResult(structured_content={"rows": 3})
     )
 
     assert goal not in attributes[OBSERVATION_INPUT]
@@ -370,7 +322,7 @@ async def test_a_goal_is_exported_in_no_form() -> None:
 async def test_a_write_token_is_exported_in_no_form(
     arguments: dict[str, Any], result: ToolResult, input_: Any, output: Any
 ) -> None:
-    attributes = await _call_io(scope=LOOPBACK, arguments=arguments, outcome=result)
+    attributes = await _call_io(arguments=arguments, outcome=result)
 
     assert TOKEN not in attributes[OBSERVATION_INPUT]
     assert TOKEN not in attributes[OBSERVATION_OUTPUT]

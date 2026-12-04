@@ -1,4 +1,4 @@
-"""Bearer-token auth for the MCP mounts, shared by every service that builds one.
+"""Bearer-token auth for the MCP servers served over HTTP, shared by every service that builds one.
 
 Three states, resolved once per process (first caller wins, mirroring
 `common.materialisation.factory.install_store_if_unset`'s ownership rule for
@@ -11,7 +11,7 @@ the shared store holder):
 - `MCP_AUTH_DISABLED=true`: no token is required at all.
 
 `apply_gate` is the entry point every FastMCP-building code path calls
-(`harness.server.create_app` for the co-mounted deployment,
+(`harness.server.create_app` for the combined server at `/mcp/`,
 `{analysis,data,presentation}_mcp.server.main` for a standalone one) before
 its server's `.http_app()` / `.run()` builds the ASGI app. fastmcp bakes the
 presence of `auth` into the route table at that point, and its
@@ -28,11 +28,11 @@ token of its own: it reads the resolved policy through this module's shared
 state on every `verify_token` call. `bearer_token()` returns `None` until a
 caller resolves the policy, and `BearerTokenVerifier` rejects every token
 while it does, so a new code path that builds one of these apps without
-calling `apply_gate` first locks the mount rather than leaving it open.
+calling `apply_gate` first locks the server rather than leaving it open.
 `apply_gate` sets `.auth` to `None` when the resolved policy is disabled,
 and installs a fresh `BearerTokenVerifier()` when it is not. A singleton
 can see both calls across a `reset()` (tests do this; nothing in
-production rebuilds a mount's app twice), so the enabled path always
+production rebuilds a server's app twice), so the enabled path always
 reinstates a verifier rather than assuming the constructor's is still
 sitting on `.auth`.
 
@@ -56,7 +56,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 # The `client_id` every verified `AccessToken` carries. One shared bearer
-# authenticates "the harness calling its own mounts", not an individual
+# authenticates "a holder of the deployment's MCP token", not an individual
 # caller, so there is exactly one identity to name (see this module's own
 # docstring on `apply_gate` for the ownership rule that keeps it singular).
 _CLIENT_ID = "mcp-mount"
@@ -78,7 +78,7 @@ class _Policy:
 
     def resolve(self, *, token: str | None, disabled: bool) -> None:
         """First caller wins. Every service's own `Settings` reads the same
-        env vars, so in the co-mounted deployment they agree on
+        env vars, so in the one-process deployment they agree on
         `token`/`disabled` regardless of which one resolves first. A later
         call with different values is a no-op: the process-wide policy
         stays whatever the first caller set.
@@ -87,14 +87,14 @@ class _Policy:
             return
         self.disabled = disabled
         if disabled:
-            logger.error("MCP_AUTH_DISABLED is set: the MCP mounts require no bearer token.")
+            logger.error("MCP_AUTH_DISABLED is set: the MCP servers require no bearer token.")
         else:
             if token is None and os.environ.get("K_SERVICE"):
                 logger.warning(
                     "MCP_API_TOKEN is unset on a Cloud Run instance (K_SERVICE=%s); "
                     "minting an ephemeral token reachable only from inside this "
                     "process. Set MCP_API_TOKEN to a known value for an external "
-                    "caller to reach the MCP mounts.",
+                    "caller to reach the MCP servers.",
                     os.environ["K_SERVICE"],
                 )
             self.token = token or secrets.token_urlsafe(32)
@@ -110,7 +110,7 @@ _policy = _Policy()
 
 
 def bearer_token() -> str | None:
-    """The token every mount requires, or `None` when the gate is disabled
+    """The token every gated server requires, or `None` when the gate is disabled
     or not yet resolved (`apply_gate` hasn't run). Both read the same to a
     caller, since neither state has a token worth sending."""
     return _policy.token if _policy.resolved and not _policy.disabled else None

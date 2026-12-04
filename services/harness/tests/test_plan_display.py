@@ -5519,10 +5519,7 @@ def test_a_count_row_offers_only_the_counts_every_source_of_it_offers() -> None:
     root = Path(__file__).parents[3]
     recorded = json.loads(
         (
-            Path(__file__).parent
-            / "fixtures/planner_runs/test_recorded_requests"
-            / "test_each_request_equals_its_stored_expectation"
-            / "share-germany-of-oda-ethiopia_reference.json"
+            Path(__file__).parent / "fixtures/recorded_plans/share-germany-of-oda-ethiopia.json"
         ).read_text()
     )
     (search,) = json.loads(

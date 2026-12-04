@@ -1,19 +1,10 @@
-"""The live MCP tool surface, as the compiler reads it.
+"""The MCP tool surface, as the compiler reads it.
 
-`ToolSurface` is the interface the compiler depends on. `McpSurface` serves it
-by asking each MCP server for its own tools, and `FixtureSurface` serves a
-surface a test pins itself.
-
-Reading over MCP keeps the compiler and the executor looking at one surface.
-Tools are called over streamable HTTP at the URLs in `harness.settings`, and
-the surface reads from those same URLs, so a workflow is compiled against the
-schemas that will run it. data-mcp and analysis-mcp are standalone MCP
-services; that they deploy inside the harness's own process today is a
-deployment detail, and `DATA_MCP_URL` / `ANALYSIS_MCP_URL` exist to point at
-them wherever they run.
-
-Each source is keyed by its server's name, which is how a `ToolId` names the
-server a tool belongs to.
+`ToolSurface` is the interface the compiler depends on.
+`compiler.parent_surface.ParentSurface` serves it over the child servers in
+process, and `FixtureSurface` serves a surface a test pins itself. Each server is
+named by its own name, which is how a `ToolId` names the server a tool belongs
+to.
 """
 
 from __future__ import annotations
@@ -27,7 +18,6 @@ import ssl
 from collections.abc import Callable, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass
-from functools import partial
 from typing import Final, Literal, Protocol, Self
 
 import aiohttp
@@ -35,21 +25,16 @@ import anyio
 import asyncpg
 import httpx2
 import rfc8785
-from common.auth import bearer_token
 from common.refusal import refusal_code
 from common.telemetry import record_event
-from fastmcp import Client, FastMCP
 from fastmcp.client.progress import ProgressHandler
-from fastmcp.client.transports import ClientTransport
 from google.auth import exceptions as google_auth_errors
 from google.genai import errors as genai_errors
 from mcp import MCPError
-from mcp.types import CONNECTION_CLOSED, REQUEST_TIMEOUT, TextContent, Tool
+from mcp.types import CONNECTION_CLOSED, REQUEST_TIMEOUT, Tool
 from planner.workflow import ToolId
 from pydantic import BaseModel, Field
 from sqlalchemy import exc as sa_exc
-
-from compiler.caller_clients import CallerClients, CallerTurn, caller_transport, session_call_meta
 
 logger = logging.getLogger(__name__)
 
@@ -111,8 +96,8 @@ def structural_schema(schema: Mapping[str, object]) -> dict[str, object]:
     every validation keyword and no annotation, and checks that each bound
     argument is a declared property (`undeclared_parameters`). The executor
     reads only whether a step pins an output schema, as the promise of a row
-    count. The planner reads no served schema: its declarations come from
-    `planner.tool_spec`. `default` stays because a compiled call that omits
+    count. The planner reads no served schema: its declarations are its own
+    (`planner.minimal.declaration`). `default` stays because a compiled call that omits
     an argument runs on it.
     """
     return {
@@ -313,8 +298,8 @@ current_spec_uses: ContextVar[Callable[[SpecUse, str], None] | None] = ContextVa
 # The running step's budget (`executor.run._Run._run_step`), which `_Run._call`
 # stops while it records an attempt, so the budget covers the step's tool calls
 # and the waits between them and a slow ledger write is never read as a call
-# that ran past its time. `McpSurface.call_tool` reads it to tell a call the
-# budget cut off from one cancelled for another reason. `None` outside a step,
+# that ran past its time. `failure_outcome` reads it to tell a call the budget
+# cut off from one cancelled for another reason. `None` outside a step,
 # or for a step with no budget.
 step_budget: ContextVar[asyncio.Timeout | None] = ContextVar("executor_step_budget", default=None)
 
@@ -708,297 +693,13 @@ def _transient_link(exc: BaseException) -> bool:
     )
 
 
-# What a server is reached through: its URL, the `FastMCP` instance itself over
-# the in-memory transport, or a transport a test built to reach a mounted app.
-Source = str | FastMCP | ClientTransport
-
 # Deadlines a surface falls back to when a caller states no per-tool override.
 # The default is the short one deliberately: a surface built without the
 # per-tool mapping (`compiler.capabilities.call_timeouts`, wired in through
-# `harness.agents.build_studio_surface`) fails loudly on a slow mint rather than
-# silently stretching every call to cover it.
+# `compiler.parent_surface.CallDeadlines`) fails loudly on a slow mint rather
+# than silently stretching every call to cover it.
 DEFAULT_CALL_TIMEOUT_S = 60.0
 DEFAULT_LIST_TIMEOUT_S = 15.0
-DEFAULT_INIT_TIMEOUT_S = 10.0
-
-
-def _source_label(source: Source) -> str:
-    """Name a source for an error message: its URL, the server's name, or the transport."""
-    if isinstance(source, str):
-        return source
-    if isinstance(source, FastMCP):
-        return source.name
-    return repr(source)
-
-
-def _auth_for(source: Source) -> str | None:
-    """The bearer `Client` should carry to reach `source`, or `None`.
-
-    A URL source is the mount over real streamable HTTP -- `common.auth`'s
-    gate applies, so it carries the same `bearer_token()` the harness's own
-    `mcp_client` clients do (`None` when the gate is disabled). A `FastMCP`
-    source is the in-memory transport, which the gate never reaches
-    (`fastmcp.Client(auth=...)` on that transport raises), so it must stay
-    unauthenticated. A `ClientTransport` a test built is left to that test to
-    authenticate, since it may or may not be gated.
-    """
-    return bearer_token() if isinstance(source, str) else None
-
-
-def _no_caller() -> CallerTurn:
-    """The caller of a surface built without one: none, in no turn."""
-    return CallerTurn(None)
-
-
-def _call_client(source: Source, caller: CallerTurn, *, init_timeout_s: float) -> Client:
-    """The `call_tool` client for `source` on behalf of `caller`.
-
-    A URL source is the mount over streamable HTTP, so its client names the
-    caller in the `x-dfo-caller` header, the turn in the `x-dfo-turn` header
-    and a shared surface in the `x-dfo-surface` header
-    (`compiler.caller_clients.caller_transport`), and carries the bearer token. An in-memory `FastMCP` or a
-    test-built transport has no header to set, and its calls carry neither.
-    """
-    if isinstance(source, str):
-        transport = caller_transport(
-            source,
-            caller=caller.caller,
-            turn=caller.turn,
-            surface=caller.surface,
-            auth=_auth_for(source),
-        )
-        return Client(transport, init_timeout=init_timeout_s)
-    return Client(source, init_timeout=init_timeout_s)
-
-
-class McpSurface:
-    """A `ToolSurface` that asks each MCP server for its own tools.
-
-    A source is the URL of an MCP server -- what the harness passes, taken
-    from the same settings tools are called on -- a `FastMCP` instance, which
-    `fastmcp.Client` serves over its in-memory transport, or a
-    `ClientTransport` a test built to reach a server mounted in a composed
-    app. The last two are for tests and eval runs: each still speaks the MCP
-    protocol, and needs no server on a port to do it.
-
-    `list_tools` reads every source fresh, on every call: a workflow compiled
-    against a stale surface is the failure this class exists to prevent,
-    which outweighs the loopback round trip each read costs. `call_tool` gets
-    no such benefit from a fresh client, since the tool it invokes was
-    already resolved by an earlier `list_tools`. It holds one `Client` per
-    source per caller and turn (`compiler.caller_clients.CallerClients`), the
-    same registry `harness.mcp_client` holds its clients in. `caller` returns
-    the current `CallerTurn`; a URL source's client names the caller in the
-    `x-dfo-caller` header, which data-mcp and analysis-mcp record as a stored
-    frame's `writer`, and the turn in the `x-dfo-turn` header, which they
-    forward to dfo-apis. The harness passes the current conversation's caller
-    and turn (`harness.agents.build_studio_surface`); a surface built without
-    one holds one client per source and its calls carry no caller.
-
-    `call_timeouts` is an opaque `{ToolId: seconds}` mapping supplied at
-    construction. This module knows no tool by name and must not import
-    `compiler.capabilities` (`ToolCapability.call_timeout_s`, gathered by
-    `compiler.capabilities.call_timeouts()` and wired in by
-    `harness.agents.build_studio_surface`, the one module that already imports
-    both), since capabilities imports `ToolSchema` from here and that would be
-    a cycle. A tool absent from the mapping, or a surface built with none,
-    gets `default_call_timeout_s`. `list_timeout_s` and `init_timeout_s` bound
-    `list_tools`'s own reads the same way.
-    """
-
-    def __init__(
-        self,
-        *,
-        sources: Mapping[str, Source],
-        call_timeouts: Mapping[ToolId, float] | None = None,
-        default_call_timeout_s: float = DEFAULT_CALL_TIMEOUT_S,
-        list_timeout_s: float = DEFAULT_LIST_TIMEOUT_S,
-        init_timeout_s: float = DEFAULT_INIT_TIMEOUT_S,
-        caller: Callable[[], CallerTurn] = _no_caller,
-    ) -> None:
-        """Keep `sources`, keyed by server name.
-
-        Raises:
-            ValueError: If a `FastMCP` source is keyed by a name other than
-                its own, since the key is what a `ToolId` names the server by.
-        """
-        for name, source in sources.items():
-            if isinstance(source, FastMCP) and source.name != name:
-                raise ValueError(f"source {name!r} is the server named {source.name!r}")
-        self._sources = dict(sources)
-        self._call_timeouts = dict(call_timeouts or {})
-        self._default_call_timeout_s = default_call_timeout_s
-        self._list_timeout_s = list_timeout_s
-        self._init_timeout_s = init_timeout_s
-        # `call_tool`'s held clients, one registry per source. `list_tools`
-        # and `_read` open a fresh client every time by design and never
-        # touch these.
-        self._call_clients = {
-            server: CallerClients(
-                partial(_call_client, source, init_timeout_s=init_timeout_s), caller=caller
-            )
-            for server, source in self._sources.items()
-        }
-
-    async def aclose(self) -> None:
-        """Disconnect every client `call_tool` is holding.
-
-        Nothing on the served path calls this: `harness.agents.
-        build_studio_surface` builds the one surface the process runs for
-        its whole life, and no shutdown hook holds a reference to it today.
-        A caller that builds its own `McpSurface` and wants its held clients
-        released must call this itself.
-        """
-        for clients in self._call_clients.values():
-            await clients.aclose()
-
-    async def list_tools(self) -> list[ToolSchema]:
-        """Return every tool the covered servers serve, server by server.
-
-        Raises:
-            ToolSurfaceUnavailableError: If a source cannot be read.
-            DuplicateToolNameError: If two servers serve the same tool name.
-        """
-        results = await asyncio.gather(
-            *(self._read(source) for source in self._sources.values()), return_exceptions=True
-        )
-        tool_lists: list[list[Tool]] = []
-        for result in results:
-            if isinstance(result, BaseException):
-                raise result
-            tool_lists.append(result)
-        schemas: dict[str, ToolSchema] = {}
-        for server, tools in zip(self._sources.keys(), tool_lists, strict=True):
-            for tool in tools:
-                if tool.name in schemas:
-                    raise DuplicateToolNameError(
-                        f"tool {tool.name!r} is served by more than one covered server"
-                    )
-                schemas[tool.name] = tool_schema(server, tool)
-        return list(schemas.values())
-
-    async def call_tool(
-        self,
-        *,
-        tool: ToolId,
-        arguments: Mapping[str, object],
-        on_progress: ProgressCallback | None = None,
-    ) -> ToolCallResult:
-        """Call `tool` on the server that serves it.
-
-        A refusal is an answer, not a failure: it comes back as a
-        `ToolCallResult` with `is_error` set, for the caller to read.
-        `on_progress` hears the server's progress notifications for this
-        call (`mcp_progress_handler`).
-
-        Raises:
-            ToolSurfaceUnavailableError: If the server is not covered, or the
-                call itself did not complete -- including a call that ran
-                past its deadline. A timeout on its own does not discard the
-                held client: it says this one call was slow, not that the
-                connection is broken, so a slow `get_data` call leaves the
-                same client free to serve `search` right after. Any other
-                exception discards it, so the next call to the same source
-                reconnects; a sibling call still in flight on it keeps it
-                until that call is done (`CallerClients.discard`).
-        """
-        source = self._sources.get(tool.server)
-        if source is None:
-            # Recorded too, so every call leaves one `TOOL_RESULT_EVENT`.
-            record_tool_failure(tool.name, outcome="uncovered_server")
-            raise ToolSurfaceUnavailableError(
-                f"no server named {tool.server!r} is covered; covered: {sorted(self._sources)!r}",
-                retryable=False,
-            )
-        timeout = self._call_timeouts.get(tool, self._default_call_timeout_s)
-        clients = self._call_clients[tool.server]
-        # `client` stays `None` when `get()` itself fails to connect: nothing
-        # was acquired, so there is nothing to discard or release below. That
-        # failure is recorded (`transport_failed`), so every call leaves one
-        # `TOOL_RESULT_EVENT`. It is recorded around `get()` and `call_tool`,
-        # before the client is released.
-        client: Client | None = None
-        try:
-            try:
-                client = await clients.get()
-                result = await client.call_tool(
-                    tool.name,
-                    dict(arguments),
-                    timeout=timeout,
-                    meta=session_call_meta(client),
-                    progress_handler=mcp_progress_handler(on_progress),
-                    raise_on_error=False,
-                )
-            except (asyncio.CancelledError, Exception) as exc:
-                record_call_failure(tool.name, exc)
-                raise
-            structured = result.structured_content
-            content = dict(structured) if isinstance(structured, Mapping) else None
-            record_tool_result(tool.name, is_error=result.is_error, structured_content=content)
-        except MCPError as exc:
-            timed_out = exc.error.code == REQUEST_TIMEOUT
-            if client is not None and not timed_out:
-                logger.warning(
-                    "%r on %r failed for a reason other than its own timeout; "
-                    "discarding %r's held client so the next call reconnects",
-                    tool.name,
-                    tool.server,
-                    tool.server,
-                    exc_info=True,
-                )
-                await clients.discard(client)
-            raise ToolSurfaceUnavailableError(
-                f"could not call {tool.name!r} at {_source_label(source)!r}: {exc}",
-                retryable=retryable_failure(exc),
-            ) from exc
-        except Exception as exc:
-            logger.warning(
-                "%r on %r failed; discarding %r's held client so the next call reconnects",
-                tool.name,
-                tool.server,
-                tool.server,
-                exc_info=True,
-            )
-            if client is not None:
-                await clients.discard(client)
-            raise ToolSurfaceUnavailableError(
-                f"could not call {tool.name!r} at {_source_label(source)!r}: {exc}",
-                retryable=retryable_failure(exc),
-            ) from exc
-        finally:
-            if client is not None:
-                await clients.release(client)
-        return ToolCallResult(
-            is_error=result.is_error,
-            structured_content=content,
-            meta=dict(result.meta) if result.meta else None,
-            text="\n".join(
-                block.text for block in result.content if isinstance(block, TextContent)
-            ),
-        )
-
-    async def _read(self, source: Source) -> list[Tool]:
-        """List one source's tools, or raise `ToolSurfaceUnavailableError`.
-
-        The broad `except` is the point: fastmcp reports a server it cannot
-        reach, or one that ran past `list_timeout_s` / `init_timeout_s`, as a
-        bare `RuntimeError`, so there is no narrower type to catch that would
-        still cover both. Only the client read sits inside it, which leaves
-        `DuplicateToolNameError` free to escape on its own from `list_tools`.
-        """
-        try:
-            async with Client(
-                source,
-                auth=_auth_for(source),
-                timeout=self._list_timeout_s,
-                init_timeout=self._init_timeout_s,
-            ) as client:
-                return await client.list_tools()
-        except Exception as exc:
-            raise ToolSurfaceUnavailableError(
-                f"could not read the tool surface at {_source_label(source)!r}: {exc}",
-                retryable=retryable_failure(exc),
-            ) from exc
 
 
 def tool_schema(server: str, tool: Tool) -> ToolSchema:

@@ -46,6 +46,7 @@ from compiler.evidence import (
     resolve_group,
     resolve_name,
 )
+from compiler.parent_surface import ParentSurface
 from compiler.sources import (
     PROVIDER_ACCOUNT,
     DiscoveryStatus,
@@ -54,7 +55,6 @@ from compiler.sources import (
     source_from_spec_block,
 )
 from compiler.surface import (
-    McpSurface,
     ToolCallResult,
     ToolSurface,
     ToolSurfaceUnavailableError,
@@ -75,15 +75,14 @@ from harness.graph.state import (
 )
 from harness.orchestrator_tools import _search_context
 from harness.plan_display import card_questions, plan_words, shown_decisions, switchable_decision
-from harness.planner_adapter import (
-    _reading_pin_sources,
-    _RevisionSession,
-    as_authored,
-)
+from harness.planner_adapter import _RevisionSession
+from harness.public_mcp.ops import vouched_executor
+from harness.reading_pins import _pin_sources
 from harness.scope_choices import PLANNER_AXES_BLOCK_KEY, DerivedSide, DerivedWhole
 from harness.sentences import PlanWords, refusal_reason, refusal_sentence
 from harness.studio_state import ConversationState, _turn_identities, _wire_id
 from harness.studio_translate import _RecordingExecutor, _Translator
+from harness.switch_outcome import as_authored
 from harness.turn import transcript
 from harness.turn.events import Paused
 from harness.turn.store import AgentRecord
@@ -91,11 +90,8 @@ from harness.turn_events import PLANNER_ASK
 from harness.turn_records import RecordedIdentity, SearchReading, _periods
 from harness.wire import UnitChoice
 from planner import source_reads as planner_source_reads
-from planner import specs
-from planner import tools as planner_tools
+from planner import tools as planner_tool_functions
 from planner.call import CallSession, elected_spec_ids, prices_chosen
-from planner.declaration import FIELD_DESCRIBED_ENUMS, SHARED_FIELDS, compact_schema
-from planner.instruction import planner_instruction
 from planner.operations import (
     AggregateOperation,
     RetrieveOperation,
@@ -207,7 +203,6 @@ from planner.records import (
     EvidenceIssue,
     EvidenceIssueCode,
     GroupBy,
-    Identifier,
     PeriodThreshold,
     RankAmong,
     RankDirection,
@@ -219,19 +214,16 @@ from planner.records import (
     StatVarReading,
 )
 from planner.source_reads import read_full_history, with_source_reads
-from planner.specs import planner_tool_specs
 from planner.tool_results import Outcome, ProblemCode, problem
-from planner.tool_spec import REQUIRED, Parameter, ToolSpec
 from planner.tools import (
     ASK_ACCEPTED,
     PENDING_ASK_STATE_KEY,
-    _ask_beside_ask,
     ask_refusal,
     load_pending_ask,
     ready_and_end,
 )
 from planner.workflow import EvidenceBinding, SelectedSource, ToolId, Workflow, WorkflowStep
-from pydantic import TypeAdapter, ValidationError
+from pydantic import ValidationError
 from pydantic_core import to_jsonable_python
 from submission import service as submission_service
 from submission.prices_choice import (
@@ -286,7 +278,7 @@ from translator.referral import (
     load_referral,
     save_referral,
 )
-from translator.tool import Translate, authored_answer
+from translator.tool import authored_answer
 
 from ..basis_alignment import (
     HEALTH,
@@ -310,9 +302,10 @@ from ..context_probe import plan_record
 from ..data_mcp_definitions import DataMcpDefinitions
 from ..decision_drafts import drafts
 from ..planner_tools import (
+    PlannerTool,
     call_planner_tool,
     end_run_on,
-    planner_tool_declaration,
+    planner_tools,
     serve_planner_tool,
     session_call,
 )
@@ -340,7 +333,7 @@ RequirementFactory = Callable[..., EvidenceRequirement]
 DerivedRequirementFactory = Callable[..., AggregateRequirement]
 RequirementPair = tuple[EvidenceRequirement, ...]
 
-SIMPLE_TOOLS = (PLANNER_ASK, "propose_plan", "reject_plan")
+SIMPLE_TOOLS = (PLANNER_ASK, "propose_plan")
 
 SPEC = "spec_" + "a" * 32
 POPULATION_SPEC = "spec_" + "c" * 32
@@ -379,8 +372,7 @@ class _FakeToolContext:
     `planner.call.elected_spec_ids` to find what the user chose answering
     `ask_user_question`, and by `planner.call.answered_since_referral` to
     find whether they answered at all), `.run_ended` (where
-    `declare_ready` ends the run) and the call's `.function_call_id` (where
-    `_ask_beside_ask` finds the call among the records) are all the
+    `declare_ready` ends the run) and the call's `.function_call_id` are all the
     planner's tool functions use. The records are empty by default: a test
     that needs an election on record adds `_ask_event` and `_answer_event`,
     below, and one that needs an answer or a referral
@@ -523,12 +515,8 @@ def _show(
     save_pin_sources(ctx.state, sources)
 
 
-def _tools_by_name(*, translate: Translate | None = None) -> dict[str, ToolSpec]:
-    return {spec.name: spec for spec in planner_tool_specs(translate=translate)}
-
-
 async def _propose_translated(
-    tools: dict[str, ToolSpec],
+    tools: dict[str, PlannerTool],
     ctx: object,
     decision: Decision,
     requirements: Sequence[EvidenceRequirement],
@@ -541,7 +529,7 @@ async def _propose_translated(
 
 
 def _propose(
-    tools: dict[str, ToolSpec],
+    tools: dict[str, PlannerTool],
     ctx: object,
     decision: Decision,
     requirements: Sequence[EvidenceRequirement],
@@ -549,7 +537,6 @@ def _propose(
     question: str = "q",
     answer_mode: AnswerMode | None = AnswerMode.COMPUTED,
     amends_version: int | None = None,
-    starts_new_plan: bool = False,
 ) -> dict[str, object]:
     """One `propose_plan` call, stating its intent the way a correct model would.
 
@@ -562,7 +549,7 @@ def _propose(
     calls `propose_plan` through `call_planner_tool`.
     """
     recorded = load_plan(ctx.state)  # type: ignore[attr-defined]
-    if amends_version is None and recorded is not None and not starts_new_plan:
+    if amends_version is None and recorded is not None:
         amends_version = recorded.version
     return call_planner_tool(
         tools["propose_plan"],
@@ -571,7 +558,6 @@ def _propose(
         decisions=drafts([decision]),
         evidence_requirements=list(requirements),
         amends_version=amends_version,
-        starts_new_plan=starts_new_plan,
         tool_context=ctx,
     )
 
@@ -674,15 +660,8 @@ def _tool_args(
             # its call states that it patches it.
             "amends_version": 1,
         },
-        "reject_plan": {},
     }
     return by_tool[tool_name]
-
-
-def test_planner_tool_specs_declares_the_three_planner_tools() -> None:
-    tools = _tools_by_name()
-
-    assert set(tools) == set(SIMPLE_TOOLS)
 
 
 # --- Submitting ---------------------------------------------------------------------
@@ -701,7 +680,7 @@ async def test_a_proposal_that_compiles_declares_the_plan_ready(
         _translate(call)
         return {"outcome": Outcome.OK.value}
 
-    tools = _tools_by_name(translate=compiling)
+    tools = planner_tools(translate=compiling)
     ctx = _FakeToolContext()
 
     result = await _propose_translated(tools, ctx, decision(), requirements)
@@ -734,7 +713,7 @@ def test_two_plans_differing_only_in_a_reduction_carry_different_revisions(
     # different plans.
     summed_ctx = _FakeToolContext()
     averaged_ctx = _FakeToolContext()
-    tools = _tools_by_name()
+    tools = planner_tools()
     _propose(
         tools, summed_ctx, decision(), (requirement(), derived_requirement(reduction=Reduction.SUM))
     )
@@ -759,7 +738,7 @@ def test_a_blocked_plan_is_refused_before_it_reaches_the_summary(
 ) -> None:
     # A draft cannot run, so it is refused before any summary is built --
     # there is no compiled record to show -- and the run goes on.
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     _propose(tools, ctx, decision(), requirements)
 
@@ -775,7 +754,7 @@ def test_the_summary_carries_every_warning_the_compiler_let_through(
 ) -> None:
     # Approving a plan approves its caveats: what the compiler let through
     # reaches the user in the same payload as the calls, not in prose.
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     _propose(tools, ctx, decision(), requirements)
     warning = EvidenceIssue(
@@ -791,14 +770,21 @@ def test_the_summary_carries_every_warning_the_compiler_let_through(
     assert result["summary"]["warnings"] == [warning.model_dump(mode="json")]
 
 
+def _reject(ctx: Any) -> None:
+    """Store the plan on record as rejected, a status a stored conversation may hold."""
+    plan = load_plan(ctx.state)
+    assert plan is not None
+    save_plan(ctx.state, plan.model_copy(update={"status": PlanStatus.REJECTED}))
+
+
 def test_a_rejected_plan_is_never_declared_ready(
     decision: DecisionFactory, requirements: RequirementPair
 ) -> None:
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     _propose(tools, ctx, decision(), requirements)
     _translate(ctx)
-    call_planner_tool(tools["reject_plan"], tool_context=ctx)
+    _reject(ctx)
 
     result = _declare(ctx)
 
@@ -829,7 +815,7 @@ def test_a_plan_not_awaiting_approval_is_never_declared_ready(
     # `_execution_blocked` lets through. Declaring it ready unchanged must not
     # succeed: approving what comes back would raise inside `Plan.approve`,
     # which requires `PENDING_APPROVAL`.
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     _propose(tools, ctx, decision(), requirements)
     translated = _translate(ctx)
@@ -858,7 +844,7 @@ async def test_a_translation_that_did_not_compile_declares_nothing(
         del call
         return {"outcome": "refused", "code": "surface_unavailable", "message": "m"}
 
-    tools = _tools_by_name(translate=unavailable)
+    tools = planner_tools(translate=unavailable)
     ctx = _FakeToolContext()
 
     result = await _propose_translated(tools, ctx, decision(), requirements)
@@ -879,7 +865,7 @@ async def test_a_translation_that_did_not_compile_declares_nothing(
 def test_a_plan_with_a_pending_referral_is_never_declared_ready(
     decision: DecisionFactory, requirements: RequirementPair
 ) -> None:
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     _propose(tools, ctx, decision(), requirements)
     _translate(ctx)
@@ -905,7 +891,7 @@ def _declare_over_a_handed_back_plan(
     *,
     answered: bool = False,
 ) -> dict[str, Any]:
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     _propose(tools, ctx, decision(), requirements)
     _translate(ctx)
@@ -950,7 +936,6 @@ def test_the_gate_sends_the_planner_to_propose_over_a_referral_it_settles_itself
     ("tool_name", "body_result_key"),
     [
         ("propose_plan", "version"),
-        ("reject_plan", "status"),
     ],
 )
 async def test_the_other_planner_tools_run_through_serve_tool(
@@ -962,9 +947,8 @@ async def test_the_other_planner_tools_run_through_serve_tool(
     # No planner tool needs a compiled plan to run its own body, or the
     # planner could never draft a plan on its own.
     # Each tool's own result key is the evidence its body ran.
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
-    # `reject_plan` needs something to reject before its body can succeed.
     _propose(tools, ctx, decision(), requirements)
 
     result = await serve_planner_tool(
@@ -984,7 +968,7 @@ async def test_no_planner_tool_writes_pending_approval(
     # holds: every planner tool that stores a plan leaves it in a status
     # other than the one that says "ready to approve", which the translator
     # alone writes.
-    tools = _tools_by_name()
+    tools = planner_tools()
 
     ctx = _FakeToolContext()
     _propose(tools, ctx, decision(), requirements)
@@ -993,14 +977,8 @@ async def test_no_planner_tool_writes_pending_approval(
     _declare(ctx)
     submitted = load_plan(ctx.state)
 
-    rejected_ctx = _FakeToolContext()
-    _propose(tools, rejected_ctx, decision(), requirements)
-    call_planner_tool(tools["reject_plan"], tool_context=rejected_ctx)
-    rejected = load_plan(rejected_ctx.state)
-
     assert proposed is not None and proposed.status == PlanStatus.DRAFT
     assert submitted is not None and submitted.status == PlanStatus.PENDING_APPROVAL
-    assert rejected is not None and rejected.status == PlanStatus.REJECTED
 
 
 def test_no_planner_code_names_the_transition_that_mints_pending_approval() -> None:
@@ -1015,7 +993,9 @@ def test_no_planner_code_names_the_transition_that_mints_pending_approval() -> N
     # its module docstring) -- a comparison, not a mint, so only a mention
     # outside a `Compare` counts against the invariant.
     tree = ast.parse(
-        "\n".join(inspect.getsource(module) for module in (planner_tools, planner_source_reads))
+        "\n".join(
+            inspect.getsource(module) for module in (planner_tool_functions, planner_source_reads)
+        )
     )
     parents: dict[ast.AST, ast.AST] = {
         child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)
@@ -1048,7 +1028,7 @@ async def test_no_planner_tool_moves_a_draft_to_pending_approval(
     # The behavioural half of the invariant above: every planner tool, run
     # against a draft, leaves the plan anywhere but the status that says
     # "ready to approve".
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     _propose(tools, ctx, decision(), requirements)
     await serve_planner_tool(
@@ -1066,7 +1046,7 @@ async def test_no_planner_tool_moves_a_draft_to_pending_approval(
 def test_propose_plan_records_a_draft(
     decision: DecisionFactory, requirements: RequirementPair
 ) -> None:
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
 
     result = _propose(
@@ -1096,7 +1076,7 @@ def test_propose_plan_answers_with_no_echo_of_the_plan(
     so it is the string, not a `PlanStatus` that only serialises by virtue of
     being a StrEnum.
     """
-    tools = _tools_by_name()
+    tools = planner_tools()
 
     result = _propose(tools, _FakeToolContext(), decision(), requirements)
 
@@ -1109,7 +1089,7 @@ def test_propose_plan_answers_with_no_echo_of_the_plan(
 def test_propose_plan_called_again_amends_rather_than_resets(
     decision: DecisionFactory, requirements: RequirementPair
 ) -> None:
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     _propose(tools, ctx, decision(), requirements)
 
@@ -1127,7 +1107,7 @@ def test_propose_plan_after_translation_returns_to_a_draft(
 ) -> None:
     # The operations were translated from the previous version's decisions,
     # so the amended plan has to be translated again before anyone approves it.
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     _propose(tools, ctx, decision(), requirements)
     _translate(ctx)
@@ -1155,7 +1135,7 @@ def test_a_defaulted_time_window_needs_no_period_decision(
     # parsing). The planner copies that verbatim into the dataset
     # requirement's own `period` and cites no decision that fixes it, since
     # nothing was chosen between alternative ranges.
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     dataset = requirement(period=Period(start=1960, end=2023))
 
@@ -1173,7 +1153,7 @@ def test_an_amendment_that_states_no_question_keeps_the_recorded_one(
     decision: DecisionFactory, requirements: RequirementPair
 ) -> None:
     """`question` follows the amend contract. A patch states only what changes."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     _propose(tools, ctx, decision(), requirements, question="Kenya's debt service since 1990")
 
@@ -1196,7 +1176,7 @@ def test_an_amendment_that_states_no_answer_mode_keeps_the_recorded_one(
     decision: DecisionFactory, requirements: RequirementPair
 ) -> None:
     """`answer_mode` follows the same amend contract as `question`."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     _propose(tools, ctx, decision(), requirements, answer_mode=AnswerMode.SERIES)
 
@@ -1216,7 +1196,7 @@ def test_an_amendment_that_states_no_answer_mode_keeps_the_recorded_one(
 def test_a_first_draft_without_a_question_is_refused_and_records_nothing(
     decision: DecisionFactory, requirements: RequirementPair
 ) -> None:
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
 
     refused = call_planner_tool(
@@ -1229,7 +1209,6 @@ def test_a_first_draft_without_a_question_is_refused_and_records_nothing(
     assert refused["code"] == ProblemCode.INVALID_PLAN.value
     assert refused["outcome"] == Outcome.INVALID_INPUT.value
     assert "first draft" in str(refused["message"])
-    assert "starts_new_plan" not in str(refused["message"])
     assert PLAN_STATE_KEY not in ctx.state
 
 
@@ -1243,7 +1222,7 @@ def test_an_entity_role_outside_the_party_words_is_refused_and_records_nothing(
     role: str,
     meant: str | None,
 ) -> None:
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
 
     refused = call_planner_tool(
@@ -1275,7 +1254,7 @@ def test_a_first_draft_stating_no_answer_mode_takes_the_one_its_requirements_def
 ) -> None:
     """A dataset nothing reads is the answer, a series. A calculation reading
     every dataset gives a computed answer."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
 
     result = call_planner_tool(
@@ -1294,7 +1273,7 @@ def test_a_first_draft_stating_no_answer_mode_takes_the_one_its_requirements_def
 def test_propose_plan_counts_the_rounds_a_question_has_been_through(
     decision: DecisionFactory, requirements: RequirementPair
 ) -> None:
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
 
     _propose(tools, ctx, decision(), requirements)
@@ -1307,7 +1286,7 @@ def test_propose_plan_counts_the_rounds_a_question_has_been_through(
 
 
 def _propose_up_to_the_cap(
-    tools: dict[str, ToolSpec],
+    tools: dict[str, PlannerTool],
     ctx: object,
     decision: Decision,
     requirements: RequirementPair,
@@ -1325,7 +1304,7 @@ def test_propose_plan_refuses_a_round_past_the_cap_and_touches_nothing(
     # loop has to end somewhere. Past the cap nothing is recorded: the stored
     # plan, its round count and the pending referral all stay as they were,
     # and no `action` is named, since any tool named here restarts the loop.
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     last = _propose_up_to_the_cap(tools, ctx, decision(), requirements)
     dataset, _derived = requirements
@@ -1355,7 +1334,7 @@ def test_propose_plan_refuses_a_round_past_the_cap_and_touches_nothing(
 def test_the_last_version_that_compiled_stays_declarable_past_the_cap(
     decision: DecisionFactory, requirements: RequirementPair
 ) -> None:
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     _propose_up_to_the_cap(tools, ctx, decision(), requirements)
     _translate(ctx)
@@ -1374,7 +1353,7 @@ def test_a_fresh_entry_into_the_planner_starts_its_rounds_afresh(
     # the user's next message amending the plan. `PlannerAdapter.__call__`
     # zeroes the count on that entry (`save_plan_rounds` below stands in for
     # it), and the entry gets a full allowance while the version keeps climbing.
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     _propose_up_to_the_cap(tools, ctx, decision(), requirements)
     save_plan_rounds(ctx.state, 0)
@@ -1386,23 +1365,11 @@ def test_a_fresh_entry_into_the_planner_starts_its_rounds_afresh(
     assert load_plan_rounds(ctx.state) == 2
 
 
-def _restart(
-    tools: dict[str, ToolSpec],
-    ctx: object,
-    decision: Decision,
-    requirements: RequirementPair,
-    *,
-    question: str,
-) -> dict[str, object]:
-    """One `propose_plan` call that states `starts_new_plan` and no amendment."""
-    return _propose(tools, ctx, decision, requirements, question=question, starts_new_plan=True)
-
-
 def test_the_refusal_at_the_cap_offers_an_approval_only_where_a_plan_compiled(
     decision: DecisionFactory, requirements: RequirementPair
 ) -> None:
     """Nothing compiled means no plan card exists, so nothing is approvable."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     _propose_up_to_the_cap(tools, ctx, decision(), requirements)
 
@@ -1425,7 +1392,7 @@ def test_the_refusal_at_the_cap_counts_proposals_in_this_run_not_versions_of_the
     # the plan's version keeps climbing, so a plan at version six can be at
     # its cap of four. The text names the cap as per planner run and says a
     # fresh budget follows.
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     _propose_up_to_the_cap(tools, ctx, decision(), requirements)
 
@@ -1439,17 +1406,10 @@ def test_the_refusal_at_the_cap_counts_proposals_in_this_run_not_versions_of_the
 
 
 def test_a_first_draft_is_never_refused_by_the_round_count() -> None:
-    # Nothing recorded means nothing to count against, whatever the count
-    # reads and however the call is stated.
-    for starts_new_plan in (False, True):
-        resolved = _resolve_intent(
-            None,
-            amends_version=None,
-            starts_new_plan=starts_new_plan,
-            rounds_so_far=MAX_PLAN_ROUNDS,
-        )
+    # Nothing recorded means nothing to count against, whatever the count reads.
+    resolved = _resolve_intent(None, amends_version=None, rounds_so_far=MAX_PLAN_ROUNDS)
 
-        assert resolved == (None, 1)
+    assert resolved == (None, 1)
 
 
 # The Ghana turn: net ODA to Ghana summed over its providers, added to Ghana's
@@ -1670,7 +1630,7 @@ def test_propose_plan_reads_the_dataset_of_every_pin_it_sums(
 ) -> None:
     # A source the translator found is in no store the planner was shown; the
     # gate reads each pin's dataset all the same.
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     plan = _sum_of_two_sources(
         ctx,
@@ -2113,7 +2073,7 @@ def test_propose_plan_refuses_a_patch_summing_two_datasets_on_a_users_source_pic
 ) -> None:
     # The user elected the aid source; a patch that adds a sum citing that
     # election has no pick on adding aid and debt, so it is refused.
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     summed = _sum_of_two_sources(
         ctx,
@@ -2159,67 +2119,10 @@ def test_propose_plan_refuses_a_patch_summing_two_datasets_on_a_users_source_pic
 # --- the turn's fixed question ------------------------------------------------------
 
 
-def test_the_fixed_question_refuses_a_restart_and_records_nothing(
-    decision: DecisionFactory, requirements: RequirementPair
-) -> None:
-    tools = _tools_by_name()
-    ctx = _FakeToolContext()
-    _propose(tools, ctx, decision(), requirements, question="Kenya's debt service since 1990")
-
-    refused = _restart(
-        tools, ctx, decision(), requirements, question="What was Kenya's ODA in 2023?"
-    )
-
-    assert refused["outcome"] == Outcome.REFUSED.value
-    assert refused["code"] == ProblemCode.QUESTION_FIXED.value
-    stored = load_plan(ctx.state)
-    assert stored is not None
-    assert stored.version == 1
-    assert stored.question == "Kenya's debt service since 1990"
-    assert load_plan_rounds(ctx.state) == 1
-
-
-def test_the_fixed_question_restart_refusal_says_what_happened_and_needs_nothing_further(
-    decision: DecisionFactory, requirements: RequirementPair
-) -> None:
-    tools = _tools_by_name()
-    ctx = _FakeToolContext()
-    _propose(tools, ctx, decision(), requirements)
-
-    refused = _restart(tools, ctx, decision(), requirements, question="A different question")
-
-    message = str(refused["message"])
-    assert "fixed" in message
-    assert "nothing is recorded" in message
-    assert "nothing further is needed from you" in message
-
-
-def test_the_fixed_question_leaves_starts_new_plan_alone_on_a_first_draft(
-    decision: DecisionFactory, requirements: RequirementPair
-) -> None:
-    # Nothing recorded means there is no restart to refuse: the flag it
-    # states is beside the point on a first draft.
-    tools = _tools_by_name()
-    ctx = _FakeToolContext()
-
-    first = call_planner_tool(
-        tools["propose_plan"],
-        question="q",
-        answer_mode=AnswerMode.COMPUTED,
-        decisions=drafts([decision()]),
-        evidence_requirements=list(requirements),
-        starts_new_plan=True,
-        tool_context=ctx,
-    )
-
-    assert first["outcome"] == Outcome.OK.value
-    assert first["version"] == 1
-
-
 def test_the_fixed_question_refuses_an_amendment_that_changes_the_question(
     decision: DecisionFactory, requirements: RequirementPair
 ) -> None:
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     _propose(tools, ctx, decision(), requirements, question="Kenya's debt service since 1990")
 
@@ -2230,7 +2133,6 @@ def test_the_fixed_question_refuses_an_amendment_that_changes_the_question(
     assert refused["outcome"] == Outcome.INVALID_INPUT.value
     assert refused["code"] == ProblemCode.INVALID_PLAN.value
     assert "fixed for this turn" in str(refused["message"])
-    assert "starts_new_plan=true" in str(refused["message"])
     stored = load_plan(ctx.state)
     assert stored is not None
     assert stored.version == 1
@@ -2240,7 +2142,7 @@ def test_the_fixed_question_refuses_an_amendment_that_changes_the_question(
 def test_the_fixed_question_accepts_an_amendment_that_omits_the_question(
     decision: DecisionFactory, requirements: RequirementPair
 ) -> None:
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     _propose(tools, ctx, decision(), requirements, question="Kenya's debt service since 1990")
 
@@ -2260,7 +2162,7 @@ def test_the_fixed_question_accepts_an_amendment_that_omits_the_question(
 def test_the_fixed_question_accepts_an_amendment_restating_the_same_question(
     decision: DecisionFactory, requirements: RequirementPair
 ) -> None:
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     _propose(tools, ctx, decision(), requirements, question="Kenya's debt service since 1990")
 
@@ -2272,31 +2174,13 @@ def test_the_fixed_question_accepts_an_amendment_restating_the_same_question(
     assert patched["version"] == 2
 
 
-def test_the_fixed_question_restart_takes_precedence_over_budget_exhausted(
-    decision: DecisionFactory, requirements: RequirementPair
-) -> None:
-    # Both refusals record nothing, so nothing is lost by naming the
-    # structural reason first: a restart can never succeed under a fixed
-    # question, however fresh the next budget is, so leading with a budget
-    # message would misleadingly suggest otherwise.
-    tools = _tools_by_name()
-    ctx = _FakeToolContext()
-    _propose_up_to_the_cap(tools, ctx, decision(), requirements)
-
-    refused = _restart(tools, ctx, decision(), requirements, question="A different question")
-
-    assert refused["code"] == ProblemCode.QUESTION_FIXED.value
-    assert load_plan_rounds(ctx.state) == MAX_PLAN_ROUNDS
-
-
 def test_the_fixed_question_amendment_question_check_still_yields_to_budget_exhausted(
     decision: DecisionFactory, requirements: RequirementPair
 ) -> None:
     # A correctly-shaped amendment (its own `amends_version` names the recorded
     # version) that only lost the race for the last round is exactly what the
-    # round cap exists to stop, so budget still wins here, the opposite
-    # ordering from the restart case.
-    tools = _tools_by_name()
+    # round cap exists to stop, so budget still wins here.
+    tools = planner_tools()
     ctx = _FakeToolContext()
     _propose_up_to_the_cap(tools, ctx, decision(), requirements)
 
@@ -2305,51 +2189,12 @@ def test_the_fixed_question_amendment_question_check_still_yields_to_budget_exha
     assert refused["code"] == ProblemCode.BUDGET_EXHAUSTED.value
 
 
-def test_resolve_intent_refuses_a_restart_before_the_round_cap() -> None:
-    plan = Plan(question="q", decisions=[], evidence_requirements=[])
-
-    resolved = _resolve_intent(
-        plan,
-        amends_version=None,
-        starts_new_plan=True,
-        rounds_so_far=MAX_PLAN_ROUNDS,
-        question="a different question",
-    )
-
-    assert isinstance(resolved, dict)
-    assert resolved["code"] == ProblemCode.QUESTION_FIXED.value
-
-
-def test_the_instruction_tells_the_planner_to_stop_on_a_different_question() -> None:
-    instruction = planner_instruction()
-
-    assert (
-        "`starts_new_plan=true` and, in `new_question_in`, the user's message "
-        "that states it or `none`, and stop there"
-    ) in instruction
-
-
-def _arguments(tools: dict[str, ToolSpec], name: str = "propose_plan") -> dict[str, Any]:
-    declaration = planner_tool_declaration(tools[name])
-    assert declaration is not None
-    schema = declaration.parameters_json_schema
-    assert schema is not None
-    return schema["properties"]
-
-
-def test_propose_plans_question_and_starts_new_plan_say_the_question_is_fixed() -> None:
-    fixed = _arguments(_tools_by_name())
-
-    assert "has to match the one already recorded" in fixed["question"]["description"]
-    assert "Refused, recording nothing" in fixed["starts_new_plan"]["description"]
-
-
 def test_a_proposal_that_fails_validation_spends_no_round(
     decision: DecisionFactory, requirements: RequirementPair
 ) -> None:
     # Rounds count the proposals that were recorded. A proposal the plan's own
     # rules reject leaves the allowance where it was.
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     for _ in range(MAX_PLAN_ROUNDS - 1):
         _propose(tools, ctx, decision(), requirements)
@@ -2400,7 +2245,7 @@ def test_a_proposal_whose_requirements_read_in_a_cycle_is_refused_and_records_no
     """A ratio reading itself, directly or through another ratio, is refused as a plan
     whose requirements do not form a DAG, before the chain walks what each side
     derives from."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
 
     result = _propose(tools, ctx, decision(), [requirement(), *ratios])
@@ -2416,10 +2261,10 @@ def test_propose_plan_after_rejection_revives_the_plan(
     # Rejection blocks submission, not re-planning: a user who declines and
     # then asks for a change gets a new version of the same lineage, and
     # that version is declared ready once translated.
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     _propose(tools, ctx, decision(), requirements)
-    call_planner_tool(tools["reject_plan"], tool_context=ctx)
+    _reject(ctx)
 
     revived = _propose(
         tools, ctx, decision(chosen="total debt stock", resolved_by=ResolvedBy.USER), requirements
@@ -2434,7 +2279,7 @@ def test_propose_plan_after_rejection_revives_the_plan(
 def test_propose_plan_clears_a_pending_referral(
     decision: DecisionFactory, requirements: RequirementPair
 ) -> None:
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     _propose(tools, ctx, decision(), requirements)
     dataset, _derived = requirements
@@ -2516,9 +2361,9 @@ def _hand_back(ctx: _FakeToolContext, kind: ReferralKind, requirement_id: str) -
 
 def _recorded_after_a_handed_back_plan(
     decision: DecisionFactory, requirements: RequirementPair, kind: ReferralKind
-) -> tuple[dict[str, ToolSpec], _FakeToolContext, str]:
+) -> tuple[dict[str, PlannerTool], _FakeToolContext, str]:
     """A recorded plan, and a referral of `kind` on its dataset requirement."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     _propose(tools, ctx, decision(), requirements)
     dataset, _derived = requirements
@@ -2578,7 +2423,7 @@ def test_a_pending_referral_on_a_copy_names_its_origin_to_the_model(
     `detail` name the requirement the model wrote, while the referral in
     session state keeps the copy's id.
     """
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     draft = split_draft(decision)
     save_plan(ctx.state, draft)
@@ -2600,7 +2445,7 @@ def test_a_pending_referral_on_a_copy_names_its_origin_to_the_model(
 def test_a_first_draft_is_not_held_by_a_referral(
     decision: DecisionFactory, requirements: RequirementPair
 ) -> None:
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     dataset, _derived = requirements
     _hand_back(ctx, ReferralKind.REQUIREMENT_UNMEETABLE, dataset.id)
@@ -2674,7 +2519,7 @@ def test_a_pending_source_choice_admits_only_a_pin_it_offered(
 def test_an_answer_given_before_the_referral_does_not_settle_it(
     decision: DecisionFactory, requirements: RequirementPair
 ) -> None:
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     _propose(tools, ctx, decision(), requirements)
     ctx.records.extend(_ask_answered_events())
@@ -2688,7 +2533,7 @@ def test_an_answer_given_before_the_referral_does_not_settle_it(
 
 def _unsupported_ask_handed_back(
     decision: DecisionFactory, requirements: RequirementPair
-) -> tuple[dict[str, ToolSpec], _FakeToolContext]:
+) -> tuple[dict[str, PlannerTool], _FakeToolContext]:
     tools, ctx, _requirement_id = _recorded_after_a_handed_back_plan(
         decision, requirements, ReferralKind.UNSUPPORTED_ASK
     )
@@ -2728,7 +2573,7 @@ def test_an_answer_to_an_ask_raised_before_the_referral_does_not_settle_it(
 ) -> None:
     """The model asks something and calls the translator in one turn. The answer belongs to
     an ask issued before the model saw the referral, so the user has not seen the referral."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     _propose(tools, ctx, decision(), requirements)
     dataset, _derived = requirements
@@ -2842,7 +2687,7 @@ def test_a_second_referral_after_a_recorded_proposal_needs_its_own_answer(
 def test_propose_plan_rejects_a_decision_whose_chosen_is_not_in_options(
     requirement: RequirementFactory,
 ) -> None:
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
 
     # A plain dict, not a `Decision`: this is what
@@ -2877,7 +2722,7 @@ def test_propose_plan_rejects_a_decision_whose_chosen_is_not_in_options(
 
 
 def test_propose_plan_rejects_a_malformed_requirement(decision: DecisionFactory) -> None:
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
 
     # Missing the required `period` -- same raw-dict-fallback scenario as
@@ -2909,7 +2754,7 @@ def test_propose_plan_accepts_a_mixed_list_of_dataset_and_derived_dicts(
     # The shape `convert_arguments` hands a union-typed list parameter: plain dicts,
     # one per kind, never pre-built model instances. `propose_plan` has to
     # rebuild the models itself through `_REQUIREMENTS_ADAPTER`.
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     dataset_dict = {
         "kind": "dataset",
@@ -2952,7 +2797,7 @@ def test_propose_plan_rejects_a_requirement_citing_no_decision_the_plan_makes(
     # the plan does not make is a problem the agent can act on, not an
     # exception that ends the turn. Fails before the citation check's own
     # sibling rules would.
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
 
     result = _propose(tools, ctx, decision(), (requirement(decision_ids=["time_grain"]),))
@@ -2965,7 +2810,7 @@ def test_propose_plan_rejects_a_requirement_citing_no_decision_the_plan_makes(
 def test_propose_plan_rejects_an_uncited_decision(
     decision: DecisionFactory, requirement: RequirementFactory
 ) -> None:
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     uncited = decision(
         slot="time_grain", options=["annual totals", "quarterly totals"], chosen="annual totals"
@@ -2991,7 +2836,7 @@ def test_propose_plan_accepts_a_dataset_requirement_that_is_the_answer(
     # A lone dataset requirement is the answer when the question asks to see a
     # series. The retrieval's frame carries one series per entity, which a
     # chart draws with no calculation over it.
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
 
     result = _propose(tools, ctx, decision(), (requirement(),), answer_mode=AnswerMode.SERIES)
@@ -3008,7 +2853,7 @@ def test_propose_plan_accepts_a_set_larger_than_the_entity_limit_named_once(
     fixture = Path(__file__).parent.parent / "fixtures" / "search_spec_region_members.json"
     africa = json.loads(fixture.read_text())["spec"]["resolved"]["entities"]
     assert len(africa) > MAX_ENTITIES
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     countries = requirement(
         measure="government health expenditure",
@@ -3031,7 +2876,7 @@ def test_propose_plan_needs_a_derived_requirement_for_a_growth_question(
 ) -> None:
     # A question about how a value changed asks for a figure the frame does
     # not carry, so the dataset requirement still feeds a calculation.
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
 
     result = _propose(
@@ -3047,7 +2892,7 @@ def test_propose_plan_needs_a_derived_requirement_for_a_growth_question(
 
 
 def test_propose_plan_needs_at_least_one_requirement(decision: DecisionFactory) -> None:
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
 
     result = call_planner_tool(
@@ -3076,7 +2921,7 @@ def test_a_call_with_a_plan_recorded_must_state_which_it_is(
     as a fresh draft and drop everything the call did not restate. The call
     states which it is, and the refusal names the version to pass.
     """
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     _propose(tools, ctx, decision(), requirements)
 
@@ -3091,7 +2936,6 @@ def test_a_call_with_a_plan_recorded_must_state_which_it_is(
     assert result["code"] == ProblemCode.INVALID_PLAN.value
     assert "A plan is already recorded (version 1)" in result["message"]
     assert "amends_version=1" in result["message"]
-    assert "starts_new_plan=true" in result["message"]
     stored = load_plan(ctx.state)
     assert stored is not None
     assert stored.version == 1
@@ -3101,7 +2945,7 @@ def test_a_call_with_a_plan_recorded_must_state_which_it_is(
 def test_an_amendment_naming_the_wrong_version_is_refused(
     decision: DecisionFactory, requirements: RequirementPair
 ) -> None:
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     _propose(tools, ctx, decision(), requirements)
     _propose(tools, ctx, decision(chosen="total debt stock"), requirements)
@@ -3127,7 +2971,7 @@ def test_a_call_with_no_plan_recorded_needs_no_statement_of_intent(
 ) -> None:
     # Nothing recorded means a first draft. There is no second reading to
     # tell apart.
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
 
     result = call_planner_tool(
@@ -3144,49 +2988,6 @@ def test_a_call_with_no_plan_recorded_needs_no_statement_of_intent(
     assert result["previous_version"] is None
 
 
-@pytest.mark.parametrize(
-    ("user_amends", "question", "recorded"),
-    [
-        pytest.param(True, "a different question", 1, id="user-amendment-entry-new-question"),
-        pytest.param(False, "q", 2, id="replan-entry-patch"),
-    ],
-)
-def test_a_call_stating_both_is_a_new_question_only_on_the_users_amendment(
-    decision: DecisionFactory,
-    requirements: RequirementPair,
-    user_amends: bool,
-    question: str,
-    recorded: int,
-) -> None:
-    # On an entry the user's amendment opened, `starts_new_plan` beside
-    # `amends_version` reports the different question asked in the user's
-    # message `new_question_in` names, and records nothing. On any other entry, such as a replan after a run,
-    # no words of the user's are there to hand on, and the pair patches the
-    # plan the version names, its `question` the recorded one.
-    tools = _tools_by_name()
-    ctx = _FakeToolContext()
-    _propose(tools, ctx, decision(), requirements)
-    ctx.state[AMENDMENT_ENTRY_STATE_KEY] = user_amends
-
-    result = call_planner_tool(
-        tools["propose_plan"],
-        question=question,
-        decisions=drafts([decision(rationale="Reconsidered.")]),
-        amends_version=1,
-        starts_new_plan=True,
-        new_question_in="amendment",
-        tool_context=ctx,
-    )
-
-    stored = load_plan(ctx.state)
-    assert stored is not None
-    assert stored.version == recorded
-    if user_amends:
-        assert result["code"] == ProblemCode.QUESTION_FIXED.value, result
-    else:
-        assert result["outcome"] == Outcome.OK.value, result
-
-
 # --- Patching an existing plan -----------------------------------------------------
 
 
@@ -3200,7 +3001,7 @@ def test_propose_plan_patched_by_slot_carries_the_rest_forward(
     deleted. This is the difference a model that retypes only what changed
     relies on. Its unmentioned plan survives.
     """
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     _propose(tools, ctx, decision(), requirements)
 
@@ -3226,7 +3027,7 @@ def test_propose_plan_patched_adds_a_decision_the_plan_does_not_state(
     requirement: RequirementFactory,
     derived_requirement: DerivedRequirementFactory,
 ) -> None:
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     _propose(tools, ctx, decision(), (requirement(), derived_requirement()))
     added = decision(
@@ -3265,7 +3066,7 @@ def test_propose_plan_patched_removes_only_what_it_names(
     patch does not mention is carried forward, and the ones it names are gone,
     so the merged plan validates.
     """
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     second = decision(
         slot="aid_measure",
@@ -3309,7 +3110,7 @@ def test_propose_plan_patched_removes_only_what_it_names(
 def test_propose_plan_refuses_a_removal_naming_no_requirement(
     decision: DecisionFactory, requirements: RequirementPair
 ) -> None:
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     _propose(tools, ctx, decision(), requirements)
 
@@ -3334,7 +3135,7 @@ def test_a_patch_that_leaves_a_decision_uncited_is_an_invalid_plan(
     # The merged plan is validated in full. Replacing the requirements with
     # ones citing a decision the plan does not make is caught the same way a
     # first draft's would be, and nothing is recorded.
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     _propose(tools, ctx, decision(), requirements)
 
@@ -3359,7 +3160,7 @@ def test_a_patch_removing_a_requirement_another_still_reads_is_an_invalid_plan(
     """The merged plan is validated in full, so a removal can fail the rule the
     plan states about its own graph (the derived requirement still reads the
     dataset one the patch removed)."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     _propose(tools, ctx, decision(), requirements)
     dataset, _derived = requirements
@@ -3427,7 +3228,7 @@ def _plan_at_the_cap(decisions: int) -> tuple[list[Decision], list[EvidenceRequi
 
 def test_a_plan_at_the_decision_cap_records() -> None:
     """The cap is a bound a real plan reaches without being refused."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     decisions, requirements = _plan_at_the_cap(MAX_PLAN_DECISIONS)
 
@@ -3450,7 +3251,7 @@ def test_a_plan_at_the_decision_cap_records() -> None:
 def test_a_plan_one_requirement_past_the_cap_records_nothing() -> None:
     """One requirement over the cap fails, so the cap is exactly at the number
     the passing case above measured."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     decisions, requirements = _plan_at_the_cap(MAX_PLAN_DECISIONS)
     over = [*requirements, requirements[-1].model_copy(update={"id": "one_too_many"})]
@@ -3470,7 +3271,7 @@ def test_a_plan_one_requirement_past_the_cap_records_nothing() -> None:
 
 def test_an_oversized_plan_is_refused_naming_the_field() -> None:
     """The cap reaches the model as `INVALID_PLAN`, never as a shortened plan."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     decisions, requirements = _plan_at_the_cap(MAX_PLAN_DECISIONS)
     decisions = [*decisions, decisions[-1].model_copy(update={"slot": "one_too_many"})]
@@ -3495,7 +3296,7 @@ def test_a_field_name_the_model_supplies_reaches_the_refusal_cut_short(
 ) -> None:
     """An unknown key on a requirement appears in the error location, so the refusal
     cuts each string in a location at a fixed length."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     long_key = "K" * 20_000
     dataset = requirement().model_dump(mode="json") | {long_key: 1}
@@ -3524,7 +3325,7 @@ def test_propose_plan_rejects_a_null_list(
     # `convert_arguments` converts a `list[BaseModel]` argument only when the incoming value is
     # already a list, and a JSON `null` is not a missing mandatory argument --
     # the key is present -- so `None` reaches the function body untouched.
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     args: dict[str, object] = {
         "decisions": [decision()],
@@ -3546,11 +3347,11 @@ def test_an_accepted_ask_records_lists_its_call_does_not_share() -> None:
     lists: a later write to it changes neither the tool's defaults nor the
     next ask's record."""
     first = _FakeToolContext()
-    call_planner_tool(_tools_by_name()[PLANNER_ASK], tool_context=first, message="Which years?")
+    call_planner_tool(planner_tools()[PLANNER_ASK], tool_context=first, message="Which years?")
     first.state[PENDING_ASK_STATE_KEY]["args"]["candidates"].append({"spec_id": "s", "label": "l"})
 
     second = _FakeToolContext()
-    call_planner_tool(_tools_by_name()[PLANNER_ASK], tool_context=second, message="Which years?")
+    call_planner_tool(planner_tools()[PLANNER_ASK], tool_context=second, message="Which years?")
 
     assert second.state[PENDING_ASK_STATE_KEY]["args"]["candidates"] == []
 
@@ -3558,12 +3359,6 @@ def test_an_accepted_ask_records_lists_its_call_does_not_share() -> None:
 def test_asking_the_user_needs_no_candidates() -> None:
     """A referral that carries no candidates (`unsupported_ask`, `requirement_unmeetable`)
     is put to the user with a message alone."""
-    declaration = planner_tool_declaration(_tools_by_name()[PLANNER_ASK])
-
-    assert declaration is not None
-    schema = declaration.parameters_json_schema
-    assert schema is not None
-    assert schema.get("required") == ["message"]
     assert ask_refusal({"message": "What should change?"}) is None
 
 
@@ -3622,7 +3417,7 @@ def test_asking_the_user_takes_only_the_options_a_refusal_carries(
 def test_propose_plan_accepts_a_user_election_ask_user_actually_chose(
     decision: DecisionFactory, requirements: RequirementPair
 ) -> None:
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     ctx.records = [
         _ask_event([{"spec_id": SPEC, "label": "a"}, {"spec_id": POPULATION_SPEC, "label": "b"}]),
@@ -3690,7 +3485,7 @@ def test_a_pin_the_user_elects_over_a_stated_source_not_found_replaces_it(
     answer, keeps the stated source, so the next translate refuses it again; so
     does a pick the user made answering an ask raised before the referral. A
     referral for any other cause offers nothing, so nothing gives way."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     stated = requirement(source="World Development Indicators")
     _propose(tools, ctx, decision(), (stated, derived_requirement()))
@@ -3767,7 +3562,7 @@ def aid_on_record() -> Iterator[None]:
 
 
 def _propose_pinned(
-    tools: dict[str, ToolSpec],
+    tools: dict[str, PlannerTool],
     ctx: object,
     decision: Decision,
     requirements: Sequence[EvidenceRequirement],
@@ -3793,7 +3588,7 @@ def test_a_recorded_pin_over_two_periods_is_copied_over_each(
     """Two periods of a recorded pin retrieve two spec_ids: the decision the
     model writes fixes no pin, so each requirement takes its own copy, and
     the translator retrieves each with no search."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
 
     result = _propose_pinned(
@@ -3835,7 +3630,7 @@ def test_a_recorded_pin_is_copied_over_the_requirements_period_only_when_its_win
 ) -> None:
     """A pin recorded over the requirement's own period is retrieved as it
     stands; one recorded over other years is copied over that period."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
 
     result = _propose_pinned(
@@ -3882,7 +3677,7 @@ def test_the_verdict_on_a_pin_names_the_pin_its_requirement_holds_after_windowin
     )
 
     result = _propose_pinned(
-        _tools_by_name(),
+        planner_tools(),
         ctx,
         pinning_decision(pin, resolved_by=ResolvedBy.PLANNER_DEFAULT),
         [requirement(source_spec_id=pin, period=Period(start=2020, end=2024))],
@@ -3915,7 +3710,7 @@ def test_a_verbatim_pin_of_a_settled_source_records_as_written(
     """A pin of a spec_id a search settled on, offering no other measure,
     needs no decision: the plan records the model's decisions and the pin
     as written."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     _show(ctx, SPEC, earlier_turn=earlier_turn)
     dataset, derived = requirements
@@ -4078,7 +3873,7 @@ def test_a_pin_of_an_aid_measure_states_how_the_flow_is_counted(
     gets the measure decision, settled by the user when they picked that
     measure's own spec_id answering the orchestrator's `ask_user`. A pick
     under any other id, the same label included, settles nothing here."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     _show_block(ctx, _FRANCE_KENYA)
     ctx.records = list(events)
@@ -4137,7 +3932,7 @@ def test_a_measure_the_question_named_is_the_users_decision(
 ) -> None:
     """A pin of the measure the words of the user's question named, as
     search's trace records them, is the user's measure decision."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     block = _MEASURE_NAMED[variable]
     _show_block(ctx, block)
@@ -4173,7 +3968,7 @@ def test_a_pick_after_the_plan_pinned_the_measure_makes_its_decision_the_users(
 ) -> None:
     """The plan already pins gross on the planner's say when the user picks it
     answering a later ask: the next proposal rewrites that decision as theirs."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     _show_block(ctx, _FRANCE_KENYA)
     dataset, derived = requirements
@@ -4220,7 +4015,7 @@ def test_a_re_pin_to_another_measure_is_the_planners_even_after_an_amendment(
     net made while answering one is the planner's, as it is with no
     amendment on record: the pin moves to net, and the measure decision says
     search elected gross."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     _show_block(ctx, _FRANCE_KENYA)
     dataset, derived = requirements
@@ -4287,7 +4082,7 @@ async def test_an_amendment_re_pins_an_aid_requirement_to_the_measure_offered_be
     elected one was. The translator reads the copy from Search's answer for
     its identity, recorded from the block that offered it, with no search
     by measure words."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     _show_block(ctx, _FRANCE_KENYA)
     dataset = requirement(
@@ -4386,7 +4181,7 @@ def test_propose_plan_patches_the_citation_on_a_round_that_already_knows_the_mea
     citation to `decision_ids` even though the decision itself is already
     known and only the append to `decisions` is skipped.
     """
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     _show_block(ctx, _FRANCE_KENYA)
     dataset, derived = requirements
@@ -4466,7 +4261,7 @@ def test_a_pin_states_each_scope_choice_with_another_option_to_switch_to(
     another choice, as net beside CRS 120 alone, still states one: the user
     reaches them by changing that choice. One whose other options are out of
     reach for their own reasons states none."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     _show_block(ctx, _scoped_gross(basis_alternative=basis_alternative))
     dataset, derived = requirements
@@ -4516,7 +4311,7 @@ def test_a_restated_requirement_citing_only_its_scope_decisions_still_cites_the_
     """A correction round restates the pinned requirement citing the scope
     decisions it was shown and not the measure decision: a scope decision
     states no measure, so the measure citation is added back."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     _show_block(ctx, _scoped_gross())
     dataset, derived = requirements
@@ -4554,7 +4349,7 @@ def test_scope_decisions_past_the_decision_cap_are_left_out_with_no_refusal(
     """With the model's decisions and the measure decision one short of
     `MAX_PLAN_DECISIONS`, the first scope choice is written and the others
     are neither written nor cited, and the plan is recorded."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     _show_block(ctx, _scoped_gross())
     dataset, derived = requirements
@@ -4593,7 +4388,7 @@ def test_a_repin_at_the_decision_cap_states_the_new_pins_scope_decision(
     """A plan at `MAX_PLAN_DECISIONS` re-pins its US total from the grant-equivalent
     count to the gross one. The old pin's decisions lose their last citation and
     go, so the new pin's basis decision is written and cited in their place."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     _show_blocks(
         ctx,
@@ -4641,7 +4436,7 @@ def test_a_windowed_pin_takes_its_scope_decisions_to_the_copy(
 ) -> None:
     """A pin over other years than its search's moves to a windowed copy,
     and its scope decisions move with it, under the copy's slots."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     block = _scoped_gross()
     _show_block(ctx, block)
@@ -4839,7 +4634,7 @@ async def test_a_share_of_a_donor_total_counts_the_total_on_the_narrower_parts_b
     _show_blocks(ctx, basis_block(HEALTH, narrow=True, active="measure_basis:gross"), total_block)
 
     result = await _share_of_health(
-        functools.partial(call_planner_tool, _tools_reading(surface)["propose_plan"]),
+        functools.partial(call_planner_tool, planner_tools(surface=surface)["propose_plan"]),
         ctx,
         decision(),
         source="OECD DAC1",
@@ -4898,7 +4693,7 @@ async def test_a_share_of_a_donor_total_counts_the_total_on_the_narrower_parts_b
 
     # A restatement pinning the total as it was shown takes the compiled pin again.
     again = await _share_of_health(
-        functools.partial(call_planner_tool, _tools_reading(surface)["propose_plan"]),
+        functools.partial(call_planner_tool, planner_tools(surface=surface)["propose_plan"]),
         ctx,
         decision(),
         amends_version=plan.version,
@@ -4929,7 +4724,7 @@ def test_a_basis_the_planner_compiled_in_an_earlier_turn_is_not_read_as_the_user
     )
 
     result = _share_of_health(
-        functools.partial(call_planner_tool, _tools_by_name()["propose_plan"]), ctx, decision()
+        functools.partial(call_planner_tool, planner_tools()["propose_plan"]), ctx, decision()
     )
 
     if compiled:
@@ -4957,7 +4752,7 @@ def test_a_basis_the_user_stated_on_one_input_is_the_one_every_input_takes(
     )
 
     refused = _share_of_health(
-        functools.partial(call_planner_tool, _tools_by_name()["propose_plan"]), ctx, decision()
+        functools.partial(call_planner_tool, planner_tools()["propose_plan"]), ctx, decision()
     )
 
     assert refused["code"] == ProblemCode.BASES_UNALIGNED.value, refused
@@ -4988,7 +4783,7 @@ def test_a_share_whose_inputs_the_user_stated_on_different_bases_keeps_both(
     )
 
     result = _share_of_health(
-        functools.partial(call_planner_tool, _tools_by_name()["propose_plan"]), ctx, decision()
+        functools.partial(call_planner_tool, planner_tools()["propose_plan"]), ctx, decision()
     )
 
     assert result["outcome"] == Outcome.OK.value, result
@@ -5176,7 +4971,7 @@ async def test_a_share_whose_total_is_not_published_on_the_shared_basis_is_refus
     )
 
     refused = await _share_of_health(
-        functools.partial(call_planner_tool, _tools_reading(surface)["propose_plan"]),
+        functools.partial(call_planner_tool, planner_tools(surface=surface)["propose_plan"]),
         ctx,
         decision(),
     )
@@ -5321,7 +5116,7 @@ def test_a_calculation_counts_its_inputs_on_one_provider_scope(
     )
 
     refused = calculation(
-        functools.partial(call_planner_tool, _tools_by_name()["propose_plan"]), ctx, decision()
+        functools.partial(call_planner_tool, planner_tools()["propose_plan"]), ctx, decision()
     )
 
     assert refused["code"] == ProblemCode.BASES_UNALIGNED.value, refused
@@ -5363,7 +5158,7 @@ def test_inputs_the_user_stated_on_different_provider_scopes_are_shared_and_neve
     )
 
     result = calculation(
-        functools.partial(call_planner_tool, _tools_by_name()["propose_plan"]), ctx, decision()
+        functools.partial(call_planner_tool, planner_tools()["propose_plan"]), ctx, decision()
     )
 
     assert result.get("outcome") == code or result.get("code") == code, result
@@ -5442,7 +5237,7 @@ def test_a_sum_whose_inputs_declare_their_own_options_is_still_refused_where_it_
     )
 
     result = _sum_of_health(
-        functools.partial(call_planner_tool, _tools_by_name()["propose_plan"]),
+        functools.partial(call_planner_tool, planner_tools()["propose_plan"]),
         ctx,
         decision(),
         declares=(f"provider:{scopes[0]}", f"provider:{scopes[1]}"),
@@ -5543,7 +5338,7 @@ def test_a_sum_on_one_provider_scope_is_refused_where_its_reporters_count_one_mo
     _show_blocks(ctx, health, total)
 
     result = _sum_of_health(
-        functools.partial(call_planner_tool, _tools_by_name()["propose_plan"]),
+        functools.partial(call_planner_tool, planner_tools()["propose_plan"]),
         ctx,
         decision(),
         declares=(f"provider:{scope}", f"provider:{scope}") if accept else None,
@@ -5601,7 +5396,7 @@ def test_a_donor_search_states_no_graph_type_for_reads_as_a_country_by_its_ref(
     _show_blocks(ctx, *blocks)
 
     result = _sum_of_health(
-        functools.partial(call_planner_tool, _tools_by_name()["propose_plan"]),
+        functools.partial(call_planner_tool, planner_tools()["propose_plan"]),
         ctx,
         decision(),
         declares=("provider:inclusive", "provider:inclusive"),
@@ -5710,7 +5505,7 @@ def test_a_sum_on_one_provider_scope_counts_no_flow_twice_over_apart_slots(
     )
 
     result = _sum_of_health(
-        functools.partial(call_planner_tool, _tools_by_name()["propose_plan"]),
+        functools.partial(call_planner_tool, planner_tools()["propose_plan"]),
         ctx,
         decision(),
         declares=("provider:inclusive", "provider:inclusive") if accept else None,
@@ -5789,7 +5584,7 @@ def test_a_sum_on_one_provider_scope_counts_one_donor_population_by_the_same_str
     _show_blocks(ctx, kenya, africa)
 
     result = _sum_of_health(
-        functools.partial(call_planner_tool, _tools_by_name()["propose_plan"]),
+        functools.partial(call_planner_tool, planner_tools()["propose_plan"]),
         ctx,
         decision(),
         declares=("provider:inclusive", "provider:inclusive") if accept else None,
@@ -5856,7 +5651,7 @@ def test_a_sum_over_different_stated_provider_scopes_is_refused_only_where_donor
     )
 
     result = _sum_of_health(
-        functools.partial(call_planner_tool, _tools_by_name()["propose_plan"]), ctx, decision()
+        functools.partial(call_planner_tool, planner_tools()["propose_plan"]), ctx, decision()
     )
 
     assert result.get("outcome") == code or result.get("code") == code, result
@@ -5902,7 +5697,7 @@ async def test_an_input_moving_on_basis_and_provider_scope_is_compiled_once_on_b
         )
 
     result = await call_planner_tool(
-        _tools_reading(surface)["propose_plan"],
+        planner_tools(surface=surface)["propose_plan"],
         question="What share of US aid, and of US ODA, goes to health?",
         answer_mode=AnswerMode.COMPUTED,
         decisions=drafts([decision()]),
@@ -5960,7 +5755,7 @@ async def test_a_total_compiled_on_the_bilateral_scope_is_pinned_with_the_planne
     )
 
     result = await _sum_of_health(
-        functools.partial(call_planner_tool, _tools_reading(surface)["propose_plan"]),
+        functools.partial(call_planner_tool, planner_tools(surface=surface)["propose_plan"]),
         ctx,
         decision(),
     )
@@ -6001,7 +5796,7 @@ async def test_a_basis_search_read_in_the_planners_words_is_never_the_users(
     _show_blocks(ctx, basis_block(HEALTH, narrow=True, active="measure_basis:gross"))
 
     result = await _share_of_health(
-        functools.partial(call_planner_tool, _tools_reading(surface)["propose_plan"]),
+        functools.partial(call_planner_tool, planner_tools(surface=surface)["propose_plan"]),
         ctx,
         decision(),
         total=None,
@@ -6045,7 +5840,7 @@ async def test_no_pin_check_runs_on_a_pin_a_pending_read_will_move(
     _show_blocks(ctx, basis_block(HEALTH, narrow=True, active="measure_basis:gross"))
 
     result = await _share_of_health(
-        functools.partial(call_planner_tool, _tools_reading(surface)["propose_plan"]),
+        functools.partial(call_planner_tool, planner_tools(surface=surface)["propose_plan"]),
         ctx,
         decision(),
         total=None,
@@ -6066,7 +5861,7 @@ async def test_an_unanswered_referral_is_refused_before_a_search_for_an_unpinned
     surface = BasisCompiles()
     ctx = _FakeToolContext()
     _show_blocks(ctx, basis_block(HEALTH, narrow=True, active="measure_basis:gross"))
-    propose = functools.partial(call_planner_tool, _tools_reading(surface)["propose_plan"])
+    propose = functools.partial(call_planner_tool, planner_tools(surface=surface)["propose_plan"])
     recorded = await _share_of_health(propose, ctx, decision(), total=None)
     assert recorded["outcome"] == Outcome.OK.value, recorded
     _hand_back(ctx, ReferralKind.REQUIREMENT_UNMEETABLE, "total")
@@ -6102,7 +5897,7 @@ async def test_a_share_whose_unpinned_input_search_does_not_settle_is_refused(
     _show_blocks(ctx, basis_block(HEALTH, narrow=True, active="measure_basis:gross"))
 
     refused = await _share_of_health(
-        functools.partial(call_planner_tool, _tools_reading(surface)["propose_plan"]),
+        functools.partial(call_planner_tool, planner_tools(surface=surface)["propose_plan"]),
         ctx,
         decision(),
         total=None,
@@ -6189,7 +5984,7 @@ async def test_a_share_whose_unpinned_input_search_settles_on_a_refused_spec_is_
         )
     )
     refused = TOTAL_GROSS if compiled else TOTAL
-    propose = functools.partial(call_planner_tool, _tools_reading(surface)["propose_plan"])
+    propose = functools.partial(call_planner_tool, planner_tools(surface=surface)["propose_plan"])
     ctx = _FakeToolContext()
     _show_blocks(ctx, basis_block(HEALTH, narrow=True, active="measure_basis:gross"))
     if searched_first:
@@ -6252,7 +6047,7 @@ async def test_a_refused_search_for_an_unpinned_input_is_held_only_when_it_settl
     _show_blocks(ctx, basis_block(HEALTH, narrow=True, active="measure_basis:gross"))
 
     refused = await _share_of_health(
-        functools.partial(call_planner_tool, _tools_reading(surface)["propose_plan"]),
+        functools.partial(call_planner_tool, planner_tools(surface=surface)["propose_plan"]),
         ctx,
         decision(),
         total=None,
@@ -6389,7 +6184,7 @@ async def test_a_search_for_an_unpinned_input_takes_only_the_time_the_entry_has_
         async with asyncio.timeout(2.0):
             refused = await _share_of_health(
                 functools.partial(
-                    call_planner_tool, _tools_reading(_SilentSurface())["propose_plan"]
+                    call_planner_tool, planner_tools(surface=_SilentSurface())["propose_plan"]
                 ),
                 ctx,
                 decision(),
@@ -6455,7 +6250,7 @@ def test_nested_calculations_put_every_input_they_reach_on_one_basis(
         )
 
     refused = call_planner_tool(
-        _tools_by_name()["propose_plan"],
+        planner_tools()["propose_plan"],
         question="What share of US aid goes to health?",
         answer_mode=AnswerMode.COMPUTED,
         decisions=drafts([decision()]),
@@ -6500,7 +6295,7 @@ def test_a_decision_over_a_pins_flow_count_is_refused(
     """A decision listing `measure` that a pin of a measure-offering source
     cites restates the flow `propose_plan` records for the pin, so the call
     is refused and the detail names the pin's counts to re-pin to."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     _show_block(ctx, _FRANCE_KENYA)
     dataset, derived = requirements
@@ -6545,7 +6340,7 @@ def test_a_decision_on_a_measure_no_pin_decides_is_recorded(
     """A decision fixing the measure of an unpinned requirement, one fixing
     another field of a pinned requirement, and one on a pin whose source
     offers no measure each record as written."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     if shown:
         _show_block(ctx, _FRANCE_KENYA)
@@ -6582,7 +6377,7 @@ def test_an_amendment_restating_a_measure_beside_no_second_flow_decision_is_reco
     measure, which `_measure_decisions` never revisits. With a silent user
     the restated decision is theirs, and `user_decision_contradicted` would
     refuse it without its `measure` fix, so it has to land as it stands."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     dataset, derived = requirements
     pinned = dataset.model_copy(update={"source_spec_id": _GROSS})
@@ -6642,7 +6437,7 @@ def test_an_amendment_removing_a_windowed_pins_decision_by_its_recorded_slot_is_
     windowed pin's decision by its copy's slot. An amendment that unpins the
     requirement and removes that decision, by the slot it was shown or by the
     slot of the pin the planner stated, removes the decision the planner stated."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     _show_block(ctx, _FRANCE_KENYA)
     dataset, derived = requirements
@@ -6682,7 +6477,7 @@ def test_a_stored_decision_over_a_pins_flow_count_loads_and_stands_through_an_am
     """A plan recorded before the refusal, holding a decision that fixes a
     pinned measure, still loads, and an amendment that leaves the decision
     as it stands is recorded with it."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     _show_block(ctx, _FRANCE_KENYA)
     dataset, derived = requirements
@@ -6736,7 +6531,7 @@ def test_a_re_pin_to_a_source_found_in_place_of_a_stale_pin_needs_no_decision(
 ) -> None:
     """A re-pin answering a `pinned_source_not_found` referral records as
     written, whether the referral offered one source or several."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     _show(ctx, SPEC)
     dataset, derived = requirements
@@ -6785,7 +6580,7 @@ def test_a_re_pin_to_a_source_a_referral_offered_states_how_the_flow_is_counted(
     """A source a referral offered in place of a stale pin is one no search
     the planner was shown settled, and its block elects a measure among
     several, so a re-pin of it gets the measure decision all the same."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     _show(ctx, SPEC)
     dataset, derived = requirements
@@ -7104,7 +6899,7 @@ async def test_a_declared_whole_is_counted_from_its_parts_own_dataset(
     compiled_pin = answered["spec_id"]
 
     result = await _us_2023(
-        functools.partial(call_planner_tool, _tools_reading(surface)["propose_plan"]),
+        functools.partial(call_planner_tool, planner_tools(surface=surface)["propose_plan"]),
         ctx,
         decision(),
         part=part,
@@ -7171,7 +6966,9 @@ async def test_a_wholes_caveat_names_the_calculation_that_reads_it_through_a_sum
     _show_blocks(ctx, us_2023_block("health"), us_2023_block("dac1_total_gross"))
 
     result = await _us_2023(
-        functools.partial(call_planner_tool, _tools_reading(WholeCompiles())["propose_plan"]),
+        functools.partial(
+            call_planner_tool, planner_tools(surface=WholeCompiles())["propose_plan"]
+        ),
         ctx,
         decision(),
         part="health",
@@ -7204,7 +7001,9 @@ async def test_a_declared_whole_offers_no_row_on_the_axis_it_leaves_open(
     row no more."""
     ctx = _FakeToolContext()
     _show_blocks(ctx, us_2023_block("health"))
-    propose = functools.partial(call_planner_tool, _tools_reading(WholeCompiles())["propose_plan"])
+    propose = functools.partial(
+        call_planner_tool, planner_tools(surface=WholeCompiles())["propose_plan"]
+    )
 
     result = await _us_2023(propose, ctx, decision(), part="health", whole=None, declared=True)
     whole_of = load_plan(ctx.state).requirement(_WHOLE).whole_of  # type: ignore[union-attr]
@@ -7244,7 +7043,9 @@ async def test_a_plain_requirement_on_a_declared_wholes_pin_keeps_its_rows(
     whole still cites none."""
     ctx = _FakeToolContext()
     _show_blocks(ctx, us_2023_block("health"))
-    propose = functools.partial(call_planner_tool, _tools_reading(WholeCompiles())["propose_plan"])
+    propose = functools.partial(
+        call_planner_tool, planner_tools(surface=WholeCompiles())["propose_plan"]
+    )
     result = await _us_2023(propose, ctx, decision(), part="health", whole=None, declared=True)
     assert result["outcome"] == Outcome.OK.value, result
     pin = dict(_pins(ctx))[_WHOLE]
@@ -7332,7 +7133,7 @@ async def test_two_wholes_compiled_to_one_pin_each_state_their_own_part(
 
     result = await _us_2023(
         functools.partial(
-            call_planner_tool, _tools_reading(cast(Any, overlapping))["propose_plan"]
+            call_planner_tool, planner_tools(surface=cast(Any, overlapping))["propose_plan"]
         ),
         ctx,
         decision(),
@@ -7394,7 +7195,7 @@ async def test_a_plan_its_own_rules_refuse_makes_no_read_it_would_wait_on(
     ctx = _FakeToolContext()
     _show_blocks(ctx, us_2023_block("health"))
     uncited = decision(slot="denominator_source", description="Which total?")
-    propose = functools.partial(call_planner_tool, _tools_reading(surface)["propose_plan"])
+    propose = functools.partial(call_planner_tool, planner_tools(surface=surface)["propose_plan"])
 
     async def with_uncited(**arguments: Any) -> Any:
         return await propose(
@@ -7466,7 +7267,7 @@ async def test_a_declared_whole_read_by_another_calculation_is_refused_for_a_pla
     reader = _whole_reader(kind)
 
     result = await _us_2023(
-        functools.partial(call_planner_tool, _tools_reading(surface)["propose_plan"]),
+        functools.partial(call_planner_tool, planner_tools(surface=surface)["propose_plan"]),
         ctx,
         decision(),
         part="health",
@@ -7551,7 +7352,7 @@ async def test_a_declared_whole_follows_its_part_when_another_calculation_realig
     )
 
     result = await _us_2023(
-        functools.partial(call_planner_tool, _tools_reading(surface)["propose_plan"]),
+        functools.partial(call_planner_tool, planner_tools(surface=surface)["propose_plan"]),
         ctx,
         decision(),
         part="health",
@@ -7623,7 +7424,7 @@ async def test_a_provider_whole_of_a_part_alignment_moves_to_the_inclusive_scope
     )
 
     result = await _us_2023(
-        functools.partial(call_planner_tool, _tools_reading(surface)["propose_plan"]),
+        functools.partial(call_planner_tool, planner_tools(surface=surface)["propose_plan"]),
         ctx,
         decision(),
         part="health",
@@ -7667,7 +7468,7 @@ async def test_a_quotient_over_a_declared_whole_divides_by_the_parts_own_total(
     _show_blocks(ctx, us_2023_block("health"), us_2023_block("dac1_total_gross"))
 
     result = await _us_2023(
-        functools.partial(call_planner_tool, _tools_reading(surface)["propose_plan"]),
+        functools.partial(call_planner_tool, planner_tools(surface=surface)["propose_plan"]),
         ctx,
         decision(),
         part="health",
@@ -7709,7 +7510,7 @@ async def test_wholes_declaring_one_part_and_axis_share_one_compile(
     )
 
     result = await _us_2023(
-        functools.partial(call_planner_tool, _tools_reading(surface)["propose_plan"]),
+        functools.partial(call_planner_tool, planner_tools(surface=surface)["propose_plan"]),
         ctx,
         decision(),
         part="health",
@@ -7741,7 +7542,7 @@ async def test_a_declared_whole_drops_the_source_the_planner_wrote(
     _show_blocks(ctx, us_2023_block("health"))
 
     result = await _us_2023(
-        functools.partial(call_planner_tool, _tools_reading(surface)["propose_plan"]),
+        functools.partial(call_planner_tool, planner_tools(surface=surface)["propose_plan"]),
         ctx,
         decision(),
         part="health",
@@ -7815,7 +7616,7 @@ async def test_a_declared_whole_replaces_the_planners_decision_on_its_source(
         rationale="The search results identified DAC1 total aid as the measure for total aid.",
         fixes=DecisionFixes(measure="US total ODA"),
     )
-    propose = functools.partial(call_planner_tool, _tools_reading(surface)["propose_plan"])
+    propose = functools.partial(call_planner_tool, planner_tools(surface=surface)["propose_plan"])
 
     result = await _us_2023(
         propose,
@@ -7886,7 +7687,9 @@ async def test_a_declared_whole_keeps_a_planners_decision_on_what_it_does_not_re
     )
 
     result = await _us_2023(
-        functools.partial(call_planner_tool, _tools_reading(WholeCompiles())["propose_plan"]),
+        functools.partial(
+            call_planner_tool, planner_tools(surface=WholeCompiles())["propose_plan"]
+        ),
         ctx,
         decision(),
         part="health",
@@ -7909,7 +7712,7 @@ async def test_a_restated_decision_a_carried_requirement_cites_stays_beside_a_wh
     An amendment restates that decision and the declared whole alone, now citing it
     too: the part, carried, still cites it, so it stays, and the whole keeps its
     citation."""
-    tools = _tools_reading(WholeCompiles())
+    tools = planner_tools(surface=WholeCompiles())
     ctx = _FakeToolContext()
     _show_blocks(ctx, us_2023_block("health"), us_2023_block("dac1_total_gross"))
     source_choice = decision(
@@ -7973,7 +7776,7 @@ async def test_a_share_declaring_no_whole_is_never_rewritten(
     _show_blocks(ctx, *([_stated_provider(block) for block in blocks] if stated else blocks))
 
     result = await _us_2023(
-        functools.partial(call_planner_tool, _tools_reading(surface)["propose_plan"]),
+        functools.partial(call_planner_tool, planner_tools(surface=surface)["propose_plan"]),
         ctx,
         decision(),
         part=part,
@@ -8013,7 +7816,7 @@ async def test_a_calculation_over_a_total_counting_other_providers_is_served_onl
     _show_blocks(ctx, _search_labelled("health"), _search_labelled("no_bilateral"))
 
     result = await _us_2023(
-        functools.partial(call_planner_tool, _tools_reading(surface)["propose_plan"]),
+        functools.partial(call_planner_tool, planner_tools(surface=surface)["propose_plan"]),
         ctx,
         decision(),
         part="health",
@@ -8066,7 +7869,7 @@ async def test_a_providers_unaligned_refusal_is_repaired_or_declined(
     surface = WholeCompiles()
     ctx = _FakeToolContext()
     _show_blocks(ctx, us_2023_block("health"), total_without_bilateral())
-    propose = functools.partial(call_planner_tool, _tools_reading(surface)["propose_plan"])
+    propose = functools.partial(call_planner_tool, planner_tools(surface=surface)["propose_plan"])
 
     refused = await _us_2023(propose, ctx, decision(), part="health", whole="no_bilateral")
     assert refused["code"] == ProblemCode.PROVIDERS_UNALIGNED.value, refused
@@ -8119,7 +7922,9 @@ async def test_a_plan_at_the_decision_cap_still_carries_its_caveats(
     own = [decision(slot=f"d{index}") for index in range(MAX_PLAN_DECISIONS - 1)]
 
     result = await _us_2023(
-        functools.partial(call_planner_tool, _tools_reading(WholeCompiles())["propose_plan"]),
+        functools.partial(
+            call_planner_tool, planner_tools(surface=WholeCompiles())["propose_plan"]
+        ),
         ctx,
         decision(),
         part="health",
@@ -8151,7 +7956,7 @@ async def test_a_caveat_survives_a_revision_restating_its_slot(
     the inputs count different providers. A revision restating that decision's slot
     in the planner's words leaves code's decision standing, so the answer keeps its
     qualification."""
-    tools = _tools_reading(WholeCompiles())
+    tools = planner_tools(surface=WholeCompiles())
     ctx = _FakeToolContext()
     _show_blocks(ctx, us_2023_block("health"), _us_block(whole))
     first = await _us_2023(
@@ -8246,7 +8051,9 @@ async def test_a_share_accepting_a_provider_difference_states_one_unless_its_inp
     _show_blocks(ctx, _search_labelled("health"), _search_labelled(whole))
 
     result = await _us_2023(
-        functools.partial(call_planner_tool, _tools_reading(WholeCompiles())["propose_plan"]),
+        functools.partial(
+            call_planner_tool, planner_tools(surface=WholeCompiles())["propose_plan"]
+        ),
         ctx,
         decision(),
         part="health",
@@ -8279,7 +8086,9 @@ async def test_a_provider_difference_names_inputs_of_one_concept_as_the_card_doe
     _show_blocks(ctx, *blocks)
 
     result = await _us_2023(
-        functools.partial(call_planner_tool, _tools_reading(WholeCompiles())["propose_plan"]),
+        functools.partial(
+            call_planner_tool, planner_tools(surface=WholeCompiles())["propose_plan"]
+        ),
         ctx,
         decision(),
         part="whole",
@@ -8313,7 +8122,7 @@ async def test_a_revisions_provider_difference_names_its_inputs_as_the_revisions
     ctx = _FakeToolContext()
     blocks = [_search_labelled(name) for name in ("health", "health_inclusive")]
     _show_blocks(ctx, *blocks)
-    tools = _tools_reading(WholeCompiles())
+    tools = planner_tools(surface=WholeCompiles())
     health = DatasetRequirement(
         id=_PART,
         decision_ids=["measure"],
@@ -8340,8 +8149,8 @@ async def test_a_revisions_provider_difference_names_its_inputs_as_the_revisions
         for r in prior.evidence_requirements
         if isinstance(r, DatasetRequirement) and r.source_spec_id is not None
     }
-    tools_listed = await McpSurface(
-        sources={"data-mcp": data_mcp, "analysis-mcp": analysis_mcp}
+    tools_listed = await ParentSurface(
+        servers=(data_mcp, analysis_mcp), executor=vouched_executor
     ).list_tools()
     translation = build_translation(prior, {rid: s.spec_id for rid, s in discovered.items()})
     compiled = compile_plan(
@@ -8431,7 +8240,7 @@ async def test_a_provider_difference_names_namesake_inputs_by_the_scope_each_cou
     )
 
     result = await call_planner_tool(
-        _tools_reading(WholeCompiles())["propose_plan"],
+        planner_tools(surface=WholeCompiles())["propose_plan"],
         question="How does US ODA with imputed multilateral flows compare with bilateral?",
         answer_mode=AnswerMode.COMPUTED,
         decisions=drafts([decision()]),
@@ -8444,8 +8253,8 @@ async def test_a_provider_difference_names_namesake_inputs_by_the_scope_each_cou
     assert plan is not None
     (stated,) = [d for d in plan.decisions if d.caveat == "providers_differ"]
     # The card's names over the plan compiled, whose workflow runs the retrievals by id.
-    tools = await McpSurface(
-        sources={"data-mcp": data_mcp, "analysis-mcp": analysis_mcp}
+    tools = await ParentSurface(
+        servers=(data_mcp, analysis_mcp), executor=vouched_executor
     ).list_tools()
     discovered = {rid: source_from_spec_block(block) for rid, block in blocks.items()}
     translation = build_translation(plan, {rid: s.spec_id for rid, s in discovered.items()})
@@ -8514,7 +8323,7 @@ async def test_a_basis_difference_names_namesake_inputs_by_the_basis_each_is_cou
     ]
 
     result = await call_planner_tool(
-        _tools_reading(BasisCompiles())["propose_plan"],
+        planner_tools(surface=BasisCompiles())["propose_plan"],
         question="How does US net ODA compare with US ODA in grant equivalents?",
         answer_mode=AnswerMode.COMPUTED,
         decisions=drafts([decision()]),
@@ -8591,7 +8400,7 @@ async def test_a_carried_share_restates_its_provider_difference_when_an_input_is
     both. From a Search that sends no concept or tables, each input is named by the
     labels Search composed, as written."""
     block = _search_labelled if labelled else _us_block
-    tools = _tools_reading(WholeCompiles())
+    tools = planner_tools(surface=WholeCompiles())
     ctx = _FakeToolContext()
     _show_blocks(ctx, block("health"), block("health_inclusive"), block(whole))
     first = await _us_2023(
@@ -8801,7 +8610,7 @@ def test_a_share_over_the_dac1_total_moves_it_to_bilateral_oda(decision: Decisio
     _show_blocks(ctx, us_2023_block("health"), dac1_with_contributions())
 
     refused = _us_2023(
-        functools.partial(call_planner_tool, _tools_by_name()["propose_plan"]),
+        functools.partial(call_planner_tool, planner_tools()["propose_plan"]),
         ctx,
         decision(),
         part="health",
@@ -8825,7 +8634,7 @@ async def test_a_comparison_with_a_total_stating_no_provider_scope_keeps_both_da
     _show_blocks(ctx, us_2023_block("health"), us_2023_block("dac1_total_gross"))
 
     result = await _us_2023(
-        functools.partial(call_planner_tool, _tools_reading(surface)["propose_plan"]),
+        functools.partial(call_planner_tool, planner_tools(surface=surface)["propose_plan"]),
         ctx,
         decision(),
         part="health",
@@ -8857,7 +8666,9 @@ async def test_a_comparison_and_a_sum_over_a_total_serving_no_bilateral_option_r
     )
 
     result = await _us_2023(
-        functools.partial(call_planner_tool, _tools_reading(WholeCompiles())["propose_plan"]),
+        functools.partial(
+            call_planner_tool, planner_tools(surface=WholeCompiles())["propose_plan"]
+        ),
         ctx,
         decision(),
         part="health",
@@ -8898,7 +8709,7 @@ async def test_a_declared_whole_that_cannot_be_counted_from_its_part_is_refused_
     _show_blocks(ctx, us_2023_block("health"), us_2023_block("dac1_total_gross"))
 
     refused = await _us_2023(
-        functools.partial(call_planner_tool, _tools_reading(surface)["propose_plan"]),
+        functools.partial(call_planner_tool, planner_tools(surface=surface)["propose_plan"]),
         ctx,
         decision(),
         part="health",
@@ -8977,7 +8788,7 @@ def test_a_whole_of_naming_no_part_it_can_be_counted_from_is_an_invalid_plan(
     )
 
     refused = call_planner_tool(
-        _tools_by_name()["propose_plan"],
+        planner_tools()["propose_plan"],
         question="What share of US aid went to health in 2023?",
         answer_mode=AnswerMode.COMPUTED,
         decisions=drafts([decision()]),
@@ -9219,7 +9030,7 @@ async def _share_over_every(
     period = Period(start=start, end=end)
     when = f"in {start}" if start == end else f"from {start} to {end}"
     return await call_planner_tool(
-        _tools_reading(cast(ToolSurface, surface))["propose_plan"],
+        planner_tools(surface=cast(ToolSurface, surface))["propose_plan"],
         question=f"What share of the aid came from {named[0].name} {when}?",
         answer_mode=AnswerMode.COMPUTED,
         decisions=drafts([decision()]),
@@ -9460,7 +9271,7 @@ async def test_a_part_moved_between_datasets_takes_or_drops_the_sum_with_its_who
         _DONORS_BOUND["groups"],
         _DONORS_BOUND["bound"],
     )
-    tool = _tools_reading(cast(ToolSurface, surface))["propose_plan"]
+    tool = planner_tools(surface=cast(ToolSurface, surface))["propose_plan"]
     summed: list[int] = []
     for block in (dac2a, crs):
         plan = load_plan(ctx.state)
@@ -9612,7 +9423,7 @@ async def test_a_whole_with_a_second_open_side_is_summed_keeping_that_side_apart
     period = Period(start=2023, end=2023)
 
     result = await call_planner_tool(
-        _tools_reading(cast(ToolSurface, surface))["propose_plan"],
+        planner_tools(surface=cast(ToolSurface, surface))["propose_plan"],
         question="What share of the aid to each recipient came from the United States?",
         answer_mode=AnswerMode.COMPUTED,
         decisions=drafts([decision()]),
@@ -9673,7 +9484,7 @@ async def test_an_amended_plan_keeps_one_sum_over_its_whole(
     patch = [r for r in shown.evidence_requirements if r.id in {whole.id, _SHARE}]
 
     amended = await call_planner_tool(
-        _tools_reading(cast(ToolSurface, surface))["propose_plan"],
+        planner_tools(surface=cast(ToolSurface, surface))["propose_plan"],
         decisions=drafts([decision(rationale="Reconsidered.")]),
         evidence_requirements=patch if restated else [],
         amends_version=first.version,
@@ -10094,8 +9905,8 @@ async def test_a_donor_whole_searchs_answer_compiles(
         discovered[_WHOLE] = source_from_spec_block(
             _without_derived(cast(Any, shown[whole_spec].spec_block(whole_spec)))
         )
-    tools = await McpSurface(
-        sources={"data-mcp": data_mcp, "analysis-mcp": analysis_mcp}
+    tools = await ParentSurface(
+        servers=(data_mcp, analysis_mcp), executor=vouched_executor
     ).list_tools()
     translation = build_translation(plan, {rid: s.spec_id for rid, s in discovered.items()})
     compiled = compile_plan(
@@ -10194,8 +10005,8 @@ async def test_a_provider_whole_reads_its_parts_names_by_the_party_each_resolved
     }
     if (part_source := _part_source(block, route, donor, refs)) is not None:
         discovered[_PART] = part_source
-    tools = await McpSurface(
-        sources={"data-mcp": data_mcp, "analysis-mcp": analysis_mcp}
+    tools = await ParentSurface(
+        servers=(data_mcp, analysis_mcp), executor=vouched_executor
     ).list_tools()
     translation = build_translation(plan, {rid: s.spec_id for rid, s in discovered.items()})
     compiled = compile_plan(
@@ -10894,7 +10705,7 @@ async def test_a_sum_with_a_multilaterals_outflows_is_refused_where_the_other_co
     period = Period(start=2019, end=2019)
 
     result = await call_planner_tool(
-        _tools_reading(WholeCompiles())["propose_plan"],
+        planner_tools(surface=WholeCompiles())["propose_plan"],
         question="How much did these two give in 2019, together?",
         answer_mode=AnswerMode.COMPUTED,
         decisions=drafts([decision()]),
@@ -11046,7 +10857,7 @@ def test_a_sum_of_provider_rows_searched_in_words_keeps_each_row(
     _show_blocks(ctx, *blocks.values())
 
     result = call_planner_tool(
-        _tools_by_name()["propose_plan"],
+        planner_tools()["propose_plan"],
         question="How much US bilateral plus multilateral ODA was there in 2019?",
         answer_mode=AnswerMode.COMPUTED,
         decisions=drafts([decision()]),
@@ -11120,7 +10931,7 @@ async def test_a_search_for_an_unpinned_input_is_shown_with_the_requests_warning
 async def test_a_warning_stating_no_code_reads_the_same_on_both_pin_source_paths() -> None:
     """Search's warnings reach a `PinSource` from the planner's own search
     (`pin_by_search`) and from the block the orchestrator stored
-    (`_reading_pin_sources`). Both name a warning that states no code
+    (`_pin_sources`). Both name a warning that states no code
     `unspecified`, as the digest puts it on the wire."""
     block = _SUM_BLOCKS["dac_countries_bilateral"]
     spec_id = block["spec_id"]
@@ -11146,8 +10957,8 @@ async def test_a_warning_stating_no_code_reads_the_same_on_both_pin_source_paths
     state: dict[str, Any] = {}
     assert read is not None
     assert read(state) is None
-    stored = _reading_pin_sources(
-        [{"text": "t", "status": "definite", "spec_id": spec_id}],
+    stored = _pin_sources(
+        [SearchReading.model_validate({"text": "t", "status": "definite", "spec_id": spec_id})],
         [spec_id],
         blocks={spec_id: block},
         earlier=set(),
@@ -11273,7 +11084,7 @@ def test_provider_rows_of_two_parts_read_in_words_keep_their_own(
     _show_blocks(ctx, *blocks.values())
 
     result = call_planner_tool(
-        _tools_by_name()["propose_plan"],
+        planner_tools()["propose_plan"],
         question="How much US bilateral ODA plus France's multilateral ODA was there in 2019?",
         answer_mode=AnswerMode.COMPUTED,
         decisions=drafts([decision()]),
@@ -11497,7 +11308,7 @@ def test_two_sides_never_read_one_series(
     _show_blocks(ctx, *blocks.values())
 
     result = call_planner_tool(
-        _tools_by_name()["propose_plan"],
+        planner_tools()["propose_plan"],
         question="What share of US ODA goes to multilaterals?",
         answer_mode=AnswerMode.COMPUTED,
         decisions=drafts([decision()]),
@@ -11593,7 +11404,7 @@ def test_a_total_compiled_onto_another_parts_series_keeps_its_own(
     )
 
     result = call_planner_tool(
-        _tools_by_name()["propose_plan"],
+        planner_tools()["propose_plan"],
         question="What share of US ODA went to multilateral organisations?",
         answer_mode=AnswerMode.COMPUTED,
         decisions=drafts([decision()]),
@@ -11725,7 +11536,7 @@ def test_a_share_of_one_series_over_itself_is_refused(
     _show_blocks(ctx, *{block["spec_id"]: block for block in blocks.values()}.values())
 
     result = call_planner_tool(
-        _tools_by_name()["propose_plan"],
+        planner_tools()["propose_plan"],
         question="What share of US ODA went to multilateral organisations?",
         answer_mode=AnswerMode.COMPUTED,
         decisions=drafts(
@@ -11932,7 +11743,7 @@ def test_sides_read_one_series_only_through_one_derivation(
         )
 
     result = call_planner_tool(
-        _tools_by_name()["propose_plan"],
+        planner_tools()["propose_plan"],
         question=question,
         answer_mode=AnswerMode.COMPUTED,
         decisions=drafts([decision()]),
@@ -12156,7 +11967,7 @@ def test_one_part_over_other_years_or_entities_is_aligned(
     }
 
     result = call_planner_tool(
-        _tools_by_name()["propose_plan"],
+        planner_tools()["propose_plan"],
         question=question,
         answer_mode=AnswerMode.COMPUTED,
         decisions=drafts([decision()]),
@@ -12248,7 +12059,7 @@ def test_leaves_with_no_choice_read_one_series_only_in_one_frame(
         )
 
     result = call_planner_tool(
-        _tools_by_name()["propose_plan"],
+        planner_tools()["propose_plan"],
         question=question,
         answer_mode=AnswerMode.COMPUTED,
         decisions=drafts([decision()]),
@@ -12312,7 +12123,7 @@ def test_sides_on_one_series_before_alignment_move_together(decision: DecisionFa
         )
 
     result = call_planner_tool(
-        _tools_by_name()["propose_plan"],
+        planner_tools()["propose_plan"],
         question="How does US ODA compare with itself, and as a share of France's gross ODA?",
         answer_mode=AnswerMode.COMPUTED,
         decisions=drafts([decision()]),
@@ -12353,7 +12164,7 @@ def gdp_on_record() -> Iterator[None]:
 
 
 def _propose_gdp(
-    tools: dict[str, ToolSpec],
+    tools: dict[str, PlannerTool],
     ctx: _FakeToolContext,
     decision: Decision,
     requirements: RequirementPair,
@@ -12437,7 +12248,7 @@ def test_propose_plan_pins_a_recorded_identity_over_the_requirements_period(
     """An earlier turn's search over every year with data, pinned for 1960-2024, is
     pinned instead to its identity over 1960-2024. That is the spec_id a fresh
     search would mint for it, so no search is needed to find it."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     _show(ctx, _GDP_ALL["spec_id"], earlier_turn=True)
 
@@ -12465,7 +12276,7 @@ def test_an_amendment_reasons_about_a_recorded_pin_by_the_spec_id_shown(
 ) -> None:
     """A patch that restates the pin of the spec_id the planner was shown moves it
     over the patch's period, and the copy over the old period is let go."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     _show(ctx, _GDP_ALL["spec_id"], earlier_turn=True)
     first = _propose_gdp(tools, ctx, decision(), requirements, Period(start=1960, end=2024))
@@ -12492,7 +12303,7 @@ def test_propose_plan_keeps_a_pin_with_no_identity_on_record(
     decision: DecisionFactory, requirements: RequirementPair
 ) -> None:
     """With nothing on record the pin stays as written, for the translator to search."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     _show(ctx, _GDP_ALL["spec_id"], earlier_turn=True)
 
@@ -12556,7 +12367,7 @@ def test_a_decision_naming_its_fields_records_the_plan_its_values_would(
     ctx = _FakeToolContext()
 
     result = call_planner_tool(
-        _tools_by_name()["propose_plan"],
+        planner_tools()["propose_plan"],
         question="q",
         answer_mode=AnswerMode.COMPUTED,
         decisions=[*drafts([decision()]), _period_decision(fixes=["period", "unit"])],
@@ -12610,7 +12421,7 @@ def test_a_field_its_requirements_do_not_settle_is_left_off_the_decision(
     ctx = _FakeToolContext()
 
     result = call_planner_tool(
-        _tools_by_name()["propose_plan"],
+        planner_tools()["propose_plan"],
         question="q",
         answer_mode=AnswerMode.SERIES,
         decisions=[
@@ -12644,7 +12455,7 @@ def test_a_decision_naming_the_pin_is_refused_as_invalid_data(
     ctx = _FakeToolContext()
 
     result = call_planner_tool(
-        _tools_by_name()["propose_plan"],
+        planner_tools()["propose_plan"],
         question="q",
         answer_mode=AnswerMode.COMPUTED,
         decisions=[*drafts([decision()]), _period_decision(fixes=["source_spec_id"])],
@@ -12665,7 +12476,7 @@ def test_requirements_that_are_no_list_are_an_invalid_plan(
     ctx = _FakeToolContext()
 
     result = call_planner_tool(
-        _tools_by_name()["propose_plan"],
+        planner_tools()["propose_plan"],
         question="q",
         answer_mode=AnswerMode.COMPUTED,
         decisions=drafts([decision()]),
@@ -12686,7 +12497,7 @@ def test_an_amendment_moving_a_value_a_planner_decision_fixes_drops_it_and_rebui
     dataset, derived = requirements
     cited = dataset.model_copy(update={"decision_ids": ("measure", "window")})
     moved = cited.model_copy(update={"period": Period(start=2010, end=2024)})
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     drafted = _period_decision(fixes=["period"])
     first = call_planner_tool(
@@ -12826,7 +12637,7 @@ def test_a_user_decision_stands_until_the_user_speaks_again(
             "evidence_requirements": [cited],
         },
     }
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     first = call_planner_tool(
         tools["propose_plan"],
@@ -12867,7 +12678,7 @@ def test_a_user_decision_restated_and_left_uncited_is_refused_as_dropped(
     dataset, derived = requirements
     cited = dataset.model_copy(update={"decision_ids": ("measure", "window")})
     user_window = _period_decision(fixes=["period"], resolved_by="user")
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     first = call_planner_tool(
         tools["propose_plan"],
@@ -12918,7 +12729,7 @@ def test_a_users_choice_of_one_figure_over_every_row_stands_against_a_regrouping
         "rationale": "The user asked for one figure.",
         "fixes": ["group_by"],
     }
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     first = call_planner_tool(
         tools["propose_plan"],
@@ -12978,7 +12789,7 @@ def test_what_counts_as_the_user_speaking_after_the_plan_was_recorded(
     session never recorded was recorded before the turn's message."""
     dataset, derived = requirements
     cited = dataset.model_copy(update={"decision_ids": ("measure", "window")})
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     first = call_planner_tool(
         tools["propose_plan"],
@@ -13079,7 +12890,7 @@ def _prices_ask_events(
 
 
 def _propose_one(
-    tools: dict[str, ToolSpec],
+    tools: dict[str, PlannerTool],
     ctx: _FakeToolContext,
     decision: Decision,
     requirements: Sequence[Any],
@@ -13141,7 +12952,7 @@ def test_constant_prices_the_user_chose_hold_a_plan_that_states_no_unit(
     there lands a plan in current prices. Keeping constant prices ends the
     planner's entry on `prices_unserved`, with no second ask, since only a
     search can find a series in them."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     _show_block(ctx, _FRANCE_KENYA)
     ctx.records = _prices_ask_events()
@@ -13715,7 +13526,7 @@ def test_a_plan_in_another_unit_than_the_user_chose_is_refused_and_told_the_seri
     found apart from the part; each refusal tells the unit and the re-read
     series to pin. One pinning that series in that unit lands, stating the
     user's choice as one decision on the part."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     _show_blocks(ctx, *shown())
     _unit_answered(ctx, chose, fetched, chose)
@@ -13754,7 +13565,7 @@ def test_a_plan_on_the_part_in_another_unit_is_refused_with_no_block_for_the_re_
     in them, but no block on record states the re-read series. A plan pinning
     the part in current US dollars is still refused and told the unit and the
     series the agent fetches."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     _show_blocks(ctx, _FRANCE_KENYA)
     _unit_answered(ctx, _EUR, _EUR_READ, _EUR)
@@ -13788,7 +13599,7 @@ def test_a_unit_answer_holds_every_window_of_the_measure_its_question_covers(
     fetches for that window. A plan pinning each window's re-read series in
     euros lands with one decision for the question's unit, under the lead
     part, cited by both requirements."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     later = copy.deepcopy(_FRANCE_KENYA)
     later["spec_id"] = later["definition"]["spec_id"] = _GROSS_2020
@@ -13897,7 +13708,7 @@ def test_a_planner_window_in_the_currency_a_constant_part_is_held_to_cites_the_u
     re-read the part in them. The planner pins a window of the same measure
     in current euros a search found apart. That window is the part's, so
     its requirement cites the unit row, beside the part's re-read series."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     part = _constant_block()
     part["spec_id"] = part["definition"]["spec_id"] = _CONSTANT_2015
@@ -13969,7 +13780,7 @@ def test_a_window_the_planner_pins_in_the_unit_the_user_answered_falls_under_tha
     own found in euros. That window measures what the question's parts
     measure, in the unit the user chose, so it is held to that answer: it
     cites the question's one unit decision beside the two windows."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     later = copy.deepcopy(_FRANCE_KENYA)
     later["spec_id"] = later["definition"]["spec_id"] = _GROSS_2020
@@ -14068,7 +13879,7 @@ def test_a_planner_decision_stating_the_unit_the_user_answered_goes_from_the_pla
     unit answer, or a bare current prices answer, which holds no
     currency, the planner's decision stating the unit stands, cited by the
     requirements it fixes."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     later = copy.deepcopy(_FRANCE_KENYA)
     later["spec_id"] = later["definition"]["spec_id"] = _GROSS_2020
@@ -14161,7 +13972,7 @@ def test_a_planner_decision_fixing_the_unit_and_the_years_is_restated_without_th
     unit. Restated fixing the years alone, the plan lands with the planner's
     decision on the card, switchable and cited, and a switch of the user's
     row to current US dollars lands with that decision as it was."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     _show_blocks(ctx, _FRANCE_KENYA, _read_in(_EUR_READ, _EUR), _read_in(_USD_READ, _USD))
     _unit_answered(ctx, _EUR, _EUR_READ, _EUR)
@@ -14246,7 +14057,7 @@ def test_a_planner_unit_decision_stays_whole_on_a_requirement_the_user_s_unit_do
     re-pins the gross part to Search's read of it in them, then lands, and
     the planner's decision still fixes euros, the unit of the one
     requirement citing it."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     german = _read_in(_DE_KENYA_EUR, _EUR)
     german["definition"]["identity"]["entities"] = {
@@ -14385,7 +14196,7 @@ def test_a_re_proposal_after_a_switch_is_told_the_series_and_unit_the_plan_holds
     pinning the part's own net count, to pin the net count in euros; one
     pinning the part itself, citing no decision, to pin its read in pounds;
     one pinning another measure while citing the unit row, to state pounds."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     _show_blocks(
         ctx,
@@ -14488,7 +14299,7 @@ def test_a_window_the_first_plan_left_out_keeps_the_unit_its_answer_chose(
     its unit row absorbs that window only. A later proposal adding the
     2020-2024 window as the part itself in US dollars is refused and told
     to pin that window's own read in euros, not the whole history's."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     _two_windows_answered(ctx)
     dataset, _ = requirements
@@ -14539,7 +14350,7 @@ def test_a_unit_answer_given_after_the_plan_landed_holds_the_row_over_the_plan(
     question once more and chose current pounds, which Search read the part
     in. A proposal pinning that read in pounds lands, the row stating
     pounds: the newer answer holds the row, not the plan's euros."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     _show_blocks(ctx, _FRANCE_KENYA, _read_in(_EUR_READ, _EUR), _read_in(_GBP_READ, _GBP))
     _unit_answered(ctx, _EUR, _EUR_READ, _EUR)
@@ -14651,7 +14462,7 @@ def test_a_unit_switch_after_a_typed_message_moves_the_row_s_decision(
     the turn's choices and the plan's unit rows. A switch of the row to
     current US dollars is a revision stating the row's new unit, so it lands
     with the row stating dollars."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     _show_blocks(ctx, _FRANCE_KENYA, _read_in(_EUR_READ, _EUR), _read_in(_USD_READ, _USD))
     _unit_answered(ctx, _EUR, _EUR_READ, _EUR)
@@ -14705,7 +14516,7 @@ def _window_reread(ctx: _FakeToolContext) -> None:
 
 
 def _window_left_out_then_switched(
-    tools: dict[str, ToolSpec],
+    tools: dict[str, PlannerTool],
     ctx: _FakeToolContext,
     dataset: DatasetRequirement,
     decision: Decision,
@@ -14764,7 +14575,7 @@ def test_a_window_the_plan_left_out_is_told_a_series_in_the_unit_a_switch_picked
     them, and a proposal on that read lands. With no read of the window
     in dollars on record, the window is on no row: the proposal is told
     the series the row reads in dollars, and following it lands."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     dataset, _ = requirements
     revised = _window_left_out_then_switched(tools, ctx, dataset, decision())
@@ -14813,7 +14624,7 @@ def test_a_fresh_plan_s_base_year_refusal_reads_the_answer_not_the_plan_on_recor
     landed. A new plan pinning the 2020 read in constant dollars with no base
     year amends nothing, so its refusal reads the user's answer and tells
     the 2020 base year."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     _show_blocks(ctx, _offering_constant(), _constant_block(), _read_in(_READ_2020, _USD_2020))
     _unit_answered(ctx, _USD_2020, _READ_2020, _USD_2020)
@@ -14841,7 +14652,6 @@ def test_a_fresh_plan_s_base_year_refusal_reads_the_answer_not_the_plan_on_recor
         tools["propose_plan"],
         question="q",
         answer_mode=AnswerMode.SERIES,
-        starts_new_plan=True,
         decisions=[],
         evidence_requirements=[
             dataset.model_dump(mode="json")
@@ -14864,7 +14674,7 @@ def test_a_typed_message_after_the_plan_landed_releases_its_unit_row(
     with its unit row in them. The user then typed "use US dollars
     instead", which releases the row as it releases every choice: the
     planner's proposal pinning the part's read in dollars lands in them."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     _show_blocks(ctx, _FRANCE_KENYA, _read_in(_EUR_READ, _EUR), _read_in(_USD_READ, _USD))
     _unit_answered(ctx, _EUR, _EUR_READ, _EUR)
@@ -14903,7 +14713,7 @@ def test_a_typed_message_after_the_plan_landed_releases_its_unit_row(
 
 
 def _constant_row_switched(
-    tools: dict[str, ToolSpec], ctx: _FakeToolContext, decision: Decision, dataset: Any
+    tools: dict[str, PlannerTool], ctx: _FakeToolContext, decision: Decision, dataset: Any
 ) -> Plan:
     """The user chose constant 2020 US dollars for the gross part, the plan
     landed with its unit row in them, and a switch of the row to constant
@@ -14942,7 +14752,7 @@ def test_a_skip_of_the_prices_ask_after_a_unit_switch_keeps_the_switched_unit(
     which only marks the constant choice asked. A proposal keeping the
     switched plan lands in 2023 dollars: the skip sets nothing newer than
     the switch."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     dataset, _ = requirements
     revised = _constant_row_switched(tools, ctx, decision(), dataset)
@@ -15057,7 +14867,7 @@ def test_a_count_switch_after_a_refused_amendment_keeps_the_switched_unit(
     moves no unit row, still holds the row to dollars: one re-pinning the
     part on its euro read is refused and told dollars and their read. The
     amendment came before the unit switch's plan, so it releases nothing."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     _show_blocks(ctx, _FRANCE_KENYA, _read_in(_EUR_READ, _EUR), _read_in(_USD_READ, _USD))
     _unit_answered(ctx, _EUR, _EUR_READ, _EUR)
@@ -15113,7 +14923,7 @@ def test_a_unit_switch_discards_a_unit_answer_whose_entry_was_refused(
     offered again, and the user switched the row to current pounds. The
     switch lands, and so does the replan of a pick holding the pounds the
     card shows: the euro answer came before the switch's plan."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     _show_blocks(ctx, _FRANCE_KENYA, _read_in(_EUR_READ, _EUR), _read_in(_GBP_READ, _GBP))
     _unit_answered(ctx, _USD, _GROSS, _USD)
@@ -15185,7 +14995,7 @@ def test_a_fresh_plan_does_not_read_what_an_earlier_plan_s_unit_row_absorbed(
     2020-2024 window in them. That plan's row never absorbed the window, so
     a later proposal adding it in euros is refused and told the window's
     read in dollars, as for any window the plan left out."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     _two_windows_answered(ctx)
     germany = _read_in(_DE_KENYA_EUR, _EUR)
@@ -15282,7 +15092,7 @@ def test_a_carried_planner_decision_stating_the_unit_the_user_answered_goes_on_a
     stating the unit the user answered beside the user's own, both windows
     citing both. The next amendment carries it no further: the plan holds
     the user's answer alone, and neither window cites the planner's."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     later = copy.deepcopy(_FRANCE_KENYA)
     later["spec_id"] = later["definition"]["spec_id"] = _GROSS_2020
@@ -15377,7 +15187,7 @@ def test_a_unit_search_refused_holds_the_plan_to_the_unit_the_series_is_served_i
     gross part in them, so the agent fetches it as served, in current US
     dollars. A plan on the served series in that unit lands, as nothing holds
     it to the unit Search could not serve."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     _show_blocks(ctx, _FRANCE_KENYA)
     _unit_answered(ctx, {**_USD_2020, "currency": "EUR"}, _GROSS, _USD)
@@ -15403,7 +15213,7 @@ def test_a_window_search_refused_the_unit_keeps_a_prices_decision_of_its_own(
     window, or the question's lead part. The plan states the unit the user
     chose as the question's one decision on the window read in it, and the
     refused window's own unit as a decision of its own."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     later = copy.deepcopy(_FRANCE_KENYA)
     later["spec_id"] = later["definition"]["spec_id"] = _GROSS_2020
@@ -15518,7 +15328,7 @@ def test_constant_prices_a_later_search_found_name_that_series(
     pin's current series is told to pin it, and the plan pinning it lands
     with the user's decision cited. A series from another provenance or in
     another currency is not named, and the planner asks the user."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     later = _with_provenance(_constant_block(), provenance)
     later["resolved"]["facets"]["unit"] = {"basis": "fallback", "ref": ref, "currency": currency}
@@ -15595,7 +15405,9 @@ async def test_a_part_alignment_moves_is_held_to_the_user_s_prices(
     ]
 
     result = await _us_2023(
-        functools.partial(call_planner_tool, _tools_reading(WholeCompiles())["propose_plan"]),
+        functools.partial(
+            call_planner_tool, planner_tools(surface=WholeCompiles())["propose_plan"]
+        ),
         ctx,
         decision(),
         part="health",
@@ -15672,7 +15484,7 @@ def test_a_direct_pin_of_an_unshown_compile_is_held_to_the_user_s_prices(
     dataset, derived = requirements
     direct = dataset.model_copy(update={"source_spec_id": compiled["spec_id"], "unit": None})
 
-    refused = _propose_one(_tools_by_name(), ctx, decision(), [direct, derived])
+    refused = _propose_one(planner_tools(), ctx, decision(), [direct, derived])
 
     assert refused["code"] == ProblemCode.USER_DECISION_DROPPED.value, refused
     assert refused["detail"]["part"] == _GROSS
@@ -15685,7 +15497,7 @@ def test_an_answer_to_another_question_leaves_the_prices_choice_standing(
     """The user picks constant prices, then answers a count question: the
     count answer says nothing about prices, so the plan with no unit is still
     refused."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     _show_block(ctx, _FRANCE_KENYA)
     ctx.records = [*_prices_ask_events(), *_measure_ask_events(_GROSS)]
@@ -15708,7 +15520,7 @@ def test_a_constant_unit_with_no_base_year_is_told_the_base_year_its_source_stat
     """The user picked the constant-price series. A unit stating constant prices
     with no base year on it is refused naming the base year that series states,
     so the planner restates the unit in place of dropping it."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     _show_blocks(ctx, _offering_constant(), _constant_block())
     ctx.records = _prices_ask_events(constant_spec_id=_CONSTANT_GROSS)
@@ -15732,7 +15544,7 @@ def test_a_constant_unit_with_no_base_year_and_no_prices_choice_is_refused_as_be
 ) -> None:
     """With no prices choice in the turn, the refusal is the plan's own
     validation error, as it was before prices choices were held."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     _show_blocks(ctx, _offering_constant(), _constant_block())
     dataset, derived = requirements
@@ -15759,7 +15571,7 @@ def test_current_prices_on_the_constant_series_get_one_instruction(
     """The user chose current prices, and the plan pins the part's count in
     constant prices: whether its unit lacks a base year or is left out, the
     refusal names current prices and the part's own series."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     _show_blocks(ctx, _offering_constant(), _constant_block())
     ctx.records = _prices_ask_events(constant_spec_id=_CONSTANT_GROSS, pick="o1")
@@ -15785,7 +15597,7 @@ def test_constant_prices_on_the_current_series_name_the_series_the_user_picked(
     """The user picked the constant-price series, and the plan states current
     prices on the part's current-price series: refused as contradicting their
     choice, naming the series they picked and its base year."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     _show_blocks(ctx, _offering_constant(), _constant_block())
     ctx.records = _prices_ask_events(constant_spec_id=_CONSTANT_GROSS)
@@ -15811,7 +15623,7 @@ def test_a_prices_choice_binds_only_the_part_it_was_asked_about(
     requirement, pinned to a current-price series of another measure with no
     unit, is not told to take the aid series' base year or spec_id: the plan
     lands, with the user's prices on the aid requirement alone."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     _show_blocks(ctx, _offering_constant(), _constant_block(), _lcu_block())
     ctx.records = _prices_ask_events(constant_spec_id=_CONSTANT_GROSS)
@@ -15899,7 +15711,7 @@ def test_one_prices_choice_fixes_the_price_basis_alone(
     """One prices choice for a part, and two requirements reading the part in
     different currencies or base years, the other count fetched in euros among
     them: the plan honours the choice, so it lands."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     _show_blocks(
         ctx,
@@ -15936,7 +15748,7 @@ def test_current_prices_for_aid_and_constant_prices_for_gdp_both_hold(
 ) -> None:
     """Two prices questions answered differently, current prices for aid and
     constant prices for GDP: a plan honouring both lands, each under its part."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     _show_blocks(
         ctx,
@@ -15975,7 +15787,7 @@ def test_each_prices_row_of_the_card_names_its_part(
     decision: DecisionFactory, requirement: Callable[..., DatasetRequirement]
 ) -> None:
     """Prices chosen for two parts give two card rows, each naming the inputs it covers."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     _show_blocks(
         ctx,
@@ -16021,7 +15833,7 @@ async def test_constant_prices_restated_with_their_base_year_land_as_the_user_s_
     records constant prices as the user's decision on the part, fixing the
     price basis alone, cited by the requirement, and compiles against the
     constant-price series."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     constant = _constant_block()
     _show_blocks(ctx, _offering_constant(), constant)
@@ -16043,8 +15855,8 @@ async def test_constant_prices_restated_with_their_base_year_land_as_the_user_s_
     assert (prices.chosen, prices.resolved_by) == ("constant prices", ResolvedBy.USER)
     assert prices.fixes == DecisionFixes(prices="constant")
     assert prices.slot in plan.requirement(dataset.id).decision_ids
-    schemas = await McpSurface(
-        sources={"data-mcp": data_mcp, "analysis-mcp": analysis_mcp}
+    schemas = await ParentSurface(
+        servers=(data_mcp, analysis_mcp), executor=vouched_executor
     ).list_tools()
     compiled = compile_plan(
         plan=plan,
@@ -16060,7 +15872,7 @@ def test_a_user_decision_the_user_s_answer_supersedes_goes_with_it(
 ) -> None:
     """The user picks gross, then answers a later ask with net: the re-pin
     drops the user's gross decision with no edit of `decision_ids`."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     _show_block(ctx, _FRANCE_KENYA)
     dataset, derived = requirements
@@ -16100,7 +15912,7 @@ def test_an_amendment_at_approval_may_re_pin_a_measure_the_user_picked(
     """ "Use net disbursements" at approval re-pins the measure the user picked
     as gross, and the user's gross decision goes; with no word from the user,
     the same re-pin is refused."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     _show_block(ctx, _FRANCE_KENYA)
     dataset, derived = requirements
@@ -16142,7 +15954,7 @@ def test_the_user_may_drop_the_series_their_decision_fixed(
     it takes the decision with it. With no word from the user, it is refused."""
     debt = requirement(decision_ids=("measure", "window"))
     stock = requirement(id="debt_stock", measure="external debt stock")
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     first = call_planner_tool(
         tools["propose_plan"],
@@ -16201,7 +16013,7 @@ def test_a_patch_moving_a_shared_planner_decision_s_value_is_refused_until_resta
         "fixes": ["period", "direction"],
     }
     moved = flows.model_copy(update={"period": Period(start=2023, end=2023)})
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     first = call_planner_tool(
         tools["propose_plan"],
@@ -16268,7 +16080,7 @@ def test_the_card_after_an_amendment_shows_no_decision_the_plan_contradicts(
         "rationale": "The unit every source reports.",
         "fixes": ["unit"],
     }
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     first = call_planner_tool(
         tools["propose_plan"],
@@ -16341,7 +16153,7 @@ def test_an_amendment_unpinning_a_settled_pin_drops_the_decision_written_for_it(
     requirement unpinned. The model never wrote the pin's decision and has
     no reason to remove it, so `propose_plan` drops it once nothing cites it.
     """
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     _show(ctx, SPEC)
     dataset, derived = requirements
@@ -16373,7 +16185,7 @@ def test_a_pin_no_search_settled_on_records_as_written(
 ) -> None:
     """A pin of an id the planner was not shown, or was shown only as a
     candidate, needs no decision either; the translator confirms it."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     for spec_id, settled in shown.items():
         _show(ctx, spec_id, settled=settled)
@@ -16406,7 +16218,7 @@ def test_propose_plan_accepts_a_user_election_from_the_graphs_clarify_interrupt(
     `args["payload"]["candidates"]`, which is easy to confuse with
     `ask_user`'s own flat `args["candidates"]` --
     `planner.call._offered_candidates` reads both."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     ctx.records = [
         _clarify_ask_event(
@@ -16456,233 +16268,15 @@ def test_elected_spec_ids_pairs_a_response_with_the_call_that_precedes_it() -> N
     assert elected_spec_ids(session_call(tool_context)) == frozenset({SPEC})
 
 
-# --- The declaration built from a union-typed parameter --------------------------
+# --- What `propose_plan` takes ---------------------------------------------------------
 
 
-def test_propose_plans_declaration_describes_every_requirement_kind() -> None:
-    # `evidence_requirements: list[EvidenceRequirement]` is a discriminated
-    # union; `function_declaration` has to build a `FunctionDeclaration` from it, or
-    # the model never sees a schema to draft against. The declaration keeps the union's
-    # `Annotated` metadata, so the declaration is pydantic's own `oneOf` with
-    # the `kind` discriminator (Gemini reads `oneOf` as `anyOf`).
-    tools = _tools_by_name()
-
-    declaration = planner_tool_declaration(tools["propose_plan"])
-
-    assert declaration is not None
-    schema = declaration.parameters_json_schema
-    assert schema is not None
-    requirement_items = schema["properties"]["evidence_requirements"]["items"]
-    assert requirement_items["discriminator"]["propertyName"] == "kind"
-    kinds = {ref["$ref"].rsplit("/", 1)[-1] for ref in requirement_items["oneOf"]}
-    assert kinds == {
-        "DatasetRequirement",
-        "AggregateRequirement",
-        "GrowthRequirement",
-        "ComparisonRequirement",
-        "SumOfRequirement",
-        "RankRequirement",
-        "ShareOfRequirement",
-        "QuotientRequirement",
-        "JoinRequirement",
-        "FilterRequirement",
-    }
-
-
-def _undescribed_properties(schema: dict[str, Any]) -> list[str]:
-    """Return `"Model.field"` for every field of every `$defs` model with no `description`.
-
-    Reads `$defs` rather than `model_fields`, since `$defs` is what a model
-    the tool actually sees is built from. A `$defs` entry with no
-    `properties` is an enum, which carries nothing to describe here.
-    """
-    undescribed: list[str] = []
-    for name, model_schema in schema.get("$defs", {}).items():
-        properties = model_schema.get("properties")
-        if not properties:
-            continue
-        for field_name, field_schema in properties.items():
-            if not field_schema.get("description"):
-                undescribed.append(f"{name}.{field_name}")
-    return undescribed
-
-
-def test_propose_plans_declaration_describes_every_field() -> None:
-    # Every argument and every property of every model `propose_plan`'s
-    # declaration carries has a description, so the model sees what each
-    # field means without it having to live in `_FLASH_PLANNING` prose.
-    # `_undescribed_properties` walks `$defs`, the shape the model
-    # is actually sent. The fields every requirement kind shares are described once,
-    # on the `evidence_requirements` argument. `scope_options` carries none: its enum
-    # names each option, and a description puts the declaration over its ceiling
-    # (`test_context_budget.PROPOSE_PLAN_DECLARATION_CEILING`).
-    tools = _tools_by_name()
-
-    declaration = planner_tool_declaration(tools["propose_plan"])
-
-    assert declaration is not None
-    schema = declaration.parameters_json_schema
-    assert schema is not None
-    assert [
-        name for name, field in schema["properties"].items() if not field.get("description")
-    ] == []
-    assert sorted({entry.rsplit(".", 1)[1] for entry in _undescribed_properties(schema)}) == sorted(
-        {*SHARED_FIELDS, "scope_options"}
-    )
-    described = schema["properties"]["evidence_requirements"]["description"]
-    assert all(f"`{field}`" in described for field in SHARED_FIELDS)
-
-
-def test_a_decline_no_answer_earns_says_how_it_is_earned() -> None:
-    # An `ask_role_dropped` problem earns `breakdown_not_kept`, and no `unsupported`
-    # answer does, so both places a model reads what earns a decline say so.
-    declaration = planner_tool_declaration(_tools_by_name()["propose_plan"])
-    assert declaration is not None and declaration.parameters_json_schema is not None
-    declined = declaration.parameters_json_schema["properties"]["declined"]["description"]
-    code = Decline.model_json_schema()["properties"]["code"]["description"]
-
-    for described in (declined, code):
-        assert "`breakdown_not_kept`" in described
-        assert "`ask_role_dropped`" in described
-
-
-def _schema_nodes(node: Any) -> list[dict[str, Any]]:
-    """Every schema object in `node`, a property map's names never read as keywords."""
-    if isinstance(node, list):
-        return [found for item in node for found in _schema_nodes(item)]
-    if not isinstance(node, dict):
-        return []
-    found = [node]
-    for key, value in node.items():
-        named = key in ("properties", "$defs") and isinstance(value, dict)
-        for child in value.values() if named else [value]:
-            found.extend(_schema_nodes(child))
-    return found
-
-
-def test_propose_plans_declaration_states_nothing_its_keys_and_required_do_not() -> None:
-    # A title repeats the key it sits under, and a `null` branch or a `null`
-    # or `[]` default says what absence from `required` already says.
-    schema = _arguments(_tools_by_name())
-    declaration = planner_tool_declaration(_tools_by_name()["propose_plan"])
-    assert declaration is not None
-    nodes = _schema_nodes(declaration.parameters_json_schema)
-
-    assert [node for node in nodes if "title" in node] == []
-    assert [node for node in nodes if {"type": "null"} in node.get("anyOf", [])] == []
-    assert [node for node in nodes if "default" in node and node["default"] in (None, [])] == []
-    assert [
-        node for node in nodes if "const" in node and node.get("default") == node["const"]
-    ] == []
-    assert schema["question"]["type"] == "string"
-    assert schema["amends_version"]["type"] == "integer"
-
-
-def test_propose_plans_declaration_states_identifiers_and_decision_ids_once() -> None:
-    # Every requirement kind carries an id and `decision_ids`, and a dozen
-    # fields name a requirement or a decision. Each refers to one definition,
-    # except a field with a description of its own, which holds a copy of
-    # `Identifier` because Gemini reads nothing beside a `$ref`.
-    declaration = planner_tool_declaration(_tools_by_name()["propose_plan"])
-    assert declaration is not None
-    schema = declaration.parameters_json_schema
-    assert schema is not None
-    defs = schema["$defs"]
-    identifier = TypeAdapter(Identifier).json_schema()
-
-    patterned = [
-        node for node in _schema_nodes(schema) if node.get("pattern") == identifier["pattern"]
-    ]
-    decision_ids = [
-        model["properties"]["decision_ids"]
-        for model in defs.values()
-        if "decision_ids" in model.get("properties", {})
-    ]
-
-    copies = [node for node in patterned if node is not defs["Identifier"]]
-    assert all(
-        node.get("description")
-        and {key: value for key, value in node.items() if key != "description"} == identifier
-        for node in copies
-    )
-    assert defs["Identifier"] == identifier
-    assert defs["DecisionIds"]["items"] == {"$ref": "#/$defs/Identifier"}
-    assert len(decision_ids) == 10
-    assert all(field == {"$ref": "#/$defs/DecisionIds"} for field in decision_ids)
-
-
-def test_an_enum_the_field_describes_carries_no_description_of_its_own() -> None:
-    # The field using each such enum names every value, so the model reads
-    # each value's meaning once, where it writes it.
-    declaration = planner_tool_declaration(_tools_by_name()["propose_plan"])
-    assert declaration is not None
-    schema = declaration.parameters_json_schema
-    assert schema is not None
-    enums = (StatVarReading, RankAmong, DenominatorScope)
-    assert {enum.__name__ for enum in enums} == FIELD_DESCRIBED_ENUMS
-
-    for enum in enums:
-        own = TypeAdapter(enum).json_schema()
-        using = [node for node in _schema_nodes(schema) if node.get("enum") == own["enum"]]
-        assert using, enum.__name__
-        for field in using:
-            assert field["description"] != own["description"]
-            assert all(f"'{value}'" in field["description"] for value in own["enum"])
-
-
-def test_compacting_copies_a_definition_wherever_a_reference_has_keys_beside_it() -> None:
-    # Gemini reads nothing beside a `$ref`, so the field's own keys go on a
-    # copy of the definition, and a definition nothing refers to is dropped.
-    mode = {"$ref": "#/$defs/Mode", "description": "The mode.", "default": "a"}
-    schema = {
-        "$defs": {
-            "Mode": {"enum": ["a", "b"], "type": "string", "description": "A mode."},
-            "Kept": {"type": "integer"},
-        },
-        "properties": {"mode": mode, "kept": {"$ref": "#/$defs/Kept"}},
-    }
-    looped = {
-        "$defs": {
-            "Node": {"properties": {"parent": {"$ref": "#/$defs/Node", "description": "Up."}}}
-        },
-        "properties": {"root": {"$ref": "#/$defs/Node"}},
-    }
-
-    assert compact_schema(schema) == {
-        "$defs": {"Kept": {"type": "integer"}},
-        "properties": {
-            "mode": {
-                "enum": ["a", "b"],
-                "type": "string",
-                "description": "The mode.",
-                "default": "a",
-            },
-            "kept": {"$ref": "#/$defs/Kept"},
-        },
-    }
-    with pytest.raises(ValueError, match="Node"):
-        compact_schema(looped)
-
-
-def test_compacting_refuses_requirement_kinds_that_declare_decision_ids_differently() -> None:
-    ids = {"type": "array", "items": {"type": "string"}}
-    schema = {
-        "$defs": {
-            "One": {"properties": {"decision_ids": ids}},
-            "Other": {"properties": {"decision_ids": ids | {"maxItems": 3}}},
-        }
-    }
-
-    with pytest.raises(ValueError, match="decision_ids"):
-        compact_schema(schema)
-
-
-def test_propose_plan_still_accepts_an_explicit_null_its_declaration_omits(
+def test_propose_plan_accepts_an_explicit_null_for_an_optional_field(
     decision: DecisionFactory, requirements: RequirementPair
 ) -> None:
-    # The declaration drops the `null` branch; the validator is the models',
-    # so a call sending `null` for an optional field records as before.
-    tools = _tools_by_name()
+    # The validator is the models', so a call sending `null` for an optional
+    # field records the plan.
+    tools = planner_tools()
     ctx = _FakeToolContext()
     dataset, derived = (
         requirement.model_dump(mode="json", exclude_none=True) for requirement in requirements
@@ -16702,68 +16296,7 @@ def test_propose_plan_still_accepts_an_explicit_null_its_declaration_omits(
     assert result["outcome"] == Outcome.OK.value
 
 
-def test_a_plan_tool_refuses_an_argument_it_does_not_describe() -> None:
-    tool = ToolSpec(
-        name="tool",
-        description="A tool.",
-        parameters=(Parameter("first", str, REQUIRED, "The first."), Parameter("second", int, 0)),
-        body=lambda call, end_run, arguments: None,
-        compact=True,
-    )
-
-    with pytest.raises(ValueError, match="describe each argument exactly once"):
-        planner_tool_declaration(tool)
-
-
-@pytest.mark.parametrize(
-    ("descriptions", "offending"),
-    [
-        pytest.param(
-            {k: v for k, v in specs._PROPOSE_PLAN_ARGUMENTS.items() if k != "removed_asks"},
-            "removed_asks",
-            id="parameter-undescribed",
-        ),
-        pytest.param(
-            specs._PROPOSE_PLAN_ARGUMENTS | {"dropped_argument": "Gone."},
-            "dropped_argument",
-            id="description-names-no-parameter",
-        ),
-    ],
-)
-def test_propose_plan_refuses_to_build_unless_each_argument_is_described_once(
-    monkeypatch: pytest.MonkeyPatch, descriptions: dict[str, str], offending: str
-) -> None:
-    monkeypatch.setattr(specs, "_PROPOSE_PLAN_ARGUMENTS", descriptions)
-
-    with pytest.raises(ValueError) as refused:
-        planner_tool_specs()
-
-    assert offending in str(refused.value)
-
-
 # --- Rejecting and submitting ----------------------------------------------------------
-
-
-def test_reject_plan_without_a_plan_returns_a_problem() -> None:
-    tools = _tools_by_name()
-
-    result = call_planner_tool(tools["reject_plan"], tool_context=_FakeToolContext())
-
-    assert result["code"] == ProblemCode.PLAN_MISSING.value
-    assert result["outcome"] == Outcome.STATE_MISSING.value
-
-
-def test_reject_plan_marks_current_plan_rejected(
-    decision: DecisionFactory, requirements: RequirementPair
-) -> None:
-    tools = _tools_by_name()
-    ctx = _FakeToolContext()
-    _propose(tools, ctx, decision(), requirements)
-
-    result = call_planner_tool(tools["reject_plan"], tool_context=ctx)
-
-    assert result["outcome"] == Outcome.OK.value
-    assert result["status"] == PlanStatus.REJECTED.value
 
 
 def test_declaring_a_plan_ready_twice_changes_nothing(
@@ -16773,7 +16306,7 @@ def test_declaring_a_plan_ready_twice_changes_nothing(
     # calls no transition of its own, so declaring the same plan twice
     # answers the same summary and leaves the plan exactly where it was,
     # rather than refusing a second call the way an approval would.
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     _propose(tools, ctx, decision(), requirements)
     _translate(ctx)
@@ -16787,98 +16320,17 @@ def test_declaring_a_plan_ready_twice_changes_nothing(
     assert stored.status == PlanStatus.PENDING_APPROVAL
 
 
-# --- Instruction prose ---------------------------------------------------------------------
+# --- Field and referral prose ---------------------------------------------------------------
 
 
-def test_the_instruction_names_every_referral_kind_the_translator_can_send() -> None:
-    """Every `ReferralKind` is named, by its own value, in the planner's instruction,
-    unless every referral of it carries its own guidance as `repair` (`REPAIR_OF`).
-
-    The planner reads a referral's `kind` verbatim off the function response,
-    so a kind the instruction never names is one the model has to guess at.
-    Describing a kind in prose alone does not satisfy this: the model
-    matches on the string it is sent. A kind in `REPAIR_OF` is told in the
-    referral itself, which `Referral` refuses to send without that guidance.
-    """
-    instruction = planner_instruction()
-    unnamed = [
-        kind.value
-        for kind in ReferralKind
-        if kind.value not in instruction and kind not in REPAIR_OF
-    ]
-    assert unnamed == [], (
-        f"referral kinds the planner is never told how to read: {unnamed}. "
-        "Name each one in `_FLASH_TRANSLATING` and say what the planner does about it."
-    )
-    for kind in REPAIR_OF:
-        valid = _referral_of(kind, "a")
-        assert valid.repair == REPAIR_OF[kind]
-        with pytest.raises(ValidationError, match="carries its own guidance as repair"):
-            Referral.model_validate(valid.model_dump() | {"repair": None})
-
-
-def test_the_instruction_has_the_planner_ask_before_proposing_over_an_unmeetable_referral() -> None:
-    """`requirement_unmeetable` and `unsupported_ask` name a choice that is the user's, so
-    the planner is told to say what cannot be done and ask before it proposes anything."""
-    instruction = planner_instruction()
-
-    assert (
-        "`unsupported_ask` or `requirement_unmeetable` referral means the requirement cannot be "
-        "met as stated. Tell the user what cannot be done and ask, through `ask_user_question`, "
-        "before you propose again"
-    ) in instruction
-    # The options an ask offers are ones discovery found, never ones the model
-    # writes into the message itself, on the instruction and on the tool alike.
-    grounded = (
-        "come only from the referral's `candidates` or a refusal's `options`. With neither, "
-        "the ask says what cannot be done and asks what to change"
-    )
-    assert grounded in instruction
-    declaration = planner_tool_declaration(_tools_by_name()[PLANNER_ASK])
-    assert declaration is not None
-    schema = declaration.parameters_json_schema
-    assert schema is not None
-    assert {"candidates", "options"} <= schema["properties"].keys()
-    assert {"candidates", "options"}.isdisjoint(schema.get("required", []))
-
-
-def test_across_states_a_party_nobody_named() -> None:
-    # A stand-in such as "World" binds the identity to that one entity, so a
-    # rank over it ranks one row; a share of the world total still needs one.
-    # `across`'s own description carries the rule, and the instruction points
-    # at it. Each column a result's `open_entity_axes` can carry is tied to
-    # the party word the plan states.
-    instruction = planner_instruction()
-    across = DatasetRequirement.model_fields["across"].description or ""
-
-    assert "goes in `across` (see `across`)" in instruction
-    assert "No stand-in entity such as 'World'" in across
-    assert "A world figure set beside a named entity names 'World'" in across
-    # The party word alone: a qualified population is not one an open axis holds.
-    assert "each as the party word alone, such as 'donor', 'recipient' or 'country'" in across
-    assert "is named itself in `entities` instead (see `members`)" in across
-    # A set named alone is its own figure; its members are asked for by
-    # `members`, with the set named once however many members it holds.
-    members = Entity.model_fields["members"].description or ""
-    assert "'African countries' is 'Africa' with `members` set" in members
-    assert "A set is named once, never listed member by member" in members
-    assert 'such as "Africa", is one entity with its own figure' in instruction
-    assert "set once with `members` set, however many members it has" in instruction
-    assert (
-        "A result's open axes (`open_entity_axes`) are the columns left open: `origin` is the "
-        "giving party (an entity `role` of donor, creditor or exporter), `destination` the "
-        "receiving party (recipient, debtor or importer), `observationAbout` the place."
-    ) in instruction
-
-
-def test_breakdown_states_a_total_by_sector_as_well_as_a_ranking() -> None:
-    # The instruction's breakdown case is a ranking; the field itself says a
-    # plain total by sector splits by it too, so that question does not fall
-    # back to one series per StatVar.
-    breakdown = DatasetRequirement.model_fields["breakdown"].description or ""
-
-    assert "a total by sector" in breakdown
-    assert "a ranking of which sectors received the most" in breakdown
+@pytest.mark.parametrize("kind", list(REPAIR_OF), ids=lambda kind: kind.value)
+def test_a_referral_whose_kind_carries_a_repair_is_refused_without_it(kind: ReferralKind) -> None:
+    """A kind in `REPAIR_OF` is told in the referral itself, as its `repair`, which
+    `Referral` refuses to send without that guidance."""
+    valid = _referral_of(kind, "a")
+    assert valid.repair == REPAIR_OF[kind]
+    with pytest.raises(ValidationError, match="carries its own guidance as repair"):
+        Referral.model_validate(valid.model_dump() | {"repair": None})
 
 
 def test_the_summary_carries_nothing_the_plan_record_already_states(
@@ -16893,7 +16345,7 @@ def test_the_summary_carries_nothing_the_plan_record_already_states(
     first. Nothing on the served path reads a restated copy of the plan back
     to the user.
     """
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     _propose(tools, ctx, decision(), requirements)
     _translate(ctx)
@@ -16903,29 +16355,7 @@ def test_the_summary_carries_nothing_the_plan_record_already_states(
     assert set(cast("dict[str, Any]", result["summary"])) == {"version", "revision", "warnings"}
 
 
-def test_the_instruction_asks_for_no_closing_text_after_submitting() -> None:
-    # The plan card is on the user's screen and a compiled proposal ends the run, so
-    # the instruction asks for no closing turn to present the plan.
-    instruction = planner_instruction()
-
-    assert "none left out" not in instruction
-    assert "each decision by its slot" not in instruction
-    assert "approval in one" not in instruction
-
-
 # --- Construction -------------------------------------------------------------------------
-
-
-def test_planner_instruction_treats_a_defaulted_time_window_as_settled() -> None:
-    # `time_window_defaulted` is the resolve envelope's own warning code
-    # (`harness.tool_contracts._wire_warnings`), and `window` is the
-    # envelope's own field carrying the resolver's coverage
-    # (`harness.tool_contracts.graph_envelope`). The instruction names
-    # both verbatim, so the model can recognise them in the rendered
-    # envelope.
-    instruction = planner_instruction()
-    assert "time_window_defaulted" in instruction
-    assert "`window`" in instruction
 
 
 def test_the_entity_role_field_declares_the_party_words() -> None:
@@ -16940,37 +16370,11 @@ def test_the_entity_role_field_declares_the_party_words() -> None:
         assert party_role(party) == party
 
 
-def test_planner_instruction_carries_no_sentinel_range() -> None:
-    # With no `window` on the envelope, the period is a decision like any
-    # other, so "time window" stays in the opening decision list and the
-    # instruction states no sentinel fallback range for it. "source" is not
-    # in that same list any more (`_FLASH_PLANNING`'s own opening enumeration):
-    # unlike the window, a verbatim source pin needs no `Decision`, so the
-    # instruction states its own carve-out for it separately, not grouped
-    # with the window's.
-    instruction = planner_instruction()
-    assert "1900 through 2100" not in instruction
-    assert "1900" not in instruction
-    assert "2100" not in instruction
-    assert "scope, time window" in instruction
-    assert "source, time window" not in instruction
-
-
-def test_the_instruction_tells_the_planner_to_read_a_translation() -> None:
-    # `propose_plan` answers with a `translation`. The instruction names no
-    # `translate` tool: translation is no tool of its own.
-    instruction = planner_instruction()
-
-    assert "`translation`" in instruction
-    assert "`translate`" not in instruction
-
-
-async def test_an_accepted_proposal_answers_with_the_translation_and_no_translate_tool_is_declared(
+async def test_an_accepted_proposal_answers_with_the_translation(
     decision: DecisionFactory, requirements: RequirementPair
 ) -> None:
-    """A planner built with a translator declares no tool for it: `propose_plan`
-    translates each plan it records, once, and answers with the verdict under
-    `translation`. A proposal that records nothing translates nothing."""
+    """`propose_plan` translates each plan it records, once, and answers with the
+    verdict under `translation`. A proposal that records nothing translates nothing."""
     translated: list[int] = []
 
     async def translate(call: Any) -> dict[str, object]:
@@ -16979,13 +16383,12 @@ async def test_an_accepted_proposal_answers_with_the_translation_and_no_translat
         translated.append(stored.version)
         return {"outcome": Outcome.OK.value}
 
-    tools = _tools_by_name(translate=translate)
+    tools = planner_tools(translate=translate)
     ctx = _FakeToolContext()
 
     accepted = await _propose_translated(tools, ctx, decision(), requirements)
     refused = await _propose_translated(tools, ctx, decision(), requirements, amends_version=7)
 
-    assert set(tools) == {PLANNER_ASK, "propose_plan", "reject_plan"}
     assert accepted["outcome"] == Outcome.OK.value
     assert accepted["translation"] == {"outcome": Outcome.OK.value}
     assert refused["outcome"] != Outcome.OK.value
@@ -17005,7 +16408,7 @@ async def test_a_referred_translation_leaves_the_proposed_version_recorded(
         save_referral(call.state, referral)
         return {"kind": referral.kind.value, "outcome": referral.outcome.value}
 
-    tools = _tools_by_name(translate=translate)
+    tools = planner_tools(translate=translate)
     ctx = _FakeToolContext()
 
     result = await _propose_translated(tools, ctx, decision(), requirements)
@@ -17061,7 +16464,7 @@ async def test_a_bare_reproposal_after_a_transient_verdict_spends_no_round(
         save_referral(call.state, referral)
         return {"kind": referral.kind.value, "outcome": referral.outcome.value}
 
-    tools = _tools_by_name(translate=translate)
+    tools = planner_tools(translate=translate)
     ctx = _FakeToolContext()
     await _propose_translated(tools, ctx, decision(), requirements)
 
@@ -17082,7 +16485,7 @@ def test_an_amendment_past_the_plan_size_limit_is_an_invalid_plan_that_costs_no_
     # proposed. The amendment lengthens one rationale past it. The model reads
     # the size, the limit and the largest parts, and its allowance is untouched.
     base = Plan.model_validate(plan_record(MAX_PLAN_RECORD_CHARS - 1))
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     first = call_planner_tool(
         tools["propose_plan"],
@@ -17129,7 +16532,7 @@ def _wire_chars(problem: dict[str, object]) -> int:
 def test_a_refused_field_is_named_without_repeating_its_value(
     decision: DecisionFactory, requirements: RequirementPair
 ) -> None:
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     oversized = decision().model_dump(mode="json") | {"description": "d" * 300_000}
 
@@ -17153,7 +16556,7 @@ def test_a_refused_field_is_named_without_repeating_its_value(
 def test_a_refused_question_is_named_without_repeating_it(
     decision: DecisionFactory, requirements: RequirementPair
 ) -> None:
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
 
     refused = call_planner_tool(
@@ -17175,7 +16578,7 @@ def test_a_refused_question_is_named_without_repeating_it(
 def test_a_refusal_reports_the_first_failing_fields_and_counts_the_rest(
     decision: DecisionFactory, requirements: RequirementPair
 ) -> None:
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     failing = [
         decision().model_dump(mode="json", exclude={"fixes"})
@@ -17210,7 +16613,7 @@ def test_a_refusal_reports_the_first_failing_fields_and_counts_the_rest(
 def test_a_removal_list_past_the_plan_cap_is_refused_naming_the_argument(
     decision: DecisionFactory, requirements: RequirementPair, argument: str, cap: int
 ) -> None:
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     _propose(tools, ctx, decision(), requirements)
 
@@ -17233,7 +16636,7 @@ def test_a_removal_list_past_the_plan_cap_is_refused_naming_the_argument(
 def test_a_removal_that_cannot_be_an_identifier_is_refused_without_repeating_it(
     decision: DecisionFactory, requirements: RequirementPair, argument: str, length: int
 ) -> None:
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     _propose(tools, ctx, decision(), requirements)
 
@@ -17278,7 +16681,7 @@ def _summed_join(requirement: RequirementFactory) -> list[EvidenceRequirement]:
 def test_a_calculation_over_a_join_answers_unsupported(
     decision: DecisionFactory, requirement: RequirementFactory
 ) -> None:
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
 
     result = _propose(tools, ctx, decision(), _summed_join(requirement))
@@ -17309,7 +16712,7 @@ def test_a_plan_after_an_unsupported_answer_has_to_decline_the_ask(
     """Once `propose_plan` answered `unsupported` in this planner entry, a plan that drops
     the ask without a `Decline` naming its operation is refused, on a resumed invocation
     too; a new entry starts with nothing owed, and a decline it adds is unearned."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     _propose(tools, ctx, decision(), _summed_join(requirement))
     if after == "resume":
@@ -17362,7 +16765,7 @@ def test_a_translate_unsupported_answer_has_to_be_declined_too(
     """A translation's `unsupported` referral kinds bind the next plan as `propose_plan`'s
     own `unsupported` answer does, and a `Decline` with the kind as its code settles it,
     whether or not it names an ask."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     record_unsupported(ctx.state, operation)
     if declines == "naming-an-ask":
@@ -17412,7 +16815,7 @@ async def _compiled_then_rejected(call: Any) -> dict[str, object]:
     _translate(call)
     plan = load_plan(call.state)
     assert plan is not None
-    save_plan(call.state, plan.reject())
+    save_plan(call.state, plan.model_copy(update={"status": PlanStatus.REJECTED}))
     return {"outcome": "ok"}
 
 
@@ -17426,7 +16829,7 @@ async def test_a_refusal_action_states_the_decline_it_needs(
     operation = next(iter(UnsupportedOperation))
     ctx = _FakeToolContext()
     record_unsupported(ctx.state, operation)
-    tools = _tools_by_name(translate=_never_translated)
+    tools = planner_tools(translate=_never_translated)
 
     answer = await serve_planner_tool(
         tools["propose_plan"],
@@ -17445,7 +16848,7 @@ async def test_a_refusal_action_states_the_decline_it_needs(
 async def test_a_gate_refusal_action_calls_propose_plan_with_nothing_stated(
     decision: DecisionFactory, requirements: RequirementPair
 ) -> None:
-    tools = _tools_by_name(translate=_compiled_then_rejected)
+    tools = planner_tools(translate=_compiled_then_rejected)
 
     answer = await serve_planner_tool(
         tools["propose_plan"],
@@ -17480,7 +16883,7 @@ def test_an_optional_decline_may_be_made_and_need_not_be(
     (the user chose another source, so the pin changed); a plan declining only that, with
     no requirements, gets a refusal the planner can correct, because the pair it declines
     can still be shown; a new entry starts with nothing earned."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     record_optional_decline(ctx.state, UnsupportedOperation.NO_OPERATION_COVERS)
     if after == "resume":
@@ -17534,7 +16937,7 @@ def test_a_decline_is_carried_through_an_amendment(
     """A decline earned in one planner entry is carried through an amendment in the next,
     which starts with no `unsupported` answer of its own, whether the amendment leaves
     it out or restates it in other words."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     record_unsupported(ctx.state, _COMBINED_DECLINE.code)
     call_planner_tool(
@@ -17662,7 +17065,7 @@ def test_a_plan_accounts_for_each_ask_once(
 ) -> None:
     """Each ask the state lists is answered once, declined once, or both when the plan
     computes part of it; with none listed, a plan records as it always has."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     if asks is not None:
         ctx.state[ASKS_STATE_KEY] = asks
@@ -17808,7 +17211,7 @@ def _propose_for_creditors(
         requirements.append(stock)
         answered.append(AskAnswer(ask=1, outputs=(stock.id,)))
     return call_planner_tool(
-        _tools_by_name()["propose_plan"],
+        planner_tools()["propose_plan"],
         question="general government debt service by creditor for 2031",
         answer_mode=AnswerMode.SERIES,
         decisions=drafts([decision(fixes=DecisionFixes(across=tuple(across)))]),
@@ -17835,7 +17238,7 @@ def test_a_share_whose_whole_names_its_own_donor_is_refused_until_the_whole_span
     def propose(whole: DatasetRequirement) -> dict[str, Any]:
         period = Period(start=2015, end=2024)
         return call_planner_tool(
-            _tools_by_name()["propose_plan"],
+            planner_tools()["propose_plan"],
             question="What share of ODA to Kenya came from the United States each year?",
             answer_mode=AnswerMode.COMPUTED,
             decisions=drafts([decision()]),
@@ -18011,7 +17414,7 @@ def test_a_share_compares_its_whole_to_its_part_by_ref_where_the_pins_resolve_on
         group_by=(GroupBy.PERIOD,),
     )
     result = call_planner_tool(
-        _tools_by_name()["propose_plan"],
+        planner_tools()["propose_plan"],
         question="What share of ODA to Kenya came from the donors each year?",
         answer_mode=AnswerMode.COMPUTED,
         decisions=drafts([decision()]),
@@ -18087,7 +17490,7 @@ def test_a_pooled_share_counts_the_members_its_whole_resolves_its_group_to(
         )
 
     result = call_planner_tool(
-        _tools_by_name()["propose_plan"],
+        planner_tools()["propose_plan"],
         question="What share of G7 ODA to Kenya came from each G7 donor each year?",
         answer_mode=AnswerMode.COMPUTED,
         decisions=drafts(
@@ -18146,7 +17549,7 @@ def test_a_plan_whose_answer_drops_the_asked_party_is_refused_until_it_keeps_it(
     assert recorded.asks_across_years == (0,)
 
     amended = call_planner_tool(
-        _tools_by_name()["propose_plan"],
+        planner_tools()["propose_plan"],
         answered=list(recorded.answered),
         amends_version=1,
         tool_context=ctx,
@@ -18398,7 +17801,7 @@ def test_a_decline_of_two_parties_stands_when_each_pin_holds_one_of_them(
 
     def propose(declined: list[Decline]) -> dict[str, Any]:
         return call_planner_tool(
-            _tools_by_name()["propose_plan"],
+            planner_tools()["propose_plan"],
             question="general government debt service by creditor and debtor for 2031",
             answer_mode=AnswerMode.SERIES,
             decisions=drafts(
@@ -18503,7 +17906,7 @@ def test_an_answer_keeps_a_party_whose_members_it_names(
     )
 
     result = call_planner_tool(
-        _tools_by_name()["propose_plan"],
+        planner_tools()["propose_plan"],
         question="External debt service in 2022 for each East African Community country by creditor",
         answer_mode=AnswerMode.SERIES,
         answered=[{"ask": 0, "outputs": [output]}],
@@ -18646,7 +18049,7 @@ def test_a_breakdown_decline_counts_every_party_the_root_can_keep_on_its_pin(
     fixes = DecisionFixes(across=tuple(dataset["across"]) or None)
 
     result = call_planner_tool(
-        _tools_by_name()["propose_plan"],
+        planner_tools()["propose_plan"],
         question="External debt service in 2022 for each East African Community country by creditor",
         answer_mode=AnswerMode.SERIES,
         decisions=drafts([decision(fixes=fixes)]),
@@ -18681,7 +18084,7 @@ def test_an_open_party_its_ask_does_not_list_still_needs_its_scope_stated(
     ctx = _creditor_context((_EAC_SPEC, {"origin": 97}, ("creditor",)), asks=[_EAC_ASK], by=by)
 
     result = call_planner_tool(
-        _tools_by_name()["propose_plan"],
+        planner_tools()["propose_plan"],
         question="External debt service in 2022 for each East African Community country by creditor",
         answer_mode=AnswerMode.SERIES,
         answered=[{"ask": 0, "outputs": ["req_debt_service"]}],
@@ -18760,7 +18163,7 @@ def test_a_breakdown_decline_is_refused_on_a_copied_pin_an_amendment_carries(
     ctx.state[ASK_BREAKDOWNS_STATE_KEY] = breakdowns
 
     amended = call_planner_tool(
-        _tools_by_name()["propose_plan"],
+        planner_tools()["propose_plan"],
         answered=[AskAnswer(ask=0, outputs=("debt_service",))],
         declined=[_BY_CREDITOR],
         amends_version=1,
@@ -18791,7 +18194,7 @@ def test_a_carried_breakdown_decline_is_checked_against_the_amended_answers_pin(
     assert recorded["outcome"] == Outcome.OK.value, recorded
 
     amended = call_planner_tool(
-        _tools_by_name()["propose_plan"],
+        planner_tools()["propose_plan"],
         evidence_requirements=_creditor_requirements(["recipient"], ranked=False, pin=repinned),
         amends_version=1,
         tool_context=ctx,
@@ -18812,7 +18215,7 @@ def test_a_carried_breakdown_decline_is_checked_against_the_amended_answers_pin(
 def test_an_amendment_that_answers_a_declined_ask_replaces_the_decline(
     decision: DecisionFactory, requirement: RequirementFactory
 ) -> None:
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     ctx.state[ASKS_STATE_KEY] = _ASKS
     record_unsupported(ctx.state, _ASK_DECLINE.code)
@@ -18864,7 +18267,7 @@ def test_an_amendment_under_other_asks_accounts_for_them_from_scratch(
 ) -> None:
     """A plan recorded under one asks list and amended under another keeps none of its
     answers or ask declines: they are numbered against the old list."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     ctx.state[ASKS_STATE_KEY] = _ASKS
     record_unsupported(ctx.state, _ASK_DECLINE.code)
@@ -18952,7 +18355,7 @@ def test_a_period_rolling_at_its_end_is_pinned_from_its_own_start_with_no_end_ye
     """ "Since 2015": the plan keeps the years it read, and the pin moves to the
     recorded dataset over a range from 2015 with no end year, stored and read back
     as that."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     dataset = requirement(source_spec_id=_AID_SPEC, period_end_open=True)
 
@@ -19000,7 +18403,7 @@ def test_a_period_rolling_from_its_start_is_pinned_from_the_first_year_the_datas
     one the plan read, so the retrieval starts where the dataset does, 1960, and
     not at the plan's 2019. The copy survives the state round trip. A window
     starting before 2019 reads years only the whole history holds."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     pin = _GDP_ALL["spec_id"]
     _show_block(ctx, _every_year_block(_GDP_ALL["identity"], first_year=1960, rows=65))
@@ -19060,7 +18463,7 @@ def test_a_start_that_follows_the_newest_data_is_refused_without_a_whole_history
     issue: str,
     fault: str | None,
 ) -> None:
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     pin = _GDP_ALL["spec_id"]
     if shown is None:
@@ -19109,7 +18512,7 @@ def test_a_rolling_period_is_refused_over_a_dataset_that_cannot_be_retrieved_ope
     rolling: dict[str, Any],
     fault: str,
 ) -> None:
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     dataset = requirement(
         decision_ids=["measure"] if pin else [], source_spec_id=pin, period_end_open=end_open
@@ -19165,7 +18568,7 @@ def test_a_period_rolling_open_over_a_pin_with_no_identity_on_record(
     dataset = requirement(source_spec_id=pin, period_end_open=True)
 
     result = call_planner_tool(
-        _tools_by_name()["propose_plan"],
+        planner_tools()["propose_plan"],
         question="q",
         answer_mode=AnswerMode.COMPUTED,
         decisions=drafts([pinning_decision(pin, resolved_by=ResolvedBy.PLANNER_DEFAULT)]),
@@ -19199,7 +18602,7 @@ def test_an_unpinned_period_rolling_at_its_end_is_recorded_for_the_translator_to
 ) -> None:
     """ "Since 2015" with no dataset to pin: the start is fixed, so the translator's
     search from 2015 on finds a definition with no end year."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     dataset = requirement(decision_ids=[], period_end_open=True)
 
@@ -19229,7 +18632,7 @@ def test_an_open_pin_and_a_closed_period_of_it_are_pinned_apart(
 ) -> None:
     """Two periods of one pin retrieve two spec_ids. The decision the model
     writes fixes no pin, so each requirement takes its own copy of it."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     pin = _GDP_ALL["spec_id"]
     opened = requirement(id="recent", source_spec_id=pin, period_end_open=True)
     earlier = requirement(id="earlier", source_spec_id=pin, period=Period(start=2000, end=2010))
@@ -19339,7 +18742,7 @@ def _propose_split(
     ctx.state[ASKS_STATE_KEY] = list(asks)
     ctx.state[ASKS_ACROSS_YEARS_STATE_KEY] = list(across_years)
     return call_planner_tool(
-        _tools_by_name()["propose_plan"],
+        planner_tools()["propose_plan"],
         question="q",
         answer_mode=answer_mode,
         decisions=drafts(decisions) if amends_version is None else [],
@@ -19571,7 +18974,7 @@ def test_a_patch_naming_a_copy_s_id_names_a_requirement_of_its_own() -> None:
         ctx, [_aid_to_kenya(), _top_donor()], asks=_SERIES_AND_TOP, answered=answered
     )
     removed = call_planner_tool(
-        _tools_by_name()["propose_plan"],
+        planner_tools()["propose_plan"],
         question="q",
         answer_mode=AnswerMode.COMPUTED,
         decisions=[],
@@ -20013,10 +19416,6 @@ class _DefinitionReads:
         return ToolCallResult(is_error=False, meta={SEARCH_ENVELOPE_META_KEY: {"parts": [part]}})
 
 
-def _tools_reading(surface: ToolSurface) -> dict[str, ToolSpec]:
-    return {spec.name: spec for spec in planner_tool_specs(surface=surface)}
-
-
 @pytest.fixture(params=["searched", "discovered"])
 def aid_held(request: pytest.FixtureRequest) -> str:
     """Where the 2020-2024 education-aid identity is on record: a search in the
@@ -20052,7 +19451,7 @@ async def test_a_second_proposal_reads_no_first_year_the_turn_already_holds(
     held. A dataset only discovery found, such as a referral's candidate, is on
     record in its log and read the same way."""
     reads = _DefinitionReads()
-    propose = functools.partial(call_planner_tool, _tools_reading(reads)["propose_plan"])
+    propose = functools.partial(call_planner_tool, planner_tools(surface=reads)["propose_plan"])
     ctx = _FakeToolContext()
     if aid_held == "discovered":
         _discover_aid(ctx)
@@ -20124,7 +19523,7 @@ async def test_first_year_reads_name_each_read_propose_plan_can_still_make(
 
     before = first_year_reads(ctx.state)
     proposed = await call_planner_tool(
-        _tools_reading(reads)["propose_plan"],
+        planner_tools(surface=reads)["propose_plan"],
         question="q",
         answer_mode=AnswerMode.SERIES,
         decisions=drafts(
@@ -20164,15 +19563,6 @@ async def test_a_first_year_read_gives_up_at_its_deadline() -> None:
     assert raised.value.retryable
 
 
-def test_propose_plan_declares_the_same_arguments_with_and_without_a_surface() -> None:
-    declared = [
-        planner_tool_declaration(tools["propose_plan"]).model_dump(mode="json")
-        for tools in (_tools_by_name(), _tools_reading(_DefinitionReads()))
-    ]
-
-    assert declared[0] == declared[1]
-
-
 @pytest.mark.parametrize(
     ("change", "groups"),
     [("none", [("Africa", "africa")]), ("unknown-class", None), ("past-cap", None)],
@@ -20209,7 +19599,7 @@ def test_a_shown_block_puts_its_identity_and_sets_on_record(
 def test_amendment_keeps_measure_choice_from_the_compiled_family(
     decision: DecisionFactory, requirements: RequirementPair
 ):
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     _show_block(ctx, _FRANCE_KENYA)
     dataset, derived = requirements
@@ -20318,8 +19708,8 @@ def test_prior_translator_provider_sources_remain_summable(decision, pinning_dec
     ]
     save_pin_sources(
         ctx.state,
-        _reading_pin_sources(
-            readings,
+        _pin_sources(
+            [SearchReading.model_validate(r) for r in readings],
             [r["spec_id"] for r in readings],
             blocks={},
             earlier={r["spec_id"] for r in readings},
@@ -20790,225 +20180,6 @@ def test_a_call_reads_the_session_events_once() -> None:
     assert [step.kind for step in call.steps()] == ["call", "answer"]
 
 
-@pytest.mark.parametrize("second_runs_first", [False, True], ids=["in-order", "second-first"])
-@pytest.mark.parametrize(
-    "first_accepted",
-    [False, True],
-    ids=["first-refused-then-the-referral-cleared", "first-accepted"],
-)
-def test_an_ask_after_the_first_ask_of_a_response_is_refused(
-    first_accepted: bool, second_runs_first: bool
-) -> None:
-    """[ask, propose_plan, ask] in one response. The first ask is accepted, or refused under
-    the pending entity referral (it offers no pick of it). The second ask is refused either way and whichever of the two runs first:
-    the model's call list names the first, so the response puts at most one question to the
-    user and the model asks the second in its next response."""
-    ctx: Any = _FakeToolContext()
-    reading = _congo_both_ends(_CONGO_REQUIREMENT)
-    save_referral(ctx.state, reading)
-    picks = [
-        {"spec_id": candidate.pick, "label": candidate.label}
-        for candidate in reading.ambiguous_entities[0].candidates
-    ]
-    first_args = {
-        "message": "Which Congo?",
-        "candidates": picks if first_accepted else [{"spec_id": "unrelated", "label": "Other"}],
-    }
-    ctx.records.append(
-        model_response(
-            tool_call("first", PLANNER_ASK, first_args),
-            tool_call("plan", "propose_plan", {}),
-            tool_call("second", PLANNER_ASK, {"message": "Which years?"}),
-        )
-    )
-
-    def ask_first() -> dict[str, object]:
-        ctx.function_call_id = "first"
-        return call_planner_tool(_tools_by_name()[PLANNER_ASK], tool_context=ctx, **first_args)
-
-    def ask_second() -> dict[str, object]:
-        ctx.function_call_id = "second"
-        return call_planner_tool(
-            _tools_by_name()[PLANNER_ASK], tool_context=ctx, message="Which years?"
-        )
-
-    if second_runs_first:
-        second = ask_second()
-        first = ask_first()
-    else:
-        first = ask_first()
-        second = ask_second()
-
-    assert (first == ASK_ACCEPTED) is first_accepted
-    assert second["code"] == ProblemCode.INVALID_ARGUMENTS.value
-    asked = load_pending_ask(ctx.state)
-    assert (asked.call_id if asked else None) == ("first" if first_accepted else None)
-
-
-def _plan_write_response(ctx: Any, *names: str) -> None:
-    """Put one model response calling `names` in `ctx`, as ids `call-0`, `call-1`, ..."""
-    ctx.records.append(
-        model_response(*(tool_call(f"call-{i}", name, {}) for i, name in enumerate(names)))
-    )
-
-
-def _plan_write(
-    ctx: Any, index: int, name: str, decision: DecisionFactory, requirements: RequirementPair
-) -> dict[str, object]:
-    """Run the response's call `index`, a `name` call, as a served response does for each call in turn.
-    A proposal amends the plan on record under its question, or drafts `q<index>`."""
-    ctx.function_call_id = f"call-{index}"
-    tools = _tools_by_name()
-    if name == "reject_plan":
-        return call_planner_tool(tools[name], tool_context=ctx)
-    recorded = load_plan(ctx.state)
-    question = recorded.question if recorded is not None else f"q{index}"
-    return _propose(tools, ctx, decision(), requirements, question=question)
-
-
-@pytest.mark.parametrize("second_runs_first", [False, True], ids=["in-order", "second-first"])
-def test_a_second_proposal_in_a_response_is_refused_and_leaves_the_first_one_recorded(
-    decision: DecisionFactory, requirements: RequirementPair, second_runs_first: bool
-) -> None:
-    ctx: Any = _FakeToolContext()
-    _plan_write_response(ctx, "propose_plan", "propose_plan")
-
-    order = [1, 0] if second_runs_first else [0, 1]
-    results = {i: _plan_write(ctx, i, "propose_plan", decision, requirements) for i in order}
-
-    assert results[0]["outcome"] == Outcome.OK.value
-    assert results[1]["code"] == ProblemCode.PLAN_WRITE_REPEATED.value
-    stored = load_plan(ctx.state)
-    assert stored is not None
-    assert (stored.question, stored.version) == ("q0", 1)
-    assert load_plan_rounds(ctx.state) == 1
-
-
-@pytest.mark.parametrize("second_runs_first", [False, True], ids=["in-order", "second-first"])
-@pytest.mark.parametrize(
-    "names",
-    [("propose_plan", "reject_plan"), ("reject_plan", "propose_plan")],
-    ids=["proposal-then-reject", "reject-then-proposal"],
-)
-def test_a_plan_write_after_another_in_a_response_is_refused_whichever_kind_comes_first(
-    decision: DecisionFactory,
-    requirements: RequirementPair,
-    names: tuple[str, str],
-    second_runs_first: bool,
-) -> None:
-    ctx: Any = _FakeToolContext()
-    _propose(_tools_by_name(), ctx, decision(), requirements, question="earlier")
-    _plan_write_response(ctx, *names)
-
-    order = [1, 0] if second_runs_first else [0, 1]
-    results = {i: _plan_write(ctx, i, names[i], decision, requirements) for i in order}
-
-    assert results[1]["code"] == ProblemCode.PLAN_WRITE_REPEATED.value
-    assert results[0].get("code") != ProblemCode.PLAN_WRITE_REPEATED.value
-    stored = load_plan(ctx.state)
-    assert stored is not None
-    rejected = names[0] == "reject_plan"
-    assert (stored.status is PlanStatus.REJECTED) is rejected
-    assert stored.version == (1 if rejected else 2)
-
-
-async def test_a_second_bare_reproposal_in_a_response_translates_nothing(
-    decision: DecisionFactory, requirements: RequirementPair
-) -> None:
-    """After a transient verdict, a response makes two bare re-proposals and the
-    second runs first. The transient verdict stands when it runs, so only the
-    refusal ahead of `_transient_retry` keeps it from translating. Run in order, the
-    first's retry would clear the verdict and `propose` would refuse the second.
-    The first then has the recorded version translated again."""
-    dataset, _derived = requirements
-    verdicts = [_referral_of(ReferralKind.SURFACE_UNAVAILABLE, dataset.id), None]
-    translated: list[int] = []
-
-    async def translate(call: Any) -> dict[str, object]:
-        stored = load_plan(call.state)
-        assert stored is not None
-        translated.append(stored.version)
-        referral = verdicts.pop(0)
-        if referral is None:
-            return {"outcome": Outcome.OK.value}
-        save_referral(call.state, referral)
-        return {"kind": referral.kind.value, "outcome": referral.outcome.value}
-
-    tools = _tools_by_name(translate=translate)
-    ctx: Any = _FakeToolContext()
-    await _propose_translated(tools, ctx, decision(), requirements)
-    _plan_write_response(ctx, "propose_plan", "propose_plan")
-
-    results: dict[int, dict[str, object]] = {}
-    for index in (1, 0):
-        ctx.function_call_id = f"call-{index}"
-        results[index] = await cast(
-            "Awaitable[dict[str, object]]",
-            call_planner_tool(tools["propose_plan"], amends_version=1, tool_context=ctx),
-        )
-
-    assert results[0]["translation"] == {"outcome": Outcome.OK.value}
-    assert results[1]["code"] == ProblemCode.PLAN_WRITE_REPEATED.value
-    assert translated == [1, 1]
-    assert load_plan_rounds(ctx.state) == 1
-
-
-def test_a_proposal_beside_an_ask_is_not_refused(
-    decision: DecisionFactory, requirements: RequirementPair
-) -> None:
-    ctx: Any = _FakeToolContext()
-    _plan_write_response(ctx, PLANNER_ASK, "propose_plan")
-
-    result = _plan_write(ctx, 1, "propose_plan", decision, requirements)
-
-    assert result["outcome"] == Outcome.OK.value
-
-
-def test_an_ask_after_an_answered_ask_of_an_earlier_response_is_the_first_of_its_own() -> None:
-    """The user answered an earlier run's ask, so this run's one ask reaches them."""
-    ctx: Any = _FakeToolContext()
-    ctx.records.extend(_ask_answered_events(call_id="ask-1"))
-    ctx.records.append(model_response(tool_call("call-1", PLANNER_ASK, {"message": "Which?"})))
-
-    _assert_asked(
-        call_planner_tool(_tools_by_name()[PLANNER_ASK], tool_context=ctx, message="Which?"), ctx
-    )
-
-
-def test_an_ask_after_an_accepted_ask_nobody_answered_is_the_first_of_its_own_response() -> None:
-    """An earlier response's ask was accepted and its answer never came. The ask of a
-    later response is the only ask of its own response, so it reaches the user."""
-    ctx: Any = _FakeToolContext()
-    ctx.records.extend(
-        [
-            model_response(tool_call("ask-1", PLANNER_ASK, {"message": "Which?"})),
-            _ask_response("ask-1", dict(ASK_ACCEPTED)),
-            model_response(tool_call("ask-2", PLANNER_ASK, {"message": "Which?"})),
-        ]
-    )
-    ctx.function_call_id = "ask-2"
-
-    _assert_asked(
-        call_planner_tool(_tools_by_name()[PLANNER_ASK], tool_context=ctx, message="Which?"), ctx
-    )
-
-
-def test_an_ask_with_no_call_id_is_in_no_response_and_is_not_refused_beside_another() -> None:
-    """`response_calls` is empty for a call with no id, so no earlier ask is found."""
-    ctx: Any = _FakeToolContext()
-    ctx.records.append(
-        model_response(
-            tool_call("first", PLANNER_ASK, {"message": "Which?"}),
-            tool_call(None, PLANNER_ASK, {"message": "Which years?"}),
-        )
-    )
-    ctx.function_call_id = None
-    call = session_call(cast(Any, ctx))
-
-    assert call.response_calls() == ()
-    assert _ask_beside_ask(call) is None
-
-
 @pytest.mark.parametrize(("offered_for", "refused"), [("debt", False), ("debt_history", True)])
 async def test_an_entity_ask_on_a_history_copy_offers_the_origin_picks(
     decision, offered_for, refused
@@ -21019,7 +20190,7 @@ async def test_an_entity_ask_on_a_history_copy_offers_the_origin_picks(
     reading = _congo_both_ends(offered_for).ambiguous_entities[0]
 
     result = await serve_planner_tool(
-        _tools_by_name()[PLANNER_ASK],
+        planner_tools()[PLANNER_ASK],
         args={
             "message": "Which Congo gave the aid?",
             "candidates": [{"spec_id": c.pick, "label": c.label} for c in reading.candidates],
@@ -21218,7 +20389,7 @@ async def test_an_ask_under_an_entity_referral_offers_one_reading_by_its_picks(
         save_referral(ctx.state, _congo_both_ends(_CONGO_REQUIREMENT))
 
     result = await serve_planner_tool(
-        _tools_by_name()[PLANNER_ASK],
+        planner_tools()[PLANNER_ASK],
         args={
             "message": "Which Congo gave the aid?",
             "candidates": [{"spec_id": spec_id, "label": spec_id} for spec_id in spec_ids],
@@ -21274,7 +20445,9 @@ async def test_a_double_count_refusal_names_the_wider_figure_by_its_label(
     )
 
     refused = await _us_2023(
-        functools.partial(call_planner_tool, _tools_reading(WholeCompiles())["propose_plan"]),
+        functools.partial(
+            call_planner_tool, planner_tools(surface=WholeCompiles())["propose_plan"]
+        ),
         ctx,
         decision(),
         part="health",
@@ -21420,7 +20593,7 @@ async def test_comparing_two_shares_keeps_each_shares_declared_options(
         )
 
     result = await call_planner_tool(
-        _tools_reading(surface)["propose_plan"],
+        planner_tools(surface=surface)["propose_plan"],
         question="Was a bigger share of US aid spent on health or on education in 2023?",
         answer_mode=AnswerMode.COMPUTED,
         decisions=drafts([decision()]),
@@ -21501,7 +20674,7 @@ def test_comparing_two_quotients_counts_their_numerators_on_one_basis(
         )
 
     refused = call_planner_tool(
-        _tools_by_name()["propose_plan"],
+        planner_tools()["propose_plan"],
         question="Did the US or the UK give more ODA per person in 2023?",
         answer_mode=AnswerMode.COMPUTED,
         decisions=drafts([decision()]),
@@ -21617,7 +20790,7 @@ def test_a_sum_accepting_a_provider_difference_counts_flows_twice_only_where_the
     _show_blocks(ctx, left, right)
 
     result = call_planner_tool(
-        _tools_by_name()["propose_plan"],
+        planner_tools()["propose_plan"],
         question="US bilateral health aid plus US inclusive aid in 2023?",
         answer_mode=AnswerMode.COMPUTED,
         decisions=drafts([decision()]),
@@ -21661,7 +20834,7 @@ def _three_country_plan(
     requirement over the three."""
     ctx = _FakeToolContext()
     ctx.state[ASKS_STATE_KEY] = [f"ODA to {country.title()}" for country in _COUNTRIES]
-    propose = functools.partial(call_planner_tool, _tools_by_name()["propose_plan"])
+    propose = functools.partial(call_planner_tool, planner_tools()["propose_plan"])
     if shared:
         requirements = [requirement(id="all", entities=_country_entities(*_COUNTRIES))]
         outputs = ["all"] * len(_COUNTRIES)
@@ -21907,7 +21080,7 @@ def test_a_carried_pin_the_executor_refused_is_refused(
     copy is refused the same way, naming the pin the planner states and the
     copy. With no refusal on record, or one for a code a refreshed or
     re-registered definition recovers from, the same patch is recorded."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     dataset, derived = requirements
     pinned = dataset.model_copy(

@@ -1,7 +1,7 @@
 """Run each task's correct plans once on dev and store what they compute.
 
 For each task, its reference payload and each alternative (`validate.task_payloads`)
-are proposed by a scripted model through the eval's own entry
+are proposed through the served planner's plan pipeline
 (`validate.accepted_run`), the searches replayed from the task's recording and the
 planner's own tool calls made on dev (`live_surface.LiveSurface`), as a live arm's
 are. Production's translation then runs on the accepted plan over dev too, so the
@@ -50,7 +50,6 @@ from entry import (
     load_tasks,
     plan_change_task,
     quiet_logs,
-    tool_calls,
 )
 from house_policy import SearchWatch, Texts, departures, plan_sources, read_texts, words_of
 from live_surface import DevApisUnavailableError, LiveSurface, apis_url, open_live_surface
@@ -86,10 +85,11 @@ def planner_surface(live: LiveSurface) -> RecordedSurface:
     return RecordedSurface({}, live=call)
 
 
-def refusal(records: Sequence[Any]) -> str:
-    """The last answer `propose_plan` gave in an entry's `records` that accepted no
-    plan, as its outcome, code and message."""
-    answers = [call.get("response") or {} for call in tool_calls(records)]
+def refusal(calls: Sequence[Mapping[str, Any]]) -> str:
+    """The last answer the `plan` tool gave among `calls`, the planner tool calls of a
+    proposal that accepted no plan (`validate.Admitted.calls`), as its outcome, code
+    and message."""
+    answers = [call.get("response") or {} for call in calls]
     answer = next((a for a in reversed(answers) if isinstance(a, Mapping) and "outcome" in a), {})
     return f"{answer.get('outcome')}: {answer.get('code')}: {str(answer.get('message'))[:300]}"
 
@@ -124,9 +124,9 @@ async def reference_of(  # noqa: PLR0911 -- one failure per stage a reference ca
     live.watchdog.raise_if_down()
     if run.error is not None:
         return Reference(label=payload.label, failure=run.error.splitlines()[0])
-    if run.probe.plan is None:
-        return Reference(label=payload.label, failure=f"propose_plan {refusal(run.records)}")
-    answer = run.probe.translation or {}
+    if run.plan is None:
+        return Reference(label=payload.label, failure=f"plan {refusal(run.calls)}")
+    answer = run.translation or {}
     if answer.get("outcome") != "ok":
         reason = answer.get("reason") or answer.get("message") or answer.get("code")
         return Reference(

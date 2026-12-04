@@ -543,11 +543,11 @@ SET_ASIDE_REPLY = "The plan was set aside, since your message asks a new questio
 # What the conversation digest says of such a turn (`_history_turn`).
 _SET_ASIDE = "The user set this plan aside unapproved and asked a new question."
 # A turn record's `ended_by` for a turn whose plan card the user set aside for
-# a new question no message of theirs states, which closes asking them for it
-# (`harness.graph.state.ASK_FOR_QUESTION_KEY`).
+# a new question no message of theirs states, which closed asking them for it
+# (`harness.graph.state.ASK_FOR_QUESTION_KEY`). No turn ends so now; stored
+# records, and a stored turn recorded as it closed
+# (`harness.studio_store.record_closed_turn`), still carry it.
 ASKED_FOR_QUESTION = "asked_for_question"
-# The reply such a turn closes on.
-ASK_FOR_QUESTION_REPLY = "The plan was set aside. What would you like to ask?"
 
 
 # What the conversation digest says of such a turn (`_history_turn`).
@@ -716,9 +716,10 @@ class ConversationState:
     # with the rest of this state on restart (`ApprovalRecord`'s docstring).
     approvals: list[ApprovalRecord] = field(default_factory=list)
     # One record per completed turn: {user, assistant, cards, error, plans,
-    # readings, specs, identities}, where `plans` are the `PlanRecord`s of
-    # the plans the turn ran, `readings` the `SearchReading`s it read, as
-    # JSON, `specs` the spec block `search` returned for each source those
+    # readings, skills, specs, identities}, where `plans` are the `PlanRecord`s
+    # of the plans the turn ran, `readings` the `SearchReading`s it read, as
+    # JSON, `skills` the description of each skill those readings name, by
+    # skill id, `specs` the spec block `search` returned for each source those
     # plans used, and `identities` the `RecordedIdentity` of every source the
     # turn's searches returned or its plans used, as JSON, by spec_id
     # (`recorded_identity`). A record `close_turn` builds also names the
@@ -786,6 +787,10 @@ class ConversationState:
     # line (`harness.turn_records.held_back_line`).
     turn_projection_asked: bool = False
     turn_readings: list[dict[str, Any]] = field(default_factory=list)
+    # The description of each skill the turn's searches named, by skill id
+    # (`harness.graph.state.ORCHESTRATOR_SKILL_DESCRIPTIONS_KEY`). `close_turn`
+    # keeps those its readings name under `skills`.
+    turn_skills: dict[str, str] = field(default_factory=dict)
     turn_specs: dict[str, Any] = field(default_factory=dict)
     # This turn's lasting decisions on prices, part spec_id -> decision
     # (`harness.price_decisions`, `harness.graph.state.
@@ -1302,7 +1307,9 @@ class ConversationState:
         `NEW_QUESTION`, and the conversation digest tells a later turn's
         model the plan was set aside (`_history_turn`). `asked_for_question`
         marks a turn whose plan card was set aside for a new question no
-        message of the user's states: its `ended_by` is `ASKED_FOR_QUESTION`.
+        message of the user's states, as a stored turn recorded as it closed
+        can be (`harness.studio_store.record_closed_turn`): its `ended_by` is
+        `ASKED_FOR_QUESTION`.
 
         A turn whose stream sent no `message.complete` (`reply_shown` false)
         keeps `final_text` for later turns' models and is marked
@@ -1427,6 +1434,9 @@ class ConversationState:
         readings = [*self.turn_readings, *(reading.model_dump(mode="json") for reading in sourced)]
         if readings:
             record["readings"] = readings
+            named = {skill for reading in readings for skill in reading.get("skills") or ()}
+            if skills := {s: d for s, d in self.turn_skills.items() if s in named}:
+                record["skills"] = skills
         # Keep the blocks of the sources the turn's plans used, of the source
         # each windowed copy among them copies, and of the pin each input
         # alignment moved states (`PlanSource.aligned_from`): a later turn can
@@ -1567,20 +1577,30 @@ class ConversationState:
         (`earlier_decisions`), each left out when empty.
         `prices_before_decisions` is `True` in a conversation holding a turn
         recorded before then (`prices_before_decisions`), left out otherwise.
+        `skills`, present when any is stored, holds the description of each
+        skill a kept reading names, by skill id, the newest turn's deciding.
         """
         readings, blocks, warnings = self._earlier_ledger()
         decisions, defaults = self.earlier_decisions()
         before = self.prices_before_decisions()
         if not readings and not decisions and not defaults and not before:
             return None
-        return {
-            "readings": [r.model_dump(mode="json") for r in newest_per_spec_id(readings)],
+        kept = newest_per_spec_id(readings)
+        named = {skill for reading in kept for skill in reading.skills}
+        described: dict[str, str] = {}
+        for turn in self.turns:
+            described.update(turn.get("skills") or {})
+        ledger: dict[str, Any] = {
+            "readings": [r.model_dump(mode="json") for r in kept],
             "warnings": warnings,
             "spec_ids": list(blocks),
             **({"price_decisions": decisions} if decisions else {}),
             **({"unit_defaults": defaults} if defaults else {}),
             **({PRICES_BEFORE_DECISIONS: True} if before else {}),
         }
+        if skills := {s: d for s, d in described.items() if s in named}:
+            ledger["skills"] = skills
+        return ledger
 
     def earlier_decisions(
         self,
@@ -1654,11 +1674,19 @@ class ConversationState:
         )
 
     def earlier_block(self, spec_id: str) -> dict[str, Any] | None:
-        """The spec block an earlier turn stored for `spec_id`, decided by the
-        newest reading that names it; None when that reading's turn stored
-        none. A spec_id no reading names, a series a read served a part
-        through, reads the block of the newest turn that linked it
-        (`unit_defaults`), so a card drawn on it offers its changes.
+        """The spec block an earlier turn stored for `spec_id`
+        (`earlier_blocks`)."""
+        return self.earlier_blocks()(spec_id)
+
+    def earlier_blocks(self) -> Callable[[str], dict[str, Any] | None]:
+        """A lookup of the spec block an earlier turn stored for a spec_id,
+        over an index of the earlier turns built once, here.
+
+        The block is decided by the newest reading that names the spec_id;
+        None when that reading's turn stored none. A spec_id no reading
+        names, a series a read served a part through, reads the block of the
+        newest turn that linked it (`unit_defaults`), so a card drawn on it
+        offers its changes.
 
         A reading whose requested window is `latest` contributes no block,
         since the latest year may have moved and a pin of it is confirmed by
@@ -1667,13 +1695,18 @@ class ConversationState:
         contributes none either.
         """
         readings, blocks, _ = self._earlier_ledger()
-        if spec_id in blocks or any(reading.spec_id == spec_id for reading in readings):
-            return blocks.get(spec_id)
-        for turn in reversed(self.turns):
-            linked = (turn.get("specs") or {}).get(spec_id)
-            if spec_id in (turn.get("unit_defaults") or {}) and isinstance(linked, dict):
-                return linked
-        return None
+        read = {reading.spec_id for reading in readings} | blocks.keys()
+        linked: dict[str, dict[str, Any]] = {}
+        for turn in self.turns:
+            specs = turn.get("specs") or {}
+            for spec_id in turn.get("unit_defaults") or {}:
+                if spec_id not in read and isinstance(block := specs.get(spec_id), dict):
+                    linked[spec_id] = block
+
+        def lookup(spec_id: str) -> dict[str, Any] | None:
+            return blocks.get(spec_id) if spec_id in read else linked.get(spec_id)
+
+        return lookup
 
     def _earlier_ledger(
         self,
@@ -1779,6 +1812,7 @@ class ConversationState:
         self.turn_plans = []
         self.turn_projection_asked = False
         self.turn_readings = []
+        self.turn_skills = {}
         self.turn_specs = {}
         self.turn_price_decisions = {}
         self.turn_unit_defaults = {}

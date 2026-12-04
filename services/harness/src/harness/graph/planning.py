@@ -32,7 +32,6 @@ from harness.graph import switch as switch_module
 from harness.graph.events import GraphEvent, PlannerStarted
 from harness.graph.interfaces import PlannerModel
 from harness.graph.state import (
-    ASK_FOR_QUESTION_KEY,
     NEW_QUESTION_KEY,
     ORCHESTRATOR_AMENDMENTS_KEY,
     ORCHESTRATOR_BRIEF_KEY,
@@ -90,13 +89,12 @@ async def _draft(
 
     Four edges leave the node. `"ok"` goes to the `approve` node with a
     drafted plan. `"new_question"` ends the turn when the planner read the
-    user's amendment as a different question (`starts_new_plan`, refused as
-    `QUESTION_FIXED` because the turn's question is fixed,
-    `submission.service._resolve_intent`): the stored words of the user's
-    message the call names go under `NEW_QUESTION_KEY` for the client to
-    send as the next turn, or, for a call naming `none`, `ASK_FOR_QUESTION_KEY`
-    is set so the turn closes asking the user to send their question
-    (`_refused_entry`), and the plan card is set aside unanswered. `"pending_refusal"` also goes to
+    user's amendment as a different question (a `plan` call with
+    `new_question`, which `PlannerAdapter` answers as `QUESTION_FIXED` naming
+    the message in `new_question_in`): the stored words of the user's
+    message it names go under `NEW_QUESTION_KEY` for the client to
+    send as the next turn (`_refused_entry`), and the plan card is set aside
+    unanswered. `"pending_refusal"` also goes to
     `approve`, for a planner that refuses to draft a plan at all
     (`PlannerAdapter`'s own `MAX_PLAN_ROUNDS` cap, or `QUESTION_FIXED` with
     no amendment's words to hand on) while `ctx.state["plan"]` still holds a
@@ -111,7 +109,7 @@ async def _draft(
     and on a replan (the record on file is already `APPROVED`, so a fresh
     approval cannot act on it). A planner that raises fails the
     turn. A planner that answers `"asked"`, for a planner run that ended on a
-    question for the user (`ask_user_question`, `planner.specs`), pauses the
+    question for the user (`planner.tools.ask_user`), pauses the
     entry on that question (`planner_ask_pause`); the resume runs the planner
     again with the answer. On the `"refused"` edge `plan_done` lists the asks
     an earlier run of the plan call computed (`ORCHESTRATOR_KEPT_ASKS_KEY`).
@@ -179,8 +177,8 @@ async def _draft(
     # `harness.planner_adapter.PlannerAdapter.__call__` see a genuine first
     # draft and clear its own `planner:plan` drafting state. Otherwise it
     # would read a continuing call on a plan already drafted this turn,
-    # which needs `starts_new_plan` (refused, the turn's question being
-    # fixed) to draft anything but an amendment to that stale plan.
+    # which admission holds to amending that stale plan, the turn's question
+    # being fixed.
     existing = readable_plan(ctx, raw)
     is_first_draft = "plan" not in payload and "refusal" not in payload
     # The plan this entry amends or replans could not be read: found so
@@ -329,17 +327,13 @@ def _refused_entry(
     for an amendment read as a different question, `pending_refusal` to
     offer the plan still awaiting approval again, else `refused`. The new
     question is the stored text of the user's message the planner's
-    `starts_new_plan` call names (`new_question_in`): `answer`, the text
-    the user typed in `answer` to a question the planner asked about the
-    amendment, or else the amendment itself. A call naming `none` ends the
-    turn on `ASK_FOR_QUESTION_KEY`, with no words to hand back."""
+    hand-back names (`new_question_in`): `answer`, the text the user typed
+    in `answer` to a question the planner asked about the amendment, or else
+    the amendment itself."""
     if refused.get("code") == ProblemCode.QUESTION_FIXED and amendment:
         # The user asked a different question on the plan card. The turn
         # ends here, and the client sends the user's own message as the
-        # next turn, or the user is asked to send it.
-        if refused.get("new_question_in") == NewQuestionSource.NONE:
-            ctx.state[ASK_FOR_QUESTION_KEY] = True
-            return Next("new_question")
+        # next turn.
         typed = _typed_answer(answer)
         ctx.state[NEW_QUESTION_KEY] = (
             typed
@@ -371,9 +365,15 @@ def _refused_entry(
     if unreadable:
         lead = STALE_WHOLE_UNPLANNED_NOTE if stale_whole else UNREADABLE_PLAN_UNPLANNED_NOTE
         text = f"{lead} {text}".rstrip()
+    last = refused.get("last_refusal")
     return Next(
         "refused",
-        {"text": text, "final": bool(refused.get("final")), "code": refused.get("code")},
+        {
+            "text": text,
+            "final": bool(refused.get("final")),
+            "code": refused.get("code"),
+            **({"last_refusal": last} if isinstance(last, str) else {}),
+        },
     )
 
 

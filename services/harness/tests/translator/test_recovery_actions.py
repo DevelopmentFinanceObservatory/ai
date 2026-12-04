@@ -23,14 +23,16 @@ from typing import Any
 
 import pytest
 from compiler.compile import compile_plan
+from compiler.parent_surface import ParentSurface
 from compiler.sources import DiscoveryStatus, source_from_spec_block
-from compiler.surface import FixtureSurface, McpSurface, ToolSchema
+from compiler.surface import FixtureSurface, ToolSchema
 from data_mcp.digest import render_answer
 from data_mcp.errors import UpstreamError
 from data_mcp.graph_wire import CodeNode
 from data_mcp.search_result import SEARCH_ENVELOPE_META_KEY
 from fastmcp import FastMCP
 from fastmcp.tools import ToolResult
+from harness.public_mcp.ops import vouched_executor
 from planner.operations import Translation
 from planner.parties import party_role
 from planner.plan import (
@@ -156,7 +158,7 @@ async def _replay_action(
 
 
 async def test_budget_exhausted_action_refers(
-    surface: McpSurface, draft: DraftFactory, context_holding: ContextHolding
+    surface: ParentSurface, draft: DraftFactory, context_holding: ContextHolding
 ) -> None:
     # One requirement alone reaches its own per-requirement ceiling well
     # before the revision's larger total, so that is what stops it here.
@@ -176,7 +178,7 @@ async def test_budget_exhausted_action_refers(
 
 
 async def test_ask_not_understood_action_refers(
-    surface: McpSurface,
+    surface: ParentSurface,
     draft: DraftFactory,
     requirement: RequirementFactory,
     derived_requirement: DerivedRequirementFactory,
@@ -200,7 +202,7 @@ async def test_ask_not_understood_action_refers(
 
 
 async def test_source_ambiguous_action_refers(
-    surface: McpSurface,
+    surface: ParentSurface,
     draft: DraftFactory,
     requirement: RequirementFactory,
     derived_requirement: DerivedRequirementFactory,
@@ -222,7 +224,7 @@ async def test_source_ambiguous_action_refers(
 
 
 async def test_no_data_action_refers(
-    surface: McpSurface,
+    surface: ParentSurface,
     draft: DraftFactory,
     requirement: RequirementFactory,
     derived_requirement: DerivedRequirementFactory,
@@ -241,7 +243,7 @@ async def test_no_data_action_refers(
 
 
 async def test_unsupported_ask_action_refers(
-    surface: McpSurface,
+    surface: ParentSurface,
     draft: DraftFactory,
     requirement: RequirementFactory,
     derived_requirement: DerivedRequirementFactory,
@@ -260,7 +262,7 @@ async def test_unsupported_ask_action_refers(
 
 
 async def test_pinned_source_not_found_action_refers(
-    surface: McpSurface,
+    surface: ParentSurface,
     draft: DraftFactory,
     pinning_decision: Callable[..., Decision],
     requirement: RequirementFactory,
@@ -287,7 +289,7 @@ async def test_pinned_source_not_found_action_refers(
 
 
 async def test_pinned_source_not_found_carries_every_stale_pin_of_the_revision(
-    surface: McpSurface,
+    surface: ParentSurface,
     draft: DraftFactory,
     decision: DecisionFactory,
     pinning_decision: Callable[..., Decision],
@@ -332,7 +334,7 @@ async def test_pinned_source_not_found_carries_every_stale_pin_of_the_revision(
 
 
 async def test_pinned_source_not_found_action_carries_the_logs_candidates(
-    surface: McpSurface,
+    surface: ParentSurface,
     draft: DraftFactory,
     pinning_decision: Callable[..., Decision],
     requirement: RequirementFactory,
@@ -449,7 +451,7 @@ async def test_a_source_dropping_the_pinned_group_is_withheld_and_cannot_be_pinn
         )
         log = load_log(context.state).with_record(found, (source_from_spec_block(africa),))
         save_log(context.state, log)
-    core = _core(McpSurface(sources={"data-mcp": _every_recipient_server()}))
+    core = _core(ParentSurface(servers=(_every_recipient_server(),), executor=vouched_executor))
 
     result = await core.discover_source(requirement_id="annual_debt_service", state=context.state)
     referred = await _replay_action(core, result["action"], context)
@@ -653,7 +655,9 @@ async def test_a_pin_leaving_open_a_named_side_keeps_its_closed_sides_on_the_sea
     context = context_holding(japan(pin["spec_id"]))
     save_pin_sources(context.state, {pin["spec_id"]: PinSource(block=pin, settled=True)})
     searched: list[Any] = []
-    core = _core(McpSurface(sources={"data-mcp": _answering_server(answer, searched)}))
+    core = _core(
+        ParentSurface(servers=(_answering_server(answer, searched),), executor=vouched_executor)
+    )
 
     result = await core.discover_source(requirement_id="annual_debt_service", state=context.state)
     referred = await _replay_action(core, result["action"], context)
@@ -733,7 +737,9 @@ async def test_a_share_whole_pinned_to_its_numerators_donor_keeps_no_donor_on_th
     context = context_holding(plan(spec_id))
     save_pin_sources(context.state, {spec_id: PinSource(block=us_everywhere, settled=True)})
     searched: list[Any] = []
-    core = _core(McpSurface(sources={"data-mcp": _answering_server(donor_open, searched)}))
+    core = _core(
+        ParentSurface(servers=(_answering_server(donor_open, searched),), executor=vouched_executor)
+    )
 
     result = await core.discover_source(requirement_id="oda", state=context.state)
     referred = await _replay_action(core, result["action"], context)
@@ -872,7 +878,7 @@ async def test_a_pin_closing_the_side_a_reader_reads_per_member_gives_way_to_the
         )
     )
     save_pin_sources(context.state, {dac_total: PinSource(block=pin, settled=True)})
-    core = _core(McpSurface(sources={"data-mcp": _donor_open_server()}))
+    core = _core(ParentSurface(servers=(_donor_open_server(),), executor=vouched_executor))
 
     result = await core.discover_source(requirement_id="oda", state=context.state)
     referred = await _replay_action(core, result["action"], context)
@@ -1028,7 +1034,7 @@ async def test_a_pin_on_the_whole_gives_way_only_where_it_holds_the_numerators_m
 
     context = context_holding(plan(spec_id))
     save_pin_sources(context.state, {spec_id: PinSource(block=pin, settled=True)})
-    core = _core(McpSurface(sources={"data-mcp": _donor_open_server()}))
+    core = _core(ParentSurface(servers=(_donor_open_server(),), executor=vouched_executor))
 
     result = await core.discover_source(requirement_id="oda", state=context.state)
     referred = await _replay_action(core, result["action"], context)
