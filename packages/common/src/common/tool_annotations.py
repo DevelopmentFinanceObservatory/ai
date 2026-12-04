@@ -11,9 +11,15 @@ These tools store content they derive, each keyed by a hash of that content:
 - The analysis tools store the mint record of each Spec root they read
   (`analysis_mcp.runner_tree.record_spec_reads`), and `resolve_anchor` stores
   the anchor record it resolves.
+- `export_data` stores the file it renders, keyed by the file's content.
 
-The label stays read-only because a repeat of any of these stores nothing new,
-and none makes anything readable to a caller who does not already hold the id.
+The public `run_steps` and `chart` (`harness.public_mcp`) state the same hints:
+`run_steps` stores the frames its steps derive, and `chart` stores the
+component it draws, a new one per call.
+
+The label stays read-only because none of these changes or removes anything a
+caller already holds, and none makes anything readable to a caller who does not
+already hold the id.
 `destructive_hint` is stated as false on a read-only tool so a directory that
 requires all three hints finds each as an explicit boolean. `idempotent_hint`
 is left unset, because it means something only on a tool that writes.
