@@ -1377,8 +1377,9 @@ async def test_draft_and_translation_seconds_add_up_to_the_final_translations_en
 
     assert (run.stop_reason, run.plan_calls, len(seconds)) == ("accepted", 3, 3)
     # The last translation alone is the translate stage's; the two before it are the
-    # draft's.
-    assert run.translation_s == pytest.approx(seconds[-1], abs=0.02)
+    # draft's. Each translation sleeps 0.2 s, so a stage that took in an earlier one
+    # would run at least that much longer, whatever the scheduling delay under load.
+    assert seconds[-1] <= run.translation_s < seconds[-1] + min(seconds[:-1])
     assert run.draft_s >= seconds[0] + seconds[1]
     assert run.draft_s + run.translation_s <= run.wall_s
 
