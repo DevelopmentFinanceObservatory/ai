@@ -3542,6 +3542,1203 @@
         "warnings": []
       },
       "status": 200
+    },
+    {
+      "headers": {
+        "content-type": "application/json"
+      },
+      "json": {
+        "anchor": {
+          "left_out": [
+            {
+              "coordinates": {
+                "financingProvider": "AdaptationFund",
+                "financingRecipient": "country/KEN",
+                "provenance": "provenance/ONEDAC2aBilateral",
+                "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+                "unit": "CurrencyUSD"
+              },
+              "label": null,
+              "root": 0
+            },
+            {
+              "coordinates": {
+                "financingProvider": "ArabBankForEconomicDevelopmentInAfrica",
+                "financingRecipient": "country/KEN",
+                "provenance": "provenance/ONEDAC2aBilateral",
+                "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+                "unit": "CurrencyUSD"
+              },
+              "label": null,
+              "root": 0
+            },
+            {
+              "coordinates": {
+                "financingProvider": "ArcusFoundation",
+                "financingRecipient": "country/KEN",
+                "provenance": "provenance/ONEDAC2aBilateral",
+                "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+                "unit": "CurrencyUSD"
+              },
+              "label": null,
+              "root": 0
+            },
+            {
+              "coordinates": {
+                "financingProvider": "BezosEarthFund",
+                "financingRecipient": "country/KEN",
+                "provenance": "provenance/ONEDAC2aBilateral",
+                "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+                "unit": "CurrencyUSD"
+              },
+              "label": null,
+              "root": 0
+            },
+            {
+              "coordinates": {
+                "financingProvider": "ChildrensInvestmentFundFoundation",
+                "financingRecipient": "country/KEN",
+                "provenance": "provenance/ONEDAC2aBilateral",
+                "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+                "unit": "CurrencyUSD"
+              },
+              "label": null,
+              "root": 0
+            },
+            {
+              "coordinates": {
+                "financingProvider": "CitiFoundation",
+                "financingRecipient": "country/KEN",
+                "provenance": "provenance/ONEDAC2aBilateral",
+                "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+                "unit": "CurrencyUSD"
+              },
+              "label": null,
+              "root": 0
+            },
+            {
+              "coordinates": {
+                "financingProvider": "ClimateInvestmentFunds",
+                "financingRecipient": "country/KEN",
+                "provenance": "provenance/ONEDAC2aBilateral",
+                "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+                "unit": "CurrencyUSD"
+              },
+              "label": null,
+              "root": 0
+            },
+            {
+              "coordinates": {
+                "financingProvider": "ComicRelief",
+                "financingRecipient": "country/KEN",
+                "provenance": "provenance/ONEDAC2aBilateral",
+                "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+                "unit": "CurrencyUSD"
+              },
+              "label": null,
+              "root": 0
+            },
+            {
+              "coordinates": {
+                "financingProvider": "DACOtherMultilaterals",
+                "financingRecipient": "country/KEN",
+                "provenance": "provenance/ONEDAC2aBilateral",
+                "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+                "unit": "CurrencyUSD"
+              },
+              "label": null,
+              "root": 0
+            },
+            {
+              "coordinates": {
+                "financingProvider": "DutchPostcodeLottery",
+                "financingRecipient": "country/KEN",
+                "provenance": "provenance/ONEDAC2aBilateral",
+                "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+                "unit": "CurrencyUSD"
+              },
+              "label": null,
+              "root": 0
+            },
+            {
+              "coordinates": {
+                "financingProvider": "GatsbyFoundation",
+                "financingRecipient": "country/KEN",
+                "provenance": "provenance/ONEDAC2aBilateral",
+                "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+                "unit": "CurrencyUSD"
+              },
+              "label": null,
+              "root": 0
+            },
+            {
+              "coordinates": {
+                "financingProvider": "GlobalGreenGrowthInstitute",
+                "financingRecipient": "country/KEN",
+                "provenance": "provenance/ONEDAC2aBilateral",
+                "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+                "unit": "CurrencyUSD"
+              },
+              "label": null,
+              "root": 0
+            },
+            {
+              "coordinates": {
+                "financingProvider": "GreenClimateFund",
+                "financingRecipient": "country/KEN",
+                "provenance": "provenance/ONEDAC2aBilateral",
+                "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+                "unit": "CurrencyUSD"
+              },
+              "label": null,
+              "root": 0
+            },
+            {
+              "coordinates": {
+                "financingProvider": "HAndMFoundation",
+                "financingRecipient": "country/KEN",
+                "provenance": "provenance/ONEDAC2aBilateral",
+                "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+                "unit": "CurrencyUSD"
+              },
+              "label": null,
+              "root": 0
+            },
+            {
+              "coordinates": {
+                "financingProvider": "InternationalBankForReconstructionAndDevelopment",
+                "financingRecipient": "country/KEN",
+                "provenance": "provenance/ONEDAC2aBilateral",
+                "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+                "unit": "CurrencyUSD"
+              },
+              "label": null,
+              "root": 0
+            },
+            {
+              "coordinates": {
+                "financingProvider": "IslamicDevelopmentBank",
+                "financingRecipient": "country/KEN",
+                "provenance": "provenance/ONEDAC2aBilateral",
+                "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+                "unit": "CurrencyUSD"
+              },
+              "label": null,
+              "root": 0
+            },
+            {
+              "coordinates": {
+                "financingProvider": "JacobsFoundation",
+                "financingRecipient": "country/KEN",
+                "provenance": "provenance/ONEDAC2aBilateral",
+                "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+                "unit": "CurrencyUSD"
+              },
+              "label": null,
+              "root": 0
+            },
+            {
+              "coordinates": {
+                "financingProvider": "JohnDAndCatherineTMacArthurFoundation",
+                "financingRecipient": "country/KEN",
+                "provenance": "provenance/ONEDAC2aBilateral",
+                "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+                "unit": "CurrencyUSD"
+              },
+              "label": null,
+              "root": 0
+            },
+            {
+              "coordinates": {
+                "financingProvider": "LaudesFoundation",
+                "financingRecipient": "country/KEN",
+                "provenance": "provenance/ONEDAC2aBilateral",
+                "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+                "unit": "CurrencyUSD"
+              },
+              "label": null,
+              "root": 0
+            },
+            {
+              "coordinates": {
+                "financingProvider": "LeonaMAndHarryBHelmsleyCharitableTrust",
+                "financingRecipient": "country/KEN",
+                "provenance": "provenance/ONEDAC2aBilateral",
+                "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+                "unit": "CurrencyUSD"
+              },
+              "label": null,
+              "root": 0
+            },
+            {
+              "coordinates": {
+                "financingProvider": "MAVAFoundation",
+                "financingRecipient": "country/KEN",
+                "provenance": "provenance/ONEDAC2aBilateral",
+                "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+                "unit": "CurrencyUSD"
+              },
+              "label": null,
+              "root": 0
+            },
+            {
+              "coordinates": {
+                "financingProvider": "MargaretACargillFoundation",
+                "financingRecipient": "country/KEN",
+                "provenance": "provenance/ONEDAC2aBilateral",
+                "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+                "unit": "CurrencyUSD"
+              },
+              "label": null,
+              "root": 0
+            },
+            {
+              "coordinates": {
+                "financingProvider": "MastercardFoundation",
+                "financingRecipient": "country/KEN",
+                "provenance": "provenance/ONEDAC2aBilateral",
+                "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+                "unit": "CurrencyUSD"
+              },
+              "label": null,
+              "root": 0
+            },
+            {
+              "coordinates": {
+                "financingProvider": "McKnightFoundation",
+                "financingRecipient": "country/KEN",
+                "provenance": "provenance/ONEDAC2aBilateral",
+                "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+                "unit": "CurrencyUSD"
+              },
+              "label": null,
+              "root": 0
+            },
+            {
+              "coordinates": {
+                "financingProvider": "OmidyarNetwork",
+                "financingRecipient": "country/KEN",
+                "provenance": "provenance/ONEDAC2aBilateral",
+                "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+                "unit": "CurrencyUSD"
+              },
+              "label": null,
+              "root": 0
+            },
+            {
+              "coordinates": {
+                "financingProvider": "OpenSocietyFoundations",
+                "financingRecipient": "country/KEN",
+                "provenance": "provenance/ONEDAC2aBilateral",
+                "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+                "unit": "CurrencyUSD"
+              },
+              "label": null,
+              "root": 0
+            },
+            {
+              "coordinates": {
+                "financingProvider": "PeoplesPostcodeLottery",
+                "financingRecipient": "country/KEN",
+                "provenance": "provenance/ONEDAC2aBilateral",
+                "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+                "unit": "CurrencyUSD"
+              },
+              "label": null,
+              "root": 0
+            },
+            {
+              "coordinates": {
+                "financingProvider": "RockefellerFoundation",
+                "financingRecipient": "country/KEN",
+                "provenance": "provenance/ONEDAC2aBilateral",
+                "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+                "unit": "CurrencyUSD"
+              },
+              "label": null,
+              "root": 0
+            },
+            {
+              "coordinates": {
+                "financingProvider": "SusanThompsonBuffettFoundation",
+                "financingRecipient": "country/KEN",
+                "provenance": "provenance/ONEDAC2aBilateral",
+                "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+                "unit": "CurrencyUSD"
+              },
+              "label": null,
+              "root": 0
+            },
+            {
+              "coordinates": {
+                "financingProvider": "SwedishPostcodeLottery",
+                "financingRecipient": "country/KEN",
+                "provenance": "provenance/ONEDAC2aBilateral",
+                "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+                "unit": "CurrencyUSD"
+              },
+              "label": null,
+              "root": 0
+            },
+            {
+              "coordinates": {
+                "financingProvider": "UNWomen",
+                "financingRecipient": "country/KEN",
+                "provenance": "provenance/ONEDAC2aBilateral",
+                "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+                "unit": "CurrencyUSD"
+              },
+              "label": null,
+              "root": 0
+            },
+            {
+              "coordinates": {
+                "financingProvider": "UnitedNationsRegularProgrammeOfTechnicalAssistance",
+                "financingRecipient": "country/KEN",
+                "provenance": "provenance/ONEDAC2aBilateral",
+                "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+                "unit": "CurrencyUSD"
+              },
+              "label": null,
+              "root": 0
+            },
+            {
+              "coordinates": {
+                "financingProvider": "VanLeerFoundation",
+                "financingRecipient": "country/KEN",
+                "provenance": "provenance/ONEDAC2aBilateral",
+                "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+                "unit": "CurrencyUSD"
+              },
+              "label": null,
+              "root": 0
+            },
+            {
+              "coordinates": {
+                "financingProvider": "WHOStrategicPreparednessAndResponsePlan",
+                "financingRecipient": "country/KEN",
+                "provenance": "provenance/ONEDAC2aBilateral",
+                "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+                "unit": "CurrencyUSD"
+              },
+              "label": null,
+              "root": 0
+            },
+            {
+              "coordinates": {
+                "financingProvider": "WorldDiabetesFoundation",
+                "financingRecipient": "country/KEN",
+                "provenance": "provenance/ONEDAC2aBilateral",
+                "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+                "unit": "CurrencyUSD"
+              },
+              "label": null,
+              "root": 0
+            },
+            {
+              "coordinates": {
+                "financingProvider": "country/LVA",
+                "financingRecipient": "country/KEN",
+                "provenance": "provenance/ONEDAC2aBilateral",
+                "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+                "unit": "CurrencyUSD"
+              },
+              "label": null,
+              "root": 0
+            },
+            {
+              "coordinates": {
+                "financingProvider": "country/RUS",
+                "financingRecipient": "country/KEN",
+                "provenance": "provenance/ONEDAC2aBilateral",
+                "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+                "unit": "CurrencyUSD"
+              },
+              "label": null,
+              "root": 0
+            }
+          ],
+          "period": "2024",
+          "rule": "half1"
+        },
+        "citation": {
+          "sources": [
+            {
+              "data_commons": {
+                "id": "dfo",
+                "label": "Development Finance Observatory"
+              },
+              "documentation": {
+                "attribution": "OECD (2026), OECD DAC2A, OECD Data Explorer, https://webfs-dcd.oecd.org/files/dotStat/DSD_DAC2/Table2a_Data.zip (accessed on 2026-10-12)",
+                "currencies": [
+                  "USD"
+                ],
+                "description": "DAC2A is the OECD Development Assistance Committee's table of ODA disbursements by donor and recipient country or region. It covers bilateral donors and multilateral agencies reporting their own outflows, and includes the OECD's estimate of each donor's core multilateral contributions attributed to recipients.",
+                "granularity": "Annual, by provider and recipient",
+                "last_update": "2026-10-29",
+                "publisher": "Organisation for Economic Co-operation and Development (OECD)",
+                "source_data_url": "https://webfs-dcd.oecd.org/files/dotStat/DSD_DAC2/Table2a_Data.zip",
+                "transformation_log": [
+                  {
+                    "description": "The OECD publishes DAC2A in April, June, September and December. The complete table is downloaded from the OECD each time it is republished, and replaces the previous copy, so the data reflects the OECD's latest release.",
+                    "transformation": "Download the source data"
+                  },
+                  {
+                    "description": "The OECD publishes data for a year as donors report it, and its final release in December of the following year covers every donor. Until then, the year is partial. The pipeline publishes it, and the import's provenance names it in `partialObservationDate`.",
+                    "transformation": "Mark the partial year"
+                  },
+                  {
+                    "description": "Provider and recipient codes are standardised to Data Commons IDs used across the platform, so data can be compared across datasets. The totals DAC2A reports for groups of providers, such as all DAC countries, and for groups of recipients, such as regions and income groups, are included as providers and recipients of their own. Where two provider codes name the same organisation and report the same figures, the figures are counted once. Where two recipient codes name the same organisation, such as IDA and IDA's Multilateral Debt Relief Initiative, their flows are added.",
+                    "transformation": "Standardise providers and recipients"
+                  },
+                  {
+                    "description": "Only figures in current US dollars are included, not constant US dollars. Only flows to recipients on Part I of the DAC List are included: the developing countries, and the multilateral organisations DAC2A reports as recipients, such as development banks and UN agencies. Flows to Part II recipients, the countries in transition, are excluded.",
+                    "transformation": "Select figures"
+                  },
+                  {
+                    "description": "DAC2A reports amounts in millions, which are converted to whole units. ODA per person and ODA as a share of GNI are kept as reported.",
+                    "transformation": "Convert to whole units"
+                  },
+                  {
+                    "description": "Each figure is reported by year, provider, recipient and type of aid, such as grants, repayments, interest received, or debt forgiven or rescheduled. DAC2A is a table of disbursements, so every figure, repayments and interest included, is recorded as a disbursement. Figures are marked as gross or net, except where DAC2A does not say which, and as grants or non-grants where the type of aid is wholly one or the other. Imputed multilateral ODA, the OECD's estimate of each provider's share of multilateral organisations' ODA, is marked as modelled. ODA as a share of GNI records the recipient's GNI as its denominator, and ODA per person records the recipient's population.",
+                    "transformation": "Select dimensions"
+                  }
+                ],
+                "update_cadence": "Quarterly",
+                "version_history": [
+                  {
+                    "changes": [
+                      {
+                        "kind": "changed",
+                        "note": "The partial year, which only some donors have reported ahead of the OECD's final release in December, is included, and the import's provenance marks it with `partialObservationDate`."
+                      }
+                    ],
+                    "date": "2026-10-29",
+                    "title": "Partial year published, marked as partial"
+                  },
+                  {
+                    "changes": [
+                      {
+                        "kind": "changed",
+                        "note": "The partial year, which only some donors have reported ahead of the OECD's final release in December, is excluded."
+                      }
+                    ],
+                    "date": "2026-10-15",
+                    "title": "Partial year excluded"
+                  },
+                  {
+                    "changes": [
+                      {
+                        "kind": "added",
+                        "note": "ODA disbursements by donor and recipient country or region, including the OECD's imputed multilateral contributions, and ODA per person and as a share of recipient GNI."
+                      }
+                    ],
+                    "date": "2026-10-14",
+                    "title": "First release"
+                  }
+                ],
+                "years_covered": "1960-2025"
+              },
+              "label": "OECD DAC2A",
+              "licence": "OECD Terms and Conditions",
+              "licence_type": "OECDTermsAndConditions",
+              "licence_url": "https://www.oecd.org/en/about/terms-conditions.html",
+              "license": "OECD Terms and Conditions",
+              "license_type": "OECDTermsAndConditions",
+              "license_url": "https://www.oecd.org/en/about/terms-conditions.html",
+              "processing_level": null,
+              "ref": "provenance/OECDDAC2A",
+              "source": {
+                "label": "Organisation for Economic Co-operation and Development (OECD)",
+                "ref": "dc/s/OrganisationForEconomicCo-operationAndDevelopmentOecd"
+              },
+              "url": "https://data-explorer.oecd.org/vis?tm=dac2a&pg=0&snb=1&df[ds]=dsDisseminateFinalDMZ&df[id]=DSD_DAC2%40DF_DAC2A&df[ag]=OECD.DCD.FSD&df[vs]=1.6&dq=.DPGC.206.USD.Q&lom=LASTNPERIODS&lo=5&to[TIME_PERIOD]=false&isAvailabilityDisabled=false&page=0"
+            }
+          ],
+          "text": "OECD DAC2A (2026), via the Development Finance Observatory"
+        },
+        "content_version": "ocv_b042620a41f13d0e54f4aa70c45c01aa",
+        "left_out": [
+          {
+            "coordinates": {
+              "financingProvider": "AdaptationFund",
+              "financingRecipient": "country/KEN",
+              "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal"
+            },
+            "reason": "endpoint_missing",
+            "rows": 1,
+            "side": "data",
+            "step": {
+              "node": 0,
+              "verb": "growth"
+            }
+          },
+          {
+            "coordinates": {
+              "financingProvider": "ArcusFoundation",
+              "financingRecipient": "country/KEN",
+              "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal"
+            },
+            "reason": "endpoint_missing",
+            "rows": 1,
+            "side": "data",
+            "step": {
+              "node": 0,
+              "verb": "growth"
+            }
+          },
+          {
+            "coordinates": {
+              "financingProvider": "BezosEarthFund",
+              "financingRecipient": "country/KEN",
+              "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal"
+            },
+            "reason": "endpoint_missing",
+            "rows": 1,
+            "side": "data",
+            "step": {
+              "node": 0,
+              "verb": "growth"
+            }
+          },
+          {
+            "coordinates": {
+              "financingProvider": "ChildrensInvestmentFundFoundation",
+              "financingRecipient": "country/KEN",
+              "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal"
+            },
+            "reason": "endpoint_missing",
+            "rows": 3,
+            "side": "data",
+            "step": {
+              "node": 0,
+              "verb": "growth"
+            }
+          },
+          {
+            "coordinates": {
+              "financingProvider": "CitiFoundation",
+              "financingRecipient": "country/KEN",
+              "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal"
+            },
+            "reason": "endpoint_missing",
+            "rows": 1,
+            "side": "data",
+            "step": {
+              "node": 0,
+              "verb": "growth"
+            }
+          },
+          {
+            "coordinates": {
+              "financingProvider": "ClimateInvestmentFunds",
+              "financingRecipient": "country/KEN",
+              "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal"
+            },
+            "reason": "endpoint_missing",
+            "rows": 2,
+            "side": "data",
+            "step": {
+              "node": 0,
+              "verb": "growth"
+            }
+          },
+          {
+            "coordinates": {
+              "financingProvider": "ComicRelief",
+              "financingRecipient": "country/KEN",
+              "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal"
+            },
+            "reason": "endpoint_missing",
+            "rows": 1,
+            "side": "data",
+            "step": {
+              "node": 0,
+              "verb": "growth"
+            }
+          },
+          {
+            "coordinates": {
+              "financingProvider": "DutchPostcodeLottery",
+              "financingRecipient": "country/KEN",
+              "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal"
+            },
+            "reason": "endpoint_missing",
+            "rows": 2,
+            "side": "data",
+            "step": {
+              "node": 0,
+              "verb": "growth"
+            }
+          },
+          {
+            "coordinates": {
+              "financingProvider": "GlobalGreenGrowthInstitute",
+              "financingRecipient": "country/KEN",
+              "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal"
+            },
+            "reason": "endpoint_missing",
+            "rows": 1,
+            "side": "data",
+            "step": {
+              "node": 0,
+              "verb": "growth"
+            }
+          },
+          {
+            "coordinates": {
+              "financingProvider": "GreenClimateFund",
+              "financingRecipient": "country/KEN",
+              "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal"
+            },
+            "reason": "endpoint_missing",
+            "rows": 1,
+            "side": "data",
+            "step": {
+              "node": 0,
+              "verb": "growth"
+            }
+          },
+          {
+            "coordinates": {
+              "financingProvider": "IslamicDevelopmentBank",
+              "financingRecipient": "country/KEN",
+              "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal"
+            },
+            "reason": "endpoint_missing",
+            "rows": 2,
+            "side": "data",
+            "step": {
+              "node": 0,
+              "verb": "growth"
+            }
+          },
+          {
+            "coordinates": {
+              "financingProvider": "JacobsFoundation",
+              "financingRecipient": "country/KEN",
+              "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal"
+            },
+            "reason": "endpoint_missing",
+            "rows": 2,
+            "side": "data",
+            "step": {
+              "node": 0,
+              "verb": "growth"
+            }
+          },
+          {
+            "coordinates": {
+              "financingProvider": "JohnDAndCatherineTMacArthurFoundation",
+              "financingRecipient": "country/KEN",
+              "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal"
+            },
+            "reason": "endpoint_missing",
+            "rows": 2,
+            "side": "data",
+            "step": {
+              "node": 0,
+              "verb": "growth"
+            }
+          },
+          {
+            "coordinates": {
+              "financingProvider": "JointUnitedNationsProgrammeOnHIVAIDS",
+              "financingRecipient": "country/KEN",
+              "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal"
+            },
+            "reason": "endpoint_missing",
+            "rows": 3,
+            "side": "data",
+            "step": {
+              "node": 0,
+              "verb": "growth"
+            }
+          },
+          {
+            "coordinates": {
+              "financingProvider": "LeonaMAndHarryBHelmsleyCharitableTrust",
+              "financingRecipient": "country/KEN",
+              "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal"
+            },
+            "reason": "endpoint_missing",
+            "rows": 1,
+            "side": "data",
+            "step": {
+              "node": 0,
+              "verb": "growth"
+            }
+          },
+          {
+            "coordinates": {
+              "financingProvider": "MargaretACargillFoundation",
+              "financingRecipient": "country/KEN",
+              "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal"
+            },
+            "reason": "endpoint_missing",
+            "rows": 3,
+            "side": "data",
+            "step": {
+              "node": 0,
+              "verb": "growth"
+            }
+          },
+          {
+            "coordinates": {
+              "financingProvider": "MastercardFoundation",
+              "financingRecipient": "country/KEN",
+              "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal"
+            },
+            "reason": "endpoint_missing",
+            "rows": 3,
+            "side": "data",
+            "step": {
+              "node": 0,
+              "verb": "growth"
+            }
+          },
+          {
+            "coordinates": {
+              "financingProvider": "MichaelAndSusanDellFoundation",
+              "financingRecipient": "country/KEN",
+              "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal"
+            },
+            "reason": "endpoint_missing",
+            "rows": 2,
+            "side": "data",
+            "step": {
+              "node": 0,
+              "verb": "growth"
+            }
+          },
+          {
+            "coordinates": {
+              "financingProvider": "OakFoundation",
+              "financingRecipient": "country/KEN",
+              "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal"
+            },
+            "reason": "endpoint_missing",
+            "rows": 3,
+            "side": "data",
+            "step": {
+              "node": 0,
+              "verb": "growth"
+            }
+          },
+          {
+            "coordinates": {
+              "financingProvider": "OmidyarNetwork",
+              "financingRecipient": "country/KEN",
+              "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal"
+            },
+            "reason": "endpoint_missing",
+            "rows": 1,
+            "side": "data",
+            "step": {
+              "node": 0,
+              "verb": "growth"
+            }
+          },
+          {
+            "coordinates": {
+              "financingProvider": "OpenSocietyFoundations",
+              "financingRecipient": "country/KEN",
+              "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal"
+            },
+            "reason": "endpoint_missing",
+            "rows": 3,
+            "side": "data",
+            "step": {
+              "node": 0,
+              "verb": "growth"
+            }
+          },
+          {
+            "coordinates": {
+              "financingProvider": "RockefellerFoundation",
+              "financingRecipient": "country/KEN",
+              "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal"
+            },
+            "reason": "endpoint_missing",
+            "rows": 2,
+            "side": "data",
+            "step": {
+              "node": 0,
+              "verb": "growth"
+            }
+          },
+          {
+            "coordinates": {
+              "financingProvider": "SusanThompsonBuffettFoundation",
+              "financingRecipient": "country/KEN",
+              "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal"
+            },
+            "reason": "endpoint_missing",
+            "rows": 3,
+            "side": "data",
+            "step": {
+              "node": 0,
+              "verb": "growth"
+            }
+          },
+          {
+            "coordinates": {
+              "financingProvider": "SwedishPostcodeLottery",
+              "financingRecipient": "country/KEN",
+              "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal"
+            },
+            "reason": "endpoint_missing",
+            "rows": 3,
+            "side": "data",
+            "step": {
+              "node": 0,
+              "verb": "growth"
+            }
+          },
+          {
+            "coordinates": {
+              "financingProvider": "UNWomen",
+              "financingRecipient": "country/KEN",
+              "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal"
+            },
+            "reason": "endpoint_missing",
+            "rows": 3,
+            "side": "data",
+            "step": {
+              "node": 0,
+              "verb": "growth"
+            }
+          },
+          {
+            "coordinates": {
+              "financingProvider": "UnitedNationsEnvironmentProgramme",
+              "financingRecipient": "country/KEN",
+              "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal"
+            },
+            "reason": "endpoint_missing",
+            "rows": 2,
+            "side": "data",
+            "step": {
+              "node": 0,
+              "verb": "growth"
+            }
+          },
+          {
+            "coordinates": {
+              "financingProvider": "UnitedNationsPeacebuildingFund",
+              "financingRecipient": "country/KEN",
+              "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal"
+            },
+            "reason": "endpoint_missing",
+            "rows": 3,
+            "side": "data",
+            "step": {
+              "node": 0,
+              "verb": "growth"
+            }
+          },
+          {
+            "coordinates": {
+              "financingProvider": "WHOStrategicPreparednessAndResponsePlan",
+              "financingRecipient": "country/KEN",
+              "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal"
+            },
+            "reason": "endpoint_missing",
+            "rows": 2,
+            "side": "data",
+            "step": {
+              "node": 0,
+              "verb": "growth"
+            }
+          },
+          {
+            "coordinates": {
+              "financingProvider": "WorldDiabetesFoundation",
+              "financingRecipient": "country/KEN",
+              "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal"
+            },
+            "reason": "endpoint_missing",
+            "rows": 2,
+            "side": "data",
+            "step": {
+              "node": 0,
+              "verb": "growth"
+            }
+          },
+          {
+            "coordinates": {
+              "financingProvider": "country/AZE",
+              "financingRecipient": "country/KEN",
+              "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal"
+            },
+            "reason": "endpoint_missing",
+            "rows": 1,
+            "side": "data",
+            "step": {
+              "node": 0,
+              "verb": "growth"
+            }
+          },
+          {
+            "coordinates": {
+              "financingProvider": "country/CYP",
+              "financingRecipient": "country/KEN",
+              "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal"
+            },
+            "reason": "endpoint_missing",
+            "rows": 2,
+            "side": "data",
+            "step": {
+              "node": 0,
+              "verb": "growth"
+            }
+          },
+          {
+            "coordinates": {
+              "financingProvider": "country/HRV",
+              "financingRecipient": "country/KEN",
+              "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal"
+            },
+            "reason": "endpoint_missing",
+            "rows": 2,
+            "side": "data",
+            "step": {
+              "node": 0,
+              "verb": "growth"
+            }
+          },
+          {
+            "coordinates": {
+              "financingProvider": "country/KAZ",
+              "financingRecipient": "country/KEN",
+              "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal"
+            },
+            "reason": "endpoint_missing",
+            "rows": 2,
+            "side": "data",
+            "step": {
+              "node": 0,
+              "verb": "growth"
+            }
+          },
+          {
+            "coordinates": {
+              "financingProvider": "country/LTU",
+              "financingRecipient": "country/KEN",
+              "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal"
+            },
+            "reason": "endpoint_missing",
+            "rows": 3,
+            "side": "data",
+            "step": {
+              "node": 0,
+              "verb": "growth"
+            }
+          },
+          {
+            "coordinates": {
+              "financingProvider": "country/LVA",
+              "financingRecipient": "country/KEN",
+              "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal"
+            },
+            "reason": "endpoint_missing",
+            "rows": 2,
+            "side": "data",
+            "step": {
+              "node": 0,
+              "verb": "growth"
+            }
+          },
+          {
+            "coordinates": {
+              "financingProvider": "country/TWN",
+              "financingRecipient": "country/KEN",
+              "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal"
+            },
+            "reason": "endpoint_missing",
+            "rows": 2,
+            "side": "data",
+            "step": {
+              "node": 0,
+              "verb": "growth"
+            }
+          },
+          {
+            "coordinates": {
+              "financingProvider": "country/KWT",
+              "financingRecipient": "country/KEN",
+              "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal"
+            },
+            "reason": "zero_or_sign_crossing_base",
+            "rows": 4,
+            "side": "data",
+            "step": {
+              "node": 0,
+              "verb": "growth"
+            }
+          }
+        ],
+        "left_out_complete": true,
+        "move_facts": {
+          "additive_across_entities": false,
+          "calls": [],
+          "composed_unit": false,
+          "dimensionless": true,
+          "facets_uniform": true,
+          "ordinal": false,
+          "periods": {
+            "complete_through": null,
+            "count": 1,
+            "first": "2021/2024",
+            "last": "2021/2024"
+          },
+          "roles": [
+            {
+              "column": "financingProvider",
+              "count": 94,
+              "sum_over": null
+            }
+          ],
+          "rows": 94,
+          "stat_vars": 1,
+          "sum_all": "place_levels_mixed",
+          "summed_read": null,
+          "units": 1,
+          "version": 2
+        },
+        "recipe": {
+          "execution_identity": "0.9.2|1.3.0|0.3.0",
+          "normal_form_hash": "rnf_7f0fcea1fd414a0503d9d4792823892c",
+          "replay_key": "rpk_8efa7e0426de19ce76e369d2b869ee60",
+          "roots": [
+            {
+              "dataset": {
+                "content_version": "cv_5c1f1a99ec62386d6610780362d8f037",
+                "spec_id": "spec_2524b30908cb1d5bfa2965615bac026f"
+              },
+              "frame": {
+                "content_version": "cv_5c1f1a99ec62386d6610780362d8f037",
+                "spec_id": "spec_2524b30908cb1d5bfa2965615bac026f"
+              },
+              "options": {
+                "bundle": false,
+                "format": "parquet",
+                "layout": "frame"
+              },
+              "schema_version": 1,
+              "scope": {}
+            }
+          ],
+          "schema_version": 2,
+          "tree": {
+            "anchor_roots": [
+              {
+                "frame": {
+                  "content_version": "cv_5c1f1a99ec62386d6610780362d8f037",
+                  "spec_id": "spec_2524b30908cb1d5bfa2965615bac026f"
+                },
+                "root": 0
+              }
+            ],
+            "frame": {
+              "content_version": "ocv_b042620a41f13d0e54f4aa70c45c01aa",
+              "spec_id": "ops_39d307cc6e4df3355071bcfe1814a317"
+            },
+            "inputs": {
+              "frame_ref": {
+                "frame": {
+                  "content_version": "cv_5c1f1a99ec62386d6610780362d8f037",
+                  "spec_id": "spec_2524b30908cb1d5bfa2965615bac026f"
+                },
+                "root": 0
+              }
+            },
+            "op_spec": {
+              "frame_ref": {
+                "content_version": "cv_5c1f1a99ec62386d6610780362d8f037",
+                "spec_id": "spec_2524b30908cb1d5bfa2965615bac026f"
+              },
+              "identity_version": "ops1",
+              "parameters": {
+                "change": "relative",
+                "entity_by": [
+                  "financingProvider"
+                ],
+                "rolling": {
+                  "population": [
+                    {
+                      "bindings": {},
+                      "spec_id": "spec_2524b30908cb1d5bfa2965615bac026f"
+                    }
+                  ],
+                  "window_end": {
+                    "anchor": "latest",
+                    "offset": 0,
+                    "rule": "half1"
+                  },
+                  "window_start": {
+                    "anchor": "latest",
+                    "offset": -3,
+                    "rule": "half1"
+                  }
+                },
+                "unit": null,
+                "window_end": "2024",
+                "window_start": "2021"
+              },
+              "verb": "growth"
+            }
+          }
+        },
+        "resolved_periods": [
+          {
+            "anchor": "latest",
+            "offset": -3,
+            "period": "2021",
+            "rule": "half1"
+          },
+          {
+            "anchor": "latest",
+            "offset": 0,
+            "period": "2024",
+            "rule": "half1"
+          }
+        ],
+        "retention": {
+          "held_until": "2027-01-02T08:24:07.904787Z",
+          "pinned": false
+        },
+        "roots": [
+          {
+            "content_version": "cv_5c1f1a99ec62386d6610780362d8f037",
+            "rendering": {
+              "bundle": false,
+              "format": "parquet",
+              "layout": "frame"
+            },
+            "spec_id": "spec_2524b30908cb1d5bfa2965615bac026f"
+          }
+        ],
+        "spec_id": "ops_39d307cc6e4df3355071bcfe1814a317",
+        "warnings": []
+      },
+      "status": 200
+    }
+  ],
+  "GET /api/datasets/derived/ops_39d307cc6e4df3355071bcfe1814a317/ocv_b042620a41f13d0e54f4aa70c45c01aa/file?format=parquet&bundle=false  ": [
+    {
+      "content": "UEFSMRUEFYwBFZIBTBUCFQASAABG8EVCAAAAZGNpZDpBbW91bnRfRmluYW5jaWFsRmxvd19OZXRfRGlzYnVyc2VtZW50X0RBQzJhQWlkVHlwZTIwNl9Ob21pbmFsFQAVFhUaLBW8ARUQFQYVBhw2AChCZGNpZDpBbW91bnRfRmluYW5jaWFsRmxvd19OZXRfRGlzYnVyc2VtZW50X0RBQzJhQWlkVHlwZTIwNl9Ob21pbmFsGEJkY2lkOkFtb3VudF9GaW5hbmNpYWxGbG93X05ldF9EaXNidXJzZW1lbnRfREFDMmFBaWRUeXBlMjA2X05vbWluYWwREQAAAAsoAwAAALwBAQG8AQAVBBW2IRWSE0wVvAEVABIAANsQaBYAAABBZnJpY2FuRGV2ZWxvcG1lbnRCYW5rG2IaABBHcm91cFY5AOhGdW5kFwAAAEJsb29tYmVyZ1BoaWxhbnRocm9waWVzHAAAAENlbnRyYWxFbWVyZ2VuY3lSZXNwb25zZRE7sENvbnJhZE5IaWx0b25Gb3VuZGF0aW9uEQAAAERBQ0NvdW50cmllc1RvdGFsDAkVDEVVTWUBbgRzHToQACxBbmRFVUluc3RpdHUBRQRzEAkhNE11bHRpbGF0ZXJhbHMSCRQITm9uLmAADXA4T2ZmaWNpYWxEb25vcnMhCSsQT3RoZXIuRAAYT3JnYW5pcwWpEWQYUHJpdmF0ZQk5IU0oREFDUmVnaW9uYWw6awERMxhVbml0ZWROCUcADAlsEFdvcmxkIZAAHwEQTGF2aWRBbmRMdWNpbGVQYWNrYXJkOSRAGQAAAEV1cm9wZWFuVW5pb24u+wAUDwAAAEZvLU4YQm90bmFyHgUTAG8BUihBZ3JpY3VsdHVyZQnNAHoFhgAOBSIuZAABRxBHYXRlcxl3IAQAAABHYXZpFQEITGVybWFuUG9zdGNvZGVMb3R0ZXJ5AZgwR2xvYmFsRW52aXJvbkFkIEZhY2lsaXR5CgE2BR0MRnVuZEFXGEdvb2RWZW4BjB1mIRBFehRPZlNldmUFmwxJS0VBGYgBZyRJTUZDb25jZXNzJWkMVHJ1c0WVAHMhPxRJbnRlcm4F2TxhbEF0b21pY0VuZXJneUFnQYoIOAAANiMARasgZUZvckdlbmV0AS1kZ2luZWVyaW5nQW5kQmlvdGVjaG5vbG9neSM+PAA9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ABksFQQVABUCABUAFRAVAgA8FpwNGQYZJgC8AQAAACYAHBUKGTUABhAZGAV2YWx1ZRUCFrwBFoAOFpAOJoInJrYbHBgIbpUS5QyKIkAYCKAkdgdHze+/FgAoCG6VEuUMiiJAGAigJHYHR83vvxERABksFQQVABUCABUAFRAVAgA8KQYZJgC8AQAAACYAHBUMGTUABhAZGAR1bml0FQIWvAEWxgEWzgEmiiomxikcNgAoDlJlbGF0aXZlQ2hhbmdlGA5SZWxhdGl2ZUNoYW5nZRERABksFQQVABUCABUAFRAVAgA8FsgUGQYZJgC8AQAAACYAHBUMGTUABhAZGBFtZWFzdXJlbWVudE1ldGhvZBUCFrwBFloWYCayKyaUKxw2vAEAGSwVBBUAFQIAFQAVEBUCADwWABkGGSa8AQAAAAAmABwVDBk1AAYQGRgKcHJvdmVuYW5jZRUCFrwBFpoCFqICJtQsJvQrHDYAKBxwcm92ZW5hbmNlL09ORURBQzJhQmlsYXRlcmFsGBxwcm92ZW5hbmNlL09ORURBQzJhQmlsYXRlcmFsEREAGSwVBBUAFQIAFQAVEBUCADwWkCkZBhkmALwBAAAAJgAcFQwZNQAGEBkYBnN0YXR1cxUCFrwBFloWYCa0LiaWLhw2vAEAGSwVBBUAFQIAFQAVEBUCADwWABkGGSa8AQAAAAAWzjwWvAEmCBbuLgAZHBgMQVJST1c6c2NoZW1hGPgELy8vLy85QUJBQUFRQUFBQUFBQUtBQXdBQmdBRkFBZ0FDZ0FBQUFBQkJBQU1BQUFBQ0FBSUFBQUFCQUFJQUFBQUJBQUFBQWdBQUFCd0FRQUFLQUVBQVBnQUFBREVBQUFBbUFBQUFHQUFBQUF3QUFBQUJBQUFBTUQrLy84QUFBRUZFQUFBQUJnQUFBQUVBQUFBQUFBQUFBWUFBQUJ6ZEdGMGRYTUFBS3orLy8vby92Ly9BQUFCQlJBQUFBQWNBQUFBQkFBQUFBQUFBQUFLQUFBQWNISnZkbVZ1WVc1alpRQUEyUDcvL3hULy8vOEFBQUVGRUFBQUFDUUFBQUFFQUFBQUFBQUFBQkVBQUFCdFpXRnpkWEpsYldWdWRFMWxkR2h2WkFBQUFBei8vLzlJLy8vL0FBQUJCUkFBQUFBWUFBQUFCQUFBQUFBQUFBQUVBQUFBZFc1cGRBQUFBQUEwLy8vL2NQLy8vd0FBQVFNUUFBQUFIQUFBQUFRQUFBQUFBQUFBQlFBQUFIWmhiSFZsQUFZQUNBQUdBQVlBQUFBQUFBSUFvUC8vL3dBQUFRVVFBQUFBSEFBQUFBUUFBQUFBQUFBQUN3QUFBSFJwYldWZmNHVnlhVzlrQUpELy8vL00vLy8vQUFBQkJSQUFBQUFrQUFBQUJBQUFBQUFBQUFBUkFBQUFabWx1WVc1amFXNW5VSEp2ZG1sa1pYSUFBQURFLy8vL0VBQVVBQWdBQmdBSEFBd0FBQUFRQUJBQUFBQUFBQUVGRUFBQUFDQUFBQUFFQUFBQUFBQUFBQWdBQUFCemRHRjBYM1poY2dBQUFBQUVBQVFBQkFBQUFBPT0AGCBwYXJxdWV0LWNwcC1hcnJvdyB2ZXJzaW9uIDI0LjAuMBmMHAAAHAAAHAAAHAAAHAAAHAAAHAAAHAAAADYHAABQQVIx",
+      "headers": {
+        "content-type": "application/vnd.apache.parquet"
+      },
+      "status": 200
+    },
+    {
+      "content": "UEFSMRUEFYwBFZIBTBUCFQASAABG8EVCAAAAZGNpZDpBbW91bnRfRmluYW5jaWFsRmxvd19OZXRfRGlzYnVyc2VtZW50X0RBQzJhQWlkVHlwZTIwNl9Ob21pbmFsFQAVFhUaLBW8ARUQFQYVBhw2AChCZGNpZDpBbW91bnRfRmluYW5jaWFsRmxvd19OZXRfRGlzYnVyc2VtZW50X0RBQzJhQWlkVHlwZTIwNl9Ob21pbmFsGEJkY2lkOkFtb3VudF9GaW5hbmNpYWxGbG93X05ldF9EaXNidXJzZW1lbnRfREFDMmFBaWRUeXBlMjA2X05vbWluYWwREQAAAAsoAwAAALwBAQG8AQAVBBW2IRWSE0wVvAEVABIAANsQaBYAAABBZnJpY2FuRGV2ZWxvcG1lbnRCYW5rG2IaABBHcm91cFY5AOhGdW5kFwAAAEJsb29tYmVyZ1BoaWxhbnRocm9waWVzHAAAAENlbnRyYWxFbWVyZ2VuY3lSZXNwb25zZRE7sENvbnJhZE5IaWx0b25Gb3VuZGF0aW9uEQAAAERBQ0NvdW50cmllc1RvdGFsDAkVDEVVTWUBbgRzHToQACxBbmRFVUluc3RpdHUBRQRzEAkhNE11bHRpbGF0ZXJhbHMSCRQITm9uLmAADXA4T2ZmaWNpYWxEb25vcnMhCSsQT3RoZXIuRAAYT3JnYW5pcwWpEWQYUHJpdmF0ZQk5IU0oREFDUmVnaW9uYWw6awERMxhVbml0ZWROCUcADAlsEFdvcmxkIZAAHwEQTGF2aWRBbmRMdWNpbGVQYWNrYXJkOSRAGQAAAEV1cm9wZWFuVW5pb24u+wAUDwAAAEZvLU4YQm90bmFyHgUTAG8BUihBZ3JpY3VsdHVyZQnNAHoFhgAOBSIuZAABRxBHYXRlcxl3IAQAAABHYXZpFQEITGVybWFuUG9zdGNvZGVMb3R0ZXJ5AZgwR2xvYmFsRW52aXJvbkFkIEZhY2lsaXR5CgE2BR0MRnVuZEFXGEdvb2RWZW4BjB1mIRBFehRPZlNldmUFmwxJS0VBGYgBZyRJTUZDb25jZXNzJWkMVHJ1c0WVAHMhPxRJbnRlcm4F2TxhbEF0b21pY0VuZXJneUFnQYoIOAAANiMARasgZUZvckdlbmV0AS1kZ2luZWVyaW5nQW5kQmlvdGVjaG5vbG9neSM+PAA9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ABksFQQVABUCABUAFRAVAgA8FpwNGQYZJgC8AQAAACYAHBUKGTUABhAZGAV2YWx1ZRUCFrwBFoAOFpAOJoInJrYbHBgIbpUS5QyKIkAYCKAkdgdHze+/FgAoCG6VEuUMiiJAGAigJHYHR83vvxERABksFQQVABUCABUAFRAVAgA8KQYZJgC8AQAAACYAHBUMGTUABhAZGAR1bml0FQIWvAEWxgEWzgEmiiomxikcNgAoDlJlbGF0aXZlQ2hhbmdlGA5SZWxhdGl2ZUNoYW5nZRERABksFQQVABUCABUAFRAVAgA8FsgUGQYZJgC8AQAAACYAHBUMGTUABhAZGBFtZWFzdXJlbWVudE1ldGhvZBUCFrwBFloWYCayKyaUKxw2vAEAGSwVBBUAFQIAFQAVEBUCADwWABkGGSa8AQAAAAAmABwVDBk1AAYQGRgKcHJvdmVuYW5jZRUCFrwBFpoCFqICJtQsJvQrHDYAKBxwcm92ZW5hbmNlL09ORURBQzJhQmlsYXRlcmFsGBxwcm92ZW5hbmNlL09ORURBQzJhQmlsYXRlcmFsEREAGSwVBBUAFQIAFQAVEBUCADwWkCkZBhkmALwBAAAAJgAcFQwZNQAGEBkYBnN0YXR1cxUCFrwBFloWYCa0LiaWLhw2vAEAGSwVBBUAFQIAFQAVEBUCADwWABkGGSa8AQAAAAAWzjwWvAEmCBbuLgAZHBgMQVJST1c6c2NoZW1hGPgELy8vLy85QUJBQUFRQUFBQUFBQUtBQXdBQmdBRkFBZ0FDZ0FBQUFBQkJBQU1BQUFBQ0FBSUFBQUFCQUFJQUFBQUJBQUFBQWdBQUFCd0FRQUFLQUVBQVBnQUFBREVBQUFBbUFBQUFHQUFBQUF3QUFBQUJBQUFBTUQrLy84QUFBRUZFQUFBQUJnQUFBQUVBQUFBQUFBQUFBWUFBQUJ6ZEdGMGRYTUFBS3orLy8vby92Ly9BQUFCQlJBQUFBQWNBQUFBQkFBQUFBQUFBQUFLQUFBQWNISnZkbVZ1WVc1alpRQUEyUDcvL3hULy8vOEFBQUVGRUFBQUFDUUFBQUFFQUFBQUFBQUFBQkVBQUFCdFpXRnpkWEpsYldWdWRFMWxkR2h2WkFBQUFBei8vLzlJLy8vL0FBQUJCUkFBQUFBWUFBQUFCQUFBQUFBQUFBQUVBQUFBZFc1cGRBQUFBQUEwLy8vL2NQLy8vd0FBQVFNUUFBQUFIQUFBQUFRQUFBQUFBQUFBQlFBQUFIWmhiSFZsQUFZQUNBQUdBQVlBQUFBQUFBSUFvUC8vL3dBQUFRVVFBQUFBSEFBQUFBUUFBQUFBQUFBQUN3QUFBSFJwYldWZmNHVnlhVzlrQUpELy8vL00vLy8vQUFBQkJSQUFBQUFrQUFBQUJBQUFBQUFBQUFBUkFBQUFabWx1WVc1amFXNW5VSEp2ZG1sa1pYSUFBQURFLy8vL0VBQVVBQWdBQmdBSEFBd0FBQUFRQUJBQUFBQUFBQUVGRUFBQUFDQUFBQUFFQUFBQUFBQUFBQWdBQUFCemRHRjBYM1poY2dBQUFBQUVBQVFBQkFBQUFBPT0AGCBwYXJxdWV0LWNwcC1hcnJvdyB2ZXJzaW9uIDI0LjAuMBmMHAAAHAAAHAAAHAAAHAAAHAAAHAAAHAAAADYHAABQQVIx",
+      "headers": {
+        "content-type": "application/vnd.apache.parquet"
+      },
+      "status": 200
     }
   ],
   "GET /api/datasets/derived/ops_f8e2c2c557f695a03e68dee6d4cff897/ocv_8f48dee78fe407505a080e4af88a989d  ": [
