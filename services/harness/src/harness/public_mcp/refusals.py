@@ -702,7 +702,7 @@ _CHART_WRITE_ROWS: dict[tuple[str, str], Row] = {
 }
 
 # The pseudo-tool whose refusals say that no stored object states the window a frame was
-# fetched with (`harness.public_mcp.chart._window_unknown`). Its rows are its own, so the
+# fetched with (`harness.public_mcp.chart._window_unread`). Its rows are its own, so the
 # rows `presentation-mcp`'s `write_component` states for the same codes keep their words.
 CHART_WINDOW = "chart_window"
 

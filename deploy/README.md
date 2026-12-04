@@ -455,6 +455,8 @@ An image refuses to start with `MigrationChecksumError` when an applied file's b
 | The release that added the conversation tables | 0001 to 0006 recorded | yes, logs 0003 to 0006             | unsupported: it reads ADK's tables, which 0005 archived, so `restore --apply` must run first (above) |
 | The revision before the import                 | any                   | yes, it runs no harness migrations | unsupported, as above                                                                                |
 
+The harness admits the chart limits that dfo-apis' `/api/presentation/release` states once, at startup. A dfo-apis release that moves the presentation `capability_version` is therefore followed by a new revision of this image. With `PRESENTATION_RELEASE_REQUIRED` on, as every deployment runs, the harness refuses to start against a dfo-apis release whose `/api/presentation/release` lacks `limits`, which dfo-apis added in DevelopmentFinanceObservatory/apis#623. So dfo-apis must not be rolled back past that change while this image serves.
+
 ## Langfuse export
 
 `python -m harness.langfuse_export` loads the Langfuse observations of one environment into the BigQuery table `observations`, day-partitioned on `start_time`. It runs as the Cloud Run job named by `JOB_LANGFUSE_EXPORT` on this image, and `build-deploy.yml` points that job at each new image in an Environment that sets the var. It reads these settings from the environment or `.env` and exits 2 naming any that is unset:

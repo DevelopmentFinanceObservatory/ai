@@ -1,9 +1,8 @@
 """Studio's and `/mcp`'s chart paths, each run end to end in process on frames dev minted.
 
 `Surfaces` holds what the harness server builds (`harness.server.create_app`): one
-`LiveRefresh`, whose replay both surfaces share; Studio's `McpExecutor` with its tools
-in process (`studio_tool_transport="in_process"`) behind the orchestrator's `fetch` and
-`make_charts`; and the combined `/mcp/` server, driven through an MCP client, whose
+`LiveRefresh`, whose replay both surfaces share; Studio's `McpExecutor`, which calls its
+tools in process, behind the orchestrator's `fetch` and `make_charts`; and the combined `/mcp/` server, driven through an MCP client, whose
 lifespan mounts the child servers' tools. Every request either sends dfo-apis is
 answered by `chart_parity_platform`, so only dfo-apis' replies are recorded.
 
@@ -285,7 +284,7 @@ class Surfaces:
 async def surfaces(platform: Platform) -> AsyncIterator[Surfaces]:
     """Both surfaces as the harness server builds them, under one conversation."""
     current_conversation_id.set(platform.conversation)
-    settings = Settings(studio_tool_transport="in_process")
+    settings = Settings()
     refresh = build_live_refresh(settings=settings)
     provenance = ProvenanceStore()
     studio = McpExecutor(settings=settings, provenance=provenance, card_replay=refresh.replay)
@@ -296,17 +295,12 @@ async def surfaces(platform: Platform) -> AsyncIterator[Surfaces]:
     tools = {
         fn.__name__: fn for fn in build_orchestrator_tools(resolver=no_search, executor=studio)
     }
-    try:
-        async with Client(
-            build_combined_mcp(settings=settings, card_replay=refresh.replay)
-        ) as client:
-            yield Surfaces(
-                platform=platform,
-                provenance=provenance,
-                studio=studio,
-                client=client,
-                call=OrchestratorCall(state={"surface": "studio"}, turn_id="turn-1"),
-                tools=tools,
-            )
-    finally:
-        await studio.aclose()
+    async with Client(build_combined_mcp(settings=settings, card_replay=refresh.replay)) as client:
+        yield Surfaces(
+            platform=platform,
+            provenance=provenance,
+            studio=studio,
+            client=client,
+            call=OrchestratorCall(state={"surface": "studio"}, turn_id="turn-1"),
+            tools=tools,
+        )

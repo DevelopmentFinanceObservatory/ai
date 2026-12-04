@@ -20,10 +20,10 @@ from dfo_frame_grammar import Frame, UnitCell
 from harness import frame_rows, orchestrator_tools
 from harness.chart_binding import FrameColumns, count_series, kept_points, series_bound
 from harness.chart_intent import latest_window
-from harness.model_facing_limits import LIMITS
 from harness.reply_figures import DrawnSeries, Point, drawn_series
 
 from . import row_binding
+from .chart_limits import LIMITS
 
 FIXTURES = Path(__file__).parent / "fixtures"
 

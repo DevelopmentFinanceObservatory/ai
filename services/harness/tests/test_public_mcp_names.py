@@ -52,12 +52,21 @@ from data_mcp.settings import Settings
 from data_mcp.tool_errors import from_upstream_error, to_tool_result
 from fastmcp.tools.base import ToolResult
 from harness.combined_mcp import CHILDREN
-from harness.public_mcp.catalogue import CHART, DESCRIBE, DESCRIBE_SCHEMA, OPS, TOOL_ORDER
-from harness.public_mcp.chart import CHART_SCHEMA, in_public_words
+from harness.public_mcp.catalogue import (
+    CHART,
+    DESCRIBE,
+    DESCRIBE_SCHEMA,
+    OPS,
+    TOOL_ORDER,
+    chart_schema,
+)
+from harness.public_mcp.chart import in_public_words
 from harness.public_mcp.ops import OpResult, as_tool_result, op_result
 from harness.public_parent import PUBLIC_SOURCES_POINTER, shape_result
 from mcp.types import TextContent
 from presentation_mcp.server import PUBLIC_SHAPES as PRESENTATION_SHAPES
+
+from .chart_limits import LIMITS
 
 _FIXTURES = Path(__file__).parent / "fixtures"
 _DATA_FIXTURES = Path(__file__).resolve().parents[2] / "data-mcp/tests/fixtures"
@@ -105,7 +114,7 @@ def _as_chart(result: OpResult) -> ToolResult:
             meta=result.meta,
             structured_content=result.structured_content,
         )
-    return as_tool_result(result, tool=CHART, accepted=list(CHART_SCHEMA["properties"]))
+    return as_tool_result(result, tool=CHART, accepted=list(chart_schema(LIMITS)["properties"]))
 
 
 def _as_describe(result: OpResult) -> ToolResult:
@@ -269,7 +278,7 @@ def test_a_childs_refusal_fix_names_the_public_tool_and_its_arguments() -> None:
 
     envelope = served.structured_content or {}
     assert envelope["fix"]["tool"] == CHART
-    assert envelope["fix"]["accepted"] == list(CHART_SCHEMA["properties"])
+    assert envelope["fix"]["accepted"] == list(chart_schema(LIMITS)["properties"])
     assert json.loads(_last_line(served))["fix"] == envelope["fix"]
     assert envelope["code"] == "request_invalid"
     assert served.meta == {REFUSAL_META_KEY: {"code": "request_invalid"}}

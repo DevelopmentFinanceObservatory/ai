@@ -94,7 +94,7 @@ from starlette.responses import JSONResponse, Response
 
 from presentation_mcp import theme
 from presentation_mcp.app_view import app_shell, notice_view, plots_as_chart, view_state
-from presentation_mcp.assembler_holder import get_assembler, set_assembler
+from presentation_mcp.assembler_holder import get_assembler, held, restore, set_assembler
 from presentation_mcp.chart_worker import ChartWorker
 from presentation_mcp.client import PlatformAssembler
 from presentation_mcp.platform_contract import (
@@ -102,7 +102,9 @@ from presentation_mcp.platform_contract import (
     PERIOD_META_KEY,
     RESOLVED_PAYLOAD_META_KEY,
     VIEW_STATE_META_KEY,
+    AdmittedRelease,
     Caller,
+    ChartLimits,
     Refusal,
     RetryMode,
     WriteReply,
@@ -817,10 +819,12 @@ async def _mount(assembler: PlatformAssembler) -> tuple[str, ...]:
     Raises whatever `release()` raises when the platform cannot be reached,
     and `_ReleaseNotAdmittedError` when it answers with a release this
     deployment cannot mount: a `schema_version` that is malformed or outruns
-    `settings().max_schema_version`, member schemas whose `$defs` diverge
+    `settings().max_schema_version`, a `catalog_version` that is not a string,
+    a `limits` table missing one of the four chart limits or stating one as
+    other than a positive int (`ChartLimits.from_mapping`), member schemas whose `$defs` diverge
     (`tool_schema.py`'s `ValueError`), or a registration failure. On
-    `_ReleaseNotAdmittedError` no tool stays registered and the holder is
-    clear.
+    `_ReleaseNotAdmittedError` no tool stays registered and the holder keeps
+    what it held before startup (nothing, in a deployment).
 
     Returns:
         The registered tools' names, for the lifespan to unregister on
@@ -839,6 +843,7 @@ async def _mount(assembler: PlatformAssembler) -> tuple[str, ...]:
             f"max_schema_version {settings().max_schema_version}"
         )
         raise _ReleaseNotAdmittedError(msg)
+    admitted = _admitted_release(release)
     try:
         write_schema = write_component_schema(release=release)
         frame_schema = describe_frame_schema(release=release)
@@ -849,8 +854,30 @@ async def _mount(assembler: PlatformAssembler) -> tuple[str, ...]:
     except Exception as exc:
         msg = f"could not mount the platform's tools: {exc}"
         raise _ReleaseNotAdmittedError(msg) from exc
-    set_assembler(assembler)
+    set_assembler(assembler, admitted)
     return tool_names
+
+
+def _admitted_release(release: Mapping[str, Any]) -> AdmittedRelease:
+    """The `catalog_version` and chart limits `release` states. Raises
+    `_ReleaseNotAdmittedError` when its `catalog_version` is not a string, its
+    `limits` is missing or not an object, or `ChartLimits.from_mapping` refuses it."""
+    catalog_version = release.get("catalog_version")
+    if not isinstance(catalog_version, str):
+        msg = (
+            f"platform release document carries no catalog_version string, got {catalog_version!r}"
+        )
+        raise _ReleaseNotAdmittedError(msg)
+    limits = release.get("limits")
+    if not isinstance(limits, Mapping):
+        msg = f"platform release document carries no limits object, got {limits!r}"
+        raise _ReleaseNotAdmittedError(msg)
+    try:
+        chart_limits = ChartLimits.from_mapping(limits)
+    except ValueError as exc:
+        msg = f"platform release document carries malformed limits: {exc}"
+        raise _ReleaseNotAdmittedError(msg) from exc
+    return AdmittedRelease(catalog_version=catalog_version, limits=chart_limits)
 
 
 async def _mount_within_deadline(
@@ -954,7 +981,8 @@ async def _platform_lifespan() -> AsyncIterator[None]:
     Unset, which only local development and tests do, the release is
     fetched once, and any failure brings the server up tool-less with
     `/healthz` reporting `degraded` until its next restart. Shutdown
-    unregisters whatever mounted, clears the holder, and closes the client.
+    unregisters whatever mounted, puts back what the holder held before startup
+    (nothing, in a deployment), and closes the client.
 
     `settings().frame_store_bucket` set installs the shared frame
     materialisation store here too, mirroring `data_mcp.server`'s own
@@ -983,6 +1011,7 @@ async def _platform_lifespan() -> AsyncIterator[None]:
     degrades `/healthz` with no tools.
     """
     config = settings()
+    before = held()
     async with AsyncExitStack() as releases:
         if config.frame_store_bucket is not None:
             try:
@@ -1038,7 +1067,7 @@ async def _platform_lifespan() -> AsyncIterator[None]:
         finally:
             for name in mounted:
                 mcp.local_provider.remove_tool(name)
-            set_assembler(None)
+            restore(before)
 
 
 mcp = FastMCP(name="presentation-mcp", lifespan=_lifespan, auth=BearerTokenVerifier())

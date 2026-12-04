@@ -25,7 +25,8 @@ import pyarrow.parquet as pq
 import pytest
 from analysis_mcp.server import mcp as analysis_mcp
 from common.call_limit import CallDeadline
-from common.materialisation import FrameRef
+from common.live_apis import LiveApisClient
+from common.materialisation import FrameRef, reset_record_lookup, set_record_lookup
 from common.materialisation import get_store as get_frame_store
 from compiler.compile import compile_plan
 from compiler.parent_surface import ParentSurface
@@ -1725,17 +1726,34 @@ async def studio(
 
     closed_end: list[int] = []
 
-    def mint_handler(request: httpx2.Request) -> httpx2.Response:
-        if request.url.path != "/api/datasets":
-            raise AssertionError(f"unexpected call to {request.url.path}")
+    def minted() -> dict[str, Any]:
         if not closed_end:
-            return httpx2.Response(200, json=mint_response)
+            return mint_response
         # The same data under a definition that ends at a stated year.
         window = {"kind": "range", "start_year": 2015, "end_year": closed_end[0]}
         identity = {**TOP_DONOR_IDENTITY, "requested_window": window}
         definition = {**mint_response["definition"], "identity": identity}
-        return httpx2.Response(200, json={**mint_response, "definition": definition})
+        return {**mint_response, "definition": definition}
 
+    def mint_handler(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path != "/api/datasets":
+            raise AssertionError(f"unexpected call to {request.url.path}")
+        return httpx2.Response(200, json=minted())
+
+    def registry_handler(request: httpx2.Request) -> httpx2.Response:
+        # dfo-apis' manifest of the minted version, which a card's window read asks for a
+        # definition no store holds.
+        version = f"/api/datasets/{ROLLING_SPEC}/{mint_response['content_version']}"
+        if request.method == "GET" and request.url.path == version:
+            return httpx2.Response(200, json=minted())
+        problem = {"code": "snapshot_not_found", "retryable": False, "detail": "not held"}
+        return httpx2.Response(404, json=problem)
+
+    set_record_lookup(
+        LiveApisClient(
+            base_url="http://apis.test", transport=httpx2.MockTransport(registry_handler)
+        )
+    )
     async with _studio_session(
         monkeypatch,
         running_lifespan,
@@ -1747,6 +1765,7 @@ async def studio(
         closed_end=closed_end,
     ) as studio:
         yield studio
+    await reset_record_lookup()
 
 
 @asynccontextmanager

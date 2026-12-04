@@ -14,14 +14,18 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-from collections.abc import AsyncIterator, MutableMapping
+import json
+from collections.abc import AsyncIterator, Mapping, MutableMapping, Sequence
 from contextlib import asynccontextmanager
 from typing import Any
 
 import httpx2
 import pytest
-from common.materialisation import frame_to_parquet_bytes
-from data_mcp import client_holder, frame_materialisation
+from common.call_limit import CallDeadline
+from common.materialisation import FrameRef, MintRecord, frame_to_parquet_bytes
+from data_mcp import client_holder, frame_materialisation, get_data_tool
+from data_mcp.deadline import EXTERNAL_CALL_BUDGET, use_call_budget
+from data_mcp.get_data_tool import RootMint, mint_recorded_root
 from dfo_frame_grammar import Frame, frame_sha256, mint_content_version
 from fastapi import FastAPI
 from harness.agents import build_studio_surface
@@ -224,3 +228,128 @@ async def test_a_frame_data_mcp_registers_resolves_through_an_analysis_mcp_verb(
     # store `data_mcp.get_data` wrote into and the store this `filter` call
     # resolved against were never actually the same store.
     assert filter_result.is_error is False
+
+
+# The party kind columns out of sorted order. apis stores each file's `rendering` with
+# `columns` as sent, so this order names a file of its own.
+_KINDS_UNSORTED = ("party_kind", "party_class", "party_whole")
+
+
+def _kinds_file(options: Mapping[str, Any], columns: Sequence[str]) -> tuple[dict[str, Any], bytes]:
+    """The frame-layout file a version holds for the mint `options` with `columns` in
+    that order, and its bytes. Both orders hold `_frame()`, and each file's bytes differ
+    by the order its footer names, so a digest names one order."""
+    rendering = {**options, "columns": list(columns)}
+    data = frame_to_parquet_bytes(_frame(), metadata={"columns": ",".join(columns).encode()})
+    entry = _mint_response()["artifacts"][0] | {
+        "artifact_digest": f"sha256:{hashlib.sha256(data).hexdigest()}",
+        "rendering": rendering,
+        "bytes": len(data),
+        "url": f"/links/{'-'.join(columns)}",
+    }
+    return entry, data
+
+
+def _file_a_root_reads(
+    root: Mapping[str, Any], artifacts: Sequence[Mapping[str, Any]]
+) -> Mapping[str, Any]:
+    """The file a dfo-apis analysis root reads, by the rule of dfo-apis
+    `datasets_api/root_options.py` `mint_options`: the frame-layout Parquet whose rendering
+    is the root's rendering with its `columns` sorted and listed once. dfo-apis then
+    refuses `artifact_expired` unless the root's `artifact_digest` names this file."""
+    rendering = root["rendering"]
+    options: dict[str, Any] = {"format": "parquet", "bundle": False, "layout": "frame"}
+    if rendering["columns"]:
+        options["columns"] = sorted(set(rendering["columns"]))
+    if rendering["without_party_totals"]:
+        options["without_party_totals"] = True
+    (read,) = [a for a in artifacts if a["rendering"] == options]
+    return read
+
+
+@pytest.mark.parametrize("mint", ["get_data", "recorded_root"])
+async def test_a_kinds_frame_pins_the_bytes_its_analysis_root_reads(
+    mint: str,
+    monkeypatch: pytest.MonkeyPatch,
+    pg_database_url: str,
+    runner: Any,
+) -> None:
+    """A frame minted with the party kind columns in an unsorted order pins the file a
+    dfo-apis analysis root of it reads, and the user received that file's bytes.
+
+    `get_data` sends the kinds in this order to a version that holds a file for each
+    order. `recorded_root`
+    replays a mint record written in that order through `mint_recorded_root`, whose mint
+    lists only the file in the order it sends. analysis-mcp's `filter`, called on the
+    Studio surface the composed app builds, then sends the frame's root to the replayed runner, which keeps the request it cannot
+    answer, and the file that root reads is picked by dfo-apis' rule (`_file_a_root_reads`).
+    """
+    monkeypatch.setattr(get_data_tool, "KIND_COLUMNS", _KINDS_UNSORTED)
+    # The version's file for each order of the kinds, which a root of either order reads.
+    version_files: list[dict[str, Any]] = []
+    file_bytes: dict[str, bytes] = {}
+    fetched: list[bytes] = []
+
+    async def fake_fetch(*, artifact_digest: str, **_kwargs: Any) -> bytes:
+        fetched.append(file_bytes[artifact_digest])
+        return file_bytes[artifact_digest]
+
+    monkeypatch.setattr(frame_materialisation, "_fetch_artifact_bytes", fake_fetch)
+
+    def mint_handler(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path != "/api/datasets":
+            raise AssertionError(f"unexpected call to {request.url.path}")
+        options = json.loads(request.content)["options"]
+        version_files.clear()
+        for columns in (_KINDS_UNSORTED, sorted(_KINDS_UNSORTED)):
+            entry, data = _kinds_file(options, columns)
+            version_files.append(entry)
+            file_bytes[entry["artifact_digest"]] = data
+        # The `get_data` mint lists both files, the order sent first. The replayed mint
+        # lists only the file in the order sent.
+        listed = [
+            entry for entry in version_files if mint == "get_data" or entry["rendering"] == options
+        ]
+        return httpx2.Response(200, json=_mint_response() | {"artifacts": listed})
+
+    client_holder.set_client(data_mcp_client(mint_handler))
+    app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token="test-token"))
+
+    async with _running_lifespan(app):
+        surface = build_studio_surface(settings=app.state.settings)
+        if mint == "get_data":
+            minted = await surface.call_tool(
+                tool=ToolId(server="data-mcp", name="get_data"),
+                arguments={"spec_id": _SPEC_ID, "without_party_totals": True},
+            )
+            assert minted.is_error is False, minted.text
+            assert minted.structured_content is not None
+            frame = minted.structured_content["frame_ref"]
+        else:
+            dataset = FrameRef(spec_id=_SPEC_ID, content_version=_CONTENT_VERSION)
+            record = MintRecord(
+                frame=dataset,
+                dataset=dataset,
+                options={
+                    "format": "parquet",
+                    "bundle": False,
+                    "layout": "frame",
+                    "columns": list(_KINDS_UNSORTED),
+                    "without_party_totals": True,
+                },
+            )
+            # The budget the recipe replayer mints its roots under.
+            with use_call_budget(EXTERNAL_CALL_BUDGET):
+                root_mint = await mint_recorded_root(record, deadline=CallDeadline.after(40.0))
+            assert isinstance(root_mint, RootMint), root_mint
+            frame = root_mint.frame.model_dump()
+
+        await surface.call_tool(
+            tool=ToolId(server="analysis-mcp", name="filter"), arguments={"frame_ref": frame}
+        )
+
+    (received,) = fetched
+    root = runner.requests[-1]["tree"]["inputs"]["data"]
+    read = _file_a_root_reads(root, version_files)
+    assert f"sha256:{hashlib.sha256(received).hexdigest()}" == read["artifact_digest"]
+    assert root["artifact_digest"] == read["artifact_digest"]

@@ -253,6 +253,12 @@ _RELEASE: dict[str, Any] = {
             },
         }
     },
+    "limits": {
+        "MAX_LINE_CHART_SERIES": 8,
+        "MAX_SERIES_PER_COMPONENT": 24,
+        "MAX_TABLE_ROWS": 2000,
+        "MAX_POINTS_PER_SERIES": 500,
+    },
 }
 
 

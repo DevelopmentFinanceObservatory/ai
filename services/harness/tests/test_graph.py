@@ -88,7 +88,6 @@ from harness.graph.state import (
     frame_id_for,
     frame_store_ref,
 )
-from harness.model_facing_limits import LIMITS, MAX_LINE_CHART_SERIES
 from harness.plan_display import decision_option_id
 from harness.public_mcp.ops import vouched_executor
 from harness.scripted import ScriptedPlannerModel, ScriptedSurface
@@ -150,6 +149,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 from translator.discovery import PartFault, PartNotResolvedError
 
+from .chart_limits import LIMITS
 from .data_mcp_definitions import DataMcpDefinitions
 from .graph_turns import agent_read, opening_graph, visited
 from .plan_cards import (
@@ -1089,7 +1089,7 @@ def test_a_line_chart_lists_no_more_values_than_the_catalogue_allows() -> None:
     allowed = _bound_over("line_chart", {"observationAbout": _countries(cap)}, {})
     over = _bound_over("line_chart", {"observationAbout": _countries(cap + 1)}, {})
 
-    assert cap == MAX_LINE_CHART_SERIES
+    assert cap == LIMITS.line_chart_series
     assert (allowed, over) == (False, True)
 
 

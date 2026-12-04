@@ -187,6 +187,13 @@ def set_record_lookup(client: LiveApisClient | None) -> None:
     _installed.base_url = None
 
 
+def record_lookup_client() -> LiveApisClient | None:
+    """The dfo-apis client the lookup asks, `None` when no service installed one. Other
+    reads of dfo-apis by the same process share it, such as a stored definition the
+    process's own definition store misses."""
+    return _installed.client
+
+
 def record_lookup_held() -> bool:
     """Whether a lookup client is installed, or the last service holding one closed it:
     the state `reset_record_lookup` clears."""

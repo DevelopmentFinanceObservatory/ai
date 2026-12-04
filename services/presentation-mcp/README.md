@@ -25,7 +25,7 @@ Creates a presentation component from an intent specification or updates an exis
 | `note_narration` | `type`, `text`                | none, the type carries no `frame_ref`             |
 | `source_card`    | `type`, `frame_ref`           | none, the type carries no `select`                |
 
-apis refuses a component whose `select` resolves to more than 24 series. It estimates the count over every dimension the frame declares, multiplying the array's length for an array, 1 for a single value, and the dimension's whole value count for a dimension `select` leaves unbound. A `bar_chart` arraying 24 donors over a frame that also holds two sectors, with sector left unbound, estimates 48 series and is refused.
+apis refuses a component whose `select` resolves to more series than `MAX_SERIES_PER_COMPONENT`, which its release document states under `limits`. It estimates the count over every dimension the frame declares, multiplying the array's length for an array, 1 for a single value, and the dimension's whole value count for a dimension `select` leaves unbound. A `bar_chart` arraying 24 donors over a frame that also holds two sectors, with sector left unbound, estimates 48 series and is refused.
 
 `line_chart`, `bar_chart`, `table`, and `stat_card` also accept an optional `window` and `title`. `fact_summary.change` in the reply populates only for a `stat_card` intent that authors a `change` object with a `basis`. The other five types carry no `change` property.
 

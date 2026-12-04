@@ -135,14 +135,15 @@ from opentelemetry import trace as otel_trace
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from opentelemetry.trace import SpanKind, StatusCode, format_trace_id
 from opentelemetry.util._once import Once
+from presentation_mcp import assembler_holder, theme
 from presentation_mcp import server as presentation_server
-from presentation_mcp import theme
 from presentation_mcp.client import WRITE_TOKEN_HEADER, PlatformAssembler
 from presentation_mcp.platform_contract import (
     RESOLVED_PAYLOAD_META_KEY,
     VIEW_SHELL_META_KEY,
     VIEW_STATE_META_KEY,
     Caller,
+    ChartLimits,
     Refusal,
     RetryMode,
     WriteReply,
@@ -154,6 +155,7 @@ from sse_starlette import EventSourceResponse
 from starlette.applications import Starlette
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from .chart_limits import admit
 from .resolved_revision import resolved_revision
 
 TOKEN = "test-token"
@@ -211,7 +213,7 @@ def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
 
 # The least release document presentation-mcp's lifespan admits and assembles
 # its tool schemas from: one member type whose shared `$defs` carries a
-# `frame_ref`.
+# `frame_ref`, and the four chart limits.
 _RELEASE: dict[str, Any] = {
     "schema_version": 1,
     "catalog_version": "test",
@@ -232,6 +234,12 @@ _RELEASE: dict[str, Any] = {
                 "frame_ref": {"$ref": "#/$defs/frame_ref"},
             },
         }
+    },
+    "limits": {
+        "MAX_LINE_CHART_SERIES": 8,
+        "MAX_SERIES_PER_COMPONENT": 24,
+        "MAX_TABLE_ROWS": 2000,
+        "MAX_POINTS_PER_SERIES": 500,
     },
 }
 
@@ -338,11 +346,160 @@ async def test_the_combined_server_lists_its_tools_and_the_direct_mounts_templat
     ]
 
 
+_CHART_LISTING = json.loads(
+    (Path(__file__).parent / "fixtures" / "public_mcp_chart_listing.json").read_text()
+)
+_RECIPE_TODAY = (
+    "trend: over time, up to 8 series; ranked_bar: entities at one period, up to 24; "
+    "headline: one value and its change; table: detail, up to 24 series and 2000 rows."
+)
+_RECIPE_LOWERED = (
+    "trend: over time, up to 3 series; ranked_bar: entities at one period, up to 5; "
+    "headline: one value and its change; table: detail, up to 5 series and 40 rows."
+)
+
+
+@pytest.mark.parametrize(
+    ("limits", "recipe"),
+    [((8, 24, 2000, 500), _RECIPE_TODAY), ((3, 5, 40, 7), _RECIPE_LOWERED)],
+    ids=["today", "lowered"],
+)
+async def test_mcp_states_the_admitted_release_chart_limits_from_its_first_request(
+    limits: tuple[int, int, int, int],
+    recipe: str,
+    monkeypatch: pytest.MonkeyPatch,
+    running_lifespan: Callable[..., Any],
+    mounted_mcp_transport: Callable[..., StreamableHttpTransport],
+    pg_database_url: str,
+) -> None:
+    """The first `tools/list` after startup lists `chart`, its schema stating the limits
+    of the release presentation-mcp admitted, and `describe("op:chart")` states the
+    same. Under today's limits both are byte for byte the pinned forms."""
+    names = (
+        "MAX_LINE_CHART_SERIES",
+        "MAX_SERIES_PER_COMPONENT",
+        "MAX_TABLE_ROWS",
+        "MAX_POINTS_PER_SERIES",
+    )
+    monkeypatch.setitem(_RELEASE, "limits", dict(zip(names, limits, strict=True)))
+    app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
+
+    async with (
+        running_lifespan(app),
+        Client(mounted_mcp_transport(app, COMBINED, token=TOKEN)) as client,
+    ):
+        listed = {tool.name: tool for tool in await client.list_tools()}
+        described = await client.call_tool("describe", {"ref": "op:chart"})
+
+    schema = json.dumps(listed["chart"].input_schema, separators=(",", ":"), ensure_ascii=False)
+    [text] = [block.text for block in described.content if isinstance(block, mt.TextContent)]
+    assert schema == _CHART_LISTING["chart_input_schema"].replace(_RECIPE_TODAY, recipe)
+    assert text == _CHART_LISTING["describe_op_chart"].replace(_RECIPE_TODAY, recipe)
+    assert schema.count(recipe) == 1
+    assert text.count(recipe) == 1
+    # No placeholder survives: Studio's limit tokens and the model's unstated recipe
+    # description each open with "<", which neither pinned form holds.
+    assert "<" not in schema
+    assert "<" not in text
+
+
+async def test_mcp_restarted_under_another_release_states_the_new_chart_limits(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A parent that stops and starts again lists `chart`, and describes `op:chart`, with
+    the limits of the release admitted at the second start."""
+    combined = build_combined_mcp(settings=Settings(mcp_api_token=TOKEN))
+
+    async def started_under(limits: dict[str, int]) -> tuple[str, str]:
+        monkeypatch.setitem(_RELEASE, "limits", limits)
+        admit(monkeypatch, ChartLimits.from_mapping(limits))
+        async with Client(combined) as client:
+            listed = {tool.name: tool for tool in await client.list_tools()}
+            described = await client.call_tool("describe", {"ref": "op:chart"})
+        [text] = [block.text for block in described.content if isinstance(block, mt.TextContent)]
+        return json.dumps(listed["chart"].input_schema, ensure_ascii=False), text
+
+    today = await started_under(
+        {
+            "MAX_LINE_CHART_SERIES": 8,
+            "MAX_SERIES_PER_COMPONENT": 24,
+            "MAX_TABLE_ROWS": 2000,
+            "MAX_POINTS_PER_SERIES": 500,
+        }
+    )
+    lowered = await started_under(
+        {
+            "MAX_LINE_CHART_SERIES": 3,
+            "MAX_SERIES_PER_COMPONENT": 5,
+            "MAX_TABLE_ROWS": 40,
+            "MAX_POINTS_PER_SERIES": 7,
+        }
+    )
+
+    assert [_RECIPE_TODAY in part for part in today] == [True, True]
+    assert [_RECIPE_LOWERED in part for part in lowered] == [True, True]
+    assert [_RECIPE_TODAY in part for part in lowered] == [False, False]
+
+
+class _UnreachablePlatform(_StubPlatform):
+    """A platform whose release cannot be fetched, so presentation-mcp starts without its
+    tools when its release is not required."""
+
+    @override
+    async def release(self) -> dict[str, Any]:
+        raise ConnectionError("unreachable")
+
+
+async def test_mcp_with_no_release_admitted_serves_everything_but_chart(
+    monkeypatch: pytest.MonkeyPatch,
+    running_lifespan: Callable[..., Any],
+    mounted_mcp_transport: Callable[..., StreamableHttpTransport],
+    pg_database_url: str,
+) -> None:
+    """With no release admitted, `/mcp` lists no `chart`, and `run_steps` still runs an
+    analysis step while a `chart` step, like `describe("op:chart")`, refuses as an op it
+    does not run."""
+    monkeypatch.setattr(presentation_server, "PlatformAssembler", _UnreachablePlatform)
+    # Drop the suite's release, so the release presentation-mcp's lifespan admits is the
+    # only one that could be held.
+    monkeypatch.setattr(assembler_holder._holder, "_release", None)
+    app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
+
+    async with running_lifespan(app):
+        handles = await seed_fixture_store(get_frame_store())
+        arguments = {
+            "frame_ref": handles.plain_single_unit,
+            "aggregation": "sum",
+            "group_by": ["reporter"],
+        }
+        async with Client(mounted_mcp_transport(app, COMBINED, token=TOKEN)) as client:
+            listed = {tool.name for tool in await client.list_tools()}
+            ran = await client.call_tool("run_steps", _one_step("aggregate", arguments))
+            charted = await client.call_tool(
+                "run_steps",
+                _one_step("chart", {"frame_ref": handles.plain_single_unit}),
+                raise_on_error=False,
+            )
+            described = await client.call_tool(
+                "describe", {"ref": "op:chart"}, raise_on_error=False
+            )
+
+    assert listed == set(PUBLIC_TOOLS) - {"chart"}
+    assert ran.is_error is False
+    assert charted.is_error is True
+    [problem] = (charted.structured_content or {})["fix"]["problems"]
+    assert problem["code"] == "op_unknown"
+    assert (described.structured_content or {})["code"] == "op_unknown"
+    assert "chart" not in (described.structured_content or {})["fix"]["ops"]
+
+
 async def test_the_parent_mounts_the_three_children_and_serves_only_the_public_tools() -> None:
     combined = build_combined_mcp(settings=Settings(mcp_api_token=TOKEN))
     mounted = [p.server for p in combined.providers if isinstance(p, FastMCPProvider)]
     others = [type(p) for p in combined.providers if not isinstance(p, FastMCPProvider)]
-    served = {tool.name for tool in await combined.list_tools(run_middleware=False)}
+    # The parent registers `chart` when it starts.
+    async with Client(combined):
+        served = {tool.name for tool in await combined.list_tools(run_middleware=False)}
 
     assert mounted == [data_server.mcp, analysis_server.mcp, presentation_server.mcp]
     # The one other provider is FastMCP's own, holding tools the parent adds itself.

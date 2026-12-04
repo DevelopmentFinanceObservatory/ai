@@ -53,6 +53,7 @@ from common.materialisation import set_store as set_frame_store
 from data_mcp import node_lookup, resolution
 from data_mcp.definition_store import set_store as set_definition_store
 from data_mcp.series_statistics import clear_series_statistics_cache
+from presentation_mcp.settings import settings as presentation_settings
 
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "chart_parity_replies.json"
 RECORD_ENV = "CHART_PARITY_RECORD"
@@ -269,7 +270,8 @@ def _fresh_state() -> None:
 @pytest.fixture
 def platform(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> Iterator[Platform]:
     """The run's `Platform`, answering every request to dfo-apis at the origin it was
-    recorded from (`DFO_APIS_URL` pinned), with the calls the
+    recorded from (`DFO_APIS_URL` pinned, and presentation-mcp's cached settings cleared
+    before and after so they read it), with the calls the
     suite's conftest replaces put back as production makes them, under a conversation of
     the test's own and empty process state. A test that sent a request past its recorded
     replies fails."""
@@ -279,6 +281,7 @@ def platform(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) ->
         return await replayed.handle(self, sent)
 
     monkeypatch.setenv("DFO_APIS_URL", _APIS_ORIGIN)
+    presentation_settings.cache_clear()
     monkeypatch.setattr(httpx2.AsyncHTTPTransport, "handle_async_request", send)
     monkeypatch.setattr(runner_client, "_default_client", _REAL_RUNNER_CLIENT)
     for owner, name, real in _REAL_GRAPH:
@@ -287,6 +290,7 @@ def platform(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) ->
     digest = hashlib.sha256(request.node.nodeid.encode()).hexdigest()[:12]
     replayed.reset(conversation=f"conv-{digest}")
     yield replayed
+    presentation_settings.cache_clear()
     _fresh_state()
     if replayed.record:
         replayed.write()

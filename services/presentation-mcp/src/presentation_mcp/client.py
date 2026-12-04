@@ -61,6 +61,7 @@ from common.materialisation import (
 from opentelemetry import trace
 from pydantic import ValidationError
 
+from presentation_mcp.assembler_holder import held_release
 from presentation_mcp.errors import PlatformError, PlatformTransportError
 from presentation_mcp.platform_contract import (
     FRAME_NOTE_KEY,
@@ -628,6 +629,9 @@ class PlatformAssembler:
         # call, so this is populated in practice by the time a refusal needs
         # to compose a retry mode.
         self._retry_modes: dict[str, RetryMode] = {}
+        # The repr of each write reply `catalog_version` `_check_catalog_version`
+        # has logged as differing from the admitted release's.
+        self._unadmitted: set[str] = set()
 
     async def __aenter__(self) -> Self:
         return self
@@ -923,7 +927,11 @@ class PlatformAssembler:
             )
         except PlatformError as exc:
             return self._refusal(exc)
-        return self._write_reply(response.json())
+        body = response.json()
+        # The platform lists each patched field in `changed` on a revise it mints. One
+        # that lists none for a non-empty patch changed nothing, and answers with the
+        # stored revision under the release that minted it.
+        return self._write_reply(body, stored=bool(patch) and not body.get("changed"))
 
     def _card_write_headers(self, caller: Caller) -> dict[str, str]:
         """The headers that tell dfo-apis whose card allowance a create or revise spends.
@@ -1090,13 +1098,18 @@ class PlatformAssembler:
         except ValueError:
             return None
 
-    def _write_reply(self, body: Mapping[str, Any]) -> WriteReply:
+    def _write_reply(self, body: Mapping[str, Any], *, stored: bool = False) -> WriteReply:
         """The wire's create/revise reply, mapped onto `WriteReply`.
 
         `catalog_version`, `composition_id`, and `composition_revision` are
-        deliberately omitted from `WriteReply`; `catalog_version` is logged
-        here so the dropped field still leaves a trace. `resolved_payload`
-        is kept verbatim for the server to carry in the tool result's
+        deliberately omitted from `WriteReply`. A reply that minted a revision
+        under a `catalog_version` other than the one presentation-mcp admitted
+        at startup (`held_release`) logs an ERROR, once per distinct value: the
+        harness counts charts against the admitted release's limits, which the
+        minting release may have moved. A reply with no `catalog_version`, or
+        one that returns the `stored` revision of a revise that changed
+        nothing, minted nothing and logs nothing.
+        `resolved_payload` is kept verbatim for the server to carry in the tool result's
         `_meta`. `write_token` is present on a create's reply alone.
 
         The wire's `affordance` is the REST door's line naming its `PATCH`
@@ -1104,7 +1117,8 @@ class PlatformAssembler:
         guidance lives in `tool_schema.py`'s parameter descriptions, which
         reach a model through `tools/list`.
         """
-        logger.debug("platform call minted catalog_version %s", body.get("catalog_version"))
+        if not stored:
+            self._check_catalog_version(body.get("catalog_version"))
         return WriteReply(
             component_id=body["component_id"],
             revision=body["revision"],
@@ -1113,6 +1127,24 @@ class PlatformAssembler:
             resolved_payload=body.get("resolved_payload"),
             write_token=body.get("write_token"),
             **period_members(body),
+        )
+
+    def _check_catalog_version(self, minted: object) -> None:
+        held = held_release()
+        # Keyed by repr, since a malformed reply may state an unhashable value.
+        if (
+            held is None
+            or minted is None
+            or minted == held.catalog_version
+            or repr(minted) in self._unadmitted
+        ):
+            return
+        self._unadmitted.add(repr(minted))
+        logger.error(
+            "platform call minted catalog_version %r, not the admitted %r; the harness "
+            "counts charts against the admitted release's limits until it restarts",
+            minted,
+            held.catalog_version,
         )
 
     def _refusal(self, exc: PlatformError) -> Refusal:

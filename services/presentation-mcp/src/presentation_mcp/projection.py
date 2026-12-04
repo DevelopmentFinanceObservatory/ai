@@ -17,11 +17,12 @@ unit is clipped to a character limit, and table rows are added only while the
 table stays within `MAX_TABLE_BYTES`. A unit is printed whole, so two units
 never read as one: a table's unit cells count toward `MAX_TABLE_BYTES`, and
 the paragraph naming each series' unit adds series only while it stays within
-`MAX_UNITS_BYTES`. So the largest payload the catalogue admits (50 series of
-500 points, or a 2,000-row table of 32 columns) projects to at most
+`MAX_UNITS_BYTES`. So the largest payload the release's chart limits admit
+(50 series of `MAX_POINTS_PER_SERIES` points, or a table of `MAX_TABLE_ROWS` rows
+of 32 columns, as its `limits` state them) projects to at most
 `MAX_PROJECTION_BYTES`. What the bounds cut, the projection says, and it
 names the frame that holds the rest. A final cut holds the same bound for an
-envelope outside the catalogue's limits.
+envelope outside the release's limits.
 
 A revise that leaves the visible data as it was gets `delta_projection`, one
 line naming what the patch changed, in place of the table.

@@ -11,9 +11,10 @@ order and a headline's change. Its reads run through the driver Studio shares
 (`harness.chart_intent.decide_with_reads`, at most two). With no compare the chart draws
 the frame's one StatVar (`_one_series`). The chart writes one `write_component` intent.
 
-Each recipe draws at most `CAPS[recipe]` series or bars, and a table no more series
-than fit `harness.model_facing_limits.MAX_TABLE_ROWS` rows over the periods its window
-draws (`chart_binding.chart_draws`). A `show` naming more values than that refuses
+Each recipe draws at most the series or bars the admitted release's limits allow it
+(`harness.public_mcp.catalogue.recipe_caps` over `harness.model_facing_limits.limits`),
+and a table no more series than fit the release's table rows over the periods its
+window draws (`chart_binding.chart_draws`). A `show` naming more values than that refuses
 `show_over_cap`, except on a headline, which draws one value and refuses a `show` of
 several, or of none, `headline_needs_one_series`. Before the write, when the view's bound
 could pass a limit, the series a select resolves to, and a table's rows, are counted
@@ -84,32 +85,21 @@ drawn as Studio draws it. With a `harness.rolling_cards.RollingCards` given, eve
 create's and a revise's patch, passes `RollingCards.admit` (`_Run.write`), which writes the
 card on the frame of the series it draws and refuses a title naming a period the card will
 move past. A revise's stored intent is read through the `describe_component` the revise has
-already sent (`_ReadOnce`, `_stored_body`). The window a dataset frame was fetched with is
-the `requested_window` of the definition its mint record names when the definition store
-holds it, else the record's `scope.window`; a frame with no record has the window of the
-definition under its own `spec_id` (`_window_of`). Studio reads it from the retrieval's
-manifest (`harness.rolling_cards.identity_window`). It is read only where the closed-window
-rule judges the write, as in Studio (`_window_read`), and a card stating a relative period
-on data defined to end at a stated year refuses. When no stored object states the window,
-the call fails closed, to correct by stating the window's years or by fetching the data
-again: `frame_unavailable` when nothing was found, `frame_integrity_failed` when an object
-failed its check, and `recipe_not_found` for a derived frame dfo-apis holds no recipe of. An
-unreachable store or a slow read refuses `service_unavailable` to repeat, and the read goes
-on so the retry finds its answer. The differences from Studio are seven. The first four are
-held by `test_studio_and_mcp_admit_a_card_the_same_way`; each refuses a card stating a relative
-period where Studio judges from the retrieval's manifest: a frame with no record, in the
-store or named by dfo-apis (`common.materialisation.frame_verdict`), and no definition
-(`frame_unavailable`); a derived frame dfo-apis holds no recipe of
-(`recipe_not_found`) or did not serve, refused by the reason it gave (`artifact_expired`,
-`snapshot_not_found`, `snapshot_revoked`, `spec_not_found`, `recipe_frozen`), with
-`service_unavailable` for `upstream_error` and `internal_error` for any other code; a frame
-whose record failed its check with no definition (`frame_integrity_failed`); and a valid
-record whose scope states no window with its definition not held (`frame_unavailable`). The fifth
-is a revise that names the frame the stored card was replayed from: the component records no
-link back to it, so the revise names another frame than the card's and creates a new
-component, saying so
+already sent (`_ReadOnce`, `_stored_body`). The window a card's frame was fetched with is
+read as Studio reads it (`RollingCards.window`), only where the closed-window rule judges the
+write, and a card stating a relative period on data defined to end at a stated year refuses.
+When no stored object states the window, the call fails closed, to correct by stating the
+window's years or by fetching the data again (`_window_unread`): `frame_unavailable` when
+nothing was found, `frame_integrity_failed` when an object failed its check,
+`recipe_not_found` for a derived frame dfo-apis holds no recipe of, and dfo-apis' own code
+for one it did not serve (`artifact_expired`, `snapshot_not_found`, `snapshot_revoked`,
+`spec_not_found`, `recipe_frozen`), with `internal_error` for any other code. An unreachable
+store or a slow read refuses `service_unavailable` to repeat, and the read goes on so the
+retry finds its answer. The differences from Studio are three. The first is a revise that
+names the frame the stored card was replayed from: the component records no link back to it,
+so the revise names another frame than the card's and creates a new component, saying so
 (`test_a_revise_naming_the_frame_a_card_was_replayed_from_creates_a_new_component`).
-The sixth and seventh are in placement: a headline asks for its change, which a Studio
+The second and third are in placement: a headline asks for its change, which a Studio
 stat card does not, and `/mcp` reads a frame's recipe to judge whether it rolls, where
 Studio reads the view alone (`_McpReader.rolls`). `run_chart` starts the call's deadline
 before any read. Every read before the write, the frame's view and record, a stored
@@ -148,27 +138,19 @@ import json
 import logging
 from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass
-from typing import Any, Literal, override
+from typing import Any, override
 
 import pyarrow as pa
 from analysis_mcp.identity import OP_SPEC_HASH_PREFIX
 from common.call_limit import CallDeadline, current_call_deadline, use_call_deadline
 from common.echoed_text import truncate_value
 from common.materialisation import (
-    MintRecord,
     RecordVerdict,
     Verdict,
     frame_verdict,
-    read_mint_record,
 )
 from common.mcp_telemetry import WRITE_TOKEN_KEY
 from common.refusal import RetryMode
-from data_mcp.definition_store import (
-    SCHEMA_VERSION,
-    DefinitionStoreUnavailable,
-    IdentityMismatch,
-    get_store,
-)
 from dfo_analysis_engine.place_type import TYPED_ROLES
 from fastmcp.tools.base import Tool, ToolResult
 from mcp.types import ContentBlock, TextContent, ToolAnnotations
@@ -202,11 +184,9 @@ from harness.frame_rows import (
 from harness.public_mcp.catalogue import (
     CHART,
     CHART_DESCRIPTION,
-    RECIPE_CAPS,
     Catalogue,
-    ChartArgs,
+    chart_schema,
     frame_pair,
-    plain_schema,
 )
 from harness.public_mcp.ops import (
     REFUSING_VERDICTS,
@@ -223,12 +203,14 @@ from harness.public_mcp.refusals import CHART_WINDOW, WINDOW_UNREAD_CODES, narro
 from harness.public_mcp.stated import PickRefusal, resolve
 from harness.public_mcp.steps import DEFAULT_DEADLINE_S, CatalogueSource, argument_problems
 from harness.rolling_cards import (
+    WINDOW_RETRY_S,
     AdmittedWrite,
     CardWithheld,
+    ClosedWindow,
     DrawnPeriods,
     RollingCards,
+    WindowUnread,
     drawn_period_window,
-    identity_window,
     recipe_pending,
     resolved_basis,
 )
@@ -244,8 +226,6 @@ MEMBER: dict[str, ChartType] = {
     "table": "table",
 }
 RECIPE_OF = {member: recipe for recipe, member in MEMBER.items()}
-# The most series or bars each recipe draws.
-CAPS = RECIPE_CAPS
 DEFAULT_RECIPE = "trend"
 # The members of a stored intent a revise works out again, beside `select`. Any other
 # member, such as a `scale` another writer set, is left as stored.
@@ -253,8 +233,6 @@ _REVISED = ("title", "window", "order", "change")
 # The arguments a chart's window and members depend on: a revise naming any of them
 # works them out again, and one naming none keeps the stored ones.
 _DRAWN_FROM = frozenset({"compare", "window", "show", "recipe", "frame_ref"})
-# The input schema of the `chart` tool and of a `chart` step.
-CHART_SCHEMA = plain_schema(ChartArgs)
 
 # Words for the period axis, which no column names.
 _TIME_WORDS = frozenset({"time_period", "time", "period", "periods", "year", "years", "date"})
@@ -265,11 +243,6 @@ _NON_SERIES = frozenset({"provenance", "measurementMethod"})
 _LISTED_VALUES = 10
 _WRITE = "write_component"
 _DESCRIBE_COMPONENT = "describe_component"
-# Seconds a call waits on a card's window read (the mint record and the definition store);
-# a read that takes longer refuses `service_unavailable` to repeat, and goes on.
-_WINDOW_READ_S = 2.0
-# Seconds a caller is told to wait when the window of its frame could not be read.
-_WINDOW_RETRY_S = 5.0
 # Seconds of the call's deadline kept for the write that follows the card's rules.
 _WRITE_RESERVE_S = 10.0
 # The child calls that bind a chart, which its expansion leaves out.
@@ -565,7 +538,9 @@ class _Run:
         Raises:
             _ChildRefusedError: A rule withheld the card (`_withheld`), `describe_frame`
                 refused the frame a rule reads the view of, or the window a rule reads
-                could not be read (`_window_unavailable`).
+                could not be read (`_window_unread`).
+            _RecordRefusedError: The record of the frame whose window a rule reads
+                refuses, as the chart refuses a record it reads before the write.
         """
         written = await self._written(arguments)
         _require_resolved(written, arguments)
@@ -580,26 +555,22 @@ class _Run:
         current = current_call_deadline()
         deadline = None if current is None else current.reserving(_WRITE_RESERVE_S)
         sent: list[OpResult] = []
-        windows: list[Mapping[str, Any] | None] = []
 
         async def send(admitted: AdmittedWrite) -> OpResult:
             sent.append(await self.call(_WRITE, admitted.args))
             return sent[-1]
-
-        async def read_window(frame: Mapping[str, Any]) -> Mapping[str, Any] | None:
-            windows.append(await _window_read(rolling, frame))
-            return windows[-1]
 
         try:
             return await rolling.written(
                 arguments,
                 read_view=self._view_of,
                 read_stored=self._stored_of,
-                read_window=read_window,
                 send=send,
                 drawn=_drawn_periods,
                 deadline=deadline,
             )
+        except WindowUnread as unread:
+            raise _window_unread(unread) from unread
         except CardWithheld as withheld:
             # A card refused after its write is stored. Its handle is handed back, so the
             # caller can patch the title of the card it now holds. Each key is the reply's,
@@ -610,7 +581,7 @@ class _Run:
                 for key in ("component_id", "write_token"):
                     if key not in stored and arguments.get(key):
                         stored[key] = str(arguments[key])
-            refused = _withheld(withheld, window=windows[-1] if windows else None, stored=stored)
+            refused = _withheld(withheld, stored=stored)
             assert refused.child is not None
             raise _ChildRefusedError(refused, argument=refused.child.argument) from withheld
 
@@ -694,249 +665,46 @@ class _RecordRefusedError(Exception):
         self.result = result
 
 
-class _WindowUnreadError(Exception):
-    """The window a frame was fetched with could not be read, so a card stating a relative
-    period cannot be checked against it."""
+# The record verdict each refusal of a window read stands for, which the chart words as it
+# words a record it reads before the write (`record_refusal`).
+_RECORD_REFUSALS = {"frame_expired": Verdict.GONE, "snapshot_revoked": Verdict.REVOKED}
 
 
-class _WindowUnknownError(Exception):
-    """No stored object states the window a frame was fetched with: nothing was found, an
-    object that would state it failed its check (`integrity`), dfo-apis holds no recipe
-    of a derived frame (`recipe`), or it did not serve the frame for another reason that
-    trying again does not mend (`code`, one of `WINDOW_UNREAD_CODES`). Only a card stating
-    a relative period needs the window."""
-
-    def __init__(
-        self,
-        spec_id: str,
-        *,
-        integrity: bool = False,
-        recipe: bool = False,
-        code: str | None = None,
-    ) -> None:
-        super().__init__(spec_id)
-        self.integrity = integrity
-        self.recipe = recipe
-        self.code = code
-
-
-def _window_unknown(frame: Mapping[str, Any], error: _WindowUnknownError) -> _ChildRefusedError:
-    """The refusal of a write whose frame's window is unknown (`_WindowUnknownError`):
-    `frame_unavailable` when nothing was found, `frame_integrity_failed` when a stored object
-    failed its check, and `recipe_not_found` for a derived frame dfo-apis holds no recipe of.
-    Each is corrected the way that always works, by stating the window's years
-    (`fix.argument` is `window`), which needs no stored object."""
-    logger.warning(
-        "a card stating a relative period was not checked: no window of %s is stated%s",
-        frame,
-        " by an object that passes its integrity check" if error.integrity else "",
-    )
-    if error.code is not None and error.code not in WINDOW_UNREAD_CODES:
-        # A code outside the contract that retrying does not mend: the same call fails the
-        # same way, so it is not repeated.
-        logger.error("dfo-apis did not serve %s: unknown code %r", frame, error.code)
+def _window_unread(unread: WindowUnread) -> Exception:
+    """The refusal of a write whose frame's window is unknown or unread
+    (`RollingCards.window`). `service_unavailable` repeats after `WINDOW_RETRY_S`. A
+    file that aged out or a version taken down refuses as `record_refusal` words it.
+    Every other code is corrected the way that always works, by stating the window's
+    years (`fix.argument` is `window`), which needs no stored object, under
+    `chart_window`'s rows; a code dfo-apis gave outside `WINDOW_UNREAD_CODES` refuses
+    `internal_error`, since the same call fails the same way."""
+    code, frame = unread.code, frame_pair(unread.frame)
+    if code == "service_unavailable":
+        envelope = {
+            "code": code,
+            "retry_mode": RetryMode.RETRY_AFTER_DELAY.value,
+            "retry_after_s": WINDOW_RETRY_S,
+            "fix": {},
+        }
+        child = narrowed(_WRITE, envelope, upstream_code=None)
+        return _ChildRefusedError(OpResult(op=_WRITE, content=[], child=child))
+    if (verdict := _RECORD_REFUSALS.get(code)) is not None and frame is not None:
+        return _RecordRefusedError(record_refusal(CHART, frame, RecordVerdict(verdict=verdict)))
+    if code not in WINDOW_UNREAD_CODES | {
+        "frame_unavailable",
+        "frame_integrity_failed",
+        "recipe_not_found",
+    }:
+        logger.error("dfo-apis did not serve %s: unknown code %r", frame, code)
         child = narrowed(
             _WRITE,
             {"code": "internal_error", "retry_mode": RetryMode.DO_NOT_RETRY.value, "fix": {}},
             upstream_code=None,
         )
         return _ChildRefusedError(OpResult(op=_WRITE, content=[], child=child))
-    code = (
-        error.code
-        if error.code is not None
-        else "recipe_not_found"
-        if error.recipe
-        else "frame_integrity_failed"
-        if error.integrity
-        else "frame_unavailable"
-    )
-    envelope = {
-        "code": code,
-        "retry_mode": RetryMode.CORRECT_AND_RETRY.value,
-        "fix": {},
-    }
+    envelope = {"code": code, "retry_mode": RetryMode.CORRECT_AND_RETRY.value, "fix": {}}
     child = narrowed(CHART_WINDOW, envelope, upstream_code=None)
     return _ChildRefusedError(OpResult(op=_WRITE, content=[], child=child), argument="window")
-
-
-def _window_unavailable(reason: str) -> _ChildRefusedError:
-    """The retryable refusal of a write whose frame's window could not be read
-    (`_WindowUnreadError`): `service_unavailable`, to repeat after `_WINDOW_RETRY_S`."""
-    logger.warning("a card stating a relative period was not checked: %s", reason)
-    envelope = {
-        "code": "service_unavailable",
-        "retry_mode": RetryMode.RETRY_AFTER_DELAY.value,
-        "retry_after_s": _WINDOW_RETRY_S,
-        "fix": {},
-    }
-    child = narrowed(_WRITE, envelope, upstream_code=None)
-    return _ChildRefusedError(OpResult(op=_WRITE, content=[], child=child))
-
-
-async def _window_read(rolling: RollingCards, frame: Mapping[str, Any]) -> Mapping[str, Any] | None:
-    """The window the frame `frame` of a card was fetched with, for the closed-window rule
-    (`RollingCards.admit`), which asks only for a write it judges. Studio reads the same
-    from the retrieval's lineage.
-
-    Reads of one frame in flight are joined and the answer is kept for `WINDOW_KEPT_S`
-    (`RollingCards.kept_window`). The call stops waiting after `_WINDOW_READ_S`, but the
-    read goes on, so a retry gets its answer. A definition that states no window gives `None`.
-
-    Raises:
-        _ChildRefusedError: The store could not be read, or the read timed out, retryable
-            as `service_unavailable`; or no stored object states the window,
-            `frame_unavailable` when none was found, `frame_integrity_failed` when one failed
-            its check, and `recipe_not_found` for a derived frame dfo-apis holds no recipe
-            of, each corrected by stating the window's years (`_WindowUnknownError`).
-    """
-    try:
-        async with asyncio.timeout(_WINDOW_READ_S):
-            return await rolling.kept_window(frame, lambda: _window_of(rolling, frame))
-    except TimeoutError as exc:
-        raise _window_unavailable(
-            f"the window of {frame} was not read within {_WINDOW_READ_S:g}s"
-        ) from exc
-    except _WindowUnreadError as exc:
-        raise _window_unavailable(str(exc)) from exc
-    except _WindowUnknownError as exc:
-        raise _window_unknown(frame, exc) from exc
-
-
-async def _mint_record(pair: Mapping[str, str]) -> MintRecord | None | Literal[False]:
-    """The mint record of the frame `pair`, read as every reader of a record reads it
-    (`common.materialisation.frame_verdict`): the store's, else the one dfo-apis names.
-    `None` when neither names the frame, `False` for a record that fails its integrity
-    check, which is logged at ERROR since reading it again gives the same fault and the
-    store keeps the first record, so a new mint does not replace it.
-
-    Raises:
-        _RecordRefusedError: The record read refuses (`record_refusal`): it could not be read
-            just now, or the file the frame was read from aged out or its dataset version is
-            taken down.
-    """
-    read = await frame_verdict(pair["spec_id"], pair["content_version"], logger=logger)
-    if read.record is not None:
-        return read.record
-    if read.verdict in REFUSING_VERDICTS:
-        # The same refusal the chart gives a frame it reads the verdict of before writing.
-        raise _RecordRefusedError(record_refusal(CHART, pair, read))
-    if read.verdict is Verdict.UNDECODABLE:
-        logger.error(
-            "the mint record of %s fails its integrity check: %s", pair["spec_id"], read.reason
-        )
-        return False
-    logger.warning(
-        "no mint record of %s was read: the store holds none and dfo-apis named none "
-        "it could be read with",
-        pair["spec_id"],
-    )
-    return None
-
-
-async def _window_of(rolling: RollingCards, frame: Any) -> Mapping[str, Any] | None:
-    """The window the frame `frame` was fetched with, as Studio reads it from a frame's
-    lineage. A dataset frame's is read from its mint record and definition
-    (`_dataset_window`). A derived frame that does not roll and rests on one retrieval, a
-    recipe with one root, has that root's, read from the recipe `RollingCards.frame` read.
-    `None` for a derived frame resting on several retrievals, and for a definition that
-    states no window. A derived frame dfo-apis holds no recipe of has no retrieval to read
-    it from, so its window is unknown.
-
-    Raises:
-        _WindowUnreadError: The materialisation or definition store could not be read, or
-            `RollingCards` read no recipe of a derived frame.
-        _WindowUnknownError: No stored object states the window.
-    """
-    pair = frame_pair(frame)
-    if pair is None:
-        return None
-    if not pair["spec_id"].startswith("ops_"):
-        return await _dataset_window(pair)
-    recipe = rolling.fixed_recipe(pair)
-    if recipe is None:
-        raise _WindowUnreadError(f"no recipe of {pair['spec_id']} is held for its window")
-    if not recipe:
-        # dfo-apis holds none, so the frame rests on no retrieval the window can be read from.
-        raise _WindowUnknownError(pair["spec_id"], recipe=True)
-    if unread := recipe.get("unread"):
-        if unread == "upstream_error":
-            # A fault of the deployment, which a repeat may mend.
-            raise _WindowUnreadError(f"dfo-apis did not serve {pair['spec_id']}: {unread}")
-        raise _WindowUnknownError(pair["spec_id"], code=unread)
-    roots = recipe.get("roots") or []
-    if len(roots) != 1:
-        return None
-    try:
-        record = read_mint_record(roots[0])
-    except ValueError as exc:
-        logger.error("the root of %s is no mint record: %r", pair["spec_id"], exc)
-        raise _WindowUnknownError(pair["spec_id"], integrity=True) from exc
-    return await _states_window(pair["spec_id"], record, failed=False)
-
-
-async def _dataset_window(pair: Mapping[str, str]) -> Mapping[str, Any] | None:
-    """The window of a dataset frame, by one rule (`_states_window`): its mint record
-    states it, else the definition under the frame's own `spec_id`, which a frame whose
-    record write failed still has. A record that fails its integrity check names no
-    definition, so the frame's own is tried.
-
-    Raises:
-        _WindowUnreadError: The materialisation or definition store could not be read.
-        _WindowUnknownError: No stored object states the window.
-    """
-    record = await _mint_record(pair)
-    return await _states_window(pair["spec_id"], record or None, failed=record is False)
-
-
-async def _states_window(
-    spec_id: str, record: MintRecord | None, *, failed: bool
-) -> Mapping[str, Any] | None:
-    """The window a valid mint `record` states: the `requested_window` of the definition
-    it names if that is held and passes its check, else its own `scope.window`. With no
-    `record`, the window of the definition under `spec_id`. `failed` says an object already
-    failed its check. A definition held that states no window gives `None`.
-
-    Raises:
-        _WindowUnreadError: The definition store is unreachable.
-        _WindowUnknownError: Neither states it, with `integrity` when any object failed.
-    """
-    definition = await _definition(record.dataset.spec_id if record else spec_id)
-    if definition is False:
-        failed = True
-    elif definition is not None:
-        return identity_window(definition)
-    if record is not None and isinstance(scoped := record.scope.get("window"), Mapping):
-        return scoped
-    raise _WindowUnknownError(spec_id, integrity=failed)
-
-
-async def _definition(spec_id: str) -> Mapping[str, Any] | None | Literal[False]:
-    """The identity of the definition `spec_id` in the definition store: `None` when it is
-    not held, `False` when it fails its identity check or is not JSON, which is logged at
-    ERROR since the same read gives the same fault.
-
-    Raises:
-        _WindowUnreadError: The store is unreachable.
-    """
-    try:
-        stored = await get_store().get(spec_id, schema_version=SCHEMA_VERSION)
-    except DefinitionStoreUnavailable as exc:
-        raise _WindowUnreadError(f"the definition {spec_id} could not be read: {exc!r}") from exc
-    except IdentityMismatch as exc:
-        logger.error("the definition %s fails its identity check: %r", spec_id, exc)
-        return False
-    if stored is None:
-        logger.warning("the definition %s is not held", spec_id)
-        return None
-    try:
-        identity = json.loads(stored.canonical_bytes)
-    except ValueError as exc:
-        logger.error("the definition %s is not JSON: %r", spec_id, exc)
-        return False
-    if not isinstance(identity, Mapping):
-        logger.error("the definition %s is JSON but no object", spec_id)
-        return False
-    return identity
 
 
 class _ReadOnce:
@@ -983,22 +751,17 @@ _WITHHELD_ARGUMENT = {
 }
 
 
-def _withheld(
-    withheld: CardWithheld,
-    *,
-    window: Mapping[str, Any] | None = None,
-    stored: Mapping[str, str] | None = None,
-) -> OpResult:
+def _withheld(withheld: CardWithheld, *, stored: Mapping[str, str] | None = None) -> OpResult:
     """`withheld`, a refusal of `RollingCards.admit`, as `write_component`'s refusal,
     which `public_refusal` words for `/mcp`: with the retry mode `/mcp` states
     (`_WITHHELD_RETRY`), the wait a pending latest period is held for as `retry_after_s`,
-    the period a title names, the year a window ends at (`window`'s `end_year`), the
+    the period a title names, the year a window ends at (`ClosedWindow.end_year`), the
     handle of the card already `stored` when its title is refused after its write, and
     the chart argument it concerns."""
     code = HarnessCode(withheld.refusal["code"])
     fix: dict[str, Any] = dict(withheld.refusal.get("fix") or {})
-    if code == HarnessCode.RELATIVE_PERIOD_ON_CLOSED_WINDOW and window is not None:
-        fix["end_year"] = window.get("end_year")
+    if isinstance(withheld, ClosedWindow):
+        fix["end_year"] = withheld.end_year
     if code == HarnessCode.TITLE_QUOTES_ROLLING_PERIOD and stored:
         fix.update(stored)
     if (argument := _WITHHELD_ARGUMENT.get(code)) is not None:
@@ -1525,7 +1288,7 @@ async def _decided(
         Placement(),
         reader=_McpReader(view=view, run=run),
         frame_ref=view.frame,
-        limits=model_facing_limits.LIMITS,
+        limits=model_facing_limits.limits(),
     )
     return decided
 
@@ -1961,7 +1724,7 @@ def chart_handler(
 
 class ChartTool(Tool):
     """The `chart` tool: `run_chart` on the arguments a caller sends, checked first
-    against `CHART_SCHEMA`."""
+    against the catalogue's `chart` op schema. It lists `schema`, a `chart_schema`."""
 
     _executor: OpExecutor = PrivateAttr()
     _catalogue: CatalogueSource = PrivateAttr()
@@ -1976,12 +1739,18 @@ class ChartTool(Tool):
         catalogue: CatalogueSource,
         rolling: RollingCards | None = None,
         deadline_s: float = DEFAULT_DEADLINE_S,
+        schema: dict[str, Any] | None = None,
     ) -> ChartTool:
+        """The tool listing `schema`, or without one `chart_schema` over the admitted
+        release's limits (`harness.model_facing_limits.limits`), which raises
+        `RuntimeError` when no release is admitted."""
         tool = cls(
             name=CHART,
             title="Chart a frame",
             description=CHART_DESCRIPTION,
-            parameters=CHART_SCHEMA,
+            parameters=(
+                schema if schema is not None else chart_schema(model_facing_limits.limits())
+            ),
             annotations=ToolAnnotations(
                 title="Chart a frame",
                 readOnlyHint=False,
@@ -2015,4 +1784,4 @@ class ChartTool(Tool):
                 rolling=self._rolling,
                 deadline_s=self._deadline_s,
             )
-        return as_tool_result(result, tool=CHART, accepted=list(CHART_SCHEMA["properties"]))
+        return as_tool_result(result, tool=CHART, accepted=list(self.parameters["properties"]))
