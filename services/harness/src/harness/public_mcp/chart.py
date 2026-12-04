@@ -196,6 +196,7 @@ from harness.chart_intent import (
     decide_with_reads,
     members_order,
     revise_patch,
+    revised_change,
     revised_request,
     same_select,
     shown_select,
@@ -1000,6 +1001,12 @@ async def _drawn(
     return await _drawn_of(request, view, recipe=recipe, title=title, run=run)
 
 
+# The change a headline asks for beside its value: the percent change between the
+# window's ends, or with no window from the period before the one it draws
+# (`harness.chart_intent.ChartRequest.change`).
+_HEADLINE_CHANGE = {"derivation": "percent_change"}
+
+
 async def _drawn_of(
     request: ChartRequest,
     view: FrameView,
@@ -1008,18 +1015,19 @@ async def _drawn_of(
     title: str | None,
     run: _Run,
     kept: bool | None = None,
-    asks_change: bool = True,
+    change: Mapping[str, Any] | None = _HEADLINE_CHANGE,
 ) -> _Drawn:
     """The intent `request` draws of the frame `view` describes, decided from the
-    frame's rows (`_decided`), a headline asking for its change (`_HEADLINE_CHANGE`)
-    unless `asks_change` is False: a revise in place of a headline stored with no
-    change, which a revise adds none to, as Studio's Edit Card adds none.
+    frame's rows (`_decided`), a headline asking for `change`: on a create its change
+    (`_HEADLINE_CHANGE`), and on a revise in place the stored one
+    (`harness.chart_intent.revised_change`), as Studio's Edit Card asks, so a headline
+    stored with no change gains none.
     `kept` marks an in-place revise, True when its list is the stored one, which its
     refusal of a list over the cap words as a revise (`_decide_refused`); None for a
     create."""
     _check_window(request.window)
-    if recipe == "headline" and asks_change:
-        request = dataclasses.replace(request, change=_HEADLINE_CHANGE)
+    if recipe == "headline":
+        request = dataclasses.replace(request, change=None if change is None else dict(change))
     facts = ChartFacts(
         rolls=True if view.rolling else (False if run.rolling is None else None),
         # Else asked for only when a rule needs it (`_McpReader.reads_kinds`).
@@ -1100,12 +1108,6 @@ async def _placed_or_fault(
         logger.exception("chart: placing a chart on %s failed", view.frame)
         refusal = harness_refusal(code=HarnessCode.CHART_NOT_DRAWN, message=PLACEMENT_FAULT)
         return ChartRefusal(refusal=refusal, rule="placement_fault")
-
-
-# The change a headline asks for beside its value: the percent change between the
-# window's ends, or with no window from the period before the one it draws
-# (`harness.chart_intent.ChartRequest.change`).
-_HEADLINE_CHANGE = {"derivation": "percent_change"}
 
 
 def _note(request: ChartRequest, decided: ChartIntent, *, compare: str | None) -> str:
@@ -1608,7 +1610,9 @@ async def _revise(arguments: Mapping[str, Any], run: _Run) -> OpResult:
                 title=title,
                 run=run,
                 kept=kept,
-                asks_change=creates or stored.get("change") is not None,
+                change=_HEADLINE_CHANGE
+                if creates
+                else revised_change(stored.get("change"), stored=stored, window=request.window),
             )
     if creates and drawn is not None:
         why = "frame" if edit.new_frame else "type"

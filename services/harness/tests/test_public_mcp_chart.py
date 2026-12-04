@@ -1484,8 +1484,20 @@ _PARITY_ROWS = [
     pytest.param(
         _pinned_late,
         {"recipe": "headline", "compare": "financingProvider", "show": [_MEMBERS[2]]},
-        {"window": {"start": "2018", "end": "2021"}, "stored_without_change": True},
+        {"window": {"start": "2018", "end": "2021"}, "stored_change": "none"},
         id="headline-stored-without-change-window",
+    ),
+    pytest.param(
+        _pinned_late,
+        {"recipe": "headline", "compare": "financingProvider", "show": [_MEMBERS[2]]},
+        {"show": [_MEMBERS[3]], "stored_change": "difference"},
+        id="headline-stored-difference-other-member",
+    ),
+    pytest.param(
+        _pinned_late,
+        {"recipe": "headline", "compare": "financingProvider", "show": [_MEMBERS[2]]},
+        {"window": {"start": "2018", "end": "2021"}, "stored_change": "difference"},
+        id="headline-stored-difference-window",
     ),
 ]
 
@@ -1503,15 +1515,19 @@ async def test_studio_and_mcp_revise_a_card_alike(
     `harness.chart_intent`, so both write the same patch: a cut line's members and
     order, a pinned bar's window kept beside a member holding no value at the pin, and
     a headline's change worked out again over its new window. A headline stored with no
-    change, as Studio can store one, gains none from a revise in place on either."""
+    change, as Studio can store one, gains none from a revise in place on either, and
+    one stored with a change of its own derivation and basis keeps them, its basis
+    worked out again over a new window (`harness.chart_intent.revised_change`)."""
     sent = dict(sent)
-    without_change = sent.pop("stored_without_change", False)
+    stored_change = sent.pop("stored_change", None)
     await held(DEU, values())
     donors = sorted(values())
     view = _view(donors, coverage=["2015", "2023" if "2023" in values()[donors[0]] else "2022"])
     stored = await _created(view, created)
-    if without_change:
+    if stored_change == "none":
         stored = {key: value for key, value in stored.items() if key != "change"}
+    elif stored_change == "difference":
+        stored = {**stored, "change": {**stored["change"], "derivation": "difference"}}
     executor = _Answers(
         describe_component=[_described("cmp_1", stored), _stored_chart("cmp_1", stored)],
         describe_frame=[view],
@@ -1523,7 +1539,9 @@ async def test_studio_and_mcp_revise_a_card_alike(
 
     patch: dict[str, Any] = {}
     if "show" in sent:
-        patch["select"] = {**stored["select"], "financingProvider": list(sent["show"])}
+        # A stat card binds its one member as a value, as Studio's edit model drafts it.
+        members = sent["show"][0] if created["recipe"] == "headline" else list(sent["show"])
+        patch["select"] = {**stored["select"], "financingProvider": members}
     if "window" in sent:
         patch["window"] = sent["window"]
     edit = studio_edit._drafted_edit(stored, patch=patch, recreate=None)
@@ -1541,6 +1559,44 @@ async def test_studio_and_mcp_revise_a_card_alike(
 
     assert isinstance(studio, studio_edit._EditDecided), studio
     assert studio.patch == mcp_patch
+
+
+@pytest.mark.parametrize(
+    ("stored_change", "patched_change"),
+    [
+        pytest.param(False, False, id="stored-without-a-change-gains-none"),
+        pytest.param(True, True, id="stored-change-moves-with-the-window"),
+    ],
+)
+async def test_a_headline_revise_adds_no_change_the_card_was_stored_without(
+    held: Hold, stored_change: bool, patched_change: bool
+) -> None:
+    """A revise in place adds no change the request did not ask for: a headline stored
+    with no change, revised to another window, is written with none, as Studio's Edit
+    Card writes it. One stored with a change has it worked out again over the new
+    window."""
+    await held(DEU, _pinned_late())
+    view = _view(sorted(_pinned_late()), coverage=["2015", "2022"])
+    stored = await _created(
+        view, {"recipe": "headline", "compare": "financingProvider", "show": [_MEMBERS[2]]}
+    )
+    if not stored_change:
+        stored = {key: value for key, value in stored.items() if key != "change"}
+    executor = _Answers(
+        describe_component=[_described("cmp_1", stored)],
+        describe_frame=[view],
+        write_component=[_written("cmp_1", "cmw_1")],
+    )
+    window = {"start": "2018", "end": "2021"}
+
+    result = await run_chart(
+        {"component_id": "cmp_1", "write_token": "cmw_1", "window": window}, executor
+    )
+
+    assert result.ok, result.text
+    patch = _write_of(executor)["intent"]
+    assert patch["window"] == window
+    assert ("change" in patch) is patched_change
 
 
 _LOWERED = ChartLimits(

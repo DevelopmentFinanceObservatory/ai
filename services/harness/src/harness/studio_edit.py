@@ -43,9 +43,11 @@ from dataclasses import dataclass, field, replace
 from enum import Enum
 from typing import Any, get_args
 
+import httpx2
 from common.materialisation import lookups_for_call
 from common.mcp_telemetry import WRITE_TOKEN_KEY
 from compiler.surface import ToolId, ToolSurface, ToolSurfaceUnavailableError
+from mcp import MCPError
 from pydantic import BaseModel
 from translator.discovery import (
     DefinitionNotResolvedError,
@@ -99,9 +101,9 @@ from harness.chart_intent import (
     decide_with_reads,
     members_order,
     revise_patch,
+    revised_change,
     revised_request,
     same_select,
-    window_of,
 )
 from harness.conversation import current_conversation_id, current_conversation_key
 from harness.db.best_effort import bounded_read
@@ -2230,8 +2232,8 @@ def _merge_patch(stored: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any
 # The intent fields `decide` works out on an edit; the edit's other fields go around it.
 _DECIDED_KEYS = ("select", "window", "order", "change")
 
-# The longest one read before an edit's write may take: its rows, or its members'
-# kinds. The edit request's outer limit is its turn budget's wall bound
+# The longest one read before an edit's write may take: the card's lineage, or its
+# frame's rows; a kinds read runs under `_time_before_writes` instead. The edit request's outer limit is its turn budget's wall bound
 # (`Settings.turn_wall_s`, 600 s, started for the request by
 # `harness.studio._set_turn_context`), inside Cloud Run's 900 s request timeout; the
 # website's Studio proxy sets none. A read is cut shorter so that the edit's writes
@@ -2242,7 +2244,8 @@ _EDIT_READ_S = 20.0
 _EDIT_WRITES = 2
 
 # Lineage reads that ran past their bound, held until they finish their cleanup, and
-# kinds reads left to run on past theirs, so a `get_data` mint they sent ends.
+# kinds reads the edit stopped waiting for, left to run on so a `get_data` mint they
+# sent ends.
 _ABANDONED_READS: set[asyncio.Task[Any]] = set()
 
 # Why a headline's change was dropped (`harness.chart_intent.ChangeDropped`), in the
@@ -2366,20 +2369,6 @@ def _named_patch(patch: Mapping[str, Any], edit: Edit) -> dict[str, Any]:
     return dict(patch)
 
 
-def _carried_change(
-    change: Mapping[str, Any] | None, *, window_moved: bool
-) -> dict[str, Any] | None:
-    """`change`, the change a card keeps from its stored intent, without its `basis`
-    when the edit `window_moved` to another stated window, so `decide` works the basis
-    out again over the new window's ends. A cleared window, or another frame, keeps the
-    basis, since no new ends state another."""
-    if change is None:
-        return None
-    if not window_moved:
-        return dict(change)
-    return {key: value for key, value in change.items() if key != "basis"}
-
-
 def _decided_intent(
     card: ChartIntent,
     *,
@@ -2466,10 +2455,11 @@ class _EditReader:
     holds under `pair` (`placement_facts`) within `_read_bound`, a read that fails or
     runs out leaving them unread, logged with `frame_ref` and `pair` and kept in
     `unread`; the members' kinds, minted again through `get_data` (`member_kinds`),
-    and whether they can be read (`reads_kinds`), each within `_time_before_writes`
-    and shielded, so a `get_data` mint sent goes on to its end and a repeat of the
-    edit finds it; either refuses for now when it fails or runs out (`KindsUnread`);
-    and whether the frame rolls, which `view` says."""
+    and whether they can be read (`reads_kinds`), each within `_time_before_writes`,
+    or `write_deadline_s` (`Settings.mcp_call_timeout_s`, one call's deadline) when
+    the turn states no bound, and shielded, so a `get_data` mint sent goes on to its
+    end and a repeat of the edit finds it; either refuses for now when it fails or
+    runs out (`KindsUnread`); and whether the frame rolls, which `view` says."""
 
     component_id: str
     frame_ref: Mapping[str, Any]
@@ -2515,17 +2505,22 @@ class _EditReader:
 
     async def _shielded[T](self, read: Coroutine[Any, Any, T], what: str) -> T:
         left = _time_before_writes(self.write_deadline_s)
-        if left is not None and left <= 0:
+        if left is None:
+            # A turn with no bound waits as long as one call may take.
+            left = self.write_deadline_s
+        if left <= 0:
             read.close()
             raise KindsUnread(f"{what} of {dict(self.pair)}: no time left before the writes")
         task = asyncio.ensure_future(read)
-        _ABANDONED_READS.add(task)
-        task.add_done_callback(_kinds_read_ended)
         try:
             async with asyncio.timeout(left):
                 return await asyncio.shield(task)
         except TimeoutError:
+            _run_on(task)
             raise KindsUnread(f"{what} of {dict(self.pair)}: past {left:g}s") from None
+        except asyncio.CancelledError:
+            _run_on(task)
+            raise
 
     @property
     def refusals(self) -> tuple[type[Exception], ...]:
@@ -2533,10 +2528,17 @@ class _EditReader:
         return ()
 
 
+def _run_on(task: asyncio.Task[Any]) -> None:
+    """Hold `task`, a kinds read the edit stopped waiting for, in `_ABANDONED_READS`
+    until it ends, and log how a failed one ended, which no waiter logs."""
+    _ABANDONED_READS.add(task)
+    task.add_done_callback(_kinds_read_ended)
+
+
 def _kinds_read_ended(task: asyncio.Task[Any]) -> None:
     _ABANDONED_READS.discard(task)
     if not task.cancelled() and (raised := task.exception()) is not None:
-        logger.info("card edit: a kinds read ended with %r", raised)
+        logger.info("card edit: a kinds read ended after its edit with %r", raised)
 
 
 def _kinds_unread() -> dict[str, Any]:
@@ -2611,30 +2613,40 @@ def _written_edit(
 
 # The rules `decide` refuses an edit by whose words the user can act on, in the words
 # of an edit (the turn's sentences are written for a model that corrects its call).
+def _members(count: Any) -> str:
+    """`count` members, in words: "one member" for one."""
+    return "one member" if count == 1 else f"{count} members"
+
+
 def _refusal_sentence(refused: ChartRefusal, *, type_: str) -> str | None:  # noqa: PLR0911 -- one sentence a rule
-    """What the user reads for an edit `decide` refused, naming what to change: a list
-    of members past what the card draws, a chart over a limit, a window past the
-    periods a series draws, or a select the frame holds no row of. None for any other
-    rule, which reads its code's sentence (`failure_detail`)."""
+    """What the user reads for an edit `decide` refused, naming what to change. Every
+    rule `decide` refuses an edit by has one: a list of members past what the card
+    draws, a chart over a limit, a window past the periods a series draws, a select
+    the frame holds no row of, one of a shape the card cannot draw, and every series
+    asked for where no select covers them or the rows to choose them by went unread.
+    `headline_unshown` and `compare_unbindable` come only of a `compare` or `show`,
+    which Studio never sends; they read sentences too, for a draft that reaches them.
+    None for a rule with no sentence of its own, which reads its code's
+    (`failure_detail`)."""
     fix = refused.refusal.get("fix") or {}
     kind = type_.replace("_", " ")
     cap, count = fix.get("cap"), fix.get("count")
+    fewer = f"so name {'one' if cap == 1 else f'{cap} or fewer'}"
     match refused.rule:
         case "listed_over_cap":
             return (
-                f"This {kind} shows at most {cap} members, and the edit names "
-                f"{fix.get('listed')}, so name {cap} or fewer."
+                f"This {kind} shows at most {_members(cap)}, and the edit names "
+                f"{fix.get('listed')}, {fewer}."
             )
         case "moving_over_cap":
-            return (
-                f"This {kind} follows the latest data, so it can list at most {cap} "
-                f"members, so name {cap} or fewer."
-            )
+            return f"This {kind} follows the latest data, which may change its largest members, {fewer}."
         case "uncut_over_cap":
             return (
-                f"This {kind} shows at most {cap} members, and its data gives no ranking "
-                f"to choose the largest by, so name {cap} or fewer."
+                f"This {kind} shows at most {_members(cap)}, and its data gives no ranking "
+                f"to choose the largest by, {fewer}."
             )
+        case "compare_unbindable":
+            return f"This {kind} shows at most {_members(cap)}, {fewer}."
         case "over_limit" if fix.get("limit") == "MAX_TABLE_ROWS":
             return (
                 f"This table would hold {count} rows, more than the {cap} it shows, so "
@@ -2647,13 +2659,35 @@ def _refusal_sentence(refused: ChartRefusal, *, type_: str) -> str | None:  # no
             )
         case "points_over_limit":
             return (
-                f"This window spans {count} periods, more than the {cap} a chart shows, "
-                "so choose a shorter period."
+                f"This window spans more than the {cap} periods a chart shows, so choose "
+                "a shorter period."
             )
         case "matches_no_row":
             return (
                 "The card's data holds nothing for that selection, so choose places or "
                 "measures the data holds."
+            )
+        case "select_shape" if fix.get("dimensions"):
+            return (
+                "The edit names something the card's data does not hold, so choose among "
+                "the places and measures it holds."
+            )
+        case "select_shape" | "headline_unshown" if type_ == "stat_card":
+            return "A stat card shows one value, so name one place and one measure."
+        case "select_shape":
+            return (
+                f"A {kind} compares the members of one choice, so name a list of places "
+                "or of measures, not both."
+            )
+        case "no_covering_select":
+            return (
+                f"This {kind} cannot show every series of its data at once, so name the "
+                "places or measures to show."
+            )
+        case "rows_unread":
+            return (
+                "The card's data could not be read just now to choose what to show, so "
+                "name the places or measures to show, or ask again shortly."
             )
     return None
 
@@ -2664,7 +2698,7 @@ def _edit_refused(refusal: Mapping[str, Any], *, sentence: str | None = None) ->
     return {"refusal": dict(refusal), **({"sentence": sentence} if sentence else {})}
 
 
-async def _decided_edit(
+async def _decided_edit(  # noqa: PLR0911 -- one ending per read or rule that stops the edit
     recorder: _RecordingExecutor,
     *,
     component_id: str,
@@ -2683,13 +2717,20 @@ async def _decided_edit(
     The frame is the stored one (`viewed` is its `describe_frame` reply), or for an
     edit naming other members of a rolling card the rolling frame (`_edit_frame_ref`),
     described again. An edit with no frame, or no view of it, is refused, logged with
-    the card and its frame. An edit naming other members of a card on a rolling frame
-    whose lineage cannot be read is written as drafted: the replay frame it is stored
-    on holds only the card's own series, and the platform refuses the revise
-    `rolling_select_needs_new_frame`, which rebuilds the card on the frame the executor
-    picks. The change the card keeps is the `drafted` one on a recreate and the stored
-    one on a patch, its stored basis dropped when the edit moves the window
-    (`_carried_change`); it goes through `decide`, which can drop it."""
+    the card and its frame. The change the card keeps is the `drafted` one on a
+    recreate and the stored one on a patch, its stored basis dropped when the edit moves
+    the window (`harness.chart_intent.revised_change`); it goes through `decide`, which can drop it.
+
+    Two edits are written as drafted, each with a WARNING, as every edit was before
+    edits were decided:
+
+    - A select `decide` needs the rows for (`rows_unread`), such as every series, over
+      rows that went unread for now.
+    - Other members of a card on a rolling frame whose lineage cannot be read: the
+      replay frame the card is stored on holds only its own series, so no decision over
+      it stands, and the platform refuses the revise `rolling_select_needs_new_frame`,
+      which rebuilds the card with the draft merged in, on the frame the executor
+      picks. Its order and cut mark are the draft's, not `members_order`'s."""
     stored_ref = stored.get("frame_ref")
     view = _view_of(viewed)
     if not isinstance(stored_ref, Mapping) or view is None:
@@ -2729,16 +2770,13 @@ async def _decided_edit(
     assert request is not None, "an edit that draws gives a request"
     stored_change = stored.get("change")
     kept = drafted.get("change") if recreate else drafted.get("change", stored_change)
-    window_moved = request.window is not None and window_of(request.window) != window_of(
-        stored.get("window")
-    )
     restated = (
         isinstance(kept, Mapping)
         and isinstance(stored_change, Mapping)
         and kept.get("basis") == stored_change.get("basis")
     )
     if restated:
-        kept = _carried_change(kept, window_moved=window_moved)
+        kept = revised_change(kept, stored=stored, window=request.window)
     request = replace(request, change=dict(kept) if isinstance(kept, Mapping) else None)
     reader = _EditReader(
         component_id=component_id,
@@ -2768,6 +2806,16 @@ async def _decided_edit(
             unread,
         )
         return _edit_refused(_kinds_unread())
+    if isinstance(card, ChartRefusal) and card.rule == "rows_unread":
+        # The select needs the rows to be decided, and they went unread for now:
+        # the edit is written as drafted, as an unread row read always writes.
+        logger.warning(
+            "card edit: %s needs the unread rows of %s to decide its select; the edit is "
+            "written as drafted",
+            component_id,
+            dict(frame_ref),
+        )
+        return None
     if isinstance(card, ChartRefusal):
         logger.info(
             "card edit: %s on frame %s refused (%s)", component_id, dict(frame_ref), card.rule
@@ -2821,10 +2869,13 @@ async def _decided_edit(
 
 async def _described(recorder: _RecordingExecutor, frame_ref: Mapping[str, Any]) -> dict[str, Any]:
     """`describe_frame`'s reply for `frame_ref`, a call that fails in transport answered
-    as a refusal to repeat after a wait, as `/mcp`'s `chart` refuses one."""
+    as a refusal to repeat after a wait, as `/mcp`'s `chart` refuses one. The failures
+    are those the MCP client raises for a call that did not complete (as
+    `harness.orchestrator_tools._served_pairs` catches them) and a timeout; any other
+    exception is a fault and raises."""
     try:
         return await recorder(tool="describe_frame", args={"frame_ref": dict(frame_ref)})
-    except Exception as exc:
+    except (MCPError, httpx2.TransportError, ToolSurfaceUnavailableError, TimeoutError) as exc:
         logger.warning("card edit: describing %s failed: %r", dict(frame_ref), exc)
         refusal = harness_refusal(
             code=HarnessCode.TRANSIENT_UNAVAILABLE,

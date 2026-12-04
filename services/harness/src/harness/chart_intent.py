@@ -1776,6 +1776,23 @@ def stored_order(stored: Mapping[str, Any]) -> Order | None:
     return Order(direction, None if period is None else str(period))
 
 
+def revised_change(
+    change: Mapping[str, Any] | None, *, stored: Mapping[str, Any], window: Any
+) -> dict[str, Any] | None:
+    """The change a revise in place of the `stored` chart asks `decide` for, keeping
+    `change` (the stored one, or one the caller restated with the stored basis): its
+    derivation and basis as stated, the basis dropped when the revise states another
+    `window` (`window_of`), so `decide` works it out again over the new window's ends.
+    A cleared window (None) states no new ends, so the basis stays. None for no change,
+    since a revise adds no change the request did not ask for. Studio's Edit Card and
+    `/mcp`'s `chart` both ask it (`harness.studio_edit`, `harness.public_mcp.chart`)."""
+    if not isinstance(change, Mapping):
+        return None
+    if window is None or window_of(window) == window_of(stored.get("window")):
+        return dict(change)
+    return {key: value for key, value in change.items() if key != "basis"}
+
+
 def members_order(stored: Mapping[str, Any], *, type_: ChartType) -> Named[Order]:
     """The order an edit naming other members of the `stored` chart, and naming no
     order, gives a `type_` chart. An order that ranks at no period orders any members
@@ -1811,10 +1828,11 @@ def revise_patch(
     Two stored fields stay when the revise could not state or read them. An order an
     `Order` cannot state (`stored_order` None) stays unless the revise names an order
     (`order_named`). A change `decide` dropped only because the rows went unread
-    (`change_dropped` "unread") stays when `intent` keeps the stored select and window
-    and the change asked for (`asked_change`) names no basis or the stored one: the
-    platform checked that change against these rows when it was written, and a read
-    that failed for now must not delete it."""
+    (`change_dropped` "unread") stays when `intent` keeps the stored window and the
+    change asked for (`asked_change`) names no basis or the stored one, whatever
+    members it draws: an edit of the members does not touch the change, the platform
+    checked that change when it was written, and a read that failed for now must not
+    delete it."""
     patch = {key: intent.get(key) for key in _REVISED if intent.get(key) != stored.get(key)}
     if window_of(intent.get("window")) == window_of(stored.get("window")):
         patch.pop("window", None)
@@ -1828,7 +1846,6 @@ def revise_patch(
     asked_basis = None if asked_change is None else asked_change.get("basis")
     if (
         change_dropped == "unread"
-        and kept_select
         and "window" not in patch
         and asked_change is not None
         and asked_basis in (None, stored_basis)

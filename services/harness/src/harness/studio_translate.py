@@ -541,14 +541,32 @@ class _Records:
     so a count reused after a drain emptied the queue would hand that
     event a record made after it. Once the owner ends, no event of the
     segment is left to drain, and `forget` drops the conversation's records
-    and counts."""
+    and counts and ends the segment: a call that began before (`segment`)
+    and ends after, such as a read left running past its turn, is dropped
+    on `append`, so it reaches no later segment's drain."""
 
     def __init__(self) -> None:
         self.items: list[_ExecutorRecord] = []
         self._appended: dict[str, int] = {}
         self._taken: dict[str, int] = {}
+        # Each conversation's segment that is running, a token `forget` ends.
+        self._segments: dict[str, object] = {}
 
-    def append(self, record: _ExecutorRecord) -> None:
+    def segment(self, conversation: str) -> object:
+        """The token of the conversation's running segment, which `forget` ends."""
+        return self._segments.setdefault(conversation, object())
+
+    def append(self, record: _ExecutorRecord, *, segment: object | None = None) -> None:
+        """Append `record`, unless its call began in `segment`, one `forget` has
+        since ended."""
+        conversation = record.conversation
+        if segment is not None and self._segments.get(conversation) is not segment:
+            logger.debug(
+                "dropped a %s record of conversation %r that ended after its segment",
+                record.tool,
+                conversation,
+            )
+            return
         self.items.append(record)
         conversation = record.conversation
         self._appended[conversation] = self._appended.get(conversation, 0) + 1
@@ -557,10 +575,11 @@ class _Records:
         return self._appended.get(conversation, 0)
 
     def forget(self, conversation: str) -> None:
-        """Drop this conversation's records and counts."""
+        """Drop this conversation's records and counts, and end its segment."""
         self.items = [record for record in self.items if record.conversation != conversation]
         self._appended.pop(conversation, None)
         self._taken.pop(conversation, None)
+        self._segments.pop(conversation, None)
 
     def take(self, conversation: str, upto: int | None = None) -> list[_ExecutorRecord]:
         """This conversation's records, preserving order: every one, or the
@@ -654,16 +673,29 @@ class _RecordingExecutor:
         mint stopped by another's failure) closes its step too.
         """
         started = time.monotonic()
+        segment = self._records.segment(current_conversation_id.get())
         try:
             result = await self._executor(tool=tool, args=args, on_progress=on_progress)
         except BaseException as exc:
             self._record(
-                tool, args, {"outcome": "refusal", "refusal": _raised_refusal(exc)}, started=started
+                tool,
+                args,
+                {"outcome": "refusal", "refusal": _raised_refusal(exc)},
+                started=started,
+                segment=segment,
             )
             raise
         token = self._take_write_token(tool=tool, args=args, result=result)
         lineage = result.pop(CARD_LINEAGE_KEY, None)
-        self._record(tool, args, result, started=started, write_token=token, card_lineage=lineage)
+        self._record(
+            tool,
+            args,
+            result,
+            started=started,
+            write_token=token,
+            card_lineage=lineage,
+            segment=segment,
+        )
         return result
 
     def record_step(
@@ -688,8 +720,10 @@ class _RecordingExecutor:
         step_id: str | None = None,
         write_token: str | None = None,
         card_lineage: CardLineage | None = None,
+        segment: object | None = None,
     ) -> None:
-        """Record one call; its step is `step_id`, or the current step when that is `None`."""
+        """Record one call; its step is `step_id`, or the current step when that is `None`.
+        A call that began in `segment`, ended since (`_Records.forget`), is dropped."""
         self._records.append(
             _ExecutorRecord(
                 tool=tool,
@@ -701,7 +735,8 @@ class _RecordingExecutor:
                 write_token=write_token,
                 card_lineage=card_lineage,
                 chart_entry=current_chart_entry.get(),
-            )
+            ),
+            segment=segment,
         )
 
     def _take_write_token(
@@ -864,6 +899,7 @@ class _RecordingSurface:
         on_progress: ProgressCallback | None = None,
     ) -> ToolCallResult:
         started = time.monotonic()
+        segment = self._records.segment(current_conversation_id.get())
         step_id = current_step_id.get()
         if step_id is not None:
             self._in_flight[(current_conversation_id.get(), step_id)] = started
@@ -890,6 +926,7 @@ class _RecordingSurface:
                     },
                 },
                 started=started,
+                segment=segment,
             )
             raise
         if self._provenance is not None and tool.name == "get_data" and not result.is_error:
@@ -897,14 +934,25 @@ class _RecordingSurface:
             result = result.model_copy(update={"structured_content": manifest})
             self._remember_manifest(manifest, requested_spec_id=arguments.get("spec_id"))
         self._record(
-            tool.name, arguments, _surface_call_outcome(tool.name, result), started=started
+            tool.name,
+            arguments,
+            _surface_call_outcome(tool.name, result),
+            started=started,
+            segment=segment,
         )
         return result
 
     def _record(
-        self, tool: str, arguments: Mapping[str, Any], result: dict[str, Any], *, started: float
+        self,
+        tool: str,
+        arguments: Mapping[str, Any],
+        result: dict[str, Any],
+        *,
+        started: float,
+        segment: object | None = None,
     ) -> None:
-        """Record one finished call, which is no longer in flight."""
+        """Record one finished call, which is no longer in flight, unless it began in
+        `segment`, ended since (`_Records.forget`)."""
         conversation = current_conversation_id.get()
         step_id = current_step_id.get()
         if step_id is not None:
@@ -917,7 +965,8 @@ class _RecordingSurface:
                 duration_ms=int((time.monotonic() - started) * 1000),
                 conversation=conversation,
                 step_id=step_id,
-            )
+            ),
+            segment=segment,
         )
 
     def _remember_manifest(

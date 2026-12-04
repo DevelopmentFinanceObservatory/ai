@@ -2449,6 +2449,17 @@ _BY_LABEL = {**_STORED_LINE, "order": {"by": "label", "direction": "ascending"}}
         ),
         pytest.param(
             _STORED_HEADLINE,
+            {
+                **_STORED_HEADLINE,
+                "select": {"financingProvider": ["country/DEU"]},
+                "change": None,
+            },
+            {"asked_change": _STORED_HEADLINE["change"], "change_dropped": "unread"},
+            {"select": {"financingProvider": ["country/DEU"]}},
+            id="unread-change-over-other-members-stays",
+        ),
+        pytest.param(
+            _STORED_HEADLINE,
             {**_STORED_HEADLINE, "window": {"start": "2021", "end": "2023"}, "change": None},
             {"asked_change": {"derivation": "percent_change"}, "change_dropped": "unread"},
             {"window": {"start": "2021", "end": "2023"}, "change": None},
@@ -2479,7 +2490,8 @@ def test_a_revise_patch_keeps_what_the_revise_could_not_state_or_read(
     """A revise patches each field its decided intent changes, null for one it drops,
     except two it keeps as stored: an order an `Order` cannot state when the revise
     names no order, and a change dropped only because the rows went unread over the
-    stored select, window and basis, which the platform checked when it was written."""
+    stored window and basis, whatever members the revise draws, which the platform
+    checked when it was written."""
     written = {key: value for key, value in intent.items() if value is not None}
     options = {"order_named": False, "asked_change": None, "change_dropped": None, **kwargs}
 
