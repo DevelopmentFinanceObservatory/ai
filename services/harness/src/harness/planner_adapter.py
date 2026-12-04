@@ -1151,7 +1151,8 @@ def _ended(run: MinimalRun) -> RunEnd:  # noqa: PLR0911 -- one return per way a 
     refusal of the run's own is no refusal here: the entry ends it on the closed bound
     of the turn's budget, else on `not_ready`, its code where it is a bound's, else
     `StopCode.PLAN_NOT_READY`, naming under `last_refusal` the code the last `plan`
-    call was refused on when the run spent its `plan` calls (`_last_refusal`)."""
+    call was refused on when the run spent its `plan` calls
+    (`MinimalRun.last_refusal`)."""
     if run.ending == "compiled":
         assert run.plan is not None and run.summary is not None
         return RunEnd(plan=run.plan, summary=run.summary)
@@ -1177,18 +1178,8 @@ def _ended(run: MinimalRun) -> RunEnd:  # noqa: PLR0911 -- one return per way a 
         )
     code = run.code if run.code in _BUDGET_CODES else StopCode.PLAN_NOT_READY
     logger.info("minimal planner refused: code=%s shown=%s", run.code, code)
-    last = _last_refusal(run) if run.code == PLAN_CALLS_SPENT else None
+    last = run.last_refusal if run.code == PLAN_CALLS_SPENT else None
     return RunEnd(not_ready={"code": code, "detail": {"last_refusal": last} if last else {}})
-
-
-def _last_refusal(run: MinimalRun) -> str | None:
-    """The code the last answered `plan` call of `run` was refused on: admission's,
-    or the first problem of an answer given before admission
-    (`MinimalRun.proposals`)."""
-    return next(
-        (str(entry["code"]) for entry in reversed(run.proposals) if entry and entry.get("code")),
-        None,
-    )
 
 
 def _picks_in_words(plan: Plan, step_ids: Sequence[str]) -> list[str]:

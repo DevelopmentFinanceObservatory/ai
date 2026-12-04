@@ -69,6 +69,7 @@ from planner.minimal.refusals import (
 )
 from planner.plan import Plan, current_earlier_blocks, load_plan
 from planner.tool_results import Outcome, ProblemCode
+from pydantic import ValidationError
 from submission.service import COMBINATION_OPTIONS, COMBINE_OPTION, Proposal
 from translator.referral import ReferralKind
 
@@ -321,13 +322,52 @@ def test_a_result_scope_refusal_offers_a_total_or_a_figure_per_member(
     assert problem["fix"] == [{"id": "oda_total", "op": "aggregate", "of": "oda"}, each]
 
 
-async def test_a_second_plan_call_in_a_generation_counts_toward_no_limit() -> None:
+def _ends(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
+    """How each run the entry makes ends (`planner_adapter._ended`), in order."""
+    ends: list[Any] = []
+    ended = planner_adapter._ended
+
+    def recorded(run: Any) -> Any:
+        ends.append(ended(run))
+        return ends[-1]
+
+    monkeypatch.setattr(planner_adapter, "_ended", recorded)
+    return ends
+
+
+async def test_a_second_plan_call_in_a_generation_counts_toward_no_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ends = _ends(monkeypatch)
     faulty = {"steps": [{"id": "gap", "op": "compare", "of": "a", "with": "b"}]}
     run, model = await _run([[("plan", faulty), ("plan", faulty)]] * 4)
 
     assert run.stop_reason == "plan_not_compiled"
     assert len(model.requests) == 3
     assert run.output["second_plans"] == [1, 3, 5]
+    # The entry names the code the third counted call was refused on, never the
+    # refusal of the extra call after it.
+    (counted,) = {answer[0]["code"] for answer in run.fields["problems"][::2]}
+    assert ends[-1].not_ready["detail"] == {"last_refusal": counted}
+
+
+async def test_a_run_whose_plan_calls_are_spent_names_the_last_ones_refusal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The first draft is refused in lowering, the next two in translation: the entry
+    names the translation's code."""
+    ends = _ends(monkeypatch)
+    _scripted_translation(monkeypatch, [_refused, _refused])
+    unknown = {"steps": [{"id": "x", "op": "read", "spec": "spec_" + "0" * 32, "ask": [0]}]}
+
+    run, _ = await _run(
+        [[("plan", unknown)], [("plan", MALAWI_PROGRAM)], [("plan", MALAWI_PROGRAM)]]
+    )
+
+    assert (run.stop_reason, run.plan_calls) == ("plan_not_compiled", 3)
+    first, *_, last = [answer[0]["code"] for answer in run.fields["problems"]]
+    assert first == "unknown_spec" != last
+    assert ends[-1].not_ready["detail"] == {"last_refusal": last}
 
 
 async def test_three_plan_calls_that_do_not_compile_end_on_a_typed_refusal() -> None:
@@ -926,6 +966,42 @@ def test_the_years_search_for_an_unpinned_read_sends_the_part_translation_sends(
     step = DraftStep.model_validate({"id": "oda", "op": "read", **read})
 
     assert agent.search_part(step) == part
+
+
+_PINNED = {"id": "oda", "spec": "spec_" + "0" * 32}
+
+
+@pytest.mark.parametrize(
+    ("args", "named"),
+    [
+        (
+            {"reads": [{"spec": 5}], "steps": [{"id": "t", "op": "aggregate", "of": "step_1"}]},
+            [("reads[0]", "spec")],
+        ),
+        (
+            {"reads": [_PINNED], "steps": [{"op": "top_n", "of": "oda", "n": "five"}]},
+            [("steps[0]", "n")],
+        ),
+        (
+            {"reads": _PINNED, "steps": [{"id": "t", "op": "aggregate", "of": "oda"}]},
+            [("", "reads")],
+        ),
+    ],
+    ids=["a-read", "a-step", "reads-not-a-list"],
+)
+def test_a_field_that_fails_validation_is_named_where_the_call_sent_it(
+    args: dict[str, Any], named: list[tuple[str, str]]
+) -> None:
+    """A step with no id is named by its place in the list the call sent it in, and
+    `reads` sent as anything but a list is itself the field at fault."""
+    with pytest.raises(ValidationError) as raised:
+        Draft.model_validate(args)
+
+    found = agent._validation_problems(raised.value, args)
+
+    assert [(p["step"], p["field"], p["code"]) for p in found] == [
+        (step, field, "bad_field") for step, field in named
+    ]
 
 
 async def test_an_unpinned_read_no_requirement_states_is_a_bad_field_not_missing_data() -> None:

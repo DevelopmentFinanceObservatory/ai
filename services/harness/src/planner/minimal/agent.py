@@ -235,6 +235,9 @@ class MinimalRun:
     with admission's answer (its outcome, code and message, and the requirement
     kinds it sent); for a call answered before admission, that answer's outcome and
     first problem code (`_unadmitted`); `None` for a call cut off before it answered.
+    `last_refusal` is the code the last `plan` call counted toward `MAX_PLAN_CALLS`
+    was answered with, at whatever stage refused it (`_refusal_code`), `None` where it
+    was refused on none; a second call in one generation never sets it.
     `problems` counts the codes every `plan` answer listed, and `answers` keeps
     each answer's problems whole, with their `say` and `fix`. `unknown_calls` names
     each call of a tool the planner does not declare, in order, each answered with
@@ -267,6 +270,7 @@ class MinimalRun:
     second_plans: list[int] = field(default_factory=list)
     picks_not_held: list[str] = field(default_factory=list)
     proposals: list[dict[str, Any] | None] = field(default_factory=list)
+    last_refusal: str | None = None
     problems: Counter[str] = field(default_factory=Counter)
     answers: list[list[dict[str, Any]]] = field(default_factory=list)
     unknown_calls: list[str] = field(default_factory=list)
@@ -837,6 +841,7 @@ class _Run:
         finally:
             if len(self.record.proposals) == proposed:
                 self.record.proposals.append(None if answer is None else _unadmitted(answer))
+            self.record.last_refusal = None if answer is None else _refusal_code(answer)
         return answer
 
     def _second_plan(self, args: Mapping[str, Any]) -> dict[str, Any]:
@@ -1148,6 +1153,17 @@ class _Run:
             )
             return answer
         return self._answer([tool_problem(answer)])
+
+
+def _refusal_code(answer: Mapping[str, Any]) -> str | None:
+    """The code a `plan` call's `answer` refused it on: its own, or its first
+    problem's, whether lowering, admission, translation or compiling listed it."""
+    if isinstance(code := answer.get("code"), str):
+        return code
+    problems = answer.get("problems")
+    first = problems[0] if isinstance(problems, list) and problems else None
+    code = first.get("code") if isinstance(first, Mapping) else None
+    return code if isinstance(code, str) else None
 
 
 def _unadmitted(answer: Mapping[str, Any]) -> dict[str, Any]:
@@ -1614,16 +1630,20 @@ def _requirement_problems(exc: ValidationError, step_id: str) -> list[dict[str, 
 
 
 def _validation_problems(exc: ValidationError, args: Mapping[str, Any]) -> list[dict[str, Any]]:
-    """A `bad_field` problem for each error, on the step it names, counted as a draft
-    holds its steps (`planner.draft.raw_steps`)."""
+    """A `bad_field` problem for each error, on the step it names: by its id, else by
+    its place in the list the call sent it in, `reads[i]` or `steps[i]`. A draft holds
+    the reads first (`planner.draft.raw_steps`), so its index past them is a step's."""
     steps = raw_steps(args) or []
+    reads = args.get("reads")
+    sent = len(reads) if isinstance(reads, list | tuple) else 0
     problems = []
     for error in exc.errors(include_url=False, include_input=False):
         loc = error["loc"]
         step = ""
         if len(loc) > 1 and loc[0] == "steps" and isinstance(loc[1], int) and loc[1] < len(steps):
-            raw = steps[loc[1]]
-            step = str(raw.get("id") or f"steps[{loc[1]}]") if isinstance(raw, Mapping) else ""
+            index, raw = loc[1], steps[loc[1]]
+            place = f"reads[{index}]" if index < sent else f"steps[{index - sent}]"
+            step = str(raw.get("id") or place) if isinstance(raw, Mapping) else place
         names = [str(element) for element in loc if isinstance(element, str)]
         problems.append(problem(step, names[-1] if names else "", "bad_field", error["msg"]))
     return problems

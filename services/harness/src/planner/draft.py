@@ -255,13 +255,17 @@ class Draft(_Model):
     steps: tuple[Step, ...] = ()
     declined: tuple[Declined, ...] = ()
     removed_asks: tuple[int, ...] = ()
+    # The reads as the `plan` tool sends them, which validation folds into `steps`: a
+    # draft holds none here. Only `reads` sent as something other than a list reaches
+    # this field, which refuses it.
+    reads: tuple[Step, ...] = Field(default=(), max_length=0, exclude=True, repr=False)
 
     @model_validator(mode="before")
     @classmethod
     def _number_unnamed_steps(cls, data: Any) -> Any:
         """Fold `reads` into `steps` (`raw_steps`), and name each step that states no
         `id` `step_<n>`, its place in that list, so a step nothing reads, such as the
-        last, needs none."""
+        last, needs none. `reads` sent as anything but a list stays, and fails."""
         if not isinstance(data, Mapping) or (raw := raw_steps(data)) is None:
             return data
         taken = {str(s.get("id")) for s in raw if isinstance(s, Mapping) and s.get("id")}
@@ -275,7 +279,9 @@ class Draft(_Model):
                 name += "_"
             taken.add(name)
             steps.append({**step, "id": name})
-        return {**{key: value for key, value in data.items() if key != "reads"}, "steps": steps}
+        folded = isinstance(data.get("reads"), list | tuple)
+        kept = {key: value for key, value in data.items() if key != "reads" or not folded}
+        return {**kept, "steps": steps}
 
     @model_validator(mode="after")
     def _steps_or_declines(self) -> Draft:
@@ -1261,30 +1267,30 @@ def _lower_pinned_read(state: _Lowering, step: Step) -> None:
 
 
 def _fields_not_taken(state: _Lowering, step: Step, stated: Sequence[str]) -> Problem:
-    """The `field_not_taken` problem of a read of a reading that states `stated`, which
-    the reading fixes. The fix reads the reading as it stands, or, where `who` names a
-    party the reading does not, reads its measure as stated over the reading's years,
-    naming the reading's parties and those: a filter keeps only the parties a read names
-    (`_members_unnamed`)."""
+    """The problem of a read of a reading that states `stated`, which the reading
+    fixes; its fix reads the reading as it stands, still pinned. Where `who` names a
+    party the reading does not, the problem is `party_not_in_reading`, naming those
+    parties: a filter keeps only the parties a read names (`_members_unnamed`), so the
+    model adds a read naming them or declines the asks that need them, and the server
+    applies no fix of it alone (`planner.minimal.agent._settled_alone`). Any other is
+    `field_not_taken`, whose fix the server applies."""
+    fixed = step.model_copy(update={name: _STEP_DEFAULTS[name] for name in stated})
+    fix = (fixed.model_dump(mode="json", by_alias=True, exclude_defaults=True),)
     reading = state.readings.readings.get(str(step.spec))
-    own = {party.name for party in reading.parties} if reading is not None else set()
+    own = [party.name for party in reading.parties] if reading is not None else []
     names = [party.name for party in step.who if party.name not in own]
-    say = f"a read of a reading states no {', '.join(stated)}; the reading fixes them"
-    if names and reading is not None and reading.text and reading.window is not None:
-        fixed = step.model_copy(
-            update={
-                "spec": None,
-                "measure": step.measure or reading.text,
-                "who": (*reading.parties, *(p for p in step.who if p.name not in own)),
-                "from_": step.from_ or str(reading.window[0]),
-                "to": step.to or str(reading.window[1]),
-            }
+    if reading is not None and names:
+        return Problem(
+            step.id,
+            "who",
+            "party_not_in_reading",
+            f"{step.spec} names {own} and none of {names}; a read of a reading takes its "
+            f"parties from it: read it without {', '.join(stated)}, and add a read naming "
+            f"{names}, or decline the asks that need them",
+            fix=fix,
         )
-        say = f"{say}, and it names none of {names}: to read them, read its measure naming them"
-    else:
-        fixed = step.model_copy(update={name: _STEP_DEFAULTS[name] for name in stated})
-    fix = fixed.model_dump(mode="json", by_alias=True, exclude_defaults=True)
-    return Problem(step.id, stated[0], "field_not_taken", say, fix=(fix,))
+    say = f"a read of a reading states no {', '.join(stated)}; the reading fixes them"
+    return Problem(step.id, stated[0], "field_not_taken", say, fix=fix)
 
 
 def _stated_option(state: _Lowering, step: Step, reading: Reading) -> str | None:
@@ -1547,9 +1553,10 @@ def _default_decision(
     }
 
 
-def _free_id(state: _Lowering, wanted: str) -> str:
-    """`wanted`, or it with underscores after it, as no step or requirement is named."""
-    taken = set(state.steps) | {r["id"] for r in state.requirements}
+def _free_id(state: _Lowering, wanted: str, *, also: Iterable[str] = ()) -> str:
+    """`wanted`, or it with underscores after it, as no step or requirement is named,
+    nor any of `also`, the ids a fix being built has given already."""
+    taken = set(state.steps) | {r["id"] for r in state.requirements} | set(also)
     while wanted in taken:
         wanted += "_"
     return wanted
@@ -1762,28 +1769,37 @@ def _lower_compare(state: _Lowering, step: Step) -> None:
 def _sides_read_whole(state: _Lowering, step: Step, inputs: Mapping[str, str]) -> None:
     """A `side_read_whole` problem for a step over two results that takes a read holding
     every member of a side nobody named as one of them, `inputs` each side's field and
-    the requirement it reads as lowered: the side cannot say which member it takes, so
-    admission refuses it (`planner.shapes.open_on_whole_side`). The fix totals each
-    such read per period and points the step at the total."""
+    the requirement it reads as lowered: the read itself, or its years totalled per
+    party (`_same_years`). The side cannot say which member it takes, so admission
+    refuses it (`planner.shapes.open_on_whole_side`). The fix totals each such read per
+    period, once however many sides take it, and points the step at the total."""
+    lowered = {r["id"]: r for r in state.requirements}
     whole: dict[str, str] = {}
     for name, lowered_id in inputs.items():
         ref = getattr(step, name)
-        if (
-            ref is not None
-            and state.steps[ref].op is Op.READ
-            and lowered_id == _input_id(state, ref)
-            and state.across.get(ref)
+        if ref is None or state.steps[ref].op is not Op.READ or not state.across.get(ref):
+            continue
+        read = _input_id(state, ref)
+        taken = lowered.get(lowered_id, {})
+        if lowered_id == read or (
+            taken.get("kind") == "aggregate"
+            and taken.get("input_id") == read
+            and "entity" in taken.get("group_by", ())
         ):
             whole[name] = ref
     if not whole:
         return
-    totals = {name: _free_id(state, f"{ref}_total") for name, ref in whole.items()}
-    fix = [{"id": totals[name], "op": Op.AGGREGATE.value, "of": ref} for name, ref in whole.items()]
+    totals: dict[str, str] = {}
+    for ref in dict.fromkeys(whole.values()):
+        totals[ref] = _free_id(state, f"{ref}_total", also=totals.values())
+    fix = [{"id": total, "op": Op.AGGREGATE.value, "of": ref} for ref, total in totals.items()]
     fix.append(
-        step.model_copy(update=totals).model_dump(mode="json", by_alias=True, exclude_defaults=True)
+        step.model_copy(update={name: totals[ref] for name, ref in whole.items()}).model_dump(
+            mode="json", by_alias=True, exclude_defaults=True
+        )
     )
     said = "; ".join(
-        f"{ref} reads every {', '.join(state.across[ref])} and names none" for ref in whole.values()
+        f"{ref} reads every {', '.join(state.across[ref])} and names none" for ref in totals
     )
     state.problems.append(
         Problem(
@@ -2065,8 +2081,9 @@ def _lower_filter(state: _Lowering, step: Step) -> None:
 def _members_unnamed(state: _Lowering, step: Step, names: Sequence[str]) -> None:
     """An `unnamed_member` problem for a filter keeping names no read under it names: a
     filter keeps a party only by the name a read states, so admission refuses it
-    (`planner.plan.unknown_names`). Over a read broken down or open by sector, whose
-    codes are no parties, the fix totals that read by sector, every code kept."""
+    (`planner.plan.unknown_names`). Over one read broken down or open by sector, whose
+    codes are no parties, the fix replaces the filter with that read totalled by sector,
+    every code kept (`_by_sector_in_place`)."""
     assert step.of is not None
     reads = state.reads_of(step.of)
     named = sorted({party.name for read in reads for party in state.parties.get(read.id, ())})
@@ -2075,15 +2092,17 @@ def _members_unnamed(state: _Lowering, step: Step, names: Sequence[str]) -> None
         # A read that did not lower has its own problem.
         return
     by_sector = [read for read in reads if _breaks_down_by_sector(state, read)]
-    fix = tuple(
-        {"id": f"{read.id}_by_sector", "op": Op.AGGREGATE.value, "of": read.id, "by": _SECTOR}
-        for read in by_sector
-    )
-    remedy = (
-        "a sector is no party a filter keeps: total by sector, or read a measure naming it"
-        if fix
-        else "name them in a read's who, or read a reading that names them"
-    )
+    fix: tuple[Mapping[str, Any], ...] = ()
+    if not by_sector:
+        remedy = "name them in a read's who, or read a reading that names them"
+    elif len(by_sector) == 1:
+        fix, total = _by_sector_in_place(state, step, by_sector[0])
+        remedy = (
+            f"a sector is no party a filter keeps: leave {step.id} out and take "
+            f"{total}, {by_sector[0].id} totalled by sector, or read a measure naming it"
+        )
+    else:
+        remedy = "a sector is no party a filter keeps: total by sector, or read a measure naming it"
     state.problems.append(
         Problem(
             step.id,
@@ -2094,6 +2113,35 @@ def _members_unnamed(state: _Lowering, step: Step, names: Sequence[str]) -> None
             fix=fix,
         )
     )
+
+
+def _by_sector_in_place(
+    state: _Lowering, step: Step, read: Step
+) -> tuple[tuple[Mapping[str, Any], ...], str]:
+    """The steps that replace filter `step` with `read` totalled by sector, and that
+    total's id: the draft's own such total where it has one, else a new one, answering
+    the filter's asks, and each step reading the filter pointed at it instead."""
+    plain = Step(id=read.id, op=Op.AGGREGATE, of=read.id, by=_SECTOR)
+    held = next(
+        (s for s in state.draft.steps if s.model_copy(update={"id": read.id, "ask": ()}) == plain),
+        None,
+    )
+    total = held or plain.model_copy(update={"id": _free_id(state, f"{read.id}_by_sector")})
+    total = total.model_copy(update={"ask": tuple(sorted({*total.ask, *step.ask}))})
+    readers = [
+        reader.model_copy(
+            update={
+                name: total.id
+                for name in ("of", "with_", "per")
+                if getattr(reader, name) == step.id
+            }
+        )
+        for reader in state.consumers.get(step.id, ())
+    ]
+    fix = tuple(
+        s.model_dump(mode="json", by_alias=True, exclude_defaults=True) for s in (total, *readers)
+    )
+    return fix, total.id
 
 
 def _breaks_down_by_sector(state: _Lowering, read: Step) -> bool:
