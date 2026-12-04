@@ -1921,6 +1921,7 @@ async def test_plan_path_step_progress_becomes_a_running_fetch_line():
     progress = StepProgress(
         step_id="req_1",
         tool="get_data",
+        verb="get_data",
         message="minting",
         position=None,
         count=None,

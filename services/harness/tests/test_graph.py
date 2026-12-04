@@ -506,6 +506,7 @@ async def test_execute_relays_a_report_while_its_step_is_still_running(
     retrieve = {
         "step_id": "retrieve",
         "tool": "get_data",
+        "verb": "get_data",
         "position": 1,
         "count": 2,
         "description": "life expectancy at birth in Kenya, 1960 to 2023.",
@@ -514,6 +515,7 @@ async def test_execute_relays_a_report_while_its_step_is_still_running(
     totals = {
         "step_id": "totals",
         "tool": "aggregate",
+        "verb": "aggregate",
         "position": 2,
         "count": 2,
         "description": (
@@ -3158,6 +3160,43 @@ def test_a_stop_no_tool_refused_reaches_the_orchestrator_by_its_kind_alone(
     assert failed["code"] == kind.value
     assert failed["message"]
     assert "ops_" not in json.dumps(failed)
+
+
+def test_a_quotients_replan_refusal_names_its_step_by_op_alone() -> None:
+    """The replan payload is stored as the turn cursor's `node_input`, which another
+    release can resume and show its planner whole, so it holds no verb, even for a
+    `share_of` dividing its sides. `planner_adapter._share_units_refused` reads the
+    verb off the plan on record."""
+    quotient = MethodChoiceNeeded(
+        revision="rev1",
+        step_id="per_person",
+        tool=ToolId(server="analysis-mcp", name="share_of"),
+        code="cross_frame_unit_unbound",
+        candidates=None,
+        refusal=ToolFailure(
+            code="cross_frame_unit_unbound", message="no unit", retry_mode="correct_and_retry"
+        ),
+        completed=(),
+    )
+
+    stored = json.dumps(_replan_refusal(quotient, origins={}))
+
+    assert stored == json.dumps(
+        {
+            "kind": "method_choice_needed",
+            "step_id": "per_person",
+            "tool": "share_of",
+            "code": "cross_frame_unit_unbound",
+            "candidates": None,
+            "refusal": {
+                "code": "cross_frame_unit_unbound",
+                "message": "no unit",
+                "retry_mode": "correct_and_retry",
+                "fix": {},
+            },
+            "also_stopped": [],
+        }
+    )
 
 
 def test_replan_refusal_names_every_sibling_a_wave_surfaced() -> None:

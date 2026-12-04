@@ -797,8 +797,8 @@ async def test_a_replan_over_a_refusal_no_operation_covers_earns_the_decline(
     """A replan entry whose refusal means no operation computes the step may
     decline the ask it served as `no_operation_covers`. With a refusal that
     offers a choice, the decline is unearned, and the refusal steers to
-    no other output. A `share_of` step refusing its sides on their units earns
-    none either: the replan names `quotient_of` as the repair. A step reading one
+    no other output. A step computing `share_of` refusing its sides on their units
+    earns none either: the replan names `quotient_of` as the repair. A step reading one
     measure from two sources earns none, and the replan names one source for it."""
     asks = ["GDP", "population", "GDP divided by population"]
     draft = {
@@ -820,6 +820,46 @@ async def test_a_replan_over_a_refusal_no_operation_covers_earns_the_decline(
     if outcome[0] != "ok":
         assert "action" not in answered[0]
         assert "answer the ask" not in answered[0]["message"]
+
+
+def _plan_dividing(
+    operation: str, decision: Any, requirement: Any, derived_requirement: Any
+) -> Plan:
+    """`_translated_plan` whose step `totals` runs `share_of` with `operation` over the
+    retrieval `totals` reads, on both sides."""
+    plan = _translated_plan(decision, requirement, derived_requirement)
+    assert plan.workflow is not None
+    retrieve, totals = plan.workflow.steps
+    divide = totals.model_copy(
+        update={
+            "tool": ToolId(server="analysis-mcp", name="share_of"),
+            "args": {"operation": operation},
+            "bindings": dict.fromkeys(
+                ("frame_ref", "denominator_frame_ref"), totals.bindings["frame_ref"]
+            ),
+        }
+    )
+    workflow = plan.workflow.model_copy(update={"steps": (retrieve, divide)})
+    return plan.model_copy(update={"workflow": workflow})
+
+
+@pytest.mark.parametrize(
+    ("operation", "earned"),
+    [("quotient", ["no_operation_covers"]), ("share", [])],
+    ids=["quotient", "share"],
+)
+def test_a_refusal_earns_a_decline_by_the_verb_its_step_computed_on_the_plan_that_ran(
+    decision: Any, requirement: Any, derived_requirement: Any, operation: str, earned: list[str]
+) -> None:
+    """A refusal names its step and the step's op. What the step computed is read off
+    the plan on record, the one that ran: a `share_of` dividing its sides computes
+    `quotient_of`, so its unit refusal earns the decline a share's does not."""
+    plan = _plan_dividing(operation, decision, requirement, derived_requirement)
+    refusal = {**_unit_refusal("cross_frame_unit_unbound", tool="share_of"), "step_id": "totals"}
+
+    ctx = _entry(prior_plan=plan, refusal=refusal)
+
+    assert ctx.state[UNSUPPORTED_STATE_KEY] == earned
 
 
 @pytest.mark.parametrize("entry", ["first-draft", "amendment"])
