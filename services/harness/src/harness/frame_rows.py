@@ -41,6 +41,7 @@ from analysis_mcp.identity import OP_SPEC_HASH_PREFIX
 from analysis_mcp.runner_client import DerivedUnread
 from common.materialisation import PERMANENT_STORE_ERRORS, FrameExpired, FrameRef, MintRecord
 from common.materialisation import get_store as get_frame_store
+from common.refusal import RetryMode
 from common.row_budget import RowBudgetExhausted, RowClaim, row_budget
 from common.telemetry import work_span
 from dfo_analysis_engine.place_type import TYPED_ROLES
@@ -48,6 +49,7 @@ from dfo_frame_grammar import FrameError, array_kernel
 from dfo_frame_grammar.grammar import VALUE_COLUMN
 from dfo_frame_grammar.rolling import RollingError
 
+from harness.card_unit import frame_arguments
 from harness.chart_binding import (
     ChartLimits,
     FrameColumns,
@@ -471,7 +473,7 @@ def plan_cut(
     cut: `not_ranked` for a plan's rank positions, rows that give no ranking
     and members with no anchor period, and `kinds_needed` for a place or flow
     party dimension whose rows carry no kind or type cell and for which
-    `kinds` gives none. Such a dimension compares only the members one ranking
+    `kinds` gives none, or leaves out a member the rows hold. Such a dimension compares only the members one ranking
     compares, by the cells its rows carry or by `kinds`. Any other dimension
     compares every member.
 
@@ -492,9 +494,12 @@ def plan_cut(
         return Unranked("not_ranked")
     cells = None
     if dimension in TYPED_ROLES:
-        cells = member_cells(held.frame, dimension) or kinds
-        if cells is None:
-            return Unranked("kinds_needed")
+        cells = member_cells(held.frame, dimension)
+        if not cells:
+            # Read kinds rank a cut only when they cover every member the frame holds.
+            if kinds is None or not _every_member_kinded(held.frame, dimension, kinds):
+                return Unranked("kinds_needed")
+            cells = dict(kinds)
     frame = held.frame
     unsplit = unsplit_facets(view)
     key = series_key(frame, select=select, view=view, first=dimension)
@@ -535,6 +540,16 @@ def plan_cut(
         limits=limits,
     )
     return narrowed(select, dimension=dimension, top=top)
+
+
+def _every_member_kinded(frame: FrameColumns, dimension: str, cells: Mapping[str, str]) -> bool:
+    """Whether every `dimension` member among the rows of `frame` has a kind or type
+    cell in `cells`, the kinds read for a frame whose rows carry none. A member the
+    read left out, one an analysis computed or one the dataset's current version
+    lacks, would otherwise count among the other kinds a cut leaves out
+    (`TopMembers.other_kinds`)."""
+    members = {str(cell) for cell in frame.cells(dimension).cells if cell is not None}
+    return members <= cells.keys()
 
 
 def _fitting(
@@ -831,8 +846,9 @@ def _placement(held: FrameRows, *, query: PlacementQuery) -> PlacementFacts:
     )
 
 
-# The most retrievals a kinds read asks `get_data` for: a derived frame resting on
-# more roots gives no kinds, and its cut ends as an unreadable frame's does.
+# The most distinct reads a kinds read asks `get_data` for: a derived frame resting on
+# retrievals that need more gives no kinds, and its cut ends as an unreadable frame's
+# does.
 MAX_KIND_READS = 4
 
 # A surface's `get_data` call for a kinds read: given the arguments, the store pairs
@@ -848,38 +864,63 @@ def role_cells(held: FrameRows) -> dict[str, dict[str, str]]:
     return {role: cells for role, cells in by_role.items() if cells}
 
 
-def kind_read_arguments(record: MintRecord) -> dict[str, Any]:
+def kind_read_arguments(record: MintRecord) -> dict[str, Any] | None:
     """The `get_data` arguments a kinds read sends for the retrieval `record`: its
-    dataset's spec and the scope it was minted with, since a member's kind does not
-    change with the period asked, and `place_types`."""
+    dataset's spec, the scope and the frame-shaping arguments it was minted with
+    (`harness.card_unit.frame_arguments` of its options), so the read mints the
+    retrieval's own rows, and `place_types`. A member's kind does not change with the
+    period asked. None for options no `get_data` call sends.
+
+    `get_data` takes no content version, so the read is served the dataset's current
+    one; a member the frame holds that the current version lacks then has no kind, and
+    its cut is refused (`plan_cut`)."""
+    shaping = frame_arguments(record.options)
+    if shaping is None:
+        return None
     arguments: dict[str, Any] = {"spec_id": record.dataset.spec_id}
     if record.scope:
         arguments["scope"] = dict(record.scope)
-    arguments["place_types"] = True
-    return arguments
+    return {**arguments, **shaping, "place_types": True}
+
+
+def kind_reads(retrievals: Retrievals) -> list[dict[str, Any]] | None:
+    """The distinct `get_data` calls a kinds read over `retrievals` sends
+    (`kind_read_arguments`), in record order. Two retrievals minted alike are read
+    once. None when the kinds can never be read: a retrieval failed its integrity
+    check, there are none, one was minted with options no call sends, or the calls
+    number more than `MAX_KIND_READS`."""
+    if retrievals.unreadable > 0 or not retrievals.records:
+        return None
+    reads: dict[str, dict[str, Any]] = {}
+    for record in retrievals.records:
+        arguments = kind_read_arguments(record)
+        if arguments is None:
+            return None
+        reads.setdefault(json.dumps(arguments, sort_keys=True), arguments)
+    return list(reads.values()) if len(reads) <= MAX_KIND_READS else None
 
 
 async def member_kinds(
-    records: Sequence[MintRecord], read: KindRead
+    reads: Sequence[Mapping[str, Any]], read: KindRead
 ) -> dict[str, dict[str, str]] | None:
-    """Each typed role's members' kind or type cells over the retrievals `records`,
-    each read once through `read` with `kind_read_arguments` and its served frames'
-    rows read (`role_cells`).
+    """Each typed role's members' kind or type cells over the `get_data` calls `reads`
+    (`kind_reads`), each sent once through `read` and its served frames' rows read
+    (`role_cells`).
 
-    The records are read one after another, since a read that misses the store is a
+    The calls are sent one after another, since a call that misses the store is a
     mint, and data-mcp admits one mint at a time (`data_mcp.mint_ledger`). Roles merge
-    member by member in record order, so a later retrieval's cell wins a clash, which
-    is logged: a member's kind does not change with the scope asked.
+    member by member in call order, so a later call's cell wins a clash, which is
+    logged: a member's kind does not change with the scope asked.
 
-    None, never a partial map, when there are no records, more than
-    `MAX_KIND_READS`, or any read or decode fails: a retrieval left out would count
-    its members as of another kind.
+    None, never a partial map, when there are no calls or any call or decode fails: a
+    retrieval left out would count its members as of another kind. A member of the
+    frame no call served a kind of refuses its cut (`plan_cut`).
     """
-    if not records or len(records) > MAX_KIND_READS:
+    if not reads:
         return None
     kinds: dict[str, dict[str, str]] = {}
-    for record in records:
-        served = await read(kind_read_arguments(record))
+    for arguments in reads:
+        served = await read(dict(arguments))
         if served is None:
             return None
         for pair in served:
@@ -896,24 +937,40 @@ async def member_kinds(
                             member,
                             merged[member],
                             cell,
-                            record.dataset.spec_id,
+                            arguments["spec_id"],
                         )
                     merged[member] = cell
     return kinds
+
+
+async def _found(found: Awaitable[Retrievals]) -> Retrievals | None:
+    """The retrievals `found` names, None when they could not be read
+    (`CardWithheld`, logged with its code)."""
+    try:
+        return await found
+    except CardWithheld as withheld:
+        logger.warning("the kinds of a frame were not read: %s", withheld.refusal["code"])
+        return None
 
 
 async def retrieved_kinds(
     found: Awaitable[Retrievals], read: KindRead
 ) -> dict[str, dict[str, str]] | None:
     """`member_kinds` over the retrievals `found` names for a frame
-    (`harness.rolling_cards.RollingCards.retrievals`). None when one of them failed
-    its integrity check, or when they could not be read (`CardWithheld`, logged with
-    its code)."""
+    (`harness.rolling_cards.RollingCards.retrievals`, `kind_reads`). None when they
+    could not be read, or their kinds can never be."""
+    retrievals = await _found(found)
+    reads = None if retrievals is None else kind_reads(retrievals)
+    return None if reads is None else await member_kinds(reads, read)
+
+
+async def kinds_readable(found: Awaitable[Retrievals]) -> bool:
+    """Whether a kinds read over the retrievals `found` names for a frame may give
+    kinds (`kind_reads`). Retrievals withheld for a while, whose refusal says to repeat
+    after a delay, may be read on a later call, so they count as readable; withheld for
+    good, such as a recipe dfo-apis does not hold, they do not."""
     try:
         retrievals = await found
     except CardWithheld as withheld:
-        logger.warning("the kinds of a frame were not read: %s", withheld.refusal["code"])
-        return None
-    if retrievals.unreadable > 0:
-        return None
-    return await member_kinds(retrievals.records, read)
+        return withheld.refusal.get("retry_mode") == RetryMode.RETRY_AFTER_DELAY.value
+    return kind_reads(retrievals) is not None

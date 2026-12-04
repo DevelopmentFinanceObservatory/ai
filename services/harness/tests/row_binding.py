@@ -220,9 +220,14 @@ def plan_cut(
         return Unranked("not_ranked")
     cells = None
     if dimension in TYPED_ROLES:
-        cells = held_cells(dimension, frame_rows(held)) or kinds
-        if cells is None:
-            return Unranked("kinds_needed")
+        cells = held_cells(dimension, frame_rows(held))
+        if not cells:
+            members = {
+                str(row[dimension]) for row in frame_rows(held) if row.get(dimension) is not None
+            }
+            if kinds is None or not members <= kinds.keys():
+                return Unranked("kinds_needed")
+            cells = dict(kinds)
     unsplit = unsplit_facets(view)
     held_rows = frame_rows(held)
     key = series_key(held_rows, select=select, view=view, first=dimension)

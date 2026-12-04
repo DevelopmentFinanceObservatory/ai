@@ -146,6 +146,7 @@ from harness.frame_rows import (
     PlacementQuery,
     frame_reads_once,
     frame_work,
+    kinds_readable,
     placement_facts,
     retrieved_kinds,
 )
@@ -182,7 +183,7 @@ from harness.graph.state import (
     unit_asks,
 )
 from harness.model_facing_limits import LINE_CHART_SERIES, SERIES_PER_COMPONENT, TABLE_ROWS
-from harness.price_gate import serve_part
+from harness.price_gate import serve_part, turn_time_left
 from harness.reply_figures import (
     DrawnSeries,
     card_result,
@@ -192,7 +193,7 @@ from harness.reply_figures import (
     series_cells,
     unplaced_names,
 )
-from harness.rolling_cards import named_year
+from harness.rolling_cards import Retrievals, named_year
 from harness.scope_choices import PartScope, carried_entries
 from harness.shared_tools import AskQuestion
 from harness.studio_state import CardRemoval, RecallPart, RecallRefusedError
@@ -660,8 +661,22 @@ async def _served_pairs(
 
 
 # The latest turns a missing `retrievals` capability was logged for, as (conversation,
-# turn), so it is logged once a turn (`_read_kinds`).
+# turn): once a turn, and outside a turn once a conversation (`_retrievals_of`).
 _RETRIEVALS_MISSING_LOGGED: deque[tuple[str, str | None]] = deque(maxlen=64)
+
+
+def _retrievals_of(
+    executor: Executor,
+) -> Callable[[Mapping[str, Any]], Awaitable[Retrievals]] | None:
+    """The executor's `retrievals` capability (`harness.graph.interfaces.Executor`),
+    None, logged once a turn, when it states none."""
+    retrievals = getattr(executor, "retrievals", None)
+    if retrievals is None:
+        turn = (current_conversation_id.get(), current_turn_id.get())
+        if turn not in _RETRIEVALS_MISSING_LOGGED:
+            _RETRIEVALS_MISSING_LOGGED.append(turn)
+            logger.warning("make_charts: the executor names no retrievals, so no kinds are read")
+    return retrievals
 
 
 async def _read_kinds(
@@ -669,18 +684,32 @@ async def _read_kinds(
 ) -> dict[str, dict[str, str]] | None:
     """Each typed role's members' kind or type cells of the registered `frame`, read
     from the retrievals the executor names for its store pair
-    (`harness.frame_rows.retrieved_kinds`), as `/mcp` reads them. None when the
-    executor states no `retrievals` (`harness.graph.interfaces.Executor`), or the
-    read gives none."""
-    retrievals = getattr(executor, "retrievals", None)
+    (`harness.frame_rows.retrieved_kinds`), as `/mcp` reads them, within the time
+    left of the turn, as a fetch's `get_data` call is (`turn_time_left`). None when
+    the executor states no `retrievals`, the read runs out of time, or it gives
+    none."""
+    retrievals = _retrievals_of(executor)
     if retrievals is None:
-        turn = (current_conversation_id.get(), current_turn_id.get())
-        if turn not in _RETRIEVALS_MISSING_LOGGED:
-            _RETRIEVALS_MISSING_LOGGED.append(turn)
-            logger.warning("make_charts: the executor names no retrievals, so no kinds are read")
         return None
-    store_ref = frame_store_ref(frame)
-    return await retrieved_kinds(retrievals(store_ref), functools.partial(_served_pairs, executor))
+
+    async def read() -> dict[str, dict[str, str]] | None:
+        return await retrieved_kinds(
+            retrievals(frame_store_ref(frame)), functools.partial(_served_pairs, executor)
+        )
+
+    try:
+        return await _within(read(), turn_time_left())
+    except TimeoutError:
+        logger.warning("make_charts: the kind read of %s ran out of the turn's time", frame["ref"])
+        return None
+
+
+async def _kinds_readable(frame: Mapping[str, Any], executor: Executor) -> bool:
+    """Whether the kinds of the registered `frame` can be read
+    (`harness.frame_rows.kinds_readable`): never when the executor states no
+    `retrievals`."""
+    retrievals = _retrievals_of(executor)
+    return retrievals is not None and await kinds_readable(retrievals(frame_store_ref(frame)))
 
 
 # The key of a registered frame's entry holding its kind read, each typed
@@ -837,9 +866,13 @@ class _FrameReader:
     async def rolls(self) -> bool:
         return bool(self.frame["view"].get("rolling"))
 
+    async def kinds_readable(self) -> bool:
+        return await _kinds_readable(self.frame, self.executor)
+
     @property
     def refusals(self) -> tuple[type[Exception], ...]:
-        # Studio reads the view, which refuses nothing.
+        # Studio reads the view, which refuses nothing, and a kinds-readable read
+        # that is withheld counts as readable.
         return ()
 
 

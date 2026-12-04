@@ -24,7 +24,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequenc
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -46,6 +46,7 @@ from common.materialisation import (
     holder,
     lookups_for_call,
     read_mint_record,
+    record_verdict,
     reset_record_lookup,
     set_record_lookup,
     set_store,
@@ -4502,13 +4503,21 @@ def _kind_pair(letter: str) -> dict[str, str]:
     return {"spec_id": "spec_" + letter * 32, "content_version": "cv_" + letter * 32}
 
 
-def _kind_root(letter: str) -> dict[str, Any]:
+# The options of a retrieval `get_data` minted with `stat_vars: "sum"`.
+_SUMMED_OPTIONS = {**DEFAULT_MINT_OPTIONS, "groupby": {"by": ["time_period"], "op": "sum"}}
+
+
+def _kind_root(letter: str, *, summed: bool = False) -> dict[str, Any]:
     """A recipe root as dfo-apis' analysis runner stores it, minted from dataset
-    `letter`, the first root with `_KINDS_SCOPE`."""
+    `letter`, the first root with `_KINDS_SCOPE`, summed across its StatVars when
+    `summed`."""
     scope = _KINDS_SCOPE if letter == "a" else {}
     pair = _kind_pair(letter)
     return MintRecord(
-        frame=FrameRef(**pair), dataset=FrameRef(**pair), options={}, scope=scope
+        frame=FrameRef(**pair),
+        dataset=FrameRef(**pair),
+        options=_SUMMED_OPTIONS if summed else dict(DEFAULT_MINT_OPTIONS),
+        scope=scope,
     ).model_dump(mode="json")
 
 
@@ -4547,6 +4556,12 @@ _KIND_SHAPES: dict[str, tuple[dict[str, str], dict[str, Any] | None, bool]] = {
     "dataset": (_DATASET_FRAME, None, True),
     "one-root": (_DERIVED_KIND_FRAME, {"roots": [_kind_root("a")]}, False),
     "two-roots": (_DERIVED_KIND_FRAME, {"roots": [_kind_root("a"), _kind_root("b")]}, False),
+    "summed-root": (
+        _DERIVED_KIND_FRAME,
+        {"roots": [_kind_root("a", summed=True), _kind_root("b")]},
+        False,
+    ),
+    "repeated-roots": (_DERIVED_KIND_FRAME, {"roots": [_kind_root(x) for x in "ababb"]}, False),
     "five-roots": (_DERIVED_KIND_FRAME, {"roots": [_kind_root(x) for x in "abcde"]}, False),
     "root-integrity": (_DERIVED_KIND_FRAME, {"roots": [_kind_root("a"), {"frame": {}}]}, False),
     "recipe-unheld": (_DERIVED_KIND_FRAME, None, False),
@@ -4623,16 +4638,22 @@ async def test_both_surfaces_read_kinds_with_the_same_arguments(
 ) -> None:
     """Studio's `make_charts` and `/mcp`'s `chart` read a frame's members' kinds from
     the mint records of the retrievals it rests on: a dataset frame's own, a derived
-    frame's roots. Both send the same `get_data` calls, one per record in record order,
-    or none, and give the same kinds, so a cut of a typed role lists the same members.
-    Five roots, a root whose record fails its integrity check, a recipe dfo-apis does
-    not hold and a dataset frame no store or dfo-apis names a record of give none."""
+    frame's roots. Both send the same `get_data` calls, one per distinct record in
+    record order, each with the arguments that shape the record's frame, or none, and
+    give the same kinds, so a cut of a typed role lists the same members. Five roots, a
+    root whose record fails its integrity check, a recipe dfo-apis does not hold and a
+    dataset frame no store or dfo-apis names a record of give none, and both surfaces
+    say beforehand that no kinds can be read."""
     frame, studio_cards, mcp_cards = _kind_surfaces(monkeypatch, shape)
     studio = _StudioKindReads(studio_cards)
     mcp = _McpKindReads()
+    mcp_run = chart._Run(executor=mcp, rolling=mcp_cards)
+    mcp_reader = chart._McpReader(view=cast(Any, SimpleNamespace(frame=frame)), run=mcp_run)
 
+    studio_readable = await orchestrator_tools._kinds_readable({"ref": frame, "view": {}}, studio)
+    mcp_readable = await mcp_reader.kinds_readable()
     studio_kinds = await orchestrator_tools._read_kinds({"ref": frame, "view": {}}, studio)
-    mcp_kinds = await chart._member_kinds(frame, chart._Run(executor=mcp), mcp_cards)
+    mcp_kinds = await chart._member_kinds(frame, mcp_run, mcp_cards)
 
     assert studio.sent == mcp.sent
     assert studio_kinds == mcp_kinds
@@ -4640,11 +4661,17 @@ async def test_both_surfaces_read_kinds_with_the_same_arguments(
         "dataset": ["a"],
         "one-root": ["a"],
         "two-roots": ["a", "b"],
+        "summed-root": ["a", "b"],
+        "repeated-roots": ["a", "b"],
     }.get(shape, [])
     assert [sent["spec_id"][-1] for sent in mcp.sent] == reads
+    assert studio_readable is mcp_readable is bool(reads)
     for sent in mcp.sent:
         scope = {"scope": _KINDS_SCOPE} if sent["spec_id"][-1] == "a" else {}
-        assert sent == {"spec_id": sent["spec_id"], **scope, "place_types": True}
+        summed = (
+            {"stat_vars": "sum"} if shape == "summed-root" and sent["spec_id"][-1] == "a" else {}
+        )
+        assert sent == {"spec_id": sent["spec_id"], **scope, **summed, "place_types": True}
     if reads:
         expected: dict[str, str] = {}
         for letter in reads:
@@ -4652,6 +4679,22 @@ async def test_both_surfaces_read_kinds_with_the_same_arguments(
         assert mcp_kinds == {"financingProvider": expected}
     else:
         assert mcp_kinds is None
+
+
+@pytest.mark.parametrize(("left_s", "sent"), [(None, 2), (30.0, 2), (0.0, 0)])
+async def test_studio_reads_kinds_within_the_turns_time(
+    monkeypatch: pytest.MonkeyPatch, left_s: float | None, sent: int
+) -> None:
+    """Studio reads a frame's kinds within the time left of the turn, as its fetches
+    call `get_data`: with no time left it sends no call and reads no kinds."""
+    frame, cards, _ = _kind_surfaces(monkeypatch, "two-roots")
+    studio = _StudioKindReads(cards)
+    monkeypatch.setattr(orchestrator_tools, "turn_time_left", lambda: left_s)
+
+    kinds = await orchestrator_tools._read_kinds({"ref": frame, "view": {}}, studio)
+
+    assert len(studio.sent) == sent
+    assert (kinds is None) is (sent == 0)
 
 
 async def test_mcp_reads_the_kinds_of_three_roots_at_a_mint_limit_of_one(
@@ -4672,3 +4715,130 @@ async def test_mcp_reads_the_kinds_of_three_roots_at_a_mint_limit_of_one(
 
     assert [sent["spec_id"][-1] for sent in mcp.sent] == ["a", "b", "c"]
     assert kinds == {"financingProvider": _ROOT_KINDS["a"] | _ROOT_KINDS["b"] | _ROOT_KINDS["c"]}
+
+
+class _KindsAnswers(_Answers):
+    """`_Answers`, with each `get_data` a kinds read sends served as `_McpKindReads`
+    serves it."""
+
+    def __init__(self, **answers: list[ToolResult]) -> None:
+        super().__init__(**answers)
+        self.kind_reads = _McpKindReads()
+
+    async def call(self, tool: str, arguments: Mapping[str, Any]) -> OpResult:
+        if tool == "get_data":
+            self.calls.append((tool, dict(arguments)))
+            return await self.kind_reads.call(tool, arguments)
+        return await super().call(tool, arguments)
+
+
+@pytest.mark.parametrize(("spare_s", "started"), [(-1.0, False), (5.0, True)])
+async def test_a_kinds_read_starts_only_with_the_time_for_a_mint(
+    monkeypatch: pytest.MonkeyPatch, spare_s: float, started: bool
+) -> None:
+    """A trend of twelve providers on a derived frame is cut by its members' kinds,
+    read from its roots through `get_data`. With less than `_KIND_READ_S` left before
+    the write's reserve, no `get_data` call is sent, since a mint it started would be
+    cut short and keep its slot, and the chart refuses `service_unavailable`, to
+    repeat. With that time left, the roots are read."""
+    frame, _, cards = _kind_surfaces(monkeypatch, "two-roots")
+    members = [f"donor/{n:02d}" for n in range(12)]
+    _serve_derived(monkeypatch, "financingProvider", members, ODA)
+    executor = _KindsAnswers(
+        describe_frame=[_view(members, coverage=["2015", "2022"])],
+        write_component=[_WROTE],
+    )
+    left = chart._WRITE_RESERVE_S + chart._KIND_READ_S + spare_s
+
+    with use_call_deadline(CallDeadline.after(left)):
+        result = await run_chart(
+            {"frame_ref": frame, "recipe": "trend", "compare": "financingProvider"},
+            executor,
+            rolling=cards,
+        )
+
+    sent = [arguments["spec_id"][-1] for tool, arguments in executor.calls if tool == "get_data"]
+    assert sent == (["a", "b"] if started else [])
+    if not started:
+        assert result.refusal is not None
+        assert (result.code, result.refusal["retry_mode"]) == (
+            "service_unavailable",
+            "retry_after_delay",
+        )
+
+
+async def test_a_chart_reads_its_dataset_frames_record_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A trend of twelve providers on a dataset frame whose rows carry no kinds reads
+    the frame's mint record once in the call: the check that the frame is still held
+    and the kinds read for its cut, which sends one `get_data` call, share it."""
+    frame = Frame.build(
+        role_keys=["financingProvider"],
+        rows=[
+            {
+                "stat_var": ODA,
+                "financingProvider": donor,
+                "time_period": period,
+                "value": float(n + 1),
+                "unit": "USDollar",
+            }
+            for n, donor in enumerate(_MEMBERS[:12])
+            for period in _years(2015, 2022)
+        ],
+    )
+    store = InMemoryMaterialisationStore()
+    trace = MaterialisationTrace(upstream_trace={"graph_revision": "rev_test", "facets": []}, **DEU)
+    await hold_root(store, FrameRef(**DEU), frame=frame, trace=trace)
+    read = record_verdict.frame_mint_record
+    asked: list[tuple[str, str]] = []
+
+    async def counted(spec_id: str, content_version: str, **kwargs: Any) -> Any:
+        asked.append((spec_id, content_version))
+        return await read(spec_id, content_version, **kwargs)
+
+    monkeypatch.setattr(record_verdict, "frame_mint_record", counted)
+    executor = _KindsAnswers(
+        describe_frame=[_view(_MEMBERS[:12], coverage=["2015", "2022"])],
+        write_component=[_WROTE],
+    )
+
+    set_store(store)
+    try:
+        await run_chart(
+            {"frame_ref": DEU, "recipe": "trend", "compare": "financingProvider"},
+            executor,
+            rolling=RollingCards(replay=None),
+        )
+    finally:
+        set_store(None)
+
+    assert asked == [(DEU["spec_id"], DEU["content_version"])]
+    assert executor.tools().count("get_data") == 1
+
+
+@pytest.mark.parametrize(("shape", "offered"), [("two-roots", True), ("five-roots", False)])
+async def test_a_show_over_the_cap_offers_a_cut_only_where_kinds_can_be_read(
+    monkeypatch: pytest.MonkeyPatch, shape: str, offered: bool
+) -> None:
+    """A trend on a derived frame whose `show` names ten providers, more than it draws,
+    is refused `show_over_cap`. Leaving `show` out cuts the providers by their kinds,
+    read from the frame's roots, so the refusal offers it only when they can be read:
+    on two roots, and not on five, whose kinds are never read. No kinds are read."""
+    frame, _, cards = _kind_surfaces(monkeypatch, shape)
+    executor = _Answers(describe_frame=[_view(_MEMBERS[:12], coverage=["2015", "2022"])])
+
+    result = await run_chart(
+        {
+            "frame_ref": frame,
+            "recipe": "trend",
+            "compare": "financingProvider",
+            "show": _MEMBERS[:10],
+        },
+        executor,
+        rolling=cards,
+    )
+
+    assert result.code == "show_over_cap"
+    assert ("leave show out" in (result.refusal or {})["message"]) is offered
+    assert executor.tools() == ["describe_frame"]

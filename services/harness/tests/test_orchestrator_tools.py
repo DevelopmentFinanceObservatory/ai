@@ -27,6 +27,7 @@ from analysis_mcp.runner_client import DerivedUnread, RunnerClient, runner_holde
 from common import breakdown_labels
 from common.live_apis import LiveApisError
 from common.materialisation import (
+    DEFAULT_MINT_OPTIONS,
     FrameExpired,
     FrameIntegrityError,
     FrameRef,
@@ -69,7 +70,7 @@ from harness import (
 )
 from harness.chart_binding import ChartLimits, empty_select_refusal
 from harness.chart_intent import ChartIntent, ChartRefusal, Reads
-from harness.conversation import current_user_message
+from harness.conversation import NO_CONVERSATION, current_conversation_id, current_user_message
 from harness.derived_frames import DerivedFile
 from harness.dfo_faq import CANNOT_DESCRIBE_DFO, DFO_FAQ_NOT_READ
 from harness.graph import orchestrate
@@ -291,7 +292,7 @@ def mint_record(
     return MintRecord.model_construct(
         frame=FrameRef.model_construct(**frame),
         dataset=FrameRef.model_construct(**(dataset or frame)),
-        options={},
+        options=dict(DEFAULT_MINT_OPTIONS),
         scope=scope,
     )
 
@@ -5548,26 +5549,33 @@ async def test_a_failure_of_the_work_on_a_read_frame_propagates(
         await frame_rows.frame_work(ref, work)
 
 
-@pytest.mark.parametrize("carried", [True, False], ids=["kinds", "no-kinds"])
+@pytest.mark.parametrize(
+    ("carried", "computed"),
+    [(True, False), (False, False), (False, True)],
+    ids=["kinds", "no-kinds", "computed-member"],
+)
 async def test_a_cut_of_a_derived_frame_reads_its_members_kinds_from_its_roots(
-    monkeypatch: pytest.MonkeyPatch, carried: bool
+    monkeypatch: pytest.MonkeyPatch, carried: bool, computed: bool
 ) -> None:
     """A line chart of twenty providers on a frame dfo-apis' analysis runner
     computed is cut from the derived file to the largest eight. Rows carrying each
     provider's kind are ranked by it, with no kinds read. Rows carrying none need
     the members' kinds, read once from the frame's root through `get_data` with
-    the root's mint record, and the chart is cut from them."""
+    the root's mint record, and the chart is cut from them. A member the analysis
+    added, the largest, which the root does not hold, has no kind, so the kinds
+    read gives no cut and the chart is refused."""
+    members = [f"donor/{number:02d}" for number in range(20)] + (["donor/99"] if computed else [])
     rows = [
         {
             "stat_var": "dcid:aid",
-            "financingProvider": f"donor/{number:02d}",
+            "financingProvider": member,
             "financingRecipient": "country/KEN",
             "time_period": period,
-            "value": float(number if period == "2024" else 100 - number),
+            "value": float(int(member[-2:]) if period == "2024" else 100 - int(member[-2:])),
             "unit": "USDollar",
         }
         | ({"financingProvider_party_kind": "party"} if carried else {})
-        for number in range(20)
+        for member in members
         for period in ("2023", "2024")
     ]
     served = _runner_file(rows)
@@ -5612,6 +5620,9 @@ async def test_a_cut_of_a_derived_frame_reads_its_members_kinds_from_its_roots(
         assert kind_reads == [frame_id]
         assert executor.retrieved == [_DERIVED_REF]
         assert get_data == [_WIDE_KIND_READ]
+    if computed:
+        assert isinstance(plan, ChartRefusal), plan
+        return
     assert isinstance(plan, ChartIntent), plan
     assert plan.select.get("financingProvider") == [
         f"donor/{number:02d}" for number in range(19, 11, -1)
@@ -5627,7 +5638,7 @@ async def test_a_cut_of_a_dataset_frame_reads_its_kinds_through_the_studio_execu
     record = MintRecord(
         frame=FrameRef(**WIDE_STORE_REF),
         dataset=FrameRef(**WIDE_REF),
-        options={},
+        options=dict(DEFAULT_MINT_OPTIONS),
         scope=_WIDE_SCOPE,
     )
     asked: list[tuple[str, str]] = []
@@ -5694,6 +5705,35 @@ async def test_an_executor_naming_no_retrievals_reads_no_kinds_and_says_so_once_
     assert _kind_reads(executor) == 0
     missing = [record for record in caplog.records if "names no retrievals" in record.getMessage()]
     assert len(missing) == 1
+
+
+@pytest.mark.parametrize(
+    ("conversations", "logged"),
+    [(["c1", "c2", "c1"], 2), ([None, None], 1)],
+    ids=["per-conversation", "no-conversation"],
+)
+def test_outside_a_turn_a_missing_retrievals_capability_is_logged_once_a_conversation(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    conversations: list[str | None],
+    logged: int,
+) -> None:
+    """Outside a Studio turn, as in an eval run, an executor without `retrievals` is
+    logged once for each conversation, and once for the process when the work names
+    none."""
+    monkeypatch.setattr(orchestrator_tools, "_RETRIEVALS_MISSING_LOGGED", deque(maxlen=64))
+    executor = _NoRetrievals()
+
+    with caplog.at_level(logging.WARNING, logger=orchestrator_tools.__name__):
+        for conversation in conversations:
+            token = current_conversation_id.set(conversation or NO_CONVERSATION)
+            try:
+                assert orchestrator_tools._retrievals_of(executor) is None
+            finally:
+                current_conversation_id.reset(token)
+
+    missing = [record for record in caplog.records if "names no retrievals" in record.getMessage()]
+    assert len(missing) == logged
 
 
 async def test_a_decision_asking_past_its_reads_refuses_that_chart_and_logs(

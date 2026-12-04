@@ -4,12 +4,13 @@ and every read runs inside a span stating what it read."""
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping
 from types import SimpleNamespace
 from typing import Any
 
 import pyarrow as pa
 import pytest
-from common.materialisation import FrameRef, MintRecord
+from common.materialisation import DEFAULT_MINT_OPTIONS, FrameRef, MintRecord
 from dfo_frame_grammar import Frame
 from harness import frame_rows
 from harness.chart_binding import FrameColumns, every_series_selects
@@ -21,6 +22,7 @@ from harness.frame_rows import (
     PlacementFacts,
     PlacementQuery,
 )
+from harness.rolling_cards import Retrievals
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
 from .chart_limits import LIMITS
@@ -511,49 +513,95 @@ class _PairStore:
         return SimpleNamespace(num_rows=frame.num_rows, read=read)
 
 
-def _root(letter: str, **scope: Any) -> MintRecord:
-    """The mint record of a root minted from dataset `spec_<letter...>` with `scope`."""
+def _root(letter: str, *, options: Mapping[str, Any] | None = None, **scope: Any) -> MintRecord:
+    """The mint record of a root minted from dataset `spec_<letter...>` with `scope`,
+    with `options` beside the default mint options."""
     pair = {"spec_id": "spec_" + letter * 32, "content_version": "cv_" + letter * 32}
-    return MintRecord(frame=FrameRef(**pair), dataset=FrameRef(**pair), options={}, scope=scope)
+    return MintRecord(
+        frame=FrameRef(**pair),
+        dataset=FrameRef(**pair),
+        options={**DEFAULT_MINT_OPTIONS, **(options or {})},
+        scope=scope,
+    )
 
 
 _KENYA_SCOPE = {"entities": {"destination": ["country/KEN"]}}
+_SUMMED = {"groupby": {"by": ["time_period"], "op": "sum"}}
+_A_READ = {"spec_id": "spec_" + "a" * 32, "scope": _KENYA_SCOPE, "place_types": True}
+_B_READ = {"spec_id": "spec_" + "b" * 32, "place_types": True}
+_TWO_ROOT_KINDS = {
+    _PROVIDER: {"donor/00": "party", "donor/01": "party", "donor/02": "total", "donor/03": "total"}
+}
 
 
 @pytest.mark.parametrize(
-    ("records", "unread", "read_count", "kinds"),
+    ("records", "unreadable", "unread", "sent", "kinds"),
     [
         (
             [_root("a", **_KENYA_SCOPE), _root("b")],
+            0,
             frozenset(),
-            2,
-            {
-                _PROVIDER: {
-                    "donor/00": "party",
-                    "donor/01": "party",
-                    "donor/02": "total",
-                    "donor/03": "total",
-                }
-            },
+            [_A_READ, _B_READ],
+            _TWO_ROOT_KINDS,
         ),
-        ([_root(letter) for letter in "abcde"], frozenset(), 0, None),
-        ([_root("a", **_KENYA_SCOPE), _root("b")], frozenset({"spec_" + "a" * 32}), 1, None),
-        ([], frozenset(), 0, None),
+        (
+            [_root("a", options=_SUMMED, **_KENYA_SCOPE), _root("b")],
+            0,
+            frozenset(),
+            [{**_A_READ, "stat_vars": "sum"}, _B_READ],
+            _TWO_ROOT_KINDS,
+        ),
+        (
+            [
+                _root("a", **_KENYA_SCOPE),
+                _root("b"),
+                _root("a", **_KENYA_SCOPE),
+                _root("b"),
+                _root("b"),
+            ],
+            0,
+            frozenset(),
+            [_A_READ, _B_READ],
+            _TWO_ROOT_KINDS,
+        ),
+        ([_root(letter) for letter in "abcde"], 0, frozenset(), [], None),
+        ([_root("a", options={"format": "csv"}), _root("b")], 0, frozenset(), [], None),
+        (
+            [_root("a", **_KENYA_SCOPE), _root("b")],
+            0,
+            frozenset({"spec_" + "a" * 32}),
+            [_A_READ],
+            None,
+        ),
+        ([_root("a", **_KENYA_SCOPE)], 1, frozenset(), [], None),
+        ([], 0, frozenset(), [], None),
     ],
-    ids=["two-roots", "five-roots", "unreadable-root", "no-roots"],
+    ids=[
+        "two-roots",
+        "summed-root",
+        "repeated-roots",
+        "five-roots",
+        "unsendable-options",
+        "unread-root",
+        "unreadable-root",
+        "no-roots",
+    ],
 )
 async def test_a_derived_frames_kinds_are_its_roots(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
     records: list[MintRecord],
+    unreadable: int,
     unread: frozenset[str],
-    read_count: int,
+    sent: list[dict[str, Any]],
     kinds: dict[str, dict[str, str]] | None,
 ) -> None:
-    """Each root's retrieval is read once, in record order, with its dataset, its scope
-    and `place_types`, and the roots' members merge, a later root's cell winning a
-    clash, which is logged. More than four roots, a root whose read gives nothing and
-    no roots each give no kinds at all."""
+    """Each distinct root retrieval is read once, in record order, with its dataset, its
+    scope, the arguments that shape its frame and `place_types`, and the roots' members
+    merge, a later root's cell winning a clash, which is logged. Roots minted alike are
+    read once. Roots needing more than four reads, a root no `get_data` call mints, a
+    root whose read gives nothing, one failing its integrity check and no roots each
+    give no kinds at all, and whether kinds can be read says so before any read."""
     frames = {
         "cv_" + "a" * 32: _kinds_frame(
             {"donor/00": "party", "donor/01": "party", "donor/02": "party"}
@@ -561,23 +609,24 @@ async def test_a_derived_frames_kinds_are_its_roots(
         "cv_" + "b" * 32: _kinds_frame({"donor/02": "total", "donor/03": "total"}),
     }
     monkeypatch.setattr(frame_rows, "get_frame_store", lambda: _PairStore(frames))
-    sent: list[dict[str, Any]] = []
+    asked: list[dict[str, Any]] = []
 
     async def read(arguments: dict[str, Any]) -> list[dict[str, Any]] | None:
-        sent.append(arguments)
+        asked.append(arguments)
         if arguments["spec_id"] in unread:
             return None
         letter = arguments["spec_id"][-1]
         return [{"spec_id": arguments["spec_id"], "content_version": "cv_" + letter * 32}]
 
+    async def found() -> Retrievals:
+        return Retrievals(records=tuple(records), unreadable=unreadable)
+
+    readable = await frame_rows.kinds_readable(found())
     with caplog.at_level(logging.WARNING, logger=frame_rows.__name__):
-        got = await frame_rows.member_kinds(records, read)
+        got = await frame_rows.retrieved_kinds(found(), read)
 
     assert got == kinds
-    expected = [
-        {"spec_id": "spec_" + "a" * 32, "scope": _KENYA_SCOPE, "place_types": True},
-        {"spec_id": "spec_" + "b" * 32, "place_types": True},
-    ]
-    assert sent == expected[:read_count]
+    assert asked == sent
+    assert readable is bool(sent)
     clashes = [record for record in caplog.records if "donor/02" in record.getMessage()]
     assert len(clashes) == (1 if kinds is not None else 0)

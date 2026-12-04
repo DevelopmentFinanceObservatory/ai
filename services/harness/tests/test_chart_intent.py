@@ -317,6 +317,14 @@ class _Reader:
     async def kinds(self) -> Any:
         return None
 
+    async def kinds_readable(self) -> bool:
+        # It reads no kinds.
+        return False
+
+    @property
+    def refusals(self) -> tuple[type[Exception], ...]:
+        return ()
+
 
 async def test_the_driver_runs_two_reads_then_refuses(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
@@ -494,12 +502,19 @@ def test_a_compare_binds_by_its_branch_and_says_why_its_members_are_drawn(
 @pytest.mark.parametrize(("rolls", "cuts"), [(False, True), (True, False)])
 def test_a_show_over_the_cap_says_whether_leaving_it_out_cuts(rolls: bool, cuts: bool) -> None:
     """A `show` naming ten donors on a trend is refused; leaving it out would cut the
-    providers to the largest on a frame that does not roll, and not on one that does."""
+    providers, whose kinds can be read, to the largest on a frame that does not roll,
+    and not on one that does."""
     request = ChartRequest(
         type="line_chart", compare="financingProvider", show=tuple(_PROVIDERS[:10])
     )
 
-    decided = decide(request, _PROVIDER_VIEW, ChartFacts(rolls=rolls), Placement(), limits=LIMITS)
+    decided = decide(
+        request,
+        _PROVIDER_VIEW,
+        ChartFacts(rolls=rolls),
+        Placement(kinds_readable=True),
+        limits=LIMITS,
+    )
 
     assert isinstance(decided, ChartRefusal)
     assert (decided.rule, decided.cuts_without_show) == ("listed_over_cap", cuts)
@@ -529,9 +544,14 @@ def test_a_headline_beside_member_enrichment_columns_is_not_refused_for_its_shap
     assert not isinstance(decided, ChartRefusal), decided
 
 
-def test_a_list_of_a_role_needing_kinds_offers_the_cut() -> None:
-    """Leaving out a list of providers, a role whose members need their kinds, cuts:
-    the kinds are read for the cut, on a dataset frame and a derived frame alike."""
+@pytest.mark.parametrize("readable", [True, False, None])
+def test_a_list_of_a_role_needing_kinds_offers_the_cut_when_they_can_be_read(
+    readable: bool | None,
+) -> None:
+    """Leaving out a list of providers, a role whose members need their kinds, cuts
+    when the kinds can be read for the cut, on a dataset frame and a derived frame
+    alike, and the refusal offers it only then. Before that is known, `decide` asks
+    for it, with the refusal that offers no cut to give if the read is withheld."""
     request = ChartRequest(
         type="line_chart", compare="financingProvider", show=tuple(_PROVIDERS[:10])
     )
@@ -543,10 +563,15 @@ def test_a_list_of_a_role_needing_kinds_offers_the_cut() -> None:
         ],
     }
 
-    decided = decide(request, view, ChartFacts(rolls=False), Placement(), limits=LIMITS)
+    decided = decide(
+        request, view, ChartFacts(rolls=False), Placement(kinds_readable=readable), limits=LIMITS
+    )
 
+    if readable is None:
+        assert isinstance(decided, chart_intent.ReadsKindsReadable)
+        decided = decided.fallback
     assert isinstance(decided, ChartRefusal)
-    assert decided.cuts_without_show is True
+    assert (decided.rule, decided.cuts_without_show) == ("listed_over_cap", readable is True)
 
 
 def test_a_dimension_listing_its_values_without_a_count_is_counted_by_them() -> None:
