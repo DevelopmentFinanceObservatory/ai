@@ -1,11 +1,11 @@
 """The process-wide definition store shared by every data-mcp tool.
 
 Built lazily on first use, mirroring `data_mcp.client_holder`: the deployed
-topology mounts data-mcp's FastMCP app in-process and never calls
+topology runs data-mcp's FastMCP server in the harness's process and never calls
 `data_mcp.server.main()`, so nothing would otherwise wire a store. A real
 deployment's `server.py` lifespan calls `set_store()` with a store built from
 config (GCS-backed when a bucket is configured, in-memory otherwise) before
-any tool call can reach `get_store()`; tests do the same to pre-empt the lazy
+any tool call can reach `get_store()`; tests do the same to preempt the lazy
 default. `aclose_store()` is called from `server.py`'s lifespan on shutdown.
 
 The lazy default itself is an in-memory store wrapped in
@@ -53,7 +53,7 @@ def get_store() -> DefinitionStore:
 
 
 def set_store(store: DefinitionStore | None) -> None:
-    """Set (or clear) the definition store tools call, pre-empting the lazy default."""
+    """Set (or clear) the definition store tools call, preempting the lazy default."""
     _holder.set(store)
 
 

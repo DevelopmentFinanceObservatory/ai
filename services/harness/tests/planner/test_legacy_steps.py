@@ -38,7 +38,8 @@ import pytest
 import rfc8785
 from analysis_mcp.server import mcp as analysis_mcp
 from compiler.compile import compile_plan
-from compiler.surface import McpSurface, ToolSchema, schema_matches_pin
+from compiler.parent_surface import ParentSurface
+from compiler.surface import ToolSchema, schema_matches_pin
 from data_mcp.server import mcp as data_mcp
 from dfo_analysis_engine.hashed_fields import HASHED_WHEN_SET, revision_content
 from executor.ledger import (
@@ -51,6 +52,7 @@ from executor.ledger import (
 from executor.outcomes import RunOutcome, outcome_from_json
 from executor.run import ApprovedWork, Submission, approved_work, run_candidate
 from harness.conversation import ledger_conversation_id
+from harness.public_mcp.ops import vouched_executor
 from planner import legacy_steps
 from planner.legacy_steps import (
     UnreadableCode,
@@ -77,7 +79,7 @@ _LONE_SURROGATE = "\ud800"
 
 @cache
 def _live_schemas() -> dict[str, ToolSchema]:
-    surface = McpSurface(sources={"data-mcp": data_mcp, "analysis-mcp": analysis_mcp})
+    surface = ParentSurface(servers=(data_mcp, analysis_mcp), executor=vouched_executor)
     return {schema.name: schema for schema in asyncio.run(surface.list_tools())}
 
 

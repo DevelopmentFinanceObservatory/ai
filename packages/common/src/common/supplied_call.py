@@ -1,21 +1,19 @@
 """The harness's own tool calls made in process: their mark, `_meta` and progress sink.
 
-A call over MCP carries its `_meta` on the request (`fastmcp_request_ctx`), hears
-its progress through the request's progress token, and is marked as the harness's
-own by the loopback mark on its HTTP request (`common.mcp_telemetry.LOOPBACK_SCOPE_KEY`).
-A call the harness makes on a child server directly has no MCP request, so
-`supplying_call` states all three for the duration of the call. Its one producer is
+A call over MCP carries its `_meta` on the request (`fastmcp_request_ctx`) and
+hears its progress through the request's progress token. A call the harness makes
+on a child server directly has no MCP request, so `supplying_call` states its
+`_meta`, its progress sink and its mark as the harness's own for the duration of
+the call. Its one producer is
 `harness.public_mcp.ops.ChildExecutor.raw_call`, which `compiler.parent_surface.
 call_child` calls under the vouched profile for `compiler.parent_surface.ParentSurface`
-and for `harness.mcp_client`'s `McpResolver` and `McpExecutor` in process.
+and for `harness.mcp_client`'s `McpResolver` and `McpExecutor`.
 
 - `in_process_call`: the call is the harness's own. Only code in this process can
-  set it, so it is trusted as the loopback mark is, and
-  `common.mcp_telemetry.from_harness` reads it as that mark.
-- `supplied_call_meta`: the `_meta` the call would have sent over loopback.
-  Every in-process call sends the turn's Langfuse session, user and tags, as
-  `compiler.surface.McpSurface` and `harness.mcp_client` send them over loopback,
-  and `common.mcp_telemetry.LangfuseSessionMiddleware` reads them. `McpResolver`
+  set it, so it is trusted, and `common.mcp_telemetry.from_harness` reads it.
+- `supplied_call_meta`: the `_meta` an MCP request would carry. Every in-process
+  call sends the turn's Langfuse session, user and tags, which
+  `common.mcp_telemetry.LangfuseSessionMiddleware` reads. `McpResolver`
   adds the search context and `McpExecutor` an early mint's admission, which
   data-mcp reads through `common.mcp_telemetry.call_meta`.
 - `supplied_progress`: where the call's progress goes. `get_data` reports to it in
@@ -37,8 +35,8 @@ from typing import Any
 # The arguments are the ones `fastmcp.Context.report_progress` takes.
 type ProgressSink = Callable[[float, float | None, str | None], Awaitable[None]]
 
-# The `clientInfo` name the harness's loopback client sends: fastmcp's `Client`
-# default, since `compiler.surface.McpSurface` names none of its own.
+# The `clientInfo` name the harness's in-process calls carry: fastmcp's
+# `Client` default.
 HARNESS_MCP_CLIENT = "fastmcp"
 
 _in_process: ContextVar[bool] = ContextVar("in_process_call", default=False)

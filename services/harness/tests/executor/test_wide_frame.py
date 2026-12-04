@@ -23,8 +23,9 @@ import pytest
 from analysis_mcp import server as analysis_server
 from common.materialisation import FrameRef, InMemoryMaterialisationStore, MaterialisationTrace
 from compiler.compile import CompileResult, compile_plan
+from compiler.parent_surface import ParentSurface
 from compiler.sources import member_digest, pinned_stat_var
-from compiler.surface import McpSurface, ProgressCallback, ToolCallResult, ToolSchema
+from compiler.surface import ProgressCallback, ToolCallResult, ToolSchema
 from data_mcp.frame_materialisation import (
     DEFAULT_MINT_OPTIONS,
     KIND_COLUMNS,
@@ -41,7 +42,9 @@ from executor.outcomes import (
     failed_step,
 )
 from executor.run import AnchorRead, execute_approved_plan, read_anchors
+from fastmcp import Client
 from harness.graph.answer import answer_notes
+from harness.public_mcp.ops import vouched_executor
 from planner.operations import (
     AggregateOperation,
     CompareOperation,
@@ -258,7 +261,7 @@ class FrameSurface(ScriptedSurface):
         *,
         schemas: Sequence[ToolSchema],
         responses: Mapping[str, Sequence[ToolCallResult | Exception]],
-        engines: McpSurface,
+        engines: ParentSurface,
     ) -> None:
         super().__init__(schemas=schemas, responses=responses)
         self._engines = engines
@@ -295,13 +298,14 @@ async def surface_for(
     """Return a factory for a `FrameSurface` answering `get_data` (and any other
     tool named) from `responses`."""
     del frame_store
-    engines = McpSurface(sources={"analysis-mcp": analysis_server.mcp})
+    engines = ParentSurface(servers=(analysis_server.mcp,), executor=vouched_executor)
 
     def _surface(**responses: Sequence[ToolCallResult | Exception]) -> FrameSurface:
         return FrameSurface(schemas=real_schemas, responses=responses, engines=engines)
 
-    yield _surface
-    await engines.aclose()
+    # A session held open runs analysis-mcp's lifespan, which installs the store.
+    async with Client(analysis_server.mcp):
+        yield _surface
 
 
 @pytest.fixture
@@ -2212,7 +2216,7 @@ async def test_a_yearly_total_over_every_donor_sums_the_frame_served_without_don
         "frame_ref": without_totals_ref.model_dump(),
         "role_keys": list(observed_shape(without_totals_frame)[0]),
     }
-    engines = McpSurface(sources={"analysis-mcp": analysis_server.mcp})
+    engines = ParentSurface(servers=(analysis_server.mcp,), executor=vouched_executor)
     surface = _WithoutTotalsOnRequest(
         answers={False: plain, True: without_totals},
         schemas=real_schemas,
@@ -2220,10 +2224,8 @@ async def test_a_yearly_total_over_every_donor_sums_the_frame_served_without_don
         engines=engines,
     )
 
-    try:
+    async with Client(analysis_server.mcp):
         outcome = await _run(plan, surface)
-    finally:
-        await engines.aclose()
 
     assert isinstance(outcome, Accepted), outcome
     total = await result_table(outcome.results["totals_op"])

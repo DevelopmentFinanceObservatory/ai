@@ -340,8 +340,7 @@ def _mark_masked_step_failed(
     `also_stopped` carries its own `step_id` and gets its own record
     corrected. `mark_step_failed` is looked up via `getattr` (`tool_surface`
     is a bare `ToolSurface` in tests with no recorder around it, and a step
-    whose own call already failed is a no-op there), the same duck-typed
-    opt-in `_RecordingExecutor.aclose` uses. Each stop's own
+    whose own call already failed is a no-op there). Each stop's own
     `executor.outcomes.stop_step` supplies the `code`/`message` the step's
     record keeps for the trace, whatever stop decides the wave,
     naming the actual check that fired (e.g. `source_pin_mismatch`).

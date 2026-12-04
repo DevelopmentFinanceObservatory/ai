@@ -35,7 +35,7 @@ uv run playwright install --only-shell chromium   # headless Chromium for the br
 just check        # lint, type check, and the full test suite
 ```
 
-With access, authenticate and start the harness on `localhost:8080`, with the three MCP servers mounted in-process:
+With access, authenticate and start the harness on `localhost:8080`, with the three MCP servers running in its process:
 
 ```bash
 gcloud auth login

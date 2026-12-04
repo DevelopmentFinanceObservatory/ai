@@ -5,13 +5,14 @@ data-mcp's, analysis-mcp's and presentation-mcp's server objects, and lists only
 tools in `PUBLIC_TOOLS`: `search`, `get_data`, `get_skill` and `export_data` as the
 children serve them, and `run_steps`, `chart` and `describe`, which the parent
 registers itself (`harness.public_mcp`). The analysis verbs and the presentation
-tools stay on the children's own mounts, where the harness calls them; an outside
-client reaches their work through `run_steps` and `chart`.
+tools are listed nowhere: Studio calls them in process, and an outside client
+reaches their work through `run_steps` and `chart`.
 
 `run_steps` (`harness.public_mcp.steps`), `chart` (`harness.public_mcp.chart`) and
 `describe` (`harness.public_mcp.describe`) run their child calls in process on the
 mounted children through a `harness.public_mcp.ops.ChildExecutor`. The parent's
-`describe` takes the place of data-mcp's, which its mount renames out of the listing.
+`describe` takes the place of data-mcp's, which the parent's mount renames out of the
+listing.
 `run_steps`' listing reads the catalogue (`harness.public_mcp.catalogue`) over the
 children's tools as `public_tool` lists them, once, on first use.
 
@@ -42,10 +43,10 @@ catalogue: through `get_skill`, `describe("skill:dfo")`, the `skill://dfo/...`
 resources and the Skills over MCP extension. Every other skill id reads the Skills
 API.
 
-`harness.server.create_app` serves the parent at `COMBINED_MCP_MOUNT_PATH` beside the
-three per-server mounts, which the harness's own clients keep calling and which
-answer loopback clients alone. presentation-mcp's per-server mount also serves the
-theme stylesheet a view's iframe loads, which the parent does not.
+`harness.server.create_app` serves the parent at `COMBINED_MCP_MOUNT_PATH`, the one
+MCP endpoint the harness serves; Studio calls the children in process.
+`PRESENTATION_MCP_MOUNT_PATH` serves the theme stylesheet a view's iframe loads,
+which the parent does not.
 """
 
 from __future__ import annotations

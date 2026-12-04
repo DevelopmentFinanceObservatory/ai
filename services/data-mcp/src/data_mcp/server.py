@@ -91,13 +91,13 @@ async def _lifespan(_server: FastMCP) -> AsyncIterator[None]:
     shutdown.
 
     This lifespan, not `main()`, is what actually runs in production: the
-    harness mounts this app's ASGI sub-app via `combine_lifespans` and never
+    harness runs this app's lifespan via `combine_lifespans` and never
     calls `main()`. This service never seeds the frame store itself -- `get_data`
     resolves it at request time via `common.materialisation.get_store()`.
 
     `settings.frame_store_bucket` unset leaves the frame-store holder untouched: a
     standalone deploy falls through to the holder's own lazy in-memory default, and
-    a deploy mounted alongside analysis-mcp relies on that service's own lifespan
+    a deploy running alongside analysis-mcp relies on that service's own lifespan
     instead. Set, this lifespan installs a durable store itself via
     `install_store_if_unset` -- see that function's own docstring for the ownership
     rule. `settings.frame_store_verify_content_version` is threaded through
@@ -179,7 +179,7 @@ _add_declared(export_data, title="Export data as a file", annotations=_EXPORT)
 mcp.tool(resolve_definition, version="1")
 
 # The public form of each tool the combined server lists differently from this
-# mount (`common.public_shape`). Every public `get_data` frame carries the type
+# server's own (`common.public_shape`). Every public `get_data` frame carries the type
 # columns, and the harness asks for them per call.
 PUBLIC_SHAPES: Mapping[str, PublicShape] = {
     "get_data": PublicShape(

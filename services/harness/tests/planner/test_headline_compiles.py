@@ -7,9 +7,11 @@ from typing import Any, cast
 
 from analysis_mcp.server import mcp as analysis_mcp
 from compiler.compile import compile_plan
+from compiler.parent_surface import ParentSurface
 from compiler.sources import source_from_spec_block
-from compiler.surface import McpSurface, ToolSurface
+from compiler.surface import ToolSurface
 from data_mcp.server import mcp as data_mcp
+from harness.public_mcp.ops import vouched_executor
 from planner.plan import AnswerMode, load_plan, pin_sources
 from planner.tool_results import Outcome
 from planner.workflow import Workflow
@@ -51,8 +53,8 @@ async def _compiled(ctx: _FakeToolContext) -> Workflow:
         for rid, spec_id in pins.items()
         if spec_id is not None
     }
-    tools = await McpSurface(
-        sources={"data-mcp": data_mcp, "analysis-mcp": analysis_mcp}
+    tools = await ParentSurface(
+        servers=(data_mcp, analysis_mcp), executor=vouched_executor
     ).list_tools()
     compiled = compile_plan(
         plan=plan,

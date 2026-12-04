@@ -140,8 +140,8 @@ async def _lifespan(_server: FastMCP) -> AsyncIterator[None]:
     closes it on shutdown regardless of which side installed it.
 
     This lifespan, not `main()`, is what actually runs in production: the
-    harness mounts this app's ASGI sub-app via `combine_lifespans` and never
-    calls `main()`. `combine_lifespans` runs every mounted service's own lifespan
+    harness runs this app's lifespan via `combine_lifespans` and never
+    calls `main()`. `combine_lifespans` runs every service's own lifespan
     before the composed app starts serving, and data-mcp's lifespan may run first and
     already have installed a durable store over the same bucket (see
     `common.materialisation.factory.install_store_if_unset`'s own docstring for the
@@ -236,7 +236,7 @@ mcp.add_tool(
 
 
 # The public form of each verb, as `/mcp`'s `run_steps` lists it as an op and calls
-# it, where it differs from this mount (`common.public_shape`). A rolling call needs `resolve_anchor`'s
+# it, where it differs from this server's own (`common.public_shape`). A rolling call needs `resolve_anchor`'s
 # `anchor_key`, and only the harness calls `resolve_anchor`. Every public verb lets
 # a derived input's rolling years follow the call's tree, and rebuilds a frame the
 # runner no longer holds.

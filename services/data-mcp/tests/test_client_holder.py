@@ -18,7 +18,7 @@ async def _reset_client() -> Any:
 
 
 # Client wiring — the lazy default the deployed topology actually relies on,
-# since harness mounts data-mcp in-process and never calls `main()`.
+# since harness runs data-mcp in process and never calls `main()`.
 
 
 async def test_client_holder_lazily_builds_a_real_upstream_client(

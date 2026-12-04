@@ -1,8 +1,7 @@
 """The executor against the real services: a plan is compiled, approved and run.
 
-`get_data`, called through the mounted `data_mcp` app, registers a frame in the
-shared store; `aggregate`, through the mounted `analysis_mcp` app, resolves that
-frame; the executor binds the one to the other, checks the retrieval against
+`get_data`, called on data-mcp in process, registers a frame in the shared
+store; `aggregate`, on analysis-mcp in process, resolves that frame; the executor binds the one to the other, checks the retrieval against
 its requirement, and accepts the run. The upstream mint is a canned response
 and the artifact fetch is patched at the one function nothing threads a transport
 into, so no socket opens (see `test_materialisation_across_services.py`).
@@ -24,18 +23,18 @@ import httpx2
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
+from analysis_mcp.server import mcp as analysis_mcp
 from common.call_limit import CallDeadline
 from common.live_apis import LiveApisClient
 from common.materialisation import FrameRef, reset_record_lookup, set_record_lookup
 from common.materialisation import get_store as get_frame_store
 from compiler.compile import compile_plan
+from compiler.parent_surface import ParentSurface
 from compiler.sources import member_digest
 from compiler.surface import (
-    McpSurface,
     ProgressCallback,
     ToolCallResult,
     ToolSchema,
-    ToolSurfaceUnavailableError,
 )
 from data_mcp import client_holder, frame_materialisation
 from data_mcp.definition_store import canonicalize, spec_id_for
@@ -43,6 +42,7 @@ from data_mcp.frame_materialisation import KIND_COLUMNS, frame_ref_for
 from data_mcp.get_data_tool import RootMint
 from data_mcp.manifest import SeriesStatisticsModel
 from data_mcp.series_statistics import series_statistics_table
+from data_mcp.server import mcp as data_mcp
 from executor.completion import ResultPublisher
 from executor.outcomes import Accepted, MethodChoiceNeeded
 from executor.run import execute_approved_plan
@@ -50,13 +50,13 @@ from harness.derived_frames import derived_recipe
 from harness.graph.answer import answer_frames, link_evidence_to_terminal_frames
 from harness.graph.state import ORCHESTRATOR_FRAMES_KEY, frame_id_for, register_frames
 from harness.mcp_client import McpExecutor
-from harness.mcp_deadlines import McpTimeoutPolicy
 from harness.orchestrator_tools import build_orchestrator_tools
 from harness.provenance import ProvenanceStore, data_artifact
+from harness.public_mcp.ops import vouched_executor
 from harness.recipe_replay import Pending, Replayed, replay_recipe
 from harness.recipe_replay import Refused as ReplayRefused
 from harness.server import create_app
-from harness.settings import ANALYSIS_MCP_MOUNT_PATH, DATA_MCP_MOUNT_PATH, Settings
+from harness.settings import Settings
 from harness.studio_translate import _RecordingSurface
 from harness.tool_contracts import HarnessCode
 from orchestrator.call import OrchestratorCall
@@ -113,6 +113,7 @@ from .canonical_versions import serve_canonical_frames, version_of
 from .replay_support import FakeApis, data_mcp_client
 from .resolved_revision import resolved_revision
 from .runner_frames import result_table
+from .stand_in_child import serve_children
 
 SPEC_ID = "spec_" + "5" * 32
 YEARS = [str(year) for year in range(2015, 2025)]
@@ -129,7 +130,7 @@ IDENTITY: dict[str, Any] = {
 
 @pytest.fixture(autouse=True)
 def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    for var in ("DATA_MCP_URL", "ANALYSIS_MCP_URL", "PRESENTATION_MCP_URL", "DATABASE_URL", "PORT"):
+    for var in ("DATABASE_URL", "PORT"):
         monkeypatch.delenv(var, raising=False)
 
 
@@ -163,12 +164,12 @@ def _stub_fetch_series_statistics(
 ) -> None:
     """Stand in for `fetch_series_statistics` and `fetch_series_statistics_table`, reading `_stats_registry`
     (`_register_statistics` populates it) instead of a real signed-URL Parquet fetch. Two
-    call sites reach it in this suite's real, mounted-in-process apps -- the harness's own
+    call sites reach it in this suite's real servers, called in process -- the harness's own
     `executor.run` (the evidence check) and, since `_mint_response`'s own `series_count`
     makes `get_data`'s digest fetch it too, `data_mcp.get_data_tool` -- so both module
     bindings are patched, the same way `frame_materialisation._fetch_artifact_bytes` already
     is for the frame artifact. This suite proves the executor's evidence-check wiring across
-    the real mounted MCP transport, not the artifact-fetch mechanics themselves -- those are
+    the real child servers, not the artifact-fetch mechanics themselves -- those are
     `test_series_statistics.py`'s.
     """
 
@@ -322,10 +323,9 @@ def _approved_plan(
     )
 
 
-async def test_an_approved_plan_runs_end_to_end_through_the_mounted_services(
+async def test_an_approved_plan_runs_end_to_end_through_the_in_process_services(
     monkeypatch: pytest.MonkeyPatch,
     running_lifespan: Callable[..., Any],
-    mounted_mcp_transport: Callable[..., Any],
     decision: Callable[..., Decision],
     requirement: Callable[..., DatasetRequirement],
     derived_requirement: Callable[..., AggregateRequirement],
@@ -349,16 +349,7 @@ async def test_an_approved_plan_runs_end_to_end_through_the_mounted_services(
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token="test-token"))
 
     async with running_lifespan(app):
-        surface = McpSurface(
-            sources={
-                "data-mcp": mounted_mcp_transport(
-                    app, f"{DATA_MCP_MOUNT_PATH}/mcp", token="test-token"
-                ),
-                "analysis-mcp": mounted_mcp_transport(
-                    app, f"{ANALYSIS_MCP_MOUNT_PATH}/mcp", token="test-token"
-                ),
-            }
-        )
+        surface = ParentSurface(servers=(data_mcp, analysis_mcp), executor=vouched_executor)
         schemas = {schema.name: schema for schema in await surface.list_tools()}
         approved = _approved_plan(decision, requirement, derived_requirement, schemas)
 
@@ -486,7 +477,7 @@ TOTAL_VALUES = {
 
 def _share_approved_plan(decision: Callable[..., Decision], schemas: dict[str, Any]) -> Plan:
     """`retrieve(health) + retrieve(total) -> share_of(axis=donor, per_axis) -> rank`,
-    run through the real compiler and the real mounted services rather than
+    run through the real compiler and the real in-process services rather than
     the bare tool functions."""
     # The compiler's own width check (`_check_side`) reasons about
     # `SelectedSource.entities`, which is what discovery resolved for the
@@ -610,17 +601,16 @@ def _share_approved_plan(decision: Callable[..., Decision], schemas: dict[str, A
     )
 
 
-async def test_the_keyed_share_chain_runs_end_to_end_through_the_mounted_services(
+async def test_the_keyed_share_chain_runs_end_to_end_through_the_in_process_services(
     monkeypatch: pytest.MonkeyPatch,
     running_lifespan: Callable[..., Any],
-    mounted_mcp_transport: Callable[..., Any],
     decision: Callable[..., Decision],
     _stats_registry: _StatsRegistry,
     publisher: ResultPublisher,
     pg_database_url: str,
 ) -> None:
     """`retrieve(health) + retrieve(total) -> share_of(axis=donor) -> rank`, run
-    through the real compiler and the real mounted services. France spends
+    through the real compiler and the real in-process services. France spends
     less on health than Germany would (not modelled here) but has the
     largest *share* of its own total, so a rank that read the raw values
     instead of the shares would put France last, not first."""
@@ -646,16 +636,7 @@ async def test_the_keyed_share_chain_runs_end_to_end_through_the_mounted_service
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token="test-token"))
 
     async with running_lifespan(app):
-        surface = McpSurface(
-            sources={
-                "data-mcp": mounted_mcp_transport(
-                    app, f"{DATA_MCP_MOUNT_PATH}/mcp", token="test-token"
-                ),
-                "analysis-mcp": mounted_mcp_transport(
-                    app, f"{ANALYSIS_MCP_MOUNT_PATH}/mcp", token="test-token"
-                ),
-            }
-        )
+        surface = ParentSurface(servers=(data_mcp, analysis_mcp), executor=vouched_executor)
         schemas = {schema.name: schema for schema in await surface.list_tools()}
         approved = _share_approved_plan(decision, schemas)
 
@@ -775,7 +756,7 @@ def _rank_mint_response() -> dict[str, Any]:
 def _rank_approved_plan(decision: Callable[..., Decision], schemas: dict[str, Any]) -> Plan:
     """`retrieve -> rank(per_period=True) -> filter(EntityIn=[Kenya]) -> growth(absolute)`:
     the motivating per-period-rank chain, run through the real compiler and
-    the real mounted services."""
+    the real in-process services."""
     source = SelectedSource(
         spec_id=RANK_SPEC,
         sentence="aid received by Kenya, Uganda and Tanzania, 2010 to 2012",
@@ -878,10 +859,9 @@ def _rank_approved_plan(decision: Callable[..., Decision], schemas: dict[str, An
     )
 
 
-async def test_kenyas_rank_series_runs_end_to_end_through_the_mounted_services(
+async def test_kenyas_rank_series_runs_end_to_end_through_the_in_process_services(
     monkeypatch: pytest.MonkeyPatch,
     running_lifespan: Callable[..., Any],
-    mounted_mcp_transport: Callable[..., Any],
     decision: Callable[..., Decision],
     _stats_registry: _StatsRegistry,
     publisher: ResultPublisher,
@@ -910,16 +890,7 @@ async def test_kenyas_rank_series_runs_end_to_end_through_the_mounted_services(
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token="test-token"))
 
     async with running_lifespan(app):
-        surface = McpSurface(
-            sources={
-                "data-mcp": mounted_mcp_transport(
-                    app, f"{DATA_MCP_MOUNT_PATH}/mcp", token="test-token"
-                ),
-                "analysis-mcp": mounted_mcp_transport(
-                    app, f"{ANALYSIS_MCP_MOUNT_PATH}/mcp", token="test-token"
-                ),
-            }
-        )
+        surface = ParentSurface(servers=(data_mcp, analysis_mcp), executor=vouched_executor)
         schemas = {schema.name: schema for schema in await surface.list_tools()}
         approved = _rank_approved_plan(decision, schemas)
 
@@ -1033,7 +1004,7 @@ def _top_donor_mint_response() -> dict[str, Any]:
 
 def _top_donors_approved_plan(decision: Callable[..., Decision], schemas: dict[str, Any]) -> Plan:
     """`retrieve -> rank(limit=3)` over every donor the source holds, run
-    through the translator, the real compiler and the real mounted services."""
+    through the translator, the real compiler and the real in-process services."""
     source = SelectedSource(
         spec_id=TOP_DONOR_SPEC,
         sentence="ODA disbursed by six DAC donors, 2023",
@@ -1093,7 +1064,6 @@ def _top_donors_approved_plan(decision: Callable[..., Decision], schemas: dict[s
 async def test_a_top_three_rank_keeps_three_donors_and_reports_the_rest(
     monkeypatch: pytest.MonkeyPatch,
     running_lifespan: Callable[..., Any],
-    mounted_mcp_transport: Callable[..., Any],
     decision: Callable[..., Decision],
     _stats_registry: _StatsRegistry,
     publisher: ResultPublisher,
@@ -1119,16 +1089,7 @@ async def test_a_top_three_rank_keeps_three_donors_and_reports_the_rest(
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token="test-token"))
 
     async with running_lifespan(app):
-        surface = McpSurface(
-            sources={
-                "data-mcp": mounted_mcp_transport(
-                    app, f"{DATA_MCP_MOUNT_PATH}/mcp", token="test-token"
-                ),
-                "analysis-mcp": mounted_mcp_transport(
-                    app, f"{ANALYSIS_MCP_MOUNT_PATH}/mcp", token="test-token"
-                ),
-            }
-        )
+        surface = ParentSurface(servers=(data_mcp, analysis_mcp), executor=vouched_executor)
         schemas = {schema.name: schema for schema in await surface.list_tools()}
         approved = _top_donors_approved_plan(decision, schemas)
         assert approved.workflow is not None
@@ -1290,13 +1251,12 @@ def _years_apart_approved_plan(decision: Callable[..., Decision], schemas: dict[
 async def test_years_asked_for_apart_run_and_chart_as_the_listed_years_of_a_range(
     monkeypatch: pytest.MonkeyPatch,
     running_lifespan: Callable[..., Any],
-    mounted_mcp_transport: Callable[..., Any],
     decision: Callable[..., Decision],
     _stats_registry: _StatsRegistry,
     runner: Any,
     pg_database_url: str,
 ) -> None:
-    """2019 and 2023 compile against the mounted services' own tool schemas to a
+    """2019 and 2023 compile against the in-process services' own tool schemas to a
     retrieval of 2019 to 2023, a filter keeping 2019 and 2023 by the runner's
     `category_match` on `time_period`, and a per-year rank. The run keeps the top three donors in each of the two years and
     no other year, and one chart draws them on the run's own frame."""
@@ -1322,7 +1282,6 @@ async def test_years_asked_for_apart_run_and_chart_as_the_listed_years_of_a_rang
     async with _studio_session(
         monkeypatch,
         running_lifespan,
-        mounted_mcp_transport,
         runner,
         pg_database_url,
         mint_handler=mint_handler,
@@ -1504,7 +1463,7 @@ def _rolling_approved_plan(decision: Callable[..., Decision], schemas: dict[str,
 class _CountingSurface:
     """A surface that passes every call through and keeps each call's tool and arguments."""
 
-    def __init__(self, surface: McpSurface) -> None:
+    def __init__(self, surface: ParentSurface) -> None:
         self._surface = surface
         self.calls: list[tuple[str, dict[str, Any]]] = []
 
@@ -1528,7 +1487,6 @@ class _CountingSurface:
 def run_rolling_plan(
     monkeypatch: pytest.MonkeyPatch,
     running_lifespan: Callable[..., Any],
-    mounted_mcp_transport: Callable[..., Any],
     decision: Callable[..., Decision],
     _stats_registry: _StatsRegistry,
     pg_database_url: str,
@@ -1562,16 +1520,7 @@ def run_rolling_plan(
         )
         async with running_lifespan(app):
             surface = _CountingSurface(
-                McpSurface(
-                    sources={
-                        "data-mcp": mounted_mcp_transport(
-                            app, f"{DATA_MCP_MOUNT_PATH}/mcp", token="test-token"
-                        ),
-                        "analysis-mcp": mounted_mcp_transport(
-                            app, f"{ANALYSIS_MCP_MOUNT_PATH}/mcp", token="test-token"
-                        ),
-                    }
-                )
+                ParentSurface(servers=(data_mcp, analysis_mcp), executor=vouched_executor)
             )
             schemas = {schema.name: schema for schema in await surface.list_tools()}
             _, outcome = await execute_approved_plan(
@@ -1636,13 +1585,13 @@ _YEAR_TITLE = "ODA growth to 2024"
 
 class _Platform:
     """Every MCP client `McpExecutor` holds, as one stand-in. `get_data` goes to
-    the mounted data-mcp. The presentation tools answer from the store and keep
+    data-mcp in process. The presentation tools answer from the store and keep
     what was written: `describe_frame` gives the view of the frame the store
     holds, `write_component` stores the intent and answers with a resolved
     revision on the frame the intent names, and `describe_component` reads the
     stored intent back."""
 
-    def __init__(self, surface: McpSurface) -> None:
+    def __init__(self, surface: ParentSurface) -> None:
         self._surface = surface
         self.writes: list[dict[str, Any]] = []
         self.stored: dict[str, dict[str, Any]] = {}
@@ -1755,17 +1704,16 @@ class _Studio:
 async def studio(
     monkeypatch: pytest.MonkeyPatch,
     running_lifespan: Callable[..., Any],
-    mounted_mcp_transport: Callable[..., Any],
     decision: Callable[..., Decision],
     _stats_registry: _StatsRegistry,
     runner: Any,
     pg_database_url: str,
 ) -> AsyncIterator[_Studio]:
-    """The orchestrator's tools after the rolling plan ran on the mounted services.
+    """The orchestrator's tools after the rolling plan ran on the in-process services.
 
     Two of six donors report 2024, so the run's newest year is 2023. The executor
     is the deployed `McpExecutor` with `_Platform` for its clients, and its
-    `card_replay` runs `replay_recipe` over the mounted analysis-mcp and
+    `card_replay` runs `replay_recipe` over analysis-mcp in process and
     data-mcp's own mint, publishing to a fake apis.
     """
     last_years = _rolling_last_years(reporting_2024=2)
@@ -1809,7 +1757,6 @@ async def studio(
     async with _studio_session(
         monkeypatch,
         running_lifespan,
-        mounted_mcp_transport,
         runner,
         pg_database_url,
         mint_handler=mint_handler,
@@ -1825,7 +1772,6 @@ async def studio(
 async def _studio_session(
     monkeypatch: pytest.MonkeyPatch,
     running_lifespan: Callable[..., Any],
-    mounted_mcp_transport: Callable[..., Any],
     runner: Any,
     pg_database_url: str,
     *,
@@ -1834,7 +1780,7 @@ async def _studio_session(
     result_id: str,
     closed_end: list[int],
 ) -> AsyncIterator[_Studio]:
-    """The orchestrator's tools once `plan_of`'s plan ran on the mounted services,
+    """The orchestrator's tools once `plan_of`'s plan ran on the in-process services,
     the frame of its step `result_id` registered for charts. `mint_handler`
     answers data-mcp's mints."""
     client_holder.set_client(data_mcp_client(mint_handler))
@@ -1844,16 +1790,7 @@ async def _studio_session(
     pending: list[bool] = []
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token="test-token"))
     async with running_lifespan(app):
-        surface = McpSurface(
-            sources={
-                "data-mcp": mounted_mcp_transport(
-                    app, f"{DATA_MCP_MOUNT_PATH}/mcp", token="test-token"
-                ),
-                "analysis-mcp": mounted_mcp_transport(
-                    app, f"{ANALYSIS_MCP_MOUNT_PATH}/mcp", token="test-token"
-                ),
-            }
-        )
+        surface = ParentSurface(servers=(data_mcp, analysis_mcp), executor=vouched_executor)
 
         async def analysis(*, name: str, arguments: Mapping[str, object]) -> ToolCallResult:
             replay_calls.append(name)
@@ -1885,9 +1822,7 @@ async def _studio_session(
                 )
 
         platform = _Platform(surface)
-        monkeypatch.setattr(
-            McpTimeoutPolicy, "client", lambda self, url, *, auth, caller, tool=None: platform
-        )
+        serve_children(monkeypatch, lambda: platform)
         provenance = ProvenanceStore()
         executor = McpExecutor(settings=Settings(), provenance=provenance, card_replay=card_replay)
         # The plan's steps run as the Studio runs them, so the final frame has
@@ -2097,33 +2032,6 @@ async def test_a_chart_counting_back_on_data_fetched_to_a_stated_end_year_is_ref
     assert [("window" in intent) for intent in studio.platform.created()] == [False]
 
 
-async def test_a_surface_reading_the_mounted_services_without_the_token_is_refused(
-    running_lifespan: Callable[..., Any],
-    mounted_mcp_transport: Callable[..., Any],
-    pg_database_url: str,
-) -> None:
-    """The same mount the previous test reads, but through a transport that
-    carries no bearer -- proving `McpSurface` doesn't quietly bypass the gate
-    `common.auth.apply_gate` put on it (`common.auth`'s own suite proves the
-    gate itself; this proves the compiler's own client reaching it obeys it)."""
-    app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token="test-token"))
-
-    statuses: list[int] = []
-    async with running_lifespan(app):
-        surface = McpSurface(
-            sources={
-                "data-mcp": mounted_mcp_transport(
-                    app, f"{DATA_MCP_MOUNT_PATH}/mcp", statuses=statuses
-                )
-            }
-        )
-
-        with pytest.raises(ToolSurfaceUnavailableError):
-            await surface.list_tools()
-
-    assert set(statuses) == {401}
-
-
 # "Top 2 by GDP" with no place named: the mint covers every place with data, at every
 # level, and carries each place's types when asked (apis `materialise.enrichment`).
 GDP_IDENTITY: dict[str, Any] = {
@@ -2296,7 +2204,6 @@ def _top_countries_by_gdp_plan(decision: Callable[..., Decision], schemas: dict[
 async def test_a_place_less_rank_keeps_the_countries_before_ranking_them(
     monkeypatch: pytest.MonkeyPatch,
     running_lifespan: Callable[..., Any],
-    mounted_mcp_transport: Callable[..., Any],
     decision: Callable[..., Decision],
     _stats_registry: _StatsRegistry,
     publisher: ResultPublisher,
@@ -2324,16 +2231,7 @@ async def test_a_place_less_rank_keeps_the_countries_before_ranking_them(
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token="test-token"))
 
     async with running_lifespan(app):
-        surface = McpSurface(
-            sources={
-                "data-mcp": mounted_mcp_transport(
-                    app, f"{DATA_MCP_MOUNT_PATH}/mcp", token="test-token"
-                ),
-                "analysis-mcp": mounted_mcp_transport(
-                    app, f"{ANALYSIS_MCP_MOUNT_PATH}/mcp", token="test-token"
-                ),
-            }
-        )
+        surface = ParentSurface(servers=(data_mcp, analysis_mcp), executor=vouched_executor)
         schemas = {schema.name: schema for schema in await surface.list_tools()}
         approved = _top_countries_by_gdp_plan(decision, schemas)
 
@@ -2403,7 +2301,6 @@ _GET_DATA = ToolId(server="data-mcp", name="get_data")
 async def test_a_level_filtered_rank_after_a_plain_read_of_the_same_mint_keeps_the_countries(
     monkeypatch: pytest.MonkeyPatch,
     running_lifespan: Callable[..., Any],
-    mounted_mcp_transport: Callable[..., Any],
     decision: Callable[..., Decision],
     _stats_registry: _StatsRegistry,
     pg_database_url: str,
@@ -2415,7 +2312,7 @@ async def test_a_level_filtered_rank_after_a_plain_read_of_the_same_mint_keeps_t
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token="test-token"))
 
     async with running_lifespan(app):
-        surface = _gdp_surface(app, mounted_mcp_transport)
+        surface = _gdp_surface()
         plain = await surface.call_tool(tool=_GET_DATA, arguments={"spec_id": GDP_SPEC})
         assert not plain.is_error, plain.text
         schemas = {schema.name: schema for schema in await surface.list_tools()}
@@ -2432,7 +2329,6 @@ async def test_a_level_filtered_rank_after_a_plain_read_of_the_same_mint_keeps_t
 async def test_a_plain_total_after_a_level_filtered_rank_of_the_same_mint_reads_no_type_column(
     monkeypatch: pytest.MonkeyPatch,
     running_lifespan: Callable[..., Any],
-    mounted_mcp_transport: Callable[..., Any],
     decision: Callable[..., Decision],
     _stats_registry: _StatsRegistry,
     pg_database_url: str,
@@ -2444,7 +2340,7 @@ async def test_a_plain_total_after_a_level_filtered_rank_of_the_same_mint_reads_
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token="test-token"))
 
     async with running_lifespan(app):
-        surface = _gdp_surface(app, mounted_mcp_transport)
+        surface = _gdp_surface()
         schemas = {schema.name: schema for schema in await surface.list_tools()}
         approved = _top_countries_by_gdp_plan(decision, schemas)
         _finished, outcome = await execute_approved_plan(approved, surface=surface)
@@ -2471,7 +2367,6 @@ async def test_a_plain_total_after_a_level_filtered_rank_of_the_same_mint_reads_
 async def test_a_reads_freshness_date_is_its_own_renderings_beside_a_sibling(
     monkeypatch: pytest.MonkeyPatch,
     running_lifespan: Callable[..., Any],
-    mounted_mcp_transport: Callable[..., Any],
     _stats_registry: _StatsRegistry,
     typed: bool,
     pg_database_url: str,
@@ -2484,7 +2379,7 @@ async def test_a_reads_freshness_date_is_its_own_renderings_beside_a_sibling(
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token="test-token"))
 
     async with running_lifespan(app):
-        surface = _gdp_surface(app, mounted_mcp_transport)
+        surface = _gdp_surface()
         read = await surface.call_tool(
             tool=_GET_DATA, arguments={"spec_id": GDP_SPEC, "place_types": typed}
         )
@@ -2494,17 +2389,8 @@ async def test_a_reads_freshness_date_is_its_own_renderings_beside_a_sibling(
     assert data_artifact(artifacts)["created_at"] == _GDP_CREATED_AT[typed]
 
 
-def _gdp_surface(app: Any, mounted_mcp_transport: Callable[..., Any]) -> McpSurface:
-    return McpSurface(
-        sources={
-            "data-mcp": mounted_mcp_transport(
-                app, f"{DATA_MCP_MOUNT_PATH}/mcp", token="test-token"
-            ),
-            "analysis-mcp": mounted_mcp_transport(
-                app, f"{ANALYSIS_MCP_MOUNT_PATH}/mcp", token="test-token"
-            ),
-        }
-    )
+def _gdp_surface() -> ParentSurface:
+    return ParentSurface(servers=(data_mcp, analysis_mcp), executor=vouched_executor)
 
 
 # --- a flow retrieval that ends a plan, served by apis without its group totals ---
@@ -2719,7 +2605,6 @@ class _ServedFramePlatform:
 async def test_a_retrieval_that_ends_a_plan_is_described_and_drawn_on_dfo_apis_cut_version(
     monkeypatch: pytest.MonkeyPatch,
     running_lifespan: Callable[..., Any],
-    mounted_mcp_transport: Callable[..., Any],
     decision: Callable[..., Decision],
     _stats_registry: _StatsRegistry,
     publisher: ResultPublisher,
@@ -2757,21 +2642,10 @@ async def test_a_retrieval_that_ends_a_plan_is_described_and_drawn_on_dfo_apis_c
         for version, cut in ((KENYA_DONORS_BASE, False), (KENYA_DONORS_CUT, True))
     }
     platform = _ServedFramePlatform(served)
-    monkeypatch.setattr(
-        McpTimeoutPolicy, "client", lambda self, url, *, auth, caller, tool=None: platform
-    )
+    serve_children(monkeypatch, lambda: platform)
 
     async with running_lifespan(app):
-        surface = McpSurface(
-            sources={
-                "data-mcp": mounted_mcp_transport(
-                    app, f"{DATA_MCP_MOUNT_PATH}/mcp", token="test-token"
-                ),
-                "analysis-mcp": mounted_mcp_transport(
-                    app, f"{ANALYSIS_MCP_MOUNT_PATH}/mcp", token="test-token"
-                ),
-            }
-        )
+        surface = ParentSurface(servers=(data_mcp, analysis_mcp), executor=vouched_executor)
         provenance = ProvenanceStore()
         recording = _RecordingSurface(surface, provenance=provenance)
         schemas = {schema.name: schema for schema in await surface.list_tools()}
@@ -3018,14 +2892,13 @@ def _serve_whole_totals(
     return minted
 
 
-def _flow_surface(app: Any, mounted_mcp_transport: Callable[..., Any]) -> McpSurface:
-    return _gdp_surface(app, mounted_mcp_transport)
+def _flow_surface() -> ParentSurface:
+    return _gdp_surface()
 
 
 async def test_get_data_with_default_flags_on_a_spec_binding_the_official_total_returns_one_row(
     monkeypatch: pytest.MonkeyPatch,
     running_lifespan: Callable[..., Any],
-    mounted_mcp_transport: Callable[..., Any],
     _stats_registry: _StatsRegistry,
     pg_database_url: str,
 ) -> None:
@@ -3035,7 +2908,7 @@ async def test_get_data_with_default_flags_on_a_spec_binding_the_official_total_
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token="test-token"))
 
     async with running_lifespan(app):
-        surface = _flow_surface(app, mounted_mcp_transport)
+        surface = _flow_surface()
         read = await surface.call_tool(tool=_GET_DATA, arguments={"spec_id": OFFICIAL_ONLY_SPEC})
         assert not read.is_error, read.text
         held = await get_frame_store().get(
@@ -3052,7 +2925,6 @@ async def test_get_data_with_default_flags_on_a_spec_binding_the_official_total_
 async def test_an_outside_client_sums_a_pair_of_whole_totals_after_asking_for_place_types(
     monkeypatch: pytest.MonkeyPatch,
     running_lifespan: Callable[..., Any],
-    mounted_mcp_transport: Callable[..., Any],
     _stats_registry: _StatsRegistry,
     pg_database_url: str,
 ) -> None:
@@ -3064,7 +2936,7 @@ async def test_an_outside_client_sums_a_pair_of_whole_totals_after_asking_for_pl
     minted = _serve_whole_totals(monkeypatch, _stats_registry)
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token="test-token"))
 
-    async def total(surface: McpSurface, frame_ref: dict[str, Any]) -> Any:
+    async def total(surface: ParentSurface, frame_ref: dict[str, Any]) -> Any:
         return await surface.call_tool(
             tool=ToolId(server="analysis-mcp", name="aggregate"),
             arguments={
@@ -3075,7 +2947,7 @@ async def test_an_outside_client_sums_a_pair_of_whole_totals_after_asking_for_pl
         )
 
     async with running_lifespan(app):
-        surface = _flow_surface(app, mounted_mcp_transport)
+        surface = _flow_surface()
         plain = await surface.call_tool(tool=_GET_DATA, arguments={"spec_id": BOTH_TOTALS_SPEC})
         assert not plain.is_error, plain.text
         plain_content: dict[str, Any] = plain.structured_content or {}
@@ -3262,7 +3134,6 @@ def _converted_sum_plan(
 async def test_a_sum_of_converted_frames_pairs_one_deflation_basis_and_refuses_two(
     monkeypatch: pytest.MonkeyPatch,
     running_lifespan: Callable[..., Any],
-    mounted_mcp_transport: Callable[..., Any],
     decision: Callable[..., Decision],
     _stats_registry: _StatsRegistry,
     publisher: ResultPublisher,
@@ -3291,7 +3162,7 @@ async def test_a_sum_of_converted_frames_pairs_one_deflation_basis_and_refuses_t
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token="test-token"))
 
     async with running_lifespan(app):
-        surface = _flow_surface(app, mounted_mcp_transport)
+        surface = _flow_surface()
         schemas = {schema.name: schema for schema in await surface.list_tools()}
         approved = _converted_sum_plan(decision, schemas, right_spec=right_spec)
         assert approved.workflow is not None

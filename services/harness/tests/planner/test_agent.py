@@ -46,6 +46,7 @@ from compiler.evidence import (
     resolve_group,
     resolve_name,
 )
+from compiler.parent_surface import ParentSurface
 from compiler.sources import (
     PROVIDER_ACCOUNT,
     DiscoveryStatus,
@@ -54,7 +55,6 @@ from compiler.sources import (
     source_from_spec_block,
 )
 from compiler.surface import (
-    McpSurface,
     ToolCallResult,
     ToolSurface,
     ToolSurfaceUnavailableError,
@@ -76,6 +76,7 @@ from harness.graph.state import (
 from harness.orchestrator_tools import _search_context
 from harness.plan_display import card_questions, plan_words, shown_decisions, switchable_decision
 from harness.planner_adapter import _RevisionSession
+from harness.public_mcp.ops import vouched_executor
 from harness.reading_pins import _pin_sources
 from harness.scope_choices import PLANNER_AXES_BLOCK_KEY, DerivedSide, DerivedWhole
 from harness.sentences import PlanWords, refusal_reason, refusal_sentence
@@ -8148,8 +8149,8 @@ async def test_a_revisions_provider_difference_names_its_inputs_as_the_revisions
         for r in prior.evidence_requirements
         if isinstance(r, DatasetRequirement) and r.source_spec_id is not None
     }
-    tools_listed = await McpSurface(
-        sources={"data-mcp": data_mcp, "analysis-mcp": analysis_mcp}
+    tools_listed = await ParentSurface(
+        servers=(data_mcp, analysis_mcp), executor=vouched_executor
     ).list_tools()
     translation = build_translation(prior, {rid: s.spec_id for rid, s in discovered.items()})
     compiled = compile_plan(
@@ -8252,8 +8253,8 @@ async def test_a_provider_difference_names_namesake_inputs_by_the_scope_each_cou
     assert plan is not None
     (stated,) = [d for d in plan.decisions if d.caveat == "providers_differ"]
     # The card's names over the plan compiled, whose workflow runs the retrievals by id.
-    tools = await McpSurface(
-        sources={"data-mcp": data_mcp, "analysis-mcp": analysis_mcp}
+    tools = await ParentSurface(
+        servers=(data_mcp, analysis_mcp), executor=vouched_executor
     ).list_tools()
     discovered = {rid: source_from_spec_block(block) for rid, block in blocks.items()}
     translation = build_translation(plan, {rid: s.spec_id for rid, s in discovered.items()})
@@ -9904,8 +9905,8 @@ async def test_a_donor_whole_searchs_answer_compiles(
         discovered[_WHOLE] = source_from_spec_block(
             _without_derived(cast(Any, shown[whole_spec].spec_block(whole_spec)))
         )
-    tools = await McpSurface(
-        sources={"data-mcp": data_mcp, "analysis-mcp": analysis_mcp}
+    tools = await ParentSurface(
+        servers=(data_mcp, analysis_mcp), executor=vouched_executor
     ).list_tools()
     translation = build_translation(plan, {rid: s.spec_id for rid, s in discovered.items()})
     compiled = compile_plan(
@@ -10004,8 +10005,8 @@ async def test_a_provider_whole_reads_its_parts_names_by_the_party_each_resolved
     }
     if (part_source := _part_source(block, route, donor, refs)) is not None:
         discovered[_PART] = part_source
-    tools = await McpSurface(
-        sources={"data-mcp": data_mcp, "analysis-mcp": analysis_mcp}
+    tools = await ParentSurface(
+        servers=(data_mcp, analysis_mcp), executor=vouched_executor
     ).list_tools()
     translation = build_translation(plan, {rid: s.spec_id for rid, s in discovered.items()})
     compiled = compile_plan(
@@ -15854,8 +15855,8 @@ async def test_constant_prices_restated_with_their_base_year_land_as_the_user_s_
     assert (prices.chosen, prices.resolved_by) == ("constant prices", ResolvedBy.USER)
     assert prices.fixes == DecisionFixes(prices="constant")
     assert prices.slot in plan.requirement(dataset.id).decision_ids
-    schemas = await McpSurface(
-        sources={"data-mcp": data_mcp, "analysis-mcp": analysis_mcp}
+    schemas = await ParentSurface(
+        servers=(data_mcp, analysis_mcp), executor=vouched_executor
     ).list_tools()
     compiled = compile_plan(
         plan=plan,

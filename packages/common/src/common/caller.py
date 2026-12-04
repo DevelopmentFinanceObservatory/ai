@@ -31,9 +31,9 @@ runs in `shared_work_context` and names no caller and no turn. It names the
 surface of the request that started it instead (`current_surface`,
 `current_shared_surface`), and `vouched_caller_headers` sends dfo-apis the
 principal and that surface alone, so dfo-apis logs the call under the surface
-with no caller. The harness carries the surface to its MCP servers in
-`SURFACE_HEADER` on a request that names no caller, which a server honours only
-over the harness's loopback mount.
+with no caller. A harness call made in shared work carries the surface to its
+MCP servers in the context the in-process call copies; no request header names
+one, so an outside client cannot claim a surface.
 """
 
 from __future__ import annotations
@@ -143,11 +143,9 @@ _shared_work: ContextVar[bool] = ContextVar("shared_work", default=False)
 _shared_surface: ContextVar[str | None] = ContextVar("shared_surface", default=None)
 
 
-def _request_headers(name: str, *, loopback_only: bool = False) -> list[str] | None:
+def _request_headers(name: str) -> list[str] | None:
     """Every value of the current MCP request's `name` header, or `None` outside
-    an HTTP request or inside `shared_work_context`. With `loopback_only`, also
-    `None` on a request without the harness's loopback mark
-    (`common.mcp_telemetry.LOOPBACK_SCOPE_KEY`)."""
+    an HTTP request or inside `shared_work_context`."""
     if _shared_work.get():
         return None
     # Imported here so that `import common` stays free of fastmcp: the
@@ -155,13 +153,9 @@ def _request_headers(name: str, *, loopback_only: bool = False) -> list[str] | N
     # by code that serves no MCP request.
     from fastmcp.server.dependencies import get_http_request  # noqa: PLC0415
 
-    from common.mcp_telemetry import LOOPBACK_SCOPE_KEY  # noqa: PLC0415
-
     try:
         request = get_http_request()
     except RuntimeError:  # no HTTP request in flight
-        return None
-    if loopback_only and request.scope.get(LOOPBACK_SCOPE_KEY) is not True:
         return None
     return request.headers.getlist(name)
 
@@ -230,7 +224,7 @@ def current_mcp_client() -> str | None:
     `None` for a blank name, outside an MCP request and inside `shared_work_context`,
     which belongs to no client, an in-process call it makes included. Any other
     in-process call of the harness's (`common.supplied_call.in_process_call`) has no
-    MCP session and names `HARNESS_MCP_CLIENT`, the name its loopback client sends.
+    MCP session and names `HARNESS_MCP_CLIENT`, fastmcp's default client name.
     """
     if _shared_work.get():
         return None
@@ -253,34 +247,18 @@ def current_mcp_client() -> str | None:
 
 
 def current_shared_surface() -> str | None:
-    """The surface the current shared work serves, or `None` outside shared work.
-
-    Inside `shared_work_context`, the surface it was built with. Otherwise, on an
-    MCP request that names no caller and carries the harness's loopback mark
-    (`common.mcp_telemetry.LOOPBACK_SCOPE_KEY`), its `SURFACE_HEADER` when that
-    is a single value in `SHARED_SURFACES`: the harness's shared work reaching
-    one of its MCP servers (`compiler.caller_clients.caller_transport`). A
-    request through the public `/mcp/` server never has the mark, so an outside
-    client cannot name a surface. A request that names a caller is that
-    caller's, whatever surface header it carries.
-    """
-    if _shared_work.get():
-        return _shared_surface.get()
-    if current_caller() is not None:
-        return None
-    values = _request_headers(SURFACE_HEADER, loopback_only=True)
-    if values is None or len(values) != 1:
-        return None
-    surface = values[0].strip().lower()
-    return surface if surface in SHARED_SURFACES else None
+    """The surface the current shared work serves: inside `shared_work_context`,
+    the surface it was built with, which a harness call made in that work carries
+    into the child server it calls in process. `None` outside shared work, so an
+    MCP request cannot name a surface, whatever `SURFACE_HEADER` it sends."""
+    return _shared_surface.get() if _shared_work.get() else None
 
 
 def current_surface() -> str | None:
     """The surface the current request's work serves, for work it starts that
     other requests may join (`shared_work_context`).
 
-    The shared surface inside shared work or on a caller-less harness request
-    (`current_shared_surface`). Otherwise `STUDIO_SURFACE` for a
+    The shared surface inside shared work (`current_shared_surface`). Otherwise `STUDIO_SURFACE` for a
     `CONVERSATION_CALLER`, `MCP_SURFACE` for a `WEBSITE_CALLER`, and `None` for
     any other caller or none.
     """

@@ -35,9 +35,9 @@ from analysis_mcp.runner_client import refusal_for
 from analysis_mcp.server import mcp as analysis_mcp
 from analysis_mcp.tool_errors import to_tool_result
 from compiler.compile import compile_plan
+from compiler.parent_surface import ParentSurface
 from compiler.sources import member_digest
 from compiler.surface import (
-    McpSurface,
     ProgressCallback,
     ToolCallResult,
     ToolSchema,
@@ -46,6 +46,7 @@ from compiler.surface import (
 from data_mcp.manifest import SeriesStatisticsModel
 from data_mcp.series_statistics import series_statistics_table
 from data_mcp.server import mcp as data_mcp
+from harness.public_mcp.ops import vouched_executor
 from mcp.types import TextContent
 from planner.operations import (
     AggregateOperation,
@@ -282,8 +283,8 @@ async def runner_refused(
 @pytest.fixture
 async def real_schemas() -> list[ToolSchema]:
     """The real servers' tool schemas, which the capability table is pinned to."""
-    return await McpSurface(
-        sources={"data-mcp": data_mcp, "analysis-mcp": analysis_mcp}
+    return await ParentSurface(
+        servers=(data_mcp, analysis_mcp), executor=vouched_executor
     ).list_tools()
 
 

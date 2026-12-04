@@ -781,9 +781,8 @@ def build_live_refresh(*, settings: Settings) -> LiveRefresh:
     ID-token audience alike. The datasets principal is presentation-mcp's
     (`DATASETS_FIRST_PARTY_PRINCIPAL`), which apis' recipe and replay routes ask
     for. The verbs run on a tool surface of the refresh's own, built as Studio's is
-    (`harness.agents.build_studio_surface`): over the loopback mounts, or under
-    `studio_tool_transport="in_process"` through the vouched executor on the child
-    servers.
+    (`harness.agents.build_studio_surface`), through the vouched executor on the
+    child servers in process.
     """
     presentation = PresentationSettings(dfo_apis_url=settings.dfo_apis_url)
     auth = apis_auth_provider(base_url=settings.dfo_apis_url)

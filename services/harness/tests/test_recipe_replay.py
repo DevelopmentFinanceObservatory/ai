@@ -6,7 +6,7 @@ behind a double that counts each call. The mint is `Dataset`, which registers a
 dataset's current frame as data-mcp's mint does, under the version its canonical
 frame names, so two tests holding different rows never send one request. apis is
 `FakeApis` behind `httpx2.MockTransport`, which reads the recipe of each frame the
-runner stored from it. The mounted services and data-mcp's real mint are in
+runner stored from it. The real services and data-mcp's real mint are in
 `test_recipe_replay_integration.py`.
 """
 
@@ -41,7 +41,7 @@ from common.materialisation import (
     normal_groupby,
     set_store,
 )
-from compiler.caller_clients import CallerTurn, caller_transport
+from compiler.parent_surface import CallerTurn
 from data_mcp.frame_materialisation import (
     WITHOUT_PARTY_TOTALS,
     frame_ref_for,
@@ -415,11 +415,9 @@ type Wire = tuple[frozenset[tuple[str, str]], ...]
 
 def shared_wire(surface: str) -> Wire:
     """What shared work serving `surface` puts on the wire (`wire_identity`): the
-    surface alone to the MCP servers, the principal and the surface on an
-    in-process dfo-apis call, and nothing on one to a door that names the caller
-    an allowance counts against."""
+    principal and the surface on an in-process dfo-apis call, and nothing on one
+    to a door that names the caller an allowance counts against."""
     return (
-        frozenset({(SURFACE_HEADER, surface)}),
         frozenset({(CALLER_PRINCIPAL_HEADER, "p"), (SURFACE_HEADER, surface)}),
         frozenset(),
     )
@@ -429,20 +427,10 @@ SHARED_WIRE: Wire = shared_wire("studio")
 
 
 def wire_identity() -> Wire:
-    """The identity headers the current context sends: on the harness's MCP
-    requests (`current_caller_turn` through `caller_transport`), then on an
-    in-process dfo-apis call of a process holding principal `p`, to a door that
-    only logs the caller and to one that names it."""
-    caller = current_caller_turn()
-    mcp = caller_transport(
-        "http://mcp.test/mcp",
-        caller=caller.caller,
-        turn=caller.turn,
-        surface=caller.surface,
-        auth=None,
-    )
+    """The identity headers the current context sends on an in-process dfo-apis
+    call of a process holding principal `p`, to a door that only logs the caller
+    and to one that names it."""
     return (
-        frozenset(mcp.headers.items()),
         frozenset(vouched_caller_headers("p").items()),
         frozenset(vouched_caller_headers("p", caller_required=True).items()),
     )
@@ -453,9 +441,9 @@ async def test_a_replays_verbs_name_no_caller_or_turn_of_the_request_that_starte
     scene: Scene, surface: str
 ) -> None:
     """Every slot reaching a node joins one task, so the verbs it calls carry no
-    caller or turn, supplied or from the conversation the MCP clients read:
-    neither belongs to the shared work. They name the surface the replay serves
-    on the MCP hop and to dfo-apis, `website` for a share the website refreshes,
+    caller or turn, supplied or from the conversation the harness's child calls
+    read: neither belongs to the shared work. They name the surface the replay
+    serves to the child servers and to dfo-apis, `website` for a share the website refreshes,
     and nothing to a door that names the caller."""
     _, recipe = await scene.fixed()
     scene.dataset.move(SECOND_VALUES)

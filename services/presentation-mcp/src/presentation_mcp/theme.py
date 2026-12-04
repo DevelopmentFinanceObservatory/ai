@@ -24,7 +24,7 @@ pinned to the installed prefab-ui version, plus the inline hydration script in
 the data it carries in its `_meta` into the view's state, and re-reads a
 component whose result arrived with no view, or draws a notice. The re-read calls
 the tool that reads a component on the surface the page was read from: this
-mount's `describe_component` (`OWN_REREAD`), or `/mcp`'s `describe`
+server's own `describe_component` (`OWN_REREAD`), or `/mcp`'s `describe`
 (`PUBLIC_REREAD`, `renderer_html(base_url, public=True)`), whose reply carries the
 view's shell in `_meta` under `VIEW_SHELL_META_KEY`. A view therefore
 needs jsDelivr reachable from its iframe. `renderer_csp` declares that origin, from Prefab's own
@@ -369,7 +369,7 @@ _CONFIG_PLACEHOLDER = "__DFO_CONFIG__"
 
 # The call the view's page reads a stored component with: the tool, the argument
 # that takes the component id, and the arguments sent beside it and its revision. On
-# this mount it is `describe_component`, asking for no Markdown table; on `/mcp` it is
+# this server it is `describe_component`, asking for no Markdown table; on `/mcp` it is
 # `describe`, which takes the id as `ref` and lists `describe_component` under no
 # name.
 OWN_REREAD: dict[str, Any] = {
@@ -402,7 +402,7 @@ _HYDRATION_SOURCE = _hydration_source()
 
 def _hydration_config(base_url: str, *, public: bool = False) -> dict[str, Any]:
     """The config `view_hydration.js` reads, its re-read the public surface's
-    (`PUBLIC_REREAD`) when `public` is set, else this mount's (`OWN_REREAD`). Its
+    (`PUBLIC_REREAD`) when `public` is set, else this server's own (`OWN_REREAD`). Its
     notice shell names the stylesheet under `base_url`."""
     # `app_view` imports this module for `themed_app`.
     from presentation_mcp.app_view import notice_view  # noqa: PLC0415 -- breaks an import cycle
@@ -448,7 +448,7 @@ def renderer_html(base_url: str, *, public: bool = False) -> str:
     from jsDelivr at the installed prefab-ui version, with the hydration
     script ahead of Prefab's first script. The script's notice names the theme
     stylesheet under `base_url`, and its re-read calls `/mcp`'s `describe` when
-    `public` is set, else this mount's `describe_component`."""
+    `public` is set, else this server's own `describe_component`."""
     script = _hydration_script(_hydration_config(base_url, public=public))
     return _with_hydration_script(get_renderer_html(mode="cdn"), script)
 
@@ -456,7 +456,7 @@ def renderer_html(base_url: str, *, public: bool = False) -> str:
 def renderer_uri(base_url: str) -> str:
     """The renderer resource's URI, named by a hash of Prefab's version,
     `renderer_csp(base_url)`, and both pages `renderer_html(base_url)` returns,
-    this mount's and the public one, so a host that caches UI resources by URI
+    this server's own and the public one, so a host that caches UI resources by URI
     fetches a changed page or CSP.
     """
     csp = json.dumps(renderer_csp(base_url), sort_keys=True)

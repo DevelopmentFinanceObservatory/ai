@@ -23,11 +23,10 @@ import pyarrow as pa
 import pytest
 from analysis_mcp.server import mcp as analysis_mcp
 from common.materialisation import FrameRef
-from compiler.caller_clients import MAX_CALLERS
 from compiler.evidence import check_evidence, evidence_from_source
+from compiler.parent_surface import ParentSurface
 from compiler.surface import (
     FixtureSurface,
-    McpSurface,
     ProgressCallback,
     ProgressReport,
     ToolCallResult,
@@ -61,7 +60,7 @@ from harness.chart_binding import (
 )
 from harness.conversation import current_conversation_id, current_user_message
 from harness.decision_pick import DecisionPick
-from harness.early_mint import EarlyMints
+from harness.early_mint import MAX_CONVERSATIONS, EarlyMints
 from harness.graph import answer as answer_module
 from harness.graph import approve as approve_module
 from harness.graph.events import PlannerStarted, StepProgress
@@ -90,6 +89,7 @@ from harness.graph.state import (
     frame_store_ref,
 )
 from harness.plan_display import decision_option_id
+from harness.public_mcp.ops import vouched_executor
 from harness.scripted import ScriptedPlannerModel, ScriptedSurface
 from harness.scripted_plan import scripted_fetch_series_stats
 from harness.seeds import stale_reason
@@ -179,8 +179,8 @@ REF_B = {"spec_id": SPEC_B, "content_version": "cv_" + "2" * 32}
 async def real_schemas() -> list[ToolSchema]:
     """The real servers' tool schemas. A `WorkflowStep` hashed against one of
     these passes `execute_approved_plan`'s own surface check."""
-    return await McpSurface(
-        sources={"data-mcp": data_mcp, "analysis-mcp": analysis_mcp}
+    return await ParentSurface(
+        servers=(data_mcp, analysis_mcp), executor=vouched_executor
     ).list_tools()
 
 
@@ -3538,7 +3538,7 @@ async def test_withdrawing_cancels_the_latest_cards_calls_still_waiting_for_a_sl
 async def test_evicting_a_conversation_withdraws_its_calls_still_waiting_for_a_slot(
     real_schemas: list[ToolSchema],
 ) -> None:
-    """The oldest conversation's record is dropped once `MAX_CALLERS` newer
+    """The oldest conversation's record is dropped once `MAX_CONVERSATIONS` newer
     conversations have offered. Its call already out runs on; its queued
     calls never start."""
     hold = asyncio.Event()
@@ -3551,13 +3551,13 @@ async def test_evicting_a_conversation_withdraws_its_calls_still_waiting_for_a_s
     early.offer(oldest)
     await asyncio.sleep(0)
     assert len(sends.sent) == 1
-    for n in range(1, MAX_CALLERS + 1):
+    for n in range(1, MAX_CONVERSATIONS + 1):
         current_conversation_id.set(f"conversation-{n}")
         early.offer(other)
     hold.set()
     await asyncio.gather(*early._tasks, return_exceptions=True)
 
-    assert len(sends.sent) == 1 + MAX_CALLERS
+    assert len(sends.sent) == 1 + MAX_CONVERSATIONS
     assert sends.cancelled == 0
 
 

@@ -307,7 +307,7 @@ def failure_detail(failure: Mapping[str, Any]) -> str:
 def _timeout_refusal(conversation: ConversationState, *, tool: str, key: str) -> dict[str, Any]:
     """A synthetic refusal, in the same `{code, retry_mode, fix}` shape a
     real one carries, for an MCP call that hit its pinned timeout
-    (`mcp_client._call_tool` tags the exception with `timeout_tool`/
+    (`mcp_client._raise_call_tool_error` tags the exception with `timeout_tool`/
     `timeout_key`). `key` identifies the call itself -- tool plus its own
     arguments -- not just the tool: the first time THIS call times out in
     the conversation it is a genuine transient failure, worth the pinned
@@ -345,7 +345,7 @@ def _stream_fatal(conversation: ConversationState, exc: Exception) -> ErrorFrame
     """The stream-fatal error frame for `exc`, the error a turn ended on
     (`_fatal_frame`): the refusal it states, the MCP call whose pinned
     timeout it hit (`timeout_tool`/`timeout_key`, set by
-    `mcp_client._call_tool`), and whether a later attempt may not meet it
+    `mcp_client._raise_call_tool_error`), and whether a later attempt may not meet it
     (`compiler.surface.transient`)."""
     timeout_tool = getattr(exc, "timeout_tool", None)
     return _fatal_frame(
@@ -756,25 +756,6 @@ class _RecordingExecutor:
         stream owner has ended (`_Records.forget`)."""
         self._records.forget(conversation)
 
-    async def aclose(self) -> None:
-        """Release the wrapped executor's resources, if it holds any.
-
-        `Executor` (`harness.graph.interfaces.Executor`) is a bare-call protocol with
-        no `aclose` of its own; `McpExecutor` adds one to release its
-        long-lived per-conversation presentation-mcp clients
-        (`harness.mcp_client.McpExecutor.aclose`), while the scripted
-        stand-ins used in tests and the scripted eval hold nothing to
-        release and define no such method. A narrow `hasattr` check here,
-        rather than an `isinstance` ladder naming every executor kind, is
-        what lets a future executor opt in just by defining the method.
-        Raises whatever the wrapped `aclose` raises; the caller
-        (`StudioRunner.aclose`, called from `_lifespan`'s shutdown) decides
-        whether that can fail the process.
-        """
-        aclose = getattr(self._executor, "aclose", None)
-        if aclose is not None:
-            await aclose()
-
 
 def _surface_call_outcome(tool: str, result: ToolCallResult) -> dict[str, Any]:
     """A `ToolCallResult` in the outcome grammar `_Translator._drain_recorder` reads.
@@ -848,8 +829,7 @@ class _RecordingSurface:
       budget never returns and writes no record at all. `mark_step_failed`
       lets the `execute` node correct the first and record the second once
       it has read the run's real outcome (`harness.graph`'s `execute` node
-      looks it up via `getattr`, the same duck-typed opt-in
-      `_RecordingExecutor.aclose` uses).
+      looks it up via `getattr`).
     """
 
     def __init__(self, surface: ToolSurface, *, provenance: ProvenanceStore | None = None) -> None:

@@ -42,7 +42,7 @@ record, and the replaced set's calls already sent run on. A call still
 waiting for one of its card's slots is withdrawn, unsent and logged
 `withdrawn`, when a newer revision is offered, the card is approved
 (`withdraw`, called from `harness.graph.approve.decide`), or its
-conversation is evicted past `MAX_CALLERS`: the run then asks for the frames
+conversation is evicted past `MAX_CONVERSATIONS`: the run then asks for the frames
 itself. Nothing here touches the card,
 the plan or the run ledger. Each call logs one line with its spec_id, the
 revision, its outcome and the seconds since the card was offered, and a
@@ -59,13 +59,17 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any
 
-from compiler.caller_clients import MAX_CALLERS
 from planner.plan import Plan, plan_revision
 from planner.workflow import ToolId
 
 from harness.conversation import current_conversation_id
 
 logger = logging.getLogger(__name__)
+
+# The conversations whose sets are kept, least recently offered dropped first.
+# Nothing in this process observes a conversation ending, so the record is an
+# LRU, bounded as `harness.provenance.ProvenanceStore` bounds its conversations.
+MAX_CONVERSATIONS = 256
 
 # The tool a retrieval step calls.
 GET_DATA = ToolId(server="data-mcp", name="get_data")
@@ -148,7 +152,7 @@ class EarlyMints:
         mint_set = _MintSet(revision=revision, slots=asyncio.Semaphore(self._max_concurrent))
         self._sets[conversation] = mint_set
         self._sets.move_to_end(conversation)
-        while len(self._sets) > MAX_CALLERS:
+        while len(self._sets) > MAX_CONVERSATIONS:
             _, evicted = self._sets.popitem(last=False)
             self._withdraw(evicted)
         for step in plan.workflow.steps:

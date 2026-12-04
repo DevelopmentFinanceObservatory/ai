@@ -36,7 +36,6 @@ from common.caller import (
     supplied_caller,
     vouched_caller_headers,
 )
-from common.mcp_telemetry import LOOPBACK_SCOPE_KEY
 from common.supplied_call import (
     HARNESS_MCP_CLIENT,
     in_process_call,
@@ -404,47 +403,27 @@ async def test_a_supplied_turn_names_an_in_process_call() -> None:
 
 
 _STUDIO = {CALLER_PRINCIPAL_HEADER: "p", SURFACE_HEADER: "studio"}
-_LOOPBACK = {LOOPBACK_SCOPE_KEY: True}
 
 
 @pytest.mark.parametrize(
-    ("shared", "loopback", "inbound", "principal", "caller_required", "sent"),
+    ("shared", "inbound", "principal", "caller_required", "sent"),
     [
-        ("studio", False, [], "p", False, _STUDIO),
-        (
-            "website",
-            False,
-            [],
-            "p",
-            False,
-            {CALLER_PRINCIPAL_HEADER: "p", SURFACE_HEADER: "website"},
-        ),
-        (
-            "studio",
-            True,
-            [(CALLER_HEADER, _CONVERSATION), (TURN_HEADER, _TURN)],
-            "p",
-            False,
-            _STUDIO,
-        ),
-        ("studio", False, [], "p", True, {}),
-        ("studio", False, [], None, False, {}),
-        (None, False, [], "p", False, {}),
-        (None, True, [(SURFACE_HEADER, "website")], "p", False, {}),
-        (False, True, [(SURFACE_HEADER, "studio")], "p", False, _STUDIO),
-        (False, True, [(SURFACE_HEADER, "studio")], "p", True, {}),
-        (False, False, [(SURFACE_HEADER, "studio")], "p", False, {}),
-        (False, True, [(SURFACE_HEADER, "api")], "p", False, {}),
-        (False, True, [(SURFACE_HEADER, "studio"), (SURFACE_HEADER, "studio")], "p", False, {}),
+        ("studio", [], "p", False, _STUDIO),
+        ("website", [], "p", False, {CALLER_PRINCIPAL_HEADER: "p", SURFACE_HEADER: "website"}),
+        ("studio", [(CALLER_HEADER, _CONVERSATION), (TURN_HEADER, _TURN)], "p", False, _STUDIO),
+        ("studio", [], "p", True, {}),
+        ("studio", [], None, False, {}),
+        (None, [], "p", False, {}),
+        (None, [(SURFACE_HEADER, "website")], "p", False, {}),
+        (False, [(SURFACE_HEADER, "studio")], "p", False, {}),
         (
             False,
-            True,
             [(CALLER_HEADER, _CONVERSATION), (SURFACE_HEADER, "studio")],
             "p",
             False,
             {CALLER_PRINCIPAL_HEADER: "p", CALLER_HEADER: _CONVERSATION},
         ),
-        (False, True, [], "p", False, {}),
+        (False, [], "p", False, {}),
     ],
     ids=[
         "shared-studio",
@@ -454,35 +433,24 @@ _LOOPBACK = {LOOPBACK_SCOPE_KEY: True}
         "shared-unset",
         "shared-no-surface",
         "shared-no-surface-ignores-the-header",
-        "loopback-header",
-        "loopback-header-caller-required",
-        "header-off-loopback-ignored",
-        "loopback-header-unshared-surface",
-        "loopback-header-repeated",
-        "loopback-header-beside-a-caller",
+        "a-surface-header-is-ignored",
+        "a-surface-header-beside-a-caller",
         "no-caller",
     ],
 )
 def test_shared_work_names_its_surface_and_no_caller(
     shared: str | None | bool,
-    loopback: bool,
     inbound: list[tuple[str, str]],
     principal: str | None,
     caller_required: bool,
     sent: dict[str, str],
 ) -> None:
-    """Shared work, in this process or reaching it from the harness in the
-    surface header of a caller-less loopback request, names the principal and
-    its surface, except to a door that names the caller an allowance counts
-    against, which refuses a vouched request with no caller. A request through
-    the public server carries no loopback mark, so its surface header is
-    ignored and it cannot claim Studio. `shared=False` runs outside shared
+    """Shared work in this process names the principal and its surface, except
+    to a door that names the caller an allowance counts against, which refuses
+    a vouched request with no caller. A request's surface header names no
+    surface, so a client cannot claim Studio. `shared=False` runs outside shared
     work."""
-    scope = {
-        "type": "http",
-        "headers": [(k.encode(), v.encode()) for k, v in inbound],
-        **(_LOOPBACK if loopback else {}),
-    }
+    scope = {"type": "http", "headers": [(k.encode(), v.encode()) for k, v in inbound]}
     with set_http_request(Request(scope)):
         context = copy_context() if shared is False else shared_work_context(surface=shared)
         assert (
@@ -491,16 +459,15 @@ def test_shared_work_names_its_surface_and_no_caller(
 
 
 @pytest.mark.parametrize(
-    ("caller", "loopback", "surface_header", "surface"),
+    ("caller", "surface_header", "surface"),
     [
-        (_CONVERSATION, False, None, "studio"),
-        (_ADDRESS, False, None, "mcp"),
-        (_ADDRESS, True, "studio", "mcp"),
-        (_ACCOUNT, False, None, "mcp"),
-        ("user:edge", False, None, None),
-        (None, False, None, None),
-        (None, False, "studio", None),
-        (None, True, "website", "website"),
+        (_CONVERSATION, None, "studio"),
+        (_ADDRESS, None, "mcp"),
+        (_ADDRESS, "studio", "mcp"),
+        (_ACCOUNT, None, "mcp"),
+        ("user:edge", None, None),
+        (None, None, None),
+        (None, "studio", None),
     ],
     ids=[
         "conversation",
@@ -509,21 +476,18 @@ def test_shared_work_names_its_surface_and_no_caller(
         "account",
         "other-kind",
         "no-caller",
-        "header-off-loopback",
-        "harness-shared-work",
+        "a-surface-header-names-no-surface",
     ],
 )
 def test_the_current_surface_follows_the_caller(
-    caller: str | None, loopback: bool, surface_header: str | None, surface: str | None
+    caller: str | None, surface_header: str | None, surface: str | None
 ) -> None:
     """Work a request starts for others to join names the request's surface:
-    Studio for a conversation, MCP for a public client the website named, and
-    the harness's shared surface over loopback."""
+    Studio for a conversation and MCP for a public client the website named."""
     headers = [(CALLER_HEADER, caller), (SURFACE_HEADER, surface_header)]
     scope = {
         "type": "http",
         "headers": [(k.encode(), v.encode()) for k, v in headers if v is not None],
-        **(_LOOPBACK if loopback else {}),
     }
     with set_http_request(Request(scope)):
         assert current_surface() == surface
@@ -570,7 +534,7 @@ def test_shared_work_belongs_to_no_in_process_call() -> None:
 def test_an_in_process_call_names_the_harness_client_outside_shared_work(
     shared: bool, client: str | None
 ) -> None:
-    """The harness's in-process call names the client its loopback client names,
+    """The harness's in-process call names fastmcp's default client name,
     except inside shared work, which belongs to no client."""
     context = shared_work_context(surface="studio") if shared else copy_context()
 

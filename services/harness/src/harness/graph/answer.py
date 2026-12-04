@@ -363,7 +363,7 @@ def link_evidence_to_terminal_frames(
     not linked and a warning names it. `McpExecutor._component_from_lineage`
     withholds the card for a frame with no lineage rather than state a
     provenance narrower than the frame has. `link_evidence` is looked up via
-    `getattr`, the same duck-typed opt-in `_RecordingExecutor.aclose` uses.
+    `getattr`, since a bare `ToolSurface` has none.
     """
     link = getattr(tool_surface, "link_evidence", None)
     if link is None:

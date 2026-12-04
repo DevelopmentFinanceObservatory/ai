@@ -79,7 +79,7 @@ class Settings(FrameServiceSettings):
     own field of the same name points at, since this service never seeds fixtures
     into the frame store and only reads and writes through `server.py`'s lifespan
     and `frame_materialisation.py`. `None` (the default) leaves this service
-    relying on being mounted alongside analysis-mcp, or on the frame-store holder's
+    relying on running alongside analysis-mcp, or on the frame-store holder's
     own lazy in-memory default when it is not. Do not set this on a deployment
     before the bucket's own lifecycle rule exists: that rule bounds retention, is
     provisioned in `infra`, not here, and until it exists a durable store's
@@ -92,14 +92,14 @@ class Settings(FrameServiceSettings):
     dependency to derive a content_version itself: when the flag is on, the store
     looks up the derivation function `analysis_mcp.frame_ref_resolution` registers into
     `common.materialisation.content_version` at its own import time. A deployment
-    that sets this flag without also mounting analysis-mcp has nothing registered
+    that sets this flag without also running analysis-mcp has nothing registered
     to check against, and `server.py`'s lifespan refuses to start rather than
     install a store with the check silently disabled.
 
     `get_data_deadline_s` is the wall-clock deadline for one whole `get_data` call
-    through the harness's own mount, started at entry. How a call's deadline is shared
+    the harness makes in process, started at entry. How a call's deadline is shared
     out comes from the `data_mcp.deadline.CallBudget` its entry point set:
-    `DIRECT_CALL_BUDGET` through the harness's own mount, which takes its deadline from
+    `DIRECT_CALL_BUDGET` for the harness's in-process calls, which takes its deadline from
     this field, and `EXTERNAL_CALL_BUDGET` through the combined server, whose own 42s
     deadline and reserves are derived and explained in that module's own comment.
     Every network and storage wait
@@ -141,8 +141,8 @@ class Settings(FrameServiceSettings):
     otherwise refuses `service_unavailable`. The cap is per process, so a deployment of
     N harness instances holds at most N times it in outside mints, each one of the four
     mint slots an apis instance has. At the default of 1 a second mint waits up to that
-    same wait while the held POST is open, and refuses once it is not. Calls through
-    the harness's own mount are not counted.
+    same wait while the held POST is open, and refuses once it is not. The harness's
+    in-process calls are not counted.
 
     `external_mint_waiters` caps the outside calls that wait on a mint at once, per
     process, whether queued for a slot or joining an open POST of their own request; a

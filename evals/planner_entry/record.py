@@ -118,7 +118,8 @@ class RecordingResolver:
 
 
 def _result(result: Any) -> dict[str, Any]:
-    """A tool result as `compiler.surface.McpSurface` hands it on, without `_meta`."""
+    """A tool result as `compiler.parent_surface.ParentSurface` hands it on, without
+    `_meta`."""
     structured = result.structured_content
     return {
         "is_error": result.is_error,
@@ -128,7 +129,7 @@ def _result(result: Any) -> dict[str, Any]:
 
 
 def _call_result(result: Any) -> dict[str, Any]:
-    """A tool result as `compiler.surface.McpSurface` hands it on, `_meta` included,
+    """A tool result as `compiler.parent_surface.ParentSurface` hands it on, `_meta` included,
     where `search` puts the envelope `discover_source` reads."""
     return {**_result(result), "meta": dict(result.meta) if result.meta else None}
 

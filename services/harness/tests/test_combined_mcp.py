@@ -1,4 +1,4 @@
-"""The combined MCP server at `/mcp/`, served beside the per-server mounts.
+"""The combined MCP server at `/mcp/`, the one MCP endpoint the harness serves.
 
 Each MCP test runs once per protocol revision: `mode="legacy"` negotiates
 2025-11-25 through the initialize handshake, and `"2026-07-28"` adopts the
@@ -124,12 +124,7 @@ from harness.public_parent import (
     public_tool,
 )
 from harness.server import create_app
-from harness.settings import (
-    ANALYSIS_MCP_MOUNT_PATH,
-    DATA_MCP_MOUNT_PATH,
-    PRESENTATION_MCP_MOUNT_PATH,
-    Settings,
-)
+from harness.settings import Settings
 from mcp import MCPError
 from mcp import types as mt
 from mcp.client import advertise
@@ -165,11 +160,9 @@ from .resolved_revision import resolved_revision
 
 TOKEN = "test-token"
 COMBINED = "/mcp/"
-DIRECT = (
-    f"{DATA_MCP_MOUNT_PATH}/mcp",
-    f"{ANALYSIS_MCP_MOUNT_PATH}/mcp",
-    f"{PRESENTATION_MCP_MOUNT_PATH}/mcp",
-)
+# The child servers themselves, reached in memory: what each answers before the
+# combined server shapes it.
+DIRECT = (data_server.mcp, analysis_server.mcp, presentation_server.mcp)
 PRESENTATION_TOOLS = ("write_component", "describe_frame", "describe_component")
 ROLLING_ARGUMENT_TOOLS = ("growth", "rank", "filter")
 # The verbs a `run_steps` step runs, each in its catalogue without `rolling_follows_tree`
@@ -195,13 +188,20 @@ UNHELD_FRAME = {"spec_id": "spec_" + "0" * 32, "content_version": "cv_" + "0" * 
 _BARE_OPS = "ops_" + "0" * 32
 
 
+def _reach(
+    app: Any,
+    mounted_mcp_transport: Callable[..., StreamableHttpTransport],
+    where: FastMCP | str,
+) -> FastMCP | StreamableHttpTransport:
+    """What a `Client` reaches `where` through: a child server in memory, or the
+    combined server mounted at the path `where` on `app`."""
+    return where if isinstance(where, FastMCP) else mounted_mcp_transport(app, where, token=TOKEN)
+
+
 @pytest.fixture(autouse=True)
 def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
     """Isolate tests from any of these vars set in the ambient environment."""
     for var in (
-        "DATA_MCP_URL",
-        "ANALYSIS_MCP_URL",
-        "PRESENTATION_MCP_URL",
         "DATABASE_URL",
         "SESSION_STORE_INSTANCE_CONNECTION_NAME",
         "SESSION_STORE_DATABASE",
@@ -326,8 +326,8 @@ async def test_the_combined_server_lists_its_tools_and_the_direct_mounts_templat
     async with running_lifespan(app):
         direct_tools: list[mt.Tool] = []
         direct_templates: list[mt.ResourceTemplate] = []
-        for path in DIRECT:
-            async with Client(mounted_mcp_transport(app, path, token=TOKEN), mode=mode) as client:
+        for child in DIRECT:
+            async with Client(child, mode=mode) as client:
                 direct_tools += await client.list_tools()
                 direct_templates += await client.list_resource_templates()
         async with Client(mounted_mcp_transport(app, COMBINED, token=TOKEN), mode=mode) as client:
@@ -525,7 +525,7 @@ async def test_the_combined_server_refuses_as_the_direct_mounts_do(
         for direct_path, tool, arguments in calls:
             results = []
             for path in (direct_path, COMBINED):
-                transport = mounted_mcp_transport(app, path, token=TOKEN)
+                transport = _reach(app, mounted_mcp_transport, path)
                 async with Client(transport, mode=mode) as client:
                     assert client.protocol_version == revision
                     results.append(await client.call_tool(tool, arguments, raise_on_error=False))
@@ -577,7 +577,7 @@ async def test_a_success_through_the_combined_server_carries_only_the_digest(
             "aggregation": "sum",
             "group_by": ["reporter"],
         }
-        async with Client(mounted_mcp_transport(app, DIRECT[1], token=TOKEN), mode=mode) as client:
+        async with Client(DIRECT[1], mode=mode) as client:
             direct = await client.call_tool("aggregate", arguments)
         async with Client(mounted_mcp_transport(app, COMBINED, token=TOKEN), mode=mode) as client:
             assert client.protocol_version == revision
@@ -602,8 +602,8 @@ async def test_a_tool_a_child_adds_is_neither_listed_nor_called(
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
     pg_database_url: str,
 ) -> None:
-    """The parent serves `PUBLIC_TOOLS` alone, so a new data-mcp tool stays on the
-    harness's mount until it is added there."""
+    """The parent serves `PUBLIC_TOOLS` alone, so a new data-mcp tool stays
+    Studio's until it is added there."""
 
     def tally() -> dict[str, int]:
         return {"count": 1}
@@ -661,7 +661,7 @@ async def test_the_search_envelope_in_meta_stays_behind_the_combined_server(
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
     pg_database_url: str,
 ) -> None:
-    """The harness reads `search`'s envelope from the direct mount; an
+    """data-mcp answers `search`'s envelope in `_meta`, which the harness reads; an
     outside client gets the digest and the rest of `_meta`."""
 
     def enveloped() -> ToolResult:
@@ -677,7 +677,7 @@ async def test_the_search_envelope_in_meta_stays_behind_the_combined_server(
         results = []
         async with running_lifespan(app):
             for path in (DIRECT[0], COMBINED):
-                async with Client(mounted_mcp_transport(app, path, token=TOKEN)) as client:
+                async with Client(_reach(app, mounted_mcp_transport, path)) as client:
                     results.append(await client.call_tool("enveloped", {}))
     finally:
         data_server.mcp.local_provider.remove_tool("enveloped")
@@ -775,12 +775,12 @@ async def _through_each(
     mode: str,
     arguments: dict[str, Any],
 ) -> list[Any]:
-    """write_component called with `arguments` by an MCP Apps host, on the
-    presentation-mcp mount and then on the combined server, which serves it for the
+    """write_component called with `arguments` by an MCP Apps host, on
+    presentation-mcp itself and then on the combined server, which serves it for the
     test (`_also_serve`) as the MCP App tool `chart` answers through."""
     results = []
     for path in (DIRECT[2], COMBINED):
-        transport = mounted_mcp_transport(app, path, token=TOKEN)
+        transport = _reach(app, mounted_mcp_transport, path)
         async with Client(transport, mode=mode, extensions=_APPS_HOST) as client:
             results.append(
                 await client.call_tool("write_component", arguments, raise_on_error=False)
@@ -788,7 +788,7 @@ async def _through_each(
     return results
 
 
-# The `_meta` key naming the server that answered, which differs by mount.
+# The `_meta` key naming the server that answered, which differs by server.
 _SERVER_INFO = "io.modelcontextprotocol/serverInfo"
 
 
@@ -911,10 +911,10 @@ async def test_the_renderer_page_reads_through_the_combined_server(
 ) -> None:
     """The listed URI and any other version's, each through the request log."""
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
-    uris = (presentation_server._RENDERER_URI, "ui://presentation-mcp/renderer-0.html")
+    uris = (presentation_server.renderer_page_uri(), "ui://presentation-mcp/renderer-0.html")
 
     async with running_lifespan(app):
-        async with Client(mounted_mcp_transport(app, DIRECT[2], token=TOKEN), mode=mode) as client:
+        async with Client(DIRECT[2], mode=mode) as client:
             [direct] = await client.read_resource(uris[0])
         with caplog.at_level(logging.INFO, logger="harness.combined_mcp"):
             async with Client(
@@ -1082,7 +1082,7 @@ async def test_the_rate_limit_counts_tool_calls_alone(
         for _ in range(3):
             await client.list_tools()
             await client.list_resources()
-            await client.read_resource(presentation_server._RENDERER_URI)
+            await client.read_resource(presentation_server.renderer_page_uri())
             if mode == "legacy":  # the 2026-07-28 revision has no ping
                 await client.ping()
         admitted = [
@@ -1134,7 +1134,7 @@ async def test_an_outside_client_cannot_call_a_harness_only_tool(
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
     pg_database_url: str,
 ) -> None:
-    """data-mcp's own mount serves `resolve_definition`, refusing an identity that
+    """data-mcp itself serves `resolve_definition`, refusing an identity that
     does not hash to its spec_id before it asks Search; the combined server refuses
     the same call as a tool it does not serve."""
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
@@ -1146,7 +1146,7 @@ async def test_an_outside_client_cannot_call_a_harness_only_tool(
     async with running_lifespan(app):
         results = []
         for path in (DIRECT[0], COMBINED):
-            async with Client(mounted_mcp_transport(app, path, token=TOKEN), mode=mode) as client:
+            async with Client(_reach(app, mounted_mcp_transport, path), mode=mode) as client:
                 assert client.protocol_version == revision
                 results.append(
                     await client.call_tool("resolve_definition", arguments, raise_on_error=False)
@@ -1166,14 +1166,14 @@ async def test_arguments_that_fail_the_input_schema_refuse_in_the_envelope(
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
     pg_database_url: str,
 ) -> None:
-    """The direct mount keeps fastmcp's bare validation text."""
+    """data-mcp itself keeps fastmcp's bare validation text."""
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
     arguments = {"format": "csv"}  # `frame_ref` is required
 
     async with running_lifespan(app):
         results = []
         for path in (DIRECT[0], COMBINED):
-            async with Client(mounted_mcp_transport(app, path, token=TOKEN), mode=mode) as client:
+            async with Client(_reach(app, mounted_mcp_transport, path), mode=mode) as client:
                 assert client.protocol_version == revision
                 results.append(
                     await client.call_tool("export_data", arguments, raise_on_error=False)
@@ -1844,7 +1844,7 @@ async def test_a_public_presentation_call_builds_a_lost_frame_again(
     """A public call forces `rebuild_lost_frames`, which the tool's public shape leaves
     out, so a frame the platform no longer holds is built again, a `spec_` frame at its
     newest version and an `ops_` frame by replaying its recipe, and the reply names
-    both versions. The harness's mount keeps `frame_unavailable`
+    both versions. Studio's call keeps `frame_unavailable`
     (presentation-mcp's `test_the_mount_refuses_a_lost_pair_frame_unavailable`)."""
     requests: list[httpx2.Request] = []
     monkeypatch.setattr(
@@ -1897,7 +1897,7 @@ async def test_a_public_presentation_call_passes_back_a_503_frame_unavailable(
 
 
 async def test_the_public_get_data_lists_the_type_columns_in_place_of_place_types() -> None:
-    """data-mcp's own mount keeps `place_types` for the harness. The public listing
+    """data-mcp itself keeps `place_types` for the harness. The public listing
     omits the argument and any sentence about it, and its description names
     the columns and party kinds every public frame carries."""
     combined = build_combined_mcp(settings=Settings(mcp_api_token=TOKEN))
@@ -1923,7 +1923,7 @@ async def test_the_public_get_data_lists_the_type_columns_in_place_of_place_type
 
 
 async def test_no_step_takes_the_harness_rolling_arguments() -> None:
-    """analysis-mcp's own mount keeps `rolling`, `anchor_key`, `rolling_follows_tree`
+    """analysis-mcp itself keeps `rolling`, `anchor_key`, `rolling_follows_tree`
     and `rebuild_lost_frames` for the harness, and no `run_steps` op schema has any of
     them. A window bound and a `time_period` threshold take a year relative to the
     latest in their place."""
@@ -1997,8 +1997,7 @@ async def test_a_tool_that_raises_refuses_with_no_trace_id_and_none_of_its_text(
 ) -> None:
     """The exception's text can name a bucket or a service account, so the
     refusal carries neither, and the log line carries the trace id and the
-    exception. The direct mount, which answers loopback clients alone, keeps
-    fastmcp's own text."""
+    exception. data-mcp itself keeps fastmcp's own text."""
 
     def explode() -> str:
         raise RuntimeError(_SECRET_FAILURE)
@@ -2012,7 +2011,7 @@ async def test_a_tool_that_raises_refuses_with_no_trace_id_and_none_of_its_text(
             results = []
             with caplog.at_level(logging.ERROR, logger="harness.combined_mcp"):
                 for path in (DIRECT[0], COMBINED):
-                    async with Client(mounted_mcp_transport(app, path, token=TOKEN)) as client:
+                    async with Client(_reach(app, mounted_mcp_transport, path)) as client:
                         results.append(await client.call_tool("explode", {}, raise_on_error=False))
     finally:
         data_server.mcp.local_provider.remove_tool("explode")
@@ -2121,9 +2120,9 @@ async def test_get_data_through_the_combined_server_runs_under_the_external_budg
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
     pg_database_url: str,
 ) -> None:
-    read: dict[str, list[CallBudget]] = {}
+    read: dict[FastMCP | str, list[CallBudget]] = {}
     current_call_budget = get_data_tool.current_call_budget
-    path_now = ""
+    path_now: FastMCP | str = ""
 
     def recording() -> CallBudget:
         budget = current_call_budget()
@@ -2135,9 +2134,7 @@ async def test_get_data_through_the_combined_server_runs_under_the_external_budg
 
     async with running_lifespan(app):
         for path_now in (COMBINED, DIRECT[0]):
-            async with Client(
-                mounted_mcp_transport(app, path_now, token=TOKEN), mode=mode
-            ) as client:
+            async with Client(_reach(app, mounted_mcp_transport, path_now), mode=mode) as client:
                 assert client.protocol_version == revision
                 await client.call_tool("get_data", CONTRADICTORY_GET_DATA, raise_on_error=False)
 
@@ -2155,7 +2152,7 @@ async def test_a_tool_call_over_the_rate_limit_refuses_in_the_envelope(
     pg_database_url: str,
 ) -> None:
     """A bucket of twelve, the least `run_steps` builds with, that refills once in
-    1000 s admits twelve tool calls. The direct mount is not limited."""
+    1000 s admits twelve tool calls. data-mcp itself is not limited."""
     app = create_app(
         settings=Settings(
             database_url=pg_database_url,
@@ -2172,7 +2169,7 @@ async def test_a_tool_call_over_the_rate_limit_refuses_in_the_envelope(
                 await client.call_tool("get_data", CONTRADICTORY_GET_DATA, raise_on_error=False)
                 for _ in range(13)
             ]
-        async with Client(mounted_mcp_transport(app, DIRECT[0], token=TOKEN), mode=mode) as client:
+        async with Client(DIRECT[0], mode=mode) as client:
             direct = await client.call_tool(
                 "get_data", CONTRADICTORY_GET_DATA, raise_on_error=False
             )
@@ -3277,7 +3274,7 @@ async def test_the_request_log_names_the_host_and_what_it_declared_about_views(
                     },
                     raise_on_error=False,
                 )
-                await client.read_resource(presentation_server._RENDERER_URI)
+                await client.read_resource(presentation_server.renderer_page_uri())
                 with pytest.raises(MCPError):
                     await client.read_resource(artifact)
 
@@ -3299,7 +3296,7 @@ async def test_the_request_log_names_the_host_and_what_it_declared_about_views(
         f"combined mcp call tool=write_component outcome=not_found revision={revision} "
         f"caller=ip:test {call_host} {user_agent}",
         f"combined mcp call resource outcome=ok revision={revision} caller=ip:test {call_host} "
-        f"uri={json.dumps(presentation_server._RENDERER_URI)} {user_agent}",
+        f"uri={json.dumps(presentation_server.renderer_page_uri())} {user_agent}",
         f"combined mcp call resource outcome=ArtifactRefusalError revision={revision} caller=ip:test "
         f'{call_host} uri="dfo://artifact" {user_agent}',
     ]
@@ -3320,7 +3317,7 @@ async def test_the_request_log_names_the_host_and_what_it_declared_about_views(
     common = {"revision": revision, "caller": "ip:test", "user_agent": "Host/2.5", **host}
     assert [{k: v for k, v in fields.items() if k != "trace_id"} for fields in call_fields] == [
         {"tool": "write_component", "outcome": "not_found", **common},
-        {"outcome": "ok", "uri": presentation_server._RENDERER_URI, **common},
+        {"outcome": "ok", "uri": presentation_server.renderer_page_uri(), **common},
         {"outcome": "ArtifactRefusalError", "uri": "dfo://artifact", **common},
     ]
     assert all(re.fullmatch(r"[0-9a-f]{32}", fields["trace_id"]) for fields in call_fields)

@@ -29,9 +29,9 @@ from typing import Any, NamedTuple, cast, override
 import httpx2
 import pytest
 from analysis_mcp.server import mcp as analysis_mcp
+from compiler.parent_surface import ParentSurface
 from compiler.surface import (
     FixtureSurface,
-    McpSurface,
     ProgressCallback,
     ProgressReport,
     ToolCallResult,
@@ -75,6 +75,7 @@ from harness.mcp_client import McpResolver
 from harness.orchestrator_tools import build_orchestrator_tools
 from harness.plan_display import choice_id, count_choice_id, decision_option_id
 from harness.planner_adapter import store_searched_pin_readings
+from harness.public_mcp.ops import vouched_executor
 from harness.scope_choices import PLANNER_AXES_BLOCK_KEY, PartScope
 from harness.scripted import ScriptedPlannerModel, ScriptedSurface
 from harness.scripted_plan import scripted_fetch_series_stats
@@ -178,8 +179,8 @@ _BRIEF = "kenya debt"
 @pytest.fixture
 async def real_schemas() -> list[ToolSchema]:
     """The real servers' tool schemas, which `_planner_plan`'s steps are hashed against."""
-    return await McpSurface(
-        sources={"data-mcp": data_mcp, "analysis-mcp": analysis_mcp}
+    return await ParentSurface(
+        servers=(data_mcp, analysis_mcp), executor=vouched_executor
     ).list_tools()
 
 
@@ -1987,16 +1988,9 @@ async def test_a_search_after_a_provider_switch_posts_the_switched_provider_to_s
         UpstreamClient(settings=DataMcpSettings(), transport=httpx2.MockTransport(search_api))
     )
     try:
-        async with Client(data_mcp) as client:
-
-            async def get() -> Client:
-                return client
-
-            async def release(_client: Client) -> None:
-                return None
-
+        # A session held open runs data-mcp's lifespan; the resolver calls it in process.
+        async with Client(data_mcp):
             resolver = McpResolver(settings=Settings())
-            monkeypatch.setattr(resolver, "_clients", SimpleNamespace(get=get, release=release))
             tools = {
                 tool.__name__: tool
                 for tool in build_orchestrator_tools(

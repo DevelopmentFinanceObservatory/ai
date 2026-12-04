@@ -1,8 +1,8 @@
 """The replayer against the real services: a recipe built by tool calls on one
 dataset version is replayed after the dataset moves.
 
-`get_data`, `filter`, `growth` and `resolve_anchor` run through the mounted
-data-mcp and analysis-mcp apps, as in `test_executor_integration.py`, and the
+`get_data`, `filter`, `growth` and `resolve_anchor` run on data-mcp and
+analysis-mcp in process, as in `test_executor_integration.py`, and the
 verbs compute on dfo-apis' analysis runner, replayed from its recorded answers
 (`conftest.runner`), which stores each frame with its recipe. The replay mints
 its root through data-mcp's `mint_recorded_root`, whose upstream is a canned
@@ -19,16 +19,20 @@ from typing import Any
 
 import pytest
 import rfc8785
+from analysis_mcp.server import mcp as analysis_mcp
 from common.call_limit import CallDeadline
 from common.derived_replay import ANALYSIS_PATH
 from common.materialisation import FrameRef, get_store
-from compiler.surface import McpSurface, ToolCallResult
+from compiler.parent_surface import ParentSurface
+from compiler.surface import ToolCallResult
 from data_mcp import client_holder, frame_materialisation
 from data_mcp.definition_store import InMemoryDefinitionStore, StoredDefinition
 from data_mcp.definition_store import set_store as set_definition_store
+from data_mcp.server import mcp as data_mcp
+from harness.public_mcp.ops import vouched_executor
 from harness.recipe_replay import Pending, Refused, Replayed, replay_recipe
 from harness.server import create_app
-from harness.settings import ANALYSIS_MCP_MOUNT_PATH, DATA_MCP_MOUNT_PATH, Settings
+from harness.settings import Settings
 from planner.workflow import ToolId
 
 from .replay_support import (
@@ -52,7 +56,7 @@ _POPULATIONS = [{"spec_id": SPEC, "bindings": {}}]
 
 @pytest.fixture(autouse=True)
 def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    for var in ("DATA_MCP_URL", "ANALYSIS_MCP_URL", "PRESENTATION_MCP_URL", "DATABASE_URL", "PORT"):
+    for var in ("DATABASE_URL", "PORT"):
         monkeypatch.delenv(var, raising=False)
 
 
@@ -65,9 +69,9 @@ async def _reset_data_mcp_client() -> AsyncIterator[None]:
 
 
 class Services:
-    """The mounted services' tools, the canned upstream, and the apis service's publish door."""
+    """The real services' tools, the canned upstream, and the apis service's publish door."""
 
-    def __init__(self, surface: McpSurface, upstream: Upstream, runner: Any) -> None:
+    def __init__(self, surface: ParentSurface, upstream: Upstream, runner: Any) -> None:
         self.surface = surface
         self.upstream = upstream
         self.apis = FakeApis(runner)
@@ -119,7 +123,6 @@ class Services:
 async def services(
     monkeypatch: pytest.MonkeyPatch,
     running_lifespan: Callable[..., Any],
-    mounted_mcp_transport: Callable[..., Any],
     runner: Any,
     pg_database_url: str,
 ) -> AsyncIterator[Services]:
@@ -128,19 +131,8 @@ async def services(
     client_holder.set_client(data_mcp_client(upstream.handler))
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token="test-token"))
     async with running_lifespan(app):
-        surface = McpSurface(
-            sources={
-                "data-mcp": mounted_mcp_transport(
-                    app, f"{DATA_MCP_MOUNT_PATH}/mcp", token="test-token"
-                ),
-                "analysis-mcp": mounted_mcp_transport(
-                    app, f"{ANALYSIS_MCP_MOUNT_PATH}/mcp", token="test-token"
-                ),
-            }
-        )
-        made = Services(surface, upstream, runner)
-        yield made
-        await surface.aclose()
+        surface = ParentSurface(servers=(data_mcp, analysis_mcp), executor=vouched_executor)
+        yield Services(surface, upstream, runner)
 
 
 @pytest.fixture
