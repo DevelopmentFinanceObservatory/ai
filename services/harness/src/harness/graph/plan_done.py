@@ -198,11 +198,11 @@ def _lists_kept_rows(summary: StepSummary, blocks: list[tuple[int, int, int]]) -
         return False
     if summary.rows is None or len(blocks) != 1:
         return False
+    # With no release admitted no card can be drawn, so no ranking is handed back whole.
+    if (limits := model_facing_limits.held_limits()) is None:
+        return False
     _, start, end = blocks[0]
-    return (
-        summary.rows <= model_facing_limits.limits().series_per_component
-        and end - start >= summary.rows
-    )
+    return summary.rows <= limits.series_per_component and end - start >= summary.rows
 
 
 def _without_entity_lines(summary: StepSummary, *, whole_ranking: bool = True) -> str:

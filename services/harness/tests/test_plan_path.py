@@ -34,6 +34,7 @@ from executor.ledger import (
     RunStatus,
     idempotency_key,
 )
+from harness import model_facing_limits
 from harness.conversation import current_conversation_key, ledger_conversation_id
 from harness.graph import plan_done as plan_done_module
 from harness.graph.approve import APPROVE_MESSAGE
@@ -1007,14 +1008,18 @@ def test_a_ranking_whose_frame_keeps_more_rows_than_the_digest_lists_hands_back_
     assert any(f"20 of the frame's {kept} rows" in line for line in handed)
 
 
-@pytest.mark.parametrize("drawn", [9, 5])
+@pytest.mark.parametrize("drawn", [9, 5, None])
 def test_a_limited_ranking_over_the_card_cap_hands_back_its_first_and_last_row(
-    monkeypatch: pytest.MonkeyPatch, drawn: int
+    monkeypatch: pytest.MonkeyPatch, drawn: int | None
 ) -> None:
     """A frame that keeps more rows than a card draws under the admitted release
     is trimmed even when the digest lists them all (here a card draws 9, or 5,
-    and the frame keeps 10)."""
-    admit(monkeypatch, dataclasses.replace(LIMITS, series_per_component=drawn))
+    and the frame keeps 10). With no release admitted no card is drawn, and the
+    frame is trimmed the same way."""
+    if drawn is None:
+        monkeypatch.setattr(model_facing_limits, "held_limits", lambda: None)
+    else:
+        admit(monkeypatch, dataclasses.replace(LIMITS, series_per_component=drawn))
     ranking = _ranking(70, limit=10)
     rows = _rows_of(ranking.digest)
 
