@@ -51,7 +51,7 @@ theme stylesheet a view's iframe loads, which the parent does not.
 from __future__ import annotations
 
 import logging
-from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
+from collections.abc import AsyncIterator, Callable, Sequence
 from contextlib import asynccontextmanager
 from typing import Any, override
 
@@ -293,7 +293,9 @@ def _hide_data_mcp_describe(parent: FastMCP) -> None:
 
 class _ChartAtStartup:
     """The `chart` tool, which the parent's lifespan registers with `chart_schema` over
-    the release presentation-mcp admitted, and removes on shutdown.
+    the release presentation-mcp admitted, and removes on shutdown. Shutdown also clears
+    the schema and the catalogue read on it, so the next startup builds both from the
+    release admitted then.
 
     With no release admitted, as when presentation-mcp started without its tools
     because `PRESENTATION_RELEASE_REQUIRED` is false, the parent starts without
@@ -309,7 +311,7 @@ class _ChartAtStartup:
         # The schema `chart` lists, set when the parent starts with a release admitted.
         self.schema: dict[str, Any] | None = None
         # The parent's catalogue, its `chart` op built on `schema`.
-        self.catalogue = _catalogue_once(lambda: self.schema)
+        self.catalogue = _CatalogueOnce(lambda: self.schema)
 
     @asynccontextmanager
     async def lifespan(self, server: FastMCP) -> AsyncIterator[None]:
@@ -319,7 +321,10 @@ class _ChartAtStartup:
                 "the /mcp server starts without chart: no release is admitted, so the "
                 "chart limits its schema states could not be read"
             )
-            yield
+            try:
+                yield
+            finally:
+                self.catalogue.clear()
             return
         self.schema = chart_schema(release.limits)
         server.add_tool(
@@ -335,23 +340,28 @@ class _ChartAtStartup:
             yield
         finally:
             server.local_provider.remove_tool(CHART)
+            self.schema = None
+            self.catalogue.clear()
 
 
-def _catalogue_once(
-    chart: Callable[[], dict[str, Any] | None],
-) -> Callable[[], Awaitable[Catalogue]]:
+class _CatalogueOnce:
     """The catalogue over the mounted children's tools as `public_tool` lists them, its
     `chart` op built on the schema `chart` returns, and none when it returns `None`
-    (`read_catalogue`), read on first use, once every child has its tools, and kept."""
-    read: Catalogue | None = None
+    (`read_catalogue`), read on first use, once every child has its tools, and kept
+    until `clear`."""
 
-    async def catalogue() -> Catalogue:
-        nonlocal read
-        if read is None:
-            read = await read_catalogue(CHILDREN, shape=public_tool, chart=chart())
-        return read
+    def __init__(self, chart: Callable[[], dict[str, Any] | None]) -> None:
+        self._chart = chart
+        self._read: Catalogue | None = None
 
-    return catalogue
+    async def __call__(self) -> Catalogue:
+        if self._read is None:
+            self._read = await read_catalogue(CHILDREN, shape=public_tool, chart=self._chart())
+        return self._read
+
+    def clear(self) -> None:
+        """Drop the kept catalogue, so the next use reads it again."""
+        self._read = None
 
 
 class PassthroughListing(Transform):

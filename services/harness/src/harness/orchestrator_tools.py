@@ -101,8 +101,8 @@ from planner.stated_scope import (
 )
 from planner.workflow import ToolId
 from pydantic import (
-    AfterValidator,
     BaseModel,
+    BeforeValidator,
     Field,
     TypeAdapter,
     ValidationError,
@@ -323,11 +323,14 @@ HYDROGEN_PARAM_DESCRIPTIONS: dict[str, dict[str, str]] = {
 }
 
 
-def _within_series_per_component(names: list[str]) -> list[str]:
+def _within_series_per_component(names: object) -> object:
     """`names`, refused as pydantic's `max_length` refuses a longer list when
-    they pass the series one component draws under the admitted release."""
+    they pass the series one component draws under the admitted release.
+
+    It runs before the items are validated, as `max_length` does, so a list
+    past the cap refuses on its length whatever its items hold."""
     cap = model_facing_limits.limits().series_per_component
-    if len(names) > cap:
+    if isinstance(names, list | tuple) and len(names) > cap:
         raise PydanticKnownError(
             "too_long", {"field_type": "List", "max_length": cap, "actual_length": len(names)}
         )
@@ -413,7 +416,7 @@ class Chart(BaseModel):
             "first whether this flag is true or false"
         ),
     )
-    state_values_for: Annotated[list[str], AfterValidator(_within_series_per_component)] = Field(
+    state_values_for: Annotated[list[str], BeforeValidator(_within_series_per_component)] = Field(
         default_factory=list,
         json_schema_extra=_series_per_component_max_items,
         description=(

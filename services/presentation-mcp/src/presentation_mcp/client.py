@@ -927,7 +927,11 @@ class PlatformAssembler:
             )
         except PlatformError as exc:
             return self._refusal(exc)
-        return self._write_reply(response.json())
+        body = response.json()
+        # The platform lists each patched field in `changed` on a revise it mints. One
+        # that lists none for a non-empty patch changed nothing, and answers with the
+        # stored revision under the release that minted it.
+        return self._write_reply(body, stored=bool(patch) and not body.get("changed"))
 
     def _card_write_headers(self, caller: Caller) -> dict[str, str]:
         """The headers that tell dfo-apis whose card allowance a create or revise spends.
@@ -1094,14 +1098,17 @@ class PlatformAssembler:
         except ValueError:
             return None
 
-    def _write_reply(self, body: Mapping[str, Any]) -> WriteReply:
+    def _write_reply(self, body: Mapping[str, Any], *, stored: bool = False) -> WriteReply:
         """The wire's create/revise reply, mapped onto `WriteReply`.
 
         `catalog_version`, `composition_id`, and `composition_revision` are
-        deliberately omitted from `WriteReply`. A `catalog_version` other than
-        the one presentation-mcp admitted at startup (`held_release`) logs an
-        ERROR, once per distinct value: the harness counts charts against the
-        admitted release's limits, which the minting release may have moved.
+        deliberately omitted from `WriteReply`. A reply that minted a revision
+        under a `catalog_version` other than the one presentation-mcp admitted
+        at startup (`held_release`) logs an ERROR, once per distinct value: the
+        harness counts charts against the admitted release's limits, which the
+        minting release may have moved. A reply with no `catalog_version`, or
+        one that returns the `stored` revision of a revise that changed
+        nothing, minted nothing and logs nothing.
         `resolved_payload` is kept verbatim for the server to carry in the tool result's
         `_meta`. `write_token` is present on a create's reply alone.
 
@@ -1110,7 +1117,8 @@ class PlatformAssembler:
         guidance lives in `tool_schema.py`'s parameter descriptions, which
         reach a model through `tools/list`.
         """
-        self._check_catalog_version(body.get("catalog_version"))
+        if not stored:
+            self._check_catalog_version(body.get("catalog_version"))
         return WriteReply(
             component_id=body["component_id"],
             revision=body["revision"],
@@ -1124,7 +1132,12 @@ class PlatformAssembler:
     def _check_catalog_version(self, minted: object) -> None:
         held = held_release()
         # Keyed by repr, since a malformed reply may state an unhashable value.
-        if held is None or minted == held.catalog_version or repr(minted) in self._unadmitted:
+        if (
+            held is None
+            or minted is None
+            or minted == held.catalog_version
+            or repr(minted) in self._unadmitted
+        ):
             return
         self._unadmitted.add(repr(minted))
         logger.error(

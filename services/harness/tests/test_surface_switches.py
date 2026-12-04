@@ -45,6 +45,7 @@ from harness.surface import (
 )
 from opentelemetry import trace
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+from orchestrator import agent as agent_module
 from orchestrator import declarations, minimal_surface
 from orchestrator.agent import Orchestrator, orchestrator_agent
 from orchestrator.declarations import described_paths, tool_declaration
@@ -213,14 +214,29 @@ async def test_the_app_builds_before_a_release_is_admitted_and_each_request_stat
     )
 
 
-async def test_a_turn_with_no_release_admitted_fails_naming_the_cause(monkeypatch) -> None:
+async def test_a_turn_with_no_release_admitted_runs_without_make_charts(
+    monkeypatch, caplog
+) -> None:
+    """With no release admitted, a request leaves out `make_charts`, whose
+    text states the limits, and serves the other tools as declared, as `/mcp`
+    leaves out `chart`. The first such request in the process logs at ERROR."""
     orchestrator = orchestrator_agent(
         build_orchestrator_tools(resolver=_unused, executor=_unused), surface=FLASH_SURFACE
     )
     monkeypatch.setattr(assembler_holder._holder, "_release", None)
+    agent_module._log_unadmitted.cache_clear()
+    caplog.set_level(logging.ERROR, logger=agent_module.__name__)
 
-    with pytest.raises(RuntimeError, match="no release is admitted"):
-        await _request_of(orchestrator)
+    request = await _request_of(orchestrator)
+    await _request_of(orchestrator)
+
+    (tool,) = request.generate_config.tools or []
+    assert isinstance(tool, types.Tool)
+    sent = {d.name for d in tool.function_declarations or []}
+    assert sent == set(TOOL_NAMES) - {"make_charts"}
+    errors = [r for r in caplog.records if r.levelno == logging.ERROR]
+    assert len(errors) == 1
+    assert "no release is admitted" in errors[0].getMessage()
 
 
 _IMPORT_UNDER_AN_UNMAPPED_MODEL = """

@@ -815,8 +815,8 @@ async def _mount(assembler: PlatformAssembler) -> tuple[str, ...]:
     a `limits` table missing one of the four chart limits or stating one as
     other than a positive int (`ChartLimits.from_mapping`), member schemas whose `$defs` diverge
     (`tool_schema.py`'s `ValueError`), or a registration failure. On
-    `_ReleaseNotAdmittedError` no tool stays registered and the holder is
-    clear.
+    `_ReleaseNotAdmittedError` no tool stays registered and the holder keeps
+    what it held before startup (nothing, in a deployment).
 
     Returns:
         The registered tools' names, for the lifespan to unregister on

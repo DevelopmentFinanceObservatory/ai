@@ -148,6 +148,7 @@ from presentation_mcp.platform_contract import (
     VIEW_SHELL_META_KEY,
     VIEW_STATE_META_KEY,
     Caller,
+    ChartLimits,
     Refusal,
     RetryMode,
     WriteReply,
@@ -159,6 +160,7 @@ from sse_starlette import EventSourceResponse
 from starlette.applications import Starlette
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from .chart_limits import admit
 from .resolved_revision import resolved_revision
 
 TOKEN = "test-token"
@@ -401,6 +403,44 @@ async def test_mcp_states_the_admitted_release_chart_limits_from_its_first_reque
     assert "<" not in text
 
 
+async def test_mcp_restarted_under_another_release_states_the_new_chart_limits(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A parent that stops and starts again lists `chart`, and describes `op:chart`, with
+    the limits of the release admitted at the second start."""
+    combined = build_combined_mcp(settings=Settings(mcp_api_token=TOKEN))
+
+    async def started_under(limits: dict[str, int]) -> tuple[str, str]:
+        monkeypatch.setitem(_RELEASE, "limits", limits)
+        admit(monkeypatch, ChartLimits.from_mapping(limits))
+        async with Client(combined) as client:
+            listed = {tool.name: tool for tool in await client.list_tools()}
+            described = await client.call_tool("describe", {"ref": "op:chart"})
+        [text] = [block.text for block in described.content if isinstance(block, mt.TextContent)]
+        return json.dumps(listed["chart"].input_schema, ensure_ascii=False), text
+
+    today = await started_under(
+        {
+            "MAX_LINE_CHART_SERIES": 8,
+            "MAX_SERIES_PER_COMPONENT": 24,
+            "MAX_TABLE_ROWS": 2000,
+            "MAX_POINTS_PER_SERIES": 500,
+        }
+    )
+    lowered = await started_under(
+        {
+            "MAX_LINE_CHART_SERIES": 3,
+            "MAX_SERIES_PER_COMPONENT": 5,
+            "MAX_TABLE_ROWS": 40,
+            "MAX_POINTS_PER_SERIES": 7,
+        }
+    )
+
+    assert [_RECIPE_TODAY in part for part in today] == [True, True]
+    assert [_RECIPE_LOWERED in part for part in lowered] == [True, True]
+    assert [_RECIPE_TODAY in part for part in lowered] == [False, False]
+
+
 class _UnreachablePlatform(_StubPlatform):
     """A platform whose release cannot be fetched, so presentation-mcp starts without its
     tools when its release is not required."""
@@ -420,10 +460,10 @@ async def test_mcp_with_no_release_admitted_serves_everything_but_chart(
     analysis step while a `chart` step, like `describe("op:chart")`, refuses as an op it
     does not run."""
     monkeypatch.setattr(presentation_server, "PlatformAssembler", _UnreachablePlatform)
-    # Studio's agent states the limits as `create_app` builds it, so the suite's release
-    # is held until then and dropped before startup.
-    app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
+    # Drop the suite's release, so the release presentation-mcp's lifespan admits is the
+    # only one that could be held.
     monkeypatch.setattr(assembler_holder._holder, "_release", None)
+    app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
 
     async with running_lifespan(app):
         handles = await seed_fixture_store(get_frame_store())

@@ -6,7 +6,8 @@ default. The lifespan is the only writer, calling `set_assembler` once
 then registering the tools that call `get_assembler`. `get_assembler`
 raising when nothing has been set is fail-closed and unreachable in normal
 operation -- no tool exists for a caller to invoke before that window opens
-or after shutdown clears it.
+or after shutdown puts back what the holder held before startup (nothing, in
+a deployment).
 
 The lifespan saves what the holder held before startup (`held`) and puts it back on
 shutdown (`restore`).

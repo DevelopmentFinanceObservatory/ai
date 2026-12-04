@@ -8,16 +8,20 @@ drawn roles (`harness.card_unit`) and the plan digest's kept-rows check
 (`harness.graph.plan_done`) read at call time. It is fixed for the life of the
 process, like the tool schemas mounted with it.
 
-A Studio tool text states a limit as one of the tokens below, and
-`orchestrator.declarations.tool_declaration` ends with `state`, which writes
-the admitted values in their place.
+A Studio tool text states a limit as one of the tokens below. Studio's agent
+declares each tool with the tokens in place
+(`orchestrator.declarations.unstated_declaration`), and its prepare hook
+(`orchestrator.agent._stated_definition`) writes the admitted values into each
+model request with `stated`. `orchestrator.declarations.tool_declaration` is
+the eager form, ending with `state`, for a caller that holds an admitted
+release.
 """
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from presentation_mcp.assembler_holder import admitted_release
+from presentation_mcp.assembler_holder import admitted_release, held_release
 from presentation_mcp.platform_contract import ChartLimits
 
 if TYPE_CHECKING:
@@ -40,6 +44,24 @@ def limits() -> ChartLimits:
     Raises `RuntimeError` naming the cause when no release is admitted, as
     when presentation-mcp did not mount."""
     return admitted_release().limits
+
+
+def held_limits() -> ChartLimits | None:
+    """The chart limits of the admitted release, or `None` when none is
+    admitted."""
+    release = held_release()
+    return None if release is None else release.limits
+
+
+def holds_token(node: Any) -> bool:
+    """Whether `node`, a text or a JSON value, holds one of the tokens."""
+    if isinstance(node, str):
+        return any(token in node for token in TOKENS)
+    if isinstance(node, dict):
+        return any(holds_token(value) for value in node.values())
+    if isinstance(node, list):
+        return any(holds_token(value) for value in node)
+    return False
 
 
 def state(declaration: types.FunctionDeclaration, limits: ChartLimits) -> types.FunctionDeclaration:

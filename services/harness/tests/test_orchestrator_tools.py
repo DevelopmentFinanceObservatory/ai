@@ -604,6 +604,15 @@ async def _charts_state_too_many(tools: dict[str, Any], ctx: Any) -> dict[str, A
     return await tools["make_charts"]([{**chart, "state_values_for": names}], ctx)
 
 
+async def _charts_state_too_many_with_a_number(tools: dict[str, Any], ctx: Any) -> dict[str, Any]:
+    """Past the cap with a number among the names: the length refuses first, as
+    pydantic's `max_length` refused it."""
+    await tools["fetch"](SPEC_LIFE, ctx)
+    names: list[Any] = [f"country/C{number}" for number in range(LIMITS.series_per_component)]
+    chart = {"frame": frame_id_for(REF), "type": "bar_chart", "title": "t", "select_json": "{}"}
+    return await tools["make_charts"]([{**chart, "state_values_for": [*names, 3]}], ctx)
+
+
 async def _plan_non_text_ask(tools: dict[str, Any], ctx: Any) -> dict[str, Any]:
     return tools["plan"]("Kenya's aid", ["the total", 5], ctx)
 
@@ -635,6 +644,13 @@ async def _recall_unknown_part(tools: dict[str, Any], ctx: Any) -> dict[str, Any
         ),
         (
             _charts_state_too_many,
+            "make_charts",
+            "make_charts_failed",
+            "charts.0.state_values_for",
+            "too_long",
+        ),
+        (
+            _charts_state_too_many_with_a_number,
             "make_charts",
             "make_charts_failed",
             "charts.0.state_values_for",

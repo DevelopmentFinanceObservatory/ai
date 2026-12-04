@@ -23,6 +23,7 @@ turn to turn opens the contents (`orchestrator.run.Opening`).
 
 from __future__ import annotations
 
+import functools
 import inspect
 import logging
 from collections.abc import Awaitable, Callable, MutableMapping, Sequence
@@ -744,31 +745,49 @@ def _tool(
     function: FunctionType, *, variant: PromptVariant, descriptions: ToolDescriptions
 ) -> Tool[OrchestratorDeps]:
     """`function` served under its declaration with the chart limits left as
-    tokens, so the agent builds before presentation-mcp admits a release. Each
-    model request states the admitted limits (`_stated_definition`)."""
+    tokens, so the agent builds before presentation-mcp admits a release. A
+    declaration holding a token gets a `prepare` hook stating the admitted
+    limits on each model request (`_stated_definition`); any other is served
+    as declared."""
+    declaration = unstated_declaration(function, variant=variant, descriptions=descriptions)
     tool: Tool[OrchestratorDeps] = declared_tool(
-        _tool_function(function),
-        name=function.__name__,
-        declaration=unstated_declaration(function, variant=variant, descriptions=descriptions),
+        _tool_function(function), name=function.__name__, declaration=declaration
     )
-    tool.prepare = _stated_definition()
+    if model_facing_limits.holds_token(
+        [declaration.description, declaration.parameters_json_schema]
+    ):
+        tool.prepare = _stated_definition()
     return tool
 
 
+@functools.cache
+def _log_unadmitted() -> None:
+    """Log, once per process, that Studio's requests leave out the tools that
+    state the chart limits."""
+    logger.error(
+        "no release is admitted, so presentation-mcp did not mount and the chart "
+        "limits are unknown; Studio's requests leave out the tools that state them"
+    )
+
+
 def _stated_definition() -> Callable[
-    [RunContext[OrchestratorDeps], ToolDefinition], Awaitable[ToolDefinition]
+    [RunContext[OrchestratorDeps], ToolDefinition], Awaitable[ToolDefinition | None]
 ]:
     """A `prepare` hook stating the admitted release's chart limits in a
     tool's definition, as `tool_declaration` states them, once per table.
 
-    Raises `RuntimeError` naming the cause when no release is admitted
-    (`harness.model_facing_limits.limits`), which fails the run."""
+    With no release admitted (presentation-mcp did not mount), the hook
+    returns `None`, so the request leaves the tool out, as `/mcp` leaves out
+    `chart`. The first such request in the process logs at ERROR."""
     stated: dict[ChartLimits, ToolDefinition] = {}
 
     async def prepare(
         ctx: RunContext[OrchestratorDeps], definition: ToolDefinition
-    ) -> ToolDefinition:
-        limits = model_facing_limits.limits()
+    ) -> ToolDefinition | None:
+        limits = model_facing_limits.held_limits()
+        if limits is None:
+            _log_unadmitted()
+            return None
         if limits not in stated:
             stated[limits] = replace(
                 definition,

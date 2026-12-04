@@ -763,15 +763,37 @@ async def test_release_returns_the_whole_document() -> None:
     assert requests[0].url.path == "/api/presentation/release"
 
 
+_CHANGED = [{"field": "title", "prior": "Aid", "new": "Health aid", "disclosed": True}]
+_LOGGED_TWICE = [("2026.9.0", "2026.8.0"), ("2026.10.0", "2026.8.0")]
+
+
+@pytest.mark.parametrize(
+    ("write", "body", "logged"),
+    [
+        pytest.param("create", {}, _LOGGED_TWICE, id="create"),
+        pytest.param("revise", {"changed": _CHANGED}, _LOGGED_TWICE, id="minted-revise"),
+        # A revise that changed nothing answers with the stored revision, under the
+        # release that minted it.
+        pytest.param("revise", {"changed": []}, [], id="no-op-revise"),
+        pytest.param("create", {"catalog_version": None}, [], id="no-catalog-version"),
+    ],
+)
 async def test_a_write_minted_under_another_catalog_version_logs_an_error_once_per_value(
     caplog: pytest.LogCaptureFixture,
+    write: str,
+    body: dict[str, Any],
+    logged: list[tuple[str, str]],
 ) -> None:
     """The harness holds the limits of the release it admitted at startup, so a write the
-    platform mints under another release logs, once for each version it names."""
+    platform mints under another release logs, once for each version it names. A reply
+    that minted nothing, or names no version, logs nothing."""
     versions = iter(["2026.8.0", "2026.9.0", "2026.9.0", "2026.10.0", "2026.8.0"])
 
     def handler(request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(200, json=WRITE_BODY | {"catalog_version": next(versions)})
+        reply = WRITE_BODY | {"catalog_version": next(versions)} | body
+        if reply["catalog_version"] is None:
+            del reply["catalog_version"]
+        return httpx2.Response(200, json=reply)
 
     limits = ChartLimits(
         line_chart_series=8, series_per_component=24, table_rows=2000, points_per_series=500
@@ -781,16 +803,21 @@ async def test_a_write_minted_under_another_catalog_version_logs_an_error_once_p
         set_assembler(assembler, AdmittedRelease(catalog_version="2026.8.0", limits=limits))
         try:
             for _ in range(5):
-                reply = await assembler.create_component(intent=INTENT, caller=Caller.EXTERNAL)
+                if write == "create":
+                    reply = await assembler.create_component(intent=INTENT, caller=Caller.EXTERNAL)
+                else:
+                    reply = await assembler.revise_component(
+                        component_id="cmp_1",
+                        patch={"title": "Health aid"},
+                        write_token=WRITE_TOKEN,
+                        caller=Caller.FIRST_PARTY,
+                    )
                 assert isinstance(reply, WriteReply)
         finally:
             set_assembler(None)
 
     records = [r for r in caplog.records if r.name == "presentation_mcp.client"]
-    assert [(r.levelno, r.args) for r in records] == [
-        (logging.ERROR, ("2026.9.0", "2026.8.0")),
-        (logging.ERROR, ("2026.10.0", "2026.8.0")),
-    ]
+    assert [(r.levelno, r.args) for r in records] == [(logging.ERROR, args) for args in logged]
 
 
 # --- identity headers ------------------------------------------------------
