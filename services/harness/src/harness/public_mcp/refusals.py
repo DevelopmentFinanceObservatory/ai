@@ -857,9 +857,10 @@ class ChildRefusal:
             such as `MAX_LINE_CHART_SERIES`, which `chart` reads to cut a chart the
             platform refused; `None` when it names none. It is never shown.
         diagnostics: What the child states to diagnose the refusal, each where it states
-            it: `pointer`, its `fix.pointer`; `detail`, its `_meta` `detail` or else its
-            `fix.detail`, cut to `_DETAIL_CHARS`. It is never shown:
-            `harness.public_mcp.ops.public_refusal` logs it beside a seam gap.
+            it: `pointer`, its `fix.pointer`; `detail`, its `_meta` `detail`, or else its
+            `fix.detail` when that one is empty or absent. It is never shown:
+            `harness.public_mcp.ops.public_refusal` logs it beside a seam gap, each value
+            cut there to a cap.
     """
 
     tool: str
@@ -872,12 +873,6 @@ class ChildRefusal:
     limit_name: str | None = None
     # Log-only, so two refusals that differ in it alone compare equal.
     diagnostics: Mapping[str, str] = field(default_factory=dict, compare=False)
-
-
-# The most characters of a child's `detail` a `ChildRefusal` keeps for the log. A
-# platform's structural-validation detail ends with what was wrong, after the value it
-# quotes.
-_DETAIL_CHARS = 4_000
 
 
 def narrowed(
@@ -932,12 +927,11 @@ def _diagnostics(fix: Mapping[str, Any], *, detail: object) -> Mapping[str, str]
     states one (`ChildRefusal.diagnostics`)."""
     stated = {
         "pointer": fix.get("pointer"),
-        "detail": detail if isinstance(detail, str) else fix.get("detail"),
+        "detail": detail if isinstance(detail, str) and detail else fix.get("detail"),
     }
-    kept = {key: value for key, value in stated.items() if isinstance(value, str) and value}
-    if "detail" in kept:
-        kept["detail"] = kept["detail"][:_DETAIL_CHARS]
-    return MappingProxyType(kept)
+    return MappingProxyType(
+        {key: value for key, value in stated.items() if isinstance(value, str) and value}
+    )
 
 
 def _capped(row: Row | None, key: str, value: Any) -> Any:
@@ -958,7 +952,8 @@ def public_envelope(
     row = row_of(child.tool, child.code, name=name)
     mode = row.retry_mode if row is not None and row.retry_mode is not None else child.retry_mode
     envelope: dict[str, Any] = {"code": child.code, "retry_mode": mode.value}
-    if child.retry_after_s is not None:
+    # A wait means nothing beside a mode the row states other than waiting.
+    if child.retry_after_s is not None and mode in (child.retry_mode, RetryMode.RETRY_AFTER_DELAY):
         envelope["retry_after_s"] = child.retry_after_s
     envelope["message"] = public_message(child.tool, child.code, name=name)
     if row is not None and row.listed is not None:

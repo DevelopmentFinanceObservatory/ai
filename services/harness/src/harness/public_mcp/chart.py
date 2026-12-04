@@ -135,8 +135,8 @@ latest period is not yet worked out refuses `rolling_replay_pending`, which
 Before any child call, the chart refuses with its own code what presentation-mcp would
 refuse in its own words (`_check_ids`): a `frame_ref` `catalogue.frame_pair` does not
 admit, and a `component_id` or `write_token` outside presentation-mcp's patterns. A
-`show` list that names a value missing from the frame's full list of that dimension
-refuses `show_not_in_frame`, and
+`show` list that names a value missing from the frame's full list of that dimension, or,
+against a list cut short, a value no select can name, refuses `show_not_in_frame`, and
 one longer than the recipe draws refuses `show_over_cap`, each before the write.
 
 A refusal of a child call is the chart's own (`harness.public_mcp.ops.public_refusal`):
@@ -264,6 +264,10 @@ _REVISED = ("title", "window", "order", "change")
 _TIME_WORDS = frozenset({"time_period", "time", "period", "periods", "year", "years", "date"})
 # The most values of a dimension a refusal lists.
 _LISTED_VALUES = 10
+# The longest value a chart's select names, the write grammar's bound on a select value
+# (`intent.v0.json`, 1 to 200 characters). A value outside it fails the platform's schema
+# check, which the chart reads as DFO's fault, so `_shown` refuses it as the caller's.
+_SELECT_VALUE_CHARS = 200
 _WRITE = "write_component"
 _DESCRIBE_COMPONENT = "describe_component"
 # Seconds of the call's deadline kept for the write that follows the card's rules.
@@ -1132,17 +1136,22 @@ async def _shown(view: FrameView, compare: str, *, show: Any, run: _Run) -> list
     frame's values, or a ranked frame's values of it; `None` for no `show`.
 
     Raises:
-        ChartRefusalError: `show` names a value the frame does not hold, a frame with
-            no `compare` column, or neither a list nor a frame.
+        ChartRefusalError: `show` names a value the frame does not hold, or, when the
+            frame's listing is cut short, one no select can name; a frame with no
+            `compare` column; or neither a list nor a frame.
     """
     dim = view.dimensions[compare]
     if isinstance(show, list):
         values = [str(v) for v in show]
         missing = [value for value in values if value not in dim.values]
-        if missing and not dim.truncated:
+        # A frame value the select cannot name is one no chart draws, so a listing cut
+        # short cannot hold a value of that length.
+        unnamable = [v for v in missing if not 0 < len(v) <= _SELECT_VALUE_CHARS]
+        refused = unnamable if dim.truncated else missing
+        if refused:
             raise ChartRefusalError(
                 "show_not_in_frame",
-                f"The frame holds no {compare} {', '.join(missing[:3])}. show names values "
+                f"The frame holds no {compare} {', '.join(refused[:3])}. show names values "
                 f"of {compare} the frame holds; fix lists the first of them.",
                 {"argument": "show", "values": dim.values[:_LISTED_VALUES]},
             )

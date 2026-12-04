@@ -466,11 +466,35 @@ def public_refusal(result: OpResult, *, name: str, argument: str | None = None) 
     )
 
 
+# The most characters of each value a seam gap's log line carries, quoted. A platform's
+# structural-validation detail quotes the value it refused, then says what was wrong
+# with it, so a cut value keeps its head and its tail.
+_LOGGED_CHARS = 4_000
+
+
 def _gap_details(child: ChildRefusal) -> str:
-    """The argument and diagnostics `child` states, as the tail of a seam gap's log line;
-    empty when it states none."""
+    """The argument and diagnostics `child` states, as the tail of a seam gap's log line,
+    each quoted and cut to `_LOGGED_CHARS` (`_clipped`); empty when it states none."""
     stated = {"argument": child.argument, **child.diagnostics}
-    return "".join(f" {key}={value!r}" for key, value in stated.items() if value is not None)
+    return "".join(
+        f" {key}={_clipped(repr(value))}" for key, value in stated.items() if value is not None
+    )
+
+
+def _clipped(text: str, *, limit: int = _LOGGED_CHARS) -> str:
+    """`text` within `limit` characters: whole when it fits, else its head and its tail
+    around a marker counting the characters cut."""
+    if len(text) <= limit:
+        return text
+    cut = len(text) - limit
+    while True:
+        marker = f"...[{cut} chars cut]..."
+        kept = limit - len(marker)
+        if len(text) - kept == cut:
+            break
+        cut = len(text) - kept
+    head = (kept + 1) // 2
+    return f"{text[:head]}{marker}{text[len(text) - (kept - head) :]}"
 
 
 def refused_op(

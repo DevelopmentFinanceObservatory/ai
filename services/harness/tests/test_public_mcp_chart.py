@@ -87,7 +87,7 @@ from harness.combined_mcp import CHILDREN, build_combined_mcp
 from harness.derived_frames import DerivedFile
 from harness.frame_rows import PlacementQuery
 from harness.mcp_client import McpExecutor
-from harness.public_mcp import chart
+from harness.public_mcp import chart, ops
 from harness.public_mcp.catalogue import (
     CHART,
     DESCRIBE_SCHEMA,
@@ -889,6 +889,8 @@ async def test_a_table_over_any_coverage_cuts_to_the_most_it_draws(
         pytest.param(_MEMBERS[:9], False, "show_over_cap", id="over-the-cap"),
         pytest.param(["country/ZZZ"], False, "show_not_in_frame", id="outside-the-frame"),
         pytest.param(["country/ZZZ"], True, None, id="outside-a-truncated-listing"),
+        pytest.param(["c" * 201], True, "show_not_in_frame", id="too-long-to-select"),
+        pytest.param([""], True, "show_not_in_frame", id="empty"),
     ],
 )
 async def test_a_chart_refuses_a_show_it_cannot_draw_before_writing(
@@ -896,7 +898,8 @@ async def test_a_chart_refuses_a_show_it_cannot_draw_before_writing(
 ) -> None:
     """A trend draws at most its cap of values, each a value of the compare dimension
     the frame holds; a dimension listed only in part cannot be checked, so the write
-    judges it."""
+    judges it, unless the value is one no select can name (1 to 200 characters), which
+    the platform would refuse as a fault of the chart's own."""
     executor = _Answers(
         describe_frame=[_view(_MEMBERS[:20], coverage=["2015", "2020"], truncated=truncated)],
         write_component=[_WROTE],
@@ -940,15 +943,30 @@ async def test_a_frame_presentation_mcp_does_not_hold_keeps_its_own_words_on_a_f
     )
 
 
+# The gaps dfo-apis listed for the joined frame's card, 131 past a cap of 100.
+_GAPS = [f"steps.{step}.summed.variables.{n}.label" for step in ("s1", "s3") for n in range(64)]
+
+
+@pytest.mark.parametrize(
+    "detail",
+    [
+        pytest.param(
+            "resolved payload failed structural validation: [...] is too long", id="short"
+        ),
+        pytest.param(
+            f"resolved payload failed structural validation: {_GAPS!r} is too long", id="long"
+        ),
+    ],
+)
 async def test_a_write_the_platform_finds_schema_invalid_refuses_for_good_and_logs_its_pointer(
-    caplog: pytest.LogCaptureFixture,
+    detail: str, caplog: pytest.LogCaptureFixture
 ) -> None:
     """dfo-apis answered a joined frame's chart with `schema_invalid` at `/description/gaps`,
     a payload it minted, with `correct_and_retry`. The arguments passed the chart's own
     checks, so the caller is told not to repeat the call and sees no pointer into the
-    payload; the seam gap's log line carries the platform's pointer and detail."""
+    payload; the seam gap's log line carries the platform's pointer and detail. A detail
+    past the log's cap keeps its head and its tail, where the fault is named."""
     pointer = "/description/gaps"
-    detail = "resolved payload failed structural validation: [...] is too long"
     refused = _refusal_result(
         Refusal(
             error="schema_invalid",
@@ -970,13 +988,17 @@ async def test_a_write_the_platform_finds_schema_invalid_refuses_for_good_and_lo
     assert "pointer" not in refusal["fix"]
     [gap] = [r for r in caplog.records if "public seam gap" in r.getMessage()]
     assert gap.levelno == logging.WARNING
+    line, _, logged = gap.getMessage().partition(" detail=")
     for key, value in (
         ("tool", "write_component"),
         ("code", "schema_invalid"),
         ("pointer", repr(pointer)),
-        ("detail", repr(detail)),
     ):
-        assert f" {key}={value}" in f" {gap.getMessage()}", key
+        assert f" {key}={value}" in f" {line}", key
+    assert len(logged) <= ops._LOGGED_CHARS
+    assert logged.startswith(repr(detail)[:100])
+    assert logged.endswith(repr(detail)[-20:])
+    assert (logged == repr(detail)) is (len(repr(detail)) <= ops._LOGGED_CHARS)
 
 
 # ----------------------------------------------------------------------------
