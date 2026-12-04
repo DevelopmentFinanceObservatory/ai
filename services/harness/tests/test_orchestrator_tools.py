@@ -3599,7 +3599,9 @@ class WideFrameExecutor(FakeExecutor):
 
     def __init__(self, *, providers: int = 30, view: dict[str, Any] | None = None) -> None:
         super().__init__()
-        self.view = view or WIDE_VIEW
+        # A copy: the count below would otherwise edit `WIDE_VIEW`, or the dimensions a
+        # caller's `{**WIDE_VIEW, ...}` shares with it, for every later test.
+        self.view = copy.deepcopy(view or WIDE_VIEW)
         self.view["dimensions"][1]["total_count"] = providers
         self.refusals: list[Refusal] = []
         # The scope each retrieval of the wide frame was minted with.
