@@ -1300,6 +1300,7 @@ async def test_a_window_revise_keeps_the_members_unless_compare_is_named(
     ("sent", "patched"),
     [
         pytest.param({"show": _MEMBERS[:8]}, None, id="show-restated"),
+        pytest.param({"compare": "financingProvider"}, None, id="compare-alone-same-cut"),
         pytest.param(
             {"show": _MEMBERS[:3]},
             {"select": {"stat_var": ODA, "financingProvider": _MEMBERS[:3]}, "order": None},
@@ -1320,7 +1321,8 @@ async def test_a_cut_trends_order_follows_the_members_a_revise_draws(
     a create with them is, with none; one revised with
     the same members, or with a window alone, keeps the stored order, its period only
     beside the window it ranked in. A show restating the stored members changes
-    nothing."""
+    nothing, and so does a compare alone that cuts the same members at the same period
+    and derives the same order."""
     await held(DEU, _rising_then_reversed())
     view = _view(_MEMBERS, coverage=["2015", "2023"])
     stored = await _created(view, {"recipe": "trend", "compare": "financingProvider"})

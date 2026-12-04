@@ -59,10 +59,13 @@ stored members, a cut trend's the largest in the old window; a `show` names the 
 of the stored compare, beside every other key of the stored select; a `compare` with no
 `show` works its members out again, as a create does: every value, or past the cap the
 largest. A compare naming no dimension, such as the years, draws the frame's one series.
-`/mcp` names no order, so every order it writes is derived: a revise naming members is
-ordered as a create of them is, and one naming none keeps the stored order, its period
-only beside the select and window it was ranked over. An order `/mcp` cannot state, such
-as one by label, stays as stored unless the members change. A window of `{}` clears the
+`/mcp` names no order, so every order it writes is derived. A revise naming members, a
+`show` or a `compare` alone, is ordered as a create of them is, unless its `show`
+selects the stored members; one naming neither keeps the stored order, its period only
+beside the select and window it was ranked over. An order `/mcp` cannot state, such as
+one by label, stays as stored only on a revise naming neither, and a `compare` alone
+replaces it with the derived one. A revise whose drawn select and order equal the
+stored ones writes nothing and answers that nothing changed. A window of `{}` clears the
 stored one, and the chart's window is worked out as on a chart created with none. A
 stored list over what the admitted release draws refuses `show_over_cap`, naming the
 stored list and the fixes a revise takes: `show` with fewer values, or `compare` alone
