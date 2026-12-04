@@ -461,6 +461,32 @@ An image refuses to start with `MigrationChecksumError` when an applied file's b
 
 The harness admits the chart limits that dfo-apis' `/api/presentation/release` states once, at startup. A dfo-apis release that moves the presentation `capability_version` is therefore followed by a new revision of this image. With `PRESENTATION_RELEASE_REQUIRED` on, as every deployment runs, the harness refuses to start against a dfo-apis release whose `/api/presentation/release` lacks `limits`, which dfo-apis added in DevelopmentFinanceObservatory/apis#623. So dfo-apis must not be rolled back past that change while this image serves.
 
+## Plan rewrite job
+
+`python -m harness.db.plan_rewrite` rewrites the plan revisions a conversation stores when a release changes the stored form of a plan, a run submission or a run record (`harness.db.plan_rewrite.Targets`), with every token, prefix, digest and key derived from them. Each conversation is one transaction, taken only while its lease is lapsed or unset; a conversation it cannot verify stays as it is and is listed in the summary's `remainder` by reason. In this release the target form is the stored form, so every mode must report `revisions_moving` 0.
+
+- `--count` reads every conversation read-only and locks no row. Like every mode it takes the tool's own advisory lock and, per conversation, the migrations' advisory lock, so it waits while a starting instance migrates.
+- With no mode it runs a dry run: every write, then `SET CONSTRAINTS ALL IMMEDIATE`, then a rollback.
+- `--apply` commits. In each conversation's transaction it records the conversation and the targets' name in `plan_rewrite_conversations`, its old-to-new revision map (empty when only shapes moved) in `plan_rewrite_maps`, and each changed row's before-image in `plan_rewrite_backup`. Before it writes a changed conversation, it checks the rows it will write. Every stored plan must hash to the revision the map gives it, every run, `run_plans` row, and spec digest must verify, and no text may name a moved revision or its prefix. A disagreement is `revision_mismatch`, and the conversation is rolled back.
+- `--drop-backup` drops `plan_rewrite_backup`, `plan_rewrite_maps` and `plan_rewrite_conversations`, one release after the apply on prod. It takes no `--conversation`.
+- `--conversation PK`, repeatable, limits every other mode. A repeated PK is processed once.
+
+The job has no restore. Fix a faulty apply forward: ship a corrected image and rerun `--apply`. `plan_rewrite_conversations` and `plan_rewrite_maps` record what each apply wrote, and `plan_rewrite_backup` holds every row it changed as it was before, the conversation's row and each bumped cursor's included, for inspection only.
+
+It prints a start line (`event` `plan_rewrite_start`) naming the mode and the `rewrite_id` before it touches a conversation, one JSON line per conversation with a change or a problem, and one summary line (`event` `plan_rewrite_summary`), which Cloud Run logs as `jsonPayload`. It exits 0 when nothing is left over, 1 when the database refused or a conversation was left for a reason other than `busy`, 3 when only `busy` conversations remain, and 2 on a usage error or with no or an invalid database configuration. `error` names an exception a target or the analysis raised, or a database error, and the sweep goes on. A lost connection ends the sweep and lists the conversations it never reached as `not_reached`. If the connection was lost during a commit, the conversation is `commit_unknown`, because the commit may have landed. A `plan_rewrite_conversations` row for the run's `rewrite_id` and that pk means it did, since the row is written in the same transaction. Then rerun the dry run with `--conversation` on that pk to see what is left. The summary prints in every case. Read the job's own status with the `executions tasks list` command under "The archive job".
+
+Create the job on the serving image, with `IMAGE`, `SA` and `ENV` read as the archive job's creation step reads them:
+
+```
+gcloud run jobs deploy "$SERVICE_AI-plan-rewrite" --image="$IMAGE" --region="$REGION" --project="$PROJECT_ID" \
+  --service-account="$SA" --network="$SERVICE_AI-psc" --subnet="$SERVICE_AI-psc-subnet" \
+  --vpc-egress=private-ranges-only --set-env-vars="$ENV" --max-retries=0 --task-timeout=1800s \
+  --command=python --args=-m,harness.db.plan_rewrite,--count
+gcloud run jobs execute "$SERVICE_AI-plan-rewrite" --region="$REGION" --project="$PROJECT_ID" --wait
+```
+
+Before each later run, point the job at the serving image with `gcloud run jobs update "$SERVICE_AI-plan-rewrite" --image="$IMAGE" --region="$REGION" --project="$PROJECT_ID"`. Each mode is an execution with its own arguments, for example `--args=-m,harness.db.plan_rewrite,--apply`. Delete the job once a release no longer carries the module.
+
 ## Langfuse export
 
 `python -m harness.langfuse_export` loads the Langfuse observations of one environment into the BigQuery table `observations`, day-partitioned on `start_time`. It runs as the Cloud Run job named by `JOB_LANGFUSE_EXPORT` on this image, and `build-deploy.yml` points that job at each new image in an Environment that sets the var. It reads these settings from the environment or `.env` and exits 2 naming any that is unset:
