@@ -35,12 +35,13 @@ the alternatives it considered, and the evidence an acceptable answer rests on.
 It holds the plan at the user's approval, ships inside `harness` as a sibling
 top-level module, and knows nothing about execution. The DFO Studio runs the
 modules described below, adapted for its workflow by
-`harness.planner_adapter.PlannerAdapter`. The planner is a Pydantic AI agent
-that runs inside the turn's `planner` node (`harness.graph.planning`). Its
-model calls go through `planner.model` over `harness.gemini_wire`, and the
-adapter writes each response and its tools' answers to the turn's transcript
-(`planner.session`). The adapter builds the tool specs and the instruction the
-agent serves.
+`harness.planner_adapter.PlannerAdapter`. The planner runs inside the turn's
+`planner` node (`harness.graph.planning`) as a Pydantic AI run
+(`planner.minimal.agent.run_minimal_planner`) with a short instruction, a brief
+rendered from the turn's state, and three tools: `plan`, which takes the whole
+draft program, `ask_user` and `get_skill`. Its model calls go through
+`planner.model` over `harness.gemini_wire`, and the adapter writes each response
+and its tools' answers to the turn's transcript (`planner.session`).
 
 The plan-approve-execute workflow spans four top-level modules beside it,
 `planner`, `translator`, `compiler` and `executor`. The planner settles
@@ -57,12 +58,12 @@ requirement (an aggregate, a growth, a comparison, and so on), alongside the
 dataset requirements that feed them, and the planner's tools answer with a
 typed result carrying a stable code, rather than an unstructured error string,
 so a caller can branch on what stopped a call without parsing its message.
-`harness.planner_adapter.PlannerAdapter` attaches the translator to the planner's
-`propose_plan`. An accepted proposal runs translation on the
-plan it recorded, the plan passes through session state, and the proposal's
-answer carries a `translation` verdict, `{"outcome": "ok"}` for a compiled plan
-or the referral translation stopped on.
-Nothing runs until the user approves. A `propose_plan` whose translation
+The server lowers each draft program to a plan (`planner.draft.lower`) and
+admits it as a `propose_plan` call (`planner.tools.propose_and_translate`),
+which runs translation on the plan it recorded. The plan passes through session
+state, and a draft that does not compile comes back to the model as a list of
+problems in the draft's own words (`planner.minimal.refusals`).
+Nothing runs until the user approves. A proposal whose translation
 compiles declares the plan ready for the user's answer in code
 (`planner.tools.declare_ready`). It approves nothing and executes nothing.
 The gate is the workflow's approval interrupt, raised by its `approve` node and answered through `POST /api/studio/interrupt`, keyed
@@ -183,9 +184,9 @@ through `compiler.sources.outcome_from_envelope` and answers with
 source out of a `describe` answer. `executor.run` keeps each server's digest
 text as its step's `StepRecord.digest`, which the workflow's `plan_done`
 node hands to the agent as `step_summaries`. The planner's model reaches
-these Python functions through the planner's tool specs (`planner.specs`),
-which `harness.planner_adapter.PlannerAdapter` serves, so no
-`CallToolResult` dump is built for them. Where a tool does answer with a
+these Python functions through its three declarations
+(`planner.minimal.declaration`), so no `CallToolResult` dump is built for
+them. Where a tool does answer with a
 digest, a refusal's machine-readable detail rides the same call. data-mcp and
 analysis-mcp put the actionable recovery grammar in `structuredContent`, and
 the harness's own in-process consumers read it there.
@@ -196,8 +197,8 @@ proxy-level metrics do not dilute the agent traces.
 
 A deployed service with the Langfuse variables set sends Langfuse Cloud (EU
 region) the text of each Studio question and the assistant's replies; the
-orchestrator and planner prompts, which include the canvas and conversation
-digests, and each model response, on Pydantic AI's `chat` spans; tool
+orchestrator's prompt, which includes the canvas and conversation digests, the
+planner's brief, and each model response, on Pydantic AI's `chat` spans; tool
 arguments and results at digest level, on its `execute_tool` spans; and
 refusal codes with the refusal fields recorded on the trace events below.
 `common.telemetry.init_telemetry` sets

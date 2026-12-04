@@ -26,7 +26,6 @@ import pytest
 from aiohttp.client_reqrep import ConnectionKey
 from common.held_note import NO_PROJECTIONS_NOTE
 from compiler.surface import (
-    FixtureSurface,
     ProgressCallback,
     ToolCallResult,
     ToolSchema,
@@ -40,7 +39,7 @@ from google.genai import types
 from harness import studio_store
 from harness import studio_translate as studio_translate_module
 from harness.conversation import current_conversation_id, current_conversation_key
-from harness.decision_pick import DecisionPick, decision_pick
+from harness.decision_pick import decision_pick
 from harness.graph.events import PlannerStarted, StepProgress
 from harness.graph.planning import planner_ask_pause
 from harness.graph.state import ORCHESTRATOR_PRIOR_LEDGER_KEY, PlanStepRef, save_card_unit_offers
@@ -50,11 +49,11 @@ from harness.plan_display import decision_choice_id, decision_option_id
 from harness.planner_adapter import PlannerAdapter, PlannerAdapterError
 from harness.provenance import CardLineage, ProvenanceInput
 from harness.scope_choices import PartScope, carried_entries
-from harness.scripted import ScriptedSurface
+from harness.scripted import SCRIPTED_SPEC, ScriptedSurface
 from harness.scripted_plan import scripted_plan
 from harness.seeds import SEED_STEP_TOOL
 from harness.sentences import DECLINE_REASONS, DROPPED_REASON, failure_sentence
-from harness.settings import Settings
+from harness.shared_tool_texts import ASK_USER_NAME
 from harness.studio import _chip_label, _close_work, _closed_turn
 from harness.studio_state import (
     ConversationState,
@@ -65,6 +64,7 @@ from harness.studio_state import (
 )
 from harness.studio_store import StudioStore
 from harness.studio_translate import (
+    _choice_members,
     _EventRecords,
     _ExecutorRecord,
     _planner_question,
@@ -76,10 +76,10 @@ from harness.studio_translate import (
     _Translator,
     plan_approved,
 )
+from harness.switch_outcome import offered_slots
 from harness.tool_contracts import HarnessCode, ResolverError
 from harness.turn.events import NodeDone, Paused, TurnFailed
 from harness.turn.store import AgentRecord
-from harness.turn_events import PLANNER_ASK
 from harness.wire import (
     ApplyChoice,
     CompositionActor,
@@ -105,6 +105,8 @@ from harness.wire import (
 from mcp import MCPError
 from mcp.types import CONNECTION_CLOSED, INTERNAL_ERROR
 from orchestrator.run import ModelResponded, TextDelta, ToolsAnswered
+from planner.minimal.declaration import NOT_RUN, PLAN_NAME
+from planner.phrasing import CONSTANT_PRICES, CURRENT_PRICES
 from planner.plan import (
     PLAN_STATE_KEY,
     DatasetRequirement,
@@ -147,7 +149,7 @@ from translator.referral import (
 from .failure_text import classed_sentence, is_user_sentence
 from .graph_turns import opening_graph
 from .plan_turns import approve_answer, plan_nodes
-from .planner_host import PlannerHarness, planner_answers
+from .planner_host import PlannerHarness, planner_answers, served_planner
 from .resolved_revision import resolved_revision
 from .scripted_genai import Reply, Request, ScriptedGenai, call_part, reply, text_part
 from .scripted_genai import held as held_until
@@ -530,11 +532,11 @@ def test_a_scope_decision_on_the_card_carries_its_choice_and_every_option(
     }
 
 
-def test_a_planner_decision_settling_fields_is_a_row_the_card_can_switch() -> None:
-    """Kenya life expectancy with its measure decision fixing the measure: the
-    row names the decision by slot, offers each option as available with the
-    chosen one active, and a switch may name it. A rationale-only decision
-    stays a row with no choice."""
+def test_a_planner_decision_the_server_cannot_restate_is_a_row_with_no_switch() -> None:
+    """Kenya life expectancy with its measure decision fixing the measure, on a plan
+    stored with no program: the server cannot restate a pick of it
+    (`harness.switch_outcome.picked_revision`), and no redraft holds it, so the row
+    shows the decision with no switch, as a rationale-only decision does."""
     plan = _fixing_measure(scripted_plan("kenya life expectancy", spec_id=None))
     (measure,) = plan.decisions
     rationale = Decision(
@@ -563,25 +565,11 @@ def test_a_planner_decision_settling_fields_is_a_row_the_card_can_switch() -> No
 
     rows = {row.id: row for row in frame.decisions}
     switched, plain = rows["measure"], rows["rounding"]
-    birth, healthy = (decision_option_id(label) for label in measure.options)
-    assert (switched.choice_id, switched.active_option_id, switched.chosen) == (
-        "decision/measure",
-        healthy,
-        "healthy life expectancy",
-    )
-    assert switched.options == [
-        PlanDecisionOption(option_id=birth, label="life expectancy at birth", status="available"),
-        PlanDecisionOption(option_id=healthy, label="healthy life expectancy", status="available"),
-    ]
+    assert switched.chosen == "healthy life expectancy"
+    assert switched.choice_id is switched.options is switched.active_option_id is None
     assert plain.choice_id is plain.options is plain.active_option_id is None
-    assert PlanAction.SWITCH in frame.actions
-    choices = translator._conversation.pending[frame.interrupt_id].choices
-    assert set(choices) == {"decision/measure"}
-    assert choices["decision/measure"].active == healthy
-    assert {k: o.label for k, o in choices["decision/measure"].options.items()} == {
-        birth: "life expectancy at birth",
-        healthy: "healthy life expectancy",
-    }
+    assert PlanAction.SWITCH not in frame.actions
+    assert translator._conversation.pending[frame.interrupt_id].choices == {}
 
 
 def test_the_row_stating_how_a_pin_is_counted_is_a_row_the_card_can_switch() -> None:
@@ -592,10 +580,7 @@ def test_the_row_stating_how_a_pin_is_counted_is_a_row_the_card_can_switch() -> 
     label's id, the chosen one active, and a switch may name it."""
     recorded = json.loads(
         (
-            Path(__file__).parent
-            / "fixtures/planner_runs/test_recorded_requests"
-            / "test_each_request_equals_its_stored_expectation"
-            / "aggregate-total-oda-kenya_reference.json"
+            Path(__file__).parent / "fixtures/recorded_plans/aggregate-total-oda-kenya.json"
         ).read_text()
     )
     (counted,) = [
@@ -681,11 +666,43 @@ def test_a_plan_decision_says_what_it_settles(
     assert studio_translate_module._decision_kind(decision, plan, {}) == kind
 
 
+def _pricing_part(plan: Plan) -> Plan:
+    """`plan` (the scripted Kenya life expectancy plan) as one stating the user's
+    current prices for its part in place of its measure decision: a row the card
+    offers to switch on a stored plan with no program
+    (`harness.switch_outcome`)."""
+    dataset = next(r for r in plan.evidence_requirements if isinstance(r, DatasetRequirement))
+    slot = f"user_prices_{dataset.source_spec_id or SCRIPTED_SPEC}"
+    prices = Decision(
+        slot=slot,
+        description="Which prices the part reads in.",
+        options=(CURRENT_PRICES, CONSTANT_PRICES),
+        chosen=CURRENT_PRICES,
+        resolved_by=ResolvedBy.USER,
+        rationale="The user chose them.",
+        fixes=DecisionFixes(prices="current"),
+    )
+    return Plan.model_validate(
+        {
+            **plan.model_dump(),
+            "decisions": [prices],
+            "evidence_requirements": [
+                r.model_copy(
+                    update={"decision_ids": (slot,), "unit": Unit(currency="USD", prices="current")}
+                )
+                if r.id == dataset.id
+                else r.model_copy(update={"decision_ids": ()})
+                for r in plan.evidence_requirements
+            ],
+        }
+    )
+
+
 def test_a_planner_decision_option_keeps_its_id_when_a_replan_reorders_the_options() -> None:
     """The card's cross-revision marks compare option ids: a replan listing
     the measure decision's options in the other order gives each label the
     id it had."""
-    plan = _fixing_measure(scripted_plan("kenya life expectancy", spec_id=None))
+    plan = _pricing_part(scripted_plan("kenya life expectancy", spec_id=None))
     (measure,) = plan.decisions
     reordered = Plan.model_validate(
         {
@@ -704,31 +721,33 @@ def test_a_planner_decision_option_keeps_its_id_when_a_replan_reorders_the_optio
     assert len(labels_by_id(plan)) == len(measure.options)
 
 
-def test_a_switch_to_an_option_the_card_words_picks_the_option_as_the_planner_wrote_it(
+def test_a_rank_decision_on_among_is_a_row_with_no_switch(
     decision: Callable[..., Decision],
 ) -> None:
     """A rank decision the planner wrote as `among`'s values ("population",
-    "named") shows the card's words for each, and a switch to the option
-    the card words "only donors picked by name" picks "named", the option as the
-    plan states it."""
+    "named") on a stored plan with no program: the server cannot restate a
+    pick of `among` (`harness.switch_outcome.picked_revision`), and no redraft holds
+    it, so the card shows the row with no switch, and the approval node sends no pick
+    of it."""
     plan = _donor_rank_plan(decision)
     payload = {**plan.model_dump(mode="json"), "revision": plan_revision(plan)}
 
     (frame,) = _translator()._interrupt_frames(_card(payload))
 
-    (row,) = [row for row in frame.decisions if row.choice_id is not None]
-    labels = {option.label: option.option_id for option in row.options or ()}
-    assert (row.chosen, list(labels)) == (
-        "all 32 donors in DAC2a",
-        ["all 32 donors in DAC2a", "only donors picked by name"],
+    (row,) = frame.decisions
+    assert row.choice_id is row.options is row.active_option_id is None
+    assert PlanAction.SWITCH not in frame.actions
+    assert (
+        decision_pick(
+            plan,
+            choice_id="decision/measure",
+            option_id=decision_option_id("named"),
+            to_origin={},
+            alignments={},
+            offered=offered_slots({}, plan),
+        )
+        is None
     )
-    assert decision_pick(
-        plan,
-        choice_id=row.choice_id,
-        option_id=labels["only donors picked by name"],
-        to_origin={},
-        alignments={},
-    ) == DecisionPick.on_card(plan, slot="measure", chosen="named")
 
 
 def test_a_plan_a_switch_offers_says_what_else_moved_and_a_plain_plan_offers_no_switch() -> None:
@@ -3417,7 +3436,7 @@ async def test_the_segment_end_completes_a_line_still_running() -> None:
 
 
 async def test_a_planner_call_becomes_its_line_while_the_draft_is_still_running() -> None:
-    """A real `PlannerAdapter`, run as the graph's planner node runs it, with
+    """The served planner, run as the graph's planner node runs it, with
     its model held after its first call. The adapter emits the call and its
     answers while the draft is still waiting, so their lines reach the wire
     before the draft ends."""
@@ -3426,8 +3445,9 @@ async def test_a_planner_call_becomes_its_line_while_the_draft_is_still_running(
     adapter = _scripted_adapter(
         ScriptedGenai(
             [
-                _replied([("propose_plan", {"question": "kenya debt"})]),
+                _replied([(PLAN_NAME, _UNREAD_PROGRAM)]),
                 held_until(reply(text_part("done")), paused=paused, release=release),
+                reply(text_part("done")),
             ]
         )
     )
@@ -3451,14 +3471,19 @@ async def test_a_planner_call_becomes_its_line_while_the_draft_is_still_running(
     ]
 
 
-# A planner ask with options it wrote itself, each under `spec_id`, where a refusal's action carries `{"id", "label"}` pairs.
+# A planner ask with options it wrote itself, where a refusal's action carries `{"id", "label"}` pairs.
 _AUTHORED_OPTIONS_ASK = {
     "message": "Should the figures be in constant 2024 US dollars or current US dollars?",
+    "candidates": [],
     "options": [
-        {"spec_id": "constant_2024_usd", "label": "Use constant 2024 US dollars"},
-        {"spec_id": "current_usd", "label": "Use current US dollars"},
+        {"id": "constant_2024_usd", "label": "Use constant 2024 US dollars"},
+        {"id": "current_usd", "label": "Use current US dollars"},
     ],
+    "recommended_spec_id": None,
+    "rationale": None,
 }
+# A program that reads a spec no reading holds, which the server refuses.
+_UNREAD_PROGRAM = {"steps": [{"id": "x", "op": "read", "spec": "spec_" + "0" * 32}]}
 
 
 def _central_africa_referral() -> Referral:
@@ -3489,16 +3514,26 @@ _SOURCE_ASK = {
         {"spec_id": "spec_a", "label": "reading A"},
         {"spec_id": "spec_b", "label": "reading B"},
     ],
-    "recommended_spec_id": "spec_b",
-    "rationale": "broader coverage",
+    "options": [],
+    "recommended_spec_id": None,
+    "rationale": None,
 }
 
 
 def _scripted_adapter(scripted: ScriptedGenai) -> PlannerAdapter:
-    """The adapter over an empty fixture surface, its model answered by `scripted`."""
-    return PlannerAdapter(
-        settings=Settings(), surface=FixtureSurface(schemas=[]), client=scripted.client
-    )
+    """The served planner over an empty fixture surface, its model answered by `scripted`."""
+    return served_planner(scripted)
+
+
+def _ask_call(args: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+    """The `ask_user` call that puts the ask `args` states (the arguments the tool
+    records and the pause carries) to the user: a candidate offered under its
+    `spec_id`, a fixed option under its label alone."""
+    options = [
+        *({"spec_id": c["spec_id"], "label": c["label"]} for c in args.get("candidates") or []),
+        *({"label": o["label"]} for o in args.get("options") or []),
+    ]
+    return ASK_USER_NAME, {"questions": [{"question": args["message"], "options": options}]}
 
 
 # Call ids for `_replied`, unique across the module's scripts.
@@ -3522,7 +3557,7 @@ async def _asked_through_the_adapter(
     records: list[AgentRecord] | None = None,
 ) -> tuple[_Translator, list[Any], ScriptedGenai]:
     """`ask`, with the calls `beside` it, as the planner's first model
-    response in a real `PlannerAdapter` run, and each of `then` as a later
+    response in a run of the served planner, and each of `then` as a later
     response, every event through the translator, then the segment's end.
     The node pauses on an accepted ask as the graph's planner node does
     (`harness.graph.planning.planner_ask_pause`), and otherwise finishes on
@@ -3533,8 +3568,10 @@ async def _asked_through_the_adapter(
     of its own over the same conversation, and the frames of both segments
     come back with the second translator. `records`, given, gets the turn's
     transcript as the run left it."""
-    calls = [*([(PLANNER_ASK, ask)] if ask is not None else []), *beside]
-    llm = ScriptedGenai([*(_replied(step) for step in (calls, *then)), reply(text_part("done"))])
+    calls = [*([_ask_call(ask)] if ask is not None else []), *beside]
+    # A response with no call is answered once with the instruction to call a tool.
+    done = [reply(text_part("done")), reply(text_part("done"))]
+    llm = ScriptedGenai([*(_replied(step) for step in (calls, *then)), *done])
     adapter = _scripted_adapter(llm)
     harness = PlannerHarness(state)
     translator = _translator()
@@ -3597,10 +3634,10 @@ async def test_an_ask_the_planner_s_tool_refuses_asks_nothing_and_the_run_goes_o
 
     assert [f.event for f in frames if f.event == "elicitation.request"] == []
     assert translator.paused is False
-    assert len(llm.requests) == 2
+    assert len(llm.requests) == 3
     assert len(returned) == 1
-    assert [a["code"] for a in _ask_answers(llm.requests[1])] == [
-        ProblemCode.INVALID_ARGUMENTS.value
+    assert [_problem_codes(a) for a in _ask_answers(llm.requests[1])] == [
+        [ProblemCode.INVALID_ARGUMENTS.value]
     ]
 
 
@@ -3637,13 +3674,12 @@ async def test_an_answer_resumes_the_planner_with_the_user_s_pick_and_asks_nothi
         _SOURCE_ASK, {}, answer=_PICKED_B, returned=returned, records=records
     )
 
-    assert len(llm.requests) == 2
+    assert len(llm.requests) == 3
     resumed = llm.requests[1]
     brief = "".join(
         part.text or "" for content in resumed.content_list for part in content.parts or []
     )
-    assert _SOURCE_ASK["message"] in brief
-    assert "They picked 'reading B', id `spec_b`." in brief
+    assert f'You asked: "{_SOURCE_ASK["message"]}"\nThe user answered: reading B' in brief
     assert _ask_answers(resumed) == []
     assert len(returned) == 1
     assert [f.event for f in frames].count("elicitation.request") == 1
@@ -3657,10 +3693,10 @@ async def test_an_answer_resumes_the_planner_with_the_user_s_pick_and_asks_nothi
 
 
 async def test_an_ask_made_beside_another_call_loses_none_of_that_call_s_activity() -> None:
-    """The planner answers `propose_plan`, made beside an ask the tool accepts, and
-    the planner's run stops paused on the ask. Studio shows `propose_plan`'s
+    """The planner answers `plan`, made beside an ask the tool accepts, and
+    the planner's run stops paused on the ask. Studio shows `plan`'s
     lines as it does with no ask beside it, then asks the question."""
-    proposal = [("propose_plan", {"question": "uk oda"})]
+    proposal = [(PLAN_NAME, _UNREAD_PROGRAM)]
     translator, frames, llm = await _asked_through_the_adapter(_SOURCE_ASK, {}, beside=proposal)
     _, alone, _ = await _asked_through_the_adapter(None, {}, beside=proposal)
 
@@ -3669,12 +3705,25 @@ async def test_an_ask_made_beside_another_call_loses_none_of_that_call_s_activit
     assert frames[-1].event == "elicitation.request"
     assert frames[-1].questions == [_planner_question(_SOURCE_ASK)]
     steps = [(f.label, f.status) for f in frames if f.event == "activity.step"]
-    assert steps == [(f.label, f.status) for f in alone if f.event == "activity.step"]
+    # The run alone goes on to the model's next response, which the ask ends.
+    through = [(f.label, f.status) for f in alone if f.event == "activity.step"]
+    assert steps == through[: len(steps)]
     assert ("Checking the plan against the data", StepStatus.COMPLETE) in steps
 
 
 # A valid ask other than `_SOURCE_ASK`, which the tool accepts when no other ask waits.
-_FREE_TEXT_ASK = {"message": "Which years should the series cover?"}
+_FREE_TEXT_ASK = {
+    "message": "Which years should the series cover?",
+    "candidates": [],
+    "options": [],
+    "recommended_spec_id": None,
+    "rationale": None,
+}
+
+
+def _problem_codes(answer: dict[str, Any]) -> list[str]:
+    """The codes of the problems the planner's tool answered `answer` with."""
+    return [problem["code"] for problem in answer["problems"]]
 
 
 def _ask_answers(request: Request) -> list[dict[str, Any]]:
@@ -3683,32 +3732,28 @@ def _ask_answers(request: Request) -> list[dict[str, Any]]:
         part.function_response.response or {}
         for content in request.content_list
         for part in content.parts or []
-        if part.function_response is not None and part.function_response.name == PLANNER_ASK
+        if part.function_response is not None and part.function_response.name == ASK_USER_NAME
     ]
 
 
 async def test_a_second_ask_in_the_same_response_is_refused() -> None:
-    """The calls of one model response run concurrently, so the tool refuses
-    an ask made after another in the same response, valid as it is. The run
-    pauses on the first, the only question Studio asks, and the answer
-    resumes it to the end."""
-    sibling = [(PLANNER_ASK, _FREE_TEXT_ASK)]
+    """The first ask of a model response ends the run, so an ask made after it in
+    the same response is not run, valid as it is. The run pauses on the first, the
+    only question Studio asks, and the answer resumes it to the end."""
+    sibling = [_ask_call(_FREE_TEXT_ASK)]
     returned: list[Any] = []
     records: list[AgentRecord] = []
     translator, frames, llm = await _asked_through_the_adapter(
         _SOURCE_ASK, {}, beside=sibling, answer=_PICKED_B, returned=returned, records=records
     )
 
-    assert len(llm.requests) == 2
+    assert len(llm.requests) == 3
     answers = [
         answer["response"] or {}
         for answer in planner_answers(records)
-        if answer["name"] == PLANNER_ASK
+        if answer["name"] == ASK_USER_NAME
     ]
-    assert [a.get("code", a.get("status")) for a in answers] == [
-        "asked",
-        ProblemCode.INVALID_ARGUMENTS.value,
-    ]
+    assert [a.get("status", a["outcome"]) for a in answers] == ["asked", NOT_RUN]
     (asked,) = [f for f in frames if f.event == "elicitation.request"]
     assert asked.questions == [_planner_question(_SOURCE_ASK)]
     assert len(returned) == 1
@@ -3719,7 +3764,7 @@ async def test_an_ask_after_a_refused_ask_pauses_on_its_question() -> None:
     """A refused ask has its answer, so it waits for nothing, and a valid ask
     in a later response is accepted."""
     translator, frames, llm = await _asked_through_the_adapter(
-        _AUTHORED_OPTIONS_ASK, {}, then=[[(PLANNER_ASK, _FREE_TEXT_ASK)]]
+        _AUTHORED_OPTIONS_ASK, {}, then=[[_ask_call(_FREE_TEXT_ASK)]]
     )
 
     assert len(llm.requests) == 2
@@ -5028,6 +5073,27 @@ async def test_a_chart_batch_reads_its_cards_sums_together_under_one_deadline(
     assert totals == [summed, summed, None]
 
 
+def test_the_plan_card_span_carries_the_time_its_switches_took_to_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The card reads which rows the server can switch by a dry run of each
+    (`harness.switch_outcome.offered_slots`), and the plan card's span carries how
+    long that took and how many rows it offers."""
+    plan = _pricing_part(scripted_plan("kenya life expectancy", spec_id=None))
+    payload = {**plan.model_dump(mode="json"), "revision": plan_revision(plan)}
+    spans: list[tuple[str, dict[str, Any]]] = []
+    monkeypatch.setattr(
+        "harness.studio_translate.record_span",
+        lambda name, attributes: spans.append((name, attributes)),
+    )
+
+    _translator()._interrupt_frames(_card(payload))
+
+    ((_, attributes),) = [span for span in spans if span[0] == "plan.card"]
+    assert attributes["dfo.switches_offered"] == 1
+    assert attributes["dfo.switch_dry_run_ms"] >= 0
+
+
 def test_a_named_source_with_no_documentation_or_datasets_adds_no_label_to_a_search_detail() -> (
     None
 ):
@@ -5051,3 +5117,9 @@ def test_a_named_source_with_no_documentation_or_datasets_adds_no_label_to_a_sea
     assert "Kenya Census" in detail
     assert "Ghost Source" not in detail
     assert "Unlisted Publisher" not in detail
+
+
+def test_a_plan_step_that_holds_no_decision_adds_no_choice_members() -> None:
+    plan = scripted_plan("kenya life expectancy", spec_id=None)
+
+    assert _choice_members(None, plan, str, {}) == {}

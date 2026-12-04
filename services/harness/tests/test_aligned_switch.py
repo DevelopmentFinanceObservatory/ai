@@ -28,8 +28,6 @@ from harness.graph import switch as switch_module
 from harness.graph.state import ORCHESTRATOR_SEARCHES_KEY
 from harness.graph.switch import SwitchFailedError
 from harness.plan_display import choice_id, shown_decisions
-from harness.planner_adapter import PlannerAdapter
-from harness.settings import Settings
 from harness.turn_records import SearchReading
 from planner.plan import (
     ALIGNED_PIN_WARNINGS_STATE_KEY,
@@ -86,7 +84,6 @@ from .planner.test_agent import (
     _FakeToolContext,
     _reduced,
     _show_blocks,
-    _tools_reading,
 )
 from .planner.test_aligned_identity import (
     _GROSS,
@@ -95,8 +92,9 @@ from .planner.test_aligned_identity import (
     _gross_compiles,
     _left_on_net,
 )
-from .planner_host import node_ctx
-from .planner_tools import call_planner_tool
+from .planner_host import node_ctx, served_planner
+from .planner_tools import PROPOSE_PLAN, call_planner_tool, planner_tools
+from .scripted_genai import ScriptedGenai
 
 _GRANT_EQUIVALENT = f"spec_{'9' * 32}"
 
@@ -190,12 +188,12 @@ class _Resubmits:
 
 
 class _RevisingPlanner:
-    """A `harness.graph.PlannerModel` whose revision runs `PlannerAdapter.revise` over
+    """A `harness.graph.PlannerModel` whose revision runs the served planner's `revise` over
     `surface` and records its arguments in `revisions` and the plan admission
     recorded in `admitted`, before translation answers."""
 
     def __init__(self, surface: ToolSurface) -> None:
-        self._adapter = PlannerAdapter(settings=Settings(), surface=surface)
+        self._adapter = served_planner(ScriptedGenai([]), surface=surface)
         self.revisions: list[dict[str, Any]] = []
         self.admitted: list[Plan] = []
 
@@ -382,7 +380,7 @@ async def test_a_switch_of_the_aligned_row_holds_when_another_input_pins_its_sta
         }
     ):
         result = await call_planner_tool(
-            _tools_reading(cast(ToolSurface, _gross_compiles()))["propose_plan"],
+            planner_tools(surface=cast(ToolSurface, _gross_compiles()))[PROPOSE_PLAN],
             question=question,
             answer_mode=AnswerMode.COMPUTED,
             decisions=drafts([decision()]),
@@ -486,7 +484,7 @@ async def _bilateral_share(ctx: _FakeToolContext, decision: DecisionFactory) -> 
     question = "What share of US bilateral aid goes to health?"
     ctx.state[ASKS_STATE_KEY] = [question]
     result = await call_planner_tool(
-        _tools_reading(cast(ToolSurface, ProviderCompiles()))["propose_plan"],
+        planner_tools(surface=cast(ToolSurface, ProviderCompiles()))[PROPOSE_PLAN],
         question=question,
         answer_mode=AnswerMode.COMPUTED,
         decisions=drafts([decision()]),
@@ -588,7 +586,7 @@ async def _pinning_the_compile(
     plan = await _bilateral_share(ctx, decision)
     ids = [f"bilateral{index}" if index else "bilateral" for index in range(len(measures))]
     amended = await call_planner_tool(
-        _tools_reading(cast(ToolSurface, ProviderCompiles()))["propose_plan"],
+        planner_tools(surface=cast(ToolSurface, ProviderCompiles()))[PROPOSE_PLAN],
         answered=[AskAnswer(ask=0, outputs=("share", *(f"of_{rid}" for rid in ids)))],
         evidence_requirements=[
             requirement
@@ -894,7 +892,7 @@ async def _propose(
     its searches' definitions on record, and return the plan admission recorded."""
     share.ctx.state[ASKS_STATE_KEY] = [share.question]
     propose = functools.partial(
-        call_planner_tool, _tools_reading(cast(ToolSurface, share.surface))["propose_plan"]
+        call_planner_tool, planner_tools(surface=cast(ToolSurface, share.surface))[PROPOSE_PLAN]
     )
     stated: dict[str, Any] = (
         {"amends_version": amends.version}
@@ -1017,7 +1015,7 @@ async def _pinning_the_basis_compile(
         update={"period": share.period}
     )
     propose = functools.partial(
-        call_planner_tool, _tools_reading(cast(ToolSurface, share.surface))["propose_plan"]
+        call_planner_tool, planner_tools(surface=cast(ToolSurface, share.surface))[PROPOSE_PLAN]
     )
     with definitions_on_record(share.recorded):
         result = await propose(
@@ -1452,7 +1450,7 @@ async def test_the_kenya_share_reads_its_compiled_total_over_the_year_it_asks_fo
     }
     surface = _KenyaCompiles()
     propose = functools.partial(
-        call_planner_tool, _tools_reading(cast(ToolSurface, surface))["propose_plan"]
+        call_planner_tool, planner_tools(surface=cast(ToolSurface, surface))[PROPOSE_PLAN]
     )
 
     with definitions_on_record(recorded):

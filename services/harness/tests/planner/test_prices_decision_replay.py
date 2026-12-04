@@ -53,7 +53,6 @@ from planner.plan import (
     save_pin_sources,
     scope_unread,
 )
-from planner.specs import planner_tool_specs
 from planner.workflow import ToolId
 from translator.discovery import (
     DiscoveryLog,
@@ -65,7 +64,7 @@ from translator.discovery import (
 )
 from translator.referral import Referral, ReferralKind, save_referral
 
-from ..planner_tools import call_planner_tool
+from ..planner_tools import call_planner_tool, planner_tools
 from ..session_events import response_event
 from .test_agent import _clarify_answer_event, _clarify_ask_event, _FakeToolContext, _option
 
@@ -257,9 +256,7 @@ def after_hand_back(
     the offered series' block is on record, and `envelope` is what
     translation's search answered, the recorded one by default (`_handed_back`).
     `search` answers the re-pins' calls, the recorded answers by default."""
-    tools = {
-        tool.name: tool for tool in planner_tool_specs(surface=RecordedSearch(RECORDED["resolves"]))
-    }
+    tools = planner_tools(surface=RecordedSearch(RECORDED["resolves"]))
     ctx = _FakeToolContext()
     _turn_so_far(ctx)
     for call in RECORDED["calls"][:2]:
@@ -273,7 +270,7 @@ def after_hand_back(
         ctx.records = [*ctx.records, response_event("propose_plan", answer)]
     _handed_back(ctx, held=held, envelope=envelope or RECORDED["translator"])
     if search is not None:
-        tools = {tool.name: tool for tool in planner_tool_specs(surface=search)}
+        tools = planner_tools(surface=search)
     return tools, ctx
 
 
@@ -385,9 +382,7 @@ def test_a_restated_prices_decision_leaves_the_users_decision_standing(
 def test_each_recorded_call_stating_the_misnamed_decision_is_refused_as_sent() -> None:
     """The recorded decision fixes `denominator_scope` with options naming no
     value of it, so the call is an invalid plan naming the values."""
-    tools = {
-        tool.name: tool for tool in planner_tool_specs(surface=RecordedSearch(RECORDED["resolves"]))
-    }
+    tools = planner_tools(surface=RecordedSearch(RECORDED["resolves"]))
     stating = [
         call
         for call in AS_SENT["calls"]
@@ -661,7 +656,7 @@ def test_a_candidate_with_no_search_to_read_it_asks_for_another_pin() -> None:
     so proposing the same plan again would be refused again. The refusal
     asks for the share's input pinned otherwise."""
     _, ctx = after_hand_back(envelope=as_candidates())
-    (propose,) = [tool for tool in planner_tool_specs() if tool.name == "propose_plan"]
+    propose = planner_tools()["propose_plan"]
 
     answer = call_planner_tool(propose, **_re_pin(), tool_context=ctx)
 
@@ -679,9 +674,7 @@ def test_a_citation_of_the_users_prices_on_a_requirement_not_reading_the_part_is
     it does not read, so code writes no such decision. The citation names
     nothing, and code owns it as it owns the decision, so the draft is
     recorded without it, whether the draft restates the decision or not."""
-    tools = {
-        tool.name: tool for tool in planner_tool_specs(surface=RecordedSearch(RECORDED["resolves"]))
-    }
+    tools = planner_tools(surface=RecordedSearch(RECORDED["resolves"]))
     ctx = _FakeToolContext()
     _turn_so_far(ctx)
     ctx.state[ASKS_STATE_KEY] = [RECORDED["asks"][1]]

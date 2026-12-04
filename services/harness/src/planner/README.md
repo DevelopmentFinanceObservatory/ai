@@ -1,7 +1,7 @@
 # planner
 
-The Planner Agent drafts a methodological plan for a development finance question
-and holds it at the user's approval. Nothing computes until they say yes; the harness
+The planner drafts a methodological plan for a development finance question and
+holds it at the user's approval. Nothing computes until they say yes; the harness
 may start retrieving the card's data when it offers the card
 (`harness.early_mint`).
 
@@ -16,69 +16,72 @@ tests live in `services/harness/tests/planner/`.
 
 ## What it does
 
-Four tools, each declared in `planner.specs` (`planner_tool_specs()` and
-`skill_tool_spec()`) with its body in `planner.tools` or `planner.skills`.
-`harness.planner_adapter.PlannerAdapter` builds the set of specs and the instruction
-the planner serves, on a Pydantic AI agent built by
-`planner.pydantic_agent.planner_agent()`, which the adapter runs in the turn's
-`planner` node, writing each response and its answers to the turn's transcript.
-A tool call reads its steps from that transcript through
+`harness.planner_adapter.PlannerAdapter` runs the planner in the turn's `planner`
+node, one run of `planner.minimal.agent.run_minimal_planner` per entry. The run is
+a Pydantic AI run (`planner.pydantic_agent.run_planner`) on the planner's Gemini
+model (`planner.model`), with a short system instruction
+(`planner.minimal.instruction`), a brief rendered from the entry's session state
+(`planner.minimal.brief`), and three tools (`planner.minimal.declaration`):
+
+| Tool        | Behaviour                                                                                                                                           |
+| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `plan`      | Takes the whole draft program (`planner.draft.Draft`): read steps, the steps that compute from them, the ask each answers, and the asks it declines |
+| `ask_user`  | Asks the user one question and ends the run; the turn pauses on it, and the answer runs the planner again with the question and answer in its brief |
+| `get_skill` | Reads a skill page through data-mcp (`planner.skills.read_skill_page`)                                                                              |
+
+The model writes what the question decides: which reading each read uses, the
+ops, the side an op runs over, years only where the question names them, and the
+ask each step answers. `planner.draft.lower` writes the rest of the plan from the
+draft and the turn's readings: its decisions, each pin's parties, period and unit,
+the place-level filter before a step over every country, and the like.
+
+Every `plan` call lowers the draft and admits the plan as a `propose_plan` call,
+the name every proposal is stored and admitted under
+(`submission.service.PROPOSE_PLAN`). `planner.tools.propose_and_translate` records
+the plan, runs the translation on it, and declares it ready for the user's answer
+in code when it compiles (`declare_ready`), adding the approval summary to its
+answer under `summary`. The rest of this document calls that admission
+`propose_plan`. A compiled program ends the run with no further model call. Any
+other answer goes back to the model as every problem found at that stage, each
+`{step, field, code, say, fix}` in the draft's words (`planner.minimal.refusals`),
+and the model sends the whole program again. After `MAX_PLAN_CALLS` drafts that do
+not compile, or `MAX_GENERATIONS` model calls, the run ends refused.
+
+An entry is a first draft, an amendment of the plan on the card, a repair after a
+run-time refusal, a pick of a decision on the card, or the resume of an ask; the
+`harness.planner_adapter` module docstring says what each drafts. An amendment
+drafts the whole program again from the prior program, which
+`planner.draft.store_program` keeps beside each plan it compiled. A plan stored
+with no program is projected to one (`planner.draft.project`), or, where the draft
+vocabulary cannot state it, redrafted from the card's step lines.
+
+The run writes each model response and the answers of its calls to the turn's
+transcript. A tool call reads its steps from that transcript through
 `planner.session.SessionCall`.
-The tools:
-
-| Tool                | Behaviour                                                                                                                                                                                                                |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `ask_user_question` | Asks the user to choose among a referral's candidates or a refusal's options, ending the planner's run; the turn pauses on the question, and the answer runs the planner again with the question and answer in its brief |
-| `propose_plan`      | Records a drafted plan as a `DRAFT`. Called again for every revision                                                                                                                                                     |
-| `reject_plan`       | Marks the current plan `REJECTED`, which blocks a declaration of readiness until a new version                                                                                                                           |
-
-A `propose_plan` whose translation compiles declares the plan ready for the
-user's answer in code (`declare_ready`) and adds the approval summary to its
-answer under `summary`. `planner.tools.ready_and_end` ends the planner's run
-on that answer, so no model call follows.
-
-The planner reaches the translator directly. `planner_tool_specs` takes
-`translator.tool`'s `build_translate` function as `translate`, which
-`harness.planner_adapter.PlannerAdapter` builds. The
-model cannot call it. Every `propose_plan` that records a plan runs it on that
-plan and answers with the verdict under `translation`, beside its own `ok`, so
-the model spends no generation on translation. The plan travels through
-session state. `planner_specs`, the list a model is shown, requires both
-`translate` and `surface`; `planner_tool_specs` leaves both optional, and
-without `translate` `propose_plan` records the plan and stops.
 
 ## Skills
 
-`planner_specs` takes a `surface`, the harness's
-`compiler.surface.ToolSurface`, and lists `get_skill` from `planner.skills`
-ahead of `planner_tool_specs`' tools. `get_skill` calls data-mcp's `get_skill`
-through that surface (a skill's first page, or one file with `path`), and the
-instruction (`planner.instruction.planner_instruction`) carries the paragraph
-that names it. `harness.planner_adapter.PlannerAdapter` passes the same surface
-translation discovers on. `planner_tool_specs` takes a `surface` too, which
-`propose_plan` reads a pinned dataset's first year through, and lists no skill
-tool.
-
-The planner loads a skill when its description bears on the question. A
-question about DFO itself starts with `get_skill`, whose `skill_id`
-description names the one skill no search result carries, `dfo-faq`. The tool
-answers with data-mcp's text, a refusal included, so a deployment with no Skills
-API answers `capability_unavailable` and the planner drafts without the skill.
+The brief lists the skills its readings name, each with its description, and the
+instruction has the model call `get_skill` when one covers a choice the program
+makes. `get_skill` calls data-mcp's `get_skill` through the harness's
+`compiler.surface.ToolSurface`, the surface translation discovers on: a skill's
+first page, or one file with `path`. The tool answers with data-mcp's text, a
+refusal included, so a deployment with no Skills API answers
+`capability_unavailable` and the planner drafts without the skill.
 
 ## Typed results
 
-Every tool in the table above answers with one of `planner.tool_results`' typed shapes
-(`ok`, `problem`, `referred`) rather than an unstructured `{"error": ...}` a
-caller has to parse back into a decision. A `problem` carries a stable `code`
-from the shared `ProblemCode` vocabulary and, where the next step is known, an
-`action` naming which tool to call next. The translator's core functions
-answer the same way, from one vocabulary. `propose_plan`'s `translation` is
-`ok` once the plan compiled, or the `Referral`'s own fields, with its
-`outcome` from the closed set, read straight off the tool result. The
-proposal's own `outcome` stays `ok` either way, since the version is recorded.
-A transient referral is retried by proposing again with `amends_version` set to
-the recorded version and nothing else changed: translation runs again on that
-version, and no new version is recorded and no plan round is spent.
+Admission, translation and the planner's tool bodies answer with one of
+`planner.tool_results`' typed shapes (`ok`, `problem`, `referred`). A `problem`
+carries a stable `code` from the shared `ProblemCode` vocabulary and, where the
+next step is known, an `action` naming the call to make next. The translator's
+core functions answer the same way, from one vocabulary. `propose_plan`'s
+`translation` is `ok` once the plan compiled, or the `Referral`'s own fields, with
+its `outcome` from the closed set, read straight off the tool result. The
+proposal's own `outcome` stays `ok` either way, since the version is recorded. A
+call amending the recorded version and changing nothing retries a transient
+referral: translation runs again on that version, and no new version is recorded
+and no plan round is spent (`planner.tools._transient_retry`).
 
 ## The plan record
 
@@ -226,7 +229,7 @@ well as the node (`planner.records.entity_pick`), as
 settles a reading itself when the question or brief decides it and asks the
 user otherwise, one ask per reading offering its candidates by `pick`, and
 states the node in the entity's `dcid`, keeping its name and role. While the
-referral is pending, `ask_user_question` refuses an ask whose candidates are
+referral is pending, `ask_user` refuses an ask whose candidates are
 not all the picks of one reading. The referral's
 `repair` carries that instruction (`translator.referral.REPAIR_OF`), so the
 planner reads it only when such a referral is pending, and the planner's
@@ -330,10 +333,9 @@ axis instead, as IDS holds its debtors on `destination`, the axis holds parties
 served without their group totals. A `PlaceLevel` naming that `role` reads the
 flow side's type column, and sets `strict` to keep a party's countries, so
 analysis-mcp refuses the filter when a party on the role has no known type.
-The planner's instruction tells it to take the level the question names,
-choose `Country` as its own default when the question names none and reads
-as a comparison of countries, and ask the user when the question's word
-covers several levels ("by region"). The card names the level
+A draft's `filter` names the level the question names. Lowering writes a
+filter keeping `Country` after a read across countries whose one reader is not
+a filter (`planner.draft.lower`). The card names the level
 (`harness.plan_display`): "Keep countries", "Rank the top 10 countries".
 
 Every part of a plan is a `StrictModel`: frozen, and closed to fields it does not
@@ -342,13 +344,14 @@ JSON under SHA-256, leaving out `status` and `approved_revision`), `approve()`
 records that hash on the plan, and `start_execution()` refuses a plan whose
 content no longer hashes to what was approved.
 
-`PlanStatus` runs `DRAFT` → `PENDING_APPROVAL` → `APPROVED` | `REJECTED`, then
+`PlanStatus` runs `DRAFT` → `PENDING_APPROVAL` → `APPROVED`, then
 `EXECUTING` → `COMPLETED` | `FAILED` for whatever runs an approved plan. The
 planner writes `DRAFT`; `with_translation`, which only the translator calls,
-writes `PENDING_APPROVAL`. Every transition returns a new `Plan` rather than
+writes `PENDING_APPROVAL`. No code writes `REJECTED`, which plans stored by
+earlier planners can carry. Every transition returns a new `Plan` rather than
 mutating one, and each refuses the statuses it does not apply to: a plan is
-translated only as a draft, approved only while pending, rejected only before a
-run starts, completed or failed only while running.
+translated only as a draft, approved only while pending, completed or failed
+only while running.
 
 `planner.settings.AgentSettings` holds the model the planner runs on,
 `PLANNER_MODEL_NAME`, pinned to a concrete version rather than a floating alias
@@ -412,15 +415,14 @@ a plan that is still a `DRAFT` or carries no workflow, answering
 draft states what to do rather than what to run, so declaring one ready would
 put nothing real in front of the user. A pending referral is checked first and
 refused the same way, as `referral_pending`, with the referral itself in
-`detail`. Its `action.call` is `ask_user_question` for an `unsupported_ask` or
-`requirement_unmeetable` referral the user has not answered, and
-`propose_plan` for every other case.
+`detail`. Its `action.call` names the ask (`harness.turn_events.PLANNER_ASK`)
+for an `unsupported_ask` or `requirement_unmeetable` referral the user has not
+answered, and `propose_plan` for every other case.
 
-**Rejection blocks submission.** A rejected plan answers `plan_rejected`, with
-`action.call == "propose_plan"`. The planner's own tools stay callable, so
-`propose_plan` with `amends_version` naming the rejected version amends the
-lineage into a fresh `DRAFT` version, which is how a user revises after
-declining.
+**Rejection blocks submission.** A plan stored `REJECTED` answers
+`plan_rejected`, with `action.call == "propose_plan"`. A proposal with
+`amends_version` naming the rejected version amends the lineage into a fresh
+`DRAFT` version.
 
 **Submission is bound to the plan on record.** `declare_ready` reads the plan
 the proposal just recorded and translated, so the summary's version and
@@ -428,23 +430,22 @@ revision are that plan's. It approves nothing and gates nothing itself.
 Approving the revision it reports, and running what an approved plan compiles
 to, is the harness workflow's business.
 
-**The planner never writes `PENDING_APPROVAL`.** It writes `DRAFT` when it
-proposes and `REJECTED` when the user declines. The status that says a plan is
+**The planner never writes `PENDING_APPROVAL`.** Admission writes `DRAFT`. The status that says a plan is
 ready to approve is the translator's alone, minted by `Plan.with_translation`,
 which refuses anything but a `DRAFT`; `APPROVED` is the harness workflow's to
 write, once the user answers. Session state has no per-key owner, so
 this is an invariant a test holds rather than the framework.
 
-**An amendment mints a new version.** Calling `propose_plan` again with
-`amends_version` naming the recorded version amends rather than resets:
+**An amendment mints a new version.** A proposal with `amends_version` naming
+the recorded version amends rather than resets:
 `version` increments, `previous_version` points back, `status` returns to
 `DRAFT`, and `approved_revision`, `translation` and `workflow` are cleared,
 since the operations were translated from decisions this version may no longer
 make. A successful `propose_plan` also clears any pending referral: a new
 proposal supersedes whatever the translator referred back about the version it
 replaces. For an `unsupported_ask` or `requirement_unmeetable` referral,
-`propose_plan` refuses until the user has answered an `ask_user_question` call
-made after the referral, since a patch replaces a requirement whole and would
+`propose_plan` refuses until the user has answered an ask made after the
+referral, since a patch replaces a requirement whole and would
 otherwise drop what the referral names. Under `harness.planner_adapter` that ask
 is made in code for a referral the user decides that carries candidates (a
 `requirement_unmeetable` marked `source_mismatch`, or a `source_name_ambiguous`),
@@ -471,17 +472,14 @@ reworded question cannot be read as a new plan.
 
 **The turn's question is fixed.** The orchestrator's `plan` brief fixes a
 turn's `question` before the planner ever runs, and a restart would silently
-swap the question out from under the plan the workflow holds. So
-`starts_new_plan` with a plan already recorded is refused with
-`question_fixed`, whether or not the call also names `amends_version`, records
-nothing, and is how the model tells the harness the user's reply asks a
-different question: the turn ends there, and the harness hands the stored text
-of the user's message the call names in `new_question_in`, the amendment or the
-user's own-words answer to the planner's question about it, to the client to
-send as the next turn (`harness.graph.planning`). On the user's amendment, a
-call naming no such message is refused `invalid_plan`. An amendment whose own `question`
+swap the question out from under the plan the workflow holds. A `plan` call with
+`new_question` and no steps is how the model tells the harness the user's reply
+asks a different question: it records nothing, the run ends as a hand-back, and
+the harness hands the user's words, the answer on a run that resumed on one and
+the amendment otherwise, to the client to send as the next turn
+(`harness.graph.planning`). At admission, an amendment whose own `question`
 states something other than the one recorded is refused as `invalid_plan`
-instead, correctable within the same round (`submission.service._resolve_intent`).
+(`submission.service._resolve_intent`).
 
 Rounds are capped. Every proposal opens a fresh discovery budget, so one entry
 into the planner may make `MAX_PLAN_ROUNDS` proposals (counted under
@@ -498,9 +496,9 @@ validation spends nothing.
 to hold at least two of them.** Anything else fails validation, so a plan cannot
 state a choice it never considered, and a decision whose only option is what was
 chosen records no decision at all. `propose_plan` re-validates both lists itself,
-because the planner's tools receive the model's arguments as sent, so a list
-of raw dicts, or a value that isn't a list, would otherwise build a `Plan` from
-unvalidated data. A plan states
+because admission receives its arguments as raw values, so a list of raw dicts,
+or a value that isn't a list, would otherwise build a `Plan` from unvalidated
+data. A plan states
 at least one requirement, and the plan-level rules (unique slots and ids, every
 citation naming a decision, every decision cited, and a rank that collapses its
 input) come back from `propose_plan` as
@@ -525,7 +523,7 @@ reduction, since an entity with more than one row has no single value to
 rank.
 
 **A decision names what it settles, and the requirement citing it states the value.**
-The model writes a decision to `propose_plan` as a `DecisionDraft`, whose
+Lowering writes a decision to `propose_plan` as a `DecisionDraft`, whose
 `fixes` lists field names only (period, unit, entities, measure, or a
 calculation field). `settle_decisions` reads each value off the requirements
 citing the decision and leaves out a field none of them states or that they
@@ -560,8 +558,8 @@ plan was recorded (an answer, an amendment, a message, or a new turn:
 they made it (`_user_decision_refused`). A patch removing one or leaving no
 requirement citing it is refused as `user_decision_dropped`, and one changing
 its `chosen`, `resolved_by` or `fixes`, or citing it from a requirement that
-states another value, as `user_decision_contradicted`. Both point at
-`ask_user_question`. Once the user has spoken, their decisions go the way a
+states another value, as `user_decision_contradicted`. Both point at the
+planner's ask. Once the user has spoken, their decisions go the way a
 planner's do. The prices the user picks for a part, a search reading whose
 prices were open, answering the orchestrator's prices question are their
 decision too (`submission.prices_choice`): `propose_plan` writes one per part,

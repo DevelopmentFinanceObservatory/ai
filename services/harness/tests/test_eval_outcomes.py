@@ -68,14 +68,13 @@ from planner.plan import (
     ShareOfRequirement,
     inputs_of,
 )
-from planner.specs import planner_tool_specs
 from planner.workflow import ArtifactKind, Binding, ToolId, WorkflowStep
 from translator.mechanical import TranslatorCore
 from translator.referral import ReferralKind
 from translator.tool import build_translate, build_translator_core
 
 from .decision_drafts import drafts
-from .planner_tools import call_planner_tool
+from .planner_tools import PROPOSE_PLAN, call_planner_tool, planner_tools
 from .translator.conftest import FakeCall
 from .translator.discovery_stub import EvalSurface
 from .translator.outcome_metric import matches_subset
@@ -467,10 +466,9 @@ def test_a_seeded_plan_is_one_propose_plan_records(case_id: str) -> None:
     # an entity's `role` takes. Each case's plan is proposed as the model
     # would state it, so a case rests on no plan the planner could not write.
     plan = _plan_from(_TRANSLATOR_CASES[case_id])
-    tools = {tool.name: tool for tool in planner_tool_specs()}
 
     proposed = call_planner_tool(
-        tools["propose_plan"],
+        planner_tools()[PROPOSE_PLAN],
         question=plan.question,
         answer_mode=plan.answer_mode,
         decisions=drafts(plan.decisions),

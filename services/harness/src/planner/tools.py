@@ -1,11 +1,10 @@
 """The planner's tool bodies, over a `planner.call.PlannerCall` and no agent framework.
 
-`ask_user`, `propose` (with `propose_reading_sources` and `propose_and_translate`)
-and `reject` are what the planner's `ask_user_question`, `propose_plan` and
-`reject_plan` do. Each reads its call's session state and steps through the
+`ask_user` and `propose` (with `propose_reading_sources` and
+`propose_and_translate`) are what the planner's `ask_user` and `plan` tools run
+(`planner.minimal.agent`). Each reads its call's session state and steps through the
 `PlannerCall` it is given, and a tool that ends the planner's run does so
-through an `EndRun` the framework supplies. `planner.specs` declares them as
-the tools the model reads.
+through an `EndRun` the framework supplies.
 
 A `propose_plan` whose translation compiles declares the plan ready for the
 user's answer in code (`declare_ready`), with no model call. It runs
@@ -30,11 +29,11 @@ import logging
 from collections.abc import (
     Callable,
     Mapping,
-    Sequence,
 )
 from typing import Any, NamedTuple
 
 from compiler.surface import ToolSurface
+from harness.shared_tool_texts import ASK_USER_NAME
 from harness.turn_events import PLANNER_ASK
 from submission.prices_choice import PRICES_OPTIONS
 from submission.service import (
@@ -64,7 +63,6 @@ from planner.plan import (
     SessionState,
     load_plan,
     plan_revision,
-    save_plan,
     split_of,
 )
 from planner.source_reads import with_source_reads
@@ -72,9 +70,6 @@ from planner.stated_scope import StatedScopeReader, read_stated_scope
 from planner.tool_results import Action, Outcome, ProblemCode, ok, problem
 
 logger = logging.getLogger(__name__)
-
-
-_NO_PLAN = "No plan has been proposed yet."
 
 
 def _approval_summary(plan: Plan) -> dict[str, object]:
@@ -212,7 +207,6 @@ def _transient_retry(arguments: Mapping[str, Any], state: SessionState) -> Plan 
         or referral.outcome is not Outcome.TRANSIENT
         or plan is None
         or arguments.get("amends_version") != plan.version
-        or arguments.get("starts_new_plan")
         or any(arguments.get(name) for name in _PATCH_ARGUMENTS)
     ):
         return None
@@ -307,7 +301,7 @@ def _entity_ask_unbound(referral: Referral | None, candidates: object) -> dict[s
         return problem(
             ProblemCode.INVALID_ARGUMENTS,
             "These candidates come from more than one reading in `ambiguous_entities`. Ask "
-            f"about one reading per `{PLANNER_ASK}` call, and the next once the user has "
+            f"about one reading per `{ASK_USER_NAME}` call, and the next once the user has "
             "answered.",
             outcome=Outcome.INVALID_INPUT,
         )
@@ -323,8 +317,7 @@ def _entity_ask_unbound(referral: Referral | None, candidates: object) -> dict[s
 
 def _ask_check(args: Mapping[str, Any], state: SessionState) -> dict[str, object] | None:
     """The refusal an ask with `args` earns on its arguments and the pending
-    referral, or `None` for one its tool accepts unless it follows another ask
-    in the same response (`_ask_beside_ask`).
+    referral, or `None` for one its tool accepts.
 
     A history copy's referral is read as the model wrote the plan
     (`translator.tool.authored_answer`), so its picks are the origin's.
@@ -341,78 +334,8 @@ def _ask_check(args: Mapping[str, Any], state: SessionState) -> dict[str, object
     return _entity_ask_unbound(referral, args.get("candidates"))
 
 
-def _ask_beside_ask(call: PlannerCall) -> dict[str, object] | None:
-    """The refusal for an ask beside an earlier ask in its model response, or `None`.
-
-    The user answers one question at a time. The calls of one response run
-    concurrently, and an accepted ask ends the run before the model is
-    called again, so the only way two asks can wait together is two in one
-    response. The first ask in the response's call list is the only one that
-    may reach the user. Every later one is refused, whatever became of the
-    first. Deciding from the call list alone gives the same answer under any
-    order the response's calls run in.
-
-    `PlannerCall.response_calls` gives the response's call list. `steps` cannot,
-    since an accepted ask of an earlier response that no answer followed stands
-    next to this response's asks there.
-    """
-    asks = [c.call_id for c in call.response_calls() if c.name == PLANNER_ASK]
-    if call.call_id not in asks or asks[0] == call.call_id:
-        return None
-    return problem(
-        ProblemCode.INVALID_ARGUMENTS,
-        f"This response calls `{PLANNER_ASK}` more than once, and the user answers one "
-        "question at a time. Ask this one in your next response, if it still needs "
-        "asking.",
-        outcome=Outcome.INVALID_INPUT,
-    )
-
-
-# The planner tool that rejects the plan on record (`reject`).
-REJECT_PLAN = "reject_plan"
-
-
-# The planner tools that read and write `planner.plan.PLAN_STATE_KEY`, of which
-# one runs per model response (`running_plan_write`).
-PLAN_WRITES = frozenset({PROPOSE_PLAN_PROPOSER.call, REJECT_PLAN})
-
-
-def running_plan_write(names: Sequence[str]) -> int | None:
-    """The place, among one model response's call `names` in order, of the plan
-    write that runs: the first `PLAN_WRITES` call, or `None` when there is none.
-    Every later plan write of the response is refused
-    (`_plan_write_beside_plan_write`)."""
-    return next((i for i, name in enumerate(names) if name in PLAN_WRITES), None)
-
-
-def _plan_write_beside_plan_write(call: PlannerCall) -> dict[str, object] | None:
-    """The refusal for a plan write beside an earlier one in its model response, or `None`.
-
-    `propose_plan` and `reject_plan` each read and write
-    `planner.plan.PLAN_STATE_KEY`, and the calls of one response run
-    concurrently, so two of them leave whichever finished last, and a
-    proposal's translation can read the other's version. The first of the two
-    kinds in the response's call list (`PlannerCall.response_calls`) runs,
-    whatever its answer (`running_plan_write`). Every later one is refused
-    before it reads or writes any state. Deciding from the call list alone
-    gives the same answer under any order the response's calls run in. An ask
-    beside a plan write is left alone.
-    """
-    calls = call.response_calls()
-    place = next((i for i, c in enumerate(calls) if c.call_id == call.call_id), None)
-    if (
-        place is None
-        or calls[place].name not in PLAN_WRITES
-        or place == running_plan_write([c.name for c in calls])
-    ):
-        return None
-    return problem(
-        ProblemCode.PLAN_WRITE_REPEATED,
-        f"Only the first `{PROPOSE_PLAN_PROPOSER.call}` or `{REJECT_PLAN}` call of a response "
-        "runs. Make this call in your next response, if the plan still needs it.",
-        outcome=Outcome.INVALID_INPUT,
-    )
-
+# The tool the planner proposes a plan through, as its calls are stored.
+PROPOSE_PLAN = PROPOSE_PLAN_PROPOSER.call
 
 # Where an accepted ask waits for the graph's planner node to put it to the
 # user (`AcceptedAsk`). `harness.planner_adapter.PlannerAdapter` reads it once the
@@ -423,7 +346,7 @@ PENDING_ASK_STATE_KEY = "planner:pending_ask"
 class AcceptedAsk(NamedTuple):
     """An ask the planner made and its tool accepted, waiting for the user.
 
-    `call_id` is the id of the planner's `PLANNER_ASK` call. The graph's
+    `call_id` is the id of the planner's ask call. The graph's
     planner node pauses on the ask under an interrupt id the turn loop mints,
     and the planner's tools read the user's answer to that pause as the
     answer to this call (`planner.session.session_steps`). `args` are the
@@ -498,7 +421,7 @@ def ask_user(
         "rationale": rationale,
     }
     state = call.state
-    refusal = _ask_check(args, state) or _ask_beside_ask(call)
+    refusal = _ask_check(args, state)
     if refusal is not None:
         return refusal
     call_id = call.call_id
@@ -513,11 +436,7 @@ def propose(
     arguments: Mapping[str, Any],
 ) -> dict[str, object]:
     """Record the plan a `propose_plan` call's `arguments` state, or patch the one
-    on record, over `call`'s session. A call after another plan write in its response
-    is refused (`_plan_write_beside_plan_write`)."""
-    refusal = _plan_write_beside_plan_write(call)
-    if refusal is not None:
-        return refusal
+    on record, over `call`'s session."""
     return submit(
         CallSession(call),
         Proposal(**arguments),
@@ -565,12 +484,8 @@ async def propose_and_translate(
     the plan ready (`ready_and_end`). A proposal that records nothing
     translates nothing. A bare re-proposal after a transient verdict
     (`_transient_retry`) translates the recorded version again and records
-    nothing. A call after another plan write in its response is refused before
-    either (`_plan_write_beside_plan_write`).
+    nothing.
     """
-    refusal = _plan_write_beside_plan_write(call)
-    if refusal is not None:
-        return refusal
     retried = _transient_retry(arguments, call.state)
     if retried is not None:
         clear_referral(call.state)
@@ -591,31 +506,3 @@ async def propose_and_translate(
     if result.get("outcome") != Outcome.OK.value:
         return result
     return ready_and_end({**result, "translation": await translate(call)}, call, end_run)
-
-
-def reject(call: PlannerCall) -> dict[str, object]:
-    """Record that the user rejected the plan on record, unless it has run.
-
-    A call after another plan write in its response is refused
-    (`_plan_write_beside_plan_write`).
-    """
-    refusal = _plan_write_beside_plan_write(call)
-    if refusal is not None:
-        return refusal
-    state = call.state
-    plan = load_plan(state)
-    if plan is None:
-        return problem(ProblemCode.PLAN_MISSING, _NO_PLAN, outcome=Outcome.STATE_MISSING)
-    try:
-        plan = plan.reject()
-    except ValueError as exc:
-        # A run that has started or finished cannot be withdrawn.
-        return problem(
-            ProblemCode.TRANSITION_REFUSED,
-            str(exc),
-            outcome=Outcome.REFUSED,
-            detail={"status": plan.status.value},
-        )
-    save_plan(state, plan)
-    clear_referral(state)
-    return ok(status=plan.status.value)

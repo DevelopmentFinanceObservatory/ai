@@ -1,0 +1,22 @@
+{
+  "node": "planner",
+  "state": {
+    "orchestrator:amendments": null,
+    "orchestrator:ask_breakdowns": null,
+    "orchestrator:ask_for_question": true,
+    "orchestrator:asks": [
+      "kenya debt"
+    ],
+    "orchestrator:asks_across_years": null,
+    "orchestrator:brief": "kenya debt",
+    "orchestrator:calls": {
+      "plan": 1
+    },
+    "orchestrator:kept_asks": null,
+    "orchestrator:replanned_stop": null,
+    "orchestrator:specs": {},
+    "plan": "{\"question\":\"kenya debt\",\"answer_mode\":\"series\",\"decisions\":[{\"slot\":\"window\",\"description\":\"Which years?\",\"options\":[\"2015-2024\",\"2018-2024\"],\"chosen\":\"2015-2024\",\"resolved_by\":\"planner_default\",\"rationale\":\"a full decade covers the series\",\"fixes\":null}],\"evidence_requirements\":[{\"kind\":\"dataset\",\"id\":\"spending\",\"decision_ids\":[\"window\"],\"measure\":\"health spending\",\"entities\":[{\"name\":\"Kenya\",\"role\":\"recipient\"}],\"across\":[],\"period\":{\"start\":2015,\"end\":2024},\"period_end_open\":false,\"frequency\":\"annual\",\"unit\":null,\"source\":null,\"source_ref\":null,\"source_exclude\":false,\"source_code\":null,\"source_spec_id\":null,\"coverage\":{\"on_missing\":\"report_gaps\"},\"stat_vars\":null,\"breakdown\":null},{\"kind\":\"growth\",\"id\":\"growth\",\"decision_ids\":[\"window\"],\"input_id\":\"spending\",\"window_start\":2015,\"window_end\":2024,\"change\":\"relative\",\"rolling\":null}],\"declined\":[],\"asks\":[],\"answered\":[],\"ask_breakdowns\":[],\"asks_across_years\":[],\"period_licences\":[],\"rolling_copies\":[],\"first_years\":[],\"translation\":{\"operations\":[{\"kind\":\"retrieve\",\"id\":\"get_data\",\"requirement_id\":\"spending\",\"spec_id\":\"spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},{\"kind\":\"growth\",\"id\":\"growth\",\"requirement_id\":\"growth\",\"input\":\"get_data\",\"window_start\":2015,\"window_end\":2024,\"change\":\"relative\",\"rolling\":null}],\"terminal\":[\"growth\"]},\"workflow\":{\"steps\":[{\"id\":\"get_data\",\"operation_id\":\"get_data\",\"tool\":{\"server\":\"data-mcp\",\"name\":\"get_data\"},\"args\":{\"spec_id\":\"spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},\"bindings\":{},\"implementation_version\":\"1\",\"input_schema_hash\":\"d8b8dd9059baef635de51d8fcf56737a47d7a5ea5e9488edd61ae62a423ca736\",\"output_schema_hash\":null,\"expected_role_keys\":[]},{\"id\":\"growth\",\"operation_id\":\"growth\",\"tool\":{\"server\":\"analysis-mcp\",\"name\":\"growth\"},\"args\":{\"window_start\":\"2015\",\"window_end\":\"2024\"},\"bindings\":{\"frame_ref\":{\"from_step\":\"get_data\",\"output\":\"frame_ref\"}},\"implementation_version\":\"1\",\"input_schema_hash\":\"900404917f7febde9a3949908dbf6773dbf5fa732248777c3d40f49e212560d4\",\"output_schema_hash\":\"103dd6bab48ec0b2d990eab80e0ae45032d3e549db10eb0f37d0f6c8202c6e40\",\"expected_role_keys\":[]}],\"sources\":[{\"spec_id\":\"spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"sentence\":\"health spending\",\"searched_as\":null,\"confidence\":null,\"has_data\":true,\"measure_label\":null,\"stat_var_member_count\":null,\"stat_var_member_count_exact\":null,\"served_count\":null,\"shape_member_count\":null,\"shape_member_digest\":null,\"entities\":[],\"groups\":[],\"open_entity_axes\":null,\"unit_ref\":null,\"unit_label\":null,\"unit_per_series\":null,\"provenance_ref\":null,\"provenance_label\":null,\"provenance_account\":null,\"resolved_sources\":[],\"coverage_kind\":null,\"coverage_window\":null,\"identity\":null,\"definition\":null,\"open_axes\":[],\"slot_codes\":null,\"stat_var_reading\":null,\"stat_var_reading_set_by\":null}],\"evidence_bindings\":[],\"terminal_steps\":[\"growth\"],\"warnings\":[]},\"version\":1,\"previous_version\":null,\"status\":\"pending_approval\",\"approved_revision\":null,\"approved_at\":null}",
+    "surface": "studio"
+  },
+  "status": "done"
+}

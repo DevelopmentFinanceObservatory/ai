@@ -31,7 +31,6 @@ from harness.provenance import ProvenanceStore
 from harness.reply_figures import DrawnSeries, card_holds
 from harness.scripted_plan import scripted_plan
 from harness.sentences import (
-    TERMINAL_PROPOSE_CODES,
     StopCode,
     failure_sentence,
     refusal_sentence,
@@ -59,6 +58,7 @@ from harness.wire import ActivityStep, CompositionActor, CompositionManifest, St
 from orchestrator.call import OrchestratorCall
 from orchestrator.run import ModelResponded, TextDelta, ToolsAnswered
 from planner.plan import plan_revision
+from planner.tool_results import ProblemCode
 from planner.workflow import ToolId
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -470,9 +470,19 @@ async def _plan_failed_step(failure: object) -> ActivityStep:
     return next(f for f in frames if f.event == "activity.step" and f.status is StepStatus.FAILED)
 
 
-# Sorted because a frozenset's order follows the string hash, which differs
-# between xdist workers, and every worker must collect the same tests.
-@pytest.mark.parametrize("code", [*StopCode, *sorted(TERMINAL_PROPOSE_CODES)])
+# The admission refusals that record nothing, each of which can end a plan.
+_PROPOSAL_REFUSALS = (
+    ProblemCode.BUDGET_EXHAUSTED,
+    ProblemCode.QUESTION_FIXED,
+    ProblemCode.NOTHING_TO_PLAN,
+    ProblemCode.PRICES_UNSERVED,
+    ProblemCode.STATED_SCOPE_UNREADABLE,
+    ProblemCode.STATED_SCOPE_UNAVAILABLE,
+    ProblemCode.STATED_COMPILE_UNREACHABLE,
+)
+
+
+@pytest.mark.parametrize("code", [*StopCode, *_PROPOSAL_REFUSALS])
 async def test_a_plan_the_planner_refused_shows_its_code_s_sentence_and_none_of_its_detail(code):
     """The refusal's own sentence is filled for the agent with a tool name, a
     reference, a requirement id or the declined ask. The step reads the

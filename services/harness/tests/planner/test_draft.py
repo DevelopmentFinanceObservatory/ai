@@ -17,16 +17,35 @@ from __future__ import annotations
 import dataclasses
 import hashlib
 import importlib.util
+import json
 import re
 import sys
 import warnings
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from types import ModuleType
-from typing import Any
+from typing import Any, cast
 
 import pytest
 import rfc8785
+from harness.graph.state import (
+    ORCHESTRATOR_BRIEF_KEY,
+    ORCHESTRATOR_PRIOR_LEDGER_KEY,
+    ORCHESTRATOR_SEARCHES_KEY,
+    ORCHESTRATOR_SPEC_WARNINGS_KEY,
+    ORCHESTRATOR_SPECS_KEY,
+    conversation_readings,
+    stored_mapping,
+)
+from harness.studio_state import ConversationState
+from harness.switch_outcome import _user_picks, program_of
+from harness.turn_records import (
+    SETTLED_STATUSES,
+    SearchReading,
+    named_spec_ids,
+    newest_per_spec_id,
+)
+from planner import draft as draft_module
 from planner.draft import (
     DEFAULT_TOP_N,
     Ask,
@@ -34,20 +53,36 @@ from planner.draft import (
     Draft,
     DraftError,
     InexpressibleError,
+    Lowered,
     Op,
     Party,
     ProviderChoice,
     ProviderOption,
     Reading,
     Readings,
+    Site,
     Step,
+    edited,
+    load_program,
     lower,
+    lowered,
     project,
+    store_program,
+    wire_form,
 )
-from planner.plan import AnswerMode, load_plan
+from planner.minimal import agent as minimal_agent
+from planner.minimal.agent import lower_settling
+from planner.plan import (
+    AnswerMode,
+    PinSource,
+    Plan,
+    current_earlier_blocks,
+    load_plan,
+    warning_codes,
+)
 from planner.stated_scope import StatedOption
 from planner.workflow import Workflow
-from submission.service import COMBINE_OPTION, Proposal
+from submission.service import COMBINE_OPTION, Proposal, refused_in_force
 
 EVAL_DIR = Path(__file__).resolve().parents[4] / "evals" / "planner_entry"
 
@@ -83,7 +118,6 @@ INEXPRESSIBLE = {
     "aggregate-health-population-oda-kenya-by-sector/reference": "series: .* stat_vars",
     "rank-dac-humanitarian-2019-and-2023/reference": "series: .* stat_vars",
     "share-togo-education-health-of-total-aid/reference": "series: .* stat_vars",
-    "rank-france-oda-by-sector-2024/reference": "a keyed or scoped share of another result",
     "rank-france-bilateral-oda-recipients-2024/reference": "a keyed or scoped share",
     "share-us-bilateral-of-us-oda-kenya-yearly-and-cumulative/reference": (
         "one provider option per figure"
@@ -93,6 +127,7 @@ INEXPRESSIBLE = {
     "rank-dac-humanitarian-2023/reference": "another plan: humanitarian_aid ",
     "rank-top-donors-afghanistan-somalia-haiti-2020/reference": "another plan: aid_afghanistan ",
     "share-saudi-arabia-of-all-donors-oda-2022/reference": "another plan: ",
+    "rank-france-oda-by-sector-2024/reference": "another plan: french_oda_by_sector ",
     # A side narrowed to one of several entities becomes a filter before the step.
     "comparison-oda-kenya-uganda/reference": "another plan: ",
     "comparison-us-uk-oda-kenya/reference": "another plan: gap ",
@@ -101,15 +136,9 @@ INEXPRESSIBLE = {
     "rank-germany-aid-targeting-2024/reference": "another plan: ",
     "rank-us-top-recipients-2023/reference": "another plan: ",
     # The reference holds a decision the draft has no field for: a price basis the
-    # user chose, a default year, change kind or open side the planner settled.
+    # user chose.
     "growth-dac-countries-cut-oda-2020-2024/reference": "another plan: decisions ",
     "growth-dac-countries-cut-oda-2024-2025/reference": "another plan: decisions ",
-    "rank-top-donors-malawi/reference": "another plan: decisions ",
-    "rank-top-donors-malawi-latest-year-and-series/reference": "another plan: decisions ",
-    "quotient-gdp-per-person-guatemala/reference": "another plan: decisions ",
-    "growth-uk-total-oda-2010-2025/reference": "another plan: decisions ",
-    "filter-donors-above-10b-2021/reference": "another plan: decisions ",
-    "filter-donors-above-200m-kenya/reference": "another plan: decisions ",
 }
 
 # The payloads whose draft is admitted and compiles to another workflow than the
@@ -160,7 +189,7 @@ def arguments(proposal: Proposal) -> dict[str, Any]:
 async def admitted(task: Any, payload: Any) -> dict[str, Any]:
     """The entry's state once `propose_plan` admits `payload`, translation not run."""
     run = await validate.accepted_run(task, entry.load_recording(task.id), payload)
-    assert run.probe.plan is not None, entry.tool_calls(run.records)[-1]["response"]
+    assert run.plan is not None, run.calls[-1]["response"]
     return run.state
 
 
@@ -169,7 +198,7 @@ async def compiled(task: Any, payload: Any, translation: Any) -> tuple[str, dict
     translation.misses.clear()
     run = await validate.accepted_run(task, entry.load_recording(task.id), payload, translation)
     assert run.error is None, run.error
-    assert run.probe.plan is not None, entry.tool_calls(run.records)[-1]["response"]
+    assert run.plan is not None, run.calls[-1]["response"]
     assert validate.translation_faults(run, translation) == []
     plan = load_plan(run.state)
     assert plan is not None and plan.workflow is not None
@@ -183,14 +212,14 @@ class RoundTripWarning(UserWarning):
     """A pinned payload that now round-trips."""
 
 
-def test_the_pins_name_twenty_two_payloads_of_the_corpus() -> None:
+def test_the_pins_name_sixteen_payloads_of_the_corpus() -> None:
     labels = {
         f"{task.id}/{payload.label}" for task in TASKS for payload in validate.task_payloads(task)
     }
     pinned = set(INEXPRESSIBLE) | set(OTHER_WORKFLOW)
     assert not set(INEXPRESSIBLE) & set(OTHER_WORKFLOW)
     assert pinned <= labels
-    assert len(pinned) == 22
+    assert len(pinned) == 16
 
 
 @pytest.mark.parametrize("task", TASKS, ids=[task.id for task in TASKS])
@@ -369,23 +398,57 @@ def test_a_pinned_read_takes_its_parties_from_the_reading() -> None:
     }
     assert lowered.evidence_requirements[0]["entities"] == [{"name": "Kenya", "role": "recipient"}]
 
-    stated = Step(
-        id="oda",
-        op="read",
-        spec="spec_00000000000000000000000000000000",
-        who=(Party(name="France", role="donor"),),
+
+@pytest.mark.parametrize("text", ["ODA to Kenya", None], ids=["measure-named", "no-measure"])
+@pytest.mark.parametrize(
+    ("who", "settled"),
+    [
+        ((Party(name="Kenya", role="recipient"),), [("oda", "who", "field_not_taken")]),
+        ((Party(name="France", role="donor"), Party(name="Ghana", role="donor")), []),
+    ],
+    ids=["a-party-it-names", "parties-it-does-not-name"],
+)
+def test_a_pinned_read_stating_who_stays_pinned_and_a_party_it_lacks_goes_to_the_model(
+    text: str | None, who: tuple[Party, ...], settled: list[tuple[str, str, str]]
+) -> None:
+    """A read of a reading takes its parties from the reading. Naming one the reading
+    names, the server drops `who` and reads the reading as it stands. Naming one it
+    does not, the server changes nothing: the model is told which party the reading
+    lacks, and the fix it is offered still reads the pinned spec."""
+    spec = "spec_00000000000000000000000000000000"
+    reading = dataclasses.replace(_oda_readings().readings[spec], text=text)
+    readings = Readings(question="q", asks=(Ask(text="a"),), readings={spec: reading})
+    draft = Draft.model_validate(
+        {"reads": [{"id": "oda", "spec": spec, "who": [p.model_dump() for p in who], "ask": [0]}]}
     )
-    with pytest.raises(DraftError) as raised:
-        lower(Draft(steps=(stated,)), readings)
-    [problem] = raised.value.problems
-    assert (problem.code, problem.field) == ("field_not_taken", "who")
-    assert [step["op"] for step in problem.fix] == ["read", "filter"]
-    assert problem.fix[0] == {
-        "id": "oda",
-        "op": "read",
-        "spec": "spec_00000000000000000000000000000000",
-    }
-    assert problem.fix[1]["keep"] == ["France"]
+    pinned = {"id": "oda", "op": "read", "spec": spec, "ask": [0]}
+
+    found, server_set, _ = lower_settling(draft, readings)
+
+    assert [(s["step"], s["field"], s["code"]) for s in server_set] == settled
+    if settled:
+        assert not isinstance(found, list)
+        (requirement,) = found.proposal.evidence_requirements
+        assert requirement["source_spec_id"] == spec
+    else:
+        assert isinstance(found, list)
+        (problem,) = found
+        assert (problem["step"], problem["field"], problem["code"]) == (
+            "oda",
+            "who",
+            "party_not_in_reading",
+        )
+        # The parties named in words, as a reader lists them.
+        assert "names Kenya, not France and Ghana;" in problem["say"]
+        assert problem["fix"] == [pinned]
+        # The fix's read keeps the pinned spec, and a filter keeping the party the
+        # reading lacks is refused, as admission refuses it.
+        fixed = Step.model_validate(pinned)
+        assert lower(Draft(steps=(fixed,)), readings)
+        kept = Step(id="kept", op="filter", of="oda", keep=("France",), ask=(0,))
+        with pytest.raises(DraftError) as raised:
+            lower(Draft(steps=(fixed.model_copy(update={"ask": ()}), kept)), readings)
+        assert [p.code for p in raised.value.problems] == ["unnamed_member"]
 
 
 def _oda_readings(*, open_end: bool = False, **fields: Any) -> Readings:
@@ -404,6 +467,17 @@ def _oda_readings(*, open_end: bool = False, **fields: Any) -> Readings:
         readings={"spec_00000000000000000000000000000000": reading},
         **fields,
     )
+
+
+def _named_oda_readings() -> Readings:
+    """`_oda_readings` with its reading naming its donor too, so it holds no side open:
+    a step over two results takes it as either side."""
+    readings = _oda_readings()
+    spec, reading = next(iter(readings.readings.items()))
+    named = dataclasses.replace(
+        reading, parties=(*reading.parties, Party(name="United States", role="donor")), across=()
+    )
+    return dataclasses.replace(readings, readings={spec: named})
 
 
 @pytest.mark.parametrize(
@@ -544,6 +618,301 @@ def test_a_ranking_projects_the_number_it_was_drafted_with(n: int | None) -> Non
     assert projected.steps[1].n == n
 
 
+def _across_years() -> Readings:
+    reading = _one_reading(window=(2015, 2022), parties=(Party(name="Zambia", role="debtor"),))
+    return Readings(
+        question="q",
+        asks=(Ask(text="total debt service", across_years=True),),
+        readings={reading.spec_id: reading},
+    )
+
+
+_ODA = {"id": "oda", "op": "read", "spec": "spec_00000000000000000000000000000000"}
+_TOP = {"id": "top", "op": "top_n", "of": "oda", "by": "donor", "ask": [0]}
+_DEBT = {"id": "debt", "op": "read", "ask": [0]}
+
+
+@pytest.mark.parametrize(
+    ("readings", "steps", "slot", "requirement", "fixed", "decided"),
+    [
+        (
+            _oda_readings,
+            [_ODA, {**_TOP, "picked": {"n": 5}}],
+            "top_n",
+            "top",
+            ("limit", 5),
+            ("5", "user"),
+        ),
+        (_oda_readings, [_ODA, {**_TOP, "n": 20}], "top_n", "top", ("limit", 20), None),
+        (_oda_readings, [_ODA, _TOP], "top_n", "top", ("limit", 10), ("10", "planner_default")),
+        (
+            _across_years,
+            [{**_DEBT, "picked": {"years": "mean"}}],
+            "debt_total_years",
+            "debt_total",
+            ("reduction", "mean"),
+            ("mean", "user"),
+        ),
+        (
+            _across_years,
+            [_DEBT],
+            "debt_total_years",
+            "debt_total",
+            ("reduction", "sum"),
+            ("sum", "planner_default"),
+        ),
+    ],
+    ids=["count-picked", "count-stated", "count-default", "years-picked", "years-default"],
+)
+def test_a_step_lowers_the_users_pick_it_carries_as_their_decision(
+    readings: Callable[[], Readings],
+    steps: list[dict[str, Any]],
+    slot: str,
+    requirement: str,
+    fixed: tuple[str, Any],
+    decided: tuple[str, str] | None,
+) -> None:
+    """A pick on a step (`Step.picked`) lowers to the user's decision on the
+    requirement the step lowers to; a count the step states is a plan fact with no
+    decision; neither is the planner's default."""
+    base = readings()
+    spec = next(iter(base.readings))
+    draft = Draft.model_validate(
+        {"steps": [{**s, "spec": spec} if s["op"] == "read" else s for s in steps]}
+    )
+
+    lowered = lower(draft, base)
+
+    found = [(d["chosen"], d["resolved_by"]) for d in lowered.decisions if d["slot"] == slot]
+    assert found == ([decided] if decided is not None else [])
+    (cited,) = [r for r in lowered.evidence_requirements if r["id"] == requirement]
+    assert cited[fixed[0]] == fixed[1]
+
+
+@pytest.mark.parametrize(
+    ("step", "field"),
+    [
+        ({**_ODA, "picked": {"n": 5}}, "picked"),
+        ({**_TOP, "picked": {"years": "mean"}}, "picked"),
+    ],
+    ids=["count-on-a-read", "years-on-a-ranking"],
+)
+def test_a_pick_on_a_step_that_cannot_hold_it_is_a_problem(
+    step: dict[str, Any], field: str
+) -> None:
+    draft = Draft.model_validate({"steps": [_ODA, step] if step["op"] != "read" else [step]})
+
+    with pytest.raises(DraftError) as raised:
+        lower(draft, _oda_readings())
+
+    assert [(p.field, p.code) for p in raised.value.problems] == [(field, "field_not_taken")]
+
+
+def _unmarked() -> Readings:
+    """Zambia's debt service, its ask not marked across years."""
+    base = _across_years()
+    return dataclasses.replace(base, asks=(Ask(text="debt service"),))
+
+
+def _members() -> Readings:
+    """Zambia's debt service read across every creditor, its ask marked across years."""
+    base = _across_years()
+    (reading,) = base.readings.values()
+    return dataclasses.replace(
+        base, readings={reading.spec_id: dataclasses.replace(reading, across=("creditor",))}
+    )
+
+
+@pytest.mark.parametrize(
+    ("readings", "years"),
+    [(_unmarked, {}), (_across_years, {"from": "2020", "to": "2020"}), (_members, {})],
+    ids=["ask-unmarked", "one-year", "read-across-members"],
+)
+@pytest.mark.parametrize("kind", ["amendment", "repair", "pick"])
+def test_a_pick_lowering_does_not_use_is_said_never_dropped(
+    readings: Callable[[], Readings], years: dict[str, str], kind: str
+) -> None:
+    """A sum or mean of the years picked on a step whose total lowering does not write
+    (an ask no longer marked across years, one year, or a read held open on a side)
+    is a `picked_not_used` problem: an amendment drops it as the server's own fix,
+    recorded among the fields the server set, and a repair or a pick's replan sees it
+    named."""
+    base = readings()
+    spec = next(iter(base.readings))
+    draft = Draft.model_validate(
+        {"steps": [{**_DEBT, **years, "spec": spec, "picked": {"years": "mean"}}]}
+    )
+
+    with pytest.raises(DraftError) as raised:
+        lower(draft, base)
+    found, settled, lowered_from = lower_settling(draft, base, kind=kind)
+
+    assert [(p.step, p.field, p.code) for p in raised.value.problems] == [
+        ("debt", "picked", "picked_not_used")
+    ]
+    if kind == "amendment":
+        assert isinstance(found, Lowered)
+        assert settled == [{"step": "debt", "field": "picked", "code": "picked_not_used"}]
+        assert [step.picked for step in lowered_from.steps] == [None]
+    else:
+        assert [(p["step"], p["code"]) for p in found] == [("debt", "picked_not_used")]
+
+
+@pytest.mark.parametrize(
+    ("readings", "steps", "slot", "chosen", "requirement", "field", "value"),
+    [
+        (_oda_readings, [_ODA, _TOP], "top_n", "5", "top", "limit", 5),
+        (_across_years, [_DEBT], "debt_total_years", "mean", "debt_total", "reduction", "mean"),
+    ],
+    ids=["count", "years"],
+)
+def test_a_switch_edits_the_step_its_site_names(
+    readings: Callable[[], Readings],
+    steps: list[dict[str, Any]],
+    slot: str,
+    chosen: str,
+    requirement: str,
+    field: str,
+    value: Any,
+) -> None:
+    """Lowering names the step each decision slot it writes belongs to (`Site`); a
+    switch sets the pick on that step (`edited`), whose lowering writes the option
+    on the requirement as the user's decision. An option the pick cannot hold
+    edits nothing."""
+    base = readings()
+    spec = next(iter(base.readings))
+    draft = Draft.model_validate(
+        {"steps": [{**s, "spec": spec} if s["op"] == "read" else s for s in steps]}
+    )
+    site = lowered(draft, base).sites[slot]
+
+    program = edited(draft, site, chosen)
+
+    assert program is not None
+    after = lower(program, base)
+    (cited,) = [r for r in after.evidence_requirements if r["id"] == requirement]
+    assert cited[field] == value
+    assert [(d["chosen"], d["resolved_by"]) for d in after.decisions if d["slot"] == slot] == [
+        (chosen, "user")
+    ]
+    assert edited(draft, site, "many") is None
+
+
+@pytest.mark.parametrize("read", [False, True], ids=["sum-answers", "sum-read-by-a-share"])
+def test_a_sum_is_offered_apart_only_where_no_step_reads_it(read: bool) -> None:
+    """Lowering names a sum's choice of adding its two series as a site the server
+    edits only where no step reads the sum: taking out a sum another step reads
+    would break that step, so the card offers no such switch."""
+    base = _named_oda_readings()
+    spec = next(iter(base.readings))
+    steps: list[dict[str, Any]] = [
+        {"id": "a", "op": "read", "spec": spec},
+        {"id": "b", "op": "read", "spec": spec, "from": "2016"},
+        {
+            "id": "both",
+            "op": "compare",
+            "of": "a",
+            "with": "b",
+            "how": "sum",
+            "ask": [] if read else [0],
+        },
+    ]
+    if read:
+        steps.append(
+            {"id": "share", "op": "share_of", "of": "a", "per": "both", "how": "share", "ask": [0]}
+        )
+
+    sites = lowered(Draft.model_validate({"steps": steps}), base).sites
+
+    assert ("both_combine" in sites) is not read
+
+
+def test_showing_a_sum_apart_keeps_an_inputs_own_years_or_edits_nothing() -> None:
+    """An input of a sum holding a sum or mean of years other than the one the user
+    picked for the sum keeps it: the edit of showing them apart applies to nothing."""
+    base = _across_years()
+    spec = next(iter(base.readings))
+    draft = Draft.model_validate(
+        {
+            "steps": [
+                {"id": "a", "op": "read", "spec": spec, "picked": {"years": "sum"}},
+                {"id": "b", "op": "read", "spec": spec},
+                {
+                    "id": "both",
+                    "op": "compare",
+                    "of": "a",
+                    "with": "b",
+                    "how": "sum",
+                    "ask": [0],
+                    "picked": {"years": "mean"},
+                },
+            ]
+        }
+    )
+
+    assert edited(draft, Site("separate", ("both",)), "show them separately") is None
+
+
+def test_a_stored_program_is_read_back_for_its_plan_alone() -> None:
+    """A program is kept against the plan it compiled to, and no other plan reads it."""
+    base = _oda_readings()
+    draft = Draft.model_validate({"steps": [_ODA, _TOP]})
+    found = lowered(draft, base)
+    requirements = [
+        {k: v for k, v in r.items() if k != "decision_ids"}
+        for r in found.proposal.evidence_requirements
+    ]
+
+    def plan_of(limit: int) -> Plan:
+        return Plan.model_validate(
+            {
+                "question": "q",
+                "status": "pending_approval",
+                "evidence_requirements": [
+                    {**r, "limit": limit} if r["kind"] == "rank" else r for r in requirements
+                ],
+            }
+        )
+
+    plan = plan_of(10)
+    state: dict[str, Any] = {}
+
+    store_program(state, plan, draft)
+
+    assert load_program(state, plan) == draft
+    assert load_program(state, plan.model_copy(update={"version": 2})) is not None
+    assert load_program(state, plan_of(5)) is None
+    # Each field the program lowers to moves the key.
+    for changed in (
+        {"question": "another question"},
+        {
+            "answer_mode": AnswerMode.SERIES
+            if plan.answer_mode is AnswerMode.COMPUTED
+            else AnswerMode.COMPUTED
+        },
+        {"dropped_asks": (0,)},
+    ):
+        assert load_program(state, plan.model_copy(update=changed)) is None, changed
+
+
+def test_a_default_count_fixing_more_than_the_limit_is_no_count_the_draft_leaves_out() -> None:
+    """A draft leaves a count out only where the planner's default decision fixes the
+    limit alone, as lowering writes it; one fixing the direction too is no default of
+    lowering's, so the draft states the count and leaves the planner's decision out."""
+    draft = Draft.model_validate({"steps": [_ODA, _TOP]})
+    lowered = lower(draft, _oda_readings())
+    decisions = tuple(
+        {**d, "fixes": ["direction", "limit"]} if d["slot"] == "top_n" else d
+        for d in lowered.decisions
+    )
+
+    projected = project(dataclasses.replace(lowered, decisions=decisions), _oda_readings())
+
+    top = next(step for step in projected.steps if step.id == "top")
+    assert (top.n, top.picked) == (DEFAULT_TOP_N, None)
+    assert lower(projected, _oda_readings()).decisions == ()
+
+
 def test_a_decline_the_draft_cannot_state_is_inexpressible() -> None:
     draft = Draft(
         steps=(
@@ -580,11 +949,11 @@ def test_a_plan_adding_a_sum_the_user_agreed_to_projects_with_their_pick() -> No
             Step(id="both", op="compare", of="oda", with_="gdp", how="sum", ask=(0,)),
         )
     )
-    picked = dataclasses.replace(_oda_readings(), picks={"both_combine": COMBINE_OPTION})
+    picked = dataclasses.replace(_named_oda_readings(), picks={"both_combine": COMBINE_OPTION})
     lowered = lower(draft, picked)
     assert [d["resolved_by"] for d in lowered.decisions] == ["user"]
 
-    assert project(lowered, _oda_readings()).steps == draft.steps
+    assert project(lowered, _named_oda_readings()).steps == draft.steps
 
 
 def test_a_removed_ask_drops_the_steps_that_answered_only_it() -> None:
@@ -805,6 +1174,270 @@ def test_an_aggregate_takes_average_and_total(how: str, reduction: str) -> None:
         )
     )
     assert lower(draft, readings).evidence_requirements[1]["reduction"] == reduction
+
+
+def test_reads_sent_apart_are_the_draft_s_first_steps() -> None:
+    """The `plan` tool sends reads under `reads`, which a draft holds before the steps
+    computed from them, a read whether or not it states its op; `wire_form` writes a
+    draft back in that shape."""
+    flat = Draft.model_validate({"steps": [_ODA, _TOP]})
+    reads = {key: value for key, value in _ODA.items() if key != "op"}
+
+    apart = Draft.model_validate({"reads": [reads], "steps": [_TOP]})
+
+    assert apart == flat
+    assert wire_form(apart) == {"reads": [reads], "steps": [_TOP]}
+    assert Draft.model_validate(wire_form(apart)) == flat
+    assert lower(apart, _oda_readings()) == lower(flat, _oda_readings())
+    # `reads` sent as null is no reads.
+    assert Draft.model_validate({"reads": None, "steps": [_ODA, _TOP]}) == flat
+
+
+@pytest.mark.parametrize(
+    ("declined", "problems"),
+    [([0], [("", "declined", "field_missing")]), ([0, 1], [])],
+    ids=["one-of-two-asks", "every-ask"],
+)
+def test_a_draft_of_declines_alone_declines_every_ask(
+    declined: list[int], problems: list[tuple[str, str, str]]
+) -> None:
+    """A draft with no steps is a plan declining every ask; one leaving an ask
+    undeclined is a problem, since no step answers that ask."""
+    draft = Draft.model_validate(
+        {"steps": [], "declined": [{"ask": ask, "why": "no data"} for ask in declined]}
+    )
+
+    if problems:
+        with pytest.raises(DraftError) as raised:
+            lower(draft, _oda_readings())
+        assert [(p.step, p.field, p.code) for p in raised.value.problems] == problems
+    else:
+        proposal = lower(draft, _oda_readings())
+        assert proposal.evidence_requirements == ()
+        assert [d["ask_ref"] for d in proposal.declined] == declined
+
+
+# The first drafts of two recorded runs whose two-sided step takes a read of every
+# donor as one side: a difference of two sector reads, and a share of the whole.
+_OPEN_TWICE = {"id": "oda_2", "op": "read", "spec": "spec_00000000000000000000000000000000"}
+
+
+_GDP_TOTAL = [
+    {
+        "id": "gdp",
+        "op": "read",
+        "measure": "GDP",
+        "who": [{"name": "Kenya", "role": "country"}],
+        "from": "2015",
+        "to": "2024",
+    },
+    {"id": "gdp_sum", "op": "aggregate", "of": "gdp", "over": "years", "ask": [1]},
+]
+
+
+@pytest.mark.parametrize(
+    ("before", "step", "totals", "fields"),
+    [
+        (
+            [_OPEN_TWICE],
+            {"id": "gap", "op": "compare", "of": "oda", "with": "oda_2", "how": "difference"},
+            ["oda", "oda_2"],
+            {"of": "oda_total", "with": "oda_2_total"},
+        ),
+        (
+            [_OPEN_TWICE],
+            {"id": "part", "op": "share_of", "of": "oda", "per": "oda_2", "how": "share"},
+            ["oda", "oda_2"],
+            {"of": "oda_total", "per": "oda_2_total"},
+        ),
+        # Both sides one read: one total, which both take.
+        (
+            [],
+            {"id": "part", "op": "share_of", "of": "oda", "per": "oda", "how": "share"},
+            ["oda"],
+            {"of": "oda_total", "per": "oda_total"},
+        ),
+        # A side the server totals over its years for each party (`_same_years`), as
+        # the other side is one figure per party, still reads every donor.
+        (
+            _GDP_TOTAL,
+            {"id": "gap", "op": "compare", "of": "oda", "with": "gdp_sum", "how": "difference"},
+            ["oda"],
+            {"of": "oda_total"},
+        ),
+    ],
+    ids=["compare", "share_of", "one-read-both-sides", "totalled-over-years"],
+)
+def test_a_side_reading_every_member_whole_is_a_problem_its_fix_totals(
+    before: list[dict[str, Any]], step: dict[str, Any], totals: list[str], fields: dict[str, str]
+) -> None:
+    draft = Draft.model_validate({"steps": [_ODA, *before, {**step, "ask": [0]}]})
+
+    with pytest.raises(DraftError) as raised:
+        lower(draft, _oda_readings())
+
+    (found,) = raised.value.problems
+    assert (found.step, found.code) == (step["id"], "side_read_whole")
+    *added, fixed = found.fix
+    assert added == [{"id": f"{ref}_total", "op": "aggregate", "of": ref} for ref in totals]
+    assert fixed == {**step, "ask": [0], **fields}
+    lower(Draft.model_validate({"steps": [_ODA, *before, *added, fixed]}), _oda_readings())
+
+
+def test_a_filter_keeping_a_party_no_read_names_is_a_problem() -> None:
+    """A filter keeps a party by the name a read under it states. A name the reading
+    states is kept."""
+    kept = {"id": "kept", "op": "filter", "of": "oda", "ask": [0]}
+
+    with pytest.raises(DraftError) as raised:
+        lower(
+            Draft.model_validate({"steps": [_ODA, {**kept, "keep": ["Saudi Arabia"]}]}),
+            _oda_readings(),
+        )
+    lower(Draft.model_validate({"steps": [_ODA, {**kept, "keep": ["Kenya"]}]}), _oda_readings())
+
+    (found,) = raised.value.problems
+    assert (found.step, found.field, found.code, found.fix) == (
+        "kept",
+        "keep",
+        "unnamed_member",
+        (),
+    )
+
+
+_BY_SECTOR = {"id": "oda_by_sector", "op": "aggregate", "of": "oda", "by": "sector"}
+_KEPT = {"id": "kept", "op": "filter", "keep": ["Health"], "ask": [0]}
+_READER = {"id": "change", "op": "change_over", "of": "kept", "change": "absolute"}
+
+
+def _sector_readings() -> Readings:
+    """`_oda_readings` with its reading open by sector, listing health among its sectors
+    as a spec block labels them."""
+    readings = _oda_readings()
+    reading = dataclasses.replace(
+        readings.readings[_ODA["spec"]], sector=True, sectors=("education", "health")
+    )
+    return dataclasses.replace(readings, readings={_ODA["spec"]: reading})
+
+
+@pytest.mark.parametrize(
+    ("steps", "fix"),
+    [
+        # A total by sector the draft lacks: added in the filter's place, answering
+        # its ask, and the step reading the filter pointed at it.
+        (
+            [{**_KEPT, "of": "oda"}, _READER],
+            [{**_BY_SECTOR, "ask": [0]}, {**_READER, "of": "oda_by_sector"}],
+        ),
+        # One the draft holds before the filter: the filter's ask moves to it.
+        ([_BY_SECTOR, {**_KEPT, "of": "oda"}], [{**_BY_SECTOR, "ask": [0]}]),
+        # One the draft holds after a step reading the filter: a new total, which
+        # that step can read.
+        (
+            [
+                {**_KEPT, "of": "oda"},
+                {**_READER, "ask": [0]},
+                {**_BY_SECTOR, "ask": [1]},
+            ],
+            [
+                {**_BY_SECTOR, "id": "oda_by_sector_", "ask": [0]},
+                {**_READER, "of": "oda_by_sector_", "ask": [0]},
+            ],
+        ),
+        # An id the draft already uses for another step: the total takes a free one.
+        (
+            [{"id": "oda_by_sector", "op": "aggregate", "of": "oda"}, {**_KEPT, "of": "oda"}],
+            [{**_BY_SECTOR, "id": "oda_by_sector_", "ask": [0]}],
+        ),
+    ],
+    ids=["added", "held-before", "held-after-a-reader", "id-taken"],
+)
+def test_a_filter_keeping_a_sector_of_its_read_is_replaced_by_a_total_by_sector(
+    steps: list[dict[str, Any]], fix: list[dict[str, Any]]
+) -> None:
+    """A sector's code is no party a filter keeps. A filter reading a read open by
+    sector, keeping sectors its reading lists, is replaced by that read totalled by
+    sector, and the draft sent back with the fix in the filter's place lowers."""
+    readings = _sector_readings()
+
+    with pytest.raises(DraftError) as raised:
+        lower(Draft.model_validate({"steps": [_ODA, *steps]}), readings)
+
+    (found,) = raised.value.problems
+    assert (found.step, found.field, found.code) == ("kept", "keep", "unnamed_member")
+    assert list(found.fix) == fix
+    fixes = {step["id"]: step for step in fix}
+    sent: list[dict[str, Any]] = []
+    for step in [_ODA, *steps]:
+        if step["id"] == "kept":
+            sent += [f for f in fix if f["id"] not in {s["id"] for s in steps}]
+        else:
+            sent.append(fixes.get(step["id"], step))
+    lower(Draft.model_validate({"steps": sent}), readings)
+
+
+@pytest.mark.parametrize(
+    ("steps", "said"),
+    [
+        (
+            [
+                {"id": "shares", "op": "share_of_total", "of": "oda", "over": "sector"},
+                {**_KEPT, "of": "shares"},
+            ],
+            "total oda by sector before the steps that read it",
+        ),
+        (
+            [
+                {"id": "chg", "op": "change_over", "of": "oda", "change": "absolute"},
+                {**_KEPT, "of": "chg"},
+            ],
+            "total oda by sector before the steps that read it",
+        ),
+        (
+            [{**_BY_SECTOR, "id": "tot", "over": "years"}, {**_KEPT, "of": "tot"}],
+            "total oda by sector before the steps that read it",
+        ),
+        ([{**_KEPT, "of": "oda", "keep": ["Saudi Arabia"]}], "name them in a read's who"),
+        # A sector the reading's list does not hold: what to do, and no fix.
+        ([{**_KEPT, "of": "oda", "keep": ["Health", "Mining"]}], "name them in a read's who"),
+    ],
+    ids=[
+        "share-of-total-between",
+        "change-between",
+        "total-over-years-between",
+        "donor",
+        "unlisted",
+    ],
+)
+def test_a_filter_keeping_an_unnamed_member_otherwise_is_told_what_to_do(
+    steps: list[dict[str, Any]], said: str
+) -> None:
+    """Over a computed step, or keeping a name that is not a sector the reading lists,
+    the problem says what to do and offers no fix, which would replace the steps the
+    filter reads or answer a party's ask with every sector."""
+    with pytest.raises(DraftError) as raised:
+        lower(Draft.model_validate({"steps": [_ODA, *steps]}), _sector_readings())
+
+    (found,) = [p for p in raised.value.problems if p.code == "unnamed_member"]
+    assert (found.step, found.fix) == ("kept", ())
+    assert said in found.say
+
+
+def test_a_read_of_a_measure_naming_no_party_is_a_problem() -> None:
+    """A read of a measure names who it is about, or the sides it reads member by
+    member; sector is no party."""
+    read = {"id": "health", "op": "read", "measure": "ODA for health", "from": "2015", "to": "2024"}
+
+    for stated in ({}, {"across": ["sector"]}):
+        with pytest.raises(DraftError) as raised:
+            lower(
+                Draft.model_validate({"steps": [{**read, **stated, "ask": [0]}]}), _oda_readings()
+            )
+        assert [(p.step, p.code) for p in raised.value.problems] == [("health", "field_missing")]
+    lower(
+        Draft.model_validate({"steps": [{**read, "across": ["donor"], "ask": [0]}]}),
+        _oda_readings(),
+    )
 
 
 @pytest.mark.parametrize("word", ["country", "Country", "COUNTRY"])
@@ -1126,6 +1759,28 @@ def test_a_requirement_the_server_adds_takes_an_id_no_step_holds(
     assert project(lowered, readings()).steps == tuple(steps)
 
 
+def test_a_country_filter_as_a_stored_plan_states_it_folds_into_its_read() -> None:
+    """A stored plan states the place-level filter lowering writes with its defaults
+    filled in, which still folds into the read it follows."""
+    steps = (
+        Step(id="gdp", op="read", spec="spec_00000000000000000000000000000000"),
+        Step(id="top", op="top_n", of="gdp", by="country", n=3, ask=(0,)),
+    )
+    lowered = lower(Draft(steps=steps), _country_readings())
+    stored = tuple(
+        {**r, "predicates": [{**p, "role": None, "strict": False} for p in r["predicates"]]}
+        if r["kind"] == "filter"
+        else r
+        for r in lowered.evidence_requirements
+    )
+
+    projected = project(
+        dataclasses.replace(lowered, evidence_requirements=stored), _country_readings()
+    )
+
+    assert projected.steps == steps
+
+
 def test_a_share_of_the_whole_of_a_read_over_every_country_round_trips() -> None:
     """The share reads the place-level filter after the read; the whole is the read's."""
     reading = Reading(
@@ -1248,3 +1903,418 @@ def test_a_share_of_a_read_that_did_not_lower_adds_no_problem_of_its_own() -> No
     with pytest.raises(DraftError) as raised:
         lower(draft, Readings(question="q"))
     assert [p.code for p in raised.value.problems] == ["unknown_spec"]
+
+
+# Stored plans with no program, one for each of the eval's payloads
+# (`legacy_compiled_plans.json`), as open conversations hold them.
+LEGACY_PLANS = json.loads(
+    (Path(__file__).resolve().parents[1] / "fixtures" / "legacy_compiled_plans.json").read_text()
+)
+# Each task as the fixture's capture proposed it: a plan-change amendment as the
+# first turn its re-draft is proposed in (`entry.plan_change_task`).
+_LEGACY_VIEWS = {
+    task.id: task
+    for task in [
+        *TASKS,
+        *(
+            entry.plan_change_task(amendment)
+            for amendment in entry.load_amendment_tasks(tasks=TASKS)
+            if amendment.amendment is not None and not amendment.amendment.asks_new
+        ),
+    ]
+}
+# The legacy plans no draft states, and why. Each but the last three compiles to the
+# workflow of a draft that computes the same figures, which `_same_plan` refuses as
+# another plan.
+LEGACY_INEXPRESSIBLE = {
+    # A read states stat_vars 'sum', the reading's own default: the workflow differs
+    # only in who set the reading (`stat_var_reading_set_by`).
+    "aggregate-health-population-oda-germany-by-sector/reference": "series: .* stat_vars",
+    "aggregate-health-population-oda-kenya-by-sector/reference": "series: .* stat_vars",
+    "rank-dac-humanitarian-2019-and-2023/reference": "series: .* stat_vars",
+    "share-togo-education-health-of-total-aid/reference": "series: .* stat_vars",
+    "amend-plan-share-togo-education-health-of-total-aid/reference": "series: .* stat_vars",
+    # The plan pins spec_cab592, which the task's search stated when the plan was
+    # compiled; the search now states spec_de8a in its place, so no reading lists it.
+    "share-us-of-kenya-oda-scoped-pin/reference": "united_states.spec: unknown_spec",
+    # A pinned read names fewer parties or opens fewer sides than its reading: the
+    # retrieval is the spec's, and the workflow differs in its predicted role keys and
+    # the `scope_entities_wider` warning.
+    "rank-dac-humanitarian-2023/reference": "another plan: humanitarian_aid ",
+    "rank-france-oda-by-sector-2024/reference": "another plan: french_oda_by_sector ",
+    "amend-plan-rank-france-oda-by-sector-2024/reference": "another plan: french_oda_by_sector ",
+    "rank-top-donors-afghanistan-somalia-haiti-2020/reference": "another plan: aid_afghanistan ",
+    "share-saudi-arabia-of-all-donors-oda-2022/reference": "another plan: oda_saudi ",
+    # A comparison keys each side by an entity, which the draft states as a filter.
+    "comparison-oda-kenya-uganda/reference": "another plan: gap ",
+    "comparison-us-uk-oda-kenya/reference": "another plan: gap ",
+    # A one-year ranking by a side states no reduction, where the draft sums.
+    "rank-germany-aid-targeting-2024/reference": "another plan: top_10_recipients ",
+    "rank-us-top-recipients-2023/reference": "another plan: top_10_recipients ",
+    # No draft word: a share of a ranking, and a provider option per read.
+    "rank-france-bilateral-oda-recipients-2024/reference": "a keyed or scoped share",
+    "share-us-bilateral-of-us-oda-kenya-yearly-and-cumulative/reference": (
+        "one provider option per figure"
+    ),
+    "amend-plan-share-us-bilateral-of-us-oda-kenya-yearly-and-cumulative/reference": (
+        "one provider option per figure"
+    ),
+}
+# The inexpressible legacy plans holding a decision the user resolved, which an entry
+# refuses (`USER_PICK_NOT_HELD`) where the rest are redrafted from the card's words:
+# the prices the old planner recorded as the user's words, fixing the unit.
+LEGACY_PICKS_HELD = {
+    "amend-plan-share-us-bilateral-of-us-oda-kenya-yearly-and-cumulative/reference": [
+        "price_basis"
+    ],
+}
+
+
+@pytest.mark.parametrize("legacy", LEGACY_PLANS, ids=[plan["id"] for plan in LEGACY_PLANS])
+async def test_every_legacy_plan_projects_to_a_program(legacy: dict[str, Any]) -> None:
+    """A plan the old planner left on an open conversation's card projects to the
+    program the minimal planner redrafts from, the user's picks on its steps
+    (`harness.switch_outcome.program_of`), in the state its entry compiled it in,
+    or is pinned in `LEGACY_INEXPRESSIBLE` with why."""
+    entry.quiet_logs()
+    task_id, label = legacy["id"].split("/")
+    task = _LEGACY_VIEWS[task_id]
+    payload = next(p for p in validate.task_payloads(task) if p.label.replace(" ", "-") == label)
+    recording = entry.load_recording(task.recording_id)
+    translation = entry.TranslationCalls(
+        recording.get("translation") or {}, schemas=await validate.tool_schemas()
+    )
+    run = await validate.accepted_run(task, recording, payload, translation)
+    assert run.error is None, run.error
+    state = run.state
+
+    plan = Plan.model_validate(legacy["plan"])
+    try:
+        program_of(plan, state)
+    except InexpressibleError as exc:
+        assert legacy["id"] in LEGACY_INEXPRESSIBLE, f"{legacy['id']}: {exc}"
+        assert re.search(LEGACY_INEXPRESSIBLE[legacy["id"]], str(exc)), f"{legacy['id']}: {exc}"
+        # Only a plan holding no pick of the user's is redrafted from the card's words.
+        assert _user_picks(plan) == LEGACY_PICKS_HELD.get(legacy["id"], [])
+        return
+    assert legacy["id"] not in LEGACY_INEXPRESSIBLE, f"{legacy['id']} now projects"
+
+
+# The readings and pin sources of an entry over many earlier turns, resolved
+# through one index of the earlier turns' ledger.
+
+_FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
+_BLOCK = json.loads((_FIXTURES / "dac2a_inclusive_spec_block.json").read_text())
+_OTHER_BLOCK = json.loads((_FIXTURES / "crs_inclusive_bound_purpose_spec_block.json").read_text())
+# The stored planner states holding a search reading.
+_STORED_STATES = [
+    path
+    for path in sorted((_FIXTURES / "old_planner_state").glob("*.json"))
+    if json.loads(path.read_text())["state"].get(ORCHESTRATOR_SEARCHES_KEY)
+]
+
+
+def _spec(number: int) -> str:
+    return f"spec_{number:032x}"
+
+
+def _history(turns: int) -> tuple[ConversationState, dict[str, Any]]:
+    """A conversation of `turns` earlier turns, one reading each, and the session
+    state of the turn after them, whose own search reads two more. Every tenth
+    turn from the fourth asks for the latest year, so contributes no block; every
+    tenth from the sixth reads again, with another block and asking for other
+    parties, the spec_id the fifth turn before it read; every tenth from the
+    eighth offers two candidates; every tenth from the tenth reads a source only
+    as a nearest match, which settles nothing. Three turns after them read nothing
+    and link a series to a part (`unit_defaults`): two with different blocks, the
+    newer of which an earlier turn's block of the series is, and the newest with no
+    block; the middle one also links the first turn's series with a block of its
+    own."""
+    conversation = ConversationState(conversation_id="conversation")
+    for turn in range(turns):
+        spec_id = _spec(turn - 5 if turn % 10 == 5 else turn)
+        part: dict[str, Any] = {
+            "text": f"aid {turn}",
+            "status": "nearest" if turn % 10 == 9 else "definite",
+            "spec_id": spec_id,
+            "provenance_ref": f"provenance/{turn}",
+            "asked_roles": ("origin",) if turn % 10 == 5 else ("destination",),
+            "requested_window_kind": "latest" if turn % 10 == 3 else "range",
+        }
+        block = _OTHER_BLOCK if turn % 10 == 5 else _BLOCK
+        specs = {spec_id: {**block, "spec_id": spec_id}}
+        if turn % 10 == 7:
+            offered = [_spec(10_000 + turn), _spec(20_000 + turn)]
+            part = {
+                "text": f"aid {turn}",
+                "status": "candidates",
+                "candidates": [{"spec_id": spec_id, "label": spec_id} for spec_id in offered],
+            }
+            specs = {spec_id: {**_BLOCK, "spec_id": spec_id} for spec_id in offered}
+        reading = SearchReading.model_validate(part).model_dump(mode="json")
+        conversation.turns.append(
+            {"user": f"q{turn}", "readings": [reading], "specs": specs, "price_decisions": {}}
+        )
+    linked = _spec(_LINKED)
+    link = [{"part": _spec(0), "unit": None, "sibling": None, "facets": None}]
+    for specs in (
+        {linked: {**_OTHER_BLOCK, "spec_id": linked}},
+        {linked: {**_BLOCK, "spec_id": linked}, _spec(0): {**_OTHER_BLOCK, "spec_id": _spec(0)}},
+        {linked: "no block"},
+    ):
+        conversation.turns.append(
+            {
+                "user": "linked",
+                "specs": specs,
+                "unit_defaults": dict.fromkeys(specs, link),
+                "price_decisions": {},
+            }
+        )
+    # This turn searches one spec_id an earlier turn read and one of its own.
+    searched = [_spec(1), _spec(50_000)]
+    state = {
+        ORCHESTRATOR_BRIEF_KEY: "question",
+        ORCHESTRATOR_PRIOR_LEDGER_KEY: conversation.prior_ledger_state(),
+        ORCHESTRATOR_SEARCHES_KEY: [
+            SearchReading(text="aid now", status="definite", spec_id=spec_id).model_dump(
+                mode="json"
+            )
+            for spec_id in searched
+        ],
+        ORCHESTRATOR_SPECS_KEY: {
+            spec_id: {**_OTHER_BLOCK, "spec_id": spec_id} for spec_id in searched
+        },
+    }
+    return conversation, state
+
+
+def _earlier_turn(stored: Path) -> tuple[ConversationState, dict[str, Any]]:
+    """The session state `stored` holds, its turn's searches moved to an earlier
+    turn of the conversation, which stored their blocks."""
+    state = json.loads(stored.read_text())["state"]
+    conversation = ConversationState(conversation_id="conversation")
+    conversation.turns.append(
+        {
+            "user": "earlier",
+            "readings": list(state.get(ORCHESTRATOR_SEARCHES_KEY) or []),
+            "specs": dict(state.get(ORCHESTRATOR_SPECS_KEY) or {}),
+            "price_decisions": {},
+        }
+    )
+    later = {
+        **state,
+        ORCHESTRATOR_PRIOR_LEDGER_KEY: conversation.prior_ledger_state(),
+        ORCHESTRATOR_SEARCHES_KEY: [],
+        ORCHESTRATOR_SPECS_KEY: {},
+    }
+    return conversation, later
+
+
+def _stored_as_is(stored: Path) -> tuple[ConversationState, dict[str, Any]]:
+    return ConversationState(conversation_id="conversation"), json.loads(stored.read_text())[
+        "state"
+    ]
+
+
+# The series the last turns of `_history` link to a part and no reading names.
+_LINKED = 60_000
+
+
+def _earlier_block_alone(conversation: ConversationState, spec_id: str) -> Any:
+    """The block an earlier turn stored for `spec_id`, found by a scan of the turns
+    alone: the block the turn of the newest reading naming it stored, none when that
+    reading asks for the latest year; for a spec_id no reading holds as its own and
+    no reading kept a block of, the newest dict block of a turn linking it as a
+    series (`unit_defaults`)."""
+    readings = [
+        (record, SearchReading.model_validate(reading))
+        for record in conversation.turns
+        for reading in record.get("readings") or ()
+    ]
+    naming = [(record, r) for record, r in readings if spec_id in named_spec_ids(r)]
+    if naming:
+        record, newest = naming[-1]
+        block = (
+            None
+            if newest.requested_window_kind == "latest"
+            else (record.get("specs") or {}).get(spec_id)
+        )
+        if block is not None or any(r.spec_id == spec_id for _, r in readings):
+            return block
+    for record in reversed(conversation.turns):
+        block = (record.get("specs") or {}).get(spec_id)
+        if spec_id in (record.get("unit_defaults") or {}) and isinstance(block, dict):
+            return block
+    return None
+
+
+def _per_lookup(
+    conversation: ConversationState, state: dict[str, Any]
+) -> tuple[dict[str, Reading], dict[str, PinSource]]:
+    """The readings and pin sources of `state` as each was resolved one spec_id at a
+    time: the newest settling reading of a spec_id found by a scan from the newest,
+    an earlier turn's block by a scan of the turns from the newest, the block the
+    turn of the newest reading naming the spec_id stored unless that reading asks
+    for the latest year."""
+    raws = conversation_readings(state)
+    parsed = [SearchReading.model_validate(raw) for raw in raws]
+    prior = parsed[: len(stored_mapping(state, ORCHESTRATOR_PRIOR_LEDGER_KEY).get("readings", ()))]
+    turn = parsed[len(prior) :]
+    blocks = state.get(ORCHESTRATOR_SPECS_KEY) or {}
+    searched = {i for r in turn for i in named_spec_ids(r)} | set(blocks)
+    earlier = {i for r in prior for i in named_spec_ids(r)} - searched
+    warnings = {
+        **stored_mapping(state, ORCHESTRATOR_PRIOR_LEDGER_KEY).get("warnings", {}),
+        **(state.get(ORCHESTRATOR_SPEC_WARNINGS_KEY) or {}),
+    }
+    settled = [r for r in parsed if r.status in SETTLED_STATUSES]
+    elected = {r.spec_id for r in settled if r.other_count_of is None}
+    counts_of = {r.spec_id: r.other_count_of for r in settled if r.other_count_of is not None}
+
+    def source(spec_id: str) -> PinSource:
+        newest = next((r for r in reversed(settled) if r.spec_id == spec_id), None)
+        return PinSource(
+            provenance_ref=newest.provenance_ref if newest else None,
+            provenance_account=newest.provenance_account if newest else None,
+            block=None if spec_id in earlier else blocks.get(spec_id),
+            warnings=warning_codes(warnings.get(spec_id)),
+            settled=spec_id in elected or spec_id in counts_of,
+            earlier_turn=spec_id in earlier,
+            other_count_of=None if spec_id in elected else counts_of.get(spec_id),
+            asked_roles=tuple(newest.asked_roles) if newest else (),
+        )
+
+    readings = {
+        r.spec_id: draft_module._reading(
+            r,
+            _earlier_block_alone(conversation, r.spec_id)
+            if r.spec_id in earlier
+            else blocks.get(r.spec_id),
+        )
+        for r in parsed
+        if r.spec_id is not None
+    }
+    named = dict.fromkeys(i for r in newest_per_spec_id(parsed) for i in named_spec_ids(r))
+    refused = refused_in_force(state, raws)
+    return readings, {i: source(i) for i in named if i not in refused}
+
+
+_STATES = [
+    pytest.param(lambda: _history(300), id="300-earlier-readings"),
+    *(pytest.param(lambda s=s: _stored_as_is(s), id=f"{s.stem}") for s in _STORED_STATES),
+    *(pytest.param(lambda s=s: _earlier_turn(s), id=f"{s.stem}-earlier") for s in _STORED_STATES),
+]
+
+
+@pytest.mark.parametrize("build", _STATES)
+def test_readings_and_pin_sources_resolve_as_each_spec_id_did_alone(
+    build: Callable[[], tuple[ConversationState, dict[str, Any]]],
+) -> None:
+    """Resolved through one index of the earlier turns, the readings and pin
+    sources are those a resolution of each spec_id on its own gives, over the
+    stored states and over 300 earlier readings."""
+    conversation, state = build()
+    expected_readings, expected_sources = _per_lookup(conversation, state)
+    assert expected_readings
+    token = current_earlier_blocks.set(conversation.earlier_blocks)
+    try:
+        readings = Readings.from_state(state)
+        sources = minimal_agent._pin_sources(state)
+    finally:
+        current_earlier_blocks.reset(token)
+
+    assert readings.readings == expected_readings
+    assert sources == expected_sources
+    # Every block an earlier turn holds, a series only linked included, and one
+    # no turn holds.
+    asked = {_spec(70_000)} | {
+        spec_id
+        for record in conversation.turns
+        for spec_id in [
+            *(record.get("specs") or {}),
+            *(record.get("unit_defaults") or {}),
+            *(
+                i
+                for reading in record.get("readings") or ()
+                for i in named_spec_ids(SearchReading.model_validate(reading))
+            ),
+        ]
+    }
+    lookup = conversation.earlier_blocks()
+    assert {i: lookup(i) for i in asked} == {
+        i: _earlier_block_alone(conversation, i) for i in asked
+    }
+
+
+async def _prepared(state: dict[str, Any]) -> object:
+    """The served planner's run over `state` up to its first model call: its pin
+    sources, its brief and the run it drives, which here drives nothing."""
+    return await minimal_agent.run_minimal_planner(
+        state,
+        client=cast(Any, None),
+        model="model",
+        thinking_level="LOW",
+        tools=cast(Any, None),
+        translate=cast(Any, None),
+        skill_descriptions={},
+    )
+
+
+async def _lowering(state: dict[str, Any]) -> object:
+    return Readings.from_state(state)
+
+
+async def _pinning(state: dict[str, Any]) -> object:
+    return minimal_agent._pin_sources(state)
+
+
+@pytest.mark.parametrize(
+    ("read", "indexed"),
+    [
+        pytest.param(_prepared, 1, id="planner-preparation"),
+        pytest.param(_lowering, 1, id="readings-from-state"),
+        pytest.param(_pinning, 0, id="pin-sources"),
+    ],
+)
+async def test_an_entry_over_many_turns_reads_their_ledger_once(
+    monkeypatch: pytest.MonkeyPatch,
+    read: Callable[[dict[str, Any]], Awaitable[object]],
+    indexed: int,
+) -> None:
+    """The served planner's preparation, its brief, pin sources and lowering's
+    readings together, validates each stored reading once and indexes the earlier
+    turns once, whatever the number of earlier readings it resolves; so do
+    `Readings.from_state` alone and the pin sources alone, which index nothing."""
+    conversation, state = _history(60)
+    stored = len(conversation_readings(state))
+    validate = SearchReading.model_validate.__func__  # type: ignore[attr-defined]
+    ledger = ConversationState._earlier_ledger
+    counts = {"validated": 0, "indexed": 0}
+
+    def validating(cls: type[SearchReading], *args: Any, **kwargs: Any) -> SearchReading:
+        counts["validated"] += 1
+        return validate(cls, *args, **kwargs)
+
+    def indexing(self: ConversationState) -> Any:
+        counts["indexed"] += 1
+        return ledger(self)
+
+    async def drives_nothing(self: Any) -> None:
+        return None
+
+    monkeypatch.setattr(minimal_agent._Run, "drive", drives_nothing)
+    monkeypatch.setattr(SearchReading, "model_validate", classmethod(validating))
+    monkeypatch.setattr(ConversationState, "_earlier_ledger", indexing)
+    token = current_earlier_blocks.set(conversation.earlier_blocks)
+    try:
+        await read(state)
+    finally:
+        current_earlier_blocks.reset(token)
+
+    # The session's readings, and, where the index is built, the earlier turns'
+    # as it reads them.
+    assert counts == {
+        "validated": stored
+        + indexed * sum(len(record.get("readings") or ()) for record in conversation.turns),
+        "indexed": indexed,
+    }

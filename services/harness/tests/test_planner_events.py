@@ -1,12 +1,11 @@
 """The records the planner stores equal the conversation's stored expectation.
 
 Each conversation runs on one script of a scripted google-genai client, through
-`harness.planner_adapter.PlannerAdapter` as `tests.test_planner_node` runs it. The
-adapter serves the real `ask_user_question` and `get_skill`, and a `propose_plan`
-whose answers the script sets. Each stored turn is then checked against the
-conversation's stored expectation (`tests.planner_expectations`) on what its
-readers read: what `session_steps` reads from the turn's transcript, and its
-state.
+the served planner (`tests.planner_host.served_planner`) as `tests.test_planner_node`
+runs it. The planner serves the real `ask_user` and `get_skill`, and a `plan` call
+the server refuses. Each stored turn is then checked against the conversation's
+stored expectation (`tests.planner_expectations`) on what its readers read: what
+`session_steps` reads from the turn's transcript, and its state.
 """
 
 from __future__ import annotations
@@ -15,28 +14,23 @@ import asyncio
 import contextlib
 import json
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, cast
 
 import pytest
 from compiler.surface import ToolCallResult, ToolSurface
 from google.genai import types
 from harness.planner_adapter import PlannerAdapter
-from harness.scripted_plan import scripted_plan
-from harness.settings import Settings
 from harness.turn import transcript
 from harness.turn.store import AgentRecord
 from harness.turn_events import PLANNER_ASK
-from planner.call import PlannerCall, Step
-from planner.plan import PLAN_STATE_KEY
+from planner.call import Step
+from planner.minimal.declaration import PLAN_NAME
 from planner.session import ASKED_CALL_ID, PLANNER_ASK_PAUSE, session_steps
-from planner.skills import SKILLS_READ_STATE_KEY
-from planner.specs import PROPOSE_PLAN, planner_tool_specs, skill_tool_spec
-from planner.tool_spec import Parameter, ToolSpec
-from planner.tools import ASK_ACCEPTED, EndRun
+from planner.tools import ASK_ACCEPTED
 
 from .planner_expectations import expect, expectation_name
-from .planner_host import PlannerHarness, planner_calls
+from .planner_host import PlannerHarness, ask_call, planner_calls, served_planner
 from .scripted_genai import (
     Reply,
     ScriptedGenai,
@@ -58,9 +52,8 @@ from .test_planner_node import _steps
 
 _QUESTION = "How much aid did Ghana receive?"
 _USAGE = usage_metadata(prompt=120, cached=40, candidates=9, thoughts=4)
-_ACCEPTED = {"outcome": "ok", "status": "ready", "summary": "Aid to Ghana."}
-_REFUSED = {"outcome": "refused", "code": "plan_invalid", "message": "Pin a source."}
-_ROUNDS_KEY = "planner:plan_rounds"
+# A program the server refuses: it reads a spec no reading holds.
+_UNREAD = {"steps": [{"id": "x", "op": "read", "spec": "spec_" + "0" * 32}]}
 
 
 # --- The tools the planner serves ----------------------------------------------------
@@ -72,6 +65,8 @@ class _Skills:
     lists no tools, so a translation the adapter runs finds no schema."""
 
     delays: Mapping[str, float]
+    # Set when a call of the page `stuck` begins, which then waits for ever.
+    started: asyncio.Event = field(default_factory=asyncio.Event)
 
     async def list_tools(self) -> list[Any]:
         return []
@@ -81,55 +76,11 @@ class _Skills:
     ) -> ToolCallResult:
         del tool, on_progress
         skill = str(arguments["skill_id"])
+        if skill == "stuck":
+            self.started.set()
+            await asyncio.Event().wait()
         await asyncio.sleep(self.delays.get(skill, 0.0))
         return ToolCallResult(is_error=False, text=f"The {skill} page.")
-
-
-def _propose(*answers: dict[str, Any]) -> ToolSpec:
-    """A `propose_plan` answering `answers` in turn, counting its rounds in state, recording
-    the plan and ending the run on an `ok` answer."""
-    left = list(answers)
-
-    def body(call: PlannerCall, end_run: EndRun, arguments: dict[str, Any]) -> object:
-        del arguments
-        call.state[_ROUNDS_KEY] = call.state.get(_ROUNDS_KEY, 0) + 1
-        answer = left.pop(0)
-        if answer["outcome"] == "ok":
-            call.state[PLAN_STATE_KEY] = scripted_plan(_QUESTION, spec_id=None).model_dump_json()
-            end_run()
-        return answer
-
-    return ToolSpec(
-        name=PROPOSE_PLAN,
-        description="Propose the plan.",
-        parameters=(Parameter("question", str | None, None),),
-        body=body,
-    )
-
-
-def _stuck(started: asyncio.Event) -> ToolSpec:
-    """A tool that writes to state, sets `started` and then waits forever."""
-
-    async def body(call: PlannerCall, end_run: EndRun, arguments: dict[str, Any]) -> object:
-        del end_run, arguments
-        call.state["stuck"] = "started"
-        started.set()
-        await asyncio.Event().wait()
-        raise AssertionError("unreachable")
-
-    return ToolSpec(name="stuck", description="Hangs.", parameters=(), body=body)
-
-
-def _specs(
-    surface: ToolSurface, *proposals: dict[str, Any], stuck: asyncio.Event | None = None
-) -> list[ToolSpec]:
-    ask = next(spec for spec in planner_tool_specs() if spec.name == PLANNER_ASK)
-    return [
-        skill_tool_spec(surface),
-        ask,
-        _propose(*proposals),
-        *([_stuck(stuck)] if stuck is not None else []),
-    ]
 
 
 # --- One conversation -------------------------------------------------
@@ -162,20 +113,17 @@ async def _conversation(adapter: PlannerAdapter, *, stop: asyncio.Event | None =
 
 async def _on(
     replies: Sequence[Reply],
-    *proposals: dict[str, Any],
+    *,
     delays: Mapping[str, float] | None = None,
     stop: bool = False,
 ) -> _Stored:
-    """The entry on `replies` through `PlannerAdapter`, serving `_specs`."""
+    """The entry on `replies` through the served planner over a surface that serves
+    `get_skill`. With `stop`, a read of the page `stuck` hangs and the entry is
+    cancelled once it has begun."""
     scripted = ScriptedGenai(replies)
     surface = cast(ToolSurface, _Skills(delays or {}))
-    started = asyncio.Event() if stop else None
-    adapter = PlannerAdapter(
-        settings=Settings(),
-        surface=surface,
-        specs=_specs(surface, *proposals, stuck=started),
-        client=scripted.client,
-    )
+    adapter = served_planner(scripted, surface=surface)
+    started = cast(_Skills, surface).started if stop else None
     return await _conversation(adapter, stop=started)
 
 
@@ -201,41 +149,39 @@ def _planner_records(stored: _Stored) -> list[AgentRecord]:
 
 
 def _ask(id: str) -> types.Part:
-    return call_part(PLANNER_ASK, {"message": "Which donor do you mean?"}, id=id)
+    return ask_call("Which donor do you mean?", id=id)
 
 
-def _proposal(id: str, **args: Any) -> types.Part:
-    return call_part(PROPOSE_PLAN, args, id=id)
+def _refused_plan(id: str, **args: Any) -> types.Part:
+    return call_part(PLAN_NAME, {**_UNREAD, **args}, id=id)
 
 
-_CONVERSATIONS: dict[str, tuple[list[Reply], tuple[dict[str, Any], ...]]] = {
-    "accepted-proposal": ([reply(_proposal("p1", question="q"), usage=_USAGE)], (_ACCEPTED,)),
-    "refused-then-accepted": (
-        [reply(_proposal("p1"), usage=_USAGE), reply(_proposal("p2", question="q"))],
-        (_REFUSED, _ACCEPTED),
-    ),
-    "accepted-ask": ([reply(_ask("a1"), usage=_USAGE)], ()),
-    "skill-then-proposal": (
-        [
-            reply(call_part("get_skill", {"skill_id": "oda-dac2a"}, id="s1"), usage=_USAGE),
-            reply(_proposal("p1", question="q"), usage=_USAGE),
-        ],
-        (_ACCEPTED,),
-    ),
-    "ask-beside-proposal": ([reply(_ask("a1"), _proposal("p1", question="q"))], (_ACCEPTED,)),
-    "text-and-no-call": ([reply(text_part("No plan answers this."), usage=_USAGE)], ()),
-    "thought-parts": (
-        [
-            reply(
-                thought_part("Unsigned summary.", signature=None),
-                text_part("Proposing."),
-                thought_part("Signed.", signature=b"sig-1"),
-                _proposal("p1", question="q"),
-                usage=_USAGE,
-            )
-        ],
-        (_ACCEPTED,),
-    ),
+def _skill(id: str, skill_id: str) -> types.Part:
+    return call_part("get_skill", {"skill_id": skill_id}, id=id)
+
+
+def _text() -> Reply:
+    return reply(text_part("No plan answers this."), usage=_USAGE)
+
+
+_CONVERSATIONS: dict[str, list[Reply]] = {
+    "refused-plan": [reply(_refused_plan("p1"), usage=_USAGE), _text(), _text()],
+    "accepted-ask": [reply(_ask("a1"), usage=_USAGE)],
+    "skill-then-ask": [
+        reply(_skill("s1", "oda-dac2a"), usage=_USAGE),
+        reply(_ask("a1"), usage=_USAGE),
+    ],
+    "ask-beside-plan": [reply(_ask("a1"), _refused_plan("p1"))],
+    "text-and-no-call": [_text(), _text()],
+    "thought-parts": [
+        reply(
+            thought_part("Unsigned summary.", signature=None),
+            text_part("Planning."),
+            thought_part("Signed.", signature=b"sig-1"),
+            _ask("a1"),
+            usage=_USAGE,
+        )
+    ],
 }
 
 
@@ -243,9 +189,7 @@ _CONVERSATIONS: dict[str, tuple[list[Reply], tuple[dict[str, Any], ...]]] = {
 async def test_a_conversation_stores_the_session_its_readers_read(
     conversation: str, request: pytest.FixtureRequest
 ) -> None:
-    replies, proposals = _CONVERSATIONS[conversation]
-
-    stored = await _on(replies, *proposals)
+    stored = await _on(_CONVERSATIONS[conversation])
 
     assert _planner_records(stored), "the planner stored no record"
     await _assert_expected(request, stored)
@@ -254,31 +198,15 @@ async def test_a_conversation_stores_the_session_its_readers_read(
 async def test_a_thought_only_response_is_stored_as_one_event(
     request: pytest.FixtureRequest,
 ) -> None:
-    stored = await _on([reply(thought_part("Only thinking.", signature=None))])
-
-    await _assert_expected(request, stored)
-    assert len(_planner_records(stored)) == 1
-
-
-async def test_parallel_writes_to_one_list_store_the_value_the_last_call_left(
-    request: pytest.FixtureRequest,
-) -> None:
-    """Two skill reads in one response each append their page to the list of pages
-    read. The first call answers last, so the list it wrote holds both pages,
-    which the session stores."""
     stored = await _on(
         [
-            reply(
-                call_part("get_skill", {"skill_id": "slow"}, id="s1"),
-                call_part("get_skill", {"skill_id": "fast"}, id="s2"),
-            ),
-            reply(text_part("Read both.")),
-        ],
-        delays={"slow": 0.05},
+            reply(thought_part("Only thinking.", signature=None)),
+            reply(thought_part("Only thinking.", signature=None)),
+        ]
     )
 
     await _assert_expected(request, stored)
-    assert [page["skill_id"] for page in stored.state[SKILLS_READ_STATE_KEY]] == ["fast", "slow"]
+    assert len(_planner_records(stored)) == 2
 
 
 async def test_a_stop_while_calls_run_stores_nothing_of_their_response() -> None:
@@ -287,10 +215,9 @@ async def test_a_stop_while_calls_run_stores_nothing_of_their_response() -> None
     it that answered, nor the response before them, nor any record of the run."""
     stored = await _on(
         [
-            reply(call_part("get_skill", {"skill_id": "oda-dac2a"}, id="s1")),
-            reply(_proposal("p1"), call_part("stuck", id="h1")),
+            reply(_skill("s1", "oda-dac2a")),
+            reply(_skill("s2", "oda-dac2a"), _skill("h1", "stuck")),
         ],
-        _REFUSED,
         stop=True,
     )
 
@@ -307,12 +234,13 @@ async def test_calls_without_ids_get_ids_starting_adk(request: pytest.FixtureReq
     (`harness.gemini_wire`) gives it one starting `adk-`, so the stored turn
     differs between runs only in the random part of the id, which is read as
     `_DRAWN_CALL_ID`."""
-    stored = await _on([reply(call_part(PROPOSE_PLAN, {"question": "q"}))], _ACCEPTED)
+    stored = await _on([reply(call_part("ask_user", _ask("a1").function_call.args))])  # type: ignore[union-attr]
 
     (drawn,) = _call_ids(stored)
     assert drawn.startswith("adk-")
     renamed = [_renamed(record, drawn, _DRAWN_CALL_ID) for record in stored.records]
-    await _assert_expected(request, _Stored(records=renamed, state=stored.state))
+    state = json.loads(json.dumps(stored.state).replace(drawn, _DRAWN_CALL_ID))
+    await _assert_expected(request, _Stored(records=renamed, state=state))
 
 
 def _call_ids(stored: _Stored) -> list[str]:

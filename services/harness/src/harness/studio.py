@@ -69,7 +69,7 @@ from fastapi.responses import JSONResponse, Response
 from fastapi.routing import APIRoute
 from planner.plan import (
     PlanStatus,
-    current_earlier_block,
+    current_earlier_blocks,
     current_recorded_identity,
     plan_revision,
     stored_plan,
@@ -167,7 +167,6 @@ from harness.studio_store import (
     StudioStore,
     TurnMoved,
     TurnStanding,
-    asked_for_question,
     pause_entry,
     record_closed_turn,
     retry_delays,
@@ -864,7 +863,7 @@ def _turn_opening(
     )
     state: dict[str, Any] = {"surface": body.surface.value}
     # The orchestrator's planner renders the earlier turns' readings;
-    # their blocks stay in the conversation (`current_earlier_block`).
+    # their blocks stay in the conversation (`current_earlier_blocks`).
     ledger = conversation.prior_ledger_state()
     if ledger:
         state[ORCHESTRATOR_PRIOR_LEDGER_KEY] = ledger
@@ -1346,8 +1345,7 @@ class _SegmentWork:
         match outcome:
             case Outcome.DONE:
                 return outcome, await self._translator.finish(
-                    new_question=set_aside_question(segment.cursor),
-                    asked_for_question=asked_for_question(segment.cursor),
+                    new_question=set_aside_question(segment.cursor)
                 )
             case Outcome.PAUSED:
                 return outcome, await self._translator.finish()
@@ -2428,7 +2426,7 @@ def _set_turn_context(
     current_conversation_id.set(ledger_conversation_id(principal, conversation_id))
     current_conversation_key.set((principal, conversation_id))
     current_user_message.set(conversation.turn_user_words)
-    current_earlier_block.set(conversation.earlier_block)
+    current_earlier_blocks.set(conversation.earlier_blocks)
     current_recorded_identity.set(conversation.recorded_identity)
     current_history.set(
         TurnHistory(

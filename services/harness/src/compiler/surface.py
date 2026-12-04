@@ -96,8 +96,8 @@ def structural_schema(schema: Mapping[str, object]) -> dict[str, object]:
     every validation keyword and no annotation, and checks that each bound
     argument is a declared property (`undeclared_parameters`). The executor
     reads only whether a step pins an output schema, as the promise of a row
-    count. The planner reads no served schema: its declarations come from
-    `planner.tool_spec`. `default` stays because a compiled call that omits
+    count. The planner reads no served schema: its declarations are its own
+    (`planner.minimal.declaration`). `default` stays because a compiled call that omits
     an argument runs on it.
     """
     return {

@@ -54,7 +54,7 @@ from planner.plan import (
     Unit,
     WindowedPin,
     current_discovery_time_left,
-    current_earlier_block,
+    current_earlier_blocks,
     current_recorded_identity,
     found_sources,
     held_sources,
@@ -995,7 +995,7 @@ async def test_a_pin_of_a_shown_dataset_builds_the_source_with_no_search(
         sources = pin_sources(context.state)
         sources[SPEC_KENYA] = PinSource(settled=True, earlier_turn=True)
         save_pin_sources(context.state, sources)
-        current_earlier_block.set({SPEC_KENYA: block}.get)
+        current_earlier_blocks.set(lambda: {SPEC_KENYA: block}.get)
     else:
         _shown(context, SPEC_KENYA, block)
 

@@ -1,11 +1,14 @@
 """The minimal planner's three tool declarations: `plan`, `ask_user` and `get_skill`.
 
-`plan` takes the draft program (`planner.draft.Draft`) as one flat step object, with
-no `$ref` and no `anyOf`. Its description carries the op signatures, and each
-property a text of ten words or fewer; the server checks which fields each op takes
-(`planner.draft.lower`). `removed_asks` numbers the asks a change of a plan
+`plan` takes the draft program (`planner.draft.Draft`) as two flat lists, with no
+`$ref` and no `anyOf`: `reads`, each read of a reading or of a measure, and `steps`,
+each computing from a read or an earlier step, which states the `op` and the `of`
+every op takes. Its description carries the read forms and the op signatures, and a
+property whose name does not say what it holds a text of ten words or fewer; the
+instruction says how a step marks its asks. The server checks which fields each op
+takes (`planner.draft.lower`). `removed_asks` numbers the asks a change of a plan
 removes, and `new_question` marks a change that asks a different question, sent
-with no steps.
+with nothing else.
 
 `ask_user` and `get_skill` are built from `harness.shared_tools` through the walk the
 orchestrator's served declarations take
@@ -33,6 +36,9 @@ from orchestrator.declarations import described_declaration
 from planner.draft import Op
 
 PLAN_NAME = "plan"
+# The outcome of a call answered after an earlier call of its response ended the run,
+# which runs nothing and which the model never reads (`planner.minimal.agent`).
+NOT_RUN = "not_run"
 
 PLAN_DESCRIPTION = """\
 Record the program. Returns ok, or every problem with its fix.
@@ -77,48 +83,72 @@ _UNIT: dict[str, Any] = {
             "enum": ["current", "constant"],
             "description": "Price basis.",
         },
-        "base_year": {"type": "integer", "description": "Base year of constant prices."},
+        "base_year": {"type": "integer", "description": "For constant prices."},
     },
     "required": ["currency", "prices"],
+}
+
+_ASK: dict[str, Any] = {"type": "array", "items": {"type": "integer"}}
+
+_PICKED: dict[str, Any] = {
+    "type": "object",
+    "description": "The user's picks; keep as sent.",
+    "properties": {
+        "n": {"type": "integer"},
+        "years": {"type": "string", "enum": ["sum", "mean"]},
+        "scope": {"type": "string", "enum": ["pooled", "per_axis"]},
+    },
+}
+
+_READ: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "id": {"type": "string"},
+        "ask": _ASK,
+        "spec": _text("A reading's id."),
+        "measure": _text("What is measured."),
+        "who": {"type": "array", "items": _PARTY, "description": "Parties it names."},
+        "across": _texts("Sides read member by member."),
+        "unit": _UNIT,
+        "code": _text("Series code the question names."),
+        "source": _text("Publisher the question names."),
+        "from": _text("First period."),
+        "to": _text("Last period."),
+    },
+    "required": ["id"],
 }
 
 _STEP: dict[str, Any] = {
     "type": "object",
     "properties": {
-        "id": _text("Its own name."),
-        "op": {"type": "string", "enum": [op.value for op in Op], "description": "What it does."},
-        "ask": {
-            "type": "array",
-            "items": {"type": "integer"},
-            "description": "Asks this step answers.",
+        "id": {"type": "string"},
+        "op": {
+            "type": "string",
+            "enum": [op.value for op in Op if op is not Op.READ],
         },
-        "spec": _text("A reading's id."),
-        "measure": _text("What is measured, where no reading fits."),
-        "who": {"type": "array", "items": _PARTY, "description": "Parties the read names."},
-        "across": _texts("Sides read member by member."),
-        "unit": _UNIT,
-        "code": _text("Series code the question names."),
-        "source": _text("Publisher the question names."),
+        "ask": _ASK,
         "of": _text("Step it computes from."),
         "with": _text("Second step it uses."),
         "per": _text("Step it divides by."),
         "by": _text("Side it groups or ranks by."),
         "over": _text("Side whose whole is the total."),
-        "n": {"type": "integer", "description": "How many to keep; 0 keeps all."},
+        "n": {"type": "integer", "description": "How many to keep."},
         "per_period": {"type": "boolean", "description": "True to rank each period apart."},
-        "from": _text("First period, if the question names it."),
-        "to": _text("Last period, if named."),
+        "from": _text("First period."),
+        "to": _text("Last period."),
         "how": _text("The variant its signature lists."),
         "change": _text("relative or absolute."),
-        "keep": _texts("Members, a place level, or a threshold."),
+        "keep": _texts("What it keeps."),
+        "picked": _PICKED,
     },
-    "required": ["id", "op"],
+    "required": ["id", "op", "of"],
 }
 
 PLAN_PARAMETERS: dict[str, Any] = {
     "type": "object",
     "properties": {
-        "steps": {"type": "array", "items": _STEP, "description": "Read steps, then the rest."},
+        "reads": {"type": "array", "items": _READ},
+        "steps": {"type": "array", "items": _STEP},
         "declined": {
             "type": "array",
             "description": "Asks no step answers.",
@@ -138,10 +168,9 @@ PLAN_PARAMETERS: dict[str, Any] = {
         },
         "new_question": {
             "type": "boolean",
-            "description": "True when the user's change asks a different question; send no steps.",
+            "description": "True when the change asks a different question; send nothing else.",
         },
     },
-    "required": ["steps"],
 }
 
 
@@ -178,6 +207,7 @@ def declarations() -> list[types.FunctionDeclaration]:
 
 
 __all__ = [
+    "NOT_RUN",
     "PLAN_DESCRIPTION",
     "PLAN_NAME",
     "PLAN_PARAMETERS",

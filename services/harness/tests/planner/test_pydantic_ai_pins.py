@@ -1,9 +1,9 @@
 """Pins on Pydantic AI behaviour the planner relies on, which its docs do not promise.
 
-These tests and the tests of the planner's requests, events and spans
-(`tests/test_planner_node.py`, `tests/test_planner_events.py`,
-`tests/planner/test_recorded_requests.py` and `tests/telemetry/test_planner_spans.py`)
-gate raising the `pydantic-ai-slim` pin together. A failure here names the
+These tests and the tests of the planner's turns, events and spans
+(`tests/test_minimal_planner.py`, `tests/test_planner_events.py` and
+`tests/telemetry/test_planner_spans.py`) gate raising the `pydantic-ai-slim` pin
+together. A failure here names the
 Pydantic AI behaviour the code depends on.
 
 The shipping code reaches no underscore-named Pydantic AI object. What it relies on
@@ -11,8 +11,8 @@ is behaviour the library's guides do not state: how a request is shaped on the w
 which calls a run retries, when a tool runs within the run, how streamed chunks
 merge, when a run stops, and which span is current and what Pydantic AI writes on
 it. Each test drives that behaviour through
-`planner.pydantic_agent.run_planner` or `planner.model.planner_model` over a
-scripted google-genai client (`ScriptedGenai`), so nothing reaches the network. A
+`planner.pydantic_agent.run_planner` (on an agent from `gemini_planner`) or
+`planner.model.planner_model` over a scripted google-genai client (`ScriptedGenai`), so nothing reaches the network. A
 test marked as a control runs Pydantic AI without the planner's setting and shows the
 behaviour the setting exists to change.
 """
@@ -21,34 +21,31 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import inspect
 import json
-from collections.abc import Iterator, MutableMapping, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from typing import Any
 from unittest import mock
 
 import pytest
 from google.genai import types
 from harness import gemini_wire
-from harness.gemini_agent import GEMINI_PROFILE, tool_not_found
-from harness.planner_adapter import SKIP_THOUGHT_SIGNATURE
+from harness.gemini_agent import GEMINI_PROFILE, as_function_response, declared_tool, tool_not_found
+from harness.gemini_wire import NO_PARAMETERS
 from opentelemetry import trace
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
-from opentelemetry.trace import StatusCode
-from planner.call import PlannerCall
-from planner.model import planner_model
+from planner.model import planner_model, refuse_vertex_ai
 from planner.pydantic_agent import (
     PlannerAnswers,
     PlannerDeps,
     PlannerItem,
     PlannerResponse,
-    planner_agent,
+    PydanticPlanner,
+    gemini_planner,
     run_planner,
 )
-from planner.session import SessionCall
-from planner.tool_spec import Parameter, ToolSpec, function_declaration
-from planner.tools import EndRun
-from pydantic import BaseModel
-from pydantic_ai import Agent, Tool
+from planner.settings import agent_thinking_config
+from pydantic_ai import Agent, RunContext, Tool
 from pydantic_ai.exceptions import UnexpectedModelBehavior
 from pydantic_ai.messages import (
     ModelRequest,
@@ -76,61 +73,76 @@ MODEL = "gemini-3.8-flash"
 INSTRUCTION = "You are the planner."
 QUESTION = "How much aid did Ghana receive?"
 BRIEF = "Context for this question: the readings."
-
-
-class _Filter(BaseModel):
-    kind: str
-    years: list[int] | None = None
-
-
-def _no_events(state: MutableMapping[str, Any], call_id: str | None) -> SessionCall:
-    """A tool call over a session with no events."""
-    return SessionCall([], state, call_id)
+# The placeholder signature Pydantic AI documents for a replayed call that holds none.
+SKIP_THOUGHT_SIGNATURE = b"skip_thought_signature_validator"
 
 
 def _tool(
     name: str = "work",
     *,
-    parameters: tuple[Parameter, ...] = (),
+    schema: dict[str, Any] | None = None,
     answer: object = None,
     ends: bool = False,
-    seen: list[PlannerCall] | None = None,
-) -> ToolSpec:
-    """A tool whose body keeps its call in `seen`, ends the run when `ends`, and answers `answer`."""
+    seen: list[dict[str, Any]] | None = None,
+    body: Callable[[dict[str, Any]], Any] | None = None,
+) -> Tool[PlannerDeps]:
+    """A tool declared by `schema` (none: no parameters) whose function keeps the
+    arguments it is called with in `seen`, runs `body` over them, ends the run when
+    `ends`, and answers `answer`, as the served planner's tools take the arguments raw."""
 
-    def body(call: PlannerCall, end_run: EndRun, arguments: dict[str, Any]) -> object:
-        del arguments
+    async def call(ctx: RunContext[PlannerDeps], **raw: Any) -> dict[str, Any]:
         if seen is not None:
-            seen.append(call)
+            seen.append(raw)
+        if body is not None:
+            result = body(raw)
+            if inspect.isawaitable(result):
+                await result
         if ends:
-            end_run()
-        return {"outcome": "ok"} if answer is None else answer
+            ctx.deps.end_run()
+        return as_function_response({"outcome": "ok"} if answer is None else answer)
 
-    return ToolSpec(name=name, description=f"Tool {name}.", parameters=parameters, body=body)
+    call.__name__ = name
+    return declared_tool(
+        call,
+        name=name,
+        declaration=types.FunctionDeclaration(
+            name=name, description=f"Tool {name}.", parameters_json_schema=schema
+        ),
+    )
+
+
+def _planner(
+    tools: Sequence[Tool[PlannerDeps]], model: Model | None = None, name: str | None = None
+) -> PydanticPlanner:
+    """The agent the minimal planner builds, over `tools`."""
+    return gemini_planner(
+        tools,
+        instruction=INSTRUCTION,
+        thinking=agent_thinking_config("LOW"),
+        model=model,
+        name=name,
+    )
+
+
+def _deps() -> PlannerDeps:
+    return PlannerDeps()
 
 
 async def _run(
-    specs: Sequence[ToolSpec],
+    tools: Sequence[Tool[PlannerDeps]],
     replies: Sequence[Reply],
     *,
-    question: str | None = QUESTION,
+    brief: str = BRIEF,
     model: Model | None = None,
     scripted: ScriptedGenai | None = None,
     yielded: list[PlannerItem] | None = None,
 ) -> tuple[list[PlannerItem], ScriptedGenai]:
-    """`run_planner` over `specs` on `replies`, with every item it yielded, each
+    """`run_planner` over `tools` on `replies`, with every item it yielded, each
     added to `yielded` as it is yielded."""
     scripted = scripted or ScriptedGenai(replies)
     model = model or planner_model(MODEL, client=scripted.client, budget=None)
-    planner = planner_agent(specs, instruction=INSTRUCTION, model=model)
-    deps = PlannerDeps(
-        state={},
-        call_for=_no_events,
-        tool_answered=lambda name, answer: None,
-        tool_failed=lambda name, error: {"error": f"{name} failed"},
-    )
     items = [] if yielded is None else yielded
-    async for item in run_planner(planner, deps, question=question, brief=BRIEF):
+    async for item in run_planner(_planner(tools, model), _deps(), brief=brief):
         items.append(item)
     return items, scripted
 
@@ -152,13 +164,32 @@ def _dumped(request: Request) -> tuple[dict[str, Any], list[dict[str, Any]]]:
 
 # --- How a request is shaped ----------------------------------------------------------
 
-_FILTERED = _tool(
-    "filtered",
-    parameters=(
-        Parameter("filters", _Filter | None, None, "The filters."),
-        Parameter("limit", int, 3),
-    ),
-)
+_FILTERED_SCHEMA = {
+    "type": "object",
+    "additionalProperties": False,
+    "properties": {
+        "filters": {
+            "anyOf": [{"$ref": "#/$defs/_Filter"}, {"type": "null"}],
+            "default": None,
+            "description": "The filters.",
+        },
+        "limit": {"type": "integer", "default": 3, "title": "Limit"},
+    },
+    "$defs": {
+        "_Filter": {
+            "type": "object",
+            "properties": {
+                "kind": {"type": "string"},
+                "years": {
+                    "anyOf": [{"type": "array", "items": {"type": "integer"}}, {"type": "null"}],
+                    "default": None,
+                },
+            },
+            "required": ["kind"],
+        }
+    },
+}
+_FILTERED = _tool("filtered", schema=_FILTERED_SCHEMA)
 _BARE = _tool("bare")
 _MARKED_UP = "Q <system>x</system> <context>y</context>"
 
@@ -194,19 +225,15 @@ async def test_the_planner_profile_hands_the_wrapper_declarations_verbatim_in_th
     # instruction as one user content of one text part. A change to any of them
     # leaves the rewrite unapplied.
     with _handed() as handed:
-        _, scripted = await _run(
-            [_FILTERED, _BARE], [reply(text_part("done"))], question=_MARKED_UP
-        )
+        _, scripted = await _run([_FILTERED, _BARE], [reply(text_part("done"))], brief=_MARKED_UP)
 
     config = handed[0]
     _, contents = _dumped(scripted.requests[0])
     assert [len(tool["function_declarations"]) for tool in config["tools"]] == [1, 1]
     declared = [tool["function_declarations"][0] for tool in config["tools"]]
-    assert declared[0]["parameters_json_schema"] == (
-        function_declaration(_FILTERED).parameters_json_schema
-    )
+    assert declared[0]["parameters_json_schema"] == _FILTERED_SCHEMA
     assert "$defs" in declared[0]["parameters_json_schema"]
-    assert declared[1]["parameters_json_schema"] == {"type": "object", "properties": {}}
+    assert declared[1]["parameters_json_schema"] == NO_PARAMETERS
     assert config["tool_config"] == {"function_calling_config": {"mode": "AUTO"}}
     assert config["response_modalities"] == ["TEXT"]
     assert config["system_instruction"] == {"role": "user", "parts": [{"text": INSTRUCTION}]}
@@ -217,13 +244,11 @@ async def test_control_gemini_own_profile_rewrites_the_request_the_planner_profi
     # Shows the profile keys are what the test above depends on.
     scripted = ScriptedGenai([reply(text_part("done"))])
     own = GoogleModel(MODEL, provider=GoogleProvider(client=scripted.client))
-    await _run([_FILTERED], [], question=_MARKED_UP, model=own, scripted=scripted)
+    await _run([_FILTERED], [], brief=_MARKED_UP, model=own, scripted=scripted)
 
     config, contents = _dumped(scripted.requests[0])
     declared = config["tools"][0]["function_declarations"][0]
-    assert (
-        declared["parameters_json_schema"] != function_declaration(_FILTERED).parameters_json_schema
-    )
+    assert declared["parameters_json_schema"] != _FILTERED_SCHEMA
     assert config["system_instruction"]["parts"] != [{"text": INSTRUCTION}]
     assert contents[0]["parts"] != [{"text": _MARKED_UP}]
 
@@ -250,11 +275,11 @@ def _plain_agent(scripted: ScriptedGenai, **options: Any) -> Agent[Any, Any]:
 
 
 async def test_control_a_tool_left_strict_by_default_puts_gemini_in_validated_mode() -> None:
-    # `planner_agent` declares each tool `strict=False` so the mode is `AUTO`.
+    # `harness.gemini_agent.declared_tool` declares each tool `strict=False` so the mode
+    # is `AUTO`.
     scripted = ScriptedGenai([reply(text_part("done"))])
-    schema = function_declaration(_FILTERED).parameters_json_schema or {}
     tool = Tool.from_schema(
-        lambda **raw: raw, name="filtered", description="d", json_schema=dict(schema)
+        lambda **raw: raw, name="filtered", description="d", json_schema=dict(_FILTERED_SCHEMA)
     )
 
     await _stream_run(_plain_agent(scripted, tools=[tool]))
@@ -265,18 +290,28 @@ async def test_control_a_tool_left_strict_by_default_puts_gemini_in_validated_mo
 
 async def test_a_call_with_arguments_the_schema_refuses_reaches_the_body_unvalidated() -> None:
     # Pydantic AI validates arguments against a tool's schema unless the function takes
-    # them raw. The planner answers a missing argument itself (`run_tool`), where
-    # validation would send the model a retry prompt.
-    seen: list[PlannerCall] = []
-    spec = _tool("needs", parameters=(Parameter("name", str),), seen=seen)
+    # them raw. The planner answers a missing argument itself, where validation would
+    # send the model a retry prompt.
+    seen: list[dict[str, Any]] = []
+    tool = _tool(
+        "needs",
+        schema={
+            "type": "object",
+            "properties": {"name": {"type": "string"}},
+            "required": ["name"],
+        },
+        seen=seen,
+    )
     stray = call_part("needs", {"name": 7, "stray": True}, id="c1")
     missing = call_part("needs", {}, id="c2")
 
-    items, scripted = await _run([spec], [reply(stray, missing), reply(text_part("done"))])
+    items, scripted = await _run([tool], [reply(stray, missing), reply(text_part("done"))])
 
-    answers = {answer.id: answer.response or {} for answer in _answers(items)}
-    assert answers["c1"] == {"outcome": "ok"}
-    assert answers["c2"].get("outcome") != "ok" and "name" in str(answers["c2"])
+    assert {answer.id: answer.response for answer in _answers(items)} == {
+        "c1": {"outcome": "ok"},
+        "c2": {"outcome": "ok"},
+    }
+    assert seen == [{"name": 7, "stray": True}, {}]
     assert len(scripted.requests) == 2
 
 
@@ -319,7 +354,7 @@ async def test_a_call_to_an_unknown_tool_is_answered_as_the_adk_planner_answers_
 
 
 async def test_control_a_plain_agent_charges_each_unknown_call_against_its_retries() -> None:
-    # `planner_agent` lifts the retry allowance. A plain agent ends on the second unknown call.
+    # `gemini_planner` lifts the retry allowance. A plain agent ends on the second unknown call.
     scripted = ScriptedGenai(_unknown_calls(2))
 
     with pytest.raises(UnexpectedModelBehavior):
@@ -390,13 +425,12 @@ async def test_a_responses_calls_run_after_it_is_yielded_and_before_the_next_req
     yielded: list[PlannerItem] = []
     seen: list[list[str]] = []
 
-    def body(call: PlannerCall, end_run: EndRun, arguments: dict[str, Any]) -> object:
-        del call, end_run, arguments
+    def body(arguments: dict[str, Any]) -> None:
+        del arguments
         seen.append([type(item).__name__ for item in yielded])
-        return {"outcome": "ok"}
 
     await _run(
-        [ToolSpec(name="bare", description="d", parameters=(), body=body)],
+        [_tool("bare", body=body)],
         [
             reply(call_part("bare", id="a"), call_part("bare", id="b")),
             reply(call_part("bare", id="c")),
@@ -412,14 +446,11 @@ async def test_a_responses_calls_run_after_it_is_yielded_and_before_the_next_req
 async def test_the_answers_of_a_response_come_in_call_order_whatever_order_they_finish_in() -> None:
     # `run_planner` takes a response's answers from the tool returns Pydantic AI
     # collects into the next request, which holds them in the order of the calls.
-    async def slow(call: PlannerCall, end_run: EndRun, arguments: dict[str, Any]) -> object:
+    async def slow(arguments: dict[str, Any]) -> None:
         await asyncio.sleep(0.05)
-        return {"which": "slow"}
-
-    spec = ToolSpec(name="slow", description="d", parameters=(), body=slow)
 
     items, _ = await _run(
-        [spec, _BARE],
+        [_tool("slow", body=slow), _BARE],
         [reply(call_part("slow", id="a"), call_part("bare", id="b")), reply(text_part("done"))],
     )
 
@@ -427,19 +458,6 @@ async def test_the_answers_of_a_response_come_in_call_order_whatever_order_they_
 
 
 # --- Request shape across messages ----------------------------------------------------
-
-
-async def test_the_users_message_and_the_brief_reach_the_model_as_two_contents() -> None:
-    # Pydantic AI merges consecutive requests into one content unless their
-    # `instructions` differ, and the planner sends two.
-    _, scripted = await _run([_BARE], [reply(text_part("done"))])
-    _, alone = await _run([_BARE], [reply(text_part("done"))], question=None)
-
-    assert [_texts(content) for content in scripted.requests[0].content_list] == [
-        QUESTION,
-        BRIEF,
-    ]
-    assert [_texts(content) for content in alone.requests[0].content_list] == [BRIEF]
 
 
 @pytest.mark.parametrize(
@@ -473,7 +491,7 @@ async def test_a_signed_thought_and_a_signed_call_replay_with_their_signatures()
     thought, call = _responses(items)[0].parts
     assert (thought.thought, thought.thought_signature) == (True, b"thought-sig")
     assert call.thought_signature == b"call-sig"
-    replayed = scripted.requests[1].content_list[2].parts or []
+    replayed = scripted.requests[1].content_list[1].parts or []
     assert [(part.thought, part.thought_signature) for part in replayed] == [
         (True, b"thought-sig"),
         (None, b"call-sig"),
@@ -488,7 +506,7 @@ async def test_the_first_unsigned_call_of_a_response_replays_with_the_skip_signa
         [reply(call_part("bare", id="a"), call_part("bare", id="b")), reply(text_part("done"))],
     )
 
-    first, second = scripted.requests[1].content_list[2].parts or []
+    first, second = scripted.requests[1].content_list[1].parts or []
     assert first.thought_signature == SKIP_THOUGHT_SIGNATURE
     assert second.thought_signature is None
     assert _responses(items)[0].parts[0].thought_signature is None
@@ -511,7 +529,7 @@ async def test_consecutive_thought_chunks_make_one_part_that_keeps_the_signature
 
     thought, _call = _responses(items)[0].parts
     assert (thought.text, thought.thought_signature) == ("abc", b"sig")
-    replayed = scripted.requests[1].content_list[2].parts or []
+    replayed = scripted.requests[1].content_list[1].parts or []
     assert [part.text for part in replayed if part.thought] == ["abc"]
 
 
@@ -522,7 +540,7 @@ async def test_an_unsigned_thought_summary_is_left_out_of_the_next_request() -> 
 
     items, scripted = await _run([_BARE], [unsigned, reply(text_part("done"))])
 
-    replayed = scripted.requests[1].content_list[2].parts or []
+    replayed = scripted.requests[1].content_list[1].parts or []
     assert [part.thought for part in replayed] == [None]
     assert [part.thought for part in _responses(items)[0].parts] == [None]
 
@@ -543,12 +561,9 @@ async def test_every_request_reaches_the_clients_streamed_call_with_three_keywor
         return await streamed(**kwargs)
 
     model.client.aio.models.generate_content_stream = spy  # ty: ignore[invalid-assignment]
-    planner = planner_agent([_BARE], instruction=INSTRUCTION, model=model)
-    deps = PlannerDeps(
-        state={}, call_for=_no_events, tool_answered=lambda *_: None, tool_failed=lambda *_: {}
-    )
+    planner = _planner([_BARE], model)
 
-    [_ async for _ in run_planner(planner, deps, question=QUESTION, brief=BRIEF)]
+    [_ async for _ in run_planner(planner, _deps(), brief=BRIEF)]
 
     assert sent == [{"model", "contents", "config"}] * 2
 
@@ -573,17 +588,9 @@ async def test_the_clients_call_runs_inside_the_chat_span_of_the_conversation(
         return await streamed(**kwargs)
 
     model.client.aio.models.generate_content_stream = spy  # ty: ignore[invalid-assignment]
-    planner = planner_agent([_BARE], instruction=INSTRUCTION, model=model, name="dfo_planner")
-    deps = PlannerDeps(
-        state={}, call_for=_no_events, tool_answered=lambda *_: None, tool_failed=lambda *_: {}
-    )
+    planner = _planner([_BARE], model, name="dfo_planner")
 
-    [
-        _
-        async for _ in run_planner(
-            planner, deps, question=QUESTION, brief=BRIEF, conversation_id="conv"
-        )
-    ]
+    [_ async for _ in run_planner(planner, _deps(), brief=BRIEF, conversation_id="conv")]
 
     assert [(recording, name.partition(" ")[0]) for recording, name in current] == [(True, "chat")]
     spans = {span.name.split()[0]: span for span in exported_spans.get_finished_spans()}
@@ -592,60 +599,32 @@ async def test_the_clients_call_runs_inside_the_chat_span_of_the_conversation(
     assert spans["chat"].parent.span_id == spans["invoke_agent"].context.span_id
 
 
-async def _traced_run(specs: Sequence[ToolSpec], replies: Sequence[Reply]) -> list[PlannerItem]:
-    """`run_planner` over `specs` on `replies`, its spans exported."""
+async def _traced_run(tools: Sequence[Tool[PlannerDeps]], replies: Sequence[Reply]) -> None:
+    """`run_planner` over `tools` on `replies`, its spans exported."""
     scripted = ScriptedGenai(replies)
     model = planner_model(MODEL, client=scripted.client, budget=None)
-    planner = planner_agent(specs, instruction=INSTRUCTION, model=model, name="dfo_planner")
-    deps = PlannerDeps(
-        state={}, call_for=_no_events, tool_answered=lambda *_: None, tool_failed=lambda *_: {}
-    )
-    return [
-        item
-        async for item in run_planner(
-            planner, deps, question=QUESTION, brief=BRIEF, conversation_id="conv"
-        )
-    ]
+    planner = _planner(tools, model, name="dfo_planner")
+    [item async for item in run_planner(planner, _deps(), brief=BRIEF, conversation_id="conv")]
 
 
 async def test_a_tools_body_runs_with_its_execute_tool_span_current(
     exported_spans: InMemorySpanExporter,
 ) -> None:
-    # `planner.pydantic_agent` marks a refused call's span failed through the span
-    # current while the tool function runs. That span has to be the call's own.
+    # Span marks made while a tool function runs land on the call's own span, so that
+    # span has to be the one current.
     current: list[str] = []
 
-    def body(call: PlannerCall, end_run: EndRun, arguments: dict[str, Any]) -> object:
-        del call, end_run, arguments
+    def body(arguments: dict[str, Any]) -> None:
+        del arguments
         current.append(getattr(trace.get_current_span(), "name", ""))
-        return {"outcome": "ok"}
 
-    spec = ToolSpec(name="work", description="Tool work.", parameters=(), body=body)
+    tool = _tool("work", body=body)
 
-    await _traced_run([spec], [reply(call_part("work", id="c1")), reply(text_part("done"))])
+    await _traced_run([tool], [reply(call_part("work", id="c1")), reply(text_part("done"))])
 
     assert current == ["execute_tool work"]
     (span,) = [s for s in exported_spans.get_finished_spans() if s.name == "execute_tool work"]
     assert (span.attributes or {})["gen_ai.tool.call.id"] == "c1"
-
-
-async def test_a_refused_calls_failed_mark_stands_and_no_span_is_marked_ok(
-    exported_spans: InMemorySpanExporter,
-) -> None:
-    # `planner.pydantic_agent` marks a refused call's span ERROR while it runs. A
-    # status of OK set after it would override it, so Pydantic AI must set none.
-    spec = _tool("needs", parameters=(Parameter("name", str),))
-
-    await _traced_run([spec], [reply(call_part("needs", id="c1")), reply(text_part("done"))])
-
-    spans = exported_spans.get_finished_spans()
-    (refused,) = [span for span in spans if span.name == "execute_tool needs"]
-    assert (refused.status.status_code, refused.status.description) == (
-        StatusCode.ERROR,
-        "TOOL_ERROR",
-    )
-    assert (refused.attributes or {})["error.type"] == "TOOL_ERROR"
-    assert [span.name for span in spans if span.status.status_code is StatusCode.OK] == []
 
 
 async def test_the_usage_the_model_records_on_its_span_is_left_as_it_is(
@@ -670,3 +649,41 @@ async def test_the_usage_the_model_records_on_its_span_is_left_as_it_is(
         "input_cached_tokens": 40,
         "output_reasoning_tokens": 4,
     }
+
+
+# --- The model's API ------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("environment", "model_name", "refused"),
+    [
+        pytest.param({}, "gemini-2.5-flash", False, id="developer-api"),
+        pytest.param(
+            {"GOOGLE_GENAI_USE_ENTERPRISE": "true"}, "gemini-2.5-flash", True, id="enterprise"
+        ),
+        pytest.param(
+            {"GOOGLE_GENAI_USE_VERTEXAI": "1"}, "gemini-2.5-flash", True, id="legacy-vertexai"
+        ),
+        pytest.param(
+            {"GOOGLE_GENAI_USE_ENTERPRISE": "false", "GOOGLE_GENAI_USE_VERTEXAI": "true"},
+            "gemini-2.5-flash",
+            False,
+            id="enterprise-decides-over-vertexai",
+        ),
+    ],
+)
+def test_the_planner_runs_on_the_developer_api_and_refuses_vertex_ai(
+    monkeypatch: pytest.MonkeyPatch, environment: dict[str, str], model_name: str, refused: bool
+) -> None:
+    """The planner's declarations are the Gemini developer API's form, which Vertex AI
+    rejects. The planner's google-genai client takes Vertex AI from the environment."""
+    for name in ("GOOGLE_GENAI_USE_ENTERPRISE", "GOOGLE_GENAI_USE_VERTEXAI"):
+        monkeypatch.delenv(name, raising=False)
+    for name, value in environment.items():
+        monkeypatch.setenv(name, value)
+
+    if refused:
+        with pytest.raises(RuntimeError):
+            refuse_vertex_ai(model_name)
+    else:
+        refuse_vertex_ai(model_name)

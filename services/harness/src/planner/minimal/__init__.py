@@ -8,5 +8,5 @@ declarations `harness.shared_tools` states for every harness agent.
 - `instruction`: the system instruction.
 - `declaration`: the three tool declarations.
 - `brief`: the first message, rendered from the planner entry's session state.
-- `agent`: the run, with no agent framework (`run_minimal_planner`).
+- `agent`: the run (`run_minimal_planner`).
 """

@@ -14,7 +14,7 @@ user. An accepted plan is also read for what it does with the years of its data
 
 Every arm is scored on whether its output compiled (`compiled`) and on whether its
 result matches the task's reference (`result_match`, once a scorer fills it), each over
-the runs where it is known. The outcomes read from `propose_plan` calls (first proposal
+the runs where it is known. The outcomes read from `plan` calls (first proposal
 accepted, kind pass, refusal endings, years) count only the runs of an arm whose
 planner makes them, which a record shows by holding `proposals`.
 
@@ -52,6 +52,7 @@ from entry import (
     load_every_task,
     record_period_reduction,
 )
+from planner.draft import Op, raw_steps
 from score_result import Verdict
 
 BOOTSTRAP_RESAMPLES = 4000
@@ -113,8 +114,15 @@ class Run:
     expected_ending: bool
     kind_pass: bool
     first_code: str | None
+    # The dataset requirements of the first proposal, and those stating a unit: on a
+    # task whose question names none, a unit is one the planner wrote.
     unit_stated: int
     datasets: int
+    # The reads the model's own first call wrote, and those stating a unit: the draft's
+    # reads for a planner whose `plan` call the server lowers, which writes a reading's
+    # unit on its own (`planner.draft`), else the first proposal's datasets.
+    unit_said: int
+    reads_said: int
     calls: int
     # Whether every model call the run started finished, so its tokens are known.
     usage_known: bool
@@ -125,9 +133,9 @@ class Run:
     wall_s: float
     # The code of the turn-budget bound that closed one of the run's requests, if one did.
     budget_closed: str | None
-    # The `propose_plan` calls the run made.
+    # The `plan` calls the run made.
     proposals: int
-    # Whether `propose_plan` refused any of them with `PERIOD_REFUSAL`.
+    # Whether admission refused any of them with `PERIOD_REFUSAL`.
     period_refused: bool
     # What the accepted plan does with its years; `None` when no plan was accepted or
     # the record's plan fails to validate.
@@ -147,7 +155,7 @@ class Run:
     # Whether an amendment run drafted from the prior plan's card words, the draft
     # vocabulary not stating its program; `None` where the arm does not record it.
     replanned: bool | None = None
-    # Whether the run's planner makes `propose_plan` calls, which the plan-field
+    # Whether the run's planner makes `plan` calls, which the plan-field
     # outcomes are read from.
     plan_shaped: bool = True
     # Whether the run's output compiled, and whether its result matches the task's
@@ -174,6 +182,16 @@ def _plan_kinds(record: Mapping[str, Any]) -> set[str]:
         return set(record["plan_kinds"])
     proposals = [p for p in record.get("proposals") or () if p is not None]
     return set(proposals[-1].get("kinds", ())) if proposals else set()
+
+
+def _first_reads(record: Mapping[str, Any]) -> list[Mapping[str, Any]] | None:
+    """The reads of the model's first `plan` call (`output.drafts`), `None` for a record
+    holding no draft, whose model wrote its proposal's arguments itself."""
+    drafts = (record.get("output") or {}).get("drafts")
+    if not drafts:
+        return None
+    steps = raw_steps(drafts[0]) or []
+    return [s for s in steps if isinstance(s, Mapping) and s.get("op") == Op.READ.value]
 
 
 def _first_datasets(record: Mapping[str, Any]) -> list[Mapping[str, Any]]:
@@ -219,6 +237,7 @@ def reduce_run(record: Mapping[str, Any], task: Task) -> Run:
     first = record.get("first_proposal") or {}
     proposals = record.get("proposals") or []
     datasets = [] if task.unit_asked else _first_datasets(record)
+    said = datasets if task.unit_asked or (reads := _first_reads(record)) is None else reads
     calls = record["calls"]
     finished = [call for call in calls if call["prompt_tokens"] is not None]
     reduction = record_period_reduction(record, task)
@@ -267,6 +286,8 @@ def reduce_run(record: Mapping[str, Any], task: Task) -> Run:
         else refusal_class(proposals[0]),
         unit_stated=sum(bool(r.get("unit")) for r in datasets),
         datasets=len(datasets),
+        unit_said=sum(bool(r.get("unit")) for r in said),
+        reads_said=len(said),
         calls=len(calls),
         usage_known=len(finished) == len(calls),
         input_tokens=sum(c["prompt_tokens"] for c in finished),
@@ -408,6 +429,8 @@ def arm_numbers(runs: Sequence[Run]) -> dict[str, Any]:
         "expected_ending": sum(r.expected_ending for r in refusal),
         "unit_stated": sum(r.unit_stated for r in shaped),
         "datasets": sum(r.datasets for r in shaped),
+        "unit_said": sum(r.unit_said for r in shaped),
+        "reads_said": sum(r.reads_said for r in shaped),
         "mean_calls": _fmean(r.calls for r in runs),
         "usage_unknown": len(runs) - len(known),
         "mean_input_tokens": _fmean(r.input_tokens for r in known),
@@ -429,7 +452,7 @@ def arm_numbers(runs: Sequence[Run]) -> dict[str, Any]:
 
 
 def rule_tasks(runs: Iterable[Run]) -> set[str]:
-    """The tasks the period rule touched: those with a run in which `propose_plan`
+    """The tasks the period rule touched: those with a run in which admission
     refused a proposal with `PERIOD_REFUSAL`, or accepted a period reduction for asks
     marked across years."""
     return {
@@ -531,7 +554,8 @@ def arm_table(
                 _share(n["kind_pass"], n["scored_runs"]),
                 _share(n["kind_pass_tasks"], n["kind_tasks"]),
                 _share(n["expected_ending"], n["refusal_runs"]),
-                f"{n['unit_stated']} of {n['datasets']}",
+                f"model {n['unit_said']} of {n['reads_said']}; "
+                f"plan {n['unit_stated']} of {n['datasets']}",
                 _share(n["compiled"], n["compiled_runs"]),
                 _share(n["result_match"], n["result_runs"]),
                 f"{n['mean_calls']:.2f}",
@@ -547,7 +571,7 @@ def arm_table(
 
 
 # Each outcome paired against the baseline, and the runs it is known on. The first two
-# are read from `propose_plan` calls, on the tasks scored on them (not refusal tasks).
+# are read from `plan` calls, on the tasks scored on them (not refusal tasks).
 OUTCOMES: dict[str, tuple[Callable[[Run], float], Callable[[Run], bool]]] = {
     "First proposal accepted": (
         lambda r: float(r.first_ok),
@@ -669,7 +693,7 @@ def _closures_text(*numbers: Mapping[str, Any]) -> str:
 def task_table(by_arm: Mapping[str, Sequence[Run]], tasks: Sequence[Task]) -> str:
     """Per task: first proposals accepted and kind passes, over its repetitions, and of
     its accepted plans, those that do with their years what the task expects. An arm
-    whose planner makes no `propose_plan` calls shows its runs that compiled and those
+    whose planner makes no `plan` calls shows its runs that compiled and those
     whose result matches."""
     arms = list(by_arm)
     header = ["Task", "Kind", *(f"{arm}: first ok, kind pass, years" for arm in arms)]
@@ -819,8 +843,10 @@ def build_report(
         "whether they ended in that refusal and an ask. Runs that errored or missed their "
         "recording are left out of every figure, as are cells left unscored because dev failed a "
         "stage on each attempt; attempts count every entry started, "
-        "retries included. Unasked units count dataset requirements stating a unit in first "
-        "proposals of tasks whose question and brief name none. Tokens are means over runs "
+        "retries included. Unasked units count, on tasks whose question and brief name none, "
+        "the reads stating a unit in the model's first call and the dataset requirements "
+        "stating one in the first proposal, which for a planner whose draft the server "
+        "lowers holds the units lowering writes. Tokens are means over runs "
         "whose every model call finished, input including cached. Compiled and result match "
         "count the runs where each is known; a generation is one model call.",
         "## Per arm",
@@ -954,10 +980,10 @@ def build_report(
         "when its period reduction is the task's `period_reduction`, read with the asks the task "
         "marks `across_years`; a stored plan that no longer loads counts as a miss, and the "
         "second column counts them. The third column is over the accepted plans read of tasks "
-        "that mark no ask `across_years`; `propose_plan` refuses a "
+        "that mark no ask `across_years`; admission refuses a "
         "period reduction there, so only a run of a revision without the rule counts any. The "
         "rule applied to a task when, in any arm, it refused a proposal or accepted a period "
-        "reduction for asks marked across years; rounds are `propose_plan` calls up to the "
+        "reduction for asks marked across years; rounds are `plan` calls up to the "
         "accepted one.",
         years_table(numbers),
     ]

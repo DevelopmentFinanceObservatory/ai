@@ -231,9 +231,7 @@ class Settings(BaseServiceSettings):
 
     A spent budget, cap or wall bound ends the request with its sentence
     (`harness.sentences.STOP_SENTENCES`) as the final message, with no further
-    model call, unless it closes a planner call while the last referral names
-    sources to choose from: the planner then asks the user to pick one
-    (`harness.planner_run.PlannerRun.model_answered`).
+    model call.
     `harness.graph.state.BUDGETS` counts tool calls apart from these.
     The Edit Card's one model call (`harness.generative.GeminiEdit`) carries
     `turn_model_time_s` as its HTTP timeout.

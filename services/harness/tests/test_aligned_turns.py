@@ -24,9 +24,11 @@ from compiler.sources import source_from_spec_block
 from compiler.surface import ToolCallResult, ToolSurface, ToolSurfaceUnavailableError
 from data_mcp.server import mcp as data_mcp
 from executor.outcomes import Accepted, EvidenceRecord
+from harness import reading_pins
 from harness.graph.execute import record_served_scopes
 from harness.graph.plan_done import record_plan
 from harness.graph.state import (
+    ORCHESTRATOR_BRIEF_KEY,
     ORCHESTRATOR_PLAN_RECORDS_KEY,
     ORCHESTRATOR_PRIOR_LEDGER_KEY,
     ORCHESTRATOR_SEARCHES_KEY,
@@ -35,7 +37,6 @@ from harness.graph.state import (
 from harness.planner_adapter import PlannerAdapter
 from harness.public_mcp.ops import vouched_executor
 from harness.scope_choices import planner_axes
-from harness.settings import Settings
 from harness.studio_state import ConversationState
 from harness.turn_records import PlanRecord, SearchReading, basis_line, loose_match_notes
 from planner.plan import (
@@ -44,15 +45,17 @@ from planner.plan import (
     Period,
     Plan,
     ResolvedBy,
-    current_earlier_block,
+    current_earlier_blocks,
     current_recorded_identity,
     load_plan,
     pin_sources,
     plan_revision,
+    save_pin_sources,
 )
 from planner.workflow import ToolId
 from sqlalchemy.ext.asyncio import AsyncEngine
 from translator.mechanical import build_translation
+from translator.tool import Translate, build_translate
 
 from .basis_alignment import WholeCompiles, us_2023_block
 from .plan_turns import approve_answer
@@ -62,19 +65,17 @@ from .planner.test_agent import (
     DecisionFactory,
     _another_part,
     _dac_countries,
-    _difference,
     _FakeToolContext,
     _french_dac1,
     _over_period,
     _share,
     _show_blocks,
-    _tools_reading,
     _us_2023,
 )
 from .planner.test_aligned_identity import _multilateral_compiles
-from .planner_host import PlannerHarness
-from .planner_tools import call_planner_tool
-from .scripted_genai import ScriptedGenai, call_part, reply, text_part
+from .planner_host import PlannerHarness, plan_call, served_planner
+from .planner_tools import PROPOSE_PLAN, call_planner_tool, planner_tools
+from .scripted_genai import ScriptedGenai, reply, text_part
 from .test_graph import (
     APPROVE_PAUSE,
     _ManifestSurface,
@@ -101,28 +102,53 @@ def _searched(block: dict[str, Any], words: str) -> dict[str, Any]:
             "spec_id": block["spec_id"],
             "scope": block["resolved"]["scope_choices"],
             "asked_roles": ["donor"],
+            "window": {"start": 2019, "end": 2019, "source": "requested"},
         }
     ).model_dump(mode="json")
 
 
-def _proposal(question: str, decision: DecisionFactory, *requirements: Any) -> Any:
-    """A `propose_plan` call stating `requirements`, as the planner model sends it."""
-    return (
-        "propose_plan",
-        {
-            "question": question,
-            "answer_mode": "computed",
-            "decisions": [decision().model_dump(mode="json", exclude={"fixes"})],
-            "evidence_requirements": [r.model_dump(mode="json") for r in requirements],
-        },
+def _read(step_id: str, block: dict[str, Any], *, period: Period | None = None) -> dict[str, Any]:
+    """The program step `step_id` reading `block`, over 2019 or `period`."""
+    window = period or Period(start=2019, end=2019)
+    return {
+        "id": step_id,
+        "op": "read",
+        "spec": block["spec_id"],
+        "from": str(window.start),
+        "to": str(window.end),
+    }
+
+
+async def _not_translated(call: Any) -> dict[str, object]:
+    """A translation that leaves the plan admission recorded as it is, which is what
+    these tests read."""
+    return {"outcome": "invalid_input", "message": "not translated here"}
+
+
+def _adapter(
+    surface: ToolSurface, *steps: dict[str, Any], translate: Translate = _not_translated
+) -> PlannerAdapter:
+    """The served planner over `surface`, its model drafting the program of `steps`
+    and then ending on text."""
+    scripted = ScriptedGenai(
+        [
+            reply(plan_call({"steps": list(steps)})),
+            reply(text_part("done")),
+            reply(text_part("done")),
+        ]
     )
+    return served_planner(scripted, surface=surface, translate=translate)
 
 
-def _adapter(surface: ToolSurface, proposal: Any) -> PlannerAdapter:
-    """The adapter over `surface`, its model sending the `propose_plan` call
-    `proposal` and then text."""
-    scripted = ScriptedGenai([reply(call_part(*proposal)), reply(text_part("done"))])
-    return PlannerAdapter(settings=Settings(), surface=surface, client=scripted.client)
+def _proposal(question: str, decision: DecisionFactory, *requirements: Any) -> dict[str, Any]:
+    """The arguments of a `propose_plan` call stating `requirements`, as the planner
+    model sends them."""
+    return {
+        "question": question,
+        "answer_mode": "computed",
+        "decisions": [decision().model_dump(mode="json", exclude={"fixes"})],
+        "evidence_requirements": [r.model_dump(mode="json") for r in requirements],
+    }
 
 
 async def _compiled(plan: Plan, blocks: dict[str, dict[str, Any]]) -> Plan:
@@ -162,19 +188,16 @@ async def _turn_one(
     ]
     turn_one = PlannerHarness(
         {
+            ORCHESTRATOR_BRIEF_KEY: _COMPARISON,
             ORCHESTRATOR_SEARCHES_KEY: searched,
             ORCHESTRATOR_SPECS_KEY: {_TOTAL: _US_TOTAL, _FRANCE["spec_id"]: _FRANCE},
         }
     )
     adapter = _adapter(
         surface,
-        _proposal(
-            _COMPARISON,
-            decision,
-            _dac_countries("second", _US_TOTAL),
-            _dac_countries("other", _FRANCE),
-            _difference("second", "other"),
-        ),
+        _read("second", _US_TOTAL),
+        _read("other", _FRANCE),
+        {"id": "gap", "op": "compare", "of": "second", "with": "other", "how": "difference"},
     )
     await turn_one.run(adapter, question=_COMPARISON, readings=searched)
     state = await turn_one.state()
@@ -195,7 +218,7 @@ async def _turn_one_conversation(decision: DecisionFactory) -> ConversationState
     """Run turn 1 (`_turn_one`), record its plan, whose compile source carries the
     count of the total moved onto it (`PlanSource.aligned_basis`), and close it as
     the Studio does. Returns the conversation, with the closed turn's blocks set as
-    the earlier blocks (`current_earlier_block`)."""
+    the earlier blocks (`current_earlier_blocks`)."""
     state, recorded = await _turn_one(decision)
     conversation = ConversationState(conversation_id="conv_aligned")
     conversation.turn_user_message = _COMPARISON
@@ -210,7 +233,7 @@ async def _turn_one_conversation(decision: DecisionFactory) -> ConversationState
     ]
     assert aligned.aligned_basis is not None
     conversation.close_turn(final_text="The US gave more.")
-    current_earlier_block.set(conversation.earlier_block)
+    current_earlier_blocks.set(conversation.earlier_blocks)
     return conversation
 
 
@@ -327,12 +350,20 @@ async def test_a_turn_two_direct_pin_of_a_turn_one_compile_reads_no_planner_mark
     own pin, so it does not divide one series by itself."""
     prior = await _turn_one_closed(decision)
     surface = cast(ToolSurface, _multilateral_compiles())
-
-    turn_two = PlannerHarness({ORCHESTRATOR_PRIOR_LEDGER_KEY: prior})
+    ctx = _FakeToolContext()
+    ctx.state[ORCHESTRATOR_PRIOR_LEDGER_KEY] = prior
+    # The planner is shown both pins as the entry opens.
+    save_pin_sources(
+        ctx.state,
+        reading_pins.pin_sources(
+            ctx.state, reading_pins.HeldReadings.from_state(ctx.state), [_MULTILATERAL, _TOTAL]
+        ),
+    )
     share = "What share of US ODA goes to multilaterals?"
-    adapter = _adapter(
-        surface,
-        _proposal(
+    proposed = await call_planner_tool(
+        planner_tools(surface=surface)[PROPOSE_PLAN],
+        tool_context=ctx,
+        **_proposal(
             share,
             decision,
             _dac_countries("first", _US_MULTILATERAL),
@@ -340,8 +371,8 @@ async def test_a_turn_two_direct_pin_of_a_turn_one_compile_reads_no_planner_mark
             _share("first", "second"),
         ),
     )
-    await turn_two.run(adapter, question=share, readings=prior["readings"])
-    state = await turn_two.state()
+    assert proposed["outcome"] == "ok", proposed
+    state = ctx.state
 
     plan = load_plan(state)
     assert plan is not None
@@ -376,17 +407,16 @@ async def test_a_turn_two_restatement_of_the_comparison_moves_the_total_again(
     year = Period(start=2020, end=2020)
     copies = {_over_period(block, year): block for block in (_US_MULTILATERAL, _FRANCE)}
     surface = _multilateral_compiles(copies, translates=True)
-    turn_two = PlannerHarness({ORCHESTRATOR_PRIOR_LEDGER_KEY: prior})
     question = "And in 2020?"
+    turn_two = PlannerHarness(
+        {ORCHESTRATOR_BRIEF_KEY: question, ORCHESTRATOR_PRIOR_LEDGER_KEY: prior}
+    )
     adapter = _adapter(
         cast(ToolSurface, surface),
-        _proposal(
-            question,
-            decision,
-            _dac_countries("second", _US_TOTAL).model_copy(update={"period": year}),
-            _dac_countries("other", _FRANCE).model_copy(update={"period": year}),
-            _difference("second", "other"),
-        ),
+        _read("second", _US_TOTAL, period=year),
+        _read("other", _FRANCE, period=year),
+        {"id": "gap", "op": "compare", "of": "second", "with": "other", "how": "difference"},
+        translate=build_translate(surface=cast(ToolSurface, surface)),
     )
     # The Studio runs each segment with the conversation's record of identities
     # (`harness.studio`), which holds turn 1's compile.
@@ -440,7 +470,8 @@ async def test_a_declared_wholes_dataset_reaches_a_later_turn_under_the_wholes_o
     _show_blocks(ctx, health)
     result = await _us_2023(
         functools.partial(
-            call_planner_tool, _tools_reading(cast(ToolSurface, WholeCompiles()))["propose_plan"]
+            call_planner_tool,
+            planner_tools(surface=cast(ToolSurface, WholeCompiles()))[PROPOSE_PLAN],
         ),
         ctx,
         decision(),

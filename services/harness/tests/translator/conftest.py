@@ -32,7 +32,7 @@ from data_mcp.server import mcp as data_mcp
 from fastmcp import FastMCP
 from fastmcp.tools import ToolResult
 from harness.public_mcp.ops import vouched_executor
-from planner.call import ResponseCall, Step
+from planner.call import Step
 from planner.plan import PLAN_STATE_KEY, Decision, EvidenceRequirement, Plan, PlanStatus
 
 from ..described_nodes import stat_var_node
@@ -251,9 +251,6 @@ class FakeCall:
     call_id: str | None = None
 
     def steps(self) -> Sequence[Step]:
-        return ()
-
-    def response_calls(self) -> Sequence[ResponseCall]:
         return ()
 
     def records_read(self) -> int:

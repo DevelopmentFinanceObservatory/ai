@@ -8,7 +8,6 @@ semantic judgement, which no test here covers.
 
 from __future__ import annotations
 
-from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -19,12 +18,12 @@ from data_mcp import resolution
 from harness.agents import build_studio_surface, studio_deadlines
 from harness.planner_adapter import PlannerAdapter
 from harness.settings import Settings
+from harness.wiring import build_planner
 from planner.settings import AgentSettings
 from translator import discovery
 
 from .planner_host import PlannerHarness
-from .planner_tools import call_planner_tool
-from .scripted_genai import Request, ScriptedGenai, reply, text_part
+from .scripted_genai import Request, ScriptedGenai, call_part, reply, text_part
 
 
 @pytest.fixture(autouse=True)
@@ -53,8 +52,9 @@ async def _first_request(
     adapter: PlannerAdapter, scripted: ScriptedGenai, harness: PlannerHarness | None = None
 ) -> Request:
     """The first request the planner `adapter` makes of its model, answered with
-    text, which ends the entry."""
-    scripted.replies.append(reply(text_part("No plan.")))
+    text, which the planner is told once to follow with a tool call before it ends
+    the entry."""
+    scripted.replies.extend([reply(text_part("No plan.")), reply(text_part("No plan."))])
     await (harness or PlannerHarness()).run(adapter, question="kenya debt", readings=[])
     return scripted.requests[0]
 
@@ -82,7 +82,7 @@ async def test_the_served_translation_resolves_through_the_graph_and_reads_the_n
 
     monkeypatch.setattr(translator_tool, "build_translator_core", spy)
 
-    _adapter(ScriptedGenai([]))
+    build_planner(settings=Settings(), surface=FixtureSurface(schemas=[]))
 
     assert built["resolve_entities"] is discovery.graph_resolve
     assert built["anchor_read"] is translator_tool.read_within_entry
@@ -92,14 +92,14 @@ async def test_the_served_translation_resolves_through_the_graph_and_reads_the_n
     assert outcomes == {"names": {"Kenya": resolution.NotFound(near_matches=[])}}
 
 
-async def test_creates_a_planner_whose_propose_plan_translates_without_a_tool_of_its_own() -> None:
-    """Translation runs inside `propose_plan`, so the model is declared no `translate` tool."""
+async def test_the_planner_declares_plan_without_a_tool_for_translation() -> None:
+    """Translation runs inside `plan`, so the model is declared no `translate` tool."""
     scripted = ScriptedGenai([])
     harness = PlannerHarness()
 
     names = _declared(await _first_request(_adapter(scripted), scripted, harness))
 
-    assert "propose_plan" in names
+    assert "plan" in names
     assert "translate" not in names
     assert any(record.agent == "planner" for record in await harness.records())
 
@@ -109,20 +109,19 @@ async def test_the_planner_reads_skills_through_the_surface_translation_gets() -
         schemas=[],
         responses={"get_skill": ToolCallResult(is_error=False, text="# DFO FAQ\n")},
     )
-    scripted = ScriptedGenai([])
-    adapter = _adapter(scripted, surface)
-    request = await _first_request(adapter, scripted)
-    tools = {spec.name: spec for spec in adapter._specs}
-
-    answer = await call_planner_tool(
-        tools["get_skill"],
-        skill_id="dfo-faq",
-        tool_context=SimpleNamespace(state={}, records=[], function_call_id=None),
+    scripted = ScriptedGenai(
+        [
+            reply(call_part("get_skill", {"skill_id": "dfo-faq"}, id="s1")),
+            reply(text_part("No plan.")),
+            reply(text_part("No plan.")),
+        ]
     )
 
-    assert answer == "# DFO FAQ\n"
-    assert "get_skill" in _declared(request)
-    assert "`get_skill`" in str(request.generate_config.system_instruction)
+    await PlannerHarness().run(_adapter(scripted, surface), question="kenya debt", readings=[])
+
+    first, second, _ = scripted.requests
+    assert "get_skill" in _declared(first)
+    assert "# DFO FAQ" in str(second.contents)
 
 
 async def test_the_planner_runs_the_model_its_setting_pins() -> None:

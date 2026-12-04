@@ -1,11 +1,10 @@
 """The tool surface the planner's translation discovers on and compiles
 against, and the planner reads skills through (`build_studio_surface`).
 
-`harness.planner_adapter.PlannerAdapter` builds the planner on it with translation
-attached to `propose_plan`, so the planner and translation meet there.
-`planner.specs.planner_specs` takes a translation to run and the surface it
-reads skills through, `translator.tool` takes the same surface to discover on
-and compile against, and neither imports `harness`.
+`harness.planner_adapter.PlannerAdapter` runs the planner and its translation on
+it, so the planner and translation meet there. The planner reads skills through
+it (`planner.skills.read_skill_page`), `translator.tool` takes the same surface to
+discover on and compile against, and neither imports `harness`.
 """
 
 from __future__ import annotations
