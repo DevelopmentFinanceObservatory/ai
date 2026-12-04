@@ -34,7 +34,6 @@ from harness.settings import COMBINED_MCP_MOUNT_PATH, Settings
 from langfuse import Langfuse
 from mcp.shared._httpx_utils import McpHttpClientFactory
 from opentelemetry.proto.trace.v1.trace_pb2 import Span
-from planner.workflow import ToolId
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from .conftest import FakeLangfuse
@@ -120,10 +119,8 @@ async def _call_through_the_harness_clients(app: FastAPI) -> None:
     executor = McpExecutor(settings=settings)
     frame_ref = ABSENT_FRAME
     await executor(tool="describe_frame", args={"frame_ref": frame_ref})
-    await surface.call_tool(tool=ToolId(server="data-mcp", name="sources"), arguments={})
-    await surface.call_tool(
-        tool=ToolId(server="analysis-mcp", name="filter"), arguments={"frame_ref": frame_ref}
-    )
+    await surface.call_tool(op="sources", arguments={})
+    await surface.call_tool(op="filter", arguments={"frame_ref": frame_ref})
 
 
 async def test_a_turns_mcp_server_spans_carry_the_session_and_trace_name_its_segment_does(

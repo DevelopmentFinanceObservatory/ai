@@ -76,7 +76,7 @@ from planner.records import (
     StatVarReading,
 )
 from planner.tool_results import ProblemCode
-from planner.workflow import OpenEntityAxis, ResolvedEntity, SelectedSource, ToolId
+from planner.workflow import OpenEntityAxis, ResolvedEntity, SelectedSource
 from translator.discovery import (
     DISCOVERY_CALL_BUDGET,
     DISCOVERY_CALL_BUDGET_PER_REQUIREMENT,
@@ -182,14 +182,12 @@ class _CountingSurface:
     async def call_tool(
         self,
         *,
-        tool: Any,
+        op: Any,
         arguments: dict[str, object],
         on_progress: ProgressCallback | None = None,
     ) -> Any:
-        self.calls[tool.name] = self.calls.get(tool.name, 0) + 1
-        return await self._surface.call_tool(
-            tool=tool, arguments=arguments, on_progress=on_progress
-        )
+        self.calls[op] = self.calls.get(op, 0) + 1
+        return await self._surface.call_tool(op=op, arguments=arguments, on_progress=on_progress)
 
 
 async def test_a_definite_answer_names_one_source_the_compiler_may_use(
@@ -1284,12 +1282,12 @@ class _SearchAndResolve:
     async def call_tool(
         self,
         *,
-        tool: ToolId,
+        op: str,
         arguments: Any,
         on_progress: ProgressCallback | None = None,
     ) -> ToolCallResult:
-        chosen = self._resolving if tool.name == "resolve_definition" else self._searching
-        return await chosen.call_tool(tool=tool, arguments=arguments, on_progress=on_progress)
+        chosen = self._resolving if op == "resolve_definition" else self._searching
+        return await chosen.call_tool(op=op, arguments=arguments, on_progress=on_progress)
 
 
 @pytest.mark.parametrize("on_record", ["copy", "identity", "shown", None])
@@ -1550,12 +1548,12 @@ class _SearchAnswering(_SearchAndResolve):
     async def call_tool(
         self,
         *,
-        tool: ToolId,
+        op: str,
         arguments: Any,
         on_progress: ProgressCallback | None = None,
     ) -> ToolCallResult:
-        if tool.name != "search":
-            return await super().call_tool(tool=tool, arguments=arguments, on_progress=on_progress)
+        if op != "search":
+            return await super().call_tool(op=op, arguments=arguments, on_progress=on_progress)
         self.searched += 1
         return ToolCallResult(is_error=False, meta={SEARCH_ENVELOPE_META_KEY: self._envelope})
 
@@ -1708,12 +1706,12 @@ class _UnreachableDataMcp:
     async def call_tool(
         self,
         *,
-        tool: ToolId,
+        op: str,
         arguments: Any,
         on_progress: ProgressCallback | None = None,
     ) -> ToolCallResult:
         del arguments, on_progress
-        raise ToolSurfaceUnavailableError(f"{tool.server} timed out", retryable=self._retryable)
+        raise ToolSurfaceUnavailableError("data-mcp timed out", retryable=self._retryable)
 
 
 @pytest.mark.parametrize(
@@ -1804,11 +1802,11 @@ class _Refusing:
     async def call_tool(
         self,
         *,
-        tool: ToolId,
+        op: str,
         arguments: Any,
         on_progress: ProgressCallback | None = None,
     ) -> ToolCallResult:
-        del tool, arguments, on_progress
+        del op, arguments, on_progress
         return ToolCallResult(is_error=True, structured_content=self._refusal, text="refused")
 
 
@@ -2603,11 +2601,11 @@ class _SlowSurface:
     async def call_tool(
         self,
         *,
-        tool: ToolId,
+        op: str,
         arguments: Any,
         on_progress: ProgressCallback | None = None,
     ) -> ToolCallResult:
-        del tool, arguments, on_progress
+        del op, arguments, on_progress
         self.calls += 1
         await asyncio.sleep(30)
         raise AssertionError("the call outlived the planner entry's time")
@@ -2650,12 +2648,12 @@ class _HeldResolve:
     async def call_tool(
         self,
         *,
-        tool: ToolId,
+        op: str,
         arguments: Any,
         on_progress: ProgressCallback | None = None,
     ) -> ToolCallResult:
         del on_progress
-        assert tool.name == "resolve_definition"
+        assert op == "resolve_definition"
         self.calls += 1
         try:
             await self.release.wait()
@@ -2711,9 +2709,23 @@ async def test_a_resolve_cut_by_the_entry_deadline_serves_its_late_answer_to_the
     assert held.calls == 1
 
 
+class _KeyedCutCalls(CutCalls):
+    """A `CutCalls` that lists the key of every call it is asked to keep."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.keys: list[bytes] = []
+
+    def keep(self, key: bytes, task: asyncio.Task[ToolCallResult]) -> None:
+        self.keys.append(key)
+        super().keep(key, task)
+
+
 async def test_a_cut_resolve_still_running_when_the_entry_ends_is_cancelled() -> None:
+    """The kept call is filed under the canonical JSON of its op's name and its
+    arguments, and is cancelled when the entry ends."""
     held = _HeldResolve()
-    cut_calls = CutCalls()
+    cut_calls = _KeyedCutCalls()
     cut_calls_token = current_cut_calls.set(cut_calls)
     try:
         await _cut_resolve(held)
@@ -2726,6 +2738,12 @@ async def test_a_cut_resolve_still_running_when_the_entry_ends_is_cancelled() ->
     assert running_after_cut
     assert held.cancelled is True
     assert held.calls == 1
+    key = (
+        b'{"arguments":{"identity":{"seed":"x"},"spec_id":"spec_'
+        + b"a" * 32
+        + b'"},"tool":"resolve_definition"}'
+    )
+    assert set(cut_calls.keys) == {key}
 
 
 async def test_a_resolve_whose_caller_is_cancelled_mid_await_is_cancelled_when_the_entry_ends() -> (
@@ -2765,9 +2783,9 @@ class _Answering:
         return []
 
     async def call_tool(
-        self, *, tool: ToolId, arguments: Any, on_progress: ProgressCallback | None = None
+        self, *, op: str, arguments: Any, on_progress: ProgressCallback | None = None
     ) -> ToolCallResult:
-        del tool, arguments, on_progress
+        del op, arguments, on_progress
         self.calls += 1
         return self.answer
 

@@ -144,9 +144,9 @@ class RefusingGetDataSurface(ScriptedSurface):
             else "do_not_retry"
         )
 
-    async def call_tool(self, *, tool: Any, arguments: Any, on_progress: Any = None) -> Any:
-        if tool.name != "get_data":
-            return await super().call_tool(tool=tool, arguments=arguments, on_progress=on_progress)
+    async def call_tool(self, *, op: Any, arguments: Any, on_progress: Any = None) -> Any:
+        if op != "get_data":
+            return await super().call_tool(op=op, arguments=arguments, on_progress=on_progress)
         refusal = {
             "code": self.code,
             "retry_mode": self.retry_mode,
@@ -161,7 +161,7 @@ class _BreakdownRefusingSurface(ScriptedSurface):
     as apis refuses a code system it cannot read."""
 
     async def call_tool(self, **kwargs: Any) -> ToolCallResult:
-        if kwargs["tool"].name != "get_data":
+        if kwargs["op"] != "get_data":
             return await super().call_tool(**kwargs)
         return ToolCallResult(
             is_error=True,
@@ -313,7 +313,7 @@ async def test_an_answer_that_approves_nothing_amends_and_runs_nothing(
     original = surface.call_tool
 
     async def counting(**kwargs: Any) -> Any:
-        called.append(kwargs["tool"].name)
+        called.append(kwargs["op"])
         return await original(**kwargs)
 
     surface.call_tool = counting  # type: ignore[method-assign]
@@ -695,9 +695,9 @@ _MIXED_KINDS = AnalysisRefusal.place_levels_mixed(
 class _MixedKindsSurface(ScriptedSurface):
     """`ScriptedSurface` whose `get_data` refuses as `_MIXED_KINDS` does."""
 
-    async def call_tool(self, *, tool: Any, arguments: Any, on_progress: Any = None) -> Any:
-        if tool.name != "get_data":
-            return await super().call_tool(tool=tool, arguments=arguments, on_progress=on_progress)
+    async def call_tool(self, *, op: Any, arguments: Any, on_progress: Any = None) -> Any:
+        if op != "get_data":
+            return await super().call_tool(op=op, arguments=arguments, on_progress=on_progress)
         refusal = {
             "code": _MIXED_KINDS.code.value,
             "retry_mode": _MIXED_KINDS.retry_mode.value,
@@ -1234,9 +1234,9 @@ async def test_an_approved_plan_runs_and_its_final_frames_come_back_to_the_agent
 class _UnusableGetDataSurface(ScriptedSurface):
     """`ScriptedSurface` whose `get_data` answers a result that states no frame."""
 
-    async def call_tool(self, *, tool: Any, arguments: Any, on_progress: Any = None) -> Any:
-        if tool.name != "get_data":
-            return await super().call_tool(tool=tool, arguments=arguments, on_progress=on_progress)
+    async def call_tool(self, *, op: Any, arguments: Any, on_progress: Any = None) -> Any:
+        if op != "get_data":
+            return await super().call_tool(op=op, arguments=arguments, on_progress=on_progress)
         return ToolCallResult(is_error=False, structured_content={}, text="fetched")
 
 

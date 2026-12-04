@@ -166,9 +166,10 @@ class ToolAnswer(Protocol):
 
 
 class CallTool(Protocol):
-    """Calls the analysis-mcp tool `name` with `arguments` and returns its answer,
-    refusal included. Over the executor's surface this is `surface.call_tool(
-    tool=ToolId(server="analysis-mcp", name=name), arguments=arguments)`."""
+    """Calls the analysis op `name` with `arguments` and returns its answer,
+    refusal included. Over the executor's surface this is
+    `surface.call_tool(op=name, arguments=arguments)`, which reaches the server
+    that lists `name`."""
 
     def __call__(self, *, name: str, arguments: Mapping[str, object]) -> Awaitable[ToolAnswer]: ...
 

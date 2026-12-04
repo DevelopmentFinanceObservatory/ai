@@ -209,13 +209,13 @@ class _ProbedSurface(ScriptedSurface):
         self.callers: list[str | None] = []
         self.fetched: list[str] = []
 
-    async def call_tool(self, *, tool: Any, arguments: Any, on_progress: Any = None) -> Any:
+    async def call_tool(self, *, op: Any, arguments: Any, on_progress: Any = None) -> Any:
         self.callers.append(current_conversation_caller())
-        result = await super().call_tool(tool=tool, arguments=arguments, on_progress=on_progress)
-        if tool.name == "get_data":
+        result = await super().call_tool(op=op, arguments=arguments, on_progress=on_progress)
+        if op == "get_data":
             self.fetched.append(str(arguments["spec_id"]))
         record_tool_result(
-            tool.name, is_error=result.is_error, structured_content=result.structured_content
+            op, is_error=result.is_error, structured_content=result.structured_content
         )
         return result
 

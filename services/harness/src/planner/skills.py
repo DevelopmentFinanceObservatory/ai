@@ -17,9 +17,8 @@ from collections.abc import Mapping
 
 from compiler.surface import ToolSurface, ToolSurfaceUnavailableError
 
-from planner.workflow import ToolId
-
-GET_SKILL = ToolId(server="data-mcp", name="get_skill")
+# data-mcp's op that serves a skill's pages.
+GET_SKILL = "get_skill"
 # The skill a question about DFO itself is answered from. The planner's
 # instruction names it, and the orchestrator's `explain_dfo` loads it
 # (`harness.dfo_faq`).
@@ -34,7 +33,7 @@ async def read_skill_page(
 ) -> str:
     """data-mcp's text for one `get_skill` call, or a sentence saying it did not complete."""
     try:
-        result = await surface.call_tool(tool=GET_SKILL, arguments=arguments)
+        result = await surface.call_tool(op=GET_SKILL, arguments=arguments)
     except ToolSurfaceUnavailableError as exc:
         logger.warning(
             "planner get_skill(%s) did not complete; drafting without it: %s", dict(arguments), exc

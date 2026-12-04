@@ -197,14 +197,12 @@ class _CallRecordingSurface:
     async def call_tool(
         self,
         *,
-        tool: ToolId,
+        op: str,
         arguments: Mapping[str, Any],
         on_progress: ProgressCallback | None = None,
     ) -> ToolCallResult:
-        self.calls.append((tool.name, dict(arguments)))
-        return await self._surface.call_tool(
-            tool=tool, arguments=arguments, on_progress=on_progress
-        )
+        self.calls.append((op, dict(arguments)))
+        return await self._surface.call_tool(op=op, arguments=arguments, on_progress=on_progress)
 
 
 _BRIEF = "kenya debt"
@@ -445,11 +443,11 @@ class _ReportsThenWaits(ScriptedSurface):
     async def call_tool(
         self,
         *,
-        tool: ToolId,
+        op: str,
         arguments: Mapping[str, Any],
         on_progress: ProgressCallback | None = None,
     ) -> ToolCallResult:
-        if tool.name == "get_data":
+        if op == "get_data":
             assert on_progress is not None
             on_progress(ProgressReport(progress=3, message=_PREPARING))
             self.waiting = asyncio.current_task()
@@ -458,7 +456,7 @@ class _ReportsThenWaits(ScriptedSurface):
             except asyncio.CancelledError:
                 self.cancelled = True
                 raise
-        return await super().call_tool(tool=tool, arguments=arguments, on_progress=on_progress)
+        return await super().call_tool(op=op, arguments=arguments, on_progress=on_progress)
 
 
 async def _approved_run(

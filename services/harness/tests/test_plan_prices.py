@@ -147,9 +147,9 @@ class _Translation:
     async def list_tools(self) -> list[ToolSchema]:
         return self.schemas
 
-    async def call_tool(self, *, tool, arguments, on_progress=None) -> ToolCallResult:
+    async def call_tool(self, *, op, arguments, on_progress=None) -> ToolCallResult:
         del on_progress
-        if tool.name == "search":
+        if op == "search":
             self.searched += 1
             envelope = {
                 "status": "resolved",
@@ -171,7 +171,7 @@ class _Translation:
         resolver = _UnitSearch(
             refusal=self.refusal if refused else None, raises=self.raises if refused else None
         )
-        answer = await resolver.call_tool(tool=tool, arguments=arguments)
+        answer = await resolver.call_tool(op=op, arguments=arguments)
         self.posted.extend(resolver.posted)
         if self.unscoped and not answer.is_error and _unit_requested(arguments["identity"]):
             answer = _unscoped(answer)

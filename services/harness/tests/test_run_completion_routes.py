@@ -40,7 +40,6 @@ from harness.scripted import ScriptedSurface
 from harness.studio_state import SEGMENT_TTL_S
 from harness.studio_store import SegmentClose, StudioStore
 from harness.turn.store import TurnStatus
-from planner.workflow import ToolId
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -181,15 +180,15 @@ class _HeldAggregate(ScriptedSurface):
     async def call_tool(
         self,
         *,
-        tool: ToolId,
+        op: str,
         arguments: Mapping[str, Any],
         on_progress: ProgressCallback | None = None,
     ) -> ToolCallResult:
-        self.calls.append(tool.name)
-        if tool.name == "aggregate":
+        self.calls.append(op)
+        if op == "aggregate":
             self.entered.set()
             await self.release.wait()
-        return await super().call_tool(tool=tool, arguments=arguments, on_progress=on_progress)
+        return await super().call_tool(op=op, arguments=arguments, on_progress=on_progress)
 
 
 def _charts_the_plan() -> tuple[types.Part, ...]:

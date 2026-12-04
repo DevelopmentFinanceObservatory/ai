@@ -426,9 +426,9 @@ class _Hanging:
         return []
 
     async def call_tool(
-        self, *, tool: Any, arguments: Mapping[str, object], on_progress: Any = None
+        self, *, op: Any, arguments: Mapping[str, object], on_progress: Any = None
     ) -> ToolCallResult:
-        del tool, arguments, on_progress
+        del op, arguments, on_progress
         self.started.set()
         await asyncio.Event().wait()
         raise AssertionError("unreachable")

@@ -964,10 +964,10 @@ class _CountingSurface(FixtureSurface):
 
     @override
     async def call_tool(
-        self, *, tool: ToolId, arguments: Mapping[str, object], on_progress: Any = None
+        self, *, op: str, arguments: Mapping[str, object], on_progress: Any = None
     ) -> ToolCallResult:
         self.reads += 1
-        return await super().call_tool(tool=tool, arguments=arguments, on_progress=on_progress)
+        return await super().call_tool(op=op, arguments=arguments, on_progress=on_progress)
 
 
 async def test_a_call_beside_an_accepted_ask_is_answered_unrun_before_the_pause() -> None:
@@ -2230,11 +2230,11 @@ class _SkillPagesSurface(FixtureSurface):
     skill's first page and its files apart."""
 
     async def call_tool(
-        self, *, tool: ToolId, arguments: Mapping[str, object], on_progress: Any = None
+        self, *, op: str, arguments: Mapping[str, object], on_progress: Any = None
     ) -> ToolCallResult:
-        if tool.name == "get_skill" and "path" in arguments:
-            tool = ToolId(server=tool.server, name="get_skill_path")
-        return await super().call_tool(tool=tool, arguments=arguments, on_progress=on_progress)
+        if op == "get_skill" and "path" in arguments:
+            op = "get_skill_path"
+        return await super().call_tool(op=op, arguments=arguments, on_progress=on_progress)
 
 
 def _gdp_plan(decision: Any, requirement: Any, derived_requirement: Any) -> Plan:
@@ -2456,13 +2456,13 @@ class _RecordingSearch(FixtureSurface):
     async def call_tool(
         self,
         *,
-        tool: ToolId,
+        op: str,
         arguments: Mapping[str, object],
         on_progress: Any = None,
     ) -> ToolCallResult:
         del on_progress
-        if tool.name != "search":
-            raise ToolSurfaceUnavailableError(f"no canned answer for {tool.name!r}", retryable=True)
+        if op != "search":
+            raise ToolSurfaceUnavailableError(f"no canned answer for {op!r}", retryable=True)
         self.sent.append(arguments)
         return self._answers[min(len(self.sent), len(self._answers)) - 1]
 
@@ -3166,11 +3166,11 @@ class _DefinitionReads:
         return []
 
     async def call_tool(
-        self, *, tool: ToolId, arguments: Mapping[str, object], on_progress: Any = None
+        self, *, op: str, arguments: Mapping[str, object], on_progress: Any = None
     ) -> ToolCallResult:
         del on_progress
-        if tool.name != "resolve_definition":
-            raise ToolSurfaceUnavailableError(f"{tool.name} is not served here", retryable=True)
+        if op != "resolve_definition":
+            raise ToolSurfaceUnavailableError(f"{op} is not served here", retryable=True)
         self.calls.append(arguments)
         return self._answer()
 
@@ -4168,9 +4168,9 @@ class _PartAndWholeCompiles:
         return []
 
     async def call_tool(
-        self, *, tool: ToolId, arguments: Mapping[str, Any], on_progress: Any = None
+        self, *, op: str, arguments: Mapping[str, Any], on_progress: Any = None
     ) -> ToolCallResult:
-        del tool, on_progress
+        del op, on_progress
         self.calls.append(arguments)
         provider = [e["option_id"] for e in arguments["scope_entries"] if e["axis"] == "provider"]
         option = provider[0] if provider else "provider:bilateral"

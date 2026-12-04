@@ -76,7 +76,6 @@ from planner.plan import Plan as PlannerPlan
 from planner.pydantic_agent import PlannerAnswers, PlannerResponse
 from planner.tool_results import Outcome, ProblemCode
 from planner.tools import PROPOSE_PLAN
-from planner.workflow import ToolId
 from pydantic import ValidationError
 from submission.service import SEARCH_DEFAULT_RATIONALE
 
@@ -862,7 +861,7 @@ class _RecordingSurface:
     async def call_tool(
         self,
         *,
-        tool: ToolId,
+        op: str,
         arguments: Mapping[str, Any],
         on_progress: ProgressCallback | None = None,
     ) -> ToolCallResult:
@@ -872,7 +871,7 @@ class _RecordingSurface:
             self._in_flight[(current_conversation_id.get(), step_id)] = started
         try:
             result = await self._surface.call_tool(
-                tool=tool, arguments=arguments, on_progress=on_progress
+                op=op, arguments=arguments, on_progress=on_progress
             )
         except ToolSurfaceUnavailableError as exc:
             # The call never reached the server, or its answer never came
@@ -881,7 +880,7 @@ class _RecordingSurface:
             # belongs on the Activity feed -- otherwise a transport failure
             # shows nothing at all while the executor retries or stops.
             self._record(
-                tool.name,
+                op,
                 arguments,
                 {
                     "outcome": "refusal",
@@ -895,13 +894,11 @@ class _RecordingSurface:
                 started=started,
             )
             raise
-        if self._provenance is not None and tool.name == "get_data" and not result.is_error:
+        if self._provenance is not None and op == "get_data" and not result.is_error:
             manifest = await manifest_with_stat_vars(dict(result.structured_content or {}))
             result = result.model_copy(update={"structured_content": manifest})
             self._remember_manifest(manifest, requested_spec_id=arguments.get("spec_id"))
-        self._record(
-            tool.name, arguments, _surface_call_outcome(tool.name, result), started=started
-        )
+        self._record(op, arguments, _surface_call_outcome(op, result), started=started)
         return result
 
     def _record(

@@ -40,7 +40,6 @@ from planner.minimal import agent as minimal_agent
 from planner.plan import EvidenceRequirement
 from planner.settings import agent_thinking_config
 from planner.skills import GET_SKILL
-from planner.workflow import ToolId
 from pydantic import ValidationError
 from submission.service import COMBINATION_OPTIONS, Proposal
 
@@ -2301,27 +2300,28 @@ async def test_the_recorded_surface_answers_the_planners_one_skill_tool(
     """`path` picks the file entry, and only a page's printed call line is renamed."""
     surface = _recorded_surface()
 
-    result = await surface.call_tool(tool=GET_SKILL, arguments=arguments)
+    result = await surface.call_tool(op=GET_SKILL, arguments=arguments)
 
     assert result.text.endswith(text)
     assert surface.misses == []
 
 
-async def test_the_recorded_surface_records_a_skill_file_page_by_the_tool_its_key_names() -> None:
-    """A skill file's page the recording lacks is called live as `get_skill_file`, with
-    the arguments its key names, and kept under that key."""
+async def test_the_recorded_surface_records_a_skill_file_page_under_the_file_key() -> None:
+    """A skill file's page the recording lacks is called live as `get_skill`, the op
+    data-mcp serves, with the arguments its key names, and kept under the key
+    `get_skill_file`; data-mcp serves no tool named `get_skill_file`."""
     called: list[tuple[str, dict[str, Any]]] = []
 
-    async def live(tool: ToolId, arguments: Mapping[str, object]) -> dict[str, Any]:
-        called.append((tool.name, dict(arguments)))
+    async def live(op: str, arguments: Mapping[str, object]) -> dict[str, Any]:
+        called.append((op, dict(arguments)))
         return {"is_error": False, "text": "File b.", "structured_content": None}
 
     surface = entry.RecordedSurface({}, live=live)
 
-    result = await surface.call_tool(tool=GET_SKILL, arguments={"skill_id": "oda", "path": "b.md"})
+    result = await surface.call_tool(op=GET_SKILL, arguments={"skill_id": "oda", "path": "b.md"})
 
     arguments = {"skill_id": "oda", "path": "b.md", "offset": 0}
-    assert called == [("get_skill_file", arguments)]
+    assert called == [("get_skill", arguments)]
     assert list(surface.added) == [entry.surface_key("get_skill_file", arguments)]
     assert result.text == "File b."
 
@@ -2329,11 +2329,9 @@ async def test_the_recorded_surface_records_a_skill_file_page_by_the_tool_its_ke
 async def test_the_recorded_surface_passes_other_calls_through_and_misses_what_it_lacks() -> None:
     surface = _recorded_surface()
 
-    passed = await surface.call_tool(
-        tool=ToolId(server="data-mcp", name="describe"), arguments={"x": 1}
-    )
+    passed = await surface.call_tool(op="describe", arguments={"x": 1})
     with pytest.raises(ToolSurfaceUnavailableError):
-        await surface.call_tool(tool=GET_SKILL, arguments={"skill_id": "nope"})
+        await surface.call_tool(op=GET_SKILL, arguments={"skill_id": "nope"})
 
     assert passed.text == "get_skill_file stays."
     assert surface.misses == [entry.surface_key("get_skill", {"skill_id": "nope"})]

@@ -412,11 +412,11 @@ class _RaisesNTimesThenAnswers:
     async def call_tool(
         self,
         *,
-        tool: Any,
+        op: Any,
         arguments: dict[str, object],
         on_progress: ProgressCallback | None = None,
     ) -> ToolCallResult:
-        del tool, arguments
+        del op, arguments
         self.calls += 1
         if self.calls <= self._n:
             raise RuntimeError("boom")
@@ -507,7 +507,7 @@ async def test_a_timed_out_search_is_counted_against_the_budget(
     surface = ParentSurface(
         servers=(_never_answers_server(),),
         executor=vouched_executor,
-        call_timeouts={SEARCH.name: 0.02, DESCRIBE.name: 0.02},
+        call_timeouts={SEARCH: 0.02, DESCRIBE: 0.02},
     )
     discover_source = _discover_source(surface)
     plan = _plan(["annual_debt_service"])
@@ -547,7 +547,7 @@ async def test_fetch_definitions_records_a_timed_out_describe_without_raising(
     surface = ParentSurface(
         servers=(_fast_search_hangs_describe_server(),),
         executor=vouched_executor,
-        call_timeouts={DESCRIBE.name: 0.02},
+        call_timeouts={DESCRIBE: 0.02},
     )
     discover_source = _discover_source(surface)
     plan = _plan(["annual_debt_service"])

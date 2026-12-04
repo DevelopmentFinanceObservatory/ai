@@ -91,7 +91,6 @@ from data_mcp.get_data_tool import RootMint
 from fastapi import APIRouter, Header, Request
 from fastapi.responses import JSONResponse
 from fastmcp.server.middleware.rate_limiting import TokenBucketRateLimiter
-from planner.workflow import ToolId
 from presentation_mcp.settings import Settings as PresentationSettings
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -533,7 +532,7 @@ class LiveRefresh:
         self._runs: dict[tuple[str, int], asyncio.Task[_Answer]] = {}
 
     def call_tool(self, *, name: str, arguments: Mapping[str, object]) -> Awaitable[ToolAnswer]:
-        """Call the analysis-mcp tool `name` as the replayer does, refusal included."""
+        """Call the analysis op `name` as the replayer does, refusal included."""
         return self._call_tool(name=name, arguments=arguments)
 
     async def aclose(self) -> None:
@@ -817,9 +816,7 @@ def build_live_refresh(*, settings: Settings) -> LiveRefresh:
 
 def _analysis_tools(surface: ToolSurface) -> CallTool:
     async def call_tool(*, name: str, arguments: Mapping[str, object]) -> ToolAnswer:
-        return await surface.call_tool(
-            tool=ToolId(server="analysis-mcp", name=name), arguments=arguments
-        )
+        return await surface.call_tool(op=name, arguments=arguments)
 
     return call_tool
 

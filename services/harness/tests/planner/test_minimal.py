@@ -26,7 +26,7 @@ import jsonschema
 import pytest
 import tiktoken
 from compiler.compile import CompileIssueCode
-from compiler.surface import ToolCallResult, ToolId
+from compiler.surface import ToolCallResult
 from data_mcp.search_result import SEARCH_ENVELOPE_META_KEY
 from google.genai import types
 from harness import plan_display, planner_adapter, shared_tools
@@ -881,10 +881,10 @@ def _search_answering(window: bool) -> Any:
             return []
 
         async def call_tool(
-            self, *, tool: ToolId, arguments: Mapping[str, object], on_progress: Any = None
+            self, *, op: str, arguments: Mapping[str, object], on_progress: Any = None
         ) -> ToolCallResult:
-            if tool.name != "search":
-                return await self.recorded.call_tool(tool=tool, arguments=arguments)
+            if op != "search":
+                return await self.recorded.call_tool(op=op, arguments=arguments)
             self.searched.append(arguments)
             if not window:
                 return ToolCallResult(is_error=True, text="no data")

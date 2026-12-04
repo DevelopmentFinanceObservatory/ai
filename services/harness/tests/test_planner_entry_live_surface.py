@@ -16,7 +16,7 @@ from types import ModuleType
 from typing import Any
 
 import pytest
-from compiler.surface import ToolCallResult, ToolId
+from compiler.surface import ToolCallResult
 from data_mcp.get_data_digest import DEGRADED_FRAME_NOTE
 
 EVAL_DIR = Path(__file__).resolve().parents[3] / "evals" / "planner_entry"
@@ -99,7 +99,7 @@ def test_a_call_after_dev_stopped_answering_raises(fail_during: bool) -> None:
     surface = live.LiveSurface(tools=tools, watchdog=watchdog)
 
     async def call() -> Any:
-        return await surface.call_tool(tool=None, arguments={})
+        return await surface.call_tool(op=None, arguments={})
 
     if not fail_during:
         watchdog.failure = "dev stopped answering"
@@ -155,7 +155,6 @@ def test_a_dropped_session_leaves_the_stores_intact(monkeypatch: pytest.MonkeyPa
     one session per server open for the whole block. Without them the stores a run reads its
     frames from would be rebuilt empty mid-run."""
     from common.materialisation import get_store as frame_store  # noqa: PLC0415
-    from compiler.surface import ToolId  # noqa: PLC0415
     from data_mcp.definition_store.holder import get_store as definition_store  # noqa: PLC0415
 
     async def reachable(url: str, **_: Any) -> None:
@@ -169,9 +168,7 @@ def test_a_dropped_session_leaves_the_stores_intact(monkeypatch: pytest.MonkeyPa
             frames, definitions = frame_store(), definition_store()
             # Arguments the schema refuses: the call reaches the child and calls
             # nothing on dev.
-            await surface.call_tool(
-                tool=ToolId(server="analysis-mcp", name="aggregate"), arguments={}
-            )
+            await surface.call_tool(op="aggregate", arguments={})
             await surface.tools.aclose()
             await surface.list_tools()
             return frame_store() is frames, definition_store() is definitions
@@ -242,7 +239,7 @@ class _Surface:
         self.answer = answer
         self.misses: list[str] = []
 
-    async def call_tool(self, *, tool: Any, arguments: Any, on_progress: Any = None) -> Any:
+    async def call_tool(self, *, op: Any, arguments: Any, on_progress: Any = None) -> Any:
         if isinstance(self.answer, Exception):
             raise self.answer
         return self.answer
@@ -319,10 +316,8 @@ def test_the_fault_watch_keeps_what_dev_did_to_an_entrys_calls(
     answer: Any, faults: list[str]
 ) -> None:
     watch = live.FaultWatch(_Surface(answer))
-    tool = ToolId(server="data-mcp", name="get_data")
-
     try:
-        asyncio.run(watch.call_tool(tool=tool, arguments={}))
+        asyncio.run(watch.call_tool(op="get_data", arguments={}))
     except Exception:
         assert isinstance(answer, Exception)
 
@@ -333,7 +328,7 @@ def test_a_dev_that_stopped_answering_is_not_a_fault_of_the_entry() -> None:
     watch = live.FaultWatch(_Surface(live.DevApisUnavailableError("down")))
 
     with pytest.raises(live.DevApisUnavailableError):
-        asyncio.run(watch.call_tool(tool=ToolId(server="data-mcp", name="get_data"), arguments={}))
+        asyncio.run(watch.call_tool(op="get_data", arguments={}))
 
     assert watch.faults == []
 
@@ -355,11 +350,7 @@ def test_the_fault_watch_keeps_the_definitions_a_stage_registered(is_error: bool
     watch = live.FaultWatch(_Surface(ToolCallResult(is_error=is_error, text="x")))
     arguments = {"spec_id": "spec_" + "0" * 32, "identity": {"a": 1}}
 
-    asyncio.run(
-        watch.call_tool(
-            tool=ToolId(server="data-mcp", name="resolve_definition"), arguments=arguments
-        )
-    )
-    asyncio.run(watch.call_tool(tool=ToolId(server="data-mcp", name="get_data"), arguments={}))
+    asyncio.run(watch.call_tool(op="resolve_definition", arguments=arguments))
+    asyncio.run(watch.call_tool(op="get_data", arguments={}))
 
     assert watch.definitions == ([] if is_error else [arguments])

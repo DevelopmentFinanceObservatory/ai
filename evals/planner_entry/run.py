@@ -66,7 +66,6 @@ import langfuse_store
 from arms import ARMS, REPLICA
 from attribution import ENTRY_RAISED, STAGE_ATTEMPTS, observed_fault, stage_faults
 from cells import UNSCORED, latest, scored_cells, unscored_record
-from compiler.surface import ToolId
 from entry import (
     EVAL_DIR,
     PLANNER_RUNNER,
@@ -99,7 +98,6 @@ from harness.wiring import build_stated_scope_reader
 from house_policy import SearchWatch, departures, read_texts, words_of
 from langfuse import Langfuse
 from live_surface import (
-    DATA_SERVER,
     RESOLVE_DEFINITION,
     DevApisUnavailableError,
     FaultWatch,
@@ -502,9 +500,8 @@ async def _run_all(
     async def register(definitions: Sequence[Mapping[str, Any]]) -> bool:
         """Register each of `definitions` on dev through `live`; whether each held."""
         assert live is not None
-        tool = ToolId(server=DATA_SERVER, name=RESOLVE_DEFINITION)
         for arguments in definitions:
-            if (await live.call_tool(tool=tool, arguments=arguments)).is_error:
+            if (await live.call_tool(op=RESOLVE_DEFINITION, arguments=arguments)).is_error:
                 return False
         return True
 
