@@ -1741,11 +1741,20 @@ async def studio(
         return httpx2.Response(200, json=minted())
 
     def registry_handler(request: httpx2.Request) -> httpx2.Response:
-        # dfo-apis' manifest of the minted version, which a card's window read asks for a
-        # definition no store holds.
-        version = f"/api/datasets/{ROLLING_SPEC}/{mint_response['content_version']}"
+        # dfo-apis' definition route for the minted version, which a card's window read
+        # asks for a definition no store holds.
+        version = f"/api/datasets/{ROLLING_SPEC}/{mint_response['content_version']}/definition"
         if request.method == "GET" and request.url.path == version:
-            return httpx2.Response(200, json=minted())
+            answer = minted()
+            return httpx2.Response(
+                200,
+                json={
+                    "schema_version": 1,
+                    "spec_id": ROLLING_SPEC,
+                    "content_version": answer["content_version"],
+                    "definition": answer["definition"],
+                },
+            )
         problem = {"code": "snapshot_not_found", "retryable": False, "detail": "not held"}
         return httpx2.Response(404, json=problem)
 
