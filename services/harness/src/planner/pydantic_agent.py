@@ -42,7 +42,13 @@ from harness.gemini_agent import (
 from pydantic_ai import Agent, InstrumentationSettings, RunContext, Tool
 from pydantic_ai.capabilities import Instrumentation, ProcessHistory
 from pydantic_ai.exceptions import UnexpectedModelBehavior
-from pydantic_ai.messages import ModelRequest, ModelResponse, ToolReturnPart, UserPromptPart
+from pydantic_ai.messages import (
+    ModelMessage,
+    ModelRequest,
+    ModelResponse,
+    ToolReturnPart,
+    UserPromptPart,
+)
 from pydantic_ai.models import Model
 from pydantic_ai.models.google import GoogleModelSettings
 
@@ -112,10 +118,12 @@ class PlannerAnswers:
     id and tool, in the order of the calls in the response. `state` is the
     session's value, after the last call answered, of every key the
     response's calls wrote. A key deleted since holds no value and is left out.
+    `ended` says the answers ended the run, so no model call follows them.
     """
 
     answers: tuple[types.FunctionResponse, ...]
     state: dict[str, Any]
+    ended: bool = False
 
 
 type PlannerItem = PlannerResponse | PlannerAnswers
@@ -128,6 +136,8 @@ class PydanticPlanner:
 
     agent: Agent[PlannerDeps, str | None]
     tools: tuple[str, ...]
+    # The answer to a call of a tool the planner lacks, given its name and `tools`.
+    unknown: Callable[[str, Sequence[str]], dict[str, Any]] = tool_not_found
 
 
 def planner_agent(
@@ -165,19 +175,45 @@ def planner_agent(
     and answer. The request parameters are left off, since the tool
     declarations are on each model call's span.
     """
-    tools = tuple(spec.name for spec in specs)
+    return gemini_planner(
+        [_tool(spec) for spec in specs],
+        instruction=instruction,
+        thinking=AGENT_THINKING_CONFIG,
+        model=model,
+        name=name,
+        include_content=include_content,
+    )
+
+
+def gemini_planner(
+    tools: Sequence[Tool[PlannerDeps]],
+    *,
+    instruction: str,
+    thinking: types.ThinkingConfig,
+    model: Model | None = None,
+    name: str | None = None,
+    include_content: bool = True,
+    unknown: Callable[[str, Sequence[str]], dict[str, Any]] = tool_not_found,
+) -> PydanticPlanner:
+    """A planner agent on Gemini serving `tools`, each built by
+    `harness.gemini_agent.declared_tool`, at `thinking`: the agent
+    `planner_agent` builds for the Pydantic AI planner's tool specs, and the
+    minimal planner's (`planner.minimal.agent`) for its own three tools. A call
+    to a tool not among `tools` is answered with `unknown`'s answer, given the
+    name called and the tools' names."""
+    names = tuple(tool.name for tool in tools)
     agent = Agent(
         model,
         instructions=instruction,
-        tools=[_tool(spec) for spec in specs],
+        tools=list(tools),
         deps_type=PlannerDeps,
         output_type=str | None,
         model_settings=GoogleModelSettings(
-            google_thinking_config=AGENT_THINKING_CONFIG.model_dump(mode="json", exclude_none=True)
+            google_thinking_config=thinking.model_dump(mode="json", exclude_none=True)
         ),
         retries={"tools": UNLIMITED_RETRIES},
         capabilities=[
-            ProcessHistory(replayed_history(tools)),
+            ProcessHistory(replayed_history(names, unknown)),
             Instrumentation(
                 InstrumentationSettings(
                     include_content=include_content, include_model_request_parameters=False
@@ -186,7 +222,7 @@ def planner_agent(
         ],
         name=name,
     )
-    return PydanticPlanner(agent=agent, tools=tools)
+    return PydanticPlanner(agent=agent, tools=names, unknown=unknown)
 
 
 def _tool(spec: ToolSpec) -> Tool[PlannerDeps]:
@@ -231,6 +267,8 @@ async def run_planner(
     brief: str,
     model: Model | None = None,
     conversation_id: str | None = None,
+    history: Sequence[ModelMessage] = (),
+    messages: list[ModelMessage] | None = None,
 ) -> AsyncGenerator[PlannerItem]:
     """Run the planner once on the user's `question` and `brief`, yielding as it goes.
 
@@ -253,25 +291,27 @@ async def run_planner(
     way while a response's calls run yields none of their answers. Closing the
     iterator closes the run (`Agent.iter`) and any stream it holds open.
 
+    `history` is an earlier run's messages, which the run's first request sends
+    before `question` and `brief`, so a run goes on where that one ended. `messages`,
+    when given, gets the run's messages once it ends, however it ends.
+
     `deps` holds the session's state, how a tool call reads it, and the callbacks
     (`PlannerDeps`). `model` is the model the run calls, or None for the
     agent's own. `conversation_id` is the conversation the run's spans name
     (`gen_ai.conversation.id`). None leaves Pydantic AI to make one up.
     """
-    history = (
-        [
+    sent: list[ModelMessage] = list(history)
+    if question is not None:
+        sent.append(
             ModelRequest(
                 parts=[UserPromptPart(_question_prompt(question))],
                 instructions=QUESTION_INSTRUCTIONS,
             )
-        ]
-        if question is not None
-        else []
-    )
+        )
     async with planner.agent.iter(
         brief,
         model=model,
-        message_history=history,
+        message_history=sent,
         deps=deps,
         usage_limits=NO_REQUEST_LIMIT,
         conversation_id=conversation_id,
@@ -282,7 +322,7 @@ async def run_planner(
                     continue
                 returns = [part for part in node.request.parts if isinstance(part, ToolReturnPart)]
                 if returns:
-                    yield _answers(returns, deps, planner.tools)
+                    yield _answers(returns, deps, planner)
                 if deps.ended:
                     return
                 deps._response_view = RecordingState(deps.state)
@@ -297,6 +337,9 @@ async def run_planner(
             logger.warning(
                 "planner run ended on a response Pydantic AI refused: %s", type(exc).__name__
             )
+        finally:
+            if messages is not None:
+                messages[:] = run.all_messages()
 
 
 class UnsentQuestionPartError(ValueError):
@@ -335,11 +378,12 @@ def _planner_response(response: ModelResponse) -> PlannerResponse:
 
 
 def _answers(
-    returns: Sequence[ToolReturnPart], deps: PlannerDeps, tools: Sequence[str]
+    returns: Sequence[ToolReturnPart], deps: PlannerDeps, planner: PydanticPlanner
 ) -> PlannerAnswers:
     """The answers `returns`, a response's tool returns in call order, stand for:
-    a planner tool's own answer, or `tool_not_found`'s for a tool the planner
+    a planner tool's own answer, or the planner's `unknown` answer for a tool it
     lacks, with the state the response's calls wrote."""
+    tools = planner.tools
     view = deps._response_view
     return PlannerAnswers(
         answers=tuple(
@@ -348,7 +392,7 @@ def _answers(
                 name=part.tool_name,
                 response=as_function_response(part.content)
                 if part.tool_name in tools
-                else tool_not_found(part.tool_name, tools),
+                else planner.unknown(part.tool_name, tools),
             )
             for part in returns
         ),

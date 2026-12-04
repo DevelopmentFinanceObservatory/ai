@@ -290,6 +290,7 @@ from submission.prices_choice import (
     Parts,
     PricesAnswers,
     PricesChoice,
+    _wanted,
     absorbed,
     absorbed_rows,
     base_year_refusal,
@@ -552,9 +553,8 @@ def admit(  # noqa: PLR0911 -- one return per stage of the chain that can refuse
         return base_year_refusal(
             exc,
             stated,
-            choices=_user_prices(
+            choices=held_prices(
                 view,
-                view.prices_answers(),
                 statement(
                     amended,
                     to_origin={
@@ -763,7 +763,7 @@ def admit(  # noqa: PLR0911 -- one return per stage of the chain that can refuse
         previous, evidence_requirements, removed_evidence_requirements
     )
     answers = view.prices_answers()
-    chosen = _user_prices(view, answers, previous)
+    chosen = held_prices(view, previous)
     if left := _rows_left(view, answers, previous):
         # A requirement reading a member that left its unit row stops citing
         # the row, so the row's unit is the one its other requirements state.
@@ -1064,6 +1064,36 @@ def _intent(view: SessionView, proposal: Proposal) -> tuple[Plan | None, int] | 
         new_question_in=_new_question_source(proposal.new_question_in),
         answered_in_words=answered_in_words(view.state),
     )
+
+
+def held_prices(view: SessionView, previous: Plan | None) -> Mapping[str, PricesChoice]:
+    """The prices admission holds a proposal amending `previous`, the plan as the
+    planner states it (`statement`), to: the user's answers on prices as `view`
+    reads them (`SessionView.prices_answers`), with every unit row `previous`
+    holds (`_user_prices`)."""
+    return _user_prices(view, view.prices_answers(), previous)
+
+
+def held_units(view: SessionView, previous: Plan | None) -> dict[str, Unit]:
+    """The unit admission holds a read pinning each part the user chose prices for
+    to, by the part's spec id: each choice `held_prices` holds, put as a unit by the
+    rule `prices_decisions` checks a requirement pinning the part itself against
+    (`submission.prices_choice._wanted`). A part whose prices only another series
+    serves, or that no series shown serves, has none, and admission says what such a
+    read needs."""
+    chosen = held_prices(view, previous)
+    if not chosen:
+        return {}
+    sources = SourceReadings.of_shown(held_sources(view.state))
+    parts = Parts.of_shown(
+        pin_sources(view.state), sources.get, sources.block, pinned=list(chosen)
+    ).priced_by(chosen)
+    units: dict[str, Unit] = {}
+    for part, choice in chosen.items():
+        wanted = _wanted(part, None, part, choice, parts)
+        if wanted.unit is not None and wanted.pin is None:
+            units[part] = wanted.unit
+    return units
 
 
 def _user_prices(

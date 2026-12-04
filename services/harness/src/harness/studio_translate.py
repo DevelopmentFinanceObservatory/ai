@@ -45,14 +45,14 @@ import functools
 import json
 import logging
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal, cast, get_args
 
 from common.mcp_telemetry import WRITE_TOKEN_KEY
 from common.period_note import period_note
 from common.refusal import refusal_code
-from common.telemetry import record_event
+from common.telemetry import record_event, record_span
 from compiler.surface import (
     ProgressCallback,
     ToolCallResult,
@@ -67,13 +67,14 @@ from executor.outcomes import RefusalKind
 from executor.run import RESULT_RECEIVED, current_step_id
 from google.genai import types
 from orchestrator.run import ModelResponded, TextDelta, ToolsAnswered
+from planner.minimal.declaration import NOT_RUN, PLAN_NAME
 from planner.phrasing import entities_phrase
 from planner.plan import PLAN_STATE_KEY, DatasetRequirement, Decision
 from planner.plan import Plan as PlannerPlan
 from planner.pydantic_agent import PlannerAnswers, PlannerResponse
 from planner.specs import PROPOSE_PLAN
 from planner.tool_results import Outcome, ProblemCode
-from planner.tools import PLAN_WRITES, running_plan_write
+from planner.tools import PLAN_WRITES
 from planner.workflow import ToolId
 from pydantic import ValidationError
 from submission.service import SEARCH_DEFAULT_RATIONALE
@@ -131,6 +132,7 @@ from harness.studio_state import (
     land_component as state_land_component,
 )
 from harness.studio_store import StudioStore, keep_turn_records
+from harness.switch_outcome import offered_slots
 from harness.tool_contracts import HarnessCode, harness_refusal
 from harness.turn.events import NodeDone, Paused, TurnEvent, TurnFailed
 from harness.turn_records import (
@@ -1331,6 +1333,7 @@ def _choice_members(
     plan: PlannerPlan,
     named: Callable[[str], str],
     unit_offers: Mapping[str, UnitOffer],
+    offered: Collection[str] | None = None,
 ) -> dict[str, Any]:
     """The `PlanDecision` members a switchable decision of `plan` adds: the id
     of its row, its active option and each option with its label and status.
@@ -1383,7 +1386,7 @@ def _choice_members(
                 for label, state in zip(decision.options, decision.scope.options, strict=True)
             ],
         }
-    if not plan_display.switchable_decision(decision):
+    if not plan_display.switchable_decision(decision, offered=offered):
         return {}
     return {
         "choice_id": plan_display.decision_choice_id(decision),
@@ -2026,19 +2029,33 @@ class _Translator:
                 frames.extend(self._interrupt_frames(event))
             case PlannerResponse(parts=parts):
                 calls = [part.function_call for part in parts if part.function_call is not None]
-                runs = running_plan_write([call.name or "" for call in calls])
+                runs = _running_plan_call([call.name or "" for call in calls])
                 for place, call in enumerate(calls):
                     # A plan write after the response's first is refused
                     # unrun, so it opens no line.
-                    if call.name in PLAN_WRITES and place != runs:
+                    if call.name in _PLAN_CALLS and place != runs:
                         continue
                     frames.extend(self._planner_call_status(call.name or ""))
-            case PlannerAnswers(answers=answers, state=state):
-                for answer in answers:
+            case PlannerAnswers(answers=answers, state=state, ended=ended):
+                runs = _running_plan_call([answer.name or "" for answer in answers])
+                for place, answer in enumerate(answers):
                     if answer.name == PROPOSE_PLAN:
                         frames.extend(
                             self._proposal_answered(
                                 answer.response or {}, state.get(PLAN_STATE_KEY)
+                            )
+                        )
+                    elif answer.name == PLAN_NAME and place == runs:
+                        response = answer.response or {}
+                        frames.extend(
+                            # A `plan` call answered after the run ended ran nothing,
+                            # and one whose answer ended the run is followed by no
+                            # rework: either way its line completes.
+                            self._close_status()
+                            if response.get("outcome") == NOT_RUN
+                            or (ended and response.get("outcome") != Outcome.OK.value)
+                            else self._proposal_answered(
+                                _minimal_plan_answer(response), state.get(PLAN_STATE_KEY)
                             )
                         )
                 if any(answer.name in _SKILL_READS for answer in answers):
@@ -2158,7 +2175,7 @@ class _Translator:
         the plan it records before it answers. A skill read notes itself on
         the current line until its answer comes (`_note_status`), and any
         other call leaves that line running as it is."""
-        if name == PROPOSE_PLAN:
+        if name in (PROPOSE_PLAN, PLAN_NAME):
             return self._open_status(_CHECKING)
         if name in _SKILL_READS:
             return self._note_status(_READING_NOTE)
@@ -2834,6 +2851,18 @@ class _Translator:
                 conversation.latest_plan_version = version
             plan = _plan_from_payload(payload)
             unit_offers = card_unit_offers(pause.state, payload.get("revision"))
+            # The planner decisions whose switch the server applies, read by a dry run
+            # of each, whose time the plan card's span carries.
+            started = time.perf_counter()
+            switches = offered_slots(pause.state, plan)
+            record_span(
+                "plan.card",
+                {
+                    "dfo.plan_version": plan.version,
+                    "dfo.switches_offered": len(switches),
+                    "dfo.switch_dry_run_ms": round((time.perf_counter() - started) * 1000, 3),
+                },
+            )
             questions = plan_display.card_questions(plan)
             by_slot = {decision.slot: decision for decision in plan.decisions}
             named = functools.partial(plan_display.card_decision_text, plan=plan)
@@ -2931,6 +2960,7 @@ class _Translator:
                             plan,
                             functools.partial(option_named, decision=held, options=offered),
                             unit_offers,
+                            switches,
                         ),
                     }
                 )
@@ -3784,6 +3814,27 @@ def _retry_key(name: str, args: Mapping[str, Any]) -> tuple[str, str]:
 # Agent tools whose calls show only when they fail.
 _QUIET_CALLS = frozenset({"plan", "get_skill"})
 _SKILL_READS = frozenset({"get_skill"})
+# The calls that write a plan: the Pydantic AI planner's (`planner.tools.PLAN_WRITES`)
+# and the minimal planner's `plan` (`planner.minimal.declaration.PLAN_NAME`). Each
+# response runs its first and refuses the rest unrun.
+_PLAN_CALLS = PLAN_WRITES | {PLAN_NAME}
+
+
+def _running_plan_call(names: Sequence[str]) -> int | None:
+    """The place, among one response's call `names` in order, of the plan call that
+    runs (`_PLAN_CALLS`), or `None` when there is none."""
+    return next((place for place, name in enumerate(names) if name in _PLAN_CALLS), None)
+
+
+def _minimal_plan_answer(answer: Mapping[str, Any]) -> dict[str, Any]:
+    """The minimal planner's answer to a `plan` call as a `propose_plan` answer reads
+    to `_proposal_answered`: its outcome, and the code of the first problem it lists
+    when it states none of its own (`planner.minimal.agent`)."""
+    problems = answer.get("problems") or ()
+    first = problems[0] if problems and isinstance(problems[0], Mapping) else {}
+    return {"outcome": answer.get("outcome"), "code": answer.get("code") or first.get("code")}
+
+
 # The tools whose results the agent's next model call reads under a status
 # line, latest stage first: a batch that mixes them is named by the first.
 _READING_STAGES = ("make_charts", "fetch", "search", "recall")

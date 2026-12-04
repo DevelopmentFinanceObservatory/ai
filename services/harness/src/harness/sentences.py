@@ -409,9 +409,7 @@ STOP_SENTENCES: Mapping[StopCode | ProblemCode, str] = {
     ProblemCode.USER_DECISION_CONTRADICTED: _DECISION_KEPT,
     ProblemCode.USER_DECISION_DROPPED: _DECISION_KEPT,
     ProblemCode.SHARED_DECISION_CONTRADICTED: _DECISION_KEPT,
-    ProblemCode.USER_PICK_NOT_HELD: (
-        "The plan did not keep the option picked on the plan card, so nothing was recorded."
-    ),
+    ProblemCode.USER_PICK_NOT_HELD: "The plan {kept}, so nothing was recorded.",
     ProblemCode.PERIOD_PARTIAL_UNNAMED: (
         "The plan reads a year its source has reported only in part, which the user did not "
         "name, so nothing was recorded. End its years at the newest complete year unless the "
@@ -482,7 +480,7 @@ STOP_REASONS: Mapping[StopCode | ProblemCode, str] = {
     ProblemCode.SHARED_DECISION_CONTRADICTED: (
         "the plan would have changed a choice already made{at}"
     ),
-    ProblemCode.USER_PICK_NOT_HELD: "the plan did not keep the option picked on the plan card",
+    ProblemCode.USER_PICK_NOT_HELD: "the plan {kept}",
     ProblemCode.PERIOD_PARTIAL_UNNAMED: (
         "the plan reads a year its source has reported only in part, which the request does "
         "not name"
@@ -604,7 +602,8 @@ def _refusal_fields(refused: Mapping[str, object], words: PlanWords | None) -> d
 def _fields(detail: Mapping[Any, object], words: PlanWords | None) -> dict[str, object]:
     """What a `STOP_SENTENCES` or `STOP_REASONS` template reads, from a
     refusal's `detail`: a requirement by its reader's name in `words`, or by
-    its id when `words` is `None`."""
+    its id when `words` is `None`, and the user's picks a plan did not keep
+    (`picks`), in the card's words."""
     basis = detail.get("basis")
     basis = basis if isinstance(basis, Mapping) else None
     requirement_id = detail.get("requirement_id") or (basis or {}).get("requirement_id")
@@ -637,6 +636,9 @@ def _fields(detail: Mapping[Any, object], words: PlanWords | None) -> dict[str, 
         if isinstance(reading := detail.get("reading") or detail.get("part"), str)
         else "one reading",
         "chosen": detail.get("chosen") or "other prices",
+        "kept": f"could not keep your choice of {' and '.join(str(pick) for pick in picks)}"
+        if isinstance(picks := detail.get("picks"), list) and picks
+        else "did not keep the option picked on the plan card",
     }
 
 

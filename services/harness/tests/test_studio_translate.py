@@ -40,7 +40,7 @@ from google.genai import types
 from harness import studio_store
 from harness import studio_translate as studio_translate_module
 from harness.conversation import current_conversation_id, current_conversation_key
-from harness.decision_pick import DecisionPick, decision_pick
+from harness.decision_pick import decision_pick
 from harness.graph.events import PlannerStarted, StepProgress
 from harness.graph.planning import planner_ask_pause
 from harness.graph.state import ORCHESTRATOR_PRIOR_LEDGER_KEY, PlanStepRef, save_card_unit_offers
@@ -50,7 +50,7 @@ from harness.plan_display import decision_choice_id, decision_option_id
 from harness.planner_adapter import PlannerAdapter, PlannerAdapterError
 from harness.provenance import CardLineage, ProvenanceInput
 from harness.scope_choices import PartScope, carried_entries
-from harness.scripted import ScriptedSurface
+from harness.scripted import SCRIPTED_SPEC, ScriptedSurface
 from harness.scripted_plan import scripted_plan
 from harness.seeds import SEED_STEP_TOOL
 from harness.sentences import DECLINE_REASONS, DROPPED_REASON, failure_sentence
@@ -76,6 +76,7 @@ from harness.studio_translate import (
     _Translator,
     plan_approved,
 )
+from harness.switch_outcome import offered_slots
 from harness.tool_contracts import HarnessCode, ResolverError
 from harness.turn.events import NodeDone, Paused, TurnFailed
 from harness.turn.store import AgentRecord
@@ -105,6 +106,7 @@ from harness.wire import (
 from mcp import MCPError
 from mcp.types import CONNECTION_CLOSED, INTERNAL_ERROR
 from orchestrator.run import ModelResponded, TextDelta, ToolsAnswered
+from planner.phrasing import CONSTANT_PRICES, CURRENT_PRICES
 from planner.plan import (
     PLAN_STATE_KEY,
     DatasetRequirement,
@@ -530,11 +532,11 @@ def test_a_scope_decision_on_the_card_carries_its_choice_and_every_option(
     }
 
 
-def test_a_planner_decision_settling_fields_is_a_row_the_card_can_switch() -> None:
-    """Kenya life expectancy with its measure decision fixing the measure: the
-    row names the decision by slot, offers each option as available with the
-    chosen one active, and a switch may name it. A rationale-only decision
-    stays a row with no choice."""
+def test_a_planner_decision_the_server_cannot_restate_is_a_row_with_no_switch() -> None:
+    """Kenya life expectancy with its measure decision fixing the measure, on a plan
+    the Pydantic AI planner wrote: the server cannot restate a pick of it
+    (`harness.switch_outcome.picked_revision`), and no redraft holds it, so the row
+    shows the decision with no switch, as a rationale-only decision does."""
     plan = _fixing_measure(scripted_plan("kenya life expectancy", spec_id=None))
     (measure,) = plan.decisions
     rationale = Decision(
@@ -563,25 +565,11 @@ def test_a_planner_decision_settling_fields_is_a_row_the_card_can_switch() -> No
 
     rows = {row.id: row for row in frame.decisions}
     switched, plain = rows["measure"], rows["rounding"]
-    birth, healthy = (decision_option_id(label) for label in measure.options)
-    assert (switched.choice_id, switched.active_option_id, switched.chosen) == (
-        "decision/measure",
-        healthy,
-        "healthy life expectancy",
-    )
-    assert switched.options == [
-        PlanDecisionOption(option_id=birth, label="life expectancy at birth", status="available"),
-        PlanDecisionOption(option_id=healthy, label="healthy life expectancy", status="available"),
-    ]
+    assert switched.chosen == "healthy life expectancy"
+    assert switched.choice_id is switched.options is switched.active_option_id is None
     assert plain.choice_id is plain.options is plain.active_option_id is None
-    assert PlanAction.SWITCH in frame.actions
-    choices = translator._conversation.pending[frame.interrupt_id].choices
-    assert set(choices) == {"decision/measure"}
-    assert choices["decision/measure"].active == healthy
-    assert {k: o.label for k, o in choices["decision/measure"].options.items()} == {
-        birth: "life expectancy at birth",
-        healthy: "healthy life expectancy",
-    }
+    assert PlanAction.SWITCH not in frame.actions
+    assert translator._conversation.pending[frame.interrupt_id].choices == {}
 
 
 def test_the_row_stating_how_a_pin_is_counted_is_a_row_the_card_can_switch() -> None:
@@ -681,11 +669,43 @@ def test_a_plan_decision_says_what_it_settles(
     assert studio_translate_module._decision_kind(decision, plan, {}) == kind
 
 
+def _pricing_part(plan: Plan) -> Plan:
+    """`plan` (the scripted Kenya life expectancy plan) as one stating the user's
+    current prices for its part in place of its measure decision: a row the card
+    offers to switch on a plan the Pydantic AI planner wrote
+    (`harness.switch_outcome`)."""
+    dataset = next(r for r in plan.evidence_requirements if isinstance(r, DatasetRequirement))
+    slot = f"user_prices_{dataset.source_spec_id or SCRIPTED_SPEC}"
+    prices = Decision(
+        slot=slot,
+        description="Which prices the part reads in.",
+        options=(CURRENT_PRICES, CONSTANT_PRICES),
+        chosen=CURRENT_PRICES,
+        resolved_by=ResolvedBy.USER,
+        rationale="The user chose them.",
+        fixes=DecisionFixes(prices="current"),
+    )
+    return Plan.model_validate(
+        {
+            **plan.model_dump(),
+            "decisions": [prices],
+            "evidence_requirements": [
+                r.model_copy(
+                    update={"decision_ids": (slot,), "unit": Unit(currency="USD", prices="current")}
+                )
+                if r.id == dataset.id
+                else r.model_copy(update={"decision_ids": ()})
+                for r in plan.evidence_requirements
+            ],
+        }
+    )
+
+
 def test_a_planner_decision_option_keeps_its_id_when_a_replan_reorders_the_options() -> None:
     """The card's cross-revision marks compare option ids: a replan listing
     the measure decision's options in the other order gives each label the
     id it had."""
-    plan = _fixing_measure(scripted_plan("kenya life expectancy", spec_id=None))
+    plan = _pricing_part(scripted_plan("kenya life expectancy", spec_id=None))
     (measure,) = plan.decisions
     reordered = Plan.model_validate(
         {
@@ -704,31 +724,33 @@ def test_a_planner_decision_option_keeps_its_id_when_a_replan_reorders_the_optio
     assert len(labels_by_id(plan)) == len(measure.options)
 
 
-def test_a_switch_to_an_option_the_card_words_picks_the_option_as_the_planner_wrote_it(
+def test_a_rank_decision_on_among_is_a_row_with_no_switch(
     decision: Callable[..., Decision],
 ) -> None:
     """A rank decision the planner wrote as `among`'s values ("population",
-    "named") shows the card's words for each, and a switch to the option
-    the card words "only donors picked by name" picks "named", the option as the
-    plan states it."""
+    "named") on a plan the Pydantic AI planner wrote: the server cannot restate a
+    pick of `among` (`harness.switch_outcome.picked_revision`), and no redraft holds
+    it, so the card shows the row with no switch, and the approval node sends no pick
+    of it."""
     plan = _donor_rank_plan(decision)
     payload = {**plan.model_dump(mode="json"), "revision": plan_revision(plan)}
 
     (frame,) = _translator()._interrupt_frames(_card(payload))
 
-    (row,) = [row for row in frame.decisions if row.choice_id is not None]
-    labels = {option.label: option.option_id for option in row.options or ()}
-    assert (row.chosen, list(labels)) == (
-        "all 32 donors in DAC2a",
-        ["all 32 donors in DAC2a", "only donors picked by name"],
+    (row,) = frame.decisions
+    assert row.choice_id is row.options is row.active_option_id is None
+    assert PlanAction.SWITCH not in frame.actions
+    assert (
+        decision_pick(
+            plan,
+            choice_id="decision/measure",
+            option_id=decision_option_id("named"),
+            to_origin={},
+            alignments={},
+            offered=offered_slots({}, plan),
+        )
+        is None
     )
-    assert decision_pick(
-        plan,
-        choice_id=row.choice_id,
-        option_id=labels["only donors picked by name"],
-        to_origin={},
-        alignments={},
-    ) == DecisionPick.on_card(plan, slot="measure", chosen="named")
 
 
 def test_a_plan_a_switch_offers_says_what_else_moved_and_a_plain_plan_offers_no_switch() -> None:
@@ -5026,3 +5048,24 @@ async def test_a_chart_batch_reads_its_cards_sums_together_under_one_deadline(
         "cmp_2",
     ]
     assert totals == [summed, summed, None]
+
+
+def test_the_plan_card_span_carries_the_time_its_switches_took_to_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The card reads which rows the server can switch by a dry run of each
+    (`harness.switch_outcome.offered_slots`), and the plan card's span carries how
+    long that took and how many rows it offers."""
+    plan = _pricing_part(scripted_plan("kenya life expectancy", spec_id=None))
+    payload = {**plan.model_dump(mode="json"), "revision": plan_revision(plan)}
+    spans: list[tuple[str, dict[str, Any]]] = []
+    monkeypatch.setattr(
+        "harness.studio_translate.record_span",
+        lambda name, attributes: spans.append((name, attributes)),
+    )
+
+    _translator()._interrupt_frames(_card(payload))
+
+    ((_, attributes),) = [span for span in spans if span[0] == "plan.card"]
+    assert attributes["dfo.switches_offered"] == 1
+    assert attributes["dfo.switch_dry_run_ms"] >= 0

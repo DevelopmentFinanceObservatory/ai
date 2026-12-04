@@ -266,7 +266,7 @@ class GeminiStream:
                 # or a failure mid-stream. An attempt cut before any chunk
                 # reported none.
                 note_model_usage(relay.usage, model=model, role=self.role)
-                record_usage(span, _added(spent, relay.usage))
+                record_usage(span, added_usage(spent, relay.usage))
                 raise
             unsent = relay.closing is not None and not relay.closing.sent and not sent_any
             if span.is_recording():
@@ -279,7 +279,7 @@ class GeminiStream:
             sent_any = sent_any or (relay.closing is None or relay.closing.sent)
             usage = relay.usage
             note_model_usage(usage, model=model, role=self.role)
-            spent = _added(spent, usage)
+            spent = added_usage(spent, usage)
             record_usage(span, spent)
             replaced = (
                 self.after_response(relay.closed_by, usage)
@@ -430,7 +430,7 @@ def _id_less_calls(chunk: Chunk) -> list[types.FunctionCall]:
     ]
 
 
-def _added(spent: Usage | None, usage: Usage | None) -> Usage | None:
+def added_usage(spent: Usage | None, usage: Usage | None) -> Usage | None:
     """The token counts `record_usage` reads, summed over `spent` and `usage`."""
     if spent is None or usage is None:
         return spent or usage
@@ -477,7 +477,7 @@ def surface_attributes(config: types.GenerateContentConfig) -> dict[str, str]:
 
 
 def record_usage(span: trace.Span, usage: Usage | None) -> None:
-    """Put `usage`, summed over a call's attempts (`_added`), on `span` as
+    """Put `usage`, summed over a call's attempts (`added_usage`), on `span` as
     Langfuse reads it from a GenAI span.
 
     A call's usage is its input (prompt and tool-use tokens), output (candidate
@@ -753,6 +753,7 @@ __all__ = [
     "StreamResumedError",
     "UnexpectedRequestFormError",
     "Usage",
+    "added_usage",
     "client_call_id",
     "in_canonical_form",
     "model_retry_options",

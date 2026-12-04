@@ -175,6 +175,17 @@ UNSUPPORTED_STATE_KEY = "planner:unsupported"
 # when an entry starts, so an ask-the-user resume inside one entry keeps it.
 # Unset, the entry carries no amendment.
 AMENDMENT_ENTRY_STATE_KEY = "planner:amendment_entry"
+# The steps holding a user's pick that a draft of the planner's current entry left
+# out, each named once in a problem on an amendment
+# (`planner.minimal.agent.carried_picks`); an entry that opens clears it
+# (`harness.planner_adapter.open_entry`).
+PICKS_WARNED_STATE_KEY = "planner:picks_warned"
+# The steps holding a user's picked share denominator that a draft of the current
+# entry made a share of one total, each named once in a problem on an amendment
+# (`planner.minimal.agent.carried_picks`). An entry that opens clears it, and so does
+# a run resumed on the user's answer, whose model never read those problems
+# (`harness.minimal_planner.MinimalPlannerAdapter._run`).
+PICKS_WARNED_ONE_TOTAL_STATE_KEY = "planner:picks_warned_one_total"
 
 # The session-state slot saying whether the run the planner's current call
 # makes reads the user's own-words answer to a question the planner asked
@@ -7920,8 +7931,11 @@ class DecisionPick(StrictModel):
     kept_decisions: dict[str, str]
 
     @classmethod
-    def on_card(cls, card: Plan, *, slot: str, chosen: str) -> DecisionPick:
-        """The pick of `chosen` for the decision under `slot` on `card`, which fixes something.
+    def on_card(cls, card: Plan, *, slot: str, chosen: str, sited: bool = False) -> DecisionPick:
+        """The pick of `chosen` for the decision under `slot` on `card`, which fixes
+        something, or which the program `card` was lowered from holds a site for
+        (`sited`, `planner.draft.Site`), whose switch the server applies as an edit
+        of that program: its `origin_fixes` are then empty.
 
         `card` is the plan as the model wrote it (`authored`), with every
         windowed copy's pin moved back to the pin it copies, as admission
@@ -7941,12 +7955,12 @@ class DecisionPick(StrictModel):
         every = users.intersection(*(r.decision_ids for r in replaced))
         some = {cited for requirement in replaced for cited in requirement.decision_ids}
         origin = next(d for d in card.decisions if d.slot == slot)
-        if origin.fixes is None:
+        if origin.fixes is None and not sited:
             raise ValueError(f"decision {slot!r} fixes nothing, so no option of it can be picked")
         return cls(
             slot=slot,
             chosen=chosen,
-            origin_fixes=origin.fixes,
+            origin_fixes=origin.fixes if origin.fixes is not None else DecisionFixes(),
             replaced_readings=tuple(sorted({readings[r.id] for r in requirement_roots(replaced)})),
             replaced_kinds=tuple(sorted({r.kind for r in requirement_roots(replaced)})),
             cited_by_every=tuple(sorted(({slot} - code_written) | every)),

@@ -1,0 +1,593 @@
+"""Card switches of a plan's decisions: whether the card offers one, and how the
+server applies it, answered by one computation.
+
+`switch_context(state, plan)` reads, once per plan, what every switch of the plan
+needs: the plan as the planner states it (`submission.service.statement`), the
+program the minimal planner stored beside it (`planner.draft.load_program`), the
+turn's readings, the program's lowering and the site of each slot it writes
+(`planner.draft.Site`), with each part's prices (`planner.draft.prices_sites`).
+`switch_outcome(context, pick)` answers one pick, writing nothing:
+
+- `Applied`: the server applies it, with the revision of the plan on the card as
+  `PlannerAdapter.revise` takes it, the edited program, and whether a refusal of that
+  revision by admission may go to a redraft (`may_redraft`);
+- `Redraft`: a part's prices the server cannot state, which the planner drafts with
+  the pick held, on a plan whose redraft keeps the user's picks;
+- `Refused`: neither, with why.
+
+On a plan with a stored program the pick edits the program by its slot's site
+(`planner.draft.edited`), and the revision is the whole difference between the
+program's lowering before and after the edit (`proposal_patch`). The outcome mirrors
+admission's pick rules (`submission.service._outside_pick`, `_picked_decision`), so a
+revision the card offers is one admission holds to the pick. On a plan the Pydantic AI
+planner wrote, with no stored program, a pick is restated off the card
+(`picked_revision`); a pick it cannot restate is refused, since a redraft holds no
+decision lowering does not write.
+
+The card offers a planner decision's row only where every option the user has not
+chosen comes out `Applied` or `Redraft` (`offered_slots`), and the minimal planner's
+entry applies the outcome for the option picked
+(`harness.minimal_planner.MinimalPlannerAdapter._prepare`).
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import logging
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from functools import partial
+from typing import Any, TypedDict, cast
+
+from planner.call import Step, _prices_switched
+from planner.draft import (
+    PICKED_FIXES,
+    Draft,
+    DraftError,
+    InexpressibleError,
+    Lowered,
+    Picked,
+    Readings,
+    Site,
+    edited,
+    load_program,
+    lowered,
+    note_step,
+    prices_sites,
+    project,
+    session_steps,
+    user_units,
+)
+from planner.plan import (
+    AnswerMode,
+    DecisionPick,
+    Plan,
+    ResolvedBy,
+    SessionState,
+    alignments,
+    is_code_written,
+    save_decision_pick,
+    windowed_origins,
+)
+from pydantic import ValidationError
+from submission.prices_choice import PRICES_BY_LABEL, PRICES_SLOT_PREFIX
+from submission.service import Proposal, statement
+
+from harness.plan_display import DECISION_CHOICE_PREFIX, decision_option_id, offerable_kind
+from harness.planner_adapter import as_authored
+
+logger = logging.getLogger(__name__)
+
+
+class Revision(TypedDict, total=False):
+    """The arguments of `PlannerAdapter.revise` a card switch the server applies sets
+    beside the plan on the card, as `proposal_patch` and `picked_revision` state them:
+    each requirement and decision changed or added, those removed, each answered ask
+    the edit accounts for otherwise, the answer mode where it moves, and whether the
+    revision holds the pick (`hold_pick`)."""
+
+    evidence_requirements: list[dict[str, Any]]
+    decisions: list[dict[str, Any]]
+    removed_evidence_requirements: list[str]
+    removed_decisions: list[str]
+    answered: list[dict[str, Any]]
+    answer_mode: AnswerMode
+    hold_pick: bool
+
+
+@dataclass(frozen=True)
+class Applied:
+    """A pick the server applies: `revision`, `PlannerAdapter.revise`'s arguments for
+    the plan on the card; `program`, the edited program to store against the revised
+    plan, `None` on a plan with no stored program; and `may_redraft`, whether a
+    refusal of that revision by admission short of final goes to the planner, which
+    holds only where a redraft keeps every pick of the user's."""
+
+    revision: Revision
+    program: Draft | None
+    may_redraft: bool
+
+
+@dataclass(frozen=True)
+class Redraft:
+    """A part's prices the server cannot state, which the planner drafts with the
+    pick held (`pick_change`)."""
+
+
+@dataclass(frozen=True)
+class Refused:
+    """A pick neither the server nor a redraft applies, with why."""
+
+    why: str
+
+
+type Outcome = Applied | Redraft | Refused
+
+
+@dataclass(frozen=True)
+class SwitchContext:
+    """What every switch of `plan` reads, built once (`switch_context`): the turn's
+    `state`, the plan as the planner states it, the stored `program` with its
+    `readings`, its lowering (`before`) and the site of each slot (`sites`), each
+    `None` or empty for a plan with no stored program."""
+
+    state: Mapping[str, Any]
+    plan: Plan
+    stated: Plan
+    program: Draft | None = None
+    readings: Readings | None = None
+    before: Lowered | None = None
+    sites: Mapping[str, Site] = dataclasses.field(default_factory=dict)
+
+
+def switch_context(state: Mapping[str, Any], plan: Plan) -> SwitchContext:
+    """What every switch of `plan` reads in `state` (`SwitchContext`). A stored
+    program that lowers to no plan is logged as an error and read as none."""
+    session = cast(SessionState, state)
+    stated = statement(plan, to_origin=windowed_origins(session), alignments=alignments(session))
+    program = load_program(state, plan)
+    if program is None:
+        return SwitchContext(state, plan, stated)
+    readings = Readings.from_state(state, plan=plan)
+    try:
+        before = lowered(program, readings)
+    except DraftError:
+        logger.exception("plan %s: its stored program lowers to no plan", plan.version)
+        return SwitchContext(state, plan, stated)
+    sites = {**before.sites, **prices_sites(plan, program)}
+    return SwitchContext(state, plan, stated, program, readings, before, sites)
+
+
+def switch_outcome(context: SwitchContext, pick: DecisionPick) -> Outcome:
+    """How the server meets `pick` on `context`'s plan (the module docstring)."""
+    if context.program is None:
+        return _legacy_outcome(context, pick)
+    site = context.sites.get(pick.slot)
+    program = edited(context.program, site, pick.chosen) if site is not None else None
+    if site is None or program is None:
+        return Refused("the program holds no edit of the row to that option")
+    after = _lowered_after(context, pick, program, prices=site.edit == "prices")
+    assert context.before is not None
+    patch = (
+        after
+        if isinstance(after, Refused)
+        else proposal_patch(context.before.proposal, after, context.stated)
+    )
+    if isinstance(patch, Refused) or isinstance(after, Refused):
+        return patch if isinstance(patch, Refused) else Refused("the edit lowers to no plan")
+    if site.edit == "prices":
+        if not patch["evidence_requirements"]:
+            return Redraft()
+        return Applied({**patch, "decisions": [], "hold_pick": True}, program, may_redraft=True)
+    # Admission holds the revision to the pick where the picked slot stays; one
+    # taking the slot out is the pick itself, held to nothing.
+    held = any(d["slot"] == pick.slot for d in after.decisions)
+    refused = _pick_rules(pick, patch, after) if held else None
+    return refused or Applied({**patch, "hold_pick": held}, program, may_redraft=False)
+
+
+def _lowered_after(
+    context: SwitchContext, pick: DecisionPick, program: Draft, *, prices: bool
+) -> Proposal | Refused:
+    """`program`, edited for `pick`, lowered on `context`'s readings, a part's prices
+    on a copy of the state holding the switch (`_switched_view`)."""
+    readings = context.readings
+    assert readings is not None
+    if prices:
+        units = user_units(_switched_view(context.state, pick), context.plan)
+        readings = dataclasses.replace(readings, units=units)
+    try:
+        after = lowered(program, readings).proposal
+    except DraftError as exc:
+        return Refused(f"the edited program lowers to no plan: {exc}")
+    # A plan admission records validates (`planner.plan.Plan`); an edit whose
+    # requirements fail a check the program's own pass is refused here, as admission
+    # refuses it (`invalid_plan`).
+    assert context.before is not None
+    faults = _plan_faults(list(after.evidence_requirements))
+    if added := faults - _plan_faults(list(context.before.proposal.evidence_requirements)):
+        return Refused(f"the edited program lowers to an invalid plan: {sorted(added)[0]}")
+    return after
+
+
+def _plan_faults(requirements: list[Mapping[str, Any]]) -> frozenset[str]:
+    """The checks `requirements` fail as a plan's (`planner.plan.Plan`), by message;
+    decisions are left out, since admission settles what they fix."""
+    try:
+        Plan.model_validate(
+            {
+                "question": "q",
+                "status": "pending_approval",
+                "evidence_requirements": [
+                    {k: v for k, v in r.items() if k != "decision_ids"} for r in requirements
+                ],
+            }
+        )
+    except ValidationError as exc:
+        return frozenset(str(error["msg"]) for error in exc.errors(include_url=False))
+    return frozenset()
+
+
+def offered_slots(state: Mapping[str, Any], plan: Plan) -> frozenset[str]:
+    """The planner decisions of `plan` the card offers as a switch: each of a kind the
+    card switches (`harness.plan_display.offerable_kind`) whose every option the user
+    has not chosen comes out `Applied` or `Redraft`. A computation that raises hides
+    the row, logged as an error."""
+    try:
+        context = switch_context(state, plan)
+    except Exception:
+        logger.exception("plan %s: no card switch read", plan.version)
+        return frozenset()
+    offered: set[str] = set()
+    stated = {d.slot for d in context.stated.decisions}
+    for decision in plan.decisions:
+        # A decision fixing nothing is a switch only where the program edits it.
+        sited = decision.slot in context.sites
+        if (
+            not offerable_kind(decision)
+            or decision.slot not in stated
+            or (decision.fixes is None and not sited)
+        ):
+            continue
+        try:
+            outcomes = [
+                switch_outcome(
+                    context,
+                    DecisionPick.on_card(
+                        context.stated,
+                        slot=decision.slot,
+                        chosen=option,
+                        sited=sited,
+                    ),
+                )
+                for option in decision.options
+                if option != decision.chosen
+            ]
+        except Exception:
+            logger.exception("plan %s: the row %s reads no switch", plan.version, decision.slot)
+            continue
+        if outcomes and not any(isinstance(outcome, Refused) for outcome in outcomes):
+            offered.add(decision.slot)
+    return frozenset(offered)
+
+
+def proposal_patch(before: Proposal, after: Proposal, stated: Plan) -> Revision | Refused:
+    """The revision of the plan `before` lowers to that makes it the plan `after`
+    lowers to, as `PlannerAdapter.revise`'s arguments: each requirement `after`
+    changes or adds, each decision likewise, the requirements and decisions it
+    removes, each answered ask it accounts for otherwise, and its answer mode where
+    that moves. A dataset requirement is `stated`'s own with the lowered fields laid
+    over it, keeping the decisions admission wrote that it cites. A card switch
+    changes no decline and removes no ask: a patch that would is `Refused`."""
+    if list(before.declined) != list(after.declined) or list(before.removed_asks) != list(
+        after.removed_asks
+    ):
+        return Refused("the edit changes the plan's declines or removed asks")
+    old = {r["id"]: r for r in before.evidence_requirements}
+    new = {r["id"]: r for r in after.evidence_requirements}
+    old_decisions = {d["slot"]: d for d in before.decisions}
+    new_decisions = {d["slot"]: d for d in after.decisions}
+    answered_before = {a["ask"]: a for a in before.answered}
+    on_card = {r.id: r for r in stated.evidence_requirements}
+    patch: Revision = {
+        "evidence_requirements": [
+            _on_card(dict(r), on_card.get(rid)) for rid, r in new.items() if old.get(rid) != r
+        ],
+        "decisions": [dict(d) for slot, d in new_decisions.items() if old_decisions.get(slot) != d],
+        "removed_evidence_requirements": [rid for rid in old if rid not in new],
+        "removed_decisions": [slot for slot in old_decisions if slot not in new_decisions],
+        "answered": [dict(a) for a in after.answered if answered_before.get(a["ask"]) != a],
+    }
+    if after.answer_mode != before.answer_mode and after.answer_mode is not None:
+        patch["answer_mode"] = AnswerMode(after.answer_mode)
+    return patch
+
+
+def _on_card(lowered_requirement: dict[str, Any], card: Any) -> dict[str, Any]:
+    """`lowered_requirement` as the card states it: for a dataset requirement the card
+    holds, the card's own with the lowered fields laid over it, citing the decisions
+    admission wrote beside the lowered ones."""
+    if lowered_requirement.get("kind") != "dataset" or card is None:
+        return lowered_requirement
+    written = [slot for slot in card.decision_ids if slot.startswith(_CODE_WRITTEN_PREFIXES)]
+    cited = list(dict.fromkeys([*(lowered_requirement.get("decision_ids") or ()), *written]))
+    return {
+        **card.model_dump(mode="json", exclude_none=True),
+        **lowered_requirement,
+        "decision_ids": cited,
+    }
+
+
+# The slots of the decisions admission writes on a read, which a lowered read leaves
+# out: a part's prices, a unit row, a source's measure and its scope choices.
+_CODE_WRITTEN_PREFIXES = ("user_prices_", "user_unit_", "source_", "scope_")
+
+
+def _pick_rules(pick: DecisionPick, patch: Mapping[str, Any], after: Proposal) -> Refused | None:
+    """The refusal admission gives a revision of `patch` holding `pick`
+    (`submission.service._outside_pick`, `_picked_decision`), `None` where it holds:
+    no requirement or decision the card kept may change or go, and the picked slot,
+    where it stays, states the picked option."""
+    touched = {r["id"] for r in patch["evidence_requirements"]} | set(
+        patch["removed_evidence_requirements"]
+    )
+    if kept := sorted(touched & set(pick.kept_requirements)):
+        return Refused(f"the edit changes requirements the card keeps: {kept}")
+    slots = {d["slot"] for d in patch["decisions"]} | set(patch["removed_decisions"])
+    if kept := sorted(slots & set(pick.kept_decisions)):
+        return Refused(f"the edit changes decisions the card keeps: {kept}")
+    stays = next((d for d in after.decisions if d["slot"] == pick.slot), None)
+    if stays is not None and str(stays["chosen"]) != pick.chosen:
+        return Refused("the edited program states another option for the row")
+    return None
+
+
+def _switched_view(state: Mapping[str, Any], pick: DecisionPick) -> dict[str, Any]:
+    """A copy of `state` holding the switch of `pick`'s row as the entry notes it
+    (`note_switch`, `save_decision_pick`), which `state` itself does not hold."""
+    view: dict[str, Any] = dict(state)
+    note_switch(view, pick, resuming=False)
+    save_decision_pick(cast(SessionState, view), pick)
+    return view
+
+
+def _legacy_outcome(context: SwitchContext, pick: DecisionPick) -> Outcome:
+    """`switch_outcome` on a plan with no stored program: a pick `picked_revision`
+    restates is applied; a part's prices it cannot restate go to a redraft where the
+    plan projects to a program (`program_of`), which keeps the user's picks; any other
+    pick is refused. A refusal of a prices revision may go to a redraft only where the
+    plan projects."""
+    revision = picked_revision(context.stated, pick)
+    priced = _priced(pick)
+    if revision is None and not priced:
+        return Refused("the row's option restates no field a draft carries")
+    projects = priced and _program(context.plan, context.state) is not None
+    if revision is None:
+        return Redraft() if projects else Refused("the plan projects to no program")
+    requirements, decision = revision
+    stated = {
+        r.id: r.model_dump(mode="json", exclude_none=True)
+        for r in context.stated.evidence_requirements
+    }
+    revised = {**stated, **{str(r["id"]): r for r in requirements}}
+    # A part's prices admission states itself, moving a pin where the prices need it;
+    # any other field is checked as the plan admission records will be.
+    added = (
+        frozenset()
+        if priced
+        else _plan_faults(list(revised.values())) - _plan_faults(list(stated.values()))
+    )
+    if added:
+        return Refused(f"the revision makes an invalid plan: {sorted(added)[0]}")
+    return Applied(
+        {
+            "evidence_requirements": requirements,
+            "decisions": [] if priced else [decision],
+            "hold_pick": True,
+        },
+        None,
+        may_redraft=projects,
+    )
+
+
+_PRICES = "prices"
+
+
+def _as_picked(name: str, chosen: str) -> Any:
+    """`chosen`, a card option, as the value of pick `name` of `planner.draft.Picked`,
+    which refuses an option the pick cannot hold."""
+    return getattr(Picked.model_validate({name: chosen}), name)
+
+
+# The requirement fields a card pick sets by the option's own words, each with how an
+# option reads as its value: each field a pick a draft carries fixes
+# (`planner.draft.PICKED_FIXES`), read as `planner.draft.Picked` reads it, so a plan
+# the server revises projects with the pick on its step (`program_of`); and a part's
+# prices (`DecisionFixes.prices`), set on each citing requirement's unit, which
+# admission writes and a program leaves out. A pick of any other field is refused.
+_PICKED_FIELDS: Mapping[str, Callable[[str], Any]] = {
+    **{fixed: partial(_as_picked, name) for name, fixed in PICKED_FIXES.items()},
+    _PRICES: PRICES_BY_LABEL.__getitem__,
+}
+
+
+# The fields of a `planner.plan.DecisionDraft` a card pick restates of the decision.
+_DRAFT_FIELDS = ("slot", "description", "options", "rationale")
+
+
+def picked_revision(
+    stated: Plan, pick: DecisionPick
+) -> tuple[list[dict[str, Any]], dict[str, Any]] | None:
+    """The requirements and the decision a card `pick` restates of `stated`, the plan
+    as the planner states it (`submission.service.statement`), or `None` where the
+    server cannot apply it by the option's words alone.
+
+    The decision under `pick.slot` must fix one field of `_PICKED_FIELDS`, whose value
+    the picked option names. Each requirement citing it takes that value, the prices
+    on its unit for a decision fixing prices, and the decision the option, resolved by
+    the user.
+    """
+    decision = next((d for d in stated.decisions if d.slot == pick.slot), None)
+    picked = _picked_field(decision, pick)
+    citing = [r for r in stated.evidence_requirements if pick.slot in r.decision_ids]
+    if decision is None or picked is None or not citing:
+        return None
+    name, value = picked
+    requirements = [_with_field(requirement, name, value) for requirement in citing]
+    if any(requirement is None for requirement in requirements):
+        return None
+    drafted = decision.model_dump(mode="json", include=set(_DRAFT_FIELDS))
+    return cast(list[dict[str, Any]], requirements), {
+        **drafted,
+        "chosen": pick.chosen,
+        "resolved_by": "user",
+        "fixes": [name],
+    }
+
+
+def _picked_field(decision: Any, pick: DecisionPick) -> tuple[str, Any] | None:
+    """The one field of `_PICKED_FIELDS` `decision` fixes, and the value `pick`'s
+    option names for it, or `None` where it fixes another or several, or the option
+    names no value."""
+    if decision is None or decision.fixes is None:
+        return None
+    fixed = decision.fixes.model_dump(exclude_none=True, exclude={"source_spec_id"})
+    read = _PICKED_FIELDS.get(next(iter(fixed))) if len(fixed) == 1 else None
+    if read is None:
+        return None
+    try:
+        return next(iter(fixed)), read(pick.chosen)
+    except (KeyError, ValueError):
+        return None
+
+
+def _with_field(requirement: Any, name: str, value: Any) -> dict[str, Any] | None:
+    """`requirement` as a proposal states it, with `name` set to `value`: on its unit
+    for prices, `None` where it states no unit. Current prices take no base year, so a
+    switch to them drops the unit's."""
+    stated = requirement.model_dump(mode="json", exclude_none=True)
+    if name != _PRICES:
+        return {**stated, name: value}
+    unit = stated.get("unit")
+    if not isinstance(unit, Mapping):
+        return None
+    switched = {**unit, _PRICES: value}
+    if value == "current":
+        switched.pop("base_year", None)
+    return {**stated, "unit": switched}
+
+
+def _priced(pick: DecisionPick) -> bool:
+    """Whether `pick` switches a part's prices, a decision admission writes."""
+    return pick.slot.startswith(PRICES_SLOT_PREFIX)
+
+
+def note_switch(state: dict[str, Any], pick: DecisionPick, *, resuming: bool) -> None:
+    """Note the switch of `pick`'s row among the session's steps, where admission
+    reads the user's prices off it (`planner.call.prices_answers`). Each entry a switch
+    opens notes it, a switch back to an earlier option or a repeat of the latest
+    included; a run `resuming` the entry on the user's answer notes it only where the
+    latest switch of the row (`planner.call._prices_switched`) picked otherwise."""
+    answer = _switch_answer(pick)
+    if resuming:
+        noted = _prices_switched(answer.body)
+        latest = next(
+            (
+                switched
+                for step in reversed(session_steps(state))
+                if step.kind == "answer"
+                and (switched := _prices_switched(step.body)) is not None
+                and noted is not None
+                and switched[0] == noted[0]
+            ),
+            None,
+        )
+        if noted is not None and latest == noted:
+            return
+    note_step(state, answer)
+
+
+def _user_picks(plan: Plan) -> list[str]:
+    """The slots of `plan`'s decisions the user resolved, less those admission writes
+    itself (`planner.plan.is_code_written`), such as the prices they chose: a
+    ranking's count, the sum or mean of years, a share's denominator, a sum they
+    agreed to add, or any other."""
+    return [
+        d.slot
+        for d in plan.decisions
+        if d.resolved_by is ResolvedBy.USER and not is_code_written(d)
+    ]
+
+
+def _switch_answer(pick: DecisionPick) -> Step:
+    """The session's answer a switch of `pick`'s row on the plan card is, as Studio
+    answers the approval card (`planner.call._prices_switched`)."""
+    return Step(
+        kind="answer",
+        body={
+            "result": {
+                "switch": {
+                    "choice_id": f"{DECISION_CHOICE_PREFIX}{pick.slot}",
+                    "option_id": decision_option_id(pick.chosen),
+                }
+            }
+        },
+    )
+
+
+def _program(prior: Plan | None, state: Mapping[str, Any]) -> Draft | None:
+    """`prior` as a draft program (`program_of`), `None` where there is no prior plan
+    or the draft vocabulary cannot state it, so the run rebuilds it from the card's
+    steps in words."""
+    if prior is None:
+        return None
+    try:
+        return program_of(prior, state)
+    except InexpressibleError:
+        return None
+
+
+def program_of(prior: Plan, state: Mapping[str, Any]) -> Draft:
+    """`prior` as a draft program, as the model wrote it (`as_authored`): each pin of a
+    windowed copy or a compile read as the pin the planner stated
+    (`submission.service.statement`), less the decisions admission writes itself
+    (`planner.plan.is_code_written`).
+
+    Raises:
+        InexpressibleError: Where the draft vocabulary cannot state `prior`, naming why.
+    """
+    session = cast(SessionState, state)
+    stated = statement(prior, to_origin=windowed_origins(session), alignments=alignments(session))
+    shown = as_authored(stated)
+    if shown is None:
+        raise InexpressibleError("the plan shows no authored form")
+    written = {d.slot for d in stated.decisions if is_code_written(d)}
+    proposal = Proposal(
+        question=shown.get("question"),
+        answer_mode=shown.get("answer_mode"),
+        decisions=tuple(d for d in shown.get("decisions") or () if d["slot"] not in written),
+        evidence_requirements=tuple(
+            {**r, "decision_ids": [s for s in r.get("decision_ids") or () if s not in written]}
+            for r in shown.get("evidence_requirements") or ()
+        ),
+        answered=shown.get("answered") or (),
+        declined=shown.get("declined") or (),
+        removed_asks=shown.get("removed_asks") or (),
+    )
+    return project(proposal, Readings.from_state(state))
+
+
+__all__ = [
+    "Applied",
+    "Outcome",
+    "Redraft",
+    "Refused",
+    "SwitchContext",
+    "note_switch",
+    "offered_slots",
+    "picked_revision",
+    "program_of",
+    "proposal_patch",
+    "switch_context",
+    "switch_outcome",
+]

@@ -85,6 +85,7 @@ from harness.turn_records import SearchReading
 from harness.wire import UnitChoice
 from orchestrator.call import OrchestratorCall
 from planner.call import PLAN_READ_STATE_KEY, PlannerCall
+from planner.phrasing import CONSTANT_PRICES, CURRENT_PRICES
 from planner.plan import (
     DECISION_PICK_STATE_KEY,
     AnswerMode,
@@ -129,6 +130,7 @@ from .data_mcp_definitions import DataMcpDefinitions, SearchStub
 from .graph_turns import given, opening_graph
 from .plan_cards import (
     _PLAN_WINDOW,
+    SPEC_A,
     ScriptedExecutor,
     _fixture_surface,
     _get_data_manifest,
@@ -233,28 +235,73 @@ _PLANNER_ASK = "planner_ask"
 _ASKED = {"asked": {"call_id": "a1", "args": {"message": "Which years?"}}}
 
 
+# The row of the prices the user chose for `_planner_plan`'s part, which a plan the
+# Pydantic AI planner wrote states (`submission.prices_choice.prices_slot`): a pick of
+# the other prices is one the card offers on such a plan, and it reaches the planner
+# node (`harness.switch_outcome`).
+_PRICES_SLOT = f"user_prices_{SPEC_A}"
+
+
 def _picked_window(plan: PlannerPlan) -> DecisionPick:
     """The pick of a planner decision the card offers to switch
-    (`plan_display.switchable_decision`): `_planner_plan`'s window, fixing the
-    period, switched to its other option on `plan`."""
-    return DecisionPick.on_card(authored(plan), slot="window", chosen="2018-2024")
+    (`plan_display.switchable_decision`): `_pickable_plan`'s prices row switched to
+    constant prices on `plan`."""
+    return DecisionPick.on_card(authored(plan), slot=_PRICES_SLOT, chosen=CONSTANT_PRICES)
 
 
-_PICK_SWITCH = {"choice_id": "decision/window", "option_id": decision_option_id("2018-2024")}
+_PICK_SWITCH = {
+    "choice_id": f"decision/{_PRICES_SLOT}",
+    "option_id": decision_option_id(CONSTANT_PRICES),
+}
 # A drafting key the replan writes, which a replan that does not land puts back.
 _DRAFTING_KEY = "planner:replan_scratch"
+
+
+def _with_prices_row(plan: PlannerPlan, *, picked: bool = False) -> PlannerPlan:
+    """`plan` with the user's prices for its part on each dataset it reads: current,
+    or constant 2023 prices where the replan `picked` the other option."""
+    prices = Decision(
+        slot=_PRICES_SLOT,
+        description="Which prices the part reads in.",
+        options=[CURRENT_PRICES, CONSTANT_PRICES],
+        chosen=CONSTANT_PRICES if picked else CURRENT_PRICES,
+        resolved_by=ResolvedBy.USER,
+        rationale="The user chose them.",
+        fixes=DecisionFixes(prices="constant" if picked else "current"),
+    )
+    unit = (
+        Unit(currency="USD", prices="constant", base_year=2023)
+        if picked
+        else Unit(currency="USD", prices="current")
+    )
+    return plan.model_copy(
+        update={
+            "decisions": (*plan.decisions, prices),
+            "evidence_requirements": tuple(
+                r.model_copy(update={"unit": unit, "decision_ids": (*r.decision_ids, _PRICES_SLOT)})
+                if isinstance(r, DatasetRequirement)
+                else r
+                for r in plan.evidence_requirements
+            ),
+        }
+    )
 
 
 def _pickable_plan(
     *, schemas: list[ToolSchema], chosen: str = "2015-2024", version: int = 1
 ) -> PlannerPlan:
-    """`_planner_plan` with its window decision fixing the period, so the card offers it."""
+    """`_planner_plan` with its window decision fixing the period, and the user's
+    prices for its part, so the card offers the prices row. `chosen` is the window's
+    option, and its other option stands for the plan a replan of the prices pick
+    drafts, in constant prices."""
     plan = _planner_plan(schemas=schemas, version=version)
     (window,) = plan.decisions
     fixed = window.model_copy(
         update={"chosen": chosen, "fixes": DecisionFixes(period=Period(start=2015, end=2024))}
     )
-    return plan.model_copy(update={"decisions": (fixed,)})
+    return _with_prices_row(
+        plan.model_copy(update={"decisions": (fixed,)}), picked=chosen != "2015-2024"
+    )
 
 
 class _ReplanPlanner(_Planner):
@@ -1586,38 +1633,15 @@ class _SwitchedOff(NamedTuple):
     copy_pin: str
 
 
-class _RefusingPickPlanner(_TranslatingPlanner):
-    """A `_TranslatingPlanner` whose replan for a pick asks the user a question,
-    after recording the pick and drafting state as `PlannerAdapter` does, and is
-    refused once resumed."""
-
-    async def __call__(self, **kwargs: Any) -> dict[str, Any]:
-        pick = kwargs.get("pick")
-        if pick is None:
-            return await super().__call__(**kwargs)
-        self.calls.append(kwargs)
-        ctx = kwargs["ctx"]
-        if kwargs.get("answer") is not None:
-            return {"refused": {"text": "No plan.", "final": False, "code": "plan_not_ready"}}
-        save_decision_pick(ctx.state, pick)
-        ctx.state[_DRAFTING_KEY] = "draft"
-        return _ASKED
-
-
 async def _switch_off_a_stated_source(
-    engine: AsyncEngine, real_schemas: list[ToolSchema], *, before_switch: str | None = None
+    engine: AsyncEngine, real_schemas: list[ToolSchema]
 ) -> _SwitchedOff:
     """The deployed failure: the planner stated the CRS as the health
     numerator's source, and the user switched it to bilateral plus imputed
     multilateral, a dataset Search names otherwise and holds from 1995. The
     switch posts the identity over every year its search answered, which the
     plan pins. Admission copies the pin over the years the plan reads, and the
-    translation resolves the copy, which Search answers over those years.
-
-    `before_switch` is what happened on the card before the switch:
-    `"refused_pick_replan"` switches the window decision, which then fixes
-    the period, and the planner's replan asks a question and is refused once
-    answered (`_RefusingPickPlanner`)."""
+    translation resolves the copy, which Search answers over those years."""
     scope = _hashed_scope()
     pin = scope["compiled"]["spec_id"]
     new_pin, envelope = _switched_answer(scope)
@@ -1646,19 +1670,6 @@ async def _switch_off_a_stated_source(
             ],
         }
     )
-    if before_switch == "refused_pick_replan":
-        plan = plan.model_copy(
-            update={
-                "decisions": tuple(
-                    d.model_copy(
-                        update={"fixes": DecisionFixes(period=Period(start=2015, end=2024))}
-                    )
-                    if d.slot == "window"
-                    else d
-                    for d in plan.decisions
-                )
-            }
-        )
     identity = block["definition"]["identity"]
     copy_pin, copied = windowed_identity(identity, _PLAN_WINDOW)
     over_window = copy.deepcopy(envelope)
@@ -1666,9 +1677,7 @@ async def _switch_off_a_stated_source(
     copied_block["spec_id"] = copied_block["definition"]["spec_id"] = copy_pin
     copied_block["definition"]["identity"] = copied
     copied_block["resolved"]["coverage"]["window"]["start_year"] = 2015
-    planner = (
-        _RefusingPickPlanner if before_switch == "refused_pick_replan" else _TranslatingPlanner
-    )(
+    planner = _TranslatingPlanner(
         [{"plan": plan.model_dump(mode="json"), "summary": {}}],
         schemas=real_schemas,
         responses={
@@ -1687,13 +1696,6 @@ async def _switch_off_a_stated_source(
         state={ORCHESTRATOR_SEARCHES_KEY: [reading.model_dump(mode="json")]},
     )
     card = (await _carded(driver)).pause
-    if before_switch == "refused_pick_replan":
-        paused = await driver.answer(_answer_switch(_PICK_SWITCH), to=card)
-        assert paused.pause.kind == _PLANNER_ASK
-        refused = await driver.answer({"answer": "2018"}, to=paused.pause)
-        assert _output_of(refused, "planner")["switch_failed"]["code"] == "plan_not_ready"
-        card = refused.pause
-
     run = await driver.answer(
         _answer_switch({"choice_id": _row_id(plan, "sector"), "option_id": "sector:120+130"}),
         to=card,
@@ -1701,20 +1703,15 @@ async def _switch_off_a_stated_source(
     return _SwitchedOff(run, planner, new_pin, copy_pin)
 
 
-@pytest.mark.parametrize("before_switch", [None, "refused_pick_replan"])
 async def test_a_switch_moves_a_requirement_off_the_source_it_stated_and_the_plan_runs(
-    pg_engine: AsyncEngine, real_schemas: list[ToolSchema], before_switch: str | None
+    pg_engine: AsyncEngine, real_schemas: list[ToolSchema]
 ) -> None:
     """A switch off a stated source (`_switch_off_a_stated_source`) drops the
     stated source with the pin it left, so the translation takes the new pin
     with no search, the plan compiles, and its run accepts what the new
     dataset returns. The translation resolves the copy admission made over the
-    plan's years, and searches nothing. A pick on the card belongs to its
-    planner entry, so the revision holds none after a replan for one was
-    refused following a question the planner asked."""
-    run, planner, _, copy_pin = await _switch_off_a_stated_source(
-        pg_engine, real_schemas, before_switch=before_switch
-    )
+    plan's years, and searches nothing."""
+    run, planner, _, copy_pin = await _switch_off_a_stated_source(pg_engine, real_schemas)
 
     assert [(tool, arguments.get("spec_id")) for tool, arguments in planner.surface.calls] == [
         ("resolve_definition", copy_pin)

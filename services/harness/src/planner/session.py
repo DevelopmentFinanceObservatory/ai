@@ -179,7 +179,11 @@ def session_steps(records: Records, *, serving: str | None = None) -> Iterator[S
     `ASK_ACCEPTED`, which says nothing the user did and is not read. The
     planner node pauses on it (`PLANNER_ASK_PAUSE`), and that pause yields no
     step of its own. It puts the ask its payload names (`ASKED_CALL_ID`) to
-    the user, so the answer to the pause is the answer to that call. Every
+    the user, so the answer to the pause is the answer to that call. A pause on
+    an ask no record holds as a `PLANNER_ASK` call, the minimal planner's
+    (`planner.minimal.agent`, whose call names its question in its own form), is
+    the `call` step of that ask, its args the pause's payload, which states the
+    ask as `PLANNER_ASK` does (`harness.graph.planning.planner_ask_pause`). Every
     other tool's response is a `response` step.
 
     Each step carries the position of the record it was read from
@@ -199,7 +203,12 @@ def session_steps(records: Records, *, serving: str | None = None) -> Iterator[S
     for index, record in enumerate(records):
         if record.agent == "loop":
             if record.kind == transcript.PAUSE and record.body["kind"] == PLANNER_ASK_PAUSE:
-                asks[str(record.body["interrupt_id"])] = str(record.body["payload"][ASKED_CALL_ID])
+                payload = record.body["payload"]
+                call_id = str(payload[ASKED_CALL_ID])
+                asks[str(record.body["interrupt_id"])] = call_id
+                if call_id not in calls:
+                    calls[call_id] = {k: v for k, v in payload.items() if k != ASKED_CALL_ID}
+                    yield Step("call", call_id, calls[call_id], record=index)
                 continue
             step = _loop_step(record, calls, asks)
             if step is not None:

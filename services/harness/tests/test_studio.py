@@ -161,6 +161,7 @@ from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from planner.operations import GrowthOperation, RetrieveOperation, Translation
+from planner.phrasing import CONSTANT_PRICES, CURRENT_PRICES
 from planner.plan import (
     DatasetRequirement,
     Decision,
@@ -8455,8 +8456,9 @@ def test_a_switch_hands_the_approve_node_its_row_option_and_unit(
 
 
 class _AskingPickPlanner(ScriptedPlannerModel):
-    """`ScriptedPlannerModel` whose measure decision fixes the measure, so the
-    card offers it to switch, and whose replan for a pick asks the user a
+    """`ScriptedPlannerModel` whose plan states the user's current prices for its
+    part, a row the card offers to switch on a plan the Pydantic AI planner wrote
+    (`harness.switch_outcome`), and whose replan for a pick asks the user a
     question and then drafts until it is cancelled."""
 
     def __init__(self) -> None:
@@ -8466,8 +8468,22 @@ class _AskingPickPlanner(ScriptedPlannerModel):
     async def __call__(self, *, ctx: Any, **kwargs: Any) -> dict[str, Any]:
         if kwargs.get("pick") is None:
             drafted = await super().__call__(ctx=ctx, **kwargs)
-            (measure,) = drafted["plan"]["decisions"]
-            measure["fixes"] = {"measure": measure["chosen"]}
+            plan = drafted["plan"]
+            (dataset,) = [r for r in plan["evidence_requirements"] if r["kind"] == "dataset"]
+            slot = f"user_prices_{SCRIPTED_SPEC}"
+            plan["decisions"].append(
+                {
+                    "slot": slot,
+                    "description": "Which prices the part reads in.",
+                    "options": [CURRENT_PRICES, CONSTANT_PRICES],
+                    "chosen": CURRENT_PRICES,
+                    "resolved_by": "user",
+                    "rationale": "The user chose them.",
+                    "fixes": {"prices": "current"},
+                }
+            )
+            dataset["decision_ids"] = [*dataset["decision_ids"], slot]
+            dataset["unit"] = {"currency": "USD", "prices": "current"}
             return drafted
         if kwargs.get("answer") is None:
             return {"asked": {"call_id": "replan_ask", "args": {"message": "Which years?"}}}

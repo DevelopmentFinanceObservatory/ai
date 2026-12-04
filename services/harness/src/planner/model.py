@@ -14,6 +14,7 @@ from __future__ import annotations
 import os
 
 from google.genai import Client
+from harness.conversation import ModelRole
 from harness.gemini_agent import GEMINI_PROFILE
 from harness.gemini_wire import AfterResponse, BeforeRequest, GeminiStream, wrapped_client
 from harness.prefix_cache import PrefixCache
@@ -30,6 +31,7 @@ def planner_model(
     prefix_cache: PrefixCache | None = None,
     before_request: BeforeRequest | None = None,
     after_response: AfterResponse | None = None,
+    role: ModelRole = "planner",
 ) -> GoogleModel:
     """The `GoogleModel` the planner runs on.
 
@@ -43,6 +45,8 @@ def planner_model(
         before_request: Run before each request (`BeforeRequest`).
         after_response: Run on each response the model gave or a bound
             closed (`AfterResponse`).
+        role: The agent each call's usage is recorded under
+            (`harness.conversation.note_model_usage`).
 
     Returns:
         A `GoogleModel` on `harness.gemini_agent.GEMINI_PROFILE`, the profile
@@ -55,7 +59,7 @@ def planner_model(
         prefix_cache=prefix_cache,
         before_request=before_request,
         after_response=after_response,
-        role="planner",
+        role=role,
     )
     provider = GoogleProvider(client=wrapped_client(client, stream))
     return GoogleModel(model_name, provider=provider, profile=GEMINI_PROFILE)

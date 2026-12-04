@@ -28,7 +28,7 @@ from compiler.compile import CompileIssueCode
 from compiler.surface import ToolCallResult, ToolId
 from data_mcp.search_result import SEARCH_ENVELOPE_META_KEY
 from google.genai import types
-from harness import plan_display, shared_tools
+from harness import minimal_planner, plan_display, shared_tools
 from harness.graph.state import (
     ORCHESTRATOR_BRIEF_KEY,
     ORCHESTRATOR_PRIOR_LEDGER_KEY,
@@ -74,7 +74,6 @@ from translator.referral import ReferralKind
 pytestmark = pytest.mark.usefixtures("hydrogen_studio")
 
 EVAL_DIR = Path(__file__).resolve().parents[4] / "evals" / "planner_entry"
-FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 
 
 def _load(name: str) -> ModuleType:
@@ -104,7 +103,7 @@ attribution = sys.modules["attribution"]
 live_surface = sys.modules["live_surface"]
 
 # The bound the minimal planner's static prefix is held to, in o200k tokens.
-PREFIX_TOKEN_BOUND = 1_650
+PREFIX_TOKEN_BOUND = 1_700
 
 MALAWI = "rank-top-donors-malawi"
 MALAWI_SPEC = "spec_5620a71d7e0ecac900dda6ef6fb85124"
@@ -335,23 +334,6 @@ async def test_a_second_plan_call_in_a_generation_counts_toward_no_limit() -> No
     assert run.output["second_plans"] == [1, 3, 5]
 
 
-async def test_a_replay_skips_a_second_plan_call_the_planner_refused_unread(
-    tmp_path: Path,
-) -> None:
-    task_id = "rank-top-five-donors-ethiopia"
-    record = {
-        "task": task_id,
-        "arm": "minimal",
-        "rep": 0,
-        "output": {"drafts": [{"steps": []}, {"steps": []}], "second_plans": [1]},
-    }
-    (tmp_path / "records.jsonl").write_text(json.dumps(record) + "\n")
-
-    rows = await replay_drafts.replay([tmp_path], entry.RECORDINGS_DIR)
-
-    assert [(row.call, row.stage) for row in rows] == [(0, "parse")]
-
-
 async def test_three_plan_calls_that_do_not_compile_end_on_a_typed_refusal() -> None:
     faulty = {"steps": [{"id": "gap", "op": "compare", "of": "a", "with": "b"}]}
     run, model = await _run([[("plan", faulty)]] * 4)
@@ -461,33 +443,24 @@ async def test_an_earlier_turns_reading_resolves_from_the_block_its_turn_stored(
     assert later.readings == now.readings
 
 
-async def test_the_entry_and_its_replay_read_earlier_turns_blocks_through_the_conversation(
+async def test_the_entry_reads_earlier_turns_blocks_through_the_conversation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """As a served turn does (`harness.studio`), so a reading of an earlier turn
-    lowers from the block that turn stored."""
+    lowers from the block that turn stored. The replay of recorded drafts runs the
+    entry, so it reads them alike."""
     seen: list[object] = []
-    planner = minimal_entry.run_minimal_planner
-    replayed = replay_drafts.replay_draft
+    planner = minimal_planner.run_minimal_planner
 
     async def planning(state: dict[str, Any], **kwargs: Any) -> Any:
         seen.append(current_earlier_block.get())
         return await planner(state, **kwargs)
 
-    async def replaying(*args: Any, **kwargs: Any) -> Any:
-        seen.append(current_earlier_block.get())
-        return await replayed(*args, **kwargs)
-
-    monkeypatch.setattr(minimal_entry, "run_minimal_planner", planning)
-    monkeypatch.setattr(replay_drafts, "replay_draft", replaying)
+    monkeypatch.setattr(minimal_planner, "run_minimal_planner", planning)
     await _run([[("plan", MALAWI_PROGRAM)]])
-    task = next(task for task in entry.load_tasks() if task.id == "rank-top-five-donors-ethiopia")
-    recording = entry.load_recording(task.recording_id)
-    state = await replay_drafts.opened_state(task, recording)
-    await replay_drafts.replay_in_entry(task, state, {"steps": []}, recording, years={})
 
-    assert len(seen) == 2
-    assert all(lookup is not None for lookup in seen)
+    assert len(seen) == 1
+    assert seen[0] is not None
 
 
 async def test_a_candidate_the_user_picked_is_a_reading_on_resume() -> None:
@@ -561,13 +534,13 @@ async def test_a_redraft_declining_an_ask_the_prior_plan_answered_is_not_offered
         step["ask"] = [ask for ask in step["ask"] if ask != 1] or [0]
     program["declined"] = [{"ask": 1, "why": "the user dropped it"}]
     states: list[dict[str, Any]] = []
-    planner = minimal_entry.run_minimal_planner
+    planner = minimal_planner.run_minimal_planner
 
     async def noting(state: dict[str, Any], **kwargs: Any) -> Any:
         states.append(state)
         return await planner(state, **kwargs)
 
-    monkeypatch.setattr(minimal_entry, "run_minimal_planner", noting)
+    monkeypatch.setattr(minimal_planner, "run_minimal_planner", noting)
 
     run, _ = await _run([[("plan", program)]], task_id=task_id)
 
@@ -627,13 +600,13 @@ async def test_a_redraft_carrying_a_decline_of_the_prior_plan_is_admitted(
         entry, "load_every_task", lambda: [declining if t.id == task_id else t for t in tasks]
     )
     states: list[dict[str, Any]] = []
-    planner = minimal_entry.run_minimal_planner
+    planner = minimal_planner.run_minimal_planner
 
     async def noting(state: dict[str, Any], **kwargs: Any) -> Any:
         states.append(state)
         return await planner(state, **kwargs)
 
-    monkeypatch.setattr(minimal_entry, "run_minimal_planner", noting)
+    monkeypatch.setattr(minimal_planner, "run_minimal_planner", noting)
 
     run, _ = await _run([[("plan", program)]], task_id=task_id)
 
@@ -733,8 +706,13 @@ async def test_a_sum_the_user_agrees_to_add_is_admitted_as_theirs_on_resume(
     )
     labels = [{"label": option["label"]} for option in COMBINATION_OPTIONS]
     ask = {"questions": [{"question": "Add ODA and OOF into one total?", "options": labels}]}
-    replies = iter([("Add ODA and OOF into one total?", COMBINATION_OPTIONS[0]["label"])])
-    monkeypatch.setattr(minimal_entry, "_scripted_reply", lambda task, runs: next(replies, None))
+
+    def reply(task: Any, runs: Sequence[Any]) -> str | None:
+        # The user's pick, once, as each entry, the run and its replay, scripts it.
+        asked = len(runs) == 1 and runs[-1].ending == "asked"
+        return COMBINATION_OPTIONS[0]["label"] if asked else None
+
+    monkeypatch.setattr(minimal_entry, "_scripted_reply", reply)
 
     run, _ = await _run(
         [[("plan", program)], [("ask_user", ask)], [("plan", program)]], task_id=task_id
@@ -744,7 +722,14 @@ async def test_a_sum_the_user_agrees_to_add_is_admitted_as_theirs_on_resume(
     assert (run.stop_reason, run.fields["minimal_runs"]) == ("accepted", 2)
     (combine,) = [d for d in run.plan["decisions"] if d["chosen"] == COMBINE_OPTION]
     assert combine["resolved_by"] == "user"
-    record = {"task": task_id, "arm": "minimal", "rep": 0, "output": run.output}
+    record = {
+        "task": task_id,
+        "arm": "minimal",
+        "rep": 0,
+        "output": run.output,
+        "minimal_responses": run.fields["minimal_responses"],
+        "minimal_tool_calls": run.fields["minimal_tool_calls"],
+    }
     (tmp_path / "records.jsonl").write_text(json.dumps(record) + "\n")
     rows = await replay_drafts.replay([tmp_path], entry.RECORDINGS_DIR)
     assert [(row.call, row.codes) for row in rows] == [
@@ -786,16 +771,18 @@ async def test_each_run_has_a_turn_budget_of_its_own_and_the_last_closed_is_repo
     reported: StopCode,
 ) -> None:
     budgets: list[Any] = []
-    planner = minimal_entry.run_minimal_planner
+    planner = minimal_planner.run_minimal_planner
 
     async def spied(*args: Any, **kwargs: Any) -> Any:
+        # Closed once the run ends: a run that starts on a closed budget makes no call.
         budgets.append(current_turn_budget.get())
+        run = await planner(*args, **kwargs)
         closing = closes[len(budgets) - 1]
         if closing is not None:
             budgets[-1].close(closing)
-        return await planner(*args, **kwargs)
+        return run
 
-    monkeypatch.setattr(minimal_entry, "run_minimal_planner", spied)
+    monkeypatch.setattr(minimal_planner, "run_minimal_planner", spied)
     question = {"questions": [{"question": "Which question do you want answered?"}]}
 
     run, _ = await _run(
@@ -1207,83 +1194,6 @@ def test_an_unmapped_code_is_told_apart() -> None:
     assert UNMAPPED_REPAIR in repair["say"]
 
 
-# Drafts the minimal planner sent in live runs (`minimal_planner_drafts.json`). Each
-# lowers to a plan admission admits only through the lowering rule its `covers`
-# names; without that rule the lowering or admission refuses it.
-RECORDED_DRAFTS = json.loads((FIXTURES / "minimal_planner_drafts.json").read_text())
-
-
-@pytest.mark.parametrize(
-    "recorded",
-    RECORDED_DRAFTS,
-    ids=[f"{index}-{d['task']}" for index, d in enumerate(RECORDED_DRAFTS)],
-)
-async def test_a_recorded_draft_lowers_to_a_plan_admission_admits(recorded: dict[str, Any]) -> None:
-    entry.quiet_logs()
-    task = next(task for task in entry.load_every_task() if task.id == recorded["task"])
-    recording = entry.load_recording(task.recording_id)
-    state = await replay_drafts.opened_state(task, recording)
-
-    stopped = await replay_drafts.replay_in_entry(
-        task, state, recorded["draft"], recording, years={}
-    )
-
-    assert stopped == ("admission", ("ok",))
-
-
-async def test_a_replayed_change_removing_an_ask_goes_as_a_patch_of_the_prior_plan() -> None:
-    """As the minimal planner sends it (`planner.minimal.agent.on_record`)."""
-    entry.quiet_logs()
-    task_id = "amend-plan-comparison-uganda-health-education-aid"
-    program = await _base_program(task_id)
-    program["removed_asks"] = [1]
-    task = next(task for task in entry.load_every_task() if task.id == task_id)
-    recording = entry.load_recording(task.recording_id)
-    state = await replay_drafts.opened_state(task, recording)
-
-    stopped = await replay_drafts.replay_in_entry(task, state, program, recording, years={})
-
-    assert stopped == ("admission", ("ok",))
-
-
-def test_a_replayed_read_ending_at_latest_takes_the_years_its_record_lowered() -> None:
-    """The replay settles a read's years where the run asked Search for them
-    (`planner.minimal.agent.takes_searched_years`)."""
-    read = {"id": "oda", "op": "read", "measure": "ODA", "from": "2015", "to": "latest"}
-    draft = Draft.model_validate({"steps": [read]})
-
-    filled = replay_drafts.with_recorded_years(draft, {"oda": (2015, 2024)})
-
-    assert filled is not None
-    assert (filled.steps[0].from_, filled.steps[0].to) == ("2015", "2024")
-
-
-def _replayed(*codes: str) -> list[Any]:
-    return [
-        replay_drafts.Replayed("t", "r", 0, call, "admission", (code,))
-        for call, code in enumerate(codes)
-    ]
-
-
-@pytest.mark.parametrize(
-    ("codes", "status"),
-    [
-        (("ok", "ok", "invalid_plan", "bad_year"), 0),
-        (("ok", "ok", "ok", "bad_year"), 0),
-        (("ok", "bad_year", "invalid_plan", "bad_year"), 1),
-        (("ok", "ok", "invalid_plan", "invalid_plan"), 1),
-        (("ok", "ok", "invalid_plan"), 2),
-    ],
-    ids=["as-pinned", "gain", "fewer-admitted", "more-invalid", "another-corpus"],
-)
-def test_a_replay_fails_only_on_a_regression_from_its_pin(
-    codes: tuple[str, ...], status: int
-) -> None:
-    pin = replay_drafts.Pin(drafts=4, admitted=2, invalid_plan=1)
-
-    assert replay_drafts.gate(_replayed(*codes), pin)[0] == status
-
-
 async def test_a_run_states_how_its_first_plan_landed_and_translates_again() -> None:
     refused = {
         "steps": [
@@ -1557,7 +1467,6 @@ async def test_each_plan_call_has_its_entry_among_the_proposals() -> None:
     # A run cut off in its last call scores its last proposal's kinds.
     ending = {"plan_kinds": None, "proposals": [*record["proposals"][1:], None]}
     assert summarise._plan_kinds(ending) == {"dataset", "rank"}
-    assert set(replay_drafts.recorded_years(record)) == {"oda"}
 
 
 async def test_a_refused_change_removing_an_ask_records_no_plan(

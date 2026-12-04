@@ -1087,14 +1087,16 @@ async def test_a_compile_held_from_an_earlier_proposal_is_reused() -> None:
 
 
 @pytest.mark.parametrize(
-    ("failing", "code"),
+    ("failing", "code", "stage"),
     [
-        pytest.param(True, ProblemCode.STATED_SCOPE_UNAVAILABLE, id="route-unavailable"),
-        pytest.param(False, ProblemCode.STATED_PROVIDER_DROPPED, id="read-and-applied"),
+        pytest.param(True, ProblemCode.STATED_SCOPE_UNAVAILABLE, "scope", id="route-unavailable"),
+        pytest.param(
+            False, ProblemCode.STATED_PROVIDER_DROPPED, "admission", id="read-and-applied"
+        ),
     ],
 )
 async def test_a_revision_reads_the_stated_scope_before_admission(
-    failing: bool, code: ProblemCode
+    failing: bool, code: ProblemCode, stage: str
 ) -> None:
     """A plan revised with no model call (`PlannerAdapter.revise`) reads the turn's
     words before admission, as `propose_plan` does: where the route does not answer,
@@ -1126,7 +1128,7 @@ async def test_a_revision_reads_the_stated_scope_before_admission(
     finally:
         current_user_message.reset(token)
 
-    assert result["refused"]["code"] == code.value, result
+    assert (result["refused"]["code"], result["refused"]["stage"]) == (code.value, stage), result
     assert reader.calls == [[_G7]]
 
 

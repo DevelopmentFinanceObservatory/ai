@@ -33,6 +33,9 @@ from orchestrator.declarations import described_declaration
 from planner.draft import Op
 
 PLAN_NAME = "plan"
+# The outcome of a call answered after an earlier call of its response ended the run,
+# which runs nothing and which the model never reads (`planner.minimal.agent`).
+NOT_RUN = "not_run"
 
 PLAN_DESCRIPTION = """\
 Record the program. Returns ok, or every problem with its fix.
@@ -111,6 +114,15 @@ _STEP: dict[str, Any] = {
         "how": _text("The variant its signature lists."),
         "change": _text("relative or absolute."),
         "keep": _texts("Members, a place level, or a threshold."),
+        "picked": {
+            "type": "object",
+            "description": "The user's picks; keep as sent.",
+            "properties": {
+                "n": {"type": "integer"},
+                "years": {"type": "string", "enum": ["sum", "mean"]},
+                "scope": {"type": "string", "enum": ["pooled", "per_axis"]},
+            },
+        },
     },
     "required": ["id", "op"],
 }
@@ -178,6 +190,7 @@ def declarations() -> list[types.FunctionDeclaration]:
 
 
 __all__ = [
+    "NOT_RUN",
     "PLAN_DESCRIPTION",
     "PLAN_NAME",
     "PLAN_PARAMETERS",

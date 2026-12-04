@@ -1,8 +1,8 @@
 """Assembly of the planner adapter for the live server.
 
 The one place that knows which implementation stands behind the workflow's
-`PlannerModel`: the planner-translator pair behind `harness.planner_adapter`.
-`harness.server.create_app` calls this.
+`PlannerModel`: the minimal planner and its translation, behind
+`harness.minimal_planner`. `harness.server.create_app` calls this.
 """
 
 from __future__ import annotations
@@ -14,8 +14,9 @@ from compiler.surface import ToolSurface
 from planner.stated_scope import ApisStatedScopeReader, StatedScopeReader, apis_stated_scope_reader
 
 from harness.graph.interfaces import PlannerModel
+from harness.minimal_planner import MinimalPlannerAdapter
 from harness.place_options import ApisPlaceOptions
-from harness.planner_adapter import PlannerAdapter, PlannerAdapterError
+from harness.planner_adapter import PlannerAdapterError
 from harness.prefix_cache import PrefixCache
 from harness.settings import Settings
 
@@ -28,19 +29,19 @@ def build_planner(
     surface: ToolSurface,
     prefix_cache: PrefixCache | None = None,
     stated_scope: StatedScopeReader | None = None,
-) -> PlannerAdapter:
-    """The planner adapter: the planner with the translation from
-    `translator.tool.build_translate` attached to `propose_plan`, adapted by
-    `harness.planner_adapter.PlannerAdapter`. `surface` is the tool surface the
+) -> MinimalPlannerAdapter:
+    """The planner adapter: the minimal planner with the translation from
+    `translator.tool.build_translate` run on each of its `plan` calls, adapted by
+    `harness.minimal_planner.MinimalPlannerAdapter`. `surface` is the tool surface the
     translation discovers on, the compiler checks against, and the planner's
     `get_skill` calls through. Pass the one
     `harness.server.create_app` already built for the `execute` node, so the
     two compile against one set of schemas, read once. `prefix_cache` is the
     process's shared prompt-prefix cache, passed on to the planner's model.
-    `stated_scope` is the reader `propose_plan` reads the provider scope the
+    `stated_scope` is the reader a `plan` call reads the provider scope the
     user's words state through (`build_stated_scope_reader`); `None` reads none.
     """
-    return PlannerAdapter(
+    return MinimalPlannerAdapter(
         settings=settings, surface=surface, prefix_cache=prefix_cache, stated_scope=stated_scope
     )
 

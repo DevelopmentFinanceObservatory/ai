@@ -2,7 +2,7 @@
 
 The minimal planner writes a draft (`planner.draft.Draft`); admission and
 translation refuse the lowered plan in `propose_plan`'s words, naming
-requirement ids, plan fields and the served planner's tools. Each refusal a
+requirement ids, plan fields and the Pydantic AI planner's tools. Each refusal a
 `plan` call answers is turned here into problems the draft can act on, each
 `{step, field, code, say, fix}`. Two kinds of refusal take two kinds of text.
 

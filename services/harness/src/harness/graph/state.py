@@ -92,6 +92,11 @@ ORCHESTRATOR_ALIGNED_SERVED_KEY = "orchestrator:aligned_served"
 # spec_id -> the warnings of the search part that returned it, as `search`
 # stores its block under `ORCHESTRATOR_SPECS_KEY`.
 ORCHESTRATOR_SPEC_WARNINGS_KEY = "orchestrator:spec_warnings"
+# skill id -> its description, as the search envelope that named it states it,
+# for each skill a search this turn named (`store_search`). The planner's brief
+# lists each skill its readings name with this description
+# (`planner.minimal.brief`).
+ORCHESTRATOR_SKILL_DESCRIPTIONS_KEY = "orchestrator:skill_descriptions"
 # The spec_ids whose unit the user settled this turn: each part a unit
 # question covered and the count picked beside it, whether Search served,
 # re-read or refused the chosen unit, and each spec_id it re-read them as.
@@ -1083,8 +1088,9 @@ def store_search(
     `ORCHESTRATOR_SPECS_KEY`, each candidate's marked as one whose scope
     choices Search has not stated (`planner.plan.scope_unread`), and the
     part's warnings under `ORCHESTRATOR_SPEC_WARNINGS_KEY`, where `fetch`
-    finds them. The part holds each of its spec_ids with its own record and
-    warnings, and an earlier block of the spec_id, of an earlier part or
+    finds them. The description of each skill the digest names goes under
+    `ORCHESTRATOR_SKILL_DESCRIPTIONS_KEY`, by skill id. The part holds each
+    of its spec_ids with its own record and warnings, and an earlier block of the spec_id, of an earlier part or
     already stored, that says more about its scope choices keeps its scope
     content standing (`planner.plan.with_blocks`). The parts' blocks are
     merged first and joined to the store once, which copies it once. Each
@@ -1155,6 +1161,15 @@ def store_search(
     state[ORCHESTRATOR_SPECS_KEY] = with_blocks(specs, found)
     state[ORCHESTRATOR_SPEC_WARNINGS_KEY] = spec_warnings
     state[ORCHESTRATOR_SEARCHES_KEY] = searches
+    if described := {
+        skill["id"]: skill["description"]
+        for skill in digest.get("skills") or []
+        if skill.get("description")
+    }:
+        state[ORCHESTRATOR_SKILL_DESCRIPTIONS_KEY] = {
+            **dict(state.get(ORCHESTRATOR_SKILL_DESCRIPTIONS_KEY) or {}),
+            **described,
+        }
     return readings
 
 

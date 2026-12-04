@@ -705,9 +705,10 @@ class ConversationState:
     # with the rest of this state on restart (`ApprovalRecord`'s docstring).
     approvals: list[ApprovalRecord] = field(default_factory=list)
     # One record per completed turn: {user, assistant, cards, error, plans,
-    # readings, specs, identities}, where `plans` are the `PlanRecord`s of
-    # the plans the turn ran, `readings` the `SearchReading`s it read, as
-    # JSON, `specs` the spec block `search` returned for each source those
+    # readings, skills, specs, identities}, where `plans` are the `PlanRecord`s
+    # of the plans the turn ran, `readings` the `SearchReading`s it read, as
+    # JSON, `skills` the description of each skill those readings name, by
+    # skill id, `specs` the spec block `search` returned for each source those
     # plans used, and `identities` the `RecordedIdentity` of every source the
     # turn's searches returned or its plans used, as JSON, by spec_id
     # (`recorded_identity`). A record `close_turn` builds also names the
@@ -775,6 +776,10 @@ class ConversationState:
     # line (`harness.turn_records.held_back_line`).
     turn_projection_asked: bool = False
     turn_readings: list[dict[str, Any]] = field(default_factory=list)
+    # The description of each skill the turn's searches named, by skill id
+    # (`harness.graph.state.ORCHESTRATOR_SKILL_DESCRIPTIONS_KEY`). `close_turn`
+    # keeps those its readings name under `skills`.
+    turn_skills: dict[str, str] = field(default_factory=dict)
     turn_specs: dict[str, Any] = field(default_factory=dict)
     # The `RecordedIdentity` JSON of each retrieval a card change drew, by the
     # spec_id it is served under, as the written card's lineage states it
@@ -1401,6 +1406,9 @@ class ConversationState:
         readings = [*self.turn_readings, *(reading.model_dump(mode="json") for reading in sourced)]
         if readings:
             record["readings"] = readings
+            named = {skill for reading in readings for skill in reading.get("skills") or ()}
+            if skills := {s: d for s, d in self.turn_skills.items() if s in named}:
+                record["skills"] = skills
         # Keep the blocks of the sources the turn's plans used, of the source
         # each windowed copy among them copies, and of the pin each input
         # alignment moved states (`PlanSource.aligned_from`): a later turn can
@@ -1527,16 +1535,26 @@ class ConversationState:
         graph.ORCHESTRATOR_SPEC_WARNINGS_KEY` holds a turn's own; the newest
         reading that names a spec_id decides. `spec_ids` lists the spec_ids
         `earlier_block` resolves. No block is included. A pin or a fetch
-        reads one through `earlier_block`.
+        reads one through `earlier_block`. `skills`, present when any is
+        stored, holds the description of each skill a kept reading names, by
+        skill id, the newest turn's deciding.
         """
         readings, blocks, warnings = self._earlier_ledger()
         if not readings:
             return None
-        return {
-            "readings": [r.model_dump(mode="json") for r in newest_per_spec_id(readings)],
+        kept = newest_per_spec_id(readings)
+        named = {skill for reading in kept for skill in reading.skills}
+        described: dict[str, str] = {}
+        for turn in self.turns:
+            described.update(turn.get("skills") or {})
+        ledger: dict[str, Any] = {
+            "readings": [r.model_dump(mode="json") for r in kept],
             "warnings": warnings,
             "spec_ids": list(blocks),
         }
+        if skills := {s: d for s, d in described.items() if s in named}:
+            ledger["skills"] = skills
+        return ledger
 
     def earlier_block(self, spec_id: str) -> dict[str, Any] | None:
         """The spec block an earlier turn stored for `spec_id`, decided by the
@@ -1655,6 +1673,7 @@ class ConversationState:
         self.turn_plans = []
         self.turn_projection_asked = False
         self.turn_readings = []
+        self.turn_skills = {}
         self.turn_specs = {}
         self.turn_identities = {}
         self.turn_applied_choice = None

@@ -59,7 +59,7 @@ from contextlib import aclosing
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from functools import cached_property
-from typing import Any, NamedTuple, cast
+from typing import Any, Literal, NamedTuple, cast
 
 from common.telemetry import current_trace_id
 from compiler.compile import CompileIssueCode
@@ -73,6 +73,9 @@ from planner.model import planner_model, refuse_vertex_ai
 from planner.operations import OperationKind
 from planner.plan import (
     MAX_QUESTION_CHARS,
+    PICKS_WARNED_ONE_TOTAL_STATE_KEY,
+    PICKS_WARNED_STATE_KEY,
+    AnswerMode,
     AskBreakdown,
     PinSource,
     Plan,
@@ -320,12 +323,21 @@ class _RevisionSession(CallSession):
     picked too, so the measure decision a pin of it states stays theirs, and
     so does one the switch itself picked (`picked`), another count chosen on
     the card. A switch of a unit row states the unit it picked by the row's
-    slot (`units`, `switched_units`).
+    slot (`units`, `switched_units`). A revision that applies the user's pick
+    by taking out what the picked decision stood for, as "show them
+    separately" on a sum takes the sum out, holds no pick (`hold_pick`): the
+    revision is the pick.
     """
 
     inherits: Mapping[str, str] = field(default_factory=dict)
     picked: frozenset[str] = frozenset()
     units: Mapping[str, Unit] = field(default_factory=dict)
+    hold_pick: bool = True
+
+    def decision_pick(self) -> DecisionPick | None:
+        """The pick the entry holds, unless the revision applies it by a removal
+        (`hold_pick`)."""
+        return super().decision_pick() if self.hold_pick else None
 
     def switched_units(self) -> Mapping[str, Unit]:
         """The unit each unit row the switch moved is in now, by the row's slot."""
@@ -349,9 +361,170 @@ class _RevisionSession(CallSession):
         return elected | {new for new, old in self.inherits.items() if old in elected} | self.picked
 
 
+@dataclass(frozen=True)
+class PlannerEntry:
+    """One entry into the planner, as `PlannerAdapter.__call__` hands it to the
+    planner's run (`PlannerAdapter._run`): the graph's arguments, the plan the entry
+    changes as a `Plan` (`seeded`), and the ask an earlier run of the entry ended on,
+    with the referral that run saw last, read before the entry clears them."""
+
+    question: str
+    readings: Sequence[Mapping[str, Any]]
+    prior_plan: dict[str, Any] | None
+    seeded: Plan | None
+    refusal: dict[str, Any] | None
+    amendment: str | None
+    canvas_digest: dict[str, Any] | None
+    conversation_digest: dict[str, Any] | None
+    pick: DecisionPick | None
+    answer: dict[str, Any] | None
+    restart: bool
+    asked: AcceptedAsk | None
+    asked_referral: Mapping[str, Any] | None
+    # What the planner's `PlannerAdapter._prepare` read for its run, such as the
+    # program the entry redrafts from; `None` where it reads nothing.
+    prepared: object = None
+
+    @property
+    def resuming(self) -> bool:
+        """Whether the entry resumes on the user's answer to its ask."""
+        return self.answer is not None
+
+    @property
+    def first_draft(self) -> bool:
+        """Whether the entry drafts the question afresh: a restart, which drafts it
+        again because the graph's plan could not be read or rests on a stale whole
+        (`harness.graph.planning`), or the graph's first draft, with no plan, refusal
+        or amendment. A caller may omit the plan on a real amendment, whose draft in
+        progress must not be wiped."""
+        return self.restart or (
+            self.prior_plan is None and self.refusal is None and self.amendment is None
+        )
+
+
+class RunEnd(NamedTuple):
+    """How one planner run ended, for `PlannerAdapter.__call__` to answer the graph:
+    the plan declared ready with its summary, the refusal the run met, or neither,
+    where an ask pending in the state pauses the entry and no ask ends it on the
+    closed bound of the turn's budget, else on `not_ready`. `served` is an answer in
+    the graph's own shape the run made with no model call (a pick the server
+    revised), returned as it is."""
+
+    plan: Plan | None = None
+    summary: str | None = None
+    refused: dict[str, Any] | None = None
+    not_ready: dict[str, Any] | None = None
+    served: dict[str, Any] | None = None
+
+
+def open_entry(
+    state: SessionState,
+    *,
+    amending: bool,
+    pick: DecisionPick | None,
+    refusal: dict[str, Any] | None,
+    first_draft: bool,
+) -> None:
+    """Ready `state` for a planner entry that does not resume on an answer.
+
+    `save_plan_rounds` resets the refer-and-repropose budget `MAX_PLAN_ROUNDS`
+    bounds. `amending` is whether the user's own words open the entry, which
+    `propose_plan` reads to accept the steps its `across_years` names
+    (`submission.service.admit`). `pick` is the option the user picked on the card,
+    which admission holds the plan to (`submission.service._picked_decision`); any
+    other entry clears it. The unsupported answers go, less those the refusal earned
+    (`_earned_by_refusal`), and the compile failures with them.
+
+    A `first_draft` clears the plan on record and its alignments (`clear_plan`), so
+    no amendment of the new draft reads an input the old plan moved, the spec_ids the
+    earlier plan's runs refused, and the skill pages read. It may decline an ask no
+    requirement kind states, which no tool's answer could earn
+    (`submission.service._declinable`); a replan or an amendment earns each decline
+    from a tool's answer.
+    """
+    save_plan_rounds(state, 0)
+    for key in (PICKS_WARNED_STATE_KEY, PICKS_WARNED_ONE_TOTAL_STATE_KEY):
+        if state.get(key):
+            state[key] = []
+    save_amendment_entry(state, amending)
+    save_decision_pick(state, pick)
+    clear_unsupported(state)
+    for operation in _earned_by_refusal(refusal):
+        record_unsupported(state, operation)
+    clear_compile_failures(state)
+    if first_draft:
+        clear_plan(cast(dict[str, Any], state))
+        save_refused_specs(state, ())
+        state[SKILLS_READ_STATE_KEY] = []
+        record_optional_decline(state, UnsupportedOperation.NO_OPERATION_COVERS, terminal=True)
+
+
+# The stage of a revision (`PlannerAdapter.revise`) that refused it: the provider
+# option the turn's words state, read before admission (`scope`); admission
+# (`admission`); the translation of the plan admission recorded (`translation`); or
+# the gate declaring it ready (`ready`).
+RevisionStage = Literal["scope", "admission", "translation", "ready"]
+
+
 class PlannerAdapter:
     """`harness.graph.interfaces.PlannerModel`, implemented by `src/planner` and
-    the translation it runs."""
+    the translation it runs.
+
+    `__call__` is the one planner entry, for the Pydantic AI planner and the minimal one
+    (`harness.minimal_planner.MinimalPlannerAdapter`). Each planner implements
+    `_run`, its brief and its model run; `__call__` has every effect
+    around the run. What an entry does, marked shared (in `__call__`, for both
+    planners) or the Pydantic AI planner's only (in this class's `_run`, `_propose`
+    and `_run_planner`):
+
+    - each planner's own, before any write: what its run reads of the plan the entry
+      changes, and a refusal that ends the entry with the state as it found it
+      (`_prepare`, answered by `_prepared_refusal`);
+    - shared: the plan the entry changes is saved as the plan on record, unless the
+      entry resumes on the user's answer, which keeps what it drafted before asking;
+    - shared: the pending ask and the referral kept with it are read, then cleared, so
+      every entry starts with no ask waiting (`_forget_ask`);
+    - shared, unless resuming (`open_entry`): the round count is reset, the entry is
+      marked as opened by the user's amendment or not, the pick admission holds the
+      plan to, the user's switch on the card, is saved, or cleared
+      (`submission.service._picked_decision`), the unsupported answers are cleared
+      and those the refusal earned recorded, and the compile failures cleared;
+    - shared, on a first draft or restart (`PlannerEntry.first_draft`): the plan on
+      record, the refused specs and the skill reads are cleared, and the
+      `NO_OPERATION_COVERS` decline is permitted;
+    - shared: whether the run reads the user's own-words answer is recorded
+      (`save_answered_in_words`);
+    - shared: the request's wall-clock bound is what a discovery call may take
+      (`current_discovery_time_left`), a call that bound cuts is kept in the entry's
+      `CutCalls` (`current_cut_calls`) and cancelled on the way out, and a
+      `resolve_definition` call this turn made is served its answer
+      (`resolving_once`);
+    - shared: the run-time refusal is recorded (`_record_refusal`);
+    - shared: the datasets Search settled on for unpinned inputs are stored as
+      readings however the entry ends (`store_searched_pin_readings`);
+    - shared: an entry that raises leaves no ask, and a stream resumed over output no
+      continuation token covers is logged with the turn and its trace;
+    - shared: the run's end is answered (`_entry_answer`): an ask pending with no plan
+      or refusal pauses the entry; neither ends on the closed bound of the turn's
+      budget, else the run's `not_ready`; a pick's refusal goes through
+      `_revision_refused` with the plan's words, any other through `_refused`; a plan
+      not awaiting approval raises `PlannerAdapterError`;
+    - each planner's own: the pins its brief shows (`save_pin_sources`), the
+      transcript records and events of its responses and answers, its usage logs, the
+      spans of its run naming the conversation (`gen_ai.conversation.id`), a tool's
+      failure as `StopCode.PLANNER_TOOL_FAILED`, and a stream resumed over output
+      raised as `StreamResumedError`; the keep question's slot read and cleared on
+      a resume (`_paused_keep`), which the Pydantic AI planner answers from and the
+      minimal one drafts past from the user's reply;
+    - the Pydantic AI planner's only: the skill pages
+      read before the entry (`_SKILLS_BEFORE_ENTRY_STATE_KEY`), the referral the run
+      saw last kept beside its ask (`_ASKED_REFERRAL_STATE_KEY`), and the run's
+      directives: the user-decided ask, the tool-answer cap and the model turn
+      answering a call a bound closed (`PlannerRun.next_request`).
+
+    `_run`, `_propose` and `_run_planner` here are the Pydantic AI planner's run, which
+    `harness.wiring.build_planner` does not build: Studio runs the minimal planner.
+    """
 
     def __init__(
         self,
@@ -442,223 +615,216 @@ class PlannerAdapter:
         answer: dict[str, Any] | None = None,
         restart: bool = False,
     ) -> dict[str, Any]:
-        # `readings` is the search readings of the conversation's earlier
-        # turns and then this turn's, as `harness.orchestrator_tools` stores
-        # them. The brief renders them.
-        #
-        # `answer` is the user's answer to the ask an earlier run of this
-        # entry ended on, which the planner node paused on, or None for an
-        # entry the node opened afresh.
-        #
-        # `propose_plan` amends from the graph's record, not whatever the
-        # state's own drafting key already holds, reseeded every entry. The
-        # resume of an entry by the user's answer to the planner's ask keeps
-        # what the entry drafted before it asked, and its brief shows that
-        # draft as the plan being changed.
+        """One entry into the planner, for either planner: the shared effects the class
+        docstring lists, around one run of `_run`.
+
+        `readings` is the search readings of the conversation's earlier turns and
+        then this turn's, as `harness.orchestrator_tools` stores them. `answer` is the
+        user's answer to the ask an earlier run of this entry ended on, which the
+        planner node paused on, or None for an entry the node opened afresh: one
+        `__call__` is one entry, except the resume by that answer, which keeps what
+        the entry opened. The graph's "amend" and "replan" edges re-enter afresh,
+        with no answer.
+        """
         state = cast(SessionState, ctx.state)
-        resuming = answer is not None
-        seeded = Plan.model_validate(prior_plan) if prior_plan is not None else None
-        if seeded is not None and not resuming:
-            save_plan(state, seeded)
-        changing = load_plan(state) if resuming else seeded
-        # The ask an earlier run of this entry ended on, which the planner
-        # node paused on, and the user's answer to it. The ask is put to the
-        # user once: every entry starts with none waiting.
-        asked = load_pending_ask(state)
-        answered = (
-            _Answered(
-                asked,
-                answer,
-                ctx.state.get(_ASKED_REFERRAL_STATE_KEY),
-                # A turn paused on the keep question (`_PAUSED_KEEP_STATE_KEY`) resumes
-                # on the user's answer to it.
-                keep=_paused_keep(state, call_id=asked.call_id, answer=answer),
-            )
-            if asked is not None and answer is not None
-            else None
+        entry = PlannerEntry(
+            question=question,
+            readings=readings,
+            prior_plan=prior_plan,
+            seeded=Plan.model_validate(prior_plan) if prior_plan is not None else None,
+            refusal=refusal,
+            amendment=amendment,
+            canvas_digest=canvas_digest,
+            conversation_digest=conversation_digest,
+            pick=pick,
+            answer=answer,
+            restart=restart,
+            asked=load_pending_ask(state),
+            asked_referral=state.get(_ASKED_REFERRAL_STATE_KEY),
         )
+        # Whatever the planner reads before the entry writes, and a refusal it meets
+        # there, which ends the entry with the state as it found it.
+        prepared = self._prepare(ctx, entry)
+        if isinstance(prepared, RunEnd):
+            return self._prepared_refusal(entry, prepared)
+        entry = prepared
+        # The plan the entry changes is the graph's record, reseeded every entry; a
+        # resume keeps what the entry drafted before it asked. The ask is put to the
+        # user once, so every entry starts with none waiting.
+        if entry.seeded is not None and not entry.resuming:
+            save_plan(state, entry.seeded)
         _forget_ask(state)
-        if not resuming:
-            # One `__call__` is one entry into the planner, except when it
-            # re-enters with the user's answer (`answer`) to the ask a run of
-            # this entry ended on, which the planner node paused on. The
-            # graph's own "amend" and "replan" edges both re-enter `__call__`
-            # fresh, with no answer, so they get a new budget here.
-            # Resetting unconditionally would zero the budget partway through
-            # an entry on the resume path, and the refer-and-repropose loop
-            # `MAX_PLAN_ROUNDS` bounds would run unbounded for the rest of it.
-            save_plan_rounds(state, 0)
-            # Whether the user's own words open this entry, which
-            # `propose_plan` reads to accept the steps its `across_years`
-            # names (`submission.service.admit`). `_message` renders the
-            # amendment on the same test.
-            save_amendment_entry(state, bool(amendment))
-            # The option the user picked on the plan card, which this entry
-            # replans to hold, with the scope the card gave the replan:
-            # admission refuses a plan that does not state it or that changes
-            # anything but the picked decision and the requirements citing it
-            # (`submission.service._picked_decision`). Any other entry clears it.
-            save_decision_pick(state, pick)
-            clear_unsupported(state)
-            for operation in _earned_by_refusal(refusal):
-                record_unsupported(state, operation)
-            clear_compile_failures(ctx.state)
-            if restart or (prior_plan is None and refusal is None and amendment is None):
-                # `restart` names an entry that drafts the question again
-                # because the graph's plan could not be read or rests on a
-                # stale whole (`harness.graph.planning`). Its amendment
-                # stands, and the record this adapter kept of the discarded
-                # plan goes, else `propose_plan` would read the fresh draft
-                # as an amendment of a plan the user never sees again.
-                #
-                # This shape -- no `prior_plan`, no `refusal`, no
-                # `amendment` -- names a genuine first-draft entry: the
-                # graph's planner node passes exactly this after
-                # `plan_start`, never on `amend`/`replan`, which
-                # always carry the graph's own record and their own ask
-                # (`harness.graph`'s own `planner` node). `prior_plan is
-                # None` alone is not enough to gate this on: a caller of
-                # this adapter directly can omit it on a real amendment too
-                # (`amendment` set, still nothing to seed `propose_plan`
-                # from but the state's own last draft, as in
-                # `test_a_sixth_amendment_turn_still_records_its_own_
-                # version`), and that call must not have its own
-                # in-progress draft wiped out from under it. Gated the same
-                # way the round reset above is, by `not resuming`: a
-                # first-draft entry that pauses mid-draft (a planner-side
-                # ask) re-enters `__call__` with this same shape on its
-                # resume, and clearing again there would throw away the
-                # very draft the ask paused, not a stale one.
-                #
-                # A turn's first entry has nothing to clear. A later `plan`
-                # call in the same turn does: without this, its first-draft
-                # entry would find the earlier entry's plan still on record
-                # and could only amend it, since `starts_new_plan` is
-                # refused (`submission.service._resolve_intent`).
-                # The plan's alignments go with it (`clear_plan`), so no
-                # amendment of the new draft reads an input the old plan
-                # moved. The spec_ids the earlier plan's runs refused go too.
-                clear_plan(ctx.state)
-                save_refused_specs(state, ())
-                # The page texts an earlier plan read stay under their own
-                # keys, but nothing reads one once it leaves this index.
-                ctx.state[SKILLS_READ_STATE_KEY] = []
-                # A first draft may decline an ask no requirement kind states,
-                # which no tool's answer could ever earn, except one a
-                # `period_reduction_unstated` refusal named
-                # (`submission.service._declinable`). A replan or an
-                # amendment earns each decline from a tool's answer.
-                record_optional_decline(
-                    state, UnsupportedOperation.NO_OPERATION_COVERS, terminal=True
-                )
-        # Whether this run reads the user's own-words answer, which a
-        # `starts_new_plan` call may name as the message asking a new
-        # question (`submission.service._restart_blocked`).
-        save_answered_in_words(state, answered is not None and _typed_reply(answer) is not None)
-        ctx.state[_SKILLS_BEFORE_ENTRY_STATE_KEY] = len(skills_read(state))
-        # A `resolve_definition` the request's wall-clock bound cuts keeps running here
-        # for a later proposal in the same entry to be served, and is
-        # cancelled on the way out (`translator.discovery.CutCalls`).
+        if not entry.resuming:
+            open_entry(
+                state,
+                amending=bool(amendment),
+                pick=pick,
+                refusal=refusal,
+                first_draft=entry.first_draft,
+            )
+        # Whether this run reads the user's own-words answer, which a restart may name
+        # as the message asking a new question (`submission.service._restart_blocked`).
+        save_answered_in_words(
+            state,
+            entry.asked is not None and answer is not None and _typed_reply(answer) is not None,
+        )
+        budget = current_turn_budget.get()
+        time_left_token = current_discovery_time_left.set(
+            budget.wall_left if budget is not None else None
+        )
         cut_calls = CutCalls()
         cut_calls_token = current_cut_calls.set(cut_calls)
-        # A `resolve_definition` call this turn already made is served its answer
-        # (`translator.discovery.resolving_once`).
         with resolving_once(state):
             try:
-                # The executor's refusals accumulate across the replans after
-                # a first draft, each with its code and the time this entry
-                # began, and the ones no later search lifted stay out of the
-                # pins (`submission.service.refused_in_force`). A resume
-                # passes this call's refusal again, which adds nothing.
-                _record_refusal(state, refusal, resumed=resuming)
-                excluded = sorted(refused_in_force(state, readings))
-                # Every spec_id the planner's brief shows it, less the refused
-                # ones, written on every entry so `propose_plan` reads it
-                # (`PIN_SOURCES_STATE_KEY`). A pin of a shown one reuses its
-                # block, and one of a shown, settled measure gets the measure
-                # decision `propose_plan` writes. The readings render whole,
-                # refused ones included, and the brief's avoid sentence names
-                # every refused spec_id.
-                # Each page read before this entry, with its text, which sits
-                # under a key of its own (`planner.skills.skill_page_key`).
-                skills = [
-                    {**page, "text": ctx.state[skill_page_key(page)]}
-                    for page in skills_read(state)[
-                        : ctx.state.get(_SKILLS_BEFORE_ENTRY_STATE_KEY, 0)
-                    ]
-                ]
-                ledger = _readings_ledger(
-                    readings,
-                    skills_read={page["skill_id"] for page in skills if page["path"] is None},
-                )
-                sources = pin_sources(ctx.state, readings, ledger.spec_ids, excluded=excluded)
-                save_pin_sources(state, sources)
-                stated_line = await self._stated_scope_line(state, sources)
-                message = self._message(
-                    question=question,
-                    stated_line=stated_line,
-                    prior_plan=as_authored(changing),
-                    refusal=refusal,
-                    refused=excluded,
-                    amendment=amendment,
-                    pick=pick,
-                    answered=answered,
-                    canvas_digest=canvas_digest,
-                    conversation_digest=conversation_digest,
-                    ledger=ledger,
-                    skills=skills,
-                    asks=load_asks(state),
-                    ask_breakdowns=load_ask_breakdowns(state),
-                    asks_across_years=load_asks_across_years(state),
-                    dropped=changing.dropped_asks if changing is not None else (),
-                )
-                submitted, plan, refused = await self._propose(ctx=ctx, message=message)
-                # A run that ended on an accepted ask pauses the entry on it
-                # (`harness.graph.planning`), unless a plan declared ready
-                # beside it answers the entry or a refusal the run met ends
-                # it, which no answer could undo (`_propose` sets none of its
-                # own on an ask).
-                asking = load_pending_ask(state)
-                if asking is not None and submitted is None and refused is None:
-                    return {"asked": asking._asdict()}
+                # The executor's refusals accumulate across the replans after a first
+                # draft, and the ones no later search lifted stay out of the pins
+                # (`submission.service.refused_in_force`). A resume passes this
+                # call's refusal again, which adds nothing.
+                _record_refusal(state, refusal, resumed=entry.resuming)
+                ran = await self._run(ctx, entry)
+                return self._entry_answer(entry, ran, state=state, budget=budget)
+            except BaseException as exc:
+                # An entry that raises asks nothing: the turn ends on the failure.
                 _forget_ask(state)
-                if refused is not None:
-                    if pick is not None:
-                        # The card shows why under the decision the user
-                        # switched, as for a switch revised in code.
-                        return self._revision_refused(
-                            refused,
-                            words=_revision_words(load_plan(state), seeded, state=state)
-                            if seeded is not None
-                            else PlanWords(),
-                        )
-                    return self._refused(refused)
-                assert submitted is not None and plan is not None, (
-                    "_propose answers a refusal unless a proposal declared the plan on record "
-                    "ready (see planner.tools.declare_ready)"
-                )
-                if plan.status is not PlanStatus.PENDING_APPROVAL:
-                    # `declare_ready` enforces this (`planner.tools.
-                    # _execution_blocked`); repeated here so a future gap in that
-                    # allowlist reaches this adapter as a loud `PlannerAdapterError`
-                    # instead of a plan the graph shows the user as approvable.
-                    raise PlannerAdapterError(
-                        f"a plan that is {plan.status.value} was declared ready, not "
-                        "pending_approval; refusing to report it ready"
+                if isinstance(exc, StreamResumedError):
+                    logger.warning(
+                        "planner stream resumed over output turn=%s trace_id=%s: %s",
+                        ctx.key,
+                        current_trace_id(),
+                        exc,
                     )
-                return {"plan": plan.model_dump(mode="json"), "summary": submitted["summary"]}
-            except BaseException:
-                # An entry that raises asks nothing: the turn ends on the
-                # failure, so no ask is left for a resume or a reader of the
-                # state to find.
-                _forget_ask(state)
                 raise
             finally:
                 try:
                     store_searched_pin_readings(state)
                 finally:
                     current_cut_calls.reset(cut_calls_token)
+                    current_discovery_time_left.reset(time_left_token)
                     await cut_calls.close()
+
+    def _prepare(self, ctx: NodeCtx[GraphEvent], entry: PlannerEntry) -> PlannerEntry | RunEnd:
+        """What the planner reads before the entry writes anything: `entry`, with
+        what it read under `PlannerEntry.prepared`, or the refusal that ends the entry
+        before any write (`_prepared_refusal`). Writes nothing. The Pydantic AI
+        planner reads nothing here."""
+        del ctx
+        return entry
+
+    def _prepared_refusal(self, entry: PlannerEntry, ran: RunEnd) -> dict[str, Any]:
+        """The graph's answer to an entry `_prepare` refused, with no write: on a
+        pick's replan under the row the user switched, in the plan's words, else as
+        any refusal that ends an entry (`_refused`)."""
+        refused = ran.refused if ran.refused is not None else not_ready(None)
+        if entry.pick is not None and entry.seeded is not None:
+            return self._revision_refused(refused, words=plan_display.plan_words(entry.seeded))
+        return self._refused(refused)
+
+    def _entry_answer(
+        self,
+        entry: PlannerEntry,
+        ran: RunEnd,
+        *,
+        state: SessionState,
+        budget: TurnBudget | None,
+    ) -> dict[str, Any]:
+        """The graph's answer to `entry` from how its run ended (`RunEnd`).
+
+        A run that ended on an accepted ask pauses the entry on it
+        (`harness.graph.planning`), unless a plan declared ready beside it answers
+        the entry or a refusal the run met ends it. A run that ends with neither
+        ends on the bound of the turn's budget that closed
+        (`harness.turn_budget.TurnBudget.closed`), else on its own `not_ready`. A
+        refusal of a pick's replan says why under the row the user switched, in
+        the plan's words, as a switch revised in code does (`_revision_refused`).
+        """
+        if ran.served is not None:
+            return ran.served
+        refused = ran.refused
+        if ran.plan is None and refused is None:
+            asking = load_pending_ask(state)
+            if asking is not None:
+                return {"asked": asking._asdict()}
+            closed = budget.closed if budget is not None else None
+            refused = dict(closed) if closed is not None else (ran.not_ready or not_ready(None))
+        _forget_ask(state)
+        if refused is not None:
+            if entry.pick is not None:
+                return self._revision_refused(
+                    refused,
+                    words=_revision_words(load_plan(state), entry.seeded, state=state)
+                    if entry.seeded is not None
+                    else PlanWords(),
+                )
+            return self._refused(refused)
+        plan = ran.plan
+        assert plan is not None and ran.summary is not None
+        if plan.status is not PlanStatus.PENDING_APPROVAL:
+            # `declare_ready` enforces this (`planner.tools._execution_blocked`), as the
+            # minimal planner's compile does; repeated here so a gap reaches the
+            # graph as a loud `PlannerAdapterError`, not a plan shown as approvable.
+            raise PlannerAdapterError(
+                f"a plan that is {plan.status.value} was declared ready, not "
+                "pending_approval; refusing to report it ready"
+            )
+        return {"plan": plan.model_dump(mode="json"), "summary": ran.summary}
+
+    async def _run(self, ctx: NodeCtx[GraphEvent], entry: PlannerEntry) -> RunEnd:
+        """The Pydantic AI planner's run of `entry`: its brief, then one agent run
+        (`_propose`). Each planner implements this; `__call__` does the rest.
+
+        The brief reads the ask the entry resumes on with the referral its run saw
+        last and the keep question's answer, every spec_id the brief shows less the
+        refused ones, written as the pins `propose_plan` reads
+        (`PIN_SOURCES_STATE_KEY`), and each page read before this entry, with its
+        text (`planner.skills.skill_page_key`).
+        """
+        state = cast(SessionState, ctx.state)
+        answer = entry.answer
+        changing = load_plan(state) if entry.resuming else entry.seeded
+        answered = (
+            _Answered(
+                entry.asked,
+                answer,
+                entry.asked_referral,
+                # A turn paused on the keep question (`_PAUSED_KEEP_STATE_KEY`)
+                # resumes on the user's answer to it.
+                keep=_paused_keep(state, call_id=entry.asked.call_id, answer=answer),
+            )
+            if entry.asked is not None and answer is not None
+            else None
+        )
+        ctx.state[_SKILLS_BEFORE_ENTRY_STATE_KEY] = len(skills_read(state))
+        excluded = sorted(refused_in_force(state, entry.readings))
+        skills = [
+            {**page, "text": ctx.state[skill_page_key(page)]}
+            for page in skills_read(state)[: ctx.state.get(_SKILLS_BEFORE_ENTRY_STATE_KEY, 0)]
+        ]
+        ledger = _readings_ledger(
+            entry.readings,
+            skills_read={page["skill_id"] for page in skills if page["path"] is None},
+        )
+        sources = pin_sources(ctx.state, entry.readings, ledger.spec_ids, excluded=excluded)
+        save_pin_sources(state, sources)
+        stated_line = await self._stated_scope_line(state, sources)
+        message = self._message(
+            question=entry.question,
+            stated_line=stated_line,
+            prior_plan=as_authored(changing),
+            refusal=entry.refusal,
+            refused=excluded,
+            amendment=entry.amendment,
+            pick=entry.pick,
+            answered=answered,
+            canvas_digest=entry.canvas_digest,
+            conversation_digest=entry.conversation_digest,
+            ledger=ledger,
+            skills=skills,
+            asks=load_asks(state),
+            ask_breakdowns=load_ask_breakdowns(state),
+            asks_across_years=load_asks_across_years(state),
+            dropped=changing.dropped_asks if changing is not None else (),
+        )
+        return await self._propose(ctx=ctx, message=message)
 
     async def revise(
         self,
@@ -669,6 +835,12 @@ class PlannerAdapter:
         inherits: Mapping[str, str],
         picked: Collection[str] = (),
         units: Mapping[str, Unit] | None = None,
+        decisions: Sequence[Mapping[str, Any]] = (),
+        removed_evidence_requirements: Sequence[str] = (),
+        removed_decisions: Sequence[str] = (),
+        answered: Sequence[Mapping[str, Any]] = (),
+        answer_mode: AnswerMode | None = None,
+        hold_pick: bool = True,
     ) -> dict[str, Any]:
         """Amend `prior_plan` with `evidence_requirements` and translate it, calling no model.
 
@@ -684,11 +856,19 @@ class PlannerAdapter:
         entry does. `inherits` maps each new spec_id to the one it
         replaces, `picked` holds those the user picked by the switch, and
         `units` the unit a switch of a unit row picked, by the row's slot
-        (`_RevisionSession`).
+        (`_RevisionSession`). `decisions` are decisions the amendment replaces,
+        keyed by slot, as a proposal states them (`planner.plan.DecisionDraft`):
+        a planner decision the user switched on the card
+        (`harness.minimal_planner.MinimalPlannerAdapter._picked`). A card switch
+        the minimal planner applies to its stored program may also take
+        requirements and decisions out (`removed_evidence_requirements`,
+        `removed_decisions`), answer asks otherwise (`answered`) and move the plan's
+        answer mode (`answer_mode`, `None` keeping it); one applied by such a
+        removal holds no pick (`hold_pick`, `_RevisionSession`).
 
         Returns `{"plan", "summary"}` once the revised plan awaits approval,
-        or `{"refused": ...}` as `__call__` refuses, with `reason` beside
-        (`_revision_refused`), the revision recording
+        or `{"refused": ...}` as `__call__` refuses, with `reason` and the
+        `RevisionStage` that refused it beside (`_revision_refused`), the revision recording
         a version or not; the caller restores what it keeps. A translation
         that refers the plan back refuses as an entry ending on that
         referral does: on its closing refusal
@@ -709,6 +889,12 @@ class PlannerAdapter:
                 inherits=inherits,
                 picked=frozenset(picked),
                 units=dict(units or {}),
+                decisions=list(decisions),
+                removed_evidence_requirements=list(removed_evidence_requirements),
+                removed_decisions=list(removed_decisions),
+                answered=list(answered),
+                answer_mode=answer_mode,
+                hold_pick=hold_pick,
             )
 
     async def _revised(
@@ -720,6 +906,12 @@ class PlannerAdapter:
         inherits: Mapping[str, str],
         picked: frozenset[str],
         units: Mapping[str, Unit],
+        decisions: Sequence[Mapping[str, Any]] = (),
+        removed_evidence_requirements: Sequence[str] = (),
+        removed_decisions: Sequence[str] = (),
+        answered: Sequence[Mapping[str, Any]] = (),
+        answer_mode: AnswerMode | None = None,
+        hold_pick: bool = True,
     ) -> dict[str, Any]:
         """`revise`'s answer, inside the turn's answers."""
         state = cast(SessionState, ctx.state)
@@ -727,14 +919,24 @@ class PlannerAdapter:
         save_plan(state, prior)
         save_plan_rounds(state, 0)
         call = SessionCall(ctx.transcript.records, state, None)
-        view = _RevisionSession(call=call, inherits=dict(inherits), picked=picked, units=units)
+        view = _RevisionSession(
+            call=call, inherits=dict(inherits), picked=picked, units=units, hold_pick=hold_pick
+        )
         proposal = Proposal(
-            evidence_requirements=list(evidence_requirements), amends_version=prior.version
+            decisions=list(decisions),
+            evidence_requirements=list(evidence_requirements),
+            removed_evidence_requirements=list(removed_evidence_requirements),
+            removed_decisions=list(removed_decisions),
+            answered=list(answered),
+            answer_mode=answer_mode,
+            amends_version=prior.version,
         )
         if self._stated_scope is not None:
             unread = await read_stated_scope(state, self._stated_scope)
             if unread is not None:
-                return self._revision_refused(unread, words=plan_display.plan_words(prior))
+                return self._revision_refused(
+                    unread, words=plan_display.plan_words(prior), stage="scope"
+                )
         recorded = await with_source_reads(
             lambda: submit(
                 view,
@@ -746,13 +948,16 @@ class PlannerAdapter:
         )
         store_searched_pin_readings(state)
         if recorded.get("outcome") != Outcome.OK.value:
-            return self._revision_refused(recorded, words=plan_display.plan_words(prior))
+            return self._revision_refused(
+                recorded, words=plan_display.plan_words(prior), stage="admission"
+            )
         translation = await self._translate(call)
         referral = referral_of(translation)
         if referral is not None:
             return self._revision_refused(
                 closing_refusal(referral) or _unanswered(referral) or not_ready(referral),
                 words=_revision_words(load_plan(state), prior, state=state),
+                stage="translation",
             )
         # No run to end: the revision calls no model.
         answer = declare_ready({**recorded, "translation": translation}, call)
@@ -762,14 +967,13 @@ class PlannerAdapter:
             return self._revision_refused(
                 cast(dict[str, Any], blocked if isinstance(blocked, dict) else answer),
                 words=_revision_words(plan, prior, state=state),
+                stage="ready",
             )
         return {"plan": plan.model_dump(mode="json"), "summary": answer["summary"]}
 
     # -- one agent run ------------------------------------------------------
 
-    async def _propose(
-        self, *, ctx: NodeCtx[GraphEvent], message: str
-    ) -> tuple[dict[str, Any] | None, Plan | None, dict[str, Any] | None]:
+    async def _propose(self, *, ctx: NodeCtx[GraphEvent], message: str) -> RunEnd:
         """Run the planner once on the turn's question and `message`, the
         brief, in the planner node's own task.
 
@@ -781,39 +985,29 @@ class PlannerAdapter:
         model response with no further function call), so the transcript it
         leaves behind has an answer recorded for every call.
 
-        Answers the declared-ready `propose_plan` answer and the plan, or the
-        refusal the run ended on. A run that ends with no plan declared ready
-        and no refusal of its own ends on the bound that closed one of its
-        model calls (`harness.turn_budget.TurnBudget.closed`), or else on
-        `StopCode.PLAN_NOT_READY`, carrying the referral the last translation
-        answered, if any (`harness.planner_run.not_ready`). A run that ends on
-        an accepted ask answers neither: the ask is in the turn's state for
-        `__call__` to return.
+        Answers the plan declared ready with its summary, or the refusal the run
+        ended on. A run that ends with neither ends as `__call__` ends it, its own
+        `not_ready` carrying the referral the last translation answered, if any
+        (`harness.planner_run.not_ready`).
 
-        A discovery call inside the run may take what is left of the
-        request's wall-clock bound (`planner.plan.discovery_time_left`); with
-        no request budget set it takes its own timeout alone.
+        A discovery call inside the run may take what is left of the request's
+        wall-clock bound, which `__call__` sets (`planner.plan.discovery_time_left`).
         """
         run = PlannerRun(on_tool_answered=self._on_tool_answered)
-        budget = current_turn_budget.get()
-        time_left_token = current_discovery_time_left.set(
-            budget.wall_left if budget is not None else None
-        )
-        try:
-            await self._run_planner(ctx, run, budget=budget, brief=message)
-        finally:
-            current_discovery_time_left.reset(time_left_token)
+        await self._run_planner(ctx, run, budget=current_turn_budget.get(), brief=message)
         state = cast(SessionState, ctx.state)
-        plan = load_plan(state)
         asked = load_pending_ask(state) is not None
         # The referral the run saw last, which the brief of the run the
         # user's answer resumes shows, since that run sees none of this one's
         # calls (`_answer_text`).
         ctx.state[_ASKED_REFERRAL_STATE_KEY] = run.last_referral if asked else None
-        if run.submitted is None and run.refused is None and not asked:
-            closed = budget.closed if budget is not None else None
-            run.refused = closed or not_ready(run.last_referral)
-        return run.submitted, plan, run.refused
+        submitted = run.submitted
+        return RunEnd(
+            plan=load_plan(state) if submitted is not None else None,
+            summary=submitted["summary"] if submitted is not None else None,
+            refused=run.refused,
+            not_ready=not_ready(run.last_referral),
+        )
 
     async def _run_planner(
         self, ctx: NodeCtx[GraphEvent], run: PlannerRun, *, budget: TurnBudget | None, brief: str
@@ -899,12 +1093,7 @@ class PlannerAdapter:
         except Exception as exc:
             if not resumed_over_output(exc):
                 raise
-            logger.warning(
-                "planner stream resumed over output turn=%s trace_id=%s: %s",
-                ctx.key,
-                current_trace_id(),
-                exc,
-            )
+            # `__call__` logs it with the turn.
             raise StreamResumedError(str(exc)) from exc
 
     @cached_property
@@ -930,6 +1119,9 @@ class PlannerAdapter:
             ProblemCode.STATED_SCOPE_UNREADABLE,
             ProblemCode.STATED_SCOPE_UNAVAILABLE,
             ProblemCode.STATED_COMPILE_UNREACHABLE,
+            # A plan holding the user's picks that no redraft can hold: a fresh
+            # draft holds none of them either.
+            ProblemCode.USER_PICK_NOT_HELD,
         }
     )
 
@@ -953,11 +1145,14 @@ class PlannerAdapter:
         }
 
     @staticmethod
-    def _revision_refused(refused: dict[str, Any], *, words: PlanWords) -> dict[str, Any]:
+    def _revision_refused(
+        refused: dict[str, Any], *, words: PlanWords, stage: RevisionStage | None = None
+    ) -> dict[str, Any]:
         """What `revise` answers for a refusal: `_refused`'s, with why alone
         as one sentence for the user (`harness.sentences.refusal_reason`),
         naming requirements by `words` (`harness.plan_display.plan_words`), under `reason`, which
-        a switch that did not apply shows under its choice.
+        a switch that did not apply shows under its choice, and, for a refusal a
+        revision met, the `stage` that refused it under `stage`.
 
         Logs the refusal's code and its detail as they came, before `reason`
         rewrites them for the user: for a compile issue, the issue's code
@@ -973,6 +1168,8 @@ class PlannerAdapter:
         )
         answer = PlannerAdapter._refused(refused)
         answer["refused"]["reason"] = refusal_reason(refused, words=words)
+        if stage is not None:
+            answer["refused"]["stage"] = stage
         return answer
 
     # -- messages -----------------------------------------------------------
@@ -2251,4 +2448,12 @@ def _section(title: str, body: dict[str, Any] | None) -> str:
     return f"\n{title}:\n{json.dumps(body)}\n" if body else ""
 
 
-__all__ = ["PlannerAdapter", "PlannerAdapterError", "as_authored", "pin_sources"]
+__all__ = [
+    "PlannerAdapter",
+    "PlannerAdapterError",
+    "PlannerEntry",
+    "RunEnd",
+    "as_authored",
+    "open_entry",
+    "pin_sources",
+]
