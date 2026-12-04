@@ -5850,7 +5850,6 @@ class RollingPlatform(FakeExecutor):
                 args,
                 read_view=platform.view,
                 read_stored=platform.stored,
-                read_window=platform.window,
             )
         except CardWithheld as withheld:
             return {"outcome": "refusal", "refusal": withheld.refusal}

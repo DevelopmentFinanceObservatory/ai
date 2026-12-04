@@ -1,6 +1,7 @@
 """Every reader of a `spec_` frame's mint record answers each outcome of reading it
 (`common.materialisation.record_verdict`) as this table says: analysis-mcp's root and its
-rebuild, `export_data`, presentation-mcp's send, the `run_steps` macros and `chart`. A new outcome
+rebuild, `export_data`, presentation-mcp's send, the `run_steps` macros, `chart`, and the
+window both surfaces judge a card's relative period by (`RollingCards.window`). A new outcome
 fails `test_the_table_covers_every_outcome`, and a new reader
 `test_every_reader_of_a_verdict_is_in_the_table`."""
 
@@ -33,12 +34,15 @@ from common.materialisation import (
 from common.move_facts import MoveFacts
 from data_mcp import client_holder, export_data_tool
 from data_mcp.client import UpstreamClient
+from data_mcp.definition_store import StoredDefinition
+from data_mcp.definition_store import set_store as set_definition_store
 from data_mcp.settings import Settings as DataMcpSettings
 from data_mcp.tool_errors import ToolRefusal as DataRefusal
 from harness.public_mcp import steps
 from harness.public_mcp.chart import run_chart
 from harness.public_mcp.macros import macro_handlers, stated_facts
 from harness.public_mcp.ops import OpResult
+from harness.rolling_cards import RollingCards, WindowUnread
 from mcp.types import TextContent
 from presentation_mcp.client import PlatformAssembler
 from presentation_mcp.platform_contract import Refusal
@@ -69,6 +73,7 @@ _READERS = (
     "chart",
     "chart_revise",
     "chart_held",
+    "card_window",
 )
 
 # Each outcome, and what each reader answers it with.
@@ -88,6 +93,7 @@ _TABLE: dict[str, tuple[RecordOutcome, dict[str, Answer]]] = {
             # dfo-apis states no facts for the file here.
             "macros": ("facts_unavailable", _CAR),
             "chart": None,
+            "card_window": None,
         },
     ),
     "unknown-rendering": (
@@ -104,6 +110,8 @@ _TABLE: dict[str, tuple[RecordOutcome, dict[str, Answer]]] = {
             "presentation_send": ("rendering_not_recorded", _CAR),
             "macros": ("rendering_not_recorded", _CAR),
             "chart": ("rendering_not_recorded", _CAR),
+            # The window is the definition's, whatever the rendering; the write refuses it.
+            "card_window": None,
         },
     ),
     # dfo-apis states facts for the file in the rows below: a record that reads reads
@@ -123,6 +131,7 @@ _TABLE: dict[str, tuple[RecordOutcome, dict[str, Answer]]] = {
             # The facts read: they state no sum, which only facts read can say.
             "macros": ("sum_unstated", _CAR),
             "chart": None,
+            "card_window": None,
         },
     ),
     "unknown-rendering-stated": (
@@ -139,6 +148,7 @@ _TABLE: dict[str, tuple[RecordOutcome, dict[str, Answer]]] = {
             "presentation_send": ("rendering_not_recorded", _CAR),
             "macros": ("rendering_not_recorded", _CAR),
             "chart": ("rendering_not_recorded", _CAR),
+            "card_window": None,
         },
     ),
     "not-named": (
@@ -150,6 +160,7 @@ _TABLE: dict[str, tuple[RecordOutcome, dict[str, Answer]]] = {
             "presentation_send": None,
             "macros": ("facts_unavailable", _CAR),
             "chart": None,
+            "card_window": None,
         },
     ),
     "outside-contract": (
@@ -161,6 +172,7 @@ _TABLE: dict[str, tuple[RecordOutcome, dict[str, Answer]]] = {
             "presentation_send": None,
             "macros": ("facts_unavailable", _CAR),
             "chart": None,
+            "card_window": None,
         },
     ),
     "undecodable": (
@@ -172,6 +184,8 @@ _TABLE: dict[str, tuple[RecordOutcome, dict[str, Answer]]] = {
             "presentation_send": None,
             "macros": ("facts_unavailable", _CAR),
             "chart": None,
+            # With no record to read, the frame's own stored definition states the window.
+            "card_window": None,
         },
     ),
     "store-unread": (
@@ -183,6 +197,7 @@ _TABLE: dict[str, tuple[RecordOutcome, dict[str, Answer]]] = {
             "presentation_send": ("transient_unavailable", _RAD),
             "macros": ("service_unavailable", _RAD),
             "chart": ("service_unavailable", _RAD),
+            "card_window": ("service_unavailable", _RAD),
         },
     ),
     "name-unread": (
@@ -194,6 +209,7 @@ _TABLE: dict[str, tuple[RecordOutcome, dict[str, Answer]]] = {
             "presentation_send": ("transient_unavailable", _RAD),
             "macros": ("service_unavailable", _RAD),
             "chart": ("service_unavailable", _RAD),
+            "card_window": ("service_unavailable", _RAD),
         },
     ),
     "gone": (
@@ -205,6 +221,7 @@ _TABLE: dict[str, tuple[RecordOutcome, dict[str, Answer]]] = {
             "presentation_send": ("frame_unavailable", _CAR),
             "macros": ("frame_expired", _CAR),
             "chart": ("frame_expired", _CAR),
+            "card_window": ("frame_expired", _CAR),
         },
     ),
     "revoked": (
@@ -216,6 +233,7 @@ _TABLE: dict[str, tuple[RecordOutcome, dict[str, Answer]]] = {
             "presentation_send": ("frame_unavailable", _CAR),
             "macros": ("snapshot_revoked", _CAR),
             "chart": ("snapshot_revoked", _CAR),
+            "card_window": ("snapshot_revoked", _CAR),
         },
     ),
 }
@@ -328,6 +346,31 @@ async def _chart_held() -> Answer:
         steps._STEP_FACTS.reset(token)
 
 
+class _OpenDefinitions:
+    """A definition store holding, under every id, a definition whose window is open."""
+
+    async def get(self, spec_id: str, *, schema_version: int) -> StoredDefinition:
+        identity = {"requested_window": {"kind": "range", "start_year": 2010}}
+        return StoredDefinition(
+            spec_id=spec_id,
+            schema_version=schema_version,
+            canonical_bytes=json.dumps(identity).encode(),
+        )
+
+
+async def _card_window() -> Answer:
+    """The window both surfaces judge a card stating a relative period by
+    (`RollingCards.window`), with the definition the record names stored."""
+    set_definition_store(_OpenDefinitions())
+    try:
+        await RollingCards(replay=None).window(_REF.model_dump())
+    except WindowUnread as unread:
+        return unread.refusal["code"], unread.refusal["retry_mode"]
+    finally:
+        set_definition_store(None)
+    return None
+
+
 _READ_BY: dict[str, Callable[[], Awaitable[Answer]]] = {
     "analysis_root": _analysis_root,
     "analysis_rebuild": _analysis_rebuild,
@@ -337,6 +380,7 @@ _READ_BY: dict[str, Callable[[], Awaitable[Answer]]] = {
     "chart": _chart,
     "chart_revise": _chart_revise,
     "chart_held": _chart_held,
+    "card_window": _card_window,
 }
 
 
@@ -407,6 +451,7 @@ def test_every_reader_of_a_verdict_is_in_the_table() -> None:
         "services/presentation-mcp/src/presentation_mcp/client.py",
         "services/harness/src/harness/public_mcp/macros.py",
         "services/harness/src/harness/public_mcp/chart.py",
+        "services/harness/src/harness/rolling_cards.py",
         "packages/common/src/common/materialisation/record_verdict.py",
     }
     assert outcome_readers == {

@@ -229,7 +229,6 @@ def build_combined_mcp(
         replay=card_replay,
         surface=MCP_SURFACE,
         max_replays=settings.live_refresh_max_in_flight,
-        keep_recipes=True,
     )
     deadline_s = external_deadline_s(call_limit_s)
     chart = _ChartAtStartup(

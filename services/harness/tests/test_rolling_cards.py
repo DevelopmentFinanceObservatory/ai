@@ -22,9 +22,11 @@ import weakref
 from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import httpx2
 import pytest
 from analysis_mcp import verbs
 from analysis_mcp.runner_client import DerivedUnread
@@ -38,17 +40,26 @@ from common.caller import (
     set_supplied_caller,
     set_supplied_turn,
 )
+from common.live_apis import LiveApisClient
 from common.materialisation import (
+    DEFAULT_MINT_OPTIONS,
     FrameExpired,
     FrameRef,
     InMemoryMaterialisationStore,
     MintRecord,
+    RecordVerdict,
+    Verdict,
     read_mint_record,
+    reset_record_lookup,
+    set_record_lookup,
     set_store,
 )
+from common.refusal import RetryMode
 from common.telemetry import record_event, turn_segment
 from compiler.caller_clients import CallerTurn
 from compiler.surface import current_spec_uses
+from data_mcp.definition_store import StoredDefinition
+from data_mcp.definition_store import set_store as set_definition_store
 from data_mcp.frame_materialisation import frame_ref_for
 from data_mcp.get_data_tool import RootMint
 from data_mcp.operations import QueuedOperation
@@ -107,6 +118,61 @@ VIEW = {
     ]
 }
 EVERY_SERIES = [{"spec_id": SPEC, "bindings": {}}]
+# A dataset version's manifest as dfo-apis served one: the `Manifest` every materialising
+# door answers, `GET /api/datasets/{spec_id}/{content_version}` included.
+_RECORDED_MANIFEST: dict[str, Any] = json.loads(
+    (Path(__file__).parent / "fixtures" / "mint_manifest_recent_years.json").read_text()
+)
+
+
+class WindowDefinitions:
+    """A definition store holding, under every `spec_id`, an identity stating `window`
+    (none when `None`), or holding nothing when `held` is false."""
+
+    def __init__(self, window: Mapping[str, Any] | None, *, held: bool = True) -> None:
+        self.window = window
+        self.held = held
+        self.reads: list[str] = []
+
+    async def get(self, spec_id: str, *, schema_version: int) -> StoredDefinition | None:
+        self.reads.append(spec_id)
+        if not self.held:
+            return None
+        identity = {} if self.window is None else {"requested_window": dict(self.window)}
+        return StoredDefinition(
+            spec_id=spec_id,
+            schema_version=schema_version,
+            canonical_bytes=json.dumps(identity).encode(),
+        )
+
+
+def apis_definitions(
+    window: Mapping[str, Any] | None, *, held: bool = True, asked: list[str] | None = None
+) -> LiveApisClient:
+    """A dfo-apis client whose `GET /api/datasets/{spec_id}/{content_version}` answers the
+    recorded manifest with its definition under that id stating `window` (none when `None`),
+    or refuses `snapshot_not_found` when `held` is false. Each path asked is added to
+    `asked`."""
+
+    def answer(request: httpx2.Request) -> httpx2.Response:
+        if asked is not None:
+            asked.append(request.url.path)
+        _, _, _, spec_id, content_version = request.url.path.split("/")
+        if not held:
+            problem = {"code": "snapshot_not_found", "retryable": False, "detail": spec_id}
+            return httpx2.Response(404, json=problem)
+        manifest = copy.deepcopy(_RECORDED_MANIFEST)
+        manifest["content_version"] = content_version
+        identity = manifest["definition"]["identity"]
+        identity.pop("requested_window")
+        if window is not None:
+            identity["requested_window"] = dict(window)
+        manifest["definition"]["spec_id"] = spec_id
+        return httpx2.Response(200, json=manifest)
+
+    return LiveApisClient(
+        base_url="http://apis.test", transport=httpx2.MockTransport(answer), max_attempts=1
+    )
 
 
 @pytest.mark.parametrize(
@@ -236,7 +302,6 @@ async def _admit(
         {"intent": intent, **args},
         read_view=platform.view,
         read_stored=platform.stored,
-        read_window=platform.window,
     )
     return admitted.args["intent"]
 
@@ -322,7 +387,6 @@ async def test_cards_drawing_the_same_other_series_share_one_replay(scene: Scene
         {"intent": _card(ref.model_dump(), select={"reporter": FRANCE, "stat_var": STAT_VAR})},
         read_view=platform.view,
         read_stored=platform.stored,
-        read_window=platform.window,
     )
     second = await _admit(
         cards, _card(ref.model_dump(), type="table", select={"reporter": [FRANCE]})
@@ -1325,10 +1389,13 @@ def test_a_stored_cards_title_is_held_to_the_periods_its_relative_ones_resolved_
 
 async def test_a_card_stating_a_relative_period_is_marked_for_the_check_after_its_write(
     scene: Scene,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _, recipe = await scene.rolling()
     dataset = recipe["roots"][0]["frame"]
     cards = RollingCards(replay=None)
+    # No stored object states the dataset's window here; the window rule has its own tests.
+    monkeypatch.setattr(cards, "window", Platform().window)
     platform = Platform()
 
     async def marked(**intent: Any) -> bool:
@@ -1336,7 +1403,6 @@ async def test_a_card_stating_a_relative_period_is_marked_for_the_check_after_it
             {"intent": _card(dataset, **intent)},
             read_view=platform.view,
             read_stored=platform.stored,
-            read_window=platform.window,
         )
         return admitted.stored_card is not None
 
@@ -1354,18 +1420,17 @@ async def test_a_card_stating_a_relative_period_is_marked_for_the_check_after_it
     ],
 )
 async def test_a_relative_period_is_refused_on_data_defined_to_end_at_a_stated_year(
-    scene: Scene, requested: dict[str, Any] | None, refused: bool
+    scene: Scene, monkeypatch: pytest.MonkeyPatch, requested: dict[str, Any] | None, refused: bool
 ) -> None:
     _, recipe = await scene.rolling()
     dataset = recipe["roots"][0]["frame"]
-    platform = Platform()
-    platform.requested_window = requested
     cards = RollingCards(replay=None)
     moving = _card(dataset, window=_WINDOW)
 
     # A revise adding a relative window to a card of named years meets the same rule.
     platform = Platform({"cmp_1": {"stored_intent": _card(dataset)}})
     platform.requested_window = requested
+    monkeypatch.setattr(cards, "window", platform.window)
     for write, args in ((moving, {}), ({"window": _WINDOW}, {"component_id": "cmp_1"})):
         if refused:
             with pytest.raises(CardWithheld) as withheld:
@@ -1595,6 +1660,7 @@ async def test_a_replay_cut_at_its_deadline_is_tried_again_after_the_wait_it_nam
 
 async def test_a_revise_is_judged_as_the_stored_card_with_the_patch_merged_in(
     scene: Scene,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     ref, recipe = await scene.rolling()
     stored = _card(ref.model_dump())
@@ -1616,6 +1682,8 @@ async def test_a_revise_is_judged_as_the_stored_card_with_the_patch_merged_in(
     )
     replays = Replays(scene)
     cards = RollingCards(replay=replays)
+    # No stored object states the dataset's window here; the window rule has its own tests.
+    monkeypatch.setattr(cards, "window", Platform().window)
 
     async def revise(patch: dict[str, Any], component_id: str = "cmp_1") -> str | None:
         """The code the revise `patch` is refused with, `None` when it is sent."""
@@ -1640,7 +1708,6 @@ async def test_a_revise_is_judged_as_the_stored_card_with_the_patch_merged_in(
             {"intent": patch, "component_id": "cmp_2"},
             read_view=platform.view,
             read_stored=platform.stored,
-            read_window=platform.window,
         )
         assert (admitted.stored_card is not None) is judged_after
     # A patch that moves the periods a card resolves is judged after the write
@@ -1653,7 +1720,6 @@ async def test_a_revise_is_judged_as_the_stored_card_with_the_patch_merged_in(
         },
         read_view=platform.view,
         read_stored=platform.stored,
-        read_window=platform.window,
     )
     assert moved.stored_card == {
         **compared,
@@ -2162,7 +2228,6 @@ async def test_a_card_written_after_its_write_is_refused_logs_on_the_callers_log
             {"intent": intent},
             read_view=platform.view,
             read_stored=platform.stored,
-            read_window=platform.window,
             send=send,
             drawn=drawn,
             log=callers,
@@ -2182,10 +2247,10 @@ async def test_a_card_written_after_its_write_is_refused_logs_on_the_callers_log
     ],
 )
 async def test_the_window_is_read_only_for_a_card_the_closed_window_rule_judges(
-    window: dict[str, Any] | None, reads: int
+    monkeypatch: pytest.MonkeyPatch, window: dict[str, Any] | None, reads: int
 ) -> None:
-    """`read_window` is asked for a card stating a relative period on a frame that does not
-    roll, and for no other write."""
+    """`RollingCards.window` is asked for a card stating a relative period on a frame that
+    does not roll, and for no other write."""
     asked: list[Mapping[str, Any]] = []
 
     async def read_window(frame_ref: Mapping[str, Any]) -> None:
@@ -2195,14 +2260,232 @@ async def test_the_window_is_read_only_for_a_card_the_closed_window_rule_judges(
     platform = Platform()
     intent = _card(frame) if window is None else _card(frame, window=window)
 
-    await RollingCards(replay=None).admit(
-        {"intent": intent},
-        read_view=platform.view,
-        read_stored=platform.stored,
-        read_window=read_window,
-    )
+    cards = RollingCards(replay=None)
+    monkeypatch.setattr(cards, "window", read_window)
+    await cards.admit({"intent": intent}, read_view=platform.view, read_stored=platform.stored)
 
     assert len(asked) == reads
+
+
+async def test_a_definition_the_store_misses_is_read_from_dfo_apis(scene: Scene) -> None:
+    """The window of a derived frame resting on one retrieval is that of the definition its
+    root names. A definition store that misses it, as on an instance that never fetched the
+    data, reads it from dfo-apis' manifest of the dataset version the root was minted from
+    (`GET /api/datasets/{spec_id}/{content_version}`), so a relative period on a definition
+    ending at 2020 is refused there too; a store that holds it asks dfo-apis nothing."""
+    ref, recipe = await scene.fixed()
+    dataset = read_mint_record(recipe["roots"][0]).dataset
+    closed = {"kind": "range", "start_year": 2010, "end_year": 2020}
+    card = _card(ref.model_dump(), window=_WINDOW)
+    asked: list[str] = []
+    set_record_lookup(apis_definitions(closed, asked=asked))
+    try:
+        set_definition_store(WindowDefinitions(None, held=False))
+        with pytest.raises(CardWithheld) as withheld:
+            await _admit(RollingCards(replay=None), card)
+        missed = list(asked)
+        set_definition_store(WindowDefinitions({"kind": "range", "start_year": 2010}))
+        admitted = await _admit(RollingCards(replay=None), card)
+    finally:
+        set_definition_store(None)
+        await reset_record_lookup()
+
+    assert withheld.value.refusal["code"] == HarnessCode.RELATIVE_PERIOD_ON_CLOSED_WINDOW
+    assert missed == [f"/api/datasets/{dataset.spec_id}/{dataset.content_version}"]
+    assert admitted == card
+    assert asked == missed
+
+
+_DERIVED = {"spec_id": "ops_" + "a" * 32, "content_version": "ocv_" + "a" * 32}
+
+
+def _unmigrated_recipe(frame: FrameRef) -> dict[str, Any]:
+    return {"tree": {"frame": _DERIVED, "root": 0}, "roots": [{"bogus": True}], "anchor": None}
+
+
+def _unheld_recipe(frame: FrameRef) -> dict[str, Any]:
+    raise DerivedUnread(code="recipe_not_found", retryable=False, detail=frame.spec_id)
+
+
+@pytest.mark.parametrize(
+    ("recipe", "code"),
+    [
+        pytest.param(_unmigrated_recipe, "frame_integrity_failed", id="unmigrated-recipe"),
+        pytest.param(_unheld_recipe, "recipe_not_found", id="recipe-dfo-apis-lacks"),
+    ],
+)
+async def test_one_card_on_a_derived_frame_reads_its_recipe_once(
+    monkeypatch: pytest.MonkeyPatch,
+    recipe: Callable[[FrameRef], dict[str, Any]],
+    code: str,
+) -> None:
+    """The window read rests on the recipe `admit` read for the card, kept whether or not
+    the frame rolls, so a recipe no migration settles and one dfo-apis does not hold are
+    each read once for the card."""
+    reads: list[FrameRef] = []
+
+    async def recipe_of(frame: FrameRef) -> dict[str, Any]:
+        reads.append(frame)
+        return recipe(frame)
+
+    monkeypatch.setattr(rolling_cards, "_recipe_of", recipe_of)
+    monkeypatch.setattr(rolling_cards, "_rolling_populations", lambda _: [])
+    monkeypatch.setattr(rolling_cards, "_settled", lambda _: False)
+
+    with pytest.raises(CardWithheld) as withheld:
+        await _admit(RollingCards(replay=None), _card(_DERIVED, window=_WINDOW))
+
+    assert withheld.value.refusal["code"] == code
+    assert len(reads) == 1
+
+
+_FULL_SPEC = "spec_" + "5" * 32
+
+
+@pytest.mark.parametrize(
+    ("frame_ref", "held", "code"),
+    [
+        pytest.param(
+            {"spec_id": _FULL_SPEC, "content_version": "cv_" + "b" * 32, "label": "Aid"},
+            True,
+            HarnessCode.RELATIVE_PERIOD_ON_CLOSED_WINDOW,
+            id="pair-with-an-extra-key",
+        ),
+        pytest.param(
+            {"spec_id": _FULL_SPEC},
+            True,
+            HarnessCode.RELATIVE_PERIOD_ON_CLOSED_WINDOW,
+            id="bare-spec-id-definition-held",
+        ),
+        pytest.param({"spec_id": _FULL_SPEC}, False, None, id="bare-spec-id-store-misses"),
+        pytest.param({"spec_id": "ops_" + "a" * 32}, True, None, id="bare-ops-id"),
+        pytest.param(
+            {"spec_id": "ops_abc", "content_version": "ocv_abc"}, True, None, id="short-ops-id"
+        ),
+        pytest.param(
+            {"spec_id": "spec_abc", "content_version": "cv_abc"}, True, None, id="short-spec-id"
+        ),
+        pytest.param(
+            {"spec_id": _FULL_SPEC, "content_version": "cv_abc"},
+            True,
+            None,
+            id="short-content-version",
+        ),
+    ],
+)
+async def test_a_card_is_judged_on_the_frame_its_write_draws(
+    monkeypatch: pytest.MonkeyPatch, frame_ref: dict[str, Any], held: bool, code: str | None
+) -> None:
+    """A card is judged on the frame its write draws, read from the `frame_ref`'s
+    `spec_id` and `content_version` alone, as presentation-mcp reads them: a pair with
+    another key is judged on its pair, and a `spec_` id passed alone on its own definition,
+    a store miss leaving it written as asked. A ref whose ids fail their patterns names no
+    stored frame, so the card is written as asked, reading nothing, and the platform
+    refuses the ref itself."""
+    reads: list[FrameRef] = []
+
+    async def recipe_of(frame: FrameRef) -> dict[str, Any]:
+        reads.append(frame)
+        raise AssertionError("a recipe was read")
+
+    async def no_record(spec_id: str, content_version: str, **_: Any) -> RecordVerdict:
+        return RecordVerdict(verdict=Verdict.SEND_AS_GIVEN)
+
+    monkeypatch.setattr(rolling_cards, "_recipe_of", recipe_of)
+    monkeypatch.setattr(rolling_cards, "frame_verdict", no_record)
+    closed = {"kind": "range", "start_year": 2010, "end_year": 2020}
+    definitions = WindowDefinitions(closed, held=held)
+    card = _card(frame_ref, window=_WINDOW)
+    set_definition_store(definitions)
+    try:
+        if code is None:
+            assert await _admit(RollingCards(replay=None), card) == card
+        else:
+            with pytest.raises(CardWithheld) as withheld:
+                await _admit(RollingCards(replay=None), card)
+            assert withheld.value.refusal["code"] == code
+    finally:
+        set_definition_store(None)
+
+    assert reads == []
+
+
+_DATASET_FRAME = FrameRef(spec_id="spec_" + "5" * 32, content_version="cv_" + "b" * 32)
+
+
+def _failing_apis(fault: str) -> LiveApisClient:
+    """A dfo-apis client whose version manifest read fails as `fault` names."""
+
+    def answer(request: httpx2.Request) -> httpx2.Response:
+        match fault:
+            case "transport":
+                raise httpx2.ConnectError("refused", request=request)
+            case "503":
+                body = {"code": "service_unavailable", "retryable": True, "detail": "busy"}
+                return httpx2.Response(503, json=body)
+            case "500":
+                body = {"code": "internal_error", "retryable": False, "detail": "broken"}
+                return httpx2.Response(500, json=body)
+            case "401":
+                body = {"code": "unauthenticated", "retryable": False, "detail": "expired"}
+                return httpx2.Response(401, json=body)
+            case "410":
+                body = {"code": "artifact_expired", "retryable": False, "detail": "aged out"}
+                return httpx2.Response(410, json=body)
+        raise AssertionError(fault)
+
+    return LiveApisClient(
+        base_url="http://apis.test", transport=httpx2.MockTransport(answer), max_attempts=1
+    )
+
+
+@pytest.mark.parametrize("scoped", [True, False], ids=["scope-states-it", "scope-silent"])
+@pytest.mark.parametrize(
+    ("fault", "unread"),
+    [
+        pytest.param("transport", "service_unavailable", id="transport"),
+        pytest.param("503", "service_unavailable", id="503-retryable"),
+        pytest.param("500", "service_unavailable", id="500-not-retryable"),
+        pytest.param("401", "service_unavailable", id="401"),
+        pytest.param("410", "artifact_expired", id="410-artifact-expired"),
+    ],
+)
+async def test_a_failed_dfo_apis_version_read_falls_to_the_records_scope(
+    monkeypatch: pytest.MonkeyPatch, fault: str, unread: str, scoped: bool
+) -> None:
+    """A dataset frame whose definition the store misses, and whose version dfo-apis fails
+    to serve, is judged by the window its mint record's `scope` states. Only when the scope
+    states none is the card refused, with the failure's class: unread and to repeat for a
+    read a repeat may mend, dfo-apis' code for a version it no longer holds."""
+    closed = {"kind": "range", "start_year": 2010, "end_year": 2020}
+    record = MintRecord(
+        frame=_DATASET_FRAME,
+        dataset=FrameRef(spec_id="spec_" + "d" * 32, content_version="cv_" + "d" * 32),
+        options=dict(DEFAULT_MINT_OPTIONS),
+        scope={"window": closed} if scoped else {},
+    )
+
+    async def verdict(spec_id: str, content_version: str, **_: Any) -> RecordVerdict:
+        return RecordVerdict(verdict=Verdict.READ, record=record)
+
+    monkeypatch.setattr(rolling_cards, "frame_verdict", verdict)
+    set_record_lookup(_failing_apis(fault))
+    set_definition_store(WindowDefinitions(None, held=False))
+    try:
+        with pytest.raises(CardWithheld) as withheld:
+            await _admit(
+                RollingCards(replay=None), _card(_DATASET_FRAME.model_dump(), window=_WINDOW)
+            )
+    finally:
+        set_definition_store(None)
+        await reset_record_lookup()
+
+    expected = HarnessCode.RELATIVE_PERIOD_ON_CLOSED_WINDOW if scoped else unread
+    assert withheld.value.refusal["code"] == expected
+    retry = withheld.value.refusal["retry_mode"]
+    assert (retry == RetryMode.RETRY_AFTER_DELAY) is (
+        not scoped and unread == "service_unavailable"
+    )
 
 
 async def test_a_busy_card_whose_kept_column_names_have_lapsed_reads_no_columns(
@@ -2234,22 +2517,6 @@ async def test_a_busy_card_whose_kept_column_names_have_lapsed_reads_no_columns(
     assert read == []
 
 
-async def test_an_instance_with_no_window_reader_keeps_no_recipe(scene: Scene) -> None:
-    """Studio reads a frame's window from its own lineage, so its cards keep no recipe of a
-    frame that does not roll; a window reader asks for them (`keep_recipes`)."""
-    ref, _ = await scene.fixed()
-    studio = RollingCards(replay=None)
-    reader = RollingCards(replay=None, keep_recipes=True)
-
-    for cards in (studio, reader):
-        assert await cards.frame(ref.model_dump()) is None
-
-    assert studio.fixed_recipe(ref.model_dump()) is None
-    assert studio._frames == {} or all(held is None for held in studio._frames.values())
-    assert not studio._fixed
-    assert reader.fixed_recipe(ref.model_dump()) is not None
-
-
 async def test_a_refusal_held_for_a_frames_column_read_answers_before_the_callers_time_is_checked(
     scene: Scene,
 ) -> None:
@@ -2267,7 +2534,6 @@ async def test_a_refusal_held_for_a_frames_column_read_answers_before_the_caller
                 {"intent": _card(ref.model_dump(), select={"reporter": [FRANCE]})},
                 read_view=Platform().view,
                 read_stored=Platform().stored,
-                read_window=Platform().window,
                 deadline=CallDeadline.after(0.0),
             )
     finally:

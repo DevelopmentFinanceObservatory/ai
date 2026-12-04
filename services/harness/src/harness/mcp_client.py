@@ -191,9 +191,9 @@ from harness.rolling_cards import (
     CardWithheld,
     DrawnPeriods,
     RollingCards,
+    WindowUnread,
     axis_window,
     drawn_period_window,
-    identity_window,
     resolved_basis,
 )
 from harness.scope_choices import served_facts
@@ -239,6 +239,17 @@ _DESCRIBE_PENDING_MESSAGE = (
 _DESCRIBE_REFUSED_MESSAGE = (
     "The latest period of this frame's series could not be worked out, so it was not "
     "described, and no card can be drawn on it."
+)
+
+# A card stating a relative period whose frame's window could not be read just now
+# (`RollingCards.window`), and one whose window no stored object states.
+_WINDOW_PENDING_MESSAGE = (
+    "The years this data was fetched for could not be read just now, so a chart counted "
+    "from the latest period was not drawn. Asking again shortly may work."
+)
+_WINDOW_UNKNOWN_MESSAGE = (
+    "The years this data was fetched for could not be read, so name the chart's periods "
+    "outright or fetch the data again."
 )
 
 # The longest one read of a card's stored lineage may take
@@ -847,13 +858,12 @@ class McpExecutor:
                     args,
                     read_view=self._frame_view,
                     read_stored=self._stored_component,
-                    read_window=self._requested_window,
                     send=send,
                     drawn=_drawn_periods,
                     log=logger,
                 )
             except CardWithheld as withheld:
-                return {"outcome": "refusal", "refusal": withheld.refusal}
+                return {"outcome": "refusal", "refusal": _card_withheld_words(withheld)}
         return await self._retried(tool, args, on_progress=on_progress, call=self._attempt)
 
     async def _retried[T: Mapping[str, Any] | _Written](
@@ -1107,21 +1117,6 @@ class McpExecutor:
                 conversation=conversation, spec_id=source[0], content_version=source[1]
             ),
         )
-
-    async def _requested_window(self, frame_ref: Mapping[str, Any]) -> Mapping[str, Any] | None:
-        """The `requested_window` of the definition `frame_ref` was retrieved
-        for, from the retrieval's manifest in the provenance store. `None` for
-        a frame with no manifest there, a frame resting on several retrievals,
-        and a manifest that states no window."""
-        lineage = self._provenance.get(
-            conversation=current_conversation_id.get(),
-            spec_id=frame_ref.get("spec_id"),
-            content_version=frame_ref.get("content_version"),
-        )
-        if lineage is None or len(lineage) != 1:
-            return None
-        definition = lineage[0].manifest.get("definition") or {}
-        return identity_window(definition.get("identity"))
 
     async def _frame_view(self, frame_ref: Mapping[str, Any]) -> dict[str, Any] | None:
         """The view of `frame_ref`, or `None` when presentation-mcp refuses it."""
@@ -1582,6 +1577,17 @@ def _withheld_card(component: dict[str, Any] | None, args: dict[str, Any]) -> di
     )
     refusal["component_id"] = component["component_id"]
     return {"outcome": "refusal", "refusal": refusal}
+
+
+def _card_withheld_words(withheld: CardWithheld) -> dict[str, Any]:
+    """The refusal of a card the rolling-card rules withheld, in Studio's words. A rule's
+    own refusal carries them; a window read that failed (`WindowUnread`) is worded here,
+    since its code is the store's or dfo-apis'."""
+    if not isinstance(withheld, WindowUnread):
+        return withheld.refusal
+    pending = withheld.code == "service_unavailable"
+    message = _WINDOW_PENDING_MESSAGE if pending else _WINDOW_UNKNOWN_MESSAGE
+    return {**withheld.refusal, "message": message}
 
 
 def _safe_to_repeat(tool: str, refusal: dict[str, Any]) -> bool:

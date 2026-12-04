@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Awaitable, Callable, Mapping
+from pathlib import Path
 from typing import Any
 
 import httpx2
@@ -150,6 +151,75 @@ async def test_read_recipe_raises_other_refusals() -> None:
             await client.read_recipe(spec_id=OPS, content_version=OCV)
 
     assert (raised.value.status, raised.value.code) == (403, "publish_not_permitted")
+
+
+# read_version_definition
+
+# A dataset version's manifest as dfo-apis served it: the `Manifest` every materialising door
+# answers, `GET /api/datasets/{spec_id}/{content_version}` included.
+VERSION_MANIFEST: dict[str, Any] = json.loads(
+    (Path(__file__).parent / "fixtures" / "dfo_apis_definition_manifest.json").read_text()
+)
+
+
+async def test_read_version_definition_returns_the_manifests_definition_with_no_credential() -> (
+    None
+):
+    spec_id = VERSION_MANIFEST["definition"]["spec_id"]
+    content_version = VERSION_MANIFEST["content_version"]
+    calls = Calls(ok(VERSION_MANIFEST))
+
+    async with make_client(calls, datasets_principal=None, live_refresh_principal=None) as client:
+        definition = await client.read_version_definition(
+            spec_id=spec_id, content_version=content_version
+        )
+
+    (request,) = calls.requests
+    assert (request.method, request.url.path) == (
+        "GET",
+        f"/api/datasets/{spec_id}/{content_version}",
+    )
+    assert PRINCIPAL_HEADER not in request.headers
+    assert definition == VERSION_MANIFEST["definition"]
+    assert definition["identity"]["requested_window"] == {"kind": "latest"}
+
+
+@pytest.mark.parametrize(
+    ("status", "code"),
+    [
+        (404, "snapshot_not_found"),
+        (404, SPEC_NOT_FOUND),
+        (410, "snapshot_revoked"),
+        (410, "artifact_expired"),
+    ],
+)
+async def test_read_version_definition_raises_a_version_apis_does_not_hold(
+    status: int, code: str
+) -> None:
+    async with make_client(Calls(problem(status, code))) as client:
+        with pytest.raises(LiveApisError) as raised:
+            await client.read_version_definition(spec_id=SPEC, content_version=CV)
+
+    assert (raised.value.status, raised.value.code) == (status, code)
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        {**VERSION_MANIFEST, "definition": None},
+        {**VERSION_MANIFEST, "definition": {"spec_id": SPEC}},
+        [],
+    ],
+    ids=["no-definition", "no-identity", "not-an-object"],
+)
+async def test_read_version_definition_answer_outside_the_contract_is_invalid(
+    answer: object,
+) -> None:
+    async with make_client(Calls(ok(answer))) as client:
+        with pytest.raises(LiveApisError) as raised:
+            await client.read_version_definition(spec_id=SPEC, content_version=CV)
+
+    assert raised.value.code == RESPONSE_INVALID
 
 
 # find_replay
