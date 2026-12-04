@@ -428,14 +428,17 @@ def _sibling_for(
     block: Mapping[str, Any], decision: Mapping[str, Any], unit: UnitChoice
 ) -> str | None:
     """The constant reading `block` offers that serves the part in `unit`,
-    read on the `sibling` route: the decision's own when `block` offers it,
-    none on its `unit_request` route, else the first of `block`'s
+    read on the `sibling` route. A decision whose own unit is `unit` gives
+    its route: its sibling when `block` offers it, none on its
+    `unit_request` route. A decision in another unit says nothing of
+    `unit`, so the reading is then the first of `block`'s
     `resolved.alternative_measures` whose unit id names exactly `unit`."""
     offered = alternatives(block)
-    if decision.get("sibling") in offered:
-        return str(decision["sibling"])
-    if decision.get("route") == "unit_request":
-        return None
+    if _unit(decision) == unit:
+        if decision.get("sibling") in offered:
+            return str(decision["sibling"])
+        if decision.get("route") == "unit_request":
+            return None
     return next(
         (spec_id for spec_id, definition in offered.items() if definition_unit(definition) == unit),
         None,

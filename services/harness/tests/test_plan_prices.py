@@ -1806,6 +1806,11 @@ def _unitless(block: Mapping[str, Any]) -> dict[str, Any]:
     return restated
 
 
+_STATED_2022 = Unit(currency="USD", prices="constant", base_year=2022)
+_STATED_2015 = Unit(currency="USD", prices="constant", base_year=2015)
+_STATED_EUR = Unit(currency="EUR", prices="current")
+
+
 def _alone() -> tuple[list[Mapping[str, Any]], list[EvidenceRequirement]]:
     return [], [_totals()]
 
@@ -1816,28 +1821,40 @@ def _beside_a_unitless_part() -> tuple[list[Mapping[str, Any]], list[EvidenceReq
 
 
 @pytest.mark.parametrize(
-    ("plan_of", "before_decisions"),
+    ("plan_of", "stated_unit", "picked_2022", "before_decisions"),
     [
-        pytest.param(_alone, False, id="alone"),
-        pytest.param(_beside_a_unitless_part, False, id="beside-unitless"),
-        pytest.param(_alone, True, id="alone-before-decisions"),
+        pytest.param(_alone, _STATED_2022, False, False, id="alone"),
+        pytest.param(_beside_a_unitless_part, _STATED_2022, False, False, id="beside-unitless"),
+        pytest.param(_alone, _STATED_2022, False, True, id="alone-before-decisions"),
+        pytest.param(_alone, _STATED_2015, True, False, id="other-base-year-than-the-pick"),
+        pytest.param(_alone, _STATED_EUR, True, False, id="other-currency-than-the-pick"),
     ],
 )
 async def test_a_stated_read_out_of_its_unit_moves_by_its_parts_route(
     plan_of: Callable[[], tuple[list[Mapping[str, Any]], list[EvidenceRequirement]]],
+    stated_unit: Unit,
+    picked_2022: bool,
     before_decisions: bool,
 ) -> None:
-    """The plan states constant 2022 US dollars on US total ODA, pinned to
-    the part served in current US dollars by ref, and reads it alone or
-    beside a part read in no unit. The US read moves to the series
-    requesting its stated unit, and alone it translates. In a conversation recorded before price
-    decisions the read is unpicked, so it keeps its pin and the compile
-    refers it."""
+    """The plan states a unit on US total ODA, pinned to the part served in
+    current US dollars by ref, and reads it alone or beside a part read in
+    no unit. The US read moves to the series requesting its stated unit,
+    and alone it translates. Where the user picked constant 2022 US
+    dollars, read through the reading the part offers in them, a read
+    stating another unit is requested in that unit: the pick's reading
+    serves the pick's unit only. In a conversation
+    recorded before price decisions the read is unpicked, so it keeps its
+    pin and the compile refers it."""
+    part = _sibling_part() if picked_2022 else _US_TOTAL
     partners, requirements = plan_of()
-    conversation = await _conversation(_US_TOTAL, *partners)
+    conversation = await _conversation(part, *partners)
+    reading = (part["resolved"].get("alternative_measures") or [None])[0]
+    if picked_2022:
+        sibling = reading["definition"]["spec_id"]
+        _decide(conversation.state, part, decided(_CONSTANT_2022, source="user", sibling=sibling))
     if before_decisions:
         conversation.state[ORCHESTRATOR_PRIOR_LEDGER_KEY] = {PRICES_BEFORE_DECISIONS: True}
-    stated = _dataset(unit=Unit(currency="USD", prices="constant", base_year=2022))
+    stated = _dataset(unit=stated_unit)
 
     answer = await conversation.propose([stated, *requirements], translated=False)
 
@@ -1846,14 +1863,18 @@ async def test_a_stated_read_out_of_its_unit_moves_by_its_parts_route(
         for p in conversation.translation.posted
         if "country/USA" in json.dumps(p["identity"]) and _unit_requested(p["identity"])
     ]
+    referral = answer.get("translation") or {}
     if before_decisions:
         assert not us_requests
-        assert answer["translation"]["requirement_id"] == "us_oda"
-    else:
-        constant = _CONSTANT_2022.model_dump(mode="json", exclude_none=True)
-        assert us_requests == [constant]
-        if not partners:
-            assert _requested(conversation, "us_oda") == constant
+        assert referral["requirement_id"] == "us_oda"
+        return
+    wanted = UnitChoice.model_validate(stated_unit.model_dump(mode="json"))
+    assert us_requests == [wanted.model_dump(mode="json", exclude_none=True)]
+    if picked_2022:
+        posted = {p["spec_id"] for p in conversation.translation.posted}
+        assert reading["definition"]["spec_id"] not in posted
+    if not partners:
+        assert _requested(conversation, "us_oda") == us_requests[0]
 
 
 async def test_a_stated_only_read_of_a_part_whose_prices_are_never_open_records_nothing() -> None:
