@@ -51,17 +51,22 @@ a bar's answer says it draws every value only when it does
 The `/mcp` parent keeps no chart state, so any instance can serve a revise. A revise reads
 the stored component through `describe_component` and works from its stored intent: the
 call is an edit of it (`harness.chart_intent.Edit`), and
-`harness.chart_intent.revised_request` states what the chart draws. A revise keeps every member, window and order the call does not send. A recipe
-or frame_ref equal to the stored one names nothing, and neither does a new title, so a
-revise sending only those reads no frame and keeps the stored select and window. A
-window revise keeps the stored members, a cut trend's the largest in the old window; a
-`show` names the members of the stored compare; a `compare` with no `show` works its
-members out again, as a create does: every value, or past the cap the largest. A window
-of `{}` clears the stored one, and the chart's window is worked out as on a chart
-created with none. An order's period stays only beside the select and window it was
-ranked over. A stored list over what the admitted release draws refuses
-`show_over_cap`, naming the stored list and the fixes a revise takes: `show` with fewer
-values, or `compare` alone to draw the largest.
+`harness.chart_intent.revised_request` states what the chart draws. In place, a revise
+keeps every member, window and order the call does not send. A recipe or frame_ref equal
+to the stored one names nothing, and neither does a new title, so a revise sending only
+those reads no frame and keeps the stored select and window. A window revise keeps the
+stored members, a cut trend's the largest in the old window; a `show` names the members
+of the stored compare, beside every other key of the stored select; a `compare` with no
+`show` works its members out again, as a create does: every value, or past the cap the
+largest. A compare naming no dimension, such as the years, draws the frame's one series.
+`/mcp` names no order, so every order it writes is derived: a revise naming members is
+ordered as a create of them is, and one naming none keeps the stored order, its period
+only beside the select and window it was ranked over. An order `/mcp` cannot state, such
+as one by label, stays as stored unless the members change. A window of `{}` clears the
+stored one, and the chart's window is worked out as on a chart created with none. A
+stored list over what the admitted release draws refuses `show_over_cap`, naming the
+stored list and the fixes a revise takes: `show` with fewer values, or `compare` alone
+to draw the largest.
 
 - On the same frame and type, `write_component` gets a merge patch holding only the
   members that came out different (`select` and `_REVISED`), each whole, since the
@@ -69,9 +74,9 @@ values, or `compare` alone to draw the largest.
   stored member the chart does not write, such as a `scale`, is left as it is.
 - A new `frame_ref`, or a recipe whose type differs from the stored one, cannot be
   patched: `write_component` takes neither in a revise. The chart creates a new
-  component from the stored compare and title and the call's recipe, show and window,
-  and the answer names the new component_id and write_token and says the old one is
-  unchanged.
+  component from the call, keeping only the stored compare and title: a window or show
+  the call does not send is worked out as on a create. The answer names the new
+  component_id and write_token and says the old one is unchanged.
 
 An answer's first line names what was drawn and, after a write, the component_id and
 the write_token, so a `run_steps` step line carries both. The `write_component` reply
@@ -186,7 +191,9 @@ from harness.chart_intent import (
     decide_with_reads,
     revised_request,
     same_select,
+    shown_select,
     stored_compare,
+    stored_order,
     window_of,
 )
 from harness.frame_rows import (
@@ -1016,10 +1023,15 @@ async def _drawn_of(
     if isinstance(decided, ChartRefusal):
         raise _decide_refused(decided, recipe=recipe, view=view, kept=kept)
     assert decided is not None  # decide gives every request a card or a refusal
+    # A chart whose select leaves its series unbound is cut by the dimension its
+    # written select lists.
+    named = request.compare or stored_compare(
+        {"type": request.type, "select": decided.select}, view.raw
+    )
     return _Drawn(
         intent=_intent_of(request, view, decided, title=title),
         compare=request.compare,
-        note=_note(request, decided, compare=request.compare),
+        note=_note(request, decided, compare=named),
     )
 
 
@@ -1577,8 +1589,6 @@ async def _revise(arguments: Mapping[str, Any], run: _Run) -> OpResult:
         edit = await _bound_edit(edit, arguments, stored, view=view, recipe=recipe, run=run)
         request = revised_request(stored, edit, dict(view.raw))
         if request is not None:
-            if creates and request.compare is None and not request.select:
-                request = dataclasses.replace(request, select=_one_series(view))
             kept = None if creates else edit.show is None and edit.compare is None
             drawn = await _drawn_of(request, view, recipe=recipe, title=title, run=run, kept=kept)
     if creates and drawn is not None:
@@ -1598,6 +1608,9 @@ async def _revise(arguments: Mapping[str, Any], run: _Run) -> OpResult:
         patch = {"title": title} if title != stored.get("title") else {}
     else:
         patch = _patch(drawn, stored)
+        if edit.order is None and "order" not in drawn.intent and stored_order(stored) is None:
+            # An order `/mcp` cannot state, such as one by label, stays as stored.
+            patch.pop("order", None)
     if not patch:
         # The stored chart read as a write answers: its table under the projection a write
         # asks for, and its payload, view layout and bound values, so a view draws it and
@@ -1653,12 +1666,20 @@ async def _bound_edit(
     recipe: str,
     run: _Run,
 ) -> Edit:
-    """`edit` with the compare and members it draws bound on the frame `view` describes:
-    on a create, and in place when the call names a compare or a show, the compare the
-    call names, else the stored one (`harness.chart_intent.stored_compare`), bound as a
-    create binds it (`bind`), and `show` resolved to the values it names (`_shown`). A
-    ranked bar drawn anew is ordered largest first, as a create orders it. In place with
-    neither named, the stored select stands and nothing is bound."""
+    """`edit` with the compare, members and order it draws bound on the frame `view`
+    describes. On a create, and in place when the call names a compare or a show, the
+    compare is the one the call names, else the stored one
+    (`harness.chart_intent.stored_compare`), bound as a create binds it (`bind`), and
+    `show` is resolved to the values it names (`_shown`). A compare that binds no
+    dimension, such as the years, draws the frame's one series (`_one_series`), named
+    as the edit's select. In place with neither named, the stored select stands and
+    nothing is bound.
+
+    `/mcp` names no order, so every order it writes is derived: an edit naming members
+    names the order a create of them takes, largest first on a ranked bar and none on
+    any other chart, unless its `show` selects what is stored
+    (`harness.chart_intent.shown_select`). An edit naming no members leaves the stored
+    order to `harness.chart_intent.revised_request`'s period rule."""
     creates = edit.type is not None or edit.new_frame
     if not (creates or edit.compare is not None or edit.show is not None):
         return edit
@@ -1668,24 +1689,34 @@ async def _bound_edit(
         recipe=recipe,
         compare=named if named is not None else stored_compare(stored, dict(view.raw)),
     )
-    shown = arguments.get("show")
-    listed = None if compare is None else await _shown(view, compare, show=shown, run=run)
-    order = Order("descending") if creates and recipe == "ranked_bar" and compare else None
-    return dataclasses.replace(
-        edit,
-        compare=compare,
-        show=None if listed is None else tuple(listed),
-        order=order,
-    )
+    if compare is None:
+        if named is None and not creates:
+            # A show of a chart drawing one series binds nothing, as on a create.
+            return dataclasses.replace(edit, compare=None, show=None)
+        return dataclasses.replace(
+            edit, select=_one_series(view), compare=None, show=None, order=CLEARED
+        )
+    listed = await _shown(view, compare, show=arguments.get("show"), run=run)
+    show = None if listed is None else tuple(listed)
+    order: Named[Order] = Order("descending") if recipe == "ranked_bar" else CLEARED
+    if not creates and show is not None:
+        type_ = MEMBER[recipe]
+        shown = shown_select(stored, compare=compare, show=show, view=dict(view.raw), type_=type_)
+        if shown is not None and same_select(stored.get("select") or {}, shown):
+            order = None
+    return dataclasses.replace(edit, compare=compare, show=show, order=order)
 
 
 def _patch(drawn: _Drawn, stored: Mapping[str, Any]) -> dict[str, Any]:
     """The fields of `drawn`'s intent a revise patches: each of `_REVISED` that differs
     from the `stored` intent, and the select when it draws other series
-    (`harness.chart_intent.same_select`). A field the intent no longer names is patched
+    (`harness.chart_intent.same_select`). A field absent from the intent is patched
     null, which the platform reads as clearing it."""
     intent = drawn.intent
     patch = {key: intent.get(key) for key in _REVISED if intent.get(key) != stored.get(key)}
+    if window_of(intent.get("window")) == window_of(stored.get("window")):
+        # A window is compared as the periods it bounds, a null end as no end.
+        patch.pop("window", None)
     if not same_select(stored.get("select") or {}, intent["select"]):
         # The platform puts the select a patch names in place of the stored one.
         patch["select"] = intent["select"]

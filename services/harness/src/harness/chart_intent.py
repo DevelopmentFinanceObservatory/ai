@@ -1688,10 +1688,11 @@ class Edit:
     another frame than the stored one. Either makes the revise a create
     (`revised_request`).
 
-    `compare` and `show` name members as `/mcp` does, never beside a `select`. In
-    place, a `compare` with no `show` leaves that dimension unbound, so `decide`
-    cuts it or lists every member afresh, and a `show` lists members of the
-    `compare`, else of the stored compare (`stored_compare`). On a create,
+    `compare` and `show` name members as `/mcp` does; an edit naming them and a
+    `select` raises `ValueError` in `revised_request`. In place, a `compare` with no
+    `show` leaves that dimension unbound, so `decide` cuts it or lists every member
+    afresh, and a `show` lists members of the `compare`, else of the stored compare
+    (`stored_compare`), beside every other key of the stored select (`shown_select`). On a create,
     `compare` is the dimension the surface bound as the series, the stored one
     unless the caller named another. `show` may be a ranked frame (a mapping) a
     surface resolves to its members before `revised_request`, which raises
@@ -1761,8 +1762,10 @@ def window_of(window: Mapping[str, Any] | None) -> dict[str, Any] | None:
     return ends or None
 
 
-def _stored_order(stored: Mapping[str, Any]) -> Order | None:
-    """The order a stored intent names, None for none or one not by value."""
+def stored_order(stored: Mapping[str, Any]) -> Order | None:
+    """The order a stored intent names, None for none and for one an `Order` cannot
+    state: one by anything but value, or with no direction. A surface keeps such an
+    order as stored when its edit names none."""
     order = stored.get("order")
     if not isinstance(order, Mapping) or order.get("by", "value") != "value":
         return None
@@ -1819,7 +1822,7 @@ def revised_request(
     type_: ChartType = stored["type"] if edit.type is None else edit.type
     stored_select = dict(stored.get("select") or {})
     stored_window = window_of(stored.get("window"))
-    stored_order = _stored_order(stored)
+    stored_order_ = stored_order(stored)
 
     select: dict[str, Any] = {}
     compare: str | None = None
@@ -1831,6 +1834,11 @@ def revised_request(
         show = None if edit.show is None else tuple(edit.show)
         if show is not None and compare is None:
             raise ValueError("an edit's show names members of a compare the chart has none of")
+        shown = None
+        if show is not None and compare is not None and not creates:
+            shown = shown_select(stored, compare=compare, show=show, view=view, type_=type_)
+        if shown is not None:
+            select, compare, show = shown, None, None
     else:
         select = stored_select
 
@@ -1846,11 +1854,11 @@ def revised_request(
     elif edit.order is not None:
         order = edit.order
     else:
-        order = None if creates else stored_order
+        order = None if creates else stored_order_
 
     if order is not None and order.period is not None:
         fresh = isinstance(edit.order, Order) and (
-            stored_order is None or edit.order.period != stored_order.period
+            stored_order_ is None or edit.order.period != stored_order_.period
         )
         ranked = (
             not creates
@@ -1877,3 +1885,23 @@ def _revised_select(
     if show is None:
         return None
     return {compare: show[0] if type_ == "stat_card" and len(show) == 1 else list(show)}
+
+
+def shown_select(
+    stored: Mapping[str, Any],
+    *,
+    compare: str,
+    show: tuple[str, ...],
+    view: Mapping[str, Any],
+    type_: str,
+) -> dict[str, Any] | None:
+    """The select an in-place `show` of `compare` draws on the `stored` chart: every
+    key of the stored select but `compare` and the stored compare
+    (`stored_compare`), with `compare` bound to the members `show` names, one value
+    on a stat card. None for a stat card shown more or fewer than one member, which
+    `bound_select` refuses as a create would."""
+    if type_ == "stat_card" and len(show) != 1:
+        return None
+    dropped = {compare, stored_compare(stored, view)}
+    kept = {key: value for key, value in (stored.get("select") or {}).items() if key not in dropped}
+    return {**kept, compare: show[0] if type_ == "stat_card" else list(show)}

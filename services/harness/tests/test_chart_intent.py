@@ -2076,6 +2076,26 @@ _STORED_LINE = {
 }
 
 
+async def test_the_stored_line_the_revise_tests_read_is_one_decide_writes() -> None:
+    """`_STORED_LINE`, the stored intent the revise tests below read, is the card a
+    create of three listed providers over 2023 to 2024, ordered at 2023, writes."""
+    request = ChartRequest(
+        type="line_chart",
+        compare="financingProvider",
+        show=tuple(_PROVIDERS[:3]),
+        window=_STORED_LINE["window"],
+        order=_PERIOD_2023,
+    )
+
+    decided, _ = await _decided_over(request, _PROVIDER_VIEW, _held_providers())
+
+    assert isinstance(decided, ChartIntent), decided
+    stored = {**_STORED_LINE}
+    assert _stored_of("line_chart", decided) == {
+        key: stored[key] for key in ("type", "select", "window", "order")
+    }
+
+
 @pytest.mark.parametrize(
     "edit",
     [Edit(), Edit(type="line_chart")],
@@ -2333,3 +2353,31 @@ async def test_the_order_a_request_states_is_the_order_a_card_writes(
 
     assert isinstance(decided, ChartIntent), decided
     assert decided.order == written
+
+
+async def test_a_show_restating_a_cuts_members_keeps_its_select_and_period() -> None:
+    """A line chart comparing thirty providers is cut to the eight largest at 2024 and
+    written with the StatVar bound beside them. A revise whose show names the same eight
+    keeps every other key of the stored select, so it selects what is stored and keeps
+    the order's period; a show naming others drops it."""
+    held = _held_providers()
+    created, _ = await _decided_over(
+        ChartRequest(type="line_chart", compare="financingProvider"), _PROVIDER_VIEW, held
+    )
+    assert isinstance(created, ChartIntent), created
+    stored = _stored_of("line_chart", created)
+    members = tuple(created.select["financingProvider"])
+    assert set(stored["select"]) == {"stat_var", "financingProvider"}
+
+    same = revised_request(stored, Edit(compare="financingProvider", show=members), _PROVIDER_VIEW)
+    other = revised_request(
+        stored, Edit(compare="financingProvider", show=members[:3]), _PROVIDER_VIEW
+    )
+
+    assert same is not None and other is not None
+    revised, _ = await _decided_over(same, _PROVIDER_VIEW, held)
+    assert isinstance(revised, ChartIntent), revised
+    assert same_select(revised.select, stored["select"])
+    assert revised.order == stored["order"] == _LARGEST_FIRST_2024
+    assert other.order == Order("descending")
+    assert other.select == {"stat_var": "dcid:aid", "financingProvider": list(members[:3])}
