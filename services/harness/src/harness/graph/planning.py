@@ -341,7 +341,7 @@ def _refused_entry(
             else str(amendment)
         )
         return Next("new_question")
-    text, last = str(refused.get("text", "")), refused.get("last_refusal")
+    text = str(refused.get("text", ""))
     if existing is not None and existing.status is PlanStatus.PENDING_APPROVAL:
         # The plan the user was already looking at is untouched (this
         # refusal never writes `ctx.state["plan"]`) and still
@@ -360,12 +360,12 @@ def _refused_entry(
                 "summary": note,
                 "revision": plan_revision(existing),
                 "refusal_note": note,
-                **({"last_refusal": last} if isinstance(last, str) else {}),
             },
         )
     if unreadable:
         lead = STALE_WHOLE_UNPLANNED_NOTE if stale_whole else UNREADABLE_PLAN_UNPLANNED_NOTE
         text = f"{lead} {text}".rstrip()
+    last = refused.get("last_refusal")
     return Next(
         "refused",
         {

@@ -43,6 +43,7 @@ from typing import Any, Literal, cast
 import rfc8785
 from compiler.evidence import named_members
 from compiler.sources import readable_source
+from harness.card_unit import joined_words
 from harness.graph.state import ORCHESTRATOR_BRIEF_KEY
 from harness.reading_pins import HeldReadings, pin_sources
 from harness.scope_choices import PROVIDER_AXIS, part_scope
@@ -265,7 +266,10 @@ class Draft(_Model):
     def _number_unnamed_steps(cls, data: Any) -> Any:
         """Fold `reads` into `steps` (`raw_steps`), and name each step that states no
         `id` `step_<n>`, its place in that list, so a step nothing reads, such as the
-        last, needs none. `reads` sent as anything but a list stays, and fails."""
+        last, needs none. `reads` sent as null is absent; sent as anything else but a
+        list, it stays, and fails."""
+        if isinstance(data, Mapping) and "reads" in data and data["reads"] is None:
+            data = {key: value for key, value in data.items() if key != "reads"}
         if not isinstance(data, Mapping) or (raw := raw_steps(data)) is None:
             return data
         taken = {str(s.get("id")) for s in raw if isinstance(s, Mapping) and s.get("id")}
@@ -345,8 +349,10 @@ class Reading:
     unit: Mapping[str, Any] | None = None
     providers: ProviderChoice | None = None
     # Whether the spec block leaves a summable CRS purpose unbound, so the reading
-    # can be broken down by sector.
+    # can be broken down by sector, and the sectors its block lists for that
+    # breakdown, by label: possibly not every sector, since a block may cut the list.
     sector: bool = False
+    sectors: tuple[str, ...] = ()
     # The source the spec block states (`compiler.sources.readable_source`), which
     # resolves a read's party names to graph refs, and the party word of each of its
     # role columns.
@@ -597,6 +603,7 @@ def _reading(reading: SearchReading, block: Mapping[str, Any] | None) -> Reading
         unit=_block_unit(resolved),
         providers=_provider_choice(str(reading.spec_id), block),
         sector=_sector_open(resolved),
+        sectors=_sector_labels(resolved),
         source=readable_source(block),
         words=words,
     )
@@ -613,6 +620,17 @@ def _sector_open(resolved: Mapping[str, Any]) -> bool:
         and slot.get("summable") is True
         and (slot.get("binding") or {}).get("kind") == "unbound"
         for slot in resolved.get("slots") or ()
+    )
+
+
+def _sector_labels(resolved: Mapping[str, Any]) -> tuple[str, ...]:
+    """The label of each CRS purpose `resolved` lists as an option of its sector slot."""
+    return tuple(
+        str(label)
+        for slot in resolved.get("slot_options") or ()
+        if ((slot.get("key") or {}).get("property") or {}).get("ref") == _SECTOR_PROPERTY
+        for option in slot.get("options") or ()
+        if (label := ((option.get("value") or {}).get("ref") or {}).get("label"))
     )
 
 
@@ -1284,9 +1302,10 @@ def _fields_not_taken(state: _Lowering, step: Step, stated: Sequence[str]) -> Pr
             step.id,
             "who",
             "party_not_in_reading",
-            f"{step.spec} names {own} and none of {names}; a read of a reading takes its "
-            f"parties from it: read it without {', '.join(stated)}, and add a read naming "
-            f"{names}, or decline the asks that need them",
+            f"{step.spec} names {joined_words(own) if own else 'no party'}, not "
+            f"{joined_words(names)}; a read of a reading takes its parties from it: read it "
+            f"without {joined_words(list(stated))}, and add a read naming "
+            f"{joined_words(names)}, or decline the asks that need them",
             fix=fix,
         )
     say = f"a read of a reading states no {', '.join(stated)}; the reading fixes them"
@@ -2081,9 +2100,14 @@ def _lower_filter(state: _Lowering, step: Step) -> None:
 def _members_unnamed(state: _Lowering, step: Step, names: Sequence[str]) -> None:
     """An `unnamed_member` problem for a filter keeping names no read under it names: a
     filter keeps a party only by the name a read states, so admission refuses it
-    (`planner.plan.unknown_names`). Over one read broken down or open by sector, whose
-    codes are no parties, the fix replaces the filter with that read totalled by sector,
-    every code kept (`_by_sector_in_place`)."""
+    (`planner.plan.unknown_names`), and a sector's code is no party either.
+
+    The problem carries a fix in one case alone: the filter reads a read open by sector
+    directly, and every name it keeps is a sector that read's reading lists
+    (`Reading.sectors`). The fix then puts that read totalled by sector, every sector
+    kept, in the filter's place (`_by_sector_in_place`). Every other case is told what
+    to do and offered no fix: a sector kept over computed steps is totalled by sector
+    before them, and a party is named in a read's `who`."""
     assert step.of is not None
     reads = state.reads_of(step.of)
     named = sorted({party.name for read in reads for party in state.parties.get(read.id, ())})
@@ -2092,39 +2116,59 @@ def _members_unnamed(state: _Lowering, step: Step, names: Sequence[str]) -> None
         # A read that did not lower has its own problem.
         return
     by_sector = [read for read in reads if _breaks_down_by_sector(state, read)]
+    listed = {label.casefold() for read in by_sector for label in _sectors_listed(state, read)}
+    sectors = all(name.casefold() in listed for name in names)
+    source = state.steps[step.of]
     fix: tuple[Mapping[str, Any], ...] = ()
-    if not by_sector:
-        remedy = "name them in a read's who, or read a reading that names them"
-    elif len(by_sector) == 1:
-        fix, total = _by_sector_in_place(state, step, by_sector[0])
+    if sectors and source.op is Op.READ:
+        fix, total = _by_sector_in_place(state, step, source)
         remedy = (
-            f"a sector is no party a filter keeps: leave {step.id} out and take "
-            f"{total}, {by_sector[0].id} totalled by sector, or read a measure naming it"
+            f"a sector is no party a filter keeps: in {step.id}'s place, take {total}, "
+            f"{source.id} totalled by sector, every sector kept"
+        )
+    elif sectors:
+        remedy = (
+            f"a sector is no party a filter keeps: leave {step.id} out, and total "
+            f"{joined_words([read.id for read in by_sector])} by sector before the steps "
+            "that read it, every sector kept"
         )
     else:
-        remedy = "a sector is no party a filter keeps: total by sector, or read a measure naming it"
+        remedy = "name them in a read's who, or read a reading that names them"
+        if by_sector:
+            remedy += "; a sector is no party a filter keeps either: total by sector instead"
     state.problems.append(
         Problem(
             step.id,
             "keep",
             "unnamed_member",
-            f"{step.id} keeps {unknown}, which no read under {step.of} names (they name "
-            f"{named}); {remedy}",
+            f"{step.id} keeps {joined_words(unknown)}, which no read under {step.of} names "
+            f"(they name {joined_words(named) if named else 'no party'}); {remedy}",
             fix=fix,
         )
     )
 
 
+def _sectors_listed(state: _Lowering, read: Step) -> tuple[str, ...]:
+    """The sectors the reading `read` reads lists for its sector breakdown, none for a
+    read of no reading."""
+    reading = state.readings.readings.get(str(read.spec)) if read.spec is not None else None
+    return reading.sectors if reading is not None else ()
+
+
 def _by_sector_in_place(
     state: _Lowering, step: Step, read: Step
 ) -> tuple[tuple[Mapping[str, Any], ...], str]:
-    """The steps that replace filter `step` with `read` totalled by sector, and that
-    total's id: the draft's own such total where it has one, else a new one, answering
-    the filter's asks, and each step reading the filter pointed at it instead."""
+    """The steps that replace filter `step`, which reads `read`, with `read` totalled by
+    sector, and that total's id. The draft's own such total serves where it comes
+    before the filter, so before every step reading the filter; else the fix adds one,
+    for the filter's place. The total answers the filter's asks, and each step reading
+    the filter is pointed at it instead."""
     plain = Step(id=read.id, op=Op.AGGREGATE, of=read.id, by=_SECTOR)
+    before = state.draft.steps[
+        : next(i for i, s in enumerate(state.draft.steps) if s.id == step.id)
+    ]
     held = next(
-        (s for s in state.draft.steps if s.model_copy(update={"id": read.id, "ask": ()}) == plain),
-        None,
+        (s for s in before if s.model_copy(update={"id": read.id, "ask": ()}) == plain), None
     )
     total = held or plain.model_copy(update={"id": _free_id(state, f"{read.id}_by_sector")})
     total = total.model_copy(update={"ask": tuple(sorted({*total.ask, *step.ask}))})

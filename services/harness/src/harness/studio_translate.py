@@ -1608,9 +1608,7 @@ def _plan_from_payload(payload: dict[str, Any]) -> PlannerPlan:
     or an `"ok"` draft made over a plan the node could not read, carries
     beside a normal `"ok"` one's own `summary`/`revision` (`harness.graph.planning`'s
     `planner` node): the payload still needs to say why the user is seeing
-    a plan again, and `Plan`'s schema has no field for that; a planner that
-    spent its drafts also names, under `last_refusal`, the code its last
-    draft was refused on. `restarted`
+    a plan again, and `Plan`'s schema has no field for that. `restarted`
     marks an `"ok"` draft made over a plan the node could not read, whose version
     counts from 1 again; `_interrupt_frames` reads it to start a new line of
     plan version ids. `new_plan` marks a first draft, which starts a new line
@@ -1628,7 +1626,6 @@ def _plan_from_payload(payload: dict[str, Any]) -> PlannerPlan:
             "summary",
             "revision",
             "refusal_note",
-            "last_refusal",
             "restarted",
             "new_plan",
             "moved",

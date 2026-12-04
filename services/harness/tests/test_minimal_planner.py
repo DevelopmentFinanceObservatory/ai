@@ -574,7 +574,7 @@ async def test_a_run_that_compiles_nothing_refuses_as_a_plan_not_ready(pending: 
     if pending:
         assert done.label == "pending_refusal"
         assert done.output["version"] == prior.version
-        assert done.output["last_refusal"] == "unknown_spec"
+        assert "last_refusal" not in done.output
     else:
         assert done.label == "refused"
         assert done.output["code"] == StopCode.PLAN_NOT_READY

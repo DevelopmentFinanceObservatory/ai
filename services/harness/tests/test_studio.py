@@ -3510,16 +3510,14 @@ class _RefusingAmendPlanner:
     for a real adapter whose amendment round hits `MAX_PLAN_ROUNDS`, without
     needing a real model to drive it there."""
 
-    def __init__(self, schemas: list[ToolSchema], last_refusal: str | None = None) -> None:
+    def __init__(self, schemas: list[ToolSchema]) -> None:
         self._schemas = {schema.name: schema for schema in schemas}
         self.calls = 0
-        self.last_refusal = last_refusal
 
     async def __call__(self, *, question: str, **kwargs: Any) -> dict[str, Any]:
         self.calls += 1
         if self.calls > 1:
-            last = {"last_refusal": self.last_refusal} if self.last_refusal else {}
-            return {"refused": {"text": _BUDGET_EXHAUSTED_TEXT, **last}}
+            return {"refused": {"text": _BUDGET_EXHAUSTED_TEXT}}
         decision = Decision(
             slot="window",
             description="Which years?",
@@ -3590,9 +3588,8 @@ class _RefusingAmendPlanner:
         return {"plan": plan.model_dump(mode="json"), "summary": {}}
 
 
-@pytest.mark.parametrize("last_refusal", [None, "unknown_spec"], ids=["bare", "naming-its-code"])
 async def test_a_refused_amendment_still_offers_the_pending_version_for_approval(
-    real_schemas: list[ToolSchema], last_refusal: str | None
+    real_schemas: list[ToolSchema],
 ) -> None:
     """`PlannerAdapter`'s own `MAX_PLAN_ROUNDS` cap can refuse an amendment
     outright (`{"refused": {"text": ...}}`). The plan the user was already
@@ -3601,14 +3598,13 @@ async def test_a_refused_amendment_still_offers_the_pending_version_for_approval
     turn on it: the refusal's own sentence streams as a message and a
     fresh `plan.proposed` for the very same version follows, answerable
     with the same revision the first card carried -- not merely a refusal
-    sentence that says so. A refusal naming the code its last draft was
-    refused on offers the same card.
+    sentence that says so.
     """
     executor = ScriptedExecutor()
     app = _app(
         *_plan("kenya debt"),
         executor=executor,
-        planner=_RefusingAmendPlanner(schemas=real_schemas, last_refusal=last_refusal),
+        planner=_RefusingAmendPlanner(schemas=real_schemas),
         tool_surface=_fixture_surface(real_schemas, analysis_tool="growth"),
     )
     async with _client(app) as client:
