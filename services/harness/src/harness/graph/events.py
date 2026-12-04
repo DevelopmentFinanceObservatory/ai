@@ -46,7 +46,8 @@ class AgentStatus:
 @dataclass(frozen=True)
 class StepProgress:
     """A progress report of the approved plan's step `step_id`, which calls
-    `tool`: the report's `message`, if it has one, and the step's row on the
+    `tool` and computes `verb` (`compiler.arguments.step_verb`, the op itself when it
+    is no verb): the report's `message`, if it has one, and the step's row on the
     plan card the user approved, its 1-based `position` among `count` rows,
     the row's `description` and whether its result answers the question
     (`gives_answer`). The four row fields are `None` when the card shows
@@ -54,6 +55,7 @@ class StepProgress:
 
     step_id: str
     tool: str
+    verb: str
     message: str | None
     position: int | None
     count: int | None

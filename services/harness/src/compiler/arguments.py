@@ -30,6 +30,7 @@ from analysis_mcp.verbs import (
     bind_arguments,
     build_op_spec,
     frame_ref_incomplete,
+    op_spec_of,
 )
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import SchemaError
@@ -160,6 +161,24 @@ def op_spec_errors(
     except (ArgumentsUnboundError, OpSpecIdentityError, rfc8785.CanonicalizationError) as exc:
         return [str(exc)]
     return []
+
+
+def step_verb(op: str, arguments: Mapping[str, object], *, bound: Collection[str] = ()) -> str:
+    """The verb a call of `op` with `arguments` computes, as its op-spec names it
+    (`analysis_mcp.verbs.op_spec_of`): `compare` with `operation="sum"` computes
+    `sum_of`, and `share_of` with `operation="quotient"` computes `quotient_of`. Each
+    `bound` argument is a frame a binding fills at run time.
+
+    `op` itself for an op that is no verb, and for arguments the verb's signature or
+    op-spec refuses, such as a plan an earlier release stored, so a reader of the
+    verb never stops a run.
+    """
+    if op not in Verb:
+        return op
+    try:
+        return str(op_spec_of(op, {**arguments, **dict.fromkeys(bound, BOUND_FRAME)}).verb)
+    except (KeyError, ArgumentsUnboundError, ValidationError):
+        return op
 
 
 def validation_messages(exc: ValidationError) -> list[str]:

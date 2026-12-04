@@ -54,6 +54,7 @@ from common.mcp_telemetry import WRITE_TOKEN_KEY
 from common.period_note import period_note
 from common.refusal import refusal_code
 from common.telemetry import record_event, record_span
+from compiler.arguments import step_verb
 from compiler.surface import (
     ProgressCallback,
     ToolCallResult,
@@ -258,10 +259,12 @@ _WORKING_ON_PLAN = "Working on a plan"
 # reports, which covers the executor's start.
 _STARTING_PLAN = "Starting the plan"
 
-# The Activity feed's labels for a tool's calls. A plan step's line takes
-# the plan's own label for that step instead (`_RecordingSurface.
-# step_labels`); this is the fallback when the plan named none, such as a
-# plan proposed before step labels were kept.
+# The Activity feed's labels for a tool's calls, by the verb an analysis call
+# computes (`compiler.arguments.step_verb`) and by name for any other tool, so a
+# `compare` adding its sides reads as `sum_of`. A plan step's line takes the
+# plan's own label for that step instead (`_RecordingSurface.step_labels`); this
+# is the fallback when the plan named none, such as a plan proposed before step
+# labels were kept.
 _TOOL_LABELS = {
     "get_data": "Fetching data",
     "aggregate": "Combining values",
@@ -1283,19 +1286,30 @@ def _charts_to_correct(args: Mapping[str, Any], answer: Mapping[str, Any]) -> fr
     return frozenset(refused)
 
 
-def _step_label(tool: str, plan_label: str | None = None) -> str:
-    return plan_label or _TOOL_LABELS.get(tool, _UNNAMED_TOOL_LABEL)
+def _step_label(verb: str, plan_label: str | None = None) -> str:
+    """The plan's label for a step, else the label of the `verb` it computes, the
+    tool's name for a tool that is no verb (`_TOOL_LABELS`)."""
+    return plan_label or _TOOL_LABELS.get(verb, _UNNAMED_TOOL_LABEL)
 
 
-def _record_label(record: _ExecutorRecord, plan_labels: Mapping[str, str]) -> str:
+def _record_label(
+    record: _ExecutorRecord, plan_labels: Mapping[str, str], *, running: str | None = None
+) -> str:
     """A recorded call's Activity line: a card's kind and title for a write
-    (its summary reads `line_chart: <title>`), else the plan's label for
-    its step, else the tool's own."""
+    (its summary reads `line_chart: <title>`), else the label its step's
+    `running` line opened under, else the plan's label for its step, else the
+    label of the verb its arguments compute.
+
+    The running label of the step's call to the same tool comes first, so a line
+    closes on the label it opened under: a step whose call never returned is recorded
+    with no arguments (`_RecordingSurface.mark_step_failed`)."""
     if record.tool == "write_component":
         kind, _, title = str(record.result.get("summary") or "").partition(": ")
         if title:
             return f"{kind.replace('_', ' ').capitalize()}: {title}"
-    return _step_label(record.tool, plan_labels.get(record.step_id or ""))
+    if running is not None:
+        return running
+    return _step_label(step_verb(record.tool, record.args), plan_labels.get(record.step_id or ""))
 
 
 def _data_phrase(plan: PlannerPlan) -> str | None:
@@ -2298,7 +2312,7 @@ class _Translator:
             else {}
         )
         step_id = self._wire_step_id(step, seq=seq)
-        label = _step_label(tool, plan_labels.get(step))
+        label = _step_label(progress.verb, plan_labels.get(step))
         self._running_plan_steps.setdefault(step, (step_id, label, tool, time.monotonic()))
         return ActivityStep(
             event="activity.step",
@@ -2439,22 +2453,33 @@ class _Translator:
                     log_unreadable_card(
                         logger, component, fault, where="record_frames", frame=step_id
                     )
-            if record.step_id is not None:
+            running = (
                 self._running_plan_steps.pop(record.step_id, None)
-                if record.step_id == self._answer_step:
-                    # The step's latest record decides: a retry that
-                    # succeeded follows its failed attempt, and
-                    # `mark_step_failed` amends the latest complete record.
-                    label = plan_labels.get(record.step_id)
-                    self._answer_detail = (
-                        None if refused or not label else _cut_at_word(label, _LINE_DETAIL_CAP)
-                    )
+                if record.step_id is not None
+                else None
+            )
+            if record.step_id is not None and record.step_id == self._answer_step:
+                # The step's latest record decides: a retry that
+                # succeeded follows its failed attempt, and
+                # `mark_step_failed` amends the latest complete record.
+                label = plan_labels.get(record.step_id)
+                self._answer_detail = (
+                    None if refused or not label else _cut_at_word(label, _LINE_DETAIL_CAP)
+                )
             frames.append(
                 ActivityStep(
                     event="activity.step",
                     seq=seq,
                     step_id=step_id,
-                    label=_record_label(record, plan_labels),
+                    label=_record_label(
+                        record,
+                        plan_labels,
+                        # A call made for the step under another tool (a rolling
+                        # group's anchor lookup) keeps its own label.
+                        running=running[1]
+                        if running is not None and running[2] == record.tool
+                        else None,
+                    ),
                     status=StepStatus.FAILED if refused else StepStatus.COMPLETE,
                     tool=record.tool,
                     duration_ms=record.duration_ms,

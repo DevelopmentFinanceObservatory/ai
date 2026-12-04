@@ -237,7 +237,7 @@ _UNSUPPORTED_BY_RUN_TIME_CODE: Mapping[str, UnsupportedOperation] = {
     "cross_frame_unit_unbound": UnsupportedOperation.NO_OPERATION_COVERS,
 }
 
-# The run-time refusal codes a `share_of` step answers for two sides whose
+# The run-time refusal codes a step computing `share_of` answers for two sides whose
 # units it does not pair. `quotient_of` divides the same two sides, so a replan
 # over one carries the repair translation gives `SHARE_UNITS_DIFFER` and earns
 # no decline.
@@ -1380,7 +1380,9 @@ class _Split:
 
 
 def _split(refusal: Mapping[str, Any]) -> _Split:
-    """`refusal` and each of its `also_stopped`, their issues split by severity in one pass."""
+    """`refusal` and each of its `also_stopped`, their issues split by severity in one pass,
+    each without the `verb` its step computes. Code reads the verb
+    (`_share_units_refused`); the planner reads its step's own arguments."""
     failing: list[Mapping[str, Any]] = []
     others: list[Mapping[str, Any]] = []
     issues = refusal.get("issues")
@@ -1389,7 +1391,7 @@ def _split(refusal: Mapping[str, Any]) -> _Split:
             (failing if issue.get("severity") == Severity.ERROR.value else others).append(issue)
     siblings = refusal.get("also_stopped")
     return _Split(
-        refusal=refusal,
+        refusal={key: value for key, value in refusal.items() if key != "verb"},
         failing=failing,
         others=others,
         also_stopped=[_split(one) if isinstance(one, dict) else one for one in siblings]
@@ -1464,19 +1466,21 @@ def _stops(refusal: dict[str, Any] | None) -> list[dict[str, Any]]:
 
 
 def _share_units_refused(stop: dict[str, Any]) -> bool:
-    """Whether `stop` is a `share_of` step refusing its two sides on their units.
+    """Whether `stop` is a step computing `share_of` refusing its two sides on their units.
 
     `MethodChoiceNeeded`'s shape (`harness.graph.execute`'s `_refusal_shape`) names the
-    refusing step's tool by its name on analysis-mcp, which is the verb.
+    verb the refusing step computes (`verb`) beside its op (`tool`). A payload an earlier
+    release wrote names no verb, and its `tool` was the verb.
     """
-    return stop.get("tool") == OperationKind.SHARE_OF and stop.get("code") in _SHARE_UNIT_CODES
+    verb = stop.get("verb", stop.get("tool"))
+    return verb == OperationKind.SHARE_OF and stop.get("code") in _SHARE_UNIT_CODES
 
 
 def _earned_by_refusal(refusal: dict[str, Any] | None) -> set[UnsupportedOperation]:
     """The declines a replan's `refusal` earns: one per stop in it, the
     primary's or an `also_stopped` sibling's, whose `code` is in
-    `_UNSUPPORTED_BY_RUN_TIME_CODE`. A `share_of` step's unit refusal earns
-    none (`_share_units_refused`).
+    `_UNSUPPORTED_BY_RUN_TIME_CODE`. The unit refusal of a step computing
+    `share_of` earns none (`_share_units_refused`).
 
     Only `MethodChoiceNeeded`'s shape (`harness.graph.execute`'s `_refusal_shape`)
     carries a tool's `code` at its top level.

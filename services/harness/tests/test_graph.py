@@ -69,6 +69,7 @@ from harness.graph.execute import (
     _mark_masked_step_failed,
     _planner_refusal,
     _replan_refusal,
+    _step_verbs,
     record_served_scopes,
 )
 from harness.graph.plan_done import authored_report, frame_unavailable_reason, plan_done_node
@@ -508,6 +509,7 @@ async def test_execute_relays_a_report_while_its_step_is_still_running(
     retrieve = {
         "step_id": "retrieve",
         "tool": "get_data",
+        "verb": "get_data",
         "position": 1,
         "count": 2,
         "description": "life expectancy at birth in Kenya, 1960 to 2023.",
@@ -516,6 +518,7 @@ async def test_execute_relays_a_report_while_its_step_is_still_running(
     totals = {
         "step_id": "totals",
         "tool": "aggregate",
+        "verb": "aggregate",
         "position": 2,
         "count": 2,
         "description": (
@@ -2622,11 +2625,13 @@ def test_a_refused_stop_that_read_a_source_names_it_in_the_replan_payload() -> N
         spec_id=SPEC_A,
     )
 
-    assert _replan_refusal(refused, origins={})["spec_id"] == SPEC_A
+    assert _replan_refusal(refused, origins={}, verbs={})["spec_id"] == SPEC_A
     # A stop that read a windowed copy names the origin the planner was shown,
     # in the payload and in each sibling stop.
     payload = _replan_refusal(
-        refused.model_copy(update={"also_stopped": (refused,)}), origins={SPEC_A: SPEC_B}
+        refused.model_copy(update={"also_stopped": (refused,)}),
+        origins={SPEC_A: SPEC_B},
+        verbs={},
     )
     assert payload["spec_id"] == SPEC_B
     assert [stop["spec_id"] for stop in payload["also_stopped"]] == [SPEC_B]
@@ -2647,7 +2652,7 @@ def test_a_rediscovery_stop_names_the_spec_it_read_whatever_the_origins() -> Non
         completed=(),
     )
 
-    payload = _replan_refusal(rediscovery, origins={SPEC_A: SPEC_B})
+    payload = _replan_refusal(rediscovery, origins={SPEC_A: SPEC_B}, verbs={})
 
     assert payload["spec_id"] == SPEC_A
 
@@ -2666,10 +2671,11 @@ def test_the_replan_refusal_and_failed_step_maps_cover_every_outcome_kind() -> N
         ),
         completed=(),
     )
-    assert _replan_refusal(method_choice, origins={}) == {
+    assert _replan_refusal(method_choice, origins={}, verbs={}) == {
         "kind": "method_choice_needed",
         "step_id": "totals",
         "tool": "aggregate",
+        "verb": "aggregate",
         "code": "entity_ambiguous",
         "candidates": ["country/KEN", "country/KEN-old"],
         "refusal": {
@@ -2705,7 +2711,7 @@ def test_the_replan_refusal_and_failed_step_maps_cover_every_outcome_kind() -> N
         ),
         completed=(),
     )
-    assert _replan_refusal(rediscovery, origins={}) == {
+    assert _replan_refusal(rediscovery, origins={}, verbs={}) == {
         "kind": "rediscovery_needed",
         "step_id": "get_data",
         "tool": "get_data",
@@ -2740,7 +2746,7 @@ def test_the_replan_refusal_and_failed_step_maps_cover_every_outcome_kind() -> N
         detail="no rows matched",
         step_id="totals",
     )
-    assert _replan_refusal(refused, origins={}) == {
+    assert _replan_refusal(refused, origins={}, verbs={}) == {
         "kind": "refused",
         "refusal": "empty_answer",
         "detail": "no rows matched",
@@ -3047,7 +3053,7 @@ async def test_a_stop_on_a_copy_names_the_requirement_the_model_wrote(
         }
     )
 
-    refusal = _planner_refusal(stop, plan=plan, origins={})
+    refusal = _planner_refusal(stop, plan=plan, origins={}, verbs={})
     ctx = node_ctx(state={"plan": plan.model_dump_json()})
     plan_done = plan_done_node(executor=ScriptedExecutor(), run_ledger=InMemoryRunLedger())
     node_input = {"frame_refs": [], "frame_ref_steps": [], "failed_step": _failed_step(stop)}
@@ -3099,7 +3105,7 @@ def test_a_stop_on_a_copy_renames_it_only_where_a_field_names_a_step(
         completed=(),
     )
 
-    refusal = _planner_refusal(stop, plan=plan, origins={})
+    refusal = _planner_refusal(stop, plan=plan, origins={}, verbs={})
 
     assert (refusal["step_id"], refusal["requirement_id"]) == ("debt", "debt")
     assert refusal["refusal"]["message"] == "debt needs its source found again"
@@ -3132,7 +3138,7 @@ def test_a_window_short_gap_on_a_copy_names_the_origin_and_the_years_its_retriev
         issues=tuple(findings),
     )
 
-    refusal = _planner_refusal(stop, plan=plan, origins={})
+    refusal = _planner_refusal(stop, plan=plan, origins={}, verbs={})
 
     (gap,) = [issue for issue in refusal["issues"] if issue["code"] == "window_short"]
     # A finding naming no series reads as it did before findings could name one.
@@ -3160,6 +3166,70 @@ def test_a_stop_no_tool_refused_reaches_the_orchestrator_by_its_kind_alone(
     assert failed["code"] == kind.value
     assert failed["message"]
     assert "ops_" not in json.dumps(failed)
+
+
+def test_a_stop_names_the_verb_its_step_computes_beside_its_op() -> None:
+    """A `share_of` step dividing its sides (`operation="quotient"`) computes
+    `quotient_of`, so its stop says so, read off the step's own arguments; a stop on
+    a step whose op is no verb names none."""
+    workflow = Workflow(
+        steps=[
+            WorkflowStep(
+                id=step_id,
+                operation_id=step_id,
+                tool=ToolId(server="data-mcp", name="get_data"),
+                args={"spec_id": spec_id},
+                input_schema_hash="sha256:" + "0" * 64,
+            )
+            for step_id, spec_id in (("gdp", SPEC_A), ("people", SPEC_B))
+        ]
+        + [
+            WorkflowStep(
+                id="per_person",
+                operation_id="per_person",
+                tool=ToolId(server="analysis-mcp", name="share_of"),
+                args={"operation": "quotient"},
+                bindings={
+                    "frame_ref": {"from_step": "gdp", "output": "frame_ref"},
+                    "denominator_frame_ref": {"from_step": "people", "output": "frame_ref"},
+                },
+                input_schema_hash="sha256:" + "0" * 64,
+            )
+        ],
+        sources=[
+            SelectedSource(spec_id=SPEC_A, sentence="GDP", has_data=True),
+            SelectedSource(spec_id=SPEC_B, sentence="population", has_data=True),
+        ],
+        evidence_bindings=[],
+        terminal_steps=["per_person"],
+    )
+    refusal = ToolFailure(
+        code="cross_frame_unit_unbound", message="no unit", retry_mode="correct_and_retry"
+    )
+    retrieval = RediscoveryNeeded(
+        revision="rev1",
+        step_id="people",
+        tool=ToolId(server="data-mcp", name="get_data"),
+        requirement_id="people",
+        spec_id=SPEC_B,
+        refusal=refusal,
+        completed=(),
+    )
+    quotient = MethodChoiceNeeded(
+        revision="rev1",
+        step_id="per_person",
+        tool=ToolId(server="analysis-mcp", name="share_of"),
+        code="cross_frame_unit_unbound",
+        candidates=None,
+        refusal=refusal,
+        completed=(),
+        also_stopped=(retrieval,),
+    )
+
+    payload = _replan_refusal(quotient, origins={}, verbs=_step_verbs(workflow))
+
+    assert (payload["tool"], payload["verb"]) == ("share_of", "quotient_of")
+    assert "verb" not in payload["also_stopped"][0]
 
 
 def test_replan_refusal_names_every_sibling_a_wave_surfaced() -> None:
@@ -3195,7 +3265,7 @@ def test_replan_refusal_names_every_sibling_a_wave_surfaced() -> None:
         also_stopped=(sibling,),
     )
 
-    payload = _replan_refusal(primary, origins={})
+    payload = _replan_refusal(primary, origins={}, verbs={})
 
     assert payload["also_stopped"] == [
         {
@@ -3213,7 +3283,7 @@ def test_replan_refusal_names_every_sibling_a_wave_surfaced() -> None:
             },
         }
     ]
-    assert _replan_refusal(sibling, origins={})["also_stopped"] == []
+    assert _replan_refusal(sibling, origins={}, verbs={})["also_stopped"] == []
 
 
 def test_mark_masked_step_failed_corrects_every_sibling_a_wave_surfaced() -> None:
