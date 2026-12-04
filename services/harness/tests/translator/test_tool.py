@@ -89,7 +89,7 @@ from planner.records import (
 )
 from planner.shapes import pooling_remedy
 from planner.tool_results import Outcome, referred
-from planner.workflow import SelectedSource, ToolId
+from planner.workflow import SelectedSource
 from submission.service import save_aligned_pin
 from translator.discovery import (
     DiscoveryRecord,
@@ -191,12 +191,12 @@ class _CountingSurface(FixtureSurface):
     async def call_tool(
         self,
         *,
-        tool: ToolId,
+        op: str,
         arguments: dict[str, object],
         on_progress: ProgressCallback | None = None,
     ) -> ToolCallResult:
-        self.calls[tool.name] = self.calls.get(tool.name, 0) + 1
-        return await super().call_tool(tool=tool, arguments=arguments, on_progress=on_progress)
+        self.calls[op] = self.calls.get(op, 0) + 1
+        return await super().call_tool(op=op, arguments=arguments, on_progress=on_progress)
 
 
 # A source whose identity pins `DebtServicePaid`, the one StatVar `describe` names.
@@ -1281,13 +1281,13 @@ class _SearchRecordingSurface(_CountingSurface):
     async def call_tool(
         self,
         *,
-        tool: ToolId,
+        op: str,
         arguments: dict[str, object],
         on_progress: ProgressCallback | None = None,
     ) -> ToolCallResult:
-        if tool.name == "search":
+        if op == "search":
             self.searched.append(arguments.get("parts"))
-        return await super().call_tool(tool=tool, arguments=arguments, on_progress=on_progress)
+        return await super().call_tool(op=op, arguments=arguments, on_progress=on_progress)
 
 
 @pytest.mark.parametrize(

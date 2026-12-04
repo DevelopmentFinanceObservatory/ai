@@ -122,7 +122,7 @@ derived frame on its recipe's roots. The window of a frame resting on one retrie
 is the `requested_window` of the definition that retrieval names, else of the
 definition under the frame's own `spec_id` when it has no record. The definition is
 read from the definition store. On a miss, a record's definition is read from
-dfo-apis' immutable manifest of the dataset version the record names
+dfo-apis' definition route for the dataset version the record names
 (`common.live_apis.LiveApisClient.read_version_definition`), a read that rebuilds
 nothing there. A record whose definition neither holds, or whose version dfo-apis could
 not be read for, states the window in its own `scope.window`. A frame resting on

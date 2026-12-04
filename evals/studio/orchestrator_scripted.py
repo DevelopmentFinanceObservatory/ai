@@ -322,23 +322,19 @@ class LoggingSurface(ScriptedSurface):
         return await _real_schemas() if self._real_schemas else await super().list_tools()
 
     async def call_tool(
-        self, *, tool: Any, arguments: Mapping[str, Any], on_progress: Any = None
+        self, *, op: str, arguments: Mapping[str, Any], on_progress: Any = None
     ) -> ToolCallResult:
-        refusal = (
-            self._refusals.get(str(arguments.get("spec_id"))) if tool.name == "get_data" else None
-        )
+        refusal = self._refusals.get(str(arguments.get("spec_id"))) if op == "get_data" else None
         if refusal is not None:
             body = {"fix": {}, "message": "the case's scripted refusal", **refusal}
             result = ToolCallResult(is_error=True, structured_content=body, text=body["message"])
         else:
-            result = await super().call_tool(
-                tool=tool, arguments=arguments, on_progress=on_progress
-            )
+            result = await super().call_tool(op=op, arguments=arguments, on_progress=on_progress)
         self._log.entries.append(
             {
                 "kind": "call",
                 "layer": "step",
-                "tool": tool.name,
+                "tool": op,
                 "arguments": copy.deepcopy(dict(arguments)),
                 "outcome": "refused" if result.is_error else "ok",
                 "code": (result.structured_content or {}).get("code") if result.is_error else None,
@@ -367,12 +363,12 @@ class CannedDataSurface(ScriptedSurface):
         return await _real_schemas()
 
     async def call_tool(
-        self, *, tool: Any, arguments: Mapping[str, Any], on_progress: Any = None
+        self, *, op: str, arguments: Mapping[str, Any], on_progress: Any = None
     ) -> ToolCallResult:
-        if tool.name == "describe":
+        if op == "describe":
             return ToolCallResult(is_error=True, structured_content={"code": "unavailable"})
-        if tool.name != "search":
-            return await super().call_tool(tool=tool, arguments=arguments, on_progress=on_progress)
+        if op != "search":
+            return await super().call_tool(op=op, arguments=arguments, on_progress=on_progress)
         if not self._searches:
             raise ToolSurfaceUnavailableError(
                 "the case scripted no further translator search", retryable=False

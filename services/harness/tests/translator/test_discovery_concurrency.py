@@ -412,11 +412,11 @@ class _RaisesNTimesThenAnswers:
     async def call_tool(
         self,
         *,
-        tool: Any,
+        op: Any,
         arguments: dict[str, object],
         on_progress: ProgressCallback | None = None,
     ) -> ToolCallResult:
-        del tool, arguments
+        del op, arguments
         self.calls += 1
         if self.calls <= self._n:
             raise RuntimeError("boom")

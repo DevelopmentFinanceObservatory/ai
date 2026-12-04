@@ -30,7 +30,6 @@ from compiler.surface import (
 from executor.completion import FramePublished
 from google.genai import Client, types
 from planner.plan import Unit, plan_revision
-from planner.workflow import ToolId
 
 from harness.decision_pick import DecisionPick
 from harness.graph.events import GraphEvent
@@ -393,7 +392,7 @@ class ScriptedSurface:
     objects `scripted_plan`'s workflow is compiled against -- so a canned
     plan's `input_schema_hash`/`output_schema_hash`/`implementation_version`
     pins always match what this surface declares. `call_tool` answers by
-    `(tool.name, arguments)`: a fixed manifest for `get_data`, and for
+    `(op, arguments)`: a fixed manifest for `get_data`, and for
     `aggregate` the fixed result `scripted_plan.scripted_aggregate_result`
     states. Any other tool is unavailable.
 
@@ -413,11 +412,11 @@ class ScriptedSurface:
     async def call_tool(
         self,
         *,
-        tool: ToolId,
+        op: str,
         arguments: Mapping[str, Any],
         on_progress: ProgressCallback | None = None,
     ) -> ToolCallResult:
-        if tool.name == "get_data":
+        if op == "get_data":
             if on_progress is not None:
                 for report in self._get_data_progress:
                     deliver_progress(on_progress, report)
@@ -427,10 +426,10 @@ class ScriptedSurface:
                 structured_content=scripted_manifest(spec_id),
                 text="scripted get_data result",
             )
-        if tool.name == "aggregate":
+        if op == "aggregate":
             return ToolCallResult(
                 is_error=False,
                 structured_content=scripted_aggregate_result(),
                 text="scripted aggregate result",
             )
-        raise ToolSurfaceUnavailableError(f"no scripted answer for {tool.name!r}", retryable=False)
+        raise ToolSurfaceUnavailableError(f"no scripted answer for {op!r}", retryable=False)

@@ -130,7 +130,6 @@ from planner.pydantic_agent import PlannerAnswers, PlannerResponse
 from planner.records import AmbiguousEntityReading, EntityCandidate, EntityKey
 from planner.session import PLANNER_ASK_PAUSE, session_steps
 from planner.tool_results import ProblemCode
-from planner.workflow import ToolId
 from pydantic import BaseModel, ConfigDict, ValidationError
 from pydantic_ai.exceptions import ModelHTTPError
 from sqlalchemy import exc as sa_exc
@@ -1408,7 +1407,7 @@ class _UnreachableSurface:
     async def call_tool(
         self,
         *,
-        tool: ToolId,
+        op: str,
         arguments: Mapping[str, Any],
         on_progress: ProgressCallback | None = None,
     ) -> ToolCallResult:
@@ -1472,16 +1471,19 @@ def _progress(
     step_id: str,
     *,
     tool: str = "get_data",
+    verb: str | None = None,
     message: str | None = None,
     position: Any = None,
     count: Any = None,
     description: Any = None,
     gives_answer: Any = None,
 ) -> StepProgress:
-    """A plan step's progress report as `harness.graph.execute` emits it."""
+    """A plan step's progress report as `harness.graph.execute` emits it, its step
+    computing `verb`, by default `tool`."""
     return StepProgress(
         step_id=step_id,
         tool=tool,
+        verb=verb or tool,
         message=message,
         position=position,
         count=count,
@@ -1987,13 +1989,13 @@ class _HoldsGetData(ScriptedSurface):
     async def call_tool(
         self,
         *,
-        tool: ToolId,
+        op: str,
         arguments: Mapping[str, Any],
         on_progress: ProgressCallback | None = None,
     ) -> ToolCallResult:
-        if tool.name == "get_data":
+        if op == "get_data":
             await self.release.wait()
-        return await super().call_tool(tool=tool, arguments=arguments, on_progress=on_progress)
+        return await super().call_tool(op=op, arguments=arguments, on_progress=on_progress)
 
 
 async def test_a_plan_step_opens_its_running_line_before_its_call_answers(
@@ -2197,13 +2199,119 @@ async def test_a_mid_run_report_leaves_a_finished_steps_record_for_the_run_to_am
     assert is_user_sentence(final.detail)
 
 
+_OPS_FRAME = {"spec_id": "ops_" + "a" * 32, "content_version": "ocv_" + "b" * 32}
+
+
+@pytest.mark.parametrize(
+    ("tool", "args", "label"),
+    [
+        ("compare", {"right_frame_ref": _OPS_FRAME, "operation": "sum"}, "Adding values"),
+        ("compare", {"right_frame_ref": _OPS_FRAME, "operation": "difference"}, "Comparing"),
+        (
+            "share_of",
+            {"denominator_frame_ref": _OPS_FRAME, "operation": "quotient"},
+            "Dividing values",
+        ),
+        ("share_of", {"denominator_frame_ref": _OPS_FRAME}, "Calculating shares"),
+    ],
+    ids=["compare-sum", "compare-difference", "share_of-quotient", "share_of-share"],
+)
+async def test_a_step_the_plan_names_no_label_for_is_labelled_by_the_verb_it_computes(
+    tool: str, args: dict[str, Any], label: str
+) -> None:
+    """The Activity fallback names what the step computes, read off its call's arguments:
+    a `compare` adding its sides reads "Adding values"."""
+    translator, surface_recorder = _progress_translator()
+    surface_recorder._records.append(
+        _ExecutorRecord(
+            tool=tool,
+            args={"frame_ref": _OPS_FRAME, **args},
+            result={"outcome": "ok", "summary": "done"},
+            duration_ms=1,
+            conversation="c1",
+            step_id="debt",
+        )
+    )
+
+    (final,) = await translator._drain_recorder()
+
+    assert (final.label, final.tool) == (label, tool)
+
+
+async def test_a_step_cut_off_mid_call_closes_on_the_label_it_ran_under() -> None:
+    """`mark_step_failed` records a call that never returned with no arguments, so its
+    line closes on the label its running report opened: a `compare` sum's reads
+    "Adding values" at both ends."""
+    translator, surface_recorder = _progress_translator()
+
+    (running,) = await translated(translator, _progress("debt", tool="compare", verb="sum_of"))
+    surface_recorder.mark_step_failed(
+        step_id="debt", tool="compare", code="transport_failed", detail="ran past its budget"
+    )
+    (final,) = await translator._drain_recorder()
+
+    assert (running.label, running.status) == ("Adding values", StepStatus.RUNNING)
+    assert (final.step_id, final.label, final.status) == (
+        running.step_id,
+        "Adding values",
+        StepStatus.FAILED,
+    )
+
+
+def _step_record(tool: str, args: dict[str, Any], *, refused: str | None) -> _ExecutorRecord:
+    """A record of step `debt`'s call to `tool` with `args`, refused with the code
+    `refused`, or answered when it is None."""
+    result: dict[str, Any] = (
+        {"outcome": "ok", "summary": "done"}
+        if refused is None
+        else {"outcome": "refusal", "refusal": {"code": refused, "message": "m"}}
+    )
+    return _ExecutorRecord(
+        tool=tool, args=args, result=result, duration_ms=1, conversation="c1", step_id="debt"
+    )
+
+
+_SUM_ARGS = {"frame_ref": _OPS_FRAME, "right_frame_ref": _OPS_FRAME, "operation": "sum"}
+
+
+@pytest.mark.parametrize(
+    "records",
+    [
+        pytest.param(
+            [("resolve_anchor", {}, None), ("compare", {}, "transport_failed")],
+            id="an-anchor-lookup-ahead-of-a-call-that-never-returned",
+        ),
+        pytest.param(
+            [("compare", _SUM_ARGS, "service_unavailable"), ("compare", {}, "transport_failed")],
+            id="a-retry-that-never-returned",
+        ),
+    ],
+)
+async def test_every_record_of_a_step_reads_the_label_its_line_opened_with(
+    records: list[tuple[str, dict[str, Any], str | None]],
+) -> None:
+    """A step's line keeps the label its first frame gave it, so a call made for the
+    step (a rolling group's anchor lookup), a retried attempt, and a call that never
+    returned, recorded with no arguments, all read "Adding values" on a `compare`
+    sum's line."""
+    translator, surface_recorder = _progress_translator()
+    (running,) = await translated(translator, _progress("debt", tool="compare", verb="sum_of"))
+    for tool, args, refused in records:
+        surface_recorder._records.append(_step_record(tool, args, refused=refused))
+
+    frames = await translated(translator, NodeDone("execute", "ok", {"frame_refs": []}))
+
+    labels = [frame.label for frame in frames if frame.step_id == running.step_id]
+    assert labels == ["Adding values"] * len(records)
+
+
 class _HangingSurface(_UnreachableSurface):
     """A `ToolSurface` whose call never returns, until cancelled."""
 
     async def call_tool(
         self,
         *,
-        tool: ToolId,
+        op: str,
         arguments: Mapping[str, Any],
         on_progress: ProgressCallback | None = None,
     ) -> ToolCallResult:
@@ -2217,9 +2325,7 @@ async def _cancel_mid_call(surface_recorder: _RecordingSurface, *, step_id: str)
 
     async def call() -> None:
         current_step_id.set(step_id)
-        await surface_recorder.call_tool(
-            tool=ToolId(server="data-mcp", name="get_data"), arguments={}
-        )
+        await surface_recorder.call_tool(op="get_data", arguments={})
 
     task = asyncio.create_task(call())
     await asyncio.sleep(0)

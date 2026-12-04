@@ -68,7 +68,7 @@ from planner.plan import (
     ShareOfRequirement,
     inputs_of,
 )
-from planner.workflow import ArtifactKind, Binding, ToolId, WorkflowStep
+from planner.workflow import ArtifactKind, Binding, WorkflowStep
 from translator.mechanical import TranslatorCore
 from translator.referral import ReferralKind
 from translator.tool import build_translate, build_translator_core
@@ -298,10 +298,10 @@ async def test_a_mapping_cases_expected_outcome_is_reachable(case_id: str) -> No
 
 async def test_the_stubs_describe_answers_the_node_envelope_the_harness_reads() -> None:
     surface = EvalSurface()
-    describe = ToolId(server="data-mcp", name="describe")
+    describe = "describe"
 
     answer = await surface.call_tool(
-        tool=describe, arguments={"ids": ["DebtServicePaid", "country/KEN"]}
+        op=describe, arguments={"ids": ["DebtServicePaid", "country/KEN"]}
     )
 
     assert not answer.is_error
@@ -310,7 +310,7 @@ async def test_the_stubs_describe_answers_the_node_envelope_the_harness_reads() 
     assert described_variable_text(stat_var) == "DebtServicePaid, as the graph defines it."
     assert described_variable_text(country) is None
 
-    spec = await surface.call_tool(tool=describe, arguments={"ids": [f"spec_{'d' * 32}"]})
+    spec = await surface.call_tool(op=describe, arguments={"ids": [f"spec_{'d' * 32}"]})
     assert spec.is_error
     assert (spec.structured_content or {})["code"] == "node_not_held"
 

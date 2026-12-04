@@ -41,7 +41,7 @@ from typing import Any
 
 from common.live_apis import LiveApisClient
 from compiler.sources import readable_wire_groups
-from compiler.surface import ToolCallResult, ToolId, ToolSchema
+from compiler.surface import ToolCallResult, ToolSchema
 from data_mcp.node_lookup import NodeOutcome
 from data_mcp.resolution import ResolutionOutcome
 from data_mcp.search_result import SEARCH_ENVELOPE_META_KEY
@@ -267,12 +267,10 @@ class SearchWatch:
         return await self._surface.describe_nodes(dcids)
 
     async def call_tool(
-        self, *, tool: ToolId, arguments: Mapping[str, object], on_progress: Any = None
+        self, *, op: str, arguments: Mapping[str, object], on_progress: Any = None
     ) -> ToolCallResult:
-        answer = await self._surface.call_tool(
-            tool=tool, arguments=arguments, on_progress=on_progress
-        )
-        if tool == SEARCH and not answer.is_error:
+        answer = await self._surface.call_tool(op=op, arguments=arguments, on_progress=on_progress)
+        if op == SEARCH and not answer.is_error:
             envelope = (answer.meta or {}).get(SEARCH_ENVELOPE_META_KEY) or {}
             for part in envelope.get("parts") or ():
                 spec = part.get("spec") if isinstance(part, Mapping) else None

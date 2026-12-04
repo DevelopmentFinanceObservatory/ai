@@ -20,7 +20,6 @@ from compiler.surface import (
     ToolSurface,
     ToolSurfaceUnavailableError,
 )
-from planner.workflow import ToolId
 
 from ..planner_tools import call_planner_tool, planner_tools
 
@@ -30,7 +29,7 @@ class _RecordingSurface:
 
     def __init__(self, answer: ToolCallResult | Exception) -> None:
         self.answer = answer
-        self.calls: list[tuple[ToolId, dict[str, object]]] = []
+        self.calls: list[tuple[str, dict[str, object]]] = []
 
     async def list_tools(self) -> list[Any]:
         return []
@@ -38,12 +37,12 @@ class _RecordingSurface:
     async def call_tool(
         self,
         *,
-        tool: ToolId,
+        op: str,
         arguments: Mapping[str, object],
         on_progress: ProgressCallback | None = None,
     ) -> ToolCallResult:
         del on_progress
-        self.calls.append((tool, dict(arguments)))
+        self.calls.append((op, dict(arguments)))
         if isinstance(self.answer, Exception):
             raise self.answer
         return self.answer
@@ -72,12 +71,7 @@ async def test_get_skill_calls_data_mcps_get_skill_and_returns_its_text() -> Non
 
     answer = await _tools(surface)["get_skill"](skill_id="oda-concepts")
 
-    assert surface.calls == [
-        (
-            ToolId(server="data-mcp", name="get_skill"),
-            {"skill_id": "oda-concepts"},
-        )
-    ]
+    assert surface.calls == [("get_skill", {"skill_id": "oda-concepts"})]
     assert answer == _SKILL_TEXT
 
 
@@ -89,10 +83,7 @@ async def test_get_skill_with_a_path_reads_that_file_and_leaves_unset_paging_out
     )
 
     assert surface.calls == [
-        (
-            ToolId(server="data-mcp", name="get_skill"),
-            {"skill_id": "oda-concepts", "path": "references/core-oda.md"},
-        )
+        ("get_skill", {"skill_id": "oda-concepts", "path": "references/core-oda.md"})
     ]
     assert answer == "# Core ODA\n"
 
