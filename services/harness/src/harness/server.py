@@ -611,9 +611,10 @@ def create_app(
             tools=tools,
             executor=recorder,
             # The recorded wrapper, not the bare `tool_surface` above: the
-            # `execute` node must run against the same recorder that turns
-            # every plan-step call into an `activity.step` frame
-            # (`_RecordingSurface`), or the served turns go dark. The bare
+            # `execute` node must run against the recorder whose records of
+            # each plan step's call give the duration and result its
+            # Activity line closes with (`_RecordingSurface`), and the
+            # recorded calls outside a plan their own lines. The bare
             # surface stays the one `build_planner` compiles the
             # planner/translator schemas against and the planner reads
             # skills through; neither is a plan step. The `seed` node

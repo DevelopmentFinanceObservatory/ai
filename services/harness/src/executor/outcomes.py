@@ -10,7 +10,7 @@ check said.
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from enum import StrEnum
 from typing import Annotated, Any, Literal, NamedTuple
 
@@ -647,7 +647,10 @@ class StepVerdict(NamedTuple):
 
     A failed step carries the terms of its stop that its user's sentence reads
     (`harness.sentences.failure_sentence`): `code`, `retry_mode` and `fix`.
-    A complete step carries none of them.
+    A complete step carries none of them. `stated` marks an internal error
+    the run itself states, a transport stop no attempt gets past or a tool's
+    refusal of the run's own newest period, which its user is told whatever
+    the step's own call returned.
     """
 
     step_id: str
@@ -655,24 +658,33 @@ class StepVerdict(NamedTuple):
     code: str | None = None
     retry_mode: str | None = None
     fix: Mapping[str, Any] | None = None
+    stated: bool = False
+
+
+# The stops `executor.run._Run` raises once its last wave is over, when a
+# terminal step's frame does not stand as an answer (`_Run._answers`).
+_ANSWER_CHECK_STOPS = frozenset({RefusalKind.EMPTY_ANSWER, RefusalKind.STEP_RESULT_UNUSABLE})
 
 
 def step_verdicts(
     outcome: Accepted | MethodChoiceNeeded | Refused | RediscoveryNeeded,
+    *,
+    terminal_steps: Collection[str] = (),
 ) -> tuple[StepVerdict, ...]:
     """The verdict `outcome` states of each step it names, stops first.
 
     Each stop of the run, the outcome itself and each of `also_stopped`, that
-    names a step fails it; the first stop naming a step decides it. Each step
-    the run finished (`Accepted.steps`, or a stop's `completed`) is complete
-    unless a stop failed it, since the answer check runs after the step
-    finished (`executor.run._Run._answers`). A stop naming no step, and a
+    names a step fails it; the first stop naming a step decides it. A stop
+    the answer check raised (`_ANSWER_CHECK_STOPS`) names only the first of
+    `terminal_steps` whose frame does not stand, so each other terminal step
+    the run finished and left out of the stop's `answers` fails too, with the
+    stop's code. Each step the run finished (`Accepted.steps`, or a stop's
+    `completed`) is complete unless it failed. A stop naming no step, and a
     step no stop or record names, give no verdict.
 
     A stop carrying a tool's refusal, or a payload the executor wrote for the
     user, is told by that `ToolFailure`'s terms. Any other stop is told by its
-    `stop_step` code, and only a transport stop a later attempt can get past
-    (`Refused.retryable`) says to try again later.
+    `stop_step` code, read as `do_not_retry`.
     """
     verdicts: dict[str, StepVerdict] = {}
     if isinstance(outcome, Accepted):
@@ -682,6 +694,16 @@ def step_verdicts(
         for stop in (outcome, *outcome.also_stopped):
             if stop.step_id is not None and stop.step_id not in verdicts:
                 verdicts[stop.step_id] = _stop_verdict(stop, step_id=stop.step_id)
+        if isinstance(outcome, Refused) and outcome.refusal in _ANSWER_CHECK_STOPS:
+            code = stop_step(outcome)["code"]
+            for record in finished:
+                if record.step_id in terminal_steps and record.step_id not in outcome.answers:
+                    verdicts.setdefault(
+                        record.step_id,
+                        StepVerdict(
+                            record.step_id, complete=False, code=code, retry_mode="do_not_retry"
+                        ),
+                    )
     for record in finished:
         verdicts.setdefault(record.step_id, StepVerdict(record.step_id, complete=True))
     return tuple(verdicts.values())
@@ -693,20 +715,16 @@ def _stop_verdict(
     """The failed verdict `stop` states of step `step_id`, its own (`step_verdicts`)."""
     failure = stop.payload if isinstance(stop, Refused) else stop.refusal
     if failure is not None:
-        return StepVerdict(
-            step_id,
-            complete=False,
-            code=failure.code,
-            retry_mode=failure.retry_mode,
-            fix=dict(failure.fix),
-        )
-    assert isinstance(stop, Refused)
-    retries = stop.refusal is RefusalKind.TRANSPORT_FAILED and stop.retryable
+        code, retry_mode, fix = failure.code, failure.retry_mode, dict(failure.fix)
+    else:
+        code, retry_mode, fix = stop_step(stop)["code"], "do_not_retry", None
     return StepVerdict(
         step_id,
         complete=False,
-        code=stop_step(stop)["code"],
-        retry_mode="retry_after_delay" if retries else "do_not_retry",
+        code=code,
+        retry_mode=retry_mode,
+        fix=fix,
+        stated=code == ExecutorCode.INTERNAL_ERROR,
     )
 
 

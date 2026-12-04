@@ -206,10 +206,11 @@ def run_resumer(
             )
         except Exception:
             finished = (StepVerdict(step_id, complete=True) for step_id in finished_steps)
-            for settled in settled_steps(submission.workflow, finished):
+            for settled in settled_steps(submission.workflow, finished, run_id=run.run_id):
                 ctx.emit(settled)
             raise
-        for settled in settled_steps(submission.workflow, step_verdicts(outcome)):
+        verdicts = step_verdicts(outcome, terminal_steps=submission.workflow.terminal_steps)
+        for settled in settled_steps(submission.workflow, verdicts, run_id=run.run_id):
             ctx.emit(settled)
         async with store_faults(run.run_id):
             finished = await run_ledger.get(run.run_id)

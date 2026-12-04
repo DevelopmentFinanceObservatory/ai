@@ -330,12 +330,17 @@ def _step_progress(
 
 
 def _emit_settled(
-    ctx: NodeCtx[GraphEvent], plan: PlannerPlan, verdicts: Iterable[StepVerdict]
+    ctx: NodeCtx[GraphEvent],
+    plan: PlannerPlan,
+    verdicts: Iterable[StepVerdict],
+    *,
+    run_id: str | None,
 ) -> None:
-    """Emit a `StepSettled` for each of `verdicts` on `plan`'s steps (`settled_steps`)."""
+    """Emit a `StepSettled` for each of `verdicts` on `plan`'s steps of run
+    `run_id` (`settled_steps`)."""
     if plan.workflow is None:
         return
-    for settled in settled_steps(plan.workflow, verdicts):
+    for settled in settled_steps(plan.workflow, verdicts, run_id=run_id):
         ctx.emit(settled)
 
 
@@ -547,8 +552,9 @@ def execute_node(
         of each step is emitted (`StepSettled`, `executor.outcomes.step_verdicts`),
         before anything else is read. A run that raises instead, the ledger's
         fault or a defect, has no outcome: each step the executor reported
-        finished is emitted complete, and every other step's line is left to
-        close as failed. A Stop that cancels the node ends the run with
+        finished is emitted complete, and Studio closes every other step's
+        open line failed, with the ledger fault's hand-back or the turn's
+        error. A Stop that cancels the node ends the run with
         it, recorded failed (`StopScope.turn_stopped`). A client that left,
         or a lost lease, cancels the node and leaves the run unfinished:
         the conversation's next turn carries it on (`harness.graph.resume`),
@@ -629,8 +635,15 @@ def execute_node(
                 cancel_ends_run=lambda: ctx.stop.turn_stopped,
             )
         except Exception as exc:
+            # Each line still open closes failed with the turn's error
+            # (`harness.studio_translate._Translator`), or with the ledger
+            # fault's hand-back below.
             _emit_settled(
-                ctx, plan, (StepVerdict(step_id, complete=True) for step_id in finished_steps)
+                ctx,
+                plan,
+                (StepVerdict(step_id, complete=True) for step_id in finished_steps),
+                run_id=getattr(exc, "run_id", None)
+                or (approved_run if isinstance(approved_run, str) else None),
             )
             if not isinstance(exc, LedgerUnavailableError):
                 raise
@@ -641,7 +654,13 @@ def execute_node(
                 # The run is admitted and unfinished: the plan is executing.
                 ctx.state["plan"] = plan.start_execution().model_dump_json()
             return Next("ok", _without_figures(plan.version, run=unrecorded_hand_back(held)))
-        _emit_settled(ctx, plan, step_verdicts(outcome))
+        assert plan.workflow is not None, "an approved plan always carries a workflow"
+        _emit_settled(
+            ctx,
+            plan,
+            step_verdicts(outcome, terminal_steps=plan.workflow.terminal_steps),
+            run_id=outcome.run_id,
+        )
         ctx.state["plan"] = finished.model_dump_json()
         record_served_scopes(ctx.state, tool_surface, outcome)
         workflow = plan.workflow

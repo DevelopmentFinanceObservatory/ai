@@ -516,7 +516,8 @@ def _is_transient(exc: Exception) -> bool:
 type StepProgressCallback = Callable[[str, ProgressReport], None]
 
 # What a run tells, with its id, of each step that finished: its call
-# answered and every check on its result passed (`_Run._attempt`). A run that
+# answered, every check on its result passed and, for a terminal step, its
+# frame stands as an answer (`_Run._attempt`). A run that
 # then stops or raises can still have finished steps, and a caller with no
 # outcome to read learns of them only here. It runs on the event loop, so it
 # must return promptly.
@@ -1402,8 +1403,8 @@ async def execute_approved_plan(
     progress report a step's tool call sends, and a report naming the next
     attempt each time a step is retried, tagged with the step's id.
     `on_step_finished` hears the id of each step that finishes, its call
-    answered and every check on its result passed, as it finishes; a step
-    the answer check refuses after the last wave has been heard of already.
+    answered and every check on its result passed, as it finishes; a
+    terminal step only once its frame stands as an answer.
     `cancel_ends_run` is read when the run's computation is cancelled: a
     cancellation it says ends the run records the run failed (`cancelled`),
     and any other leaves the run unfinished, for executing the revision again
@@ -1722,12 +1723,8 @@ class _Run:
                     raise _Stopped(self._restamped(stopped.outcome)) from stopped
             await self._run_wave(wave, schemas)
         answers, refused = self._answers(self.workflow.terminal_steps)
-        if refused:
-            first, *others = refused
-            raise _Stopped(
-                self._restamped(first.outcome),
-                siblings=tuple(self._restamped(other.outcome) for other in others),
-            )
+        if refused is not None:
+            raise _Stopped(self._restamped(refused.outcome))
         if not self.sealed:
             await self._seal()
         return Accepted(
@@ -1970,14 +1967,19 @@ class _Run:
         step's stop ends the run, so a wave's successes are recorded even
         when a sibling in the same wave refuses. Holds `self.concurrency`
         for the step's own run. A step that finishes is told to
-        `on_step_finished`.
+        `on_step_finished`, a terminal step only once its frame stands as an
+        answer (`_answer_refusal`), so no caller hears of a step the answer
+        check refuses as finished.
         """
         async with self.concurrency:
             try:
                 finished = await self._run_step(step, schema)
             except _Stopped as stopped:
                 return stopped
-        if self.on_step_finished is not None:
+        stands = (
+            step.id not in self.workflow.terminal_steps or self._answer_refusal(step.id) is None
+        )
+        if self.on_step_finished is not None and stands:
             self.on_step_finished(step.id)
         return finished
 
@@ -2021,22 +2023,20 @@ class _Run:
             }
         )
 
-    def _answers(self, step_ids: Iterable[str]) -> tuple[dict[str, FrameRef], tuple[_Stopped, ...]]:
+    def _answers(self, step_ids: Iterable[str]) -> tuple[dict[str, FrameRef], _Stopped | None]:
         """The frame of each of `step_ids` (terminal steps) that stands as an
         answer (`_answer_refusal`), by step id in the order given, and the
-        refusal of each that does not stand, in the same order. A run raises
-        the first and carries the rest as its siblings, so every refused step
-        is a stop of the run.
+        first refusal when one does not stand.
         """
         answers: dict[str, FrameRef] = {}
-        refused: list[_Stopped] = []
+        refused: _Stopped | None = None
         for step_id in step_ids:
             refusal = self._answer_refusal(step_id)
             if refusal is None:
                 answers[step_id] = self.frames[step_id]
-            else:
-                refused.append(refusal)
-        return answers, tuple(refused)
+            elif refused is None:
+                refused = refusal
+        return answers, refused
 
     def _answer_refusal(self, step_id: str) -> _Stopped | None:
         """Why a terminal step's frame does not stand as an answer: it

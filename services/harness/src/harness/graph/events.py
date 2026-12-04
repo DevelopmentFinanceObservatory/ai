@@ -69,15 +69,19 @@ class StepSettled:
     """How plan step `step_id`, which calls `tool` and computes `verb` (as
     `StepProgress` names them), ended: `complete`, or failed with `failure`,
     the `code`, `retry_mode` and `fix` its user's sentence reads
-    (`harness.sentences.failure_sentence`). Emitted once per step the run's
-    outcome names (`executor.outcomes.step_verdicts`), or, for a run that
-    ended with no outcome, once per step the executor reported finished."""
+    (`harness.sentences.failure_sentence`), told whatever the step's own call
+    returned when `stated` (`executor.outcomes.StepVerdict`). Emitted once per
+    step the run's outcome names (`executor.outcomes.step_verdicts`), or, for
+    a run that ended with no outcome, once per step the executor reported
+    finished. `run_id` names the run, `None` for one no ledger holds."""
 
     step_id: str
     tool: str
     verb: str
     complete: bool
     failure: dict[str, Any] | None = None
+    stated: bool = False
+    run_id: str | None = None
 
 
 type GraphEvent = (

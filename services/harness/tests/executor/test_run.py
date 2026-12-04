@@ -72,6 +72,7 @@ from executor.run import (
     execute_approved_plan,
     step_budget_s,
 )
+from harness.graph.execute import _replan_refusal
 from harness.graph.plan_done import _user_sentence
 from harness.sentences import failure_sentence
 from planner.operations import (
@@ -1961,6 +1962,27 @@ def three_step_plan(
     )
 
 
+@pytest.mark.parametrize(("stands", "finished"), [(True, ["debt", "totals"]), (False, ["debt"])])
+async def test_a_run_tells_of_a_terminal_step_finishing_only_once_its_frame_stands(
+    approved_plan: PlanFactory,
+    manifest: ManifestFactory,
+    real_schemas: list[ToolSchema],
+    stands: bool,
+    finished: list[str],
+) -> None:
+    """`on_step_finished` hears of the terminal `totals` only when its frame
+    stands as an answer, so a caller left with no outcome, as a ledger fault
+    after the answer check leaves `execute`, never reads a refused one as
+    complete."""
+    result = RESULT_FRAME if stands else {**RESULT_FRAME, "rows": 0, "stat_var_count": 0}
+    surface = _surface(real_schemas, manifest(), aggregate=[ok(result)])
+    heard: list[str] = []
+
+    await _run(approved_plan(), surface=surface, sleep=_Sleeps(), on_step_finished=heard.append)
+
+    assert heard == finished
+
+
 async def test_a_zero_row_terminal_result_is_refused(
     approved_plan: PlanFactory, manifest: ManifestFactory, real_schemas: list[ToolSchema]
 ) -> None:
@@ -2242,7 +2264,7 @@ async def test_two_refusals_in_one_wave_carry_the_second_as_a_sibling(
     assert [step.step_id for step in sibling.completed] == []
 
 
-async def test_every_refused_terminal_step_is_a_stop_of_the_run(
+async def test_each_refused_terminal_step_fails_its_line_and_the_run_stops_on_the_first(
     two_source_plan: PlanFactory,
     manifest_for: Callable[..., dict[str, Any]],
     source: Callable[..., SelectedSource],
@@ -2250,8 +2272,9 @@ async def test_every_refused_terminal_step_is_a_stop_of_the_run(
     real_schemas: list[ToolSchema],
 ) -> None:
     """Both terminal steps finish with zero rows, which no aggregate's answer
-    may hold. The run stops on the first and carries the second as its
-    sibling, so each step's verdict reads failed (`step_verdicts`)."""
+    may hold. The run stops on the first alone, so the planner's replan
+    reads one stop, and each step's verdict reads failed (`step_verdicts`),
+    the second because the stop's `answers` leave it out."""
     empty = ok({**RESULT_FRAME, "rows": 0, "stat_var_count": 0})
     surface = ScriptedSurface(
         schemas=real_schemas,
@@ -2260,19 +2283,26 @@ async def test_every_refused_terminal_step_is_a_stop_of_the_run(
             "aggregate": [empty, empty],
         },
     )
+    plan = two_source_plan()
 
-    outcome = await _run(two_source_plan(), surface=surface, sleep=_Sleeps())
+    outcome = await _run(plan, surface=surface, sleep=_Sleeps())
 
     assert isinstance(outcome, Refused), outcome
-    assert [(stop.step_id, stop.refusal) for stop in (outcome, *outcome.also_stopped)] == [
-        ("totals", RefusalKind.EMPTY_ANSWER),
-        ("population_totals_op", RefusalKind.EMPTY_ANSWER),
-    ]
-    assert [(verdict.step_id, verdict.complete) for verdict in step_verdicts(outcome)] == [
-        ("totals", False),
-        ("population_totals_op", False),
-        ("debt", True),
-        ("pop", True),
+    assert (outcome.step_id, outcome.refusal, outcome.also_stopped, outcome.answers) == (
+        "totals",
+        RefusalKind.EMPTY_ANSWER,
+        (),
+        {},
+    )
+    replan = _replan_refusal(outcome, origins={})
+    assert (replan["step_id"], replan["also_stopped"]) == ("totals", [])
+    assert plan.workflow is not None
+    verdicts = step_verdicts(outcome, terminal_steps=plan.workflow.terminal_steps)
+    assert [(v.step_id, v.complete, v.code) for v in verdicts] == [
+        ("totals", False, "empty_answer"),
+        ("population_totals_op", False, "empty_answer"),
+        ("debt", True, None),
+        ("pop", True, None),
     ]
 
 

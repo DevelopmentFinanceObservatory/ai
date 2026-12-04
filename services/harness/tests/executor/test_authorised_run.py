@@ -59,6 +59,7 @@ from executor.run import (
     load_submission,
     resume_run,
 )
+from harness.graph.events import StepSettled
 from harness.graph.resume import run_resumer
 from harness.graph.state import ORCHESTRATOR_FRAMES_KEY
 from harness.studio_state import SegmentLost
@@ -777,7 +778,7 @@ async def test_a_carried_on_run_describes_its_frames_by_the_pair_dfo_apis_serves
     )
 
     ctx = _Context()
-    handed_back = await resume(ctx)  # type: ignore[arg-type] -- reads only `state`
+    handed_back = await resume(ctx)  # type: ignore[arg-type] -- reads only `state` and `emit`
 
     served = {"spec_id": SPEC_KENYA, "content_version": CONTENT_VERSION}
     assert described == [served]
@@ -837,6 +838,60 @@ class _Broken(ScriptedSurface):
         raise RuntimeError("a defect")
 
 
+class _BreaksAtAggregate(ScriptedSurface):
+    """`ScriptedSurface`, whose `aggregate` raises a defect of the run's own."""
+
+    async def call_tool(self, *, op: str, **rest: Any) -> ToolCallResult:
+        if op == "aggregate":
+            raise RuntimeError("a defect")
+        return await super().call_tool(op=op, **rest)
+
+
+async def test_a_carried_on_run_that_raises_settles_only_the_steps_it_finished(
+    approved_plan: PlanFactory, manifest: ManifestFactory, real_schemas: list[ToolSchema]
+) -> None:
+    """A run carried on whose `aggregate` raises has no outcome: its
+    retrieval, which finished, settles complete, and the step that raised
+    gives no verdict, so no line opens for it. The run is recorded failed."""
+    alive = InMemoryRunLedger()
+    submission = _submission(approved_plan())
+    with pytest.raises(_ProcessDiedError):
+        await execute_authorised(
+            submission,
+            authorisation=_approval(
+                approved_plan(), submission.source_policy(), expires_at=datetime.now(UTC) + HOUR
+            ),
+            idempotency_key=idempotency_key(caller="u", conversation_id="c", task="a"),
+            ledger=_Dies(alive, lambda change: isinstance(change, Attempt)),
+            surface=_surface(real_schemas, manifest()),
+            publisher=None,
+        )
+    (left,) = await alive.unfinished()
+    resume = run_resumer(
+        run_ledger=alive,
+        publisher=None,
+        executor=_describes,
+        tool_surface=_BreaksAtAggregate(
+            schemas=real_schemas, responses={"get_data": [ok(manifest())]}
+        ),
+        max_concurrent_steps=4,
+        fetch_series_stats=default_fetch_series_stats,
+        label_refs=default_label_refs,
+    )
+    ctx = _Context()
+
+    await resume(ctx)  # type: ignore[arg-type] -- reads only `state` and `emit`
+
+    assert [
+        (event.step_id, event.complete, event.run_id)
+        for event in ctx.emitted
+        if isinstance(event, StepSettled)
+    ] == [("debt", True, left.run_id)]
+    failed = await alive.get(left.run_id)
+    assert failed is not None and failed.failure is not None
+    assert failed.failure.code == "internal_error"
+
+
 async def test_carrying_runs_on_records_each_that_cannot_be_and_never_raises(
     approved_plan: PlanFactory, manifest: ManifestFactory, real_schemas: list[ToolSchema]
 ) -> None:
@@ -869,7 +924,7 @@ async def test_carrying_runs_on_records_each_that_cannot_be_and_never_raises(
         label_refs=default_label_refs,
     )
 
-    handed_back = await resume(_Context())  # type: ignore[arg-type] -- reads only `state`
+    handed_back = await resume(_Context())  # type: ignore[arg-type] -- reads only `state` and `emit`
 
     assert handed_back is not None
     assert await alive.unfinished() == ()
@@ -987,11 +1042,11 @@ async def test_a_transient_ledger_fault_leaves_the_run_unfinished_for_the_next_r
         label_refs=default_label_refs,
     )
 
-    assert await resume(_Context()) is None  # type: ignore[arg-type] -- reads only `state`
+    assert await resume(_Context()) is None  # type: ignore[arg-type] -- reads only `state` and `emit`
     unfinished = await alive.get(left.run_id)
     assert unfinished is not None and unfinished.status is RunStatus.RUNNING
 
-    handed_back = await resume(_Context())  # type: ignore[arg-type] -- reads only `state`
+    handed_back = await resume(_Context())  # type: ignore[arg-type] -- reads only `state` and `emit`
 
     assert handed_back is not None
     finished = await alive.get(left.run_id)
@@ -1314,7 +1369,7 @@ async def test_the_next_turn_carries_on_a_stored_run_a_request_authorised(
         label_refs=default_label_refs,
     )
 
-    handed_back = await resume(_Context())  # type: ignore[arg-type] -- reads only `state`
+    handed_back = await resume(_Context())  # type: ignore[arg-type] -- reads only `state` and `emit`
 
     assert handed_back is not None
     run = await ledger.get(admitted.run.run_id)

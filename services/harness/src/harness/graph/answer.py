@@ -1555,11 +1555,14 @@ def _total_sentence(
     return sentence
 
 
-def settled_steps(workflow: PlanWorkflow, verdicts: Iterable[StepVerdict]) -> list[StepSettled]:
-    """A `StepSettled` for each of `verdicts`, in `workflow`'s step order, each
-    naming its step's tool and the verb it computes (`step_verbs`), as the
-    step's progress reports do. The `execute` node emits them once its run is
-    over, and `harness.graph.resume` once it has carried a run on."""
+def settled_steps(
+    workflow: PlanWorkflow, verdicts: Iterable[StepVerdict], *, run_id: str | None
+) -> list[StepSettled]:
+    """A `StepSettled` for each of `verdicts` of run `run_id`, in `workflow`'s
+    step order, each naming its step's tool and the verb it computes
+    (`step_verbs`), as the step's progress reports do. The `execute` node
+    emits them once its run is over, and `harness.graph.resume` once it has
+    carried a run on."""
     tools = {step.id: step.tool.name for step in workflow.steps}
     verbs = step_verbs(workflow)
     order = {step_id: index for index, step_id in enumerate(tools)}
@@ -1578,6 +1581,8 @@ def settled_steps(workflow: PlanWorkflow, verdicts: Iterable[StepVerdict]) -> li
                     "fix": None if verdict.fix is None else dict(verdict.fix),
                 }
             ),
+            stated=verdict.stated,
+            run_id=run_id,
         )
         for verdict in sorted(verdicts, key=lambda verdict: order.get(verdict.step_id, len(order)))
     ]
