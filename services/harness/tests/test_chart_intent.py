@@ -1836,6 +1836,62 @@ async def test_a_chart_is_cut_or_refused_by_the_limit_dfo_apis_names(
     assert decided.refusal["fix"].get("count") == count
 
 
+_TEN_NAMED = [f"country/C{number:02d}" for number in range(10)]
+_WINDOW_240 = {"start": "2005-01", "end": "2024-12"}
+_AID = {"stat_var": "dcid:aid"}
+
+
+@pytest.mark.parametrize(
+    ("request_", "outcome"),
+    [
+        pytest.param(
+            ChartRequest(
+                type="table", select={**_AID, "recipient": _TEN_NAMED}, window=_WINDOW_240
+            ),
+            ("listed_over_cap", None),
+            id="table-select-listing-ten",
+        ),
+        pytest.param(
+            ChartRequest(
+                type="table", compare="recipient", show=tuple(_TEN_NAMED), window=_WINDOW_240
+            ),
+            ("listed_over_cap", None),
+            id="compare-and-show-ten",
+        ),
+        pytest.param(
+            ChartRequest(
+                type="line_chart", select={**_AID, "recipient": _TEN_NAMED}, window=_WINDOW_240
+            ),
+            ("listed_over_cap", None),
+            id="line-chart-listing-ten",
+        ),
+        pytest.param(
+            ChartRequest(type="table", select=_AID, window=_WINDOW_240),
+            ("cut", 8),
+            id="open-dimension-is-cut",
+        ),
+    ],
+)
+async def test_a_chart_naming_its_members_past_a_limit_is_refused_and_an_open_one_cut(
+    request_: ChartRequest, outcome: tuple[str, int | None]
+) -> None:
+    """Ten recipients over 240 months keep 2,400 rows, past a table's 2,000 and a line
+    chart's eight lines. A caller who names the ten is refused, whichever form names
+    them; one who leaves the recipients open has them cut to eight."""
+    held, view = _ten_recipients_monthly()
+
+    decided, _ = await _decided_over(request_, view, held)
+
+    kind, count = outcome
+    if kind == "cut":
+        assert isinstance(decided, ChartIntent), decided
+        assert decided.cut is not None
+        assert len(decided.cut.members) == count
+        return
+    assert isinstance(decided, ChartRefusal), decided
+    assert decided.rule == kind
+
+
 # dfo-apis' count vectors: frames, chart requests over them and what dfo-apis counted
 # and answered for each, copied from dfo-apis (`copied_from` in the file).
 _VECTORS = json.loads((Path(__file__).parent / "fixtures" / "chart_count_vectors.json").read_text())
