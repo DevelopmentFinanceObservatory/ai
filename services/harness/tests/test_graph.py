@@ -47,7 +47,7 @@ from executor.outcomes import (
     RefusalKind,
     Refused,
 )
-from executor.run import execute_approved_plan
+from executor.run import RunAbandonedError, execute_approved_plan
 from harness.chart_binding import (
     FrameColumns,
     SeriesCount,
@@ -63,10 +63,9 @@ from harness.decision_pick import DecisionPick
 from harness.early_mint import MAX_CONVERSATIONS, EarlyMints
 from harness.graph import answer as answer_module
 from harness.graph import approve as approve_module
-from harness.graph.events import PlannerStarted, StepProgress
+from harness.graph.events import PlannerStarted, StepProgress, StepSettled
 from harness.graph.execute import (
     _failed_step,
-    _mark_masked_step_failed,
     _planner_refusal,
     _replan_refusal,
     record_served_scopes,
@@ -531,6 +530,56 @@ async def test_execute_relays_a_report_while_its_step_is_still_running(
     ]
     assert _emitted_by(events, next(e for e in events if _step_progress(e))) == "execute"
     assert "plan_done" in visited(events)
+
+
+async def test_execute_emits_each_steps_verdict_in_plan_order_once_its_run_returns(
+    pg_engine: AsyncEngine,
+) -> None:
+    """Once the run returns, `execute` emits the verdict its outcome states of
+    each step, in the plan's step order, after every progress report and
+    before the node's end."""
+    async with asyncio.timeout(10):
+        events = await _approved_run(pg_engine, ScriptedSurface(), observe=lambda event: None)
+
+    settled = [event for event in events if isinstance(event, StepSettled)]
+    assert [(s.step_id, s.tool, s.verb, s.complete, s.failure) for s in settled] == [
+        ("retrieve", "get_data", "get_data", True, None),
+        ("totals", "aggregate", "aggregate", True, None),
+    ]
+    assert {_emitted_by(events, event) for event in settled} == {"execute"}
+    last_report = max(i for i, e in enumerate(events) if isinstance(e, StepProgress))
+    assert events.index(settled[0]) > last_report
+
+
+class _FinishesThenFaults(ScriptedSurface):
+    """`ScriptedSurface`, whose `aggregate` raises a defect of the run's own,
+    after `get_data` has answered."""
+
+    async def call_tool(
+        self,
+        *,
+        op: str,
+        arguments: Mapping[str, Any],
+        on_progress: ProgressCallback | None = None,
+    ) -> ToolCallResult:
+        if op == "aggregate":
+            raise RuntimeError("a defect inside the run")
+        return await super().call_tool(op=op, arguments=arguments, on_progress=on_progress)
+
+
+async def test_a_run_that_raises_settles_the_steps_it_finished_as_complete(
+    pg_engine: AsyncEngine,
+) -> None:
+    """A run that raises has no outcome to read verdicts from, so `execute`
+    emits each step the executor reported finished as complete, and no
+    verdict for the step it was running, before the raise ends the turn."""
+    seen: list[TurnEvent] = []
+    async with asyncio.timeout(10):
+        with pytest.raises(RunAbandonedError):
+            await _approved_run(pg_engine, _FinishesThenFaults(), observe=seen.append)
+
+    settled = [event for event in seen if isinstance(event, StepSettled)]
+    assert [(s.step_id, s.complete) for s in settled] == [("retrieve", True)]
 
 
 def _emitted_by(events: list[TurnEvent], event: object) -> str:
@@ -3251,69 +3300,6 @@ def test_replan_refusal_names_every_sibling_a_wave_surfaced() -> None:
         }
     ]
     assert _replan_refusal(sibling, origins={})["also_stopped"] == []
-
-
-def test_mark_masked_step_failed_corrects_every_sibling_a_wave_surfaced() -> None:
-    """A wave whose primary and one `also_stopped` sibling both passed their
-    raw call but were refused by a post-call check (`_check_evidence`) each
-    carry a distinct `step_id`. `_mark_masked_step_failed` corrects both
-    Activity feed records, each with its own stop's code, in either order."""
-
-    class _RecorderStub:
-        def __init__(self) -> None:
-            self.calls: list[dict[str, Any]] = []
-
-        def mark_step_failed(self, *, step_id: str, tool: str, code: str, detail: str) -> None:
-            self.calls.append({"step_id": step_id, "code": code, "detail": detail})
-
-    sibling = Refused(
-        revision="rev1",
-        refusal=RefusalKind.EMPTY_ANSWER,
-        detail="no rows matched",
-        step_id="fetch_population",
-    )
-    primary = Refused(
-        revision="rev1",
-        refusal=RefusalKind.REQUIREMENT_UNMET,
-        detail="requirement 'req_gdp' is not met by what 'get_data' returned",
-        step_id="fetch_gdp",
-        requirement_id="req_gdp",
-        issues=(
-            EvidenceIssue(
-                code=EvidenceIssueCode.SOURCE_PIN_MISMATCH,
-                severity=Severity.ERROR,
-                requirement_id="req_gdp",
-                detail="the requirement pins 'spec_a', the source found is 'spec_b'",
-                found="spec_b",
-                required="spec_a",
-            ),
-        ),
-        also_stopped=(sibling,),
-    )
-
-    pin_record = {
-        "step_id": "fetch_gdp",
-        "code": "source_pin_mismatch",
-        "detail": "the requirement pins 'spec_a', the source found is 'spec_b'",
-    }
-    empty_record = {
-        "step_id": "fetch_population",
-        "code": "empty_answer",
-        "detail": "no rows matched",
-    }
-
-    recorder = _RecorderStub()
-    _mark_masked_step_failed(recorder, primary, tools={})
-    assert recorder.calls == [pin_record, empty_record]
-
-    # With the milder stop first, its record keeps its own code although the
-    # sibling decides the wave.
-    swapped = sibling.model_copy(
-        update={"also_stopped": (primary.model_copy(update={"also_stopped": ()}),)}
-    )
-    recorder = _RecorderStub()
-    _mark_masked_step_failed(recorder, swapped, tools={})
-    assert recorder.calls == [empty_record, pin_record]
 
 
 # --- the seed intake's wording ---------------------------------------------------

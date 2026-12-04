@@ -515,6 +515,13 @@ def _is_transient(exc: Exception) -> bool:
 # return promptly.
 type StepProgressCallback = Callable[[str, ProgressReport], None]
 
+# What a run tells, with its id, of each step that finished: its call
+# answered and every check on its result passed (`_Run._attempt`). A run that
+# then stops or raises can still have finished steps, and a caller with no
+# outcome to read learns of them only here. It runs on the event loop, so it
+# must return promptly.
+type StepFinishedCallback = Callable[[str], None]
+
 # Read when a run's computation is cancelled: whether the cancellation ends
 # the run, which is then recorded failed (`cancelled`). `False` leaves the run
 # unfinished, as a process that died mid-run does, for a later call to carry
@@ -770,6 +777,7 @@ class _Runtime:
     fetch_series_stats: FetchSeriesStats
     label_refs: LabelRefs
     on_progress: StepProgressCallback | None
+    on_step_finished: StepFinishedCallback | None
     publisher: ResultPublisher | None
     cancel_ends_run: CancelEndsRun
 
@@ -789,6 +797,7 @@ async def execute_authorised(
     fetch_series_stats: FetchSeriesStats = default_fetch_series_stats,
     label_refs: LabelRefs = default_label_refs,
     on_progress: StepProgressCallback | None = None,
+    on_step_finished: StepFinishedCallback | None = None,
     cancel_ends_run: CancelEndsRun = every_cancel_ends_run,
 ) -> RunOutcome:
     """Run `submission` under `authorisation`, a plan's approval, as one run of `ledger`.
@@ -809,7 +818,7 @@ async def execute_authorised(
     (`executor.completion.publish_results`); a stopped one is recorded failed.
 
     `sleep`, `jitter`, `max_concurrent_steps`, `fetch_series_stats`,
-    `label_refs`, `on_progress` and `cancel_ends_run` are
+    `label_refs`, `on_progress`, `on_step_finished` and `cancel_ends_run` are
     `execute_approved_plan`'s own. With no `publisher`, a run with a derived
     result stays `publishing`.
 
@@ -841,6 +850,7 @@ async def execute_authorised(
         fetch_series_stats=fetch_series_stats,
         label_refs=label_refs,
         on_progress=on_progress,
+        on_step_finished=on_step_finished,
         publisher=publisher,
         cancel_ends_run=cancel_ends_run,
     )
@@ -933,13 +943,15 @@ async def resume_run(
     max_concurrent_steps: int = 4,
     fetch_series_stats: FetchSeriesStats = default_fetch_series_stats,
     label_refs: LabelRefs = default_label_refs,
+    on_step_finished: StepFinishedCallback | None = None,
     cancel_ends_run: CancelEndsRun = every_cancel_ends_run,
 ) -> RunOutcome:
     """Carry an unfinished `run` of `ledger` on from `submission`, the one
     stored with it (`load_submission`), as `execute_authorised` carries on a
     run its key already names. A later turn's carry-on: it counts a resume
     for any unfinished run, an `admitted` one included, so a run whose start
-    keeps failing meets `MAX_PUBLICATION_RESUMES`. Raises as
+    keeps failing meets `MAX_PUBLICATION_RESUMES`. `on_step_finished` is
+    `execute_approved_plan`'s; no progress is reported. Raises as
     `execute_authorised` does."""
     runtime = _Runtime(
         surface=surface,
@@ -950,6 +962,7 @@ async def resume_run(
         fetch_series_stats=fetch_series_stats,
         label_refs=label_refs,
         on_progress=None,
+        on_step_finished=on_step_finished,
         publisher=publisher,
         cancel_ends_run=cancel_ends_run,
     )
@@ -1347,6 +1360,7 @@ async def execute_approved_plan(
     fetch_series_stats: FetchSeriesStats = default_fetch_series_stats,
     label_refs: LabelRefs = default_label_refs,
     on_progress: StepProgressCallback | None = None,
+    on_step_finished: StepFinishedCallback | None = None,
     cancel_ends_run: CancelEndsRun = every_cancel_ends_run,
 ) -> tuple[Plan, RunOutcome]:
     """Run an approved plan through `execute_authorised` and record the run in its status.
@@ -1387,6 +1401,9 @@ async def execute_approved_plan(
     `on_progress` hears a report with no message as each step starts, every
     progress report a step's tool call sends, and a report naming the next
     attempt each time a step is retried, tagged with the step's id.
+    `on_step_finished` hears the id of each step that finishes, its call
+    answered and every check on its result passed, as it finishes; a step
+    the answer check refuses after the last wave has been heard of already.
     `cancel_ends_run` is read when the run's computation is cancelled: a
     cancellation it says ends the run records the run failed (`cancelled`),
     and any other leaves the run unfinished, for executing the revision again
@@ -1419,6 +1436,7 @@ async def execute_approved_plan(
         fetch_series_stats=fetch_series_stats,
         label_refs=label_refs,
         on_progress=on_progress,
+        on_step_finished=on_step_finished,
         cancel_ends_run=cancel_ends_run,
     )
     run = None
@@ -1570,6 +1588,7 @@ async def read_anchors(
         fetch_series_stats=fetch_series_stats,
         label_refs=no_label_refs,
         on_progress=None,
+        on_step_finished=None,
         publisher=None,
         cancel_ends_run=every_cancel_ends_run,
     )
@@ -1608,6 +1627,7 @@ class _Run:
         self.fetch_series_stats = runtime.fetch_series_stats
         self.label_refs = runtime.label_refs
         self.on_progress = runtime.on_progress
+        self.on_step_finished = runtime.on_step_finished
         # Bounds how many steps of one wave may have their tool call in
         # flight at once, acquired in `_attempt` around `_run_step`; a wave
         # wider than the bound queues at the point of call rather than
@@ -1702,8 +1722,12 @@ class _Run:
                     raise _Stopped(self._restamped(stopped.outcome)) from stopped
             await self._run_wave(wave, schemas)
         answers, refused = self._answers(self.workflow.terminal_steps)
-        if refused is not None:
-            raise _Stopped(self._restamped(refused.outcome))
+        if refused:
+            first, *others = refused
+            raise _Stopped(
+                self._restamped(first.outcome),
+                siblings=tuple(self._restamped(other.outcome) for other in others),
+            )
         if not self.sealed:
             await self._seal()
         return Accepted(
@@ -1945,13 +1969,17 @@ class _Run:
         Lets `execute` gather a whole wave to completion before any one
         step's stop ends the run, so a wave's successes are recorded even
         when a sibling in the same wave refuses. Holds `self.concurrency`
-        for the step's own run.
+        for the step's own run. A step that finishes is told to
+        `on_step_finished`.
         """
         async with self.concurrency:
             try:
-                return await self._run_step(step, schema)
+                finished = await self._run_step(step, schema)
             except _Stopped as stopped:
                 return stopped
+        if self.on_step_finished is not None:
+            self.on_step_finished(step.id)
+        return finished
 
     def _completed_so_far(self) -> tuple[StepRecord, ...]:
         """Every step that has finished, in the plan's own step order.
@@ -1993,20 +2021,22 @@ class _Run:
             }
         )
 
-    def _answers(self, step_ids: Iterable[str]) -> tuple[dict[str, FrameRef], _Stopped | None]:
+    def _answers(self, step_ids: Iterable[str]) -> tuple[dict[str, FrameRef], tuple[_Stopped, ...]]:
         """The frame of each of `step_ids` (terminal steps) that stands as an
         answer (`_answer_refusal`), by step id in the order given, and the
-        first refusal when one does not stand.
+        refusal of each that does not stand, in the same order. A run raises
+        the first and carries the rest as its siblings, so every refused step
+        is a stop of the run.
         """
         answers: dict[str, FrameRef] = {}
-        refused: _Stopped | None = None
+        refused: list[_Stopped] = []
         for step_id in step_ids:
             refusal = self._answer_refusal(step_id)
             if refusal is None:
                 answers[step_id] = self.frames[step_id]
-            elif refused is None:
-                refused = refusal
-        return answers, refused
+            else:
+                refused.append(refusal)
+        return answers, tuple(refused)
 
     def _answer_refusal(self, step_id: str) -> _Stopped | None:
         """Why a terminal step's frame does not stand as an answer: it

@@ -39,6 +39,7 @@ from executor.outcomes import (
     failed_step,
     outcome_from_json,
     remedy,
+    step_verdicts,
     stop_cause,
     stop_remedy,
 )
@@ -573,3 +574,109 @@ def test_a_waves_remedy_is_its_most_severe_stops(
     # The step, the code and the user's words name the stop that decides.
     assert failed["code"] == EvidenceIssueCode.WINDOW_SHORT.value
     assert _user_sentence(failed) == failure_sentence(EvidenceIssueCode.WINDOW_SHORT.value)
+
+
+def _finished(*step_ids: str) -> tuple[StepRecord, ...]:
+    """A record of each of `step_ids` finishing."""
+    return tuple(
+        StepRecord(
+            step_id=step_id,
+            tool=ToolId(server="data-mcp", name="get_data"),
+            attempts=1,
+            frame_ref=FrameRef(spec_id="ops_" + "2" * 32, content_version="ocv_" + "3" * 32),
+            digest="d",
+        )
+        for step_id in step_ids
+    )
+
+
+_ANCHOR_FAULT = ToolFailure(
+    code="internal_error",
+    message="m",
+    retry_mode="do_not_retry",
+    fix={"refusal": {"code": "rolling_anchor_unresolved"}},
+)
+
+
+@pytest.mark.parametrize(
+    ("outcome", "verdicts"),
+    [
+        pytest.param(
+            Accepted(revision="r" * 64, evidence=(), steps=_finished("debt", "totals"), results={}),
+            [("debt", True, None, None, None), ("totals", True, None, None, None)],
+            id="accepted",
+        ),
+        pytest.param(
+            Refused(
+                revision="r" * 64,
+                refusal=RefusalKind.STEP_REFUSED,
+                detail="refused",
+                step_id="totals",
+                payload=_ANCHOR_FAULT,
+                completed=_finished("debt"),
+            ),
+            [
+                ("totals", False, "internal_error", "do_not_retry", dict(_ANCHOR_FAULT.fix)),
+                ("debt", True, None, None, None),
+            ],
+            id="a-payload-gives-its-terms",
+        ),
+        pytest.param(
+            Refused(
+                revision="r" * 64,
+                refusal=RefusalKind.EMPTY_ANSWER,
+                detail="no rows",
+                step_id="totals",
+                completed=_finished("debt", "totals"),
+                also_stopped=(
+                    Refused(
+                        revision="r" * 64,
+                        refusal=RefusalKind.TRANSPORT_FAILED,
+                        detail="unreachable",
+                        step_id="pop",
+                        retryable=True,
+                    ),
+                    Refused(
+                        revision="r" * 64,
+                        refusal=RefusalKind.TRANSPORT_FAILED,
+                        detail="unreachable",
+                        step_id="totals",
+                    ),
+                ),
+            ),
+            [
+                ("totals", False, "empty_answer", "do_not_retry", None),
+                ("pop", False, "transport_failed", "retry_after_delay", None),
+                ("debt", True, None, None, None),
+            ],
+            id="a-finished-step-its-answer-check-refused-and-a-sibling",
+        ),
+        pytest.param(
+            Refused(
+                revision="r" * 64,
+                refusal=RefusalKind.TRANSPORT_FAILED,
+                detail="unreachable",
+                step_id="debt",
+                retryable=False,
+            ),
+            [("debt", False, "internal_error", "do_not_retry", None)],
+            id="a-transport-stop-no-attempt-gets-past",
+        ),
+        pytest.param(
+            Refused(revision="r" * 64, refusal=RefusalKind.SURFACE_CHANGED, detail="changed"),
+            [],
+            id="a-stop-naming-no-step",
+        ),
+    ],
+)
+def test_a_runs_outcome_states_a_verdict_for_each_step_it_names(
+    outcome: Accepted | Refused,
+    verdicts: list[tuple[str, bool, str | None, str | None, dict[str, Any] | None]],
+) -> None:
+    """Each stop naming a step fails it, the first stop naming it deciding,
+    with the terms of the refusal or payload it carries, else its own code;
+    each other step the run finished is complete."""
+    assert [
+        (v.step_id, v.complete, v.code, v.retry_mode, None if v.fix is None else dict(v.fix))
+        for v in step_verdicts(outcome)
+    ] == verdicts

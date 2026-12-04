@@ -817,6 +817,10 @@ async def test_a_pending_run_past_its_age_fails_without_another_publish(
 class _Context:
     def __init__(self) -> None:
         self.state: dict[str, Any] = {}
+        self.emitted: list[object] = []
+
+    def emit(self, event: object) -> None:
+        self.emitted.append(event)
 
 
 def _runs(text: str) -> list[dict[str, Any]]:

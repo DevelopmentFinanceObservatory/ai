@@ -21,7 +21,7 @@ from executor.run import current_step_id
 from google.genai import types
 from harness.chart_binding import TopMembers
 from harness.conversation import current_conversation_id
-from harness.graph.events import AgentStatus, PlannerStarted, StepProgress
+from harness.graph.events import AgentStatus, PlannerStarted, StepProgress, StepSettled
 from harness.graph.state import (
     ORCHESTRATOR_PLAN_FAILED_STATUS,
     ORCHESTRATOR_PLAN_RAN_STATUS,
@@ -1727,7 +1727,8 @@ class _PlanSurface:
 
 async def _plan_steps(results: Mapping[str, Mapping[str, Any]]) -> dict[str, ActivityStep]:
     """The closing line of each plan step, by tool, after a plan whose steps
-    call each tool of `results` once through the recording surface."""
+    call each tool of `results` once through the recording surface and each
+    complete (`StepSettled`)."""
     current_conversation_id.set("c1")
     surface = _RecordingSurface(_PlanSurface(results), provenance=ProvenanceStore())
     translator = _Translator(
@@ -1741,7 +1742,14 @@ async def _plan_steps(results: Mapping[str, Mapping[str, Any]]) -> dict[str, Act
             await surface.call_tool(op=name, arguments={})
         finally:
             current_step_id.reset(token)
-    return {f.tool: f for f in await translator._drain_recorder() if f.event == "activity.step"}
+    frames = [
+        frame
+        for name in results
+        for frame in await translated(
+            translator, StepSettled(step_id=f"step_{name}", tool=name, verb=name, complete=True)
+        )
+    ]
+    return {f.tool: f for f in frames if f.event == "activity.step"}
 
 
 def _verb_result(rows: int, *, ranked_before_limit: int | None = None) -> dict[str, Any]:

@@ -39,6 +39,11 @@ that cancels the turn while a run is carried on ends the run, recorded
 failed; a client that left leaves it unfinished for the turn after
 (`harness.turn.node.StopScope.turn_stopped`). The `seed` node calls this, as
 the turn's first node.
+
+Each run carried on shows its steps on the Activity feed as a run in its own
+turn does: once it returns, the verdict its outcome states of each step
+(`StepSettled`); when it raises instead, each step it reported finished, as
+complete. A carried-on run reports no progress, so no line opens before then.
 """
 
 from __future__ import annotations
@@ -61,7 +66,7 @@ from executor.ledger import (
     record_change,
     store_faults,
 )
-from executor.outcomes import Accepted
+from executor.outcomes import Accepted, StepVerdict, step_verdicts
 from executor.run import (
     FetchSeriesStats,
     LabelRefs,
@@ -75,6 +80,7 @@ from harness.graph.answer import (
     answer_notes,
     link_accepted_run,
     presentable_steps,
+    settled_steps,
     stored_run_plan,
 )
 from harness.graph.delivery import Delivery, deliver
@@ -184,17 +190,27 @@ def run_resumer(
                 run_ledger, run.run_id, Fail(HarnessCode.RUN_RECORD_UNREADABLE.value, str(exc))
             )
             return run_hand_back(failed), None
-        outcome = await resume_run(
-            run,
-            submission,
-            ledger=run_ledger,
-            surface=surface,
-            publisher=publisher,
-            max_concurrent_steps=max_concurrent_steps,
-            fetch_series_stats=fetch_series_stats,
-            label_refs=label_refs,
-            cancel_ends_run=lambda: ctx.stop.turn_stopped,
-        )
+        finished_steps: set[str] = set()
+        try:
+            outcome = await resume_run(
+                run,
+                submission,
+                ledger=run_ledger,
+                surface=surface,
+                publisher=publisher,
+                max_concurrent_steps=max_concurrent_steps,
+                fetch_series_stats=fetch_series_stats,
+                label_refs=label_refs,
+                on_step_finished=finished_steps.add,
+                cancel_ends_run=lambda: ctx.stop.turn_stopped,
+            )
+        except Exception:
+            finished = (StepVerdict(step_id, complete=True) for step_id in finished_steps)
+            for settled in settled_steps(submission.workflow, finished):
+                ctx.emit(settled)
+            raise
+        for settled in settled_steps(submission.workflow, step_verdicts(outcome)):
+            ctx.emit(settled)
         async with store_faults(run.run_id):
             finished = await run_ledger.get(run.run_id)
         assert finished is not None

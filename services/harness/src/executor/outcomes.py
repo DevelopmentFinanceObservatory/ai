@@ -12,7 +12,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Iterable, Mapping
 from enum import StrEnum
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, NamedTuple
 
 from common.materialisation import FrameRef
 from compiler.evidence import EvidenceIssue, EvidenceIssueCode, errors
@@ -640,6 +640,74 @@ def _refused_step(*, step_id: str | None, failure: ToolFailure) -> dict[str, Any
     if isinstance(remedy, str) and remedy:
         failed["remedy"] = remedy
     return failed
+
+
+class StepVerdict(NamedTuple):
+    """What a run's outcome states of one of its steps (`step_verdicts`).
+
+    A failed step carries the terms of its stop that its user's sentence reads
+    (`harness.sentences.failure_sentence`): `code`, `retry_mode` and `fix`.
+    A complete step carries none of them.
+    """
+
+    step_id: str
+    complete: bool
+    code: str | None = None
+    retry_mode: str | None = None
+    fix: Mapping[str, Any] | None = None
+
+
+def step_verdicts(
+    outcome: Accepted | MethodChoiceNeeded | Refused | RediscoveryNeeded,
+) -> tuple[StepVerdict, ...]:
+    """The verdict `outcome` states of each step it names, stops first.
+
+    Each stop of the run, the outcome itself and each of `also_stopped`, that
+    names a step fails it; the first stop naming a step decides it. Each step
+    the run finished (`Accepted.steps`, or a stop's `completed`) is complete
+    unless a stop failed it, since the answer check runs after the step
+    finished (`executor.run._Run._answers`). A stop naming no step, and a
+    step no stop or record names, give no verdict.
+
+    A stop carrying a tool's refusal, or a payload the executor wrote for the
+    user, is told by that `ToolFailure`'s terms. Any other stop is told by its
+    `stop_step` code, and only a transport stop a later attempt can get past
+    (`Refused.retryable`) says to try again later.
+    """
+    verdicts: dict[str, StepVerdict] = {}
+    if isinstance(outcome, Accepted):
+        finished = outcome.steps
+    else:
+        finished = outcome.completed
+        for stop in (outcome, *outcome.also_stopped):
+            if stop.step_id is not None and stop.step_id not in verdicts:
+                verdicts[stop.step_id] = _stop_verdict(stop, step_id=stop.step_id)
+    for record in finished:
+        verdicts.setdefault(record.step_id, StepVerdict(record.step_id, complete=True))
+    return tuple(verdicts.values())
+
+
+def _stop_verdict(
+    stop: MethodChoiceNeeded | RediscoveryNeeded | Refused, *, step_id: str
+) -> StepVerdict:
+    """The failed verdict `stop` states of step `step_id`, its own (`step_verdicts`)."""
+    failure = stop.payload if isinstance(stop, Refused) else stop.refusal
+    if failure is not None:
+        return StepVerdict(
+            step_id,
+            complete=False,
+            code=failure.code,
+            retry_mode=failure.retry_mode,
+            fix=dict(failure.fix),
+        )
+    assert isinstance(stop, Refused)
+    retries = stop.refusal is RefusalKind.TRANSPORT_FAILED and stop.retryable
+    return StepVerdict(
+        step_id,
+        complete=False,
+        code=stop_step(stop)["code"],
+        retry_mode="retry_after_delay" if retries else "do_not_retry",
+    )
 
 
 class Remedy(StrEnum):

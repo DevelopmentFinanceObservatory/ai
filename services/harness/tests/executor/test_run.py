@@ -57,6 +57,7 @@ from executor.outcomes import (
     Refused,
     StopCause,
     failed_step,
+    step_verdicts,
     stop_cause,
 )
 from executor.run import (
@@ -2239,6 +2240,40 @@ async def test_two_refusals_in_one_wave_carry_the_second_as_a_sibling(
     assert sibling.step_id == "pop"
     assert sibling.spec_id == SPEC_POPULATION
     assert [step.step_id for step in sibling.completed] == []
+
+
+async def test_every_refused_terminal_step_is_a_stop_of_the_run(
+    two_source_plan: PlanFactory,
+    manifest_for: Callable[..., dict[str, Any]],
+    source: Callable[..., SelectedSource],
+    population_source: Callable[..., SelectedSource],
+    real_schemas: list[ToolSchema],
+) -> None:
+    """Both terminal steps finish with zero rows, which no aggregate's answer
+    may hold. The run stops on the first and carries the second as its
+    sibling, so each step's verdict reads failed (`step_verdicts`)."""
+    empty = ok({**RESULT_FRAME, "rows": 0, "stat_var_count": 0})
+    surface = ScriptedSurface(
+        schemas=real_schemas,
+        responses={
+            "get_data": [ok(manifest_for(source())), ok(manifest_for(population_source()))],
+            "aggregate": [empty, empty],
+        },
+    )
+
+    outcome = await _run(two_source_plan(), surface=surface, sleep=_Sleeps())
+
+    assert isinstance(outcome, Refused), outcome
+    assert [(stop.step_id, stop.refusal) for stop in (outcome, *outcome.also_stopped)] == [
+        ("totals", RefusalKind.EMPTY_ANSWER),
+        ("population_totals_op", RefusalKind.EMPTY_ANSWER),
+    ]
+    assert [(verdict.step_id, verdict.complete) for verdict in step_verdicts(outcome)] == [
+        ("totals", False),
+        ("population_totals_op", False),
+        ("debt", True),
+        ("pop", True),
+    ]
 
 
 @pytest.mark.parametrize(("rows", "answers"), [(1, ["totals"]), (0, [])])

@@ -1237,6 +1237,12 @@ async def test_plan_proposed_pauses_and_approve_resumes_on_a_new_stream() -> Non
     assert [step["id"] for step in approved["steps"]] == step_ids
     ran = [f for f in second if f["event"] == "activity.step" and "plan_step_id" in f]
     assert {f["plan_step_id"] for f in ran} == set(step_ids)
+    # Each step's verdict closes its line once, on the one wire id the line
+    # kept, and no call of a step makes a frame of its own.
+    assert [(f["plan_step_id"], f["status"]) for f in ran if f["status"] != "running"] == [
+        (step_id, "complete") for step_id in step_ids
+    ]
+    assert len({f["step_id"] for f in ran}) == len(step_ids)
     # The plan's own two steps ran through `tool_surface`, invisibly to this
     # `executor`: it saw the hand-back describe the plan's frame, then the chart.
     assert [c["tool"] for c in executor.calls] == ["describe_frame", "write_component"]
@@ -11464,8 +11470,8 @@ async def test_first_write_ok_then_second_write_raises_still_announces_what_actu
 async def test_a_plan_paused_on_one_instance_is_approved_and_continued_on_another() -> None:
     """A pauses on the plan. B, a separate `StudioRunner` and `StudioStore`
     that never built this plan, answers `/interrupt` and completes the
-    turn, restoring the plan's step order into its own `_RecordingSurface`
-    from the ledger's `_PendingInterrupt.step_order` before resuming. A
+    turn, restoring the plan's step labels into its own `_RecordingSurface`
+    from the ledger's `_PendingInterrupt.step_labels` before resuming. A
     stale approve on B first gets back the card A sent, read from the
     ledger. A second `/turn` on B then continues the same conversation: the turn
     index advances past what A claimed, and the digest carries A's turn."""
@@ -11481,7 +11487,7 @@ async def test_a_plan_paused_on_one_instance_is_approved_and_continued_on_anothe
     async with _client(app_a) as client_a, _client(app_b) as client_b:
         first = await _stream(client_a, "/api/studio/turn", _turn_body("q with forks"))
         plan = _frame(first, "plan.proposed")
-        assert app_b.state.studio.surface_recorder.step_order(f"{PRINCIPAL}/{CONVERSATION}") == []
+        assert app_b.state.studio.surface_recorder.step_labels(f"{PRINCIPAL}/{CONVERSATION}") == {}
         stale = await client_b.post(
             "/api/studio/interrupt",
             json={**_interrupt_body(plan["interrupt_id"], "approve"), "plan_revision": "0" * 64},
@@ -11494,9 +11500,6 @@ async def test_a_plan_paused_on_one_instance_is_approved_and_continued_on_anothe
             client_b, "/api/studio/interrupt", _interrupt_body(plan["interrupt_id"], "approve")
         )
         assert _events(resumed)[-1] == "done"
-        assert app_b.state.studio.surface_recorder.step_order(f"{PRINCIPAL}/{CONVERSATION}") == [
-            step["id"] for step in plan["steps"]
-        ]
         # B names the plan steps' Activity lines with the plan card's labels.
         assert app_b.state.studio.surface_recorder.step_labels(f"{PRINCIPAL}/{CONVERSATION}") == {
             step["id"]: step["label"] for step in plan["steps"]

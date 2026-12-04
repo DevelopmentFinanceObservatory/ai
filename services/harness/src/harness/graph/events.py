@@ -7,8 +7,9 @@ each whole model response, and each response's tool answers. `planner`
 emits `PlannerStarted` as each entry starts, then each model response
 (`PlannerResponse`) and each response's tool answers (`PlannerAnswers`) of
 its run as they happen (`planner.pydantic_agent`). `execute` emits each
-progress report of a plan step as the executor sends it (`StepProgress`).
-`GraphEvent` is their union.
+progress report of a plan step as the executor sends it (`StepProgress`),
+and once the run is over each step's verdict (`StepSettled`), as does `seed`
+for a run it carries on (`harness.graph.resume`). `GraphEvent` is their union.
 """
 
 from __future__ import annotations
@@ -63,6 +64,22 @@ class StepProgress:
     gives_answer: bool | None
 
 
+@dataclass(frozen=True)
+class StepSettled:
+    """How plan step `step_id`, which calls `tool` and computes `verb` (as
+    `StepProgress` names them), ended: `complete`, or failed with `failure`,
+    the `code`, `retry_mode` and `fix` its user's sentence reads
+    (`harness.sentences.failure_sentence`). Emitted once per step the run's
+    outcome names (`executor.outcomes.step_verdicts`), or, for a run that
+    ended with no outcome, once per step the executor reported finished."""
+
+    step_id: str
+    tool: str
+    verb: str
+    complete: bool
+    failure: dict[str, Any] | None = None
+
+
 type GraphEvent = (
     AgentStatus
     | TextDelta
@@ -72,4 +89,5 @@ type GraphEvent = (
     | PlannerResponse
     | PlannerAnswers
     | StepProgress
+    | StepSettled
 )

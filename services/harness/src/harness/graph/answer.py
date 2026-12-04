@@ -1,7 +1,8 @@
 """What a plan's run says about its answer: the retrievals each answer frame's
 evidence comes from (`link_evidence_to_terminal_frames`), the answer frames
 (`answer_frames`), and the notes on how the figures were computed
-(`answer_notes`). The `execute` node (`harness.graph.execute`) calls it,
+(`answer_notes`), and how each step ended (`settled_steps`). The `execute`
+node (`harness.graph.execute`) calls it,
 and `harness.graph.resume` links a completed run carried on from an earlier
 turn through `link_accepted_run` and reads its notes from the plan stored
 before the run (`store_run_plan`, `stored_run_plan`).
@@ -14,6 +15,7 @@ from collections import Counter
 from collections.abc import (
     Callable,
     Collection,
+    Iterable,
     Mapping,
     Sequence,
 )
@@ -23,6 +25,7 @@ from typing import Any, NamedTuple
 from common.held_note import held_lines, period_year
 from common.materialisation import FrameRef
 from common.period_note import period_note
+from compiler.arguments import step_verbs
 from compiler.evidence import series_rank
 from compiler.frame_columns import FRAME_PARAMETER
 from compiler.sources import MembersAnswer, members_reading, total_reading
@@ -41,6 +44,7 @@ from executor.outcomes import (
     EvidenceRecord,
     RunOutcome,
     StepRecord,
+    StepVerdict,
 )
 from planner.parties import singular
 from planner.phrasing import pluralize
@@ -66,6 +70,7 @@ from planner.shapes import PLACE_PHRASE, join_key_pairs
 from planner.workflow import ReadingSetBy, ResolvedGroup, SelectedSource, WorkflowStep
 from planner.workflow import Workflow as PlanWorkflow
 
+from harness.graph.events import StepSettled
 from harness.provenance import BOTH_SIDES_VERBS, summed_stat_var_count
 
 logger = logging.getLogger(__name__)
@@ -1548,3 +1553,31 @@ def _total_sentence(
             "individual countries."
         )
     return sentence
+
+
+def settled_steps(workflow: PlanWorkflow, verdicts: Iterable[StepVerdict]) -> list[StepSettled]:
+    """A `StepSettled` for each of `verdicts`, in `workflow`'s step order, each
+    naming its step's tool and the verb it computes (`step_verbs`), as the
+    step's progress reports do. The `execute` node emits them once its run is
+    over, and `harness.graph.resume` once it has carried a run on."""
+    tools = {step.id: step.tool.name for step in workflow.steps}
+    verbs = step_verbs(workflow)
+    order = {step_id: index for index, step_id in enumerate(tools)}
+    return [
+        StepSettled(
+            step_id=verdict.step_id,
+            tool=tools.get(verdict.step_id, ""),
+            verb=verbs.get(verdict.step_id, tools.get(verdict.step_id, "")),
+            complete=verdict.complete,
+            failure=(
+                None
+                if verdict.complete
+                else {
+                    "code": verdict.code,
+                    "retry_mode": verdict.retry_mode,
+                    "fix": None if verdict.fix is None else dict(verdict.fix),
+                }
+            ),
+        )
+        for verdict in sorted(verdicts, key=lambda verdict: order.get(verdict.step_id, len(order)))
+    ]
