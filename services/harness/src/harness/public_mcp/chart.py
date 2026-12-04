@@ -1753,7 +1753,7 @@ class ChartTool(Tool):
             ),
             annotations=ToolAnnotations(
                 title="Chart a frame",
-                readOnlyHint=False,
+                readOnlyHint=True,
                 destructiveHint=False,
                 openWorldHint=False,
             ),

@@ -31,7 +31,6 @@ from common.telemetry import init_telemetry
 from common.tool_annotations import READ_ONLY_CATALOGUE
 from fastmcp import FastMCP
 from fastmcp.tools import Tool
-from mcp.types import ToolAnnotations
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
@@ -145,21 +144,9 @@ async def healthz(_request: Request) -> JSONResponse:
     return JSONResponse({"status": "ok"})
 
 
-# `export_data` writes. It renders a file and pins it, spending the caller's
-# allowance for a new file. A repeat call returns the same file and spends nothing.
-_EXPORT = ToolAnnotations(
-    read_only_hint=False,
-    destructive_hint=False,
-    idempotent_hint=True,
-    open_world_hint=False,
-)
-
-
-def _add_declared(
-    fn: Callable[..., object], *, title: str, annotations: ToolAnnotations = READ_ONLY_CATALOGUE
-) -> None:
+def _add_declared(fn: Callable[..., object], *, title: str) -> None:
     """Register `fn` as a tool whose listed schema is `declared_tool`'s."""
-    tool = Tool.from_function(fn, version="1", title=title, annotations=annotations)
+    tool = Tool.from_function(fn, version="1", title=title, annotations=READ_ONLY_CATALOGUE)
     mcp.add_tool(declared_tool(tool))
 
 
@@ -175,7 +162,7 @@ _add_declared(get_data, title="Get data")
 _add_declared(describe, title="Explain a data identifier")
 _add_declared(get_skill, title="Load a skill")
 _add_declared(sources, title="List data sources")
-_add_declared(export_data, title="Export data as a file", annotations=_EXPORT)
+_add_declared(export_data, title="Export data as a file")
 mcp.tool(resolve_definition, version="1")
 
 # The public form of each tool the combined server lists differently from this
