@@ -2925,8 +2925,9 @@ def build_orchestrator_tools(
                     # accept, as `label (ref)`, for the retry's select.
                     if refusal.get("advice"):
                         failed["advice"] = refusal["advice"]
-                    # A select that drops only the repeats of the model's own selects
-                    # what it judged (`same_select`).
+                    # A select equal to the model's own in the form the platform stores,
+                    # sorted, without repeats and each value as text (`same_select`),
+                    # selects what it judged.
                     if not same_select(own, select):
                         failed["written_select"] = select
                     return failed, False

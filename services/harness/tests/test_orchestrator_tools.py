@@ -8857,6 +8857,26 @@ async def test_a_refusal_the_cut_cannot_change_is_written_once(
     assert store.opens == 0
 
 
+@pytest.mark.parametrize("select_json", ["[1, 2]", '"country/KEN"', "null"])
+async def test_a_select_json_that_is_no_object_refuses_its_chart_alone(
+    monkeypatch: pytest.MonkeyPatch, select_json: str
+) -> None:
+    """A select that is no JSON object refuses its own chart `select_invalid` and writes
+    nothing for it, and the chart after it is still drawn."""
+    executor, result = await _draw_scripted(
+        monkeypatch,
+        [None],
+        _wide_chart(title="Not an object", select_json=select_json),
+        _wide_chart(),
+    )
+
+    refused, drawn = result["charts"]
+    assert refused["title"] == "Not an object"
+    assert refused["code"] == HarnessCode.SELECT_INVALID
+    assert "code" not in drawn
+    assert len(_intents(executor)) == 1
+
+
 async def test_a_cut_written_first_and_refused_carries_the_select_written(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

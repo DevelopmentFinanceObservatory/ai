@@ -116,7 +116,11 @@ class ChartRequest:
     def __post_init__(self) -> None:
         if self.show is not None:
             object.__setattr__(self, "show", tuple(_once(list(self.show))))
-        if any(isinstance(value, list) for value in self.select.values()):
+        # A select of another shape, such as a Studio `select_json` that is no object,
+        # is left for `select_binding_ok` to refuse.
+        if isinstance(self.select, Mapping) and any(
+            isinstance(value, list) for value in self.select.values()
+        ):
             select = {
                 name: _once(value) if isinstance(value, list) else value
                 for name, value in self.select.items()

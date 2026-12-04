@@ -31,9 +31,9 @@ A row marked `Row.prevalidated` holds a code the public tool's own validation is
 to refuse before any child call. When one arrives from a child,
 `harness.public_mcp.ops.public_refusal` logs it as a public seam gap. A row whose fault
 no corrected call mends states its own retry mode (`Row.retry_mode`) in place of the
-child's. A row with a `Row.minted` answers a child pointing into the payload the public
-tool sent with itself, naming the argument that set the value, and a child pointing
-anywhere else, into what the platform built from that payload, with `Row.minted`.
+child's. A row with a `Row.minted` answers a child pointing at a value of the payload the
+caller's arguments set with itself, naming that argument, and a child pointing anywhere
+else, at a value DFO derived or into what the platform built, with `Row.minted`.
 """
 
 from __future__ import annotations
@@ -83,9 +83,9 @@ class Row:
         retry_mode: The retry mode the public refusal states whatever the child's, for a
             code whose fault no corrected call mends; `None` keeps the child's.
         minted: The row answering instead when the child's pointer
-            (`ChildRefusal.diagnostics`) lies outside the payload the public tool sent it
-            (`public_envelope`'s `sent`): a fault in what the platform built from that
-            payload, which no corrected call mends.
+            (`ChildRefusal.diagnostics`) is not at a value of the payload the caller's
+            arguments set (`public_envelope`'s `sent`): a fault in a value DFO derived or
+            in what the platform built, which no corrected call mends.
     """
 
     message: str
@@ -960,27 +960,27 @@ def public_envelope(
     *,
     name: str,
     argument: str | None = None,
-    sent: Mapping[str, str | None] | None = None,
+    sent: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     """The refusal envelope `name`, a public tool or op, answers `child` with:
     `{code, retry_mode, retry_after_s?, message, fix}`, `fix` holding the row's data and
     `argument`. A caller-given `argument` wins; the child's is used only when the child
     is the verb `name` names.
 
-    `sent` holds the top-level keys of the payload `name` sent the child, each with the
-    argument of `name` its value came from, or `None` for one no argument sets; `None`
-    when no payload is known. A row with a `Row.minted` answers with it unless the
-    child's pointer starts at a key of `sent`, whose argument then stands for an
-    `argument` not given."""
+    `sent` holds the top-level keys of the payload `name` sent the child whose value the
+    caller's arguments set, each with the argument that set it; `None` when no payload is
+    known. A row with a `Row.minted` answers with it unless the child's pointer starts at
+    a key of `sent`, whose argument then stands for an `argument` not given."""
     if argument is None and child.tool == name and name in VERBS:
         argument = child.argument
     row = row_of(child.tool, child.code, name=name)
     if row is not None and row.minted is not None:
         root = pointer_root(child.diagnostics.get("pointer"))
-        if sent is not None and root is not None and root in sent:
-            argument = sent[root] if argument is None else argument
-        else:
+        set_by = None if sent is None or root is None else sent.get(root)
+        if set_by is None:
             row = row.minted
+        elif argument is None:
+            argument = set_by
     mode = row.retry_mode if row is not None and row.retry_mode is not None else child.retry_mode
     envelope: dict[str, Any] = {"code": child.code, "retry_mode": mode.value}
     # A row that states a mode of its own other than waiting drops the child's wait.
@@ -1002,8 +1002,9 @@ def public_envelope(
 
 
 def pointer_root(pointer: str | None) -> str | None:
-    """The first segment of the RFC 6901 JSON Pointer `pointer`, unescaped; `None` for
-    no pointer or one that names the whole document."""
+    """The first segment of the RFC 6901 JSON Pointer `pointer`, unescaped; `None` for no
+    pointer, for `""`, which names the whole document, and for `"/"`, which names the
+    member `""` no payload's top level holds."""
     if not pointer or not pointer.startswith("/") or pointer == "/":
         return None
     return pointer[1:].split("/", 1)[0].replace("~1", "/").replace("~0", "~")

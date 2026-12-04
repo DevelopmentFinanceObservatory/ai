@@ -441,13 +441,13 @@ def public_refusal(
     *,
     name: str,
     argument: str | None = None,
-    sent: Mapping[str, str | None] | None = None,
+    sent: Mapping[str, str] | None = None,
 ) -> OpResult:
     """`result` as the public tool or op `name` answers it: a success, or a refusal
     already converted, unchanged, and a child's refusal as `name`'s own
     (`harness.public_mcp.refusals.public_envelope`), with `argument`, the caller's
     argument it concerns, when given, and `sent`, the keys of the payload `name` sent the
-    child with the argument each came from, when known. A code whose row the public tool's validation was
+    child that the caller's arguments set, with the argument that set each, when known. A code whose row the public tool's validation was
     meant to refuse first (`Row.prevalidated`) is logged as a public seam gap, with the
     argument and the diagnostics (`ChildRefusal.diagnostics`) the child states."""
     child = result.child

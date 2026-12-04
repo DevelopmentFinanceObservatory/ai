@@ -1095,27 +1095,80 @@ async def test_a_write_the_platform_finds_schema_invalid_refuses_for_good_and_lo
 
 
 _SECRET = "s3cr3t-pass"
+_TREND = {"frame_ref": DEU, "recipe": "trend"}
 
 
 @pytest.mark.parametrize(
-    ("pointer", "mode", "argument"),
+    ("arguments", "pointer", "mode", "argument"),
     [
-        pytest.param("/title", "correct_and_retry", "title", id="sent-title"),
-        pytest.param("/select/financingProvider/0", "correct_and_retry", "show", id="sent-select"),
-        pytest.param("/type", "correct_and_retry", "recipe", id="sent-type"),
-        pytest.param("/description/gaps", "do_not_retry", None, id="minted-description"),
-        pytest.param("/component/title/text", "do_not_retry", None, id="minted-component"),
-        pytest.param("/", "do_not_retry", None, id="whole-payload"),
+        pytest.param(
+            {**_TREND, "title": "Aid by donor"}, "/title", "correct_and_retry", "title", id="title"
+        ),
+        pytest.param(_TREND, "/title", "do_not_retry", None, id="title-not-sent"),
+        pytest.param(
+            {**_TREND, "show": _MEMBERS[:2]},
+            "/select/financingProvider/0",
+            "correct_and_retry",
+            "show",
+            id="select-of-show",
+        ),
+        pytest.param(
+            _TREND, "/select/financingProvider/0", "do_not_retry", None, id="select-dfo-picked"
+        ),
+        pytest.param(
+            {**_TREND, "window": {"start": "2015", "end": "2023"}},
+            "/window/start",
+            "correct_and_retry",
+            "window",
+            id="window",
+        ),
+        pytest.param(_TREND, "/type", "correct_and_retry", "recipe", id="type-of-recipe"),
+        pytest.param({"frame_ref": DEU}, "/type", "do_not_retry", None, id="type-by-default"),
+        pytest.param(
+            {"frame_ref": DEU, "recipe": "ranked_bar"},
+            "/order",
+            "do_not_retry",
+            None,
+            id="derived-order",
+        ),
+        pytest.param(
+            {
+                "frame_ref": DEU,
+                "recipe": "headline",
+                "compare": "financingProvider",
+                "show": _MEMBERS[:1],
+            },
+            "/change/derivation",
+            "do_not_retry",
+            None,
+            id="derived-change",
+        ),
+        # The form dfo-apis gives a fault in the component it minted once that
+        # validation's pointers are rooted at `/component`.
+        pytest.param(
+            {**_TREND, "title": "Aid by donor"},
+            "/component/title/text",
+            "do_not_retry",
+            None,
+            id="minted-component",
+        ),
+        pytest.param(_TREND, "/", "do_not_retry", None, id="member-named-empty"),
     ],
 )
-async def test_a_schema_invalid_write_is_the_callers_only_where_it_points_into_the_sent_intent(
-    pointer: str, mode: str, argument: str | None, caplog: pytest.LogCaptureFixture
+async def test_a_schema_invalid_write_is_the_callers_only_where_its_arguments_set_the_value(
+    arguments: dict[str, Any],
+    pointer: str,
+    mode: str,
+    argument: str | None,
+    caplog: pytest.LogCaptureFixture,
+    held: Hold,
 ) -> None:
-    """A pointer into the intent the chart sent names a value the call's arguments set:
-    the platform's mode stands and `fix.argument` names that argument. Any other pointer
-    names the payload the platform minted, DFO's fault, `do_not_retry`. Either way the
-    seam gap is logged, with a URL's credentials in the detail cut out."""
+    """A pointer at a value the call's arguments set keeps the platform's mode and
+    `fix.argument` names that argument. A pointer at a value DFO derived, or into the
+    payload the platform minted, is DFO's fault, `do_not_retry`. Either way the seam gap
+    is logged, with a URL's credentials in the detail cut out."""
     detail = f"value is too long; see https://user:{_SECRET}@store.example/x?token={_SECRET}"
+    await held(DEU, _growing(_MEMBERS[:4], [str(year) for year in range(2015, 2024)]))
     refused = _refusal_result(
         Refusal(
             error="schema_invalid",
@@ -1130,10 +1183,12 @@ async def test_a_schema_invalid_write_is_the_callers_only_where_it_points_into_t
     )
 
     with caplog.at_level(logging.WARNING, logger="harness.public_mcp.ops"):
-        result = await run_chart(
-            {"frame_ref": DEU, "recipe": "trend", "title": "Aid by donor"}, executor
-        )
+        result = await run_chart(arguments, executor)
 
+    # Each derived value the pointer names was written, so the row tests the rule.
+    root = pointer.split("/")[1]
+    if root in ("select", "order", "change"):
+        assert root in _write_of(executor)["intent"], result.refusal
     refusal = result.refusal or {}
     assert (refusal["code"], refusal["retry_mode"]) == ("schema_invalid", mode)
     assert refusal["fix"].get("argument") == argument
@@ -1143,26 +1198,27 @@ async def test_a_schema_invalid_write_is_the_callers_only_where_it_points_into_t
     assert _SECRET not in gap.getMessage()
 
 
-async def test_a_schema_invalid_title_the_chart_did_not_send_is_dfos() -> None:
-    """A create with no title sends none, so a pointer at `/title` names the title the
-    platform built."""
-    refused = _refusal_result(
-        Refusal(
-            error="schema_invalid",
-            retry=RetryMode.CORRECT_AND_RETRY,
-            detail="'' is too short",
-            pointer="/title",
+@pytest.mark.parametrize(
+    ("intent", "arguments", "sent"),
+    [
+        pytest.param({"frame_ref": DEU}, _TREND, {"frame_ref": "frame_ref"}, id="the-calls-frame"),
+        pytest.param({"frame_ref": GBR}, _TREND, {}, id="a-replay-dfo-picked"),
+        pytest.param(
+            {"title": "Stored title"},
+            {"component_id": "cmp_1", "recipe": "table"},
+            {},
+            id="a-stored-title-sent-again",
         ),
-        tool="write_component",
-    )
-    executor = _Answers(
-        describe_frame=[_view(_MEMBERS[:4], coverage=["2015", "2023"])], write_component=[refused]
-    )
-
-    result = await run_chart({"frame_ref": DEU, "recipe": "trend"}, executor)
-
-    refusal = result.refusal or {}
-    assert (refusal["retry_mode"], refusal["fix"].get("argument")) == ("do_not_retry", None)
+        pytest.param({"type": "line_chart"}, {"recipe": "table"}, {}, id="another-recipes-type"),
+    ],
+)
+def test_a_written_value_is_the_callers_only_when_its_argument_set_it(
+    intent: dict[str, Any], arguments: dict[str, Any], sent: dict[str, str]
+) -> None:
+    """A rolling card may be written on a replay of the frame the call named, a frame
+    DFO picked, and a revise that creates a new card sends the stored title again, so
+    a pointer at either names no argument."""
+    assert chart._sent(intent, arguments) == sent
 
 
 # ----------------------------------------------------------------------------
