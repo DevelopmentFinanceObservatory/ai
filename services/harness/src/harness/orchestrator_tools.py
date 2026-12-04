@@ -48,6 +48,7 @@ import json
 import logging
 import re
 import weakref
+from collections import deque
 from collections.abc import Awaitable, Callable, Collection, Coroutine, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
@@ -56,7 +57,6 @@ from types import FunctionType
 from typing import Annotated, Any, Literal, Protocol, get_type_hints
 
 import httpx2
-from analysis_mcp.identity import OP_SPEC_HASH_PREFIX
 from analysis_mcp.runner_client import read_graph_nodes
 from common.breakdown_labels import CellLabels, entity_role_columns, label_cells
 from common.held_note import held_lines
@@ -69,7 +69,6 @@ from compiler.surface import ToolSurface, ToolSurfaceUnavailableError
 from data_mcp.get_data_tool import Breakdown, GetDataScope
 from data_mcp.search_tool import MAX_RAW_QUERY_CHARS, SearchContext, SearchPart
 from data_mcp.tool_errors import ToolErrorCode
-from dfo_analysis_engine.place_type import TYPED_ROLES
 from mcp import MCPError
 from mcp.types import REQUEST_TIMEOUT
 from orchestrator.call import HANDED_OFF, OrchestratorCall
@@ -122,7 +121,6 @@ from harness.chart_binding import (
     MAX_CHARTS_PER_CALL,
     TopMembers,
     enriched_member,
-    member_cells,
 )
 from harness.chart_intent import (
     PLACEMENT_FAULT,
@@ -134,7 +132,7 @@ from harness.chart_intent import (
     decide_with_reads,
     latest_window,
 )
-from harness.conversation import current_user_message
+from harness.conversation import current_conversation_id, current_turn_id, current_user_message
 from harness.dfo_faq import (
     CANNOT_DESCRIBE_DFO,
     DfoFaqUnavailable,
@@ -149,6 +147,7 @@ from harness.frame_rows import (
     frame_reads_once,
     frame_work,
     placement_facts,
+    retrieved_kinds,
 )
 from harness.graph.interfaces import Executor
 from harness.graph.state import (
@@ -640,39 +639,48 @@ async def _licensed_window(
     )
 
 
-def _role_cells(held: FrameRows) -> dict[str, dict[str, str]]:
-    """Each typed role's members' kind or type cells among a stored frame's
-    rows, the roles it carries no enrichment column for left out."""
-    by_role = {role: member_cells(held.frame, role) for role in TYPED_ROLES}
-    return {role: cells for role, cells in by_role.items() if cells}
-
-
-async def _read_member_cells(
-    frame: Mapping[str, Any], executor: Executor
-) -> dict[str, dict[str, str]] | None:
-    """Each typed role's members' served kind or type cells, read from the
-    same retrieval as `frame` asked again with `place_types`: the fetch's own
-    arguments, or for a plan step's frame its spec alone, since a member's
-    kind does not change with the period or scope asked. None when the
-    retrieval fails, runs past its deadline, is refused, or serves a frame
-    the store cannot read."""
-    args = frame.get("fetch_args") or {"spec_id": str(frame["ref"]["spec_id"])}
+async def _served_pairs(
+    executor: Executor, arguments: dict[str, Any]
+) -> list[dict[str, Any]] | None:
+    """The store pairs of the frames a kinds read's `get_data` call `arguments` served
+    through `executor` (`harness.frame_rows.KindRead`), None when the call failed, ran
+    past its deadline or was refused."""
     try:
-        data = await executor(tool="get_data", args={**args, "place_types": True})
+        data = await executor(tool="get_data", args=arguments)
     except (MCPError, httpx2.TransportError, ToolSurfaceUnavailableError):
-        logger.warning("make_charts: the kind read of %s failed", frame["ref"], exc_info=True)
+        logger.warning("make_charts: the kind read of %s failed", arguments, exc_info=True)
         return None
     if data.get("outcome") != "ok":
-        logger.warning("make_charts: the kind read of %s was refused", frame["ref"])
+        logger.warning("make_charts: the kind read of %s was refused", arguments)
         return None
-    cells: dict[str, dict[str, str]] = {}
-    for ref, store_ref in _stated_frames(data):
-        read = await frame_work(frame_store_ref({"ref": ref, "store_ref": store_ref}), _role_cells)
-        if read is None:
-            return None
-        for role, members in read.items():
-            cells.setdefault(role, {}).update(members)
-    return cells
+    return [
+        frame_store_ref({"ref": ref, "store_ref": store_ref})
+        for ref, store_ref in _stated_frames(data)
+    ]
+
+
+# The latest turns a missing `retrievals` capability was logged for, as (conversation,
+# turn), so it is logged once a turn (`_read_kinds`).
+_RETRIEVALS_MISSING_LOGGED: deque[tuple[str, str | None]] = deque(maxlen=64)
+
+
+async def _read_kinds(
+    frame: Mapping[str, Any], executor: Executor
+) -> dict[str, dict[str, str]] | None:
+    """Each typed role's members' kind or type cells of the registered `frame`, read
+    from the retrievals the executor names for its store pair
+    (`harness.frame_rows.retrieved_kinds`), as `/mcp` reads them. None when the
+    executor states no `retrievals` (`harness.graph.interfaces.Executor`), or the
+    read gives none."""
+    retrievals = getattr(executor, "retrievals", None)
+    if retrievals is None:
+        turn = (current_conversation_id.get(), current_turn_id.get())
+        if turn not in _RETRIEVALS_MISSING_LOGGED:
+            _RETRIEVALS_MISSING_LOGGED.append(turn)
+            logger.warning("make_charts: the executor names no retrievals, so no kinds are read")
+        return None
+    store_ref = frame_store_ref(frame)
+    return await retrieved_kinds(retrievals(store_ref), functools.partial(_served_pairs, executor))
 
 
 # The key of a registered frame's entry holding its kind read, each typed
@@ -684,14 +692,14 @@ async def _member_cells(
     state: Any, frame_id: str, executor: Executor
 ) -> dict[str, dict[str, str]] | None:
     """The kind read of the frame registered as `frame_id`
-    (`_read_member_cells`). A read that succeeded is kept for the turn in the
+    (`_read_kinds`). A read that succeeded is kept for the turn in the
     frame's entry of `ORCHESTRATOR_FRAMES_KEY`; one that failed answers None
     and is made again on the next call."""
     frames = stored_mapping(state, ORCHESTRATOR_FRAMES_KEY)
     frame = frames[frame_id]
     if _MEMBER_CELLS in frame:
         return frame[_MEMBER_CELLS]
-    cells = await _read_member_cells(frame, executor)
+    cells = await _read_kinds(frame, executor)
     if cells is None:
         return None
     frames = stored_mapping(state, ORCHESTRATOR_FRAMES_KEY)
@@ -782,11 +790,8 @@ def _chart_request(chart: Chart, select: dict[str, Any]) -> ChartRequest:
 
 def _chart_facts(frame: Mapping[str, Any]) -> ChartFacts:
     """What the registered `frame` states of itself: whether its view says it
-    rolls, and whether dfo-apis' analysis runner computed it."""
-    return ChartFacts(
-        rolls=bool(frame["view"].get("rolling")),
-        derived=str(frame["ref"]["spec_id"]).startswith(OP_SPEC_HASH_PREFIX),
-    )
+    rolls."""
+    return ChartFacts(rolls=bool(frame["view"].get("rolling")))
 
 
 async def _decided(
@@ -2474,7 +2479,7 @@ def build_orchestrator_tools(
             "summary": data.get("summary"),
             **_period_note_entry(data),
             **_held_entry(surface, data),
-            "frames": register_frames(call.state, described, fetch_args=args),
+            "frames": register_frames(call.state, described),
             **window_note,
             **served_entry,
         }

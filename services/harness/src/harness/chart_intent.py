@@ -26,7 +26,6 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from typing import Any, Literal, Protocol, get_args
 
-from dfo_analysis_engine.place_type import TYPED_ROLES
 from dfo_frame_grammar.grammar import TimeGrain
 
 from harness.chart_binding import (
@@ -39,7 +38,6 @@ from harness.chart_binding import (
     dimension_count,
     distinct_count,
     empty_select_refusal,
-    enriched_member,
     every_series_selects,
     held_period,
     is_facet,
@@ -119,11 +117,9 @@ class ChartRequest:
 class ChartFacts:
     """What is known of a chart's frame without its rows: whether its periods
     move with the data (`rolls`), None when that is known only from a read
-    `decide` asks for (`ReadsRolls`), and whether dfo-apis' analysis runner
-    computed it (`derived`), whose members' kinds are not read."""
+    `decide` asks for (`ReadsRolls`)."""
 
     rolls: bool | None = None
-    derived: bool = False
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -250,12 +246,10 @@ class _RollsUnread(Exception):  # noqa: N818 -- named for the state, as `FrameUn
 
 @dataclass(frozen=True, kw_only=True)
 class _Known:
-    """What `decide` knows of the frame: whether it is derived, and whether it
-    rolls, as `ChartFacts` states it or else as a `ReadsRolls` read answered
+    """What `decide` knows of the frame: whether it rolls, as `ChartFacts` states it or else as a `ReadsRolls` read answered
     it (`Placement.rolls`). Reading `rolls` before either raises `_RollsUnread`,
     so no rule acts on an unread value."""
 
-    derived: bool
     known_rolls: bool | None
 
     @property
@@ -360,12 +354,10 @@ def _cuts_without_list(
 ) -> bool:
     """Whether `request` with its list of `dimension` left out, its `show` dropped
     or the dimension left unbound, may be cut to the largest members: its period
-    does not move (`pick_is_unfollowed`), the cut resolver names a dimension for
-    the select it binds (`cut_dimension_of`), and, on a derived frame, whose cut
-    reads no kinds (`ChartFacts.derived`), a typed role's members carry their own
-    enrichment columns (`_enriched`)."""
-    if facts.derived and dimension in TYPED_ROLES and not _enriched(view, dimension):
-        return False
+    does not move (`pick_is_unfollowed`) and the cut resolver names a dimension
+    for the select it binds (`cut_dimension_of`). A typed role's members whose
+    rows carry no kinds are read for the cut, on a dataset frame and a derived
+    frame alike (`harness.frame_rows.member_kinds`)."""
     if request.show is not None:
         bound = _bound(
             replace(request, select={}, show=None, lists_every=False), view, limits=limits
@@ -379,15 +371,6 @@ def _cuts_without_list(
         return False
     # Last, so whether the frame rolls is read only when it decides the answer.
     return not _moves(request, facts)
-
-
-def _enriched(view: Mapping[str, Any], role: str) -> bool:
-    """Whether `view` lists an enrichment column of `role` (`enriched_member`),
-    whose cells a cut of that role ranks by without a kinds read."""
-    return any(
-        isinstance(dim, dict) and enriched_member(str(dim.get("name"))) == role
-        for dim in view.get("dimensions") or []
-    )
 
 
 def bound_select(
@@ -976,13 +959,13 @@ def _kept_window(request: ChartRequest, view: Mapping[str, Any]) -> dict[str, An
     return _drawn_window(request)
 
 
-def _cut_of(placed: Placement, facts: _Known, query: PlacementQuery) -> Narrowed | Reads | None:
+def _cut_of(placed: Placement, query: PlacementQuery) -> Narrowed | Reads | None:
     """The cut `placed` gives, the read of the members' kinds it needs first,
     or None when it gives none."""
     read = placed.facts
     if read is None:
         return None
-    if read.cut == Unranked("kinds_needed") and not facts.derived and not placed.kinds_tried:
+    if read.cut == Unranked("kinds_needed") and not placed.kinds_tried:
         return Reads(query=query, kinds=True)
     return read.cut if isinstance(read.cut, Narrowed) else None
 
@@ -1063,7 +1046,6 @@ def decide(
     else `placement.rolls`, which a `ReadsRolls` read answers.
     """
     known = _Known(
-        derived=facts.derived,
         known_rolls=facts.rolls if facts.rolls is not None else placement.rolls,
     )
     try:
@@ -1181,7 +1163,7 @@ def _first_write(
     if count is not None and count.series == 0 and base:
         return _matches_no_row(view)
     if (over := _over_limits(request.type, count, limits)) is not None:
-        narrowed = _cut_of(placement, facts, query)
+        narrowed = _cut_of(placement, query)
         if isinstance(narrowed, Reads):
             return narrowed
         if narrowed is not None:

@@ -3,11 +3,13 @@ and every read runs inside a span stating what it read."""
 
 from __future__ import annotations
 
+import logging
 from types import SimpleNamespace
 from typing import Any
 
 import pyarrow as pa
 import pytest
+from common.materialisation import FrameRef, MintRecord
 from dfo_frame_grammar import Frame
 from harness import frame_rows
 from harness.chart_binding import FrameColumns, every_series_selects
@@ -471,3 +473,111 @@ def test_series_are_counted_as_dfo_apis_resolves_them(
     assert count is not None
     assert (facts.series, facts.rows) == (series, series * 2)
     assert count.multiplying == dimensions
+
+
+def _kinds_frame(kinds: dict[str, str]) -> Frame:
+    """Aid to Kenya in 2024 from each provider of `kinds`, its party kind beside it."""
+    return Frame.build(
+        role_keys=[_PROVIDER, "financingRecipient", _KIND],
+        rows=[
+            {
+                "stat_var": "dcid:aid",
+                _PROVIDER: provider,
+                "financingRecipient": "country/KEN",
+                _KIND: kind,
+                "time_period": "2024",
+                "value": 1.0,
+                "unit": "USDollar",
+            }
+            for provider, kind in kinds.items()
+        ],
+    )
+
+
+class _PairStore:
+    """The frame store, holding each frame of `frames` under its `content_version`."""
+
+    def __init__(self, frames: dict[str, Frame]) -> None:
+        self.frames = frames
+
+    async def open(self, ref: Any) -> SimpleNamespace | None:
+        frame = self.frames.get(ref.content_version)
+        if frame is None:
+            return None
+
+        async def read(*, max_rows: int) -> tuple[Frame, Any]:
+            return frame, None
+
+        return SimpleNamespace(num_rows=frame.num_rows, read=read)
+
+
+def _root(letter: str, **scope: Any) -> MintRecord:
+    """The mint record of a root minted from dataset `spec_<letter...>` with `scope`."""
+    pair = {"spec_id": "spec_" + letter * 32, "content_version": "cv_" + letter * 32}
+    return MintRecord(frame=FrameRef(**pair), dataset=FrameRef(**pair), options={}, scope=scope)
+
+
+_KENYA_SCOPE = {"entities": {"destination": ["country/KEN"]}}
+
+
+@pytest.mark.parametrize(
+    ("records", "unread", "read_count", "kinds"),
+    [
+        (
+            [_root("a", **_KENYA_SCOPE), _root("b")],
+            frozenset(),
+            2,
+            {
+                _PROVIDER: {
+                    "donor/00": "party",
+                    "donor/01": "party",
+                    "donor/02": "total",
+                    "donor/03": "total",
+                }
+            },
+        ),
+        ([_root(letter) for letter in "abcde"], frozenset(), 0, None),
+        ([_root("a", **_KENYA_SCOPE), _root("b")], frozenset({"spec_" + "a" * 32}), 1, None),
+        ([], frozenset(), 0, None),
+    ],
+    ids=["two-roots", "five-roots", "unreadable-root", "no-roots"],
+)
+async def test_a_derived_frames_kinds_are_its_roots(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    records: list[MintRecord],
+    unread: frozenset[str],
+    read_count: int,
+    kinds: dict[str, dict[str, str]] | None,
+) -> None:
+    """Each root's retrieval is read once, in record order, with its dataset, its scope
+    and `place_types`, and the roots' members merge, a later root's cell winning a
+    clash, which is logged. More than four roots, a root whose read gives nothing and
+    no roots each give no kinds at all."""
+    frames = {
+        "cv_" + "a" * 32: _kinds_frame(
+            {"donor/00": "party", "donor/01": "party", "donor/02": "party"}
+        ),
+        "cv_" + "b" * 32: _kinds_frame({"donor/02": "total", "donor/03": "total"}),
+    }
+    monkeypatch.setattr(frame_rows, "get_frame_store", lambda: _PairStore(frames))
+    sent: list[dict[str, Any]] = []
+
+    async def read(arguments: dict[str, Any]) -> list[dict[str, Any]] | None:
+        sent.append(arguments)
+        if arguments["spec_id"] in unread:
+            return None
+        letter = arguments["spec_id"][-1]
+        return [{"spec_id": arguments["spec_id"], "content_version": "cv_" + letter * 32}]
+
+    with caplog.at_level(logging.WARNING, logger=frame_rows.__name__):
+        got = await frame_rows.member_kinds(records, read)
+
+    assert got == kinds
+    expected = [
+        {"spec_id": "spec_" + "a" * 32, "scope": _KENYA_SCOPE, "place_types": True},
+        {"spec_id": "spec_" + "b" * 32, "place_types": True},
+    ]
+    assert sent == expected[:read_count]
+    clashes = [record for record in caplog.records if "donor/02" in record.getMessage()]
+    assert len(clashes) == (1 if kinds is not None else 0)

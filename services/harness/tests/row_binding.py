@@ -360,11 +360,11 @@ def coordinate_rows(
 
 
 # Each columnar pass, by the module that calls it and its name there, with its
-# row form: the placement passes of `harness.frame_rows`, and the kinds read and
+# row form: the placement passes and the kinds read of `harness.frame_rows`, and
 # the coordinates of `harness.orchestrator_tools`.
 PASSES: dict[tuple[ModuleType, str], Callable[..., Any]] = {
     (columnar_rows, "covering_selects"): covering_selects,
-    (orchestrator_tools, "_role_cells"): role_cells,
+    (columnar_rows, "role_cells"): role_cells,
     (columnar_rows, "drawn_period"): drawn_period,
     (columnar_rows, "plan_cut"): plan_cut,
     (orchestrator_tools, "_coordinate_rows"): coordinate_rows,

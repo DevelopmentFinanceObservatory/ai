@@ -13,6 +13,13 @@ of its rows (`PlacementFacts`): the select that names every series, the cut to
 the largest members of the one dimension that multiplies, and the latest
 period every series of each select the chart may write holds. Studio's
 `make_charts` places each chart through it (`harness.orchestrator_tools`).
+
+`member_kinds` reads the kind or type of each member of a typed role (a provider,
+recipient or place column) for a cut whose frame's rows carry none, from the
+retrievals the frame rests on (`harness.rolling_cards.RollingCards.retrievals`): a
+dataset frame's own, a derived frame's roots. Studio and `/mcp` both read kinds
+through it (`retrieved_kinds`), so a cut of a typed role compares the same members on
+either surface.
 """
 
 from __future__ import annotations
@@ -32,7 +39,7 @@ import pyarrow as pa
 from analysis_mcp.frame_ref_resolution import read_derived_marker
 from analysis_mcp.identity import OP_SPEC_HASH_PREFIX
 from analysis_mcp.runner_client import DerivedUnread
-from common.materialisation import PERMANENT_STORE_ERRORS, FrameExpired, FrameRef
+from common.materialisation import PERMANENT_STORE_ERRORS, FrameExpired, FrameRef, MintRecord
 from common.materialisation import get_store as get_frame_store
 from common.row_budget import RowBudgetExhausted, RowClaim, row_budget
 from common.telemetry import work_span
@@ -68,6 +75,7 @@ from harness.chart_binding import (
     window_periods,
 )
 from harness.derived_frames import DerivedFile, derived_file
+from harness.rolling_cards import CardWithheld, Retrievals
 
 logger = logging.getLogger(__name__)
 
@@ -821,3 +829,91 @@ def _placement(held: FrameRows, *, query: PlacementQuery) -> PlacementFacts:
         counts=counts,
         observed=observed,
     )
+
+
+# The most retrievals a kinds read asks `get_data` for: a derived frame resting on
+# more roots gives no kinds, and its cut ends as an unreadable frame's does.
+MAX_KIND_READS = 4
+
+# A surface's `get_data` call for a kinds read: given the arguments, the store pairs
+# of the frames it served, or None when the call failed, ran out of time or was
+# refused.
+type KindRead = Callable[[dict[str, Any]], Awaitable[Sequence[Mapping[str, Any]] | None]]
+
+
+def role_cells(held: FrameRows) -> dict[str, dict[str, str]]:
+    """Each typed role's members' kind or type cells among a frame's rows
+    (`member_cells`), the roles it carries no enrichment column for left out."""
+    by_role = {role: member_cells(held.frame, role) for role in TYPED_ROLES}
+    return {role: cells for role, cells in by_role.items() if cells}
+
+
+def kind_read_arguments(record: MintRecord) -> dict[str, Any]:
+    """The `get_data` arguments a kinds read sends for the retrieval `record`: its
+    dataset's spec and the scope it was minted with, since a member's kind does not
+    change with the period asked, and `place_types`."""
+    arguments: dict[str, Any] = {"spec_id": record.dataset.spec_id}
+    if record.scope:
+        arguments["scope"] = dict(record.scope)
+    arguments["place_types"] = True
+    return arguments
+
+
+async def member_kinds(
+    records: Sequence[MintRecord], read: KindRead
+) -> dict[str, dict[str, str]] | None:
+    """Each typed role's members' kind or type cells over the retrievals `records`,
+    each read once through `read` with `kind_read_arguments` and its served frames'
+    rows read (`role_cells`).
+
+    The records are read one after another, since a read that misses the store is a
+    mint, and data-mcp admits one mint at a time (`data_mcp.mint_ledger`). Roles merge
+    member by member in record order, so a later retrieval's cell wins a clash, which
+    is logged: a member's kind does not change with the scope asked.
+
+    None, never a partial map, when there are no records, more than
+    `MAX_KIND_READS`, or any read or decode fails: a retrieval left out would count
+    its members as of another kind.
+    """
+    if not records or len(records) > MAX_KIND_READS:
+        return None
+    kinds: dict[str, dict[str, str]] = {}
+    for record in records:
+        served = await read(kind_read_arguments(record))
+        if served is None:
+            return None
+        for pair in served:
+            cells = await frame_work(pair, role_cells)
+            if cells is None:
+                return None
+            for role, members in cells.items():
+                merged = kinds.setdefault(role, {})
+                for member, cell in members.items():
+                    if merged.get(member, cell) != cell:
+                        logger.warning(
+                            "the kind of %s %r is %r in one retrieval and %r in %s",
+                            role,
+                            member,
+                            merged[member],
+                            cell,
+                            record.dataset.spec_id,
+                        )
+                    merged[member] = cell
+    return kinds
+
+
+async def retrieved_kinds(
+    found: Awaitable[Retrievals], read: KindRead
+) -> dict[str, dict[str, str]] | None:
+    """`member_kinds` over the retrievals `found` names for a frame
+    (`harness.rolling_cards.RollingCards.retrievals`). None when one of them failed
+    its integrity check, or when they could not be read (`CardWithheld`, logged with
+    its code)."""
+    try:
+        retrievals = await found
+    except CardWithheld as withheld:
+        logger.warning("the kinds of a frame were not read: %s", withheld.refusal["code"])
+        return None
+    if retrievals.unreadable > 0:
+        return None
+    return await member_kinds(retrievals.records, read)

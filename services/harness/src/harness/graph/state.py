@@ -1221,7 +1221,6 @@ def register_frames(
     state: SessionState,
     described: Sequence[DescribedFrame],
     *,
-    fetch_args: dict[str, Any] | None = None,
     wholes: Mapping[str, str] | None = None,
     plan_steps: Mapping[str, PlanStepRef] | None = None,
 ) -> list[dict[str, Any]]:
@@ -1233,12 +1232,9 @@ def register_frames(
     ref is the pair the materialisation store holds it under, kept as the
     entry's `store_ref`. It is None for a frame whose executor states no
     store pair. The entry then carries no `store_ref` and is read by its
-    frame ref (`frame_store_ref`). `fetch_args` are the arguments of the
-    `fetch` that retrieved the frames, kept on each entry because
-    `make_charts` asks the same retrieval again for the frame's members' kinds.
-    `wholes` maps the id of a frame holding shares to the whole they divide
-    by (`harness.plan_display.share_wholes`), kept as the entry's `whole`,
-    which `make_charts` states in the card's title. `plan_steps` maps the id
+    frame ref (`frame_store_ref`). `wholes` maps the id of a frame holding
+    shares to the whole they divide by (`harness.plan_display.share_wholes`),
+    kept as the entry's `whole`, which `make_charts` states in the card's title. `plan_steps` maps the id
     of a frame a plan's final step returned to that step, kept as the
     entry's `FRAME_PLAN_STEP` and `FRAME_PLAN_REVISION`, which `make_charts`
     hands the card it draws on the frame (`frame_plan_ref`). The entry is
@@ -1261,8 +1257,6 @@ def register_frames(
         frames[frame_id] = {"ref": ref, "view": view}
         if store_ref is not None:
             frames[frame_id]["store_ref"] = store_ref
-        if fetch_args is not None:
-            frames[frame_id]["fetch_args"] = fetch_args
         if wholes and frame_id in wholes:
             frames[frame_id]["whole"] = wholes[frame_id]
         if plan_steps and frame_id in plan_steps:

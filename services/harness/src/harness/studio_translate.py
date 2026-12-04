@@ -46,7 +46,7 @@ import json
 import logging
 import re
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal, NamedTuple, cast, get_args
 
@@ -115,6 +115,7 @@ from harness.provenance import (
     manifest_with_stat_vars,
     retrieval_frame_ref,
 )
+from harness.rolling_cards import Retrievals
 from harness.scope_choices import REASON_COPY
 from harness.seeds import SEED_STEP_TOOL, SEEDS_STEP_ID
 from harness.sentences import DROPPED_REASON, MAX_SENTENCE_CHARS, failure_sentence
@@ -619,6 +620,13 @@ class _RecordingExecutor:
     @property
     def store(self) -> StudioStore:
         return self._store
+
+    @property
+    def retrievals(self) -> Callable[[Mapping[str, Any]], Awaitable[Retrievals]] | None:
+        """The wrapped executor's `retrievals` capability
+        (`harness.graph.interfaces.Executor`), or None when it has none, so
+        `make_charts` probing it with `getattr` finds what the executor states."""
+        return getattr(self._executor, "retrievals", None)
 
     def land_component(
         self, component: dict[str, Any], *, plan_step: PlanStepRef | None = None

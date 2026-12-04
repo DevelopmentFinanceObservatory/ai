@@ -190,6 +190,7 @@ from harness.rolling_cards import (
     CardReplay,
     CardWithheld,
     DrawnPeriods,
+    Retrievals,
     RollingCards,
     WindowUnread,
     axis_window,
@@ -797,6 +798,16 @@ class McpExecutor:
         """
         await self._presentation_clients.aclose()
         await self._get_data_clients.aclose()
+
+    async def retrievals(self, ref: Mapping[str, Any]) -> Retrievals:
+        """The retrievals the frame stored under the pair `ref` rests on
+        (`harness.rolling_cards.RollingCards.retrievals`), read through the rules
+        every write passes, so a frame's recipe is read once for both.
+
+        Raises:
+            WindowUnread: The record or recipe could not be read.
+        """
+        return await self._rolling_cards.retrievals(ref)
 
     async def publish_result(self, frame: FrameRef) -> FramePublished | PublishFault:
         """See that the derived `frame` is published to apis with its replay

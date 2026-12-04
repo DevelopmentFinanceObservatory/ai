@@ -12,6 +12,7 @@ from __future__ import annotations
 import ast
 import asyncio
 import contextlib
+import copy
 import dataclasses
 import gc
 import io
@@ -48,6 +49,7 @@ from common.materialisation import (
     reset_record_lookup,
     set_record_lookup,
     set_store,
+    verdict_of,
 )
 from common.next_moves import MOVES_META_KEY
 from common.refusal import RetryMode
@@ -60,7 +62,7 @@ from data_mcp.definition_store.identity import IdentityMismatch
 from dfo_frame_grammar import Frame
 from fastmcp import Client
 from fastmcp.tools.base import ToolResult
-from harness import chart_intent, combined_mcp, frame_rows, rolling_cards
+from harness import chart_intent, combined_mcp, frame_rows, orchestrator_tools, rolling_cards
 from harness.chart_binding import (
     ChartLimits,
     FrameColumns,
@@ -4482,3 +4484,191 @@ async def test_a_chart_cut_before_its_write_reads_whether_it_rolls_once(
     assert result.ok, result.text
     assert len(asked) == 1
     assert result.expansion == ("write_component",)
+
+
+# The members each root's retrieval serves with their party kinds, by the letter its
+# pairs are spelled with. A later root's cell wins a member two roots hold.
+_ROOT_KINDS = {
+    "a": {"donor/00": "party", "donor/01": "party"},
+    "b": {"donor/01": "total", "donor/02": "total"},
+    "c": {"donor/03": "party"},
+    "d": {"donor/04": "party"},
+    "e": {"donor/05": "party"},
+}
+_KINDS_SCOPE = {"entities": {"destination": ["country/KEN"]}}
+
+
+def _kind_pair(letter: str) -> dict[str, str]:
+    return {"spec_id": "spec_" + letter * 32, "content_version": "cv_" + letter * 32}
+
+
+def _kind_root(letter: str) -> dict[str, Any]:
+    """A recipe root as dfo-apis' analysis runner stores it, minted from dataset
+    `letter`, the first root with `_KINDS_SCOPE`."""
+    scope = _KINDS_SCOPE if letter == "a" else {}
+    pair = _kind_pair(letter)
+    return MintRecord(
+        frame=FrameRef(**pair), dataset=FrameRef(**pair), options={}, scope=scope
+    ).model_dump(mode="json")
+
+
+class _KindsStore:
+    """The frame store, holding each root's retrieval with its party kinds."""
+
+    async def open(self, ref: Any) -> SimpleNamespace | None:
+        kinds = _ROOT_KINDS.get(ref.content_version[-1])
+        if kinds is None:
+            return None
+        frame = Frame.build(
+            role_keys=["financingProvider", "financingProvider_party_kind"],
+            rows=[
+                {
+                    "stat_var": STAT_VAR,
+                    "financingProvider": member,
+                    "financingProvider_party_kind": kind,
+                    "time_period": "2024",
+                    "value": 1.0,
+                }
+                for member, kind in kinds.items()
+            ],
+        )
+
+        async def read(*, max_rows: int) -> tuple[Frame, Any]:
+            return frame, None
+
+        return SimpleNamespace(num_rows=frame.num_rows, read=read)
+
+
+_DATASET_FRAME = _kind_pair("a")
+_DERIVED_KIND_FRAME = {"spec_id": "ops_" + "f" * 32, "content_version": "ocv_" + "f" * 32}
+# Each frame shape: the frame charted, the recipe dfo-apis holds for a derived frame
+# (`None` for none) and whether the store holds a dataset frame's mint record.
+_KIND_SHAPES: dict[str, tuple[dict[str, str], dict[str, Any] | None, bool]] = {
+    "dataset": (_DATASET_FRAME, None, True),
+    "one-root": (_DERIVED_KIND_FRAME, {"roots": [_kind_root("a")]}, False),
+    "two-roots": (_DERIVED_KIND_FRAME, {"roots": [_kind_root("a"), _kind_root("b")]}, False),
+    "five-roots": (_DERIVED_KIND_FRAME, {"roots": [_kind_root(x) for x in "abcde"]}, False),
+    "root-integrity": (_DERIVED_KIND_FRAME, {"roots": [_kind_root("a"), {"frame": {}}]}, False),
+    "recipe-unheld": (_DERIVED_KIND_FRAME, None, False),
+    "dataset-no-record": (_DATASET_FRAME, None, False),
+}
+
+
+class _StudioKindReads:
+    """Studio's executor for a kinds read: its retrievals are `cards`', and each
+    `get_data` serves the retrieval of the dataset it names."""
+
+    def __init__(self, cards: RollingCards) -> None:
+        self.cards = cards
+        self.sent: list[dict[str, Any]] = []
+
+    async def retrievals(self, ref: Mapping[str, Any]) -> Any:
+        return await self.cards.retrievals(ref)
+
+    async def __call__(self, *, tool: str, args: dict[str, Any], on_progress: Any = None):
+        self.sent.append(args)
+        pair = _kind_pair(args["spec_id"][-1])
+        return {"outcome": "ok", "frame_refs": [pair], "store_refs": [pair]}
+
+
+class _McpKindReads:
+    """`/mcp`'s child executor for a kinds read: each `get_data` serves the retrieval
+    of the dataset it names, and refuses one sent while another mint runs, as
+    data-mcp at a mint limit of one does (`data_mcp.mint_ledger`)."""
+
+    def __init__(self) -> None:
+        self.sent: list[dict[str, Any]] = []
+        self.running = 0
+
+    async def call(self, tool: str, arguments: Mapping[str, Any]) -> OpResult:
+        self.sent.append(dict(arguments))
+        if self.running:
+            return refused_op(tool, "service_unavailable", "a mint is running")
+        self.running += 1
+        try:
+            await asyncio.sleep(0)
+        finally:
+            self.running -= 1
+        pair = _kind_pair(arguments["spec_id"][-1])
+        return OpResult(op=tool, content=[], structured_content={"frame_ref": pair})
+
+
+def _kind_surfaces(
+    monkeypatch: pytest.MonkeyPatch, shape: str
+) -> tuple[dict[str, str], RollingCards, RollingCards]:
+    """The frame of `shape`, with dfo-apis and the store answering as it states, and a
+    `RollingCards` for each surface."""
+    frame, recipe, recorded = _KIND_SHAPES[shape]
+    monkeypatch.setattr(frame_rows, "get_frame_store", _KindsStore)
+
+    async def recipe_of(ref: FrameRef) -> dict[str, Any]:
+        if recipe is None:
+            raise DerivedUnread(code="recipe_not_found", retryable=False, detail=ref.spec_id)
+        return {"tree": {"root": 0}, "anchor": None, **copy.deepcopy(recipe)}
+
+    async def verdict(spec_id: str, content_version: str, **_: Any) -> Any:
+        pair = {"spec_id": spec_id, "content_version": content_version}
+        if not recorded:
+            return verdict_of(FrameNotNamed())
+        return verdict_of(read_mint_record(_kind_root(pair["spec_id"][-1])))
+
+    monkeypatch.setattr(rolling_cards, "_recipe_of", recipe_of)
+    monkeypatch.setattr(rolling_cards, "frame_verdict", verdict)
+    return frame, RollingCards(replay=None), RollingCards(replay=None)
+
+
+@pytest.mark.parametrize("shape", list(_KIND_SHAPES))
+async def test_both_surfaces_read_kinds_with_the_same_arguments(
+    monkeypatch: pytest.MonkeyPatch, shape: str
+) -> None:
+    """Studio's `make_charts` and `/mcp`'s `chart` read a frame's members' kinds from
+    the mint records of the retrievals it rests on: a dataset frame's own, a derived
+    frame's roots. Both send the same `get_data` calls, one per record in record order,
+    or none, and give the same kinds, so a cut of a typed role lists the same members.
+    Five roots, a root whose record fails its integrity check, a recipe dfo-apis does
+    not hold and a dataset frame no store or dfo-apis names a record of give none."""
+    frame, studio_cards, mcp_cards = _kind_surfaces(monkeypatch, shape)
+    studio = _StudioKindReads(studio_cards)
+    mcp = _McpKindReads()
+
+    studio_kinds = await orchestrator_tools._read_kinds({"ref": frame, "view": {}}, studio)
+    mcp_kinds = await chart._member_kinds(frame, chart._Run(executor=mcp), mcp_cards)
+
+    assert studio.sent == mcp.sent
+    assert studio_kinds == mcp_kinds
+    reads = {
+        "dataset": ["a"],
+        "one-root": ["a"],
+        "two-roots": ["a", "b"],
+    }.get(shape, [])
+    assert [sent["spec_id"][-1] for sent in mcp.sent] == reads
+    for sent in mcp.sent:
+        scope = {"scope": _KINDS_SCOPE} if sent["spec_id"][-1] == "a" else {}
+        assert sent == {"spec_id": sent["spec_id"], **scope, "place_types": True}
+    if reads:
+        expected: dict[str, str] = {}
+        for letter in reads:
+            expected |= _ROOT_KINDS[letter]
+        assert mcp_kinds == {"financingProvider": expected}
+    else:
+        assert mcp_kinds is None
+
+
+async def test_mcp_reads_the_kinds_of_three_roots_at_a_mint_limit_of_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`/mcp` reads a derived frame's roots one after another, since a root read that
+    misses the store is a mint and data-mcp admits one at a time: all three are read
+    at a mint limit of one, and none is refused."""
+    monkeypatch.setitem(
+        _KIND_SHAPES,
+        "three-roots",
+        (_DERIVED_KIND_FRAME, {"roots": [_kind_root(x) for x in "abc"]}, False),
+    )
+    frame, _, cards = _kind_surfaces(monkeypatch, "three-roots")
+    mcp = _McpKindReads()
+
+    kinds = await chart._member_kinds(frame, chart._Run(executor=mcp), cards)
+
+    assert [sent["spec_id"][-1] for sent in mcp.sent] == ["a", "b", "c"]
+    assert kinds == {"financingProvider": _ROOT_KINDS["a"] | _ROOT_KINDS["b"] | _ROOT_KINDS["c"]}
