@@ -4780,12 +4780,16 @@ _WIDE_KIND_READ = {"spec_id": SPEC_AID, "scope": _WIDE_SCOPE, "place_types": Tru
             {"store_ref": {"spec_id": SPEC_AID, "content_version": None}},
             {"spec_id": SPEC_AID, "place_types": True},
         ),
-        (SPEC_AID, {"fetch_args": {"spec_id": SPEC_AID, "scope": _WIDE_SCOPE}}, _WIDE_KIND_READ),
+        (
+            SPEC_AID,
+            {"fetch_args": {"spec_id": SPEC_AID, "scope": _WIDE_SCOPE}},
+            _WIDE_KIND_READ,
+        ),
         ("ops_" + "e" * 32, {}, None),
     ],
     ids=["plan_step_frame", "store_pair_unstated", "fetched_frame", "analysis_result"],
 )
-async def test_make_charts_asks_a_frame_with_no_fetch_for_its_kinds_by_its_spec(
+async def test_make_charts_reads_the_kinds_of_a_frame_with_no_store_pair_by_its_fetch_or_spec(
     monkeypatch: pytest.MonkeyPatch,
     spec_id: str,
     stored: dict[str, Any],
@@ -4793,9 +4797,9 @@ async def test_make_charts_asks_a_frame_with_no_fetch_for_its_kinds_by_its_spec(
 ) -> None:
     """A frame with no complete store pair names no mint record, so its kinds are read
     by asking its fetch again, scope included. A frame a plan step registered carries
-    no fetch arguments: its kinds are read from its spec alone. An analysis result, which no retrieval serves, is
-    not narrowed. An entry that states no store pair, or one with a member
-    missing, is read from the store by its own pair."""
+    no fetch arguments: its kinds are read from its spec alone. An analysis result,
+    which no retrieval serves, is not narrowed. An entry that states no store pair, or
+    one with a member missing, is read from the store by its own pair."""
     monkeypatch.setattr(frame_rows, "get_frame_store", lambda: HeldFrames(wide=WIDE_REF))
     executor = WideFrameExecutor()
     tools, ctx = _tools(executor=executor)
@@ -4818,12 +4822,21 @@ async def test_make_charts_asks_a_frame_with_no_fetch_for_its_kinds_by_its_spec(
         assert result["charts"][0]["title"] == "t, 2023 to 2024 (24 largest of 30 in 2024)"
 
 
+# The row budget of a kinds read's faults; the rows other reads hold of it while a
+# chart is drawn under `no-budget`; and the rows of the kinds read's frame under each
+# budget fault: within the budget but over its free rows, and over the whole budget.
+_KINDS_BUDGET = 1_000
+_HELD_ROWS = 900
+_BUDGET_ROWS = {"no-budget": 500, "no-budget-ever": 2_000}
+
+
 class _KindsServedAs(HeldFrames):
     """`HeldFrames`, whose frame of the kinds read of the wide retrieval (under
     `KINDS_STORE_REF`) is served as `fault` says: from a dataset version that no longer
     holds `donor/29` (`moved-on`), with no kind column (`no-kind-column`), with more rows
-    than the row budget holds (`no-budget`), or failing with a store error that may
-    pass (`store-failed`) or that the same pair meets again (`store-failed-for-good`)."""
+    than `_KINDS_BUDGET` leaves free (`no-budget`) or holds at all (`no-budget-ever`), or
+    failing with a store error that may pass (`store-failed`) or that the same pair
+    meets again (`store-failed-for-good`)."""
 
     def __init__(self, fault: str) -> None:
         super().__init__()
@@ -4836,8 +4849,8 @@ class _KindsServedAs(HeldFrames):
             return await HeldFrames(providers=29).open(ref)
         if self.fault == "no-kind-column":
             return await super().open(SimpleNamespace(content_version=self.wide_cv))
-        if self.fault == "no-budget":
-            return SimpleNamespace(num_rows=10**12, read=None)
+        if self.fault in _BUDGET_ROWS:
+            return SimpleNamespace(num_rows=_BUDGET_ROWS[self.fault], read=None)
         if self.fault == "store-failed":
             raise OSError("connection reset")
         if self.fault == "store-failed-for-good":
@@ -4874,6 +4887,7 @@ _UNCUT = (HarnessCode.SHOW_OVER_CAP, RetryMode.CORRECT_AND_RETRY)
         ("no-budget", _RETRY),
         ("store-failed", _RETRY),
         ("out-of-time", _TURN_SPENT),
+        ("no-budget-ever", _UNCUT),
         ("store-failed-for-good", _UNCUT),
         ("moved-on", _UNCUT),
         ("no-kind-column", _UNCUT),
@@ -4885,12 +4899,14 @@ async def test_a_kinds_read_that_fails_refuses_the_chart_by_whether_a_repeat_can
     """A table of thirty providers on a dataset frame whose rows carry no kinds needs
     them read for its cut. A read that fails for now refuses the chart as one to call
     again, as `/mcp` refuses it: its mint record unread just now, its `get_data`
-    refused for now, or its served frame unread for the row budget or a store error
-    that may pass. With no time left in the turn it is refused as the turn's spent
-    time is stated. A store error the same pair meets again, a read of a dataset that
-    has moved on, which leaves a member out, and a read that gives the role no kinds
-    refuse it as a chart no ranking cuts."""
+    refused for now, or its served frame unread for rows other reads hold or a store
+    error that may pass. With no time left in the turn it is refused as the turn's spent
+    time is stated. A served frame larger than the whole row budget, a store error the
+    same pair meets again, a read of a dataset that has moved on, which leaves a member
+    out, and a read that gives the role no kinds refuse it as a chart no ranking cuts."""
     store = _KindsServedAs(fault)
+    budget = RowBudget(max_rows=_KINDS_BUDGET)
+    monkeypatch.setattr(frame_rows, "row_budget", lambda: budget)
     if fault == "record-unread":
 
         async def unread(*_: Any, **__: Any) -> Any:
@@ -4904,7 +4920,11 @@ async def test_a_kinds_read_that_fails_refuses_the_chart_by_whether_a_repeat_can
     tools, ctx = _tools(executor=executor)
     await tools["fetch"](SPEC_LIFE, ctx)
     executor.refuse_kinds = fault == "refused-for-now"
-    result = await tools["make_charts"]([_wide_chart()], ctx)
+    held = budget.claim(_HELD_ROWS if fault == "no-budget" else 0)
+    try:
+        result = await tools["make_charts"]([_wide_chart()], ctx)
+    finally:
+        held.release()
 
     (chart,) = result["charts"]
     assert _intents(executor) == []

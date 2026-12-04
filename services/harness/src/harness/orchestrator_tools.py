@@ -905,7 +905,7 @@ def _turn_time_spent() -> ChartRefusal:
         message=f"make_charts could not read this frame's members to draw the largest of "
         f"them, because {reason}. {_ANSWER_NOW}",
     )
-    return ChartRefusal(refusal=refusal, rule="placement_transient")
+    return ChartRefusal(refusal=refusal, rule="turn_time_spent")
 
 
 @dataclass(frozen=True, kw_only=True)

@@ -279,9 +279,10 @@ async def _claimed_read(
         return readable
     try:
         claim = row_budget().claim(readable.num_rows)
-    except RowBudgetExhausted:
+    except RowBudgetExhausted as error:
         logger.warning("make_charts: no row budget left for %s", ref, exc_info=True)
-        return FrameUnread(reason="no_budget", passes=True)
+        # A frame larger than the whole budget fails on every repeat.
+        return FrameUnread(reason="no_budget", passes=error.requested <= error.max_rows)
     try:
         frame, rank_positions = await claim.hold_through(readable.load())
     except BaseException as error:

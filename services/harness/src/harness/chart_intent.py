@@ -236,10 +236,12 @@ class ChartRefusal:
 # a decision that asked for more reads than its caller runs; and a fault
 # raised while placing the chart, which its caller refuses by
 # (`placement_fault`), or one a later attempt may not meet, such as memory
-# running short (`placement_transient`).
+# running short (`placement_transient`); and a read the turn had no time left for,
+# which a repeat in the same turn meets again (`turn_time_spent`).
 type RefusalRule = Literal[
     "placement_fault",
     "placement_transient",
+    "turn_time_spent",
     "headline_unshown",
     "compare_unbindable",
     "select_shape",
@@ -1113,7 +1115,7 @@ def decide(
     except _RollsUnread as unread:
         return ReadsRolls(fallback=unread.fallback)
     except _KindsUnknown as unknown:
-        assert unknown.fallback is not None  # raised only through `_check_select`'s offer
+        assert unknown.fallback is not None  # raised only through a cut offer, which carries it
         return ReadsKinds(fallback=unknown.fallback)
 
 
@@ -1560,12 +1562,13 @@ async def decide_with_reads(
 
     Whether the frame rolls is read once (`ReadsRolls`), kept on `placement`, and
     counts against no other bound; so is whether its members' kinds can be read
-    (`ReadsKinds`), whose refusal goes up to the caller. A read the reader refuses (`RowReader.refusals`)
-    gives the ask's fallback when it has one, and otherwise its refusal goes up to the
-    caller; any other exception is logged as a fault and raised. A decision that asks
-    for more than `MOST_READS` row reads, or for the rolls read a second time, is a
-    fault in `decide`: it is logged at ERROR, naming `frame_ref`, and refused
-    `chart_not_drawn` (`reads_exhausted`)."""
+    (`ReadsKinds`), whose refusal goes up to the caller. A rolls read the reader
+    refuses (`RowReader.refusals`) gives the ask's fallback when it has one, and
+    otherwise its refusal goes up to the caller; any other exception is logged as a
+    fault and raised. A decision that asks for more than `MOST_READS` row reads, or for
+    the rolls read or the `ReadsKinds` read a second time, is a fault in `decide`: it
+    is logged at ERROR, naming `frame_ref`, and refused `chart_not_drawn`
+    (`reads_exhausted`)."""
     reads = 0
     rolls_read = placement.rolls is not None
     kinds_known = placement.reads_kinds is not None

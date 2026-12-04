@@ -55,6 +55,7 @@ from common.materialisation import (
 from common.next_moves import MOVES_META_KEY
 from common.refusal import RetryMode
 from common.refusal_result import refusal_result
+from common.row_budget import RowBudget
 from data_mcp import client_holder
 from data_mcp.deadline import current_call_budget
 from data_mcp.definition_store import DefinitionStoreUnavailable, StoredDefinition
@@ -4936,11 +4937,19 @@ class _KindsRefused(_Answers):
         return OpResult(op=tool, content=[], refusal={**refusal, "retry_after_s": 7.0})
 
 
+# The row budget of a kinds read's faults; the rows other reads hold of it while a
+# chart is drawn under `no-budget`; and the rows of the kinds read's frame under each
+# budget fault: within the budget but over its free rows, and over the whole budget.
+_KINDS_BUDGET = 1_000
+_HELD_ROWS = 900
+_BUDGET_ROWS = {"no-budget": 500, "no-budget-ever": 2_000}
+
+
 class _KindsServedAs:
     """The store `held`, whose frame under `_KINDS_SERVED` opens as `fault` says: with
-    more rows than the row budget holds (`no-budget`), or failing with a store error
-    that may pass (`store-failed`) or that the same pair meets again
-    (`store-failed-for-good`)."""
+    more rows than `_KINDS_BUDGET` leaves free (`no-budget`) or holds at all
+    (`no-budget-ever`), or failing with a store error that may pass (`store-failed`) or
+    that the same pair meets again (`store-failed-for-good`)."""
 
     def __init__(self, held: InMemoryMaterialisationStore, fault: str) -> None:
         self.held = held
@@ -4949,8 +4958,8 @@ class _KindsServedAs:
     async def open(self, ref: FrameRef) -> Any:
         if ref.content_version != _KINDS_SERVED["content_version"]:
             return await self.held.open(ref)
-        if self.fault == "no-budget":
-            return SimpleNamespace(num_rows=10**12, read=None)
+        if self.fault in _BUDGET_ROWS:
+            return SimpleNamespace(num_rows=_BUDGET_ROWS[self.fault], read=None)
         if self.fault == "store-failed":
             raise OSError("connection reset")
         if self.fault == "store-failed-for-good":
@@ -4969,6 +4978,7 @@ _UNCUT = ("show_over_cap", RetryMode.CORRECT_AND_RETRY)
         ("refused-for-now", _RETRY),
         ("no-budget", _RETRY),
         ("store-failed", _RETRY),
+        ("no-budget-ever", _UNCUT),
         ("store-failed-for-good", _UNCUT),
         ("moved-on", _UNCUT),
         ("no-kind-column", _UNCUT),
@@ -4980,10 +4990,10 @@ async def test_a_kinds_read_that_fails_refuses_the_call_by_whether_a_repeat_can_
     """A trend of twelve providers on a dataset frame whose rows carry no kinds needs them
     read for its cut. A read that fails for now refuses `service_unavailable` to repeat,
     as Studio refuses it: its mint record unread just now, its `get_data` refused for now,
-    or its served frame unread for the row budget or a store error that may pass. A store
-    error the same pair meets again, a read of a dataset that has moved on, which leaves
-    a member out, and a read that gives the role no kinds refuse `show_over_cap`, as a
-    chart no ranking cuts."""
+    or its served frame unread for rows other reads hold or a store error that may pass. A
+    served frame larger than the whole row budget, a store error the same pair meets
+    again, a read of a dataset that has moved on, which leaves a member out, and a read
+    that gives the role no kinds refuse `show_over_cap`, as a chart no ranking cuts."""
     store = InMemoryMaterialisationStore()
     trace = MaterialisationTrace(upstream_trace={"graph_revision": "rev_test", "facets": []}, **DEU)
     await hold_root(store, FrameRef(**DEU), frame=_twelve(None), trace=trace)
@@ -5001,15 +5011,19 @@ async def test_a_kinds_read_that_fails_refuses_the_call_by_whether_a_repeat_can_
         monkeypatch.setattr(frame_rows, "frame_verdict", unread)
     opened = _KindsServedAs(store, fault)
     monkeypatch.setattr(frame_rows, "get_frame_store", lambda: opened)
+    budget = RowBudget(max_rows=_KINDS_BUDGET)
+    monkeypatch.setattr(frame_rows, "row_budget", lambda: budget)
     answers = _KindsRefused if fault == "refused-for-now" else _KindsServed
     executor = answers(describe_frame=[_view(_MEMBERS[:12], coverage=["2015", "2022"])])
 
     set_store(store)
+    held = budget.claim(_HELD_ROWS if fault == "no-budget" else 0)
     try:
         result = await run_chart(
             {"frame_ref": DEU, "recipe": "trend", "compare": "financingProvider"}, executor
         )
     finally:
+        held.release()
         set_store(None)
 
     assert "write_component" not in executor.tools()
