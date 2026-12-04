@@ -17,11 +17,13 @@ import copy
 import hashlib
 import io
 import json
+import logging
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Final
+from unittest.mock import ANY
 
 import pytest
 import rfc8785
@@ -817,6 +819,14 @@ async def _refuse(conn: Any, engine: AsyncEngine) -> None:
     await conn.execute("SELECT 1 / 0")
 
 
+async def _time_out(conn: Any, engine: AsyncEngine) -> None:
+    await conn.execute("SELECT pg_sleep(5)", timeout=0.05)
+
+
+async def _lock_waited_out(conn: Any, engine: AsyncEngine) -> None:
+    await conn.execute("DO $$ BEGIN RAISE EXCEPTION USING ERRCODE = 'lock_not_available'; END $$")
+
+
 async def _drop_in_write(conn: Any, engine: AsyncEngine) -> None:
     await conn.execute("SELECT pg_terminate_backend(pg_backend_pid())")
 
@@ -829,19 +839,22 @@ async def _drop_before_commit(conn: Any, engine: AsyncEngine) -> None:
 
 
 @pytest.mark.parametrize(
-    ("fault", "remainder", "reasons"),
+    ("fault", "status", "outcomes"),
     [
-        pytest.param(_refuse, {"error": [1, 2]}, ["error", "error"], id="refused, goes on"),
+        pytest.param(_refuse, 1, [("error", "DivisionByZeroError")] * 2, id="refused"),
+        pytest.param(_time_out, 1, [("error", "TimeoutError")] * 2, id="client timeout"),
+        pytest.param(_lock_waited_out, 3, [("busy", None)] * 2, id="busy in the write"),
         pytest.param(
             _drop_in_write,
-            {"error": [1], "not_reached": [2]},
-            ["error", "not_reached"],
+            1,
+            [("error", "InterfaceError"), ("not_reached", None)],
             id="lost in the write",
         ),
         pytest.param(
             _drop_before_commit,
-            {"commit_unknown": [1], "not_reached": [2]},
-            ["commit_unknown", "not_reached"],
+            1,
+            # The class asyncpg raises depends on when it sees the socket close.
+            [("commit_unknown", ANY), ("not_reached", None)],
             id="lost at the commit",
         ),
     ],
@@ -851,12 +864,10 @@ async def test_a_database_fault_is_named_and_only_a_lost_connection_ends_the_swe
     clock: StoreClock,
     monkeypatch: pytest.MonkeyPatch,
     fault: Callable[[Any, AsyncEngine], Any],
-    remainder: dict[str, list[int]],
-    reasons: list[str],
+    status: int,
+    outcomes: list[tuple[str, Any]],
 ) -> None:
-    first = await _seed(pg_engine, clock, "conversation-1")
-    second = await _seed(pg_engine, clock, "conversation-2")
-    pks = {1: first.pk, 2: second.pk}
+    seeded = [await _seed(pg_engine, clock, f"conversation-{n}") for n in (1, 2)]
     before = await _snapshot(pg_engine)
     write = plan_rewrite._write
 
@@ -865,16 +876,67 @@ async def test_a_database_fault_is_named_and_only_a_lost_connection_ends_the_swe
         await fault(conn, pg_engine)
 
     monkeypatch.setattr(plan_rewrite, "_write", faulty)
-    status, summary, lines = await _run(pg_engine, Mode.APPLY, targets=_MOVED)
+    ran, summary, lines = await _run(pg_engine, Mode.APPLY, targets=_MOVED)
 
-    assert (status, summary["rewritten"], summary["revisions_moving"]) == (1, 0, 0)
-    assert summary["remainder"] == {
-        reason: [pks[n] for n in ns] for reason, ns in remainder.items()
-    }
-    assert [line["reason"] for line in lines] == reasons
-    if "commit_unknown" in remainder:
-        assert lines[0]["next"].endswith(f"--conversation {first.pk}")
+    assert (ran, summary["rewritten"], summary["revisions_moving"]) == (status, 0, 0)
+    assert (summary["runs_rekeyed"], summary["references"]) == (0, {})
+    assert [(line["reason"], line.get("error")) for line in lines] == outcomes
+    remainder: dict[str, list[int]] = {}
+    for one, (reason, _) in zip(seeded, outcomes, strict=True):
+        remainder.setdefault(reason, []).append(one.pk)
+    assert summary["remainder"] == remainder
+    for reason in ("error", "commit_unknown"):
+        assert summary[reason] == len(remainder.get(reason, []))
+    assert ("next" in lines[0]) == (outcomes[0][0] == "commit_unknown")
     assert await _snapshot(pg_engine) == before
+
+
+async def test_a_failed_rollback_lists_its_conversation_once(
+    pg_engine: AsyncEngine, clock: StoreClock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = await _seed(pg_engine, clock, "conversation-1")
+    second = await _seed(pg_engine, clock, "conversation-2")
+    read = plan_rewrite._read_rows
+
+    async def then_dropped(conn: Any, pk: int) -> list[plan_rewrite.Row]:
+        rows = await read(conn, pk)
+        await _drop_before_commit(conn, pg_engine)
+        return rows
+
+    def broken(record: _Json) -> _Json:
+        return {**record, "missing": record["no such field"]}
+
+    monkeypatch.setattr(plan_rewrite, "_read_rows", then_dropped)
+    status, summary, _ = await _run(
+        pg_engine, Mode.APPLY, targets=Targets(name="test-broken", record=broken)
+    )
+
+    assert (status, summary["error"]) == (1, 1)
+    assert summary["remainder"] == {"error": [first.pk], "not_reached": [second.pk]}
+
+
+async def test_an_unlock_on_a_dead_connection_keeps_the_sweeps_status(
+    pg_engine: AsyncEngine,
+    clock: StoreClock,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    await _seed(pg_engine, clock, "conversation-1")
+    sweep = plan_rewrite._sweep
+
+    async def then_dropped(conn: Any, *args: Any, **kw: Any) -> bool:
+        usable = await sweep(conn, *args, **kw)
+        await _drop_before_commit(conn, pg_engine)
+        return usable
+
+    monkeypatch.setattr(plan_rewrite, "_sweep", then_dropped)
+    with caplog.at_level(logging.WARNING, logger=plan_rewrite.__name__):
+        status, summary, _ = await _run(pg_engine, Mode.APPLY, targets=_MOVED)
+
+    assert (status, summary["rewritten"]) == (0, 1)
+    assert [record.levelno for record in caplog.records] == [logging.WARNING]
+    # The pool hands on a working connection.
+    assert (await _one(pg_engine, "SELECT 1"))[0] == 1
 
 
 async def test_a_release_target_is_applied_once_and_its_rows_pass_the_check(

@@ -94,6 +94,7 @@ import argparse
 import asyncio
 import hashlib
 import json
+import logging
 import re
 import sys
 import uuid
@@ -137,6 +138,8 @@ CONVERSATIONS_TABLE: Final = "plan_rewrite_conversations"
 # A fixed 64-bit number that names this tool's session lock in `pg_locks`.
 _RUN_LOCK_KEY: Final = 0x706C616E5F7277  # "plan_rw"
 # A revision is a SHA-256 hex digest, named in model-facing text by its first 12.
+_log = logging.getLogger(__name__)
+
 _PREFIX: Final = 12
 _TOKEN: Final = re.compile(r"(?<![0-9a-f])(?:[0-9a-f]{64}|[0-9a-f]{12})(?![0-9a-f])")
 # A JSON string literal in JSON text. Outside strings JSON holds no quote.
@@ -1440,15 +1443,22 @@ async def run(
                     ]
                     usable = await _sweep(conn, shared, pks, targets=targets)
             finally:
-                if usable and not conn.is_closed():
-                    await conn.execute("SELECT pg_advisory_unlock($1)", _RUN_LOCK_KEY)
-                else:
-                    # Closing the lost connection releases the session lock and
+                if usable:
+                    try:
+                        await conn.execute("SELECT pg_advisory_unlock($1)", _RUN_LOCK_KEY)
+                    except Exception as exc:
+                        # Every conversation is settled by now, so the sweep's
+                        # status stands. On a dead connection asyncpg raises
+                        # `InternalClientError` as readily as `InterfaceError`.
+                        _log.warning("plan_rewrite: the unlock failed: %r", exc)
+                        usable = False
+                if not usable:
+                    # Closing the connection releases the session lock and
                     # keeps the pool from handing it on.
                     await sa_conn.invalidate()
-    except asyncpg.PostgresError as exc:
+    except _DATABASE_ERRORS as exc:
         print(
-            f"plan_rewrite: refused, SQLSTATE {getattr(exc, 'sqlstate', None)}: {exc}",
+            f"plan_rewrite: refused, SQLSTATE {getattr(exc, 'sqlstate', None)}: {exc!r}",
             file=sys.stderr,
         )
         status = 1
@@ -1461,9 +1471,12 @@ _DATABASE_ERRORS: Final = (asyncpg.PostgresError, asyncpg.InterfaceError, OSErro
 
 
 def _lost(conn: Any, exc: BaseException) -> bool:
-    """Whether `exc` left `conn` unusable: a connection error, a client-side
-    timeout, or any error after which the connection is closed."""
-    lost = (asyncpg.PostgresConnectionError, asyncpg.InterfaceError, OSError)
+    """Whether `exc` left `conn` unusable: a connection error, or any error after
+    which the connection is closed. A client-side timeout cancels its query and
+    leaves the connection usable."""
+    if isinstance(exc, TimeoutError):
+        return conn.is_closed()
+    lost = (asyncpg.PostgresConnectionError, asyncpg.InterfaceError, ConnectionError)
     return isinstance(exc, lost) or conn.is_closed()
 
 
@@ -1537,16 +1550,19 @@ async def _one(conn: Any, shared: _Pass, pk: int, *, targets: Targets) -> None:
         else conn.transaction()
     )
     await transaction.start()
+    # What the summary records once the transaction ends cleanly: the line, the
+    # remainder reason, and the analysis whose counts it adds. A transaction that
+    # fails to end records nothing here, and `_sweep` records it as `error`.
     line: dict[str, JsonValue] | None = None
-    # What the summary counts once the transaction ends cleanly.
+    left: Reason | None = None
     counted: Analysis | None = None
     committing = False
     try:
         await bound_and_lock(conn)
         row = await _locked(conn, pk, lock=mode is not Mode.COUNT, time_sql=shared.time_sql)
         if row is None:
-            summary.remainder[Reason.GONE].append(pk)
-            line = _bare_line(pk, "skipped", Reason.GONE)
+            left = Reason.GONE
+            line = _bare_line(pk, "skipped", left)
             return
         summary.idle += 1
         rows = await _read_rows(conn, pk)
@@ -1558,16 +1574,13 @@ async def _one(conn: Any, shared: _Pass, pk: int, *, targets: Targets) -> None:
                 targets=targets,
             )
         except Exception as exc:
-            summary.problems[Reason.ERROR] += 1
-            summary.remainder[Reason.ERROR].append(pk)
-            line = {**_bare_line(pk, "skipped", Reason.ERROR), "error": type(exc).__name__}
+            left = Reason.ERROR
+            line = {**_bare_line(pk, "skipped", left), "error": type(exc).__name__}
             return
-        counted = found
-        if found.reason is not None:
-            summary.remainder[found.reason].append(pk)
-            line = _conversation_line(pk, "skipped", found)
-            return
-        if not found.changes:
+        if found.reason is not None or not found.changes:
+            counted, left = found, found.reason
+            if left is not None:
+                line = _conversation_line(pk, "skipped", found)
             return
         if mode is not Mode.COUNT:
             assert shared.rewrite_id is not None
@@ -1580,14 +1593,12 @@ async def _one(conn: Any, shared: _Pass, pk: int, *, targets: Targets) -> None:
                 rewrite_id=shared.rewrite_id,
                 targets=targets.name,
             )
+        counted = found
         committing = mode is Mode.APPLY
         line = _conversation_line(pk, "rewritten" if committing else "would_rewrite", found)
     except (_BusyError, asyncpg.LockNotAvailableError):
-        summary.remainder[Reason.BUSY].append(pk)
-        line = _bare_line(pk, "skipped", Reason.BUSY)
-    except BaseException:
-        counted = None
-        raise
+        left = Reason.BUSY
+        line = _bare_line(pk, "skipped", left)
     finally:
         if committing:
             try:
@@ -1601,6 +1612,10 @@ async def _one(conn: Any, shared: _Pass, pk: int, *, targets: Targets) -> None:
             summary.rewritten += 1
         else:
             await transaction.rollback()
+        if left is not None:
+            summary.remainder[left].append(pk)
+        if left is Reason.ERROR:
+            summary.problems[left] += 1
         if counted is not None:
             summary.add(counted)
         if line is not None:
