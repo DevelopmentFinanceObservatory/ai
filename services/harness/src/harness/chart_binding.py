@@ -42,35 +42,9 @@ from dfo_frame_grammar.grammar import (
     VALUE_COLUMN,
 )
 from dfo_frame_grammar.rolling import RollingError, latest_anchor, shift_period
+from presentation_mcp.platform_contract import ChartLimits
 
 from harness.tool_contracts import HarnessCode, harness_refusal
-
-
-@dataclass(frozen=True, kw_only=True)
-class ChartLimits:
-    """dfo-apis' four chart limits, which every chart the harness counts is
-    held within (`over_limits`): the series a `line_chart` draws
-    (`MAX_LINE_CHART_SERIES`), the series one component draws
-    (`MAX_SERIES_PER_COMPONENT`), the rows a `table` draws, series times
-    periods (`MAX_TABLE_ROWS`), and the periods one series draws
-    (`MAX_POINTS_PER_SERIES`)."""
-
-    line_chart_series: int
-    series_per_component: int
-    table_rows: int
-    points_per_series: int
-
-    @classmethod
-    def from_mapping(cls, limits: Mapping[str, int]) -> ChartLimits:
-        """The table `limits` states, keyed by limit name. A name missing
-        raises `KeyError`."""
-        return cls(
-            line_chart_series=int(limits["MAX_LINE_CHART_SERIES"]),
-            series_per_component=int(limits["MAX_SERIES_PER_COMPONENT"]),
-            table_rows=int(limits["MAX_TABLE_ROWS"]),
-            points_per_series=int(limits["MAX_POINTS_PER_SERIES"]),
-        )
-
 
 # Charts one make_charts call may draw.
 MAX_CHARTS_PER_CALL = 8

@@ -211,7 +211,7 @@ def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
 
 # The least release document presentation-mcp's lifespan admits and assembles
 # its tool schemas from: one member type whose shared `$defs` carries a
-# `frame_ref`.
+# `frame_ref`, and the four chart limits.
 _RELEASE: dict[str, Any] = {
     "schema_version": 1,
     "catalog_version": "test",
@@ -232,6 +232,12 @@ _RELEASE: dict[str, Any] = {
                 "frame_ref": {"$ref": "#/$defs/frame_ref"},
             },
         }
+    },
+    "limits": {
+        "MAX_LINE_CHART_SERIES": 8,
+        "MAX_SERIES_PER_COMPONENT": 24,
+        "MAX_TABLE_ROWS": 2000,
+        "MAX_POINTS_PER_SERIES": 500,
     },
 }
 

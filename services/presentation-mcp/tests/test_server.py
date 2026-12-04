@@ -71,7 +71,7 @@ from mcp.types import (
 from presentation_mcp import client as client_module
 from presentation_mcp import server
 from presentation_mcp.app_view import app_data, app_shell, notice_view, view_state
-from presentation_mcp.assembler_holder import get_assembler
+from presentation_mcp.assembler_holder import admitted_release, get_assembler
 from presentation_mcp.chart_worker import ChartWorker
 from presentation_mcp.client import PlatformAssembler
 from presentation_mcp.errors import PlatformError, PlatformTransportError
@@ -79,8 +79,10 @@ from presentation_mcp.platform_contract import (
     PERIOD_META_KEY,
     RESOLVED_PAYLOAD_META_KEY,
     VIEW_STATE_META_KEY,
+    AdmittedRelease,
     Assembler,
     Caller,
+    ChartLimits,
     Refusal,
     RetryMode,
     WriteReply,
@@ -263,13 +265,34 @@ def _assert_model_vocabulary_only(result: CallToolResult) -> None:
 # --- mounting from a reachable, admissible release --------------------------
 
 
+# Each admissible release, beside the recorded one: a limit name this deployment
+# does not read is left alone.
+_ADMITTED_RELEASES = {
+    "recorded": RELEASE,
+    "unknown-limit": RELEASE | {"limits": RELEASE["limits"] | {"MAX_SELECTORS": 64}},
+}
+
+
+@pytest.mark.parametrize("case", list(_ADMITTED_RELEASES))
 async def test_tools_mount_from_a_mock_transport_served_release(
-    monkeypatch: pytest.MonkeyPatch,
+    case: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(server, "PlatformAssembler", _mock_platform_assembler(RELEASE))
+    monkeypatch.setattr(
+        server, "PlatformAssembler", _mock_platform_assembler(_ADMITTED_RELEASES[case])
+    )
 
     async with Client(mcp) as client:
         tools = {tool.name: tool for tool in await client.list_tools()}
+        admitted = admitted_release()
+
+    assert admitted == AdmittedRelease(
+        catalog_version=RELEASE["catalog_version"],
+        limits=ChartLimits(
+            line_chart_series=8, series_per_component=24, table_rows=2000, points_per_series=500
+        ),
+    )
+    with pytest.raises(RuntimeError, match="no release is admitted"):
+        admitted_release()
 
     assert set(tools) == {"write_component", "describe_frame", "describe_component"}
     assembled = {
@@ -657,8 +680,39 @@ def _release_with_a_ref(ref: str, defs: dict[str, Any]) -> dict[str, Any]:
     return release
 
 
+def _release_with_limits(**limits: Any) -> dict[str, Any]:
+    """`RELEASE` with its `limits` updated by `limits`, a `None` value removing the name."""
+    merged = RELEASE["limits"] | limits
+    return RELEASE | {"limits": {name: cap for name, cap in merged.items() if cap is not None}}
+
+
 # Each release this deployment cannot mount, with the text its refusal names.
 _UNMOUNTABLE_RELEASES = {
+    "catalog-version-missing": (
+        {key: value for key, value in RELEASE.items() if key != "catalog_version"},
+        "catalog_version",
+    ),
+    "limits-missing": (
+        {key: value for key, value in RELEASE.items() if key != "limits"},
+        "limits",
+    ),
+    "limits-not-an-object": (RELEASE | {"limits": [8, 24, 2000, 500]}, "limits"),
+    "limit-name-missing": (
+        _release_with_limits(MAX_TABLE_ROWS=None),
+        "MAX_TABLE_ROWS",
+    ),
+    "limit-not-an-integer": (
+        _release_with_limits(MAX_LINE_CHART_SERIES="8"),
+        "MAX_LINE_CHART_SERIES",
+    ),
+    "limit-a-bool": (
+        _release_with_limits(MAX_SERIES_PER_COMPONENT=True),
+        "MAX_SERIES_PER_COMPONENT",
+    ),
+    "limit-zero": (
+        _release_with_limits(MAX_POINTS_PER_SERIES=0),
+        "MAX_POINTS_PER_SERIES",
+    ),
     "diverging-defs": (_release_with_corrupted_defs(), "differs"),
     "non-local-ref": (
         _release_with_a_ref("https://example.org/style", {}),
@@ -686,6 +740,8 @@ async def test_an_unmountable_release_mounts_nothing_and_degrades_healthz(
 
     with pytest.raises(RuntimeError, match="no assembler is wired"):
         get_assembler()
+    with pytest.raises(RuntimeError, match="no release is admitted"):
+        admitted_release()
 
 
 @pytest.mark.parametrize("case", list(_UNMOUNTABLE_RELEASES))

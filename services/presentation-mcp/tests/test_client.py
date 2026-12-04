@@ -45,6 +45,7 @@ from common.refusal import REFUSAL_META_KEY
 from fastmcp.server.http import set_http_request
 from presentation_mcp import client as client_module
 from presentation_mcp import server
+from presentation_mcp.assembler_holder import set_assembler
 from presentation_mcp.client import (
     PRINCIPAL_HEADER,
     WRITE_TOKEN_HEADER,
@@ -53,7 +54,9 @@ from presentation_mcp.client import (
 from presentation_mcp.errors import PlatformError, PlatformTransportError
 from presentation_mcp.platform_contract import (
     FRAME_NOTE_KEY,
+    AdmittedRelease,
     Caller,
+    ChartLimits,
     Refusal,
     RetryMode,
     WriteReply,
@@ -758,6 +761,36 @@ async def test_release_returns_the_whole_document() -> None:
     assert document == WRITE_BODY
     assert requests[0].method == "GET"
     assert requests[0].url.path == "/api/presentation/release"
+
+
+async def test_a_write_minted_under_another_catalog_version_logs_an_error_once_per_value(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The harness holds the limits of the release it admitted at startup, so a write the
+    platform mints under another release logs, once for each version it names."""
+    versions = iter(["2026.8.0", "2026.9.0", "2026.9.0", "2026.10.0", "2026.8.0"])
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(200, json=WRITE_BODY | {"catalog_version": next(versions)})
+
+    limits = ChartLimits(
+        line_chart_series=8, series_per_component=24, table_rows=2000, points_per_series=500
+    )
+    caplog.set_level(logging.DEBUG, logger=client_module.__name__)
+    async with _assembler(handler) as assembler:
+        set_assembler(assembler, AdmittedRelease(catalog_version="2026.8.0", limits=limits))
+        try:
+            for _ in range(5):
+                reply = await assembler.create_component(intent=INTENT, caller=Caller.EXTERNAL)
+                assert isinstance(reply, WriteReply)
+        finally:
+            set_assembler(None)
+
+    records = [r for r in caplog.records if r.name == "presentation_mcp.client"]
+    assert [(r.levelno, r.args) for r in records] == [
+        (logging.ERROR, ("2026.9.0", "2026.8.0")),
+        (logging.ERROR, ("2026.10.0", "2026.8.0")),
+    ]
 
 
 # --- identity headers ------------------------------------------------------
