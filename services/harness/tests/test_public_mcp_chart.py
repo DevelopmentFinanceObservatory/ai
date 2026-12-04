@@ -45,6 +45,8 @@ from common.materialisation import (
     holder,
     lookups_for_call,
     read_mint_record,
+    reset_record_lookup,
+    set_record_lookup,
     set_store,
 )
 from common.next_moves import MOVES_META_KEY
@@ -103,7 +105,7 @@ from harness.public_parent import (
     public_tool,
     shape_result,
 )
-from harness.rolling_cards import RollingCards, holds_relative_period
+from harness.rolling_cards import RollingCards, WindowUnread, holds_relative_period
 from harness.settings import Settings
 from harness.tool_contracts import HarnessCode, harness_refusal
 from mcp.types import TextContent
@@ -115,7 +117,13 @@ from .replay_support import REPORTERS, STAT_VAR
 from .runner_frames import hold_root
 from .test_chart_binding import COVERAGES
 from .test_recipe_replay import Scene
-from .test_rolling_cards import Platform, Replays, one_reporter_ahead
+from .test_rolling_cards import (
+    Platform,
+    Replays,
+    WindowDefinitions,
+    apis_definitions,
+    one_reporter_ahead,
+)
 
 TOKEN = "test-token"
 _FIXTURES = Path(__file__).parent / "fixtures"
@@ -2005,7 +2013,6 @@ async def _studio_card(scene: Scene, intent: dict[str, Any]) -> dict[str, Any]:
         {"intent": intent},
         read_view=platform.view,
         read_stored=platform.stored,
-        read_window=platform.window,
     )
     return admitted.args["intent"]
 
@@ -2116,8 +2123,7 @@ async def test_a_relative_period_on_a_frame_fetched_to_a_stated_year_is_refused(
 ) -> None:
     """The window a dataset frame was fetched with is the `requested_window` of the
     definition its mint record names when that is held, else the record's `scope.window`,
-    as Studio reads it from the retrieval's manifest. That lets the closed-window rule fire
-    on `/mcp`. A definition that states none draws; an unreachable store refuses
+    read as Studio reads it (`RollingCards.window`). A definition that states none draws; an unreachable store refuses
     `service_unavailable` to repeat; a record that states nothing and a definition not
     held leave the window unknown, `frame_unavailable`."""
     asked: list[tuple[str, str]] = []
@@ -2132,7 +2138,7 @@ async def test_a_relative_period_on_a_frame_fetched_to_a_stated_year_is_refused(
     executor = _Rolling()
 
     try:
-        with caplog.at_level(logging.WARNING, logger=chart.logger.name), lookups_for_call():
+        with caplog.at_level(logging.WARNING, logger=rolling_cards.logger.name), lookups_for_call():
             result = await run_chart(
                 {
                     "frame_ref": DEU,
@@ -2154,7 +2160,7 @@ async def test_a_relative_period_on_a_frame_fetched_to_a_stated_year_is_refused(
         assert result.refusal is not None
         assert result.refusal["code"] == "service_unavailable"
         assert result.refusal["retry_mode"] == RetryMode.RETRY_AFTER_DELAY
-        assert result.refusal["retry_after_s"] == chart._WINDOW_RETRY_S
+        assert result.refusal["retry_after_s"] == rolling_cards.WINDOW_RETRY_S
         assert executor.sent("write_component") == []
     elif outcome == "closed":
         assert result.refusal is not None
@@ -2378,7 +2384,7 @@ async def test_a_window_is_read_only_where_the_closed_window_rule_judges_the_wri
     arguments: dict[str, Any],
     read: bool,
 ) -> None:
-    """Studio reads the window only where `_refuse_closed_window` runs, and so does `/mcp`:
+    """The window is read only where `_refuse_closed_window` runs, on both surfaces:
     a title patch with no digits moves no period and reads none, however the stored card
     reads."""
     asked: list[str] = []
@@ -2432,10 +2438,10 @@ class _SlowDefinitions:
 async def test_a_window_read_that_runs_long_refuses_to_repeat_and_the_retry_is_answered_from_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A window read past `_WINDOW_READ_S`, here the definition store's, refuses `service_unavailable` with
+    """A window read past `WINDOW_WAIT_S`, here the definition store's, refuses `service_unavailable` with
     `retry_after_delay` and writes nothing. The read is shielded and its answer kept
     (`RollingCards.kept_window`), so the retry draws the card with no second read."""
-    monkeypatch.setattr(chart, "_WINDOW_READ_S", 0.02)
+    monkeypatch.setattr(rolling_cards, "WINDOW_WAIT_S", 0.02)
     _patch_mint(monkeypatch, _open_mint_record_without_window)
     slow = _SlowDefinitions(0.2)
     reads = slow.reads
@@ -2468,10 +2474,10 @@ async def test_a_window_read_outliving_the_call_that_started_it_serves_the_calls
     """The window read is work several calls join, so it belongs to none of them: when the
     call that started it ends, `lookups_for_call` cancels that call's verdict reads, and the
     read, still running, must not go with them. A slow mint record read past
-    `_WINDOW_READ_S` gives the starting call and a call that joined it a clean
+    `WINDOW_WAIT_S` gives the starting call and a call that joined it a clean
     `service_unavailable`, and a retry once the read has finished is answered from it, the
     record read once."""
-    monkeypatch.setattr(chart, "_WINDOW_READ_S", 0.1)
+    monkeypatch.setattr(rolling_cards, "WINDOW_WAIT_S", 0.1)
     reads: list[str] = []
 
     async def slow(spec_id: str, content_version: str, *, logger: Any) -> Any:
@@ -2488,10 +2494,9 @@ async def test_a_window_read_outliving_the_call_that_started_it_serves_the_calls
         await asyncio.sleep(delay_s)
         with lookups_for_call():
             try:
-                return "window", await chart._window_read(cards, DEU)
-            except chart._ChildRefusedError as refused:
-                assert refused.result.child is not None
-                return "refused", refused.result.child.code
+                return "window", await cards.window(DEU)
+            except WindowUnread as refused:
+                return "refused", refused.code
 
     try:
         async with asyncio.timeout(5):
@@ -2525,12 +2530,14 @@ async def test_a_window_read_of_a_frame_whose_file_is_gone_refuses_as_the_chart_
     _patch_mint(monkeypatch, _no_mint_record)
     monkeypatch.setattr(holder, "named_record", gone)
 
-    with pytest.raises(chart._RecordRefusedError) as refused:
-        await chart._window_read(RollingCards(replay=None), DEU)
+    with pytest.raises(WindowUnread) as unread:
+        await RollingCards(replay=None).window(DEU)
+    refused = chart._window_unread(unread.value)
 
-    assert refused.value.result.refusal is not None
-    assert refused.value.result.refusal["code"] == code
-    assert refused.value.result.refusal["fix"]["next_step"] == "get_data"
+    assert isinstance(refused, chart._RecordRefusedError)
+    assert refused.result.refusal is not None
+    assert refused.result.refusal["code"] == code
+    assert refused.result.refusal["fix"]["next_step"] == "get_data"
 
 
 async def test_cards_written_side_by_side_on_one_frame_share_one_window_read(
@@ -2622,7 +2629,7 @@ async def test_a_frame_with_neither_mint_record_nor_definition_refuses_a_relativ
     executor = _Rolling()
     try:
         set_definition_store(_Definitions(None))
-        with caplog.at_level(logging.WARNING, logger=chart.logger.name):
+        with caplog.at_level(logging.WARNING, logger=rolling_cards.logger.name):
             refused = await run_chart(
                 {"frame_ref": DEU, **_RELATIVE_TREND}, executor, rolling=RollingCards(replay=None)
             )
@@ -2648,13 +2655,13 @@ async def test_a_card_on_a_rolling_frame_reads_no_window(
     for its card and no mint record or definition is read."""
     ref, _ = await rolling_scene.rolling()
     asked: list[Any] = []
-    real = chart._window_of
+    real = RollingCards._read_window
 
     async def counted(rolling: RollingCards, frame: Any) -> Any:
         asked.append(frame)
         return await real(rolling, frame)
 
-    monkeypatch.setattr(chart, "_window_of", counted)
+    monkeypatch.setattr(RollingCards, "_read_window", counted)
     cards = RollingCards(replay=Replays(rolling_scene), surface=MCP_SURFACE)
 
     result = await run_chart(
@@ -2670,8 +2677,8 @@ async def test_a_card_on_a_rolling_frame_reads_no_window(
 async def test_a_derived_frame_that_does_not_roll_and_rests_on_one_retrieval_has_its_roots_window(
     rolling_scene: Scene,
 ) -> None:
-    """Studio reads the window of the one retrieval such a frame rests on from its
-    lineage; `/mcp` reads it from the root's mint record and the definition it names."""
+    """The window of such a frame is that of the definition its one root's mint record
+    names."""
     ref, recipe = await rolling_scene.fixed()
     (root,) = recipe["roots"]
     set_definition_store(_Definitions({"requested_window": _CLOSED}))
@@ -2682,7 +2689,7 @@ async def test_a_derived_frame_that_does_not_roll_and_rests_on_one_retrieval_has
         result = await run_chart(
             {**_FRANCE_ONLY, "frame_ref": ref.model_dump(), "window": _RELATIVE},
             executor,
-            rolling=RollingCards(replay=None, keep_recipes=True),
+            rolling=RollingCards(replay=None),
         )
     finally:
         set_definition_store(None)
@@ -2812,7 +2819,7 @@ async def test_a_kept_frames_recipe_stays_with_it_while_other_frames_are_read(
         return recipe
 
     monkeypatch.setattr(rolling_cards, "_recipe_of", recipe_of)
-    cards = RollingCards(replay=None, keep_recipes=True)
+    cards = RollingCards(replay=None)
     held = ref.model_dump()
     await cards.frame(held)
     for number in range(3):
@@ -2949,7 +2956,7 @@ async def test_a_derived_frame_dfo_apis_did_not_serve_refuses_with_the_reason_it
         result = await run_chart(
             {**_FRANCE_ONLY, "frame_ref": ref.model_dump(), "window": _RELATIVE},
             _Rolling(),
-            rolling=RollingCards(replay=None, keep_recipes=True),
+            rolling=RollingCards(replay=None),
         )
 
     assert result.refusal is not None
@@ -2994,7 +3001,7 @@ async def test_a_derived_frame_dfo_apis_holds_no_recipe_of_has_no_window_to_read
         raise DerivedUnread(code="recipe_not_found", retryable=False, detail=frame.spec_id)
 
     monkeypatch.setattr(rolling_cards, "derived_recipe", unheld)
-    cards = RollingCards(replay=None, keep_recipes=True)
+    cards = RollingCards(replay=None)
     executor = _Rolling()
     arguments = {**_FRANCE_ONLY, "frame_ref": ref.model_dump()}
 
@@ -3058,14 +3065,16 @@ async def test_a_stored_object_that_fails_its_integrity_check_refuses_unless_ano
     executor = _Rolling()
 
     try:
-        with caplog.at_level(logging.ERROR, logger=chart.logger.name):
+        with caplog.at_level(logging.ERROR, logger=rolling_cards.logger.name):
             result = await run_chart(
                 {"frame_ref": DEU, **_RELATIVE_TREND}, executor, rolling=RollingCards(replay=None)
             )
     finally:
         set_definition_store(None)
 
-    assert [r.levelno for r in caplog.records if r.name == chart.logger.name] == [logging.ERROR]
+    assert [r.levelno for r in caplog.records if r.name == rolling_cards.logger.name] == [
+        logging.ERROR
+    ]
     if outcome == "drawn":
         assert result.ok, result.text
         assert len(executor.sent("write_component")) == 1
@@ -3160,7 +3169,7 @@ async def test_a_title_revise_on_a_frame_with_an_unsettled_anchorless_recipe_is_
         result = await run_chart(
             {**_STORED_HANDLE, "title": "Aid in 2015 against 2010"},
             executor,
-            rolling=RollingCards(replay=None, keep_recipes=True),
+            rolling=RollingCards(replay=None),
         )
     finally:
         set_definition_store(None)
@@ -3197,7 +3206,7 @@ async def test_a_frame_whose_view_rolls_is_not_cut_though_its_recipe_cannot_be_r
         result = await run_chart(
             {"frame_ref": frame, "recipe": "trend"},
             executor,
-            rolling=RollingCards(replay=None, keep_recipes=True),
+            rolling=RollingCards(replay=None),
         )
 
     assert result.refusal is not None
@@ -3249,6 +3258,10 @@ async def _parity_frame(
     shape: str, scene: Scene, monkeypatch: pytest.MonkeyPatch
 ) -> dict[str, Any]:
     """The frame of one parity case, with the fault its shape stands for in place."""
+    if shape in {"bare_spec", "bare_spec_missing"}:
+        return {"spec_id": DEU["spec_id"]}
+    if shape == "extra_key":
+        return {**DEU, "label": "Aid"}
     if shape not in {"rolling", "derived", "unheld", "unread"}:
         return dict(DEU)
     if shape == "rolling":
@@ -3270,6 +3283,36 @@ async def _parity_frame(
     return ref.model_dump()
 
 
+# The refusal each shape gives a card stating a relative period when no stored object
+# states its window, by whether dfo-apis holds the definition (`apis`).
+_PARITY_UNKNOWN = {
+    "unheld": "recipe_not_found",
+    "unread": "artifact_expired",
+    "both_missing": "frame_unavailable",
+    "integrity": "frame_integrity_failed",
+}
+# Shapes whose record states the window in its scope alone, with no definition stored.
+_PARITY_SCOPE_ONLY = frozenset({"persist_failed", "record_named"})
+
+
+def _parity_expected(shape: str, period: str, definition: str, *, apis: bool) -> str | None:
+    """The code both surfaces refuse a parity case with, `None` for a write sent. dfo-apis'
+    manifest of the dataset version a record names (`apis`) answers where the definition
+    store misses, so it states the window of a frame whose definition the store lost. With
+    no record there is no version to ask for, and a derived frame whose recipe dfo-apis
+    does not serve has no root; neither is mended. A version dfo-apis does not hold refuses
+    with its code when the record's scope states no window."""
+    if period != "relative" or shape in {"rolling", "bare_spec_missing"}:
+        return None
+    stated = _PARITY_DEFINITIONS[definition]
+    if shape in _PARITY_UNKNOWN:
+        return _PARITY_UNKNOWN[shape]
+    if not apis and shape in _PARITY_SCOPE_ONLY and stated is None:
+        return "snapshot_not_found"
+    return HarnessCode.RELATIVE_PERIOD_ON_CLOSED_WINDOW if stated == _CLOSED else None
+
+
+@pytest.mark.parametrize("apis", [True, False], ids=["apis-holds", "apis-lacks"])
 @pytest.mark.parametrize(
     "shape",
     [
@@ -3284,32 +3327,32 @@ async def _parity_frame(
         "record_named",
         "both_missing",
         "persist_failed",
+        "bare_spec",
+        "bare_spec_missing",
+        "extra_key",
     ],
 )
 @pytest.mark.parametrize("period", list(_PARITY_WINDOWS))
 @pytest.mark.parametrize("definition", list(_PARITY_DEFINITIONS))
 async def test_studio_and_mcp_admit_a_card_the_same_way(
-    rolling_scene: Scene, monkeypatch: pytest.MonkeyPatch, shape: str, period: str, definition: str
+    rolling_scene: Scene,
+    monkeypatch: pytest.MonkeyPatch,
+    shape: str,
+    period: str,
+    definition: str,
+    apis: bool,
 ) -> None:
-    """The same frame, intent and window go through Studio's `McpExecutor` and the public
-    chart's `_Run.write` with recording fakes for the platform. Both send the same
-    arguments or refuse with the same code, the window each reads being the one the case
-    states: Studio's lineage always holds it, and `/mcp` reads it from the mint record and
-    the definition store, which a shape leaves whole or with a fault (`persist_failed`: the
-    definition was never stored, so only the record's `scope.window` states it). Deadlines
-    and holds are `/mcp`'s own contract and are not compared.
-
-    `/mcp` differs from Studio in the shapes below, each asserted: where no stored object
-    states the window of a card with a relative period, it refuses (`unheld`, a derived
-    frame dfo-apis holds no recipe of, `recipe_not_found`, and `both_missing`, no record in
-    the store or at dfo-apis and no definition, `frame_unavailable`; a record only dfo-apis
-    names (`record_named`) is read as the store's would be, so it matches Studio unless it
-    and the definition state no window, when it refuses `frame_unavailable` too; `integrity`, a record that failed its check and no
-    definition, `frame_integrity_failed`; `persist_failed` with no window stated, a valid
-    record whose scope has none and a definition that was never stored,
-    `frame_unavailable`), while Studio judges from its lineage."""
-    window_asked = _PARITY_DEFINITIONS[definition]
-    stated = window_asked
+    """The same frame, intent and stored objects go through Studio's `McpExecutor` and the
+    public chart's `_Run.write` with recording fakes for the platform. Both read the window
+    from the mint record, the definition store and, where the store misses, dfo-apis'
+    manifest of the version the record names (`RollingCards.window`), which a shape leaves
+    whole or with a fault (`persist_failed`: the definition was never stored, so the
+    record's `scope.window` and dfo-apis state it). `bare_spec` passes a `spec_` id with
+    no version, judged by its own stored definition, which `bare_spec_missing` lacks, and
+    `extra_key` a pair with another key, judged on its pair. Both send the same arguments
+    or refuse with the same code; their whole answers differ by wording. Deadlines and
+    holds are `/mcp`'s own contract and are not compared."""
+    stated = _PARITY_DEFINITIONS[definition]
     frame = await _parity_frame(shape, rolling_scene, monkeypatch)
     intent = {
         "type": "line_chart",
@@ -3321,30 +3364,6 @@ async def test_studio_and_mcp_admit_a_card_the_same_way(
     view = (await _Rolling().call("describe_frame", {"frame_ref": frame})).text
     view_body = json.loads(view)
 
-    # Studio.
-    studio_sent: list[dict[str, Any]] = []
-    studio = McpExecutor(settings=Settings(), card_replay=Replays(rolling_scene))
-
-    async def frame_view(_: Any) -> Any:
-        return view_body
-
-    async def stored(_: Any) -> None:
-        return None
-
-    async def requested_window(_: Any) -> Any:
-        return stated
-
-    async def retried(tool: str, args: dict[str, Any], **_: Any) -> dict[str, Any]:
-        studio_sent.append(args)
-        return {"outcome": "sent"}
-
-    monkeypatch.setattr(studio, "_frame_view", frame_view)
-    monkeypatch.setattr(studio, "_stored_component", stored)
-    monkeypatch.setattr(studio, "_requested_window", requested_window)
-    monkeypatch.setattr(studio, "_retried", retried)
-    studio_answer = await studio(tool="write_component", args={"intent": intent})
-
-    # `/mcp`.
     if shape in {"record_missing", "record_named", "both_missing"}:
         _patch_mint(monkeypatch, _no_mint_record)
         if shape == "record_named":
@@ -3372,47 +3391,57 @@ async def test_studio_and_mcp_admit_a_card_the_same_way(
             return _record({"window": stated} if stated else {})
 
         _patch_mint(monkeypatch, record)
-    held = (
-        None
-        if shape in {"both_missing", "integrity", "persist_failed", "record_named"}
-        else ({"requested_window": stated} if stated else {})
-    )
-    set_definition_store(_Definitions(held))
-    mcp_executor = _Rolling()
-    cards = RollingCards(replay=Replays(rolling_scene), surface=MCP_SURFACE, keep_recipes=True)
-    run = chart._Run(executor=chart._ReadOnce(mcp_executor), rolling=cards)
+    held = shape not in {
+        "both_missing",
+        "integrity",
+        "persist_failed",
+        "record_named",
+        "bare_spec_missing",
+    }
+    set_definition_store(WindowDefinitions(stated, held=held))
+    set_record_lookup(apis_definitions(stated, held=apis))
+
     try:
-        await run.write({"intent": intent})
-        mcp_answer: tuple[str, Any] = ("sent", mcp_executor.sent("write_component"))
-    except chart._ChildRefusedError as refused:
-        assert refused.result.child is not None
-        mcp_answer = ("refused", refused.result.child.code)
+        # Studio.
+        studio_sent: list[dict[str, Any]] = []
+        studio = McpExecutor(settings=Settings(), card_replay=Replays(rolling_scene))
+
+        async def frame_view(_: Any) -> Any:
+            return view_body
+
+        async def stored(_: Any) -> None:
+            return None
+
+        async def retried(tool: str, args: dict[str, Any], **_: Any) -> dict[str, Any]:
+            studio_sent.append(args)
+            return {"outcome": "sent"}
+
+        monkeypatch.setattr(studio, "_frame_view", frame_view)
+        monkeypatch.setattr(studio, "_stored_component", stored)
+        monkeypatch.setattr(studio, "_retried", retried)
+        studio_answer = await studio(tool="write_component", args={"intent": intent})
+
+        # `/mcp`.
+        mcp_executor = _Rolling()
+        cards = RollingCards(replay=Replays(rolling_scene), surface=MCP_SURFACE)
+        run = chart._Run(executor=chart._ReadOnce(mcp_executor), rolling=cards)
+        try:
+            await run.write({"intent": intent})
+            mcp_answer: tuple[str, Any] = ("sent", mcp_executor.sent("write_component"))
+        except chart._ChildRefusedError as refused:
+            assert refused.result.child is not None
+            mcp_answer = ("refused", refused.result.child.code)
     finally:
         set_definition_store(None)
+        await reset_record_lookup()
 
     if studio_answer.get("outcome") == "refusal":
         studio_result: tuple[str, Any] = ("refused", studio_answer["refusal"]["code"])
     else:
         studio_result = ("sent", list(studio_sent))
-    refuses = {
-        "unheld": "recipe_not_found",
-        "unread": "artifact_expired",
-        "both_missing": "frame_unavailable",
-        "integrity": "frame_integrity_failed",
-    }
-    if shape in {"persist_failed", "record_named"} and window_asked is None:
-        # A record whose scope states no window and no definition: the one dfo-apis names,
-        # or the one the store holds for a frame whose definition was never stored.
-        refuses = {shape: "frame_unavailable"}
-    if period == "relative" and shape in refuses:
-        # Studio judges from its lineage; `/mcp` has no stored object that states the window.
-        if stated == _CLOSED:
-            assert studio_result == ("refused", HarnessCode.RELATIVE_PERIOD_ON_CLOSED_WINDOW)
-        else:
-            assert studio_result[0] == "sent"
-        assert mcp_answer == ("refused", refuses[shape])
-    else:
-        assert mcp_answer == studio_result
+    assert mcp_answer == studio_result
+    expected = _parity_expected(shape, period, definition, apis=apis)
+    assert studio_result == (("sent", studio_sent) if expected is None else ("refused", expected))
 
 
 def _studio_cuts(total: int) -> bool:

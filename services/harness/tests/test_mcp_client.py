@@ -49,6 +49,8 @@ from compiler.surface import (
 )
 from data_mcp import client_holder, get_data_tool, mint_admission, search_tool, stat_var_list
 from data_mcp.client import UpstreamClient
+from data_mcp.definition_store import DefinitionStoreUnavailable
+from data_mcp.definition_store import set_store as set_definition_store
 from data_mcp.digest import render_answer
 from data_mcp.manifest import Manifest
 from data_mcp.operations import PollUpdate
@@ -112,6 +114,7 @@ from pydantic import TypeAdapter, ValidationError
 
 from .resolved_revision import resolved_revision
 from .test_parent_surface import _routed_into, _until
+from .test_rolling_cards import WindowDefinitions
 from .test_turn_records import _manifest, _served_identity
 
 
@@ -941,6 +944,16 @@ async def test_the_executor_asks_presentation_mcp_for_no_projection_or_image_on_
     assert "include_projection" not in args
 
 
+@pytest.fixture
+def definitions_without_window() -> Iterator[None]:
+    """A definition store whose every definition states no window, so a card stating a
+    relative period on any frame passes the closed-window rule."""
+    set_definition_store(WindowDefinitions(None))
+    yield
+    set_definition_store(None)
+
+
+@pytest.mark.usefixtures("definitions_without_window")
 async def test_a_revise_is_held_to_the_basis_the_stored_revision_resolved(
     scripted_presentation_client: Callable[[list[Any]], _ScriptedMcpClient],
 ) -> None:
@@ -975,6 +988,7 @@ async def test_a_revise_is_held_to_the_basis_the_stored_revision_resolved(
     assert result["refusal"]["code"] == "title_quotes_rolling_period"
 
 
+@pytest.mark.usefixtures("definitions_without_window")
 async def test_a_revise_stating_a_new_basis_is_held_to_the_basis_it_resolved(
     scripted_presentation_client: Callable[[list[Any]], _ScriptedMcpClient],
 ) -> None:
@@ -1007,6 +1021,7 @@ async def test_a_revise_stating_a_new_basis_is_held_to_the_basis_it_resolved(
     assert result["refusal"]["fix"] == {"period": "2024"}
 
 
+@pytest.mark.usefixtures("definitions_without_window")
 async def test_a_revise_changing_only_the_select_is_held_to_the_window_it_resolved(
     scripted_presentation_client: Callable[[list[Any]], _ScriptedMcpClient],
 ) -> None:
@@ -1048,6 +1063,74 @@ async def test_a_revise_changing_only_the_select_is_held_to_the_window_it_resolv
     assert client.calls == ["describe_component", "write_component"]
     assert result["outcome"] == "refusal"
     assert result["refusal"]["fix"] == {"period": "2023"}
+
+
+class _UnreachableDefinitions:
+    """A definition store whose backend cannot be reached."""
+
+    async def get(self, spec_id: str, *, schema_version: int) -> None:
+        raise DefinitionStoreUnavailable(spec_id)
+
+
+@pytest.mark.parametrize(
+    ("store", "code", "message"),
+    [
+        pytest.param("held", HarnessCode.RELATIVE_PERIOD_ON_CLOSED_WINDOW, None, id="held"),
+        pytest.param(
+            "missing",
+            "frame_unavailable",
+            mcp_client._WINDOW_UNKNOWN_MESSAGE,
+            id="nothing-held",
+        ),
+        pytest.param(
+            "unreachable",
+            "service_unavailable",
+            mcp_client._WINDOW_PENDING_MESSAGE,
+            id="store-unreachable",
+        ),
+    ],
+)
+async def test_a_card_after_a_restart_meets_the_closed_window(
+    scripted_presentation_client: Callable[[list[Any]], _ScriptedMcpClient],
+    store: str,
+    code: str,
+    message: str | None,
+) -> None:
+    """An executor that never saw the frame fetched, as after a restart or on another
+    instance, reads the frame's window from the stored definition. A relative period on a
+    definition ending at 2020 is refused before any write. With no stored object stating
+    the window the card is refused in Studio's words for a window not known, and with a
+    store that cannot be read in its words for one to ask about again shortly."""
+    frame_ref = {"spec_id": "spec_" + "1" * 32, "content_version": "cv_" + "1" * 32}
+    closed = {"kind": "range", "start_year": 2010, "end_year": 2020}
+    client = scripted_presentation_client([])
+    set_definition_store(
+        _UnreachableDefinitions()
+        if store == "unreachable"
+        else WindowDefinitions(closed, held=store == "held")
+    )
+    try:
+        result = await McpExecutor(settings=Settings())(
+            tool="write_component",
+            args={
+                "intent": {
+                    "type": "line_chart",
+                    "frame_ref": frame_ref,
+                    "window": {
+                        "start": {"anchor": "latest", "offset": -4},
+                        "end": {"anchor": "latest", "offset": 0},
+                    },
+                }
+            },
+        )
+    finally:
+        set_definition_store(None)
+
+    assert client.calls == []
+    assert result["outcome"] == "refusal"
+    assert result["refusal"]["code"] == code
+    if message is not None:
+        assert result["refusal"]["message"] == message
 
 
 async def test_the_executor_refuses_a_write_whose_result_carries_no_resolved_revision(
