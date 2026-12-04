@@ -46,12 +46,12 @@ For each conversation:
    whose row or child rows changed, and clear a lapsed lease, so a stalled
    holder's renewal and fenced writes fail. The before-images cover every row
    the write changes, the conversation's row and each bumped cursor's included.
-6. Check the rows as the rewrite leaves them, before anything commits: each
-   stored plan's frozen and live hashes agree and match its approval, the
-   stored revisions are exactly the mapped ones, every run, `run_plans` row and
-   spec digest verifies again, and no text names a moved revision or its prefix.
-   Any disagreement, such as a plan whose hashed text named another plan's
-   prefix, is a `revision_mismatch`.
+6. When the rewrite changes the conversation, check the rows it will write,
+   before writing them (`_check_after`). Read as they stand, they must pass
+   steps 3 and 4 with no revision moving. The stored revisions must be exactly
+   the map's image of those stored before, and no decoded string may name a
+   moved revision or its prefix. Any disagreement, such as a plan whose hashed
+   text named another plan's prefix, is a `revision_mismatch`.
 
 A conversation that fails a check stays byte-equal and is reported in the
 remainder by reason. Transcripts (`agent_records.body`) take token substitution
@@ -71,12 +71,17 @@ Output: a start line naming the mode and the `rewrite_id`, one JSON line per
 conversation with a change or a problem, then one summary line. None holds a
 user's text.
 
-Exit status: 0 when nothing is left over; 1 when the database refused or when a
-conversation lands in the remainder for a reason other than `busy`, among them
-`error`, an exception a target or the analysis raised, or a write the database
-refused, which ends the sweep and lists the conversations it never reached as
-`not_reached`; 3 when only `busy` conversations remain, so the runbook runs it
-again; 2 on a usage error or with no or an invalid database
+Exit status: 0 when nothing is left over. 1 when the database refused or when a
+conversation lands in the remainder for a reason other than `busy`. Among those
+reasons, `error` is an exception a target or the analysis raised, or a database
+error, after which the sweep goes on. A lost connection also records `error`,
+or `commit_unknown` when the commit failed and may have landed, and it ends the
+sweep, listing the conversations never reached as `not_reached`. A
+`commit_unknown` line says how to settle it: a `plan_rewrite_conversations` row
+for the run's `rewrite_id` and that conversation means the commit landed, since
+the row is written in the same transaction. Then a dry run of that conversation
+shows what is left. 3 when only `busy` conversations remain, so
+the runbook runs it again. 2 on a usage error or with no or an invalid database
 configuration.
 
 The module connects as the harness does (`harness.settings.Settings`,
@@ -87,7 +92,6 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import contextlib
 import hashlib
 import json
 import re
@@ -173,6 +177,10 @@ class Targets:
 # The form this release moves stored plans to: the identity.
 CURRENT_TARGETS: Final = Targets(name="identity")
 
+# The rows a rewrite leaves are already in target form, so `_check_after`
+# verifies them as they stand, whatever `CURRENT_TARGETS` is.
+_AS_STORED: Final = Targets(name="as-stored")
+
 
 class Reason(StrEnum):
     """Why a conversation is left as it is."""
@@ -188,6 +196,7 @@ class Reason(StrEnum):
     NOT_ROUND_TRIP = "not_round_trip"
     REVISION_MISMATCH = "revision_mismatch"
     ERROR = "error"
+    COMMIT_UNKNOWN = "commit_unknown"
     NOT_REACHED = "not_reached"
 
 
@@ -551,6 +560,7 @@ _REASON_ORDER: Final = (
     Reason.NOT_ROUND_TRIP,
     Reason.REVISION_MISMATCH,
     Reason.ERROR,
+    Reason.COMMIT_UNKNOWN,
 )
 _READ_ERRORS: Final = (UnreadablePlanError, pydantic.ValidationError)
 
@@ -599,11 +609,13 @@ def analyse(
         _rewrite(
             found, rows, values, runs, targets, principal=principal, conversation_id=conversation_id
         )
-    if not found.problems:
+    if not found.problems and found.changes:
         _check_after(found, rows, seen, principal=principal, conversation_id=conversation_id)
     if found.problems:
         found.reason = next(reason for reason in _REASON_ORDER if found.problems[reason])
         found.updates, found.run_plans, found.run_keys = {}, None, None
+        found.revisions, found.references = {}, Counter()
+        found.runs_rekeyed = found.digests_recomputed = found.carried_rehashed = 0
     return found
 
 
@@ -719,17 +731,18 @@ def _check_after(
     principal: str,
     conversation_id: str,
 ) -> None:
-    """Refuse the rewrite (`revision_mismatch`) unless the rows it leaves pass
-    every check an unchanged conversation passes, under the identity target, and
-    name the revisions the map says they name.
+    """Refuse the rewrite (`revision_mismatch`) unless the rows it will write pass
+    every check an unchanged conversation passes, read as they stand.
 
-    Over the rewritten rows: each plan's frozen and live hashes agree and match
-    its approval; each `run_plans` row sits under its plan's revision or workflow
-    digest; each run's digest and key verify; each spec digest verifies. The
-    stored revisions are exactly the mapped ones, and every revision, or prefix
-    of one, that any text names is a revision some stored plan has. A
-    substitution inside a plan's hashed text, or any other path that moves a
-    revision without the map, fails here."""
+    The rows are `rows` with the rewrite's updates applied and its `run_plans`
+    and `run_keys` rows in place, built before anything is written. Over them,
+    each plan's frozen and live hashes agree and match its approval, each
+    `run_plans` row sits under its plan's revision or workflow digest, each
+    run's digest and key verify, and each spec digest verifies. The stored
+    revisions must be exactly the map's image of those stored before. No decoded
+    string may name a moved revision or its prefix. A token that names no stored
+    revision passes. A substitution inside a plan's hashed text, or any
+    other path that moves a revision without the map, fails here."""
     after = _rewritten(found, rows)
     values = {
         (row.table, row.key, column): _loaded(text)
@@ -738,7 +751,7 @@ def _check_after(
     }
     again = Analysis()
     try:
-        stored = _map_plans(again, after, values, CURRENT_TARGETS)
+        stored = _map_plans(again, after, values, _AS_STORED)
         _check_runs(again, after, values, principal=principal, conversation_id=conversation_id)
         _check_specs(again, after)
     except _READ_ERRORS:
@@ -751,12 +764,12 @@ def _check_after(
         found.refuse(Reason.REVISION_MISMATCH)
         return
     known = seen | stored
+    # Read as the substitution reads: decoded strings, nested JSON walked.
     named = {
         token
-        for row in after
-        for text in row.texts.values()
-        if text is not None
-        for token in _TOKEN.findall(text)
+        for value in values.values()
+        for string in _strings(value)
+        for token in _TOKEN.findall(string)
     }
     full = {token for token in named if len(token) > _PREFIX}
     prefixes = named - full
@@ -1349,14 +1362,16 @@ def _bare_line(pk: int, outcome: str, reason: Reason | None) -> dict[str, JsonVa
 
 
 def _conversation_line(pk: int, outcome: str, found: Analysis) -> dict[str, JsonValue]:
-    return {
+    line = {
         **_bare_line(pk, outcome, found.reason),
         "problems": dict(sorted(found.problems.items())),
-        "revisions_moving": len(found.revisions),
-        "runs_rekeyed": found.runs_rekeyed,
-        "references": dict(sorted(found.references.items())),
         "token_refused": dict(sorted(found.token_refused.items())),
     }
+    if found.reason is None:
+        line["revisions_moving"] = len(found.revisions)
+        line["runs_rekeyed"] = found.runs_rekeyed
+        line["references"] = dict(sorted(found.references.items()))
+    return line
 
 
 # --- the run ---------------------------------------------------------------------
@@ -1409,6 +1424,7 @@ async def run(
             raw = await sa_conn.get_raw_connection()
             conn = raw.driver_connection
             assert conn is not None
+            usable = True
             if not await conn.fetchval("SELECT pg_try_advisory_lock($1)", _RUN_LOCK_KEY):
                 print("plan_rewrite: another run holds the lock", file=sys.stderr)
                 return 1
@@ -1422,11 +1438,14 @@ async def run(
                         record["id"]
                         for record in await conn.fetch("SELECT id FROM conversations ORDER BY id")
                     ]
-                    await _sweep(conn, shared, pks, targets=targets)
+                    usable = await _sweep(conn, shared, pks, targets=targets)
             finally:
-                # A dropped connection has no lock left to release.
-                with contextlib.suppress(*_CONNECTION_ERRORS):
+                if usable and not conn.is_closed():
                     await conn.execute("SELECT pg_advisory_unlock($1)", _RUN_LOCK_KEY)
+                else:
+                    # Closing the lost connection releases the session lock and
+                    # keeps the pool from handing it on.
+                    await sa_conn.invalidate()
     except asyncpg.PostgresError as exc:
         print(
             f"plan_rewrite: refused, SQLSTATE {getattr(exc, 'sqlstate', None)}: {exc}",
@@ -1438,30 +1457,57 @@ async def run(
     return summary.status() if status is None else status
 
 
-# What ends a sweep: the database refused a write, or the connection is gone.
-_CONNECTION_ERRORS: Final = (asyncpg.PostgresError, asyncpg.InterfaceError, OSError)
+_DATABASE_ERRORS: Final = (asyncpg.PostgresError, asyncpg.InterfaceError, OSError)
 
 
-async def _sweep(conn: Any, shared: _Pass, pks: Sequence[int], *, targets: Targets) -> None:
-    """Rewrite each of `pks` in turn. A database error or a lost connection
-    records its conversation as `error`, ends the sweep and lists the
-    conversations it never reached as `not_reached`."""
+def _lost(conn: Any, exc: BaseException) -> bool:
+    """Whether `exc` left `conn` unusable: a connection error, a client-side
+    timeout, or any error after which the connection is closed."""
+    lost = (asyncpg.PostgresConnectionError, asyncpg.InterfaceError, OSError)
+    return isinstance(exc, lost) or conn.is_closed()
+
+
+class _CommitUnknownError(Exception):
+    """A conversation's commit failed with no answer from the server, so whether
+    it landed is unknown and the connection is not trusted again."""
+
+
+async def _sweep(conn: Any, shared: _Pass, pks: Sequence[int], *, targets: Targets) -> bool:
+    """Rewrite each of `pks` in turn, and return whether `conn` is still usable.
+
+    A database error records its conversation as `error` and the sweep goes on.
+    A lost connection records it as `error`, or as `commit_unknown` when the
+    commit failed, ends the sweep, and lists the conversations never reached as
+    `not_reached`."""
     summary = shared.summary
     for index, pk in enumerate(pks):
         try:
             await _one(conn, shared, pk, targets=targets)
-        except _CONNECTION_ERRORS as exc:
-            print(f"plan_rewrite: conversation {pk} ended the sweep: {exc!r}", file=sys.stderr)
-            summary.problems[Reason.ERROR] += 1
-            summary.remainder[Reason.ERROR].append(pk)
-            _report(
-                shared.out, {**_bare_line(pk, "skipped", Reason.ERROR), "error": type(exc).__name__}
-            )
+        except (*_DATABASE_ERRORS, _CommitUnknownError) as exc:
+            unknown = isinstance(exc, _CommitUnknownError)
+            cause = exc.__cause__ if unknown and exc.__cause__ is not None else exc
+            reason = Reason.COMMIT_UNKNOWN if unknown else Reason.ERROR
+            summary.problems[reason] += 1
+            summary.remainder[reason].append(pk)
+            line: dict[str, JsonValue] = {
+                **_bare_line(pk, "skipped", reason),
+                "error": type(cause).__name__,
+            }
+            if unknown:
+                line["next"] = (
+                    f"a {CONVERSATIONS_TABLE} row for this rewrite_id and conversation "
+                    f"means the commit landed. Then rerun the dry run with --conversation {pk}"
+                )
+            _report(shared.out, line)
+            if not unknown and not _lost(conn, exc):
+                continue
+            print(f"plan_rewrite: conversation {pk} ended the sweep: {cause!r}", file=sys.stderr)
             rest = list(pks[index + 1 :])
             summary.remainder[Reason.NOT_REACHED].extend(rest)
             for unreached in rest:
                 _report(shared.out, _bare_line(unreached, "skipped", Reason.NOT_REACHED))
-            return
+            return False
+    return True
 
 
 async def _locked(conn: Any, pk: int, *, lock: bool, time_sql: str) -> asyncpg.Record | None:
@@ -1492,6 +1538,8 @@ async def _one(conn: Any, shared: _Pass, pk: int, *, targets: Targets) -> None:
     )
     await transaction.start()
     line: dict[str, JsonValue] | None = None
+    # What the summary counts once the transaction ends cleanly.
+    counted: Analysis | None = None
     committing = False
     try:
         await bound_and_lock(conn)
@@ -1514,13 +1562,12 @@ async def _one(conn: Any, shared: _Pass, pk: int, *, targets: Targets) -> None:
             summary.remainder[Reason.ERROR].append(pk)
             line = {**_bare_line(pk, "skipped", Reason.ERROR), "error": type(exc).__name__}
             return
+        counted = found
         if found.reason is not None:
-            summary.add(found)
             summary.remainder[found.reason].append(pk)
             line = _conversation_line(pk, "skipped", found)
             return
         if not found.changes:
-            summary.add(found)
             return
         if mode is not Mode.COUNT:
             assert shared.rewrite_id is not None
@@ -1533,20 +1580,29 @@ async def _one(conn: Any, shared: _Pass, pk: int, *, targets: Targets) -> None:
                 rewrite_id=shared.rewrite_id,
                 targets=targets.name,
             )
-        # Counted once the write is in, so a write the database refuses counts
-        # only as `error`.
-        summary.add(found)
         committing = mode is Mode.APPLY
         line = _conversation_line(pk, "rewritten" if committing else "would_rewrite", found)
     except (_BusyError, asyncpg.LockNotAvailableError):
         summary.remainder[Reason.BUSY].append(pk)
         line = _bare_line(pk, "skipped", Reason.BUSY)
+    except BaseException:
+        counted = None
+        raise
     finally:
         if committing:
-            await transaction.commit()
+            try:
+                await transaction.commit()
+            except Exception as exc:
+                # Only the server's own refusal, on a live connection, says the
+                # commit did not land.
+                if isinstance(exc, asyncpg.PostgresError) and not _lost(conn, exc):
+                    raise
+                raise _CommitUnknownError from exc
             summary.rewritten += 1
         else:
             await transaction.rollback()
+        if counted is not None:
+            summary.add(counted)
         if line is not None:
             _report(shared.out, line)
 

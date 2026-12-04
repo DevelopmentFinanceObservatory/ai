@@ -490,13 +490,15 @@ async def test_a_moved_revision_is_rewritten_everywhere_and_its_run_rekeyed(
 
 
 async def test_at_this_release_nothing_moves_and_every_byte_stays(
-    pg_engine: AsyncEngine, clock: StoreClock
+    pg_engine: AsyncEngine, clock: StoreClock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     for index, tool in enumerate(("sum_of", "quotient_of", "share_of", "growth", "rank")):
         await _seed(pg_engine, clock, f"conversation-{index}", tool=tool)
     await _seed(pg_engine, clock, "conversation-request", request=True)
     await _seed(pg_engine, clock, "conversation-imported", imported=True)
     before = await _snapshot(pg_engine)
+    # A conversation the rewrite leaves as it is needs no check after it.
+    monkeypatch.setattr(plan_rewrite, "_check_after", None)
 
     for mode in (Mode.COUNT, Mode.DRY_RUN, Mode.APPLY):
         status, summary, lines = await _run(pg_engine, mode)
@@ -586,7 +588,7 @@ async def test_two_plans_landing_on_one_revision_are_a_collision(
     one_form = _reading(None, _SPEC)(other.model_dump(mode="json"))
     before = await _snapshot(pg_engine)
 
-    status, summary, _ = await _run(
+    status, summary, lines = await _run(
         pg_engine,
         Mode.APPLY,
         targets=Targets(name="test-collide", plan=lambda plan: copy.deepcopy(one_form)),
@@ -594,6 +596,7 @@ async def test_two_plans_landing_on_one_revision_are_a_collision(
 
     assert (status, summary["remainder"]) == (1, {"collision": [seeded.pk]})
     assert (summary["collision"], summary["revisions_moving"]) == (1, 0)
+    assert "revisions_moving" not in lines[0]
     assert await _snapshot(pg_engine) == before
 
 
@@ -810,27 +813,84 @@ async def test_an_exception_from_a_target_is_an_error_and_the_sweep_goes_on(
     assert await _snapshot(pg_engine) == before
 
 
-async def test_a_write_the_database_refuses_ends_the_sweep_and_names_the_rest(
-    pg_engine: AsyncEngine, clock: StoreClock, monkeypatch: pytest.MonkeyPatch
+async def _refuse(conn: Any, engine: AsyncEngine) -> None:
+    await conn.execute("SELECT 1 / 0")
+
+
+async def _drop_in_write(conn: Any, engine: AsyncEngine) -> None:
+    await conn.execute("SELECT pg_terminate_backend(pg_backend_pid())")
+
+
+async def _drop_before_commit(conn: Any, engine: AsyncEngine) -> None:
+    async with engine.connect() as other:
+        await other.execute(
+            text("SELECT pg_terminate_backend(:pid)"), {"pid": conn.get_server_pid()}
+        )
+
+
+@pytest.mark.parametrize(
+    ("fault", "remainder", "reasons"),
+    [
+        pytest.param(_refuse, {"error": [1, 2]}, ["error", "error"], id="refused, goes on"),
+        pytest.param(
+            _drop_in_write,
+            {"error": [1], "not_reached": [2]},
+            ["error", "not_reached"],
+            id="lost in the write",
+        ),
+        pytest.param(
+            _drop_before_commit,
+            {"commit_unknown": [1], "not_reached": [2]},
+            ["commit_unknown", "not_reached"],
+            id="lost at the commit",
+        ),
+    ],
+)
+async def test_a_database_fault_is_named_and_only_a_lost_connection_ends_the_sweep(
+    pg_engine: AsyncEngine,
+    clock: StoreClock,
+    monkeypatch: pytest.MonkeyPatch,
+    fault: Callable[[Any, AsyncEngine], Any],
+    remainder: dict[str, list[int]],
+    reasons: list[str],
 ) -> None:
     first = await _seed(pg_engine, clock, "conversation-1")
     second = await _seed(pg_engine, clock, "conversation-2")
+    pks = {1: first.pk, 2: second.pk}
     before = await _snapshot(pg_engine)
+    write = plan_rewrite._write
 
-    async def refused(conn: Any, **_: Any) -> None:
-        await conn.execute("SELECT 1 / 0")
+    async def faulty(conn: Any, **kw: Any) -> None:
+        await write(conn, **kw)
+        await fault(conn, pg_engine)
 
-    monkeypatch.setattr(plan_rewrite, "_write", refused)
+    monkeypatch.setattr(plan_rewrite, "_write", faulty)
     status, summary, lines = await _run(pg_engine, Mode.APPLY, targets=_MOVED)
 
-    assert (status, summary["error"], summary["rewritten"]) == (1, 1, 0)
-    assert (summary["revisions_moving"], summary["runs_rekeyed"]) == (0, 0)
-    assert summary["remainder"] == {"error": [first.pk], "not_reached": [second.pk]}
-    assert [(line["reason"], line.get("error")) for line in lines] == [
-        ("error", "DivisionByZeroError"),
-        ("not_reached", None),
-    ]
+    assert (status, summary["rewritten"], summary["revisions_moving"]) == (1, 0, 0)
+    assert summary["remainder"] == {
+        reason: [pks[n] for n in ns] for reason, ns in remainder.items()
+    }
+    assert [line["reason"] for line in lines] == reasons
+    if "commit_unknown" in remainder:
+        assert lines[0]["next"].endswith(f"--conversation {first.pk}")
     assert await _snapshot(pg_engine) == before
+
+
+async def test_a_release_target_is_applied_once_and_its_rows_pass_the_check(
+    pg_engine: AsyncEngine, clock: StoreClock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A target that moves its own output again, set as a release sets it.
+    await _seed(pg_engine, clock, "conversation-1")
+
+    def asked(plan: _Json) -> _Json:
+        return {**plan, "question": plan["question"] + " Again."}
+
+    released = Targets(name="test-release", plan=asked)
+    monkeypatch.setattr(plan_rewrite, "CURRENT_TARGETS", released)
+    status, summary, _ = await _run(pg_engine, Mode.APPLY, targets=released)
+
+    assert (status, summary["rewritten"], summary["revisions_moving"]) == (0, 1, 1)
 
 
 async def test_a_carried_conversation_keeps_the_hash_its_turn_opens_on(
@@ -908,27 +968,35 @@ def test_a_moving_prefix_shared_with_another_stored_revision_is_a_collision() ->
         assert found.problems == {"collision": 1}
 
 
+_GONE: Final = "f" * 64
+
+
 @pytest.mark.parametrize(
-    ("named", "problems"),
+    ("note", "problems"),
     [
-        pytest.param("a" * 64, {"revision_mismatch": 1}, id="moved revision"),
-        pytest.param("a" * 12, {"revision_mismatch": 1}, id="moved prefix"),
+        pytest.param(f"see {_GONE}", {"revision_mismatch": 1}, id="moved revision"),
+        pytest.param(f"see {_GONE[:12]}", {"revision_mismatch": 1}, id="moved prefix"),
+        # Written as `\u201c` and `\u201d`, which join the prefix into a longer
+        # hex run in the raw text.
+        pytest.param(f"\u201c{_GONE[:12]}\u201d", {"revision_mismatch": 1}, id="quoted prefix"),
+        # Written as `\f`, whose `f` completes a moved prefix in the raw text.
+        pytest.param("\x0c" + "f" * 11, {}, id="form feed"),
         pytest.param(None, {}, id="new prefix"),
     ],
 )
 def test_a_text_still_naming_a_moved_revision_fails_the_check_after(
-    named: str | None, problems: dict[str, int]
+    note: str | None, problems: dict[str, int]
 ) -> None:
     plan = _entry_naming("sum_of")["plan"]
     moved = legacy_revision(plan)
-    state = {"plans": [plan], "note": f"see {named or moved[:12]}"}
+    state = {"plans": [plan], "note": note or f"see {moved[:12]}"}
     texts = {"turn_state": json.dumps(state), "composition": None, "canvas_writes": "[]"}
-    found = plan_rewrite.Analysis(revisions={"a" * 64: moved})
+    found = plan_rewrite.Analysis(revisions={_GONE: moved})
 
     plan_rewrite._check_after(
         found,
         [plan_rewrite.Row("conversations", (1,), texts, "")],
-        {"a" * 64},
+        {_GONE},
         principal="p",
         conversation_id="c",
     )
