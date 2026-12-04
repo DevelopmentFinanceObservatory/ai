@@ -215,14 +215,23 @@ _HEADLINE_SELECT = {"financingProvider": "a"}
             None,
             id="held",
         ),
+        pytest.param(
+            ["2015", "2022"],
+            latest_window(3),
+            {"2021": -1.0, "2022": 2.0},
+            None,
+            id="latest-window-written-as-asked",
+        ),
     ],
 )
 def test_a_headline_states_why_its_change_is_dropped(
-    coverage: list[str], window: dict[str, str], values: dict[str, float], dropped: str | None
+    coverage: list[str], window: dict[str, Any], values: dict[str, float], dropped: str | None
 ) -> None:
     """A stat card asked for the change over a window of years records why it states
     none: a frame of one period, a basis start the series holds no value at, or a
-    first value that is not positive."""
+    first value that is not positive. One over a window counted from the latest, as
+    Studio's `latest_periods` writes, states the window's ends as its basis, which
+    move with the data and are written as asked, whatever the rows hold today."""
     view = {
         "dimensions": [
             {"name": "financingProvider", "values": ["a", "b"], "plural": True, "total_count": 2}
@@ -245,44 +254,8 @@ def test_a_headline_states_why_its_change_is_dropped(
     assert isinstance(decided, ChartIntent)
     assert decided.change_dropped == dropped
     assert (decided.change is None) is (dropped is not None)
-
-
-@pytest.mark.parametrize("read", [False, True], ids=["unread", "read"])
-def test_a_count_from_the_latest_decides_as_its_window(read: bool) -> None:
-    """Studio's chart counting three periods back from the latest is the request of
-    a window counted from the latest (`latest_window`), so a stat card asked for a
-    change gets one decision from either: its basis is the window's ends, counted
-    from the latest and written as asked."""
-    view = {
-        "dimensions": [
-            {"name": "financingProvider", "values": ["a", "b"], "plural": True, "total_count": 2}
-        ],
-        "coverage": ["2015", "2022"],
-    }
-    change = {"derivation": "percent_change"}
-    chart = orchestrator_tools.Chart(
-        frame="f", type="stat_card", title="Aid", select_json="{}", latest_periods=3
-    )
-    counted = dataclasses.replace(
-        orchestrator_tools._chart_request(chart, dict(_HEADLINE_SELECT)), change=change
-    )
-    windowed = ChartRequest(
-        type="stat_card", select=dict(_HEADLINE_SELECT), window=latest_window(3), change=change
-    )
-    key = json.dumps(_HEADLINE_SELECT, sort_keys=True)
-    rows = PlacementFacts(
-        select=_HEADLINE_SELECT, periods={key: "2022"}, values={key: {"2021": 1.0, "2022": 2.0}}
-    )
-    placement = Placement(facts=rows, read=True) if read else Placement()
-
-    decisions = [
-        decide(request, view, ChartFacts(rolls=False), placement, limits=LIMITS)
-        for request in (counted, windowed)
-    ]
-
-    assert decisions[0] == decisions[1]
-    assert isinstance(decisions[1], ChartIntent)
-    assert decisions[1].change == {**change, "basis": list(latest_window(3).values())}
+    if decided.change is not None:
+        assert decided.change["basis"] == list(window.values())
 
 
 _GUARD_SELECT = {

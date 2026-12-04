@@ -450,10 +450,10 @@ async def test_a_chart_counting_its_periods_from_the_latest_data_is_not_cut_to_a
     refused: bool,
     pinned: str | None,
 ) -> None:
-    """As Studio's `latest_periods` does (`pick_is_unfollowed`): a chart over the cap whose
-    caller states a window counted from the latest data, on a frame that does not roll, is
-    refused `show_over_cap` before any write, since a list of the largest values picked
-    today would not follow it. Periods stated as years leave it cut, and a ranked bar with
+    """As Studio's `latest_periods` does (`harness.chart_intent._moves`): a chart over the
+    cap whose caller states a window counted from the latest data, on a frame that does not
+    roll, is refused `show_over_cap` before any write, since a list of the largest values
+    picked today would not follow it. Periods stated as years leave it cut, and a ranked bar with
     no window is placed at the latest period every donor it draws holds, 2022, as Studio
     pins its cut (`harness.chart_intent.decide`)."""
     # More donors than any chart's 24 series, so dfo-apis certainly refuses them uncut.
