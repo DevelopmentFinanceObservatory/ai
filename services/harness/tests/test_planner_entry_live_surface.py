@@ -167,8 +167,10 @@ def test_a_dropped_session_leaves_the_stores_intact(monkeypatch: pytest.MonkeyPa
     async def run() -> tuple[bool, bool]:
         async with live.open_live_surface(trust_listener=True, interval_s=3600) as surface:
             frames, definitions = frame_store(), definition_store()
+            # Arguments the schema refuses: the call reaches the child and calls
+            # nothing on dev.
             await surface.call_tool(
-                tool=ToolId(server="data-mcp", name="no_such_tool"), arguments={}
+                tool=ToolId(server="analysis-mcp", name="aggregate"), arguments={}
             )
             await surface.tools.aclose()
             await surface.list_tools()
