@@ -14,7 +14,9 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
+
+from common.refusal import RetryMode
 
 # The tool result `_meta` key under which write_component and
 # describe_component carry the platform's resolved revision to clients. MCP
@@ -26,11 +28,119 @@ RESOLVED_PAYLOAD_META_KEY = "org.one.dfo/resolved_payload"
 # page merges them into the view's state (`theme.renderer_html`).
 VIEW_STATE_META_KEY = "org.one.dfo/view_state"
 
+# The tool result `_meta` key under which `/mcp`'s `describe` carries the view shell a
+# component's read returned in `structuredContent`, which `/mcp` drops from a tool
+# that declares no view. The renderer page draws it when a re-read's result has no
+# view of its own (`theme.renderer_html`).
+VIEW_SHELL_META_KEY = "org.one.dfo/view_shell"
+
 # The key under which a describe_frame view or a create's reply names the
 # version its frame_ref asked for and the one built in its place, when the
 # platform no longer holds the one asked for and the call set
 # `rebuild_lost_frames`.
 FRAME_NOTE_KEY = "frame_note"
+
+# The tool result `_meta` key under which write_component carries the period
+# members the platform's write reply states (`period_members`). The harness reads
+# them for the website's cards; they stay out of `content` and
+# `structuredContent`, so no model reads them. describe_component passes the
+# platform's read body to the model whole and carries none here.
+PERIOD_META_KEY = "org.one.dfo/period"
+
+# The members of a platform write or read reply that `period_members` reads.
+PERIOD_KEYS: tuple[str, ...] = (
+    "period_mode",
+    "period_start",
+    "period_end",
+    "latest_periods",
+    "period_grain",
+)
+
+type PeriodMode = Literal["fixed", "rolling"]
+type PeriodGrain = Literal["year", "month", "day"]
+
+_PERIOD_MODES: frozenset[str] = frozenset({"fixed", "rolling"})
+_PERIOD_GRAINS: frozenset[str] = frozenset({"year", "month", "day"})
+
+
+def period_members(body: Mapping[str, Any]) -> dict[str, Any]:
+    """The period members a platform write or read reply states, each kept only when it is
+    one this service knows: `period_mode` when it is `fixed` or `rolling`, `period_start` and
+    `period_end` when both are strings, `latest_periods` when it is a positive int, and
+    `period_grain` when it is `year`, `month` or `day`. A member the reply leaves out, sets to
+    null or states otherwise, a list or an object included, is left out."""
+    members: dict[str, Any] = {}
+    mode, grain = body.get("period_mode"), body.get("period_grain")
+    # A list or a dict cannot be tested against a set, so each value is a string first.
+    if isinstance(mode, str) and mode in _PERIOD_MODES:
+        members["period_mode"] = mode
+    start, end = body.get("period_start"), body.get("period_end")
+    if isinstance(start, str) and isinstance(end, str):
+        members["period_start"] = start
+        members["period_end"] = end
+    latest = body.get("latest_periods")
+    if isinstance(latest, int) and not isinstance(latest, bool) and latest > 0:
+        members["latest_periods"] = latest
+    if isinstance(grain, str) and grain in _PERIOD_GRAINS:
+        members["period_grain"] = grain
+    return members
+
+
+# The four limits `ChartLimits` reads from the release document's `limits` table, by
+# the `limit_name` a refusal of each states.
+_LIMIT_NAMES = (
+    "MAX_LINE_CHART_SERIES",
+    "MAX_SERIES_PER_COMPONENT",
+    "MAX_TABLE_ROWS",
+    "MAX_POINTS_PER_SERIES",
+)
+
+
+@dataclass(frozen=True, kw_only=True)
+class ChartLimits:
+    """dfo-apis' four chart limits, which every chart the harness counts is
+    held within (`harness.chart_binding.over_limits`): the series a `line_chart`
+    draws (`MAX_LINE_CHART_SERIES`), the series one component draws
+    (`MAX_SERIES_PER_COMPONENT`), the rows a `table` draws, series times
+    periods (`MAX_TABLE_ROWS`), and the periods one series draws
+    (`MAX_POINTS_PER_SERIES`)."""
+
+    line_chart_series: int
+    series_per_component: int
+    table_rows: int
+    points_per_series: int
+
+    @classmethod
+    def from_mapping(cls, limits: Mapping[str, Any]) -> ChartLimits:
+        """The table a release document's `limits` states, keyed by limit name.
+
+        Names other than the four are ignored. Raises `ValueError` naming the
+        limit when one of the four is missing or is not a positive int (a bool
+        is not one)."""
+        caps: list[int] = []
+        for name in _LIMIT_NAMES:
+            cap = limits.get(name)
+            if not isinstance(cap, int) or isinstance(cap, bool) or cap <= 0:
+                msg = f"limit {name} must be a positive integer, got {cap!r}"
+                raise ValueError(msg)
+            caps.append(cap)
+        line_chart_series, series_per_component, table_rows, points_per_series = caps
+        return cls(
+            line_chart_series=line_chart_series,
+            series_per_component=series_per_component,
+            table_rows=table_rows,
+            points_per_series=points_per_series,
+        )
+
+
+@dataclass(frozen=True, kw_only=True)
+class AdmittedRelease:
+    """What this service keeps of the release it admitted at startup: its
+    `catalog_version`, which each write reply is checked against, and its chart
+    `limits`."""
+
+    catalog_version: str
+    limits: ChartLimits
 
 
 class Caller(StrEnum):
@@ -40,13 +150,16 @@ class Caller(StrEnum):
     FIRST_PARTY = "first_party"
 
 
-class RetryMode(StrEnum):
-    """How the calling model should react to a `Refusal`."""
+@dataclass(frozen=True, kw_only=True)
+class Ceiling:
+    """The limit an `over_ceiling` refusal crossed: `kind`, the unit the limit counts
+    (`rows`, `publish_body_bytes`, ...), `cap`, the limit in that unit, and `count`,
+    the size that went over it. `cap` and `count` are `None` when the platform states
+    neither."""
 
-    CORRECT_AND_RETRY = "correct_and_retry"
-    REFRESH_THEN_RETRY = "refresh_then_retry"
-    RETRY_AFTER_DELAY = "retry_after_delay"
-    DO_NOT_RETRY = "do_not_retry"
+    kind: str
+    cap: int | None = None
+    count: int | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -73,16 +186,9 @@ class Refusal:
     # The limit a `resource_exhausted` refusal names, such as `MAX_LINE_CHART_SERIES`,
     # so a caller tells one limit from another without reading `detail`.
     limit_name: str | None = None
-
-
-@dataclass(frozen=True, kw_only=True)
-class NormalFormConflict:
-    """A publish apis answered `recipe_requires_matching_normal_form_hash`: it
-    holds the pair under a recipe with another `normal_form_hash` and kept that
-    recipe. The frame is published, and apis draws a card of the sent recipe on
-    it under no render. `detail` is apis' own."""
-
-    detail: str
+    # The ceiling an `over_ceiling` refusal crossed. It is a fact of the call that
+    # went over, which a corrected call cannot set, so it stays out of `fix`.
+    ceiling: Ceiling | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -115,6 +221,18 @@ class WriteReply:
     # held the one asked for. Model vocabulary, under
     # `FRAME_NOTE_KEY`. `None` otherwise.
     frame_note: str | None = None
+    # Whether the span of periods the revision draws stays put (`fixed`) or
+    # moves with newer data (`rolling`), the window it draws, that window's
+    # grain, and for a window of the latest N periods that count, as the
+    # platform states them (`period_members`). `server.py` moves them into
+    # the tool result's `_meta` under `PERIOD_META_KEY`, out of the model
+    # vocabulary. Each is `None` when the platform's reply carried no value
+    # this service knows.
+    period_mode: PeriodMode | None = None
+    period_start: str | None = None
+    period_end: str | None = None
+    latest_periods: int | None = None
+    period_grain: PeriodGrain | None = None
 
 
 class Assembler(Protocol):

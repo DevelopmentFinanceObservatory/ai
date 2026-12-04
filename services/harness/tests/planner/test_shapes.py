@@ -5,7 +5,7 @@ from __future__ import annotations
 import dataclasses
 
 import pytest
-from common.place_type import PLACE_LEVELS
+from dfo_analysis_engine.place_type import PLACE_LEVELS
 from harness.surface import FLASH_SURFACE, HYDROGEN_SURFACE, set_studio_surface
 from planner.records import (
     DenominatorScope,
@@ -1751,6 +1751,30 @@ def test_rejects_share_of_over_an_ordinal_side():
     assert "rank position" in reason
 
 
+@pytest.mark.parametrize("as_numerator", [True, False], ids=["numerator", "denominator"])
+@pytest.mark.parametrize(
+    ("value", "refused"),
+    [
+        pytest.param(ValueKind.MEASURED, False, id="measured"),
+        pytest.param(ValueKind.DIFFERENCE, False, id="difference"),
+        pytest.param(ValueKind.RATIO, True, id="ratio"),
+        pytest.param(ValueKind.ORDINAL, True, id="ordinal"),
+    ],
+)
+def test_a_share_of_divides_only_a_side_holding_an_amount(
+    value: ValueKind, refused: bool, as_numerator: bool
+):
+    # share_of divides one amount by another, so the harness refuses a share or a
+    # relative growth as a side, as it does for quotient_of, and a rank position.
+    side = _shape(roles=(_role(role="recipient"),), value=value)
+    options: dict[str, object] = (
+        {"axis": "recipient", "other": _shape(roles=(_role(role="recipient"),))}
+        if as_numerator
+        else {"axis": None}
+    )
+    assert (rejects(ShapeVerb.SHARE_OF, side, **options) is not None) is refused
+
+
 def test_a_limited_per_period_rank_carries_the_measured_value_and_share_of_reads_it():
     """`run_rank` writes the measured value for a limited per-period rank, so
     "the top 5 donors each year" plots amounts and a share over it is legal."""
@@ -2416,7 +2440,7 @@ def test_a_level_filter_reads_only_a_frame_that_still_carries_place_types():
 
 def test_a_plan_states_exactly_the_levels_analysis_mcp_keeps():
     # A PlaceLevel compiles to analysis-mcp's place_level predicate, whose level
-    # is one of common.place_type.PLACE_LEVELS.
+    # is one of dfo_analysis_engine.place_type.PLACE_LEVELS.
     assert {level.value for level in PlaceType} == PLACE_LEVELS
 
 

@@ -1,6 +1,6 @@
 """Tool-facing refusal grammar, following `data_mcp.tool_errors`'s shape: a
-`StrEnum` code, a `StrEnum` retry mode, a frozen kw-only `ToolRefusal` with
-one classmethod factory per code, and `to_tool_result` to render one.
+`StrEnum` code, the shared `common.refusal.RetryMode`, a frozen kw-only `ToolRefusal`
+with one classmethod factory per code, and `to_tool_result` to render one.
 
 The verbs and `resolve_anchor` compute in dfo-apis' analysis runner
 (`runner_client`), which refuses with the engine's own codes, retry modes and
@@ -66,6 +66,13 @@ already) or `operation_stat_var` (rows with no unit under a `sum_of`
 result's own stat_var, which nothing names). A quotient whose keys pair but
 share no period reuses `comparison_periods_disjoint` under the labels
 `numerator` and `denominator`.
+
+`compare_no_key_matched` and `sum_of_no_key_matched` are the same refusal
+for a `compare` or `sum_of` with `on`: no member of one side has a partner
+on the other. `fix` samples each side's members under its own column names
+(`left_members`, `right_members`) and counts them, and the message states
+`on` from the left side to the right, as both tools take it. A pairing whose
+members match but share no period refuses `comparison_periods_disjoint`.
 
 `composed_unit_sum_unsupported` fires when a verb is asked to add values in
 a composed unit, the unit a `quotient_of` result carries: `aggregate` and
@@ -152,7 +159,7 @@ name.
 `place_levels_mixed` fires when `rank`, an `aggregate` whose `group_by`
 leaves a place column out, or either side of a `share_of` reads a frame
 carrying that column's `{role}_type` enrichment whose several places
-share no level of `common.place_type.PLACE_LEVELS`. The frame names no place, so it holds
+share no level of `dfo_analysis_engine.place_type.PLACE_LEVELS`. The frame names no place, so it holds
 the world, regions, World Bank groups, countries and their subdivisions
 side by side. A type outside `PLACE_LEVELS`, such as `Place`,
 `ProvisionalNode` or `UNGeoRegion`, names no level, so places sharing only
@@ -219,8 +226,11 @@ from enum import StrEnum
 from typing import Any, Self
 
 from common.echoed_text import truncate_value
+from common.live_apis import SNAPSHOT_REVOKED
 from common.materialisation import FrameRef
-from common.place_type import (
+from common.refusal import SERVICE_FAILURE, RetryMode, internal_error_message
+from common.refusal_result import refusal_result
+from dfo_analysis_engine.place_type import (
     PARTY_ROLES,
     PLACE_LEVELS,
     WHOLE_CELL,
@@ -231,19 +241,7 @@ from common.place_type import (
     levels_of,
     whole_column,
 )
-from common.refusal import SERVICE_FAILURE, internal_error_message, refusal_meta, refusal_text
 from fastmcp.tools import ToolResult
-
-
-class RetryMode(StrEnum):
-    """How a caller should react to a `ToolRefusal`, distinct from the code that caused it."""
-
-    CORRECT_AND_RETRY = "correct_and_retry"
-    RETRY_AFTER_DELAY = "retry_after_delay"
-    DO_NOT_RETRY = "do_not_retry"
-    # The data the call read changed upstream: find it again, then retry. Only a
-    # runner refusal takes it (`runner_client._FIXED_MODES`).
-    REFRESH_THEN_RETRY = "refresh_then_retry"
 
 
 class ToolErrorCode(StrEnum):
@@ -276,6 +274,8 @@ class ToolErrorCode(StrEnum):
     SHARE_OF_KEY_UNMATCHED = "share_of_key_unmatched"
     QUOTIENT_OF_ZERO_DENOMINATOR = "quotient_of_zero_denominator"
     QUOTIENT_OF_NO_KEY_MATCHED = "quotient_of_no_key_matched"
+    COMPARE_NO_KEY_MATCHED = "compare_no_key_matched"
+    SUM_OF_NO_KEY_MATCHED = "sum_of_no_key_matched"
     QUOTIENT_OF_SIDE_UNIT_UNSUPPORTED = "quotient_of_side_unit_unsupported"
     COMPOSED_UNIT_SUM_UNSUPPORTED = "composed_unit_sum_unsupported"
     JOIN_OUTPUT_COLLISION = "join_output_collision"
@@ -311,6 +311,9 @@ class ToolErrorCode(StrEnum):
 # once the wait it names has passed.
 # Every other code names something a caller can change (a different
 # frame_ref, a supported aggregation, a narrower group_by, a unit pin).
+# `RetryMode.REFRESH_THEN_RETRY` (the data the call read changed upstream: find
+# it again, then retry) is absent from this table. Only a runner refusal takes
+# it (`runner_client._FIXED_MODES`).
 _RETRY_MODE_BY_CODE: dict[ToolErrorCode, RetryMode] = {
     ToolErrorCode.OP_SPEC_INVALID: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.STAT_VAR_UNRESOLVED: RetryMode.CORRECT_AND_RETRY,
@@ -339,6 +342,8 @@ _RETRY_MODE_BY_CODE: dict[ToolErrorCode, RetryMode] = {
     ToolErrorCode.SHARE_OF_KEY_UNMATCHED: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.QUOTIENT_OF_ZERO_DENOMINATOR: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.QUOTIENT_OF_NO_KEY_MATCHED: RetryMode.CORRECT_AND_RETRY,
+    ToolErrorCode.COMPARE_NO_KEY_MATCHED: RetryMode.CORRECT_AND_RETRY,
+    ToolErrorCode.SUM_OF_NO_KEY_MATCHED: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.QUOTIENT_OF_SIDE_UNIT_UNSUPPORTED: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.COMPOSED_UNIT_SUM_UNSUPPORTED: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.JOIN_OUTPUT_COLLISION: RetryMode.CORRECT_AND_RETRY,
@@ -377,6 +382,9 @@ _NOT_REBUILT = (
     "repeat the verb calls that made it."
 )
 
+# How many of each side's members a no-key-matched refusal names.
+_PAIRED_KEY_SAMPLE = 5
+
 # The level a `place_levels_mixed` fix names first when the places sit at it.
 _COUNTRY_LEVEL = "Country"
 
@@ -388,12 +396,20 @@ _MEMBER_KINDS: tuple[PartyKind, ...] = ("party",)
 _POOLED_MEMBER_KINDS: tuple[PartyKind, ...] = ("party", "residual")
 
 
+# The sentence that ends a refusal over several lost frames (`ToolRefusal._naming_all`).
+# An unpinned frame is fetched again the same way. A pinned frame's `get_data` call
+# returns another frame_ref.
+_FETCH_AGAIN_TAIL = "fetch each again the same way and retry with the new frame_refs."
+_GET_DATA_TAIL = "call get_data for each spec_id and retry with the frame_refs it returns."
+
+
 @dataclass(frozen=True, kw_only=True)
 class ToolRefusal:
     """A tool's structured refusal, built by one of its typed factories, or passed
     through from dfo-apis' analysis runner (`runner_client.refusal_for`). A runner
     refusal keeps the runner's `code`, which may be one this module does not define,
-    and the `runner_retry_mode` its problem document states."""
+    and the `runner_retry_mode` its problem document states. A factory that refuses
+    with a dfo-apis code (`frame_revoked`) states its mode there too."""
 
     code: ToolErrorCode | str
     message: str
@@ -497,6 +513,37 @@ class ToolRefusal:
         )
 
     @classmethod
+    def frame_revoked(cls, *, spec_id: str, content_version: str) -> Self:
+        """dfo-apis took down the dataset version the `spec_` frame was read from
+        (`snapshot_revoked`, the code its analysis runner refuses such a root with), so
+        no read stands for the frame. A `get_data` call names a version still served."""
+        return cls(
+            code=SNAPSHOT_REVOKED,
+            message=(
+                f"The data behind spec_id={spec_id!r}, content_version={content_version!r} "
+                "was taken down, so this frame cannot be read. Call get_data for the same "
+                "data and retry with the frame_ref it returns."
+            ),
+            fix={"spec_id": spec_id, "content_version": content_version, "tool": "get_data"},
+            runner_retry_mode=RetryMode.CORRECT_AND_RETRY,
+        )
+
+    @classmethod
+    def frame_file_gone(cls, *, spec_id: str, content_version: str) -> Self:
+        """`frame_expired` for the `get_data` frame whose file dfo-apis no longer serves
+        (`artifact_expired`): it aged out or a later render replaced it, so `get_data`
+        reads the data again and returns a new frame_ref."""
+        return cls(
+            code=ToolErrorCode.FRAME_EXPIRED,
+            message=(
+                f"The file the frame spec_id={spec_id!r}, content_version={content_version!r} "
+                "was read from aged out or was replaced, so no read holds its rows. Call "
+                "get_data with this spec_id and pass the new frame_ref it returns."
+            ),
+            fix={"spec_id": spec_id, "content_version": content_version, "tool": "get_data"},
+        )
+
+    @classmethod
     def frame_expired(cls, *, spec_id: str, content_version: str) -> Self:
         if spec_id.startswith("spec_"):
             fix_text = "Call get_data with this spec_id to re-register the identical reference."
@@ -516,25 +563,56 @@ class ToolRefusal:
         )
 
     @classmethod
-    def frames_lost(cls, *, frame_refs: Sequence[Mapping[str, str]], expired: bool) -> Self:
-        """`frame_expired` (`expired`) or `frame_not_held` for the caller's frames
-        `frame_refs`, which the runner read as one dataset version it no longer holds.
-        Two sides fetched from one version with different options are two frames over
-        one root, so the refusal names both and one round of fetches mends the call."""
-        first, *others = frame_refs
-        lost = cls.frame_expired if expired else cls.frame_not_held
-        refusal = lost(spec_id=first["spec_id"], content_version=first["content_version"])
+    def frames_lost(
+        cls, *, frame_refs: Sequence[Mapping[str, str]], expired: bool, pinned: bool = False
+    ) -> Self:
+        """The refusal of the caller's frames `frame_refs`, which the runner read as one
+        dataset version it no longer holds: `frame_expired` (`expired`) or
+        `frame_not_held`. Two sides fetched from one version with different options are
+        two frames over one root, so the refusal names both and one round of fetches
+        mends the call.
+
+        `pinned` says the runner read the frames as roots pinned to their files. An
+        `expired` file aged out or was replaced, so the refusal is `frame_file_gone`,
+        and `get_data` returns another frame_ref. A version not held is `frame_not_held`
+        with `tool: get_data`. Over several frames, each refusal says to call `get_data`
+        for each spec_id."""
+        first, *_ = frame_refs
+        pair = {"spec_id": first["spec_id"], "content_version": first["content_version"]}
+        if not pinned:
+            lost = cls.frame_expired if expired else cls.frame_not_held
+            return lost(**pair)._naming_all(frame_refs, tail=_FETCH_AGAIN_TAIL)
+        if expired:
+            refusal = cls.frame_file_gone(**pair)
+        else:
+            held = cls.frame_not_held(**pair)
+            refusal = replace(held, fix={**held.fix, "tool": "get_data"})
+        return refusal._naming_all(frame_refs, tail=_GET_DATA_TAIL)
+
+    @classmethod
+    def frames_revoked(cls, *, frame_refs: Sequence[Mapping[str, str]]) -> Self:
+        """`frame_revoked` for the caller's frames `frame_refs`, read from one dataset
+        version dfo-apis took down, naming each as `frames_lost` does for pinned frames."""
+        first, *_ = frame_refs
+        refusal = cls.frame_revoked(
+            spec_id=first["spec_id"], content_version=first["content_version"]
+        )
+        return refusal._naming_all(frame_refs, tail=_GET_DATA_TAIL)
+
+    def _naming_all(self, frame_refs: Sequence[Mapping[str, str]], *, tail: str) -> Self:
+        """This refusal of the first of `frame_refs`, naming the others with the sentence
+        `tail` when there are any, and every one of them under `frame_refs` in its fix."""
+        _, *others = frame_refs
         if not others:
-            return refusal
+            return self
         named = ", ".join(f"{ref['spec_id']}/{ref['content_version']}" for ref in others)
-        return cls(
-            code=refusal.code,
+        return replace(
+            self,
             message=(
-                f"{refusal.message} The frame(s) {named} of this call were read from the "
-                "same data and are lost with it: fetch each again the same way and retry "
-                "with the new frame_refs."
+                f"{self.message} The frame(s) {named} of this call were read from the "
+                f"same data and are lost with it: {tail}"
             ),
-            fix={**refusal.fix, "frame_refs": [dict(ref) for ref in frame_refs]},
+            fix={**self.fix, "frame_refs": [dict(ref) for ref in frame_refs]},
         )
 
     @classmethod
@@ -606,6 +684,39 @@ class ToolRefusal:
                 "operation": "quotient",
                 "numerator": numerator_unit,
                 "denominator": denominator_unit,
+            },
+        )
+
+    @classmethod
+    def paired_no_key_matched(cls, *, code: ToolErrorCode, fix: Mapping[str, Any]) -> Self:
+        """The runner's `compare_no_key_matched` or `sum_of_no_key_matched` (`code`),
+        written from its `fix` in the terms of the `compare` and `sum_of` tools: both
+        take `on` from the left side's columns to the right side's, while the
+        runner's message names its `data` side, which is a difference's right side.
+        The runner's `fix` holds `left_keys` and `right_keys`, a sample of each
+        side's members under its own column names, and `left_key_count` and
+        `right_key_count`, how many each side holds. This `fix` names them
+        `left_members`, `right_members`, `left_member_count` and
+        `right_member_count`, since `right_keys` is an argument of `join`."""
+        left = list(fix.get("left_keys") or ())[:_PAIRED_KEY_SAMPLE]
+        right = list(fix.get("right_keys") or ())[:_PAIRED_KEY_SAMPLE]
+        left_count = fix.get("left_key_count", len(left))
+        right_count = fix.get("right_key_count", len(right))
+        return cls(
+            code=code,
+            message=(
+                f"None of the left side's {left_count} member(s) pairs with any of the "
+                f"right side's {right_count}. Left members include {json.dumps(left)}; "
+                f"right members include {json.dumps(right)}. on maps each left-side "
+                "column (frame_ref) to the right-side column (right_frame_ref) holding "
+                'the same entities, {"<left column>": "<right column>"}. Retry with that '
+                "mapping, or with frames (or entity bindings) that hold the same entities."
+            ),
+            fix={
+                "left_members": left,
+                "right_members": right,
+                "left_member_count": left_count,
+                "right_member_count": right_count,
             },
         )
 
@@ -807,10 +918,15 @@ class ToolRefusal:
 
     @classmethod
     def frame_store_unavailable(
-        cls, *, spec_id: str, content_version: str, retry_after_s: float
+        cls,
+        *,
+        spec_id: str,
+        content_version: str,
+        retry_after_s: float,
+        service: str = "frame-store",
     ) -> Self:
-        """The frame store failed a read of the mint record of a `get_data` frame,
-        which names the dataset version the runner reads it as."""
+        """`service`, the frame store or dfo-apis, failed a read of the mint record of a
+        `get_data` frame, which names the dataset version the runner reads it as."""
         return cls(
             code=ToolErrorCode.SERVICE_UNAVAILABLE,
             message=(
@@ -818,7 +934,7 @@ class ToolRefusal:
                 f"content_version={content_version!r} could not be read just now. Retry "
                 f"the same call after {retry_after_s:.1f}s."
             ),
-            fix={"service": "frame-store", "spec_id": spec_id, "content_version": content_version},
+            fix={"service": service, "spec_id": spec_id, "content_version": content_version},
             retry_after_s=retry_after_s,
         )
 
@@ -929,28 +1045,16 @@ def to_tool_result(refusal: ToolRefusal, *, preamble: str | None = None) -> Tool
     `structured_content` also carries `upstream_code` when set, and `meta` is
     `common.refusal.refusal_meta` of `code` and `upstream_code`.
     """
-    return ToolResult(
-        content=refusal_text(
-            message=refusal.message,
-            code=str(refusal.code),
-            retry_mode=refusal.retry_mode.value,
-            fix=refusal.fix,
-            retry_after_s=refusal.retry_after_s,
-            preamble=preamble,
-        ),
-        structured_content={
-            "code": str(refusal.code),
-            "retry_mode": refusal.retry_mode.value,
-            # `refusal.message` itself, not just `content`: a caller that
-            # reads `structured_content` alone (`executor.classify.
-            # parse_tool_failure`, reading the raw MCP payload rather than
-            # this module's own `content` text) needs the same prose a
-            # human reader of `content` gets, preamble aside.
-            "message": refusal.message,
-            "fix": refusal.fix,
-        }
-        | ({} if refusal.retry_after_s is None else {"retry_after_s": refusal.retry_after_s})
-        | ({} if refusal.upstream_code is None else {"upstream_code": refusal.upstream_code}),
-        meta=refusal_meta(code=str(refusal.code), upstream_code=refusal.upstream_code),
-        is_error=True,
+    return refusal_result(
+        code=str(refusal.code),
+        retry_mode=refusal.retry_mode,
+        # `structured_content` carries `refusal.message` too: a caller that
+        # reads it alone (`executor.classify.parse_tool_failure`, reading
+        # the raw MCP payload) needs the prose a reader of `content` gets,
+        # preamble aside.
+        message=refusal.message,
+        fix=refusal.fix,
+        retry_after_s=refusal.retry_after_s,
+        upstream_code=refusal.upstream_code,
+        preamble=preamble,
     )

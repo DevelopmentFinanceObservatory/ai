@@ -22,6 +22,7 @@ quotient_of -- for tests of a terminal frame that rests on more than one retriev
 from __future__ import annotations
 
 import asyncio
+import hashlib
 from collections import deque
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
@@ -29,6 +30,7 @@ from typing import Any
 
 import httpx2
 import pytest
+import rfc8785
 from analysis_mcp.runner_client import refusal_for
 from analysis_mcp.server import mcp as analysis_mcp
 from analysis_mcp.tool_errors import to_tool_result
@@ -72,6 +74,7 @@ from planner.plan import (
     QuotientRequirement,
     RequirementSide,
     ShareOfRequirement,
+    plan_revision,
 )
 from planner.workflow import ResolvedEntity, SelectedSource, ToolId
 
@@ -229,11 +232,12 @@ def refusal(code: str, retry_mode: str, **extra: Any) -> ToolCallResult:
 
 
 def runner_problem(
-    *, status: int, code: str, title: str, retryable: bool = True
+    *, status: int, code: str, title: str, retryable: bool = True, retry_after: int | None = None
 ) -> httpx2.Response:
     """A refusal as dfo-apis' analysis route renders one its own handling does not
     name (`datasets_api.doors.analysis._refused`, through `Envelope.render`): the
-    problem document with `retryable` and no `retry_mode` or `fix`."""
+    problem document with `retryable` and no `retry_mode` or `fix`, and a
+    `Retry-After` of `retry_after` seconds when given."""
     body = {
         "type": f"/codes/{code}",
         "title": title,
@@ -247,17 +251,27 @@ def runner_problem(
     return httpx2.Response(
         status,
         json=body,
-        headers={"content-type": "application/problem+json", "cache-control": "no-store"},
+        headers={
+            "content-type": "application/problem+json",
+            "cache-control": "no-store",
+            **({} if retry_after is None else {"retry-after": str(retry_after)}),
+        },
     )
 
 
 async def runner_refused(
-    *, status: int, code: str, title: str, retryable: bool = True
+    *, status: int, code: str, title: str, retryable: bool = True, retry_after: int | None = None
 ) -> ToolCallResult:
     """The result an analysis-mcp tool returns for `runner_problem`'s refusal."""
     served = to_tool_result(
         await refusal_for(
-            runner_problem(status=status, code=code, title=title, retryable=retryable),
+            runner_problem(
+                status=status,
+                code=code,
+                title=title,
+                retryable=retryable,
+                retry_after=retry_after,
+            ),
             refs_by_root={},
         )
     )
@@ -271,6 +285,34 @@ async def real_schemas() -> list[ToolSchema]:
     return await McpSurface(
         sources={"data-mcp": data_mcp, "analysis-mcp": analysis_mcp}
     ).list_tools()
+
+
+def with_raw_schema_pins(plan: Plan, schemas: Sequence[ToolSchema]) -> Plan:
+    """`plan` approved with each step pinning the SHA-256 of its tool's whole
+    schema as canonical JSON, prose included: the hash a plan compiled before
+    pins went structural carries."""
+
+    def raw(schema: Mapping[str, object]) -> str:
+        return hashlib.sha256(rfc8785.dumps(dict(schema))).hexdigest()
+
+    by_name = {schema.name: schema for schema in schemas}
+    assert plan.workflow is not None
+    steps = tuple(
+        step.model_copy(
+            update={
+                "input_schema_hash": raw(by_name[step.tool.name].parameters),
+                "output_schema_hash": (
+                    None
+                    if (output := by_name[step.tool.name].output_schema) is None
+                    else raw(output)
+                ),
+            }
+        )
+        for step in plan.workflow.steps
+    )
+    workflow = plan.workflow.model_copy(update={"steps": steps})
+    legacy = plan.model_copy(update={"workflow": workflow})
+    return legacy.model_copy(update={"approved_revision": plan_revision(legacy)})
 
 
 def with_frame_ref(result: dict[str, Any]) -> dict[str, Any]:

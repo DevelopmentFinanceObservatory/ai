@@ -25,6 +25,9 @@ from harness import orchestrator_tools
 from harness import prefix_cache as prefix_cache_module
 from harness import server as server_module
 from harness import surface as surface_module
+from harness.chart_binding import ChartLimits
+from harness.conversation import TurnHistory, current_history
+from harness.model_facing_limits import limits, stated
 from harness.orchestrator_tools import TOOL_NAMES, build_orchestrator_tools
 from harness.server import create_app
 from harness.settings import Settings
@@ -42,12 +45,15 @@ from harness.surface import (
 )
 from opentelemetry import trace
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+from orchestrator import agent as agent_module
 from orchestrator import declarations, minimal_surface
-from orchestrator.agent import orchestrator_agent
+from orchestrator.agent import Orchestrator, orchestrator_agent
 from orchestrator.declarations import described_paths, tool_declaration
 from orchestrator.model import orchestrator_model
 from orchestrator.run import Opening, run_orchestrator
+from presentation_mcp import assembler_holder
 
+from .chart_limits import admit
 from .orchestrator.pai_runs import DIGESTS, TODAY
 from .scripted_genai import Request, ScriptedGenai, reply, text_part
 from .test_planner_entry_eval import run as planner_entry_run
@@ -69,9 +75,13 @@ def _tools() -> dict[str, Any]:
 
 async def _orchestrator_request(surface: Surface) -> Request:
     """The first request the orchestrator sends under `surface`."""
-    scripted = ScriptedGenai([reply(text_part("Hello."))])
     tools = build_orchestrator_tools(resolver=_unused, executor=_unused)
-    orchestrator = orchestrator_agent(tools, surface=surface)
+    return await _request_of(orchestrator_agent(tools, surface=surface))
+
+
+async def _request_of(orchestrator: Orchestrator) -> Request:
+    """The first request `orchestrator` sends on a turn answered with text."""
+    scripted = ScriptedGenai([reply(text_part("Hello."))])
     async for _ in run_orchestrator(
         orchestrator,
         history=None,
@@ -166,6 +176,67 @@ def test_a_second_app_on_another_surface_is_refused_and_one_on_the_same_surface_
     with pytest.raises(SurfaceRefusedError, match="one surface"):
         create_app(settings=Settings(database_url=pg_database_url, model_name=_FLASH))
     assert studio_surface() == HYDROGEN_SURFACE
+
+
+async def test_the_app_builds_before_a_release_is_admitted_and_each_request_states_it(
+    monkeypatch, pg_database_url
+) -> None:
+    """presentation-mcp admits the release in its lifespan, after `create_app`
+    built the orchestrator. A request the orchestrator sends then states the
+    admitted limits: 3 lines and 5 series under a lowered release."""
+    monkeypatch.setattr(assembler_holder._holder, "_release", None)
+    built: list[Orchestrator] = []
+
+    def recorded_agent(*args: Any, **kwargs: Any) -> Orchestrator:
+        built.append(orchestrator_agent(*args, **kwargs))
+        return built[-1]
+
+    monkeypatch.setattr(server_module, "orchestrator_agent", recorded_agent)
+    monkeypatch.setenv("PLANNER_MODEL_NAME", _FLASH)
+    create_app(settings=Settings(database_url=pg_database_url, model_name=_FLASH))
+    (orchestrator,) = built
+    lowered = ChartLimits(
+        line_chart_series=3, series_per_component=5, table_rows=40, points_per_series=7
+    )
+    admit(monkeypatch, lowered)
+
+    request = await _request_of(orchestrator)
+
+    (tool,) = request.generate_config.tools or []
+    assert isinstance(tool, types.Tool)
+    (charts,) = [d for d in tool.function_declarations or [] if d.name == "make_charts"]
+    sent = json.dumps(charts.model_dump(mode="json", exclude_none=True))
+    assert "A line_chart draws at most 3 series, and a bar_chart or a table at most 5," in sent
+    assert "would pass 40." in sent
+    assert '"maxItems": 5' in sent
+    assert "<limit:" not in json.dumps(
+        [d.model_dump(mode="json", exclude_none=True) for d in tool.function_declarations or []]
+    )
+
+
+async def test_a_turn_with_no_release_admitted_runs_without_make_charts(
+    monkeypatch, caplog
+) -> None:
+    """With no release admitted, a request leaves out `make_charts`, whose
+    text states the limits, and serves the other tools as declared, as `/mcp`
+    leaves out `chart`. The first such request in the process logs at ERROR."""
+    orchestrator = orchestrator_agent(
+        build_orchestrator_tools(resolver=_unused, executor=_unused), surface=FLASH_SURFACE
+    )
+    monkeypatch.setattr(assembler_holder._holder, "_release", None)
+    agent_module._log_unadmitted.cache_clear()
+    caplog.set_level(logging.ERROR, logger=agent_module.__name__)
+
+    request = await _request_of(orchestrator)
+    await _request_of(orchestrator)
+
+    (tool,) = request.generate_config.tools or []
+    assert isinstance(tool, types.Tool)
+    sent = {d.name for d in tool.function_declarations or []}
+    assert sent == set(TOOL_NAMES) - {"make_charts"}
+    errors = [r for r in caplog.records if r.levelno == logging.ERROR]
+    assert len(errors) == 1
+    assert "no release is admitted" in errors[0].getMessage()
 
 
 _IMPORT_UNDER_AN_UNMAPPED_MODEL = """
@@ -504,7 +575,7 @@ def test_hydrogen_changes_only_the_texts_it_names(name: str) -> None:
     changed = set(_descriptions(hydrogen.parameters_json_schema)) - set(
         _descriptions(flash.parameters_json_schema)
     )
-    assert changed == set(params.values())
+    assert changed == {stated(text, limits()) for text in params.values()}
 
 
 # --- fingerprint ---------------------------------------------------------------------
@@ -514,10 +585,22 @@ def _sha(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()[:12]
 
 
+@pytest.mark.parametrize(
+    "history",
+    [None, TurnHistory("digest", "forced"), TurnHistory("full", "split")],
+    ids=["outside-a-turn", "digest-forced", "full-split"],
+)
 @pytest.mark.parametrize("surface", [FLASH_SURFACE, HYDROGEN_SURFACE])
 async def test_each_model_call_s_span_names_the_surface_it_was_sent(
-    surface, exported_spans: InMemorySpanExporter
+    surface,
+    history: TurnHistory | None,
+    exported_spans: InMemorySpanExporter,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """The span takes the history arm from the turn that sent the call.
+    Outside a turn it names `digest` whatever `STUDIO_HISTORY` says."""
+    monkeypatch.setenv("STUDIO_HISTORY", "full")
+    current_history.set(history)
     set_studio_surface(surface)
     with trace.get_tracer(__name__).start_as_current_span("chat"):
         request = await _orchestrator_request(surface)
@@ -533,9 +616,11 @@ async def test_each_model_call_s_span_names_the_surface_it_was_sent(
     assert {k: v for k, v in attributes.items() if k.startswith("studio.surface.")} == {
         "studio.surface.prompt_variant": surface.variant,
         "studio.surface.tool_desc": surface.tool_descriptions,
+        "studio.surface.history": history.arm if history is not None else "digest",
         "studio.surface.instruction_hash": _sha(str(config.system_instruction)),
         "studio.surface.declarations_hash": _sha(json.dumps(sent, ensure_ascii=False)),
     }
+    assert attributes.get("studio.history.mode") == (history.mode if history is not None else None)
 
 
 @pytest.mark.parametrize(

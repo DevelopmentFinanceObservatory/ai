@@ -44,8 +44,8 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from starlette.websockets import WebSocketClose
 
 from harness import __version__
-from harness.agents import build_tool_surface
-from harness.combined_mcp import build_combined_mcp, children_start_once, combined_http_app
+from harness.agents import build_studio_surface
+from harness.combined_mcp import build_combined_mcp
 from harness.db.adk_archive import PREFIX, archive_state, ledger_resolves, live_adk_tables
 from harness.db.cutover_gates import LAPSED_LEDGER_LEASES
 from harness.db.engine import DatabaseHandle, build_database
@@ -60,18 +60,21 @@ from harness.mcp_client import McpExecutor, McpResolver
 from harness.orchestrator_tools import build_orchestrator_tools
 from harness.planner_adapter import content_on_spans
 from harness.provenance import ProvenanceStore
+from harness.public_parent import children_start_once, public_http_app
 from harness.run_ledger import StudioRunLedger
 from harness.settings import (
     ANALYSIS_MCP_MOUNT_PATH,
     COMBINED_MCP_MOUNT_PATH,
     DATA_MCP_MOUNT_PATH,
     PRESENTATION_MCP_MOUNT_PATH,
+    HistorySettings,
     Settings,
 )
 from harness.studio import StudioRunner, create_studio_router
 from harness.studio_state import (
     make_canvas_cards,
     make_canvas_series,
+    make_carried_history,
     make_recall_part,
     make_remove_cards,
 )
@@ -86,17 +89,16 @@ from harness.turn.loop import Graph
 from harness.turn.store import FrameLineage, TurnStore
 from harness.turn_budget import current_turn_budget
 from harness.wire import TURN_INDEX_HEADER
-from harness.wiring import build_planner, build_stated_scope_reader, handing_back_planner_failures
+from harness.wiring import (
+    build_place_options_reader,
+    build_planner,
+    build_stated_scope_reader,
+    handing_back_planner_failures,
+)
 
 logger = logging.getLogger(__name__)
 
 SERVICE_NAME = "harness"
-
-_RUN_SSE_GONE = (
-    "run_sse was a placeholder and is retired. The studio v1 interface "
-    "replaces it: POST /api/studio/turn (SSE stream), /api/studio/interrupt, "
-    "/api/studio/composition -- see docs/studio-contract-v1.md."
-)
 
 
 def _loopback_mcp_client(app: FastAPI, mounted_mcp_path: str, *, statuses: list[int]) -> Client:
@@ -391,6 +393,19 @@ def _postgres_database(settings: Settings) -> DatabaseHandle:
     return database
 
 
+def log_place_options(app: FastAPI) -> None:
+    """Log whether `STUDIO_PLACE_OPTIONS` offers a change of places. With it
+    on, whether apis serves the options door is learnt when the door is read
+    (`harness.place_options.ApisPlaceOptions`), so startup reads nothing."""
+    if app.state.place_options is None:
+        logger.info("studio place options: off (STUDIO_PLACE_OPTIONS is false)")
+        return
+    logger.info(
+        "studio place options: on (STUDIO_PLACE_OPTIONS is true; apis' options door "
+        "is checked when it answers 404 or outside its contract)"
+    )
+
+
 @asynccontextmanager
 async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     configure_logging()
@@ -424,6 +439,7 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
             "harness could not authenticate to its own data-mcp mount at startup -- "
             "check MCP_API_TOKEN (and MCP_AUTH_DISABLED) agree across this process"
         ) from exc
+    log_place_options(app)
     yield
     # Early mints still running are cancelled first, before the clients they
     # call through close. apis finishes any mint already posted. No closing
@@ -444,9 +460,9 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     except Exception:
         logger.exception("failed to wait for the studio stream owners during shutdown")
     # `StudioRunner.aclose` releases the studio executor's resources, which
-    # are `McpExecutor`'s long-lived per-conversation presentation-mcp
-    # clients, the one long-lived client this process opens (every other MCP
-    # call site is `async with` and closes per call). Guarded so a broken
+    # are `McpExecutor`'s held per-conversation-turn clients over loopback
+    # (`compiler.caller_clients.CallerClients`), and nothing under
+    # `STUDIO_TOOL_TRANSPORT=in_process`, where it holds none. Guarded so a broken
     # close during shutdown is logged rather than left to crash the ASGI
     # shutdown sequence.
     try:
@@ -462,6 +478,11 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
             await app.state.stated_scope.aclose()
     except Exception:
         logger.exception("failed to close the stated-scope reader during shutdown")
+    try:
+        if app.state.place_options is not None:
+            await app.state.place_options.aclose()
+    except Exception:
+        logger.exception("failed to close the place options reader during shutdown")
     # Disposes whatever `build_database` opened: the engine for the
     # plain-`DATABASE_URL` backend, and the engine plus the connector for the
     # Cloud SQL Connector path (`harness.db.engine.DatabaseHandle`). Guarded
@@ -500,8 +521,8 @@ def create_app(
     A fourth mount at `COMBINED_MCP_MOUNT_PATH` serves the combined server
     (`harness.combined_mcp`) to outside MCP clients: one FastMCP parent over
     the same three objects. The harness's own clients keep calling the
-    per-server mounts, which answer only loopback clients beyond their
-    public paths (`_loopback_only`).
+    per-server mounts, which answer only loopback clients beyond their public
+    paths (`_loopback_only`).
 
     Each mounted FastMCP app owns a `StreamableHTTPSessionManager` that only
     starts inside that app's own lifespan. `combine_lifespans` runs the
@@ -515,6 +536,9 @@ def create_app(
     # planner reads as it is built (`harness.planner_adapter.PlannerAdapter`).
     init_telemetry(service_name=SERVICE_NAME)
     resolved_settings = settings or Settings()
+    # Read once. An unknown value or a share outside [0, 1] refuses startup,
+    # and every turn begins under this one reading (`StudioRunner.history`).
+    history = HistorySettings()
     model_name = resolved_model_name(resolved_settings.model_name)
     # The one surface the process runs, which every agent's texts follow
     # (`harness.surface`). An unmapped model or a mixed pair refuses startup.
@@ -532,7 +556,12 @@ def create_app(
     # only has to act when the override says the gate should come off. This
     # must run before `.http_app()`, which bakes `auth`'s presence into the
     # route table it builds.
-    combined_mcp = build_combined_mcp(settings=resolved_settings)
+    #
+    # The refresh is built first, since the combined server replays a rolling frame
+    # through it when a chart draws other series than the frame's latest period was
+    # taken over, as the studio stack does below.
+    live_refresh = build_live_refresh(settings=resolved_settings)
+    combined_mcp = build_combined_mcp(settings=resolved_settings, card_replay=live_refresh.replay)
     for mounted in (data_mcp, analysis_mcp, presentation_mcp, combined_mcp):
         apply_gate(
             mounted,
@@ -543,7 +572,7 @@ def create_app(
     data_mcp_app = data_mcp.http_app(transport="streamable-http")
     analysis_mcp_app = analysis_mcp.http_app(transport="streamable-http")
     presentation_mcp_app = presentation_mcp.http_app(transport="streamable-http")
-    combined_mcp_app = combined_http_app(combined_mcp)
+    combined_mcp_app = public_http_app(combined_mcp)
 
     app = FastAPI(
         title=SERVICE_NAME,
@@ -569,13 +598,13 @@ def create_app(
     app.state.database_engine = engine
     app.state.database_aclose = database.aclose
 
-    # Built before the studio stack, which replays a card's frame through it.
-    live_refresh = build_live_refresh(settings=resolved_settings)
+    # Built above, before the combined server.
     app.state.live_refresh = live_refresh
 
     # The studio stack: the turn graph, its orchestrator agent and planner,
     # behind the v1 wire contract (docs/studio-contract-v1.md).
-    # Resolver/executor speak MCP to the mounts below over loopback; the
+    # Resolver/executor speak MCP to the mounts below over loopback, or call
+    # the same child servers in process (`STUDIO_TOOL_TRANSPORT`); the
     # agents build their genai clients lazily, so construction here stays
     # keyless. A missing
     # GOOGLE_API_KEY fails the first turn, visibly, as a stream-fatal error
@@ -620,7 +649,6 @@ def create_app(
         provenance=provenance,
         card_lineages=store,
         card_replay=live_refresh.replay,
-        dataset_versions=live_refresh.dataset_versions,
     )
     # Each card's retrievals, sent before approval through the executor's
     # own `get_data` clients, as many at once as a run's steps.
@@ -641,12 +669,15 @@ def create_app(
         )
     else:
         logger.info("early mints: off (EARLY_MINT=false)")
+    logger.info(
+        "studio tool transport: %s (STUDIO_TOOL_TRANSPORT)", resolved_settings.studio_tool_transport
+    )
     # Built once and threaded into both the `execute` node below and
     # `build_planner`'s planner (which reads skills through it and
     # passes it on to the translator), so the two compile against one set
     # of schemas, read once, rather than each fetching its own copy
     # through a separate `McpSurface`. Opens no connection at construction.
-    tool_surface = build_tool_surface(settings=resolved_settings)
+    tool_surface = build_studio_surface(settings=resolved_settings)
     # One for the process, shared by the planner and the orchestrator
     # across every conversation (`harness.prefix_cache`), when the surface's
     # model accepts one.
@@ -654,6 +685,8 @@ def create_app(
     # One for the process, since it holds a connection pool `_lifespan` closes.
     stated_scope = build_stated_scope_reader(resolved_settings)
     app.state.stated_scope = stated_scope
+    place_options = build_place_options_reader(resolved_settings)
+    app.state.place_options = place_options
     logger.info("orchestrator thinking level: %s", resolved_settings.orchestrator_thinking_level)
     logger.info("edit card thinking level: %s", resolved_settings.edit_thinking_level)
 
@@ -711,6 +744,7 @@ def create_app(
                 surface=surface,
             ),
             model=model,
+            carried=make_carried_history(store),
             tools=tools,
             executor=recorder,
             # The recorded wrapper, not the bare `tool_surface` above: the
@@ -750,6 +784,9 @@ def create_app(
         provenance=provenance,
         early_mints=early_mints,
         run_ledger=run_ledger,
+        place_options=place_options,
+        history=history,
+        model_name=model_name,
     )
     app.state.studio = studio
     app.include_router(create_studio_router(studio, settings=resolved_settings))
@@ -785,10 +822,6 @@ def create_app(
     @app.get("/status/telemetry")
     async def telemetry_status() -> dict[str, str]:
         return {"telemetry": telemetry_backend()}
-
-    @app.post("/run_sse")
-    async def run_sse() -> JSONResponse:
-        return JSONResponse(status_code=410, content={"detail": _RUN_SSE_GONE})
 
     return app
 

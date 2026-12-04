@@ -11,7 +11,14 @@ import httpx2
 import pytest
 from analysis_mcp import server as analysis_server
 from analysis_mcp.server import mcp as analysis_mcp
-from common.materialisation import ContentVersionDeriverUnregistered, InMemoryMaterialisationStore
+from common import next_moves
+from common.materialisation import (
+    ContentVersionDeriverUnregistered,
+    InMemoryMaterialisationStore,
+    aclose_record_lookup,
+    install_record_lookup,
+    record_lookup,
+)
 from common.materialisation import content_version as content_version_module
 from common.materialisation import factory as materialisation_factory
 from common.materialisation import get_store as get_frame_store
@@ -29,7 +36,7 @@ from pydantic import ValidationError
 from .net_guard import no_network  # noqa: F401 -- imported for its autouse fixture
 
 
-async def test_server_exposes_its_eight_tools() -> None:
+async def test_server_exposes_its_seven_tools() -> None:
     async with Client(mcp) as client:
         tools = await client.list_tools()
 
@@ -41,7 +48,6 @@ async def test_server_exposes_its_eight_tools() -> None:
         "sources",
         "export_data",
         "resolve_definition",
-        "catalogue_counts",
     ]
 
 
@@ -62,7 +68,6 @@ async def test_every_tool_declares_a_version() -> None:
         "sources": "1",
         "export_data": "1",
         "resolve_definition": "1",
-        "catalogue_counts": "1",
     }
     assert all(tool.output_schema is None for tool in tools)
 
@@ -159,6 +164,31 @@ async def test_lifespan_still_closes_client_and_store_when_the_body_raises(
     assert closed == ["client", "store", "frame_store"]
 
 
+async def test_lifespan_closes_the_other_stores_when_the_jev_close_raises(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    closed: list[str] = []
+
+    async def fake_aclose_jev_client() -> None:
+        raise RuntimeError("jev")
+
+    async def fake_aclose_store() -> None:
+        closed.append("store")
+
+    async def fake_aclose_frame_store() -> None:
+        closed.append("frame_store")
+
+    monkeypatch.setattr(server, "aclose_jev_client", fake_aclose_jev_client)
+    monkeypatch.setattr(server, "aclose_store", fake_aclose_store)
+    monkeypatch.setattr(server, "aclose_frame_store", fake_aclose_frame_store)
+
+    with pytest.raises(RuntimeError, match="jev"):
+        async with server._lifespan(mcp):
+            pass
+
+    assert closed == ["store", "frame_store"]
+
+
 class _FakeGCSDefinitionStore:
     """Stands in for `GCSDefinitionStore`, monkeypatched over the name `_build_store`
     looks up, so the GCS branch can be exercised without real credentials or network.
@@ -208,6 +238,13 @@ class _FakeGcsMaterialisationStore:
         pass
 
 
+async def test_lifespan_closes_the_jev_client() -> None:
+    async with server._lifespan(mcp):
+        client = await next_moves._shared_client()
+
+    assert client.is_closed
+
+
 async def test_lifespan_does_not_touch_the_frame_store_when_no_bucket_is_configured() -> None:
     """The common case: standalone with no `FRAME_STORE_BUCKET`, or mounted alongside
     analysis-mcp, which configures its own. Either way this service's own lifespan
@@ -253,6 +290,31 @@ async def test_lifespan_installs_a_durable_frame_store_when_a_bucket_is_configur
 
     assert isinstance(installed, _FakeGcsMaterialisationStore)
     assert installed.bucket_name == "my-bucket"
+
+
+@pytest.mark.parametrize("installed_before", [False, True], ids=["installs", "shared"])
+async def test_lifespan_closes_the_record_lookup_only_when_no_other_service_holds_it(
+    monkeypatch: pytest.MonkeyPatch, installed_before: bool
+) -> None:
+    monkeypatch.setattr(
+        materialisation_factory, "GcsMaterialisationStore", _FakeGcsMaterialisationStore
+    )
+    monkeypatch.setenv("FRAME_STORE_BUCKET", "my-bucket")
+    if installed_before:
+        # Another service of the process holds the lookup already.
+        install_record_lookup(base_url="http://apis.test")
+    earlier = record_lookup._installed.client
+    try:
+        async with server._lifespan(mcp):
+            during = record_lookup._installed.client
+        after = record_lookup._installed.client
+    finally:
+        await aclose_record_lookup()
+
+    assert during is not None
+    assert (during is earlier) is installed_before
+    assert after is earlier
+    assert (after is None) is not installed_before
 
 
 async def test_lifespan_does_not_replace_a_frame_store_already_installed(

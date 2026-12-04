@@ -42,10 +42,10 @@ from collections.abc import Iterable, Mapping, Sequence
 from itertools import pairwise
 from typing import Any
 
-from common.hashed_fields import revision_content
+from dfo_analysis_engine.execution_identity import ExecutionIdentity
+from dfo_analysis_engine.hashed_fields import revision_content
 from dfo_spec_kit.identity import canonicalize
 
-from analysis_mcp.execution_identity import ExecutionIdentity
 from analysis_mcp.op_spec import (
     AggregateOpSpec,
     CompareOpSpec,
@@ -301,20 +301,3 @@ def mint_toolkit_content_version(
     }
     digest = hashlib.sha256(canonicalize(preimage)).hexdigest()
     return f"{TOOLKIT_CONTENT_VERSION_PREFIX}{digest[:_DIGEST_HEX_LENGTH]}"
-
-
-def recompute_toolkit_content_version(
-    *,
-    op_spec_hash: str,
-    input_content_versions: Iterable[str],
-    execution_identity: ExecutionIdentity,
-) -> str:
-    """Recompute a toolkit result's `content_version` from its stored identity
-    fields, as an integrity check -- an alias for `mint_toolkit_content_version`
-    with the recompute-facing name a replayer calls by.
-    """
-    return mint_toolkit_content_version(
-        op_spec_hash=op_spec_hash,
-        input_content_versions=input_content_versions,
-        execution_identity=execution_identity,
-    )

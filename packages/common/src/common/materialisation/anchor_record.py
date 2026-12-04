@@ -5,12 +5,12 @@ A rolling verb call names its periods relative to the latest period of the data
 and is sent the literal periods that stood for. The record is what those
 literals are checked against. It is written once, by the call that resolved the
 period (`analysis_mcp.verbs.resolve_anchor`), and read by every rolling
-verb call and by `common.recipe.recipe_anchor`.
+verb call.
 
 A record holds what was resolved from beside the result:
 
 - `populations`: the populations the period was taken over, in the spelling
-  `common.rolling.canonical_populations` gives them. A population's `levels` is
+  `dfo_analysis_engine.rolling.canonical_populations` gives them. A population's `levels` is
   written only when it holds a column to a level; `strict_levels` records the
   held columns that must classify every entity. A pairing population
   (`AnchorPairing`) holds the populations of a keyed verb's two sides and the
@@ -23,7 +23,7 @@ A record holds what was resolved from beside the result:
   in each of its columns. A column the series holds no value in is absent.
 
 The first three are the preimage of the key the record is stored under
-(`common.rolling.anchor_key`), and a frame's bytes are a function of its pair,
+(`dfo_analysis_engine.rolling.anchor_key`), and a frame's bytes are a function of its pair,
 so the whole record is a function of its key. `encode_anchor_record` is the
 RFC 8785 form of the record, so two writers resolving the same key write the
 same bytes, and the store keeps the first.
@@ -35,6 +35,12 @@ import json
 from typing import Annotated, Any
 
 import rfc8785
+from dfo_analysis_engine.rolling import (
+    ANCHOR_KEY_PATTERN,
+    anchor_key,
+    canonical_populations,
+    canonical_roots,
+)
 from pydantic import (
     AfterValidator,
     BaseModel,
@@ -48,7 +54,6 @@ from pydantic import (
 )
 
 from common.materialisation.frame_ref import FrameRef
-from common.rolling import ANCHOR_KEY_PATTERN, anchor_key, canonical_populations, canonical_roots
 
 
 class AnchorRecordIntegrityError(Exception):

@@ -107,7 +107,6 @@ from typing import Any, Literal, NamedTuple, cast
 from weakref import WeakValueDictionary
 
 import rfc8785
-from common.hashed_fields import revision_content
 from compiler.evidence import (
     named_members,
     named_on_open_axes,
@@ -139,6 +138,7 @@ from data_mcp.errors import UpstreamError
 from data_mcp.graph_wire import CodeNode
 from data_mcp.node_lookup import described_variable_text
 from data_mcp.search_result import SEARCH_ENVELOPE_META_KEY
+from dfo_analysis_engine.hashed_fields import revision_content
 from harness.scope_choices import mark_searched_axes
 from planner.licence import Licence, closed_range, include_for, pin_block_held_back
 from planner.parties import FlowSide, across_party, flow_side, party_role

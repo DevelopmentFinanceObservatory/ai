@@ -1,0 +1,1293 @@
+"""`run_steps` on `/mcp` (`harness.public_mcp.steps`): whole-plan validation,
+dependency-ordered execution under the call's deadline, admission, and the answer's
+shape."""
+
+from __future__ import annotations
+
+import asyncio
+import itertools
+import json
+import logging
+import re
+from collections.abc import Callable, Mapping
+from typing import Any
+
+import pytest
+from analysis_mcp.digest import result_warnings_block
+from analysis_mcp.fixtures import seed_fixture_store
+from common.call_limit import CallDeadline, use_call_deadline
+from common.materialisation import get_store as get_frame_store
+from common.refusal import REFUSAL_META_KEY, RetryMode
+from fastmcp import Client
+from fastmcp.client.transports import StreamableHttpTransport
+from fastmcp.tools.base import ToolResult
+from harness.combined_mcp import CHILDREN, build_combined_mcp
+from harness.public_mcp.catalogue import Catalogue, read_catalogue
+from harness.public_mcp.ops import (
+    OpExecutor,
+    OpHandler,
+    OpResult,
+    note_write,
+    op_result,
+    refused_op,
+)
+from harness.public_mcp.steps import (
+    STEPS_META_KEY,
+    StepResult,
+    plan_cost,
+    render_plan,
+    run_steps,
+    validate_plan,
+)
+from harness.public_parent import AdmissionCost, PublicLimits, public_tool
+from harness.server import create_app
+from harness.settings import Settings
+from mcp.types import TextContent
+
+from .test_public_mcp import COMBINED, _recorded_platform  # noqa: F401  # the autouse fixture
+
+TOKEN = "test-token"
+SPEC = "spec_" + "1" * 32
+PAIR = {"spec_id": SPEC, "content_version": "cv_" + "1" * 32}
+OPS_PAIR = {"spec_id": "ops_" + "2" * 32, "content_version": "ocv_" + "2" * 32}
+
+
+@pytest.fixture
+async def catalogue() -> Catalogue:
+    return await read_catalogue(CHILDREN, shape=public_tool)
+
+
+class _NoExecutor:
+    """An executor no test expects a step to reach."""
+
+    calls: list[str]
+
+    def __init__(self) -> None:
+        self.calls = []
+
+    async def call(self, tool: str, arguments: Mapping[str, Any]) -> OpResult:
+        self.calls.append(tool)
+        raise AssertionError(f"a step reached {tool}")
+
+
+def _frame_of(step: str) -> dict[str, str]:
+    digit = format(ord(step[0]) % 16, "x")
+    return {"spec_id": "ops_" + digit * 32, "content_version": "ocv_" + digit * 32}
+
+
+class _Held:
+    """Op handlers whose step `<id>` waits for `release[<id>]`, recording each start
+    and the arguments it ran with. A step named in `refuse` refuses."""
+
+    def __init__(self, ids: str, *, refuse: frozenset[str] = frozenset()) -> None:
+        self.release = {step: asyncio.Event() for step in ids}
+        self.started: list[str] = []
+        self.sent: dict[str, Mapping[str, Any]] = {}
+        self.running = 0
+        self.most_running = 0
+        self.refuse = refuse
+        # The retry mode each refusing step answers with, `correct_and_retry` unnamed.
+        self.modes: dict[str, RetryMode] = {}
+        self.on_start: Callable[[str], None] = lambda _: None
+
+    def handler(self) -> OpHandler:
+        async def handle(arguments: Mapping[str, Any], executor: OpExecutor) -> OpResult:
+            step = arguments["note"]
+            self.started.append(step)
+            self.sent[step] = arguments
+            self.on_start(step)
+            self.running += 1
+            self.most_running = max(self.most_running, self.running)
+            try:
+                await self.release[step].wait()
+            finally:
+                self.running -= 1
+            if step in self.refuse:
+                return refused_op(
+                    "filter",
+                    code="frame_not_held",
+                    retry_mode=self.modes.get(step, RetryMode.CORRECT_AND_RETRY),
+                    message=f"{step} refused.",
+                    fix={},
+                )
+            # Built as a verb's answer is (`op_result`), which reads its warnings.
+            return op_result(
+                "filter",
+                ToolResult(
+                    content=[TextContent(type="text", text=f"{step} digest")],
+                    structured_content={
+                        **_frame_of(step),
+                        "warnings": [{"code": "reporters_summed"}],
+                    },
+                ),
+            )
+
+        return handle
+
+
+async def _until(condition: Callable[[], bool]) -> None:
+    """Yield to the loop until `condition` holds."""
+    async with asyncio.timeout(5):
+        while not condition():
+            await asyncio.sleep(0)
+
+
+def _step(step: str, frame: Any) -> dict[str, Any]:
+    """A `filter` step whose handler `_Held` keys by `note`."""
+    return {"id": step, "op": "filter", "args": {"frame_ref": frame, "note": step}}
+
+
+def _text(result: ToolResult) -> str:
+    [block] = result.content
+    assert isinstance(block, TextContent)
+    return block.text
+
+
+def _envelope(result: ToolResult) -> dict[str, Any]:
+    return json.loads(_text(result).splitlines()[-1])
+
+
+class _NoteSchema(Catalogue):
+    """The catalogue, with `filter` and `chart` taking a `note` the held handlers key
+    steps by."""
+
+    @classmethod
+    def of(cls, catalogue: Catalogue) -> _NoteSchema:
+        noted = {}
+        for op in ("filter", "chart"):
+            schema = json.loads(json.dumps(catalogue.op_schema(op)))
+            schema["properties"]["note"] = {"type": "string"}
+            noted[op] = schema
+        return cls(schemas={**catalogue.schemas, **noted}, tools=catalogue.tools)
+
+
+# ----------------------------------------------------------------------------
+# Validation
+
+
+async def test_every_problem_comes_back_and_nothing_runs(catalogue: Catalogue) -> None:
+    executor = _NoExecutor()
+    handlers: dict[str, OpHandler] = {op: _Held("").handler() for op in catalogue.ops}
+    plan = {
+        "steps": [
+            {"id": "d", "op": "get_data", "args": {"spec_id": SPEC}},
+            {"id": "r", "op": "rank", "args": {"frame_ref": PAIR, "over": "year"}},
+            {"id": "u", "op": "top_n", "args": {"frame_ref": SPEC, "by": "donor"}},
+            {
+                "id": "x",
+                "op": "growth",
+                "args": {"frame_ref": "later", "window_start": "2015", "window_end": "2022"},
+            },
+            {"id": "later", "op": "total_by", "args": {"frame_ref": PAIR}},
+            {"id": "x", "op": "aggregate", "args": {"frame_ref": PAIR, "aggregation": "sum"}},
+        ]
+    }
+
+    result = await run_steps(plan, catalogue=catalogue, handlers=handlers, executor=executor)
+
+    assert result.is_error is True
+    assert (result.meta or {})[REFUSAL_META_KEY]["code"] == "steps_invalid"
+    envelope = _envelope(result)
+    assert (envelope["code"], envelope["retry_mode"]) == ("steps_invalid", "correct_and_retry")
+    problems = envelope["fix"]["problems"]
+    found = {(p["step"], p["field"], p["code"], p["say"].split(" ")[0]) for p in problems}
+    # A get_data step's remedy is a fetched frame, as a bare spec_id's is.
+    assert ("d", "op", "frame_ref_incomplete", "get_data") in found
+    assert ("r", "args.rank_by", "request_invalid", "'rank_by'") in found
+    # An argument the op does not take is named on its own.
+    assert ("r", "args.over", "request_invalid", "is") in found
+    # A bare spec_id would fetch.
+    assert ("u", "args.frame_ref", "frame_ref_incomplete", SPEC) in found
+    # A repeated id names each step that carries it by its place.
+    assert ("steps[3]", "args.frame_ref", "request_invalid", "names") in found
+    assert ("steps[5]", "id", "request_invalid", "duplicate") in found
+    assert list(envelope["fix"]["schemas"]) == ["rank", "top_n"]
+    rank_problem = next(p for p in problems if (p["step"], p["field"]) == ("r", "args.rank_by"))
+    assert f"r.args.rank_by: {rank_problem['say']}" in _text(result).splitlines()
+    assert rank_problem["signature"].startswith("rank(frame_ref: frame, rank_by: [str]")
+    assert executor.calls == []
+
+
+@pytest.mark.parametrize(
+    ("frame", "code", "opens"),
+    [
+        ({"spec_id": SPEC}, "frame_ref_incomplete", "a frame without its content_version"),
+        (
+            "ops_" + "2" * 32,
+            "frame_ref_incomplete",
+            "ops_" + "2" * 32 + " alone names no frame",
+        ),
+        (
+            {"spec_id": "ops_" + "2" * 32},
+            "frame_ref_incomplete",
+            "ops_" + "2" * 32 + " alone names no frame",
+        ),
+        ({"spec_id": "a"}, "request_invalid", "a step id is passed as a plain string"),
+        (
+            {**PAIR, "content_version": "cv_x"},
+            "request_invalid",
+            "is not a {spec_id, content_version} frame",
+        ),
+        (
+            {**PAIR, "spec_id": ["a"]},
+            "request_invalid",
+            "is not a {spec_id, content_version} frame",
+        ),
+    ],
+)
+async def test_a_frame_no_result_returned_whole_is_refused_in_a_plan(
+    catalogue: Catalogue, frame: Any, code: str, opens: str
+) -> None:
+    plan = {
+        "steps": [
+            {"id": "a", "op": "aggregate", "args": {"frame_ref": PAIR, "aggregation": "sum"}},
+            {"id": "b", "op": "aggregate", "args": {"frame_ref": frame, "aggregation": "sum"}},
+        ]
+    }
+
+    result = await run_steps(
+        plan,
+        catalogue=catalogue,
+        handlers={"aggregate": _Held("").handler()},
+        executor=_NoExecutor(),
+    )
+
+    [problem] = _envelope(result)["fix"]["problems"]
+    assert (problem["step"], problem["field"], problem["code"]) == ("b", "args.frame_ref", code)
+    assert problem["say"].startswith(opens)
+
+
+async def test_a_plan_over_the_step_cap_is_refused_before_any_step_is_checked(
+    catalogue: Catalogue,
+) -> None:
+    steps = [{"id": ["x"], "op": "nope", "args": "y"} for _ in range(40)]
+
+    plan, problems = validate_plan({"steps": steps}, catalogue=catalogue, ops={"filter"})
+
+    assert problems == [
+        {"step": None, "field": "steps", "say": "40 steps; at most 12", "code": "request_invalid"}
+    ]
+    assert plan.steps == []
+
+
+@pytest.mark.parametrize(
+    ("ids", "named"),
+    [
+        pytest.param(["a", "b"], ["a", "b"], id="unique"),
+        pytest.param(["a", "a"], ["steps[0]", "steps[1]"], id="repeated"),
+        pytest.param(["steps", "b"], ["steps[0]", "b"], id="plan-key-steps"),
+        pytest.param(["return", "b"], ["steps[0]", "b"], id="plan-key-return"),
+    ],
+)
+async def test_a_step_whose_id_names_it_ambiguously_is_named_by_its_place(
+    catalogue: Catalogue, ids: list[str], named: list[str]
+) -> None:
+    """Every step whose id repeats, or reads as a plan key, is named by its place in its
+    problems, so no problem reads as another step's or as the plan's own."""
+    steps = [{"id": step_id, "op": "pivot", "args": {}} for step_id in ids]
+
+    _, problems = validate_plan({"steps": steps}, catalogue=catalogue, ops={"filter"})
+
+    assert [p["step"] for p in problems if p["field"] == "op"] == named
+
+
+async def test_every_problem_of_a_step_whose_op_is_known_names_its_op(
+    catalogue: Catalogue,
+) -> None:
+    """A step's own problems, an unexpected key or a malformed id, name its op as its
+    argument problems do, so each shows the op's signature."""
+    plan = {"steps": [{"id": "Bad!", "op": "filter", "args": {"frame_ref": PAIR}, "x": 1}]}
+
+    result = await run_steps(
+        plan, catalogue=catalogue, handlers={"filter": _Held("").handler()}, executor=_NoExecutor()
+    )
+
+    problems = _envelope(result)["fix"]["problems"]
+    assert {p["field"] for p in problems} == {"x", "id"}
+    assert all(p["op"] == "filter" for p in problems), problems
+    assert all(p["signature"].startswith("filter(") for p in problems), problems
+
+
+@pytest.mark.parametrize("step_id", [["a"], {"a": 1}, 7])
+async def test_a_step_id_that_is_no_string_is_refused_as_a_problem(
+    catalogue: Catalogue, step_id: Any
+) -> None:
+    plan = {"steps": [{"id": step_id, "op": "aggregate", "args": {"frame_ref": PAIR}}]}
+
+    result = await run_steps(
+        plan,
+        catalogue=catalogue,
+        handlers={"aggregate": _Held("").handler()},
+        executor=_NoExecutor(),
+    )
+
+    envelope = _envelope(result)
+    assert envelope["code"] == "steps_invalid"
+    assert ("steps[0]", "id") in [(p["step"], p["field"]) for p in envelope["fix"]["problems"]]
+
+
+async def test_a_chart_step_takes_a_null_show_as_the_chart_tool_does(catalogue: Catalogue) -> None:
+    plan = {"steps": [{"id": "c", "op": "chart", "args": {"frame_ref": PAIR, "show": None}}]}
+
+    _, problems = validate_plan(plan, catalogue=catalogue, ops={"chart"})
+
+    assert problems == []
+
+
+@pytest.mark.parametrize("argument", ["frame_ref", "show"])
+async def test_a_step_reading_a_chart_step_as_a_frame_is_refused_before_any_runs(
+    argument: str, catalogue: Catalogue
+) -> None:
+    """A chart answers a component and no frame, so a step naming a chart step where a
+    frame goes is refused with the plan, before any step runs or writes."""
+    reader = (
+        {"id": "f", "op": "filter", "args": {"frame_ref": "c", "predicates": []}}
+        if argument == "frame_ref"
+        else {"id": "f", "op": "chart", "args": {"frame_ref": PAIR, "show": "c"}}
+    )
+    plan = {"steps": [{"id": "c", "op": "chart", "args": {"frame_ref": PAIR}}, reader]}
+    executor = _NoExecutor()
+
+    result = await run_steps(
+        plan,
+        catalogue=catalogue,
+        handlers={"filter": _Held("").handler(), "chart": _Held("").handler()},
+        executor=executor,
+    )
+
+    envelope = _envelope(result)
+    assert envelope["code"] == "steps_invalid"
+    assert [(p["step"], p["field"], p["code"]) for p in envelope["fix"]["problems"]] == [
+        ("f", f"args.{argument}", "request_invalid")
+    ]
+    assert executor.calls == []
+
+
+async def test_an_op_this_server_does_not_run_is_refused(catalogue: Catalogue) -> None:
+    plan = {"steps": [{"id": "t", "op": "top_n", "frame_ref": PAIR, "args": {"by": "donor"}}]}
+
+    result = await run_steps(
+        plan,
+        catalogue=catalogue,
+        handlers={"rank": _Held("").handler()},
+        executor=_NoExecutor(),
+    )
+
+    [problem] = _envelope(result)["fix"]["problems"]
+    assert (problem["step"], problem["field"], problem["say"], problem["code"]) == (
+        "t",
+        "op",
+        "'top_n' is not an op this server runs",
+        "op_unknown",
+    )
+
+
+_FRAME_FORMS = {
+    "a {spec_id, content_version} pair a result returned": PAIR,
+    "an earlier step's id": "a",
+}
+
+
+def _frame_forms(types_line: str) -> list[str]:
+    """The forms the catalogue's types line says a frame takes."""
+    found = re.search(r"frame = (.*?); period", types_line)
+    assert found is not None
+    # A comma inside braces belongs to a pair's fields.
+    return re.split(r", (?:or )?(?![^{]*\})", found[1])
+
+
+async def test_the_types_line_names_the_frames_validation_accepts_and_no_other(
+    catalogue: Catalogue,
+) -> None:
+    """Each frame form the run_steps description names passes validation; a bare
+    `spec_` or `ops_` id, which it does not name, is refused."""
+    assert _frame_forms(catalogue.types_line()) == list(_FRAME_FORMS)
+    handlers = {"aggregate": _Held("").handler()}
+
+    def problems(frame: Any) -> list[dict[str, Any]]:
+        steps = [
+            {"id": "a", "op": "aggregate", "args": {"frame_ref": PAIR, "aggregation": "sum"}},
+            {"id": "b", "op": "aggregate", "args": {"frame_ref": frame, "aggregation": "sum"}},
+        ]
+        return validate_plan({"steps": steps}, catalogue=catalogue, ops=handlers)[1]
+
+    assert [problems(frame) for frame in _FRAME_FORMS.values()] == [[], []]
+    assert all(problems(bare) for bare in (SPEC, OPS_PAIR["spec_id"]))
+
+
+# ----------------------------------------------------------------------------
+# Execution
+
+
+async def test_steps_run_in_dependency_order_two_at_a_time(catalogue: Catalogue) -> None:
+    held = _Held("abcd")
+    plan = {
+        "steps": [_step("a", PAIR), _step("b", PAIR), _step("c", OPS_PAIR), _step("d", "a")],
+        "return": ["d"],
+    }
+
+    running = asyncio.create_task(
+        run_steps(
+            plan,
+            catalogue=_NoteSchema.of(catalogue),
+            handlers={"filter": held.handler()},
+            executor=_NoExecutor(),
+        )
+    )
+    await _until(lambda: held.started == ["a", "b"])
+    held.release["a"].set()
+    # `c` was waiting for a slot before `a` ended, so it takes the slot `a` frees.
+    await _until(lambda: held.started == ["a", "b", "c"])
+    held.release["b"].set()
+    await _until(lambda: held.started == ["a", "b", "c", "d"])
+    held.release["c"].set()
+    held.release["d"].set()
+    result = await running
+
+    assert held.most_running == 2
+    assert held.sent["d"]["frame_ref"] == _frame_of("a")
+    assert held.sent["c"]["frame_ref"] == OPS_PAIR
+    text = _text(result)
+    assert text.startswith("run_steps: 4 ok.\n- a filter ok: a digest · spec_id=ops_")
+    assert "warnings: reporters_summed" in text.splitlines()[1]
+    assert "[d] filter:\nd digest" in text and "[a] filter:" not in text
+    assert result.is_error is False
+
+
+async def test_a_refused_step_skips_its_readers_and_the_rest_run(catalogue: Catalogue) -> None:
+    """The answer's `_meta["dfo/steps"]` lists every step as `{id, op, state, code,
+    expansion}`, and its last line is the envelope of the steps that did not run ok."""
+    held = _Held("abc", refuse=frozenset({"a"}))
+    for event in held.release.values():
+        event.set()
+    plan = {"steps": [_step("a", PAIR), _step("b", "a"), _step("c", PAIR)]}
+
+    result = await run_steps(
+        plan,
+        catalogue=_NoteSchema.of(catalogue),
+        handlers={"filter": held.handler()},
+        executor=_NoExecutor(),
+    )
+
+    assert held.started == ["a", "c"]
+    assert result.is_error is True
+    assert (result.meta or {})[STEPS_META_KEY] == [
+        {
+            "id": "a",
+            "op": "filter",
+            "state": "refused",
+            "code": "frame_not_held",
+            "expansion": ["filter"],
+        },
+        {"id": "b", "op": "filter", "state": "skipped", "code": None, "expansion": []},
+        {"id": "c", "op": "filter", "state": "ok", "code": None, "expansion": ["filter"]},
+    ]
+    assert (result.meta or {})[REFUSAL_META_KEY]["code"] == "frame_not_held"
+    envelope = _envelope(result)
+    assert envelope["code"] == "frame_not_held"
+    assert envelope["completed"] == {"c": _frame_of("c")}
+    assert [(s["id"], s["state"]) for s in envelope["steps"]] == [
+        ("a", "refused"),
+        ("b", "skipped"),
+    ]
+    assert envelope["steps"][1]["reason"] == "reads a (refused)"
+    assert "- a filter refused (frame_not_held): a refused." in _text(result)
+
+
+async def test_steps_the_deadline_cuts_are_not_run_and_finished_ones_return(
+    catalogue: Catalogue, caplog: pytest.LogCaptureFixture
+) -> None:
+    """`b` starts as the clock passes the deadline, and `a` ends after it. `b`, still
+    running then, and `c`, never started, end `not_run`, and `a`'s digest returns. The
+    call answers `steps_not_run`, whose span the parent records as an error, so the
+    line naming the cut steps is a warning."""
+    now = [0.0]
+    deadline = CallDeadline.after(42.0, clock=lambda: now[0])
+    held = _Held("abc")
+
+    def past_the_deadline(step: str) -> None:
+        if step == "b":
+            now[0] = 43.0
+            held.release["a"].set()
+
+    held.on_start = past_the_deadline
+    plan = {
+        "steps": [_step("a", PAIR), _step("b", PAIR), _step("c", PAIR)],
+        "return": ["a", "b"],
+    }
+
+    with use_call_deadline(deadline), caplog.at_level(logging.WARNING):
+        result = await run_steps(
+            plan,
+            catalogue=_NoteSchema.of(catalogue),
+            handlers={"filter": held.handler()},
+            executor=_NoExecutor(),
+        )
+
+    assert [r.levelno for r in caplog.records if "deadline cut" in r.getMessage()] == [
+        logging.WARNING
+    ]
+    assert held.started == ["a", "b"]
+    states = {s["id"]: s["state"] for s in (result.meta or {})[STEPS_META_KEY]}
+    assert states == {"a": "ok", "b": "not_run", "c": "not_run"}
+    envelope = _envelope(result)
+    assert envelope["code"] == "steps_not_run"
+    assert {s["id"]: s["reason"] for s in envelope["steps"]} == {
+        "b": "the call's deadline passed before it finished",
+        "c": "the call's deadline passed before it started",
+    }
+    assert envelope["completed"] == {"a": _frame_of("a")}
+    assert "[a] filter:\na digest" in _text(result)
+    assert result.is_error is True
+
+
+_REVISE = {
+    "component_id": "cmp_01ABCDEFGHJKMNPQRSTVWXYZ00",
+    "write_token": "cmw_abcdefghijklmnopqrstuv",
+}
+
+
+@pytest.mark.parametrize("cut", ["refused", "deadline"])
+async def test_each_step_of_a_failed_plan_says_how_it_ended(cut: str, catalogue: Catalogue) -> None:
+    """Each step's entry of a failed plan carries its own refusal's retry mode and
+    message, or its cut state, and a step that sent no write carries no
+    `may_have_written`. The top level names the steps to resend, here the retryable
+    refusal alone or the cut step, and leaves each step's own guidance in its entry."""
+    held = _Held("abf", refuse=frozenset({"a", "b"}) if cut == "refused" else frozenset())
+    held.modes = {"a": RetryMode.DO_NOT_RETRY, "b": RetryMode.CORRECT_AND_RETRY}
+    now = [0.0]
+    deadline = CallDeadline.after(42.0, clock=lambda: now[0])
+    if cut == "refused":
+        for event in held.release.values():
+            event.set()
+    else:
+
+        def cut_b(step: str) -> None:
+            if step == "b":
+                now[0] = 43.0
+                held.release["f"].set()
+
+        held.on_start = cut_b
+    steps = (
+        [_step("a", PAIR), _step("b", PAIR)]
+        if cut == "refused"
+        else [_step("f", PAIR), _step("b", PAIR)]
+    )
+
+    with use_call_deadline(deadline):
+        result = await run_steps(
+            {"steps": steps},
+            catalogue=_NoteSchema.of(catalogue),
+            handlers={"filter": held.handler()},
+            executor=_NoExecutor(),
+        )
+
+    envelope = _envelope(result)
+    entries = {entry["id"]: entry for entry in envelope["steps"]}
+    assert result.is_error is True
+    assert all("may_have_written" not in entry for entry in entries.values())
+    if cut == "refused":
+        assert (envelope["code"], envelope["retry_mode"], envelope["fix"]) == (
+            "frame_not_held",
+            "correct_and_retry",
+            {"resend": ["b"]},
+        )
+        assert {i: (e["retry_mode"], e["message"]) for i, e in entries.items()} == {
+            "a": ("do_not_retry", "a refused."),
+            "b": ("correct_and_retry", "b refused."),
+        }
+    else:
+        assert envelope["code"] == "steps_not_run"
+        assert envelope["completed"] == {"f": _frame_of("f")}
+        assert (entries["b"]["state"], envelope["fix"]) == ("not_run", {"resend": ["b"]})
+
+
+def _writing(
+    *,
+    now: list[float],
+    released: asyncio.Event,
+    sent: Any,
+    refuse: str | None = None,
+) -> OpHandler:
+    """A chart handler that sends the write `sent` names (`(kind, component_id)`, or
+    `None` for none), then refuses with the code `refuse` names or, past the deadline it
+    moves the clock to, never answers, releasing the plan's other step."""
+
+    async def chart(arguments: Mapping[str, Any], executor: OpExecutor) -> OpResult:
+        if sent is not None:
+            note_write(sent[0], component_id=sent[1])
+        if refuse is not None:
+            return refused_op(
+                "chart",
+                code=refuse,
+                retry_mode=RetryMode.RETRY_AFTER_DELAY,
+                message="Refused.",
+                fix={},
+            )
+        now[0] = 43.0
+        released.set()
+        await asyncio.Event().wait()
+        raise AssertionError("the deadline cuts the write")
+
+    return chart
+
+
+# Each row: the chart step's args, the write it sends before the deadline cuts it,
+# its entry's `may_have_written` and `may_have_patched`, and the top level's retry mode
+# and `fix`.
+_CUT_WRITES: dict[str, tuple[dict[str, Any], Any, Any, Any, str, dict[str, Any]]] = {
+    "a create cut before its write": (
+        {"frame_ref": PAIR},
+        None,
+        None,
+        None,
+        "correct_and_retry",
+        {"resend": ["c"]},
+    ),
+    "a create cut after its write": (
+        {"frame_ref": PAIR},
+        ("create", None),
+        True,
+        None,
+        "do_not_retry",
+        {"resend": []},
+    ),
+    "a patch cut after its write": (
+        _REVISE,
+        ("patch", _REVISE["component_id"]),
+        None,
+        _REVISE["component_id"],
+        "do_not_retry",
+        {"resend": []},
+    ),
+}
+
+
+@pytest.mark.parametrize("row", list(_CUT_WRITES))
+async def test_a_chart_the_deadline_cuts_may_have_written_only_once_it_sent_a_create(
+    row: str, catalogue: Catalogue
+) -> None:
+    """A chart step may have written only when the deadline cut it after it sent a
+    create; a sent patch may have landed on its component, and is sent again. A plan
+    with a finished step names the steps to resend, and none that may have written."""
+    args, sent, may_have_written, may_have_patched, mode, fix = _CUT_WRITES[row]
+    now = [0.0]
+    held = _Held("f")
+    plan = {"steps": [_step("f", PAIR), {"id": "c", "op": "chart", "args": args}]}
+
+    with use_call_deadline(CallDeadline.after(42.0, clock=lambda: now[0])):
+        result = await run_steps(
+            plan,
+            catalogue=_NoteSchema.of(catalogue),
+            handlers={
+                "filter": held.handler(),
+                "chart": _writing(now=now, released=held.release["f"], sent=sent),
+            },
+            executor=_NoExecutor(),
+        )
+
+    envelope = _envelope(result)
+    [entry] = envelope["steps"]
+    assert entry["state"] == "not_run"
+    assert entry.get("may_have_written") is may_have_written
+    assert entry.get("may_have_patched") == may_have_patched
+    assert (envelope["retry_mode"], envelope["fix"]) == (mode, fix)
+
+
+async def test_a_plan_whose_cut_create_may_have_written_resends_only_the_other_cut_step(
+    catalogue: Catalogue,
+) -> None:
+    """A create the deadline cut after it sent its write is left out of `fix.resend`,
+    and the plan is told to resend only the cut step that wrote nothing, never to send
+    fewer steps or the plan again."""
+    now = [0.0]
+    held = _Held("fn")
+    plan = {
+        "steps": [
+            _step("f", PAIR),
+            {"id": "c", "op": "chart", "args": {"frame_ref": PAIR}},
+            _step("n", PAIR),
+        ]
+    }
+
+    with use_call_deadline(CallDeadline.after(42.0, clock=lambda: now[0])):
+        result = await run_steps(
+            plan,
+            catalogue=_NoteSchema.of(catalogue),
+            handlers={
+                "filter": held.handler(),
+                "chart": _writing(now=now, released=held.release["f"], sent=("create", None)),
+            },
+            executor=_NoExecutor(),
+        )
+
+    envelope = _envelope(result)
+    states = {e["id"]: (e["state"], e.get("may_have_written")) for e in envelope["steps"]}
+    assert states == {"c": ("not_run", True), "n": ("not_run", None)}
+    assert (envelope["retry_mode"], envelope["fix"]) == ("correct_and_retry", {"resend": ["n"]})
+    assert "fewer" not in envelope["message"]
+
+
+async def test_a_patch_whose_reply_was_lost_is_not_resent_over_a_later_edit(
+    catalogue: Catalogue,
+) -> None:
+    """A patch whose reply was lost may have landed, and a later patch of the same chart
+    did: resending the first would put its old title back over the second. So it is
+    left out of `fix.resend`, and its entry says to read the component first."""
+    held = _Held("")
+
+    async def patching(arguments: Mapping[str, Any], executor: OpExecutor) -> OpResult:
+        note_write("patch", component_id=_REVISE["component_id"])
+        if arguments["title"] == "first":
+            return refused_op(
+                "chart",
+                code="transient_unavailable",
+                retry_mode=RetryMode.RETRY_AFTER_DELAY,
+                message="The platform call failed before a response arrived.",
+                fix={},
+            )
+        return OpResult(op="chart", content=[TextContent(type="text", text="patched")])
+
+    plan = {
+        "steps": [
+            {"id": "p", "op": "chart", "args": {**_REVISE, "title": "first"}},
+            {"id": "q", "op": "chart", "args": {**_REVISE, "title": "second"}},
+        ]
+    }
+
+    result = await run_steps(
+        plan,
+        catalogue=catalogue,
+        handlers={"filter": held.handler(), "chart": patching},
+        executor=_NoExecutor(),
+    )
+
+    envelope = _envelope(result)
+    [entry] = envelope["steps"]
+    assert (entry["id"], entry["may_have_patched"]) == ("p", _REVISE["component_id"])
+    # The step is not resent, so its entry says not to retry it, beside the refusal.
+    assert entry["retry_mode"] == "do_not_retry"
+    assert entry["upstream"]["retry_mode"] == "retry_after_delay"
+    assert (envelope["retry_mode"], envelope["fix"]) == ("do_not_retry", {"resend": []})
+
+
+@pytest.mark.parametrize(
+    ("code", "beside", "may_have_written"),
+    [
+        ("transient_unavailable", True, True),
+        ("transient_unavailable", False, True),
+        ("service_unavailable", False, True),
+        ("allowance_exhausted", False, None),
+    ],
+)
+async def test_a_refused_create_may_have_written_unless_refused_before_its_write(
+    code: str, beside: bool, may_have_written: Any, catalogue: Catalogue
+) -> None:
+    """A create whose write was sent and then refused may have landed, unless its code
+    is one the write's checks answer before it is stored. A step that may have written
+    is left out of `fix.resend`, so beside another refusal the top level answers with
+    that step's code, and alone with its own code and `do_not_retry`."""
+    held = _Held("a", refuse=frozenset({"a"}))
+    held.release["a"].set()
+    plan = {
+        "steps": [
+            {"id": "c", "op": "chart", "args": {"frame_ref": PAIR}},
+            *([_step("a", PAIR)] if beside else []),
+        ]
+    }
+
+    result = await run_steps(
+        plan,
+        catalogue=_NoteSchema.of(catalogue),
+        handlers={
+            "filter": held.handler(),
+            "chart": _writing(
+                now=[0.0], released=asyncio.Event(), sent=("create", None), refuse=code
+            ),
+        },
+        executor=_NoExecutor(),
+    )
+
+    envelope = _envelope(result)
+    entries = {entry["id"]: entry for entry in envelope["steps"]}
+    assert entries["c"].get("may_have_written") is may_have_written
+    if beside:
+        assert (envelope["code"], envelope["fix"]) == ("frame_not_held", {"resend": ["a"]})
+    elif may_have_written:
+        assert (envelope["code"], envelope["retry_mode"], envelope["fix"]) == (
+            code,
+            "do_not_retry",
+            {"resend": []},
+        )
+    else:
+        assert (envelope["code"], envelope["fix"]) == (code, {"resend": ["c"]})
+
+
+# The plan shapes the resend rule is checked over, each step with the step it reads, if
+# any: a chain a -> b -> c, a fork a -> b, a -> c, and two roots a, b with c reading a.
+_SHAPES = {
+    "chain": {"a": None, "b": "a", "c": "b"},
+    "fork": {"a": None, "b": "a", "c": "a"},
+    "roots": {"a": None, "b": None, "c": "a"},
+}
+# Each step's possible outcomes; a refusal names its retry mode and `retry_after_s`.
+_OUTCOMES: tuple[tuple[str, RetryMode | None, float | None], ...] = (
+    ("ok", None, None),
+    ("refused", RetryMode.CORRECT_AND_RETRY, None),
+    ("refused", RetryMode.RETRY_AFTER_DELAY, 5.0),
+    ("refused", RetryMode.RETRY_AFTER_DELAY, 30.0),
+    ("refused", RetryMode.REFRESH_THEN_RETRY, None),
+    ("refused", RetryMode.DO_NOT_RETRY, None),
+    ("skipped", None, None),
+    ("not_run", None, None),
+    ("may_have_written", None, None),
+    ("may_have_patched", None, None),
+)
+# The plan's `return`, which a retry keeps to the ids it resends.
+_RETURN = ["a", "c"]
+
+
+def _outcome(step: str, op: str, outcome: tuple[str, Any, Any]) -> StepResult:
+    """`step`'s `StepResult` for `outcome`: a finished chart holds a component, any other
+    finished step a frame, and a refusal the code `<step>_refused`."""
+    state, mode, delay = outcome
+    if state == "ok":
+        handle = (
+            {"component": {"component_id": f"cmp_{step}", "write_token": f"cmw_{step}"}}
+            if op == "chart"
+            else {"frame_ref": _frame_of(step)}
+        )
+        content = [TextContent(type="text", text=f"{step} digest")]
+        return StepResult(
+            id=step, op=op, state="ok", result=OpResult(op=op, content=content, **handle)
+        )
+    if state == "refused":
+        refusal = {
+            "code": f"{step}_refused",
+            "retry_mode": mode.value,
+            "message": "No.",
+            "fix": {},
+        }
+        if delay is not None:
+            refusal["retry_after_s"] = delay
+        return StepResult(
+            id=step, op=op, state="refused", result=OpResult(op=op, content=[], refusal=refusal)
+        )
+    if state == "may_have_written":
+        return StepResult(id=step, op=op, state="not_run", started=True, write="create")
+    if state == "may_have_patched":
+        return StepResult(
+            id=step,
+            op=op,
+            state="not_run",
+            started=True,
+            write="patch",
+            write_component=f"cmp_{step}",
+        )
+    return StepResult(id=step, op=op, state=state, reason="r")
+
+
+def _feasible(
+    reads: Mapping[str, str | None], ops: Mapping[str, str], outcomes: Mapping[str, Any]
+) -> bool:
+    """Whether `outcomes` can happen. A step reading one that did not end `ok` is skipped,
+    or, when what it reads was cut, may itself be cut while it waits; a step reading
+    nothing unfinished is never skipped. Only a chart may have written."""
+    for step, dep in reads.items():
+        state = outcomes[step][0]
+        dep_state = None if dep is None else outcomes[dep][0]
+        if dep_state is not None and dep_state != "ok":
+            cut = dep_state in ("not_run", "may_have_written", "may_have_patched")
+            if state != "skipped" and not (cut and state == "not_run"):
+                return False
+        elif state == "skipped":
+            return False
+        if state.startswith("may_have_") and ops[step] != "chart":
+            return False
+    return True
+
+
+async def _ok_filter(arguments: Mapping[str, Any], executor: OpExecutor) -> OpResult:
+    """A filter that answers a frame."""
+    return OpResult(
+        op="filter",
+        content=[TextContent(type="text", text="kept")],
+        frame_ref=OPS_PAIR,
+    )
+
+
+async def _ok_chart(arguments: Mapping[str, Any], executor: OpExecutor) -> OpResult:
+    """A chart that answers a component and no frame."""
+    return OpResult(
+        op="chart",
+        content=[TextContent(type="text", text="drawn")],
+        component={"component_id": "cmp_r", "write_token": "cmw_r"},
+    )
+
+
+async def test_fix_resend_is_a_valid_retry_for_every_outcome_of_small_plans(
+    catalogue: Catalogue,
+) -> None:
+    """For every feasible outcome of every step of a chain, a fork and two roots of
+    three steps, with a chart at each position or none, a failed plan's envelope holds
+    these properties. A plan with a step reading a chart is refused before it runs. Every
+    non-ok entry carries a retry mode: a resent step's its own, any other `do_not_retry`,
+    with a refused step's own diagnosis kept as `upstream`.
+    The top level's code is a refused step's whenever a step refused, else
+    `steps_not_run`; its mode is `do_not_retry` exactly when `fix.resend` is empty, and
+    every resent step's mode agrees with it unless it is `correct_and_retry`; its
+    `retry_after_s` is the largest of the resent steps'. `fix.resend` holds no finished
+    step, none that may have written or patched, no `do_not_retry` step, and no
+    `refresh_then_retry` step reading a finished step. The retry it describes, each read
+    of a finished step replaced by that step's frame and `return` kept to resent ids,
+    runs through the plan runner with every op answering, and every step finishes."""
+    checked = resent = 0
+    for (shape, reads), chart_at in itertools.product(_SHAPES.items(), [None, "a", "b", "c"]):
+        ops = {step: "chart" if step == chart_at else "filter" for step in reads}
+        steps = [
+            {
+                "id": step,
+                "op": ops[step],
+                "args": {
+                    "frame_ref": dep or PAIR,
+                    **({} if ops[step] == "chart" else {"predicates": []}),
+                },
+            }
+            for step, dep in reads.items()
+        ]
+        plan, problems = validate_plan(
+            {"steps": steps, "return": _RETURN}, catalogue=catalogue, ops={"filter", "chart"}
+        )
+        if chart_at is not None and chart_at in reads.values():
+            assert problems, (shape, chart_at)
+            continue
+        assert problems == [], (shape, chart_at, problems)
+        for combination in itertools.product(_OUTCOMES, repeat=len(reads)):
+            outcomes = dict(zip(reads, combination, strict=True))
+            if not _feasible(reads, ops, outcomes) or all(o[0] == "ok" for o in combination):
+                continue
+            results = [_outcome(step, ops[step], outcomes[step]) for step in reads]
+            envelope = render_plan(plan, results, catalogue=catalogue).structured_content or {}
+            case = (
+                shape,
+                chart_at,
+                {k: v[0] if v[1] is None else (v[1].value, v[2]) for k, v in outcomes.items()},
+            )
+            checked += 1
+            refused = [s for s in reads if outcomes[s][0] == "refused"]
+            entries = {entry["id"]: entry for entry in envelope["steps"]}
+            resend = envelope["fix"]["resend"]
+            mode = envelope["retry_mode"]
+            assert envelope["code"] in (
+                {f"{s}_refused" for s in refused} if refused else {"steps_not_run"}
+            ), case
+            assert all("retry_mode" in entry for entry in entries.values()), case
+            assert all(
+                (entries[s] if s in resend else entries[s]["upstream"])["retry_mode"]
+                == outcomes[s][1]
+                for s in refused
+            ), case
+            assert all(
+                entry["retry_mode"] == "do_not_retry"
+                for step, entry in entries.items()
+                if step not in resend
+            ), case
+            assert all(s in entries for s in resend), case
+            assert all(mode in (entries[s]["retry_mode"], "correct_and_retry") for s in resend), (
+                case
+            )
+            assert (mode == "do_not_retry") is (not resend), case
+            delays = [outcomes[s][2] for s in resend if outcomes[s][2] is not None]
+            assert envelope.get("retry_after_s") == (max(delays) if delays else None), case
+            finished = {s for s in reads if outcomes[s][0] == "ok"}
+            uncertain = {s for s in reads if outcomes[s][0].startswith("may_have_")}
+            never = {s for s in reads if outcomes[s][1] == RetryMode.DO_NOT_RETRY}
+            stale = {
+                s
+                for s in reads
+                if outcomes[s][1] == RetryMode.REFRESH_THEN_RETRY and reads[s] in finished
+            }
+            assert not set(resend) & (finished | uncertain | never | stale), case
+            if not resend:
+                continue
+            resent += 1
+            completed = envelope.get("completed", {})
+            retry_steps = [
+                {
+                    **step,
+                    "args": {
+                        **step["args"],
+                        "frame_ref": completed[ref]
+                        if isinstance(ref := step["args"]["frame_ref"], str) and ref in completed
+                        else ref,
+                    },
+                }
+                for step in steps
+                if step["id"] in resend
+            ]
+            returns = [step for step in _RETURN if step in resend]
+            retry = {"steps": retry_steps, **({"return": returns} if returns else {})}
+            replayed = await run_steps(
+                retry,
+                catalogue=catalogue,
+                handlers={"filter": _ok_filter, "chart": _ok_chart},
+                executor=_NoExecutor(),
+            )
+            assert replayed.is_error is False, (case, replayed.content[0].text)
+    assert checked > 400 and resent > 150, (checked, resent)
+
+
+async def test_a_deadline_cut_beside_a_refusal_is_named_and_logged_as_an_error(
+    catalogue: Catalogue, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Beside a refusal, the deadline cut is logged as an error, since the plan answers
+    the refusal's code."""
+    now = [0.0]
+    deadline = CallDeadline.after(42.0, clock=lambda: now[0])
+    held = _Held("arn", refuse=frozenset({"r"}))
+    for event in held.release.values():
+        event.set()
+
+    def past_the_deadline(step: str) -> None:
+        if step == "r":
+            now[0] = 43.0
+
+    held.on_start = past_the_deadline
+    plan = {"steps": [_step("a", PAIR), _step("r", PAIR), _step("n", "a")]}
+
+    with use_call_deadline(deadline), caplog.at_level(logging.WARNING):
+        result = await run_steps(
+            plan,
+            catalogue=_NoteSchema.of(catalogue),
+            handlers={"filter": held.handler()},
+            executor=_NoExecutor(),
+        )
+
+    states = {s["id"]: s["state"] for s in (result.meta or {})[STEPS_META_KEY]}
+    assert states == {"a": "ok", "r": "refused", "n": "not_run"}
+    envelope = _envelope(result)
+    assert envelope["code"] == "frame_not_held"
+    assert [r.levelno for r in caplog.records if "deadline cut" in r.getMessage()] == [
+        logging.ERROR
+    ]
+
+
+async def test_a_step_the_plan_does_not_return_carries_its_caveats_on_its_line(
+    catalogue: Catalogue,
+) -> None:
+    """An intermediate compare's facet caveat sits in its digest, which the answer does
+    not carry, so its step line names it beside its warning codes."""
+    caveat = "facet 'provenance' auto-selected 'dcid:OECD'"
+
+    async def compare(arguments: Mapping[str, Any], executor: OpExecutor) -> OpResult:
+        step = arguments["note"]
+        digest = f"compare: 1 row\n\n{result_warnings_block([caveat])}\n\nframe reference: x"
+        return op_result(
+            "filter",
+            ToolResult(
+                content=[TextContent(type="text", text=digest)],
+                structured_content={**_frame_of(step), "warnings": [{"code": "reporters_summed"}]},
+            ),
+        )
+
+    plan = {"steps": [_step("a", PAIR), _step("b", "a")], "return": ["b"]}
+    result = await run_steps(
+        plan,
+        catalogue=_NoteSchema.of(catalogue),
+        handlers={"filter": compare},
+        executor=_NoExecutor(),
+    )
+
+    line_a, line_b = _text(result).splitlines()[1:3]
+    assert line_a.endswith(f"warnings: reporters_summed · caveats: {caveat}")
+    assert "caveats:" not in line_b
+
+
+@pytest.mark.parametrize("ended_by", ["client-disconnect", "outer-timeout"])
+async def test_a_cancelled_plan_starts_no_step_after_it_ends(
+    ended_by: str, catalogue: Catalogue
+) -> None:
+    """The request owns every step: once it is cancelled, by a client that went away or
+    by a timeout around it, a chart waiting on a step that then finishes never starts,
+    so no write outlives the request's admission."""
+    held = _Held("a")
+    charted: list[Mapping[str, Any]] = []
+
+    async def chart(arguments: Mapping[str, Any], executor: OpExecutor) -> OpResult:
+        charted.append(arguments)
+        return OpResult(op="chart", content=[TextContent(type="text", text="chart: drawn.")])
+
+    plan = {
+        "steps": [_step("a", PAIR), {"id": "c", "op": "chart", "args": {"frame_ref": "a"}}],
+    }
+    running = run_steps(
+        plan,
+        catalogue=_NoteSchema.of(catalogue),
+        handlers={"filter": held.handler(), "chart": chart},
+        executor=_NoExecutor(),
+    )
+
+    if ended_by == "client-disconnect":
+        request = asyncio.create_task(running)
+        await _until(lambda: held.started == ["a"])
+        request.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await request
+    else:
+
+        async def timed() -> None:
+            async with asyncio.timeout(0):
+                await running
+
+        request = asyncio.create_task(timed())
+        with pytest.raises(TimeoutError):
+            await request
+    held.release["a"].set()
+    for _ in range(20):
+        await asyncio.sleep(0)
+
+    assert charted == []
+    assert held.running == 0
+
+
+@pytest.mark.parametrize(("ending", "steps"), [("refused", 2), ("deadline", 2), ("deadline", 1)])
+async def test_a_plan_no_step_of_which_ends_ok_refuses_with_retry_guidance(
+    ending: str, steps: int, catalogue: Catalogue, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A plan none of whose steps ends `ok` answers a refusal like every other: a code,
+    a retry mode, a message and a fix naming the steps to resend, beside the steps. A
+    plan the deadline cut whole is told to send fewer steps, or, of one step, to narrow
+    it or send it again later.
+    Its `steps_not_run` is recorded as an error on the call's span, so the line naming
+    the cut steps is a warning and the cut is an error once."""
+    held = _Held("ab", refuse=frozenset({"a"}))
+    for event in held.release.values():
+        event.set()
+    plan = {"steps": [_step("a", PAIR), _step("b", "a")][:steps]}
+    now = [0.0]
+    deadline = CallDeadline.after(42.0 if ending == "refused" else 0.0, clock=lambda: now[0])
+
+    with use_call_deadline(deadline), caplog.at_level(logging.WARNING):
+        result = await run_steps(
+            plan,
+            catalogue=_NoteSchema.of(catalogue),
+            handlers={"filter": held.handler()},
+            executor=_NoExecutor(),
+        )
+
+    envelope = result.structured_content or {}
+    assert result.is_error is True
+    assert envelope["code"] == ("frame_not_held" if ending == "refused" else "steps_not_run")
+    assert envelope["retry_mode"] == RetryMode.CORRECT_AND_RETRY
+    assert envelope["message"]
+    assert isinstance(envelope["fix"], dict)
+    assert [s["id"] for s in envelope["steps"]] == ["a", "b"][:steps]
+    # Every failed plan names the steps to send again; the reader `b` of `a` follows it.
+    assert envelope["fix"]["resend"] == ["a", "b"][:steps]
+    if ending == "deadline":
+        assert envelope["fix"] == (
+            {"resend": ["a"]} if steps == 1 else {"resend": ["a", "b"], "steps": "fewer"}
+        )
+        assert ("fewer steps" in envelope["message"]) is (steps > 1)
+    assert [r.levelno for r in caplog.records if r.levelno >= logging.WARNING] == (
+        [logging.WARNING] if ending == "deadline" else []
+    )
+
+
+# ----------------------------------------------------------------------------
+# Admission and the parent
+
+
+@pytest.mark.parametrize(
+    ("steps", "cost"),
+    [
+        (None, AdmissionCost(slots=1, tokens=1)),
+        ([{}], AdmissionCost(slots=1, tokens=1)),
+        ([{}] * 5, AdmissionCost(slots=2, tokens=5)),
+        ([{}] * 13, AdmissionCost(slots=2, tokens=12)),
+    ],
+)
+def test_a_plan_costs_two_slots_at_most_and_a_token_a_step(steps: Any, cost: AdmissionCost) -> None:
+    assert plan_cost({"steps": steps}) == cost
+
+
+def _plan_of(count: int) -> dict[str, Any]:
+    return {"steps": [{"id": f"s{i}", "op": "get_data", "args": {}} for i in range(count)]}
+
+
+async def test_a_plan_whose_tokens_do_not_fit_is_refused_whole_and_draws_none() -> None:
+    """From a bucket holding two, a three-step plan is refused `rate_limited` and draws
+    nothing, so a two-step plan is still admitted, and checked, after it."""
+    limits = PublicLimits.from_settings(
+        Settings(mcp_api_token=TOKEN, combined_mcp_requests_per_s=0.001, combined_mcp_burst=12)
+    )
+    assert await limits.bucket.consume(10)
+    parent = build_combined_mcp(settings=Settings(mcp_api_token=TOKEN), limits=limits)
+
+    async with Client(parent) as client:
+        answers = [
+            await client.call_tool("run_steps", _plan_of(count), raise_on_error=False)
+            for count in (3, 2, 1)
+        ]
+
+    codes = [json.loads(a.content[0].text.splitlines()[-1])["code"] for a in answers]
+    assert codes == ["rate_limited", "steps_invalid", "rate_limited"]
+    assert all(answer.is_error for answer in answers)
+
+
+async def test_a_plan_runs_through_mcp_on_the_recorded_runner(
+    running_lifespan: Callable[..., Any],
+    mounted_mcp_transport: Callable[..., StreamableHttpTransport],
+    pg_database_url: str,
+) -> None:
+    """Two `aggregate` steps, the second over the first's output, run in process on
+    analysis-mcp against the recorded runner replies, and `run_steps` is listed with
+    the catalogue's description and schema."""
+    app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
+
+    async with running_lifespan(app):
+        handles = await seed_fixture_store(get_frame_store())
+        plan = {
+            "steps": [
+                {
+                    "id": "by_reporter",
+                    "op": "aggregate",
+                    "args": {
+                        "frame_ref": handles.plain_single_unit,
+                        "aggregation": "sum",
+                        "group_by": ["reporter"],
+                    },
+                },
+                {
+                    "id": "total",
+                    "op": "aggregate",
+                    "frame_ref": "by_reporter",
+                    "args": {"aggregation": "sum"},
+                },
+            ]
+        }
+        async with Client(mounted_mcp_transport(app, COMBINED, token=TOKEN)) as client:
+            listed = {tool.name: tool for tool in await client.list_tools()}
+            result = await client.call_tool("run_steps", plan, raise_on_error=False)
+
+    run_steps_tool = listed["run_steps"]
+    assert run_steps_tool.description is not None
+    assert run_steps_tool.description.startswith("Run a short plan of operations")
+    assert run_steps_tool.input_schema["required"] == ["steps"]
+    assert result.is_error is False
+    assert result.structured_content is None
+    assert (result.meta or {})[STEPS_META_KEY] == [
+        {
+            "id": "by_reporter",
+            "op": "aggregate",
+            "state": "ok",
+            "code": None,
+            "expansion": ["aggregate"],
+        },
+        {"id": "total", "op": "aggregate", "state": "ok", "code": None, "expansion": ["aggregate"]},
+    ]
+    text = result.content[0].text
+    assert text.startswith("run_steps: 2 ok.\n- by_reporter aggregate ok: ")
+    assert "\n\n[total] aggregate:\n" in text
+    # The returned frame's digest ends with its line, offering `run_steps` operations.
+    assert text.endswith("\n\nNext: filter, chart")

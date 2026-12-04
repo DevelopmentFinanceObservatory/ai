@@ -6,11 +6,10 @@ A root frame is one data-mcp's `get_data` registered from an apis service mint. 
 the request that produced it, and that trace is written inside the frame's
 insert-only object, so it can gain no field for a frame the store already holds.
 The mint record is written separately, under the same pair, on every `get_data`
-call that registers or finds the frame. Four other writers cover a frame no `get_data`
+call that registers or finds the frame. Three other writers cover a frame no `get_data`
 named: `analysis_mcp.runner_tree.record_spec_reads` records the frame a Spec root read,
 from the stored recipe's root records, `rendering.record_bare_read` records the pair a
-bare `spec_id` resolved to, `data_mcp.mint_recovery` rebuilds a lost record, and
-`presentation_mcp.client._record_moved_pair` copies a lost frame's rendering to the
+bare `spec_id` resolved to, and `presentation_mcp.client._record_moved_pair` copies a lost frame's rendering to the
 pair `frame_ref_for` derives from the version dfo-apis' frame refresh moved it to.
 That pair names no file digest, and `get_data` names every rendering by its file's
 digest, so no mint stores a frame under it: it keys the moved record alone.
@@ -25,30 +24,34 @@ A record holds:
   is that version's canonical frame.
 - `dataset`: the pair apis names the materialisation by, which every
   rendering of it shares.
-- `options`: the mint request's `options` as `get_data` sent them, with an `enrichment`
+- `options`: the mint request's `options` as the mint sent them, with an `enrichment`
   resolved to the columns apis named, so only a bare read's record holds `enrichment`.
-  `get_data` sends
-  `groupby.by` sorted (`normal_groupby`), as apis records it, and a record decodes
-  with the options as written, so a stored recipe root keeps the normal form it was
-  published under. A record written before `get_data` sorted `by` keeps its own
-  order, and its frame is held under the pair named with that order, which
-  `data_mcp.frame_materialisation.named_groupbys` lists. A mint sent with them
-  again registers the same rendering, since `frame_ref_for` sorts `by` before it
-  names the pair.
+  The record holds `groupby.by` in the order sent, as apis renders the artifact the
+  record's digest names, and a record decodes with the options as written, so a
+  stored recipe root keeps the normal form it was published under. `get_data` sends
+  `by` sorted, and a replay sends it as recorded. The pair is named with `by` sorted
+  (`frame_ref_for`), and a mint's artifact is matched to its options under the same
+  normal form (`data_mcp.frame_materialisation.select_requested_artifact`), so the
+  order of `by` never decides which frame a mint reads. The digest may name an
+  artifact rendered under another order of the same `by`, since the pair lists one
+  artifact per order.
 - `scope`: the mint request's `scope` as `get_data` sent it. `dataset.spec_id`
   is the identity apis served after applying it, and each scope member
   replaces a whole member of the identity, so sending the same scope with
   `dataset.spec_id` leaves that identity as it is.
 - `stat_var_count`: how many distinct StatVars the frame's rows hold, read off
   the frame (`data_mcp.frame_materialisation.observed_shape`). `None` on a record
-  written before the count was kept, on one rebuilt (`data_mcp.mint_recovery`)
-  for a `groupby` sum with a version of its own whose frame the store no longer
-  holds, on one a bare read wrote (`rendering.record_bare_read`), which saw no
-  frame, and on one a frame refresh moved (`presentation_mcp.client
-  ._record_moved_pair`), which saw none of the new version. A record without the
-  count stands for good once written. A bare read's is safe, since it holds no
-  `groupby` and a pair naming a `groupby` differs from it, and a moved frame's since
-  its pair names its rendering.
+  written before the count was kept, on one a `get_data` mint wrote that read no
+  frame (a `"fetch"` or `"store_unchecked"` degrade), on one a bare read wrote
+  (`rendering.record_bare_read`), which saw no frame, and on one a frame refresh
+  moved (`presentation_mcp.client._record_moved_pair`), which saw none of the
+  new version. A record without the count stands for good once written. No reader in
+  this repository gates on the count. dfo-apis reads `stat_var_count` only on a recipe
+  root copied from a mint record (`datasets_api.maintenance._is_copy` and
+  `_rendering_shared`), and a recorded root holds none: the analysis runner
+  records its roots itself (`analysis_roots._root`) and `analysis_mcp.runner_tree.root_node`
+  sends a dataset pair and a rendering, not a record. So a count-less record serves
+  only as the mapping from a frame reference to its dataset pair and rendering.
 - `enrichment_stamp`: the `enrichment_stamp` of the artifact the frame was read from
   (`data_mcp.manifest.ArtifactEntry.enrichment_stamp`) when `options.columns` asks for
   a `{role}_party_kind` column, else `None`. It is also `None` on a record written
@@ -59,6 +62,11 @@ A record holds:
   `None`. It is also `None` on a record written before `frame_ref_for` named frames by it,
   and on one a bare read, a Spec read or a frame refresh wrote, which saw no file.
   `frame_ref_for` takes it back to reproduce `frame`.
+- `rendering_shared`: on a recipe root copied from a store mint record, the decision
+  dfo-apis' recipe migration wrote on it: true when the root's pair a summed and an
+  unsummed read may share (below), false otherwise. `None`, and left out of the
+  record, on a root dfo-apis' analysis runner records and on every record a mint
+  writes, so a judged root keeps its decision when read and written again.
 
 `encode_mint_record` is the RFC 8785 form of the record, so two writers
 recording the same request write the same bytes. `frame`, `dataset`,
@@ -70,23 +78,33 @@ Either record mints the frame the pair names, and the store keeps the first.
 
 A record written before `frame_ref_for` named a groupby may share its pair with
 another: a `groupby` sum and no `groupby` over a dataset one StatVar contributes
-to were both held under the version's own pair. That is why the count is kept.
-While one StatVar contributes, the summed and the unsummed frame are the same
-bytes, and the record says only which request reached the store first. Once a
-second StatVar contributes the two differ, so a later mint of a root recorded
-with a count of 1 cannot tell which one its frame was. `harness.recipe_replay`
-refuses such a root unless its frame is held under the pair that names its
-groupby.
+to were both held under the version's own pair. While one StatVar contributes, the
+summed and the unsummed frame are the same bytes, and the record says only which
+request reached the store first. Once a second StatVar contributes the two differ,
+and a later mint of such a root cannot tell which one its frame was. A recipe root
+copied from such a record carries `rendering_shared` true, which dfo-apis' recipe
+migration (`normalise-recipes`) writes from the recorded dataset version and the
+pair. A recipe holding such a root never replays: `harness.recipe_replay` refuses it
+`root_rendering_ambiguous` before any mint, and its card keeps its last frame. A
+replay could only send the recorded options, which do not say which rendering the
+frame was, and the runner would store its roots without the mark. A root dfo-apis'
+analysis runner recorded states its rendering in `options` and is never judged. A
+stored recipe the migration has not reached may also hold a request apis' mint
+refuses or reads without party kinds: the `kind` column token, which the mint's
+columns do not name, or a flow request without the party kind, class and whole
+columns. The migration rewrites both to the request `get_data` sends and marks the
+recipe canonical by its `schema_version` (`common.recipe.recipe_migration`).
 
-`holder.dataset_pair` maps a frame's pair to the dataset pair its record names, the
-pair apis holds, for a caller that sends a frame to apis. `rendering.frame_rendering`
-answers what a record says about the frame's rows, for a caller that recovers it.
+`holder.frame_mint_record` reads a frame's record, whose `dataset` is the pair apis
+holds, and `record_verdict.frame_verdict` what every reader does with the read, a
+caller that recovers the frame's rows included.
 """
 
 from __future__ import annotations
 
 import json
 from collections.abc import Mapping
+from types import MappingProxyType
 from typing import Any, Literal
 
 import rfc8785
@@ -96,23 +114,18 @@ from common.materialisation.frame_ref import FrameRef
 
 MINT_RECORD_SCHEMA_VERSION = 1
 
-# Why a root's mint record could not be rebuilt: no stored version of its dataset
-# reproduces the frame's pair, the version that does is a `groupby` sum whose
-# `groupby` apis did not record, or the version is unsummed and the store no
-# longer holds the frame its StatVar count is read from.
-UnrecoverableReason = Literal["no_version_matches", "groupby_unrecorded", "frame_not_held"]
-
-
-class MintRecordUnrecoverableError(Exception):
-    """The store holds no mint record for the root frame `ref`, and none could be
-    rebuilt for it. `reason` says why."""
-
-    def __init__(self, ref: FrameRef, *, reason: UnrecoverableReason) -> None:
-        self.ref = ref
-        self.reason: UnrecoverableReason = reason
-        super().__init__(
-            f"no mint record is recoverable for {ref.spec_id}, {ref.content_version}: {reason}"
-        )
+# The `options` of a mint that sums nothing and selects no columns. Its frame is
+# read from the version's canonical frame
+# (`data_mcp.frame_materialisation.CANONICAL_FRAME_RENDERING`), and the requested
+# rendering itself is never fetched. A mint cannot ask for the canonical frame alone,
+# since apis' `MintOptions.format` is `csv`, `xlsx` or `parquet` and every mint renders
+# one of them, so this asks for the cheapest, a bare parquet file in the frame layout,
+# written with no projection and no graph name read. A mint with `columns` adds them
+# to these options, and its frame is that rendering
+# (`data_mcp.frame_materialisation.select_requested_artifact`).
+DEFAULT_MINT_OPTIONS: Mapping[str, Any] = MappingProxyType(
+    {"format": "parquet", "bundle": False, "layout": "frame"}
+)
 
 
 class MintRecord(BaseModel):
@@ -128,6 +141,7 @@ class MintRecord(BaseModel):
     stat_var_count: int | None = Field(default=None, ge=0)
     enrichment_stamp: str | None = Field(default=None, exclude_if=lambda stamp: stamp is None)
     artifact_digest: str | None = Field(default=None, exclude_if=lambda digest: digest is None)
+    rendering_shared: bool | None = Field(default=None, exclude_if=lambda shared: shared is None)
 
     @field_validator("options")
     @classmethod

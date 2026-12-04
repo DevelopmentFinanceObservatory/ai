@@ -1,0 +1,62 @@
+{
+  "schema_version": 1,
+  "task_id": "growth-uk-oda-kenya",
+  "recorded_at": "2026-12-02T10:54:30+00:00",
+  "tolerance": {
+    "relative": 1e-06,
+    "absolute": 1e-09
+  },
+  "references": [
+    {
+      "label": "reference",
+      "plan_revision": "4ce42a38dbc42c11d01aa87dda5bc1b1f96fa2570ba631040d3e49e844972d1f",
+      "workflow_revision": "b11a9ee663ec7f02e8098208af37e50adab6338b984808d4710b39d29add18a9",
+      "result": {
+        "datasets": [
+          "OECD DAC2A"
+        ],
+        "tables": [
+          {
+            "step": "change",
+            "columns": [
+              "stat_var",
+              "financingProvider",
+              "financingProvider_party_class",
+              "financingProvider_party_kind",
+              "financingProvider_party_whole",
+              "financingRecipient",
+              "financingRecipient_party_class",
+              "financingRecipient_party_kind",
+              "financingRecipient_party_whole",
+              "time_period",
+              "unit",
+              "measurementMethod",
+              "provenance"
+            ],
+            "rows": [
+              {
+                "key": [
+                  "dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal",
+                  "country/GBR",
+                  "official",
+                  "party",
+                  "false",
+                  "country/KEN",
+                  "official",
+                  "party",
+                  "false",
+                  "2015/2022",
+                  null,
+                  null,
+                  "provenance/OECDDAC2A"
+                ],
+                "value": -0.7646629539835118
+              }
+            ]
+          }
+        ]
+      },
+      "failure": null
+    }
+  ]
+}

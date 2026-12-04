@@ -14,6 +14,10 @@ literal in every test would repeat those pairings.
 
 The autouse fixtures run every test with the studio shared secret unset, and
 reset `common.auth`'s process-wide bearer-token policy after every test.
+Every test runs with `STUDIO_HISTORY=digest` unless it sets the variable
+itself, so the recorded request fixtures, whose conversations would otherwise
+take an arm from a hash of their ids under the code default `split`, pin the
+digest opening.
 A developer who has set `STUDIO_API_TOKEN` in the shell would otherwise have
 every test request's bearer token refused. A blank value is the setting unset.
 No `.env` file reaches `Settings`, since the root conftest's `_isolate_dotenv`
@@ -42,6 +46,10 @@ The autouse `runner` fixture answers every call the analysis verbs make to
 dfo-apis' analysis runner, and every read of a frame it stored, from the replies
 recorded in `fixtures/runner_replies.json`, through analysis-mcp's own replay
 (`services/analysis-mcp/tests/runner_replay.py`, which says how to record more).
+
+The autouse `_admitted_release` holds `chart_limits.RELEASE` as the release
+presentation-mcp admitted, so every chart decision reads its limits;
+`chart_limits.admit` holds another table for one test.
 
 `pg_empty_engine` and `pg_engine` give a test its own Postgres schema on a
 database each xdist worker (or the one process) gets for the run, on the
@@ -85,6 +93,7 @@ import pytest
 from analysis_mcp.runner_client import runner_holder
 from common import auth as mcp_auth
 from common.caller import set_supplied_caller, set_supplied_turn
+from common.next_moves import jev_settings
 from compiler.sources import member_digest
 from data_mcp import node_lookup, resolution
 from data_mcp.graph_wire import NotHeldEntry
@@ -94,6 +103,7 @@ from harness.conversation import (
     NO_CONVERSATION,
     current_conversation_id,
     current_conversation_key,
+    current_history,
     current_turn_id,
 )
 from harness.db.migrate import apply_pending
@@ -116,9 +126,12 @@ from planner.plan import (
 )
 from planner.settings import AgentSettings
 from planner.workflow import ResolvedEntity, SelectedSource
+from presentation_mcp import server as presentation_server
 from sqlalchemy import text
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
+
+from .chart_limits import LIMITS, admit
 
 SPEC_KENYA = "spec_" + "a" * 32
 
@@ -148,10 +161,57 @@ def runner(monkeypatch: pytest.MonkeyPatch) -> Iterator[Any]:
     runner_holder.set(None)
 
 
+# An address nothing listens on, which every dfo-apis origin a test does not set reads.
+# A developer's local dfo-apis proxy listens on the settings' default, `localhost:8083`.
+_UNREACHABLE_APIS = "http://127.0.0.1:9"
+
+
+@pytest.fixture(autouse=True)
+def _no_dfo_apis(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Point every dfo-apis origin a test does not set at `_UNREACHABLE_APIS`, so a
+    test reaches no dfo-apis on any machine. presentation-mcp reads its settings once,
+    at import (`presentation_mcp.server.settings`), so its origin is replaced there;
+    settings built later read `DFO_APIS_URL`. A test that needs a platform patches
+    `presentation_mcp.server.PlatformAssembler` or sets the origin itself."""
+    monkeypatch.setenv("DFO_APIS_URL", _UNREACHABLE_APIS)
+    monkeypatch.setattr(
+        presentation_server,
+        "settings",
+        presentation_server.settings.model_copy(update={"dfo_apis_url": _UNREACHABLE_APIS}),
+    )
+
+
+@pytest.fixture(autouse=True)
+def _admitted_release(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Hold `chart_limits.RELEASE` as the release presentation-mcp admitted, so
+    `harness.model_facing_limits.limits()` reads its table in a test that runs
+    no presentation-mcp lifespan. A lifespan a test runs replaces it while it
+    runs; the hold is undone after every test."""
+    admit(monkeypatch, LIMITS)
+
+
 @pytest.fixture(autouse=True)
 def _no_shared_secret_from_the_developer_env(monkeypatch: pytest.MonkeyPatch) -> None:
     """Run every test with `STUDIO_API_TOKEN` unset."""
     monkeypatch.setenv("STUDIO_API_TOKEN", "")
+
+
+@pytest.fixture(autouse=True)
+def _no_jev_key(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """No test reaches Jev. A blank `DFO_JEV_API_KEY` reads as unset
+    (`common.next_moves.JevSettings`) and outranks a `.env` file's key."""
+    monkeypatch.setenv("DFO_JEV_API_KEY", "")
+    jev_settings.cache_clear()
+    yield
+    jev_settings.cache_clear()
+
+
+@pytest.fixture(autouse=True)
+def _digest_history(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Run every test on the `digest` history arm unless it sets
+    `STUDIO_HISTORY` itself (`harness.settings.HistorySettings`)."""
+    monkeypatch.setenv("STUDIO_HISTORY", "digest")
+    monkeypatch.delenv("STUDIO_HISTORY_FULL_SHARE", raising=False)
 
 
 @pytest.fixture(autouse=True)
@@ -297,6 +357,7 @@ def _reset_conversation_identity() -> Any:
     current_conversation_id.set(NO_CONVERSATION)
     current_conversation_key.set(None)
     current_turn_id.set(None)
+    current_history.set(None)
     set_supplied_caller(None)
     set_supplied_turn(None)
 

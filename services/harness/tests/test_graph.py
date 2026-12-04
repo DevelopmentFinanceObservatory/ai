@@ -19,6 +19,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
 
+import pyarrow as pa
 import pytest
 from analysis_mcp.server import mcp as analysis_mcp
 from common.materialisation import FrameRef
@@ -34,6 +35,7 @@ from compiler.surface import (
     ToolSurface,
 )
 from data_mcp.server import mcp as data_mcp
+from dfo_frame_grammar import Frame
 from executor.classify import ToolFailure
 from executor.completion import FramePublished
 from executor.ledger import InMemoryRunLedger
@@ -48,12 +50,14 @@ from executor.outcomes import (
 )
 from executor.run import execute_approved_plan
 from harness.chart_binding import (
-    LINE_CHART_MAX_VALUES,
-    covers_every_row,
+    FrameColumns,
+    SeriesCount,
     every_series_selects,
+    frame_covers_every_row,
     over_cap_dimension,
-    over_series_limit,
+    over_limits,
     select_binding_ok,
+    series_bound,
 )
 from harness.conversation import current_conversation_id, current_user_message
 from harness.decision_pick import DecisionPick
@@ -72,6 +76,8 @@ from harness.graph.plan_done import authored_report, frame_unavailable_reason, p
 from harness.graph.seed import seed_node
 from harness.graph.state import (
     APPROVE_PAUSE,
+    FRAME_PLAN_REVISION,
+    FRAME_PLAN_STEP,
     ORCHESTRATOR_FRAMES_KEY,
     ORCHESTRATOR_KEPT_ASKS_KEY,
     ORCHESTRATOR_PLAN_RECORDS_KEY,
@@ -143,6 +149,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 from translator.discovery import PartFault, PartNotResolvedError
 
+from .chart_limits import LIMITS
 from .data_mcp_definitions import DataMcpDefinitions
 from .graph_turns import agent_read, opening_graph, visited
 from .plan_cards import (
@@ -1079,14 +1086,10 @@ def test_a_line_chart_lists_no_more_values_than_the_catalogue_allows() -> None:
     ]
     cap = array["maxItems"]
 
-    allowed = over_series_limit(
-        type_="line_chart", select={"observationAbout": _countries(cap)}, view={}
-    )
-    over = over_series_limit(
-        type_="line_chart", select={"observationAbout": _countries(cap + 1)}, view={}
-    )
+    allowed = _bound_over("line_chart", {"observationAbout": _countries(cap)}, {})
+    over = _bound_over("line_chart", {"observationAbout": _countries(cap + 1)}, {})
 
-    assert cap == LINE_CHART_MAX_VALUES
+    assert cap == LIMITS.line_chart_series
     assert (allowed, over) == (False, True)
 
 
@@ -1095,14 +1098,17 @@ def test_a_select_is_over_the_series_limit_past_24_series(type_: str) -> None:
     """apis refuses a component past 24 series even though the catalogue
     grammar's `maxItems` allows an array of 30, and a table's cross product
     counts against it."""
-    assert not over_series_limit(
-        type_=type_, select={"observationAbout": _countries(24), "stat_var": "a"}, view={}
-    )
-    assert over_series_limit(
-        type_=type_, select={"observationAbout": _countries(25), "stat_var": "a"}, view={}
-    )
+    assert not _bound_over(type_, {"observationAbout": _countries(24), "stat_var": "a"}, {})
+    assert _bound_over(type_, {"observationAbout": _countries(25), "stat_var": "a"}, {})
     crossed = {"observationAbout": _countries(5), "stat_var": ["a", "b", "c", "d", "e"]}
-    assert over_series_limit(type_="table", select=crossed, view={})
+    assert _bound_over("table", crossed, {})
+
+
+def _bound_over(type_: str, select: dict[str, Any], view: dict[str, Any]) -> bool:
+    """Whether the read-skip bound on `select`'s series (`series_bound`) passes a
+    limit of the model-facing table, so the chart's rows are counted."""
+    count = SeriesCount(series=series_bound(select=select, view=view))
+    return over_limits(type_, count, LIMITS) is not None
 
 
 def _counted_view(**total_counts: int) -> dict[str, Any]:
@@ -1143,19 +1149,16 @@ def _counted_view(**total_counts: int) -> dict[str, Any]:
         ),
     ],
 )
-def test_over_series_limit_matches_dfo_apis_series_estimate(
+def test_the_series_bound_is_no_lower_than_the_series_dfo_apis_resolves(
     type_: str, select: dict[str, Any], view: dict[str, Any]
 ) -> None:
-    """The harness computes the apis service's own estimate (`_check_series_estimate`
-    in dfo-data-tools' `assembler/resolve.py`): over every coordinate
-    dimension, the bound array's distinct values, 1 for a single bound value, and
-    `max(total_count, 1)` for an unbound dimension, on every component type
-    the assembler resolves. Each case here is one apis refuses on that
-    estimate: an unbound plural dimension, a `line_chart` whose array
-    lists more than eight distinct values or multiplies past 24, and an
-    unbound dimension multiplying a table's array. An unbound facet column
-    counts 1 and a bound one counts its values."""
-    assert over_series_limit(type_=type_, select=select, view=view)
+    """The read-skip bound (`series_bound`) is never below the series count dfo-apis
+    resolves a select to (`resolve_selectors` in dfo-data-tools' `assembler/resolve.py`),
+    so every select that count puts past a limit has its rows counted: an unbound
+    plural dimension, a `line_chart` whose array lists more than eight distinct values
+    or multiplies past 24, and an unbound dimension multiplying a table's array. An
+    unbound facet column counts 1 and a bound one counts its values."""
+    assert _bound_over(type_, select, view)
 
 
 def test_over_cap_dimension_names_the_one_dimension_that_multiplies() -> None:
@@ -1173,22 +1176,23 @@ def test_over_cap_dimension_names_the_one_dimension_that_multiplies() -> None:
     assert over_cap_dimension(select={"unit": ["USD", "EUR"], "stat_var": "x"}, view=facets) is None
 
 
-def test_over_series_limit_counts_an_unbound_dimension_at_its_total_count() -> None:
-    """An unbound dimension holding 24 values is within the cap, and binding
+def test_the_series_bound_counts_an_unbound_dimension_at_its_total_count_and_a_null() -> None:
+    """An unbound dimension holding 23 values and a null is within the cap, and binding
     it to a single value brings 30 down to 1. Scripted fixtures list bare
     dimension names, or entries without `total_count`; neither counts past
     one for want of the figure."""
     for select, view in [
-        ({"stat_var": "a"}, _counted_view(stat_var=1, donor=24)),
+        ({"stat_var": "a"}, _counted_view(stat_var=1, donor=23)),
         ({"stat_var": "a", "donor": "donor/1"}, _counted_view(stat_var=1, donor=30)),
-        ({"stat_var": "a"}, _counted_view(stat_var=1, donor=24, unit=30, provenance=30)),
+        ({"stat_var": "a"}, _counted_view(stat_var=1, donor=23, unit=30, provenance=30)),
         ({"stat_var": "a"}, {"dimensions": ["stat_var", "observationAbout"]}),
         ({"stat_var": "a"}, _MULTISERIES_VIEW),
         # A repeated member resolves to one series, whatever the chart type.
         ({"stat_var": "a", "donor": ["donor/1"] * 30}, _counted_view(stat_var=1, donor=40)),
     ]:
-        for type_ in ("line_chart", "bar_chart", "table"):
-            assert not over_series_limit(type_=type_, select=select, view=view), view
+        for type_ in ("bar_chart", "table"):
+            assert not _bound_over(type_, select, view), view
+    assert _bound_over("bar_chart", {"stat_var": "a"}, _counted_view(stat_var=1, donor=24))
 
 
 def test_select_binding_ok_refuses_a_dimension_the_view_does_not_declare() -> None:
@@ -1248,9 +1252,35 @@ def test_a_select_covers_every_row_only_when_none_is_empty_on_its_dimension() ->
     """The view counts a dimension's values without its empty cells, so only
     the rows say whether a select on it names every series."""
     rows = [{"donor": "a", "recipient": "k"}, {"donor": None, "recipient": "total"}, {"donor": "a"}]
-    assert covers_every_row({"recipient": ["k", "total"]}, rows[:2])
-    assert not covers_every_row({"donor": "a"}, rows[:2])
-    assert not covers_every_row({"recipient": ["k", "total"]}, rows)
+    assert frame_covers_every_row({"recipient": ["k", "total"]}, _role_frame(rows[:2]))
+    assert not frame_covers_every_row({"donor": "a"}, _role_frame(rows[:2]))
+    assert not frame_covers_every_row({"recipient": ["k", "total"]}, _role_frame(rows))
+
+
+def _role_frame(rows: list[dict[str, Any]]) -> FrameColumns:
+    """A frame of one row per mapping of `rows`, which name only role cells,
+    a role a mapping leaves out held empty."""
+    roles = ["donor", "recipient"]
+    base = Frame.build(
+        role_keys=roles,
+        rows=[
+            {
+                "stat_var": "dcid:A",
+                "donor": "x",
+                "recipient": "x",
+                "time_period": "2000",
+                "value": 1.0,
+            }
+        ],
+    )
+    cells = [
+        dict.fromkeys(base.columns)
+        | {"stat_var": "dcid:A", "time_period": str(2000 + index)}
+        | {role: row.get(role) for role in roles}
+        for index, row in enumerate(rows)
+    ]
+    table = pa.Table.from_pylist(cells, schema=base.table.schema)
+    return FrameColumns(Frame.from_table(columns=base.columns, table=table))
 
 
 def test_select_binding_ok_rejects_a_non_mapping_select() -> None:
@@ -1860,6 +1890,7 @@ _FINAL_RETRIEVAL = {"step_id": "get_data", "tool": "get_data"}
             {
                 "frame_refs": [REF_A],
                 "frame_ref_steps": [_FINAL_RETRIEVAL | {"is_final_step": True}],
+                "plan_revision": "rev_ran",
             },
         ),
         (
@@ -1867,6 +1898,7 @@ _FINAL_RETRIEVAL = {"step_id": "get_data", "tool": "get_data"}
                 ASKS_STATE_KEY: ["Kenya's debt service"],
                 ORCHESTRATOR_KEPT_ASKS_KEY: {
                     "0": {
+                        "plan_revision": "rev_ran",
                         "steps": [_FINAL_RETRIEVAL | {"frame_ref": REF_A, "digest": "fetched"}],
                         "totals": [],
                     }
@@ -1882,13 +1914,21 @@ async def test_a_hand_back_recorded_without_store_pairs_registers_its_frames(
 ) -> None:
     """A hand-back event or kept ask recorded without store pairs names each
     frame by the pair apis serves alone. Its frame is registered without
-    a store pair, so the store is opened by the frame's own pair."""
+    a store pair, so the store is opened by the frame's own pair, and with
+    the step that gave it and the revision of the plan that step ran in."""
     ctx = node_ctx(state=dict(state))
     plan_done = plan_done_node(executor=ScriptedExecutor(), run_ledger=InMemoryRunLedger())
 
     await plan_done.run(ctx, node_input)
 
-    assert ctx.state[ORCHESTRATOR_FRAMES_KEY] == {frame_id_for(REF_A): {"ref": REF_A, "view": {}}}
+    assert ctx.state[ORCHESTRATOR_FRAMES_KEY] == {
+        frame_id_for(REF_A): {
+            "ref": REF_A,
+            "view": {},
+            FRAME_PLAN_STEP: _FINAL_RETRIEVAL["step_id"],
+            FRAME_PLAN_REVISION: "rev_ran",
+        }
+    }
     entry = ctx.state[ORCHESTRATOR_FRAMES_KEY][frame_id_for(REF_A)]
     assert frame_store_ref(entry) == REF_A
 

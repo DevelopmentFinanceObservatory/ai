@@ -28,6 +28,7 @@ from common.live_apis import (
     Moved,
     Pending,
 )
+from presentation_mcp.platform_contract import period_members
 
 DATASETS_PRINCIPAL = "datasets-principal-7f3a"
 LIVE_PRINCIPAL = "live-principal-91bc"
@@ -231,3 +232,35 @@ async def test_the_client_sends_the_recorded_request_and_reads_the_recorded_answ
         recorded["principal"] = sent["principal"]
     assert sent == recorded
     assert result == _expected(name, pair["response"])
+
+
+@pytest.mark.parametrize(
+    ("name", "period"),
+    [
+        (
+            "component_read.at_revision",
+            {
+                "period_mode": "rolling",
+                "period_start": "2022",
+                "period_end": "2024",
+                "period_grain": "year",
+            },
+        ),
+        (
+            "render.derived_card_with_anchor_warning",
+            {
+                "period_mode": "rolling",
+                "period_start": "2024",
+                "period_end": "2025",
+                "latest_periods": 2,
+                "period_grain": "year",
+            },
+        ),
+    ],
+)
+def test_the_recorded_card_reads_state_the_period_members_presentation_mcp_keeps(
+    name: str, period: dict[str, object]
+) -> None:
+    """presentation-mcp keeps each period member a recorded card read states
+    (`period_members`), and a member apis states as null is left out."""
+    assert period_members(PAIRS[name]["response"]["body"]) == period

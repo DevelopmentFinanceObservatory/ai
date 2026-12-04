@@ -17,12 +17,14 @@ from __future__ import annotations
 import copy
 import json
 import logging
+from typing import Any
 
 import pytest
+from common.refusal import render_validation_errors_without_input
 from data_mcp.manifest import (
     ARTIFACT_URI_TEMPLATE,
     Manifest,
-    render_validation_errors,
+    SeriesStatisticsModel,
     strip_manifest,
 )
 from data_mcp.series_statistics import find_statistics_artifact
@@ -317,6 +319,84 @@ def test_a_manifest_without_held_back_or_incomplete_after_dumps_neither() -> Non
     assert manifest.model_dump(mode="json").keys() == _DEFINITION_MANIFEST.keys()
 
 
+# `move_facts` as dfo-apis states it on a mint manifest
+# (`datasets_api.manifest_models.MoveFactsModel`).
+# Move facts as a mint manifest states them: every field of dfo-apis'
+# `datasets_api.manifest_models.MoveFactsModel`, which forbids any other, with `checked`
+# left out as apis leaves it out when true.
+MOVE_FACTS = {
+    "version": 2,
+    "rows": 120,
+    "periods": {"count": 3, "first": "2022", "last": "2024", "complete_through": "2023"},
+    "units": 1,
+    "stat_vars": 1,
+    "facets_uniform": True,
+    "additive_across_entities": True,
+    "dimensionless": False,
+    "ordinal": False,
+    "composed_unit": False,
+    "summed_read": None,
+    "sum_all": None,
+    "roles": [{"column": "financingProvider", "count": 40, "sum_over": None}],
+    "calls": [
+        {
+            "verb": "rank",
+            "arguments": {
+                "rank_by": ["financingProvider"],
+                "aggregation": "sum",
+                "window_start": "2023",
+                "window_end": "2023",
+            },
+            "code": None,
+        },
+        {
+            "verb": "growth",
+            "arguments": {
+                "window_start": "2022",
+                "window_end": "2023",
+                "entity_by": ["financingProvider"],
+                "change": "relative",
+            },
+            "code": None,
+        },
+    ],
+}
+
+
+@pytest.mark.parametrize(
+    ("move_facts", "complete_through", "additive", "warnings"),
+    [
+        (MOVE_FACTS, "2023", True, 0),
+        ({"periods": 3}, None, None, 1),
+        ({"additive_across_entities": True}, None, True, 0),
+        ({**MOVE_FACTS, "periods": {"complete_through": 2023}}, None, True, 1),
+        ({**MOVE_FACTS, "additive_across_entities": "maybe"}, "2023", None, 1),
+    ],
+    ids=[
+        "stated",
+        "periods-malformed",
+        "periods-absent",
+        "complete-through-malformed",
+        "additive-malformed",
+    ],
+)
+def test_move_facts_read_their_complete_period_and_stay_out_of_the_dump(
+    move_facts: dict[str, Any],
+    complete_through: str | None,
+    additive: bool | None,
+    warnings: int,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    with caplog.at_level(logging.WARNING, logger="common.move_facts"):
+        manifest = strip_manifest({**_DEFINITION_MANIFEST, "move_facts": move_facts})
+
+    read = manifest.move_facts
+    assert (None if read is None else read.periods.complete_through) == complete_through
+    assert (None if read is None else read.additive_across_entities) == additive
+    assert len(caplog.records) == warnings
+    assert manifest.model_dump(mode="json").keys() == _DEFINITION_MANIFEST.keys()
+
+
 def test_an_artifacts_enrichment_stamp_survives_stripping_and_stays_out_of_a_dump_without_one() -> (
     None
 ):
@@ -442,28 +522,30 @@ def test_artifact_uri_template_constant_is_the_dfo_artifact_grammar() -> None:
     )
 
 
-# render_validation_errors: no raw input value ever rendered
+# A real `Manifest` failure renders through `render_validation_errors_without_input`.
 
 
-def test_render_validation_errors_suppresses_the_raw_input_value() -> None:
-    malformed = {"url": "/links/should-not-leak-into-a-refusal-message"}
+def test_a_manifest_failure_renders_its_location_and_none_of_the_artifact_link() -> None:
+    link = "/links/should-not-leak-into-a-refusal-message"
 
     with pytest.raises(ValidationError) as exc_info:
-        strip_manifest({**copy.deepcopy(_DEFINITION_MANIFEST), "artifacts": [malformed]})
+        strip_manifest({**copy.deepcopy(_DEFINITION_MANIFEST), "artifacts": [{"url": link}]})
 
-    rendered = render_validation_errors(exc_info.value)
+    rendered = render_validation_errors_without_input(exc_info.value, Manifest)
 
-    assert "/links/should-not-leak-into-a-refusal-message" not in rendered
-    assert "artifact_digest" in rendered
+    assert "artifacts.0.artifact_digest" in [pair.split(": ")[0] for pair in rendered.split("; ")]
+    assert link not in rendered
 
 
-def test_render_validation_errors_caps_and_counts_omitted_errors() -> None:
-    # `ArtifactEntry` has 6 required fields; an empty dict fails all of them,
-    # comfortably past `_MAX_RENDERED_VALIDATION_ERRORS` (5).
+def test_a_series_statistics_facet_value_renders_the_tags_of_its_union_and_no_key() -> None:
+    link = "/links/should-not-leak-into-a-refusal-message"
+
     with pytest.raises(ValidationError) as exc_info:
-        strip_manifest({**copy.deepcopy(_DEFINITION_MANIFEST), "artifacts": [{}]})
+        SeriesStatisticsModel.model_validate({"facet": {link: 1}})
 
-    rendered = render_validation_errors(exc_info.value)
+    rendered = render_validation_errors_without_input(exc_info.value, SeriesStatisticsModel)
 
-    assert "... and" in rendered
-    assert "more" in rendered
+    assert link not in rendered
+    locations = [pair.split(": ")[0] for pair in rendered.split("; ")]
+    assert "facet.<key>.str" in locations
+    assert "facet.<key>.dict[str,any]" in locations

@@ -106,11 +106,16 @@ BOTH_SIDES_VERBS: Mapping[str, BothSidesVerb] = {
 
 @dataclass(frozen=True, slots=True)
 class ProvenanceInput:
-    """One retrieval a frame rests on: its frame key and its mint manifest."""
+    """One retrieval a frame rests on: its frame key, its mint manifest, and
+    the spec_id its `get_data` call asked for (`requested_spec_id`), which a
+    retrieval over a `scope` is served under another spec than; `None` when
+    unknown, as for a retrieval restored from a run's record or stored
+    before it was kept."""
 
     spec_id: str | None
     content_version: str | None
     manifest: dict[str, Any]
+    requested_spec_id: str | None = None
 
     @property
     def served_ref(self) -> dict[str, str | None]:
@@ -134,10 +139,12 @@ type Lineage = tuple[ProvenanceInput, ...]
 @dataclass(frozen=True, slots=True)
 class _Entry:
     """What the store holds for one frame: its lineage, the distinct
-    StatVars the frame carries when its producing step declared a count."""
+    StatVars the frame carries when its producing step declared a count, and
+    the warnings that step's answer raised (`ProvenanceStore.warnings`)."""
 
     lineage: Lineage
     stat_var_count: int | None = None
+    warnings: tuple[Mapping[str, Any], ...] = ()
     # The store's write counter when this entry was stored under its key
     # (`ProvenanceStore.held`).
     generation: int = 0
@@ -165,7 +172,8 @@ class CardLineage:
     (`harness.rolling_cards`), or a retrieval named by its `frame_ref` and
     served under another pair (`retrieval_frame_ref`). `lineage` holds every member whole, manifest
     included, and `stat_var_count` the count `ProvenanceStore.alias` stored,
-    `None` when it stored none.
+    `None` when it stored none. `warnings` are those stored with it
+    (`ProvenanceStore.warnings`).
     """
 
     component_id: str
@@ -173,6 +181,7 @@ class CardLineage:
     lineage: Lineage
     stat_var_count: int | None = None
     requested: _FrameKey | None = None
+    warnings: tuple[Mapping[str, Any], ...] = ()
 
     def members_json(self) -> list[dict[str, Any]]:
         """`lineage` as the JSON list the card's lineage row stores."""
@@ -187,9 +196,23 @@ def lineage_json(lineage: Lineage) -> list[dict[str, Any]]:
             "spec_id": member.spec_id,
             "content_version": member.content_version,
             "manifest": member.manifest,
+            **(
+                {"requested_spec_id": member.requested_spec_id}
+                if member.requested_spec_id is not None
+                else {}
+            ),
         }
         for member in lineage
     ]
+
+
+def warnings_from_json(stored: Any) -> tuple[Mapping[str, Any], ...]:
+    """The warnings a stored lineage row holds beside its members: each JSON
+    object of `stored`, a list. Anything else reads as no warnings, logged."""
+    if not isinstance(stored, list):
+        logger.error("stored lineage warnings %r are not a list; read as none", stored)
+        return ()
+    return tuple(dict(entry) for entry in stored if isinstance(entry, Mapping))
 
 
 class CardLineageDecodeError(ValueError):
@@ -207,7 +230,14 @@ def lineage_from_json(members: Any) -> Lineage:
         raise CardLineageDecodeError("stored lineage members are not a non-empty list")
     try:
         return tuple(
-            ProvenanceInput(member["spec_id"], member["content_version"], dict(member["manifest"]))
+            ProvenanceInput(
+                member["spec_id"],
+                member["content_version"],
+                dict(member["manifest"]),
+                requested
+                if isinstance(requested := member.get("requested_spec_id"), str)
+                else None,
+            )
             for member in members
         )
     except (KeyError, TypeError, ValueError) as exc:
@@ -268,10 +298,15 @@ class ProvenanceStore:
         )
 
     def put_retrieval(
-        self, *, conversation: str, manifest: dict[str, Any]
+        self,
+        *,
+        conversation: str,
+        manifest: dict[str, Any],
+        requested_spec_id: str | None = None,
     ) -> dict[str, str | None]:
         """Store a successful `get_data` result's manifest as the lineage of its
-        frame, and return the pair the frame is described and drawn by
+        frame, with the spec_id the call asked for (`requested_spec_id`), and
+        return the pair the frame is described and drawn by
         (`ProvenanceInput.served_ref`).
 
         The lineage is keyed by `retrieval_frame_ref`, the pair later steps name
@@ -280,7 +315,9 @@ class ProvenanceStore:
         Both keys hold the one retrieval.
         """
         frame = retrieval_frame_ref(manifest)
-        retrieval = ProvenanceInput(frame["spec_id"], frame["content_version"], manifest)
+        retrieval = ProvenanceInput(
+            frame["spec_id"], frame["content_version"], manifest, requested_spec_id
+        )
         served = retrieval.served_ref
         entry = _Entry((retrieval,))
         for key in dict.fromkeys(
@@ -303,6 +340,7 @@ class ProvenanceStore:
         carried: Sequence[_FrameKey] = (),
         summed: Sequence[Sequence[_FrameKey]] = (),
         summed_reads: Mapping[_FrameKey, int] | None = None,
+        warnings: Sequence[Mapping[str, Any]] = (),
     ) -> bool:
         """Write the lineage of the frame `(spec_id, content_version)` from the frames in `sources`.
 
@@ -322,7 +360,10 @@ class ProvenanceStore:
         reaches the frame only through an analysis call that added up its
         StatVars to how many that call added
         (`harness.graph.answer._carried_parts`), so the count takes that
-        retrieval as a summed family of that size.
+        retrieval as a summed family of that size. `warnings` are the
+        warnings the producing step's answer raised for the whole frame
+        (`executor.outcomes.StepRecord.warnings`, such as `reporters_summed`),
+        held with the lineage and read back by `warnings`.
 
         The lineage is every `sources` lineage flattened in order, with a
         retrieval that appears twice kept once. All-or-nothing: when any
@@ -357,7 +398,7 @@ class ProvenanceStore:
         self._store(
             conversation=conversation,
             key=(spec_id, content_version),
-            entry=_Entry(tuple(members.values()), stat_var_count),
+            entry=_Entry(tuple(members.values()), stat_var_count, tuple(warnings)),
         )
         return True
 
@@ -370,6 +411,7 @@ class ProvenanceStore:
                 frame=key,
                 lineage=card.lineage,
                 stat_var_count=card.stat_var_count,
+                warnings=card.warnings,
             )
 
     def restore_frame(
@@ -379,15 +421,20 @@ class ProvenanceStore:
         frame: _FrameKey,
         lineage: Lineage,
         stat_var_count: int | None = None,
+        warnings: Sequence[Mapping[str, Any]] = (),
         overwrite: bool = False,
     ) -> int | None:
-        """Put a stored `lineage`, with the count stored beside it, back under
+        """Put a stored `lineage`, with the count and warnings stored beside it, back under
         `frame` when the store holds none there, or over the entry it holds
         when `overwrite`, and return the generation it was stored at (`held`).
         `None` when the store already held an entry for `frame` and kept it."""
         if not overwrite and self._entry(conversation, frame) is not None:
             return None
-        self._store(conversation=conversation, key=frame, entry=_Entry(lineage, stat_var_count))
+        self._store(
+            conversation=conversation,
+            key=frame,
+            entry=_Entry(lineage, stat_var_count, tuple(warnings)),
+        )
         return self._generations
 
     def segment_token(self) -> int:
@@ -486,6 +533,17 @@ class ProvenanceStore:
         entry = self._entry(conversation, (spec_id, content_version))
         return entry.stat_var_count if entry is not None else None
 
+    def warnings(
+        self, *, conversation: str, spec_id: str | None, content_version: str | None
+    ) -> tuple[Mapping[str, Any], ...]:
+        """The warnings the step that produced the frame `(spec_id,
+        content_version)` raised, each `{code, severity, message}`, as `alias`
+        or a restore stored them. Empty for a frame the store does not hold,
+        one written by `put` or `put_retrieval`, and one whose step raised
+        none."""
+        entry = self._entry(conversation, (spec_id, content_version))
+        return entry.warnings if entry is not None else ()
+
     def last_generation(self) -> int:
         """The generation the store's most recent store of an entry was given
         (`held`); every later store gives a greater one."""
@@ -500,8 +558,9 @@ class ProvenanceStore:
 
     def held(
         self, *, conversation: str, spec_id: str | None, content_version: str | None
-    ) -> tuple[Lineage, int | None, int] | None:
-        """The lineage, count (`stat_var_count`) and generation held for the
+    ) -> tuple[Lineage, int | None, tuple[Mapping[str, Any], ...], int] | None:
+        """The lineage, count (`stat_var_count`), warnings (`warnings`) and
+        generation held for the
         frame `(spec_id, content_version)`, read from one entry, or `None` for
         a frame the store does not hold. The generation is a number that
         changes whenever the entry is stored again (`put`, `put_retrieval`,
@@ -510,7 +569,7 @@ class ProvenanceStore:
         entry = self._entry(conversation, (spec_id, content_version))
         if entry is None:
             return None
-        return entry.lineage, entry.stat_var_count, entry.generation
+        return entry.lineage, entry.stat_var_count, entry.warnings, entry.generation
 
     def _entry(self, conversation: str, key: _FrameKey) -> _Entry | None:
         """The entry held for `key`, marked most recently used."""

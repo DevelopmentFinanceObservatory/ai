@@ -24,14 +24,41 @@ from typing import Final, cast
 
 import rfc8785
 from analysis_mcp.identity import OpSpecIdentityError, op_spec_hash_for
-from analysis_mcp.op_spec import OpSpecAdapter, Verb
+from analysis_mcp.op_spec import Verb
+from analysis_mcp.verbs import (
+    ArgumentsUnboundError,
+    bind_arguments,
+    build_op_spec,
+    frame_ref_incomplete,
+)
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import SchemaError
-from pydantic import ValidationError
+from pydantic import JsonValue, ValidationError
 
-# The frame a binding fills at run time, as `op_spec_errors` reads it. Any
-# well-formed pair stands in, since no op-spec check compares frames.
-_BOUND_FRAME: Final = {"spec_id": "ops_" + "0" * 32, "content_version": "ocv_" + "0" * 32}
+from compiler.frame_columns import ROLLING_PARAMETER
+
+# The frame a binding fills at run time, as `op_spec_errors` and
+# `compiler.rolling` read it. Any well-formed pair stands in, since no op-spec
+# check compares frames.
+BOUND_FRAME: Final = {"spec_id": "ops_" + "0" * 32, "content_version": "ocv_" + "0" * 32}
+
+# The population a rolling step is checked and read with before the populations
+# walk states its own (`compiler.rolling.group_populations`). Any well-formed
+# population stands in, since no argument check compares populations.
+BOUND_POPULATION: Final[tuple[JsonValue, ...]] = ({"spec_id": "spec_" + "0" * 32},)
+
+
+def with_bound_population(arguments: Mapping[str, JsonValue]) -> dict[str, JsonValue]:
+    """A new dict of `arguments`, with a copy of `BOUND_POPULATION` on a `rolling` that
+    states no population."""
+    rolling = arguments.get(ROLLING_PARAMETER)
+    bound = dict(arguments)
+    if isinstance(rolling, dict) and "population" not in rolling:
+        bound[ROLLING_PARAMETER] = {
+            **rolling,
+            "population": copy.deepcopy(list(BOUND_POPULATION)),
+        }
+    return bound
 
 
 def unusable_schema_reason(schema: Mapping[str, object]) -> str | None:
@@ -105,24 +132,36 @@ def _schema_not_requiring(schema: Mapping[str, object], bound: set[str]) -> dict
 def op_spec_errors(
     *, tool: str, arguments: Mapping[str, object], bound: Collection[str] = ()
 ) -> list[str]:
-    """Why analysis-mcp's `tool` refuses `arguments` as `op_spec_invalid`, one message per error.
+    """Why analysis-mcp's `tool` refuses `arguments` before it calls the analysis
+    runner, one message per error.
 
-    Builds the verb's op-spec as every verb tool does before it calls the
-    analysis runner (`analysis_mcp.tool_pipeline.build_op_spec_or_refusal`),
-    and mints its `op_spec_hash` (`analysis_mcp.identity.op_spec_hash_for`):
-    the model's validators, then the identity step, which refuses an array
-    member stated twice. A verb's parameters
-    are its op-spec's fields, with `anchor_key` beside them, which the
-    compiler never writes. Each `bound` argument is a frame a binding fills
-    at run time. Empty for a tool that is no verb.
+    Binds `arguments` as the tool binds them (`analysis_mcp.verbs.bind_arguments`),
+    refuses a frame argument naming an id other than a `spec_` id alone as the tool
+    does (`analysis_mcp.verbs.frame_ref_incomplete`), and builds the op-spec the tool
+    itself builds (`analysis_mcp.verbs.build_op_spec`), then mints its
+    `op_spec_hash` (`analysis_mcp.identity.op_spec_hash_for`), whose identity step
+    refuses an array member stated twice. The `anchor_key`
+    check is left out, since the compiler never writes the key. A `compare`
+    call's `on` runs from the left side, so an issue names the sides the tool's
+    own refusal names. An argument the tool does not take, or a required one left
+    out, is refused as its signature refuses it. Each `bound` argument is a frame
+    a binding fills at run time. Empty for a tool that is no verb.
     """
     if tool not in Verb:
         return []
-    document = {**arguments, **dict.fromkeys(bound, _BOUND_FRAME), "verb": tool}
+    document = {**arguments, **dict.fromkeys(bound, BOUND_FRAME)}
     try:
-        op_spec_hash_for(OpSpecAdapter.validate_python(document))
+        bound_arguments = bind_arguments(tool, **document)
+        if (incomplete := frame_ref_incomplete(bound_arguments)) is not None:
+            return [incomplete.message]
+        op_spec_hash_for(build_op_spec(tool, bound_arguments))
     except ValidationError as exc:
-        return [f"{'/'.join(map(str, error['loc'][1:]))}: {error['msg']}" for error in exc.errors()]
-    except (OpSpecIdentityError, rfc8785.CanonicalizationError) as exc:
+        return validation_messages(exc)
+    except (ArgumentsUnboundError, OpSpecIdentityError, rfc8785.CanonicalizationError) as exc:
         return [str(exc)]
     return []
+
+
+def validation_messages(exc: ValidationError) -> list[str]:
+    """One message per error of `exc`, each its location and what it refuses."""
+    return [f"{'/'.join(map(str, error['loc']))}: {error['msg']}" for error in exc.errors()]

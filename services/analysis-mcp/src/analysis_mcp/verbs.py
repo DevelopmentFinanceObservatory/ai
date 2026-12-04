@@ -3,7 +3,8 @@ dfo-apis' analysis runner.
 
 Each verb tool takes the arguments, signature and docstring of its signature
 module (`aggregate_tool.aggregate` and the rest), builds the op-spec from
-them, and runs it on the runner (`tool_pipeline.run_on_runner`). An argument
+them (`op_spec_of`, which the harness's compiler also reads), and runs it on
+the runner (`tool_pipeline.run_on_runner`). An argument
 that forms no op-spec refuses `op_spec_invalid` before any call. A frame
 argument naming a `spec_` id alone is read at the Spec's newest version
 (`runner_tree.newest_ref`), and one naming any other id alone refuses
@@ -38,18 +39,19 @@ from __future__ import annotations
 import functools
 import inspect
 from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import dataclass
 from typing import Annotated, Any
 
 from common.materialisation import AnchorRecord, FrameRef, get_store
-from common.place_type import (
+from dfo_analysis_engine.place_type import (
     PARTY_ROLES,
     TYPED_ROLES,
     PlaceLevel,
     enrichment_role,
     type_column,
 )
-from common.rolling import canonical_roots
-from common.unit_refs import PERCENT_UNIT
+from dfo_analysis_engine.rolling import canonical_roots
+from dfo_analysis_engine.unit_refs import PERCENT_UNIT, RELATIVE_CHANGE_UNIT
 from fastmcp.tools import ToolResult
 from pydantic import Field
 
@@ -77,9 +79,10 @@ from analysis_mcp.op_spec import (
     ShareOfOpSpec,
     SumOfOpSpec,
     Verb,
+    compare_op_spec,
     with_anchor_key,
 )
-from analysis_mcp.runner_client import find_anchor
+from analysis_mcp.runner_client import Pin, find_anchor, node_pin
 from analysis_mcp.runner_tree import Pair, newest_ref, place_level_columns, root_node
 from analysis_mcp.tool_errors import ToolErrorCode, ToolRefusal, to_tool_result
 from analysis_mcp.tool_pipeline import build_op_spec_or_refusal, run_on_runner
@@ -244,39 +247,52 @@ def _followable(
     return refusal
 
 
-def _on_runner(
-    signed: Tool,
-    build: Callable[[Arguments], OpSpecVariant],
-    *,
-    refine: Refine | None = None,
-    place_level_description: str | None = None,
-) -> Tool:
-    """The registered tool for the signature `signed`. It keeps that function's
-    signature and docstring, with `FOLLOWS_TREE` and `REBUILD_LOST_FRAMES` added, builds its op-spec
-    with `build` from the bound arguments, and computes it on the runner. `refine`
-    rewrites a runner refusal given the call's arguments. `place_level_description`,
-    when given, adds `place_level` to the signature with that description."""
+# The arguments every verb tool takes beside its signature module's own.
+_FLAGS = (
+    inspect.Parameter(
+        FOLLOWS_TREE, inspect.Parameter.KEYWORD_ONLY, default=False, annotation=_FOLLOWS_TREE_TYPE
+    ),
+    inspect.Parameter(
+        REBUILD_LOST_FRAMES,
+        inspect.Parameter.KEYWORD_ONLY,
+        default=False,
+        annotation=_REBUILD_LOST_FRAMES_TYPE,
+    ),
+)
+
+
+def _with_flags(signed: Tool) -> inspect.Signature:
+    """The signature a verb tool binds its call to: `signed`'s, with `_FLAGS` added."""
     signature = inspect.signature(signed)
-    flags = [
-        inspect.Parameter(name, inspect.Parameter.KEYWORD_ONLY, default=False, annotation=kind)
-        for name, kind in (
-            (FOLLOWS_TREE, _FOLLOWS_TREE_TYPE),
-            (REBUILD_LOST_FRAMES, _REBUILD_LOST_FRAMES_TYPE),
-        )
-    ]
-    signature = signature.replace(parameters=[*signature.parameters.values(), *flags])
+    return signature.replace(parameters=[*signature.parameters.values(), *_FLAGS])
+
+
+def _on_runner(op: str) -> Tool:
+    """The registered tool for `op`, which keeps the docstring of the op's signature
+    module and lists its signature (`_Op.signature`), with `place_level` before the
+    flags where the op takes it. A call binds its arguments (`bind_arguments`),
+    refuses a frame argument naming an id other than a `spec_` id alone
+    (`frame_ref_incomplete`), builds its op-spec from the bound arguments
+    (`build_op_spec`), checks a rolling call's `anchor_key` against it
+    (`op_spec.with_anchor_key`), and computes it on the runner. The op's `refine`
+    rewrites a runner refusal given the call's arguments."""
+    registered = _OPS[op]
+    signed = registered.signed
+    signature = registered.signature
+    place_level_description = registered.place_level_description
+    refine = registered.refine
 
     @functools.wraps(signed)
     async def tool(*args: Any, **kwargs: Any) -> ToolResult:
         place_level: PlaceLevel | None = (
             kwargs.pop("place_level", None) if place_level_description is not None else None
         )
-        bound = signature.bind(*args, **kwargs)
-        bound.apply_defaults()
-        arguments = bound.arguments
+        arguments = bind_arguments(op, *args, **kwargs)
         if (incomplete := frame_ref_incomplete(arguments)) is not None:
             return to_tool_result(incomplete)
-        op_spec = build_op_spec_or_refusal(lambda: build(_held_newest(arguments)))
+        op_spec = build_op_spec_or_refusal(
+            lambda: _anchored(build_op_spec(op, arguments), arguments)
+        )
         if isinstance(op_spec, ToolResult):
             return op_spec
         level_columns = frozenset() if place_level is None else place_level_columns(op_spec)
@@ -304,15 +320,87 @@ def _on_runner(
     listed = [*signature.parameters.values()]
     annotations = {
         **signed.__annotations__,
-        **{flag.name: flag.annotation for flag in flags},
+        **{flag.name: flag.annotation for flag in _FLAGS},
     }
     if place_level_description is not None:
         place_level = _place_level(place_level_description)
-        listed.insert(-len(flags), place_level)
+        listed.insert(-len(_FLAGS), place_level)
         annotations["place_level"] = place_level.annotation
     tool.__signature__ = signature.replace(parameters=listed)  # ty: ignore[unresolved-attribute]  # inspect reads it
     tool.__annotations__ = annotations
     return tool
+
+
+def _anchored(op_spec: OpSpecVariant, arguments: Arguments) -> OpSpecVariant:
+    """`op_spec`, once the call's `anchor_key` is checked against it where the op-spec
+    can state a `rolling` overlay (`op_spec.with_anchor_key`).
+
+    Raises:
+        pydantic.ValidationError: the key is malformed, is missing from a rolling
+            call, or is given to a fixed one.
+    """
+    if isinstance(op_spec, GrowthOpSpec | RankOpSpec | FilterOpSpec):
+        return with_anchor_key(op_spec, arguments["anchor_key"])
+    return op_spec
+
+
+def op_spec_of(op: str, arguments: Arguments) -> OpSpecVariant:
+    """The op-spec a call of the verb tool `op` with `arguments` sends, before its
+    `anchor_key` is checked (`op_spec.with_anchor_key`): the arguments bound by name
+    (`bind_arguments`), then built (`build_op_spec`).
+
+    Every verb tool builds its op-spec with `build_op_spec`, so what a call computes
+    is read from that one function: `compare` sends `sum_of`'s op-spec under
+    `operation="sum"`, and `share_of` sends `quotient_of`'s under
+    `operation="quotient"`.
+
+    Raises:
+        KeyError: `op` is no verb tool.
+        ArgumentsUnboundError: `arguments` name a parameter the tool does not take,
+            or leave out one it requires.
+        pydantic.ValidationError: `arguments` state no valid op-spec, or a bare
+            frame id is malformed.
+    """
+    return build_op_spec(op, bind_arguments(op, **arguments))
+
+
+class ArgumentsUnboundError(TypeError):
+    """Arguments a verb tool's signature cannot bind: they name a parameter the tool
+    does not take, or leave out one it requires. The message is `inspect`'s."""
+
+
+def bind_arguments(op: str, /, *args: Any, **kwargs: Any) -> dict[str, Any]:
+    """A call of the verb tool `op` bound to its signature, its defaults filled.
+
+    `place_level` is dropped for the ops that take it, since it filters the inputs
+    on the runner and is no op-spec field.
+
+    Raises:
+        KeyError: `op` is no verb tool.
+        ArgumentsUnboundError: the signature cannot bind the arguments.
+    """
+    registered = _OPS[op]
+    if registered.place_level_description is not None:
+        kwargs.pop("place_level", None)
+    try:
+        bound = registered.signature.bind(*args, **kwargs)
+    except TypeError as exc:
+        raise ArgumentsUnboundError(str(exc)) from exc
+    bound.apply_defaults()
+    return bound.arguments
+
+
+def build_op_spec(op: str, arguments: Arguments) -> OpSpecVariant:
+    """The op-spec of the verb tool `op` from `arguments` as `bind_arguments`
+    returns them, with each bare `spec_` frame argument held at the Spec's newest
+    version.
+
+    Raises:
+        KeyError: `op` is no verb tool.
+        pydantic.ValidationError: `arguments` state no valid op-spec, or a bare
+            frame id is malformed.
+    """
+    return _OPS[op].build(_held_newest(arguments))
 
 
 def _or_empty[T](value: T | None, empty: T) -> T:
@@ -323,73 +411,65 @@ def _aggregate(a: Arguments) -> AggregateOpSpec:
     return AggregateOpSpec(
         frame_ref=a["frame_ref"],
         aggregation=a["aggregation"],
-        group_by=tuple(a["group_by"]),
+        group_by=a["group_by"],
         unit=a["unit"],
         allow_sparse_breakdowns=a["allow_sparse_breakdowns"],
     )
 
 
-def _slice_pair[T: CompareOpSpec | SumOfOpSpec](op_spec: type[T]) -> Callable[[Arguments], T]:
-    def build(a: Arguments) -> T:
-        return op_spec(
-            frame_ref=a["frame_ref"],
-            right_frame_ref=a["right_frame_ref"],
-            left_entity=_or_empty(a["left_entity"], {}),
-            right_entity=_or_empty(a["right_entity"], {}),
-            left_unit=a["left_unit"],
-            right_unit=a["right_unit"],
-        )
+def _slice_pair_fields(a: Arguments) -> dict[str, Any]:
+    """The `_SlicePairOpSpec` fields a `compare` or `sum_of` call's arguments state."""
+    return {
+        "frame_ref": a["frame_ref"],
+        "right_frame_ref": a["right_frame_ref"],
+        "left_entity": _or_empty(a["left_entity"], {}),
+        "right_entity": _or_empty(a["right_entity"], {}),
+        "left_unit": a["left_unit"],
+        "right_unit": a["right_unit"],
+        "on": a["on"],
+    }
 
-    return build
+
+def _sum_of(a: Arguments) -> SumOfOpSpec:
+    return SumOfOpSpec(**_slice_pair_fields(a))
 
 
 def _compare(a: Arguments) -> CompareOpSpec | SumOfOpSpec:
-    """`compare`'s op-spec, or `sum_of`'s under `operation="sum"`."""
-    return _slice_pair(SumOfOpSpec if a["operation"] == "sum" else CompareOpSpec)(a)
+    """`compare`'s op-spec, or `sum_of`'s under `operation="sum"` (`compare_op_spec`)."""
+    return compare_op_spec({**_slice_pair_fields(a), "operation": a["operation"]})
 
 
 def _growth(a: Arguments) -> GrowthOpSpec:
-    return with_anchor_key(
-        GrowthOpSpec(
-            frame_ref=a["frame_ref"],
-            window_start=a["window_start"],
-            window_end=a["window_end"],
-            entity_by=tuple(a["entity_by"]),
-            unit=a["unit"],
-            change=a["change"],
-            rolling=a["rolling"],
-        ),
-        a["anchor_key"],
+    return GrowthOpSpec(
+        frame_ref=a["frame_ref"],
+        window_start=a["window_start"],
+        window_end=a["window_end"],
+        entity_by=a["entity_by"],
+        unit=a["unit"],
+        change=a["change"],
+        rolling=a["rolling"],
     )
 
 
 def _rank(a: Arguments) -> RankOpSpec:
-    return with_anchor_key(
-        RankOpSpec(
-            frame_ref=a["frame_ref"],
-            rank_by=tuple(a["rank_by"]),
-            aggregation=a["aggregation"],
-            window_start=a["window_start"],
-            window_end=a["window_end"],
-            unit=a["unit"],
-            ascending=a["ascending"],
-            per_period=a["per_period"],
-            limit=a["limit"],
-            rolling=a["rolling"],
-            partition_by=tuple(a["partition_by"]),
-            allow_sparse_breakdowns=a["allow_sparse_breakdowns"],
-        ),
-        a["anchor_key"],
+    return RankOpSpec(
+        frame_ref=a["frame_ref"],
+        rank_by=a["rank_by"],
+        aggregation=a["aggregation"],
+        window_start=a["window_start"],
+        window_end=a["window_end"],
+        unit=a["unit"],
+        ascending=a["ascending"],
+        per_period=a["per_period"],
+        limit=a["limit"],
+        rolling=a["rolling"],
+        partition_by=a["partition_by"],
+        allow_sparse_breakdowns=a["allow_sparse_breakdowns"],
     )
 
 
 def _filter(a: Arguments) -> FilterOpSpec:
-    return with_anchor_key(
-        FilterOpSpec(
-            frame_ref=a["frame_ref"], predicates=tuple(a["predicates"]), rolling=a["rolling"]
-        ),
-        a["anchor_key"],
-    )
+    return FilterOpSpec(frame_ref=a["frame_ref"], predicates=a["predicates"], rolling=a["rolling"])
 
 
 def _two_sided[T: ShareOfOpSpec | QuotientOfOpSpec](op_spec: type[T]) -> Callable[[Arguments], T]:
@@ -401,7 +481,7 @@ def _two_sided[T: ShareOfOpSpec | QuotientOfOpSpec](op_spec: type[T]) -> Callabl
             denominator_entity=_or_empty(a["denominator_entity"], {}),
             numerator_unit=a["numerator_unit"],
             denominator_unit=a["denominator_unit"],
-            numerator_by=tuple(_or_empty(a["numerator_by"], ())),
+            numerator_by=_or_empty(a["numerator_by"], ()),
             denominator_by=_or_empty(a["denominator_by"], {}),
         )
 
@@ -417,9 +497,9 @@ def _quotient_for_two_units(a: Arguments, refusal: ToolRefusal) -> ToolRefusal:
     """A public share's `cross_frame_unit_mismatch` between two unit refs, rewritten to
     name the quotient form. The harness writes its own quotient, and only the public
     server sets `FOLLOWS_TREE`. The runner's `fix` names each side's unit under its
-    label, a ref as a string. A converted or composed unit, or a side already in per
-    cent, keeps the runner's refusal, since a quotient of those would either read as a
-    share or refuse itself."""
+    label, a ref as a string. A converted or composed unit, or a side already a ratio
+    (in per cent, or a relative growth in `RELATIVE_CHANGE_UNIT`), keeps the runner's
+    refusal, since a quotient of those would either read as a share or refuse itself."""
     if (
         not a[FOLLOWS_TREE]
         or a["operation"] != "share"
@@ -427,7 +507,9 @@ def _quotient_for_two_units(a: Arguments, refusal: ToolRefusal) -> ToolRefusal:
     ):
         return refusal
     units = (refusal.fix.get("numerator"), refusal.fix.get("denominator"))
-    if not all(isinstance(unit, str) and unit != PERCENT_UNIT for unit in units):
+    if not all(
+        isinstance(unit, str) and unit not in (PERCENT_UNIT, RELATIVE_CHANGE_UNIT) for unit in units
+    ):
         return refusal
     return ToolRefusal.share_units_differ(numerator_unit=units[0], denominator_unit=units[1])
 
@@ -436,29 +518,73 @@ def _join(a: Arguments) -> JoinOpSpec:
     return JoinOpSpec(
         frame_ref=a["frame_ref"],
         right_frame_ref=a["right_frame_ref"],
-        join_keys=tuple(a["join_keys"]),
+        join_keys=a["join_keys"],
         right_keys=_or_empty(a["right_keys"], {}),
         left_unit=a["left_unit"],
         right_unit=a["right_unit"],
     )
 
 
-aggregate = _on_runner(
-    aggregate_tool.aggregate, _aggregate, place_level_description=_PLACE_LEVEL_DESCRIPTION
-)
-compare = _on_runner(compare_tool.compare, _compare)
-growth = _on_runner(growth_tool.growth, _growth)
-rank = _on_runner(rank_tool.rank, _rank, place_level_description=_PLACE_LEVEL_DESCRIPTION)
-share_of = _on_runner(
-    share_of_tool.share_of,
-    _share_of,
-    refine=_quotient_for_two_units,
-    place_level_description=_SHARE_PLACE_LEVEL_DESCRIPTION,
-)
-join = _on_runner(join_tool.join, _join)
-filter_verb = _on_runner(filter_tool.filter_verb, _filter)
-sum_of = _on_runner(sum_of_tool.sum_of, _slice_pair(SumOfOpSpec))
-quotient_of = _on_runner(quotient_of_tool.quotient_of, _two_sided(QuotientOfOpSpec))
+@dataclass(frozen=True, slots=True)
+class _Op:
+    """One verb tool: its signature module's function `signed`, the signature its
+    calls bind to (`_with_flags`), its op-spec builder, the description of its
+    `place_level` argument when it takes one, and the rewrite of its runner
+    refusals."""
+
+    signed: Tool
+    signature: inspect.Signature
+    build: Callable[[Arguments], OpSpecVariant]
+    place_level_description: str | None = None
+    refine: Refine | None = None
+
+
+def _op(
+    signed: Tool,
+    build: Callable[[Arguments], OpSpecVariant],
+    *,
+    place_level_description: str | None = None,
+    refine: Refine | None = None,
+) -> _Op:
+    return _Op(
+        signed=signed,
+        signature=_with_flags(signed),
+        build=build,
+        place_level_description=place_level_description,
+        refine=refine,
+    )
+
+
+# Each verb tool by its registered name. Its registration (`_on_runner`),
+# `bind_arguments` and `build_op_spec` read it.
+_OPS: dict[str, _Op] = {
+    Verb.AGGREGATE: _op(
+        aggregate_tool.aggregate, _aggregate, place_level_description=_PLACE_LEVEL_DESCRIPTION
+    ),
+    Verb.COMPARE: _op(compare_tool.compare, _compare),
+    Verb.GROWTH: _op(growth_tool.growth, _growth),
+    Verb.RANK: _op(rank_tool.rank, _rank, place_level_description=_PLACE_LEVEL_DESCRIPTION),
+    Verb.SHARE_OF: _op(
+        share_of_tool.share_of,
+        _share_of,
+        refine=_quotient_for_two_units,
+        place_level_description=_SHARE_PLACE_LEVEL_DESCRIPTION,
+    ),
+    Verb.JOIN: _op(join_tool.join, _join),
+    Verb.FILTER: _op(filter_tool.filter_verb, _filter),
+    Verb.SUM_OF: _op(sum_of_tool.sum_of, _sum_of),
+    Verb.QUOTIENT_OF: _op(quotient_of_tool.quotient_of, _two_sided(QuotientOfOpSpec)),
+}
+
+aggregate = _on_runner(Verb.AGGREGATE)
+compare = _on_runner(Verb.COMPARE)
+growth = _on_runner(Verb.GROWTH)
+rank = _on_runner(Verb.RANK)
+share_of = _on_runner(Verb.SHARE_OF)
+join = _on_runner(Verb.JOIN)
+filter_verb = _on_runner(Verb.FILTER)
+sum_of = _on_runner(Verb.SUM_OF)
+quotient_of = _on_runner(Verb.QUOTIENT_OF)
 
 
 @functools.wraps(rolling_tool.resolve_anchor)
@@ -476,6 +602,7 @@ async def resolve_anchor(populations: Any, roots: Any) -> ToolResult:
     ]
     nodes: list[dict[str, Any]] = []
     refs_by_root: dict[Pair, tuple[FrameRef, ...]] = {}
+    refs_by_pin: dict[Pin, tuple[FrameRef, ...]] = {}
     for ref in distinct:
         root = await root_node(ref)
         if isinstance(root, ToolRefusal):
@@ -483,9 +610,13 @@ async def resolve_anchor(populations: Any, roots: Any) -> ToolResult:
         node, pair = root
         nodes.append(node)
         refs_by_root[pair] = (*refs_by_root.get(pair, ()), ref)
+        if (pin := node_pin(node)) is not None:
+            refs_by_pin[pin] = (*refs_by_pin.get(pin, ()), ref)
 
     populations_json = [population.model_dump(mode="json") for population in request.populations]
-    answer = await find_anchor(nodes, populations_json, refs_by_root=refs_by_root)
+    answer = await find_anchor(
+        nodes, populations_json, refs_by_root=refs_by_root, refs_by_pin=refs_by_pin
+    )
     if isinstance(answer, ToolRefusal):
         return to_tool_result(answer)
 

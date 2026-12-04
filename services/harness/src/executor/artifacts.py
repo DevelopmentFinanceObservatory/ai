@@ -18,7 +18,7 @@ from data_mcp.manifest import Manifest
 from dfo_frame_grammar.grammar import FrameError, normalize_role_keys
 from pydantic import ValidationError
 
-from executor.outcomes import SummedRead
+from executor.outcomes import AnalysisWarning, SummedRead, unique_warnings
 
 logger = logging.getLogger(__name__)
 
@@ -90,7 +90,8 @@ def declared_shape(
     fields), or `None` per field when the content carries none. `get_data`'s
     structured result is a `Manifest`, which declares no `rows`, with the
     frame's `role_keys` and `stat_var_count` beside it whenever data-mcp read
-    the frame; and any of the three can be individually absent from a
+    the frame; a verb result too large to state carries `role_keys: null`,
+    the keys unknown; and any of the three can be individually absent from a
     malformed payload.
 
     Read positionally rather than through pydantic validation: a step whose
@@ -135,8 +136,9 @@ def declared_dropped_key_counts(
     declared it left out of its result
     (`analysis_mcp.result.VerbResult.dropped_key_count` and
     `right_dropped_key_count`): the numerator keys a keyed `quotient_of` or
-    `share_of` found nothing to divide by, and the entities of each side of
-    a `join` that matched in no period.
+    `share_of` found nothing to divide by, the entities of each side of a
+    `join` that matched in no period, and the members of each side of a
+    `compare` or `sum_of` with `on` that found no partner or shared period.
 
     0 for a count the content does not carry, as `get_data`'s manifest
     carries neither, and for a member that is not a count, read the way
@@ -181,6 +183,25 @@ def declared_stat_vars_summed(
         except ValidationError as exc:
             logger.warning("stat_vars_summed entry %r left out: %s", entry, exc)
     return tuple(reads)
+
+
+def declared_warnings(
+    structured_content: Mapping[str, object] | None,
+) -> tuple[AnalysisWarning, ...]:
+    """The warnings a successful call's answer raised
+    (`analysis_mcp.result.VerbResult.warnings`), each code once, or `()` when
+    it raised none. A code this harness does not name is kept as sent. An
+    entry `AnalysisWarning` does not read is left out and logged."""
+    entries = (structured_content or {}).get("warnings")
+    if not isinstance(entries, list | tuple):
+        return ()
+    warnings: list[AnalysisWarning] = []
+    for entry in entries:
+        try:
+            warnings.append(AnalysisWarning.model_validate(entry))
+        except ValidationError as exc:
+            logger.warning("warnings entry %r left out: %s", entry, exc)
+    return unique_warnings(warnings)
 
 
 def retrieved_frame_columns(

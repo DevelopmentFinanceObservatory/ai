@@ -9,23 +9,25 @@ from typing import Any
 
 import pytest
 from analysis_mcp import digest as digest_module
-from analysis_mcp.artifact import Exclusion, Interval
 from analysis_mcp.digest import (
+    LEAD_CHARS,
     _absent_clause,
     _format_number,
+    _two_sided_pooled_lines,
     render_aggregate_digest,
     render_compare_digest,
     render_filter_digest,
     render_growth_digest,
     render_join_digest,
+    render_paired_digest,
     render_quotient_of_digest,
     render_rank_digest,
     render_share_of_digest,
 )
-from analysis_mcp.execution_identity import ExecutionIdentity
 from analysis_mcp.summary import (
     LIST_CAP,
     AggregateFacts,
+    Bounded,
     CompareFacts,
     EntityGrowth,
     EntityRank,
@@ -36,16 +38,23 @@ from analysis_mcp.summary import (
     JoinFacts,
     KeyPairs,
     MatchedKey,
+    PairedCell,
+    PairedFacts,
     PeriodComparison,
     PeriodQuotient,
     PeriodShare,
+    PooledParties,
+    QuotientOfFacts,
     RankFacts,
     ShareOfFacts,
 )
 from common.echoed_text import escape_control_chars, truncate_value
+from dfo_analysis_engine.artifact import Exclusion, Interval
+from dfo_analysis_engine.execution_identity import ExecutionIdentity
 from dfo_frame_grammar import Frame
+from dfo_frame_grammar.grammar import ComposedUnit, StatVarPart
 from digest_corpus import quotient_of_result, share_of_result
-from digest_facts import computed, facts
+from digest_facts import computed, computed_json, facts
 from party_frames import (
     GROUP_TOTAL,
     OFFICIAL,
@@ -416,7 +425,7 @@ def test_absolute_growth_digest_states_the_signed_difference_and_the_unit() -> N
 
 
 @pytest.mark.parametrize(
-    ("change", "resolved_unit", "derived", "value_end", "entity_line", "unit_line"),
+    ("change", "resolved_unit", "derived", "value_end", "entity_line", "unit_line", "growth_rate"),
     [
         # Two years of a share_of result.
         pytest.param(
@@ -424,8 +433,9 @@ def test_absolute_growth_digest_states_the_signed_difference_and_the_unit() -> N
             "Percent",
             {"dimensionless": True},
             105.0,
-            "  reporter=dcid:USA: +5 (100 -> 105)",
+            "  reporter=dcid:USA: +5 percentage points (100 -> 105)",
             "unit: absolute change (percentage points)",
+            5.0,
             id="share",
         ),
         # A published "% of GDP" series.
@@ -434,30 +444,140 @@ def test_absolute_growth_digest_states_the_signed_difference_and_the_unit() -> N
             "Percent",
             None,
             105.0,
-            "  reporter=dcid:USA: +5 (100 -> 105)",
+            "  reporter=dcid:USA: +5 percentage points (100 -> 105)",
             "unit: absolute change (percentage points)",
+            5.0,
             id="published",
         ),
-        # Two relative growth rates, each a unit-less fraction.
+        pytest.param(
+            "absolute",
+            "Percent",
+            None,
+            100.35,
+            "  reporter=dcid:USA: +0.4 percentage points (value 0.35) (100 -> 100.35)",
+            "unit: absolute change (percentage points)",
+            0.35,
+            id="share-small-rise",
+        ),
+        pytest.param(
+            "absolute",
+            "Percent",
+            None,
+            99.65,
+            "  reporter=dcid:USA: -0.4 percentage points (value -0.35) (100 -> 99.65)",
+            "unit: absolute change (percentage points)",
+            -0.35,
+            id="share-small-drop",
+        ),
+        # A change that rounds to zero reads 0, unsigned, beside the stored number.
+        pytest.param(
+            "absolute",
+            "Percent",
+            None,
+            100.0,
+            "  reporter=dcid:USA: 0 percentage points (value -7e-15) (100 -> 100)",
+            "unit: absolute change (percentage points)",
+            -7e-15,
+            id="share-float-noise",
+        ),
+        # Two relative growth rates, each a fraction in RelativeChange.
+        pytest.param(
+            "absolute",
+            "RelativeChange",
+            {"dimensionless": True},
+            105.0,
+            "  reporter=dcid:USA: +500 percentage points (value 5) (100 -> 105)",
+            "unit: absolute change (a difference of rates stated as fractions: "
+            "0.02 is 2 percentage points)",
+            5.0,
+            id="relative-growth",
+        ),
+        # The same, as a runner that wrote no unit on a relative growth stated them.
         pytest.param(
             "absolute",
             None,
             {"dimensionless": True},
             105.0,
-            "  reporter=dcid:USA: +5 (100 -> 105)",
+            "  reporter=dcid:USA: +500 percentage points (value 5) (100 -> 105)",
             "unit: absolute change (a difference of rates stated as fractions: "
             "0.02 is 2 percentage points)",
-            id="relative-growth",
+            5.0,
+            id="relative-growth-with-no-unit",
         ),
-        # USD 100 -> 110 is a rate of +10 per cent, which carries no unit.
+        # USD 100 -> 131.58 is a rate of +31.58 per cent, stored as the fraction 0.3158.
         pytest.param(
             "relative",
             "CurrencyUSD",
             None,
-            110.0,
-            "  reporter=dcid:USA: +10.0% (100 -> 110)",
-            "unit: none (a relative change; input in CurrencyUSD)",
+            131.58,
+            "  reporter=dcid:USA: +31.6% (value 0.3158) (100 -> 131.58)",
+            "unit: RelativeChange (a fraction of the start value; input in CurrencyUSD)",
+            0.3158,
             id="relative-growth-of-dollars",
+        ),
+        # A stored fraction of more than four significant digits prints whole.
+        pytest.param(
+            "relative",
+            "CurrencyUSD",
+            None,
+            131.5794,
+            "  reporter=dcid:USA: +31.6% (value 0.315794) (100 -> 131.5794)",
+            "unit: RelativeChange (a fraction of the start value; input in CurrencyUSD)",
+            0.315794,
+            id="relative-growth-stored-past-four-digits",
+        ),
+        # A small growth reads to one decimal, its sign from the rounded figure.
+        pytest.param(
+            "relative",
+            "CurrencyUSD",
+            None,
+            100.35,
+            "  reporter=dcid:USA: +0.4% (value 0.0035) (100 -> 100.35)",
+            "unit: RelativeChange (a fraction of the start value; input in CurrencyUSD)",
+            0.0035,
+            id="relative-growth-small-rise",
+        ),
+        pytest.param(
+            "relative",
+            "CurrencyUSD",
+            None,
+            99.65,
+            "  reporter=dcid:USA: -0.4% (value -0.0035) (100 -> 99.65)",
+            "unit: RelativeChange (a fraction of the start value; input in CurrencyUSD)",
+            -0.0035,
+            id="relative-growth-small-drop",
+        ),
+        # A growth that rounds to zero reads 0%, unsigned, beside the stored fraction.
+        pytest.param(
+            "relative",
+            "CurrencyUSD",
+            None,
+            100.003,
+            "  reporter=dcid:USA: 0% (value 3e-05) (100 -> 100.003)",
+            "unit: RelativeChange (a fraction of the start value; input in CurrencyUSD)",
+            3e-05,
+            id="relative-growth-below-one-decimal",
+        ),
+        pytest.param(
+            "relative",
+            "CurrencyUSD",
+            None,
+            100.0,
+            "  reporter=dcid:USA: 0% (value -7e-15) (100 -> 100)",
+            "unit: RelativeChange (a fraction of the start value; input in CurrencyUSD)",
+            -7e-15,
+            id="relative-growth-float-noise",
+        ),
+        # Arithmetic noise in the stored fraction prints as stored: it is what a filter compares.
+        pytest.param(
+            "relative",
+            "CurrencyUSD",
+            None,
+            131.58,
+            "  reporter=dcid:USA: +31.6% (value 0.31580000000000014) (100 -> 131.58)",
+            "unit: RelativeChange (a fraction of the start value; input in CurrencyUSD)",
+            (131.58 - 100.0) / 100.0,
+            id="relative-growth-with-arithmetic-noise",
         ),
     ],
 )
@@ -468,6 +588,7 @@ def test_growth_digest_over_a_ratio_or_rate_states_how_the_change_reads(
     value_end: float,
     entity_line: str,
     unit_line: str,
+    growth_rate: float,
 ) -> None:
     digest = render_growth_digest(
         window_start="2020",
@@ -476,7 +597,7 @@ def test_growth_digest_over_a_ratio_or_rate_states_how_the_change_reads(
         result=_growth_result(
             change=change,
             resolved_unit=resolved_unit,
-            growth_rate=(value_end - 100.0) / 100.0 if change == "relative" else value_end - 100.0,
+            growth_rate=growth_rate,
             value_end=value_end,
         ),
         op_spec_hash="ops_" + "a" * 32,
@@ -538,13 +659,14 @@ def test_absolute_growth_digest_over_an_ordinal_input_states_no_change_at_zero()
 
 
 @pytest.mark.parametrize(
-    ("left_stat_vars", "right_stat_vars", "left_entities", "right_entities", "label"),
+    ("left_stat_vars", "right_stat_vars", "left_entities", "right_entities", "same", "label"),
     [
         (
             ("dcid:DebtService",),
             ("dcid:Disbursements",),
             {},
             {},
+            0,
             "dcid:Disbursements minus dcid:DebtService",
         ),
         (
@@ -552,46 +674,86 @@ def test_absolute_growth_digest_over_an_ordinal_input_states_no_change_at_zero()
             ("dcid:ODA",),
             {"donor": "dcid:GBR", "recipient": "dcid:KEN"},
             {"donor": "dcid:FRA", "recipient": "dcid:KEN"},
-            "dcid:ODA, dcid:FRA minus dcid:GBR",
+            1,
+            "difference in dcid:ODA, donor=dcid:FRA minus donor=dcid:GBR",
         ),
         (
             ("dcid:ODA",),
             ("dcid:ODA",),
             {"donor": "dcid:GBR", "recipient": "dcid:KEN"},
             {"donor": "dcid:FRA", "recipient": "dcid:UGA"},
-            "difference in dcid:ODA",
+            1,
+            "difference in dcid:ODA, (donor=dcid:FRA, recipient=dcid:UGA) minus "
+            "(donor=dcid:GBR, recipient=dcid:KEN)",
         ),
         (
             ("dcid:ODA",),
             ("dcid:ODA",),
             {"donor": "dcid:GBR"},
             {"recipient": "dcid:KEN"},
-            "difference in dcid:ODA",
+            1,
+            "difference in dcid:ODA, (not narrowed to one donor, recipient=dcid:KEN) minus "
+            "(donor=dcid:GBR, not narrowed to one recipient)",
         ),
-        (("dcid:ODA",), ("dcid:ODA",), {}, {}, "difference in dcid:ODA"),
+        (
+            ("dcid:ODA",),
+            ("dcid:ODA",),
+            {"donor": "dcid:GBR", "recipient": "dcid:KEN"},
+            {"donor": "dcid:FRA"},
+            1,
+            "difference in dcid:ODA, (donor=dcid:FRA, not narrowed to one recipient) minus "
+            "(donor=dcid:GBR, recipient=dcid:KEN)",
+        ),
+        (("dcid:ODA",), ("dcid:ODA",), {}, {}, 1, "difference in dcid:ODA"),
         (
             ("dcid:A0", "dcid:A1", "dcid:A2"),
             ("dcid:B0", "dcid:B1", "dcid:B2"),
             {},
             {},
-            "dcid:B0 and 2 more minus dcid:A0 and 2 more",
+            0,
+            "3 StatVars (dcid:B0, dcid:B1 and dcid:B2) minus "
+            "3 StatVars (dcid:A0, dcid:A1 and dcid:A2); "
+            "each cell pairs one StatVar from each side, never the same one",
         ),
         (
             ("dcid:A0", "dcid:A1", "dcid:A2"),
             ("dcid:A0", "dcid:A1", "dcid:A2"),
             {"donor": "dcid:GBR"},
             {"donor": "dcid:FRA"},
-            "dcid:A0 and 2 more, dcid:FRA minus dcid:GBR",
+            1,
+            "difference in each of 3 StatVars (dcid:A0, dcid:A1 and dcid:A2), "
+            "donor=dcid:FRA minus donor=dcid:GBR",
+        ),
+        (
+            tuple(f"dcid:A{at}" for at in range(LIST_CAP + 5)),
+            (*(f"dcid:A{at}" for at in range(LIST_CAP)), *(f"dcid:B{at}" for at in range(5))),
+            {"donor": "dcid:GBR"},
+            {"donor": "dcid:FRA"},
+            0,
+            f"{LIST_CAP + 5} StatVars (dcid:A0 and {LIST_CAP + 4} more) (donor=dcid:FRA) minus "
+            f"{LIST_CAP + 5} StatVars (dcid:A0 and {LIST_CAP + 4} more) (donor=dcid:GBR); "
+            "each cell pairs one StatVar from each side, never the same one",
+        ),
+        (
+            ("dcid:ODA",),
+            ("dcid:ODA",),
+            {"donor": "dcid:GBR"},
+            {"donor": "dcid:FRA"},
+            None,
+            "dcid:ODA (donor=dcid:FRA) minus dcid:ODA (donor=dcid:GBR)",
         ),
     ],
     ids=[
         "two-variables",
         "one-variable-two-entities",
         "two-columns-differ",
-        "no-column-on-both-sides",
+        "columns-on-one-side-each",
+        "column-on-one-side",
         "one-variable",
         "several-variables-per-side",
         "several-variables-two-entities",
+        "cut-sides-alike-in-what-they-show",
+        "count-unstated",
     ],
 )
 def test_compare_digest_names_its_difference_and_carries_the_identity_block(
@@ -599,10 +761,12 @@ def test_compare_digest_names_its_difference_and_carries_the_identity_block(
     right_stat_vars: tuple[str, ...],
     left_entities: dict[str, str],
     right_entities: dict[str, str],
+    same: int | None,
     label: str,
 ) -> None:
     """The label line names the result's own StatVar right side minus left,
-    the order `delta` subtracts."""
+    the order `delta` subtracts, as `_sides_label` reads the sides: the StatVars once
+    when every compared period pairs one with itself, else per side."""
     digest = render_compare_digest(
         result=facts(
             CompareFacts,
@@ -612,6 +776,7 @@ def test_compare_digest_names_its_difference_and_carries_the_identity_block(
             right_stat_vars=right_stat_vars,
             left_entities=left_entities,
             right_entities=right_entities,
+            same_stat_var_cell_count=same,
             left_resolved_unit="dcid:USDollar",
             right_resolved_unit="dcid:USDollar",
             left_facet_selections=(),
@@ -639,6 +804,227 @@ def test_compare_digest_names_its_difference_and_carries_the_identity_block(
     assert "frame reference: spec_id=ops_" + "a" * 32 in digest
     assert "content_version=ocv_" + "b" * 32 in digest
     assert "execution_identity: 0.1.0|1.0.0|0.1.0" in digest
+
+
+def _per_cent_compare(unit: str, left: float, right: float) -> CompareFacts:
+    return facts(
+        CompareFacts,
+        frame=None,
+        stat_var="dcid:ops_" + "a" * 32,
+        left_stat_vars=("dcid:A",),
+        right_stat_vars=("dcid:A",),
+        left_entities={"reporter": "dcid:USA"},
+        right_entities={"reporter": "dcid:FRA"},
+        same_stat_var_cell_count=1,
+        left_resolved_unit=unit,
+        right_resolved_unit=unit,
+        left_facet_selections=(),
+        right_facet_selections=(),
+        warnings=(),
+        left_periods=("2021",),
+        right_periods=("2021",),
+        intersected_periods=("2021",),
+        left_coverage_fraction=1.0,
+        right_coverage_fraction=1.0,
+        period_comparisons=(
+            PeriodComparison(
+                time_period="2021", left_value=left, right_value=right, delta=right - left
+            ),
+        ),
+    )
+
+
+@pytest.mark.parametrize(
+    ("unit", "left", "right", "line"),
+    [
+        pytest.param(
+            "RelativeChange",
+            0.3,
+            0.7,
+            "  2021: 0.3 -> 0.7 (delta 40 percentage points (value 0.39999999999999997))",
+            id="two-growth-rates",
+        ),
+        pytest.param(
+            "Percent", 10.0, 15.0, "  2021: 10 -> 15 (delta 5 percentage points)", id="two-shares"
+        ),
+        pytest.param(
+            "Percent",
+            0.0,
+            12.3456,
+            "  2021: 0 -> 12.3456 (delta 12.3 percentage points (value 12.3456))",
+            id="two-shares-past-one-decimal",
+        ),
+        pytest.param(
+            "Percent",
+            0.0,
+            0.35,
+            "  2021: 0 -> 0.35 (delta 0.4 percentage points (value 0.35))",
+            id="two-shares-small-rise",
+        ),
+        pytest.param(
+            "Percent",
+            10.0,
+            10.004,
+            "  2021: 10 -> 10.004 (delta 0 percentage points (value 0.0039999999999995595))",
+            id="two-shares-float-noise",
+        ),
+        # A difference of pure float noise reads 0, with the stored number beside it.
+        pytest.param(
+            "Percent",
+            0.3,
+            0.1 + 0.2,
+            "  2021: 0.3 -> 0.30000000000000004 (delta 0 percentage points (value 5.551115123125783e-17))",
+            id="two-shares-equal-but-for-float-noise",
+        ),
+        pytest.param(
+            "Percent",
+            0.35,
+            0.0,
+            "  2021: 0.35 -> 0 (delta -0.4 percentage points (value -0.35))",
+            id="two-shares-small-drop",
+        ),
+        pytest.param(
+            "Percent",
+            0.004,
+            0.0,
+            "  2021: 0.004 -> 0 (delta 0 percentage points (value -0.004))",
+            id="two-shares-drop-rounding-to-zero",
+        ),
+        pytest.param("dcid:USDollar", 10.0, 15.0, "  2021: 10 -> 15 (delta 5)", id="two-amounts"),
+    ],
+)
+def test_a_compare_of_per_cent_kind_values_reads_its_delta_in_percentage_points(
+    unit: str, left: float, right: float, line: str
+) -> None:
+    """A gap between two growth rates, fractions in RelativeChange, or two shares in
+    Percent is a difference of per cents: it reads in percentage points, beside the
+    stored fraction a filter compares against. A gap in any other unit reads as is."""
+    digest = render_compare_digest(
+        result=_per_cent_compare(unit, left, right),
+        op_spec_hash="ops_" + "a" * 32,
+        content_version="ocv_" + "b" * 32,
+        execution_identity=_EI,
+    )
+
+    assert line in digest.splitlines()
+
+
+def _per_cent_paired(unit: str, left: float, right: float) -> PairedFacts:
+    def shown[T](*entries: T) -> Bounded[T]:
+        return Bounded(shown=entries, count=len(entries), cap=LIST_CAP)
+
+    return PairedFacts.model_construct(
+        stat_var="dcid:ops_" + "a" * 32,
+        data_side="right",
+        left_stat_vars=shown("dcid:A"),
+        right_stat_vars=shown("dcid:B"),
+        left_entities={},
+        right_entities={},
+        left_resolved_unit=unit,
+        right_resolved_unit=unit,
+        warnings=(),
+        left_periods=shown("2021"),
+        right_periods=shown("2021"),
+        intersected_periods=shown("2021"),
+        left_coverage_fraction=1.0,
+        right_coverage_fraction=1.0,
+        cells=shown(
+            PairedCell(
+                key=(("reporter", "dcid:USA"),),
+                time_period="2021",
+                left_value=left,
+                right_value=right,
+                value=right - left,
+            )
+        ),
+        member_count=1,
+        left_unmatched_keys=shown(),
+        right_unmatched_keys=shown(),
+        keys_without_shared_period=shown(),
+        left_only_periods=shown(),
+        right_only_periods=shown(),
+    )
+
+
+@pytest.mark.parametrize(
+    ("unit", "left", "right", "line"),
+    [
+        pytest.param(
+            "RelativeChange",
+            0.3,
+            0.7,
+            "  2021: 0.3 -> 0.7 (delta 40 percentage points (value 0.39999999999999997))",
+            id="two-growth-rates",
+        ),
+        pytest.param(
+            "Percent", 10.0, 15.0, "  2021: 10 -> 15 (delta 5 percentage points)", id="two-shares"
+        ),
+        pytest.param(
+            "Percent",
+            0.0,
+            0.35,
+            "  2021: 0 -> 0.35 (delta 0.4 percentage points (value 0.35))",
+            id="two-shares-small-rise",
+        ),
+        pytest.param(
+            "Percent",
+            0.004,
+            0.0,
+            "  2021: 0.004 -> 0 (delta 0 percentage points (value -0.004))",
+            id="two-shares-drop-rounding-to-zero",
+        ),
+    ],
+)
+def test_a_paired_compare_of_per_cent_kind_values_reads_its_delta_in_percentage_points(
+    unit: str, left: float, right: float, line: str
+) -> None:
+    digest = render_paired_digest(
+        result=_per_cent_paired(unit, left, right),
+        verb="compare",
+        on={"reporter": "reporter"},
+        op_spec_hash="ops_" + "a" * 32,
+        content_version="ocv_" + "b" * 32,
+        execution_identity=_EI,
+    )
+
+    assert any(row.endswith(line.strip()) for row in digest.splitlines())
+
+
+def test_an_absolute_growth_of_a_growth_rate_reads_in_percentage_points() -> None:
+    """A growth rate moving from 0.3 to 0.7 is a change of 40 percentage points; the
+    stored 0.4 stands beside it."""
+    digest = render_growth_digest(
+        window_start="2020",
+        window_end="2023",
+        entity_by=("reporter",),
+        result=facts(
+            GrowthFacts,
+            frame=None,
+            resolved_unit="RelativeChange",
+            facet_selections=(),
+            warnings=(),
+            window_start="2020",
+            window_end="2023",
+            change="absolute",
+            entity_growths=(
+                EntityGrowth(
+                    entity_key=(("reporter", "dcid:USA"),),
+                    value_start=0.3,
+                    value_end=0.7,
+                    growth_rate=0.4,
+                    realised_coverage_fraction=1.0,
+                ),
+            ),
+        ),
+        op_spec_hash="ops_" + "a" * 32,
+        content_version="ocv_" + "b" * 32,
+        execution_identity=_EI,
+        derived={"dimensionless": True},
+    )
+
+    assert "  reporter=dcid:USA: +40 percentage points (value 0.4) (0.3 -> 0.7)" in (
+        digest.splitlines()
+    )
 
 
 def test_rank_digest_carries_the_identity_block() -> None:
@@ -678,25 +1064,31 @@ def test_rank_digest_carries_the_identity_block() -> None:
     assert "execution_identity: 0.1.0|1.0.0|0.1.0" in digest
 
 
-def _partitioned_ranks(partitions: int, donors: int) -> RankFacts:
+def _partitioned_ranks(
+    partitions: int,
+    donors: int,
+    *,
+    partition_by: tuple[str, ...] = ("destination",),
+    **overrides: object,
+) -> RankFacts:
     """A top-`donors` ranking of `donors` donors within each of `partitions`
-    recipients, ordered by recipient then rank, as the runner states it."""
-    return facts(
-        RankFacts,
-        per_period=False,
-        frame=None,
-        resolved_unit="dcid:USDollar",
-        facet_selections=(),
-        warnings=(),
-        aggregation="sum",
-        window_start="2024",
-        window_end="2024",
-        periods_in_window=("2024",),
-        expected_cell_count=partitions * donors,
-        present_cell_count=partitions * donors,
-        overall_coverage_fraction=1.0,
-        limit=donors,
-        entity_ranks=tuple(
+    recipients, ordered by recipient then rank, as the runner states it, with
+    `overrides` set, for a call ranked within `partition_by`."""
+    fields: dict[str, object] = {
+        "per_period": False,
+        "frame": None,
+        "resolved_unit": "dcid:USDollar",
+        "facet_selections": (),
+        "warnings": (),
+        "aggregation": "sum",
+        "window_start": "2024",
+        "window_end": "2024",
+        "periods_in_window": ("2024",),
+        "expected_cell_count": partitions * donors,
+        "present_cell_count": partitions * donors,
+        "overall_coverage_fraction": 1.0,
+        "limit": donors,
+        "entity_ranks": tuple(
             EntityRank(
                 entity_key=(("destination", f"country/R{p}"), ("origin", f"donor/D{p}{d}")),
                 value=float(100 - d),
@@ -708,7 +1100,8 @@ def _partitioned_ranks(partitions: int, donors: int) -> RankFacts:
             for p in range(partitions)
             for d in range(donors)
         ),
-    )
+    }
+    return facts(RankFacts, partition_by=partition_by, **(fields | overrides))
 
 
 def _partitioned_digest(partitions: int, donors: int) -> str:
@@ -762,24 +1155,30 @@ def _tagged_rank_digest(
     private: tuple[tuple[str, str], ...],
     per_period: bool = False,
 ) -> str:
-    ranks = tuple(
-        EntityRank(
-            entity_key=key,
-            value=float(100 - index),
-            rank=index + 1,
-            row_count=1,
-            coverage_fraction=1.0,
-            time_period="2024",
+    # Each partition is its own ranking, numbered from 1.
+    numbers: dict[KeyPairs, int] = {}
+    ranks = []
+    for index, key in enumerate(keys):
+        partition = tuple(pair for pair in key if pair[0] in partition_by)
+        numbers[partition] = numbers.get(partition, 0) + 1
+        ranks.append(
+            EntityRank(
+                entity_key=key,
+                value=float(100 - index),
+                rank=numbers[partition],
+                row_count=1,
+                coverage_fraction=1.0,
+                time_period="2024",
+            )
         )
-        for index, key in enumerate(keys)
-    )
-    result = _partitioned_ranks(1, 1).model_copy(
-        update={
-            "entity_ranks": ranks,
-            "private_parties": private,
-            "per_period": per_period,
-            "limit": None,
-        }
+    result = _partitioned_ranks(
+        1,
+        1,
+        partition_by=partition_by,
+        entity_ranks=tuple(ranks),
+        private_parties=private,
+        per_period=per_period,
+        limit=None,
     )
     return render_rank_digest(
         rank_by=rank_by,
@@ -916,8 +1315,8 @@ def test_a_rank_digest_tags_a_labelled_private_pair_after_its_dcid() -> None:
 def test_a_partitioned_rank_digest_tags_a_private_partition_it_leaves_out() -> None:
     """A partition past the cap is named with its tag, so a follow-up on it reads the
     party as private."""
-    result = _partitioned_ranks(LIST_CAP + 2, 3).model_copy(
-        update={"private_parties": (("destination", f"country/R{LIST_CAP}"),)}
+    result = _partitioned_ranks(
+        LIST_CAP + 2, 3, private_parties=(("destination", f"country/R{LIST_CAP}"),)
     )
 
     digest = render_rank_digest(
@@ -998,9 +1397,10 @@ def test_a_long_label_is_cut_and_its_dcid_is_shown_whole(label: str, shown: str)
     assert f"recipient={shown} (dcid:R0)" in digest
 
 
-def _per_period_rank_result() -> RankFacts:
+def _per_period_rank_result(*, limit: int | None = None) -> RankFacts:
     return facts(
         RankFacts,
+        limit=limit,
         frame=None,
         resolved_unit="dcid:USDollar",
         facet_selections=(),
@@ -1068,6 +1468,18 @@ def test_per_period_rank_digest_shows_one_block_per_period_in_rank_order() -> No
     assert "2021:" in digest
 
 
+def test_a_per_period_rank_whose_limit_keeps_no_rank_renders_no_empty_section() -> None:
+    digest = render_rank_digest(
+        rank_by=("reporter",),
+        result=_per_period_rank_result(limit=0),
+        op_spec_hash="ops_" + "a" * 32,
+        content_version="ocv_" + "b" * 32,
+        execution_identity=_EI,
+    )
+    assert "\n\n\n" not in digest
+    assert "0 ranked entit(y/ies):" in digest
+
+
 def test_per_period_rank_digest_time_line_states_the_periods_ranked() -> None:
     digest = render_rank_digest(
         rank_by=("reporter",),
@@ -1107,7 +1519,7 @@ def test_rank_digest_header_names_no_limit_when_none_was_set() -> None:
 def test_rank_digest_header_states_the_limit_and_the_kept_count() -> None:
     digest = render_rank_digest(
         rank_by=("reporter",),
-        result=_per_period_rank_result().model_copy(update={"limit": 1}),
+        result=_per_period_rank_result(limit=1),
         op_spec_hash="ops_" + "a" * 32,
         content_version="ocv_" + "b" * 32,
         execution_identity=_EI,
@@ -1186,6 +1598,31 @@ def test_keyed_share_of_digest_renders_a_block_per_key() -> None:
     assert "donor=dcid:GBR [1 period(s)], only 2021: 10.000%:" in digest
 
 
+@pytest.mark.parametrize(("periods", "lines"), [(LIST_CAP, LIST_CAP), (LIST_CAP + 1, 0)])
+def test_a_keyed_share_of_prints_period_lines_only_within_the_list_cap(
+    periods: int, lines: int
+) -> None:
+    """A keyed share of at most `LIST_CAP` (key, period) pairs prints every period
+    line; one more prints the key's heading alone, with its count and its first,
+    largest and latest share."""
+    key = (("donor", "dcid:USA"),)
+    shares = tuple(
+        PeriodShare(
+            time_period=str(2000 + year),
+            numerator_value=float(year + 1),
+            denominator_value=100.0,
+            percent=float(year + 1),
+            key=key,
+        )
+        for year in range(periods)
+    )
+    digest = _share_of_digest(share_of_result(shares))
+
+    assert len(re.findall(r"^  \d{4}: ", digest, flags=re.MULTILINE)) == lines
+    assert f"donor=dcid:USA [{periods} period(s)], first 2000: 1.000%" in digest
+    assert f"latest {1999 + periods}: {periods}.000%" in digest
+
+
 def test_unkeyed_share_of_digest_leads_with_the_first_and_latest_share_in_per_cent() -> None:
     """The flat digest names the per cent unit in its header, states the
     first and latest share on the next line, then names what was divided,
@@ -1220,6 +1657,157 @@ def test_unkeyed_share_of_digest_leads_with_the_first_and_latest_share_in_per_ce
     assert "  2021: 10 / 187.6 = 5.330%" in digest
     assert "key(s)" not in digest
     assert "derived result" not in digest
+
+
+_CRS = "dcid:OECD_CRS"
+_DAC2A = "dcid:OECD_DAC2a"
+# The engine's warnings that a share's and a quotient's sides were read from different
+# sources (`share_of._differing_facet_warning`, `common.agreed_facets` in dfo-apis).
+_SOURCES_WARNING = {
+    "share_of": "facet 'provenance' differs: numerator {n!r}, denominator {d!r}; two "
+    "stat_vars, each keeps its own",
+    "quotient_of": "facet 'provenance' differs between the sides (numerator {n!r}, "
+    "denominator {d!r}); the quotient carries no value for this axis.",
+}
+_OTHER_WARNING = "facet 'measurementMethod' was left unbound on the denominator's own rows"
+# A per-capita unit whose text runs past a step line's lead on its own.
+_LONG_UNIT = ComposedUnit(
+    numerator="dcid:USDollar", denominator=StatVarPart("dcid:" + "Count_Person_" * 16)
+)
+
+
+def _two_sided_digest(
+    verb: str,
+    numerator: str | None,
+    denominator: str | None,
+    *,
+    keyed: bool,
+    unit: ComposedUnit | None = None,
+    heading: str = "quotient_of",
+) -> str:
+    """A `verb` digest of one or two periods whose sides were read from the sources
+    `numerator` and `denominator`, stating the engine's warning when they differ. A
+    quotient is in `unit` when given, and opens with `heading`."""
+    picks = {
+        "numerator_facet_selections": [] if numerator is None else [_pick(numerator)],
+        "denominator_facet_selections": [] if denominator is None else [_pick(denominator)],
+    }
+    differ = None not in (numerator, denominator) and numerator != denominator
+    warnings = (
+        *([_SOURCES_WARNING[verb].format(n=numerator, d=denominator)] if differ else []),
+        _OTHER_WARNING,
+    )
+    keys = ((("donor", "dcid:USA"),), (("donor", "dcid:GBR"),)) if keyed else ((),)
+    if verb == "share_of":
+        shares = tuple(
+            PeriodShare(
+                time_period="2022",
+                numerator_value=6.5,
+                denominator_value=26.27,
+                percent=24.7,
+                key=key,
+            )
+            for key in keys
+        )
+        return _share_of_digest(share_of_result(shares, warnings=warnings, **picks))
+    quotients = tuple(
+        PeriodQuotient(
+            time_period="2022", numerator_value=10.0, denominator_value=4.0, quotient=2.5, key=key
+        )
+        for key in keys
+    )
+    overrides = {} if unit is None else {"unit": unit}
+    return render_quotient_of_digest(
+        result=quotient_of_result(quotients, warnings=warnings, **picks, **overrides),
+        heading=heading,
+        **_identity(),
+    )
+
+
+def _pick(source: str) -> dict[str, str]:
+    return {"axis": "provenance", "ref": source}
+
+
+@pytest.mark.parametrize("verb", ["share_of", "quotient_of"])
+@pytest.mark.parametrize("keyed", [False, True], ids=["unkeyed", "keyed"])
+@pytest.mark.parametrize(
+    ("numerator", "denominator", "clause"),
+    [
+        pytest.param(
+            _CRS,
+            _DAC2A,
+            " (numerator from dcid:OECD_CRS, denominator from dcid:OECD_DAC2a)",
+            id="sources-differ",
+        ),
+        pytest.param(_CRS, _CRS, "", id="one-source"),
+        pytest.param(_CRS, None, "", id="denominator-states-none"),
+    ],
+)
+def test_a_two_sided_result_over_two_sources_names_both_once_on_its_first_line(
+    verb: str, keyed: bool, numerator: str, denominator: str | None, clause: str
+) -> None:
+    """A share or quotient whose numerator and denominator were read from different
+    sources, a CRS sector over a DAC2a total, says so within the lead of its first line,
+    the part a run_steps step line carries, and its warnings do not repeat it. One read
+    from one source, or a side that states none, adds nothing."""
+    digest = _two_sided_digest(verb, numerator, denominator, keyed=keyed)
+
+    first = digest.splitlines()[0]
+    assert first.startswith(f"{verb}: ")
+    assert clause in first[:LEAD_CHARS] if clause else "numerator from" not in first
+    assert "facet 'provenance' differs" not in digest
+    assert _OTHER_WARNING in digest
+
+
+@pytest.mark.parametrize(
+    ("verb", "unit"),
+    [("share_of", None), ("quotient_of", None), ("quotient_of", _LONG_UNIT)],
+    ids=["share_of", "quotient_of", "quotient_of-long-unit"],
+)
+def test_two_long_sources_both_fit_the_step_line_lead(verb: str, unit: ComposedUnit | None) -> None:
+    """Sources of 60 characters each are cut so a keyed header names both within the
+    lead a run_steps step line shows of it, whatever the length of the unit after them."""
+    numerator, denominator = "dcid:" + "N" * 55, "dcid:" + "D" * 55
+
+    digest = _two_sided_digest(verb, numerator, denominator, keyed=True, unit=unit)
+
+    assert re.search(
+        r" \(numerator from dcid:N+\.\.\., denominator from dcid:D+\.\.\.\)",
+        digest.splitlines()[0][:LEAD_CHARS],
+    )
+    assert "facet 'provenance' differs" not in digest
+
+
+@pytest.mark.parametrize(
+    ("numerator", "denominator", "heading"),
+    [
+        pytest.param(
+            "dcid:" + "P" * 40 + "A", "dcid:" + "P" * 40 + "B", "quotient_of", id="cut-alike"
+        ),
+        pytest.param(_CRS, _DAC2A, "quotient_of " + "x" * 170, id="past-the-lead"),
+    ],
+)
+def test_sources_a_header_cannot_tell_apart_stay_in_the_warnings(
+    numerator: str, denominator: str, heading: str
+) -> None:
+    """Sources whose shortened names read alike, or a header with no room for them
+    within the lead, name no sources there; the engine's warning keeps them."""
+    digest = _two_sided_digest("quotient_of", numerator, denominator, keyed=True, heading=heading)
+
+    assert "numerator from" not in digest.splitlines()[0]
+    # The warnings block caps each warning as it caps every one.
+    warning = truncate_value(_SOURCES_WARNING["quotient_of"].format(n=numerator, d=denominator))
+    assert f"  - {warning}" in digest.splitlines()
+
+
+def test_a_source_with_a_control_character_stays_on_the_first_line() -> None:
+    """A source holding a newline is escaped, so the header keeps both sources on its
+    first line."""
+    digest = _two_sided_digest("share_of", "dcid:A\nB", _DAC2A, keyed=False)
+
+    assert digest.splitlines()[0].endswith(
+        " (numerator from dcid:A\\u000aB, denominator from dcid:OECD_DAC2a), in per cent (Percent)"
+    )
 
 
 def test_quotient_of_digest_carries_the_identity_block_and_the_composed_unit() -> None:
@@ -1366,16 +1954,19 @@ def test_every_cell_a_keyed_quotient_leaves_out_is_named_by_one_left_out_line() 
         "E": {"2020": 0.0},
         "F": {"2020": 2.0, "2021": 0.0},
     }
-    result = computed(
-        "quotient_of",
+    arguments: dict[str, Any] = {
+        "stat_var": "dcid:ops_" + "a" * 32,
+        "numerator_entity": {},
+        "denominator_entity": {},
+        "numerator_by": ["recipient"],
+        "denominator_by": {"recipient": "observationAbout"},
+    }
+    frames = (
         _keyed_frame("dcid:Aid", "recipient", numerator),
         _keyed_frame("dcid:Count_Person", "observationAbout", denominator),
-        stat_var="dcid:ops_" + "a" * 32,
-        numerator_entity={},
-        denominator_entity={},
-        numerator_by=["recipient"],
-        denominator_by={"recipient": "observationAbout"},
     )
+    result = computed("quotient_of", *frames, **arguments)
+    whole = computed_json("quotient_of", *frames, **arguments)
     lines = render_quotient_of_digest(
         result=result,
         op_spec_hash="ops_" + "a" * 32,
@@ -1397,22 +1988,24 @@ def test_every_cell_a_keyed_quotient_leaves_out_is_named_by_one_left_out_line() 
     def one_sided(by_key: tuple) -> set[tuple[str, str]]:
         return {(key[0][1], period) for key, periods in by_key for period in periods}
 
-    in_a_quotient = {(entry.key[0][1], entry.time_period) for entry in result.period_quotients}
+    in_a_quotient = {
+        (entry["key"][0][1], entry["time_period"]) for entry in whole["period_quotients"]
+    }
     dropped_keys = {
         key[0][1]
         for key in (
-            *result.unmatched_keys,
-            *result.keys_without_shared_period,
-            *result.keys_with_zero_denominator,
+            *whole["unmatched_keys"],
+            *whole["keys_without_shared_period"],
+            *whole["keys_with_zero_denominator"],
         )
     }
     assert dropped_keys == {"C", "D", "E"}
-    zero = {(cell.key[0][1], cell.time_period) for cell in result.zero_denominator_cells}
+    zero = {(cell["key"][0][1], cell["time_period"]) for cell in whole["zero_denominator_cells"]}
     # Each side's left-out cells are those of the dropped keys, the zero
     # cells and the one-sided cells the two lines above name, with no overlap.
     for offered, by_key in (
-        (cells(numerator), result.numerator_only_periods),
-        (cells(denominator), result.denominator_only_periods),
+        (cells(numerator), whole["numerator_only_periods"]),
+        (cells(denominator), whole["denominator_only_periods"]),
     ):
         of_dropped_keys = {cell for cell in offered if cell[0] in dropped_keys}
         accounted = [of_dropped_keys, zero - of_dropped_keys, one_sided(by_key)]
@@ -1424,7 +2017,27 @@ def test_quotient_of_digest_has_no_pairs_line_when_no_key_holds_a_one_sided_peri
     assert "pairs left out" not in _quotient_digest()
 
 
-def test_join_digest_carries_the_identity_block() -> None:
+# A join on more key columns than a list shows, each holding one entity.
+_MANY_JOIN_KEYS = ("reporter", *(f"role{at}" for at in range(LIST_CAP + 2)))
+
+
+@pytest.mark.parametrize(
+    ("join_keys", "header"),
+    [
+        (("reporter",), "join: on reporter + time_period, 1 matched key(s)"),
+        (
+            _MANY_JOIN_KEYS,
+            "join: on "
+            + ", ".join(_MANY_JOIN_KEYS[:LIST_CAP])
+            + " and 3 more + time_period, 1 matched key(s)",
+        ),
+    ],
+    ids=["whole", "cut"],
+)
+def test_join_digest_names_its_keys_and_carries_the_identity_block(
+    join_keys: tuple[str, ...], header: str
+) -> None:
+    """The header names the join's key columns, and how many more past the list's cap."""
     digest = render_join_digest(
         result=facts(
             JoinFacts,
@@ -1434,12 +2047,12 @@ def test_join_digest_carries_the_identity_block() -> None:
             left_facet_selections=(),
             right_facet_selections=(),
             warnings=(),
-            join_keys=("reporter",),
-            right_key_columns=("reporter",),
+            join_keys=join_keys,
+            right_key_columns=join_keys,
             matched_keys=(
                 (
                     MatchedKey(
-                        key=(("reporter", "dcid:USA"),),
+                        key=tuple((column, "dcid:USA") for column in join_keys),
                         time_period="2021",
                         left_value=100.0,
                         right_value=200.0,
@@ -1455,6 +2068,7 @@ def test_join_digest_carries_the_identity_block() -> None:
         content_version="ocv_" + "b" * 32,
         execution_identity=_EI,
     )
+    assert digest.startswith(header)
     assert "frame reference: spec_id=ops_" + "a" * 32 in digest
     assert "content_version=ocv_" + "b" * 32 in digest
     assert "execution_identity: 0.1.0|1.0.0|0.1.0" in digest
@@ -1514,7 +2128,7 @@ def test_absent_clause_says_every_period_is_present_when_contiguous() -> None:
 def test_exclusions_block_hides_entity_and_period_reasons_but_shows_others() -> None:
     """`entity_not_selected` and `period_unmatched` are recorded for the
     trace and `structuredContent`, never for this block -- see
-    `analysis_mcp.artifact`'s own module docstring for why. A reason this
+    `dfo_analysis_engine.artifact`'s own module docstring for why. A reason this
     block does render (`unit_unbound`) must still appear."""
     digest = render_aggregate_digest(
         group_by=("reporter",),
@@ -1629,10 +2243,18 @@ def _identity() -> dict[str, Any]:
     }
 
 
-def test_a_sum_over_donors_states_how_many_private_donors_it_holds_and_their_value() -> None:
+# IATI's origin party role, `financingExtender`, names its parties as `financingProvider` does.
+@pytest.mark.parametrize("role", ["financingProvider", "financingExtender"])
+def test_a_sum_over_donors_states_how_many_private_donors_it_holds_and_their_value(
+    role: str,
+) -> None:
     result = computed(
-        "aggregate", provider_frame(_DONORS), group_by=("time_period",), aggregation="sum"
+        "aggregate",
+        provider_frame(_DONORS, role=role),
+        group_by=("time_period",),
+        aggregation="sum",
     )
+    assert [pooled.role for pooled in result.pooled_parties.shown] == [role]
 
     digest = render_aggregate_digest(
         group_by=("time_period",), aggregation="sum", result=result, **_identity()
@@ -1768,7 +2390,7 @@ def _keyed_share_digest(
     )
     return (
         render_share_of_digest(result=result, **_identity()),
-        [share.percent for share in result.period_shares],
+        [share.percent for share in result.period_shares.shown],
     )
 
 
@@ -1822,6 +2444,50 @@ def test_a_quotient_over_the_pooled_donors_names_the_denominators_private_donors
     assert "The denominator sum of 3 providers includes 1 private donor (30)." in digest
 
 
+def _pools(count: int) -> Bounded[PooledParties]:
+    """`count` pooled roles with no private party, cut as the rule cuts them."""
+    shown = tuple(
+        PooledParties(role=f"role{at}", count=2, total_count=2, periods=1)
+        for at in range(min(count, LIST_CAP))
+    )
+    return Bounded(shown=shown, count=count, cap=LIST_CAP)
+
+
+@pytest.mark.parametrize(
+    ("member", "subject"),
+    [
+        ("numerator_pooled", "The numerator sum"),
+        ("denominator_pooled", "The denominator sum"),
+    ],
+)
+@pytest.mark.parametrize("model", [QuotientOfFacts, ShareOfFacts])
+def test_a_two_sided_sum_counts_the_pooled_roles_it_does_not_show(
+    model: type[QuotientOfFacts | ShareOfFacts], member: str, subject: str
+) -> None:
+    whole = {"numerator_pooled": _pools(1), "denominator_pooled": _pools(1)}
+    cut = model.model_construct(**{**whole, member: _pools(LIST_CAP + 3)})
+
+    assert _two_sided_pooled_lines(model.model_construct(**whole)) == []
+    assert _two_sided_pooled_lines(cut) == [f"{subject} pools 3 more role(s) not shown."]
+
+
+def test_an_aggregate_sum_counts_the_pooled_roles_it_does_not_show() -> None:
+    result = _result(group_summaries=(_summary("dcid:USA", 100.0),))
+
+    def digest(pooled: Bounded[PooledParties]) -> list[str]:
+        return render_aggregate_digest(
+            group_by=("reporter",),
+            aggregation="sum",
+            result=result.model_copy(update={"pooled_parties": pooled}),
+            op_spec_hash="ops_" + "a" * 32,
+            content_version="ocv_" + "b" * 32,
+            execution_identity=_EI,
+        ).split("\n\n")
+
+    assert "This sum pools 3 more role(s) not shown." in digest(_pools(LIST_CAP + 3))
+    assert not any("more role(s)" in section for section in digest(_pools(1)))
+
+
 @pytest.mark.parametrize(
     ("verb", "render"),
     [("quotient_of", render_quotient_of_digest), ("share_of", render_share_of_digest)],
@@ -1845,7 +2511,7 @@ def test_a_private_donor_only_in_a_period_left_out_is_not_disclosed(verb, render
         denominator_entity={},
     )
 
-    (pooled,) = result.numerator_pooled
+    (pooled,) = result.numerator_pooled.shown
     assert (pooled.count, pooled.periods, pooled.private_count, pooled.private_value) == (
         2,
         1,

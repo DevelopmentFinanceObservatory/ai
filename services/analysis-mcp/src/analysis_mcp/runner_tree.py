@@ -14,7 +14,9 @@ A frame ref becomes a root node (`root_node`). An `ops_` pair is a frame the
 runner stored, `{spec_id, content_version}`, which it computes again from its
 stored recipe. A `spec_` pair is a frame `get_data` registered in the
 materialisation store, whose mint record (`common.materialisation.MintRecord`)
-names the dataset version apis holds and the options it was read with. Its root
+names the dataset version apis holds and the options it was read with. A pair the
+store holds no record for takes the record dfo-apis names for it
+(`common.materialisation.frame_verdict`). Its root
 is that version with the rendering the options state: `without_party_totals`,
 `columns`, the record's enrichment columns sorted and each listed once, `[]` when
 the frame has none, and `groupby`, its `by` sorted, when the frame was fetched with a
@@ -22,11 +24,21 @@ the frame has none, and `groupby`, its `by` sorted, when the frame was fetched w
 for. These are the spellings a stored recipe's root names
 (`common.materialisation.rendering.root_rendering`). On a public call
 (`default_enrichment`), a record of the plain rendering sends no `columns`, so the root
-takes what a Spec root takes. A `spec_` pair with no mint record is sent as a version
-read with no columns. A record that does not decode
-refuses `frame_integrity_failed`, and any other failed read of it
-`service_unavailable`, which a retry may mend. The runner reads a root with
-no other option, so a frame fetched with one refuses `rendering_not_recorded`.
+takes what a Spec root takes. A record that names the file its frame was read from
+(`MintRecord.artifact_digest`) puts that digest on the root as `artifact_digest`, which
+pins the file: dfo-apis reads that file or refuses `artifact_expired`, so a file a later
+render linked in its place never answers for the frame. A record of the version's own
+frame names no file and its root pins none. A `spec_` pair neither the store nor dfo-apis names is
+sent as a version read with no columns, and an INFO line names the pair: a canonical
+frame's pair is its own dataset version, and dfo-apis refuses any other pair it does not
+hold, which the runner client reads as the frame not held. Every other verdict of the
+record read (`common.materialisation.Verdict`) refuses as `_refused` says: a record that
+does not decode `frame_integrity_failed`, a frame whose file dfo-apis no longer serves
+`frame_expired` saying `get_data` returns a new frame_ref (`ToolRefusal.frame_file_gone`),
+which, read for a rebuild, also says the server could not rebuild it, a dataset version
+dfo-apis took down `snapshot_revoked` (`ToolRefusal.frame_revoked`), and a failed read of
+the store or of dfo-apis `service_unavailable`, which a retry may mend. The runner reads
+a root with no other option, so a frame fetched with one refuses `rendering_not_recorded`.
 
 A Spec root (`spec_root`) is the Spec alone, `{spec_id}`, which the runner reads
 at its newest version. With no `rendering` it takes the enrichment columns the
@@ -36,9 +48,12 @@ it, are those of the same call over the frame `get_data` returns. A bare
 `spec_id` argument is held in the op-spec as `newest_ref`, a pair naming no
 version, and `verb_tree` sends its Spec root in its place (`replaced`). A frame
 fetched again after the runner lost it is the Spec root of the rendering its mint
-record states (`common.materialisation.frame_rendering`). A frame whose rendering
-no record states refuses `rendering_not_recorded`, since a Spec root of another
-rendering holds other rows, and a failed read of the record `service_unavailable`.
+record states, pinning no file, since the newest version may link another. A frame
+neither the store nor dfo-apis names refuses `frame_not_held`,
+saying the server could not rebuild it, since a Spec root of another rendering holds
+other rows, and any other verdict refuses as for a root. A call reads each pair's lookup once
+(`common.materialisation.lookups_for_call`, opened by `tool_pipeline.run_on_runner`), so
+this rebuild reads the verdict the root read.
 
 The runner names the frame a Spec root read only in the stored recipe's root
 records, each the shape of a mint record: the frame pair, the dataset version and
@@ -49,7 +64,7 @@ later call naming the frame pair reads the same root as the call that named it.
 `place_level` puts a `filter` step keeping the places at that level under the
 verb, on each input, so the call computes the tree an explicit `filter` call and
 the verb over its result would, and gets its ids. The step's predicate reads the
-`{role}_type` column of the first typed role (`common.place_type.TYPED_ROLES`)
+`{role}_type` column of the first typed role (`dfo_analysis_engine.place_type.TYPED_ROLES`)
 the side keys by (`_place_role`), a rank's `partition_by` after its `rank_by`
 (`_side_keys`), else of `observationAbout`, the one place role
 whose mixed levels refuse `place_levels_mixed`. A frame without that column
@@ -75,25 +90,22 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Iterator, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from common.materialisation import (
     AnchorRecordIntegrityError,
-    FrameIntegrityError,
     FrameRef,
-    FrameRendering,
     MintRecord,
-    RecordUnread,
-    RenderingUnknown,
-    frame_rendering,
+    RecordVerdict,
+    Verdict,
+    frame_verdict,
     get_store,
     read_mint_record,
     root_rendering,
-    unread_options,
     write_mint_record,
 )
-from common.place_type import PLACE_ROLE, TYPED_ROLES, PlaceLevel, type_column
+from dfo_analysis_engine.place_type import PLACE_ROLE, TYPED_ROLES, PlaceLevel, type_column
 from pydantic import ValidationError
 
 from analysis_mcp.identity import OpSpecVariant
@@ -110,6 +122,9 @@ from analysis_mcp.runner_client import (
     Anchor,
     DerivedUnread,
     Pair,
+    Pin,
+    RefsByPin,
+    node_pin,
     read_derived_manifest,
 )
 from analysis_mcp.tool_errors import ToolRefusal
@@ -130,7 +145,11 @@ _FRAME_SLOTS = frozenset({"verb", "frame_ref", *_SECOND_SLOT.values()})
 
 # Arguments a tree states only when set, so a call that leaves them at their default
 # sends the tree it sent before they existed, and the runner reads the default.
-_SENT_WHEN_SET: Mapping[str, object] = {"partition_by": (), "allow_sparse_breakdowns": False}
+_SENT_WHEN_SET: Mapping[str, object] = {
+    "partition_by": (),
+    "allow_sparse_breakdowns": False,
+    "on": {},
+}
 
 # The content_version a bare `spec_id` argument is held under until the runner reads
 # the Spec (`newest_ref`). It names no version: `verb_tree` sends the Spec root in
@@ -146,36 +165,49 @@ def newest_ref(spec_id: str) -> FrameRef:
 @dataclass(frozen=True, kw_only=True)
 class Tree:
     """A request tree, the caller's frame refs each of its roots stands for, by the
-    pair the root names (the runner's refusals name a root by that pair), a rolling
-    call's anchor record, and the Specs sent as Spec roots, which name no pair."""
+    pair the root names (the runner's refusals name a root by that pair) and, for a
+    root that pins its file, by its pin as well (a pinned root's refusal names the pin),
+    a rolling call's anchor record, and the Specs sent as Spec roots, which name no
+    pair."""
 
     node: dict[str, Any]
     refs_by_root: Mapping[Pair, tuple[FrameRef, ...]]
+    refs_by_pin: RefsByPin = field(default_factory=dict)
     anchor: Anchor | None = None
     spec_roots: frozenset[str] = frozenset()
 
 
-async def _mint_record(ref: FrameRef) -> MintRecord | None | ToolRefusal:
-    """The mint record of the `get_data` frame `ref`, or the refusal for a failed read."""
-    try:
-        return await get_store().get_mint_record(ref)
-    except FrameIntegrityError as exc:
-        # A record that does not decode reads the same on every retry.
-        return ToolRefusal.frame_integrity_failed(
-            spec_id=ref.spec_id, content_version=ref.content_version, reason=exc.reason
-        )
-    except Exception:
-        # Broad on purpose, as `presentation_mcp.client._platform_pair` reads it, since
-        # the store's failures belong to its backend. Sent as given, the frame pair is
-        # one apis does not hold, which would tell the caller its frame is gone.
-        logger.warning(
-            "mint record of %s/%s unreadable", ref.spec_id, ref.content_version, exc_info=True
-        )
-        return ToolRefusal.frame_store_unavailable(
-            spec_id=ref.spec_id,
-            content_version=ref.content_version,
-            retry_after_s=DEFAULT_RETRY_AFTER_S,
-        )
+def _refused(ref: FrameRef, read: RecordVerdict, *, rebuilding: bool) -> ToolRefusal | None:
+    """The refusal every reader of the `spec_` frame `ref` gives for the verdict `read`
+    (`common.materialisation.verdict_of`), `None` for `READ` and `SEND_AS_GIVEN`, which
+    each reader answers on its own. `rebuilding` is a read for the rebuild of a lost
+    frame (`spec_root`), whose refusal says the server could not rebuild it. The one place
+    this module turns a verdict into a refusal."""
+    spec_id, content_version = ref.spec_id, ref.content_version
+    match read.verdict:
+        case Verdict.READ | Verdict.SEND_AS_GIVEN:
+            return None
+        case Verdict.UNKNOWN_RENDERING:
+            return ToolRefusal.rendering_not_recorded(
+                spec_id=spec_id, content_version=content_version, options=read.options
+            )
+        case Verdict.UNDECODABLE:
+            # A record that does not decode reads the same on every retry.
+            return ToolRefusal.frame_integrity_failed(
+                spec_id=spec_id, content_version=content_version, reason=read.reason or ""
+            )
+        case Verdict.RETRY:
+            return ToolRefusal.frame_store_unavailable(
+                spec_id=spec_id,
+                content_version=content_version,
+                retry_after_s=DEFAULT_RETRY_AFTER_S,
+                service=read.service or "frame-store",
+            )
+        case Verdict.GONE:
+            gone = ToolRefusal.frame_file_gone(spec_id=spec_id, content_version=content_version)
+            return gone.not_rebuilt() if rebuilding else gone
+        case Verdict.REVOKED:
+            return ToolRefusal.frame_revoked(spec_id=spec_id, content_version=content_version)
 
 
 async def root_node(
@@ -188,19 +220,23 @@ async def root_node(
         return ToolRefusal.frame_not_held(spec_id=ref.spec_id, content_version=ref.content_version)
     if derived:
         return ref.model_dump(), (ref.spec_id, ref.content_version)
-    record = await _mint_record(ref)
-    if isinstance(record, ToolRefusal):
-        return record
+    read = await frame_verdict(ref.spec_id, ref.content_version, logger=logger)
+    if (refusal := _refused(ref, read, rebuilding=False)) is not None:
+        return refusal
+    record = read.record
     if record is None:
+        logger.info(
+            "no mint record for %s/%s; sending the frame pair as its dataset version",
+            ref.spec_id,
+            ref.content_version,
+        )
         node = {**ref.model_dump(), "rendering": {"without_party_totals": False, "columns": []}}
         return node, (ref.spec_id, ref.content_version)
-    if unread := unread_options(record):
-        return ToolRefusal.rendering_not_recorded(
-            spec_id=ref.spec_id, content_version=ref.content_version, options=unread
-        )
     dataset = record.dataset
     rendering = root_rendering(record, default_enrichment=default_enrichment)
     node = {**dataset.model_dump(), "rendering": rendering}
+    if record.artifact_digest is not None:
+        node["artifact_digest"] = record.artifact_digest
     return node, (dataset.spec_id, dataset.content_version)
 
 
@@ -210,20 +246,17 @@ async def spec_root(
     """The Spec root that fetches the `spec_` frame `ref` again at its newest version,
     with the rendering its mint record states, or the refusal for a frame whose
     rendering cannot be established. See the module docstring."""
-    match await frame_rendering(ref, logger=logger):
-        case FrameRendering() as known:
-            rendering = root_rendering(known.record, default_enrichment=default_enrichment)
-            return {"spec_id": ref.spec_id, "rendering": rendering}
-        case RenderingUnknown(options=options):
-            return ToolRefusal.rendering_not_recorded(
-                spec_id=ref.spec_id, content_version=ref.content_version, options=options
-            )
-        case RecordUnread():
-            return ToolRefusal.frame_store_unavailable(
-                spec_id=ref.spec_id,
-                content_version=ref.content_version,
-                retry_after_s=DEFAULT_RETRY_AFTER_S,
-            )
+    read = await frame_verdict(ref.spec_id, ref.content_version, logger=logger)
+    if (refusal := _refused(ref, read, rebuilding=True)) is not None:
+        return refusal
+    if read.record is None:
+        # Neither the store nor dfo-apis names the pair (`Verdict.SEND_AS_GIVEN`): it is
+        # held nowhere, and a Spec root of another rendering holds other rows.
+        return ToolRefusal.frame_not_held(
+            spec_id=ref.spec_id, content_version=ref.content_version
+        ).not_rebuilt()
+    rendering = root_rendering(read.record, default_enrichment=default_enrichment)
+    return {"spec_id": ref.spec_id, "rendering": rendering}
 
 
 def _recipe_slots(step: Mapping[str, Any]) -> dict[str, str]:
@@ -411,6 +444,7 @@ async def verb_tree(
     arguments = _arguments(op_spec)
     inputs: dict[str, Any] = {}
     refs_by_root: dict[Pair, tuple[FrameRef, ...]] = {}
+    refs_by_pin: dict[Pin, tuple[FrameRef, ...]] = {}
     spec_roots: set[str] = set()
     data, other = _sides(op_spec)
     keys = dict(zip(("data", "other"), _side_keys(op_spec), strict=True))
@@ -438,6 +472,9 @@ async def verb_tree(
         else:
             held = refs_by_root.get(pair, ())
             refs_by_root[pair] = held if ref in held else (*held, ref)
+        if (pin := node_pin(node)) is not None:
+            held = refs_by_pin.get(pin, ())
+            refs_by_pin[pin] = held if ref in held else (*held, ref)
     anchor: Anchor | None = None
     # `op_spec.with_anchor_key` gives a key to every rolling call and to no other.
     rolling = getattr(op_spec, "rolling", None)
@@ -448,5 +485,9 @@ async def verb_tree(
         anchor = anchored
     node = {"verb": str(op_spec.verb), "arguments": arguments, "inputs": inputs}
     return Tree(
-        node=node, refs_by_root=refs_by_root, anchor=anchor, spec_roots=frozenset(spec_roots)
+        node=node,
+        refs_by_root=refs_by_root,
+        refs_by_pin=refs_by_pin,
+        anchor=anchor,
+        spec_roots=frozenset(spec_roots),
     )

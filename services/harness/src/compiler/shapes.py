@@ -24,7 +24,7 @@ from __future__ import annotations
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 
-from common.place_type import PLACE_ROLE
+from dfo_analysis_engine.place_type import PLACE_ROLE
 from planner.operations import (
     AggregateOperation,
     CompareOperation,
@@ -83,7 +83,13 @@ from planner.shapes import shared as _shared
 from planner.shapes import summed_sides as _summed_sides
 from planner.workflow import Period, SelectedSource
 
-from compiler.evidence import named_members, named_refs, open_axes_for, opens_place_axis
+from compiler.evidence import (
+    binds_unnamed,
+    named_by_column,
+    named_members,
+    open_axes_for,
+    opens_place_axis,
+)
 from compiler.sources import bound_codes, cuts_party_totals, stat_var_count
 
 # The code system behind each breakdown dimension: the `get_data` breakdown's
@@ -148,15 +154,15 @@ def _split_level(paths: Sequence[tuple[str, ...]]) -> int:
 class ResolvedRole:
     """One `RoleDimension` of a compiled shape, wrapped with the column behind it.
 
-    `column` is the literal column the frame carries for this role --
-    `_role_columns`' own value, now computed once into the shape rather than
-    re-walked at every argument site. `role` and `requirement_id` mirror the
-    `RoleDimension` this wraps. `spec_id` is the source the column's values
-    come from. `narrowed` mirrors the shape's own flag. `surplus` is whether
-    the source resolves a label under this column that the requirement does
-    not name -- computed once at the retrieval and carried forward unchanged,
-    since a column that started out wider than the requirement stays so
-    wherever the frame travels, until a filter narrows it. `breakdown`
+    `column` is the literal column the frame carries for this role, computed
+    once into the shape (`shapes_for`) for every argument site. `role` and
+    `requirement_id` mirror the `RoleDimension` this wraps. `spec_id` is the
+    source the column's values come from. `narrowed` mirrors the shape's own
+    flag. `surplus` is whether the source binds a party on this column that
+    the requirement does not name on this column -- computed once at the
+    retrieval and carried forward unchanged, since a column that started out
+    wider than the requirement stays so wherever the frame travels, until a
+    filter narrows it. `breakdown`
     mirrors the dimension's own flag: the column holds a breakdown's codes.
     `open` mirrors it too and marks the column as the open entity axis the
     requirement's `across` covers. `place` mirrors it as well: the column
@@ -634,19 +640,18 @@ def _retrieve_resolved(
 
     The columns kept are the ones the requirement's own entities name
     members on (`compiler.evidence.named_members`, a named set's members on
-    its role column), in the source's order, as `compile._role_columns`
-    reads them,
-    then the open entity axis `compiler.evidence.open_axes_for` matches to
-    each `across` word, marked `open`. A column an entity stating no role resolves
+    its role column), in the source's order, then the open entity axis
+    `compiler.evidence.open_axes_for` matches to each `across` word, marked
+    `open`. A column an entity stating no role resolves
     under, or one under a place phrase, is marked `place`, as
     `planner.plan._dataset_shape` marks the dimension. A requirement with no `across` falls back
     to every column the source resolves when none of its entities do. An
     `across` no set of open entity axes matches builds no shape:
     `compile._check_sources` reports it as the source's
     `open_axis_unresolved` finding. A column is `surplus` when the source
-    resolves an entity on it whose ref none of the requirement's entities
-    names, and `single` when it is not open and the source binds one party
-    on it.
+    binds a party on it that the requirement's entities do not name on it
+    (`compiler.evidence.binds_unnamed`), and `single` when it is not open
+    and the source binds one party on it.
 
     A requirement stating a breakdown keeps its codes' column last
     (`breakdown_column`), a role nothing in the source resolves and so no
@@ -671,7 +676,7 @@ def _retrieve_resolved(
     for entity in source.entities:
         if entity.role not in every_column:
             every_column.append(entity.role)
-    named = named_refs(requirement.entities, source)
+    named = named_by_column(requirement, source)
     wanted: set[str] = set()
     unplaced: set[str] = set()
     phrase_by_column: dict[str, str] = {}
@@ -704,9 +709,7 @@ def _retrieve_resolved(
         is_place = column in unplaced or (
             column == PLACE_ROLE if is_open else place_role(phrase_by_column.get(column, column))
         )
-        surplus = any(
-            entity.role == column and entity.ref not in named for entity in source.entities
-        )
+        surplus = binds_unnamed(source, column, named)
         bound = {entity.ref for entity in source.entities if entity.role == column}
         dims.append(
             RoleDimension(

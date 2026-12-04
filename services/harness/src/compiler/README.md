@@ -11,15 +11,16 @@ Its tests live in `services/harness/tests/compiler/`.
 
 ## What it does
 
-| Module             | Role                                                                                                   |
-| ------------------ | ------------------------------------------------------------------------------------------------------ |
-| `surface.py`       | Reads the live tool surface over MCP (`McpSurface`) and hashes each tool's argument schema             |
-| `capabilities.py`  | The hand-maintained table of what each tool implements, takes and returns, pinned to a schema hash     |
-| `sources.py`       | Reads a `search` envelope into the `SelectedSource`s a retrieval may name                              |
-| `evidence.py`      | Compares a requirement with what is known about a retrieval; before approval, with the selected source |
-| `arguments.py`     | Validates a step's literal arguments against the tool's JSON Schema and an analysis verb's op-spec     |
-| `compile.py`       | `compile_plan`: checks the translation, maps operations to tools, writes every argument, builds steps  |
-| `frame_columns.py` | Binds a step's role columns to a retrieved frame's and bounds its StatVar count, for the executor      |
+| Module              | Role                                                                                                                                                |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `surface.py`        | Reads the live tool surface over MCP (`McpSurface`) and hashes each tool's argument schema                                                          |
+| `parent_surface.py` | Reads the same surface in process, through the vouched child executors (`ParentSurface`); `call_child` runs one call, also for `harness.mcp_client` |
+| `capabilities.py`   | The hand-maintained table of what each tool implements, takes and returns, pinned to a schema hash                                                  |
+| `sources.py`        | Reads a `search` envelope into the `SelectedSource`s a retrieval may name                                                                           |
+| `evidence.py`       | Compares a requirement with what is known about a retrieval; before approval, with the selected source                                              |
+| `arguments.py`      | Validates a step's literal arguments against the tool's JSON Schema and an analysis verb's op-spec                                                  |
+| `compile.py`        | `compile_plan`: checks the translation, maps operations to tools, writes every argument, builds steps                                               |
+| `frame_columns.py`  | Binds a step's role columns to a retrieved frame's and bounds its StatVar count, for the executor                                                   |
 
 The records it consumes and produces live in `planner`: `Translation` and the
 `Operation` union in `planner.operations`, `Workflow`, `WorkflowStep`,
@@ -151,6 +152,11 @@ a live schema declaring an output schema or a version the row pins as `None`
 is `capability_unpinned`. Either way the plan does not compile, and `tests/compiler/test_capabilities.py` fails until the row is
 re-read and re-pinned. Changing a tool the compiler targets therefore costs a
 reviewed change here, which is the point.
+Each hash covers the schema's structure as `surface.structural_schema` keeps
+it: property names, types, `required`, enums, defaults and every other
+validation keyword, with titles, descriptions, examples and comments dropped.
+A reworded description moves no pin; analysis-mcp's
+`tests/fixtures/tool_schemas.json` is where that wording is reviewed.
 
 **The six analysis verbs beyond aggregate, growth and compare.** `rank`
 orders `RankRequirement`'s entities and writes the requirement's own role

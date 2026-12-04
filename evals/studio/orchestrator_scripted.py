@@ -21,7 +21,11 @@ a model or an upstream would answer:
 - search answers from the case's canned envelopes, run through the digest the
   served resolver builds (`harness.tool_contracts.resolver_digest`);
 - the tool surface and executor are `harness.scripted`'s, wrapped to log
-  every call and to refuse a retrieval the case names.
+  every call and to refuse a retrieval the case names;
+- the release presentation-mcp admits at startup is the one it recorded from
+  dfo-apis (`services/presentation-mcp/tests/fixtures/release.json`), held for
+  the life of the client, so the orchestrator states its chart limits as
+  served.
 
 Every model call is recorded as a plain dict (`log`), next to the calls the
 plan's steps make, so `checks.py`'s request checks read what each model was
@@ -32,15 +36,22 @@ routes (`create_studio_router`), the surface a browser uses.
 from __future__ import annotations
 
 import copy
+import json
 from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any
 
 import httpx2
 from analysis_mcp.server import mcp as analysis_mcp
+from common.live_apis import StatedScopeEntry, StatedScopeReading
 from compiler.surface import McpSurface, ToolCallResult, ToolSchema, ToolSurfaceUnavailableError
 from data_mcp.digest import render_answer
-from data_mcp.search_result import SEARCH_ENVELOPE_META_KEY
+from data_mcp.search_result import (
+    SEARCH_DOCUMENTS_META_KEY,
+    SEARCH_ENVELOPE_META_KEY,
+    SEARCH_REFUSED_META_KEY,
+)
 from data_mcp.server import mcp as data_mcp
 from executor.ledger import InMemoryRunLedger
 from executor.run import no_label_refs
@@ -61,8 +72,9 @@ from harness.scripted import (
     use_compiled_proposals,
 )
 from harness.scripted_plan import scripted_fetch_series_stats, scripted_plan
-from harness.settings import Settings
+from harness.settings import HistorySettings, Settings
 from harness.studio import StudioRunner, create_studio_router
+from harness.studio_state import make_carried_history
 from harness.studio_store import StudioStore
 from harness.surface import resolve_surface, set_studio_surface
 from harness.tool_contracts import ResolverError, resolver_digest
@@ -70,14 +82,16 @@ from harness.turn.loop import Graph
 from harness.turn.node import NodeCtx
 from harness.turn.store import TurnStore
 from harness.turn_budget import current_turn_budget
-from harness.wiring import build_stated_scope_reader, handing_back_planner_failures
+from harness.wiring import handing_back_planner_failures
 from orchestrator.agent import orchestrator_agent
 from orchestrator.model import orchestrator_model
 from planner.plan import Plan, SessionState, save_plan
 from planner.settings import AgentSettings
 from planner.specs import planner_specs
-from planner.stated_scope import StatedScopeReader
+from planner.stated_scope import StatedScopeReader, TextReading
 from planner.tool_spec import ToolSpec
+from presentation_mcp import assembler_holder
+from presentation_mcp.platform_contract import AdmittedRelease, ChartLimits
 from sqlalchemy.ext.asyncio import AsyncEngine
 from translator.tool import build_translate
 
@@ -251,7 +265,13 @@ def search_envelope(result: Mapping[str, Any]) -> dict[str, Any]:
     `sentence`, `coverage` (`[first_year, last_year]`) and `entities` (labels,
     Kenya when unset). A candidates part lists its `candidates`, each shaped
     as a definite part.
+
+    A result with an `envelope` is that envelope as given, for an answer no
+    parts build, such as a `catalogue`. Its `documents` and `refused`
+    (`search_reads`) ride beside it as data-mcp's `search` sends them.
     """
+    if "envelope" in result:
+        return copy.deepcopy(dict(result["envelope"]))
     parts = []
     for part in result["parts"]:
         built: dict[str, Any] = {
@@ -270,6 +290,14 @@ def search_envelope(result: Mapping[str, Any]) -> dict[str, Any]:
             }
         parts.append(built)
     return {"schema_version": 1, "kind": "resolution", "status": parts[0]["status"], "parts": parts}
+
+
+def search_reads(result: Mapping[str, Any]) -> dict[str, Any]:
+    """The `_meta` a canned search result carries beside its envelope: its
+    `documents` (ref to the summary read for a named source) and `refused`
+    (ref to the code of a refused read), each when the result has it."""
+    reads = {SEARCH_DOCUMENTS_META_KEY: "documents", SEARCH_REFUSED_META_KEY: "refused"}
+    return {key: dict(result[field]) for key, field in reads.items() if result.get(field)}
 
 
 def _spec_block(part: Mapping[str, Any]) -> dict[str, Any]:
@@ -318,7 +346,12 @@ class CannedResolver:
         del kwargs
         if not self._results:
             raise ResolverError("the case scripted no further search result")
-        return resolver_digest(search_envelope(self._results.pop(0)))
+        result = self._results.pop(0)
+        return resolver_digest(
+            search_envelope(result),
+            documents=result.get("documents"),
+            refused=result.get("refused"),
+        )
 
 
 class LoggingExecutor(ScriptedExecutor):
@@ -417,7 +450,8 @@ class CannedDataSurface(ScriptedSurface):
             raise ToolSurfaceUnavailableError(
                 "the case scripted no further translator search", retryable=False
             )
-        envelope = search_envelope(self._searches.pop(0))
+        result = self._searches.pop(0)
+        envelope = search_envelope(result)
         self._log.entries.append(
             {
                 "kind": "call",
@@ -431,8 +465,72 @@ class CannedDataSurface(ScriptedSurface):
         return ToolCallResult(
             is_error=False,
             structured_content=render_answer(envelope),
-            meta={SEARCH_ENVELOPE_META_KEY: envelope},
+            meta={SEARCH_ENVELOPE_META_KEY: envelope, **search_reads(result)},
         )
+
+
+# Search's answers to the stated-scope route for the texts the cases put to it.
+_STATED_SCOPE_READINGS = (
+    Path(__file__).resolve().parents[2]
+    / "services/harness/tests/fixtures/stated_scope_readings.json"
+)
+
+
+# The release document presentation-mcp recorded from dfo-apis.
+_RECORDED_RELEASE = (
+    Path(__file__).resolve().parents[2] / "services/presentation-mcp/tests/fixtures/release.json"
+)
+
+
+def _recorded_release() -> AdmittedRelease:
+    """The `catalog_version` and chart limits `release.json` states."""
+    document = json.loads(_RECORDED_RELEASE.read_text())
+    return AdmittedRelease(
+        catalog_version=document["catalog_version"],
+        limits=ChartLimits.from_mapping(document["limits"]),
+    )
+
+
+class CannedStatedScope:
+    """Search's reader of stated scope answering each text as dfo-apis' route did
+    (`stated_scope_readings.json`), recording each call's texts in `calls`. A text
+    with no recorded answer fails the call: a scripted run reads no live route, so it
+    holds whatever `DFO_APIS_URL` says."""
+
+    def __init__(self) -> None:
+        self.calls: list[list[str]] = []
+        self._readings: dict[str, Any] = json.loads(_STATED_SCOPE_READINGS.read_text())["readings"]
+
+    async def __call__(self, texts: Sequence[str]) -> list[TextReading]:
+        self.calls.append(list(texts))
+        missing = [text for text in texts if text not in self._readings]
+        if missing:
+            raise LookupError(f"no recorded stated-scope reading for {missing}")
+        return [TextReading.of(_reading(self._readings[text])) for text in texts]
+
+    async def aclose(self) -> None:
+        return None
+
+
+def _reading(answer: Mapping[str, Any]) -> StatedScopeReading:
+    """The client's reading of one recorded route answer."""
+    return StatedScopeReading(
+        entries=tuple(
+            StatedScopeEntry(
+                axis=entry["axis"], option_id=entry["option_id"], words=entry["origin"]["text"]
+            )
+            for entry in answer["entries"]
+        ),
+        total=answer["total"],
+        sums_providers=answer["sums_providers"],
+        mentions=tuple(answer["mentions"]),
+    )
+
+
+def build_stated_scope_reader(settings: Settings) -> CannedStatedScope | None:
+    """The canned reader, or `None` where `planner_stated_scope` is off, as
+    `harness.wiring.build_stated_scope_reader` answers for the live route."""
+    return CannedStatedScope() if settings.planner_stated_scope else None
 
 
 _REAL_SCHEMAS: list[ToolSchema] = []
@@ -487,7 +585,6 @@ def build_studio(scenario: Mapping[str, Any], *, log: Log, engine: AsyncEngine) 
         planner_model_name=AgentSettings().planner_model_name,
     )
     set_studio_surface(model_surface)
-    # Closed with the app by `orchestrator_client` (`app.state.stated_scope`).
     stated_scope = build_stated_scope_reader(settings)
     orchestrator_genai = scripted_client(
         OrchestratorScript(
@@ -545,6 +642,8 @@ def build_studio(scenario: Mapping[str, Any], *, log: Log, engine: AsyncEngine) 
             model=lambda: orchestrator_model(
                 _ORCHESTRATOR_MODEL, client=orchestrator_genai, budget=current_turn_budget.get()
             ),
+            # Read at call time, once `store` below is bound.
+            carried=make_carried_history(store),
             tools=tools,
             executor=recorder,
             tool_surface=surface_recorder,
@@ -563,6 +662,8 @@ def build_studio(scenario: Mapping[str, Any], *, log: Log, engine: AsyncEngine) 
         store=store,
         turns=TurnStore(engine, clock=store.now),
         tool_surface=surface,
+        history=HistorySettings(),
+        model_name=_ORCHESTRATOR_MODEL,
     )
     app = FastAPI()
     app.state.settings = settings
@@ -576,22 +677,31 @@ async def orchestrator_client(
     scenario: Mapping[str, Any], *, engine: AsyncEngine
 ) -> AsyncIterator[tuple[httpx2.AsyncClient, Log]]:
     """An in-process client on the studio for `scenario`, and its log. The
-    studio stores its conversations on `engine`."""
+    studio stores its conversations on `engine`, and the recorded release is
+    held as the admitted one while the client is open."""
     log = Log()
-    app = build_studio(scenario, log=log, engine=engine)
-    token = app.state.settings.studio_api_token or _TOKEN
-    transport = httpx2.ASGITransport(app=app)
-    async with httpx2.AsyncClient(
-        transport=transport,
-        base_url="http://studio-eval.local",
-        timeout=30.0,
-        headers={"Authorization": f"Bearer {token}"},
-    ) as client:
-        try:
-            yield client, log
-        finally:
-            if app.state.stated_scope is not None:
-                await app.state.stated_scope.aclose()
+    # The scripted studio writes through `scripted_publish_result`, so it holds
+    # the release with no assembler, as presentation-mcp's lifespan would hold
+    # it with one, and puts back what was held before.
+    before = assembler_holder.held()
+    assembler_holder.restore((None, _recorded_release()))
+    try:
+        app = build_studio(scenario, log=log, engine=engine)
+        token = app.state.settings.studio_api_token or _TOKEN
+        transport = httpx2.ASGITransport(app=app)
+        async with httpx2.AsyncClient(
+            transport=transport,
+            base_url="http://studio-eval.local",
+            timeout=30.0,
+            headers={"Authorization": f"Bearer {token}"},
+        ) as client:
+            try:
+                yield client, log
+            finally:
+                if app.state.stated_scope is not None:
+                    await app.state.stated_scope.aclose()
+    finally:
+        assembler_holder.restore(before)
 
 
-__all__ = ["Log", "build_studio", "orchestrator_client", "search_envelope"]
+__all__ = ["CannedStatedScope", "Log", "build_studio", "orchestrator_client", "search_envelope"]

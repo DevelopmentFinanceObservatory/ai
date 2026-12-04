@@ -45,6 +45,81 @@ DEFAULT_ORCHESTRATOR_THINKING_LEVEL: ThinkingLevelName = "LOW"
 # `gemini-4-hydrogen`, which is more than one constrained JSON patch needs.
 DEFAULT_EDIT_THINKING_LEVEL: ThinkingLevelName = "LOW"
 
+# How a follow-up turn's orchestrator reads the earlier turns, the turn's
+# history arm: `digest`, the conversation digest rendered afresh in each turn's
+# opening, or `full`, the previous turn's orchestrator messages carried whole,
+# so the follow-up's first request extends the previous turn's last one
+# (`harness.studio_state.ConversationState.carried_opening`).
+type StudioHistory = Literal["digest", "full"]
+# `STUDIO_HISTORY` names one arm for every turn, or `split`, which gives each
+# conversation the arm stored with it, assigned on its first turn under `split`
+# (`harness.studio_state.history_arm`).
+type StudioHistorySetting = Literal["digest", "full", "split"]
+DEFAULT_STUDIO_HISTORY: StudioHistorySetting = "split"
+DEFAULT_STUDIO_HISTORY_FULL_SHARE = 0.5
+
+# How Studio reaches data-mcp's, analysis-mcp's and presentation-mcp's tools
+# (`harness.agents.build_studio_surface`, `harness.mcp_client`): `loopback`, over
+# streamable HTTP to the per-server mounts (`compiler.surface.McpSurface`), or
+# `in_process`, on the child servers this process mounts, under the vouched
+# argument profile (`compiler.parent_surface`). `in_process` calls the copies this
+# process mounts, so Settings refuses it beside a DATA_MCP_URL, ANALYSIS_MCP_URL or
+# PRESENTATION_MCP_URL other than this process's own mount URL, which can name a
+# split-out server.
+type StudioToolTransport = Literal["loopback", "in_process"]
+
+
+class SplitOutServerError(ValueError):
+    """`studio_tool_transport="in_process"` beside an MCP URL that can name a server
+    split out of this process. `settings` names the refused URL settings, such as
+    `DATA_MCP_URL`; pydantic keeps the error under the validation error's `ctx`."""
+
+    def __init__(self, settings: tuple[str, ...]) -> None:
+        self.settings = settings
+        super().__init__(
+            f"STUDIO_TOOL_TRANSPORT=in_process calls the data-mcp, analysis-mcp and "
+            f"presentation-mcp this process mounts, but {', '.join(settings)} names "
+            "another server. Use STUDIO_TOOL_TRANSPORT=loopback, or leave DATA_MCP_URL, "
+            "ANALYSIS_MCP_URL and PRESENTATION_MCP_URL unset."
+        )
+
+
+class HistorySettings(BaseServiceSettings):
+    """`STUDIO_HISTORY`, read case-insensitively; blank means the default and
+    any other value is refused. `STUDIO_HISTORY_FULL_SHARE` is the share of
+    conversations `split` assigns the `full` arm, from 0 to 1; blank means the
+    default. A settings class of its own, read once at startup, where a bad
+    value refuses it (`harness.server.create_app`), and handed to every turn's
+    begin through `harness.studio.StudioRunner.history`."""
+
+    studio_history: StudioHistorySetting = DEFAULT_STUDIO_HISTORY
+    studio_history_full_share: float = Field(
+        default=DEFAULT_STUDIO_HISTORY_FULL_SHARE, ge=0, le=1, allow_inf_nan=False
+    )
+
+    @field_validator("studio_history", mode="before")
+    @classmethod
+    def _normalise(cls, value: object) -> object:
+        if isinstance(value, str):
+            return value.strip().lower() or DEFAULT_STUDIO_HISTORY
+        return value
+
+    @field_validator("studio_history_full_share", mode="before")
+    @classmethod
+    def _blank_share(cls, value: object) -> object:
+        if isinstance(value, str) and not value.strip():
+            return DEFAULT_STUDIO_HISTORY_FULL_SHARE
+        return value
+
+
+# `STUDIO_HISTORY=digest`, built without reading the environment. It is the
+# history a turn begins under when its caller names none
+# (`harness.studio_state.ConversationState.begin_turn`).
+DIGEST_HISTORY = HistorySettings.model_construct(
+    studio_history="digest", studio_history_full_share=DEFAULT_STUDIO_HISTORY_FULL_SHARE
+)
+
+
 # How long after its deadline `harness.live_refresh` cancels a refresh, and how
 # long the website waits for one. A refresh answers by its deadline plus the
 # grace, so the largest deadline accepted is the caller's timeout less the grace.
@@ -107,9 +182,13 @@ class Settings(BaseServiceSettings):
     `harness.mcp_deadlines.McpTimeoutPolicy`, the one place that turns them
     (plus `compiler.capabilities.call_timeouts()`'s per-tool overrides) into
     the deadlines every FastMCP `Client` this service constructs carries:
-    `compiler.surface.McpSurface` (`harness.agents.build_tool_surface`, the
-    translator/compiler's discovery surface) and `harness.mcp_client`'s
-    `McpResolver` / `McpExecutor` (the served request path) alike.
+    the surface `harness.agents.build_studio_surface` builds for the
+    translator, compiler and `execute` node, and `harness.mcp_client`'s
+    `McpResolver` / `McpExecutor` (the served request path) alike. That surface
+    is `compiler.surface.McpSurface` under `studio_tool_transport="loopback"`,
+    which takes all three, and `compiler.parent_surface.ParentSurface` under
+    `"in_process"`, which opens no client and so takes only the per-tool call
+    deadlines and `mcp_list_timeout_s`.
     `mcp_call_timeout_s` bounds a tool call a capability row's own
     `call_timeout_s` does not override; `mcp_list_timeout_s` bounds a
     `list_tools` read; `mcp_init_timeout_s` bounds a client's handshake.
@@ -128,15 +207,18 @@ class Settings(BaseServiceSettings):
 
     `combined_mcp_requests_per_s` and `combined_mcp_burst` bound what outside
     clients can ask of the combined server at `/mcp/` (`harness.combined_mcp`).
-    They size one token bucket per instance, refilled at `combined_mcp_requests_per_s`
-    and holding at most `combined_mcp_burst`, that every tool call to `/mcp/`
-    draws on. Initialize, `tools/list`, resource reads and pings do not draw
-    on it. It is one bucket for every caller, a service-wide ceiling on spend.
+    They size one token bucket per instance, refilled at
+    `combined_mcp_requests_per_s` and holding at most `combined_mcp_burst`, that
+    every tool call to `/mcp/` draws its tokens from
+    (`harness.public_parent.AdmissionCost`). Initialize, `tools/list`, resource
+    reads and pings do not draw on it. It is one bucket for every caller, a service-wide ceiling on spend.
     A holder of `MCP_API_TOKEN` can name any caller, so a bucket per caller
     would let one client pass the limit by changing a header. Every caller
     therefore shares, and can exhaust, one limit. A tool call over it refuses `rate_limited`. `search` spends a Gemini
-    call in apis on every request, which is what the bucket protects. The
-    apis mint slots outside `get_data` calls can hold are capped in
+    call in apis on every request, which is what the bucket protects. The defaults,
+    20 a second with a burst of 60, are the values production runs, where about one
+    outside tool call in 900 refuses `rate_limited`, from this bucket or the in-flight
+    cap. The apis mint slots outside `get_data` calls can hold are capped in
     data-mcp, per instance, by `EXTERNAL_MINT_CONCURRENCY`
     (`data_mcp.settings.Settings.external_mint_concurrency`), which counts a
     mint until apis has stopped running it. None of these limits applies
@@ -147,10 +229,14 @@ class Settings(BaseServiceSettings):
     often calls start, and each call can run for up to 45 s
     (`common.call_limit.EXTERNAL_CALL_LIMIT_S`), so without this cap a burst
     of slow calls piles up on one instance, each holding an upstream
-    connection and memory. A call over the cap refuses `rate_limited` at
+    connection. A call over the cap refuses `rate_limited` at
     once rather than queueing, since a queued call would spend its own 45 s
     waiting. The cap is per instance because nothing shares a count across
-    instances, so n instances run up to n times it.
+    instances, so n instances run up to n times it. The default, 16, sits far
+    below the 160 requests Cloud Run sends an instance, and
+    `COMBINED_MCP_MAX_IN_FLIGHT` sets it. Frame memory is bounded apart from it, by the frame row budget (`frame_rows_in_flight_max`), and most
+    calls in flight wait on dfo-apis, so the cap bounds open upstream connections
+    and the work queued on the event loop.
 
     `live_refresh_principal` (`LIVE_REFRESH_PRINCIPAL`) is the bearer
     `POST /api/studio/refresh` takes (`harness.live_refresh`), and the principal
@@ -176,22 +262,11 @@ class Settings(BaseServiceSettings):
     in-flight cap, per instance, apart from the combined server's, so neither
     kind of traffic uses up the other's allowance. A request over either answers
     `pending` with a wait. The burst of 20 is one live canvas, which holds at
-    most 20 data cards and asks for all of them as it opens. The rate of 2 a
-    second is under half the combined server's 5: the website asks about a card
-    once in 300 s whatever the traffic, so only a `pending` poll repeats sooner.
-    The cap of 8 is half the combined server's 16, since a refresh that replays
-    holds its slot for up to 53 s against a tool call's 45.
-
-    `live_refresh_rows_in_flight_max` sizes a second `common.row_budget.RowBudget`
-    that `harness.recipe_replay.replay_recipe` claims from: the rows of a frame
-    the replay publishes. The verbs and anchor calls compute on dfo-apis'
-    analysis runner and claim none. It caps the rows all replays in this process
-    publish at once. The publish also claims the same rows from the process-wide
-    budget (`frame_rows_in_flight_max`), and a root mint claims there only. The
-    default of 500,000 is two full frames, and leaves 600,000 of the process-wide
-    1,100,000 to Studio conversations and outside MCP callers. A claim the rows in
-    flight leave no room for, in either budget, answers `pending`. A publish whose
-    rows exceed this whole budget is refused `rows_over_refresh_budget`.
+    most 20 data cards and asks for all of them as it opens. The rate is 2 a
+    second because the website asks about a card once in 300 s whatever the
+    traffic, so only a `pending` poll repeats sooner. The cap is 8, half the
+    combined server's default of 16, since a refresh that replays holds its slot for up
+    to 53 s against a tool call's 45.
 
     The `turn_*` and `model_first_chunk_s` fields bound one request (one POST
     to `/api/studio/turn` or `/api/studio/interrupt`) through
@@ -276,6 +351,9 @@ class Settings(BaseServiceSettings):
     # The shared cache of the agents' static prompt prefixes; see the class
     # docstring.
     studio_prefix_cache: bool = True
+    # How Studio reaches the child tools (`StudioToolTransport`,
+    # `STUDIO_TOOL_TRANSPORT`).
+    studio_tool_transport: StudioToolTransport = "loopback"
     # How many of one plan's wave's tool calls `executor.run._Run` may hold
     # in flight against the MCP servers at once (`harness.graph.workflow.
     # studio_graph(max_concurrent_steps=...)`); a wave wider than
@@ -298,11 +376,16 @@ class Settings(BaseServiceSettings):
     # capabilities document does not explain). An apis whose capabilities document
     # lists no `stated_scope` door answers the route 404 and reads as off.
     planner_stated_scope: bool = True
+    # Whether a Studio card drawn on one retrieval offers a change of the places
+    # each role binds (`STUDIO_PLACE_OPTIONS`, `harness.place_options`), whose
+    # options `GET /api/studio/places` reads from dfo-apis' options door when
+    # asked. Off, cards offer no change of places and the route refuses.
+    studio_place_options: bool = True
     # The origin of dfo-apis (`DFO_APIS_URL`).
     dfo_apis_url: str = "http://localhost:8083"
     # The combined server's limits for outside callers; see the class docstring.
-    combined_mcp_requests_per_s: float = Field(default=5.0, gt=0, allow_inf_nan=False)
-    combined_mcp_burst: int = Field(default=20, ge=1)
+    combined_mcp_requests_per_s: float = Field(default=20.0, gt=0, allow_inf_nan=False)
+    combined_mcp_burst: int = Field(default=60, ge=1)
     combined_mcp_max_in_flight: int = Field(default=16, ge=1)
     # The refresh route's credential, deadline, and limits; see the class docstring.
     live_refresh_principal: str | None = None
@@ -312,7 +395,6 @@ class Settings(BaseServiceSettings):
     live_refresh_requests_per_s: float = Field(default=2.0, gt=0, allow_inf_nan=False)
     live_refresh_burst: int = Field(default=20, ge=1)
     live_refresh_max_in_flight: int = Field(default=8, ge=1)
-    live_refresh_rows_in_flight_max: int = Field(default=500_000, ge=1)
     # One request's model-call bounds; see the class docstring.
     turn_model_time_s: float = Field(default=90.0, gt=0, allow_inf_nan=False)
     turn_model_calls_max: int = Field(default=30, ge=1)
@@ -388,20 +470,33 @@ class Settings(BaseServiceSettings):
             )
         return self
 
+    def _loopback_mount_url(self, mount_path: str) -> str:
+        """The URL of the MCP server this process mounts at `mount_path`."""
+        return f"http://127.0.0.1:{self.port}{mount_path}{_MCP_PROTOCOL_SUFFIX}"
+
+    def _names_own_mount(self, url: str, mount_path: str) -> bool:
+        """Whether `url` names the MCP server this process mounts at `mount_path`:
+        a loopback host (`common.mcp_telemetry.is_loopback_url`, any of its names),
+        this process's port, and the mount's path, a trailing slash aside."""
+        parts = urlsplit(url)
+        try:
+            port = parts.port
+        except ValueError:  # a port that is not a number names no mount here
+            return False
+        return (
+            is_loopback_url(url)
+            and port == self.port
+            and parts.path.rstrip("/") == f"{mount_path}{_MCP_PROTOCOL_SUFFIX}"
+        )
+
     @model_validator(mode="after")
     def _default_mcp_urls_to_loopback(self) -> Settings:
         if not self.data_mcp_url:
-            self.data_mcp_url = (
-                f"http://127.0.0.1:{self.port}{DATA_MCP_MOUNT_PATH}{_MCP_PROTOCOL_SUFFIX}"
-            )
+            self.data_mcp_url = self._loopback_mount_url(DATA_MCP_MOUNT_PATH)
         if not self.analysis_mcp_url:
-            self.analysis_mcp_url = (
-                f"http://127.0.0.1:{self.port}{ANALYSIS_MCP_MOUNT_PATH}{_MCP_PROTOCOL_SUFFIX}"
-            )
+            self.analysis_mcp_url = self._loopback_mount_url(ANALYSIS_MCP_MOUNT_PATH)
         if not self.presentation_mcp_url:
-            self.presentation_mcp_url = (
-                f"http://127.0.0.1:{self.port}{PRESENTATION_MCP_MOUNT_PATH}{_MCP_PROTOCOL_SUFFIX}"
-            )
+            self.presentation_mcp_url = self._loopback_mount_url(PRESENTATION_MCP_MOUNT_PATH)
         return self
 
     @model_validator(mode="after")
@@ -445,6 +540,31 @@ class Settings(BaseServiceSettings):
                 "(harness.mcp_client) and would go out in cleartext: use https for these "
                 "URLs before pointing them at a split-out deployment."
             )
+        return self
+
+    @model_validator(mode="after")
+    def _refuse_in_process_beside_a_split_out_server(self) -> Settings:
+        # Runs after `_default_mcp_urls_to_loopback`, so an unset URL is already
+        # this process's mount and never trips it, nor does the same mount written
+        # another way (`_names_own_mount`). Any other URL, a loopback one on another
+        # port or path included, can name a server split out of this process.
+        if self.studio_tool_transport != "in_process":
+            return self
+        elsewhere = tuple(
+            name
+            for name, url, mount_path in (
+                ("DATA_MCP_URL", self.data_mcp_url, DATA_MCP_MOUNT_PATH),
+                ("ANALYSIS_MCP_URL", self.analysis_mcp_url, ANALYSIS_MCP_MOUNT_PATH),
+                (
+                    "PRESENTATION_MCP_URL",
+                    self.presentation_mcp_url,
+                    PRESENTATION_MCP_MOUNT_PATH,
+                ),
+            )
+            if not self._names_own_mount(url, mount_path)
+        )
+        if elsewhere:
+            raise SplitOutServerError(elsewhere)
         return self
 
     @model_validator(mode="after")

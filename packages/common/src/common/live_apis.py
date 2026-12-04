@@ -1,20 +1,21 @@
 """One async client for the apis routes live Studio shares use.
 
-Five consumers share it: the harness refresh endpoint and replayer, the recipe
-backfill job, the recovery routine for root frames, presentation-mcp's rebuild
-of a lost summed or cut frame, and the planner's read of the provider scope the
-user's words state (`read_stated_scopes`). Each call is one apis
+Four consumers share it: the harness refresh endpoint and replayer,
+presentation-mcp's rebuild of a lost summed or cut frame, the planner's read of
+the provider scope the user's words state (`read_stated_scopes`), and the harness's
+read of a dataset version's definition its own store misses
+(`read_version_definition`). Each call is one apis
 route and returns a small typed result or raises `LiveApisError`.
 
 Two credentials, sent in apis' principal header (`PRINCIPAL_HEADER`):
 
 - `datasets_principal` (`DATASETS_FIRST_PARTY_PRINCIPAL`, the publish door's own)
-  on the recipe routes: `put_recipe`, `read_recipe`, `find_replay`.
+  on the recipe routes: `read_recipe`, `find_replay`.
 - `live_refresh_principal` (`LIVE_REFRESH_PRINCIPAL`) on `refresh_frame`,
   `render` and `stream_render_data`.
 
-`read_component`, `list_versions`, `analysis_execution_identity`,
-`read_stated_scopes` and `read_search_doors` need neither.
+`read_component`, `read_version_definition`, `list_versions`, `read_rendering_name`,
+`analysis_execution_identity`, `read_stated_scopes` and `read_search_doors` need neither.
 A call whose principal is unset or blank raises `LiveApisNotConfigured` before any
 request is made. Neither value appears in an exception message, an attribute or a
 `repr`.
@@ -28,6 +29,11 @@ dfo-apis does.
 Every wire path and body is built in this module, in the `_*_PATH` constants and
 the method that uses each. A refusal is an RFC 9457 problem body; `LiveApisError`
 carries its `code` and `constraint_id`.
+
+A call that ends in a transport failure (`httpx2.TransportError`) raises
+`LiveApisTransportError`, which is retried. One whose body does not decode or whose
+redirects loop raises `LiveApisUnreadableAnswerError`, code `response_invalid`, which is not.
+Both carry no status.
 
 Every call returns the same answer on a repeat (a PUT of the same recipe, a
 refresh behind single-flight, a render that appends no revision), so transport
@@ -44,25 +50,30 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import random
 import re
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from typing import Any, Literal, Self
+from typing import Any, Literal, Self, cast
 from urllib.parse import quote
 
 import httpx2
 
 from common.apis_auth import ApisAuthError, AuthProvider
 
+logger = logging.getLogger(__name__)
+
 # apis' principal header (`principal_header`, default `x-dfo-principal`).
 PRINCIPAL_HEADER = "x-dfo-principal"
 
 _RECIPE_PATH = "/api/datasets/frames/{spec_id}/{content_version}/recipe"
 _REPLAY_PATH = "/api/datasets/recipes/replays/{replay_key}"
+_VERSION_PATH = "/api/datasets/{spec_id}/{content_version}"
 _VERSIONS_PATH = "/api/datasets/{spec_id}/versions"
+_RENDERING_NAME_PATH = "/api/datasets/{spec_id}/renderings/{frame_version}"
 _REFRESH_PATH = "/api/datasets/frames/refresh"
 _COMPONENT_PATH = "/api/presentation/components/{component_id}"
 _RENDER_PATH = "/api/presentation/components/{component_id}/revisions/{revision}/render"
@@ -70,6 +81,7 @@ _RENDER_DATA_PATH = f"{_RENDER_PATH}/data"
 _CAPABILITIES_PATH = "/api/datasets/capabilities"
 _STATED_SCOPE_PATH = "/api/search/stated-scope"
 _SEARCH_CAPABILITIES_PATH = "/api/search/capabilities"
+_SEARCH_OPTIONS_PATH = "/api/search/options"
 
 # The capabilities field naming the engine apis' analysis runner computes with.
 _EXECUTION_IDENTITY_FIELD = "analysis_execution_identity"
@@ -77,12 +89,11 @@ _MAX_AGE = re.compile(r"(?:^|,)\s*max-age\s*=\s*(\d+)\s*(?:,|$)", re.IGNORECASE)
 
 # Codes apis registers that a caller branches on.
 RECIPE_NOT_FOUND = "recipe_not_found"
-PUBLISH_CONFLICT = "publish_conflict"
-REFRESH_NOT_PERMITTED = "refresh_not_permitted"
 SPEC_NOT_FOUND = "spec_not_found"
-FRAME_NOT_REFRESHABLE = "frame_not_refreshable"
 RENDERING_NOT_RECORDED = "rendering_not_recorded"
-RENDER_TARGET_MISMATCH = "render_target_mismatch"
+SNAPSHOT_NOT_FOUND = "snapshot_not_found"
+SNAPSHOT_REVOKED = "snapshot_revoked"
+ARTIFACT_EXPIRED = "artifact_expired"
 
 # The one code this module mints itself, for a 2xx answer outside the contract.
 RESPONSE_INVALID = "response_invalid"
@@ -130,6 +141,16 @@ class LiveApisTransportError(LiveApisError):
         super().__init__(status=None, code=None, retryable=True, detail=detail)
 
 
+class LiveApisUnreadableAnswerError(LiveApisError):
+    """An answer arrived that cannot be read: a body that does not decode, or redirects
+    that loop. Its code is `response_invalid` and no retry mends it. httpx raises these
+    with no status, so `status` is `None`: tell one from a transport failure by its type
+    (`LiveApisTransportError`), not by its status."""
+
+    def __init__(self, *, detail: str) -> None:
+        super().__init__(status=None, code=RESPONSE_INVALID, retryable=False, detail=detail)
+
+
 @dataclass(frozen=True)
 class FramePair:
     """A stored frame, named by a dataset (`spec_`) or derived (`ops_`) id and its version."""
@@ -139,14 +160,6 @@ class FramePair:
 
     def as_json(self) -> dict[str, str]:
         return {"spec_id": self.spec_id, "content_version": self.content_version}
-
-
-@dataclass(frozen=True)
-class RecipeWritten:
-    """Answer to `put_recipe`. `created` is false when the frame already held it."""
-
-    frame: FramePair
-    created: bool
 
 
 # How a stored version was rendered: `plain` for a raw version, `groupby` for a
@@ -176,6 +189,29 @@ class DatasetVersion:
     groupby: Mapping[str, Any] | None
     without_party_totals: bool = False
     enrichment_stamp: str | None = None
+
+
+@dataclass(frozen=True)
+class RenderingName:
+    """The row dfo-apis keeps naming a frame pair `{spec_id, frame_version}`, written when
+    a mint listed the file the frame is read from (`read_rendering_name`), answered only
+    while that file is still the servable file its dataset version links.
+
+    `content_version` is the dataset version the file is linked under. `rendering` holds
+    the members the name was computed from: `columns`, `groupby` and a true
+    `without_party_totals`, each absent when unset. `artifact_digest` and
+    `enrichment_stamp` are the ones the name holds. `artifact_rendering` is the whole
+    rendering the version store records for the link of that file, an incomplete
+    rendering's `metadata` marker included. A version's own pair names no file, so its
+    `rendering` is empty and the other three are `None`."""
+
+    spec_id: str
+    frame_version: str
+    content_version: str
+    rendering: Mapping[str, Any]
+    artifact_digest: str | None
+    enrichment_stamp: str | None
+    artifact_rendering: Mapping[str, Any] | None
 
 
 @dataclass(frozen=True)
@@ -437,6 +473,35 @@ def _stated_scope_reading(value: object) -> StatedScopeReading | None:
     )
 
 
+def _rendering_name(body: Mapping[str, Any]) -> RenderingName | None:
+    """The rendering name answer, or `None` when it is outside the contract, which a
+    name whose file dfo-apis does not state as `current` is."""
+    spec_id, frame_version = _text(body.get("spec_id")), _text(body.get("frame_version"))
+    content_version, rendering = _text(body.get("content_version")), body.get("rendering")
+    digest, stamp = body.get("artifact_digest"), body.get("enrichment_stamp")
+    artifact_rendering = body.get("artifact_rendering")
+    if (
+        spec_id is None
+        or frame_version is None
+        or content_version is None
+        or not isinstance(rendering, dict)
+        or not isinstance(digest, str | None)
+        or not isinstance(stamp, str | None)
+        or not isinstance(artifact_rendering, dict | None)
+        or body.get("current") is not True
+    ):
+        return None
+    return RenderingName(
+        spec_id,
+        frame_version,
+        content_version,
+        rendering,
+        digest,
+        stamp,
+        None if artifact_rendering is None else cast("dict[str, Any]", artifact_rendering),
+    )
+
+
 def _required_frame(response: httpx2.Response, value: object, what: str) -> FramePair:
     frame = _frame_pair(value)
     if frame is None:
@@ -507,33 +572,12 @@ class LiveApisClient:
         """Release the connection pool."""
         await self._client.aclose()
 
+    @property
+    def is_closed(self) -> bool:
+        """Whether `aclose` has released the connection pool, after which a call raises."""
+        return self._client.is_closed
+
     # Recipe routes, called with the publish principal.
-
-    async def put_recipe(
-        self, *, spec_id: str, content_version: str, recipe: RecipeBody
-    ) -> RecipeWritten:
-        """Store `recipe` for a published `ops_` frame; idempotent.
-
-        Raises:
-            LiveApisError: `snapshot_not_found` for a pair apis never stored;
-                `publish_conflict` (see `constraint_id`) for a different recipe or
-                a replay key another frame holds.
-        """
-        response = await self._send(
-            "PUT",
-            _RECIPE_PATH.format(
-                spec_id=_segment(spec_id), content_version=_segment(content_version)
-            ),
-            headers=self._datasets_headers(),
-            json=recipe,
-        )
-        body = _json_object(response, "recipe write answer")
-        created = body.get("created")
-        if not isinstance(created, bool):
-            raise _invalid(response, "recipe write answer")
-        return RecipeWritten(
-            frame=_required_frame(response, body, "recipe write answer"), created=created
-        )
 
     async def read_recipe(self, *, spec_id: str, content_version: str) -> RecipeBody | None:
         """The frame's recipe as stored, or `None` on `recipe_not_found`."""
@@ -652,8 +696,33 @@ class LiveApisClient:
                 )
         except httpx2.TransportError as exc:
             raise LiveApisTransportError(detail=type(exc).__name__) from exc
+        except (httpx2.DecodingError, httpx2.TooManyRedirects) as exc:
+            raise LiveApisUnreadableAnswerError(detail=type(exc).__name__) from exc
 
     # No credential.
+
+    async def read_version_definition(
+        self, *, spec_id: str, content_version: str
+    ) -> dict[str, Any]:
+        """The definition a stored dataset version was minted under, as the version's
+        immutable manifest states it (`GET /api/datasets/{spec_id}/{content_version}`):
+        `{schema_version, spec_id, identity}`. The route reads the stored version alone, so
+        the call starts no work on apis.
+
+        Raises:
+            LiveApisError: apis refused the call, `snapshot_not_found` or `spec_not_found`
+                for a version it does not hold and `snapshot_revoked` or `artifact_expired`
+                for one taken down or aged out included, or answered a body outside the
+                contract (`response_invalid`).
+        """
+        path = _VERSION_PATH.format(
+            spec_id=_segment(spec_id), content_version=_segment(content_version)
+        )
+        response = await self._send("GET", path)
+        definition = _json_object(response, "version manifest").get("definition")
+        if not isinstance(definition, dict) or not isinstance(definition.get("identity"), dict):
+            raise _invalid(response, "version manifest")
+        return definition
 
     async def list_versions(self, *, spec_id: str) -> tuple[DatasetVersion, ...]:
         """Every stored version of the dataset, newest first, each with its own
@@ -686,6 +755,32 @@ class LiveApisClient:
             page, cursor = _versions_page(response)
             versions.extend(page)
         return tuple(versions)
+
+    async def read_rendering_name(
+        self, *, spec_id: str, frame_version: str
+    ) -> RenderingName | None:
+        """The row naming the frame `{spec_id, frame_version}`, or `None` when no mint named
+        it and it is no stored version's own pair (`snapshot_not_found`).
+
+        Raises:
+            LiveApisError: apis refused the call, `snapshot_revoked` for a pair whose
+                dataset version is taken down and `artifact_expired` for a name whose file
+                aged out or was replaced included, or answered a body outside the contract
+                (`response_invalid`).
+        """
+        path = _RENDERING_NAME_PATH.format(
+            spec_id=_segment(spec_id), frame_version=_segment(frame_version)
+        )
+        try:
+            response = await self._send("GET", path)
+        except LiveApisError as exc:
+            if exc.code == SNAPSHOT_NOT_FOUND:
+                return None
+            raise
+        name = _rendering_name(_json_object(response, "rendering name"))
+        if name is None:
+            raise _invalid(response, "rendering name")
+        return name
 
     async def read_component(
         self, *, component_id: str, revision: int | None = None
@@ -771,6 +866,67 @@ class LiveApisClient:
             raise _invalid(response, "stated scope answer")
         return tuple(reading for reading in read if reading is not None)
 
+    async def read_entity_options(
+        self, *, identity: Mapping[str, Any], role: str
+    ) -> tuple[tuple[tuple[str, str], ...], bool]:
+        """The places of the same kind Search lists for role `role` of
+        `identity` (`POST /api/search/options`, `for: {role, scope: peers}`),
+        each as `(ref, label)`, in the order Search lists them, and whether
+        Search capped the list (`truncated`). Search lists every place with
+        data at any date, so when `identity`'s `requested_window` is a range
+        the call asks for each place's coverage (`include_coverage`), which
+        Search counts over that range, and a place whose coverage says it
+        holds no data there is left out. One listed with no coverage, which
+        Search answers when its coverage read fails, is kept. Under any other
+        window every listed place holds data in it, so the call asks for no
+        coverage. Asking for it adds up to about 1 s to a first read. A listed
+        entry whose value names no ref is left out, and so is one outside the
+        contract (an item or `value` that is no object, or a `ref` that is no
+        object naming a ref with a text label), which is logged, so one bad
+        entry leaves the rest of the list readable.
+
+        Raises:
+            LiveApisError: apis refused the call, or answered a body with no
+                `options.items` list (`response_invalid`).
+        """
+        window = identity.get("requested_window")
+        ranged = isinstance(window, Mapping) and window.get("kind") == "range"
+        response = await self._send(
+            "POST",
+            _SEARCH_OPTIONS_PATH,
+            json={
+                "schema_version": 1,
+                "identity": dict(identity),
+                "for": {"role": role, "scope": "peers"},
+                "include_coverage": ranged,
+            },
+        )
+        options = _json_object(response, "options answer").get("options")
+        items = options.get("items") if isinstance(options, dict) else None
+        if not isinstance(items, list):
+            raise _invalid(response, "options answer")
+        listed = []
+        for index, item in enumerate(items):
+            value = item.get("value") if isinstance(item, dict) else None
+            if isinstance(value, dict) and value.get("ref") is None:
+                continue
+            coverage = item.get("coverage") if isinstance(item, dict) else None
+            if isinstance(coverage, dict) and coverage.get("has_data") is False:
+                continue
+            ref: object = value.get("ref") if isinstance(value, dict) else None
+            named = ref.get("ref") if isinstance(ref, dict) else None
+            label = ref.get("label") if isinstance(ref, dict) else None
+            if not isinstance(named, str) or not named or not isinstance(label, str | None):
+                logger.warning(
+                    "options answer item %d is outside the contract and is left out: %.200r",
+                    index,
+                    item,
+                )
+                continue
+            listed.append((named, label or named))
+        assert isinstance(options, dict)
+        return tuple(listed), options.get("truncated") is True
+
     # Wire.
 
     def _datasets_headers(self) -> dict[str, str]:
@@ -801,8 +957,10 @@ class LiveApisClient:
             error = await self._attempt(method, path, headers=headers, json=json, params=params)
             if isinstance(error, httpx2.Response):
                 return error
-            transient = error.retryable and (
-                error.status is None or error.status >= 500 or error.status in _TRANSIENT_STATUSES
+            transient = isinstance(error, LiveApisTransportError) or (
+                error.retryable
+                and error.status is not None
+                and (error.status >= 500 or error.status in _TRANSIENT_STATUSES)
             )
             if not transient or attempt >= self._max_attempts:
                 raise error
@@ -837,6 +995,8 @@ class LiveApisClient:
             )
         except httpx2.TransportError as exc:
             return LiveApisTransportError(detail=type(exc).__name__)
+        except (httpx2.DecodingError, httpx2.TooManyRedirects) as exc:
+            return LiveApisUnreadableAnswerError(detail=type(exc).__name__)
         return response if response.is_success else _error_from(response)
 
 

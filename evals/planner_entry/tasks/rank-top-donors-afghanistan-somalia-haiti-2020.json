@@ -1,0 +1,247 @@
+{
+  "id": "rank-top-donors-afghanistan-somalia-haiti-2020",
+  "kind": "rank",
+  "origin": "trace df3a7031c5761bc01576917e00714a33",
+  "question": "Which were the top 6 donors to each of Afghanistan, Somalia and Haiti in 2020?",
+  "searches": [
+    {
+      "parts": [
+        {
+          "open_roles": [
+            "donor"
+          ],
+          "time": "2020",
+          "entities": [
+            {
+              "role": "to",
+              "text": "Afghanistan"
+            },
+            {
+              "role": "to",
+              "text": "Somalia"
+            },
+            {
+              "text": "Haiti",
+              "role": "to"
+            }
+          ],
+          "operations": [
+            {
+              "phrase": "top 6 donors",
+              "over": "origin",
+              "verb": "rank"
+            }
+          ],
+          "variable": "aid"
+        }
+      ]
+    }
+  ],
+  "brief": "Rank the top 6 donors to each of Afghanistan, Somalia, and Haiti in 2020 by official development assistance net disbursements (bilateral flows) from OECD DAC2a, keeping financingProvider_party_kind as party to rank individual donor parties and avoid mixing place levels.",
+  "asks": [
+    {
+      "across_years": false,
+      "by": [
+        "donor"
+      ],
+      "over": [],
+      "text": "Top 6 donors to Afghanistan in 2020"
+    },
+    {
+      "text": "Top 6 donors to Somalia in 2020",
+      "over": [],
+      "by": [
+        "donor"
+      ],
+      "across_years": false
+    },
+    {
+      "over": [],
+      "text": "Top 6 donors to Haiti in 2020",
+      "by": [
+        "donor"
+      ],
+      "across_years": false
+    }
+  ],
+  "required_kinds": [
+    "dataset",
+    "rank"
+  ],
+  "acceptable_kinds": [
+    "dataset",
+    "filter",
+    "rank"
+  ],
+  "unit_asked": false,
+  "period_reduction": "none",
+  "reference_payload": {
+    "answer_mode": "computed",
+    "question": "Rank the top 6 donors to each of Afghanistan, Somalia, and Haiti in 2020 by official development assistance net disbursements (bilateral flows) from OECD DAC2a, keeping financingProvider_party_kind as party to rank individual donor parties and avoid mixing place levels.",
+    "decisions": [],
+    "answered": [
+      {
+        "outputs": [
+          "rank_afghanistan"
+        ],
+        "ask": 0
+      },
+      {
+        "outputs": [
+          "rank_somalia"
+        ],
+        "ask": 1
+      },
+      {
+        "outputs": [
+          "rank_haiti"
+        ],
+        "ask": 2
+      }
+    ],
+    "evidence_requirements": [
+      {
+        "entities": [
+          {
+            "role": "recipient",
+            "name": "Afghanistan"
+          }
+        ],
+        "coverage": {
+          "on_missing": "report_gaps"
+        },
+        "kind": "dataset",
+        "id": "aid_afghanistan",
+        "frequency": "annual",
+        "measure": "official development assistance net disbursements",
+        "period": {
+          "end": 2020,
+          "start": 2020
+        },
+        "source_spec_id": "spec_7c3168c2ab0de66325025c37b3c0e924",
+        "across": [
+          "donor"
+        ]
+      },
+      {
+        "kind": "filter",
+        "id": "only_afghanistan",
+        "input_id": "aid_afghanistan",
+        "predicates": [
+          {
+            "kind": "entity_in",
+            "names": [
+              "Afghanistan"
+            ],
+            "role": "recipient"
+          }
+        ]
+      },
+      {
+        "limit": 6,
+        "input_id": "only_afghanistan",
+        "reduction": "sum",
+        "id": "rank_afghanistan",
+        "kind": "rank",
+        "among": "population",
+        "direction": "highest_first",
+        "axis": "donor"
+      },
+      {
+        "coverage": {
+          "on_missing": "report_gaps"
+        },
+        "entities": [
+          {
+            "role": "recipient",
+            "name": "Somalia"
+          }
+        ],
+        "measure": "official development assistance net disbursements",
+        "kind": "dataset",
+        "period": {
+          "end": 2020,
+          "start": 2020
+        },
+        "frequency": "annual",
+        "id": "aid_somalia",
+        "across": [
+          "donor"
+        ],
+        "source_spec_id": "spec_7c3168c2ab0de66325025c37b3c0e924"
+      },
+      {
+        "kind": "filter",
+        "id": "only_somalia",
+        "input_id": "aid_somalia",
+        "predicates": [
+          {
+            "kind": "entity_in",
+            "names": [
+              "Somalia"
+            ],
+            "role": "recipient"
+          }
+        ]
+      },
+      {
+        "limit": 6,
+        "direction": "highest_first",
+        "reduction": "sum",
+        "kind": "rank",
+        "id": "rank_somalia",
+        "input_id": "only_somalia",
+        "among": "population",
+        "axis": "donor"
+      },
+      {
+        "across": [
+          "donor"
+        ],
+        "kind": "dataset",
+        "frequency": "annual",
+        "measure": "official development assistance net disbursements",
+        "coverage": {
+          "on_missing": "report_gaps"
+        },
+        "period": {
+          "start": 2020,
+          "end": 2020
+        },
+        "entities": [
+          {
+            "name": "Haiti",
+            "role": "recipient"
+          }
+        ],
+        "source_spec_id": "spec_7c3168c2ab0de66325025c37b3c0e924",
+        "id": "aid_haiti"
+      },
+      {
+        "kind": "filter",
+        "id": "only_haiti",
+        "input_id": "aid_haiti",
+        "predicates": [
+          {
+            "kind": "entity_in",
+            "names": [
+              "Haiti"
+            ],
+            "role": "recipient"
+          }
+        ]
+      },
+      {
+        "direction": "highest_first",
+        "kind": "rank",
+        "axis": "donor",
+        "limit": 6,
+        "input_id": "only_haiti",
+        "id": "rank_haiti",
+        "reduction": "sum",
+        "among": "population"
+      }
+    ],
+    "declined": []
+  }
+}

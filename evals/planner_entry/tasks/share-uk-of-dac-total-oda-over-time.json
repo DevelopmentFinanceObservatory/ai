@@ -1,0 +1,127 @@
+{
+  "id": "share-uk-of-dac-total-oda-over-time",
+  "kind": "share_of",
+  "origin": "trace 46236062b140f87152a4c68e1bc2e292",
+  "question": "Show the United Kingdom's share of DAC total ODA over time.",
+  "searches": [
+    {
+      "parts": [
+        {
+          "variable": "ODA",
+          "operations": [
+            {
+              "phrase": "share of DAC total ODA",
+              "over": "origin",
+              "verb": "share_of"
+            }
+          ],
+          "entities": [
+            {
+              "role": "from",
+              "text": "United Kingdom"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "parts": [
+        {
+          "variable": "total official development assistance",
+          "entities": [
+            {
+              "text": "DAC",
+              "role": "donor"
+            }
+          ],
+          "time": "1960 to 2025",
+          "sources": [
+            {
+              "text": "OECD DAC1"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "brief": "Compute the United Kingdom's share of DAC total ODA over time (1960 to 2025) using United Kingdom's OECD headline ODA (spec_20bdd20a52e5f19f51a96c54bb40c2de, current prices) divided by DAC total ODA from OECD DAC1.",
+  "asks": [
+    {
+      "across_years": false,
+      "over": [
+        "donor"
+      ],
+      "text": "United Kingdom's share of DAC total ODA over time",
+      "by": []
+    }
+  ],
+  "required_kinds": [
+    "dataset",
+    "share_of"
+  ],
+  "acceptable_kinds": [
+    "dataset",
+    "share_of"
+  ],
+  "unit_asked": true,
+  "period_reduction": "none",
+  "reference_payload": {
+    "answer_mode": "computed",
+    "decisions": [],
+    "question": "Compute the United Kingdom's share of DAC total ODA over time (1960 to 2025) using United Kingdom's OECD headline ODA (spec_20bdd20a52e5f19f51a96c54bb40c2de, current prices) divided by DAC total ODA from OECD DAC1.",
+    "answered": [
+      {
+        "outputs": [
+          "uk_share_of_dac_oda"
+        ],
+        "ask": 0
+      }
+    ],
+    "evidence_requirements": [
+      {
+        "measure": "official development assistance",
+        "source_spec_id": "spec_20bdd20a52e5f19f51a96c54bb40c2de",
+        "period": {
+          "start": 1960,
+          "end": 2025
+        },
+        "kind": "dataset",
+        "entities": [
+          {
+            "role": "donor",
+            "name": "United Kingdom"
+          }
+        ],
+        "id": "uk_oda",
+        "frequency": "annual"
+      },
+      {
+        "source": "OECD DAC1",
+        "id": "dac_total_oda",
+        "measure": "total official development assistance",
+        "frequency": "annual",
+        "entities": [
+          {
+            "name": "DAC",
+            "role": "donor"
+          }
+        ],
+        "kind": "dataset",
+        "period": {
+          "start": 1960,
+          "end": 2025
+        }
+      },
+      {
+        "denominator": {
+          "input_id": "dac_total_oda"
+        },
+        "numerator": {
+          "input_id": "uk_oda"
+        },
+        "id": "uk_share_of_dac_oda",
+        "kind": "share_of"
+      }
+    ]
+  }
+}

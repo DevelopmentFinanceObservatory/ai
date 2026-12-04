@@ -28,7 +28,7 @@ from collections.abc import Callable, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass
 from functools import partial
-from typing import Literal, Protocol, Self
+from typing import Final, Literal, Protocol, Self
 
 import aiohttp
 import anyio
@@ -63,16 +63,126 @@ class UnhashableSchemaError(ValueError):
     """
 
 
-def schema_hash(schema: Mapping[str, object]) -> str:
-    """Return the SHA-256 of `schema` as canonical JSON (RFC 8785).
+# Annotations written for people and models. No JSON Schema validator and no
+# compiler check reads them.
+_PROSE_KEYWORDS: Final = frozenset({"title", "description", "examples", "$comment"})
+# Keywords whose value is a subschema or a list of subschemas.
+_SUBSCHEMA_KEYWORDS: Final = frozenset(
+    {
+        "additionalItems",
+        "additionalProperties",
+        "allOf",
+        "anyOf",
+        "contains",
+        "else",
+        "if",
+        "items",
+        "not",
+        "oneOf",
+        "prefixItems",
+        "propertyNames",
+        "then",
+        "unevaluatedItems",
+        "unevaluatedProperties",
+    }
+)
+# Keywords whose value maps a name to a subschema. The names are structure.
+_SUBSCHEMA_MAP_KEYWORDS: Final = frozenset(
+    {"$defs", "definitions", "dependencies", "dependentSchemas", "patternProperties", "properties"}
+)
 
-    Canonical, so the hash sees the schema's content and not the order a
-    server happened to serialise it in.
+
+def structural_schema(schema: Mapping[str, object]) -> dict[str, object]:
+    """Return `schema` without its prose, the structure a capability pin hashes.
+
+    The rule: drop `title`, `description`, `examples` and `$comment` from
+    every subschema, and keep every other keyword and value as served. A
+    subschema is the schema itself and each value under a keyword that holds
+    schemas (`properties`, `items`, `anyOf`, `$defs` and the rest of
+    `_SUBSCHEMA_KEYWORDS` and `_SUBSCHEMA_MAP_KEYWORDS`). Property and `$defs`
+    names, `required`, `type`, `enum`, `const`, `default`, bounds, patterns,
+    `additionalProperties` and `$ref` all stay, and so do values under any
+    other keyword, which are copied whole: a property named `description`,
+    or an `enum` member carrying one, is structure.
+
+    These are the readers the rule serves. `compiler.arguments` validates
+    literal arguments against the input schema with jsonschema at compile
+    time and again before each call (`literal_argument_errors`), which reads
+    every validation keyword and no annotation, and checks that each bound
+    argument is a declared property (`undeclared_parameters`). The executor
+    reads only whether a step pins an output schema, as the promise of a row
+    count. The planner reads no served schema: its declarations come from
+    `planner.tool_spec`. `default` stays because a compiled call that omits
+    an argument runs on it.
+    """
+    return {
+        keyword: _structural(keyword, value)
+        for keyword, value in schema.items()
+        if keyword not in _PROSE_KEYWORDS
+    }
+
+
+def _structural(keyword: object, value: object) -> object:
+    """The structural form of `value`, held under `keyword` in a subschema."""
+    if keyword in _SUBSCHEMA_MAP_KEYWORDS and isinstance(value, Mapping):
+        return {name: _subschema(member) for name, member in value.items()}
+    if keyword in _SUBSCHEMA_KEYWORDS and isinstance(value, list):
+        return [_subschema(member) for member in value]
+    if keyword in _SUBSCHEMA_KEYWORDS:
+        return _subschema(value)
+    return value
+
+
+def _subschema(node: object) -> object:
+    """`structural_schema` of one subschema. A boolean schema, or a list of
+    names under `dependencies`, passes as it is."""
+    if not isinstance(node, Mapping):
+        return node
+    return {
+        keyword: _structural(keyword, value)
+        for keyword, value in node.items()
+        if keyword not in _PROSE_KEYWORDS
+    }
+
+
+def schema_hash(schema: Mapping[str, object]) -> str:
+    """Return the SHA-256 of `structural_schema(schema)` as canonical JSON (RFC 8785).
+
+    Structural, so a wording change to a description or a docstring moves no
+    pin while a renamed property, a changed type, `required` list or `enum`
+    does. Canonical, so the hash sees the schema's content and not the order
+    a server happened to serialise it in.
 
     Raises:
         UnhashableSchemaError: If `schema` holds a value RFC 8785 cannot
             encode, e.g. an out-of-range integer bound.
     """
+    return _canonical_hash(structural_schema(schema))
+
+
+def schema_matches_pin(schema: Mapping[str, object] | None, pinned: str | None) -> bool:
+    """Whether `schema` is the schema a step or capability `pinned`.
+
+    A pin is `schema_hash(schema)`, or, in a plan compiled before pins went
+    structural, the SHA-256 of the whole schema as canonical JSON, prose
+    included. A pin holds no record of its kind, and needs none: the two
+    hashes of one schema are distinct values, so `pinned` equals at most one
+    of them unless the schema carries no prose, when they are the same hash.
+    A whole-schema match implies a structural match, so accepting either
+    admits no change, and a whole-schema pin refuses a reworded description
+    it cannot tell from a structural change. A tool declaring no schema
+    matches only a missing pin.
+
+    Raises:
+        UnhashableSchemaError: If `schema` holds a value RFC 8785 cannot encode.
+    """
+    if schema is None or pinned is None:
+        return schema is None and pinned is None
+    return pinned in {schema_hash(schema), _canonical_hash(schema)}
+
+
+def _canonical_hash(schema: Mapping[str, object]) -> str:
+    """The SHA-256 of `schema` as canonical JSON (RFC 8785)."""
     try:
         encoded = rfc8785.dumps(dict(schema))
     except ValueError as exc:
@@ -114,12 +224,12 @@ class ToolSchema(BaseModel):
 
     @property
     def input_schema_hash(self) -> str:
-        """The hash a capability pins this tool's argument schema by."""
+        """The structural hash a capability pins this tool's argument schema by (`schema_hash`)."""
         return schema_hash(self.parameters)
 
     @property
     def output_schema_hash(self) -> str | None:
-        """The hash a capability pins this tool's output schema by, when it declares one."""
+        """The structural hash a capability pins this tool's output schema by, when it declares one."""
         return schema_hash(self.output_schema) if self.output_schema is not None else None
 
 
@@ -304,25 +414,32 @@ def _record_tool_result(
     )
 
 
-def _record_call_failure(tool: str, exc: BaseException) -> None:
-    """Record the `TOOL_RESULT_EVENT` failure of a `call_tool` that raised
-    `exc`: `timeout` for a server timeout or a cancel by the step's expired
-    budget (`step_budget`), `cancelled` for any other cancel, and
-    `transport_failed` otherwise."""
+# How a tool call that produced no result ended (`record_tool_failure`).
+type ToolFailure = Literal["timeout", "cancelled", "transport_failed", "uncovered_server"]
+
+
+def failure_outcome(exc: BaseException) -> ToolFailure:
+    """How a `call_tool` that raised `exc` ended: `timeout` for a server timeout
+    or a cancel by the step's expired budget (`step_budget`), `cancelled` for
+    any other cancel, and `transport_failed` otherwise."""
     if isinstance(exc, asyncio.CancelledError):
         budget = step_budget.get()
-        expired = budget is not None and budget.expired()
-        record_tool_failure(tool, outcome="timeout" if expired else "cancelled")
-    elif isinstance(exc, MCPError) and exc.error.code == REQUEST_TIMEOUT:
-        record_tool_failure(tool, outcome="timeout")
-    else:
-        record_tool_failure(tool, outcome="transport_failed")
+        return "timeout" if budget is not None and budget.expired() else "cancelled"
+    if isinstance(exc, MCPError) and exc.error.code == REQUEST_TIMEOUT:
+        return "timeout"
+    return "transport_failed"
+
+
+def record_call_failure(tool: str, exc: BaseException) -> None:
+    """Record the `TOOL_RESULT_EVENT` failure of a `call_tool` that raised
+    `exc`, as `failure_outcome` names it."""
+    record_tool_failure(tool, outcome=failure_outcome(exc))
 
 
 def record_tool_failure(
     tool: str,
     *,
-    outcome: Literal["timeout", "cancelled", "transport_failed", "uncovered_server"],
+    outcome: ToolFailure,
     background: bool = False,
 ) -> None:
     """Add one `TOOL_RESULT_EVENT` observation for a tool call that produced
@@ -598,7 +715,7 @@ Source = str | FastMCP | ClientTransport
 # Deadlines a surface falls back to when a caller states no per-tool override.
 # The default is the short one deliberately: a surface built without the
 # per-tool mapping (`compiler.capabilities.call_timeouts`, wired in through
-# `harness.agents.build_tool_surface`) fails loudly on a slow mint rather than
+# `harness.agents.build_studio_surface`) fails loudly on a slow mint rather than
 # silently stretching every call to cover it.
 DEFAULT_CALL_TIMEOUT_S = 60.0
 DEFAULT_LIST_TIMEOUT_S = 15.0
@@ -675,14 +792,14 @@ class McpSurface:
     `x-dfo-caller` header, which data-mcp and analysis-mcp record as a stored
     frame's `writer`, and the turn in the `x-dfo-turn` header, which they
     forward to dfo-apis. The harness passes the current conversation's caller
-    and turn (`harness.agents.build_tool_surface`); a surface built without
+    and turn (`harness.agents.build_studio_surface`); a surface built without
     one holds one client per source and its calls carry no caller.
 
     `call_timeouts` is an opaque `{ToolId: seconds}` mapping supplied at
     construction. This module knows no tool by name and must not import
     `compiler.capabilities` (`ToolCapability.call_timeout_s`, gathered by
     `compiler.capabilities.call_timeouts()` and wired in by
-    `harness.agents.build_tool_surface`, the one module that already imports
+    `harness.agents.build_studio_surface`, the one module that already imports
     both), since capabilities imports `ToolSchema` from here and that would be
     a cycle. A tool absent from the mapping, or a surface built with none,
     gets `default_call_timeout_s`. `list_timeout_s` and `init_timeout_s` bound
@@ -727,7 +844,7 @@ class McpSurface:
         """Disconnect every client `call_tool` is holding.
 
         Nothing on the served path calls this: `harness.agents.
-        build_tool_surface` builds the one `McpSurface` the process runs for
+        build_studio_surface` builds the one surface the process runs for
         its whole life, and no shutdown hook holds a reference to it today.
         A caller that builds its own `McpSurface` and wants its held clients
         released must call this itself.
@@ -757,14 +874,7 @@ class McpSurface:
                     raise DuplicateToolNameError(
                         f"tool {tool.name!r} is served by more than one covered server"
                     )
-                schemas[tool.name] = ToolSchema(
-                    server=server,
-                    name=tool.name,
-                    description=tool.description or "",
-                    parameters=dict(tool.input_schema),
-                    output_schema=dict(tool.output_schema) if tool.output_schema else None,
-                    version=_declared_version(tool),
-                )
+                schemas[tool.name] = tool_schema(server, tool)
         return list(schemas.values())
 
     async def call_tool(
@@ -820,7 +930,7 @@ class McpSurface:
                     raise_on_error=False,
                 )
             except (asyncio.CancelledError, Exception) as exc:
-                _record_call_failure(tool.name, exc)
+                record_call_failure(tool.name, exc)
                 raise
             structured = result.structured_content
             content = dict(structured) if isinstance(structured, Mapping) else None
@@ -889,6 +999,18 @@ class McpSurface:
                 f"could not read the tool surface at {_source_label(source)!r}: {exc}",
                 retryable=retryable_failure(exc),
             ) from exc
+
+
+def tool_schema(server: str, tool: Tool) -> ToolSchema:
+    """`tool`, as `server` lists it on the wire, as the compiler sees it."""
+    return ToolSchema(
+        server=server,
+        name=tool.name,
+        description=tool.description or "",
+        parameters=dict(tool.input_schema),
+        output_schema=dict(tool.output_schema) if tool.output_schema else None,
+        version=_declared_version(tool),
+    )
 
 
 def _declared_version(tool: Tool) -> str | None:

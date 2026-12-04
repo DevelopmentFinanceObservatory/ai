@@ -9,7 +9,8 @@ back to discovery when only a fresh discovery can change what a retry would
 get (a bare retry would just reproduce the same refusal), and stopped on
 otherwise.
 
-The mode decides the transient and refresh cases; the code decides the rest.
+The mode decides the transient and refresh cases; the code decides the rest,
+except for `OPERATOR_GATED_CODES`, which stop whatever mode they carry.
 Every code either server can answer with sits in exactly one of the five sets
 below, and `tests/executor/test_classify.py` reads both servers' enums, and
 every code the code registry (`dfo_spec_kit.registry`) maps to dfo-apis'
@@ -82,6 +83,13 @@ stop bucket by omission:
   the code is not compiler-provable. `over_ceiling` sits here as its default, but it is not
   uniform: see the `fix.ceiling_kind` carve-outs below.
 
+`OPERATOR_GATED_CODES` are `STOP_CODES` that only an operator's step clears.
+dfo-apis answers `recipe_not_migrated` as `retry_after_delay` with an hour's
+Retry-After, and only its `normalise-recipes` run settles the recipe, so no
+wait the executor may make gets past it. `classify_refusal` stops one before
+reading its mode. The same plan runs once the step is taken, so
+`executor.outcomes.stop_cause` calls the stop transient.
+
 `over_ceiling`'s own disposition depends on `fix.ceiling_kind`, which
 `classify_refusal` reads directly rather than through the code-only tables
 above. `rows`, `bytes` and `requests` ceilings narrow with those scope
@@ -94,7 +102,9 @@ against the same index reproduces the identical refusal, and so does a replan
 that rediscovers the same spec by paraphrase search. It stays at
 `over_ceiling`'s `STOP_CODES` default, and the turn says so rather than
 spending its one replan on a rediscovery that cannot change what a retry
-gets. A refusal built without a
+gets. Every presentation-mcp `over_ceiling` carries its ceiling in the refusal's
+`_meta`, outside `fix`, so whatever its kind it reaches this function with no
+`ceiling_kind` and stops by the rule below. A refusal built without a
 `ceiling_kind` at all -- an older upstream, or a raw payload assembled by
 hand -- stays `STOP` for the same reason: the executor cannot tell whether
 an unnamed ceiling narrows with scope, and guessing wrong spends a replan
@@ -126,6 +136,9 @@ from pydantic import Field, JsonValue, ValidationError
 METHOD_CHOICE_CODES = frozenset(
     {
         "entity_ambiguous",
+        # A filter value on a breakdown column is a label naming several codes of
+        # its axis; `fix.candidates` names each code by its dcid and label.
+        "breakdown_label_ambiguous",
         "unit_heterogeneous",
         "facet_heterogeneous",
         "growth_gap_year",
@@ -180,6 +193,9 @@ TRANSIENT_CODES = frozenset(
         "operation_still_processing",
         # dfo-apis: the request did not complete before its deadline.
         "timeout",
+        # dfo-apis: the caller already has its share of analysis requests in
+        # flight on the instance that answered; one of them ending frees a place.
+        "caller_over_share",
     }
 )
 
@@ -287,8 +303,18 @@ STOP_CODES = frozenset(
         "rate_coverage_gap",
         "recipe_not_declared",
         "role_signature_incompatible",
+        # A derived root's stored recipe that dfo-apis' recipe migration has not
+        # settled. `recipe_frozen` is one its owner accepted as unsettleable, which
+        # no retry clears. `recipe_not_migrated` arrives as `retry_after_delay`, and
+        # `OPERATOR_GATED_CODES` stops it whatever that mode says.
+        "recipe_frozen",
+        "recipe_not_migrated",
     }
 )
+
+# The `STOP_CODES` only an operator's step clears, which `classify_refusal`
+# stops before it reads the refusal's mode.
+OPERATOR_GATED_CODES = frozenset({"recipe_not_migrated"})
 
 # How many times one call is attempted before its failure is final: a plan
 # step's in `executor.run`, and one call of `harness.mcp_client.McpExecutor`.
@@ -463,7 +489,10 @@ def parse_tool_failure(payload: Mapping[str, object]) -> ToolFailure:
 
 
 def classify_refusal(failure: ToolFailure) -> Disposition:
-    """Decide what a refusal's `retry_mode` and `code` call for."""
+    """Decide what a refusal's `retry_mode` and `code` call for. A code in
+    `OPERATOR_GATED_CODES` stops whatever its mode says."""
+    if failure.code in OPERATOR_GATED_CODES:
+        return Disposition.STOP
     if failure.retry_mode == "retry_after_delay":
         return Disposition.RETRY_LATER
     if failure.retry_mode == "refresh_then_retry":

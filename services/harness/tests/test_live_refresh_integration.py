@@ -15,23 +15,34 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import AsyncIterator, Callable, Mapping
+from contextlib import AsyncExitStack
 from typing import Any
 
 import httpx2
 import pytest
+from analysis_mcp import runner_client
+from analysis_mcp.runner_client import RunnerClient, runner_holder
 from common.caller import CALLER_HEADER, CALLER_PRINCIPAL_HEADER, SURFACE_HEADER, TURN_HEADER
 from common.materialisation import FrameRef
-from common.row_budget import RowBudget, row_budget
-from compiler.surface import McpSurface, ToolCallResult
+from compiler.surface import ToolCallResult
 from data_mcp import client_holder, frame_materialisation
 from fastapi import FastAPI
+from fastmcp.client.transports import http as fastmcp_http
+from harness.agents import build_studio_surface
 from harness.live_refresh import LiveRefresh
 from harness.recipe_replay import Pending, Refused, Replayed, replay_recipe
 from harness.server import create_app
 from harness.settings import ANALYSIS_MCP_MOUNT_PATH, DATA_MCP_MOUNT_PATH, Settings
 from planner.workflow import ToolId
+from starlette.types import ASGIApp
 
-from .live_refresh_support import CARD, LIVE_PRINCIPAL, RECORDED_RENDER, RecordedApis
+from .live_refresh_support import (
+    CARD,
+    LIVE_PRINCIPAL,
+    RECORDED_RENDER,
+    RecordedApis,
+    refuse_mcp_http,
+)
 from .replay_support import FIRST, SECOND, SECOND_VALUES, SPEC, Upstream, data_mcp_client, pair
 from .runner_frames import result_table
 
@@ -39,6 +50,10 @@ _KEPT = ["dcid:FRA", "dcid:GBR"]
 # The headers that name a dfo-apis call's caller.
 _IDENTITY = (CALLER_PRINCIPAL_HEADER, SURFACE_HEADER, CALLER_HEADER, TURN_HEADER)
 _REDRAWN = {"status": "redrawn", "render": RECORDED_RENDER}
+
+
+async def _no_token() -> Mapping[str, str]:
+    return {}
 
 
 @pytest.fixture(autouse=True)
@@ -59,16 +74,20 @@ class Harness:
     """The served app with its mounted tools, the canned mint, and apis.
 
     `service` builds a `LiveRefresh` over them as `build_live_refresh` wires the
-    served one, counting the replays and the verb calls. Each call is a harness
-    instance of its own: it shares only the store and apis with the others.
+    served one, on the transport the test runs on, counting the replays and the verb
+    calls. Each call is a harness instance of its own: it shares only the store and
+    apis with the others.
     """
 
-    def __init__(self, app: FastAPI, surface: McpSurface, upstream: Upstream, runner: Any) -> None:
+    def __init__(self, app: FastAPI, settings: Settings, upstream: Upstream, runner: Any) -> None:
         self.app = app
-        self.surface = surface
+        self.settings = settings
+        self.runner = runner
+        self.surface = build_studio_surface(settings=settings)
+        # The app's own, built from the settings the app was made with.
+        self.served: LiveRefresh = app.state.live_refresh
         self.upstream = upstream
         self.apis = RecordedApis(runner)
-        self.assembler = self.apis.assembler()
         self.verbs: list[str] = []
         self.replays = 0
 
@@ -82,9 +101,7 @@ class Harness:
 
     async def _analysis(self, *, name: str, arguments: Mapping[str, object]) -> ToolCallResult:
         self.verbs.append(name)
-        return await self.surface.call_tool(
-            tool=ToolId(server="analysis-mcp", name=name), arguments=arguments
-        )
+        return await self.served.call_tool(name=name, arguments=arguments)
 
     async def _replay(
         self, recipe: Mapping[str, Any], **arguments: Any
@@ -96,8 +113,6 @@ class Harness:
         options: dict[str, Any] = {
             "apis": self.apis.client(),
             "call_tool": self._analysis,
-            "publish": self.assembler.publish_frame,
-            "row_budget": RowBudget(max_rows=100_000),
             "deadline_s": 45.0,
             "requests_per_s": 100.0,
             "burst": 100,
@@ -158,39 +173,59 @@ class Harness:
         return {row["reporter"]: row["value"] for row in rows}
 
 
-@pytest.fixture
+def _routed_into(app: ASGIApp) -> Callable[..., httpx2.AsyncClient]:
+    """fastmcp's httpx factory, routed into `app` in process, for the loopback URLs."""
+
+    def factory(
+        headers: dict[str, str] | None = None,
+        timeout: httpx2.Timeout | None = None,
+        auth: httpx2.Auth | None = None,
+    ) -> httpx2.AsyncClient:
+        kwargs: dict[str, Any] = {"headers": headers, "auth": auth}
+        if timeout is not None:
+            kwargs["timeout"] = timeout
+        return httpx2.AsyncClient(transport=httpx2.ASGITransport(app=app), **kwargs)
+
+    return factory
+
+
+@pytest.fixture(params=["loopback", "in_process"])
 async def harness(
+    request: pytest.FixtureRequest,
     monkeypatch: pytest.MonkeyPatch,
     running_lifespan: Callable[..., Any],
-    mounted_mcp_transport: Callable[..., Any],
     runner: Any,
     pg_database_url: str,
 ) -> AsyncIterator[Harness]:
     upstream = Upstream()
     monkeypatch.setattr(frame_materialisation, "_fetch_artifact_bytes", upstream.fetch)
     client_holder.set_client(data_mcp_client(upstream.handler))
-    app = create_app(
-        settings=Settings(
-            database_url=pg_database_url,
-            mcp_api_token="test-token",
-            live_refresh_principal=LIVE_PRINCIPAL,
+    base = {
+        "database_url": pg_database_url,
+        "mcp_api_token": "test-token",
+        "live_refresh_principal": LIVE_PRINCIPAL,
+    }
+    if request.param == "loopback":
+        settings = Settings(
+            **base,
+            data_mcp_url=f"http://127.0.0.1{DATA_MCP_MOUNT_PATH}/mcp",
+            analysis_mcp_url=f"http://127.0.0.1{ANALYSIS_MCP_MOUNT_PATH}/mcp",
         )
-    )
-    async with running_lifespan(app):
-        surface = McpSurface(
-            sources={
-                "data-mcp": mounted_mcp_transport(
-                    app, f"{DATA_MCP_MOUNT_PATH}/mcp", token="test-token"
-                ),
-                "analysis-mcp": mounted_mcp_transport(
-                    app, f"{ANALYSIS_MCP_MOUNT_PATH}/mcp", token="test-token"
-                ),
-            }
-        )
-        made = Harness(app, surface, upstream, runner)
+        app = create_app(settings=settings)
+        monkeypatch.setattr(fastmcp_http, "create_mcp_http_client", _routed_into(app))
+    else:
+        # The MCP URLs are unset, which reads as this process's own mounts, as
+        # in-process validation requires.
+        settings = Settings(**base, studio_tool_transport="in_process")
+        app = create_app(settings=settings)
+    async with running_lifespan(app), AsyncExitStack() as stack:
+        if request.param == "in_process":
+            # After startup, whose own probe of the mounts is an MCP client.
+            refuse_mcp_http(monkeypatch)
+        made = Harness(app, settings, upstream, runner)
+        stack.push_async_callback(made.served.aclose)
+        stack.push_async_callback(made.surface.aclose)
         yield made
-        await made.assembler.aclose()
-        await surface.aclose()
 
 
 async def test_a_card_on_current_data_stands_and_one_with_a_rebuilding_root_waits(
@@ -234,40 +269,64 @@ async def test_a_moved_card_is_replayed_once_and_later_requests_render_the_store
     assert (harness.replays, harness.verbs) == (1, ["filter", "growth"])
 
     # The same instance and another one find the frame under its replay key.
-    mints, publishes = harness.upstream.mints, len(harness.apis.published())
+    mints = harness.upstream.mints
     again = await harness.refresh(harness.service())
 
     assert again.json() == _REDRAWN
     assert harness.apis.rendered_on() == [target, target]
     assert (harness.replays, harness.verbs) == (1, ["filter", "growth"])
-    assert (harness.upstream.mints, len(harness.apis.published())) == (mints, publishes)
-    # The runner stored the replayed frame as it computed it, so nothing is published.
-    assert publishes == 0
+    assert harness.upstream.mints == mints
 
 
-async def test_a_refresh_names_the_website_on_its_root_mint(harness: Harness) -> None:
-    """A refresh's run is shared by every request for the card, so its root mint
-    names no caller and reaches dfo-apis under the website, where the share is
-    viewed. The mint door only logs the caller, so it takes the principal with
-    no caller."""
+async def test_a_refresh_names_the_website_on_its_root_mint_and_its_verbs(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A refresh's run is shared by every request for the card, so its root mint and
+    its verbs name no caller and reach dfo-apis under the website, where the share is
+    viewed. The mint door only logs the caller, so it takes the principal with no
+    caller."""
     await harness.draw_card()
     harness.move_dataset()
     seen: list[httpx2.Request] = []
+    runner_seen: list[httpx2.Request] = []
 
     def recording(request: httpx2.Request) -> httpx2.Response:
         seen.append(request)
         return harness.upstream.handler(request)
 
+    async def recording_runner(request: httpx2.Request) -> httpx2.Response:
+        runner_seen.append(request)
+        return await harness.runner.handle(request)
+
+    def runner_with_principal() -> RunnerClient:
+        return RunnerClient(
+            base_url="http://runner.test",
+            timeout_s=5.0,
+            read_timeout_s=5.0,
+            caller_principal="caller-principal",
+            auth=_no_token,
+            transport=httpx2.MockTransport(recording_runner),
+        )
+
     client_holder.set_client(data_mcp_client(recording, caller_principal="caller-principal"))
+    monkeypatch.setattr(runner_client, "_default_client", runner_with_principal)
+    runner_holder.set(None)
 
     response = await harness.refresh(harness.service())
 
     assert response.json() == _REDRAWN
     mints = [request for request in seen if request.method == "POST"]
+    computes = [
+        request
+        for request in runner_seen
+        if request.method == "POST" and request.url.path == runner_client.ANALYSIS_PATH
+    ]
     assert mints
-    assert {tuple(request.headers.get(name) for name in _IDENTITY) for request in mints} == {
-        ("caller-principal", "website", None, None)
-    }
+    assert computes
+    for sent in (mints, computes):
+        assert {tuple(request.headers.get(name) for name in _IDENTITY) for request in sent} == {
+            ("caller-principal", "website", None, None)
+        }
 
 
 async def test_concurrent_requests_for_a_moved_card_replay_it_once(harness: Harness) -> None:
@@ -296,24 +355,6 @@ async def test_a_deadline_too_short_to_mint_waits_and_the_next_call_redraws(
     assert harness.apis.calls("/render") == []
 
     assert (await harness.refresh(harness.service())).json() == _REDRAWN
-
-
-async def test_a_refresh_the_runner_computes_claims_no_refresh_rows(
-    harness: Harness,
-) -> None:
-    """The runner computes every step and apis already holds its frame, so nothing
-    is published and the refresh row budget is never claimed."""
-    await harness.draw_card()
-    harness.move_dataset()
-
-    # Another replay holds every row of the refresh budget.
-    budget = RowBudget(max_rows=1_000)
-    with budget.claim(budget.max_rows):
-        response = await harness.refresh(harness.service(row_budget=budget))
-
-    assert (response.status_code, response.json()["status"]) == (200, "redrawn")
-    assert harness.verbs != []
-    assert row_budget().in_flight == 0
 
 
 async def test_a_card_whose_frame_has_no_recipe_and_a_bad_credential_are_refused(

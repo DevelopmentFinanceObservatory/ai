@@ -20,6 +20,7 @@ from analysis_mcp import digest as analysis_digest
 from common.materialisation import FrameRef
 from compiler.surface import FixtureSurface, ToolCallResult
 from data_mcp import get_data_digest
+from dfo_analysis_engine.execution_identity import ExecutionIdentity
 from executor.completion import PublishFault
 from executor.ledger import InMemoryRunLedger
 from google.genai import types
@@ -38,6 +39,8 @@ from harness.graph.state import (
     ORCHESTRATOR_SEARCHES_KEY,
     ORCHESTRATOR_SPECS_KEY,
     UNREADABLE_PLAN_NOTE,
+    PlanStepRef,
+    frame_plan_ref,
 )
 from harness.orchestrator_tools import HANDED_OFF
 from harness.planner_adapter import PlannerAdapter, PlannerAdapterError
@@ -69,9 +72,9 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from .graph_turns import agent_read, given, opening_graph
 from .plan_turns import approve_answer, plan_nodes
 from .planner_host import FailingPlanner, RefusingPlanner
+from .replay_support import RUNNER_EXECUTION_IDENTITY
 from .scripted_genai import ScriptedGenai, call_part, reply, text_part
 from .scripted_tools import no_executor, no_resolver, scripted_orchestrator
-from .stored_verbs import EXECUTION_IDENTITY
 from .test_plan_path import (
     SCRIPTED_SPEC,
     AskingPlanner,
@@ -1246,7 +1249,7 @@ class _NoisySurface(ScriptedSurface):
                 analysis_digest._identity_block(
                     op_spec_hash="ops_" + "1" * 32,
                     content_version="ocv_" + "1" * 32,
-                    execution_identity=EXECUTION_IDENTITY,
+                    execution_identity=ExecutionIdentity(**RUNNER_EXECUTION_IDENTITY),
                 ),
                 "Coverage 1960-2023.",
             ]
@@ -1419,8 +1422,10 @@ async def _run_two_asks(
     publisher: Any = scripted_publish_result,
     run_ledger: Any = None,
     turn_index: int = 1,
+    approved: list[str] | None = None,
 ) -> tuple[_Turn, ScriptedGenai, TwoAsksPlanner]:
-    """`_approved_two_asks`, with the turn that holds the turn's state."""
+    """`_approved_two_asks`, with the turn that holds the turn's state. The
+    revision of each plan approved is appended to `approved`."""
     planner = planner or TwoAsksPlanner()
     runner, model = orchestrator_runner(
         pg_engine,
@@ -1437,6 +1442,8 @@ async def _run_two_asks(
     events = await run_turn(runner, "Kenya's life expectancy?")
     while any(isinstance(e, Paused) for e in events):
         approval = single_pause(events)
+        if approved is not None:
+            approved.append(approval.payload["revision"])
         events = await answer_turn(runner, approve_answer(approval.payload["revision"]))
     return runner, model, planner
 
@@ -1638,13 +1645,23 @@ async def test_a_replanned_run_that_stops_earlier_keeps_the_asks_the_first_run_c
     pg_engine: AsyncEngine,
     declined: tuple[Decline, ...],
 ):
+    approved: list[str] = []
     runner, model, _ = await _run_two_asks(
-        pg_engine, _StoredApart(_RetrievalRefusingOnReplanSurface()), TwoAsksPlanner(declined)
+        pg_engine,
+        _StoredApart(_RetrievalRefusingOnReplanSurface()),
+        TwoAsksPlanner(declined),
+        approved=approved,
     )
 
     text, body = handed_back(model)
     (series,) = (frame["frame"] for frame in body["frames"])
     assert await _store_versions(runner) == {series: _STORE_VERSION}
+    # The kept frame names the step of the first plan, whose run computed it,
+    # in the turn's stored state, so a card drawn on it names that plan.
+    first, replanned = approved
+    assert first != replanned
+    entry = turn_state(runner)[ORCHESTRATOR_FRAMES_KEY][series]
+    assert frame_plan_ref(entry) == PlanStepRef(first, "retrieve")
     failed = {"status": "failed", "failed_at": "retrieve", "code": "growth_gap_year"}
     not_computed, charted = _first_ask(declined)
     assert body["failed_step"]["step_id"] == "retrieve"

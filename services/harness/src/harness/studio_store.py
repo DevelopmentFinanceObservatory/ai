@@ -110,10 +110,12 @@ from compiler.surface import transient
 from executor.ledger import RunStatus
 from fastapi.responses import JSONResponse
 from planner.stated_scope import LICENCE_STATE_KEY, STATED_SCOPE_STATE_KEY, StatedScopeRecord
+from pydantic import ValidationError
 from sqlalchemy import ARRAY, Text, bindparam, text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from harness.approval import ApprovalRecord
+from harness.conversation import ModelCall
 from harness.db.best_effort import execute_in_savepoint
 from harness.db.commit import (
     committing,
@@ -126,13 +128,26 @@ from harness.graph.state import (
     ASK_FOR_QUESTION_KEY,
     NEW_QUESTION_KEY,
     ORCHESTRATOR_APPLIED_KEY,
+    ORCHESTRATOR_CARRIES_KEY,
+    ORCHESTRATOR_CHAIN_RESET_KEY,
     ORCHESTRATOR_PLAN_RECORDS_KEY,
+    ORCHESTRATOR_PRICE_DECISIONS_KEY,
     ORCHESTRATOR_SEARCHES_KEY,
     ORCHESTRATOR_SPECS_KEY,
+    ORCHESTRATOR_UNIT_DEFAULTS_KEY,
 )
-from harness.provenance import CardLineage, CardLineageDecodeError, lineage_from_json
+from harness.price_decisions import lasting, merged_decisions, merged_links
+from harness.provenance import (
+    CardLineage,
+    CardLineageDecodeError,
+    lineage_from_json,
+    warnings_from_json,
+)
 from harness.run_ledger import end_unfinished
+from harness.settings import StudioHistory
 from harness.studio_state import (
+    CHAIN_RESET_CLOSE_FAILED,
+    MODEL_CALL_LOG_EVENT,
     SEGMENT_TTL_S,
     TURN_LOG_EVENT,
     ConversationState,
@@ -179,6 +194,25 @@ _OWNER_ID = uuid.uuid4().hex[:12]
 # `change_canvas` diff against the last stored snapshot. The scalar keys live in
 # `conversations.turn_state`, `composition` and `segment` in their own
 # columns, and each per-item key in a row of its own table.
+# The members of a stored frame's list items that a release this one can be
+# rolled back to refuses, in layers, each by the frame's `event` and the list
+# the members sit in. A pause's card and frames and the turn's approved plans
+# are stored without them, each layer's members beside the frame under a key
+# of the layer's own, `<key>_<layer>` (`_added_apart`), and a load puts back
+# the members of each layer it knows (`_added_back`). A release that knows a
+# layer puts back every member stored under its key, so a member is never
+# added to a layer an earlier release knows: it starts a layer of its own.
+_ADDED_MEMBERS: dict[str, dict[str, dict[str, frozenset[str]]]] = {
+    "added": {
+        "plan.proposed": {"decisions": frozenset({"step_ids"})},
+        "plan.approved": {"steps": frozenset({"id"}), "choices": frozenset({"step_ids"})},
+    },
+    "added_kind": {
+        "plan.proposed": {"decisions": frozenset({"kind"})},
+        "plan.approved": {"choices": frozenset({"kind"})},
+    },
+}
+
 _KEY_TURN_INDEX = "turn_index"
 _KEY_SEQ = "seq"
 _KEY_TRACE_ID = "trace_id"
@@ -189,6 +223,10 @@ _KEY_AUTO_ADD = "auto_add"
 _KEY_CLIENT_FEATURES = "client_features"
 _KEY_TIMED_OUT_CALLS = "timed_out_calls"
 _KEY_LICENCE = "licence"
+_KEY_CARRIED_HISTORY = "carried_history"
+_KEY_HISTORY_ASSIGNMENT = "history_assignment"
+# The history arms a stored assignment or turn usage may name.
+_HISTORY_ARMS: frozenset[str] = frozenset({"digest", "full"})
 _KEY_TURN_USER_MESSAGE = "turn_user_message"
 _KEY_TURN_USER_WORDS = "turn_user_words"
 _KEY_TURN_FINAL_TEXT = "turn_final_text"
@@ -197,7 +235,11 @@ _KEY_TURN_RECORDED = "turn_recorded"
 _KEY_TURN_PLANS = "turn_plans"
 _KEY_TURN_PROJECTION_ASKED = "turn_projection_asked"
 _KEY_TURN_READINGS = "turn_readings"
+_KEY_TURN_PRICE_DECISIONS = "turn_price_decisions"
+_KEY_TURN_UNIT_DEFAULTS = "turn_unit_defaults"
 _KEY_TURN_APPLIED_CHOICE = "turn_applied_choice"
+_KEY_TURN_CARD_CHANGE = "turn_card_change"
+_KEY_TURN_IDENTITIES = "turn_identities"
 _KEY_TURN_CHOICE_BASELINE = "turn_choice_baseline"
 _KEY_TURN_APPROVED = "turn_approved"
 _KEY_TURN_USAGE = "turn_usage"
@@ -212,6 +254,8 @@ _SCALAR_KEYS = frozenset(
         _KEY_CLIENT_FEATURES,
         _KEY_TIMED_OUT_CALLS,
         _KEY_LICENCE,
+        _KEY_CARRIED_HISTORY,
+        _KEY_HISTORY_ASSIGNMENT,
         _KEY_TURN_USER_MESSAGE,
         _KEY_TURN_USER_WORDS,
         _KEY_TURN_FINAL_TEXT,
@@ -220,12 +264,20 @@ _SCALAR_KEYS = frozenset(
         _KEY_TURN_PLANS,
         _KEY_TURN_PROJECTION_ASKED,
         _KEY_TURN_READINGS,
+        _KEY_TURN_PRICE_DECISIONS,
+        _KEY_TURN_UNIT_DEFAULTS,
         _KEY_TURN_APPLIED_CHOICE,
+        _KEY_TURN_CARD_CHANGE,
+        _KEY_TURN_IDENTITIES,
         _KEY_TURN_CHOICE_BASELINE,
         _KEY_TURN_APPROVED,
+        *(f"{_KEY_TURN_APPROVED}_{layer}" for layer in _ADDED_MEMBERS),
         _KEY_TURN_USAGE,
     }
 )
+# The keys `_serialize_durable` keeps each layer of the turn's approved plans'
+# added members under (`_approved_apart`).
+_APPROVED_LAYER_KEYS = frozenset(f"{_KEY_TURN_APPROVED}_{layer}" for layer in _ADDED_MEMBERS)
 _KEY_COMPOSITION = "composition"
 _KEY_SEGMENT = "segment"
 # Per-item keys: `turns` and `approvals` by their position, `components` and
@@ -237,7 +289,8 @@ _APPROVAL_ITEM_PREFIX = "approval:"
 
 # Identity, the process-local runtime objects, and the turn's spec blocks
 # (`turn_specs`, held by the open turn's `turn_specs` rows,
-# `harness.turn.store.TurnStore.specs`), which `_serialize_durable` and
+# `harness.turn.store.TurnStore.specs`), and the conversation the open turn's
+# orchestrator closed on (`turn_carried`), which `_serialize_durable` and
 # `_apply_delta` skip.
 _PROCESS_LOCAL_FIELDS = frozenset(
     {
@@ -246,6 +299,7 @@ _PROCESS_LOCAL_FIELDS = frozenset(
         "renew_now",
         "_removal_unreported",
         "turn_specs",
+        "turn_carried",
     }
 )
 
@@ -288,12 +342,46 @@ def _assign_changed(
     the copy. A container counts as changed when it compares unequal, any
     other value when it is not the same object. A field `live` changed
     meanwhile and `work` did not keeps `live`'s value. A `TurnUsage`, which
-    `_shallow_copy` copies, counts as changed when it compares unequal too."""
+    `_shallow_copy` copies, counts as changed when it compares unequal too.
+    Spec uses add. `live` keeps the specs it noted since the copy was
+    taken beside `work`'s, since a spec use is noted on the live state while
+    a canvas write works on its copy."""
     for f in dataclasses.fields(ConversationState):
         value = getattr(work, f.name)
         before = getattr(base, f.name)
         if value != before if isinstance(value, (*_CONTAINERS, TurnUsage)) else value is not before:
+            if isinstance(value, TurnUsage):
+                value = _with_specs_noted_meanwhile(value, live.turn_usage)
             setattr(live, f.name, value)
+
+
+def _with_specs_noted_meanwhile(usage: TurnUsage, live: TurnUsage) -> TurnUsage:
+    """`usage` with the spec uses `live` holds added to its own, once each,
+    and `live`'s chain reset (`_keep_chain_reset`), when both are the same
+    turn's. Spec uses only grow, so the union is right whichever side noted
+    a use first."""
+    if not usage.trace_id or usage.trace_id != live.trace_id:
+        return usage
+    merged = usage.copy()
+    for mine, theirs in (
+        (merged.fetched_specs, live.fetched_specs),
+        (merged.drawn_specs, live.drawn_specs),
+    ):
+        mine.extend(spec_id for spec_id in theirs if spec_id not in mine)
+    _keep_chain_reset(merged, live)
+    return merged
+
+
+def _keep_chain_reset(usage: TurnUsage, noted: TurnUsage) -> None:
+    """Give `usage` the chain reset `noted`, the same turn's usage, holds
+    when `usage` holds none: the reset the turn's orchestrator recorded on
+    the live state as it opened (`harness.studio_state.CarriedHistory.reset`),
+    which a copy taken or a row stored before it lacks."""
+    if (noted.history_chain or "").startswith("reset:") and not (
+        usage.history_chain or ""
+    ).startswith("reset:"):
+        usage.history_chain = noted.history_chain
+        usage.carried_tokens = noted.carried_tokens
 
 
 def _shallow_copy(state: ConversationState) -> ConversationState:
@@ -374,6 +462,7 @@ def _serialize_pending(pending: dict[str, _PendingInterrupt]) -> dict[str, Any]:
             "legacy": p.legacy,
             "step_order": list(p.step_order),
             "step_labels": dict(p.step_labels),
+            "card_steps": dict(p.card_steps),
             "resuming_segment": p.resuming_segment,
             "answer": p.answer,
             "choices": {
@@ -386,17 +475,17 @@ def _serialize_pending(pending: dict[str, _PendingInterrupt]) -> dict[str, Any]:
                 }
                 for choice_id, choice in p.choices.items()
             },
-            # `new_plan` is stored beside the card, and each decision's `unit`
+            # `new_plan` is stored beside the card, each decision's `unit`
             # and each unit question's offer beside the card and the frames
-            # (`_units_apart`, `_unit_questions_apart`). An instance rolled back
+            # (`_units_apart`, `_unit_questions_apart`), and each member of
+            # `_ADDED_MEMBERS` too (`_added_apart`). An instance rolled back
             # to a model without them
             # cannot load a stored card or frame that holds them, and ignores
             # an unknown key of the entry.
-            **_units_apart(
-                "card",
+            **_card_apart(
                 p.card.model_dump(mode="json", exclude_none=True, exclude={"new_plan"})
                 if p.card
-                else None,
+                else None
             ),
             "card_new_plan": bool(p.card and p.card.new_plan),
             # Written only when set: an entry with no admitted run has no key.
@@ -412,6 +501,132 @@ def _serialize_pending(pending: dict[str, _PendingInterrupt]) -> dict[str, Any]:
         }
         for interrupt_id, p in pending.items()
     }
+
+
+type _Added = dict[str, dict[str, Any]]
+
+
+def _added_apart(frame: dict[str, Any]) -> tuple[dict[str, Any], _Added]:
+    """`frame` with no member `_ADDED_MEMBERS` names for its event, and those
+    members by layer, then by list and by each item's index there, a layer
+    left out when the frame holds none of its members."""
+    kept = dict(frame)
+    added: _Added = {}
+    for layer, events in _ADDED_MEMBERS.items():
+        for name, members in events.get(frame.get("event", ""), {}).items():
+            items = kept.get(name) or ()
+            moved = {
+                str(index): taken
+                for index, item in enumerate(items)
+                if (taken := {k: v for k, v in item.items() if k in members})
+            }
+            if moved:
+                kept[name] = [{k: v for k, v in item.items() if k not in members} for item in items]
+                added.setdefault(layer, {})[name] = moved
+    return kept, added
+
+
+def _added_back(frame: dict[str, Any], added: Mapping[str, Any]) -> dict[str, Any]:
+    """`frame` with the members `_added_apart` took from it put back, from
+    `added` by layer: only a layer this release knows, and only the members
+    it names."""
+    whole = dict(frame)
+    for layer, lists in added.items():
+        events = _ADDED_MEMBERS.get(layer, {})
+        for name, moved in (lists or {}).items():
+            members = events.get(frame.get("event", ""), {}).get(name, frozenset())
+            whole[name] = [
+                {
+                    **item,
+                    **{
+                        k: v
+                        for k, v in ((moved or {}).get(str(index)) or {}).items()
+                        if k in members
+                    },
+                }
+                for index, item in enumerate(whole.get(name) or ())
+            ]
+    return whole
+
+
+def _layers(stored: Mapping[str, Any], key: str) -> dict[str, Any]:
+    """The value each layer of `_ADDED_MEMBERS` keeps under `<key>_<layer>`
+    in `stored`, by layer, for each layer `stored` holds."""
+    return {
+        layer: stored[f"{key}_{layer}"] for layer in _ADDED_MEMBERS if f"{key}_{layer}" in stored
+    }
+
+
+def _card_apart(card: dict[str, Any] | None) -> dict[str, Any]:
+    """A pause's `card` under `"card"` with its units under `"card_units"`
+    (`_units_apart`) and each layer of its added members under
+    `"card_<layer>"` (`_added_apart`), each key written only when it holds
+    something."""
+    if card is None:
+        return {"card": None}
+    card, added = _added_apart(card)
+    return {
+        **_units_apart("card", card),
+        **{f"card_{layer}": lists for layer, lists in added.items()},
+    }
+
+
+def _approved_apart(frames: Sequence[dict[str, Any]]) -> tuple[list[dict[str, Any]], _Added]:
+    """`frames`, stored `plan.approved` frames, without their added members,
+    and those members by layer, then by each frame's plan `revision`
+    (`_added_apart`). A rolled-back release that rewrites the frames leaves
+    the members where they were, and the revision keeps them off another
+    plan's frame."""
+    kept: list[dict[str, Any]] = []
+    added: _Added = {}
+    for frame in frames:
+        one, layers = _added_apart(frame)
+        kept.append(one)
+        for layer, lists in layers.items():
+            added.setdefault(layer, {})[str(one.get("revision"))] = lists
+    return kept, added
+
+
+def _approved_back(
+    frames: Sequence[dict[str, Any]], added: Mapping[str, Any]
+) -> list[dict[str, Any]]:
+    """The frames `_approved_apart` split, whole again."""
+    return [
+        _added_back(
+            frame,
+            {
+                layer: (by_revision or {}).get(str(frame.get("revision")))
+                for layer, by_revision in added.items()
+            },
+        )
+        for frame in frames
+    ]
+
+
+def _turn_record_apart(record: dict[str, Any]) -> dict[str, Any]:
+    """A turn record as stored: its `approved` plans without their added
+    members, which go under `approved_<layer>` (`_approved_apart`)."""
+    if not record.get("approved"):
+        return record
+    approved, added = _approved_apart(record["approved"])
+    return {
+        **record,
+        "approved": approved,
+        **{f"approved_{layer}": by_revision for layer, by_revision in added.items()},
+    }
+
+
+def _turn_record_back(record: Any) -> Any:
+    """The turn record `_turn_record_apart` stored, whole again."""
+    if not isinstance(record, dict):
+        return record
+    added = _layers(record, "approved")
+    if not added:
+        return record
+    layer_keys = {f"approved_{layer}" for layer in added}
+    whole = {key: value for key, value in record.items() if key not in layer_keys}
+    whole["approved"] = _approved_back(record.get("approved") or (), added)
+    return whole
 
 
 def _units_apart(key: str, frame: dict[str, Any] | None) -> dict[str, Any]:
@@ -431,20 +646,27 @@ def _units_apart(key: str, frame: dict[str, Any] | None) -> dict[str, Any]:
 
 
 def _frames_apart(frames: list[dict[str, Any]]) -> dict[str, Any]:
-    """`frames` under `"frames"`, each with no decision's `unit` and no unit question's
-    offer, each frame's units taken out, by its index, under `"frames_units"`, and its
-    unit questions' offers under `"frames_unit_questions"`, when there is one
-    (`_units_apart`, `_unit_questions_apart`)."""
-    asked = [_unit_questions_apart(frame) for frame in frames]
+    """`frames` under `"frames"`, each with no decision's `unit`, no unit question's
+    offer and no added member, each frame's units taken out, by its index, under
+    `"frames_units"`, its unit questions' offers under `"frames_unit_questions"`, and
+    each layer of its added members under `"frames_<layer>"`, when there is one (`_units_apart`,
+    `_unit_questions_apart`, `_added_apart`)."""
+    taken = [_added_apart(frame) for frame in frames]
+    asked = [_unit_questions_apart(frame) for frame, _ in taken]
     apart = [_units_apart("frame", frame) for frame, _ in asked]
     units = {
         str(index): one["frame_units"] for index, one in enumerate(apart) if "frame_units" in one
     }
     offers = {str(index): one for index, (_, one) in enumerate(asked) if one}
+    added: _Added = {}
+    for index, (_, layers) in enumerate(taken):
+        for layer, lists in layers.items():
+            added.setdefault(layer, {})[str(index)] = lists
     return {
         "frames": [one["frame"] for one in apart],
         **({"frames_units": units} if units else {}),
         **({"frames_unit_questions": offers} if offers else {}),
+        **{f"frames_{layer}": by_index for layer, by_index in added.items()},
     }
 
 
@@ -571,6 +793,51 @@ def _unit_questions_back(frame: dict[str, Any], offers: Mapping[str, Any] | None
     }
 
 
+def _loaded_card(entry: Mapping[str, Any]) -> PlanProposed | None:
+    """The plan card a pending entry keeps, or `None` for none or for one this
+    release cannot read, such as one a later release stored with members this
+    one does not know, which is logged."""
+    if not entry.get("card"):
+        return None
+    try:
+        return PlanProposed.model_validate(
+            {
+                **_added_back(
+                    _units_back(entry["card"], entry.get("card_units")), _layers(entry, "card")
+                ),
+                "new_plan": True if entry.get("card_new_plan") else None,
+            }
+        )
+    except ValidationError:
+        logger.warning(
+            "studio store: a pending plan card cannot be read and is dropped", exc_info=True
+        )
+        return None
+
+
+def _loaded_frame(entry: Mapping[str, Any], index: int, stored: Any) -> Any:
+    """Frame `index` a pending entry keeps, or `None`, logged, for one this
+    release cannot read."""
+    try:
+        return STUDIO_FRAME_ADAPTER.validate_python(
+            _added_back(
+                _unit_questions_back(
+                    _units_back(stored, (entry.get("frames_units") or {}).get(str(index))),
+                    (entry.get("frames_unit_questions") or {}).get(str(index)),
+                ),
+                {
+                    layer: (by_index or {}).get(str(index))
+                    for layer, by_index in _layers(entry, "frames").items()
+                },
+            )
+        )
+    except ValidationError:
+        logger.warning(
+            "studio store: pending frame %d cannot be read and is dropped", index, exc_info=True
+        )
+        return None
+
+
 def _deserialize_entry(entry: dict[str, Any]) -> _PendingInterrupt:
     pending = _PendingInterrupt(
         adk_id=entry["adk_id"],
@@ -579,6 +846,7 @@ def _deserialize_entry(entry: dict[str, Any]) -> _PendingInterrupt:
         plan_revision=entry.get("plan_revision"),
         step_order=tuple(entry.get("step_order") or ()),
         step_labels=dict(entry.get("step_labels") or {}),
+        card_steps=dict(entry.get("card_steps") or {}),
         resuming_segment=entry.get("resuming_segment"),
         answer=entry.get("answer"),
         choices={
@@ -591,25 +859,12 @@ def _deserialize_entry(entry: dict[str, Any]) -> _PendingInterrupt:
             )
             for choice_id, choice in (entry.get("choices") or {}).items()
         },
-        card=(
-            PlanProposed.model_validate(
-                {
-                    **_units_back(entry["card"], entry.get("card_units")),
-                    "new_plan": True if entry.get("card_new_plan") else None,
-                }
-            )
-            if entry.get("card")
-            else None
-        ),
+        card=_loaded_card(entry),
         admitted_run=entry.get("admitted_run"),
         frames=tuple(
-            STUDIO_FRAME_ADAPTER.validate_python(
-                _unit_questions_back(
-                    _units_back(frame, (entry.get("frames_units") or {}).get(str(index))),
-                    (entry.get("frames_unit_questions") or {}).get(str(index)),
-                )
-            )
-            for index, frame in enumerate(entry.get("frames") or ())
+            frame
+            for index, stored in enumerate(entry.get("frames") or ())
+            if (frame := _loaded_frame(entry, index, stored)) is not None
         ),
     )
     if "questions" in entry:
@@ -639,6 +894,7 @@ def _serialize_durable(state: ConversationState) -> Snapshot:
     """Every durable field of `state` as the flat map the tables store,
     proven JSON-safe. Both a save's candidate delta (before diffing against
     a baseline) and the snapshot later saves diff against."""
+    approved, approved_added = _approved_apart(state.turn_approved)
     data: dict[str, Any] = {
         _KEY_TURN_INDEX: state.turn_index,
         _KEY_SEQ: state.seq,
@@ -655,6 +911,8 @@ def _serialize_durable(state: ConversationState) -> Snapshot:
         _KEY_CLIENT_FEATURES: sorted(state.client_features),
         _KEY_TIMED_OUT_CALLS: sorted(state.timed_out_calls),
         _KEY_LICENCE: state.licence,
+        _KEY_CARRIED_HISTORY: state.carried_history,
+        _KEY_HISTORY_ASSIGNMENT: state.history_assignment,
         _KEY_TURN_USER_MESSAGE: state.turn_user_message,
         _KEY_TURN_USER_WORDS: state.turn_user_words,
         _KEY_TURN_FINAL_TEXT: state.turn_final_text,
@@ -663,13 +921,23 @@ def _serialize_durable(state: ConversationState) -> Snapshot:
         _KEY_TURN_PLANS: state.turn_plans,
         _KEY_TURN_PROJECTION_ASKED: state.turn_projection_asked,
         _KEY_TURN_READINGS: state.turn_readings,
+        _KEY_TURN_PRICE_DECISIONS: state.turn_price_decisions,
+        _KEY_TURN_UNIT_DEFAULTS: state.turn_unit_defaults,
         _KEY_TURN_APPLIED_CHOICE: state.turn_applied_choice,
+        _KEY_TURN_CARD_CHANGE: _card_change_stamped(state),
+        _KEY_TURN_IDENTITIES: _identities_stamped(state),
         _KEY_TURN_CHOICE_BASELINE: state.turn_choice_baseline,
-        _KEY_TURN_APPROVED: state.turn_approved,
+        # The approved plans' added members are stored beside them
+        # (`_approved_apart`), as a pause's are.
+        _KEY_TURN_APPROVED: approved,
+        **{
+            f"{_KEY_TURN_APPROVED}_{layer}": approved_added.get(layer, {})
+            for layer in _ADDED_MEMBERS
+        },
         _KEY_TURN_USAGE: dataclasses.asdict(state.turn_usage),
     }
     for index, turn in enumerate(state.turns):
-        data[f"{_TURN_ITEM_PREFIX}{index}"] = turn
+        data[f"{_TURN_ITEM_PREFIX}{index}"] = _turn_record_apart(turn)
     for component_id, component_entry in state.components.items():
         data[f"{_COMPONENT_ITEM_PREFIX}{component_id}"] = component_entry
     for component_id, token in state.write_tokens.items():
@@ -694,6 +962,7 @@ def _apply_delta(state: ConversationState, delta: dict[str, Any]) -> None:
     """Merge `delta` (a subset of `_serialize_durable`'s keys) onto `state`
     in place. A key this release does not know (one a later release wrote
     into `turn_state`) is logged and ignored."""
+    turn_before = state.turn_index
     for key, value in delta.items():
         if key == _KEY_TURN_INDEX:
             state.turn_index = value
@@ -721,6 +990,10 @@ def _apply_delta(state: ConversationState, delta: dict[str, Any]) -> None:
             state.timed_out_calls = set(value)
         elif key == _KEY_LICENCE:
             state.licence = dict(value) if value else None
+        elif key == _KEY_CARRIED_HISTORY:
+            state.carried_history = dict(value) if value else None
+        elif key == _KEY_HISTORY_ASSIGNMENT:
+            state.history_assignment = _history_assignment(value)
         elif key == _KEY_TURN_USER_MESSAGE:
             state.turn_user_message = value
         elif key == _KEY_TURN_USER_WORDS:
@@ -737,16 +1010,24 @@ def _apply_delta(state: ConversationState, delta: dict[str, Any]) -> None:
             state.turn_projection_asked = value is True
         elif key == _KEY_TURN_READINGS:
             state.turn_readings = list(value)
+        elif key == _KEY_TURN_PRICE_DECISIONS:
+            state.turn_price_decisions = merged_decisions(value or {})
+        elif key == _KEY_TURN_UNIT_DEFAULTS:
+            state.turn_unit_defaults = merged_links(value or {})
         elif key == _KEY_TURN_APPLIED_CHOICE:
             state.turn_applied_choice = dict(value) if value else None
+        elif key in {_KEY_TURN_CARD_CHANGE, _KEY_TURN_IDENTITIES}:
+            pass  # after the loop, against the turn index this delta leaves
         elif key == _KEY_TURN_CHOICE_BASELINE:
             state.turn_choice_baseline = dict(value or {})
-        elif key == _KEY_TURN_APPROVED:
-            state.turn_approved = list(value or ())
+        elif key == _KEY_TURN_APPROVED or key in _APPROVED_LAYER_KEYS:
+            pass  # after the loop, together
         elif key == _KEY_TURN_USAGE:
             pass  # after the loop, once `trace_id` holds its value from this delta
         elif key.startswith(_TURN_ITEM_PREFIX):
-            _set_list_item(state.turns, int(key.removeprefix(_TURN_ITEM_PREFIX)), value)
+            _set_list_item(
+                state.turns, int(key.removeprefix(_TURN_ITEM_PREFIX)), _turn_record_back(value)
+            )
         elif key.startswith(_COMPONENT_ITEM_PREFIX):
             state.components[key.removeprefix(_COMPONENT_ITEM_PREFIX)] = value
         elif key.startswith(_WRITE_TOKEN_ITEM_PREFIX):
@@ -756,6 +1037,29 @@ def _apply_delta(state: ConversationState, delta: dict[str, Any]) -> None:
             _set_list_item(state.approvals, index, ApprovalRecord.model_validate(value))
         else:
             logger.warning("studio store: ignoring unknown turn state key %r", key)
+    if _KEY_TURN_APPROVED in delta or not _APPROVED_LAYER_KEYS.isdisjoint(delta):
+        # A delta carries any of these keys alone when only it changed, so the
+        # others are read from the plans `state` holds.
+        approved, added = _approved_apart(state.turn_approved)
+        state.turn_approved = _approved_back(
+            list(delta.get(_KEY_TURN_APPROVED, approved) or ()),
+            {**added, **_layers(delta, _KEY_TURN_APPROVED)},
+        )
+    if _KEY_TURN_CARD_CHANGE in delta:
+        state.turn_card_change = _card_change_back(
+            delta[_KEY_TURN_CARD_CHANGE], turn_index=state.turn_index
+        )
+    elif state.turn_index != turn_before:
+        # A release that does not know the mark moved the turn on and left
+        # the stored mark as it was, so the mark held here is an earlier
+        # turn's.
+        state.turn_card_change = None
+    if _KEY_TURN_IDENTITIES in delta:
+        state.turn_identities = _identities_back(
+            delta[_KEY_TURN_IDENTITIES], turn_index=state.turn_index
+        )
+    elif state.turn_index != turn_before:
+        state.turn_identities = {}
     if _KEY_TURN_USAGE in delta:
         state.turn_usage = _turn_usage(delta[_KEY_TURN_USAGE], trace_id=state.trace_id)
     elif state.turn_usage.trace_id != (state.trace_id or None):
@@ -765,11 +1069,67 @@ def _apply_delta(state: ConversationState, delta: dict[str, Any]) -> None:
         state.turn_usage = TurnUsage(trace_id=state.trace_id or None)
 
 
+def _card_change_stamped(state: ConversationState) -> dict[str, Any] | None:
+    """The stored form of the open turn's card change mark: `{"turn_index",
+    "mark"}`, the mark stamped with the turn it belongs to, or `None` for
+    none."""
+    if not state.turn_card_change:
+        return None
+    return {"turn_index": state.turn_index, "mark": state.turn_card_change}
+
+
+def _card_change_back(value: Any, *, turn_index: int) -> dict[str, Any] | None:
+    """The card change mark a stored `turn_card_change` holds for turn
+    `turn_index`. A release that does not know the mark merges only the
+    keys it knows into the stored state, so a mark stamped for another turn
+    is an earlier turn's left in place, and reads as none, as does an
+    unstamped one."""
+    if not isinstance(value, dict) or value.get("turn_index") != turn_index:
+        return None
+    mark = value.get("mark")
+    return dict(mark) if isinstance(mark, dict) and mark else None
+
+
+def _identities_stamped(state: ConversationState) -> dict[str, Any] | None:
+    """The stored form of the open turn's `turn_identities`: `{"turn_index",
+    "identities"}`, stamped with the turn they belong to as the card change
+    mark is (`_card_change_stamped`), or `None` for none."""
+    if not state.turn_identities:
+        return None
+    return {"turn_index": state.turn_index, "identities": state.turn_identities}
+
+
+def _identities_back(value: Any, *, turn_index: int) -> dict[str, dict[str, Any]]:
+    """The identities a stored `turn_identities` holds for turn `turn_index`:
+    none for one stamped for another turn, which a release that does not
+    know the key left in place, or for an unstamped one."""
+    if not isinstance(value, dict) or value.get("turn_index") != turn_index:
+        return {}
+    held = value.get("identities")
+    if not isinstance(held, dict):
+        return {}
+    return {str(k): dict(v) for k, v in held.items() if isinstance(v, dict)}
+
+
+def _history_assignment(value: Any) -> dict[str, Any] | None:
+    """The stored history arm a stored `history_assignment` holds
+    (`ConversationState.history_assignment`), or None when it holds no arm
+    and turn number, which the next turn under `split` assigns afresh."""
+    if not isinstance(value, dict):
+        return None
+    arm, turn = value.get("arm"), value.get("turn")
+    if arm not in _HISTORY_ARMS or not isinstance(turn, int) or isinstance(turn, bool):
+        return None
+    return {"arm": arm, "turn": turn}
+
+
 def _turn_usage(value: Any, *, trace_id: str | None) -> TurnUsage:
     """The `TurnUsage` of the turn `trace_id` a stored `turn_usage` holds. A
     value that is not an object, or names another turn's trace id, reads as
     unset, as a member of the wrong type does. A conversation that has
-    begun no turn has the empty trace id, and its usage names none."""
+    begun no turn has the empty trace id, and its usage names none. A key
+    `TurnUsage` does not hold, as a row an older revision wrote may, is left
+    out."""
     trace_id = trace_id or None
     stored = value if isinstance(value, dict) else {}
     if stored.get("trace_id") != trace_id:
@@ -783,6 +1143,15 @@ def _turn_usage(value: Any, *, trace_id: str | None) -> TurnUsage:
         items = stored.get(key)
         return [item for item in items if isinstance(item, str)] if isinstance(items, list) else []
 
+    def number(key: str) -> int | None:
+        item = stored.get(key)
+        return item if isinstance(item, int) and not isinstance(item, bool) else None
+
+    def arm(key: str) -> StudioHistory | None:
+        item = stored.get(key)
+        return item if item in _HISTORY_ARMS else None
+
+    mode = stored.get("history_mode")
     return TurnUsage(
         trace_id=trace_id,
         started_at=text("started_at"),
@@ -793,6 +1162,13 @@ def _turn_usage(value: Any, *, trace_id: str | None) -> TurnUsage:
         prompt_source=text("prompt_source"),
         fetched_specs=specs("fetched_specs"),
         drawn_specs=specs("drawn_specs"),
+        turn=number("turn"),
+        history=arm("history"),
+        history_mode=mode if mode in ("split", "forced") else None,
+        history_arm=arm("history_arm"),
+        history_assigned_turn=number("history_assigned_turn"),
+        history_chain=text("history_chain"),
+        carried_tokens=number("carried_tokens"),
     )
 
 
@@ -869,8 +1245,9 @@ def _committed_lines(delta: Mapping[str, Any], *, stored: Mapping[str, Any]) -> 
 
 def _write_turn_lines(conversation_id: str, lines: Sequence[_TurnLine]) -> bool:
     """Write each of `lines`: its `TURN_LOG_EVENT` log line, with the turn's
-    identity, status, when it began, the deployed revision, its error code,
-    and the specs it fetched and drew, as JSON fields
+    identity, number, status, when it began, the deployed revision, its error
+    code, the specs it fetched and drew, and its history fields
+    (`harness.studio_state.TurnUsage`), as JSON fields
     (`common.logging.JSON_FIELDS`) and in the message, then its outcome
     observation, a `turn` for a close and a `turn.pause` for a pause
     (`common.telemetry.record_turn_outcome`). Then start their export
@@ -896,10 +1273,12 @@ def _write_turn_line(conversation_id: str, line: _TurnLine) -> None:
     usage = line.usage
     release = deploy_release()
     logger.info(
-        "%s trace_id=%s status=%s caller=%s account=%s visitor=%s release=%s error=%s "
-        "fetched_specs=%d drawn_specs=%d",
+        "%s trace_id=%s turn=%s status=%s caller=%s account=%s visitor=%s release=%s error=%s "
+        "fetched_specs=%d drawn_specs=%d history=%s history_arm=%s history_mode=%s "
+        "history_assigned_turn=%s history_chain=%s carried_tokens=%s",
         TURN_LOG_EVENT,
         line.trace_id,
+        usage.turn,
         line.status,
         usage.caller,
         usage.account,
@@ -908,6 +1287,12 @@ def _write_turn_line(conversation_id: str, line: _TurnLine) -> None:
         line.error,
         len(usage.fetched_specs),
         len(usage.drawn_specs),
+        usage.history,
+        usage.history_arm,
+        usage.history_mode,
+        usage.history_assigned_turn,
+        usage.history_chain,
+        usage.carried_tokens,
         extra={
             JSON_FIELDS: {
                 "event": TURN_LOG_EVENT,
@@ -923,6 +1308,13 @@ def _write_turn_line(conversation_id: str, line: _TurnLine) -> None:
                 "error": line.error,
                 "fetched_specs": list(usage.fetched_specs),
                 "drawn_specs": list(usage.drawn_specs),
+                "turn": usage.turn,
+                "history": usage.history,
+                "history_arm": usage.history_arm,
+                "history_mode": usage.history_mode,
+                "history_assigned_turn": usage.history_assigned_turn,
+                "history_chain": usage.history_chain,
+                "carried_tokens": usage.carried_tokens,
             }
         },
     )
@@ -936,6 +1328,63 @@ def _write_turn_line(conversation_id: str, line: _TurnLine) -> None:
         response=line.response,
         error=line.error,
         paused=line.status == "paused",
+    )
+
+
+def write_model_call_line(
+    call: ModelCall,
+    *,
+    conversation_id: str,
+    trace_id: str,
+    turn: int | None,
+    history: StudioHistory | None,
+    history_mode: Literal["split", "forced"] | None,
+) -> None:
+    """Write the `MODEL_CALL_LOG_EVENT` line of one model call attempt of
+    the turn `trace_id`, number `turn` of `conversation_id`, run on the
+    `history` arm chosen by `history_mode` (`harness.studio_state.TurnUsage`):
+    the agent the call served (`role`), its model, and the tokens Gemini
+    reported. `input_tokens` are the prompt and tool-use tokens, of which
+    `cached_tokens` were read from a cache, `output_tokens` the answer and
+    tool-call tokens, and `thinking_tokens` the thought tokens, which
+    `output_tokens` leaves out. The process that made the call writes it once,
+    as JSON fields (`common.logging.JSON_FIELDS`) and in the message, so a
+    turn's cost is the sum of its lines by `trace_id`."""
+    usage = call.usage
+    input_tokens = (usage.prompt_token_count or 0) + (usage.tool_use_prompt_token_count or 0)
+    cached_tokens = usage.cached_content_token_count or 0
+    output_tokens = usage.candidates_token_count or 0
+    thinking_tokens = usage.thoughts_token_count or 0
+    logger.info(
+        "%s trace_id=%s turn=%s role=%s model=%s history=%s history_mode=%s "
+        "input_tokens=%d cached_tokens=%d output_tokens=%d thinking_tokens=%d",
+        MODEL_CALL_LOG_EVENT,
+        trace_id,
+        turn,
+        call.role,
+        call.model,
+        history,
+        history_mode,
+        input_tokens,
+        cached_tokens,
+        output_tokens,
+        thinking_tokens,
+        extra={
+            JSON_FIELDS: {
+                "event": MODEL_CALL_LOG_EVENT,
+                "trace_id": trace_id,
+                "conversation_id": conversation_id,
+                "turn": turn,
+                "role": call.role,
+                "model": call.model,
+                "history": history,
+                "history_mode": history_mode,
+                "input_tokens": input_tokens,
+                "cached_tokens": cached_tokens,
+                "output_tokens": output_tokens,
+                "thinking_tokens": thinking_tokens,
+            }
+        },
     )
 
 
@@ -1522,9 +1971,11 @@ async def _run_delta_write(conn: AsyncConnection, pk: int, write: _DeltaWrite) -
 
 _INSERT_CARD_LINEAGE = text(
     "INSERT INTO conversation_card_lineage (conversation, component_id, spec_id, "
-    "content_version, requested_spec_id, requested_content_version, members, stat_var_count) "
+    "content_version, requested_spec_id, requested_content_version, members, stat_var_count, "
+    "warnings) "
     "VALUES (:pk, :component_id, :spec_id, :content_version, :requested_spec_id, "
-    ":requested_content_version, CAST(:members AS json), :stat_var_count) "
+    ":requested_content_version, CAST(:members AS json), :stat_var_count, "
+    "CAST(:warnings AS json)) "
     "ON CONFLICT (conversation, component_id) DO NOTHING"
 )
 
@@ -1535,7 +1986,7 @@ _INSERT_CARD_LINEAGE = text(
 # Cards on one frame share one lineage, so any of them serves.
 _SELECT_CARD_LINEAGE = text(
     "SELECT component_id, spec_id, content_version, requested_spec_id, "
-    "requested_content_version, members, stat_var_count "
+    "requested_content_version, members, stat_var_count, warnings "
     "FROM conversation_card_lineage WHERE conversation = :pk AND ("
     "component_id = :component_id "
     "OR (spec_id = :spec_id AND content_version = :content_version) "
@@ -1573,6 +2024,7 @@ def _card_lineage_row(lineage: CardLineage) -> dict[str, Any] | None:
         "requested_content_version": requested[1],
         "members": members,
         "stat_var_count": lineage.stat_var_count,
+        "warnings": to_json_param([dict(warning) for warning in lineage.warnings]),
     }
 
 
@@ -1598,13 +2050,19 @@ async def _insert_card_lineage(conn: AsyncConnection, pk: int, row: Mapping[str,
 
 
 def keep_turn_records(conversation: ConversationState, state: Mapping[str, Any]) -> None:
-    """Keep the plan records, search readings, spec blocks and applied chip
-    `state`, a turn's state, holds, for `ConversationState.close_turn` to
+    """Keep the plan records, search readings, spec blocks, the turn's lasting
+    decisions on prices and the series its fetches defaulted, and applied
+    chip `state`, a turn's state, holds, for `ConversationState.close_turn` to
     store with the turn, whether the read of the turn's own words asked about
-    projections (`ConversationState.turn_projection_asked`), and the
-    conversation's licence that read left (`ConversationState.licence`). Each key holds the
-    whole value, so the latest write replaces. The blocks stay in process
-    (`turn_specs`) until the turn closes."""
+    projections (`ConversationState.turn_projection_asked`), the
+    conversation's licence that read left (`ConversationState.licence`), and
+    on the `full` history arm a reset of the chain its orchestrator met as
+    it opened (`ORCHESTRATOR_CHAIN_RESET_KEY`) as the turn's
+    `history_chain`. Each key holds the whole value, so the latest write
+    replaces, but the decisions on prices, which a user's pick replaces
+    (`harness.price_decisions.merged_decisions`), and the defaulted series,
+    which only grow. The blocks stay in process (`turn_specs`) until the turn
+    closes."""
     if LICENCE_STATE_KEY in state:
         conversation.licence = dict(state[LICENCE_STATE_KEY] or {}) or None
     if ORCHESTRATOR_PLAN_RECORDS_KEY in state:
@@ -1618,8 +2076,19 @@ def keep_turn_records(conversation: ConversationState, state: Mapping[str, Any])
         conversation.turn_readings = list(state[ORCHESTRATOR_SEARCHES_KEY] or [])
     if ORCHESTRATOR_SPECS_KEY in state:
         conversation.turn_specs = dict(state[ORCHESTRATOR_SPECS_KEY] or {})
+    # A card's unit change may have added to them this turn.
+    conversation.turn_price_decisions = merged_decisions(
+        conversation.turn_price_decisions,
+        lasting(state.get(ORCHESTRATOR_PRICE_DECISIONS_KEY) or {}),
+    )
+    conversation.turn_unit_defaults = merged_links(
+        conversation.turn_unit_defaults, state.get(ORCHESTRATOR_UNIT_DEFAULTS_KEY) or {}
+    )
     if ORCHESTRATOR_APPLIED_KEY in state:
         conversation.turn_applied_choice = dict(state[ORCHESTRATOR_APPLIED_KEY] or {})
+    if reset := state.get(ORCHESTRATOR_CHAIN_RESET_KEY):
+        conversation.turn_usage.history_chain = f"reset:{reset}"
+        conversation.turn_usage.carried_tokens = None
 
 
 def set_aside_question(cursor: Cursor) -> str | None:
@@ -1646,15 +2115,24 @@ def record_closed_turn(conversation: ConversationState, cursor: Cursor) -> str:
     `closed_turn_error`'s error. A turn that ended on a question set aside
     for the next turn (`set_aside_question`) keeps that question too, so the
     state read still hands it back to the page that never got `done`.
-    Returns the error recorded."""
+    A turn closed `done` whose orchestrator answered with a conversation to
+    carry (`ORCHESTRATOR_CARRIES_KEY`) drops it with the error, and the
+    conversation keeps why in its place
+    (`ConversationState.mark_carry_lost`), so the next turn's chain reset
+    reads `close_failed`. Returns the error recorded."""
     keep_turn_records(conversation, cursor.state)
     error = closed_turn_error(cursor)
+    carry_lost = (
+        cursor.status is TurnStatus.DONE and cursor.state.get(ORCHESTRATOR_CARRIES_KEY) is True
+    )
     conversation.close_turn(
         final_text="",
         error=error,
         new_question=set_aside_question(cursor),
         asked_for_question=asked_for_question(cursor),
     )
+    if carry_lost:
+        conversation.mark_carry_lost(CHAIN_RESET_CLOSE_FAILED)
     return error
 
 
@@ -2035,6 +2513,8 @@ class StudioStore:
                 entry.state.note_spec_use("fetched", spec_id)
             for spec_id in held.drawn_specs:
                 entry.state.note_spec_use("drawn", spec_id)
+            # So is a chain reset its orchestrator recorded as it opened.
+            _keep_chain_reset(entry.state.turn_usage, held)
         segment = entry.state.segment
         if segment is None or segment.id != entry.held:
             entry.held = None
@@ -3460,6 +3940,7 @@ class StudioStore:
             lineage=lineage,
             stat_var_count=row.stat_var_count,
             requested=requested if requested != (None, None) else None,
+            warnings=warnings_from_json(row.warnings),
         )
 
     async def run_statuses(

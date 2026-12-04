@@ -7,22 +7,23 @@ digest shapes (one tool per verb, no status discriminator) actually need.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 
-from analysis_mcp.artifact import Exclusion
 from analysis_mcp.digest import (
+    _cell_label,
+    _render_verb_digest,
     render_aggregate_digest,
     render_compare_digest,
     render_filter_digest,
     render_growth_digest,
     render_join_digest,
+    render_paired_digest,
     render_quotient_of_digest,
     render_rank_digest,
     render_share_of_digest,
     render_sum_of_digest,
 )
-from analysis_mcp.execution_identity import ExecutionIdentity
 from analysis_mcp.summary import (
     AggregateFacts,
     CompareFacts,
@@ -35,6 +36,7 @@ from analysis_mcp.summary import (
     JoinFacts,
     MatchedKey,
     PeriodComparison,
+    PeriodLeftOut,
     PeriodQuotient,
     PeriodShare,
     PeriodSum,
@@ -42,11 +44,30 @@ from analysis_mcp.summary import (
     RankFacts,
     ShareOfFacts,
     SumOfFacts,
-    ZeroDenominatorCell,
+    VerbSummary,
 )
+from common.breakdown_labels import NO_LABELS, CellLabels
+from common.echoed_text import MAX_LABEL_CHARS
+from dfo_analysis_engine.artifact import Exclusion
+from dfo_analysis_engine.execution_identity import ExecutionIdentity
+from dfo_client_contract import rule
 from dfo_frame_grammar import Frame
 from dfo_frame_grammar.grammar import ComposedUnit, StatVarPart
 from digest_facts import facts
+from paired_frames import recorded_summary
+
+
+def render_full_summary_digest(
+    summary: VerbSummary, *, heading: str | None = None, labels: CellLabels = NO_LABELS
+) -> str:
+    """`render_summary_digest` of `summary` before its `DIGEST_MAX_CHARS` backstop: the
+    text the budget gate (`test_digest_budget.py`) measures."""
+    token = _cell_label.set(labels.label)
+    try:
+        return _render_verb_digest(summary, heading=heading)
+    finally:
+        _cell_label.reset(token)
+
 
 _EI = ExecutionIdentity(
     engine_version="0.1.0", frame_grammar_version="1.0.0", reduction_policy_version="0.1.0"
@@ -342,8 +363,11 @@ def _sum_of_digest_kwargs(
         PeriodSum(time_period=period, left_value=float(i), right_value=2.0 * i, value=3.0 * i)
         for i, period in enumerate(periods)
     )
+    left_out = tuple(
+        PeriodLeftOut(time_period=period, side="left", value=1.0) for period in left_periods[count:]
+    )
     return {
-        "result": facts(SumOfFacts, period_sums=sums, **fields),
+        "result": facts(SumOfFacts, period_sums=sums, left_out=left_out, **fields),
         "op_spec_hash": "ops_" + "a" * 32,
         "content_version": "ocv_" + "b" * 32,
         "execution_identity": _EI,
@@ -368,6 +392,51 @@ SUM_OF_CASES: tuple[CorpusCase, ...] = (
         ),
         render=render_sum_of_digest,
     ),
+)
+
+
+# compare and sum_of with `on` ----------------------------------------------------
+
+
+def _paired_digest_kwargs(verb: str, *, members: int) -> dict:
+    """The digest arguments of the paired `verb` call dfo-apis' runner recorded over
+    `paired_frames`' frames with `members` paired members."""
+    summary = VerbSummary.parse(recorded_summary(verb, members=members))
+    return {
+        "result": summary.result,
+        "verb": verb,
+        "on": summary.parameters["on"],
+        "op_spec_hash": summary.spec_id,
+        "content_version": summary.content_version,
+        "execution_identity": summary.execution_identity,
+        "exclusions": summary.exclusions,
+    }
+
+
+@dataclass(frozen=True, kw_only=True)
+class RecordedCorpusCase:
+    """A corpus case over the paired `verb` answer dfo-apis' runner recorded with
+    `members` paired members, read when a test reads `kwargs`: a recording run
+    collects this module before any answer is held (`runner_record/record.py`)."""
+
+    id: str
+    verb: str
+    members: int
+    render: Callable[..., str] = field(default=render_paired_digest)
+
+    @property
+    def kwargs(self) -> dict:
+        return _paired_digest_kwargs(self.verb, members=self.members)
+
+
+PAIRED_CASES: tuple[RecordedCorpusCase, ...] = tuple(
+    RecordedCorpusCase(id=f"{verb}_on_{name}", verb=verb, members=members)
+    for verb in ("compare", "sum_of")
+    for name, members in (
+        ("one_member_three_left_out", 1),
+        ("capped_30_members_14_unmatched", 30),
+        ("capped_40_members_12_periods", 40),
+    )
 )
 
 
@@ -464,16 +533,16 @@ QUOTIENT_OF_CASES: tuple[CorpusCase, ...] = (
                 unmatched_keys=((("recipient", "dcid:GTM"),),),
                 keys_with_zero_denominator=((("recipient", "dcid:TZA"),),),
                 zero_denominator_cells=(
-                    ZeroDenominatorCell(
-                        time_period="2002",
-                        numerator_value=4.0,
-                        key=(("recipient", "dcid:KEN"),),
-                    ),
-                    ZeroDenominatorCell(
-                        time_period="2002",
-                        numerator_value=9.0,
-                        key=(("recipient", "dcid:TZA"),),
-                    ),
+                    {
+                        "time_period": "2002",
+                        "numerator_value": 4.0,
+                        "key": [["recipient", "dcid:KEN"]],
+                    },
+                    {
+                        "time_period": "2002",
+                        "numerator_value": 9.0,
+                        "key": [["recipient", "dcid:TZA"]],
+                    },
                 ),
                 matched_periods=("2000", "2001", "2002"),
             )
@@ -792,3 +861,38 @@ FRAME_PAIR_CASES: tuple[CorpusCase, ...] = (
 FRAME_PAIRS: tuple[FramePair, ...] = (
     FramePair(lean_id="frame_pair_lean", fat_id="frame_pair_fat"),
 )
+
+
+# spec-kit's analysis-summary vectors -----------------------------------------------
+
+
+@dataclass(frozen=True, kw_only=True)
+class VectorCorpusCase:
+    """The bounded summary of one vector of spec-kit's `analysis-summary` rule, rendered
+    before the `DIGEST_MAX_CHARS` backstop, so the budget gate measures what the
+    renderers build from the largest summaries the contract allows."""
+
+    id: str
+    bounded: Mapping
+    render: Callable[..., str] = field(default=render_full_summary_digest)
+
+    @property
+    def kwargs(self) -> dict:
+        return {"summary": VerbSummary.parse(self.bounded)}
+
+
+VECTOR_CASES: tuple[VectorCorpusCase, ...] = tuple(
+    VectorCorpusCase(id="vector_" + vector["name"].replace("-", "_"), bounded=vector["bounded"])
+    for vector in rule("analysis-summary")["vectors"]
+)
+
+
+class _LongestLabels(dict):
+    """Every cell's label, `MAX_LABEL_CHARS` characters long."""
+
+    def get(self, key: object, default: object = None) -> str:
+        return "L" * MAX_LABEL_CHARS
+
+
+# Every breakdown cell labelled at the longest a label can be shown.
+LONGEST_LABELS = CellLabels(labels=_LongestLabels())

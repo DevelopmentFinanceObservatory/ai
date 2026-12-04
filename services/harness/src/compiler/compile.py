@@ -31,9 +31,14 @@ from dataclasses import dataclass
 from enum import Enum, StrEnum
 from typing import Any, Literal, NamedTuple
 
-from common.place_type import type_column
-from common.rolling import PopulationEmptyError, PopulationLevelColumnMissingError
-from common.unit_refs import PERCENT_UNIT
+from dfo_analysis_engine.place_type import type_column
+from dfo_analysis_engine.refusal import AnalysisRefused
+from dfo_analysis_engine.rolling import (
+    PairingKeysUnstatedError,
+    PopulationEmptyError,
+    PopulationLevelColumnMissingError,
+)
+from dfo_analysis_engine.unit_refs import PERCENT_UNIT, RELATIVE_CHANGE_UNIT
 from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN, VALUE_COLUMN, normalize_role_keys
 from harness.surface import studio_surface
 from planner.operations import (
@@ -63,6 +68,7 @@ from planner.plan import (
     opened_role,
     split_of,
     stated_names,
+    stated_under,
     unknown_names,
     whole_on_source,
     whole_side,
@@ -114,6 +120,7 @@ from compiler.arguments import (
     op_spec_errors,
     undeclared_parameters,
     unusable_schema_reason,
+    with_bound_population,
 )
 from compiler.capabilities import (
     CAPABILITIES,
@@ -128,17 +135,20 @@ from compiler.evidence import (
     check_evidence,
     errors,
     evidence_from_source,
+    named_by_column,
     named_members,
-    named_refs,
     read_source_unit,
     read_unit_dcid,
 )
 from compiler.frame_columns import ROLLING_PARAMETER
 from compiler.rolling import (
+    GroupPopulation,
+    OpSpecUnbuiltError,
     Root,
     anchor_groups,
+    group_populations,
     rolling_ref,
-    step_populations,
+    step_groups,
     window_overlay,
     with_population,
 )
@@ -172,6 +182,14 @@ from compiler.sources import (
     stat_var_reading,
 )
 from compiler.surface import ToolSchema, schema_hash_error
+from compiler.unit_pairs import (
+    Carried,
+    Composed,
+    DerivedUnit,
+    Retrieved,
+    frame_unit_source,
+    paired_sides,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -243,6 +261,8 @@ class CompileIssueCode(StrEnum):
     CAPABILITY_SCHEMA_DRIFT = "capability_schema_drift"
     CAPABILITY_UNPINNED = "capability_unpinned"
     ARTIFACT_MISMATCH = "artifact_mismatch"
+    # The engine refused rolling steps the compiler wrote itself (`_Build._populations`).
+    ROLLING_STEPS_REFUSED = "rolling_steps_refused"
     BAD_ARGS = "bad_args"
 
 
@@ -355,6 +375,15 @@ Arguments = tuple[dict[str, JsonValue], dict[str, Binding]]
 # retrieval, and the dataset requirement that retrieval carries out.
 Upstream = tuple[SelectedSource, DatasetRequirement]
 
+# What a `population` rank does with the parties a column folds into each entity it
+# ranks, by its reduction (`_Build._check_source_width`).
+_RANK_FOLDS: Mapping[Reduction, str] = {
+    Reduction.SUM: "sums them into",
+    Reduction.MEAN: "averages them into",
+    Reduction.MAX: "takes the largest of them for",
+    Reduction.MIN: "takes the smallest of them for",
+}
+
 # Operations that read exactly one other operation, and so can be walked
 # through to find the dataset requirement (or source) a chain rests on.
 _SINGLE_INPUT = (AggregateOperation, GrowthOperation, RankOperation, FilterOperation)
@@ -429,9 +458,12 @@ def sources_named_by_parts(
 
 
 class _Ratio(Enum):
-    """The ratio a frame holds (`_Build._ratio_held`), a share in `PERCENT_UNIT` or one with no unit."""
+    """The ratio a frame holds (`_Build._ratio_held`): a share, in `PERCENT_UNIT`; a
+    relative growth, a fraction in `RELATIVE_CHANGE_UNIT`, or a change of one; or a rank
+    position, which has no unit."""
 
     SHARE = "share"
+    CHANGE = "change"
     UNITLESS = "unitless"
 
 
@@ -915,9 +947,19 @@ class _Build:
             elif isinstance(operation, GrowthOperation):
                 self._check_growth(operation)
             elif isinstance(operation, CompareOperation):
-                self._check_two_sided(operation.id, operation.left, operation.right)
+                self._check_two_sided(
+                    operation.id,
+                    operation.left,
+                    operation.right,
+                    any_units=paired_sides(operation) is None,
+                )
             elif isinstance(operation, SumOfOperation):
-                self._check_two_sided(operation.id, operation.left, operation.right)
+                self._check_two_sided(
+                    operation.id,
+                    operation.left,
+                    operation.right,
+                    any_units=paired_sides(operation) is None,
+                )
                 self._check_sum_of(operation)
             elif isinstance(operation, RankOperation):
                 self._check_rank(operation)
@@ -927,19 +969,22 @@ class _Build:
                     operation.numerator,
                     operation.denominator,
                     keyed=_keyed_axes(operation),
+                    any_units=paired_sides(operation) is None,
                 )
                 self._check_key_axes(operation)
                 self._check_share_holds_part(operation)
+                self._check_ratio_sides(operation)
             elif isinstance(operation, QuotientOfOperation):
                 self._check_two_sided(
                     operation.id,
                     operation.numerator,
                     operation.denominator,
                     keyed=_keyed_axes(operation),
-                    any_units=True,
+                    any_units=paired_sides(operation) is None,
                 )
                 self._check_key_axes(operation)
                 self._check_quotient_parts(operation)
+                self._check_ratio_sides(operation)
             elif isinstance(operation, JoinOperation):
                 self._check_join_keys_overlap(operation)
                 self._check_join_keys_unique(operation)
@@ -1374,6 +1419,42 @@ class _Build:
             operation_id=operation.id,
         )
 
+    def _check_ratio_sides(self, operation: ShareOfOperation | QuotientOfOperation) -> None:
+        """Report `FRAME_UNIT_UNBOUND` for the first side of a `share_of` or `quotient_of`
+        that holds a ratio already (`_ratio_held`): a share, or a relative growth in
+        `RELATIVE_CHANGE_UNIT` or a change of one. Neither is an amount to
+        divide, so analysis-mcp refuses it as a `quotient_of` side
+        (`quotient_of_side_unit_unsupported`), the harness refuses it as a `share_of`
+        side, and no operation computes the share or quotient from it. A source that
+        publishes its values in per cent is an amount here, as analysis-mcp reads it.
+
+        A side whose value kind is `ValueKind.RATIO`, a share or a relative growth,
+        is refused by its shape already (`planner.shapes.rejects`), so this reports
+        the sides the shape does not show to hold a ratio: an absolute change of a
+        share or of a growth rate, or a sum with such a side (`_ratio_held`).
+        """
+        sides = (("numerator", operation.numerator), ("denominator", operation.denominator))
+        for name, side in sides:
+            resolved = self.shapes.get(side.input)
+            if resolved is None or resolved.shape.value is ValueKind.RATIO:
+                continue
+            ratio = self._ratio_held(side.input)
+            if ratio not in (_Ratio.SHARE, _Ratio.CHANGE):
+                continue
+            unit = self._side_unit(side.input)
+            # A ratio is read from its unit (`_ratio_held`), so it has one.
+            assert not isinstance(unit, _ComposedUnit | _PerRowUnit)
+            tool = operation.kind.value
+            self._issue(
+                CompileIssueCode.FRAME_UNIT_UNBOUND,
+                f"operation {operation.id!r} takes its {name} from {side.input!r}, in "
+                f"{self._unit_words(side.input, unit)}, a ratio already. {tool} divides an "
+                "amount, so no operation computes this from that side; divide the measured "
+                "series it was computed from",
+                operation_id=operation.id,
+            )
+            return
+
     def _check_quotient_parts(self, operation: QuotientOfOperation) -> None:
         """Report `FRAME_UNIT_UNBOUND` for a side that has no part in a composed unit.
 
@@ -1649,9 +1730,16 @@ class _Build:
         two sides bound to one request compile and analysis-mcp refuses them
         at run time when their bases differ.
         A frame downstream of a `quotient_of` declares the composed pair of
-        its two sides' units, and one holding a `share_of` result declares
-        `PERCENT_UNIT` (`_side_unit`). A side whose unit cannot be known
-        ahead is left to analysis-mcp.
+        its two sides' units, one holding a `share_of` result declares
+        `PERCENT_UNIT`, a relative `growth` declares `RELATIVE_CHANGE_UNIT`, and a
+        `sum_of` its sides' one unit (`_side_unit`). A side whose unit cannot be
+        known ahead is left to analysis-mcp.
+
+        A pair of sides each holding the unit of its one upstream source
+        (`_source_held`) is reported by what those sources declare
+        (`_report_source_units`), and its repairs name the requirement whose
+        source to change. Any other pair (`_report_derived_units`) names a
+        requirement only where a change to it clears the pair.
 
         `FRAME_UNIT_UNBOUND` when exactly one side's source declares no unit:
         `compare`, `share_of` and `sum_of` each refuse that pair
@@ -1661,10 +1749,8 @@ class _Build:
 
         `FRAME_UNIT_FORMS_DIFFER` when both denote one currency and price
         basis (`_denoted_unit`) and only the form differs, a ref against a
-        request: every side whose source binds no unit is named (both, when
-        both are refs), with what to change so it is retrieved by request too.
-        apis writes a natively satisfied request as the request object and
-        an unbound definition as its ref.
+        request: every requirement behind a side in a ref is named, with what
+        to change so it is retrieved by request too (`_report_unit_forms`).
 
         A requirement may ask for current prices or for constant prices of
         one base year, and a pinned side is always served in its source's own
@@ -1675,7 +1761,8 @@ class _Build:
         (`_report_irreconcilable_units`); the issue names the pinned side's
         requirement. `FRAME_PRICE_BASES_DIFFER` when either side states
         constant prices otherwise, whose repair is one unit on both sides,
-        in current prices or in constant prices of one base year.
+        in current prices or in constant prices of one base year. Both read
+        a pair of source-held sides only.
         `FRAME_UNITS_DIFFER` for any other pair.
 
         A `share_of` reports `SHARE_UNITS_DIFFER` in place of
@@ -1685,13 +1772,20 @@ class _Build:
         included, since a quotient is not divided again by `quotient_of`.
 
         A side holding a ratio (`_ratio_held`) is read too. A share is in
-        `PERCENT_UNIT`, and a relative growth or a rank position has no unit.
-        A pair holding a ratio whose two units differ is `FRAME_UNIT_UNBOUND`
-        for every verb (`_report_ratio_side_units`). analysis-mcp refuses it
+        `PERCENT_UNIT`, a relative growth in `RELATIVE_CHANGE_UNIT`, an absolute
+        change of either in its input's unit, and a rank position has no
+        unit. A pair holding a ratio whose two units differ, a growth rate
+        against a share among them, is `FRAME_UNIT_UNBOUND` for every verb
+        (`_report_ratio_side_units`). analysis-mcp refuses it
         (`cross_frame_unit_unbound`, `cross_frame_unit_mismatch`), and
         `quotient_of` divides no ratio, so no operation computes it.
         """
         shares = isinstance(self.operations[op_id], ShareOfOperation)
+        if shares and any(
+            self._ratio_held(side.input) in (_Ratio.SHARE, _Ratio.CHANGE) for side in (left, right)
+        ):
+            # `_check_ratio_sides` reports a share of a ratio.
+            return
         units: list[JsonValue | _ComposedUnit] = []
         ratios: list[_Ratio | None] = []
         for side in (left, right):
@@ -1716,16 +1810,151 @@ class _Build:
                 op_id, list(zip((left, right), ratios, units, strict=True))
             )
             return
-        if any(isinstance(unit, _ComposedUnit) for unit in units):
-            self._issue(
-                CompileIssueCode.FRAME_UNITS_DIFFER,
-                f"operation {op_id!r} pairs a side in {self._unit_words(left.input, units[0])} "
-                f"with one in {self._unit_words(right.input, units[1])}, and two frames in "
-                "different units cannot be set against each other",
-                operation_id=op_id,
-            )
+        held = [
+            self._source_held(side.input, unit)
+            for side, unit in zip((left, right), units, strict=True)
+        ]
+        if all(held):
+            self._report_source_units(op_id, left, right, shares=shares)
             return
-        self._report_source_units(op_id, left, right, shares=shares)
+        self._report_derived_units(op_id, (left, right), units, held, shares=shares)
+
+    def _source_held(self, op_id: str, unit: JsonValue | _ComposedUnit) -> bool:
+        """Whether `unit`, the frame unit at `op_id` (`_side_unit`), is the one its single
+        upstream source declares (`_frame_unit`), so a change to that source's
+        requirement changes it."""
+        source = self._source_upstream(op_id)
+        return (
+            source is not None
+            and not isinstance(unit, _ComposedUnit)
+            and _frame_unit(source) == unit
+        )
+
+    def _report_derived_units(
+        self,
+        op_id: str,
+        sides: tuple[Side, Side],
+        units: list[JsonValue | _ComposedUnit],
+        held: list[bool],
+        *,
+        shares: bool,
+    ) -> None:
+        """Report two sides in different `units`, for `_check_frame_units`, when a side's
+        unit is not its one source's (`_source_held`, which `held` gives for each):
+        it is in a composed unit, or rests on more than one source, as a `sum_of`
+        of two requirements does.
+
+        A composed side is `FRAME_UNITS_DIFFER` for every verb. Two units that
+        denote one currency and price basis (`_side_denoted`) are
+        `FRAME_UNIT_FORMS_DIFFER` (`_report_unit_forms`). Otherwise a share reports
+        `SHARE_UNITS_DIFFER`, a unit-less side against one in a unit
+        `FRAME_UNIT_UNBOUND`, and any other pair `FRAME_UNITS_DIFFER`. Only a
+        source-held unit-less side names its requirement as one a source in the
+        other side's unit would clear; no one source states another side's unit.
+        """
+        left, right = sides
+        left_words, right_words = (
+            self._unit_words(side.input, unit) for side, unit in zip(sides, units, strict=True)
+        )
+        if not any(isinstance(unit, _ComposedUnit) for unit in units):
+            if None in units and not shares:
+                (unbound, unbound_held), (bound, bound_unit) = (
+                    ((left, held[0]), (right, units[1]))
+                    if units[0] is None
+                    else ((right, held[1]), (left, units[0]))
+                )
+                assert not isinstance(bound_unit, _ComposedUnit)
+                bound_denoted = self._side_denoted(bound.input, bound_unit)
+                self._report_unit_unbound(
+                    op_id,
+                    unbound=self._requirement_upstream(unbound.input) if unbound_held else None,
+                    bound=self._requirement_upstream(bound.input),
+                    # A unit requested by role is named as one; any other exactly.
+                    bound_unit=(
+                        _unit_cell(bound_unit, bound_denoted)
+                        if isinstance(bound_unit, dict)
+                        else _bound_unit_words(bound_unit, bound_denoted)
+                    ),
+                )
+                return
+            denoted = [
+                self._side_denoted(side.input, unit)
+                for side, unit in zip(sides, units, strict=True)
+            ]
+            if (
+                denoted[0] is not None
+                and denoted[0] == denoted[1]
+                and self._report_unit_forms(op_id, denoted[0], sides, units)
+            ):
+                return
+            if shares:
+                self._report_share_units(op_id, left_words, right_words)
+                return
+        self._issue(
+            CompileIssueCode.FRAME_UNITS_DIFFER,
+            f"operation {op_id!r} pairs a side in {left_words} with one in {right_words}, "
+            "and two frames in different units cannot be set against each other",
+            operation_id=op_id,
+        )
+
+    def _side_denoted(self, op_id: str, unit: JsonValue | _ComposedUnit) -> Unit | None:
+        """What `unit`, the frame unit at `op_id` (`_side_unit`), denotes (`_denoted_unit`),
+        read through every source the frame rests on; `None` for a composed unit, or
+        when the sources read it differently or none is known."""
+        if isinstance(unit, _ComposedUnit):
+            return None
+        readings = [
+            _denoted_unit(source, unit)
+            for root in self._root_requirement_ids(op_id)
+            if (source := self._source_of(root)) is not None
+        ]
+        if not readings or any(reading != readings[0] for reading in readings):
+            return None
+        return readings[0]
+
+    def _report_unit_forms(
+        self,
+        op_id: str,
+        denoted: Unit,
+        sides: tuple[Side, Side],
+        units: Sequence[JsonValue | _ComposedUnit],
+    ) -> bool:
+        """Report `FRAME_UNIT_FORMS_DIFFER` for two sides whose units both denote
+        `denoted` in different forms, a ref against a request.
+
+        Names every dataset requirement behind a side in a ref, whose source
+        binds no unit by request, with what to change so it is retrieved by
+        request too: stating `denoted` on each turns its frame, and a sum of
+        them, into the request object. apis writes a natively satisfied request
+        as the request object and an unbound definition as its ref. Returns
+        whether it reported, which it does not when no side holds a ref.
+        """
+        unbound = [
+            requirement
+            for side, unit in zip(sides, units, strict=True)
+            if not isinstance(unit, dict)
+            for root in self._root_requirement_ids(side.input)
+            if isinstance(requirement := self.requirements.get(root), DatasetRequirement)
+        ]
+        if not unbound:
+            return False
+        subject = (
+            f"requirement {unbound[0].id!r}"
+            if len(unbound) == 1
+            else "requirements " + " and ".join(repr(req.id) for req in unbound)
+        )
+        self._issue(
+            CompileIssueCode.FRAME_UNIT_FORMS_DIFFER,
+            f"operation {op_id!r} pairs two sides in {_denoted_words(denoted)}, but "
+            f"the unit of {subject} is not bound by request, so the frames state it "
+            "differently and the two are not paired; state unit "
+            f"{denoted.model_dump_json(exclude_none=True)} on {subject} and leave "
+            "source_spec_id unset, so the search runs again and retrieves the data bound "
+            "to that unit",
+            operation_id=op_id,
+            requirement_id=unbound[0].id,
+        )
+        return True
 
     def _report_ratio_side_units(
         self, op_id: str, sides: list[tuple[Side, _Ratio | None, JsonValue | _ComposedUnit]]
@@ -1734,26 +1963,33 @@ class _Build:
 
         `sides` holds each side with the ratio it holds (`_ratio_held`) and
         its unit. The issue is about the side holding no ratio, when there is
-        one. A source for its requirement in the ratio side's unit would
-        pair, such as a published share in `PERCENT_UNIT` against a computed
-        one.
+        one. Against a share or a rank position, a source for that side's
+        requirement in the ratio side's unit would pair, such as a published
+        share in `PERCENT_UNIT` against a computed share, so the issue names
+        the requirement. A relative growth's `RELATIVE_CHANGE_UNIT` is one only
+        `growth` writes, so no source clears a pair with one and the issue
+        names no requirement.
         """
-        (ratio_side, ratio, _), (other, other_ratio, other_unit) = (
+        (ratio_side, ratio, ratio_unit), (other, other_ratio, other_unit) = (
             sides if sides[0][1] is not None else sides[::-1]
         )
         held = (
-            "a share, in per cent"
-            if ratio is _Ratio.SHARE
-            else "a relative growth or a rank position, which has no unit"
+            "a rank position, which has no unit"
+            if ratio is _Ratio.UNITLESS
+            else f"in {self._unit_words(ratio_side.input, ratio_unit)}"
         )
         tool = self.operations[op_id].kind.value
-        requirement = self._requirement_upstream(other.input) if other_ratio is None else None
+        requirement = (
+            self._requirement_upstream(other.input)
+            if other_ratio is None and ratio is not _Ratio.CHANGE
+            else None
+        )
         other_side = (
             f"requirement {requirement.id!r}" if requirement is not None else repr(other.input)
         )
         clears = (
             f"; a source for {other_side} that declares "
-            f"{PERCENT_UNIT if ratio is _Ratio.SHARE else 'no unit'} would also clear it"
+            f"{'no unit' if ratio is _Ratio.UNITLESS else ratio_unit} would also clear it"
             if requirement is not None
             else ""
         )
@@ -1762,42 +1998,55 @@ class _Build:
             f"operation {op_id!r} sets {other_side}, in "
             f"{self._unit_words(other.input, other_unit)}, against {ratio_side.input!r}, "
             f"{held}. {tool} pairs two sides in one unit or two with none, and quotient_of "
-            f"divides no share, relative growth or rank position, so no operation computes "
+            f"divides no share, growth rate or rank position, so no operation computes "
             f"this from these sources{clears}",
             operation_id=op_id,
             requirement_id=requirement.id if requirement is not None else None,
         )
 
-    def _holds_share(self, op_id: str) -> bool:
-        """Whether the frame at `op_id` holds a `share_of` result, or its absolute change."""
-        return self._ratio_held(op_id) is _Ratio.SHARE
-
     def _ratio_held(self, op_id: str) -> _Ratio | None:
         """The ratio the frame at `op_id` holds, or `None` when it holds none.
 
-        `_Ratio.UNITLESS` for a rank position, or a frame reading a relative
-        growth through single-input operations. `_Ratio.SHARE` for one
-        reading a `share_of` that way. An aggregate, a filter or a rank with
-        a limit keeps the share's value, and an absolute growth reads it in
-        percentage points, all in `PERCENT_UNIT`.
+        `_Ratio.UNITLESS` for a rank position. `_Ratio.CHANGE` for a frame in
+        `RELATIVE_CHANGE_UNIT`, a relative growth or an absolute change of one, and
+        `_Ratio.SHARE` for one in `PERCENT_UNIT` that reads a `share_of`
+        (`_reads_share`).
         """
         resolved = self.shapes.get(op_id)
         if resolved is None:
             return None
         if resolved.shape.value is ValueKind.ORDINAL:
             return _Ratio.UNITLESS
-        seen: set[str] = set()
+        unit = self._side_unit(op_id)
+        if unit == RELATIVE_CHANGE_UNIT:
+            return _Ratio.CHANGE
+        if unit == PERCENT_UNIT and self._reads_share(op_id, seen=frozenset()):
+            return _Ratio.SHARE
+        return None
+
+    def _reads_share(self, op_id: str, *, seen: frozenset[str]) -> bool:
+        """Whether the frame at `op_id` reads a `share_of` result, through single-input
+        operations and either side of a `sum_of`.
+
+        analysis-mcp marks a share's result as a ratio already and carries the
+        mark through every later verb, a sum taking it from either side
+        (`dfo_analysis_engine.calls`), and `quotient_of` refuses a side so marked
+        (`quotient_of_side_unit_unsupported`).
+        """
         while op_id not in seen:
-            seen.add(op_id)
+            seen |= {op_id}
             operation = self.operations.get(op_id)
             if isinstance(operation, ShareOfOperation):
-                return _Ratio.SHARE
-            if isinstance(operation, GrowthOperation) and operation.change is GrowthChange.RELATIVE:
-                return _Ratio.UNITLESS
+                return True
+            if isinstance(operation, SumOfOperation):
+                return any(
+                    self._reads_share(side.input, seen=seen)
+                    for side in (operation.left, operation.right)
+                )
             if not isinstance(operation, _SINGLE_INPUT):
-                return None
+                return False
             op_id = operation.input
-        return None
+        return False
 
     def _report_source_units(self, op_id: str, left: Side, right: Side, *, shares: bool) -> None:
         """Report two sides whose sources declare different units, for `_check_frame_units`.
@@ -1845,28 +2094,11 @@ class _Build:
                 bound_unit=_bound_unit_words(bound_unit, bound_denoted),
             )
             return
-        unbound = [
-            req
-            for unit, req in ((left_unit, left_req), (right_unit, right_req))
-            if not isinstance(unit, dict) and req is not None
-        ]
-        if left_denoted is not None and left_denoted == right_denoted and unbound:
-            subject = (
-                f"requirement {unbound[0].id!r}"
-                if len(unbound) == 1
-                else "requirements " + " and ".join(repr(req.id) for req in unbound)
-            )
-            self._issue(
-                CompileIssueCode.FRAME_UNIT_FORMS_DIFFER,
-                f"operation {op_id!r} pairs two sides in {_denoted_words(left_denoted)}, but "
-                f"the unit of {subject} is not bound by request, so the frames state it "
-                "differently and the two are not paired; state unit "
-                f"{left_denoted.model_dump_json(exclude_none=True)} on {subject} and leave "
-                "source_spec_id unset, so the search runs again and retrieves the data bound "
-                "to that unit",
-                operation_id=op_id,
-                requirement_id=unbound[0].id,
-            )
+        if (
+            left_denoted is not None
+            and left_denoted == right_denoted
+            and self._report_unit_forms(op_id, left_denoted, (left, right), (left_unit, right_unit))
+        ):
             return
         if shares:
             self._report_share_units(
@@ -1931,25 +2163,69 @@ class _Build:
             return True
         return False
 
-    def _side_unit(self, op_id: str) -> FrameUnit | _ComposedUnit:
+    def _side_unit(  # noqa: PLR0911 -- one branch per operation kind
+        self, op_id: str, *, seen: frozenset[str] = frozenset()
+    ) -> FrameUnit | _ComposedUnit:
         """The unit the frame at `op_id` declares in its `unit` cells, as far as it is known ahead.
 
-        A frame holding a `share_of` result declares `PERCENT_UNIT`
-        (`_holds_share`). A frame read from one retrieval through
-        single-input operations declares its source's unit (`_frame_unit`).
-        A `quotient_of` result, and every frame read from one through
-        single-input operations, declares the composed pair of its two
-        sides' units (`_composed_part`). `_PerRowUnit.PER_ROW` when no
-        reading applies or a part of the pair cannot be named.
+        Where the unit comes from is `compiler.unit_pairs.frame_unit_source`'s,
+        which plan pricing reads too (`compiler.unit_pairs.unit_groups`). A
+        retrieval declares its source's unit (`_frame_unit`), and an aggregate,
+        a filter or a rank keeps its input's. A `share_of` result declares
+        `PERCENT_UNIT`. A relative `growth` declares `RELATIVE_CHANGE_UNIT`, a
+        fraction of the start value, and an absolute one its input's unit, as the
+        runner writes them. A `quotient_of` result declares the composed pair of its
+        two sides' units (`_composed_part`), and a `sum_of` result its two sides'
+        one unit (`_summed_unit`).
+        `_PerRowUnit.PER_ROW` when no reading applies, as for a cycle (`seen`), or a
+        part of the pair cannot be named. So is a `compare` or `join` result: each
+        is terminal, as plan validation refuses a calculation over either
+        (`UnsupportedOperation.CALCULATION_OVER_COMBINED`) and `_check_graph` an
+        operation reading one (`INPUT_IS_TERMINAL`), so no reader pairs or divides
+        its unit.
         """
-        if self._holds_share(op_id):
+        operation = None if op_id in seen else self.operations.get(op_id)
+        if operation is None:
+            return _PerRowUnit.PER_ROW
+        walked = seen | {op_id}
+        source = frame_unit_source(operation)
+        if isinstance(source, Retrieved):
+            upstream = self._source_upstream(op_id)
+            return _frame_unit(upstream) if upstream is not None else _PerRowUnit.PER_ROW
+        if isinstance(source, Carried):
+            if isinstance(operation, SumOfOperation):
+                return self._summed_unit(operation, seen=walked)
+            (input_id,) = source.inputs
+            return self._side_unit(input_id, seen=walked)
+        if source is DerivedUnit.PERCENT:
             return PERCENT_UNIT
-        quotient = self.operations.get(self._behind(op_id, QuotientOfOperation) or "")
-        if not isinstance(quotient, QuotientOfOperation):
-            source = self._source_upstream(op_id)
-            return _frame_unit(source) if source is not None else _PerRowUnit.PER_ROW
-        numerator = self._composed_part(quotient.numerator.input)
-        denominator = self._composed_part(quotient.denominator.input)
+        if source is DerivedUnit.RELATIVE_CHANGE:
+            return RELATIVE_CHANGE_UNIT
+        if isinstance(source, Composed):
+            assert isinstance(operation, QuotientOfOperation)
+            return self._quotient_unit(operation)
+        return _PerRowUnit.PER_ROW
+
+    def _summed_unit(
+        self, operation: SumOfOperation, *, seen: frozenset[str]
+    ) -> FrameUnit | _ComposedUnit:
+        """The unit of `operation`'s result, read from its two sides' units.
+
+        `sum_of` writes its left side's unit and refuses two sides whose units
+        differ (`cross_frame_unit_mismatch`), so two sides in one unit give the
+        result that unit. Two sides in different units, or a side whose unit
+        cannot be known ahead, give `_PerRowUnit.PER_ROW`.
+        """
+        left, right = (
+            self._side_unit(side.input, seen=seen) for side in (operation.left, operation.right)
+        )
+        return left if left == right else _PerRowUnit.PER_ROW
+
+    def _quotient_unit(self, operation: QuotientOfOperation) -> _ComposedUnit | _PerRowUnit:
+        """The composed unit of `operation`'s result, `_PerRowUnit.PER_ROW` when a part of
+        it cannot be named (`_composed_part`)."""
+        numerator = self._composed_part(operation.numerator.input)
+        denominator = self._composed_part(operation.denominator.input)
         if numerator is None or denominator is None:
             return _PerRowUnit.PER_ROW
         return _ComposedUnit(numerator=numerator, denominator=denominator)
@@ -1978,10 +2254,17 @@ class _Build:
             return f"{_part_words(unit.numerator)} per {_part_words(unit.denominator)}"
         if unit is None:
             return "no unit"
-        if self._holds_share(op_id):
+        if unit == RELATIVE_CHANGE_UNIT:
+            resolved = self.shapes.get(op_id)
+            if resolved is not None and resolved.shape.value is ValueKind.DIFFERENCE:
+                return (
+                    "a difference of two growth rates, each a fraction of the start value, "
+                    "read in percentage points"
+                )
+            return "a fraction of the start value, as a relative growth"
+        if self._ratio_held(op_id) is _Ratio.SHARE:
             return "per cent, as a share"
-        source = self._source_upstream(op_id)
-        return _unit_cell(unit, _denoted_unit(source, unit) if source is not None else None)
+        return _unit_cell(unit, self._side_denoted(op_id, unit))
 
     def _derived_whole_of(self, part: Mapping[str, object], whole: Mapping[str, object]) -> bool:
         """Whether a requirement of `whole`, the requirement ids a denominator rests
@@ -2249,15 +2532,31 @@ class _Build:
         bound: DatasetRequirement | None,
         bound_unit: str,
     ) -> None:
+        """Report `FRAME_UNIT_UNBOUND` for a side declaring no unit against one in `bound_unit`.
+
+        `unbound` is the requirement whose one source states the unit-less
+        side's unit, and the issue names it as one a source declaring
+        `bound_unit` would clear. `None` when no one source does, as for a sum
+        of two unit-less sources, and the issue names no requirement change.
+        """
         tool = self.operations[op_id].kind.value
-        unbound_side = f"requirement {unbound.id!r}" if unbound is not None else "one side"
+        unbound_side = (
+            f"requirement {unbound.id!r}, whose source declares no unit,"
+            if unbound is not None
+            else "one side, which declares no unit,"
+        )
         bound_side = f"requirement {bound.id!r}" if bound is not None else "the other"
+        clears = (
+            f"; a source for requirement {unbound.id!r} that declares {bound_unit} would also "
+            "clear it"
+            if unbound is not None
+            else ""
+        )
         self._issue(
             CompileIssueCode.FRAME_UNIT_UNBOUND,
-            f"operation {op_id!r} sets {unbound_side}, whose source declares no unit, against "
-            f"{bound_side} in {bound_unit}. {tool} pairs two sides in one unit or two with "
-            "none, so no operation computes this from these sources; a source for "
-            f"{unbound_side} that declares {bound_unit} would also clear it",
+            f"operation {op_id!r} sets {unbound_side} against {bound_side} in {bound_unit}. "
+            f"{tool} pairs two sides in one unit or two with none, so no operation computes "
+            f"this from these sources{clears}",
             operation_id=op_id,
             requirement_id=unbound.id if unbound is not None else None,
         )
@@ -2369,67 +2668,127 @@ class _Build:
         """Report a source resolving entities the requirement never named, folded in or ranked alongside.
 
         A retrieval writes no `scope` (see `_retrieve_arguments`), so the
-        frame carries every entity the definition holds; the surplus is
-        counted within the requirement's own role columns
-        (`_surplus_labels`). Every `ResolvedRole` on a shape already carries
-        its own `surplus` and `narrowed` flag, carried forward by every
-        transform (`compiler.shapes._carry_columns`) from the retrieval that
-        first resolved it to wherever the frame travels -- narrowed once a
-        filter has kept only named entities on it -- so a reader only has to
-        read its own immediate input's shape, with no walk of its own. Two
-        readers report: an aggregate grouped by no entity, or a whole side of a
-        two-sided operation (`_pooled_sides`), folds a surplus role into a
-        figure presented as the asked entity's; a `named` rank claims to
-        rank exactly the entities a filter narrowed its axis to, so a
-        surplus role elsewhere on the same frame (an axis the rank does not
-        use, left un-narrowed) leaks an uninvited entity into the ranking
-        it reduces over. An aggregate grouping by entity, a `population`
-        rank (the wider field is the point), a growth and a filter each
-        keep one row per entity or state the wider claim themselves, so
-        none of them are reported. One issue per reporting operation,
-        however many of its inputs carry a surplus role.
+        frame carries every entity the definition holds. A surplus role
+        column (the source binds a party there the requirement does not name
+        on it, `compiler.evidence.binds_unnamed`) that no filter has narrowed
+        to the named ones carries those flags through every step
+        (`compiler.shapes._carry_columns`), so a reader only reads its own
+        input's shape. Three readers report, each once:
+
+        - an aggregate grouped by no entity, or a whole side of a two-sided
+          step (`_pooled_sides`), whose figure folds the column in;
+        - a `named` rank, which claims to rank exactly the entities a filter
+          kept on its axis, so a column elsewhere on the frame leaks an
+          uninvited entity into the ranking it reduces over;
+        - a `population` rank over a column other than its axis on which the
+          requirement names a party, since its reduction folds the unnamed
+          parties there into each entity it ranks. Its axis is the wider
+          field it states, and a column the requirement names nobody on is one
+          no filter could narrow.
+
+        A `population` rank whose axis names no one column of its input, or
+        that states no reduction, is left to `RANK_AXIS_REQUIRED`,
+        `INPUT_SHAPE_UNSUPPORTED` or `RANK_REDUCTION_REQUIRED`, which report it
+        already. The reason names the column by its role. Where the requirement
+        names a party on the column (`_names_a_party_on`), the repair is the
+        filter to add, under the one role a filter on the read would accept
+        for that column (`_filter_role`), or with no role where none would;
+        elsewhere it is to name on the read the parties the question asks for.
+
+        A growth, an aggregate by entity, a filter and a join keep one row per
+        entity, so the unnamed parties stay rows of their own and none of them
+        is reported.
         """
         for operation in self.operations.values():
-            if isinstance(operation, RankOperation) and operation.among is RankAmong.NAMED:
+            if not isinstance(operation, RankOperation):
+                self._report_source_width(
+                    operation.id,
+                    _pooled_sides(operation),
+                    verb="pools them with the entities it does",
+                )
+                continue
+            if operation.among is RankAmong.NAMED:
                 self._report_source_width(
                     operation.id,
                     ((operation.input, None),),
                     verb="ranks them alongside the entities it names",
                 )
                 continue
+            resolved = self.shapes.get(operation.input)
+            axis = _axis_column(resolved.columns, operation.axis) if resolved else None
+            if axis is None or operation.reduction is None:
+                # `RANK_AXIS_REQUIRED`, `INPUT_SHAPE_UNSUPPORTED` or
+                # `RANK_REDUCTION_REQUIRED` reports the rank first.
+                continue
             self._report_source_width(
-                operation.id, _pooled_sides(operation), verb="pools them with the entities it does"
+                operation.id,
+                ((operation.input, None),),
+                verb=f"{_RANK_FOLDS[operation.reduction]} each entity it ranks",
+                named_only=True,
+                skip=axis,
             )
 
     def _report_source_width(
-        self, operation_id: str, sides: Sequence[tuple[str, str | None]], *, verb: str
+        self,
+        operation_id: str,
+        sides: Sequence[tuple[str, str | None]],
+        *,
+        verb: str,
+        named_only: bool = False,
+        skip: ResolvedRole | None = None,
     ) -> None:
-        role = self._first_unnarrowed_surplus_role(sides)
+        """Report `operation_id` if `_first_unnarrowed_surplus_role` finds a column among `sides`."""
+        role = self._first_unnarrowed_surplus_role(sides, named_only=named_only, skip=skip)
         if role is None:
             return
         requirement = self.requirements.get(role.requirement_id)
-        retrieve_id = self._retrieve_by_requirement.get(role.requirement_id)
-        source = self.sources.get(retrieve_id) if retrieve_id is not None else None
+        source = self._source_of(role.requirement_id)
         if not isinstance(requirement, DatasetRequirement) or source is None:
             return
-        surplus = _surplus_labels(requirement, source)
+        surplus = _surplus_labels(requirement, source, role.column)
+        phrase_of_column = (
+            PLACE_PHRASE if role.place and role.role in (None, role.column) else role.role
+        )
+        # A filter keeps named parties, so it is the repair only on a column the
+        # requirement names one on; on any other, the read names the ones the
+        # question asks for first.
+        repair = (
+            f"name on {requirement.id!r} the parties on {phrase_of_column!r} the question asks for"
+        )
+        if self._names_a_party_on(role):
+            read = self.shapes.get(self._retrieve_by_requirement.get(requirement.id, ""))
+            phrase = _filter_role(
+                requirement, source, role.column, read.columns if read is not None else ()
+            )
+            on = f" on {phrase!r}" if phrase is not None else ""
+            repair = f"filter {requirement.id!r}{on} to the parties it names before that step"
         self._issue(
             CompileIssueCode.SOURCE_WIDER_THAN_REQUIREMENT,
-            f"source {source.spec_id} resolves {surplus!r}, which requirement "
-            f"{requirement.id!r} does not name, and operation {operation_id!r} {verb}; narrow "
-            "the frame first",
+            f"source {source.spec_id} resolves {surplus!r} on {phrase_of_column!r}, which "
+            f"requirement {requirement.id!r} does not name there, and operation "
+            f"{operation_id!r} {verb}; {repair}",
             operation_id=operation_id,
             requirement_id=requirement.id,
         )
 
     def _first_unnarrowed_surplus_role(
-        self, sides: Sequence[tuple[str, str | None]]
+        self,
+        sides: Sequence[tuple[str, str | None]],
+        *,
+        named_only: bool = False,
+        skip: ResolvedRole | None = None,
     ) -> ResolvedRole | None:
-        """The first surplus, un-narrowed role dimension a reader pools among `sides`' own shapes.
+        """The first surplus column no filter has narrowed that a reader pools among `sides`'
+        own shapes.
 
         Each of `sides` is an input and the role phrase its reader keys it
         by (`_pooled_sides`): the reader keeps one series per member of that
-        column, so a surplus member there stays a row of its own. Reads
+        column, so a surplus member there stays a row of its own. With
+        `named_only`, the population rank's reading, only a column the
+        requirement names a party on counts (`_names_a_party_on`), and `skip`,
+        a population rank's axis, is the field the rank states. An open axis
+        and a breakdown's codes bind no entity, so neither is ever surplus
+        (`compiler.shapes._retrieve_resolved`). Reads
         `self.shapes[input_id].columns` directly, in the order `sides` names
         them -- deterministic, and enough for one issue naming one
         requirement, since a pooling operation with several surplus sides
@@ -2441,9 +2800,20 @@ class _Build:
                 continue
             key = role_named(resolved.columns, keyed) if keyed is not None else None
             for role in resolved.columns:
-                if role.surplus and not role.narrowed and role is not key:
+                if not role.surplus or role.narrowed or role is key or role is skip:
+                    continue
+                if not named_only or self._names_a_party_on(role):
                     return role
         return None
+
+    def _names_a_party_on(self, role: ResolvedRole) -> bool:
+        """Whether `role`'s requirement names a party its source binds on `role`'s column
+        (`compiler.evidence.named_by_column`)."""
+        requirement = self.requirements.get(role.requirement_id)
+        source = self._source_of(role.requirement_id)
+        if not isinstance(requirement, DatasetRequirement) or source is None:
+            return False
+        return role.column in named_by_column(requirement, source)
 
     def _check_capabilities(self) -> None:
         drift_by_tool: dict[ToolId, list[SchemaDrift]] = {}
@@ -2529,36 +2899,65 @@ class _Build:
         A rolling step's arguments name the population the newest period is
         taken over, which rests on what the steps above and below it keep, so
         the rolling steps are completed once every step's arguments are
-        written.
+        written. Every other step's arguments are checked first. A rolling step's
+        are checked before the walk with a placeholder population
+        (`compiler.arguments.with_bound_population`), which tells the walk the steps
+        it is to pass over (`_populations`). When the walk states the step's
+        population, the step is checked with it instead, as the tool reads it, and a
+        population that breaks a rule of the tool's, such as the length of an
+        entity ref, is refused with the rest. Otherwise the placeholder check's
+        refusals are reported and the step is left unbuilt. Either way a rolling
+        step is checked, and reports `BAD_ARGS`, once.
+
+        A walk that passed over a refused step's chains states a part of the
+        group's population, and a rule it breaks the whole population breaks too.
+        So each rolling step of the group the placeholder check passed is checked
+        with that part and left unbuilt, and a refusal only the chains passed over
+        would show waits until the refused step is repaired.
         """
         written: dict[str, Arguments] = {}
+        unchecked: dict[str, list[str]] = {}
         for op_id in self.order:
             operation = self.operations[op_id]
             if op_id not in self.tools:
                 continue
-            capability, _schema = self.tools[op_id]
+            capability, schema = self.tools[op_id]
             built = self._arguments(operation)
             if built is None:
                 continue
             written[op_id] = built
             self._check_bindings(operation, capability, built[1])
-            if ROLLING_PARAMETER not in built[0]:
-                self._build_step(op_id, *built)
-        rolling = [op_id for op_id, (args, _) in written.items() if ROLLING_PARAMETER in args]
-        if not rolling:
+            if ROLLING_PARAMETER in built[0]:
+                unchecked[op_id] = self._argument_errors(
+                    operation, capability, schema, with_bound_population(built[0]), built[1]
+                )
+                continue
+            self._check_arguments(operation, capability, schema, *built)
+            self._build_step(op_id, *built)
+        if not unchecked:
             return
-        populations = self._populations(written)
-        if populations is None:
-            return
-        for op_id in rolling:
+        populations = self._populations(
+            written, refused={op_id for op_id, errors in unchecked.items() if errors}
+        )
+        for op_id, placeholder_errors in unchecked.items():
+            operation = self.operations[op_id]
+            capability, schema = self.tools[op_id]
+            walked = populations.get(op_id)
+            if walked is None or (
+                walked.skipped is not None and (placeholder_errors or not walked.population)
+            ):
+                self._report_bad_args(operation, capability, placeholder_errors)
+                continue
             args, bindings = written[op_id]
-            self._build_step(op_id, with_population(args, populations[op_id]), bindings)
+            completed = with_population(args, walked.population)
+            self._check_arguments(operation, capability, schema, completed, bindings)
+            if walked.skipped is None:
+                self._build_step(op_id, completed, bindings)
 
     def _build_step(
         self, op_id: str, args: dict[str, JsonValue], bindings: dict[str, Binding]
     ) -> None:
         capability, schema = self.tools[op_id]
-        self._check_arguments(self.operations[op_id], capability, schema, args, bindings)
         self.steps[op_id] = WorkflowStep(
             id=op_id,
             operation_id=op_id,
@@ -2572,19 +2971,42 @@ class _Build:
         )
 
     def _populations(
-        self, written: Mapping[str, Arguments]
-    ) -> dict[str, list[dict[str, Any]]] | None:
-        """The population each rolling step carries, or `None` when it cannot be built.
+        self, written: Mapping[str, Arguments], *, refused: Collection[str]
+    ) -> dict[str, GroupPopulation]:
+        """The population each rolling step carries, by step id, for the groups whose
+        population can be built, in whole or in part.
 
-        The steps that stand on one newest period carry one population: one
-        entry for each chain from a terminal step, through one of them, down
-        to a retrieval (`compiler.rolling.step_populations`). `None` when a
-        step has no arguments, which an issue already explains, or when the
-        chains keep no series of a retrieval, reported as
-        `ROLLING_POPULATION_UNUSABLE`.
+        The steps that stand on one newest period form a group and carry one
+        population: one entry for each chain from a terminal step, through one of
+        them, down to a retrieval (`compiler.rolling.group_populations`). Each group
+        is walked alone, over the chains through it, so a step on none of them is
+        never read. No group is walked when a step has no arguments, which an issue
+        already explains.
+
+        A step refused as `BAD_ARGS`, or a rolling step of `refused`, whose
+        arguments form no op-spec ends the walk of its terminal's tree; the
+        group's other trees are still walked, so their faults are reported, and
+        the group's population is the part they state, naming that step as
+        `skipped`. Any other step whose arguments form no op-spec
+        (`OpSpecUnbuiltError`) passed the argument check, which builds it as the
+        walk does, so the two builds disagree. That, an engine refusal to walk the steps
+        (`AnalysisRefused`), or a pairing that states no keys is the compiler's own
+        fault, which no revision of the plan repairs: it is logged and reported as
+        `ROLLING_STEPS_REFUSED` on the group's first rolling step. A group whose
+        chains keep no series of a retrieval is reported as
+        `ROLLING_POPULATION_UNUSABLE` on that retrieval. A retrieval or step that
+        two groups share reports each fault once.
         """
         if set(written) != set(self.order):
-            return None
+            return {}
+        refused = {
+            *refused,
+            *(
+                issue.operation_id
+                for issue in self.issues
+                if issue.code is CompileIssueCode.BAD_ARGS and issue.operation_id is not None
+            ),
+        }
         roots = {
             op_id: self._root(operation, written[op_id][0])
             for op_id in self.order
@@ -2599,27 +3021,53 @@ class _Build:
             for op_id in self.order
             if op_id not in roots
         }
+        verbs = {op_id: self.tools[op_id][0].tool.name for op_id in frame_slots}
         terminal = set(self.translation.terminal)
-        try:
-            return step_populations(
-                written,
-                terminal=[op_id for op_id in self.order if op_id in terminal],
-                roots=roots,
-                frame_slots=frame_slots,
-            )
-        except (PopulationEmptyError, PopulationLevelColumnMissingError) as exc:
-            retrieve = next(
-                self.operations[op_id]
-                for op_id, root in roots.items()
-                if root.spec_id == exc.spec_id
-            )
-            self._issue(
-                CompileIssueCode.ROLLING_POPULATION_UNUSABLE,
-                f"a period of this plan follows the newest data, and {exc}",
-                operation_id=retrieve.id,
-                requirement_id=retrieve.requirement_id,
-            )
-            return None
+        populations: dict[str, GroupPopulation] = {}
+        reported: set[tuple[CompileIssueCode, str]] = set()
+        for members in step_groups(written):
+            try:
+                group = group_populations(
+                    written,
+                    members=members,
+                    terminal=[op_id for op_id in self.order if op_id in terminal],
+                    roots=roots,
+                    verbs=verbs,
+                    frame_slots=frame_slots,
+                    refused=refused,
+                )
+            except (PopulationEmptyError, PopulationLevelColumnMissingError) as exc:
+                named = next(
+                    self.operations[op_id]
+                    for op_id, root in roots.items()
+                    if root.spec_id == exc.spec_id
+                )
+                code = CompileIssueCode.ROLLING_POPULATION_UNUSABLE
+                reason = f"a period of this plan follows the newest data, and {exc}"
+            except (OpSpecUnbuiltError, AnalysisRefused, PairingKeysUnstatedError):
+                # The compiler writes every argument the walk reads, the verb of every
+                # step included, and checked each step the walk builds, so a step it
+                # cannot build or a refusal is its own fault. It names no retrieval,
+                # so the issue names the group's first rolling step.
+                logger.exception("the populations walk refused the compiled rolling steps")
+                named = self.operations[members[0]]
+                code = CompileIssueCode.ROLLING_STEPS_REFUSED
+                reason = (
+                    "a period of this plan follows the newest data, and the compiler wrote "
+                    "steps whose population it cannot state"
+                )
+            else:
+                populations.update(dict.fromkeys(members, group))
+                continue
+            if (code, named.id) not in reported:
+                reported.add((code, named.id))
+                self._issue(
+                    code,
+                    reason,
+                    operation_id=named.id,
+                    requirement_id=named.requirement_id,
+                )
+        return populations
 
     def _root(self, operation: RetrieveOperation, args: Mapping[str, JsonValue]) -> Root:
         """`operation`'s retrieval as a population reads it.
@@ -3203,23 +3651,34 @@ class _Build:
         args: Mapping[str, JsonValue],
         bindings: Mapping[str, Binding],
     ) -> None:
-        """Report `BAD_ARGS` for arguments the tool refuses.
+        """Report `BAD_ARGS` for each refusal `_argument_errors` finds."""
+        self._report_bad_args(
+            operation,
+            capability,
+            self._argument_errors(operation, capability, schema, args, bindings),
+        )
 
-        The arguments are checked against the tool's JSON Schema first and,
-        once they fit it, for an analysis-mcp verb, against the verb's own
-        op-spec checks (`compiler.arguments.op_spec_errors`). Two entity
-        filters naming one entity, one under its role and one under none,
-        both write the same `category_match`, which analysis-mcp refuses as
-        a predicate stated twice.
+    def _argument_errors(
+        self,
+        operation: Operation,
+        capability: ToolCapability,
+        schema: ToolSchema,
+        args: Mapping[str, JsonValue],
+        bindings: Mapping[str, Binding],
+    ) -> list[str]:
+        """Why the tool refuses the arguments, one message per refusal.
+
+        A binding the tool does not declare is refused first. The arguments are
+        checked against the tool's JSON Schema and, once they fit it, for an
+        analysis-mcp verb, against the verb's own op-spec checks
+        (`compiler.arguments.op_spec_errors`). Two entity filters naming one
+        entity, one under its role and one under none, both write the same
+        `category_match`, which analysis-mcp refuses as a predicate stated twice.
         """
-        undeclared = undeclared_parameters(bindings, schema.parameters)
-        for name in undeclared:
-            self._issue(
-                CompileIssueCode.BAD_ARGS,
-                f"{capability.tool.name!r} takes no argument named {name!r}",
-                operation_id=operation.id,
-                tool=capability.tool,
-            )
+        undeclared = [
+            f"{capability.tool.name!r} takes no argument named {name!r}"
+            for name in undeclared_parameters(bindings, schema.parameters)
+        ]
         messages = literal_argument_errors(arguments=args, schema=schema.parameters, bound=bindings)
         if not (undeclared or messages) and capability.tool.server == "analysis-mcp":
             messages = [
@@ -3229,6 +3688,11 @@ class _Build:
                     tool=capability.tool.name, arguments=args, bound=bindings
                 )
             ]
+        return [*undeclared, *messages]
+
+    def _report_bad_args(
+        self, operation: Operation, capability: ToolCapability, messages: Sequence[str]
+    ) -> None:
         for message in messages:
             self._issue(
                 CompileIssueCode.BAD_ARGS, message, operation_id=operation.id, tool=capability.tool
@@ -3711,21 +4175,52 @@ def _labels_on_column(source: SelectedSource, column: str, kept: set[str]) -> li
     return list(labels.values())
 
 
-def _surplus_labels(requirement: DatasetRequirement, source: SelectedSource) -> list[str]:
-    """The labels of the entities `source` resolves under `requirement`'s role columns that it does not name.
+def _filter_role(
+    requirement: DatasetRequirement,
+    source: SelectedSource,
+    column: str,
+    roles: Sequence[ResolvedRole],
+) -> str | None:
+    """The `role` a filter on `requirement`'s read, whose columns are `roles`, keeps its
+    parties on `column` by; `None` when no one phrase passes the filter's own checks.
 
-    Named is by ref (`compiler.evidence.named_refs`), so a set's members are
-    named by the set. Distinct case-folded, in the source's order. Entities
-    under the other role columns -- the creditor alongside the debtor -- are
-    left out, as `_role_columns` leaves their columns out: pooling a debtor
-    with its creditor pools nothing the plan did not state, and naming the
-    creditor to narrow it would be `unknown_entity`.
+    The phrase is the role every entity of `requirement` on `column` states, or
+    `PLACE_PHRASE` when none states one. It has to be one each of those
+    entities is stated under (`planner.plan.stated_under`, as
+    `planner.plan.unknown_names` reads a filter's names) and to name `column`
+    alone among `roles` (`planner.shapes.role_named`, as a filter's role is
+    resolved).
     """
-    columns = set(_role_columns(source, requirement))
-    named = named_refs(requirement.entities, source)
+    on_column = [
+        entity
+        for entity in requirement.entities
+        if any(member.role == column for member in named_members(entity, source))
+    ]
+    stated = {entity.role for entity in on_column}
+    if len(stated) != 1:
+        return None
+    (phrase,) = stated
+    phrase = PLACE_PHRASE if phrase is None else phrase
+    if not all(stated_under(entity, phrase) for entity in on_column):
+        return None
+    named = role_named(roles, phrase)
+    return phrase if named is not None and named.column == column else None
+
+
+def _surplus_labels(
+    requirement: DatasetRequirement, source: SelectedSource, column: str
+) -> list[str]:
+    """The labels of the parties `source` binds on the role `column` that `requirement` does not name there.
+
+    Named is per column, as `surplus` is set (`compiler.evidence.named_by_column`,
+    which reads a named set as every party it binds on its column), so the
+    labels are those of the one column a step folds. Distinct case-folded, in
+    the source's order.
+    """
+    named = named_by_column(requirement, source).get(column, frozenset())
     labels: dict[str, str] = {}
     for entity in source.entities:
-        if entity.role in columns and entity.ref not in named:
+        if entity.role == column and entity.ref not in named:
             labels.setdefault(entity.label.casefold(), entity.label)
     return list(labels.values())
 
@@ -3738,13 +4233,12 @@ def _pooled_sides(operation: Operation) -> tuple[tuple[str, str | None], ...]:
     by an axis (`_keyed_axes`) keeps one row per member of that column and
     pools the rest, so its phrase rides along; `None` pools every column.
 
-    A rank and a growth write the requirement's role columns as `rank_by`
-    and `entity_by`, an aggregate grouping by entity writes them as
-    `group_by`, and a filter and a join keep the rows: each leaves one row
-    per entity, so a surplus entity stays visible to the reader and none of
-    them is listed. A pooled total hides it behind a figure presented as the
-    asked entity's. A rank over a wider set still changes an entity's
-    position, which this does not cover.
+    A growth writes the requirement's role columns as `entity_by`, an
+    aggregate grouping by entity writes them as `group_by`, and a filter and
+    a join keep the rows: each leaves one row per entity, so a surplus entity
+    stays visible to the reader and none of them is listed. A pooled total
+    hides it behind a figure presented as the asked entity's. A rank keeps
+    only its axis, and `_Build._check_source_width` reports it on its own.
     """
     if isinstance(operation, AggregateOperation):
         return ((operation.input, None),) if GroupBy.ENTITY not in operation.group_by else ()
@@ -3843,31 +4337,6 @@ def _axis_column(columns: Sequence[ResolvedRole], axis: str | None) -> ResolvedR
     if axis is None:
         return columns[0] if len(columns) == 1 else None
     return role_named(columns, axis)
-
-
-def _role_columns(source: SelectedSource, requirement: DatasetRequirement) -> list[str]:
-    """The role columns of `source` that `requirement`'s entities name members on, in the source's order.
-
-    `compiler.shapes.shapes_for` computes this same set once, into a fresh
-    retrieval's own `ResolvedShape.columns`, for every argument an operation
-    writes off its shape (`compile._columns_of`). This copy remains for
-    `_surplus_labels`, which `_check_source_width` reads
-    off the root `(source, requirement)` pair directly.
-
-    A source often resolves entities under roles the requirement never
-    asked about -- a creditor alongside the debtor -- and grouping, ranking
-    or joining by those would split the answer along lines the plan did not
-    state. Falls back to every role column when the requirement resolves
-    none, which `entity_unresolved` reports separately.
-    """
-    every: list[str] = []
-    for entity in source.entities:
-        if entity.role not in every:
-            every.append(entity.role)
-    wanted = {
-        member.role for entity in requirement.entities for member in named_members(entity, source)
-    }
-    return [column for column in every if column in wanted] or every
 
 
 def _group_columns(

@@ -13,7 +13,10 @@
 //
 // `theme.py` replaces the config placeholder below with a JSON object:
 //   viewStateKey      the `_meta` key whose object merges into the view's state
-//   rereadTool        the tool that reads a stored component
+//   viewShellKey      the `_meta` key a re-read's reply may carry its shell under
+//   reread            the call that reads a stored component, on the surface the
+//                     page was read from: `tool`, `id` (the argument taking the
+//                     component id), and `extra` (the arguments sent beside it)
 //   rereadDeadlineMs  how long a re-read may take before the notice is drawn
 //   notice            the Prefab shell drawn when the view has nothing to draw
 (() => {
@@ -153,11 +156,11 @@
 
   // The request runs whether or not the host's `ui/initialize` reply
   // advertises `serverTools`. claude.ai web forwards a view's `tools/call`
-  // for describe_component and returns the full result, while whether it
+  // for the component's read and returns the full result, while whether it
   // advertises the capability is unobserved, so a gate could drop the one
   // host this exists for. A host that cannot proxy the call may never reply,
   // and the deadline turns that silence into the notice. It sits above the
-  // 45 s at which the public server's `_CallLimit` (`harness.combined_mcp`)
+  // 45 s at which the public server's `_CallLimit` (`harness.public_parent`)
   // stops any call from an outside client, so a reply comes before it or
   // not at all.
   const reread = (pin) => {
@@ -168,13 +171,17 @@
       if (startedAt === generation) deliverNotice();
     }, DFO.rereadDeadlineMs);
     pending.set(id, { timer, generation: startedAt });
-    const args = { ...pin, include_projection: "none" };
+    const args = {
+      [DFO.reread.id]: pin.component_id,
+      revision: pin.revision,
+      ...DFO.reread.extra,
+    };
     window.parent.postMessage(
       {
         jsonrpc: "2.0",
         id,
         method: "tools/call",
-        params: { name: DFO.rereadTool, arguments: args },
+        params: { name: DFO.reread.tool, arguments: args },
       },
       "*",
     );
@@ -196,6 +203,12 @@
       deliverNotice();
       return;
     }
+    // `/mcp`'s `describe` declares no view, so the server drops its
+    // `structuredContent` and carries the shell in `_meta` instead.
+    const shell = isObject(result._meta)
+      ? result._meta[DFO.viewShellKey]
+      : undefined;
+    if (!hasView(result) && isObject(shell)) result.structuredContent = shell;
     prepareResult(result);
     if (hasView(result)) deliver(result);
     else deliverNotice();

@@ -53,6 +53,10 @@ EVAL_DIR = Path(__file__).resolve().parents[3] / "evals" / "planner_entry"
 
 
 def _load(name: str) -> ModuleType:
+    # Another test file may have loaded the module already; a second copy would hold
+    # classes its own annotations do not name.
+    if name in sys.modules:
+        return sys.modules[name]
     spec = importlib.util.spec_from_file_location(name, EVAL_DIR / f"{name}.py")
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
@@ -61,14 +65,25 @@ def _load(name: str) -> ModuleType:
     return module
 
 
+# `entry` and `run` import these by name, so they load first.
+attribution = _load("attribution")
+_load("cells")
+_load("live_surface")
+score_result = _load("score_result")
+house_policy = _load("house_policy")
 entry = _load("entry")
 validate = _load("validate")
 summarise = _load("summarise")
 # `run.py` imports `arms` and `langfuse_store` by name, so they load first.
 arms = _load("arms")
 langfuse_store = _load("langfuse_store")
-run = _load("run")
+# `run.py` imports `refresh`, which imports `record` and `reference`, by name.
 recorder = _load("record")
+_load("reference")
+refresh = _load("refresh")
+# `run.py` imports `decide` by name.
+decide = _load("decide")
+run = _load("run")
 
 
 async def test_every_task_validates_and_the_set_covers_every_kind() -> None:
@@ -86,12 +101,12 @@ async def test_every_task_validates_and_the_set_covers_every_kind() -> None:
 async def test_each_amendment_task_hands_back_the_message_it_names(
     moved: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A scripted planner names each value an amendment task accepts in
-    `new_question_in`, and the turn hands back that message's words, or nothing and
-    asks the user for their question for `none`. A planner node that leaves the hand-back
-    under other keys is reported on every task."""
+    """A scripted planner names each value an amendment task asking a new question
+    accepts in `new_question_in`, and the turn hands back that message's words, or
+    nothing and asks the user for their question for `none`. A planner node that leaves
+    the hand-back under other keys is reported on every such task."""
     entry.quiet_logs()
-    tasks = entry.load_amendment_tasks()
+    tasks = [task for task in entry.load_amendment_tasks() if task.amendment.asks_new]
     assert any(len(task.amendment.accepted) > 1 for task in tasks)
     if moved:
         monkeypatch.setattr(planning, "NEW_QUESTION_KEY", "moved:new_question")
@@ -115,11 +130,45 @@ async def test_each_amendment_task_hands_back_the_message_it_names(
     ],
 )
 def test_an_amendment_names_only_messages_the_task_holds(stated: Any) -> None:
-    task = next(task for task in entry.load_amendment_tasks() if task.amendment.answer is None)
+    task = next(
+        task
+        for task in entry.load_amendment_tasks()
+        if task.amendment.asks_new and task.amendment.answer is None
+    )
     stored = task.amendment.model_dump()
 
     with pytest.raises(ValidationError):
         entry.Amendment.model_validate({**stored, "new_question_in": stated})
+
+
+@pytest.mark.parametrize("broken", [False, True], ids=["as-stored", "answering-nothing"])
+async def test_each_plan_change_task_holds_a_redraft_propose_plan_admits(broken: bool) -> None:
+    """Each plan-change amendment carries a whole re-draft that `propose_plan` admits as
+    a first draft of its base task, less the asks the change removes; a re-draft that
+    accounts for no ask is reported on every task."""
+    entry.quiet_logs()
+    tasks = [task for task in entry.load_amendment_tasks() if not task.amendment.asks_new]
+    assert len(tasks) >= 5
+    if broken:
+        tasks = [
+            task.model_copy(
+                update={
+                    "amendment": task.amendment.model_copy(
+                        update={
+                            "reference_payload": {
+                                **task.amendment.reference_payload,
+                                "answered": [],
+                            }
+                        }
+                    )
+                }
+            )
+            for task in tasks
+        ]
+
+    faults = {task.id: found for task in tasks if (found := await validate.check_amendment(task))}
+
+    assert sorted(faults) == (sorted(task.id for task in tasks) if broken else []), faults
 
 
 def _search_reworded(task: Any) -> dict[str, Any]:
@@ -555,7 +604,14 @@ async def test_a_record_counts_each_model_call_and_keeps_the_adapters_stop_code(
         timeout_s=timeout_s,
     )
     record = entry.entry_record(
-        task=task, run=run, arm="a", rep=1, model="m", revision="r", experiment="e"
+        task=task,
+        run=entry.adapter_entry_run(run),
+        arm="a",
+        rep=1,
+        model="m",
+        revision="r",
+        experiment="e",
+        treatment=_TREATMENT,
     )
 
     assert (record["stop_reason"], record["budget_closed"]) == (stop, closed)
@@ -625,7 +681,14 @@ async def test_a_record_credits_the_proposal_that_recorded_the_plan_and_an_ask_l
         answers=answers,
     )
     record = entry.entry_record(
-        task=task, run=run, arm="a", rep=1, model="m", revision="r", experiment="e"
+        task=task,
+        run=entry.adapter_entry_run(run),
+        arm="a",
+        rep=1,
+        model="m",
+        revision="r",
+        experiment="e",
+        treatment=_TREATMENT,
     )
 
     assert (record["stop_reason"], record["first_proposal"]["outcome"]) == (stop, first)
@@ -637,7 +700,7 @@ def test_a_refusal_the_entry_ended_on_wins_over_an_ask_left_on_record(
 ) -> None:
     probe = entry.Probe()
     probe.refused_code = refused_code
-    run = entry.EntryRun(
+    run = entry.AdapterRun(
         records=[],
         state={PENDING_ASK_STATE_KEY: {"call_id": "c1", "args": {"message": "Which years?"}}},
         probe=probe,
@@ -704,7 +767,14 @@ async def test_a_record_says_what_the_accepted_plan_does_with_its_years(
         task, entry.load_recording(task.id), prefix_cache=None, client=model.client, timeout_s=60.0
     )
     record = entry.entry_record(
-        task=task, run=run, arm="a", rep=1, model="m", revision="r", experiment="e"
+        task=task,
+        run=entry.adapter_entry_run(run),
+        arm="a",
+        rep=1,
+        model="m",
+        revision="r",
+        experiment="e",
+        treatment=_TREATMENT,
     )
 
     assert record["stop_reason"] == "accepted"
@@ -784,11 +854,325 @@ async def test_a_scripted_entry_records_an_accepted_plan_and_each_model_call(
 
     run = await validate.accepted_run(task, entry.load_recording(task.id), reference)
     record = entry.entry_record(
-        task=task, run=run, arm="a", rep=1, model="m", revision="r", experiment="e"
+        task=task,
+        run=entry.adapter_entry_run(run),
+        arm="a",
+        rep=1,
+        model="m",
+        revision="r",
+        experiment="e",
+        treatment=_TREATMENT,
     )
 
     assert record["stop_reason"] == "accepted"
     assert len(record["calls"]) == (1 if reference.refusal is None else 3)
+    # Every arm states how its first proposal landed, so a refusal task is scored on it.
+    assert record["first_refusal"] == task.first_proposal_refusal
+    assert record["first_outcome"] == ("ok" if task.first_proposal_refusal is None else "refused")
+    assert record["faults"] == {}
+
+
+# The record fields an entry's translation adds, and those that move from run to run.
+_TRANSLATION_FIELDS = {
+    "output",
+    "compiled",
+    "plan",
+    "translation",
+    "translation_s",
+    "translation_misses",
+    "translation_error",
+    "result_match",
+}
+
+
+def _untimed(record: dict[str, Any]) -> dict[str, Any]:
+    """`record` without its timings and the fields translation adds."""
+    kept = {k: v for k, v in record.items() if k not in _TRANSLATION_FIELDS | {"wall_s", "draft_s"}}
+    kept["calls"] = [{k: v for k, v in call.items() if k != "latency_s"} for call in kept["calls"]]
+    return kept
+
+
+def _proposed(plan: dict[str, Any]) -> dict[str, Any]:
+    """`plan` without what translation writes into it."""
+    return {k: v for k, v in plan.items() if k not in {"status", "translation", "workflow"}}
+
+
+def _share_of_differing_units(task: Any) -> dict[str, Any]:
+    """`task`'s reference payload dividing GDP by population with `share_of`, which
+    `propose_plan` admits and the compile refuses (`share_units_differ`)."""
+    payload = copy.deepcopy(task.reference_payload)
+    payload["evidence_requirements"][2] = {
+        "kind": "share_of",
+        "id": "table",
+        "numerator": {"input_id": "gdp"},
+        "denominator": {"input_id": "population"},
+    }
+    return payload
+
+
+# The served planner's entry, its plan translated over the recording: the reference
+# plan compiles; a plan the compile refuses compiles nothing; and a translation whose
+# recording holds none of its calls says nothing of whether it compiled.
+@pytest.mark.parametrize(
+    ("task_id", "payload_of", "translated", "compiled"),
+    [
+        (_PLAIN, None, True, True),
+        ("join-population-gdp-kenya", _share_of_differing_units, True, False),
+        ("aggregate-peak-year-oda-kenya", None, False, None),
+    ],
+    ids=["compiles", "compile-refuses", "unrecorded"],
+)
+async def test_the_baseline_entry_translates_its_plan_and_writes_the_record_it_wrote_before(
+    task_id: str,
+    payload_of: Callable[[Any], dict[str, Any]] | None,
+    translated: bool,
+    compiled: bool | None,
+) -> None:
+    entry.quiet_logs()
+    task = _task(task_id)
+    payload = payload_of(task) if payload_of is not None else dict(task.reference_payload)
+    recording = entry.load_recording(task.id)
+    held = recording if translated else {**recording, "translation": None}
+    surface = entry.recorded_surface(held, schemas=await validate.tool_schemas())
+
+    def record(run: Any) -> dict[str, Any]:
+        return entry.entry_record(
+            task=task,
+            run=run,
+            arm="a",
+            rep=1,
+            model="m",
+            revision="r",
+            experiment="e",
+            treatment=_TREATMENT,
+        )
+
+    found = record(
+        await entry.baseline_entry(
+            task,
+            recording,
+            surface,
+            settings=entry.EntrySettings(
+                prefix_cache=None,
+                client=validate.ScriptedModel([[("propose_plan", payload)]]).client,
+                timeout_s=60.0,
+            ),
+        )
+    )
+    untranslated = await entry.run_entry(
+        task,
+        recording,
+        prefix_cache=None,
+        client=validate.ScriptedModel([[("propose_plan", payload)]]).client,
+        timeout_s=60.0,
+    )
+
+    untranslated_record = record(entry.adapter_entry_run(untranslated))
+    assert _untimed(found) == _untimed(untranslated_record)
+    assert (found["stop_reason"], found["compiled"]) == ("accepted", compiled)
+    assert found["output"] is None
+    assert _proposed(found["plan"]) == _proposed(untranslated_record["plan"])
+    assert (found["plan"]["workflow"] is not None) is (compiled is True)
+    assert found["translation_s"] is not None
+    assert bool(found["translation_misses"]) is not translated
+    if compiled is False:
+        assert found["translation"]["kind"] == "requirement_needs_repair"
+
+
+def test_an_arms_own_fields_may_not_reuse_a_field_every_record_holds() -> None:
+    run = entry.EntryRun(
+        inputs="",
+        stop_reason="accepted",
+        error=None,
+        accepted=True,
+        output={},
+        calls=[],
+        wall_s=1.0,
+        plan_calls=1,
+        first_refusal=None,
+        first_outcome=None,
+        fields={"compiled": True},
+    )
+
+    with pytest.raises(ValueError, match="compiled"):
+        entry.entry_record(
+            task=_task(_PLAIN),
+            run=run,
+            arm="a",
+            rep=1,
+            model="m",
+            revision="r",
+            experiment="e",
+            treatment=_TREATMENT,
+        )
+
+
+class _ProposingEachTasksPlan(validate.ScriptedModel):
+    """Answers each request by proposing the reference plan of the task whose brief
+    it carries."""
+
+    def __init__(self, tasks: list[Any]) -> None:
+        super().__init__()
+        self.payloads = {task.brief: dict(task.reference_payload) for task in tasks}
+
+    async def _answer(self, index: int) -> Any:
+        shown = json.dumps(
+            [content.model_dump(mode="json") for content in self.requests[index].contents]
+        )
+        (payload,) = [p for brief, p in self.payloads.items() if json.dumps(brief)[1:-1] in shown]
+        self.script = [[("propose_plan", payload)]] * (index + 1)
+        async for chunk in super()._answer(index):
+            yield chunk
+
+
+async def _matches_when_a_workflow_compiled(task: Any, run: Any) -> Any:
+    """A stand-in result scorer: the run matches when it compiled a workflow."""
+    del task
+    compiled = run.plan is not None and run.plan.get("workflow") is not None
+    return score_result.ResultMatch(
+        score_result.Verdict.MATCH if compiled else score_result.Verdict.MISMATCH
+    )
+
+
+# Six tasks, each arm proposing every task's reference plan. Broken, the arm loses
+# every task on both shape-free outcomes, more than the triggers' net margin, which fires
+# them; intact, it loses none.
+@pytest.mark.parametrize("broken", [False, True], ids=["intact", "broken"])
+async def test_a_broken_arm_fails_the_shape_free_triggers(
+    broken: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entry.quiet_logs()
+    tasks = [
+        _task(t)
+        for t in (
+            _PLAIN,
+            "series-gdp-ghana",
+            "rank-top-donors-malawi",
+            "aggregate-average-gdp-ghana",
+            "aggregate-average-oda-kenya",
+            "aggregate-combined-oda-kenya-uganda",
+        )
+    ]
+    model = _ProposingEachTasksPlan(tasks)
+    monkeypatch.setattr(entry, "live_client", lambda: model.client)
+    args = argparse.Namespace(out=tmp_path, run_timeout=60.0, concurrency=1, reps=1, passes=1)
+
+    errors = await run.run_all(
+        args,
+        tasks,
+        ["baseline-replica", "baseline"],
+        broken_arm="baseline-replica" if broken else None,
+        scorer=_matches_when_a_workflow_compiled,
+    )
+    records = summarise.read_records([tmp_path / "records.jsonl"])
+    _report, machine = summarise.build_report(
+        records, tasks, arm="baseline-replica", baseline="baseline"
+    )
+
+    assert errors == 0
+    assert len({json.dumps(r["treatment"], sort_keys=True) for r in records}) == 1
+    treatment = records[0]["treatment"]
+    assert {
+        key: treatment[key] for key in ("surface", "recordings", "stale_recordings", "day")
+    } == {
+        "surface": "recorded",
+        "recordings": None,
+        "stale_recordings": False,
+        "day": datetime.datetime.now(datetime.UTC).date().isoformat(),
+    }
+    assert (treatment["model"], treatment["run_timeout_s"]) == (records[0]["model"], 60.0)
+    assert treatment["revision"] == records[0]["revision"]
+    assert treatment["planner_thinking_level"] in {"LOW", "MEDIUM", "HIGH"}
+    assert all(r["plan_calls"] == len(r["proposals"]) for r in records)
+    assert {r["arm"]: r["compiled"] for r in records if r["arm"] == "baseline"} == {
+        "baseline": True
+    }
+    fired = {row["trigger"].split(":")[0]: row["fired"] for row in machine["triggers"]}
+    assert (fired["Compiled"], fired["Result match"]) == (broken, broken)
+    assert machine["arms"]["baseline-replica"]["compiled"] == (0 if broken else 6)
+    assert machine["paired"]["Result match"]["worse"] == (6 if broken else 0)
+
+
+# The first and third rows of each pair are the spread of a baseline run against itself
+# (4 tasks lost and 1 gained; 2 runs closed against 1), which no trigger may fire on.
+@pytest.mark.parametrize(
+    ("lost", "gained", "arm_closed", "baseline_closed", "cases_fire", "budget_fires"),
+    [
+        (4, 1, 0, 0, False, False),
+        (7, 1, 0, 0, True, False),
+        (0, 0, 2, 1, False, False),
+        (0, 0, 4, 1, False, True),
+    ],
+    ids=["a-a-cases", "cases-lost", "a-a-closed", "closed"],
+)
+def test_the_triggers_sit_above_the_spread_of_a_baseline_against_itself(
+    lost: int,
+    gained: int,
+    arm_closed: int,
+    baseline_closed: int,
+    cases_fire: bool,
+    budget_fires: bool,
+) -> None:
+    task = _task(_PLAIN)
+    # One run per task: the arm loses the first `lost` tasks and gains the next `gained`,
+    # and passes the last, with the baseline. The closed runs are further repetitions
+    # of that last task.
+    outcomes = [(False, True)] * lost + [(True, False)] * gained + [(True, True)]
+    records = [
+        {**_record(name, f"t{index}", 1, kinds=["dataset"]), "compiled": compiled}
+        for index, pair in enumerate(outcomes)
+        for name, compiled in zip(("arm", "baseline"), pair, strict=True)
+    ]
+    for name, closed in (("arm", arm_closed), ("baseline", baseline_closed)):
+        records += [
+            _record(
+                name,
+                f"t{len(outcomes) - 1}",
+                rep,
+                kinds=["dataset"],
+                stop="turn_model_time_spent",
+                finished=False,
+                closed="turn_model_time_spent",
+            )
+            for rep in range(2, 2 + closed)
+        ]
+    runs: dict[str, list[summarise.Run]] = {"arm": [], "baseline": []}
+    for record in records:
+        runs[record["arm"]].append(summarise.reduce_run(record, task))
+
+    fired = {
+        row[0].split(" ")[0].rstrip(":"): row[1]
+        for row in summarise.triggers(runs["arm"], runs["baseline"], None)
+    }
+
+    assert fired["Compiled"] == cases_fire
+    assert fired["More"] == budget_fires
+
+
+def test_an_arm_making_no_proposals_pairs_only_on_shape_free_outcomes() -> None:
+    task = _task(_PLAIN)
+    records = []
+    for rep in (1, 2):
+        records.append(
+            {**_record("baseline", task.id, rep, kinds=["aggregate", "dataset"]), "compiled": True}
+        )
+        drafted = _record("drafted", task.id, rep, kinds=[], stop="accepted")
+        for name in ("proposals", "first_proposal", "plan_kinds", "plan"):
+            del drafted[name]
+        records.append({**drafted, "compiled": True})
+
+    _report, machine = summarise.build_report(records, [task], arm="drafted", baseline="baseline")
+
+    assert sorted(machine["paired"]) == [
+        "Compiled",
+        "Generations per entry",
+        "Input tokens",
+        "Output tokens",
+        "Thinking tokens",
+        "Wall s",
+    ]
+    assert machine["arms"]["drafted"]["years_accepted"] == 0
+    assert machine["arms"]["drafted"]["scored_runs"] == 0
 
 
 def _describe_propose_plan(request: Any) -> None:
@@ -1059,6 +1443,58 @@ def test_kind_selection_needs_one_of_a_tasks_calculations(kinds: list[str], pass
     assert run.kind_pass is passes
 
 
+@pytest.mark.parametrize(
+    ("task_id", "fields", "ending", "named_right"),
+    [
+        pytest.param(
+            "amend-new-question-unstated-kenya",
+            {"stop": "new_question"},
+            True,
+            None,
+            id="hand-back-naming-no-message",
+        ),
+        pytest.param(
+            "amend-new-question-unstated-kenya",
+            {"stop": "new_question", "new_question_in": "amendment"},
+            True,
+            False,
+            id="hand-back-naming-the-wrong-message",
+        ),
+        pytest.param(
+            "amend-plan-comparison-uganda-health-education-aid",
+            {"stop": "new_question"},
+            False,
+            None,
+            id="plan-change-handed-back",
+        ),
+        pytest.param(
+            "amend-plan-comparison-uganda-health-education-aid",
+            {"result_match": {"verdict": "mismatch"}},
+            False,
+            None,
+            id="plan-change-mismatched",
+        ),
+        pytest.param(
+            "amend-plan-comparison-uganda-health-education-aid",
+            {"result_match": {"verdict": "match"}},
+            True,
+            None,
+            id="plan-change-matched",
+        ),
+    ],
+)
+def test_an_amendment_run_ends_right_by_its_tasks_kind(
+    task_id: str, fields: dict[str, Any], ending: bool, named_right: bool | None
+) -> None:
+    task = next(t for t in entry.load_amendment_tasks() if t.id == task_id)
+    stop = fields.pop("stop", "accepted")
+    record = {**_record("a", task.id, 1, kinds=["dataset"], stop=stop), **fields}
+
+    run = summarise.reduce_run(record, task)
+
+    assert (run.expected_ending, run.named_right) == (ending, named_right)
+
+
 def test_the_summary_pairs_by_task_and_leaves_out_what_it_cannot_vouch_for() -> None:
     tasks = {task.id: task for task in entry.load_tasks()}
     total, growth, series = "aggregate-total-oda-kenya", "growth-gdp-kenya", "series-gdp-ghana"
@@ -1094,15 +1530,20 @@ def test_the_summary_pairs_by_task_and_leaves_out_what_it_cannot_vouch_for() -> 
             _record("arm", changed, rep, kinds=["dataset"], first=refused, inputs="re-recorded"),
         ]
     records += [
-        _record(
-            "arm",
-            total,
-            4,
-            kinds=["aggregate", "dataset"],
-            stop="turn_model_time_spent",
-            wall_s=200.0,
-            finished=False,
-            closed="turn_model_time_spent",
+        # Three runs the turn budget closed, more than the budget trigger's margin over
+        # the baseline's none.
+        *(
+            _record(
+                "arm",
+                total,
+                rep,
+                kinds=["aggregate", "dataset"],
+                stop="turn_model_time_spent",
+                wall_s=200.0,
+                finished=False,
+                closed="turn_model_time_spent",
+            )
+            for rep in (4, 5, 6)
         ),
         # A baseline run that missed its recording, and worse on every count, is left out.
         _record(
@@ -1127,14 +1568,22 @@ def test_the_summary_pairs_by_task_and_leaves_out_what_it_cannot_vouch_for() -> 
     fired = {row["trigger"].split(" ")[0]: row["fired"] for row in machine["triggers"]}
     assert (first["tasks"], first["better"], first["worse"], first["same"]) == (2, 0, 1, 1)
     assert machine["left_out"] == {
-        "baseline": {"errored": {}, "missed the recording": {growth: 1}},
-        "arm": {"errored": {series: 3}, "missed the recording": {}},
+        "baseline": {
+            "errored": {},
+            "missed the recording": {growth: 1},
+            "unscored": {},
+        },
+        "arm": {
+            "errored": {series: 3},
+            "missed the recording": {},
+            "unscored": {},
+        },
     }
-    assert machine["attempts"] == {"baseline": 16, "arm": 16}
+    assert machine["attempts"] == {"baseline": 16, "arm": 18}
     assert machine["changed_inputs"] == [changed]
     assert machine["arms"]["arm"]["expected_ending"] == 3
-    assert machine["arms"]["arm"]["usage_unknown"] == 1
-    assert machine["budget_alarm"] == {"baseline": 0, "arm": 1}
+    assert machine["arms"]["arm"]["usage_unknown"] == 3
+    assert machine["budget_alarm"] == {"baseline": 0, "arm": 3}
     # Two shared tasks leave the first-proposal interval touching zero; the series task,
     # whose arm runs all errored, is no kind-pass task lost, and the task whose inputs
     # changed between the arms, worse in every arm run, pairs nothing.
@@ -1208,6 +1657,25 @@ async def test_the_summary_holds_each_accepted_plan_to_its_tasks_years() -> None
     assert rows[series] == "1/2, 2/2, 1/1 |"
 
 
+def test_the_summary_leaves_out_an_unscored_run_and_counts_a_stop_with_no_fault() -> None:
+    task = next(t for t in entry.load_tasks() if t.id == "series-gdp-ghana")
+    unscored = {
+        **_record("arm", task.id, 2, kinds=["dataset"]),
+        "result_match": {"verdict": "unscored", "failure_code": "run_abandoned"},
+    }
+    stopped = {
+        **_record("arm", task.id, 3, kinds=["dataset"]),
+        "result_match": {"verdict": "not_executed", "failure_code": "run_abandoned"},
+    }
+    records = [_record("arm", task.id, 1, kinds=["dataset"]), unscored, stopped]
+
+    _report, machine = summarise.build_report(records, [task], arm="arm", baseline="arm")
+
+    assert machine["left_out"]["arm"]["unscored"] == {task.id: 1}
+    assert machine["arms"]["arm"]["runs"] == 2
+    assert machine["arms"]["arm"]["result_runs"] == 1
+
+
 def test_the_summary_refuses_an_arm_run_under_two_experiments() -> None:
     task = next(t for t in entry.load_tasks() if t.id == "series-gdp-ghana")
     records = [
@@ -1217,6 +1685,58 @@ def test_the_summary_refuses_an_arm_run_under_two_experiments() -> None:
 
     with pytest.raises(ValueError, match="2 experiments"):
         summarise.build_report(records, [task], arm="arm", baseline="arm")
+
+
+async def test_an_exception_in_scoring_aborts_the_run_naming_the_task_and_the_arm(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entry.quiet_logs()
+    tasks = [_task(t) for t in (_PLAIN, "series-gdp-ghana")]
+    model = _ProposingEachTasksPlan(tasks)
+    monkeypatch.setattr(entry, "live_client", lambda: model.client)
+    args = argparse.Namespace(out=tmp_path, run_timeout=60.0, concurrency=2, reps=1, passes=1)
+
+    async def scorer(task: Any, run: Any) -> Any:
+        if task.id == _PLAIN:
+            raise RuntimeError("the scorer broke")
+        return await _matches_when_a_workflow_compiled(task, run)
+
+    with pytest.raises(run.ScoringError, match=f"baseline on {_PLAIN}"):
+        await run.run_all(args, tasks, ["baseline"], scorer=scorer)
+    records = summarise.read_records([tmp_path / "records.jsonl"])
+
+    # The entry that scored is written and stands; the one that raised is not.
+    assert {r["task"] for r in records} == {"series-gdp-ghana"}
+
+
+@pytest.mark.parametrize(
+    ("ending", "exit_code"),
+    [
+        ({"verdict": "unscored", "match": {}}, 1),
+        ({"verdict": "not_executed", "match": {"failure_code": "run_abandoned"}}, 0),
+    ],
+    ids=["unscored", "stopped-with-no-fault"],
+)
+def test_the_run_exits_non_zero_while_a_cell_is_unscored(
+    ending: dict[str, Any],
+    exit_code: int,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    cell = _decided("baseline-replica", _PLAIN, 1, **ending)
+
+    async def ran(*_: Any, **__: Any) -> int:
+        return 0
+
+    monkeypatch.setattr(run, "run_all", ran)
+    monkeypatch.setattr(run, "read_records", lambda paths: [cell])
+    monkeypatch.setattr(run, "write_summary", lambda *_, **__: "summary")
+
+    code = run.main(["baseline-replica", "--only", _PLAIN, "--out", str(tmp_path)])
+
+    assert code == exit_code
+    assert ("rerun with --out" in capsys.readouterr().err) is bool(exit_code)
 
 
 async def test_a_resume_under_another_experiment_is_refused(tmp_path: Path) -> None:
@@ -1240,6 +1760,173 @@ def test_a_run_at_another_planner_thinking_level_is_another_experiment(
         return run.experiment("baseline", model="m", revision="r", run_timeout=300.0)
 
     assert digest("LOW") != digest("HIGH")
+
+
+def test_a_run_on_another_recording_set_or_on_stale_recordings_is_another_experiment(
+    hydrogen_studio: None,
+) -> None:
+    def digest(**treated: Any) -> str:
+        return run.experiment(
+            "baseline", model="m", revision="r", run_timeout=300.0, live=True, **treated
+        )
+
+    digests = {
+        digest(),
+        digest(recordings="2026-12-02"),
+        digest(recordings="2026-12-02", stale_recordings=True),
+    }
+    assert len(digests) == 3
+
+
+def _recording_set(directory: Path, task: Any, *, day: str) -> Path:
+    """`task`'s committed recording and references, stamped as made on `day`, in a set
+    laid out as `refresh.py` writes one."""
+    stamp = f"{day}T09:00:00+00:00"
+    entry.save_recording(
+        task.id, {**entry.load_recording(task.id), "recorded_at": stamp}, directory
+    )
+    stored = score_result.ReferenceFile.load(task.id)
+    assert stored is not None
+    stored.model_copy(update={"recorded_at": stamp}).save(directory / "reference_results")
+    return directory
+
+
+def test_a_live_run_refuses_a_recording_set_older_than_its_day(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    task = next(t for t in entry.load_tasks() if t.id == "share-health-oda-kenya")
+    on = datetime.date(2026, 12, 2)
+    old = run.RecordingSet.of(_recording_set(tmp_path / "old", task, day="2026-10-24"))
+    fresh = run.RecordingSet.of(_recording_set(tmp_path / "fresh", task, day="2026-12-02"))
+
+    with pytest.raises(SystemExit, match="--stale-recordings"):
+        run.check_fresh([task], old, on=on)
+    run.check_fresh([task], fresh, on=on)
+    assert capsys.readouterr().err == ""
+    run.check_fresh([task], dataclasses.replace(old, stale=True), on=on)
+    assert "WARNING: --stale-recordings" in capsys.readouterr().err
+
+
+async def test_a_refreshed_recording_replays_the_tasks_searches(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("DFO_APIS_URL", "http://localhost:8083")
+    task = next(t for t in entry.load_tasks() if t.id == "share-health-oda-kenya")
+    held = entry.load_recording(task.id)
+    envelopes = [call["envelope"] for call in held["searches"]]
+
+    async def next_envelope() -> Any:
+        return await _searched(envelopes.pop(0))()
+
+    client = _LiveClient(next_envelope)
+
+    fresh = await refresh.fresh_recording(client, task)
+    entry.save_recording(task.id, fresh, tmp_path)
+    loaded = entry.load_recording(task.id, tmp_path)
+    resolver = entry.RecordedResolver(loaded["searches"])
+    await entry.orchestrator_state(task, resolver)
+
+    assert (resolver.left(), envelopes) == (0, [])
+    assert [key.split(" ")[0] for key in client.asked] == ["search"] * len(held["searches"])
+    assert refresh.asked(loaded) == refresh.asked(held)
+    assert not refresh.held_differs(task.id, loaded, entry.RECORDINGS_DIR)
+    assert loaded["tools"] == {}
+    assert loaded["engine_builds"] == refresh.engine_builds(held["searches"]) != []
+
+
+# dev's search answer to growth-uk-oda-kenya, trimmed to what a re-pin
+# reads: the definition moved from Gross to Net and gained a provenance facet, so its
+# spec id moved, while the committed recording holds the Gross answer the task pins.
+_FRESH_NET = Path(__file__).parent / "planner_entry_data" / "growth-uk-oda-kenya.json"
+
+
+async def test_a_pin_is_repinned_to_the_part_search_elects_today(tmp_path: Path) -> None:
+    task = next(t for t in entry.load_tasks() if t.id == "growth-uk-oda-kenya")
+    held = entry.load_recording(task.id)
+    fresh = json.loads(_FRESH_NET.read_text(encoding="utf-8"))
+    stale = refresh.pinned_specs(task.reference_payload)
+    offered = {reading.spec_id for reading in refresh.readings(fresh)}
+    # The task pins a gross definition the fresh answer no longer offers.
+    assert stale
+    assert not set(stale) & offered
+
+    # The task's words state no basis, so nothing is compiled and no surface is read.
+    unstated = house_policy.Texts(words=(task.question.casefold(), task.brief.casefold()))
+    repinned, entries = await refresh.repin(task, held, fresh, texts=unstated, surface=None)
+    [found] = entries
+    payloads = [repinned.reference_payload, *(a.payload for a in repinned.alternative_payloads)]
+
+    assert (found["status"], found["how"], found["search"], found["part"]) == (
+        "moved",
+        "default",
+        0,
+        0,
+    )
+    for payload in payloads:
+        assert refresh.pinned_specs(payload) == [found["spec_id"]]
+        assert not any(pin.removeprefix("spec_") in json.dumps(payload) for pin in stale)
+    part = fresh["searches"][0]["envelope"]["parts"][0]["spec"]
+    assert found["spec_id"] == house_policy.block_spec_id(part)
+    # `moved.json` keeps other tasks' entries and drops a task's that holds none.
+    refresh.write_moved({task.id: entries, "other": [{"pin": "x"}]}, tmp_path)
+    refresh.write_moved({"other": []}, tmp_path)
+    assert list(json.loads((tmp_path / refresh.MOVED_FILE).read_text())) == [task.id]
+
+
+# dev's answers for US ODA to Kenya in 2022, trimmed to their scope
+# choices: the part as Search elected it (net by default), and Search's compile of
+# it on gross over its base, as a stated switch posts it.
+_US_KENYA_SCOPE = json.loads(
+    (Path(__file__).parent / "planner_entry_data" / "us-oda-kenya-scope.json").read_text(
+        encoding="utf-8"
+    )
+)
+_GROSS = ("measure_basis", "measure_basis:gross")
+
+
+def _unknown_axis(block: dict[str, Any]) -> dict[str, Any]:
+    """`block` with a choice on an axis this release does not read."""
+    block = copy.deepcopy(block)
+    choices = block["resolved"]["scope_choices"]["choices"]
+    choices.append({**copy.deepcopy(choices[-1]), "axis": "channel", "id": "x:channel"})
+    return block
+
+
+@pytest.mark.parametrize(
+    ("block", "stated", "picks", "codes"),
+    [
+        pytest.param("default", (), (), [], id="default-unstated"),
+        pytest.param("gross", (), (), [("unstated", "measure_basis:gross")], id="gross-unstated"),
+        pytest.param("gross", (_GROSS,), (), [], id="gross-stated"),
+        pytest.param(
+            "gross",
+            (),
+            (house_policy.Pick(axis=_GROSS[0], option_id=_GROSS[1], words="gross"),),
+            [],
+            id="gross-picked",
+        ),
+        pytest.param("unknown-axis", (), (), [("unread_choice", None)], id="unread-choice"),
+        pytest.param("no-block", (), (), [("unreadable", None)], id="no-block"),
+    ],
+)
+def test_departures_admit_search_defaults_and_stated_options_only(
+    block: str,
+    stated: tuple[tuple[str, str], ...],
+    picks: tuple[Any, ...],
+    codes: list[tuple[str, str | None]],
+) -> None:
+    blocks = {
+        "default": _US_KENYA_SCOPE["default"],
+        "gross": _US_KENYA_SCOPE["gross"],
+        "unknown-axis": _unknown_axis(_US_KENYA_SCOPE["default"]),
+        "no-block": None,
+    }
+    # What Search's reader read of the task's brief ("gross ODA disbursements").
+    texts = house_policy.Texts(words=("what share of oda to kenya",), stated=frozenset(stated))
+
+    found = house_policy.departures({"spec_x": blocks[block]}, texts, picks)
+
+    assert [(d.code, d.active) for d in found] == codes
 
 
 def _requirement_kinds(annotation: Any) -> set[str]:
@@ -1775,3 +2462,357 @@ async def test_the_recorded_surface_passes_other_calls_through_and_misses_what_i
 
     assert passed.text == "get_skill_file stays."
     assert surface.misses == [entry.surface_key("get_skill", {"skill_id": "nope"})]
+
+
+def test_the_decision_rule_is_the_readmes_and_frozen() -> None:
+    """The rule `decide.py` applies is the text the README states, and that text
+    moves only with its pinned hash."""
+    import hashlib  # noqa: PLC0415
+
+    readme = (EVAL_DIR / "README.md").read_text(encoding="utf-8")
+
+    assert f"```text\n{decide.RULE}```" in readme
+    assert hashlib.sha256(decide.RULE.encode()).hexdigest() == decide.RULE_SHA256
+
+
+def _decided(
+    arm: str,
+    task: str,
+    rep: int,
+    *,
+    verdict: str = "match",
+    wall_s: float = 10.0,
+    thinking: int = 0,
+    plans: int = 1,
+    translation: dict[str, Any] | None = None,
+    status: str = "ok",
+    match: dict[str, Any] | None = None,
+    stop_reason: str = "accepted",
+    first_outcome: str | None = "ok",
+) -> dict[str, Any]:
+    return {
+        "stop_reason": stop_reason,
+        "first_outcome": first_outcome,
+        "arm": arm,
+        "task": task,
+        "rep": rep,
+        "status": status,
+        "surface_misses": [],
+        "draft_s": wall_s,
+        "translation_s": 0.0,
+        "calls": [{"thinking_tokens": thinking}],
+        "plan_calls": plans,
+        "treatment": dict(_TREATMENT),
+        "translation": translation or {},
+        "result_match": {"verdict": verdict, **(match or {})},
+    }
+
+
+_TREATMENT = {
+    "surface": "live",
+    "recordings": "2026-12-02",
+    "stale_recordings": False,
+    "day": "2026-12-02",
+    "model": "gemini-3.8-flash",
+    "revision": "abc1234",
+    "planner_thinking_level": "LOW",
+    "run_timeout_s": 300.0,
+}
+
+
+def _three_arms(**ours: Any) -> list[dict[str, Any]]:
+    """Thirty-two tasks of two kinds, three repetitions each, every arm matching, `ours`
+    applied to the arm's records."""
+    return [
+        _decided(name, f"t{task}", rep, **(ours if name == "candidate" else {}))
+        for name in ("candidate", decide.BASELINE, decide.REPLICA)
+        for task in range(32)
+        for rep in (1, 2, 3)
+    ]
+
+
+_KINDS = {f"t{task}": "rank" if task < 16 else "share" for task in range(32)}
+
+
+def _held(records: list[dict[str, Any]]) -> dict[int, bool]:
+    decision = decide.decide(records, arm="candidate", kinds=_KINDS)
+    return {item.number: item.holds for item in decision.items}
+
+
+def test_an_arm_level_with_the_baseline_is_adopted() -> None:
+    decision = decide.decide(_three_arms(), arm="candidate", kinds=_KINDS)
+
+    assert decision.adopted
+
+
+def test_a_kind_fails_on_a_net_loss_of_two_and_holds_on_a_gross_one() -> None:
+    records = _three_arms()
+    flips = {("candidate", "t0"): "mismatch", ("candidate", "t1"): "mismatch"}
+    lost = [
+        {**r, "result_match": {"verdict": flips.get((r["arm"], r["task"]), "match")}}
+        for r in records
+    ]
+    # A rank task the baseline fails and the arm passes offsets one loss.
+    offset = [
+        {**r, "result_match": {"verdict": "mismatch"}}
+        if r["arm"] in (decide.BASELINE, decide.REPLICA) and r["task"] == "t2"
+        else r
+        for r in lost
+    ]
+
+    assert _held(lost)[3] is False
+    assert _held(offset)[3] is True
+
+
+def test_p90_wall_time_may_rise_by_the_same_day_a_a_gap() -> None:
+    records = _three_arms()
+    slower = [{**r, "draft_s": 12.0} if r["arm"] == "candidate" else r for r in records]
+    noisy = [{**r, "draft_s": 13.0} if r["arm"] == decide.REPLICA else r for r in slower]
+
+    assert _held(slower)[5] is False
+    assert _held(noisy)[5] is True
+
+
+def test_long_reasoning_may_rise_by_two_points_plus_the_a_a_gap() -> None:
+    records = _three_arms()
+    # Three of ninety-six entries thinking long is 3.1 points: over 2, under 2 plus 3.1.
+    one_long = [
+        {**r, "calls": [{"thinking_tokens": 2_000}]}
+        if r["arm"] == "candidate" and r["task"] == "t0"
+        else r
+        for r in records
+    ]
+    replica_long = [
+        {**r, "calls": [{"thinking_tokens": 2_000}]}
+        if r["arm"] == decide.REPLICA and r["task"] == "t31"
+        else r
+        for r in one_long
+    ]
+
+    assert _held(one_long)[6] is False
+    assert _held(replica_long)[6] is True
+
+
+def _stopped(code: str | None = None, **match: Any) -> dict[str, Any]:
+    """A run that did not execute, ending on `code`: the arm's own loss."""
+    return {"verdict": "not_executed", "match": {"failure_code": code, **match}}
+
+
+def _unscored(**match: Any) -> dict[str, Any]:
+    """A cell that dev failed on at every attempt: it counts for no arm."""
+    return {"verdict": "unscored", "match": match}
+
+
+def _decided_with(records: list[dict[str, Any]], arm: str, change: Any) -> list[dict[str, Any]]:
+    return [change(r) if r["arm"] == arm else r for r in records]
+
+
+def test_records_with_too_few_scored_tasks_are_refused_with_their_counts() -> None:
+    few = [r for r in _three_arms() if int(r["task"][1:]) < decide.MIN_SCORED_TASKS - 1]
+
+    with pytest.raises(decide.UndecidableError, match=r"29 tasks.*candidate 29, baseline 29"):
+        decide.decide(few, arm="candidate", kinds=_KINDS)
+
+
+def test_a_task_the_arm_has_no_reference_for_is_not_a_scored_task() -> None:
+    unscored = _decided_with(
+        _three_arms(),
+        "candidate",
+        lambda r: (
+            {**r, "result_match": {"verdict": "no_reference"}}
+            if r["task"] in ("t0", "t1", "t2")
+            else r
+        ),
+    )
+
+    with pytest.raises(decide.UndecidableError, match="29 tasks"):
+        decide.decide(unscored, arm="candidate", kinds=_KINDS)
+
+
+def test_an_entry_with_only_error_records_is_refused_until_a_run_of_it_succeeds() -> None:
+    erred = _decided_with(
+        _three_arms(),
+        "candidate",
+        lambda r: {**r, "status": "error"} if (r["task"], r["rep"]) == ("t0", 1) else r,
+    )
+    # Every arm voided the attempt once, so the voids are alike and the run decides.
+    alike = [{**r, "status": "error"} for r in _three_arms() if (r["task"], r["rep"]) == ("t0", 1)]
+    retried = [*alike, *_three_arms()]
+
+    with pytest.raises(decide.UndecidableError, match="only error records"):
+        decide.decide(erred, arm="candidate", kinds=_KINDS)
+    assert decide.decide(retried, arm="candidate", kinds=_KINDS).adopted
+
+
+def test_a_record_without_plan_calls_is_refused() -> None:
+    bare = _decided_with(
+        _three_arms(), "candidate", lambda r: {k: v for k, v in r.items() if k != "plan_calls"}
+    )
+
+    with pytest.raises(decide.UndecidableError, match="plan_calls"):
+        decide.decide(bare, arm="candidate", kinds=_KINDS)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"surface": "recorded"},
+        {"recordings": "2026-11-20"},
+        {"stale_recordings": True},
+        {"day": "2026-12-03"},
+        {"model": "another-model"},
+        {"revision": "abc1234+dirty.0f0f0f"},
+        {"planner_thinking_level": "HIGH"},
+        {"run_timeout_s": 600.0},
+        None,
+    ],
+    ids=[
+        "surface",
+        "recording-set",
+        "stale",
+        "day",
+        "model",
+        "revision",
+        "thinking-level",
+        "run-timeout",
+        "missing",
+    ],
+)
+def test_arms_run_under_different_treatments_are_refused(change: dict[str, Any] | None) -> None:
+    def other(r: dict[str, Any]) -> dict[str, Any]:
+        if change is None:
+            return {k: v for k, v in r.items() if k != "treatment"}
+        return {**r, "treatment": {**r["treatment"], **change}}
+
+    records = _decided_with(_three_arms(), decide.REPLICA, other)
+
+    with pytest.raises(decide.UndecidableError, match="treatment"):
+        decide.decide(records, arm="candidate", kinds=_KINDS)
+
+
+def test_the_decision_names_the_tasks_scored_in_each_arm() -> None:
+    decision = decide.decide(_three_arms(), arm="candidate", kinds=_KINDS)
+
+    assert decision.scored == {"candidate": 32, decide.BASELINE: 32, decide.REPLICA: 32}
+    assert "candidate 32" in decide.render(decision, "candidate")
+
+
+async def test_a_record_states_its_plan_calls_and_treatment(tmp_path: Path) -> None:
+    task = _task(_PLAIN)
+    run = entry.EntryRun(
+        inputs="",
+        stop_reason="accepted",
+        error=None,
+        accepted=True,
+        output={},
+        calls=[],
+        wall_s=1.0,
+        plan_calls=2,
+        first_refusal=None,
+        first_outcome=None,
+    )
+    record = entry.entry_record(
+        task=task,
+        run=run,
+        arm="a",
+        rep=1,
+        model="m",
+        revision="r",
+        experiment="e",
+        treatment=_TREATMENT,
+    )
+
+    assert (record["plan_calls"], record["treatment"]) == (2, _TREATMENT)
+
+
+@pytest.mark.parametrize("control", [decide.BASELINE, decide.REPLICA])
+def test_a_control_arm_is_not_decided_against_itself(control: str) -> None:
+    with pytest.raises(decide.UndecidableError, match="control arm"):
+        decide.decide(_three_arms(), arm=control, kinds=_KINDS)
+
+
+@pytest.mark.parametrize("dropped", [decide.REPLICA, "candidate"])
+def test_arms_holding_different_tasks_and_repetitions_are_refused(dropped: str) -> None:
+    records = [
+        r for r in _three_arms() if not (r["arm"] == dropped and (r["task"], r["rep"]) == ("t4", 2))
+    ]
+
+    with pytest.raises(decide.UndecidableError, match="same tasks and repetitions"):
+        decide.decide(records, arm="candidate", kinds=_KINDS)
+
+
+def test_a_repetition_past_the_entry_repetitions_is_not_read() -> None:
+    """Extra repetitions are left out of every figure: read, these would lose three
+    tasks net, past the limit."""
+    extra = [
+        _decided("candidate", task, rep, verdict="mismatch")
+        for task in ("t0", "t1", "t2")
+        for rep in range(4, 9)
+    ]
+
+    assert decide.decide([*_three_arms(), *extra], arm="candidate", kinds=_KINDS).adopted
+
+
+def _with_cells(
+    records: list[dict[str, Any]], arm: str, cells: list[tuple[str, int]], **ending: Any
+) -> list[dict[str, Any]]:
+    """`records` with `arm`'s `cells` ending on `ending`."""
+    drop = {(arm, task, rep) for task, rep in cells}
+    kept = [r for r in records if (r["arm"], r["task"], r["rep"]) not in drop]
+    return kept + [_decided(arm, task, rep, **ending) for task, rep in cells]
+
+
+def test_a_stop_no_run_gets_past_is_the_arms_loss_and_a_faulted_cell_is_not() -> None:
+    cells = [(task, rep) for task in ("t0", "t1") for rep in (1, 2, 3)]
+    stopped = _with_cells(_three_arms(), "candidate", cells, **_stopped("step_refused"))
+    unscored = _with_cells(_three_arms(), "candidate", cells, **_unscored())
+
+    # Two rank tasks lost net is the kind's limit.
+    assert not decide.decide(stopped, arm="candidate", kinds=_KINDS).adopted
+    with pytest.raises(decide.UndecidableError, match="unscored"):
+        decide.decide(unscored, arm="candidate", kinds=_KINDS)
+
+
+def test_a_task_left_out_by_name_leaves_all_three_arms_and_is_named_in_the_decision() -> None:
+    records = _with_cells(_three_arms(), "candidate", [("t0", 1)], **_unscored())
+
+    decision = decide.decide(records, arm="candidate", kinds=_KINDS, leave_out=["t0"])
+
+    assert decision.adopted
+    assert decision.left_out == ("t0",)
+    assert decision.scored == {"candidate": 31, decide.BASELINE: 31, decide.REPLICA: 31}
+    assert "t0" in decide.render(decision, "candidate")
+
+
+def test_a_task_with_no_faulted_cell_cannot_be_left_out_and_the_cap_holds() -> None:
+    clean = _three_arms()
+    with pytest.raises(decide.UndecidableError, match="hold no unscored cell"):
+        decide.decide(clean, arm="candidate", kinds=_KINDS, leave_out=["t0"])
+
+    names = [f"t{task}" for task in range(4)]
+    cells = [(name, 1) for name in names]
+    many = _with_cells(clean, "candidate", cells, **_unscored())
+    with pytest.raises(decide.UndecidableError, match="more than 10%"):
+        decide.decide(many, arm="candidate", kinds=_KINDS, leave_out=names)
+
+
+def test_an_entry_that_never_finished_a_call_counts_as_long_in_every_arm() -> None:
+    records = _three_arms()
+    unfinished = [
+        {**r, "calls": [{"thinking_tokens": None}]}
+        if r["arm"] == "candidate" and r["task"] in {"t0", "t1", "t2", "t3"}
+        else r
+        for r in records
+    ]
+
+    assert _held(records)[6] is True
+    assert _held(unfinished)[6] is False
+
+
+def test_the_rule_names_each_stage_and_the_readme_carries_it() -> None:
+    readme = (EVAL_DIR / "README.md").read_text(encoding="utf-8")
+
+    for stage in ("Draft:", "Translation:", "Run:"):
+        assert stage in decide.RULE
+    assert "--leave-out-task" in decide.RULE
+    assert "--leave-out-task" in readme

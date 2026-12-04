@@ -1,73 +1,68 @@
-"""Replays a stored recipe on current data and publishes the frame it gives.
+"""Replays a stored recipe on current data on dfo-apis' analysis runner.
 
 A recipe (`common.recipe`) is the tree of op-specs that computed a derived frame,
 down to the mint records of its root datasets. `replay_recipe` computes that tree
 again on the data apis holds now:
 
 1. Every root is minted again with its recorded `options` and `scope`
-   (`data_mcp.get_data_tool.mint_recorded_root`), which registers the current
-   frame of that rendering in the materialisation store. The mint may send other
-   options than the recorded ones: a flow root recorded with its parties' types
-   or with no columns is minted with their kinds. A root recorded with
-   `without_party_totals` sends it to apis as recorded, and comes back as the
-   current frame without the group totals of its open party roles. Every root is
-   minted, moved or not, because a frame older than the store's retention has left it.
-   A mint apis queues does not wait: the replay answers `Pending`, and the
-   next call sends the same mint, which apis answers from the operation it
-   already holds.
-2. A root recorded with one StatVar that now holds more, or that comes back as a
-   groupby sum with a version of its own when it was recorded under a raw
-   version, refuses `root_rendering_ambiguous`: while one StatVar contributed,
-   the summed and the unsummed frame shared one pair, and the record cannot say
-   which of the two the frame was (`common.materialisation.mint_record`). A
-   groupby root whose frame is held under the pair that names its groupby
-   (`data_mcp.frame_materialisation.frame_ref_for`) was the sum, and replays.
+   (`data_mcp.get_data_tool.mint_recorded_root`), which registers the current frame
+   of that rendering in the materialisation store. A recipe dfo-apis' recipe
+   migration has not made canonical, one below `schema_version` 2
+   (`common.recipe.recipe_migration`), refuses `recipe_not_migrated` before any
+   mint, or `recipe_frozen`, which no retry clears, when its body holds the
+   `frozen` mark dfo-apis' `normalise-recipes --accept` writes on a row the
+   migration cannot settle. The mint sends the recorded options as they are, so
+   the replayed recipe keeps the stored normal form, which names each root's
+   options. apis accepts the options its mint request model declares and refuses
+   any other at stage `mint` under its own code, such as `column_unknown` for a
+   column it does not name. A root recorded with `without_party_totals` comes back as the current
+   frame without the group totals of its open party roles. Every root is minted,
+   moved or not, because a frame older than the store's retention has left it; with
+   replacement populations, only the roots the tree reads, since the period is then
+   taken over those alone (step 3). A caller that minted a root a moment before
+   for this replay passes that mint (`minted`), which stands for this step's, so
+   no root is minted twice. A mint apis queues does not wait: the replay
+   answers `Pending`, and the next call sends the same mint, which apis answers from
+   the operation it already holds.
+2. A recipe with a root dfo-apis' recipe migration marked `rendering_shared` true
+   refuses `root_rendering_ambiguous` before any mint, and never replays. Such a
+   root was copied from a store mint record whose pair a summed and an unsummed read
+   shared while one StatVar contributed, so the record cannot say which of the two
+   its frame was (`common.materialisation.mint_record`). A replay could only restate
+   the recorded options, and the runner would store its roots without the mark, so
+   the card keeps its last frame. Every other root states its rendering in `options`
+   and replays.
 3. A tree with a rolling op-spec has its latest period resolved once, over the
    new frames of the roots a path through a rolling op-spec reads
-   (`common.rolling.rolling_roots`), or of the `anchor_roots` the runner stored on
+   (`dfo_analysis_engine.rolling.rolling_roots`), or of the `anchor_roots` the runner stored on
    a node, which name the roots the period was first taken over in their place,
-   by analysis-mcp's `resolve_anchor`. Each rolling literal is rewritten to that period at its offset, and each rolling call carries the
-   returned `anchor_key`. A tree of fixed periods makes no such call.
+   by analysis-mcp's `resolve_anchor`. Each rolling literal is rewritten to that
+   period at its offset, and each rolling call carries the returned `anchor_key`.
+   A tree of fixed periods makes no such call.
 4. The tree is walked from its roots up. Each node's verb is called with its
-   recorded arguments and its inputs' new pairs. Before a call, the pair it would
-   mint is computed with analysis-mcp's own identity functions under the execution
-   identity apis' capabilities document names for its runner
-   (`runner_execution_identity`), and the call is skipped when the store already
-   holds that pair, as it does for a frame an in-process verb computed. Under an
-   apis that names no identity, no pair is computed and every verb is called. The
-   store holds no frame dfo-apis' analysis runner computed, so each such step is
-   called, and the runner answers a step it stored before from what it holds.
-   Either way, a replay cut short is resumed by the next one. Inputs of one node
-   run at once, at most `MAX_CONCURRENT_STEPS` calls at a time. Roots are minted
-   one at a time.
+   recorded arguments and its inputs' new pairs. dfo-apis' analysis runner
+   computes each step and stores the frame with its recipe, and answers a step
+   it stored before from what it holds, so a replay cut short is resumed by the
+   next one. Inputs of one node run at once, at most `MAX_CONCURRENT_STEPS`
+   calls at a time. Roots are minted one at a time.
 5. The final frame's recipe is the one the runner stored with it, read from apis
-   (`LiveApisClient.read_recipe`). A frame the store holds, which an in-process
-   verb computed, has its recipe built from the store (`common.recipe.build_recipe`):
-   a root whose mint record holds the options this replay minted it with is
-   stated with the options the stored recipe recorded for it, so the replayed
-   recipe keeps the stored `normal_form_hash`. The frame is published with the
-   recipe through the caller's `publish`
-   (`presentation_mcp.client.PlatformAssembler.publish_frame`), unless apis
-   already holds that pair under the recipe's `replay_key`, as it holds every
-   frame the runner stored. apis keeps a pair's first recipe, so a pair another
-   card published first under a recipe of another normal form refuses
+   (`LiveApisClient.read_recipe`). A recipe whose normal form differs from the
+   stored one, without replacement populations, refuses
    `recipe_normal_form_changed`: no render draws this card on it.
 
 The module calls no model and holds no state between calls. It imports nothing
 from `planner`, `compiler`, `executor`, `translator`, `orchestrator` or the
 conversation and session modules of `harness`, so it runs in a request with no
 conversation. Its dependencies arrive as arguments: the verbs through a callable
-over the tool surface the executor uses, the store, the apis client, the
-publisher, and a row budget.
+over the tool surface the executor uses, the store, and the apis client.
 
-Three things reach the process-wide holders instead of the arguments, because
-data-mcp and presentation-mcp read them there: the mint posts through
-`data_mcp.client_holder`, and the mint and the publish read and write
-`common.materialisation.get_store()`. `store` must be that store.
+Two things reach the process-wide holders instead of the arguments, because
+data-mcp reads them there: the mint posts through `data_mcp.client_holder`, and
+writes `common.materialisation.get_store()`. `store` must be that store.
 
 Every expected outcome is a return value: `Replayed`, `Pending`, or `Refused`
 with a machine-readable code. A verb's own refusal on current data is returned
-under the verb's code, and nothing is published for a replay that did not finish.
+under the verb's code.
 """
 
 from __future__ import annotations
@@ -75,21 +70,16 @@ from __future__ import annotations
 import asyncio
 import copy
 import logging
-from collections.abc import Awaitable, Iterator, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any, Literal, Protocol
 
 import rfc8785
-from analysis_mcp.execution_identity import ExecutionIdentity
-from analysis_mcp.identity import (
-    OpSpecIdentityError,
-    mint_toolkit_content_version,
-    op_spec_hash_for,
-)
-from analysis_mcp.op_spec import OpSpecAdapter
+from analysis_mcp.op_spec import tool_arguments
 from common.call_limit import CallDeadline
 from common.caller import shared_work_context
-from common.live_apis import FramePair, LiveApisClient, LiveApisError
+from common.live_apis import LiveApisClient, LiveApisError
 from common.materialisation import (
     FrameExpired,
     FrameIntegrityError,
@@ -101,19 +91,25 @@ from common.materialisation import (
 )
 from common.recipe import (
     RECIPE_SCHEMA_VERSION,
-    RecipeAncestorMissingError,
-    RecipeError,
-    build_recipe,
+    RECIPE_UNMIGRATED_SCHEMA_VERSION,
+    recipe_migration,
 )
-from common.rolling import canonical_populations, rolling_roots
-from common.row_budget import ROW_BUDGET_RETRY_AFTER_S, RowBudget, RowBudgetExhausted
+from common.rolling import read_roots
 from data_mcp.deadline import EXTERNAL_CALL_BUDGET, CallBudget, use_call_budget
-from data_mcp.frame_materialisation import WITHOUT_PARTY_TOTALS, frame_ref_for, named_groupbys
 from data_mcp.get_data_tool import RootMint, mint_recorded_root
 from data_mcp.operations import QueuedOperation
+from data_mcp.tool_errors import ToolErrorCode
+from dfo_analysis_engine.execution_identity import ExecutionIdentity
+from dfo_analysis_engine.refusal import AnalysisRefused
+from dfo_analysis_engine.rolling import (
+    PairingKeysUnstatedError,
+    PopulationEmptyError,
+    PopulationLevelColumnMissingError,
+    canonical_populations,
+    rolling_roots,
+)
 from dfo_frame_grammar import FrameError, RollingError, shift_period
 from fastmcp.tools import ToolResult
-from presentation_mcp.platform_contract import NormalFormConflict, Refusal, RetryMode
 from pydantic import ValidationError
 
 __all__ = [
@@ -121,12 +117,14 @@ __all__ = [
     "CallTool",
     "MintRoot",
     "Pending",
-    "PublishFrame",
     "Refused",
     "Replayed",
     "ToolAnswer",
+    "minted_root_refusal",
+    "recipe_refusal",
     "refusal_outcome",
     "replay_recipe",
+    "retried_on_upstream_change",
     "runner_execution_identity",
 ]
 
@@ -135,21 +133,24 @@ logger = logging.getLogger(__name__)
 # Verb calls on independent inputs in flight at once.
 MAX_CONCURRENT_STEPS = 2
 
-# The wait a `Pending` names when the replay stopped at its deadline. The steps
-# that finished are in the store, so the next call can start at once.
+# The wait a `Pending` names when the replay stopped at its deadline. dfo-apis'
+# analysis runner holds the steps that finished, so the next call can start at once.
 RESUME_RETRY_AFTER_S = 1.0
 
 # The wait a `Pending` names for a refusal that says to retry and names no wait.
 BUSY_RETRY_AFTER_S = 2.0
 
+# Calls sent while each answers `upstream_version_changed`, the first included,
+# before the dataset is taken to be moving and the caller waits.
+UPSTREAM_CHANGE_ATTEMPTS = 2
+
 RESOLVE_ANCHOR_TOOL = "resolve_anchor"
 
-_PRIMARY_SLOT = "frame_ref"
 _ROLLING = "rolling"
 _ANCHOR_ROOTS = "anchor_roots"
 _RETRY_AFTER_DELAY = "retry_after_delay"
 
-Stage = Literal["recipe", "mint", "anchor", "verb", "publish"]
+Stage = Literal["recipe", "mint", "anchor", "verb"]
 
 
 class ToolAnswer(Protocol):
@@ -180,50 +181,39 @@ class MintRoot(Protocol):
     ) -> Awaitable[RootMint | QueuedOperation | ToolResult]: ...
 
 
-class PublishFrame(Protocol):
-    """Publishes a derived frame the store holds to apis with `recipe`, and
-    says whether apis newly recorded it, or that it holds the frame under a
-    recipe of another normal form.
-    `presentation_mcp.client.PlatformAssembler.publish_frame` is one."""
-
-    def __call__(
-        self, *, spec_id: str, content_version: str, recipe: Mapping[str, Any]
-    ) -> Awaitable[bool | Refusal | NormalFormConflict]: ...
-
-
 @dataclass(frozen=True, kw_only=True)
 class Replayed:
     """The recipe was computed on current data and apis holds the result.
 
-    `frame` is the new derived pair and `recipe` its recipe. `newly_published` is
-    whether this call's publish made apis record the frame, and is false when it
-    held it already, as it holds a frame the analysis runner stored as it
-    computed it. `normal_form_changed` is true only for a replay given replacement
-    populations, whose recipe then has another `normal_form_hash` than the stored one.
+    `frame` is the new derived pair and `recipe` its recipe, both as dfo-apis'
+    analysis runner stored them. `normal_form_changed` is true only for a replay
+    given replacement populations, whose recipe then has another `normal_form_hash`
+    than the stored one. `roots` is the dataset version each root the replay read
+    was minted at, by its index in the recipe's `roots`, `None` for a root it did
+    not read.
     """
 
     frame: FrameRef
     recipe: dict[str, Any]
-    newly_published: bool
     normal_form_changed: bool = False
+    roots: tuple[FrameRef | None, ...] = ()
 
 
 @dataclass(frozen=True, kw_only=True)
 class Pending:
     """The replay has not finished and the same call may be made again after
     `retry_after_s`. `reason` is `mint_queued` for a root apis is still
-    building, `deadline` for a replay that ran out of time between steps,
-    `row_budget` for rows the refresh budget has no room for while other replays
-    hold theirs, and `busy` for a service that refused with a wait."""
+    building, `deadline` for a replay that ran out of time between steps, and
+    `busy` for a service that refused with a wait."""
 
     retry_after_s: float
-    reason: Literal["mint_queued", "deadline", "row_budget", "busy"]
+    reason: Literal["mint_queued", "deadline", "busy"]
 
 
 @dataclass(frozen=True, kw_only=True)
 class Refused:
     """The recipe cannot be replayed on current data. `code` is machine-readable:
-    one of this module's own, or the code of the mint, verb or publish refusal that
+    one of this module's own, or the code of the mint or verb refusal that
     stopped it. `stage` says where it stopped."""
 
     code: str
@@ -233,12 +223,11 @@ class Refused:
 
 @dataclass(frozen=True, kw_only=True)
 class _Frame:
-    """A frame of the replayed tree the store holds: its new pair, the rows it
-    holds, and its frame-grammar content version when already known."""
+    """A frame of the replayed tree: its new pair, and for a root the dataset version
+    it was minted at."""
 
     ref: FrameRef
-    rows: int
-    frame_content_version: str | None
+    dataset: FrameRef | None = None
 
 
 def _pair(ref: FrameRef) -> dict[str, str]:
@@ -247,6 +236,74 @@ def _pair(ref: FrameRef) -> dict[str, str]:
 
 def _is_rolling_ref(value: object) -> bool:
     return isinstance(value, Mapping) and "anchor" in value
+
+
+def _has_integer_offset(value: object) -> bool:
+    """Whether `value` is no rolling reference, or one whose `offset` is an integer."""
+    if not isinstance(value, Mapping) or "anchor" not in value:
+        return True
+    offset = value.get("offset")
+    return isinstance(offset, int) and not isinstance(offset, bool)
+
+
+def _parameters_are_readable(parameters: Mapping[str, Any]) -> bool:
+    """Whether an op-spec's `parameters` hold what `_rewritten` reads: `predicates`,
+    when present, a list of objects, and every rolling reference an integer `offset`.
+    Checked on every node of a rolling tree before the engine's walk, since a tree
+    that names its `anchor_roots` is never walked and the walk reads no offset."""
+    predicates = parameters.get("predicates", [])
+    if not isinstance(predicates, list) or not all(isinstance(one, Mapping) for one in predicates):
+        return False
+    overlay = parameters.get(_ROLLING)
+    references = list(overlay.values()) if isinstance(overlay, Mapping) else []
+    references.extend(one.get(_ROLLING) for one in predicates)
+    return all(_has_integer_offset(reference) for reference in references)
+
+
+# What the engine raises to refuse a tree it walks.
+_ENGINE_REFUSALS = (
+    AnalysisRefused,
+    PairingKeysUnstatedError,
+    PopulationEmptyError,
+    PopulationLevelColumnMissingError,
+)
+
+
+@contextmanager
+def refusing_walk(refuse: Callable[[Exception, bool], Exception]) -> Iterator[None]:
+    """Run an engine walk over a stored tree or op-spec, raising what `refuse`
+    makes of any exception out of it. `refuse(exc, fault)` is called with `fault`
+    false for one of the engine's typed refusals and true for any other
+    `Exception`, which an engine fault and a stored tree the engine cannot read
+    both raise, so the harness refuses the tree and keeps running."""
+    try:
+        yield
+    except _ENGINE_REFUSALS as exc:
+        raise refuse(exc, False) from exc
+    except Exception as exc:
+        raise refuse(exc, True) from exc
+
+
+def _anchor_refusal(exc: Exception, fault: bool) -> _Stopped:
+    """The anchor-stage refusal of a walk of the recipe's tree that raised `exc`:
+    an `AnalysisRefused` under the engine's own code, anything else as
+    `op_spec_invalid`, a fault logged at error."""
+    if fault:
+        logger.error(
+            "a replay was refused as op_spec_invalid: the engine's walk raised %r, "
+            "an engine fault or unreadable stored tree",
+            exc,
+            exc_info=exc,
+        )
+    if isinstance(exc, AnalysisRefused):
+        return _Stopped(Refused(code=exc.code.value, detail=str(exc), stage="anchor"))
+    return _Stopped(
+        Refused(
+            code="op_spec_invalid",
+            detail=f"the recipe's tree is not one the engine can walk: {exc!r}",
+            stage="anchor",
+        )
+    )
 
 
 def _derived_nodes(tree: Mapping[str, Any]) -> Iterator[Mapping[str, Any]]:
@@ -282,24 +339,6 @@ def refusal_outcome(structured: Mapping[str, Any] | None, *, stage: Stage) -> Pe
     )
 
 
-def _rows_stop(exc: RowBudgetExhausted, *, stage: Stage) -> _Stopped:
-    """What a claim the refresh row budget refused makes of the replay: a wait
-    when the rows fit an idle budget, and `rows_over_refresh_budget` when they
-    exceed the whole budget, which no later call could claim."""
-    if exc.requested > exc.max_rows:
-        return _Stopped(
-            Refused(
-                code="rows_over_refresh_budget",
-                detail=(
-                    f"the step holds {exc.requested} frame rows at once, and the refresh "
-                    f"row budget is {exc.max_rows}"
-                ),
-                stage=stage,
-            )
-        )
-    return _Stopped(Pending(retry_after_s=ROW_BUDGET_RETRY_AFTER_S, reason="row_budget"))
-
-
 def _apis_stop(exc: LiveApisError, *, stage: Stage) -> _Stopped:
     if exc.retryable:
         return _Stopped(Pending(retry_after_s=BUSY_RETRY_AFTER_S, reason="busy"))
@@ -317,8 +356,8 @@ def _worst(stops: Sequence[Pending | Refused]) -> _Stopped:
 async def _all_or_stop[T](steps: Sequence[Awaitable[T]]) -> list[T]:
     """Run `steps` together to the end of each, and return their results.
 
-    Every step finishes before one that stopped ends the replay, so what the others
-    computed is in the store for the next call.
+    Every step finishes before one that stopped ends the replay, so dfo-apis'
+    analysis runner holds what the others computed for the next call.
 
     Raises:
         _Stopped: A step stopped (`_worst` of those that did).
@@ -367,13 +406,6 @@ def _rewritten(
     return rewritten
 
 
-_AMBIGUOUS_DETAIL = (
-    "the root {spec_id} was recorded while one StatVar contributed to it, when its "
-    "summed and unsummed frames were the same; they now differ, and the record does "
-    "not say which the frame was"
-)
-
-
 class _Replay:
     """One replay: the arguments of `replay_recipe`, and the frames found so far.
     Every method that cannot go on raises `_Stopped`."""
@@ -387,8 +419,6 @@ class _Replay:
         call_tool: CallTool,
         store: MaterialisationStore,
         apis: LiveApisClient,
-        row_budget: RowBudget,
-        execution_identity: ExecutionIdentity | None,
         surface: str,
     ) -> None:
         self.tree = tree
@@ -397,13 +427,9 @@ class _Replay:
         self.call_tool = call_tool
         self.store = store
         self.apis = apis
-        self.row_budget = row_budget
-        self.execution_identity = execution_identity
         self.surface = surface
-        self.root_frames: list[_Frame] = []
-        # By each root's new pair: the options its mint sent, and the options the
-        # stored recipe recorded for it.
-        self._root_options: dict[tuple[str, str], tuple[dict[str, Any], dict[str, Any]]] = {}
+        # The new frame of each minted root, by its index in `roots`.
+        self.root_frames: dict[int, _Frame] = {}
         # Set for a rolling tree once its latest period is resolved.
         self.period: str | None = None
         self.anchor_key: str | None = None
@@ -419,8 +445,22 @@ class _Replay:
 
     # Roots
 
-    async def mint_roots(self, mint_root: MintRoot, *, mint_budget: CallBudget) -> None:
-        """Mint every root and keep its new frame in `root_frames`, in `roots` order.
+    async def mint_roots(
+        self,
+        mint_root: MintRoot,
+        *,
+        mint_budget: CallBudget,
+        read_only: bool,
+        minted: Sequence[RootMint | None],
+    ) -> None:
+        """Mint the roots and keep each new frame in `root_frames`, by root index.
+        A root the caller already minted for this replay (`minted`) is checked as
+        a mint's answer is, with no mint sent.
+
+        With `read_only`, as for replacement populations, whose period is taken
+        over the roots the tree reads (`resolve_rolling`), only those are minted,
+        so a root only a stored `anchor_roots` names cannot stop the replay.
+        Otherwise every root is minted, the anchor's among them.
 
         The roots are minted one after another: data-mcp admits one mint at a time
         under a budget that does not wait out apis' synchronous mint
@@ -428,116 +468,50 @@ class _Replay:
         A root that stops the replay does not stop the mints after it, so every
         queued root is submitted by the first call.
         """
-        frames: list[_Frame] = []
+        read = read_roots(self.tree) if read_only else range(len(self.roots))
+        given = minted or [None] * len(self.roots)
+        frames: dict[int, _Frame] = {}
         stops: list[Pending | Refused] = []
         with use_call_budget(mint_budget):
-            for record in self.roots:
+            for index, (record, root_mint) in enumerate(zip(self.roots, given, strict=True)):
+                if index not in read:
+                    continue
                 try:
-                    frames.append(await self._mint(record, mint_root))
+                    frames[index] = await self._mint(record, mint_root, given=root_mint)
                 except _Stopped as stopped:
                     stops.append(stopped.outcome)
         if stops:
             raise _worst(stops)
         self.root_frames = frames
 
-    async def _mint(self, record: MintRecord, mint_root: MintRoot) -> _Frame:
+    async def _mint(
+        self, record: MintRecord, mint_root: MintRoot, *, given: RootMint | None
+    ) -> _Frame:
         self.check_deadline()
-        minted = await mint_root(record, deadline=self.deadline)
+        minted = given if given is not None else await mint_root(record, deadline=self.deadline)
         if isinstance(minted, QueuedOperation):
             raise _Stopped(Pending(retry_after_s=minted.retry_after_s, reason="mint_queued"))
         if isinstance(minted, ToolResult):
             raise _Stopped(refusal_outcome(minted.structured_content, stage="mint"))
-        if minted.dataset.spec_id != record.dataset.spec_id:
-            raise _Stopped(
-                Refused(
-                    code="root_dataset_changed",
-                    detail=(
-                        f"minting {record.dataset.spec_id} with its recorded scope now "
-                        f"names the dataset {minted.dataset.spec_id}"
-                    ),
-                    stage="mint",
-                )
-            )
-        if await self._ambiguous(record, minted):
-            raise _Stopped(
-                Refused(
-                    code="root_rendering_ambiguous",
-                    detail=_AMBIGUOUS_DETAIL.format(spec_id=record.dataset.spec_id),
-                    stage="mint",
-                )
-            )
-        rows = await self._held_rows(minted.frame)
-        if rows is None:
+        if (refused := minted_root_refusal(record, minted)) is not None:
+            raise _Stopped(refused)
+        if not await self._holds(minted.frame):
             # The mint confirmed the frame a moment ago, so the store has evicted
             # it since, and the next call mints it again.
             raise _Stopped(Pending(retry_after_s=RESUME_RETRY_AFTER_S, reason="busy"))
-        self._root_options.setdefault(
-            (minted.frame.spec_id, minted.frame.content_version), (minted.options, record.options)
-        )
-        return _Frame(
-            ref=minted.frame, rows=rows, frame_content_version=minted.frame.content_version
-        )
+        return _Frame(ref=minted.frame, dataset=minted.dataset)
 
-    async def _ambiguous(self, record: MintRecord, minted: RootMint) -> bool:
-        """Whether `record` cannot say which rendering its frame was, now that the
-        two differ. See the module docstring, step 2.
-
-        A record with no `stat_var_count` cannot be tested for the first case and is
-        replayed as recorded: refusing it would refuse every older root that has
-        always held several StatVars. Such a record either holds the `options` the
-        mint sent, written before the count was kept, was written by a bare read
-        (`common.materialisation.record_bare_read`) with no `groupby`, or was rebuilt by
-        `data_mcp.mint_recovery` for a `groupby` sum with a version of its own,
-        whose `groupby` apis recorded. Recovery counts or refuses every root
-        under an unsummed version, where the first case arises. The second case
-        reads apis' versions and needs no count, and apis' own frame refresh
-        refuses a version that links both renderings.
-
-        A record whose frame is held under the pair that names its `groupby`
-        (`frame_ref_for`) is unambiguous: no unsummed frame was ever held there.
-        """
-        if minted.dataset == record.dataset or _names_its_groupby(record):
-            return False
-        if record.stat_var_count == 1 and minted.stat_var_count > 1:
-            return True
-        if "groupby" not in record.options:
-            return False
-        try:
-            versions = await self.apis.list_versions(spec_id=minted.dataset.spec_id)
-        except LiveApisError as exc:
-            raise _apis_stop(exc, stage="mint") from exc
-        collapses = {
-            version.content_version
-            for version in versions
-            if version.base_content_version is not None
-        }
-        return (
-            minted.dataset.content_version in collapses
-            and record.dataset.content_version not in collapses
-        )
-
-    async def _held_rows(self, ref: FrameRef) -> int | None:
-        """The rows of the frame the store holds under `ref`, 0 for one stored
-        without a count, and `None` when it holds none."""
+    async def _holds(self, ref: FrameRef) -> bool:
+        """Whether the store holds a frame under `ref`."""
         try:
             held = await self.store.open(ref)
         except FrameExpired:
-            return None
+            return False
         except (FrameIntegrityError, FrameTooLarge) as exc:
             raise _Stopped(
-                Refused(code="stored_frame_unusable", detail=str(exc), stage="verb")
+                Refused(code="stored_frame_unusable", detail=str(exc), stage="mint")
             ) from exc
-        return None if held is None else held.num_rows or 0
-
-    def stated_options(self, record: MintRecord) -> Mapping[str, Any]:
-        """The options the replayed recipe states for the root `record` describes:
-        the stored recipe's when `record` holds the options this replay minted the
-        root with, else `record`'s own. Two stored roots that now mint one pair
-        share the first one's, and the normal form then differs."""
-        sent, stored = self._root_options.get(
-            (record.frame.spec_id, record.frame.content_version), (None, None)
-        )
-        return stored if stored is not None and record.options == sent else record.options
+        return held is not None
 
     # The latest period
 
@@ -572,7 +546,8 @@ class _Replay:
                     stage="anchor",
                 )
             )
-        return canonical_populations(recorded[0])
+        with refusing_walk(_anchor_refusal):
+            return canonical_populations(recorded[0])
 
     async def resolve_rolling(self, replacement: Sequence[Mapping[str, Any]] | None) -> None:
         """Resolve the latest period of a rolling tree over the new roots. A tree
@@ -582,12 +557,29 @@ class _Replay:
             return
         self.check_deadline()
         # The period is taken over only these roots, since a dataset joined beside
-        # a rolling step does not move it (`common.rolling.rolling_roots`), unless
+        # a rolling step does not move it (`dfo_analysis_engine.rolling.rolling_roots`), unless
         # the tree names its anchor roots, as dfo-apis' runner reads them.
-        anchors = [
-            root for node in _derived_nodes(self.tree) for root in node.get(_ANCHOR_ROOTS, ())
-        ]
-        reached = [self.root_frames[node["root"]] for node in anchors or rolling_roots(self.tree)]
+        # Replacement populations are built from the tree's own rolling roots
+        # (`dfo_analysis_engine.rolling.anchor_populations`), so the period is taken over those.
+        anchors = (
+            [root for node in _derived_nodes(self.tree) for root in node.get(_ANCHOR_ROOTS, ())]
+            if replacement is None
+            else []
+        )
+        if not all(
+            _parameters_are_readable(node["op_spec"]["parameters"])
+            for node in _derived_nodes(self.tree)
+        ):
+            raise _Stopped(
+                Refused(
+                    code="op_spec_invalid",
+                    detail="the recipe's tree holds a predicate that is no object or a rolling reference without an integer offset",
+                    stage="anchor",
+                )
+            )
+        with refusing_walk(_anchor_refusal):
+            walked = anchors or rolling_roots(self.tree)
+        reached = [self.root_frames[node["root"]] for node in walked]
         roots = {(frame.ref.spec_id, frame.ref.content_version): frame for frame in reached}
         answer = await self.call_tool(
             name=RESOLVE_ANCHOR_TOOL,
@@ -646,119 +638,19 @@ class _Replay:
 
         async with self._steps:
             self.check_deadline()
-            expected = await self._expected_pair(op_spec["verb"], arguments, frames)
-            if expected is not None and (rows := await self._held_rows(expected)) is not None:
-                return _Frame(ref=expected, rows=rows, frame_content_version=None)
             if rolling:
                 arguments["anchor_key"] = self.anchor_key
+            # The stored parameters are the op-spec's; a compare's `on` is turned back
+            # to the tool's direction, the one turn its tool applies, undone.
             answer = await self.call_tool(
                 name=op_spec["verb"],
-                arguments=arguments,
+                arguments=tool_arguments(op_spec["verb"], arguments),
             )
         result = answer.structured_content or {}
         if answer.is_error:
             raise _Stopped(refusal_outcome(result, stage="verb"))
-        ref = FrameRef(spec_id=result["spec_id"], content_version=result["content_version"])
-        if expected is not None and ref != expected:
-            logger.warning(
-                "replaying %s expected %s/%s and the verb minted %s/%s",
-                op_spec["verb"],
-                expected.spec_id,
-                expected.content_version,
-                ref.spec_id,
-                ref.content_version,
-            )
         return _Frame(
-            ref=ref, rows=result["rows"], frame_content_version=result["frame_content_version"]
-        )
-
-    async def _expected_pair(
-        self, verb: str, arguments: Mapping[str, Any], inputs: Mapping[str, _Frame]
-    ) -> FrameRef | None:
-        """The pair calling `verb` with `arguments` would mint: the `ops_` id of the
-        op-spec the arguments state, and the `ocv_` of that id, the inputs' content
-        versions and the runner's execution identity. `None` when apis named no
-        identity, the arguments state no valid op-spec, or an input's trace has left
-        the store; the verb is then called, and answers for itself."""
-        if self.execution_identity is None:
-            return None
-        versions: set[str] = set()
-        for frame in inputs.values():
-            version = frame.frame_content_version
-            if version is None:
-                try:
-                    trace = await self.store.get_trace(frame.ref)
-                except (FrameExpired, FrameIntegrityError, FrameTooLarge):
-                    return None
-                if trace is None:
-                    return None
-                version = trace.frame_content_version
-            versions.add(version)
-        try:
-            spec_id = op_spec_hash_for(OpSpecAdapter.validate_python({"verb": verb, **arguments}))
-            content_version = mint_toolkit_content_version(
-                op_spec_hash=spec_id,
-                input_content_versions=versions,
-                execution_identity=self.execution_identity,
-            )
-        except (ValidationError, OpSpecIdentityError):
-            return None
-        return FrameRef(spec_id=spec_id, content_version=content_version)
-
-    # Publishing
-
-    async def publish(self, frame: _Frame, recipe: dict[str, Any], publish: PublishFrame) -> bool:
-        """Whether this call made apis record `frame`, publishing it with
-        `recipe` unless apis already holds the pair under the recipe's replay key."""
-        self.check_deadline()
-        try:
-            held = await self.apis.find_replay(replay_key=recipe["replay_key"])
-        except LiveApisError as exc:
-            raise _apis_stop(exc, stage="publish") from exc
-        if held == FramePair(frame.ref.spec_id, frame.ref.content_version):
-            return False
-        try:
-            with self.row_budget.claim(frame.rows):
-                published = await publish(
-                    spec_id=frame.ref.spec_id,
-                    content_version=frame.ref.content_version,
-                    recipe=recipe,
-                )
-        except RowBudgetExhausted as exc:
-            raise _rows_stop(exc, stage="publish") from exc
-        if isinstance(published, NormalFormConflict):
-            raise await self._held_under_other_normal_form(frame, recipe)
-        if not isinstance(published, Refusal):
-            return published
-        if published.retry is RetryMode.RETRY_AFTER_DELAY:
-            raise _Stopped(
-                Pending(retry_after_s=published.retry_after_s or BUSY_RETRY_AFTER_S, reason="busy")
-            )
-        raise _Stopped(Refused(code=published.error, detail=published.detail, stage="publish"))
-
-    async def _held_under_other_normal_form(
-        self, frame: _Frame, recipe: Mapping[str, Any]
-    ) -> _Stopped:
-        """`recipe_normal_form_changed` for `frame`, which apis holds under a
-        recipe of another normal form than `recipe`'s: no card of `recipe` is drawn
-        on it. The detail names the normal form apis holds."""
-        try:
-            held = await self.apis.read_recipe(
-                spec_id=frame.ref.spec_id, content_version=frame.ref.content_version
-            )
-        except LiveApisError as exc:
-            return _apis_stop(exc, stage="publish")
-        held_hash = (held or {}).get("normal_form_hash")
-        return _Stopped(
-            Refused(
-                code="recipe_normal_form_changed",
-                detail=(
-                    f"dfo-apis holds {frame.ref.spec_id}/{frame.ref.content_version} under a "
-                    f"recipe with the normal form {held_hash}, and the replayed recipe has "
-                    f"{recipe['normal_form_hash']}"
-                ),
-                stage="publish",
-            )
+            ref=FrameRef(spec_id=result["spec_id"], content_version=result["content_version"])
         )
 
 
@@ -766,24 +658,67 @@ def _parsed(recipe: Mapping[str, Any]) -> tuple[Mapping[str, Any], list[MintReco
     """The recipe's tree and its roots' mint records.
 
     Raises:
-        _Stopped: `recipe_invalid` for a recipe this build cannot read.
+        _Stopped: `recipe_not_migrated` for a recipe dfo-apis' recipe migration has
+            not made canonical (`common.recipe.recipe_migration`), whose roots may
+            hold a request apis' mint refuses or a rendering their records cannot
+            name; `recipe_frozen` for such a recipe whose body holds `frozen`, which
+            the migration will not settle; `recipe_invalid` for a recipe of any other version, or one this
+            build cannot read, one whose tree or `anchor_roots` names a root index
+            outside `roots` among them; and `root_rendering_ambiguous` for one with
+            a root the migration marked `rendering_shared` true.
     """
+    match recipe_migration(recipe):
+        case "unmigrated":
+            raise _Stopped(
+                Refused(
+                    code="recipe_not_migrated",
+                    detail=(
+                        "the recipe is a stored row dfo-apis' normalise-recipes "
+                        "migration has not made canonical"
+                    ),
+                    stage="recipe",
+                )
+            )
+        case "frozen":
+            raise _Stopped(
+                Refused(
+                    code="recipe_frozen",
+                    detail=(
+                        "the recipe is a stored row dfo-apis' normalise-recipes "
+                        f"migration cannot settle, accepted as frozen: {recipe['frozen']!r}"
+                    ),
+                    stage="recipe",
+                )
+            )
+        case "invalid":
+            raise _Stopped(
+                Refused(
+                    code="recipe_invalid",
+                    detail=f"the recipe's schema version {recipe.get('schema_version')!r} "
+                    f"is neither {RECIPE_SCHEMA_VERSION} nor "
+                    f"{RECIPE_UNMIGRATED_SCHEMA_VERSION}",
+                    stage="recipe",
+                )
+            )
     tree, roots = recipe.get("tree"), recipe.get("roots")
-    if (
-        recipe.get("schema_version") != RECIPE_SCHEMA_VERSION
-        or not isinstance(tree, Mapping)
-        or not isinstance(roots, list)
-        or "op_spec" not in tree
-    ):
+    if not isinstance(tree, Mapping) or not isinstance(roots, list) or "op_spec" not in tree:
         raise _Stopped(
             Refused(
                 code="recipe_invalid",
-                detail="the recipe is not a schema version 1 recipe of a derived frame",
+                detail="the recipe is no recipe of a derived frame",
+                stage="recipe",
+            )
+        )
+    if not _indices_held(tree, count=len(roots)):
+        raise _Stopped(
+            Refused(
+                code="recipe_invalid",
+                detail="the recipe's tree names a root index its roots do not hold",
                 stage="recipe",
             )
         )
     try:
-        return tree, [read_mint_record(root) for root in roots]
+        records = [read_mint_record(root) for root in roots]
     except ValidationError as exc:
         raise _Stopped(
             Refused(
@@ -792,43 +727,63 @@ def _parsed(recipe: Mapping[str, Any]) -> tuple[Mapping[str, Any], list[MintReco
                 stage="recipe",
             )
         ) from exc
+    if any(record.rendering_shared is True for record in records):
+        raise _Stopped(
+            Refused(
+                code="root_rendering_ambiguous",
+                detail=(
+                    "a root of the recipe was copied from a store mint record whose pair "
+                    "a summed and an unsummed read shared, so the record does not say "
+                    "which the frame was"
+                ),
+                stage="recipe",
+            )
+        )
+    return tree, records
+
+
+def _indices_held(node: Any, *, count: int) -> bool:
+    """Whether every `root` index the recipe tree `node` names, on its root nodes and in
+    each `anchor_roots`, is a whole number below `count`."""
+
+    def held(index: Any) -> bool:
+        return type(index) is int and 0 <= index < count
+
+    if not isinstance(node, Mapping):
+        return False
+    if "root" in node:
+        return held(node["root"])
+    anchors = node.get(_ANCHOR_ROOTS, [])
+    inputs = node.get("inputs")
+    return (
+        isinstance(anchors, list)
+        and all(isinstance(entry, Mapping) and held(entry.get("root")) for entry in anchors)
+        and isinstance(inputs, Mapping)
+        and all(_indices_held(child, count=count) for child in inputs.values())
+    )
 
 
 async def _final_recipe(frame: _Frame, *, replay: _Replay) -> dict[str, Any]:
-    """The recipe of the replay's final frame. It is the one dfo-apis' analysis runner
-    stored with the frame or, for a frame the store holds, as an in-process verb left
-    it, the one the store builds.
+    """The recipe dfo-apis' analysis runner stored with the replay's final frame.
 
     Raises:
-        _Stopped: `recipe_unbuildable` for a frame with no recipe to be had, and
-            a dfo-apis failure as `_apis_stop` reads it.
+        _Stopped: `recipe_unbuildable` for a frame dfo-apis holds no recipe for,
+            and a dfo-apis failure as `_apis_stop` reads it.
     """
-    try:
-        return await build_recipe(frame.ref, store=replay.store, root_options=replay.stated_options)
-    except RecipeAncestorMissingError as exc:
-        if exc.ref != frame.ref:
-            raise _Stopped(
-                Refused(code="recipe_unbuildable", detail=str(exc), stage="publish")
-            ) from exc
-    except RecipeError as exc:
-        raise _Stopped(
-            Refused(code="recipe_unbuildable", detail=str(exc), stage="publish")
-        ) from exc
     try:
         stored = await replay.apis.read_recipe(
             spec_id=frame.ref.spec_id, content_version=frame.ref.content_version
         )
     except LiveApisError as exc:
-        raise _apis_stop(exc, stage="publish") from exc
+        raise _apis_stop(exc, stage="recipe") from exc
     if stored is None:
         raise _Stopped(
             Refused(
                 code="recipe_unbuildable",
                 detail=(
-                    f"dfo-apis holds no recipe for {frame.ref.spec_id}/"
-                    f"{frame.ref.content_version}, and the store holds no frame under it"
+                    f"dfo-apis holds no recipe for {frame.ref.spec_id}/{frame.ref.content_version}"
                 ),
-                stage="publish",
+                stage="recipe",
             )
         )
     return dict(stored)
@@ -838,14 +793,16 @@ async def _replayed(
     recipe: Mapping[str, Any],
     *,
     replay: _Replay,
-    publish: PublishFrame,
     populations: Sequence[Mapping[str, Any]] | None,
     mint_root: MintRoot,
     mint_budget: CallBudget,
+    minted: Sequence[RootMint | None],
 ) -> Replayed:
     """`replay_recipe` for a parsed recipe, raising `_Stopped` where it returns
     `Pending` or `Refused`."""
-    await replay.mint_roots(mint_root, mint_budget=mint_budget)
+    await replay.mint_roots(
+        mint_root, mint_budget=mint_budget, read_only=populations is not None, minted=minted
+    )
     await replay.resolve_rolling(populations)
     frame = await replay.frame_of(replay.tree)
 
@@ -861,15 +818,14 @@ async def _replayed(
                     f"the replayed recipe has the normal form {replayed['normal_form_hash']}, "
                     f"and the stored recipe {recipe.get('normal_form_hash')}"
                 ),
-                stage="publish",
+                stage="recipe",
             )
         )
-    return Replayed(
-        frame=frame.ref,
-        recipe=replayed,
-        newly_published=await replay.publish(frame, replayed, publish),
-        normal_form_changed=changed,
+    roots = tuple(
+        held.dataset if (held := replay.root_frames.get(index)) is not None else None
+        for index in range(len(replay.roots))
     )
+    return Replayed(frame=frame.ref, recipe=replayed, normal_form_changed=changed, roots=roots)
 
 
 async def replay_recipe(
@@ -879,36 +835,27 @@ async def replay_recipe(
     call_tool: CallTool,
     store: MaterialisationStore,
     apis: LiveApisClient,
-    publish: PublishFrame,
-    row_budget: RowBudget,
     surface: str,
     populations: Sequence[Mapping[str, Any]] | None = None,
     mint_root: MintRoot = mint_recorded_root,
     mint_budget: CallBudget = EXTERNAL_CALL_BUDGET,
+    minted: Sequence[RootMint | None] = (),
 ) -> Replayed | Pending | Refused:
-    """Compute `recipe` again on current data and publish the frame with its recipe.
-    See the module docstring for the steps.
+    """Compute `recipe` again on current data on dfo-apis' analysis runner. See the
+    module docstring for the steps.
 
     Args:
         recipe: A recipe as apis returns it from
             `GET /api/datasets/frames/{spec_id}/{content_version}/recipe`.
         deadline: When the replay must stop. It is read before each mint, each
-            verb call, the anchor call and the publish: a step in flight runs to
-            its own end, and a replay past the deadline returns `Pending` with its
-            finished steps in the store.
+            verb call and the anchor call: a step in flight runs to its own end, and
+            a replay past the deadline returns `Pending`, its finished steps held by
+            the runner.
         call_tool: Calls an analysis-mcp tool by name: the eight verbs and
             `resolve_anchor`.
         store: The process's materialisation store, `common.materialisation.get_store()`.
-        apis: The apis client. `find_replay` and `read_recipe` are called under
-            the datasets principal, and `list_versions` and
-            `analysis_execution_identity`, which need none.
-        publish: Publishes the final frame with its recipe.
-        row_budget: The rows replays may hold at once. The publish claims the final
-            frame's rows. The verbs and `resolve_anchor` compute on dfo-apis'
-            analysis runner and claim none. A claim the rows in flight leave no
-            room for returns `Pending`, and one larger than the whole budget is
-            refused `rows_over_refresh_budget`. The publish claims from the
-            process-wide budget as well.
+        apis: The apis client. `read_recipe` is called under the datasets
+            principal.
         surface: The surface the replay serves, one of
             `common.caller.SHARED_SURFACES`, which its derived nodes' dfo-apis
             calls name with no caller (`common.caller.shared_work_context`):
@@ -920,21 +867,28 @@ async def replay_recipe(
         mint_root: Mints one recorded root again.
         mint_budget: Sizes each mint's steps inside `deadline`
             (`data_mcp.deadline.CallBudget`); its own `deadline_s` is not read.
+        minted: One entry for each root, in `roots` order: the root as `mint_root`
+            minted it a moment before, for this replay, so it is not minted
+            twice, or `None` for a root to mint. Empty mints every root.
 
     Returns:
         `Replayed`, `Pending`, or `Refused`. Own refusal codes: `recipe_invalid`,
-        `root_dataset_changed`, `root_rendering_ambiguous`, `stored_frame_unusable`,
-        `populations_not_applicable`, `rolling_populations_differ`,
-        `rolling_period_invalid`, `rows_over_refresh_budget`, `recipe_unbuildable`,
-        and `recipe_normal_form_changed`. Any other code is the mint's, the verb's, the
-        publish's or apis' own.
+        `recipe_not_migrated`, `recipe_frozen`, `root_rendering_ambiguous`, `root_dataset_changed`,
+        `stored_frame_unusable`, `populations_not_applicable`, `rolling_populations_differ`,
+        `rolling_period_invalid`, `op_spec_invalid`, `recipe_unbuildable`, and
+        `recipe_normal_form_changed`. A refusal of the engine's walk of the tree
+        (`dfo_analysis_engine.rolling.rolling_roots`) passes through under the
+        engine's own code. Any other code is the mint's, the verb's or apis' own.
 
     Raises:
         LiveApisNotConfigured: `apis` has no datasets principal.
+        ValueError: `minted` is neither empty nor one entry for each root.
         Exception: Whatever `call_tool` raises when a call does not complete.
     """
     try:
         tree, roots = _parsed(recipe)
+        if minted and len(minted) != len(roots):
+            raise ValueError(f"{len(minted)} root mints were given for {len(roots)} roots")
         replay = _Replay(
             tree=tree,
             roots=roots,
@@ -942,20 +896,70 @@ async def replay_recipe(
             call_tool=call_tool,
             store=store,
             apis=apis,
-            row_budget=row_budget,
-            execution_identity=await runner_execution_identity(apis),
             surface=surface,
         )
         return await _replayed(
             recipe,
             replay=replay,
-            publish=publish,
             populations=populations,
             mint_root=mint_root,
             mint_budget=mint_budget,
+            minted=minted,
         )
     except _Stopped as stopped:
         return stopped.outcome
+
+
+def _upstream_changed(answer: object) -> bool:
+    """Whether `answer`, a replay's outcome or a mint's, refuses
+    `upstream_version_changed`."""
+    if isinstance(answer, Refused):
+        return answer.code == ToolErrorCode.UPSTREAM_VERSION_CHANGED
+    if isinstance(answer, ToolResult):
+        body = answer.structured_content or {}
+        return body.get("code") == ToolErrorCode.UPSTREAM_VERSION_CHANGED
+    return False
+
+
+async def retried_on_upstream_change[T](attempt: Callable[[int], Awaitable[T]]) -> T | Pending:
+    """The answer of `attempt(n)`, sent for `n` from 0 until an answer does not
+    refuse `upstream_version_changed`, a dataset that moved between a mint and
+    its read. After `UPSTREAM_CHANGE_ATTEMPTS` such refusals the dataset is still
+    moving, and the answer is a wait of `BUSY_RETRY_AFTER_S`. A replay and a
+    root mint sent on their own (`harness.rolling_cards`) share this policy."""
+    for n in range(UPSTREAM_CHANGE_ATTEMPTS):
+        answer = await attempt(n)
+        if not _upstream_changed(answer):
+            return answer
+    return Pending(retry_after_s=BUSY_RETRY_AFTER_S, reason="busy")
+
+
+def minted_root_refusal(record: MintRecord, minted: RootMint) -> Refused | None:
+    """`root_dataset_changed` when the mint `minted` of the root `record` names
+    another dataset than the record, else `None`."""
+    if minted.dataset.spec_id == record.dataset.spec_id:
+        return None
+    return Refused(
+        code="root_dataset_changed",
+        detail=(
+            f"minting {record.dataset.spec_id} with its recorded scope now "
+            f"names the dataset {minted.dataset.spec_id}"
+        ),
+        stage="mint",
+    )
+
+
+def recipe_refusal(recipe: Mapping[str, Any]) -> Refused | None:
+    """The refusal `replay_recipe` gives `recipe` before any mint, or `None`:
+    `recipe_not_migrated`, `recipe_frozen`, `recipe_invalid`, or
+    `root_rendering_ambiguous` (`_parsed`). A caller that mints a recipe's
+    root on its own checks this first, as the replay does."""
+    try:
+        _parsed(recipe)
+    except _Stopped as stopped:
+        assert isinstance(stopped.outcome, Refused)  # `_parsed` stops only with a refusal
+        return stopped.outcome
+    return None
 
 
 async def runner_execution_identity(apis: LiveApisClient) -> ExecutionIdentity | None:
@@ -974,27 +978,3 @@ async def runner_execution_identity(apis: LiveApisClient) -> ExecutionIdentity |
     except ValidationError:
         logger.warning("dfo-apis names an execution identity of fields %s", sorted(named))
         return None
-
-
-def _names_its_groupby(record: MintRecord) -> bool:
-    """Whether `record` is a groupby root whose frame is held under the pair
-    `frame_ref_for` derives from its dataset, columns, groupby, cut and the enrichment
-    stamp and artifact digest the record keeps. The groupby is tried with its `by` in
-    each order `named_groupbys` lists, since a record written before `frame_ref_for`
-    sorted `by` names its frame with the order get_data sent. `MintRecord` has checked
-    the groupby's shape."""
-    groupby = record.options.get("groupby")
-    return groupby is not None and any(
-        record.frame
-        == frame_ref_for(
-            spec_id=record.dataset.spec_id,
-            content_version=record.dataset.content_version,
-            columns=tuple(record.options.get("columns") or ()),
-            groupby=named,
-            without_party_totals=record.options.get(WITHOUT_PARTY_TOTALS) is True,
-            enrichment_stamp=record.enrichment_stamp,
-            artifact_digest=record.artifact_digest,
-            keep_by_order=True,
-        )
-        for named in named_groupbys(groupby)
-    )

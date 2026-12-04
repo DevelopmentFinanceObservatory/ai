@@ -25,12 +25,15 @@ from compiler.capabilities import (
     capabilities_for,
     schema_drift,
 )
-from compiler.surface import McpSurface, ToolSchema
+from compiler.parent_surface import ParentSurface
+from compiler.surface import McpSurface, ToolSchema, schema_hash
 from data_mcp.resolve_definition_tool import RESUBMIT_CALL_BUDGET_S, RESUBMIT_READ_TIMEOUT_S
 from data_mcp.search_tool import SEARCH_CALL_BUDGET_S
 from data_mcp.server import mcp as data_mcp
 from data_mcp.settings import Settings as DataMcpSettings
 from harness.agents import build_tool_surface
+from harness.public_mcp.catalogue import VERBS
+from harness.public_mcp.ops import vouched_executor
 from harness.settings import Settings
 from planner.operations import OperationKind, Reduction
 from planner.workflow import ToolId
@@ -43,10 +46,10 @@ async def _live_schemas() -> dict[str, ToolSchema]:
 
 
 async def test_every_pinned_hash_matches_the_live_schema() -> None:
-    # Failing here means a server changed a tool's arguments or its declared
-    # output. Re-read the schema, check the row's inputs still name the right
-    # arguments, and re-pin. A row pinning no output hash is compared on its
-    # input alone.
+    # Failing here means a server changed the structure of a tool's arguments
+    # or its declared output; a reworded description moves no hash
+    # (`compiler.surface.structural_schema`). A row pinning no output hash is
+    # compared on its input alone.
     live = await _live_schemas()
 
     stale = [
@@ -59,7 +62,30 @@ async def test_every_pinned_hash_matches_the_live_schema() -> None:
         if pinned is not None and pinned != served
     ]
 
-    assert stale == []
+    assert stale == [], (
+        "Re-read each tool's schema, check its row's inputs still name the right "
+        "arguments, and paste the served hash into `compiler/capabilities.py` (the "
+        "nine verbs share `_VERB_RESULT_HASH`). Then re-record the stored planner "
+        "runs that pin it: `PLANNER_EXPECTATIONS=write` on the failing "
+        "`tests/fixtures/planner_runs/` test files only."
+    )
+
+
+async def test_the_vouched_surface_lists_the_schemas_the_rows_pin() -> None:
+    # Studio's in-process surface lists each child's own schema, so the hashes
+    # `compiler/capabilities.py` pins hold for it unchanged: every tool equals what
+    # the mount lists, and the analysis verbs, `get_data`, `resolve_anchor` and
+    # `resolve_definition` hash to their rows.
+    vouched = await ParentSurface(
+        servers=(data_mcp, analysis_mcp), executor=vouched_executor
+    ).list_tools()
+    by_name = {schema.name: schema for schema in vouched}
+    rows = {c.tool.name: c for c in CAPABILITIES}
+
+    assert by_name == await _live_schemas()
+    for name in (*VERBS, "get_data", "resolve_anchor", "resolve_definition"):
+        assert by_name[name].server == rows[name].tool.server, name
+        assert schema_hash(by_name[name].parameters) == rows[name].input_schema_hash, name
 
 
 async def test_every_capability_names_a_tool_its_server_serves() -> None:

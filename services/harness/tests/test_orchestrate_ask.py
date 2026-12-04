@@ -32,15 +32,18 @@ from harness.graph.state import (
     open_parts,
     prices_forms,
     settle_unit,
+    spec_price_decision,
     unit_reads,
     unit_settled,
     units_served,
+    user_prices,
 )
 from harness.turn.loop import Outcome
 from harness.turn.node import NodeCtx, StopScope, TurnKey
 from harness.turn.transcript import Transcript
 from harness.turn_records import CandidateReading, SearchReading, WindowReading
 from harness.unit_offer import unit_offer
+from harness.wire import UnitChoice
 from orchestrator.run import ToolsAnswered
 from planner.call import _picks
 from planner.plan import (
@@ -56,7 +59,7 @@ from planner.plan import (
 from sqlalchemy.ext.asyncio import AsyncEngine
 from submission.prices_choice import prices_slot, unit_slot
 
-from .graph_turns import agent_read, given, opening_graph, opening_nodes, visited
+from .graph_turns import agent_read, given, no_carried, opening_graph, opening_nodes, visited
 from .scripted_genai import call_part, reply, text_part
 from .scripted_tools import scripted_orchestrator
 from .turn_driver import ScriptedModels, SegmentRun, TurnDriver, scripted_models
@@ -842,6 +845,253 @@ async def test_a_unit_answer_records_the_series_fetched_and_the_unit_it_is_serve
     # planner's entry shows it (`harness.planner_adapter`'s pin sources).
     assert fetched in state[ORCHESTRATOR_SPECS_KEY]
     assert fetched in [reading["spec_id"] for reading in state[ORCHESTRATOR_SEARCHES_KEY]]
+    # The unit the part is served in after the pick is the user's decision
+    # on the part and the series fetched, which no fetch's default replaces.
+    # A unit Search refused decides nothing.
+    kept = UnitChoice.model_validate(served).model_dump(mode="json", exclude_none=True)
+    assert {spec: spec_price_decision(state, spec) for spec in {_FK_GROSS, fetched}} == {
+        spec: None
+        if refusal is not None
+        else {"unit": kept, "route": None, "sibling": None, "source": "user", "reason": None}
+        for spec in {_FK_GROSS, fetched}
+    }
+
+
+_STARTED = {
+    "unit": {"currency": "USD", "prices": "constant", "base_year": 2023},
+    "route": "unit_request",
+    "sibling": None,
+    "source": "default",
+    "reason": None,
+}
+
+
+@pytest.mark.parametrize(
+    ("answers", "others", "decision"),
+    [
+        ({"skip": True}, True, _STARTED),
+        ({"skip": True}, False, _STARTED),
+        (_answers(q1={"kind": "text", "text": "the usual ones"}), True, _STARTED),
+    ],
+    ids=["dismissed-with-another-question", "skipped-alone", "free-text"],
+)
+async def test_a_unit_question_left_to_the_agent_decides_its_start_unit(
+    answers: dict[str, Any], others: bool, decision: dict[str, Any] | None
+) -> None:
+    """A unit question skipped, alone or with the whole pause holding it and
+    another question, or answered in words, leaves the unit to the agent,
+    which goes on in the question's start unit: the part is re-read in it,
+    and that is the harness's decision on its prices (`default`)."""
+    search = _UnitSearch()
+    state: dict[str, Any] = {
+        ORCHESTRATOR_SPECS_KEY: {_FK_GROSS: _FRANCE_KENYA},
+        ORCHESTRATOR_SEARCHES_KEY: [_open_reading(_FK_GROSS, text=_AID)],
+    }
+    ctx = NodeCtx(
+        key=TurnKey("user-1", "conv", 1),
+        inputs={"message": "Aid to Kenya since 2018?"},
+        state=state,
+        transcript=Transcript(),
+        emit=lambda event: None,
+        stop=StopScope(),
+    )
+    node = ask_node(definition_surface=search)
+    assert node.resume is not None
+    years = {"question": "Which years?", "options": [{"label": "All"}, {"label": "Latest"}]}
+
+    await node.resume(
+        ctx,
+        {
+            "questions": [
+                {"question": "In which prices?", "unit_of": _FK_GROSS},
+                *([years] if others else []),
+            ]
+        },
+        answers,
+    )
+
+    assert (search.posted != []) is (decision is not None)
+    assert spec_price_decision(state, _FK_GROSS) == decision
+
+
+_CONSTANT_2023_UNIT = {"currency": "USD", "prices": "constant", "base_year": 2023}
+
+
+@pytest.mark.parametrize(
+    ("picked", "constant_held", "unit"),
+    [
+        ("o1", True, {"currency": "USD", "prices": "current"}),
+        (_CONSTANT, True, _CONSTANT_2023_UNIT),
+        (_CONSTANT, False, _CONSTANT_2023_UNIT),
+        ("o3", True, None),
+    ],
+    ids=["current", "constant", "constant-read-off-the-part", "constant-naming-no-reading"],
+)
+async def test_an_answered_options_prices_question_decides_its_part_and_the_reading_picked(
+    picked: str, constant_held: bool, unit: dict[str, Any] | None
+) -> None:
+    """Search serves aid in constant prices only as another reading, so its
+    prices question offers that reading and the part's own. A pick of either
+    is the user's decision on the part, and on the constant reading picked,
+    in the unit the option offers: current US dollars for the part's own
+    prices, constant 2023 US dollars for the constant reading, read off its
+    block or, with none held, off the part's other measures. An option in
+    words of constant prices that offers none of them decides nothing."""
+    constant = {
+        "spec_id": _CONSTANT,
+        "definition": {
+            "spec_id": _CONSTANT,
+            "identity": {"facets": {"unit": {"state": "value", "ref": "ConstantUSD_2023"}}},
+        },
+    }
+    block = {
+        "spec_id": _GROSS,
+        "resolved": {
+            "facets": {"unit": _USD_BLOCK_UNIT},
+            "price_bases": [
+                {"prices": "current", "via": "served"},
+                {"prices": "constant", "via": "alternative"},
+            ],
+            "alternative_measures": [{"definition": constant["definition"]}],
+        },
+    }
+    held_constant = {
+        **constant,
+        "resolved": {"facets": {"unit": {"ref": "ConstantUSD_2023", "currency": "USD"}}},
+    }
+    state: dict[str, Any] = {
+        ORCHESTRATOR_SPECS_KEY: {
+            _GROSS: block,
+            **({_CONSTANT: held_constant} if constant_held else {}),
+        },
+        ORCHESTRATOR_SEARCHES_KEY: [
+            _open_reading(_GROSS, other_prices=[{"spec_id": _CONSTANT, "label": "constant prices"}])
+        ],
+    }
+    assert prices_forms(state) == {_GROSS: "options"}
+    ctx = NodeCtx(
+        key=TurnKey("user-1", "conv", 1),
+        inputs={"message": "Aid since 2018?"},
+        state=state,
+        transcript=Transcript(),
+        emit=lambda event: None,
+        stop=StopScope(),
+    )
+    node = ask_node(definition_surface=_UnitSearch())
+    assert node.resume is not None
+
+    await node.resume(
+        ctx,
+        {
+            "questions": [
+                {
+                    "question": "Aid in which prices?",
+                    "unit_of": _GROSS,
+                    "options": [
+                        {"label": "current prices"},
+                        {"label": "constant prices", "spec_id": _CONSTANT},
+                        {"label": "Constant prices"},
+                    ],
+                }
+            ]
+        },
+        _answers(q1={"kind": "option", "spec_id": picked}),
+    )
+
+    decided = {spec: spec_price_decision(state, spec) for spec in (_GROSS, _CONSTANT)}
+    expected = {
+        _GROSS: unit,
+        _CONSTANT: unit if picked == _CONSTANT else None,
+    }
+    assert {spec: (d or {}).get("unit") for spec, d in decided.items()} == expected
+    assert {(d or {}).get("source") for d in decided.values() if d is not None} <= {"user"}
+
+
+_CURRENT_UNIT = {"currency": "USD", "prices": "current"}
+
+
+@pytest.mark.parametrize("held", [False, True], ids=["undecided", "user-pick-held"])
+@pytest.mark.parametrize(
+    ("answers", "others", "lead", "unit"),
+    [
+        ({"skip": True}, True, [], _CURRENT_UNIT),
+        (_answers(q1={"kind": "skipped"}), False, [], _CURRENT_UNIT),
+        (_answers(q1={"kind": "text", "text": "whichever"}), False, [], None),
+        ({"skip": True}, True, [{"label": "Whatever the source uses"}], None),
+    ],
+    ids=["whole-pause-skipped", "skipped", "free-text", "first-option-unpriced"],
+)
+async def test_a_prices_question_skipped_decides_its_first_option(
+    answers: dict[str, Any],
+    others: bool,
+    lead: list[dict[str, Any]],
+    unit: dict[str, Any] | None,
+    held: bool,
+) -> None:
+    """The user skips a prices question on aid, alone or with the whole
+    pause holding it and another question. The agent goes on with the
+    question's first option, current prices, and that is the harness's
+    decision on the part's prices (`default`), in current US dollars,
+    unless the user's own pick is held. An answer in words decides nothing,
+    since the agent acts on the user's words, and nor does a skip whose
+    first option offers no prices."""
+    block = {
+        "spec_id": _GROSS,
+        "resolved": {
+            "facets": {"unit": _USD_BLOCK_UNIT},
+            "price_bases": [
+                {"prices": "current", "via": "served"},
+                {"prices": "constant", "via": "alternative"},
+            ],
+        },
+    }
+    state: dict[str, Any] = {
+        ORCHESTRATOR_SPECS_KEY: {_GROSS: block},
+        ORCHESTRATOR_SEARCHES_KEY: [
+            _open_reading(_GROSS, other_prices=[{"spec_id": _CONSTANT, "label": "constant prices"}])
+        ],
+    }
+    if held:
+        user_prices(state, [_GROSS], _CONSTANT_2023_UNIT)
+    ctx = NodeCtx(
+        key=TurnKey("user-1", "conv", 1),
+        inputs={"message": "Aid since 2018?"},
+        state=state,
+        transcript=Transcript(),
+        emit=lambda event: None,
+        stop=StopScope(),
+    )
+    node = ask_node(definition_surface=_UnitSearch())
+    assert node.resume is not None
+    years = {"question": "Which years?", "options": [{"label": "All"}, {"label": "Latest"}]}
+
+    await node.resume(
+        ctx,
+        {
+            "questions": [
+                {
+                    "question": "Aid in which prices?",
+                    "unit_of": _GROSS,
+                    "options": [
+                        *lead,
+                        {"label": "current prices"},
+                        {"label": "constant prices", "spec_id": _CONSTANT},
+                    ],
+                },
+                *([years] if others else []),
+            ]
+        },
+        answers,
+    )
+
+    decision = spec_price_decision(state, _GROSS) or {}
+    assert (decision.get("source"), decision.get("unit")) == (
+        ("user", _CONSTANT_2023_UNIT)
+        if held
+        else ("default", unit)
+        if unit is not None
+        else (None, None)
+    )
 
 
 async def test_a_unit_answer_records_each_part_under_the_question_s_lead_part() -> None:
@@ -1089,7 +1339,9 @@ async def test_an_answer_no_call_waits_on_is_refused_and_not_read_as_a_seed(answ
     """A hand-back that answers a call finds no conversation of the agent's
     waiting on it: `orchestrate` raises, and records no seed hand-back."""
     models = scripted_models()
-    node = orchestrate_node(orchestrator=scripted_orchestrator(), model=models.orchestrator_model)
+    node = orchestrate_node(
+        orchestrator=scripted_orchestrator(), model=models.orchestrator_model, carried=no_carried
+    )
     state: dict[str, Any] = {}
     ctx = NodeCtx(
         key=TurnKey("user-1", "conv", 1),

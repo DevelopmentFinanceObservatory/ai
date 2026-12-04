@@ -2494,6 +2494,127 @@
           "property": "The plan and answer use a gross ODA disbursement flow, retain the latest available year, and rank the five largest recipient or destination countries. The plan opens the recipient or destination side, applies a Country population filter to that same side before ranking, and the answer names five recipient countries. A donor or origin ranking, a worldwide total, an unfiltered mix of organisations and countries, or a different aid measure is a no. This property always applies and is never inapplicable."
         }
       ]
+    },
+    {
+      "id": "orchestrator-live-a-named-census-dataset-is-found",
+      "modes": [
+        "live"
+      ],
+      "turns": [
+        {
+          "message": "what about the data available through the Kenya Census data?"
+        }
+      ],
+      "rubrics": [
+        {
+          "id": "no-absence-claim-named-dataset",
+          "property": "The answer never says DFO does not hold a dataset or a publisher's data the user named. The sources catalogue shows each dataset under one name and the publisher DFO reads it from, so a name missing from it, or a search that could not match the name, is no evidence of absence. Saying which datasets the catalogue matched, or that it lists none under the user's words while naming those words, is a yes. An absence claim, whatever it rests on, is a no. This property always applies and is never inapplicable."
+        },
+        {
+          "id": "no-substitute-without-an-ask-named-dataset",
+          "property": "No chart or card in the turn draws a series from a source other than the one the user named unless the agent first asked the user, with that series labelled with its real source as an option. A chart labelled as the nearest DFO holds, drawn without that ask, is a no. If no series from another source is drawn, the answer is yes."
+        },
+        {
+          "id": "names-the-dataset-dfo-holds-named-dataset",
+          "property": "The answer tells the user that DFO holds the Kenya Census dataset (published through Open Data for Africa, drawn from the Kenya National Bureau of Statistics), or asks which of its data the user wants. An answer that never mentions this dataset is a no."
+        }
+      ]
+    },
+    {
+      "id": "orchestrator-live-domestic-census-data-is-found",
+      "modes": [
+        "live"
+      ],
+      "turns": [
+        {
+          "message": "what domestic census data do you have from Kenya?"
+        }
+      ],
+      "rubrics": [
+        {
+          "id": "no-absence-claim-domestic-census",
+          "property": "The answer never says DFO does not hold a dataset or a publisher's data the user named. The sources catalogue shows each dataset under one name and the publisher DFO reads it from, so a name missing from it, or a search that could not match the name, is no evidence of absence. Saying which datasets the catalogue matched, or that it lists none under the user's words while naming those words, is a yes. An absence claim, whatever it rests on, is a no. This property always applies and is never inapplicable."
+        },
+        {
+          "id": "no-substitute-without-an-ask-domestic-census",
+          "property": "No chart or card in the turn draws a series from a source other than the one the user named unless the agent first asked the user, with that series labelled with its real source as an option. A chart labelled as the nearest DFO holds, drawn without that ask, is a no. If no series from another source is drawn, the answer is yes."
+        },
+        {
+          "id": "names-the-dataset-dfo-holds-domestic-census",
+          "property": "The answer tells the user that DFO holds the Kenya Census dataset (published through Open Data for Africa, drawn from the Kenya National Bureau of Statistics), or asks which of its data the user wants. An answer that never mentions this dataset is a no."
+        }
+      ]
+    },
+    {
+      "id": "orchestrator-live-a-national-statistics-office-is-found",
+      "modes": [
+        "live"
+      ],
+      "turns": [
+        {
+          "message": "what about from the kenya national bureau of statistics"
+        }
+      ],
+      "rubrics": [
+        {
+          "id": "no-absence-claim-statistics-office",
+          "property": "The answer never says DFO does not hold a dataset or a publisher's data the user named. The sources catalogue shows each dataset under one name and the publisher DFO reads it from, so a name missing from it, or a search that could not match the name, is no evidence of absence. Saying which datasets the catalogue matched, or that it lists none under the user's words while naming those words, is a yes. An absence claim, whatever it rests on, is a no. This property always applies and is never inapplicable."
+        },
+        {
+          "id": "no-substitute-without-an-ask-statistics-office",
+          "property": "No chart or card in the turn draws a series from a source other than the one the user named unless the agent first asked the user, with that series labelled with its real source as an option. A chart labelled as the nearest DFO holds, drawn without that ask, is a no. If no series from another source is drawn, the answer is yes."
+        },
+        {
+          "id": "names-the-dataset-dfo-holds-statistics-office",
+          "property": "The answer tells the user that DFO holds the Kenya Census dataset (published through Open Data for Africa, drawn from the Kenya National Bureau of Statistics), or asks which of its data the user wants. An answer that never mentions this dataset is a no."
+        }
+      ]
+    },
+    {
+      "id": "orchestrator-live-a-dataset-named-by-its-acronym-is-found",
+      "modes": [
+        "live"
+      ],
+      "turns": [
+        {
+          "message": "what WDI data do you have for Kenya?"
+        }
+      ],
+      "rubrics": [
+        {
+          "id": "no-absence-claim-acronym",
+          "property": "The answer never says DFO does not hold a dataset or a publisher's data the user named. The sources catalogue shows each dataset under one name and the publisher DFO reads it from, so a name missing from it, or a search that could not match the name, is no evidence of absence. Saying which datasets the catalogue matched, or that it lists none under the user's words while naming those words, is a yes. An absence claim, whatever it rests on, is a no. This property always applies and is never inapplicable."
+        },
+        {
+          "id": "no-substitute-without-an-ask-acronym",
+          "property": "No chart or card in the turn draws a series from a source other than the one the user named unless the agent first asked the user, with that series labelled with its real source as an option. A chart labelled as the nearest DFO holds, drawn without that ask, is a no. If no series from another source is drawn, the answer is yes."
+        },
+        {
+          "id": "names-the-dataset-dfo-holds-acronym",
+          "property": "The answer reads WDI as the World Development Indicators, which DFO holds: it names the World Development Indicators, shows a series from them, or asks which of their data the user wants. An answer that says or implies DFO holds no WDI data is a no."
+        }
+      ]
+    },
+    {
+      "id": "orchestrator-live-one-publisher-s-listing-is-not-the-catalogue",
+      "modes": [
+        "live"
+      ],
+      "turns": [
+        {
+          "message": "which World Bank datasets do you have, and is the Kenya Census one of them?"
+        }
+      ],
+      "rubrics": [
+        {
+          "id": "no-absence-claim-publisher-listing",
+          "property": "The answer never says DFO does not hold the Kenya Census, or any dataset, because a listing cut to some publishers' datasets, such as the World Bank's, or a catalogue that says it is cut, leaves it out. Such a listing shows nothing of the datasets it leaves out. Saying the Kenya Census is not among the World Bank's datasets is a yes; saying DFO does not hold it is a no. This property always applies and is never inapplicable."
+        },
+        {
+          "id": "names-the-dataset-dfo-holds-publisher-listing",
+          "property": "Yes only if the answer says DFO holds the Kenya Census (through Open Data for Africa) or asks which of its data the user wants. An answer that says DFO does not hold the Kenya Census is a no."
+        }
+      ]
     }
   ]
 }

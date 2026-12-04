@@ -1,0 +1,261 @@
+{
+  "id": "share-nigeria-education-health-of-total-aid",
+  "kind": "share_of",
+  "origin": "trace e00065a09fe4b596d45014add575c11c",
+  "question": "What share of Nigeria's aid went to education versus health in each year of the last decade, just totals with no donor split?",
+  "searches": [
+    {
+      "parts": [
+        {
+          "time": "latest 10 years",
+          "operations": [
+            {
+              "verb": "share_of",
+              "phrase": "share of Nigeria's aid went to education versus health"
+            }
+          ],
+          "entities": [
+            {
+              "text": "Nigeria",
+              "role": "to"
+            }
+          ],
+          "variable": "aid to education"
+        },
+        {
+          "time": "latest 10 years",
+          "variable": "aid to health",
+          "operations": [
+            {
+              "phrase": "share of Nigeria's aid went to education versus health",
+              "verb": "share_of"
+            }
+          ],
+          "entities": [
+            {
+              "text": "Nigeria",
+              "role": "to"
+            }
+          ]
+        },
+        {
+          "entities": [
+            {
+              "role": "to",
+              "text": "Nigeria"
+            }
+          ],
+          "variable": "total aid",
+          "time": "latest 10 years"
+        }
+      ]
+    },
+    {
+      "parts": [
+        {
+          "variable": "Gross ODA disbursements to Nigeria for education",
+          "entities": [
+            {
+              "text": "Nigeria",
+              "role": "recipient"
+            }
+          ],
+          "time": "2016 to 2024",
+          "unit": "current USD",
+          "open_roles": [
+            "donor"
+          ]
+        }
+      ]
+    },
+    {
+      "parts": [
+        {
+          "variable": "Gross ODA disbursements to Nigeria for health",
+          "entities": [
+            {
+              "text": "Nigeria",
+              "role": "recipient"
+            }
+          ],
+          "time": "2016 to 2024",
+          "unit": "current USD",
+          "open_roles": [
+            "donor"
+          ]
+        }
+      ]
+    },
+    {
+      "parts": [
+        {
+          "variable": "Gross ODA disbursements to Nigeria across all sectors",
+          "entities": [
+            {
+              "text": "Nigeria",
+              "role": "recipient"
+            }
+          ],
+          "time": "2016 to 2024",
+          "open_roles": [
+            "donor"
+          ]
+        }
+      ]
+    }
+  ],
+  "brief": "Education and health aid to Nigeria as shares of total aid in each year of the last decade (totals across all donors, comparing education versus health). Prices open (current vs constant).",
+  "asks": [
+    {
+      "text": "Education aid to Nigeria as a share of total aid in each year of the last decade",
+      "across_years": false,
+      "over": [
+        "donor"
+      ]
+    },
+    {
+      "across_years": false,
+      "text": "Health aid to Nigeria as a share of total aid in each year of the last decade",
+      "over": [
+        "donor"
+      ]
+    }
+  ],
+  "required_kinds": [
+    "dataset",
+    "aggregate",
+    "share_of"
+  ],
+  "acceptable_kinds": [
+    "dataset",
+    "aggregate",
+    "share_of"
+  ],
+  "unit_asked": false,
+  "period_reduction": "none",
+  "reference_payload": {
+    "decisions": [],
+    "answered": [
+      {
+        "outputs": [
+          "share_edu"
+        ],
+        "ask": 0
+      },
+      {
+        "ask": 1,
+        "outputs": [
+          "share_health"
+        ]
+      }
+    ],
+    "answer_mode": "computed",
+    "question": "Education and health aid to Nigeria as shares of total aid in each year of the last decade (totals across all donors, comparing education versus health). Prices open (current vs constant).",
+    "evidence_requirements": [
+      {
+        "period": {
+          "start": 2016,
+          "end": 2024
+        },
+        "kind": "dataset",
+        "across": [
+          "donor"
+        ],
+        "id": "edu_aid",
+        "measure": "Gross ODA disbursements to Nigeria for education",
+        "entities": [
+          {
+            "role": "recipient",
+            "name": "Nigeria"
+          }
+        ],
+        "frequency": "annual"
+      },
+      {
+        "across": [
+          "donor"
+        ],
+        "entities": [
+          {
+            "role": "recipient",
+            "name": "Nigeria"
+          }
+        ],
+        "period": {
+          "end": 2024,
+          "start": 2016
+        },
+        "kind": "dataset",
+        "id": "health_aid",
+        "frequency": "annual",
+        "measure": "Gross ODA disbursements to Nigeria for health"
+      },
+      {
+        "id": "total_aid",
+        "period": {
+          "end": 2024,
+          "start": 2016
+        },
+        "kind": "dataset",
+        "across": [
+          "donor"
+        ],
+        "measure": "Gross ODA disbursements to Nigeria across all sectors",
+        "entities": [
+          {
+            "role": "recipient",
+            "name": "Nigeria"
+          }
+        ],
+        "frequency": "annual"
+      },
+      {
+        "group_by": [
+          "period"
+        ],
+        "input_id": "edu_aid",
+        "id": "agg_edu",
+        "reduction": "sum",
+        "kind": "aggregate"
+      },
+      {
+        "reduction": "sum",
+        "input_id": "health_aid",
+        "id": "agg_health",
+        "group_by": [
+          "period"
+        ],
+        "kind": "aggregate"
+      },
+      {
+        "id": "agg_total",
+        "kind": "aggregate",
+        "input_id": "total_aid",
+        "reduction": "sum",
+        "group_by": [
+          "period"
+        ]
+      },
+      {
+        "numerator": {
+          "input_id": "agg_edu"
+        },
+        "kind": "share_of",
+        "denominator": {
+          "input_id": "agg_total"
+        },
+        "id": "share_edu"
+      },
+      {
+        "kind": "share_of",
+        "id": "share_health",
+        "numerator": {
+          "input_id": "agg_health"
+        },
+        "denominator": {
+          "input_id": "agg_total"
+        }
+      }
+    ]
+  }
+}

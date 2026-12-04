@@ -47,7 +47,7 @@ import asyncio
 import json
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import asdict
 from enum import StrEnum
 from typing import Any, Literal
@@ -56,22 +56,24 @@ from common.apis_auth import apis_auth_provider
 from common.auth import BearerTokenVerifier, apply_gate
 from common.declaration import declared_schema
 from common.logging import configure_logging
-from common.materialisation import install_store_if_unset
+from common.materialisation import (
+    aclose_record_lookup,
+    install_record_lookup,
+    install_store_if_unset,
+)
 from common.mcp_telemetry import (
-    LOOPBACK_SCOPE_KEY,
     WRITE_TOKEN_KEY,
     LangfuseSessionMiddleware,
     LangfuseToolIoMiddleware,
+    from_harness,
 )
-from common.public_shape import PublicShape
+from common.public_shape import PublicShape, is_public_surface
 from common.refusal import (
-    REFUSAL_META_KEY,
     detail_sentence,
     internal_error_message,
     log_unexpected_error,
-    refusal_meta,
-    refusal_text,
 )
+from common.refusal_result import refusal_result
 from common.telemetry import init_telemetry
 from common.tool_annotations import READ_ONLY_CATALOGUE
 from fastmcp import Context, FastMCP
@@ -83,24 +85,29 @@ from fastmcp.apps import (
     app_config_to_meta_dict,
 )
 from fastmcp.resources import ResourceContent, ResourceResult
-from fastmcp.server.dependencies import get_http_request
 from fastmcp.tools import Tool, ToolResult
 from fastmcp.utilities.types import Image
 from mcp.types import ClientCapabilities, ImageContent, TextContent, ToolAnnotations
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
+from presentation_mcp import theme
 from presentation_mcp.app_view import app_shell, notice_view, plots_as_chart, view_state
-from presentation_mcp.assembler_holder import get_assembler, set_assembler
+from presentation_mcp.assembler_holder import get_assembler, held, restore, set_assembler
 from presentation_mcp.chart_worker import ChartWorker
 from presentation_mcp.client import PlatformAssembler
 from presentation_mcp.platform_contract import (
+    PERIOD_KEYS,
+    PERIOD_META_KEY,
     RESOLVED_PAYLOAD_META_KEY,
     VIEW_STATE_META_KEY,
+    AdmittedRelease,
     Caller,
+    ChartLimits,
     Refusal,
     RetryMode,
     WriteReply,
+    period_members,
 )
 from presentation_mcp.projection import (
     ROWLESS_NOTICE,
@@ -109,7 +116,13 @@ from presentation_mcp.projection import (
     text_projection,
 )
 from presentation_mcp.settings import Settings
-from presentation_mcp.theme import THEME_CSS, THEME_HASH, renderer_csp, renderer_html, renderer_uri
+from presentation_mcp.theme import (
+    THEME_CSS,
+    THEME_HASH,
+    renderer_csp,
+    renderer_html,
+    renderer_uri,
+)
 from presentation_mcp.tool_schema import (
     REBUILD_LOST_FRAMES,
     describe_component_schema,
@@ -125,17 +138,15 @@ settings = Settings()
 def _transport_caller() -> Caller:
     """Who is writing, read from the transport the request arrived on.
 
-    `FIRST_PARTY` for a request carrying the `LOOPBACK_SCOPE_KEY` mark, which
-    the harness's loopback guard sets on its per-server mount, where only the
-    harness's own Studio clients reach this server. `EXTERNAL` for every other
-    request: one through the harness's combined server, a standalone
-    deployment of this server, or a call with no HTTP request behind it.
+    `FIRST_PARTY` for the harness's own call (`common.mcp_telemetry.from_harness`):
+    a request carrying the `LOOPBACK_SCOPE_KEY` mark, which the harness's loopback
+    guard sets on its per-server mount, where only the harness's own Studio
+    clients reach this server, or a call Studio makes in process
+    (`common.supplied_call`). `EXTERNAL` for every other call: one through the
+    harness's combined server, a standalone deployment of this server, or one
+    with no HTTP request behind it that the harness did not mark as its own.
     """
-    try:
-        scope = get_http_request().scope
-    except RuntimeError:  # no HTTP request in flight
-        return Caller.EXTERNAL
-    return Caller.FIRST_PARTY if scope.get(LOOPBACK_SCOPE_KEY) is True else Caller.EXTERNAL
+    return Caller.FIRST_PARTY if from_harness() else Caller.EXTERNAL
 
 
 # The `ui://` resource serving Prefab's CDN renderer page, a stub that loads
@@ -145,9 +156,11 @@ def _transport_caller() -> Caller:
 # caches resources by URI fetches a changed page or CSP. The CSP admits
 # jsDelivr, the font hosts, and the origin `settings.presentation_public_url`
 # names, where the view's iframe loads the theme stylesheet from.
-# write_component and describe_component open it.
+# write_component and describe_component open it, declaring it in their listing's
+# `_meta` (`APP_META`), and so does the harness's `/mcp` `chart`, which writes
+# through write_component.
 _RENDERER_URI = renderer_uri(settings.presentation_public_url)
-_APP_META = {"ui": app_config_to_meta_dict(AppConfig(resource_uri=_RENDERER_URI))}
+APP_META = {"ui": app_config_to_meta_dict(AppConfig(resource_uri=_RENDERER_URI))}
 
 # `write_component` creates a component or appends a revision to one, and
 # earlier revisions stay readable, so the write is additive. A second call
@@ -181,7 +194,7 @@ _PRESENTATION_ONLY_FIELDS: dict[str, frozenset[str]] = {
 
 type IncludeProjection = Literal["auto", "full", "none"]
 
-# The public form of each tool the combined server lists differently from this
+# The public form of each tool `/mcp`'s `chart` calls, where it differs from this
 # mount (`common.public_shape`). A public describe_frame or create builds a frame
 # the platform no longer holds again. The harness keeps `frame_unavailable` and
 # replays the frame itself.
@@ -191,6 +204,9 @@ _PUBLIC_FRAME_TOOL = PublicShape(
 PUBLIC_SHAPES: Mapping[str, PublicShape] = dict.fromkeys(
     ("write_component", "describe_frame"), _PUBLIC_FRAME_TOOL
 )
+# The call a view read through `/mcp` re-reads its component with: `/mcp`'s
+# `describe`, since `/mcp` lists none of this mount's tools.
+PUBLIC_REREAD = theme.PUBLIC_REREAD
 
 # Draws the chart images, in a worker process the lifespan starts and stops.
 _chart_worker = ChartWorker(
@@ -235,8 +251,10 @@ def _refusal_result(
     `values`. These are the refusal's detail, display-text fix and mapping fix
     as the assembler gave them, which the harness reads, so a Studio retry merges
     `values` alone and no `pointer` into its arguments. A `resource_exhausted`
-    refusal that names its limit adds `limit_name` there, and not to `values`,
-    which a retry would merge into the call's arguments.
+    refusal that names its limit adds `limit_name` there, and an `over_ceiling`
+    refusal that names its ceiling adds `ceiling`, its `kind` with the `cap` and
+    `count` the refusal states. Neither goes in `values`, which a retry would merge
+    into the call's arguments.
     """
     advice = refusal.fix if isinstance(refusal.fix, str) else None
     values = dict(refusal.fix) if isinstance(refusal.fix, Mapping) else None
@@ -245,29 +263,21 @@ def _refusal_result(
         fix: dict[str, Any] = _request_invalid_fix(refusal, tool=tool)
     else:
         fix = {**(values or {}), **({"pointer": refusal.pointer} if refusal.pointer else {})}
-    envelope: dict[str, Any] = {
-        "code": refusal.error,
-        "retry_mode": refusal.retry.value,
-        "message": message,
-        "fix": fix,
-    }
-    if refusal.retry_after_s is not None:
-        envelope["retry_after_s"] = refusal.retry_after_s
-    meta = refusal_meta(code=refusal.error)
-    meta[REFUSAL_META_KEY] |= {"detail": refusal.detail, "advice": advice, "values": values}
-    if refusal.limit_name is not None:
-        meta[REFUSAL_META_KEY]["limit_name"] = refusal.limit_name
-    return ToolResult(
-        content=refusal_text(
-            message=message,
-            code=refusal.error,
-            retry_mode=refusal.retry.value,
-            fix=fix,
-            retry_after_s=refusal.retry_after_s,
-        ),
-        structured_content=envelope if view is None else view,
-        meta=meta,
-        is_error=True,
+    ceiling = (
+        None
+        if refusal.ceiling is None
+        else {key: value for key, value in asdict(refusal.ceiling).items() if value is not None}
+    )
+    return refusal_result(
+        code=refusal.error,
+        retry_mode=refusal.retry,
+        message=message,
+        fix=fix,
+        retry_after_s=refusal.retry_after_s,
+        structured_content=view,
+        meta_extra={"detail": refusal.detail, "advice": advice, "values": values}
+        | ({} if refusal.limit_name is None else {"limit_name": refusal.limit_name})
+        | ({} if ceiling is None else {"ceiling": ceiling}),
     )
 
 
@@ -395,7 +405,9 @@ async def _component_reply(
     """A write_component or describe_component reply, from `tool`, as a `ToolResult`.
 
     A successful reply's `resolved_payload` leaves the payload and rides in
-    `_meta` under `RESOLVED_PAYLOAD_META_KEY`. `content` is the projection
+    `_meta` under `RESOLVED_PAYLOAD_META_KEY`. A write reply's period members
+    (`period_members`) ride in `_meta` under `PERIOD_META_KEY`, out of the
+    model vocabulary; a read's body reaches the model whole. `content` is the projection
     `_projection` picks, when it picks one, then the payload, the model
     vocabulary, as JSON, then a create's write token (`_write_result`).
     `structuredContent` is the envelope's Prefab shell for an Apps client,
@@ -422,6 +434,13 @@ async def _component_reply(
     payload = _payload(reply)
     write_token = payload.pop(WRITE_TOKEN_KEY, None) if isinstance(reply, WriteReply) else None
     envelope = payload.pop("resolved_payload", None)
+    # A write reply's period members leave the model vocabulary for `_meta`. A read passes
+    # the platform's body to the model whole, as it did before writes stated them.
+    period = period_members(payload) if isinstance(reply, WriteReply) else {}
+    if isinstance(reply, WriteReply):
+        for key in PERIOD_KEYS:
+            payload.pop(key, None)
+    period_meta = {PERIOD_META_KEY: period} if period else {}
     component_id = payload.get("component_id")
     if envelope is None:
         logger.warning("platform reply for %s carried no resolved_payload", component_id)
@@ -429,8 +448,9 @@ async def _component_reply(
             payload,
             write_token=write_token,
             view=_notice(app, "The platform returned no revision of this component to draw."),
+            meta=period_meta or None,
         )
-    meta = {RESOLVED_PAYLOAD_META_KEY: envelope}
+    meta = {RESOLVED_PAYLOAD_META_KEY: envelope, **period_meta}
     try:
         lead = _projection(
             envelope,
@@ -732,7 +752,7 @@ def _register_tools(
             write_component,
             title="Create or revise a chart, table or card",
             annotations=_WRITE_ANNOTATIONS,
-            meta=_APP_META,
+            meta=APP_META,
         )
         write_tool.parameters = declared_schema(
             write_schema, description=write_tool.description or ""
@@ -757,7 +777,7 @@ def _register_tools(
             describe_component,
             title="Describe a saved component",
             annotations=READ_ONLY_CATALOGUE,
-            meta=_APP_META,
+            meta=APP_META,
         )
         describe_tool.parameters = declared_schema(
             describe_schema, description=describe_tool.description or ""
@@ -791,10 +811,12 @@ async def _mount(assembler: PlatformAssembler) -> tuple[str, ...]:
     Raises whatever `release()` raises when the platform cannot be reached,
     and `_ReleaseNotAdmittedError` when it answers with a release this
     deployment cannot mount: a `schema_version` that is malformed or outruns
-    `settings.max_schema_version`, member schemas whose `$defs` diverge
+    `settings.max_schema_version`, a `catalog_version` that is not a string,
+    a `limits` table missing one of the four chart limits or stating one as
+    other than a positive int (`ChartLimits.from_mapping`), member schemas whose `$defs` diverge
     (`tool_schema.py`'s `ValueError`), or a registration failure. On
-    `_ReleaseNotAdmittedError` no tool stays registered and the holder is
-    clear.
+    `_ReleaseNotAdmittedError` no tool stays registered and the holder keeps
+    what it held before startup (nothing, in a deployment).
 
     Returns:
         The registered tools' names, for the lifespan to unregister on
@@ -813,6 +835,7 @@ async def _mount(assembler: PlatformAssembler) -> tuple[str, ...]:
             f"max_schema_version {settings.max_schema_version}"
         )
         raise _ReleaseNotAdmittedError(msg)
+    admitted = _admitted_release(release)
     try:
         write_schema = write_component_schema(release=release)
         frame_schema = describe_frame_schema(release=release)
@@ -823,8 +846,30 @@ async def _mount(assembler: PlatformAssembler) -> tuple[str, ...]:
     except Exception as exc:
         msg = f"could not mount the platform's tools: {exc}"
         raise _ReleaseNotAdmittedError(msg) from exc
-    set_assembler(assembler)
+    set_assembler(assembler, admitted)
     return tool_names
+
+
+def _admitted_release(release: Mapping[str, Any]) -> AdmittedRelease:
+    """The `catalog_version` and chart limits `release` states. Raises
+    `_ReleaseNotAdmittedError` when its `catalog_version` is not a string, its
+    `limits` is missing or not an object, or `ChartLimits.from_mapping` refuses it."""
+    catalog_version = release.get("catalog_version")
+    if not isinstance(catalog_version, str):
+        msg = (
+            f"platform release document carries no catalog_version string, got {catalog_version!r}"
+        )
+        raise _ReleaseNotAdmittedError(msg)
+    limits = release.get("limits")
+    if not isinstance(limits, Mapping):
+        msg = f"platform release document carries no limits object, got {limits!r}"
+        raise _ReleaseNotAdmittedError(msg)
+    try:
+        chart_limits = ChartLimits.from_mapping(limits)
+    except ValueError as exc:
+        msg = f"platform release document carries malformed limits: {exc}"
+        raise _ReleaseNotAdmittedError(msg) from exc
+    return AdmittedRelease(catalog_version=catalog_version, limits=chart_limits)
 
 
 async def _mount_within_deadline(
@@ -915,7 +960,8 @@ async def _platform_lifespan() -> AsyncIterator[None]:
     Unset, which only local development and tests do, the release is
     fetched once, and any failure brings the server up tool-less with
     `/healthz` reporting `degraded` until its next restart. Shutdown
-    unregisters whatever mounted, clears the holder, and closes the client.
+    unregisters whatever mounted, puts back what the holder held before startup
+    (nothing, in a deployment), and closes the client.
 
     `settings.frame_store_bucket` set installs the shared frame
     materialisation store here too, mirroring `data_mcp.server`'s own
@@ -928,8 +974,13 @@ async def _platform_lifespan() -> AsyncIterator[None]:
     of this service against a durable bucket. This service never installs
     the in-memory fallback itself and never closes what it did not
     install -- reading through the holder's own lazy default (`get_store()`)
-    is enough for the publish hook below, and whichever of the other two
-    services' lifespans installed a real store also owns closing it.
+    is enough for the mint record a bare read writes, and whichever of the other two
+    services' lifespans installed a real store also owns closing it. The dfo-apis client
+    that resolves a frame the store holds no mint record for
+    (`common.materialisation.install_record_lookup`) is held with the same bucket, under
+    its own startup failure, and released on shutdown after the platform client closes,
+    even when building or closing that client raises; the services of one process share
+    it, and the last to exit closes it.
 
     That install can raise `ContentVersionDeriverUnregistered` -- a
     standalone deployment with `frame_store_verify_content_version` set has
@@ -938,48 +989,63 @@ async def _platform_lifespan() -> AsyncIterator[None]:
     startup under `settings.presentation_release_required`, and otherwise
     degrades `/healthz` with no tools.
     """
-    if settings.frame_store_bucket is not None:
-        try:
-            install_store_if_unset(
-                bucket_name=settings.frame_store_bucket,
-                verify_content_version_on_read=settings.frame_store_verify_content_version,
-            )
-        except Exception as exc:
-            logger.exception("could not install the shared frame materialisation store at startup")
-            if settings.presentation_release_required:
-                raise
-            _set_health("degraded", f"could not install the frame store: {exc}")
-            yield
-            return
+    before = held()
+    async with AsyncExitStack() as releases:
+        if settings.frame_store_bucket is not None:
+            try:
+                install_store_if_unset(
+                    bucket_name=settings.frame_store_bucket,
+                    verify_content_version_on_read=settings.frame_store_verify_content_version,
+                )
+            except Exception as exc:
+                logger.exception(
+                    "could not install the shared frame materialisation store at startup"
+                )
+                if settings.presentation_release_required:
+                    raise
+                _set_health("degraded", f"could not install the frame store: {exc}")
+                yield
+                return
+            try:
+                install_record_lookup(base_url=settings.dfo_apis_url)
+            except Exception as exc:
+                logger.exception("could not install the dfo-apis record lookup at startup")
+                if settings.presentation_release_required:
+                    raise
+                _set_health("degraded", f"could not install the record lookup: {exc}")
+                yield
+                return
+            # Released last, after the assembler, even when building or closing it raises.
+            releases.push_async_callback(aclose_record_lookup)
 
-    running = PlatformAssembler(
-        settings=settings, auth=apis_auth_provider(base_url=settings.dfo_apis_url)
-    )
-    mounted: tuple[str, ...] = ()
-    try:
+        running = PlatformAssembler(
+            settings=settings, auth=apis_auth_provider(base_url=settings.dfo_apis_url)
+        )
+        releases.push_async_callback(running.aclose)
+        mounted: tuple[str, ...] = ()
         try:
-            if settings.presentation_release_required:
-                mounted = await _mount_within_deadline(running)
+            try:
+                if settings.presentation_release_required:
+                    mounted = await _mount_within_deadline(running)
+                else:
+                    mounted = await _mount(running)
+            except _ReleaseNotAdmittedError as exc:
+                logger.exception("the platform's release could not be mounted at startup")
+                if settings.presentation_release_required:
+                    raise RuntimeError(str(exc)) from exc
+                _set_health("degraded", str(exc))
+            except Exception as exc:
+                logger.exception("could not fetch the platform's release at startup")
+                if settings.presentation_release_required:
+                    raise
+                _set_health("degraded", f"could not reach the platform: {exc}")
             else:
-                mounted = await _mount(running)
-        except _ReleaseNotAdmittedError as exc:
-            logger.exception("the platform's release could not be mounted at startup")
-            if settings.presentation_release_required:
-                raise RuntimeError(str(exc)) from exc
-            _set_health("degraded", str(exc))
-        except Exception as exc:
-            logger.exception("could not fetch the platform's release at startup")
-            if settings.presentation_release_required:
-                raise
-            _set_health("degraded", f"could not reach the platform: {exc}")
-        else:
-            _set_health("ok")
-        yield
-    finally:
-        for name in mounted:
-            mcp.local_provider.remove_tool(name)
-        set_assembler(None)
-        await running.aclose()
+                _set_health("ok")
+            yield
+        finally:
+            for name in mounted:
+                mcp.local_provider.remove_tool(name)
+            restore(before)
 
 
 mcp = FastMCP(name="presentation-mcp", lifespan=_lifespan, auth=BearerTokenVerifier())
@@ -990,12 +1056,14 @@ mcp.add_middleware(LangfuseToolIoMiddleware())
 def _renderer_result() -> ResourceResult:
     """The current renderer page, as `text/html;profile=mcp-app` with the CSP
     `renderer_csp` declares in the content's `_meta.ui.csp`. The page's script
-    and stylesheet, and the payload's stylesheets, load from those origins."""
+    and stylesheet, and the payload's stylesheets, load from those origins. Read
+    through a public parent (`common.public_shape.is_public_surface`), the page's
+    re-read calls the parent's `describe`."""
     csp = ResourceCSP.model_validate(renderer_csp(settings.presentation_public_url))
     return ResourceResult(
         [
             ResourceContent(
-                renderer_html(settings.presentation_public_url),
+                renderer_html(settings.presentation_public_url, public=is_public_surface()),
                 mime_type=UI_MIME_TYPE,
                 meta={"ui": {"csp": csp.model_dump(by_alias=True, exclude_none=True)}},
             )

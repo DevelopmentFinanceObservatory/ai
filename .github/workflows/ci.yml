@@ -71,16 +71,20 @@ jobs:
       - name: ty check -- evals
         run: uv run ty check evals
 
+      # The count-vector fixture is a copy of one in dfo-apis at the pinned rev.
+      - name: Copied fixtures match dfo-apis
+        timeout-minutes: 2
+        run: uv run python .github/scripts/check_apis_copies.py
+
   test:
     if: >-
       github.event.pull_request.draft != true &&
       (github.event_name != 'pull_request' || github.event.pull_request.state == 'open')
     runs-on: ubuntu-latest
-    # The suite takes about 12 minutes here in one process; four xdist
-    # workers run it 4.5 times faster on a laptop. faulthandler_timeout in
-    # pyproject.toml ends a run whose test hangs before failing; this cap
-    # ends every other hang.
-    timeout-minutes: 20
+    # Each slow step carries its own cap, so a slow apt mirror during the
+    # Chromium install cannot use up the time the tests need. This cap ends
+    # a hang in any other step.
+    timeout-minutes: 60
     env:
       UV_FROZEN: "1"
       # The Postgres-backed fixtures in services/harness/tests/conftest.py.
@@ -113,8 +117,11 @@ jobs:
         run: uv sync --frozen --all-packages
 
       # presentation-mcp's browser tests (`-m browser`) drive the view page in
-      # headless Chromium, and fail without it.
+      # headless Chromium, and fail without it. `--with-deps` fetches about
+      # 35 MB of system packages from the runner's apt mirror, which usually
+      # takes under a minute and has taken 14.
       - name: Install Chromium
+        timeout-minutes: 25
         run: uv run playwright install --with-deps --only-shell chromium
 
       # The test database is thrown away with the runner, so durability buys
@@ -131,8 +138,12 @@ jobs:
       # starts four workers. It lives here rather than in addopts so a targeted
       # local run stays in one process, where output reads in order and pdb
       # works. `--durations` lists the slowest tests, the ones to look at when
-      # the job grows.
+      # the job grows. The suite takes about 12 minutes here in one process
+      # and about 8 on four workers. faulthandler_timeout in pyproject.toml
+      # ends a run whose test hangs before failing; this cap ends every other
+      # hang.
       - name: Test -- all packages
+        timeout-minutes: 20
         run: uv run pytest -n auto --durations=25 --durations-min=1.0
 
   docker:

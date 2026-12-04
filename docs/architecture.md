@@ -98,8 +98,9 @@ the model to compute a number directly, the model emits an op-spec against a
 closed verb set (`aggregate`, `compare`, `growth`, `rank`, `share_of`,
 `quotient_of`, `sum_of`, `join`, `filter`). Deterministic code executes that spec and returns a
 frame reference, a summary, and a trace (instead of raw bulk data back into the model's
-context). The public tool list serves `sum_of` as `compare`'s sum form and `quotient_of` as
-`share_of`'s quotient form.
+context). The public endpoint at `/mcp/` lists none of these verbs: an outside client runs
+them as `run_steps` steps, where `compare` takes `sum_of`'s place with `operation="sum"`
+and `share_of` takes `quotient_of`'s with `operation="quotient"`.
 
 **`packages/common`** holds the small pieces of shared internals every
 service needs: a settings base class, a logging setup, a telemetry
@@ -150,6 +151,15 @@ environment variables (`DATA_MCP_URL`, `ANALYSIS_MCP_URL`,
 loopback paths of the mounted apps.
 This traffic never transits the public website's proxy, loopback or
 not.
+`STUDIO_TOOL_TRANSPORT=in_process` takes Studio's own calls off HTTP: the
+planner, compiler and `execute` node (`compiler.parent_surface.ParentSurface`)
+and `harness.mcp_client`'s `McpResolver` and `McpExecutor` (search, fetch,
+early mint, card writes) call the child servers this process mounts directly,
+under the vouched argument profile, with the same per-tool deadlines, caller,
+turn and `_meta` (`compiler.parent_surface.call_child`). Settings refuses it
+when `DATA_MCP_URL`, `ANALYSIS_MCP_URL` or `PRESENTATION_MCP_URL` names a
+server other than this process's own mount. Live refresh's analysis verbs follow the setting too, through the
+same surface as Studio's.
 The per-server mounts refuse any client off loopback with 403, apart from
 their `/healthz` routes and presentation-mcp's theme stylesheet, so outside
 MCP clients reach data-mcp, analysis-mcp and presentation-mcp only through the
@@ -258,7 +268,7 @@ not `abandoned`, else the latest close, else the latest pause.
 
 Every studio stream calls `common.telemetry.flush_telemetry` after its segment span ends and before its response ends, so queued spans export while the request still has CPU. `POST /api/studio/cancel` calls it when it closes a paused turn, since no stream runs then.
 
-**Evals.** `evals/` holds the planner's eval (`planner_entry`, which runs the planner one entry at a time against recorded data-mcp answers), the studio's eval (`studio`, which drives the studio's HTTP surface), the translator's fixtures (`agents/harness_translator_v1`) and the rolling-anchor counts (`rolling_anchor`). Runs that drive a real model need a live credential, and the judged cases need a judge model on top of that, so they are not run in CI. Each service's `tests/` directory holds the CI gates, which use no model, and `evals/README.md` says which part of each eval set CI runs.
+**Evals.** `evals/` holds the planner's eval (`planner_entry`, which runs the planner one entry at a time against recorded data-mcp answers), the studio's eval (`studio`, which drives the studio's HTTP surface), and the rolling-anchor counts (`rolling_anchor`). Runs that drive a real model need a live credential, and the judged cases need a judge model on top of that, so they are not run in CI. Each service's `tests/` directory holds the CI gates, which use no model, and `evals/README.md` says which part of each eval set CI runs.
 
 ## What a tool result carries
 
@@ -268,7 +278,7 @@ A tool result has three places for information, and each has its own reader.
 
 The result's `_meta` carries machinery for code and views, and hosts keep it from the model.
 
-- `org.one.dfo/search_envelope` (`data_mcp.search_result.SEARCH_ENVELOPE_META_KEY`) holds the full upstream resolve envelope from `search`. The harness's `McpResolver` and translator discovery read it from the data-mcp mount. The combined server at `/mcp/` drops it, with `structuredContent`, before a result reaches an outside client. It passes an MCP App tool's result whole, found by the `_meta.ui.resourceUri` the tool declares in `tools/list`, so `write_component` and `describe_component` keep their view in `structuredContent` and `_meta`.
+- `org.one.dfo/search_envelope` (`data_mcp.search_result.SEARCH_ENVELOPE_META_KEY`) holds the full upstream resolve envelope from `search`. The harness's `McpResolver` and translator discovery read it from the data-mcp mount. The combined server at `/mcp/` drops it, with `structuredContent`, before a result reaches an outside client. It passes an MCP App tool's result whole, found by the `_meta.ui.resourceUri` the tool declares in `tools/list`, so `chart` keeps the view `write_component` returns in `structuredContent` and `_meta`.
 - `org.one.dfo/resolved_payload` (`presentation_mcp.platform_contract.RESOLVED_PAYLOAD_META_KEY`) holds the platform's resolved revision from `write_component` and `describe_component`.
 - `org.one.dfo/view_state` (`presentation_mcp.platform_contract.VIEW_STATE_META_KEY`) holds the values the view binds. The renderer page's script merges it into the view's state.
 

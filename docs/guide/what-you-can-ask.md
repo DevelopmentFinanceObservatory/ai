@@ -63,15 +63,15 @@ Kenya's series is available in international dollars and US dollars. The server 
 
 ## Comparing two series
 
-`compare` accepts two frame references, or one frame reference and two entities. It compares values over the periods both sides cover. To answer "How does Kenya's debt service compare to its climate finance receipts?", run `search` with two parts, call `get_data` once per part, then call `compare` with both frame references.
+The `compare` step of `run_steps` accepts two frame references, or one frame reference and two entities. It compares values over the periods both sides cover. To answer "How does Kenya's debt service compare to its climate finance receipts?", run `search` with two parts, call `get_data` once per part, then call `run_steps` with a `compare` step over both frame references.
 
 <!-- TODO: replace this paragraph with a real session that runs search, get_data and compare. No recorded session calls compare yet. -->
 
-The analysis tools operate on frame references. `aggregate` groups and reduces, `compare` subtracts or adds two series, `growth` measures change across a window, `rank` orders entities, `share_of` gives one entity's share of another in one unit or divides one measure by another in any two units, `filter` keeps matching rows, and `join` combines two frames.
+`run_steps` runs analysis steps over frame references. `aggregate` groups and reduces, `compare` subtracts or adds two series, `growth` measures change across a window, `rank` orders entities, `share_of` gives one entity's share of another in one unit or divides one measure by another in any two units, `filter` keeps matching rows, and `join` combines two frames.
 
 ## Dividing one measure by another
 
-`share_of` with `operation` set to `quotient` divides one series by another at each period both report, whatever their units, and states the result in the unit the two compose. To answer "What was Kenya's debt service per head of population?", run `search` with two parts, one for debt service and one for population, call `get_data` once per part, then call `share_of` with both frame references and `operation` set to `quotient`. The population frame declares no unit, so the result's unit names it by its statistical variable (StatVar) identifier: `CurrencyUSD` per `Count_Person`.
+`share_of` with `operation` set to `quotient` divides one series by another at each period both report, whatever their units, and states the result in the unit the two compose. To answer "What was Kenya's debt service per head of population?", run `search` with two parts, one for debt service and one for population, call `get_data` once per part, then call `run_steps` with a `share_of` step over both frame references and `operation` set to `quotient`. The population frame declares no unit, so the result's unit names it by its statistical variable (StatVar) identifier: `CurrencyUSD` per `Count_Person`.
 
 To get one figure per entity, such as aid per head for each of several recipients, set `numerator_by` to the numerator's role column and `denominator_by` to the column the population frame holds the same entities on. A period only one side reports is left out and recorded, and so is a key with no counterpart or a period where the denominator is zero. The call refuses when no period is shared, when no key pairs, or when every matched period has a zero denominator. In its default `share` form, `share_of` divides a part by its whole in one unit, and two sides in different units refuse with a `fix` naming the `quotient` form.
 
@@ -79,11 +79,13 @@ To get one figure per entity, such as aid per head for each of several recipient
 
 A `search` result can name skills that apply to it, each with an id and a one-line description, beneath the part blocks: "Skills for these results; get_skill loads one by id:". `get_skill(skill_id)` loads one as a SKILL.md document, front matter followed by its body, then lists the skill's other files. With `path`, `get_skill` reads one of those files, and text past 32,000 characters comes in pages, each closing with the call that reads on. An id no skill carries refuses `skill_not_found`.
 
+The server lists only skills marked for every conversation, so the catalogue stays out of a model's context until a result names a skill. `resources/list` and the Skills over MCP `skills/list` name those skills alone. Every skill reads by id, listed or not, through `get_skill`, `skills/get`, or `resources/read` on `skill://{skill_id}/SKILL.md`, `skill://{skill_id}/_manifest` and `skill://{skill_id}/{path}`.
+
 ## Limits and refusals
 
-A frame holds at most 250,000 rows. `get_data` returns `over_ceiling` for a larger retrieval, and the analysis tools return `frame_too_large` for a larger input frame. Both refusals ask the model to narrow the request and retry.
+A frame holds at most 250,000 rows. `get_data` returns `over_ceiling` for a larger retrieval, and `run_steps` returns `frame_too_large` when a step's result is larger. Both refusals ask the model to narrow the request and retry.
 
-A refusal arrives as a tool result marked as an error. Its text explains the problem and what to do. Structured content carries a `code`, a `retry_mode` and a `fix`. A Studio session asked for French inflation from 2015 to 2024, although the series ended in 2022. The `growth` call returned:
+A refusal arrives as a tool result marked as an error. Its text explains the problem and what to do. Structured content carries a `code`, a `retry_mode` and a `fix`. A Studio session asked for French inflation from 2015 to 2024, although the series ended in 2022. The `growth` step of `run_steps` returned:
 
 ```text
 growth_gap_year: {'window_start': '2015', 'window_end': '2024', 'entity_count': 1, 'missing_start': 0, 'missing_end': 1, 'suggested_window': ['2015', '2022'], 'suggested_window_entities': 1}

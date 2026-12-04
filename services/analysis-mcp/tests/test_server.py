@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import json
 import logging
+import os
 from pathlib import Path
 
 import httpx2
@@ -32,9 +33,17 @@ from analysis_mcp.rolling_tool import RESOLVE_ANCHOR_OUTPUT_SCHEMA, RESOLVE_ANCH
 from analysis_mcp.server import _build_store, _lifespan, _with_internal_error_backstop, mcp
 from analysis_mcp.settings import Settings
 from analysis_mcp.verbs import FOLLOWS_TREE
+from common import next_moves
 from common import refusal as refusal_module
 from common.declaration import declared_tool
-from common.materialisation import InMemoryMaterialisationStore, get_store, set_store
+from common.materialisation import (
+    InMemoryMaterialisationStore,
+    aclose_record_lookup,
+    get_store,
+    install_record_lookup,
+    record_lookup,
+    set_store,
+)
 from fastmcp import Client, FastMCP
 from fastmcp.tools import Tool
 
@@ -337,6 +346,69 @@ async def test_lifespan_installs_a_store_when_none_is_set(
         assert get_store() is sentinel
 
 
+async def test_lifespan_closes_the_jev_client(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def _stub_build_store(_settings: object) -> InMemoryMaterialisationStore:
+        return InMemoryMaterialisationStore()
+
+    monkeypatch.setattr(server_module, "_build_store", _stub_build_store)
+
+    async with _lifespan(mcp):
+        client = await next_moves._shared_client()
+
+    assert client.is_closed
+
+
+async def test_lifespan_closes_the_store_when_the_jev_close_raises(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    closed: list[str] = []
+
+    async def _stub_build_store(_settings: object) -> InMemoryMaterialisationStore:
+        return InMemoryMaterialisationStore()
+
+    async def _failing_jev_close() -> None:
+        raise RuntimeError("jev")
+
+    async def _recording_store_close() -> None:
+        closed.append("store")
+
+    monkeypatch.setattr(server_module, "_build_store", _stub_build_store)
+    monkeypatch.setattr(server_module, "aclose_jev_client", _failing_jev_close)
+    monkeypatch.setattr(server_module, "aclose_store", _recording_store_close)
+
+    with pytest.raises(RuntimeError, match="jev"):
+        async with _lifespan(mcp):
+            pass
+
+    assert closed == ["store"]
+
+
+@pytest.mark.parametrize("installed_before", [False, True], ids=["installs", "shared"])
+async def test_lifespan_closes_the_record_lookup_only_when_no_other_service_holds_it(
+    monkeypatch: pytest.MonkeyPatch, installed_before: bool
+) -> None:
+    async def _stub_build_store(_settings: object) -> InMemoryMaterialisationStore:
+        return InMemoryMaterialisationStore()
+
+    monkeypatch.setattr(server_module, "_build_store", _stub_build_store)
+    monkeypatch.setenv("FRAME_STORE_BUCKET", "my-bucket")
+    if installed_before:
+        # Another service of the process holds the lookup already.
+        install_record_lookup(base_url="http://apis.test")
+    earlier = record_lookup._installed.client
+    try:
+        async with _lifespan(mcp):
+            during = record_lookup._installed.client
+        after = record_lookup._installed.client
+    finally:
+        await aclose_record_lookup()
+
+    assert during is not None
+    assert (during is earlier) is installed_before
+    assert after is earlier
+    assert (after is None) is not installed_before
+
+
 async def test_lifespan_is_a_no_op_when_a_store_is_already_installed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -374,20 +446,31 @@ _IN_PROCESS_TWINS = {
 
 
 # Each registered tool's full definition as a caller lists it. A change to what a
-# caller reads, such as a new argument, updates it on purpose.
+# caller reads, such as a new argument or a reworded description, updates it on
+# purpose: `TOOL_SCHEMAS_UPDATE=1` rewrites it and fails, and the diff is reviewed.
 _TOOL_SCHEMAS = Path(__file__).resolve().parent / "fixtures" / "tool_schemas.json"
 
 
 async def test_registered_tool_definitions_match_the_snapshot() -> None:
     """Every tool the server registers is defined as `fixtures/tool_schemas.json`
     holds it: name, title, description, input and output schemas, annotations,
-    execution and meta. A change to the functions the tools take their signatures
-    from cannot change what a caller reads."""
+    execution and meta.
+
+    This snapshot is the one place a tool's model-facing text is reviewed. The
+    harness's capability pins (`compiler.capabilities`) hash only a schema's
+    structure, so a reworded description, docstring `Args:` line, title or
+    annotation moves no pin and shows here alone. A change to the functions the
+    tools take their signatures from cannot change what a caller reads unseen."""
     tools = await mcp.list_tools(run_middleware=False)
     registered = {
         tool.name: tool.to_mcp_tool().model_dump(mode="json", by_alias=True) for tool in tools
     }
 
+    if os.environ.get("TOOL_SCHEMAS_UPDATE") == "1":
+        written = json.dumps(registered, indent=2, sort_keys=True) + "\n"
+        if written != _TOOL_SCHEMAS.read_text():
+            _TOOL_SCHEMAS.write_text(written)
+            pytest.fail(f"rewrote {_TOOL_SCHEMAS.name}; review its diff and run again")
     assert registered == json.loads(_TOOL_SCHEMAS.read_text())
 
 

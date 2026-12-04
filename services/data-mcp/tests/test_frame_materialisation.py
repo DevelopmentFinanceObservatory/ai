@@ -43,7 +43,6 @@ from data_mcp.frame_materialisation import (
     MaterialisationOutcome,
     frame_ref_for,
     materialise_and_register,
-    named_groupbys,
 )
 from data_mcp.manifest import Manifest, strip_manifest
 from data_mcp.settings import Settings
@@ -891,14 +890,6 @@ async def test_a_malformed_manifest_spec_id_refuses_rather_than_raising() -> Non
 _SUM_GROUPBY: dict[str, object] = {"by": ["time_period", "crsPurpose"], "op": "sum"}
 
 
-def _as_recorded(options: dict[str, object]) -> dict[str, object]:
-    """`options` as a mint record keeps them: with `groupby.by` sorted, as apis records it."""
-    groupby = options.get("groupby")
-    if not isinstance(groupby, dict):
-        return options
-    return options | {"groupby": groupby | {"by": sorted(groupby["by"])}}
-
-
 _SUM_SIBLING_RENDERING: dict[str, object] = {
     "bundle": False,
     "format": "parquet",
@@ -970,7 +961,7 @@ async def test_the_fetched_artifact_is_the_one_whose_rendering_the_mint_requeste
     assert await get_frame_store().get_mint_record(ref) == MintRecord(
         frame=ref,
         dataset=_FRAME_REF,
-        options=_as_recorded(options),
+        options=options,
         stat_var_count=1,
         artifact_digest=digests[requested_at],
     )
@@ -1031,9 +1022,11 @@ async def test_fetch_failure_after_the_retry_budget_returns_degraded_not_refused
     assert outcome.attempts == _ARTIFACT_GET_ATTEMPTS
     assert outcome.refusal is None
     assert outcome.degraded_reason == "fetch"
-    # No frame was read, so no record is written: one without the frame's StatVar
-    # count would stand for good under the store's first-writer rule.
-    assert await get_frame_store().get_mint_record(_FRAME_REF) is None
+    # No frame was read, so the record is written without a StatVar count.
+    record = await get_frame_store().get_mint_record(_FRAME_REF)
+    assert record is not None
+    assert record.dataset == _FRAME_REF
+    assert record.stat_var_count is None
 
 
 async def test_fetch_budget_timeout_returns_degraded() -> None:
@@ -1648,7 +1641,7 @@ async def test_a_store_read_that_outruns_the_deadline_degrades_with_no_time_to_f
 
 
 async def test_a_store_write_that_outruns_the_deadline_degrades_unconfirmed() -> None:
-    """The GET leaves 3.05s, and the write must end with 3s left, so it gets 0.05s."""
+    """The GET leaves 5.05s, and the write must end with 5s left, so it gets 0.05s."""
     data = _parquet_bytes()
     digest = _digest_for(data)
     clock = _FakeClock()
@@ -1657,7 +1650,7 @@ async def test_a_store_write_that_outruns_the_deadline_degrades_unconfirmed() ->
         return httpx2.Response(200, json=_snapshot_payload(artifact_digest=digest))
 
     def get_handler(_request: httpx2.Request) -> httpx2.Response:
-        clock.now += 16.95
+        clock.now += 14.95
         return httpx2.Response(200, content=data)
 
     store = _SlowMaterialisationStore(put_delay_s=60.0)
@@ -1703,8 +1696,10 @@ class _SlowMintRecordStore(InMemoryMaterialisationStore):
         await asyncio.sleep(60.0)
 
 
-async def test_a_mint_record_write_that_outruns_the_deadline_leaves_the_frame_registered() -> None:
-    """The read leaves 3.05s, and the write must end with 3s left, so it gets 0.05s."""
+async def test_a_mint_record_write_that_outruns_its_slice_leaves_the_frame_registered(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(frame_materialisation, "_RECORD_WRITE_S", 0.05)
     clock = _FakeClock()
     store = _SlowMintRecordStore(clock)
     await store.put(
@@ -1728,6 +1723,132 @@ async def test_a_mint_record_write_that_outruns_the_deadline_leaves_the_frame_re
 
     assert outcome.status == "registered"
     assert outcome.frame_ref == _FRAME_REF
+
+
+class _RecordingSlowPutStore(_SlowMaterialisationStore):
+    """A store whose frame write never ends and whose mint record write lands after one
+    yield, which a spent deadline would cancel."""
+
+    def __init__(self) -> None:
+        super().__init__(put_delay_s=60.0)
+        self.records: list[MintRecord] = []
+
+    async def put_mint_record(self, record: MintRecord) -> None:
+        await asyncio.sleep(0)
+        self.records.append(record)
+
+
+async def test_a_frame_write_that_runs_to_its_cutoff_leaves_the_record_write_its_slice(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """On the real monotonic clock, with the reserves scaled down so the test runs in a
+    second: the frame write ends at its cutoff, and the record write still lands."""
+    monkeypatch.setattr(frame_materialisation, "_STORE_WRITE_RESERVE_S", 0.1)
+    monkeypatch.setattr(frame_materialisation, "_MIN_FETCH_BUDGET_S", 0.1)
+    monkeypatch.setattr(frame_materialisation, "_AFTER_WRITE_RESERVE_S", 0.2)
+    monkeypatch.setattr(frame_materialisation, "_RECORD_WRITE_S", 0.3)
+    data = _parquet_bytes()
+    digest = _digest_for(data)
+
+    def snapshot_handler(_request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(200, json=_snapshot_payload(artifact_digest=digest))
+
+    def get_handler(_request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(200, content=data)
+
+    store = _RecordingSlowPutStore()
+    set_frame_store(store)
+    async with _client(snapshot_handler) as upstream, asyncio.timeout(5.0):
+        client_holder.set_client(upstream)
+        outcome = await materialise_and_register(
+            options=_OPTIONS,
+            manifest=_manifest(artifact_digest=digest),
+            settings=_settings(),
+            writer="tester",
+            transport=httpx2.MockTransport(get_handler),
+            deadline=CallDeadline.after(1.0),
+        )
+
+    assert outcome.status == "degraded"
+    assert outcome.degraded_reason == "store_write"
+    assert [record.frame for record in store.records] == [_FRAME_REF]
+
+
+class _FailingMintRecordStore(InMemoryMaterialisationStore):
+    """An in-memory store whose mint record write raises."""
+
+    async def put_mint_record(self, record: MintRecord) -> None:
+        del record
+        raise ConnectionError("store down")
+
+
+async def test_a_fetch_degrade_of_a_rendering_stores_its_record_without_a_count(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def failed_fetch(**_: Any) -> None:
+        return None
+
+    monkeypatch.setattr(frame_materialisation, "_fetch_artifact_bytes", failed_fetch)
+    set_frame_store(InMemoryMaterialisationStore())
+    digest = _digest_for(_parquet_bytes())
+
+    outcome = await materialise_and_register(
+        options=_TYPED_OPTIONS,
+        manifest=_manifest(renderings={digest: _TYPED_OPTIONS}),
+        settings=_settings(),
+        writer="tester",
+    )
+
+    assert outcome.status == "degraded"
+    assert outcome.degraded_reason == "fetch"
+    assert outcome.frame_ref is not None
+    assert outcome.frame_ref != _FRAME_REF
+    record = await get_frame_store().get_mint_record(outcome.frame_ref)
+    assert record is not None
+    assert record.dataset == _FRAME_REF
+    assert record.stat_var_count is None
+
+
+@pytest.mark.parametrize("frame_read", [True, False], ids=["registered", "degraded"])
+async def test_a_mint_record_write_that_raises_leaves_the_outcome_and_is_logged(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, frame_read: bool
+) -> None:
+    async def failed_fetch(**_: Any) -> None:
+        return None
+
+    store = _FailingMintRecordStore()
+    set_frame_store(store)
+    monkeypatch.setattr(frame_materialisation, "_fetch_artifact_bytes", failed_fetch)
+    digest = _digest_for(_parquet_bytes())
+    ref = frame_ref_for(
+        spec_id=_SPEC_ID,
+        content_version=_CONTENT_VERSION,
+        artifact_digest=digest,
+        columns=("observationAbout_type",),
+    )
+    if frame_read:
+        await store.put(
+            ref,
+            frame=frame_materialisation.frame_from_parquet_bytes(_parquet_bytes()),
+            trace=MaterialisationTrace(
+                upstream_trace={}, spec_id=_SPEC_ID, content_version=_CONTENT_VERSION
+            ),
+            writer="tester",
+        )
+
+    with caplog.at_level("WARNING", logger=frame_materialisation.logger.name):
+        outcome = await materialise_and_register(
+            options=_TYPED_OPTIONS,
+            manifest=_manifest(renderings={digest: _TYPED_OPTIONS}),
+            settings=_settings(),
+            writer="tester",
+        )
+
+    assert outcome.status == ("registered" if frame_read else "degraded")
+    assert outcome.frame_ref == ref
+    assert any(
+        _SPEC_ID in record.getMessage() and record.exc_info is not None for record in caplog.records
+    )
 
 
 class _ThreadedSlowPutStore(InMemoryMaterialisationStore):
@@ -2462,45 +2583,6 @@ def test_a_partys_class_and_whole_cells_pass_through_and_an_empty_class_reads_un
     }
 
 
-@pytest.mark.parametrize(
-    "identity",
-    [{"entities": {"origin": ["country/FRA"]}}, {"entities": {"recipient": ["country/KEN"]}}, None],
-    ids=["flow", "place", "unheld"],
-)
-@pytest.mark.parametrize(
-    "recorded",
-    (*frame_materialisation.TYPE_COLUMN_SELECTIONS, ("kind",), ("party_kind",), KIND_COLUMNS),
-    ids="+".join,
-)
-def test_a_replayed_selection_asks_a_flow_root_for_kinds(
-    recorded: tuple[str, ...], identity: dict[str, Any] | None
-) -> None:
-    options = {"format": "parquet", "bundle": False, "layout": "frame"}
-    if recorded:
-        options["columns"] = list(recorded)
-
-    replayed = frame_materialisation.replayed_mint_options(options, identity=identity)
-
-    flow_root = identity is not None and "origin" in identity["entities"]
-    expected = [column for column in recorded if column not in {"kind", *KIND_COLUMNS}]
-    if flow_root:
-        expected.extend(
-            column
-            for column in frame_materialisation.FLOW_ENRICHMENT_COLUMNS
-            if column not in expected
-        )
-        assert replayed == options | {"columns": expected}
-    elif recorded:
-        if any(
-            column in {"kind", *frame_materialisation.FLOW_ENRICHMENT_COLUMNS}
-            for column in recorded
-        ):
-            expected.extend(KIND_COLUMNS)
-        assert replayed == options | {"columns": expected}
-    else:
-        assert replayed == options
-
-
 def test_a_place_type_column_of_nulls_reads_untyped() -> None:
     nulls = pa.array([None] * len(_EVERY_PLACE_ROWS), type=pa.string())
     frame = frame_materialisation.frame_from_parquet_bytes(_every_place_parquet(nulls))
@@ -2597,7 +2679,7 @@ def test_a_columns_only_pair_keeps_the_recorded_derivation(
     columns: tuple[str, ...], recorded: str
 ) -> None:
     """Recorded from the derivation before `frame_ref_for` took a groupby: stored
-    typed frames and `mint_recovery`'s matching of recorded selections depend on it."""
+    typed frames depend on it."""
     ref = frame_ref_for(spec_id=_SPEC_ID, content_version="cv_" + "2" * 32, columns=columns)
 
     assert ref == FrameRef(spec_id=_SPEC_ID, content_version=recorded)
@@ -2626,51 +2708,6 @@ def test_a_groupby_names_a_frame_apart_from_the_plain_and_the_typed_pair() -> No
         ).hexdigest()[:32]
     )
     assert len({ref.content_version for ref in (_FRAME_REF, summed, summed_typed, typed)}) == 4
-    # The pair of a frame registered before `by` was sorted names the order sent.
-    assert (
-        frame_ref_for(
-            spec_id=_SPEC_ID,
-            content_version=_CONTENT_VERSION,
-            groupby=_SUM_GROUPBY,
-            keep_by_order=True,
-        ).content_version
-        == "cv_"
-        + hashlib.sha256(
-            b'{"columns":[],"content_version":"'
-            + _CONTENT_VERSION.encode()
-            + b'","groupby":{"by":["time_period","crsPurpose"],"op":"sum"}}'
-        ).hexdigest()[:32]
-    )
-
-
-@pytest.mark.parametrize(
-    ("by", "orders"),
-    [
-        (
-            ["time_period", "crsPurpose"],
-            [["crsPurpose", "time_period"], ["time_period", "crsPurpose"]],
-        ),
-        (
-            ["b", "a", "c"],
-            [
-                ["a", "b", "c"],
-                ["b", "a", "c"],
-                ["b", "c", "a"],
-                ["a", "c", "b"],
-                ["c", "b", "a"],
-                ["c", "a", "b"],
-            ],
-        ),
-        (["e", "d", "c", "b", "a"], [["a", "b", "c", "d", "e"], ["e", "d", "c", "b", "a"]]),
-    ],
-    ids=["two-axes", "three-axes-every-order", "five-axes-sorted-and-recorded"],
-)
-def test_a_groupby_is_named_in_its_sorted_and_recorded_order_and_every_order_of_a_short_by(
-    by: list[str], orders: list[list[str]]
-) -> None:
-    assert named_groupbys({"by": by, "op": "sum"}) == tuple(
-        {"by": order, "op": "sum"} for order in orders
-    )
 
 
 @pytest.mark.parametrize(
@@ -2804,6 +2841,167 @@ async def test_a_manifest_without_a_stamp_keeps_todays_ref_and_a_record_without_
     assert record is not None
     assert record.enrichment_stamp is None
     assert b"enrichment_stamp" not in encode_mint_record(record)
+
+
+@pytest.mark.parametrize(
+    ("sent", "rendered"),
+    [
+        (["time_period", "stat_var"], ["stat_var", "time_period"]),
+        (["stat_var", "time_period"], ["time_period", "stat_var"]),
+    ],
+    ids=["unsorted-sent-sorted-rendered", "sorted-sent-unsorted-rendered"],
+)
+def test_a_groupby_artifact_is_matched_whatever_order_its_by_was_rendered_in(
+    sent: list[str], rendered: list[str]
+) -> None:
+    """Two orders of one `by` sum the same rows under one pair, so the artifact apis
+    rendered under either order is the requested one."""
+    digest = "sha256:" + "5" * 64
+    manifest = _manifest(renderings={digest: _OPTIONS | {"groupby": {"by": rendered, "op": "sum"}}})
+
+    selected = frame_materialisation.select_requested_artifact(
+        manifest, options=_OPTIONS | {"groupby": {"by": sent, "op": "sum"}}
+    )
+
+    assert selected is not None
+    assert selected.artifact_digest == digest
+
+
+_SORTED_KINDS = ["party_class", "party_kind", "party_whole"]
+_UNSORTED_KINDS = ["party_kind", "party_class", "party_whole"]
+
+
+@pytest.mark.parametrize("sent", [_UNSORTED_KINDS, _SORTED_KINDS], ids=["unsorted", "sorted"])
+async def test_a_mint_pins_thecanonical_columns_file_whatever_order_it_sent(
+    monkeypatch: pytest.MonkeyPatch, sent: list[str]
+) -> None:
+    """A version can link a file for each order of one column set, and apis reads a
+    root's file under its columns sorted. The frame is read from, and its record pins,
+    that file for either order sent, the caller-order file listed first."""
+    blobs = _bytes_by_digest(2)
+    unsorted, sorted_ = blobs
+    fetched: list[str] = []
+
+    async def fake_fetch(*, artifact_digest: str, **_: Any) -> bytes:
+        fetched.append(artifact_digest)
+        return blobs[artifact_digest]
+
+    monkeypatch.setattr(frame_materialisation, "_fetch_artifact_bytes", fake_fetch)
+    store = InMemoryMaterialisationStore()
+    set_frame_store(store)
+    manifest = _manifest(
+        renderings={
+            unsorted: _OPTIONS | {"columns": _UNSORTED_KINDS},
+            sorted_: _OPTIONS | {"columns": _SORTED_KINDS},
+        }
+    )
+
+    outcome = await materialise_and_register(
+        options=_OPTIONS | {"columns": sent},
+        manifest=manifest,
+        settings=_settings(),
+        writer="tester",
+    )
+
+    assert outcome.status == "registered"
+    assert fetched == [sorted_]
+    assert outcome.frame_ref == frame_ref_for(
+        spec_id=_SPEC_ID,
+        content_version=_CONTENT_VERSION,
+        columns=tuple(sent),
+        artifact_digest=sorted_,
+    )
+    record = await store.get_mint_record(outcome.frame_ref)
+    assert record is not None
+    assert record.artifact_digest == sorted_
+
+
+@pytest.mark.parametrize(
+    ("listed", "requested", "selected_index"),
+    [
+        pytest.param(
+            [_UNSORTED_KINDS], _SORTED_KINDS, 0, id="a-lone-unsorted-file-for-a-sorted-request"
+        ),
+        pytest.param(
+            [_SORTED_KINDS, _UNSORTED_KINDS],
+            ["party_kind", "party_class", "party_class", "party_whole"],
+            0,
+            id="duplicate-columns-count-once",
+        ),
+        pytest.param([["a", "b"], ["b", "a"]], ["b", "a"], 1, id="pivot-keeps-list-order"),
+        pytest.param([[1, 2], [2, 1]], [2, 1], 1, id="non-string-columns-keep-list-order"),
+    ],
+)
+def test_columns_are_sorted_for_a_frame_layout_alone_and_only_when_they_are_names(
+    listed: list[list[object]], requested: list[object], selected_index: int
+) -> None:
+    """A frame layout's names are matched sorted and listed once. Another layout's
+    columns, and columns that are no names, are matched in the order written."""
+    layout = "pivot" if listed[0] == ["a", "b"] else "frame"
+    base = _OPTIONS | {"layout": layout}
+    digests = list(_bytes_by_digest(len(listed)))
+    manifest = _manifest(
+        renderings={
+            digest: base | {"columns": columns}
+            for digest, columns in zip(digests, listed, strict=True)
+        }
+    )
+
+    selected = frame_materialisation.select_requested_artifact(
+        manifest, options=base | {"columns": requested}
+    )
+
+    assert selected is not None
+    assert selected.artifact_digest == digests[selected_index]
+
+
+def test_a_default_enrichment_resolves_two_orders_of_one_column_set_as_one_rendering() -> None:
+    """A manifest listing a file for each order of one column set served one rendering."""
+    digests = list(_bytes_by_digest(2))
+    manifest = _manifest(
+        renderings={
+            digests[0]: _OPTIONS | {"columns": _UNSORTED_KINDS},
+            digests[1]: _OPTIONS | {"columns": _SORTED_KINDS},
+        }
+    )
+
+    resolved = frame_materialisation.resolved_options(
+        _OPTIONS | {frame_materialisation.ENRICHMENT: frame_materialisation.DEFAULT_ENRICHMENT},
+        manifest=manifest,
+    )
+
+    assert frame_materialisation.ENRICHMENT not in resolved
+    assert sorted(resolved["columns"]) == _SORTED_KINDS
+
+
+async def test_a_groupby_mint_records_its_options_as_sent(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """apis renders a mint under its options as sent, `groupby.by` in the order given,
+    so the record keeps that order beside the digest of the artifact it names. The
+    frame's pair names `by` sorted (`frame_ref_for`)."""
+    blob = _parquet_bytes()
+
+    async def fake_fetch(**_: Any) -> bytes:
+        return blob
+
+    monkeypatch.setattr(frame_materialisation, "_fetch_artifact_bytes", fake_fetch)
+    store = InMemoryMaterialisationStore()
+    set_frame_store(store)
+    unsorted = _OPTIONS | {"groupby": {"by": ["time_period", "stat_var"], "op": "sum"}}
+
+    outcome = await materialise_and_register(
+        options=unsorted,
+        manifest=_manifest(renderings={_digest_for(blob): unsorted}),
+        settings=_settings(),
+        writer="tester",
+    )
+
+    assert outcome.frame_ref is not None
+    record = await store.get_mint_record(outcome.frame_ref)
+    assert record is not None
+    assert record.options == unsorted
+    assert record.artifact_digest == _digest_for(blob)
 
 
 async def test_a_frame_is_named_under_the_stamp_of_the_artifact_it_is_read_from(
@@ -3052,7 +3250,9 @@ async def test_a_failed_snapshot_read_degrades_without_fetching(
     assert snapshot_paths
     assert fetched == []
     assert await get_frame_store().get(_FRAME_REF) is None
-    assert await get_frame_store().get_mint_record(_FRAME_REF) is None
+    record = await get_frame_store().get_mint_record(_FRAME_REF)
+    assert record is not None
+    assert record.stat_var_count is None
 
 
 async def test_a_canonical_frame_that_does_not_mint_its_content_version_refuses(
@@ -3182,7 +3382,7 @@ async def test_a_groupby_mint_registers_its_rendering_under_the_pair_naming_it(
     assert await get_frame_store().get_mint_record(expected) == MintRecord(
         frame=expected,
         dataset=_FRAME_REF,
-        options=_as_recorded(_SUM_SIBLING_RENDERING),
+        options=_SUM_SIBLING_RENDERING,
         stat_var_count=1,
         artifact_digest=_digest_for(summed),
     )
@@ -3249,3 +3449,28 @@ async def test_a_kinds_request_needs_the_kinds_of_every_flow_party_role_within_t
     assert result.refusal is not None
     assert result.refusal.code.value == outcome
     assert await store.list_frames() == []
+
+
+def test_a_frame_naming_its_reporting_organisations_reads_with_its_own_roles() -> None:
+    """An apis frame of a declared dataset carries `reporting_organisation`, the member
+    provenance that reported each row, null where a value folds several. It is a grammar
+    column outside the grain, so the frame reads back with the frame's own role keys."""
+    frame = Frame.build(
+        role_keys=["observationAbout"],
+        rows=[
+            {
+                "stat_var": "dcid:Test",
+                "observationAbout": "country/FRA",
+                "time_period": period,
+                "value": value,
+                "reporting_organisation": reporter,
+            }
+            for period, value, reporter in (("2020", 1.5, "provenance/North"), ("2021", 2.5, None))
+        ],
+    )
+
+    read = frame_materialisation.frame_from_parquet_bytes(frame_to_parquet_bytes(frame))
+
+    assert frame_materialisation.observed_shape(read) == (("observationAbout",), 1)
+    reporter = read.columns.index("reporting_organisation")
+    assert [row[reporter] for row in read.rows] == ["provenance/North", None]

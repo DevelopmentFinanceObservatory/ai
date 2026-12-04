@@ -15,6 +15,8 @@ import hashlib
 import json
 import logging
 from collections.abc import (
+    Callable,
+    Iterable,
     Mapping,
     Sequence,
 )
@@ -35,16 +37,35 @@ from planner.plan import (
     with_blocks,
 )
 from planner.plan import Plan as PlannerPlan
+from planner.workflow import SelectedSource
 from pydantic import BaseModel, BeforeValidator, Field, TypeAdapter, ValidationError
-from submission.prices_choice import UNIT_SLOT_PREFIX, measure_key, plan_unit
+from submission.prices_choice import (
+    UNIT_SLOT_PREFIX,
+    USER_PRICES_SLOT_PREFIXES,
+    measure_key,
+    plan_unit,
+)
 
+from harness.price_decisions import (
+    PRICES_BEFORE_DECISIONS,
+    HeldUnit,
+    Part,
+    decided,
+    decision_keys,
+    merged_decisions,
+    merged_links,
+    part_key,
+    read_decision,
+    user_priced_parts,
+)
+from harness.settings import StudioHistory
 from harness.tool_contracts import (
     reading_facts,
 )
 from harness.turn.events import APPROVE_UNIT_OFFERS_KEY
-from harness.turn.store import SPECS_KEY, FrameKey, FrameKeys
+from harness.turn.store import SPECS_KEY, WAITING_HISTORY_KEY, FrameKey, FrameKeys
 from harness.turn_records import Origin, PricesForm, SearchReading, open_prices, prices_form
-from harness.unit_offer import offered_unit_refusal, unit_offer
+from harness.unit_offer import offered_unit_refusal, served_unit, unit_offer
 from harness.wire import UnitChoice, UnitOffer
 
 logger = logging.getLogger(__name__)
@@ -60,6 +81,12 @@ APPROVE_PAUSE: Final = "approve"
 # The orchestrator's turn state, written by its tools
 # (`harness.orchestrator_tools`) and read by the turn's nodes.
 ORCHESTRATOR_FRAMES_KEY = "orchestrator:frames"  # frame id -> {"ref", "view", "store_ref"}
+# The members of a frame's entry naming the plan step whose result it was
+# registered as: the step's id and the revision of the plan it ran in
+# (`planner.plan.plan_revision`), read together by `frame_plan_ref`.
+FRAME_PLAN_STEP = "plan_step"
+FRAME_PLAN_REVISION = "plan_revision"
+_PLAN_MEMBERS: Final = frozenset({FRAME_PLAN_STEP, FRAME_PLAN_REVISION})
 # spec_id -> its search spec block, kept by the turn store as rows of their own.
 ORCHESTRATOR_SPECS_KEY = SPECS_KEY
 # The action the agent's `plan` or `ask_user` call recorded, which the
@@ -109,16 +136,51 @@ ORCHESTRATOR_UNIT_SERVED_KEY = "orchestrator:unit_served"
 # parts alone, and read only for them (`submission.service._user_prices`):
 # a part a later plan adds is pinned in the row's unit to that series.
 ORCHESTRATOR_UNIT_REREAD_KEY = "orchestrator:unit_reread"
+# The decision on each part's prices this turn, part identity
+# (`harness.price_decisions.part_identity`) -> a decision
+# (`harness.price_decisions.decided`): the one record of the unit a part is
+# served in, read on every path that reads a part's data
+# (`harness.price_gate.serve_part`). A part's first read writes `default` or
+# `default_refused` once (`decide_price`); a user's pick of prices writes
+# `user` for the parts it covered, replacing any other (`user_prices`). The `default` and `user`
+# decisions are kept with the turn (`harness.studio_store.keep_turn_records`)
+# and reach later turns as the prior ledger's `price_decisions`.
+ORCHESTRATOR_PRICE_DECISIONS_KEY = "orchestrator:price_decisions"
+# The series a `fetch` or a card change served a part through in constant
+# prices by default this turn -> its links, `{"part", "unit", "sibling",
+# "facets"}` (`harness.unit_series.Served.link`, `record_unit_default`): a
+# later fetch of the part over those facets, this turn or a later one, is
+# served through the series with no resolve, and a card change on the
+# series reads its part and facets. Add-only, the earlier turns' as the
+# prior ledger's `unit_defaults`.
+ORCHESTRATOR_UNIT_DEFAULTS_KEY = "orchestrator:unit_defaults"
 # The search readings of the conversation's earlier turns, with the warnings
-# of the spec_ids they name and the spec_ids whose block an earlier turn
-# stored, seeded by `harness.studio` from `ConversationState.
-# prior_ledger_state`; unset when no earlier turn read any. The blocks
+# of the spec_ids they name, the spec_ids whose block an earlier turn
+# stored, the decisions on prices those turns kept (`price_decisions`) and
+# the series their fetches defaulted (`unit_defaults`), seeded by
+# `harness.studio` from `ConversationState.prior_ledger_state`; unset when no
+# earlier turn read any. The blocks
 # themselves resolve through `planner.plan.earlier_block`.
 ORCHESTRATOR_PRIOR_LEDGER_KEY = "orchestrator:prior_ledger"
 # The orchestrator's conversation while its run waits on a hand-back, as
 # `orchestrator.run.StoredHistory` JSON, written and taken by the
-# `orchestrate` node.
-ORCHESTRATOR_HISTORY_KEY = "orchestrator:history"
+# `orchestrate` node. The write that closes the turn drops it.
+ORCHESTRATOR_HISTORY_KEY = WAITING_HISTORY_KEY
+# On a `full` turn whose orchestrator could not open on the conversation
+# its inputs name (`TurnInput.carried_from`), the reason it opened from the
+# whole digest instead: `unloadable`, `model_changed` when another model wrote
+# it, or `not_in_process` when the instance running it holds no state for the
+# conversation (`harness.graph.orchestrate._carried_opening`). The node also
+# records it on the turn before any model call (`CarriedSource.reset`); this
+# key carries it to a pause's line and to a segment resumed on another
+# instance, and `harness.studio_store.keep_turn_records` records it as the
+# turn's `history_chain`.
+ORCHESTRATOR_CHAIN_RESET_KEY = "orchestrator:chain_reset"
+# True on a `full` turn whose orchestrator answered with a conversation to
+# carry (the `answered` edge's output), so a turn whose closing write failed
+# is told apart from one that had nothing to carry
+# (`harness.studio_store.record_closed_turn`).
+ORCHESTRATOR_CARRIES_KEY = "orchestrator:carries"
 # spec_id -> the refusal message of a fetch or a plan step that read it and
 # was refused `capability_unavailable` this turn; `fetch` refuses it again
 # without a call.
@@ -192,6 +254,30 @@ ORCHESTRATOR_PLAN_FAILED_STATUS = "Reading why no plan was made"
 ORCHESTRATOR_PLAN_RAN_STATUS = "Reading the plan's results"
 
 
+class CarriedRef(BaseModel):
+    """The previous turn's conversation a `full` turn opens on, as the
+    conversation stores it (`harness.studio_state.ConversationState.
+    carried_history`): the number of turns recorded when it was stored, and
+    the sha256 of its `StoredHistory` JSON text, in hex."""
+
+    turn: int
+    sha256: str
+
+    @classmethod
+    def of(cls, *, turn: int, history: str) -> CarriedRef:
+        """The reference to `history`, stored as turn `turn` closed."""
+        return cls(turn=turn, sha256=hashlib.sha256(history.encode()).hexdigest())
+
+    def history_in(self, carried: Mapping[str, Any] | None) -> str | None:
+        """The `StoredHistory` JSON text of `carried`, a stored carried
+        conversation, when it is the one this names: the same turn and the
+        same text. None otherwise."""
+        history = carried.get("history") if carried is not None else None
+        if carried is None or carried.get("turn") != self.turn or not isinstance(history, str):
+            return None
+        return history if CarriedRef.of(turn=self.turn, history=history) == self else None
+
+
 class TurnInput(BaseModel):
     """What a turn opens with, fixed for the turn: the user's `message`, the
     canvas and conversation digests, as the JSON text the conversation wrote
@@ -199,12 +285,28 @@ class TurnInput(BaseModel):
     Studio" action handed over (each seed as `harness.seeds.seeds_slot`
     keeps it, or the one reference `harness.wire.TurnRequest.seed_spec` also
     takes). The rest of what a turn opens with, which the orchestrator's
-    tools also read, is opening state (`turn_budgets`)."""
+    tools also read, is opening state (`turn_budgets`).
+
+    `history` is the turn's history arm (`harness.studio_state.TurnUsage.history`),
+    fixed as the turn began, so a turn resumed on another process, or after
+    `STUDIO_HISTORY` changed, keeps it. A `full` turn's orchestrator hands on
+    its conversation once its run closes on the reply
+    (`harness.graph.orchestrate.carried_record`). A `full` turn that extends
+    the previous turn's conversation names it as `carried_from`, the
+    conversation's one stored copy (`harness.studio_state.ConversationState.
+    carried_history`) by reference, and holds the conversation digest's tail
+    without its `turns` as `conversation_tail`, which the orchestrator reads
+    in place of `conversation_digest`; the planner reads the digest.
+    `history` is absent from the dumped inputs when `digest`, and the other
+    two when unset."""
 
     message: str
     canvas_digest: str | None = None
     conversation_digest: str | None = None
     seeds: list[Any] | dict[str, Any] | None = None
+    history: StudioHistory = Field(default="digest", exclude_if=lambda value: value == "digest")
+    carried_from: CarriedRef | None = Field(default=None, exclude_if=lambda value: value is None)
+    conversation_tail: str | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class AskOption(BaseModel):
@@ -428,6 +530,229 @@ def record_unit_served(
     state[ORCHESTRATOR_UNIT_SERVED_KEY] = served
 
 
+def price_decision(
+    state: SessionState, part: str, spec_id: str | None = None
+) -> dict[str, Any] | None:
+    """The decision on the prices of the part whose key is `part`, read by
+    `spec_id` too (`read_price_decision`); `None` when none is held."""
+    held = read_price_decision(state, [key for key in (part, spec_id) if key is not None])
+    return held[0] if held is not None else None
+
+
+def read_price_decision(
+    state: SessionState, keys: Iterable[str]
+) -> tuple[dict[str, Any], str] | None:
+    """The decision on the prices of the part `keys` name, its key and its
+    spec_ids, and the key it is held under, read by the one read rule
+    (`harness.price_decisions.read_decision`) over this turn's decisions and
+    the earlier turns' (the prior ledger's `price_decisions`), each raw
+    spec_id key resolved as `resolve_part` resolves it."""
+    earlier = stored_mapping(state, ORCHESTRATOR_PRIOR_LEDGER_KEY).get("price_decisions") or {}
+    on_record: dict[str, Mapping[str, Any]] | None = None
+
+    def key_of(spec_id: str) -> str:
+        # The blocks on record are read once a call, on the first raw key.
+        nonlocal on_record
+        if on_record is None:
+            on_record = _blocks_on_record(state)
+        return part_key(spec_id, block=_block_in(on_record, spec_id))
+
+    return read_decision(
+        stored_mapping(state, ORCHESTRATOR_PRICE_DECISIONS_KEY), earlier, keys=keys, key_of=key_of
+    )
+
+
+def keep_price_decision(state: SessionState, key: str, decision: Mapping[str, Any]) -> None:
+    """Hold `decision` under `key`, a part's key, where it was read under
+    another of the part's keys: a `user` decision replaces the one held
+    under `key`; any other is written only where none is."""
+    held = stored_mapping(state, ORCHESTRATOR_PRICE_DECISIONS_KEY)
+    turn_or_earlier = held.get(key) or (
+        stored_mapping(state, ORCHESTRATOR_PRIOR_LEDGER_KEY).get("price_decisions") or {}
+    ).get(key)
+    if decision.get("source") == "user" or turn_or_earlier is None:
+        state[ORCHESTRATOR_PRICE_DECISIONS_KEY] = {**held, key: dict(decision)}
+
+
+def resolve_part(
+    state: SessionState,
+    spec_id: str,
+    *,
+    block: Mapping[str, Any] | None = None,
+    source: SelectedSource | None = None,
+) -> Part:
+    """The part `spec_id` is read as, for its decision on prices: keyed
+    (`harness.price_decisions.part_key`) by `block` when given, else the
+    block on record for it (`pin_block`), else `source`."""
+    held = block or pin_block(state, spec_id)
+    return Part(part_key(spec_id, block=held, source=source), spec_id, held)
+
+
+def prices_before_decisions(state: SessionState) -> bool:
+    """Whether the conversation holds a turn recorded before turn records
+    kept `price_decisions` (the prior ledger's `PRICES_BEFORE_DECISIONS`):
+    no part of it is served in a default unit."""
+    return stored_mapping(state, ORCHESTRATOR_PRIOR_LEDGER_KEY).get(PRICES_BEFORE_DECISIONS) is True
+
+
+def spec_price_decision(state: SessionState, spec_id: str) -> dict[str, Any] | None:
+    """The decision on the prices of the part `spec_id` stands for
+    (`price_keys`), each key read with `spec_id` beside it (`price_decision`)."""
+    for key in price_keys(state, [spec_id]):
+        if (held := price_decision(state, key, spec_id)) is not None:
+            return held
+    return None
+
+
+def decide_price(
+    state: SessionState, part: str, decision: Mapping[str, Any], spec_id: str | None = None
+) -> dict[str, Any]:
+    """Write `decision` on the prices of the part whose key is `part`,
+    unless the conversation holds one on it (`price_decision`, by `spec_id`
+    too): a part's first read decides it once. Returns the decision held
+    after the call, so a writer that lost the write reads the winner."""
+    held = price_decision(state, part, spec_id)
+    if held is not None:
+        return held
+    state[ORCHESTRATOR_PRICE_DECISIONS_KEY] = {
+        **stored_mapping(state, ORCHESTRATOR_PRICE_DECISIONS_KEY),
+        part: dict(decision),
+    }
+    return dict(decision)
+
+
+def price_keys(state: SessionState, spec_ids: Iterable[str]) -> list[str]:
+    """The part identities `spec_ids` stand for, each resolved as every
+    reader of a decision resolves it (`resolve_part`), and the parts the
+    series among them were linked to (`harness.price_decisions.decision_keys`)."""
+    return decision_keys(spec_ids, lambda spec_id: pin_block(state, spec_id), unit_defaults(state))
+
+
+def user_prices(
+    state: SessionState,
+    spec_ids: Iterable[str],
+    unit: HeldUnit,
+    *,
+    source: Literal["user", "default"] = "user",
+) -> None:
+    """Write that the user picked `unit` for the parts `spec_ids` stand for (`price_keys`),
+    replacing any decision on them; with `source` `default`, that the user
+    left the choice to the harness and the parts go on in `unit`, unless a
+    decision on them is held or the conversation's parts take no default
+    (`prices_before_decisions`)."""
+    keys = price_keys(state, spec_ids)
+    if source == "default":
+        if prices_before_decisions(state):
+            return
+        for key in keys:
+            decide_price(state, key, decided(unit, source="default"))
+        return
+    state[ORCHESTRATOR_PRICE_DECISIONS_KEY] = merged_decisions(
+        stored_mapping(state, ORCHESTRATOR_PRICE_DECISIONS_KEY),
+        {key: decided(unit, source="user") for key in keys},
+    )
+
+
+def user_priced(
+    plan: PlannerPlan, block_of: Callable[[str], Mapping[str, Any] | None] | None = None
+) -> dict[str, Unit]:
+    """The unit `plan` holds each part the user priced to, by the part's
+    spec_id, over its prices and unit rows (`USER_PRICES_SLOT_PREFIXES`):
+    each series a requirement citing a row pins, the sibling a pick of
+    constant prices moved it to among them, in the unit the requirement
+    states, and the part the row names in the one unit every requirement
+    citing it states (`plan_unit`). Where the requirements state no single
+    unit, the unit the row's decision fixes stands, else the one unit the
+    blocks of the pins (`block_of`) are served in
+    (`harness.unit_offer.served_unit`). A part stated in more than one unit,
+    or in none readable, is left out."""
+    stated: dict[str, dict[str, Unit]] = {}
+    for decision in plan.decisions:
+        slot = decision.slot
+        if not slot.startswith(USER_PRICES_SLOT_PREFIXES):
+            continue
+        fixed = decision.fixes.unit if decision.fixes is not None else None
+        citing = [
+            requirement
+            for requirement in plan.evidence_requirements
+            if isinstance(requirement, DatasetRequirement)
+            and requirement.source_spec_id
+            and slot in requirement.decision_ids
+        ]
+        held = [
+            (
+                part,
+                plan_unit(plan, slot)
+                or fixed
+                or _served_in([r.source_spec_id for r in citing], block_of),
+            )
+            for part in user_priced_parts([slot])
+        ]
+        held += [
+            (
+                requirement.source_spec_id,
+                requirement.unit or fixed or _served_in([requirement.source_spec_id], block_of),
+            )
+            for requirement in citing
+            if requirement.source_spec_id
+        ]
+        for part, unit in held:
+            if unit is not None:
+                stated.setdefault(part, {})[unit.model_dump_json()] = unit
+    return {
+        part: unit for part, units in stated.items() if len(units) == 1 for unit in units.values()
+    }
+
+
+def _served_in(
+    pins: Iterable[str | None], block_of: Callable[[str], Mapping[str, Any] | None] | None
+) -> Unit | None:
+    """The one unit the blocks of `pins` are served in (`served_unit`), as a
+    plan states it; `None` when a block is not on record, a unit cannot be
+    read, or they differ."""
+    units: set[str] = set()
+    for pin in pins:
+        block = block_of(pin) if block_of is not None and pin is not None else None
+        served = served_unit(block) if block is not None else None
+        if served is None:
+            return None
+        units.add(served.model_dump_json(exclude_none=True))
+    if len(units) != 1:
+        return None
+    try:
+        return Unit.model_validate_json(units.pop())
+    except ValidationError:
+        return None
+
+
+def record_user_priced(state: SessionState, plan: PlannerPlan) -> None:
+    """Decide `user` each part `plan` holds to the prices the user chose, in
+    the unit it holds it to (`user_priced`), the plan's pick replacing an
+    earlier one in another unit; a `user` decision naming that unit is kept."""
+    for part, unit in user_priced(plan, lambda pin: pin_block(state, pin)).items():
+        wanted = unit.model_dump(mode="json", exclude_none=True)
+        held = spec_price_decision(state, part)
+        if held is not None and held.get("source") == "user" and held.get("unit") == wanted:
+            continue
+        user_prices(state, [part], wanted)
+
+
+def unit_defaults(state: SessionState) -> dict[str, list[dict[str, Any]]]:
+    """The links of each series a `fetch` or a card change served by default,
+    over the conversation: the earlier turns' (the prior ledger's
+    `unit_defaults`), then this turn's (`ORCHESTRATOR_UNIT_DEFAULTS_KEY`)."""
+    earlier = stored_mapping(state, ORCHESTRATOR_PRIOR_LEDGER_KEY).get("unit_defaults") or {}
+    return merged_links(earlier, stored_mapping(state, ORCHESTRATOR_UNIT_DEFAULTS_KEY))
+
+
+def record_unit_default(state: SessionState, *, series: str, link: Mapping[str, Any]) -> None:
+    """Keep that `series` served the part `link` names in constant prices by
+    default (`ORCHESTRATOR_UNIT_DEFAULTS_KEY`)."""
+    state[ORCHESTRATOR_UNIT_DEFAULTS_KEY] = merged_links(
+        stored_mapping(state, ORCHESTRATOR_UNIT_DEFAULTS_KEY), {series: [link]}
+    )
+
+
 def count_block(block: Mapping[str, Any], count: str) -> dict[str, Any] | None:
     """`block` with the definition of `count`, another count it offers
     (`resolved.alternative_measures`), in place of its own; `None` when it offers none."""
@@ -474,10 +799,23 @@ def pin_block(state: SessionState, pin: str) -> Mapping[str, Any] | None:
     another count a block on record offers (`counted_from`), which a count
     switch may pin with no block of its own, that block with the count's
     definition (`count_block`). `None` when nothing on record states it."""
-    if (block := own_block(state, pin)) is not None:
+    return _block_in(_blocks_on_record(state), pin)
+
+
+def _block_in(on_record: Mapping[str, Mapping[str, Any]], pin: str) -> Mapping[str, Any] | None:
+    """`pin_block` of `pin`, `on_record` holding the blocks on record
+    (`_blocks_on_record`)."""
+    if (block := on_record.get(pin) or earlier_block(pin)) is not None:
         return block
-    source = counted_from(state, pin)
-    return count_block(_blocks_on_record(state)[source], pin) if source is not None else None
+    source = next(
+        (
+            spec_id
+            for spec_id, block in on_record.items()
+            if spec_id != pin and count_block(block, pin) is not None
+        ),
+        None,
+    )
+    return count_block(on_record[source], pin) if source is not None else None
 
 
 def unit_rows(plan: PlannerPlan) -> dict[str, list[str]]:
@@ -809,6 +1147,8 @@ BUDGETS = {
     "get_skill": 2,
     # `get_skill` with a `path`: a file a skill links, or the next page of a long one.
     "get_skill_file": 4,
+    # The catalogue of what DFO holds, one retry, and one dataset's documentation.
+    "sources": 3,
     "recall": 3,
     # recall(part="canvas") with no component: the canvas listing.
     "recall_canvas": 2,
@@ -858,12 +1198,32 @@ def frame_id_for(ref: dict[str, Any]) -> str:
 type DescribedFrame = tuple[dict[str, Any], dict[str, Any], dict[str, Any] | None]
 
 
+class PlanStepRef(NamedTuple):
+    """A plan step: the revision of the plan it ran in
+    (`planner.plan.plan_revision`) and its id. A replan reuses step ids and
+    a new plan line counts its versions from 1 again, so the revision names
+    the plan where the step id alone does not."""
+
+    revision: str
+    step_id: str
+
+
+def plan_step_ref(revision: object, step_id: object) -> PlanStepRef | None:
+    """The plan step `step_id` of the plan of `revision`, or None unless both
+    are non-empty strings, as a hand-back or kept ask stored without the
+    plan's revision has none."""
+    if isinstance(revision, str) and revision and isinstance(step_id, str) and step_id:
+        return PlanStepRef(revision, step_id)
+    return None
+
+
 def register_frames(
     state: SessionState,
     described: Sequence[DescribedFrame],
     *,
     fetch_args: dict[str, Any] | None = None,
     wholes: Mapping[str, str] | None = None,
+    plan_steps: Mapping[str, PlanStepRef] | None = None,
 ) -> list[dict[str, Any]]:
     """Add each (frame ref, `describe_frame` view, store ref) to the frames in
     `state` (`ORCHESTRATOR_FRAMES_KEY`) under its id, and return the entries
@@ -878,7 +1238,14 @@ def register_frames(
     `make_charts` asks the same retrieval again for the frame's members' kinds.
     `wholes` maps the id of a frame holding shares to the whole they divide
     by (`harness.plan_display.share_wholes`), kept as the entry's `whole`,
-    which `make_charts` states in the card's title.
+    which `make_charts` states in the card's title. `plan_steps` maps the id
+    of a frame a plan's final step returned to that step, kept as the
+    entry's `FRAME_PLAN_STEP` and `FRAME_PLAN_REVISION`, which `make_charts`
+    hands the card it draws on the frame (`frame_plan_ref`). The entry is
+    stored with the turn's state, so a card drawn after a replan carried the
+    frame forward, or after a restart, names the plan step it came from.
+    Each registration writes the entry whole, so a frame a `fetch` registers
+    again carries no plan step.
 
     A frame id the frames did not hold clears the turn's count of calls that
     drew nothing (`make_charts_failed`), so a chart of a frame that arrived
@@ -898,6 +1265,9 @@ def register_frames(
             frames[frame_id]["fetch_args"] = fetch_args
         if wholes and frame_id in wholes:
             frames[frame_id]["whole"] = wholes[frame_id]
+        if plan_steps and frame_id in plan_steps:
+            frames[frame_id][FRAME_PLAN_STEP] = plan_steps[frame_id].step_id
+            frames[frame_id][FRAME_PLAN_REVISION] = plan_steps[frame_id].revision
         entries.append({"frame": frame_id, "view": view})
     state[ORCHESTRATOR_FRAMES_KEY] = frames
     calls = state.get(ORCHESTRATOR_CALLS_KEY) or {}
@@ -906,6 +1276,34 @@ def register_frames(
             tool: count for tool, count in calls.items() if tool != "make_charts_failed"
         }
     return entries
+
+
+def frame_plan_ref(entry: Mapping[str, Any]) -> PlanStepRef | None:
+    """The plan step whose result `entry`, an entry of
+    `ORCHESTRATOR_FRAMES_KEY`, was registered as (`register_frames`), or None
+    for a frame registered outside a plan's hand-back."""
+    return plan_step_ref(entry.get(FRAME_PLAN_REVISION), entry.get(FRAME_PLAN_STEP))
+
+
+def forget_plan_steps(state: SessionState, frame_ids: Iterable[str]) -> None:
+    """Drop the plan step from the entries of `frame_ids` in `state`
+    (`ORCHESTRATOR_FRAMES_KEY`), for frames handed out again outside a plan,
+    as a `fetch` the turn already made gives its frames back."""
+    frames = stored_mapping(state, ORCHESTRATOR_FRAMES_KEY)
+    marked = [
+        f
+        for f in frame_ids
+        if isinstance(frames.get(f), Mapping) and not _PLAN_MEMBERS.isdisjoint(frames[f])
+    ]
+    if not marked:
+        return
+    state[ORCHESTRATOR_FRAMES_KEY] = {
+        **frames,
+        **{
+            frame_id: {k: v for k, v in frames[frame_id].items() if k not in _PLAN_MEMBERS}
+            for frame_id in marked
+        },
+    }
 
 
 def frame_store_ref(entry: Mapping[str, Any]) -> dict[str, Any]:

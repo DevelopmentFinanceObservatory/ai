@@ -28,6 +28,7 @@ distinct StatVar count.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
 import io
 import json
@@ -36,7 +37,6 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta, tzinfo
 from functools import partial
-from itertools import combinations, permutations
 from types import MappingProxyType
 from typing import Any, Literal, cast
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -60,20 +60,15 @@ from common.materialisation import (
     frame_from_verified_parquet_bytes,
     frame_ref_for,
     get_store,
-    groupby_axes,
     normal_groupby,
     requests_kinds,
 )
-from common.place_type import (
-    FLOW_ROLE_COLUMNS,
-    PARTY_ROLES,
-    TYPED_ROLES,
+from common.row_budget import RowBudgetExhausted, RowClaim, row_budget
+from dfo_analysis_engine.place_type import (
     UNTYPED,
     enrichment_role,
     kind_column,
-    type_column,
 )
-from common.row_budget import RowBudgetExhausted, RowClaim, row_budget
 from dfo_frame_grammar import (
     FACET_IDENTITY_COLUMNS,
     STAT_VAR_COLUMN,
@@ -88,6 +83,7 @@ from dfo_frame_grammar import (
     array_kernel,
     build_frame_from_arrow,
     canonical_frame_schema,
+    derive_columns,
     frame_sha256,
     map_units,
     mint_content_version,
@@ -110,15 +106,12 @@ __all__ = [
     "CANONICAL_FRAME_RENDERING",
     "DEFAULT_MINT_OPTIONS",
     "KIND_COLUMNS",
-    "TYPE_COLUMNS",
-    "TYPE_COLUMN_SELECTIONS",
     "WITHOUT_PARTY_TOTALS",
     "DegradedReason",
     "MaterialisationOutcome",
     "frame_from_parquet_bytes",
     "frame_ref_for",
     "materialise_and_register",
-    "named_groupbys",
     "recorded_stamp",
 ]
 
@@ -158,31 +151,19 @@ _MIN_FETCH_BUDGET_S = 5.0
 # rendering of its result.
 _AFTER_WRITE_RESERVE_S = 3.0
 
+# Seconds the mint record write gets, taken out of the deadline before the frame write so
+# that a frame write that runs to its cutoff leaves them: the frame write ends
+# `_RECORD_WRITE_S + _AFTER_WRITE_RESERVE_S` before the deadline, and the record write has
+# its own `_RECORD_WRITE_S`, ending with `_AFTER_WRITE_RESERVE_S` left. Inside the call's
+# 10 s post-mint reserve (`deadline.EXTERNAL_CALL_BUDGET`, 42 s) the fetch ends at 10 s
+# left at the latest, so the parse and frame write have until 5 s left and the record
+# write the 2 s after that.
+_RECORD_WRITE_S = 2.0
+
 # The `rendering` apis links every version's canonical frame under
 # (`datasets_api.render.CANONICAL_FRAME_RENDERING`). The snapshot route lists it,
 # and a mint's own response does not.
 CANONICAL_FRAME_RENDERING: Mapping[str, object] = MappingProxyType({"format": "frame"})
-
-# Every `{role}_type` column a frame can carry, sorted. A recorded flow frame minted with
-# party types carries its parties' types.
-TYPE_COLUMNS: tuple[str, ...] = tuple(type_column(role) for role in TYPED_ROLES)
-
-# The `options.columns` a recorded mint may hold from before flow tables were asked for
-# kinds: none, or some of `TYPE_COLUMNS` in their order.
-TYPE_COLUMN_SELECTIONS: tuple[tuple[str, ...], ...] = tuple(
-    selection
-    for size in range(len(TYPE_COLUMNS) + 1)
-    for selection in combinations(TYPE_COLUMNS, size)
-)
-
-# The qualified type tokens are necessary because the door does not expand a bare `type` token. Keep
-# the two kinds of enrichment together so a country filter can distinguish countries from
-# organisations without losing the party-kind proof that excludes published group totals from
-# later sums and ranks.
-FLOW_ENRICHMENT_COLUMNS: tuple[str, ...] = (
-    *sorted(type_column(role) for role in PARTY_ROLES),
-    *KIND_COLUMNS,
-)
 
 # Every role column apis reads as a party of a flow and gives a `{role}_party_kind` column when
 # asked for the kinds: each graph role with a flow axis and each axis label. The roles come from
@@ -191,11 +172,6 @@ FLOW_ENRICHMENT_COLUMNS: tuple[str, ...] = (
 FLOW_PARTY_ROLE_COLUMNS: frozenset[str] = frozenset(FLOW_ROLE_AXES) | frozenset(
     FLOW_ROLE_AXES.values()
 )
-
-# The earlier token for a flow party kind that old recorded selections carry. Replays translate
-# it to the door's current `KIND_COLUMNS` while preserving the rest of the selection.
-_LEGACY_KIND_COLUMN = "kind"
-
 
 # apis marks the rendering of a file it rendered after a failed graph metadata read with
 # `metadata: "incomplete"` (apis' `render.incomplete_rendering`). No request sends it.
@@ -225,7 +201,7 @@ def resolved_options(options: Mapping[str, Any], *, manifest: Manifest) -> Mappi
             {key: value for key, value in rendering.items() if key != "columns"} == base
             and isinstance(columns := rendering.get("columns", []), list)
             and requested <= set(columns)
-            and rendering not in served
+            and canonical_columns(rendering) not in map(canonical_columns, served)
         ):
             served.append(rendering)
     if len(served) != 1:
@@ -233,57 +209,10 @@ def resolved_options(options: Mapping[str, Any], *, manifest: Manifest) -> Mappi
     return dict(served[0])
 
 
-def names_flow_role(identity: Mapping[str, Any] | None) -> bool:
-    """Whether `identity` names a flow axis, as an entity or an open role, by its role word
-    (`origin`) or its column (`financingRecipient`). Its one use is `replayed_mint_options`,
-    which gives a replayed root of such an identity the flow enrichment."""
-    roles = {*((identity or {}).get("entities") or {}), *((identity or {}).get("open_roles") or ())}
-    return bool(roles & (FLOW_ROLE_COLUMNS.keys() | PARTY_ROLES))
-
-
-def replayed_mint_options(
-    options: Mapping[str, Any], *, identity: Mapping[str, Any] | None
-) -> Mapping[str, Any]:
-    """`options` as `get_data` sends them for a root of `identity`.
-
-    A flow root recorded with no `columns` gains every flow enrichment. A recorded flow
-    selection, one holding a party type or a kind token, keeps its other explicit columns
-    in order and then asks for every missing flow enrichment, the kinds as `KIND_COLUMNS`:
-    the earlier `kind` token and a `party_kind` from before the class and whole tokens are
-    read as `KIND_COLUMNS`, even when the identity is no longer available, and a recorded
-    qualified party-type selection proves that the current kind tokens are valid, without
-    guessing other role columns. A root recorded with `without_party_totals` and kinds
-    alone is the rendering `get_data(without_party_totals=True)` mints, and replays with
-    `KIND_COLUMNS`. Every other selection is unchanged. A flow frame without this metadata
-    cannot prove that a sum or rank leaves group totals out. A recorded `groupby` is sent
-    with its `by` sorted, so the mint record the replay writes holds the options it sent.
-    """
-    options = _sorted_by(options)
-    columns = options.get("columns") or ()
-    kind_tokens = {_LEGACY_KIND_COLUMN, *KIND_COLUMNS}
-    if options.get(WITHOUT_PARTY_TOTALS) and columns and set(columns) <= kind_tokens:
-        return {**options, "columns": list(KIND_COLUMNS)}
-    flow_root = names_flow_role(identity)
-    flow_selection = any(
-        column in kind_tokens or column in FLOW_ENRICHMENT_COLUMNS for column in columns
-    )
-    if not flow_root and not flow_selection:
-        return options
-
-    selected = [column for column in columns if column not in kind_tokens]
-    additions = FLOW_ENRICHMENT_COLUMNS if flow_root else KIND_COLUMNS
-    selected.extend(column for column in additions if column not in selected)
-    return {**options, "columns": selected}
-
-
-# Every reserved column name `build_frame_from_arrow` recognises -- everything else in a
-# fetched artifact's own schema is a role key. Imported from `dfo_frame_grammar.grammar`'s
-# own constants rather than hardcoded here, so this set can never drift from what
-# `build_frame_from_arrow` enforces.
-_RESERVED_COLUMNS = frozenset(
-    {STAT_VAR_COLUMN, TIME_PERIOD_COLUMN, VALUE_COLUMN, UNIT_COLUMN, STATUS_COLUMN}
-    | set(FACET_IDENTITY_COLUMNS)
-)
+# Every column name the frame grammar reserves (`derive_columns` of no role, with the
+# optional `reporting_organisation`). Everything else in a fetched artifact's schema is a
+# role key, as `build_frame_from_arrow` reads it.
+_RESERVED_COLUMNS = frozenset(derive_columns((), reporting_organisation=True))
 
 
 # Why a `"degraded"` outcome holds no confirmed frame. `"fetch"`: the store answered
@@ -311,7 +240,9 @@ class MaterialisationOutcome:
     family ref `dcid:<spec_id>` (`holds_family_ref`), all three set whenever this call
     read the held frame or parsed the fetched one: on every `"registered"` outcome and
     on a `"store_write"` degrade. `frame_ref` is the reference the frame is held under
-    (`frame_ref_for`), set on every outcome but a refusal.
+    (`frame_ref_for`), set on every outcome but a refusal. The outcome holds no
+    reference to the frame itself, so the frame's rows are freed when the row claim they
+    were read under ends.
     """
 
     status: Literal["registered", "degraded", "refused"]
@@ -350,14 +281,17 @@ async def materialise_and_register(
     has since replaced is not the one this mint reads. A manifest that lists no such
     artifact refuses before the store is read.
 
-    `scope` is the mint request's `scope`, `None` for a mint that sent none. Every
-    outcome that read or parsed the frame also writes its mint record
-    (`_write_mint_record`), whether this call registered the frame or found it held,
-    so a frame stored without a record gains one the next time it is minted. A refusal writes none, and neither does a degraded outcome that saw no
-    frame: the record states the frame's StatVar count, the store keeps the first
-    record written under a pair, and one written without the count would stand for
-    good. The one record written without a frame in view is a bare read's
-    (`common.materialisation.record_bare_read`), which holds no `groupby`.
+    `scope` is the mint request's `scope`, `None` for a mint that sent none. The mint
+    record keeps `options` as sent, `groupby.by` in the order given, since apis renders
+    the artifact the record's digest names under those options. Every
+    outcome but a refusal writes its mint record at the end of the call
+    (`_write_mint_record`), whether this call registered the frame, found it held, or
+    degraded, so a frame stored without a record gains one the next time it is minted.
+    The record's `stat_var_count` is `None` when this call read no frame (a `"fetch"` or
+    `"store_unchecked"` degrade). A failed or late write is logged and changes no part of
+    the outcome: a reference whose record the store lacks resolves through dfo-apis
+    (`common.materialisation.named_record`). A bare read's record (`common.materialisation.record_bare_read`) holds no
+    `groupby`.
 
     Called once per successful `get_data` mint, after the manifest itself has already
     validated. Checks the store first: a pair already held, read back under a row claim
@@ -394,8 +328,9 @@ async def materialise_and_register(
     fetch's wall-clock budget is `settings.artifact_fetch_budget_s`, cut to what
     `deadline` leaves once `_STORE_WRITE_RESERVE_S` is held back for the store write;
     under `_MIN_FETCH_BUDGET_S` the fetch is not started and the outcome is degraded.
-    The store write must end with `_AFTER_WRITE_RESERVE_S` left, and one that runs out
-    degrades with `degraded_reason="store_write"`.
+    The store write must end with `_RECORD_WRITE_S` plus `_AFTER_WRITE_RESERVE_S` left,
+    and one that runs out degrades with `degraded_reason="store_write"`. The mint record
+    write gets `_RECORD_WRITE_S` of its own and ends with `_AFTER_WRITE_RESERVE_S` left.
     """
     stamp = _named_stamp(manifest, options=options)
     ref = _ref_or_refusal(manifest, options=options, stamp=stamp)
@@ -427,56 +362,51 @@ async def materialise_and_register(
                 retry_after_s=DEADLINE_RETRY_AFTER_S,
             ),
         )
-    if outcome.stat_var_count is not None:
-        await _write_mint_record(
-            MintRecord(
-                frame=ref,
-                # The pair `_ref_or_refusal` has already checked against `FrameRef`'s shape.
-                dataset=FrameRef(
-                    spec_id=manifest.definition.spec_id, content_version=manifest.content_version
-                ),
-                options=_sorted_by(options),
-                scope=dict(scope or {}),
-                stat_var_count=outcome.stat_var_count,
-                enrichment_stamp=stamp,
-                artifact_digest=_named_digest(manifest, options=options, ref=ref),
+    await _write_mint_record(
+        MintRecord(
+            frame=ref,
+            # The pair `_ref_or_refusal` has already checked against `FrameRef`'s shape.
+            dataset=FrameRef(
+                spec_id=manifest.definition.spec_id, content_version=manifest.content_version
             ),
-            deadline=deadline,
-        )
+            options=dict(options),
+            scope=dict(scope or {}),
+            stat_var_count=outcome.stat_var_count,
+            enrichment_stamp=stamp,
+            artifact_digest=_named_digest(manifest, options=options, ref=ref),
+        ),
+    )
     return replace(outcome, frame_ref=ref)
 
 
-def _sorted_by(options: Mapping[str, Any]) -> dict[str, Any]:
-    """`options` with `groupby.by` sorted, as apis records it, the form a mint sends and
-    its record keeps.
-
-    Raises:
-        ValueError: When `by` is no list of axis names
-            (`common.materialisation.groupby_axes`).
-    """
-    groupby = options.get("groupby")
-    if groupby is None:
-        return dict(options)
-    return {**options, "groupby": normal_groupby(groupby)}
-
-
-async def _write_mint_record(record: MintRecord, *, deadline: CallDeadline | None) -> None:
-    """Write `record` to the store while `_AFTER_WRITE_RESERVE_S` of `deadline` remains.
+async def _write_mint_record(record: MintRecord) -> None:
+    """Write `record` to the store within `_RECORD_WRITE_S`. The slice is the write's own:
+    the frame write's cutoff leaves it (`_RECORD_WRITE_S`), so a frame write that ran to
+    its cutoff does not starve it.
 
     The store keeps the first record written under a pair, so this is safe on every
-    mint. A write that runs out of deadline is logged and left, since the frame is
-    registered either way, the next mint of the pair writes the record again, and
-    `data_mcp.mint_recovery.recover_mint_record` covers a root that has none.
+    mint. A write that runs out of its slice or that the store fails is logged and left,
+    since the outcome stands either way: a later read of the reference resolves it
+    through dfo-apis (`common.materialisation.named_record`), and the next mint of the
+    pair writes the record again.
     """
-    write_deadline = deadline.reserving(_AFTER_WRITE_RESERVE_S) if deadline is not None else None
     try:
-        async with asyncio.timeout(_seconds_left(write_deadline)):
+        async with asyncio.timeout(_RECORD_WRITE_S):
             await get_store().put_mint_record(record)
     except TimeoutError:
         logger.warning(
-            "materialise_and_register: the mint record write for %s/%s ran out of deadline",
+            "materialise_and_register: the mint record write for %s/%s ran out of its slice",
             record.frame.spec_id,
             record.frame.content_version,
+        )
+    except Exception:
+        # Broad on purpose: the store's failure modes belong to its backend, and the
+        # record only improves a later call.
+        logger.warning(
+            "materialise_and_register: the mint record of %s/%s was not stored",
+            record.frame.spec_id,
+            record.frame.content_version,
+            exc_info=True,
         )
 
 
@@ -507,7 +437,10 @@ async def _register(
 
     store = get_store()
     checked = await _check_store(
-        store, ref, max_frame_rows=settings.max_frame_rows, deadline=deadline
+        store,
+        ref,
+        max_frame_rows=settings.max_frame_rows,
+        deadline=deadline,
     )
     if isinstance(checked, MaterialisationOutcome):
         return _held_kinds_checked(checked, spec_id=ref.spec_id, kinds_asked=kinds_asked)
@@ -568,7 +501,11 @@ async def _register(
         writer=writer,
         store=store,
         kinds_asked=kinds_asked,
-        write_deadline=deadline.reserving(_AFTER_WRITE_RESERVE_S) if deadline is not None else None,
+        write_deadline=(
+            deadline.reserving(_RECORD_WRITE_S + _AFTER_WRITE_RESERVE_S)
+            if deadline is not None
+            else None
+        ),
     )
 
 
@@ -709,9 +646,9 @@ async def _read_held(
     store: MaterialisationStore, ref: FrameRef, *, max_frame_rows: int
 ) -> MaterialisationOutcome | None:
     """The no-op outcome of the frame the store holds under `ref` (`_read_outcome`), or
-    `None` when the store does not hold `ref`. The frame is read in full under a claim on its rows
-    so a cache hit passes every check a read makes, the store's content-version check
-    included, and is then discarded.
+    `None` when the store does not hold `ref`. The frame is read in full under a claim on
+    its rows, so a cache hit passes every check a read makes, the store's content-version
+    check included, and is then discarded.
 
     The claim is the row count the store recorded, or `max_frame_rows` for an object
     stored without one, and the read refuses an object holding more rows than that
@@ -733,7 +670,7 @@ async def _read_held(
     rows = max_frame_rows if held.num_rows is None else held.num_rows
     with row_budget().claim(rows) as claim:
         frame, _trace = await claim.hold_through(held.read(max_rows=rows))
-    return _read_outcome(frame, ref=ref, attempts=0)
+        return _read_outcome(frame, ref=ref, attempts=0)
 
 
 def _seconds_left(deadline: CallDeadline | None) -> float | None:
@@ -868,9 +805,7 @@ async def _parse_and_register(
     registered under its derived pair unchecked.
 
     The frame's trace keeps the mint's `options`, `stamp`, the stamp `ref` is named
-    under, and the digest `ref` is named by (`_named_digest`), so
-    `data_mcp.mint_recovery` can rebuild a derived pair from the held frame when its
-    mint record is missing.
+    under, and the digest `ref` is named by (`_named_digest`).
     """
     # `pyarrow.ArrowException` (a 2xx response whose body isn't a valid/complete Parquet
     # file) and `KeyError` (a Parquet file missing its `time_period` or `value` column,
@@ -941,10 +876,15 @@ async def _parse_and_register(
 
 
 def _read_outcome(
-    frame: Frame, *, ref: FrameRef, attempts: int, degraded_reason: DegradedReason | None = None
+    frame: Frame,
+    *,
+    ref: FrameRef,
+    attempts: int,
+    degraded_reason: DegradedReason | None = None,
 ) -> MaterialisationOutcome:
     """The outcome of a call that read or parsed `frame`, registered unless
-    `degraded_reason` says otherwise, carrying what the frame itself shows."""
+    `degraded_reason` says otherwise, carrying what the frame itself shows. Every
+    caller holds the claim on `frame`'s rows while this runs."""
     role_keys, stat_var_count = observed_shape(frame)
     return MaterialisationOutcome(
         status="registered" if degraded_reason is None else "degraded",
@@ -960,30 +900,6 @@ def recorded_stamp(columns: Iterable[str], stamp: str | None) -> str | None:
     """`stamp` as a frame minted with `columns` is named under (`frame_ref_for`) and its
     mint record keeps it: only a frame that asks for kinds is named by one."""
     return stamp if requests_kinds(columns) else None
-
-
-# The longest `by` whose every order `named_groupbys` lists: 4 axes give 24 orders. get_data
-# sums by two axes at most, and a longer `by` is listed in its sorted and recorded orders.
-_MAX_PERMUTED_BY = 4
-
-
-def named_groupbys(groupby: Mapping[str, Any]) -> tuple[dict[str, Any], ...]:
-    """`groupby` with `by` in each order a held frame's pair may name it in, for
-    `frame_ref_for(keep_by_order=True)`: sorted, as `frame_ref_for` names it, then as
-    `groupby` records it, then, for a `by` of at most `_MAX_PERMUTED_BY` axes, every other
-    order. A frame registered before `frame_ref_for` sorted `by` is held under the pair
-    named with the order get_data sent, which a record or a version may no longer keep.
-
-    Raises:
-        ValueError: When `by` is no list of axis names
-            (`common.materialisation.groupby_axes`).
-    """
-    by = groupby_axes(groupby)
-    orders = [sorted(by), by]
-    if len(by) <= _MAX_PERMUTED_BY:
-        orders.extend(list(order) for order in permutations(by))
-    unique = dict.fromkeys(tuple(order) for order in orders)
-    return tuple({**groupby, "by": list(order)} for order in unique)
 
 
 def _ref_or_refusal(
@@ -1047,30 +963,78 @@ def _named_digest(manifest: Manifest, *, options: Mapping[str, Any], ref: FrameR
 def select_requested_artifact(
     manifest: Manifest, *, options: Mapping[str, Any]
 ) -> ArtifactEntry | None:
-    """The artifact whose `rendering` equals the mint request's `options`, else its
-    incomplete twin (`is_incomplete_rendering`) whose `complete_rendering` does, or `None`.
+    """The artifact whose `rendering` equals the mint request's `options` with their
+    `columns` sorted (`canonical_columns`), else the one whose `rendering` equals `options`
+    as sent, else the first whose `rendering` equals them under their normal form
+    (`_normal_rendering`), else its incomplete twin (`is_incomplete_rendering`) whose
+    `complete_rendering` does, or `None`.
 
     apis stores each artifact's `rendering` as the request's options with unset
-    fields left out, and a manifest lists every rendering stored under its pair: other
-    callers' groupby sums and column selections sit beside the requested one, in no
-    set order. A manifest whose own artifact has expired lists none that matches.
+    fields left out, `columns` and `groupby.by` in the order sent (dfo-apis
+    `render.artifact_rendering`), and a manifest lists every rendering stored under its
+    pair: other callers' groupby sums and column selections sit beside the requested
+    one, in no set order. Two orders of one `columns` or one `by` hold the same cells
+    and rows, and `frame_ref_for` names both by one pair, so they are matched as one
+    rendering. A version can hold a file for each order of one `columns`, and dfo-apis
+    reads a root's file under its `columns` sorted (`root_options.mint_options`) and
+    refuses a root pinned to another file. So the sorted file is taken whatever order
+    the request sent, and the digest a frame's mint record pins is the file its root
+    reads. A root that states a `groupby` is read with no pin check, so a `by` sent in
+    another order reads the file rendered for that order where one is listed. A
+    manifest whose own artifact has expired lists none that matches.
 
     apis links a file whose graph metadata read failed under its incomplete rendering,
     and lists it alone when no complete file of that rendering is linked. That file is
     read under its own digest (`frame_ref_for`), so its frame stays apart from a
     complete one, and `get_data` warns that its labels or types are incomplete.
     """
-    exact = next((a for a in manifest.artifacts if a.rendering == options), None)
-    if exact is not None:
-        return exact
-    return next(
-        (
-            a
-            for a in manifest.artifacts
-            if is_incomplete_rendering(a.rendering) and complete_rendering(a.rendering) == options
-        ),
-        None,
+    sorted_columns = canonical_columns(options)
+    wanted = _normal_rendering(options)
+    return (
+        next((a for a in manifest.artifacts if a.rendering == sorted_columns), None)
+        or next((a for a in manifest.artifacts if a.rendering == options), None)
+        or next(
+            (a for a in manifest.artifacts if _normal_rendering(a.rendering) == wanted),
+            None,
+        )
+        or next(
+            (
+                a
+                for a in manifest.artifacts
+                if is_incomplete_rendering(a.rendering)
+                and _normal_rendering(complete_rendering(a.rendering)) == wanted
+            ),
+            None,
+        )
     )
+
+
+def canonical_columns(rendering: Mapping[str, Any]) -> dict[str, Any]:
+    """`rendering` with a frame layout's `columns` sorted and each listed once, as dfo-apis
+    reads a root's file (`root_options.mint_options`) and `root_rendering` states it.
+    A pivot, which apis refuses beside the frame layout, writes its columns in the order
+    listed, so another layout's `columns` are kept as written, as are `columns` that
+    are no list of names."""
+    columns = rendering.get("columns")
+    if (
+        rendering.get("layout") != "frame"
+        or not isinstance(columns, list)
+        or not all(isinstance(column, str) for column in columns)
+    ):
+        return dict(rendering)
+    return {**rendering, "columns": sorted(set(columns))}
+
+
+def _normal_rendering(rendering: Mapping[str, Any]) -> dict[str, Any]:
+    """`rendering` with its `columns` sorted (`canonical_columns`) and `groupby.by` sorted
+    (`normal_groupby`), so two orders of one `columns` or one `by` compare equal. A
+    `groupby` whose `by` is no list of names is kept as written."""
+    normal = canonical_columns(rendering)
+    groupby = normal.get("groupby")
+    if isinstance(groupby, Mapping):
+        with contextlib.suppress(ValueError):
+            normal["groupby"] = normal_groupby(groupby)
+    return normal
 
 
 def is_incomplete_rendering(rendering: Mapping[str, Any]) -> bool:
@@ -1468,7 +1432,7 @@ def frame_from_parquet_bytes(data: bytes, *, composed_units: bool = False) -> Fr
     holds none, so it is refused `invalid_unit` by default.
 
     A `{role}_type` column, or a party's `{role}_party_kind`, `{role}_party_class` or
-    `{role}_party_whole` column (`common.place_type.enrichment_columns`), which
+    `{role}_party_whole` column (`dfo_analysis_engine.place_type.enrichment_columns`), which
     `get_data(place_types=True)` asks for, is a role key too, with each empty cell
     written `UNTYPED` (`_with_untyped_places`).
     """
@@ -1490,7 +1454,7 @@ def frame_from_parquet_bytes(data: bytes, *, composed_units: bool = False) -> Fr
 
 def _with_untyped_places(table: pa.Table) -> pa.Table:
     """`table` with each empty or null cell of every enrichment column of a role it
-    carries (`common.place_type.enrichment_role`) written as `common.place_type.UNTYPED`.
+    carries (`dfo_analysis_engine.place_type.enrichment_role`) written as `dfo_analysis_engine.place_type.UNTYPED`.
 
     apis leaves the cell empty for a place its graph holds no type for, for a party it
     declares no kind for, and in the class column of a total holding parties of more than

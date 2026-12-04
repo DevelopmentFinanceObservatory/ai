@@ -17,7 +17,7 @@ from analysis_mcp.tool_errors import (
     ToolRefusal,
     to_tool_result,
 )
-from common.refusal import internal_error_message
+from common.refusal import REFUSAL_META_KEY, internal_error_message
 
 
 def test_every_code_has_exactly_one_retry_mode() -> None:
@@ -64,6 +64,16 @@ def test_every_other_code_is_correct_and_retry() -> None:
             continue
         refusal = ToolRefusal(code=code, message="x", fix={})
         assert refusal.retry_mode == RetryMode.CORRECT_AND_RETRY
+
+
+def test_a_frame_read_from_a_revoked_version_is_fetched_again_and_never_rebuilt() -> None:
+    """The fix names get_data, so the mode says to correct the call; the code is no
+    lost-frame code, so a public call does not rebuild the frame by asking again."""
+    refusal = ToolRefusal.frame_revoked(spec_id=_SPEC, content_version=_CV)
+
+    assert refusal.retry_mode == RetryMode.CORRECT_AND_RETRY
+    assert refusal.fix["tool"] == "get_data"
+    assert refusal.lost_frames == ()
 
 
 def test_op_spec_invalid_carries_the_detail_in_fix() -> None:
@@ -196,7 +206,10 @@ _FIX_SAMPLES: dict[str, tuple[str, dict[str, Any]]] = {
     ),
     "frame_not_held": ("aggregate", {"spec_id": _SPEC, "content_version": _CV}),
     "frame_expired": ("aggregate", {"spec_id": _SPEC, "content_version": _CV}),
+    "frame_file_gone": ("aggregate", {"spec_id": _SPEC, "content_version": _CV}),
+    "frame_revoked": ("aggregate", {"spec_id": _SPEC, "content_version": _CV}),
     "frames_lost": ("compare", {"frame_refs": [_PAIR, _PAIR], "expired": False}),
+    "frames_revoked": ("compare", {"frame_refs": [_PAIR, _PAIR]}),
     "bare_frames_lost": ("compare", {"spec_ids": ["spec_" + "1" * 32], "expired": False}),
     "frame_ref_incomplete": (
         "compare",
@@ -209,6 +222,18 @@ _FIX_SAMPLES: dict[str, tuple[str, dict[str, Any]]] = {
     "share_units_differ": (
         "share_of",
         {"numerator_unit": "dcid:USDollar", "denominator_unit": "dcid:Person"},
+    ),
+    "paired_no_key_matched": (
+        "sum_of",
+        {
+            "code": ToolErrorCode.SUM_OF_NO_KEY_MATCHED,
+            "fix": {
+                "left_keys": [{"donor": "France"}],
+                "right_keys": [{"provider": "Japan"}],
+                "left_key_count": 1,
+                "right_key_count": 1,
+            },
+        },
     ),
     "derived_input_root_lost": (
         "growth",
@@ -277,3 +302,34 @@ async def test_a_fix_names_only_arguments_and_values_its_tool_accepts(factory: s
             jsonschema.validate(value, properties[key])
         if key in _NAMING_KEYS:
             assert value in properties, (factory, tool, key, value)
+
+
+def test_to_tool_result_passes_the_refusal_fields_to_the_envelope() -> None:
+    result = to_tool_result(
+        ToolRefusal(
+            code=ToolErrorCode.SERVICE_UNAVAILABLE,
+            message="m é",
+            fix={"k": 1},
+            retry_after_s=2.5,
+            upstream_code="u_1",
+        ),
+        preamble="Resolved two of three.",
+    )
+
+    assert result.is_error is True
+    assert result.content[0].text == (
+        "Resolved two of three.\n\nm é\n\n"
+        '{"code":"service_unavailable","retry_mode":"retry_after_delay",'
+        '"fix":{"k":1},"retry_after_s":2.5}'
+    )
+    assert result.structured_content == {
+        "code": "service_unavailable",
+        "retry_mode": "retry_after_delay",
+        "message": "m é",
+        "fix": {"k": 1},
+        "retry_after_s": 2.5,
+        "upstream_code": "u_1",
+    }
+    assert result.meta == {
+        REFUSAL_META_KEY: {"code": "service_unavailable", "upstream_code": "u_1"}
+    }

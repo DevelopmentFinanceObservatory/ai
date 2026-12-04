@@ -1,32 +1,27 @@
 """The frame rows this process's tool calls hold in memory at once.
 
 A call that decodes, computes over or encodes a frame allocates in proportion to the
-frame's rows, so rows are what the budget counts. data-mcp and presentation-mcp each
-claim rows at the point a call knows its row count and has not yet made its large
-allocation, and release them when that work ends:
-
-- data-mcp: `frame_materialisation`, after the store opens a held pair and before it
-  reads it, for the read that confirms a cache hit; and after the artifact footer gives
-  the row count, for the parse and the store write.
-- presentation-mcp: `frame_publish.publish_body_for`, after the store opens the frame
-  and before it reads it, for the read, the publish body's encoding and the publish
-  request that sends it.
+frame's rows, so rows are what the budget counts. data-mcp claims rows at the point a
+call knows its row count and has not yet made its large allocation, and releases them
+when that work ends: in `frame_materialisation`, after the store opens a held pair and
+before it reads it, for the read that confirms a cache hit; and after the artifact
+footer gives the row count, for the parse and the store write.
 
 A store's `open` reads no byte of the frame itself (`MaterialisationStore.open`), so
 the download, its checks and the decode all run under the claim. A frame stored
 without a recorded row count is claimed at the service's `max_frame_rows`, and its
 read refuses a frame holding more rows than the claim before decoding it.
 
-The harness mounts both in one process, and claims rows itself for the frames its own
-tools read (`harness.orchestrator_tools`, `harness.rolling_cards`), so one budget serves
+The harness mounts data-mcp in its process, and claims rows itself for the frames its own
+tools read (`harness.frame_rows`, `harness.rolling_cards`), so one budget serves
 them all. `row_budget()` builds it on first use from `BaseServiceSettings.frame_rows_in_flight_max`,
 which every service's settings inherit from the same env var. A service run on its own
 builds its own. `FrameServiceSettings` refuses a budget smaller than `max_frame_rows`,
 the largest claim, so every legal call fits an idle budget.
 
 A claim that does not fit is refused at once and never queued: a queued call would spend
-its own deadline waiting, as the combined server's in-flight cap
-(`harness.combined_mcp._InFlightLimit`) argues. Each service turns
+its own deadline waiting, as the public parents' in-flight cap
+(`harness.public_parent._InFlightLimit`) argues. Each service turns
 `RowBudgetExhausted` into its `service_unavailable` refusal with
 `ROW_BUDGET_RETRY_AFTER_S`.
 

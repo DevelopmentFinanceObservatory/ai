@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Awaitable, Callable, Mapping
+from pathlib import Path
 from typing import Any
 
 import httpx2
@@ -11,12 +12,8 @@ import pytest
 from common import live_apis
 from common.apis_auth import TOKEN_HEADER, ApisAuthError, AuthProvider
 from common.live_apis import (
-    FRAME_NOT_REFRESHABLE,
     PRINCIPAL_HEADER,
-    PUBLISH_CONFLICT,
     RECIPE_NOT_FOUND,
-    REFRESH_NOT_PERMITTED,
-    RENDER_TARGET_MISMATCH,
     RENDERING_NOT_RECORDED,
     RESPONSE_INVALID,
     SPEC_NOT_FOUND,
@@ -27,9 +24,9 @@ from common.live_apis import (
     LiveApisError,
     LiveApisNotConfigured,
     LiveApisTransportError,
+    LiveApisUnreadableAnswerError,
     Moved,
     Pending,
-    RecipeWritten,
     StatedScopeEntry,
     StatedScopeReading,
 )
@@ -124,61 +121,6 @@ def body_of(request: httpx2.Request) -> Any:
     return json.loads(request.content)
 
 
-# put_recipe
-
-
-async def test_put_recipe_sends_the_recipe_with_the_datasets_principal() -> None:
-    calls = Calls(ok({"spec_id": OPS, "content_version": OCV, "created": True}))
-
-    async with make_client(calls) as client:
-        written = await client.put_recipe(spec_id=OPS, content_version=OCV, recipe=RECIPE)
-
-    (request,) = calls.requests
-    assert (request.method, request.url.path) == ("PUT", f"/api/datasets/frames/{OPS}/{OCV}/recipe")
-    assert request.headers[PRINCIPAL_HEADER] == DATASETS_PRINCIPAL
-    assert body_of(request) == RECIPE
-    assert written == RecipeWritten(frame=FramePair(OPS, OCV), created=True)
-
-
-@pytest.mark.parametrize(
-    ("constraint_id"),
-    [
-        "recipe_requires_matching_normal_form_hash",
-        "recipe_requires_matching_replay_key",
-        "replay_key_requires_one_frame",
-    ],
-)
-async def test_put_recipe_conflict_carries_its_constraint(constraint_id: str) -> None:
-    calls = Calls(problem(409, PUBLISH_CONFLICT, constraint_id=constraint_id))
-
-    async with make_client(calls) as client:
-        with pytest.raises(LiveApisError) as raised:
-            await client.put_recipe(spec_id=OPS, content_version=OCV, recipe=RECIPE)
-
-    assert (raised.value.status, raised.value.code) == (409, PUBLISH_CONFLICT)
-    assert raised.value.constraint_id == constraint_id
-
-
-async def test_put_recipe_for_an_unpublished_frame_raises_snapshot_not_found() -> None:
-    calls = Calls(problem(404, "snapshot_not_found"))
-
-    async with make_client(calls) as client:
-        with pytest.raises(LiveApisError) as raised:
-            await client.put_recipe(spec_id=OPS, content_version=OCV, recipe=RECIPE)
-
-    assert raised.value.code == "snapshot_not_found"
-
-
-async def test_put_recipe_answer_without_created_is_invalid() -> None:
-    calls = Calls(ok({"spec_id": OPS, "content_version": OCV}))
-
-    async with make_client(calls) as client:
-        with pytest.raises(LiveApisError) as raised:
-            await client.put_recipe(spec_id=OPS, content_version=OCV, recipe=RECIPE)
-
-    assert raised.value.code == RESPONSE_INVALID
-
-
 # read_recipe
 
 
@@ -209,6 +151,75 @@ async def test_read_recipe_raises_other_refusals() -> None:
             await client.read_recipe(spec_id=OPS, content_version=OCV)
 
     assert (raised.value.status, raised.value.code) == (403, "publish_not_permitted")
+
+
+# read_version_definition
+
+# A dataset version's manifest as dfo-apis served it: the `Manifest` every materialising door
+# answers, `GET /api/datasets/{spec_id}/{content_version}` included.
+VERSION_MANIFEST: dict[str, Any] = json.loads(
+    (Path(__file__).parent / "fixtures" / "dfo_apis_definition_manifest.json").read_text()
+)
+
+
+async def test_read_version_definition_returns_the_manifests_definition_with_no_credential() -> (
+    None
+):
+    spec_id = VERSION_MANIFEST["definition"]["spec_id"]
+    content_version = VERSION_MANIFEST["content_version"]
+    calls = Calls(ok(VERSION_MANIFEST))
+
+    async with make_client(calls, datasets_principal=None, live_refresh_principal=None) as client:
+        definition = await client.read_version_definition(
+            spec_id=spec_id, content_version=content_version
+        )
+
+    (request,) = calls.requests
+    assert (request.method, request.url.path) == (
+        "GET",
+        f"/api/datasets/{spec_id}/{content_version}",
+    )
+    assert PRINCIPAL_HEADER not in request.headers
+    assert definition == VERSION_MANIFEST["definition"]
+    assert definition["identity"]["requested_window"] == {"kind": "latest"}
+
+
+@pytest.mark.parametrize(
+    ("status", "code"),
+    [
+        (404, "snapshot_not_found"),
+        (404, SPEC_NOT_FOUND),
+        (410, "snapshot_revoked"),
+        (410, "artifact_expired"),
+    ],
+)
+async def test_read_version_definition_raises_a_version_apis_does_not_hold(
+    status: int, code: str
+) -> None:
+    async with make_client(Calls(problem(status, code))) as client:
+        with pytest.raises(LiveApisError) as raised:
+            await client.read_version_definition(spec_id=SPEC, content_version=CV)
+
+    assert (raised.value.status, raised.value.code) == (status, code)
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        {**VERSION_MANIFEST, "definition": None},
+        {**VERSION_MANIFEST, "definition": {"spec_id": SPEC}},
+        [],
+    ],
+    ids=["no-definition", "no-identity", "not-an-object"],
+)
+async def test_read_version_definition_answer_outside_the_contract_is_invalid(
+    answer: object,
+) -> None:
+    async with make_client(Calls(ok(answer))) as client:
+        with pytest.raises(LiveApisError) as raised:
+            await client.read_version_definition(spec_id=SPEC, content_version=CV)
+
+    assert raised.value.code == RESPONSE_INVALID
 
 
 # find_replay
@@ -568,8 +579,8 @@ async def test_refresh_frame_answer_outside_the_contract_is_invalid(answer: obje
 @pytest.mark.parametrize(
     ("status", "code"),
     [
-        (403, REFRESH_NOT_PERMITTED),
-        (422, FRAME_NOT_REFRESHABLE),
+        (403, "refresh_not_permitted"),
+        (422, "frame_not_refreshable"),
         (422, RENDERING_NOT_RECORDED),
         (404, "snapshot_not_found"),
         (404, "spec_not_found"),
@@ -612,7 +623,7 @@ async def test_render_returns_the_answer_untouched() -> None:
 
 
 @pytest.mark.parametrize(
-    ("status", "code"), [(409, RENDER_TARGET_MISMATCH), (403, REFRESH_NOT_PERMITTED)]
+    ("status", "code"), [(409, "render_target_mismatch"), (403, "refresh_not_permitted")]
 )
 async def test_render_raises_each_registered_refusal(status: int, code: str) -> None:
     calls = Calls(problem(status, code))
@@ -747,6 +758,111 @@ async def test_read_stated_scopes_raises_a_refusal() -> None:
     assert (raised.value.status, raised.value.code) == (400, "request_invalid")
 
 
+# read_entity_options
+
+
+@pytest.mark.parametrize(
+    ("window", "coverage"),
+    [
+        ({"kind": "range", "start_year": 2015, "end_year": 2023}, True),
+        ({"kind": "all"}, False),
+        ({"kind": "latest"}, False),
+    ],
+    ids=["range", "all", "latest"],
+)
+async def test_read_entity_options_posts_the_identity_and_role_and_reads_each_place(
+    window: dict[str, Any], coverage: bool
+) -> None:
+    """Coverage is asked for under a range alone. A place whose coverage
+    holds no data in the window is left out, and one listed with no coverage
+    is kept."""
+    identity = {
+        "stat_var": "dcid:Aid",
+        "entities": {"destination": ["country/KEN"]},
+        "requested_window": window,
+    }
+    answer = {
+        "options": {
+            "items": [
+                {"value": {"ref": {"ref": "country/KEN", "label": "Kenya"}}},
+                {"value": {"ref": {"ref": "country/UGA"}}, "coverage": None},
+                {"value": {"text": "no ref"}},
+                {
+                    "value": {"ref": {"ref": "country/TZA", "label": "Tanzania"}},
+                    "coverage": {"kind": "exact", "has_data": False, "observation_count": 0},
+                },
+                {
+                    "value": {"ref": {"ref": "country/RWA", "label": "Rwanda"}},
+                    "coverage": {"kind": "exact", "has_data": True, "observation_count": 9},
+                },
+            ],
+            "truncated": True,
+        }
+    }
+    calls = Calls(ok(answer))
+
+    async with make_client(calls) as client:
+        listed = await client.read_entity_options(identity=identity, role="destination")
+
+    (request,) = calls.requests
+    assert (request.method, request.url.path) == ("POST", "/api/search/options")
+    assert body_of(request) == {
+        "schema_version": 1,
+        "identity": identity,
+        "for": {"role": "destination", "scope": "peers"},
+        "include_coverage": coverage,
+    }
+    assert listed == (
+        (("country/KEN", "Kenya"), ("country/UGA", "country/UGA"), ("country/RWA", "Rwanda")),
+        True,
+    )
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"value": "country/KEN"},
+        {"value": {"ref": "country/KEN"}},
+        "country/KEN",
+        {"value": {"ref": {"ref": "country/TZA", "label": 7}}},
+    ],
+    ids=["value-text", "ref-text", "item-text", "label-number"],
+)
+async def test_read_entity_options_leaves_out_an_item_outside_the_contract(
+    bad: object, caplog: pytest.LogCaptureFixture
+) -> None:
+    """One bad item leaves the rest of the list readable, and is logged."""
+    answer = {
+        "options": {
+            "items": [bad, {"value": {"ref": {"ref": "country/KEN", "label": "Kenya"}}}],
+            "truncated": False,
+        }
+    }
+    calls = Calls(ok(answer))
+
+    async with make_client(calls) as client:
+        with caplog.at_level("WARNING"):
+            listed = await client.read_entity_options(identity={}, role="destination")
+
+    assert listed == ((("country/KEN", "Kenya"),), False)
+    assert [r.name for r in caplog.records if r.levelname == "WARNING"] == ["common.live_apis"]
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [{"options": {}}, {"items": []}, {"options": {"items": "country/KEN"}}],
+    ids=["no-items", "no-options", "items-text"],
+)
+async def test_read_entity_options_answer_outside_the_contract_is_invalid(answer: object) -> None:
+    calls = Calls(ok(answer))
+
+    async with make_client(calls) as client:
+        with pytest.raises(LiveApisError) as raised:
+            await client.read_entity_options(identity={}, role="destination")
+
+    assert raised.value.code == RESPONSE_INVALID
+
+
 # stream_render_data
 
 
@@ -801,14 +917,14 @@ async def test_stream_render_data_omits_unset_options() -> None:
 
 
 async def test_stream_render_data_refusal_raises_on_entry() -> None:
-    calls = Calls(problem(409, RENDER_TARGET_MISMATCH))
+    calls = Calls(problem(409, "render_target_mismatch"))
 
     async with make_client(calls) as client:
         with pytest.raises(LiveApisError) as raised:
             async with client.stream_render_data(component_id="cmp_1", revision=3, frame=FRAME):
                 pytest.fail("a refused stream must not open")
 
-    assert (raised.value.status, raised.value.code) == (409, RENDER_TARGET_MISMATCH)
+    assert (raised.value.status, raised.value.code) == (409, "render_target_mismatch")
 
 
 async def test_stream_render_data_transport_failure_is_unreachable() -> None:
@@ -818,6 +934,24 @@ async def test_stream_render_data_transport_failure_is_unreachable() -> None:
         with pytest.raises(LiveApisTransportError):
             async with client.stream_render_data(component_id="cmp_1", revision=3, frame=FRAME):
                 pytest.fail("an unreachable stream must not open")
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [httpx2.DecodingError("bad gzip"), httpx2.TooManyRedirects("loop")],
+    ids=["undecodable-body", "redirect-loop"],
+)
+async def test_stream_render_data_answer_unreadable_is_response_invalid(
+    fault: httpx2.HTTPError,
+) -> None:
+    calls = Calls(fault)
+
+    async with make_client(calls) as client:
+        with pytest.raises(LiveApisUnreadableAnswerError) as raised:
+            async with client.stream_render_data(component_id="cmp_1", revision=3, frame=FRAME):
+                pytest.fail("an unreadable stream must not open")
+
+    assert (raised.value.code, raised.value.retryable) == (RESPONSE_INVALID, False)
 
 
 # read_component
@@ -962,7 +1096,6 @@ async def test_recipe_routes_refuse_an_unset_datasets_principal_before_any_reque
 
     async with make_client(calls, datasets_principal=principal) as client:
         for call in (
-            client.put_recipe(spec_id=OPS, content_version=OCV, recipe=RECIPE),
             client.read_recipe(spec_id=OPS, content_version=OCV),
             client.find_replay(replay_key="rpk_" + "1" * 32),
         ):
@@ -1007,7 +1140,7 @@ async def test_the_two_principals_are_not_interchangeable() -> None:
 async def test_no_principal_value_reaches_an_error_message_or_repr() -> None:
     answers: list[tuple[httpx2.Response | Exception, Callable[[LiveApisClient], Any]]] = [
         (
-            problem(403, REFRESH_NOT_PERMITTED),
+            problem(403, "refresh_not_permitted"),
             lambda c: c.refresh_frame(spec_id=SPEC, content_version=CV),
         ),
         (
@@ -1111,6 +1244,24 @@ async def test_transport_failure_raises_unreachable_after_the_attempts() -> None
     assert len(calls.requests) == 3
 
 
+@pytest.mark.parametrize(
+    "fault",
+    [httpx2.DecodingError("bad gzip"), httpx2.TooManyRedirects("loop")],
+    ids=["undecodable-body", "redirect-loop"],
+)
+async def test_an_answer_no_retry_mends_raises_response_invalid_at_once(
+    fault: httpx2.HTTPError,
+) -> None:
+    calls = Calls(fault)
+
+    async with make_client(calls, max_attempts=3) as client:
+        with pytest.raises(LiveApisUnreadableAnswerError) as raised:
+            await client.refresh_frame(spec_id=SPEC, content_version=CV)
+
+    assert (raised.value.code, raised.value.retryable) == (RESPONSE_INVALID, False)
+    assert len(calls.requests) == 1
+
+
 async def test_a_retryable_5xx_is_retried_until_it_succeeds() -> None:
     calls = Calls(
         problem(503, "service_unavailable", retryable=True),
@@ -1153,7 +1304,7 @@ async def test_a_transient_4xx_is_retried_after_the_jittered_backoff(
 
 @pytest.mark.parametrize(
     "answer",
-    [problem(409, RENDER_TARGET_MISMATCH), problem(500, "internal_error")],
+    [problem(409, "render_target_mismatch"), problem(500, "internal_error")],
     ids=["refusal-4xx", "non-retryable-5xx"],
 )
 async def test_a_refusal_that_repeats_is_not_retried(answer: httpx2.Response) -> None:

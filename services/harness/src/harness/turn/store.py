@@ -41,6 +41,10 @@ returns each block decoded from the JSON it stored, or the cursor's own
 decoded block where the digest did not change, so every `Cursor.state`
 holds the state as stored, whether the next node runs live or reruns.
 
+The write that closes a turn drops the state keys a turn holds only while
+it is open (`WAITING_HISTORY_KEY`), so a closed cursor keeps none of
+them and no later write goes back to it.
+
 A close `cancelled` ends the conversation's unfinished runs in its own
 transaction (`harness.run_ledger.end_unfinished`), so a cancelled turn
 leaves no run computing. A close reads no Stop. Closing the turn a Stop
@@ -101,6 +105,7 @@ from harness.provenance import (
     ProvenanceStore,
     lineage_from_json,
     lineage_json,
+    warnings_from_json,
 )
 from harness.run_ledger import end_unfinished
 from harness.studio_state import SegmentLost
@@ -110,6 +115,13 @@ logger = logging.getLogger(__name__)
 # The state key whose mapping, spec blocks by spec id, the store keeps as
 # `turn_specs` rows, outside the stored state.
 SPECS_KEY = "orchestrator:specs"
+# The state key holding the agent's conversation while its run waits on a
+# hand-back (`harness.graph.state.ORCHESTRATOR_HISTORY_KEY`). A turn closed
+# while it waits, abandoned, stopped or rejected, has no run to resume, so
+# the closing write drops it (`_close_on`).
+WAITING_HISTORY_KEY = "orchestrator:history"
+# The state keys the write that closes a turn drops.
+_OPEN_TURN_KEYS = (WAITING_HISTORY_KEY,)
 # The longest the one read of a turn's stored frame lineage may take
 # (`TurnStore.restore_frame_lineage`), the bound a card's stored lineage read
 # has (`harness.mcp_client._LINEAGE_READ_BUDGET_S`). The read is best effort
@@ -488,10 +500,13 @@ async def _write_specs(conn: AsyncConnection, cursor: Cursor, specs: Specs) -> _
 
 
 _UPSERT_FRAME_LINEAGE = text(
-    "INSERT INTO turn_frame_lineage (turn, spec_id, content_version, members, stat_var_count) "
-    "VALUES (:turn, :spec_id, :content_version, CAST(:members AS json), :stat_var_count) "
+    "INSERT INTO turn_frame_lineage "
+    "(turn, spec_id, content_version, members, stat_var_count, warnings) "
+    "VALUES (:turn, :spec_id, :content_version, CAST(:members AS json), :stat_var_count, "
+    "CAST(:warnings AS json)) "
     "ON CONFLICT (turn, spec_id, content_version) DO UPDATE "
-    "SET members = EXCLUDED.members, stat_var_count = EXCLUDED.stat_var_count"
+    "SET members = EXCLUDED.members, stat_var_count = EXCLUDED.stat_var_count, "
+    "warnings = EXCLUDED.warnings"
 )
 _DELETE_FRAME_LINEAGE = text("DELETE FROM turn_frame_lineage WHERE turn = :turn")
 _DELETE_FRAME_LINEAGE_KEY = text(
@@ -522,7 +537,7 @@ async def _write_lineage(conn: AsyncConnection, write: _LineageWrite) -> None:
 
 
 _SELECT_FRAME_LINEAGE = text(
-    "SELECT l.spec_id, l.content_version, l.members, l.stat_var_count "
+    "SELECT l.spec_id, l.content_version, l.members, l.stat_var_count, l.warnings "
     "FROM turn_frame_lineage l "
     "JOIN unnest(:spec_ids, :content_versions) AS k (spec_id, content_version) "
     "ON l.spec_id = k.spec_id AND l.content_version = k.content_version "
@@ -698,7 +713,7 @@ class TurnStore:
             held = source.held(conversation=scope, spec_id=spec_id, content_version=content_version)
             if held is None:
                 continue
-            lineage, count, generation = held
+            lineage, count, warnings, generation = held
             # An entry from before the restore point that no read confirmed
             # can be older than the turn's row, so it is never written.
             if generation <= segment.since or segment.written.get(key) == generation:
@@ -736,7 +751,14 @@ class TurnStore:
                 )
                 write.deletes.append(ref)
                 continue
-            write.upserts.append({**ref, "members": members, "stat_var_count": count})
+            write.upserts.append(
+                {
+                    **ref,
+                    "members": members,
+                    "stat_var_count": count,
+                    "warnings": to_json_param([dict(warning) for warning in warnings]),
+                }
+            )
         return write
 
     async def open_turn(
@@ -989,6 +1011,7 @@ class TurnStore:
                 frame=key,
                 lineage=lineage,
                 stat_var_count=row.stat_var_count,
+                warnings=warnings_from_json(row.warnings),
                 overwrite=True,
             )
             assert generation is not None  # an overwrite always stores
@@ -1320,8 +1343,10 @@ async def finish_on(
     caller's transaction, appending `records`, and delete the turn's frame
     lineage rows in the same transaction. `FAILED` and `ABANDONED`
     take an `error` and the others none. `state`, its spec blocks included,
-    replaces the stored state when given. A paused turn's pause is dropped,
-    so no answer can reach it. A close `CANCELLED` records failed every
+    replaces the stored state when given, and either way the closed state
+    holds no key only an open turn holds (`WAITING_HISTORY_KEY`). A
+    paused turn's pause is dropped, so no answer can reach it. A close
+    `CANCELLED` records failed every
     unfinished run of the conversation in the same transaction
     (`end_unfinished`), stamped `now`, so when that fails the turn stays
     open as stored. A close reads no Stop. `TurnStore.finish` runs it in a
@@ -1391,7 +1416,12 @@ async def _close_on(
     records: Sequence[AgentRecord] = (),
 ) -> Cursor:
     """`finish_on`'s close after its fence, recording `segment_id` as the
-    writer (`None` for `close_unleased_on`)."""
+    writer (`None` for `close_unleased_on`). The state written, `state` or
+    else the stored state `cursor` holds, drops `_OPEN_TURN_KEYS`. A stored
+    state that holds none of them is left as it is."""
+    held = state if state is not None else cursor.state
+    if any(key in held for key in _OPEN_TURN_KEYS):
+        state = {key: value for key, value in held.items() if key not in _OPEN_TURN_KEYS}
     closed = await _swap(
         conn,
         cursor,

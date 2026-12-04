@@ -150,9 +150,10 @@ class IdTokenProvider:
                     params={"audience": self.audience, "format": "full"},
                     headers={"Metadata-Flavor": "Google"},
                 )
-        except httpx2.TransportError as exc:
-            logger.error("Metadata server unreachable minting a dfo-apis ID token: %r", exc)
-            raise ApisAuthError(f"metadata server unreachable: {type(exc).__name__}") from exc
+        except httpx2.HTTPError as exc:
+            # A transport failure, a body that does not decode or a redirect loop.
+            logger.error("Metadata server call failed minting a dfo-apis ID token: %r", exc)
+            raise ApisAuthError(f"metadata server call failed: {type(exc).__name__}") from exc
         if not response.is_success:
             detail = response.text[:_ERROR_BODY_CHARS]
             logger.error(

@@ -16,22 +16,26 @@ import importlib.util
 import json
 import sys
 from collections import Counter
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 from types import ModuleType
 from typing import Any
 
 import pytest
-from common.live_apis import StatedScopeEntry, StatedScopeReading
 from google.genai import types
 from harness.planner_run import failed_tool_answer
 from harness.reply_figures import card_result
 from harness.studio_state import ConversationState
-from harness.studio_translate import _RecordingExecutor, _Translator
+from harness.studio_translate import (
+    _FACTS_DETAIL_CAP,
+    _RecordingExecutor,
+    _search_detail,
+    _sources_detail,
+    _Translator,
+)
 from orchestrator.run import ModelResponded, ToolsAnswered
 from planner.skills import GET_SKILL
-from planner.stated_scope import TextReading
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from .scripted_tools import (
@@ -67,59 +71,22 @@ def _suite() -> dict[str, Any]:
     return json.loads(CASES_PATH.read_text())
 
 
-class _CannedStatedScope:
-    """Search's reader of stated scope answering each text as dfo-apis' route did
-    (`fixtures/stated_scope_readings.json`), recording each call's texts in `calls`. A
-    text with no recorded answer fails the test: the eval reads no live route."""
-
-    def __init__(self) -> None:
-        self.calls: list[list[str]] = []
-        recorded = json.loads((FIXTURES / "stated_scope_readings.json").read_text())
-        self._readings = recorded["readings"]
-
-    async def __call__(self, texts: Sequence[str]) -> list[TextReading]:
-        self.calls.append(list(texts))
-        missing = [text for text in texts if text not in self._readings]
-        assert not missing, f"no recorded stated-scope reading for {missing}"
-        return [TextReading.of(_reading(self._readings[text])) for text in texts]
-
-    async def aclose(self) -> None:
-        return None
-
-
-def _reading(answer: dict[str, Any]) -> StatedScopeReading:
-    """The client's reading of one recorded route answer."""
-    return StatedScopeReading(
-        entries=tuple(
-            StatedScopeEntry(
-                axis=entry["axis"], option_id=entry["option_id"], words=entry["origin"]["text"]
-            )
-            for entry in answer["entries"]
-        ),
-        total=answer["total"],
-        sums_providers=answer["sums_providers"],
-        mentions=tuple(answer["mentions"]),
-    )
-
-
 @pytest.fixture(autouse=True)
-def stated_scope(monkeypatch: pytest.MonkeyPatch) -> _CannedStatedScope:
-    """The reader every studio the eval builds reads the stated scope through, in place
-    of the live route production's planner reads (`build_stated_scope_reader`).
+def stated_scope(monkeypatch: pytest.MonkeyPatch) -> Any:
+    """The one canned reader every studio the eval builds reads the stated scope
+    through, shared so a test reads its `calls`.
 
     Patched on the module `run.py` imports, the one `sys.modules` holds: `_load`
     executes a fresh copy on every call and registers only the first."""
-    canned = _CannedStatedScope()
-    _load("orchestrator_scripted")
+    module = _load("orchestrator_scripted")
+    canned = module.CannedStatedScope()
     monkeypatch.setattr(
         sys.modules["orchestrator_scripted"], "build_stated_scope_reader", lambda settings: canned
     )
     return canned
 
 
-async def test_scripted_cases_report_as_marked(
-    pg_engine: AsyncEngine, stated_scope: _CannedStatedScope
-) -> None:
+async def test_scripted_cases_report_as_marked(pg_engine: AsyncEngine, stated_scope: Any) -> None:
     _load("orchestrator_scripted")
     run = _load("run")
 
@@ -1008,6 +975,184 @@ async def test_a_count_explain_dfo_read_grounds_the_reply_that_quotes_it() -> No
 
     assert _ungrounded(frames, "DFO holds 108,905 indicators in 92 datasets.") == []
     assert _ungrounded(frames, "DFO holds 108,906 indicators.") != []
+
+
+async def _answered_frames(name: str, args: dict[str, object], answer: dict[str, object]):
+    translator = _Translator(
+        conversation=ConversationState(conversation_id="c1"),
+        recorder=_RecordingExecutor(_no_executor, store=unconnected_store()),
+    )
+    call = types.FunctionCall(id="call_1", name=name, args=args)
+    read = types.FunctionResponse(id="call_1", name=name, response=answer)
+    return [
+        frame.model_dump(mode="json")
+        for event in (
+            ModelResponded(parts=(types.Part(function_call=call),)),
+            ToolsAnswered(answers=(read,), state={}),
+        )
+        for frame in await translated(translator, event)
+    ]
+
+
+_CATALOGUE_TEXT = (
+    "DFO holds 108,905 indicators in 92 datasets from 42 publishers.\n"
+    "## World Bank [Data Commons by Google]\n"
+    "- World Development Indicators [dc/base/WorldDevelopmentIndicators] "
+    "(1960-2024; Annual; CC BY 4.0) -- The WDI."
+)
+_DOCUMENTATION_TEXT = (
+    "# Kenya Census [dc/d/OpenDataForAfrica_KenyaCensus]\n"
+    "Publisher: KNBS.\n"
+    "Coverage: 2009-2019, by county."
+)
+
+
+@pytest.mark.parametrize(
+    ("name", "args", "answer", "grounded", "invented"),
+    [
+        pytest.param(
+            "sources",
+            {},
+            {"catalogue": _CATALOGUE_TEXT},
+            "World Development Indicators runs 1960 to 2024 across 92 datasets.",
+            "It runs to 2023.",
+            id="sources-catalogue",
+        ),
+        pytest.param(
+            "sources",
+            {"ref": "dc/d/OpenDataForAfrica_KenyaCensus"},
+            {"documentation": _DOCUMENTATION_TEXT},
+            "Kenya Census covers 2009 and 2019.",
+            "Kenya Census covers 2010.",
+            id="sources-documentation",
+        ),
+        pytest.param(
+            "search",
+            {"parts": [{"variable": "census"}]},
+            {
+                "kind": "catalogue",
+                "parts": [],
+                "sources": [
+                    {
+                        "ref": "dc/d/OpenDataForAfrica_KenyaCensus",
+                        "label": "Kenya Census",
+                        "kind": "dataset",
+                        "documentation": _DOCUMENTATION_TEXT,
+                    },
+                    {
+                        "ref": "dc/s/WorldBank",
+                        "label": "World Bank",
+                        "kind": "source",
+                        "datasets": _CATALOGUE_TEXT,
+                    },
+                ],
+            },
+            "Kenya Census covers 2009 to 2019, and the WDI starts in 1960.",
+            "Kenya Census covers 2010.",
+            id="search-catalogue-answer",
+        ),
+    ],
+)
+async def test_a_source_read_grounds_the_years_the_reply_quotes_from_it(
+    name: str, args: dict[str, object], answer: dict[str, object], grounded: str, invented: str
+) -> None:
+    """The documentation reaches the reply only through the model, so the step of a
+    `sources` call, or of a catalogue answer's `search`, carries its figures."""
+    frames = await _answered_frames(name, args, answer)
+
+    assert _ungrounded(frames, grounded) == []
+    assert _ungrounded(frames, invented) != []
+
+
+def _long_catalogue(lines: int) -> str:
+    listing = "\n".join(
+        f"- Dataset {n} [dc/d/D{n}] (1960-2024; Annual; CC BY 4.0) -- Text." for n in range(lines)
+    )
+    return f"DFO holds 108,905 indicators in 92 datasets from 42 publishers.\n## Pub\n{listing}"
+
+
+def test_a_sources_detail_keeps_whole_facts_within_the_cap_counts_first() -> None:
+    detail = _sources_detail({"catalogue": _long_catalogue(80)})
+
+    assert detail is not None
+    assert len(detail) <= _FACTS_DETAIL_CAP
+    facts = detail.split(" \u00b7 ")
+    assert facts[0].startswith("DFO holds 108,905")
+    assert facts[1].startswith("Dataset 0 (1960-2024")
+    assert all(fact.endswith(("datasets from 42 publishers.", "CC BY 4.0)")) for fact in facts)
+    assert 5 < len(facts) < 80
+
+
+@pytest.mark.parametrize("tail", ["", " -- Text (with a note)."])
+def test_a_sources_detail_keeps_a_parenthesised_licence_whole(tail: str) -> None:
+    catalogue = (
+        "DFO holds 108,905 indicators in 92 datasets from 42 publishers.\n## Pub\n"
+        f"- Census [dc/d/C] (2009-2019; Decennial; CC BY 4.0 (attribution)){tail}"
+    )
+
+    detail = _sources_detail({"catalogue": catalogue})
+
+    assert detail is not None
+    assert detail.endswith("Census (2009-2019; Decennial; CC BY 4.0 (attribution))")
+
+
+def test_a_catalogue_search_detail_puts_the_named_dataset_before_the_listing() -> None:
+    answer = {
+        "kind": "catalogue",
+        "parts": [],
+        "sources": [
+            {"ref": "dc/s/Pub", "label": "Pub", "kind": "source", "datasets": _long_catalogue(80)},
+            {
+                "ref": "dc/d/OpenDataForAfrica_KenyaCensus",
+                "label": "Kenya Census",
+                "kind": "dataset",
+                "documentation": _DOCUMENTATION_TEXT,
+            },
+        ],
+    }
+
+    detail = _search_detail("census", answer)
+
+    assert detail is not None
+    assert len(detail) <= _FACTS_DETAIL_CAP
+    assert detail.index("DFO holds 108,905") < detail.index("Kenya Census")
+    assert detail.index("Coverage: 2009-2019") < detail.index("Dataset 0 (")
+
+
+def test_a_catalogue_search_detail_states_each_named_source_once() -> None:
+    """The heading of a named dataset's summary repeats its label, and a named
+    publisher's heading names no dataset, so neither is a fact of its own."""
+    answer = {
+        "kind": "catalogue",
+        "parts": [],
+        "sources": [
+            {
+                "ref": "dc/d/OpenDataForAfrica_KenyaCensus",
+                "label": "Kenya Census",
+                "kind": "dataset",
+                "documentation": _DOCUMENTATION_TEXT,
+            },
+            {
+                "ref": "dc/s/OpenDataForAfrica",
+                "label": "Open Data for Africa",
+                "kind": "source",
+                "datasets": "# Datasets DFO holds from Open Data for Africa [dc/s/OpenDataForAfrica]\n"
+                "- Rwanda Census [dc/d/OpenDataForAfrica_RwandaCensus] (PublicDomain)",
+            },
+        ],
+    }
+
+    detail = _search_detail("census", answer)
+
+    assert detail is not None
+    assert detail.split(" \u00b7 ") == [
+        "census",
+        "catalogue",
+        "Kenya Census",
+        "Coverage: 2009-2019, by county.",
+        "Open Data for Africa",
+        "Rwanda Census (PublicDomain)",
+    ]
 
 
 def test_an_unknown_expect_key_is_reported_as_a_violation() -> None:
@@ -2079,3 +2224,36 @@ def test_a_plan_whose_answer_never_names_the_creditors_fails_the_expectation(
     assert violations == (
         [] if kept else ["t: the operations answering the plan's asks never say 'creditor'"]
     )
+
+
+async def test_a_scripted_catalogue_answer_renders_its_named_sources_as_served() -> None:
+    """A canned result with an `envelope` and `documents` reaches the orchestrator as
+    production's `search` digest does: the named source carries its documentation,
+    and a refused one its code."""
+    scripted = _load("orchestrator_scripted")
+    envelope = {
+        "schema_version": 1,
+        "kind": "catalogue",
+        "diagnostics": {"engine_build": "test", "trace_id": "t", "warnings": []},
+        "scope": {
+            "sources": [
+                {"ref": "dc/d/Census", "label": "Kenya Census", "kind": "dataset"},
+                {"ref": "dc/d/Gone", "label": "Gone", "kind": "dataset"},
+            ]
+        },
+    }
+    result = {
+        "envelope": envelope,
+        "documents": {"dc/d/Census": "# Kenya Census [dc/d/Census]\nCoverage: 2009-2019."},
+        "refused": {"dc/d/Gone": "node_not_held"},
+    }
+
+    digest = await scripted.CannedResolver([result])()
+
+    named = {source["ref"]: source for source in digest["sources"]}
+    assert named["dc/d/Census"]["documentation"].startswith("# Kenya Census")
+    assert named["dc/d/Gone"]["refused"] == "node_not_held"
+    assert scripted.search_reads(result) == {
+        "org.one.dfo/search_documents": result["documents"],
+        "org.one.dfo/search_refused": result["refused"],
+    }

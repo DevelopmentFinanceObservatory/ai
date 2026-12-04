@@ -1,5 +1,5 @@
 """What the `harness.recipe_replay` and `harness.live_refresh` tests share:
-the apis service's publish door, replay lookup and versions route as a fake behind
+the apis service's recipe read, replay lookup and versions route as a fake behind
 `httpx2.MockTransport`, its mint and snapshot of one dataset as a canned upstream,
 and frames of that dataset at two versions, each version named by the token its
 canonical frame mints.
@@ -7,12 +7,12 @@ canonical frame mints.
 
 from __future__ import annotations
 
-import gzip
 import hashlib
 import io
 import json
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
+from pathlib import Path
 from typing import Any
 
 import httpx2
@@ -23,8 +23,6 @@ from common.materialisation import FrameRef, frame_to_parquet_bytes
 from data_mcp.client import DATASETS_PREFIX, GATED_PREFIXES, UpstreamClient
 from data_mcp.settings import Settings as DataMcpSettings
 from dfo_frame_grammar import Frame, frame_sha256, mint_content_version
-from presentation_mcp.client import PlatformAssembler
-from presentation_mcp.settings import Settings as PresentationSettings
 
 PRINCIPAL = "datasets-principal-7f3a"
 SPEC = "spec_" + "a" * 32
@@ -87,13 +85,37 @@ SECOND = version_of(SECOND_VALUES)
 
 _DESCRIPTION_PATH = re.compile(r"/api/datasets/[^/]+/[^/]+/description")
 DATASETS_CAPABILITIES = GATED_PREFIXES[DATASETS_PREFIX]
-# The execution identity of the runner `fixtures/runner_replies.json` was recorded
-# from, as apis' capabilities document names it.
-RUNNER_EXECUTION_IDENTITY = {
-    "engine_version": "0.9.1",
-    "frame_grammar_version": "1.2.0",
-    "reduction_policy_version": "0.2.0",
-}
+_RUNNER_REPLIES = Path(__file__).resolve().parent / "fixtures" / "runner_replies.json"
+_IDENTITY_FIELDS = ("engine_version", "frame_grammar_version", "reduction_policy_version")
+
+
+def _recorded_identities(node: object) -> Iterator[tuple[str, ...]]:
+    """Every `execution_identity` under `node`, as its three versions in order.
+    apis states one as an object or as its pipe-joined canonical string."""
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if key != "execution_identity":
+                yield from _recorded_identities(value)
+            elif isinstance(value, str):
+                yield tuple(value.split("|"))
+            else:
+                assert set(value) == set(_IDENTITY_FIELDS), value
+                yield tuple(value[field] for field in _IDENTITY_FIELDS)
+    elif isinstance(node, list):
+        for item in node:
+            yield from _recorded_identities(item)
+
+
+def _runner_execution_identity() -> dict[str, str]:
+    """The execution identity of the runner `fixtures/runner_replies.json` was
+    recorded from. Every reply must name the same one."""
+    identities = set(_recorded_identities(json.loads(_RUNNER_REPLIES.read_text())))
+    assert len(identities) == 1, f"{_RUNNER_REPLIES.name} names {sorted(identities)}"
+    (identity,) = identities
+    return dict(zip(_IDENTITY_FIELDS, identity, strict=True))
+
+
+RUNNER_EXECUTION_IDENTITY = _runner_execution_identity()
 
 
 def problem(status: int, code: str, **members: object) -> httpx2.Response:
@@ -130,13 +152,10 @@ def data_mcp_client(
 
 
 class FakeApis:
-    """The apis service's publish door, replay lookup and versions route over plain dicts.
+    """The apis service's recipe read, replay lookup and versions route over plain dicts.
 
-    `frames` holds each published pair's rows, `recipes` its recipe, `versions`
-    each dataset's listed versions, and `enrichment_stamp` the stamp the versions
-    answer lists, none when `None`. A pair keeps its first recipe and refuses one
-    with another normal form or replay key, and a replay key names one frame, as
-    apis' recipe store has it.
+    `recipes` holds each pair's recipe, `versions` each dataset's listed versions,
+    and `enrichment_stamp` the stamp the versions answer lists, none when `None`.
 
     `runner` is the replayed analysis runner (`conftest.runner`), which stored
     every frame a verb of this test returned with its recipe: a recipe or replay
@@ -147,12 +166,10 @@ class FakeApis:
     """
 
     def __init__(self, runner: Any = None) -> None:
-        self.frames: dict[Pair, list[dict[str, Any]]] = {}
         self.recipes: dict[Pair, dict[str, Any]] = {}
         self.versions: dict[str, list[dict[str, Any]]] = {}
         self.enrichment_stamp: str | None = None
         self.requests: list[httpx2.Request] = []
-        self.publish_answer: httpx2.Response | None = None
         self.runner = runner
         self.withheld: set[Pair] = set()
         self.execution_identity: dict[str, str] | None = dict(RUNNER_EXECUTION_IDENTITY)
@@ -163,7 +180,7 @@ class FakeApis:
         self.withheld.add(key)
 
     async def held_recipe(self, key: Pair) -> dict[str, Any] | None:
-        """The recipe of `key`: the one published here, else the one the runner stored."""
+        """The recipe of `key`: the one set here, else the one the runner stored."""
         if key in self.withheld:
             return None
         if (
@@ -178,7 +195,7 @@ class FakeApis:
         return self.recipes.get(key)
 
     async def held_replay(self, replay_key: str) -> Pair | None:
-        """The frame stored under `replay_key`: one published here, else the runner's."""
+        """The frame stored under `replay_key`: one set here, else the runner's."""
         held = [pair for pair, recipe in self.recipes.items() if recipe["replay_key"] == replay_key]
         if held:
             return held[0]
@@ -194,10 +211,6 @@ class FakeApis:
             return self._versions(path.split("/")[-2])
         if request.headers.get(PRINCIPAL_HEADER) != PRINCIPAL:
             return problem(403, "publish_not_permitted")
-        if path == "/api/datasets/frames/publish":
-            return self.publish_answer or self._publish(
-                json.loads(gzip.decompress(request.content))
-            )
         if path.startswith("/api/datasets/recipes/replays/"):
             return await self._replay(path.rsplit("/", 1)[1])
         if path.startswith("/api/datasets/frames/") and path.endswith("/recipe"):
@@ -246,40 +259,6 @@ class FakeApis:
             headers={"cache-control": "public, max-age=300"},
         )
 
-    def _publish(self, body: dict[str, Any]) -> httpx2.Response:
-        key = (body["spec_id"], body["content_version"])
-        created = key not in self.frames
-        self.frames.setdefault(key, body["rows"])
-        recipe = body.get("recipe")
-        if recipe is not None and key in self.recipes:
-            for field in ("normal_form_hash", "replay_key"):
-                if self.recipes[key][field] != recipe[field]:
-                    return problem(
-                        409, "publish_conflict", constraint_id=f"recipe_requires_matching_{field}"
-                    )
-        elif recipe is not None:
-            if any(held["replay_key"] == recipe["replay_key"] for held in self.recipes.values()):
-                return problem(
-                    409, "publish_conflict", constraint_id="replay_key_requires_one_frame"
-                )
-            self.recipes[key] = recipe
-        return httpx2.Response(
-            200,
-            json={
-                "schema_version": 1,
-                "published": {
-                    "spec_id": key[0],
-                    "content_version": key[1],
-                    "artifact_digest": "sha256:fake",
-                    "created": created,
-                },
-            },
-        )
-
-    def published(self) -> list[httpx2.Request]:
-        """Every request the publish door received."""
-        return [r for r in self.requests if r.url.path == "/api/datasets/frames/publish"]
-
     def client(self) -> LiveApisClient:
         async def no_sleep(_: float) -> None:
             return None
@@ -291,27 +270,19 @@ class FakeApis:
             sleep=no_sleep,
         )
 
-    def assembler(self) -> PlatformAssembler:
-        """presentation-mcp's client over this fake, whose `publish_frame` is the
-        replayer's publisher."""
-        return PlatformAssembler(
-            settings=PresentationSettings(
-                datasets_first_party_principal=PRINCIPAL, upstream_backoff_base_s=0.01
-            ),
-            transport=httpx2.MockTransport(self),
-        )
-
 
 class Upstream:
     """apis' mint for one dataset: the current version's manifest, its frame
     file by artifact digest, and the version's snapshot, which lists its canonical
-    frame beside the frame file. `move` serves other rows as the next version."""
+    frame beside the frame file. `move` serves other rows as the next version.
+    `options` lists the `options` of every mint request, in order."""
 
     def __init__(self) -> None:
         self.content_version = FIRST
         self._files: dict[str, bytes] = {}
         self._digest, self._canonical_digest = self._stored(FIRST_VALUES)
         self.mints = 0
+        self.options: list[dict[str, Any]] = []
 
     def _stored(self, values: Mapping[str, Mapping[str, float]]) -> tuple[str, str]:
         buf = io.BytesIO()
@@ -335,6 +306,7 @@ class Upstream:
             return httpx2.Response(200, json=self._snapshot())
         assert request.url.path == "/api/datasets", request.url.path
         self.mints += 1
+        self.options.append(json.loads(request.content)["options"])
         return httpx2.Response(200, json=self._manifest())
 
     def _snapshot(self) -> dict[str, Any]:

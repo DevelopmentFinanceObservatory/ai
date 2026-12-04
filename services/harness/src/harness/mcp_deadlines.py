@@ -3,11 +3,14 @@
 `McpTimeoutPolicy` is the one place that turns `Settings`'s three MCP
 timeout fields, plus `compiler.capabilities.call_timeouts()`'s per-tool
 overrides, into the deadlines every FastMCP `Client` this service
-constructs actually carries. Two call sites read it: `harness.agents.
+constructs actually carries. Three call sites read it: `harness.agents.
 build_tool_surface` hands its pieces to `compiler.surface.McpSurface` (the
-translator/compiler's discovery surface), and `harness.mcp_client`'s
-`McpResolver` / `McpExecutor` (the served request path) build `Client`s
-through `.client()` directly. Both carry the same call and init deadlines,
+translator/compiler's discovery surface over loopback), `harness.agents.
+build_studio_surface` hands the per-tool call deadlines and the list deadline to
+`compiler.parent_surface.ParentSurface` (the same surface in process), and
+`harness.mcp_client`'s `McpResolver` / `McpExecutor` (the served request path)
+build `Client`s through `.client()` directly over loopback, or read
+`.call_timeout_s()` for each call in process. All carry the same call deadlines,
 so a stalled data-mcp, analysis-mcp, or presentation-mcp call cannot hold a
 served request open indefinitely (`fastmcp.Client`'s own `timeout` and
 `init_timeout` both default to `None`, unbounded).

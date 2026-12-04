@@ -4,7 +4,15 @@ version = "0.1.0"
 description = "Shared internals for dfo-ai services: settings base, logging, telemetry init."
 requires-python = ">=3.13"
 dependencies = [
-    "fastmcp>=4.1.2,<5",
+    # The frame grammar `common.materialisation` stores and names frames by
+    # (`Frame`, `frame_sha256`, `mint_content_version`).
+    "dfo-spec-kit-frame-grammar",
+    # dfo-apis' analysis engine: `common` imports its `rolling`,
+    # `place_type` and `recipe` (`replay_key`, `root_identity`).
+    # Its spec-kit sources pin the services' spec-kit rev, or `uv lock` refuses
+    # the two URLs.
+    "dfo-analysis-engine",
+    "fastmcp>=4.2.6,<5",
     "pydantic-settings>=2.0",
     # The durable materialisation store's on-disk `Frame` shape
     # (`common.materialisation.frame_codec`): a `Frame` is written to and
@@ -31,6 +39,9 @@ dependencies = [
     # Canonical JSON for `common.recipe` and `common.materialisation.mint_record`,
     # the same floor data-mcp and the harness use.
     "rfc8785>=0.1.4",
+    # `common.next_moves.project` checks each `Next:` call against its operation's
+    # input schema, the same floor the harness uses.
+    "jsonschema>=4.26.0",
 ]
 
 [build-system]
@@ -57,3 +68,7 @@ exclude_lines = [
 ]
 show_missing = true
 precision = 2
+
+[tool.uv.sources]
+dfo-spec-kit-frame-grammar = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "8cb1969dcce21161611fc53654a42dc96e0f9bd1", subdirectory = "python/frame-grammar" }
+dfo-analysis-engine = { git = "https://github.com/DevelopmentFinanceObservatory/apis.git", rev = "54f8e6c20d91a80f1325b77a950f1cae491a022d", subdirectory = "packages/dfo-analysis-engine" }

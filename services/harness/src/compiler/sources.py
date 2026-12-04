@@ -25,7 +25,8 @@ from enum import StrEnum
 from typing import Any, NamedTuple, cast
 
 import rfc8785
-from common.place_type import FLOW_ROLE_COLUMNS, IDENTITY_KEY_AXES, PartyClass
+from common.place_type import IDENTITY_KEY_AXES
+from dfo_analysis_engine.place_type import FLOW_ROLE_COLUMNS, PartyClass
 from planner.parties import Party, flow_side, role_party
 from planner.records import (
     AmbiguousEntityReading,
@@ -986,7 +987,7 @@ def _groups(groups: Mapping[str, object]) -> tuple[ResolvedGroup, ...]:
     `holds_multilaterals` is whether a donor set read as a total or a whole
     population holds a multilateral organisation, absent where Search states
     nothing. A class outside
-    `common.place_type.PartyClass` fails the block.
+    `dfo_analysis_engine.place_type.PartyClass` fails the block.
     """
     found = []
     for role, raw in groups.items():
@@ -1227,7 +1228,7 @@ WHOLE_COLUMNS: Mapping[str, str] = {"donor": "origin", "recipient": "destination
 _DECLARED_ROLE_AXIS = "role:"
 
 # A total holding a whole population can leave out this class of party and still
-# hold every party a part names. A residual names no party (`common.place_type`).
+# hold every party a part names. A residual names no party (`dfo_analysis_engine.place_type`).
 _NOT_A_PARTY_CLASS = "residual"
 
 

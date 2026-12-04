@@ -56,6 +56,7 @@ from planner.operations import (
     RetrieveOperation,
     ShareOfOperation,
     Side,
+    SumOfOperation,
     Translation,
 )
 from planner.plan import (
@@ -79,6 +80,7 @@ from planner.plan import (
     RequirementSide,
     ResolvedBy,
     ShareOfRequirement,
+    SumOfRequirement,
     settle_decisions,
 )
 from planner.records import (
@@ -530,6 +532,19 @@ def _two_sided(
                 left=Side(input="left_op"),
                 right=Side(input="right_op"),
             )
+        case "sum_of":
+            derived = SumOfRequirement(
+                id="combined",
+                decision_ids=["measure"],
+                left=RequirementSide(input_id="left"),
+                right=RequirementSide(input_id="right"),
+            )
+            operation = SumOfOperation(
+                id="combined",
+                requirement_id="combined",
+                left=Side(input="left_op"),
+                right=Side(input="right_op"),
+            )
         case "share_of":
             derived = ShareOfRequirement(
                 id="combined",
@@ -723,12 +738,20 @@ async def test_a_retrieval_of_a_named_group_states_how_it_reads_the_group(
     ("role", "role_keys", "column"),
     [
         ("origin", CRS_ROLE_KEYS, "financingProvider"),
+        ("origin", ("financingExtender", "financingExtender_party_kind"), "financingExtender"),
         ("origin", ("financingRecipient",), None),
         ("place", ("observationAbout", "observationAbout_type"), "observationAbout"),
         ("place", ("observationAbout", "sector"), None),
         ("place", None, None),
     ],
-    ids=["flow-side", "flow-side-absent", "lone-place", "two-columns", "unknown"],
+    ids=[
+        "flow-side",
+        "iati-extender-side",
+        "flow-side-absent",
+        "lone-place",
+        "two-columns",
+        "unknown",
+    ],
 )
 def test_a_group_sits_on_its_flow_side_or_the_frames_one_role_column(
     role: str, role_keys: tuple[str, ...] | None, column: str | None
@@ -948,6 +971,123 @@ async def test_a_step_that_left_keys_out_states_how_many_in_the_plans_words(
     assert len(sentences) == bool(count)
     for sentence in sentences:
         assert all(words in sentence for words in stated), sentence
+
+
+def _sides_read(
+    plan: Plan,
+    *,
+    measure: str | None,
+    entities: tuple[str, str] | None,
+    right_unmeasured: bool = False,
+) -> Plan:
+    """`plan` with its right side's dataset measuring `measure` when given, and
+    its `combined` step's two sides narrowed to `entities` when given. Under
+    `right_unmeasured` the step's second side reads no dataset requirement, so
+    it states no measure. The answer notes read the plan's requirements alone,
+    so nothing recompiles."""
+
+    def read(requirement: EvidenceRequirement) -> EvidenceRequirement:
+        if requirement.id == "right" and measure is not None:
+            return requirement.model_copy(update={"measure": measure})
+        if requirement.id == "combined" and (entities is not None or right_unmeasured):
+            names = (
+                ("subtrahend", "minuend") if requirement.kind == "comparison" else ("left", "right")
+            )
+            updates: list[dict[str, str]] = (
+                [{"entity": entity} for entity in entities] if entities else [{}, {}]
+            )
+            if right_unmeasured:
+                updates[1]["input_id"] = "unread"
+            return requirement.model_copy(
+                update={
+                    name: getattr(requirement, name).model_copy(update=update)
+                    for name, update in zip(names, updates, strict=True)
+                }
+            )
+        return requirement
+
+    requirements = [read(requirement) for requirement in plan.evidence_requirements]
+    return plan.model_copy(update={"evidence_requirements": tuple(requirements)})
+
+
+_BY_POSITION = [
+    "2 entries had no figure on the other side for any year they cover and were left out.",
+    "1 entry had no figure on the other side for any year it covers and was left out.",
+]
+
+
+@pytest.mark.parametrize("kind", ["compare", "sum_of"])
+@pytest.mark.parametrize(
+    ("measure", "entities", "right_unmeasured", "expected"),
+    [
+        pytest.param(
+            None,
+            None,
+            False,
+            [
+                "2 entries had no loans figure for the same year as their grants and were "
+                "left out.",
+                "1 entry had no grants figure for the same year as its loans and was left out.",
+            ],
+            id="measures-differ",
+        ),
+        pytest.param(
+            "grants",
+            ("United States", "United Kingdom"),
+            False,
+            [
+                "2 entries had no United Kingdom grants figure for the same year as their "
+                "United States grants and were left out.",
+                "1 entry had no United States grants figure for the same year as its "
+                "United Kingdom grants and was left out.",
+            ],
+            id="one-measure-two-entities",
+        ),
+        pytest.param("grants", None, False, _BY_POSITION, id="sides-alike"),
+        # Entities alone would name one side by its entity and measure and the
+        # other by its entity, two names that are not parallel.
+        pytest.param(
+            None,
+            ("United States", "United Kingdom"),
+            True,
+            _BY_POSITION,
+            id="one-side-measured-two-entities",
+        ),
+    ],
+)
+async def test_a_paired_step_that_left_members_out_states_each_side(
+    schemas: dict[str, ToolSchema],
+    kind: str,
+    measure: str | None,
+    entities: tuple[str, str] | None,
+    right_unmeasured: bool,
+    expected: list[str],
+) -> None:
+    """A paired `compare` or `sum_of` declares the members it left out on
+    each side, grants on the left, and each side gets its own sentence,
+    naming the sides by their measures, by their entities when they share a
+    measure or neither states one, and by position otherwise. Each side pins its own StatVar, so the sum cannot count a
+    value twice."""
+
+    def pinned(spec_char: str, stat_var: str) -> SelectedSource:
+        identity = {"shape": {"kind": "stat_var", "id": stat_var}}
+        return _single(spec_char, stat_var).model_copy(update={"identity": identity})
+
+    plan = _two_sided(schemas, kind, pinned("a", "Grants"), pinned("b", "Loans"))
+    _surface, outcome = _run(plan, summed={}, role_keys={})
+    outcome = outcome.model_copy(
+        update={
+            "steps": tuple(
+                record.model_copy(update={"dropped_key_count": 2, "right_dropped_key_count": 1})
+                if record.step_id == "combined"
+                else record
+                for record in outcome.steps
+            )
+        }
+    )
+    plan = _sides_read(plan, measure=measure, entities=entities, right_unmeasured=right_unmeasured)
+
+    assert _dropped_key_sentences(outcome, plan=plan) == expected
 
 
 async def test_a_rank_over_a_quotient_that_left_keys_out_still_says_so(

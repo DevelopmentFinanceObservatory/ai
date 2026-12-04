@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import copy
 import functools
 import hashlib
@@ -31,10 +32,17 @@ from common.materialisation import (
     record_bare_read,
 )
 from common.materialisation import set_store as set_frame_store
-from common.place_type import PARTY_KINDS
+from common.next_moves import MOVES_META_KEY
+from common.supplied_call import supplying_call
 from data_mcp import client_holder, get_data_tool, mint_admission
 from data_mcp.client import UpstreamClient
-from data_mcp.deadline import EXTERNAL_CALL_BUDGET, CallBudget, use_call_budget
+from data_mcp.deadline import (
+    DEADLINE_RETRY_AFTER_S,
+    DIRECT_CALL_BUDGET,
+    EXTERNAL_CALL_BUDGET,
+    CallBudget,
+    use_call_budget,
+)
 from data_mcp.definition_store import (
     DefinitionStoreUnavailable,
     IdentityMismatch,
@@ -53,6 +61,7 @@ from data_mcp.frame_materialisation import (
     frame_from_parquet_bytes,
     frame_ref_for,
 )
+from data_mcp.get_data_digest import DEGRADED_FRAME_NOTE
 from data_mcp.get_data_tool import RootMint
 from data_mcp.manifest import Manifest, SeriesStatisticsModel, strip_manifest
 from data_mcp.mint_admission import (
@@ -60,8 +69,10 @@ from data_mcp.mint_admission import (
     BACKGROUND_OUTCOME_KEY,
     MINT_ADMISSION_HEADER,
     MINT_ADMISSION_META_KEY,
+    Admission,
     background_outcome,
 )
+from data_mcp.mint_ledger import HeldMint
 from data_mcp.operations import QueuedOperation, ResolvedOperation
 from data_mcp.series_statistics import SeriesStatisticsSchemaError
 from data_mcp.server import mcp
@@ -72,6 +83,7 @@ from data_mcp.stat_var_list import (
     STAT_VARS_OMITTED_KEY,
     with_stat_var_list,
 )
+from dfo_analysis_engine.place_type import PARTY_KINDS
 from dfo_frame_grammar import Frame, frame_sha256, mint_content_version
 from fastmcp import Client
 from fastmcp.client.client import CallToolResult
@@ -716,9 +728,7 @@ class _ApisStillMinting(httpx2.AsyncBaseTransport):
     async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
         assert request.url.path == "/api/datasets", request.url.path
         self.posts += 1
-        trace = request.extensions.get("trace")
-        if trace is not None:
-            await trace("http11.send_request_body.complete", {"request": request})
+        await _body_written(request)
         await self.answer.wait()
         self.answered = True
         if self.declined:
@@ -917,9 +927,8 @@ class _ApisFirstPostOpen(httpx2.AsyncBaseTransport):
     async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
         self.posts += 1
         first = self.posts == 1
-        trace = request.extensions.get("trace")
-        if trace is not None and not (first and isinstance(self.first, Exception)):
-            await trace("http11.send_request_body.complete", {"request": request})
+        if not (first and isinstance(self.first, Exception)):
+            await _body_written(request)
         if not first:
             await asyncio.sleep(0.05)
             return httpx2.Response(200, json={})
@@ -995,6 +1004,62 @@ async def test_a_foreground_mint_out_of_time_on_an_open_post_refuses_without_pos
     assert isinstance(answered, httpx2.Response)
     assert apis.posts == 1
     assert not get_data_tool._open_mint_posts
+
+
+class _AnsweringApis(httpx2.AsyncBaseTransport):
+    """apis answering 200 to the one POST it gets."""
+
+    def __init__(self) -> None:
+        self.posts = 0
+
+    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
+        self.posts += 1
+        await _body_written(request)
+        return httpx2.Response(200, json={})
+
+
+async def test_a_mint_admitted_at_the_last_instant_of_its_wait_is_sent(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The slot wait is sized to leave the POST its minimum. The slot frees at the
+    wait's last instant and the scheduler overshoots it by 0.3 s, which the sizing's
+    margin absorbs, so `_send_mint` sends the POST instead of refusing it as short."""
+    clock = _FakeClock()
+    budget = EXTERNAL_CALL_BUDGET
+    deadline = CallDeadline(expires_at=budget.deadline_s or 0.0, clock=clock)
+    held = HeldMint(request_key="k", started_at=0.0, answer_by=100.0, expires_at=130.0)
+    # Leave the call with only a little more than the minimum when the wait starts.
+    clock.now = deadline.expires_at - budget.post_mint_reserve_s - budget.min_mint_timeout_s - 2.0
+
+    async def admit_at_the_last_instant(**kwargs: Any) -> HeldMint:
+        clock.now += kwargs["wait_s"] + 0.3
+        return held
+
+    monkeypatch.setattr(get_data_tool._mint_ledger, "admit_within", admit_at_the_last_instant)
+    apis = _AnsweringApis()
+
+    async with UpstreamClient(settings=_settings(), transport=apis) as upstream:
+        with use_call_budget(budget):
+            admitted = await get_data_tool._admit_external_mint(
+                request_key="k",
+                spec_id="spec",
+                settings=_settings(),
+                deadline=deadline,
+                slot_wait_ends=clock.now + get_data_tool._MINT_SLOT_WAIT_S,
+            )
+            assert admitted is held
+            sent = await get_data_tool._send_mint(
+                upstream,
+                _REQUEST_BODY,
+                held=held,
+                spec_id="spec",
+                deadline=deadline,
+                admission=None,
+                written=get_data_tool._WrittenOut(on_sent=None, held=held, clock=clock),
+            )
+
+    assert isinstance(sent, httpx2.Response)
+    assert apis.posts == 1
 
 
 async def test_a_foreground_mint_joined_to_an_open_post_raises_its_failure() -> None:
@@ -1135,6 +1200,86 @@ async def test_a_foreground_mint_joined_to_a_declined_background_post_posts_its_
     assert not get_data_tool._open_mint_posts
 
 
+def _post_mint_as(
+    upstream: UpstreamClient, *, outside: bool, admission: Admission = None
+) -> asyncio.Task[httpx2.Response | ToolResult]:
+    """A `_post_mint` of `_REQUEST_BODY` from an outside caller, under
+    `EXTERNAL_CALL_BUDGET`, or from the harness, under the default budget, in the
+    foreground or with `admission`."""
+    budget = EXTERNAL_CALL_BUDGET if outside else DIRECT_CALL_BUDGET
+    with use_call_budget(budget):
+        return asyncio.create_task(
+            get_data_tool._post_mint(
+                upstream,
+                _REQUEST_BODY,
+                spec_id="spec",
+                settings=_settings(),
+                deadline=CallDeadline.after(budget.deadline_s or _DIRECT_DEADLINE_S),
+                admission=admission,
+            )
+        )
+
+
+@pytest.mark.parametrize(
+    ("open_outside", "joiner", "joins"),
+    [
+        (True, "harness", False),
+        (True, "background", True),
+        (True, "outside", True),
+        (False, "harness", True),
+        (False, "background", True),
+        (False, "outside", True),
+    ],
+    ids=[
+        "harness_beside_outside",
+        "background_beside_outside",
+        "outside_beside_outside",
+        "harness_beside_harness",
+        "background_beside_harness",
+        "outside_beside_harness",
+    ],
+)
+async def test_a_mint_joins_an_open_post_of_its_request_unless_a_harness_call_meets_an_outside_post(
+    open_outside: bool, joiner: str, joins: bool
+) -> None:
+    """A foreground harness call for the request an outside POST is minting sends its
+    own POST, so it never takes the 503 the outside POST ends in. Two calls of one class
+    share one POST, an outside call joins a harness POST, and a background harness call
+    joins either and answers `joined`."""
+    apis = _ApisFirstPostOpen(
+        httpx2.Response(503, content=_problem_body(code="service_unavailable", retryable=True))
+    )
+
+    async with UpstreamClient(settings=_settings(), transport=apis) as upstream:
+        async with asyncio.timeout(5):
+            open_post = _post_mint_as(upstream, outside=open_outside)
+            while apis.posts == 0:
+                await asyncio.sleep(0.01)
+            joining = _post_mint_as(
+                upstream,
+                outside=joiner == "outside",
+                admission="background" if joiner == "background" else None,
+            )
+            await asyncio.sleep(0.05)
+            posts_while_open = apis.posts
+            apis.answer.set()
+            ended = await asyncio.gather(open_post, joining, return_exceptions=True)
+
+    assert isinstance(ended[0], UpstreamError)
+    assert ended[0].status == 503
+    assert posts_while_open == (1 if joins else 2)
+    if joiner == "background":
+        assert isinstance(ended[1], ToolResult)
+        assert (ended[1].structured_content or {})[BACKGROUND_OUTCOME_KEY] == "joined"
+    elif joins:
+        assert isinstance(ended[1], UpstreamError)
+        assert ended[1].status == 503
+    else:
+        assert isinstance(ended[1], httpx2.Response)
+        assert ended[1].status_code == 200
+    assert not get_data_tool._open_mint_posts
+
+
 async def test_shutdown_closes_a_background_post_apis_has_not_answered() -> None:
     stored = _stored_definition()
     apis = _ApisStillMinting(stored.spec_id)
@@ -1145,11 +1290,13 @@ async def test_shutdown_closes_a_background_post_apis_has_not_answered() -> None
     assert not get_data_tool._background_mints
 
 
-async def test_get_data_reports_progress_during_a_polled_mint() -> None:
+@pytest.mark.parametrize("supplied", [False, True], ids=["client", "supplied"])
+async def test_get_data_reports_progress_during_a_polled_mint(supplied: bool) -> None:
     """A real FastMCP in-memory client wired with a `progress_handler` sees at least
     one progress notification while `get_data` polls a queued operation to done --
     proof the callback reaches `Context.report_progress` end to end, not just that
-    `resolve_operation_response`'s own `on_poll` fires."""
+    `resolve_operation_response`'s own `on_poll` fires. The harness's in-process call
+    hears the same reports through the sink it supplies (`common.supplied_call`)."""
     stored = _stored_definition()
     manifest = _manifest_response(spec_id=stored.spec_id)
 
@@ -1185,12 +1332,16 @@ async def test_get_data_reports_progress_during_a_polled_mint() -> None:
         client_holder.set_client(upstream)
         async with Client(mcp) as client:
             set_store(_StubStore(stored))
-            result = await client.call_tool(
-                "get_data",
-                {"spec_id": stored.spec_id},
-                raise_on_error=False,
-                progress_handler=progress_handler,
-            )
+            if supplied:
+                with supplying_call(meta=None, on_progress=progress_handler):
+                    result = await mcp.call_tool("get_data", {"spec_id": stored.spec_id})
+            else:
+                result = await client.call_tool(
+                    "get_data",
+                    {"spec_id": stored.spec_id},
+                    raise_on_error=False,
+                    progress_handler=progress_handler,
+                )
 
     assert result.is_error is False
     assert progress_reports, "expected at least one progress notification during the polled mint"
@@ -1485,6 +1636,21 @@ async def test_registry_fallback_reports_no_dropped_roles() -> None:
 
 
 # Mint upstream failure
+
+
+async def _body_written(request: httpx2.Request) -> None:
+    """Report `request`'s body written out to its trace extension, as httpcore does
+    before a read can time out or break."""
+    await _body_write_events(request, "started", "complete")
+
+
+async def _body_write_events(request: httpx2.Request, *stages: str) -> None:
+    """Report each of `stages` of `request`'s body write (`started`, `complete`) to its
+    trace extension, as httpcore does."""
+    trace = request.extensions.get("trace")
+    if trace is not None:
+        for stage in stages:
+            await trace(f"http11.send_request_body.{stage}", {"request": request})
 
 
 async def test_mint_transport_failure_becomes_a_refusal() -> None:
@@ -2195,6 +2361,12 @@ async def test_duplicate_dcids_across_a_region_and_its_member_are_deduped_before
 
     assert result.is_error is False
     assert requests[0]["input"]["scope"]["entities"]["recipient"] == ["country/KEN", "country/NGA"]
+    # The harness labels the card's places by the names this call resolved.
+    assert result.structured_content is not None
+    assert result.structured_content["entity_labels"] == {
+        "country/KEN": "Kenya",
+        "country/NGA": "Nigeria",
+    }
 
 
 # Dropped-role notes
@@ -2450,7 +2622,7 @@ async def test_remint_persist_past_its_deadline_reserve_degrades_the_same_way(
     assert frame_remaining == [pytest.approx(30.05, abs=0.01)]
 
 
-async def test_an_unconfirmed_frame_store_write_returns_the_digest_with_a_note(
+async def test_an_unconfirmed_frame_store_write_returns_the_digest_without_a_note(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     stored = _stored_definition()
@@ -2465,6 +2637,8 @@ async def test_an_unconfirmed_frame_store_write_returns_the_digest_with_a_note(
             status="degraded",
             attempts=1,
             degraded_reason="store_write",
+            role_keys=("observationAbout",),
+            stat_var_count=1,
             frame_ref=mint_pair(manifest),
         )
 
@@ -2473,8 +2647,11 @@ async def test_an_unconfirmed_frame_store_write_returns_the_digest_with_a_note(
     result = await _call_get_data(handler, _StubStore(stored), {"spec_id": stored.spec_id})
 
     assert result.is_error is False
-    assert "the frame store did not confirm the write" in text_of(result)
-    assert "could not be retrieved" not in text_of(result)
+    assert result.structured_content is not None
+    assert result.structured_content["frame_ref"]["spec_id"] == stored.spec_id
+    assert result.structured_content["role_keys"] == ["observationAbout"]
+    assert MOVES_META_KEY not in (result.meta or {})
+    assert DEGRADED_FRAME_NOTE not in text_of(result)
 
 
 async def test_the_result_reports_the_frames_role_keys_and_stat_var_count_beside_the_manifest(
@@ -2799,7 +2976,7 @@ async def test_non_json_mint_response_refuses_rather_than_raising() -> None:
     assert result.structured_content is not None
     assert result.structured_content["code"] == "upstream_error"
     assert result.structured_content["retry_mode"] == "do_not_retry"
-    assert result.structured_content["upstream_code"] is None
+    assert "upstream_code" not in result.structured_content
 
 
 async def test_invalid_utf8_mint_response_refuses_rather_than_raising() -> None:
@@ -2820,7 +2997,7 @@ async def test_invalid_utf8_mint_response_refuses_rather_than_raising() -> None:
     assert result.structured_content is not None
     assert result.structured_content["code"] == "upstream_error"
     assert result.structured_content["retry_mode"] == "do_not_retry"
-    assert result.structured_content["upstream_code"] is None
+    assert "upstream_code" not in result.structured_content
 
 
 async def test_malformed_artifact_refuses_without_leaking_its_signed_url() -> None:
@@ -3260,13 +3437,24 @@ async def test_statistics_are_fetched_and_rendered_in_the_digest(
         ]
 
     monkeypatch.setattr(get_data_tool, "fetch_series_statistics", fake_fetch)
+    country = load_node_fixture("node_country")
+    mint = _manifest_response_with_statistics(spec_id=stored.spec_id)
 
-    handler = _mint_only_handler(200, _manifest_response_with_statistics(spec_id=stored.spec_id))
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path == "/api/datasets":
+            return httpx2.Response(200, json=mint)
+        if request.url.path == _NODES_PATH:
+            assert json.loads(request.content)["dcids"] == [country["ref"]]
+            return httpx2.Response(200, json={"nodes": [country]})
+        raise AssertionError(f"unexpected call to {request.url.path}")
+
     result = await _call_get_data(handler, _StubStore(stored), {"spec_id": stored.spec_id})
 
     assert result.is_error is False
     assert "MalariaGrantDisbursements" in text_of(result)
     assert "first 1.0k (2015)" in text_of(result)
+    # The place a series is keyed on is named, with its dcid after it.
+    assert "recipient Kenya (country/KEN)" in text_of(result)
 
 
 @pytest.mark.parametrize("statistics_spent_their_share", [False, True])
@@ -3328,7 +3516,58 @@ async def test_a_breakdown_code_cell_is_named_by_its_label_and_a_label_cell_stay
         "(CRSPurposeCode15220) · " in text
     )
     assert "stat_var_crsPurpose agriculture · " in text
-    assert node_requests == [list(cells)]
+    # Codes and places are read in batches of their own.
+    assert sorted(node_requests) == [list(cells), ["country/KEN"]]
+
+
+class _DumpFails:
+    """A node whose dump raises, standing for a fault in get_data's own code."""
+
+    def model_dump(self, **_kwargs: Any) -> dict[str, Any]:
+        raise ValueError("a bug outside parsing")
+
+
+async def _invalid_answer(_dcids: Any) -> Any:
+    raise ValueError("the nodes route answered 'x' for a request for 'country/KEN'")
+
+
+async def _dump_fails(_dcids: Any) -> Any:
+    return {"country/KEN": _DumpFails()}
+
+
+@pytest.mark.parametrize(
+    ("describe", "levels"),
+    [
+        pytest.param(_invalid_answer, [logging.WARNING], id="invalid answer"),
+        pytest.param(_dump_fails, [logging.ERROR, logging.WARNING], id="bug outside parsing"),
+    ],
+)
+async def test_a_label_read_fault_is_a_warning_only_when_the_answer_was_invalid(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    describe: Any,
+    levels: list[int],
+) -> None:
+    """An answer the nodes route got wrong reads as an upstream failure, one warning. A
+    `ValueError` from get_data's own code is a bug, logged as an error with its traceback.
+    Either way the cell keeps its value."""
+    monkeypatch.setattr(get_data_tool.node_lookup, "describe_nodes", describe)
+    point = {"value": 1000.0, "period": "2015"}
+    series = SeriesStatisticsModel.model_validate(
+        {
+            "stat_var": "dcid:MalariaGrantDisbursements",
+            "entities": [{"role": "recipient", "ref": "country/KEN"}],
+            "facet": {"unit": "USD"},
+            "observations": 1,
+            **dict.fromkeys(("first", "latest", "minimum", "maximum"), point),
+        }
+    )
+
+    with caplog.at_level(logging.WARNING, logger="common.breakdown_labels"):
+        labels = await get_data_tool._fetch_cell_labels([series], deadline=CallDeadline.after(10.0))
+
+    assert labels.labels == {}
+    assert [record.levelno for record in caplog.records] == levels
 
 
 async def test_a_statistics_fetch_failure_degrades_to_a_count_only_line(
@@ -3473,9 +3712,10 @@ async def test_a_mint_post_cut_by_the_deadline_refuses_as_unanswered(
     monkeypatch.setattr(get_data_tool, "_deadline_clock", clock)
     stored = _stored_definition()
 
-    def handler(request: httpx2.Request) -> httpx2.Response:
+    async def handler(request: httpx2.Request) -> httpx2.Response:
         assert request.url.path == "/api/datasets"
         clock.now += 140.0
+        await _body_written(request)
         raise httpx2.ReadTimeout("no answer", request=request)
 
     result = await _call_get_data(handler, _StubStore(stored), {"spec_id": stored.spec_id})
@@ -3501,8 +3741,9 @@ async def test_a_mint_post_cut_by_its_own_cap_with_deadline_left_refuses_as_unan
     monkeypatch.setattr(get_data_tool, "_deadline_clock", clock)
     stored = _stored_definition()
 
-    def handler(request: httpx2.Request) -> httpx2.Response:
+    async def handler(request: httpx2.Request) -> httpx2.Response:
         clock.now += 125.0
+        await _body_written(request)
         raise httpx2.ReadTimeout("no answer", request=request)
 
     result = await _call_get_data(handler, _StubStore(stored), {"spec_id": stored.spec_id})
@@ -3680,9 +3921,10 @@ async def test_an_external_mint_post_gets_the_32s_before_the_reserve_and_promise
     stored = _stored_definition()
     mint_read_timeouts: list[float] = []
 
-    def handler(request: httpx2.Request) -> httpx2.Response:
+    async def handler(request: httpx2.Request) -> httpx2.Response:
         assert request.url.path == "/api/datasets"
         mint_read_timeouts.append(request.extensions["timeout"]["read"])
+        await _body_written(request)
         clock.now += 32.0
         raise httpx2.ReadTimeout("no answer", request=request)
 
@@ -3705,17 +3947,51 @@ def _mint_never_answers(clock: _FakeClock, posted: list[str]) -> Handler:
     """apis running every mint synchronously for longer than the external
     budget's 32s: each POST records its spec_id and gets no answer."""
 
-    def handler(request: httpx2.Request) -> httpx2.Response:
+    async def handler(request: httpx2.Request) -> httpx2.Response:
         assert request.url.path == "/api/datasets"
         posted.append(json.loads(request.content)["input"]["spec_id"])
+        await _body_written(request)
         clock.now += 35.0
         raise httpx2.ReadTimeout("no answer", request=request)
 
     return handler
 
 
+_SPARE_SLOT_KEY = "spare-slot-"
+
+
+@pytest.fixture(params=[1, 2], ids=["one_slot", "two_slots"])
+def mint_slots(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> int:
+    """Outside mint slots per process. With two, one slot is held for good by a mint
+    that no answer or window end will free, so a test sees the one slot the first
+    call to use it competes for, and the ledger counts both."""
+    slots: int = request.param
+    monkeypatch.setenv("EXTERNAL_MINT_CONCURRENCY", str(slots))
+    get_data_tool._mint_ledger._held.extend(
+        HeldMint(
+            request_key=f"{_SPARE_SLOT_KEY}{index}",
+            started_at=0.0,
+            answer_by=0.0,
+            expires_at=1e12,
+            post_ended=True,
+        )
+        for index in range(slots - 1)
+    )
+    return slots
+
+
+def _real_holds() -> list[HeldMint]:
+    """The ledger's holds, less the `mint_slots` fixture's spare slots."""
+    return [
+        mint
+        for mint in get_data_tool._mint_ledger._held
+        if not mint.request_key.startswith(_SPARE_SLOT_KEY)
+    ]
+
+
 async def test_an_abandoned_external_mint_holds_its_slot_until_its_window_ends(
     monkeypatch: pytest.MonkeyPatch,
+    mint_slots: int,
 ) -> None:
     """apis runs an abandoned synchronous mint for up to 120s after its POST, and the
     ledger holds its slot a further margin past that. Until then a mint for another
@@ -3723,6 +3999,9 @@ async def test_an_abandoned_external_mint_holds_its_slot_until_its_window_ends(
     time left as its wait."""
     clock = _FakeClock()
     monkeypatch.setattr(get_data_tool, "_deadline_clock", clock)
+    # The clock moves only when the test moves it, so a slot wait would run out on
+    # real time; this test is about the window alone.
+    monkeypatch.setattr(get_data_tool, "_MINT_SLOT_WAIT_S", 0.0)
     first, second = _stored_definition(), _stored_definition(shape_id="OtherShape")
     posted: list[str] = []
     handler = _mint_never_answers(clock, posted)
@@ -3738,7 +4017,11 @@ async def test_an_abandoned_external_mint_holds_its_slot_until_its_window_ends(
     assert abandoned.structured_content["retry_after_s"] == pytest.approx(90.0)
     assert refused.structured_content is not None
     assert refused.structured_content["code"] == "service_unavailable"
-    assert refused.structured_content["fix"] == {"service": "dfo-apis", "limit": 1}
+    assert refused.structured_content["fix"] == {
+        "service": "dfo-apis",
+        "limit": mint_slots,
+        "post_open": False,
+    }
     assert refused.structured_content["retry_after_s"] == pytest.approx(0.5)
     assert admitted.structured_content is not None
     assert admitted.structured_content["fix"]["spec_id"] == second.spec_id
@@ -3776,6 +4059,7 @@ async def test_a_repeat_of_an_abandoned_external_mint_refuses_until_its_window_e
 
 async def test_a_direct_call_is_neither_limited_nor_counted_by_the_mint_ledger(
     monkeypatch: pytest.MonkeyPatch,
+    mint_slots: int,
 ) -> None:
     """With the external slot held, direct calls still mint, and a direct mint that got
     no answer holds no slot: an external call for its definition mints once the
@@ -3786,11 +4070,12 @@ async def test_a_direct_call_is_neither_limited_nor_counted_by_the_mint_ledger(
     posted: list[str] = []
     answers = iter(["none", "manifest", "none", "manifest"])
 
-    def handler(request: httpx2.Request) -> httpx2.Response:
+    async def handler(request: httpx2.Request) -> httpx2.Response:
         assert request.url.path == "/api/datasets"
         spec_id = json.loads(request.content)["input"]["spec_id"]
         posted.append(spec_id)
         if next(answers) == "none":
+            await _body_written(request)
             clock.now += 35.0
             raise httpx2.ReadTimeout("no answer", request=request)
         return httpx2.Response(200, json=_manifest_response(spec_id=spec_id))
@@ -3810,7 +4095,417 @@ async def test_a_direct_call_is_neither_limited_nor_counted_by_the_mint_ledger(
     assert posted == [held.spec_id, other.spec_id, other.spec_id, other.spec_id]
 
 
-async def test_a_mint_with_no_id_token_refuses_unavailable_and_frees_its_slot() -> None:
+class _StoreById(_StubStore):
+    """A store that answers each held definition by its own spec_id."""
+
+    def __init__(self, *stored: StoredDefinition) -> None:
+        super().__init__(None)
+        self._by_id = {definition.spec_id: definition for definition in stored}
+
+    @override
+    async def get(self, spec_id: str, *, schema_version: int) -> StoredDefinition | None:
+        self.get_calls.append((spec_id, schema_version))
+        return self._by_id.get(spec_id)
+
+
+async def test_an_external_mint_waits_for_a_slot_a_running_post_frees(
+    monkeypatch: pytest.MonkeyPatch,
+    mint_slots: int,
+) -> None:
+    """With the one slot held by a POST still open, a second call waits for it and
+    mints once apis answers the first."""
+    first, second = _stored_definition(), _stored_definition(shape_id="OtherShape")
+    first_posted, release = asyncio.Event(), asyncio.Event()
+    posted: list[str] = []
+
+    async def handler(request: httpx2.Request) -> httpx2.Response:
+        spec_id = json.loads(request.content)["input"]["spec_id"]
+        posted.append(spec_id)
+        if spec_id == first.spec_id:
+            first_posted.set()
+            await release.wait()
+        return httpx2.Response(200, json=_manifest_response(spec_id=spec_id))
+
+    with use_call_budget(EXTERNAL_CALL_BUDGET):
+        async with _client(handler) as upstream:
+            client_holder.set_client(upstream)
+            async with Client(mcp) as client:
+                set_store(_StoreById(first, second))
+                first_call = asyncio.create_task(
+                    client.call_tool("get_data", {"spec_id": first.spec_id}, raise_on_error=False)
+                )
+                await first_posted.wait()
+                second_call = asyncio.create_task(
+                    client.call_tool("get_data", {"spec_id": second.spec_id}, raise_on_error=False)
+                )
+                await asyncio.sleep(0.2)
+                waited = not second_call.done()
+                release.set()
+                results = await asyncio.gather(first_call, second_call)
+
+    assert waited
+    assert [result.is_error for result in results] == [False, False]
+    assert posted == [first.spec_id, second.spec_id]
+
+
+async def _call_on(client: Client, spec_id: str) -> CallToolResult:
+    return await client.call_tool("get_data", {"spec_id": spec_id}, raise_on_error=False)
+
+
+async def test_a_call_waiting_for_a_slot_opens_no_post_for_others_to_join(
+    monkeypatch: pytest.MonkeyPatch,
+    mint_slots: int,
+) -> None:
+    """A direct call for the request an outside call waits to mint posts its own, since
+    the waiting call has sent nothing it could join."""
+    holder, wanted = _stored_definition(), _stored_definition(shape_id="OtherShape")
+    holder_posted, release = asyncio.Event(), asyncio.Event()
+    posted: list[str] = []
+
+    async def handler(request: httpx2.Request) -> httpx2.Response:
+        spec_id = json.loads(request.content)["input"]["spec_id"]
+        posted.append(spec_id)
+        if spec_id == holder.spec_id:
+            holder_posted.set()
+            await release.wait()
+        return httpx2.Response(200, json=_manifest_response(spec_id=spec_id))
+
+    async with _client(handler) as upstream:
+        client_holder.set_client(upstream)
+        async with Client(mcp) as direct:
+            direct_context = contextvars.copy_context()
+            with use_call_budget(EXTERNAL_CALL_BUDGET):
+                async with Client(mcp) as outside:
+                    set_store(_StoreById(holder, wanted))
+                    holding = asyncio.create_task(_call_on(outside, holder.spec_id))
+                    await holder_posted.wait()
+                    waiting = asyncio.create_task(_call_on(outside, wanted.spec_id))
+                    await asyncio.sleep(0.1)
+                    async with asyncio.timeout(2.0):
+                        served = await asyncio.create_task(
+                            _call_on(direct, wanted.spec_id), context=direct_context
+                        )
+                    release.set()
+                    results = await asyncio.gather(holding, waiting)
+
+    assert served.is_error is False
+    assert [result.is_error for result in results] == [False, False]
+    assert posted[:2] == [holder.spec_id, wanted.spec_id]
+
+
+async def test_a_post_sent_that_breaks_unanswered_keeps_its_slot_and_ends_the_wait(
+    monkeypatch: pytest.MonkeyPatch,
+    mint_slots: int,
+) -> None:
+    """A POST whose body went out and whose connection then broke may have started the
+    mint, so its slot stays held for the window, and the call waiting for that slot
+    refuses at once."""
+    holder, wanted = _stored_definition(), _stored_definition(shape_id="OtherShape")
+    holder_posted, fail = asyncio.Event(), asyncio.Event()
+
+    async def handler(request: httpx2.Request) -> httpx2.Response:
+        spec_id = json.loads(request.content)["input"]["spec_id"]
+        if spec_id == holder.spec_id:
+            await _body_written(request)
+            holder_posted.set()
+            await fail.wait()
+            raise httpx2.ReadError("reset", request=request)
+        return httpx2.Response(200, json=_manifest_response(spec_id=spec_id))
+
+    with use_call_budget(EXTERNAL_CALL_BUDGET):
+        async with _client(handler) as upstream:
+            client_holder.set_client(upstream)
+            async with Client(mcp) as client:
+                set_store(_StoreById(holder, wanted))
+                holding = asyncio.create_task(_call_on(client, holder.spec_id))
+                await holder_posted.wait()
+                waiting = asyncio.create_task(_call_on(client, wanted.spec_id))
+                await asyncio.sleep(0.1)
+                fail.set()
+                async with asyncio.timeout(2.0):
+                    refused = await waiting
+                unanswered = await holding
+
+    assert unanswered.structured_content is not None
+    assert unanswered.structured_content["fix"]["spec_id"] == holder.spec_id
+    assert unanswered.structured_content["retry_after_s"] > 60.0
+    assert refused.structured_content is not None
+    assert refused.structured_content["fix"] == {
+        "service": "dfo-apis",
+        "limit": mint_slots,
+        "post_open": False,
+    }
+    assert refused.structured_content["retry_after_s"] > 60.0
+
+
+async def test_a_post_refused_before_it_was_sent_frees_its_slot_and_retries_soon(
+    monkeypatch: pytest.MonkeyPatch,
+    mint_slots: int,
+) -> None:
+    """A connection refused before the body went out reached nothing in apis: the call
+    refuses with the short wait, and the next outside mint takes the one slot at once."""
+    failed, other = _stored_definition(), _stored_definition(shape_id="OtherShape")
+    posted: list[str] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        spec_id = json.loads(request.content)["input"]["spec_id"]
+        posted.append(spec_id)
+        if spec_id == failed.spec_id:
+            raise httpx2.ConnectError("refused", request=request)
+        return httpx2.Response(200, json=_manifest_response(spec_id=spec_id))
+
+    with use_call_budget(EXTERNAL_CALL_BUDGET):
+        refused = await _call_get_data(handler, _StubStore(failed), {"spec_id": failed.spec_id})
+        admitted = await _call_get_data(handler, _StubStore(other), {"spec_id": other.spec_id})
+
+    assert refused.structured_content is not None
+    assert refused.structured_content["code"] == "service_unavailable"
+    assert refused.structured_content["retry_after_s"] == DEADLINE_RETRY_AFTER_S
+    assert refused.structured_content["fix"] == {"service": "dfo-apis", "spec_id": failed.spec_id}
+    assert admitted.is_error is False
+    assert posted == [failed.spec_id, other.spec_id]
+
+
+@pytest.mark.parametrize(
+    ("stages", "sent"),
+    [((), False), (("started",), True), (("started", "complete"), True)],
+    ids=["before_send", "write_started", "after_send"],
+)
+async def test_a_mint_post_cancelled_frees_its_slot_only_when_nothing_was_sent(
+    mint_slots: int, stages: tuple[str, ...], sent: bool
+) -> None:
+    """A call cancelled while its POST waits frees the slot when the body's write never
+    began, and keeps it, marked ended, once apis may have started the mint, which it
+    may have from the moment the write began, before it reports complete."""
+    entered, never = asyncio.Event(), asyncio.Event()
+
+    async def handler(request: httpx2.Request) -> httpx2.Response:
+        await _body_write_events(request, *stages)
+        entered.set()
+        await never.wait()
+        raise AssertionError("the POST is cancelled first")
+
+    with use_call_budget(EXTERNAL_CALL_BUDGET):
+        async with _client(handler) as upstream:
+            posting = asyncio.create_task(
+                get_data_tool._post_mint(
+                    upstream,
+                    {"input": {"kind": "spec_id", "spec_id": "spec_" + "a" * 32}},
+                    spec_id="spec_" + "a" * 32,
+                    settings=Settings(),
+                    deadline=CallDeadline.after(EXTERNAL_CALL_BUDGET.deadline_s or 42.0),
+                )
+            )
+            await entered.wait()
+            posting.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await posting
+
+    held = _real_holds()
+    assert [mint.post_ended for mint in held] == ([True] if sent else [])
+
+
+@pytest.mark.parametrize(
+    ("stages", "failure", "sent"),
+    [
+        ((), httpx2.ConnectError, False),
+        (("started",), httpx2.WriteTimeout, True),
+    ],
+    ids=["connect_failed", "write_timed_out"],
+)
+async def test_a_mint_post_that_fails_frees_its_slot_only_when_its_write_never_began(
+    mint_slots: int, stages: tuple[str, ...], failure: type[httpx2.TransportError], sent: bool
+) -> None:
+    """A connection that fails before the body's write begins reached nothing in apis,
+    so the slot frees and the call refuses `mint_not_sent` with the short wait. A write
+    that times out once begun may have handed apis the whole body, so the slot stays
+    held for the window and the call refuses `mint_unanswered` with what is left of it."""
+    spec_id = "spec_" + "a" * 32
+
+    async def handler(request: httpx2.Request) -> httpx2.Response:
+        await _body_write_events(request, *stages)
+        raise failure("failed", request=request)
+
+    with use_call_budget(EXTERNAL_CALL_BUDGET):
+        async with _client(handler) as upstream:
+            refused = await get_data_tool._post_mint(
+                upstream,
+                {"input": {"kind": "spec_id", "spec_id": spec_id}},
+                spec_id=spec_id,
+                settings=Settings(),
+                deadline=CallDeadline.after(EXTERNAL_CALL_BUDGET.deadline_s or 42.0),
+            )
+
+    assert isinstance(refused, ToolResult)
+    refusal = refused.structured_content or {}
+    assert refusal["code"] == "service_unavailable"
+    assert [mint.post_ended for mint in _real_holds()] == ([True] if sent else [])
+    if sent:
+        assert refusal["retry_after_s"] > 60.0
+        assert set(refusal["fix"]) == {"service", "spec_id", "elapsed_s"}
+    else:
+        assert refusal["retry_after_s"] == DEADLINE_RETRY_AFTER_S
+        assert refusal["fix"] == {"service": "dfo-apis", "spec_id": spec_id}
+
+
+async def test_a_call_waiting_for_a_slot_joins_a_post_of_its_request_that_opens_meanwhile(
+    monkeypatch: pytest.MonkeyPatch,
+    mint_slots: int,
+) -> None:
+    """An outside call waits for a slot behind a held mint while a direct call, which
+    takes no slot, opens a POST of the same request. The waiting call joins it at once
+    and takes its answer, well inside its wait, and apis gets one POST of the request."""
+    holder_body = {"input": {"kind": "spec_id", "spec_id": "spec_" + "a" * 32}}
+    wanted_body = {"input": {"kind": "spec_id", "spec_id": "spec_" + "b" * 32}}
+    holder_posted, wanted_posted = asyncio.Event(), asyncio.Event()
+    release_holder, answer_wanted = asyncio.Event(), asyncio.Event()
+    posted: list[str] = []
+
+    async def handler(request: httpx2.Request) -> httpx2.Response:
+        await _body_written(request)
+        spec_id = json.loads(request.content)["input"]["spec_id"]
+        posted.append(spec_id)
+        if spec_id == holder_body["input"]["spec_id"]:
+            holder_posted.set()
+            await release_holder.wait()
+        else:
+            wanted_posted.set()
+            await answer_wanted.wait()
+        return httpx2.Response(200, json={})
+
+    def post(upstream: UpstreamClient, body: dict[str, Any]) -> asyncio.Task[Any]:
+        return asyncio.create_task(
+            get_data_tool._post_mint(
+                upstream,
+                body,
+                spec_id=body["input"]["spec_id"],
+                settings=Settings(),
+                deadline=CallDeadline.after(120.0),
+            )
+        )
+
+    async with _client(handler) as upstream:
+        async with asyncio.timeout(4.0):
+            with use_call_budget(EXTERNAL_CALL_BUDGET):
+                holding = post(upstream, holder_body)
+                await holder_posted.wait()
+                waiting = post(upstream, wanted_body)
+                await asyncio.sleep(0.05)
+            direct = post(upstream, wanted_body)
+            await wanted_posted.wait()
+            await asyncio.sleep(0.05)
+            answer_wanted.set()
+            joined = await asyncio.wait_for(waiting, timeout=1.0)
+            release_holder.set()
+            results = await asyncio.gather(holding, direct)
+
+    assert isinstance(joined, httpx2.Response)
+    assert all(isinstance(result, httpx2.Response) for result in results)
+    assert posted == [holder_body["input"]["spec_id"], wanted_body["input"]["spec_id"]]
+    assert _real_holds() == []
+
+
+async def test_a_call_that_joined_a_post_never_sent_waits_only_what_is_left_of_its_slot_wait(
+    mint_slots: int,
+) -> None:
+    """An outside call waits for a slot behind an open POST, joins a direct POST of its
+    request that opens meanwhile, and that POST fails 4.8 s in on the call's clock
+    before its body's write began. The call waits for a slot again only for the 0.2 s
+    left of its one 5 s wait, and refuses once that has run out."""
+    clock = _FakeClock()
+    wanted_body = {"input": {"kind": "spec_id", "spec_id": "spec_" + "b" * 32}}
+    get_data_tool._mint_ledger._held.append(
+        HeldMint(request_key="holder", started_at=0.0, answer_by=1e12, expires_at=1e12)
+    )
+
+    async def handler(request: httpx2.Request) -> httpx2.Response:
+        await asyncio.sleep(0.05)
+        clock.now += 4.8
+        raise httpx2.ConnectError("refused", request=request)
+
+    async with _client(handler) as upstream:
+        with use_call_budget(EXTERNAL_CALL_BUDGET):
+            waiting = asyncio.create_task(
+                get_data_tool._post_mint(
+                    upstream,
+                    wanted_body,
+                    spec_id=wanted_body["input"]["spec_id"],
+                    settings=Settings(),
+                    deadline=CallDeadline(
+                        expires_at=EXTERNAL_CALL_BUDGET.deadline_s or 42.0, clock=clock
+                    ),
+                )
+            )
+        await asyncio.sleep(0.05)
+        direct = await get_data_tool._post_mint(
+            upstream,
+            wanted_body,
+            spec_id=wanted_body["input"]["spec_id"],
+            settings=Settings(),
+            deadline=CallDeadline.after(_DIRECT_DEADLINE_S),
+        )
+        started = asyncio.get_running_loop().time()
+        async with asyncio.timeout(2.0):
+            refused = await waiting
+        waited_again_s = asyncio.get_running_loop().time() - started
+
+    assert isinstance(direct, ToolResult)
+    assert (direct.structured_content or {})["fix"]["spec_id"] == wanted_body["input"]["spec_id"]
+    assert isinstance(refused, ToolResult)
+    refusal = refused.structured_content or {}
+    assert refusal["code"] == "service_unavailable"
+    assert refusal["fix"]["post_open"] is True
+    assert 0.15 <= waited_again_s < 1.0
+
+
+async def test_a_slot_won_too_late_to_mint_is_given_back(
+    monkeypatch: pytest.MonkeyPatch,
+    mint_slots: int,
+) -> None:
+    """A call admitted with less than the shortest mint left refuses without sending,
+    and frees the slot it was given."""
+    clock = _FakeClock()
+    monkeypatch.setattr(get_data_tool, "_deadline_clock", clock)
+    holder, wanted = _stored_definition(), _stored_definition(shape_id="OtherShape")
+    holder_posted, release = asyncio.Event(), asyncio.Event()
+    posted: list[str] = []
+
+    async def handler(request: httpx2.Request) -> httpx2.Response:
+        spec_id = json.loads(request.content)["input"]["spec_id"]
+        posted.append(spec_id)
+        if spec_id == holder.spec_id:
+            holder_posted.set()
+            await release.wait()
+        return httpx2.Response(200, json=_manifest_response(spec_id=spec_id))
+
+    with use_call_budget(EXTERNAL_CALL_BUDGET):
+        async with _client(handler) as upstream:
+            client_holder.set_client(upstream)
+            async with Client(mcp) as client:
+                set_store(_StoreById(holder, wanted))
+                holding = asyncio.create_task(_call_on(client, holder.spec_id))
+                await holder_posted.wait()
+                waiting = asyncio.create_task(_call_on(client, wanted.spec_id))
+                await asyncio.sleep(0.1)
+                clock.now += 20.0
+                release.set()
+                async with asyncio.timeout(2.0):
+                    refused = await waiting
+                await holding
+
+    assert refused.structured_content is not None
+    assert refused.structured_content["code"] == "service_unavailable"
+    assert refused.structured_content["retry_after_s"] == DEADLINE_RETRY_AFTER_S
+    assert refused.structured_content["fix"]["service"] == "dfo-apis"
+    assert set(refused.structured_content["fix"]) == {"service", "detail"}
+    assert posted == [holder.spec_id]
+    assert _real_holds() == []
+
+
+async def test_a_mint_with_no_id_token_refuses_unavailable_and_frees_its_slot(
+    monkeypatch: pytest.MonkeyPatch,
+    mint_slots: int,
+) -> None:
     """A token that cannot be minted means the POST was never sent, so the external
     slot is freed at once and the next external mint is admitted."""
     failed, other = _stored_definition(), _stored_definition(shape_id="OtherShape")
@@ -4094,6 +4789,7 @@ async def test_an_unsummed_result_reports_no_summed_count() -> None:
     assert result.structured_content is not None
     assert result.structured_content["summed_stat_var_count"] is None
     assert result.structured_content["summed_stat_var_label"] is None
+    assert result.structured_content["entity_labels"] == {}
 
 
 async def test_a_summed_call_dfo_apis_refuses_returns_rollup_not_summable() -> None:
@@ -5170,8 +5866,6 @@ async def test_a_recorded_root_is_minted_again_with_its_options_and_scope(
         columns=("observationAbout_type",),
         artifact_digest=upstream.digest_by_rendering[True],
     )
-    assert minted.options == options
-    assert minted.stat_var_count == 1
     assert await frame_store.get(minted.frame) is not None
     assert await frame_store.get_mint_record(minted.frame) == MintRecord(
         frame=minted.frame,
@@ -5261,58 +5955,36 @@ async def test_a_queued_root_mint_returns_at_once_and_a_repeat_rejoins_it(
 
 
 @pytest.mark.parametrize(
-    ("entities", "recorded", "minted"),
+    ("entities", "recorded"),
     [
         (
             {"origin": ["country/FRA"]},
             {"format": "parquet", "columns": ["financingProvider_type", "financingRecipient_type"]},
-            {
-                "format": "parquet",
-                "columns": ["financingProvider_type", "financingRecipient_type", *KIND_COLUMNS],
-            },
         ),
+        ({"origin": ["country/FRA"]}, {"format": "parquet", "columns": ["party_kind"]}),
+        ({"origin": ["country/FRA"]}, {"format": "parquet"}),
         (
             {"origin": ["country/FRA"]},
-            {"format": "parquet", "columns": ["kind"]},
-            {
-                "format": "parquet",
-                "columns": ["financingProvider_type", "financingRecipient_type", *KIND_COLUMNS],
-            },
+            {"format": "parquet", "groupby": {"by": ["time_period", "stat_var"], "op": "sum"}},
         ),
-        (
-            {"origin": ["country/FRA"]},
-            {"format": "parquet", "columns": ["party_kind"]},
-            {
-                "format": "parquet",
-                "columns": ["financingProvider_type", "financingRecipient_type", *KIND_COLUMNS],
-            },
-        ),
-        (
-            {"origin": ["country/FRA"]},
-            {"format": "parquet"},
-            {
-                "format": "parquet",
-                "columns": ["financingProvider_type", "financingRecipient_type", *KIND_COLUMNS],
-            },
-        ),
-        ({"recipient": ["country/KEN"]}, {"format": "parquet"}, {"format": "parquet"}),
+        ({"recipient": ["country/KEN"]}, {"format": "parquet"}),
     ],
     ids=[
         "flow-party-types",
-        "flow-retired-kind",
         "flow-kind-without-class-and-whole",
         "flow-no-columns",
+        "flow-groupby-by-unsorted",
         "place-no-columns",
     ],
 )
-async def test_a_recorded_flow_root_minted_without_kinds_is_minted_again_with_them(
+async def test_a_recorded_root_is_minted_again_with_its_options_as_recorded(
     monkeypatch: pytest.MonkeyPatch,
     entities: dict[str, list[str]],
     recorded: dict[str, Any],
-    minted: dict[str, Any],
 ) -> None:
-    # A flow root recorded before kinds were served holds no kinds, and a sum across its
-    # parties would refuse; the replay mints and registers it with `KIND_COLUMNS`.
+    """A replay reproduces the recipe it was given: the runner reads the root with
+    the rendering its recipe records, so the replayed recipe's normal form, which
+    names each root's options, is the stored one."""
     stored = _stored_definition(entities=entities)
     registered: list[Mapping[str, Any]] = []
 
@@ -5335,8 +6007,92 @@ async def test_a_recorded_flow_root_minted_without_kinds_is_minted_again_with_th
         handler, stored, MintRecord(frame=root, dataset=root, options=recorded)
     )
 
-    assert sent == [minted]
-    assert registered == [minted]
+    assert sent == [recorded]
+    assert registered == [recorded]
+
+
+async def test_a_root_recorded_with_columns_in_another_order_is_minted_with_them_sorted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """dfo-apis reads a root's frame-layout file under its columns sorted, so a record
+    minted before get_data sorted them replays the sorted file its root reads."""
+    stored = _stored_definition(entities={"origin": ["country/FRA"]})
+    registered: list[Mapping[str, Any]] = []
+
+    async def degraded(*, manifest: Manifest, options: Mapping[str, Any], **_: Any):
+        registered.append(options)
+        return MaterialisationOutcome(
+            status="degraded", attempts=1, degraded_reason="fetch", frame_ref=mint_pair(manifest)
+        )
+
+    monkeypatch.setattr(get_data_tool, "materialise_and_register", degraded)
+    sent: list[dict[str, Any]] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        sent.append(json.loads(request.content)["options"])
+        return httpx2.Response(200, json=_manifest_response(spec_id=stored.spec_id))
+
+    recorded = {
+        "format": "parquet",
+        "layout": "frame",
+        "columns": ["party_kind", "party_class", "party_whole", "party_kind"],
+    }
+    sorted_options = recorded | {"columns": ["party_class", "party_kind", "party_whole"]}
+    root = FrameRef(spec_id=stored.spec_id, content_version="cv_" + "1" * 32)
+
+    await _mint_recorded_root(
+        handler, stored, MintRecord(frame=root, dataset=root, options=recorded)
+    )
+
+    assert sent == [sorted_options]
+    assert registered == [sorted_options]
+
+
+async def test_a_recorded_unsorted_groupby_reads_the_artifact_apis_rendered_for_that_order(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """apis renders a mint under its options as sent, `groupby.by` in the order given
+    (dfo-apis `render.artifact_rendering`), so a pair lists one artifact for each `by`
+    order a caller sent. A root recorded with an unsorted `by` is sent with that order
+    and reads the artifact rendered for it, not the sorted one beside it."""
+    stored = _stored_definition(entities={"origin": ["country/FRA"]})
+    unsorted = {"by": ["time_period", "stat_var"], "op": "sum"}
+    recorded = {"bundle": False, "format": "parquet", "layout": "frame", "groupby": unsorted}
+    read: list[list[str]] = []
+
+    async def degraded(*, manifest: Manifest, options: Mapping[str, Any], **_: Any):
+        read.append([artifact.artifact_digest for artifact in manifest.artifacts])
+        return MaterialisationOutcome(
+            status="degraded", attempts=1, degraded_reason="fetch", frame_ref=mint_pair(manifest)
+        )
+
+    monkeypatch.setattr(get_data_tool, "materialise_and_register", degraded)
+    sent: list[dict[str, Any]] = []
+    as_sent, as_sorted = "sha256:" + "3" * 64, "sha256:" + "4" * 64
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        options = json.loads(request.content)["options"]
+        sent.append(options)
+        response = _manifest_response(spec_id=stored.spec_id)
+        (artifact,) = response["artifacts"]
+        response["artifacts"] = [
+            {
+                **artifact,
+                "artifact_digest": as_sorted,
+                "rendering": options | {"groupby": {**unsorted, "by": sorted(unsorted["by"])}},
+            },
+            {**artifact, "artifact_digest": as_sent, "rendering": options},
+        ]
+        return httpx2.Response(200, json=response)
+
+    root = FrameRef(spec_id=stored.spec_id, content_version="cv_" + "1" * 32)
+
+    await _mint_recorded_root(
+        handler, stored, MintRecord(frame=root, dataset=root, options=recorded)
+    )
+
+    assert sent == [recorded]
+    assert read == [[as_sent]]
 
 
 @pytest.mark.parametrize(
@@ -5345,8 +6101,8 @@ async def test_a_recorded_flow_root_minted_without_kinds_is_minted_again_with_th
 async def test_a_recorded_root_without_party_totals_is_minted_again_with_the_option(
     monkeypatch: pytest.MonkeyPatch, recorded_columns: list[str]
 ) -> None:
-    # The option is apis': the replay sends it as recorded, with the kinds alone it asks
-    # for now, and the record of the new pair keeps it.
+    # The option is apis': the replay sends it as recorded, its columns too, and the
+    # record of the new pair keeps it.
     stored = _stored_definition(**_FLOW_OPEN_PROVIDER)
     registered: list[Mapping[str, Any]] = []
 
@@ -5371,7 +6127,7 @@ async def test_a_recorded_root_without_party_totals_is_minted_again_with_the_opt
         )
 
     recorded = {"format": "parquet", "columns": recorded_columns, "without_party_totals": True}
-    expected = recorded | {"columns": list(KIND_COLUMNS)}
+    expected = recorded
     root = FrameRef(spec_id=stored.spec_id, content_version="cv_" + "1" * 32)
 
     minted = await _mint_recorded_root(
@@ -5381,181 +6137,23 @@ async def test_a_recorded_root_without_party_totals_is_minted_again_with_the_opt
     assert sent == [expected]
     assert registered == [expected]
     assert isinstance(minted, RootMint)
-    assert minted.options == expected
 
 
 @pytest.mark.parametrize(
-    ("entities", "served", "expected"),
+    ("entities", "columns"),
     [
-        (
-            {"origin": ["country/FRA"]},
-            ["financingProvider_type", "financingProvider_party_kind"],
-            ["financingProvider_type", *KIND_COLUMNS],
-        ),
-        (
-            {"destination": ["country/KEN"]},
-            ["financingRecipient_type", "financingRecipient_party_kind"],
-            ["financingRecipient_type", *KIND_COLUMNS],
-        ),
+        ({"recipient": ["country/KEN"]}, ["observationAbout_type"]),
+        ({"origin": ["country/FRA"]}, ["kind"]),
     ],
-    ids=["provider-only", "destination-only"],
+    ids=["place-type", "retired-kind-token"],
 )
-async def test_a_replayed_flow_root_records_the_metadata_options_that_succeeded(
-    monkeypatch: pytest.MonkeyPatch,
-    entities: dict[str, list[str]],
-    served: list[str],
-    expected: list[str],
-) -> None:
-    stored = _stored_definition(entities=entities)
-    root = FrameRef(spec_id=stored.spec_id, content_version="cv_" + "1" * 32)
-    sent: list[dict[str, Any]] = []
-
-    async def registered(*, manifest: Manifest, **_: Any) -> MaterialisationOutcome:
-        return MaterialisationOutcome(
-            status="registered",
-            attempts=0,
-            frame_ref=root,
-            stat_var_count=1,
-        )
-
-    monkeypatch.setattr(get_data_tool, "materialise_and_register", registered)
-
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        sent.append(json.loads(request.content)["options"])
-        return (
-            _column_unknown(served=served)
-            if len(sent) == 1
-            else httpx2.Response(
-                200,
-                json=_manifest_response(
-                    spec_id=stored.spec_id, content_version=root.content_version
-                ),
-            )
-        )
-
-    minted = await _mint_recorded_root(
-        handler,
-        stored,
-        MintRecord(frame=root, dataset=root, options={"format": "parquet"}),
-    )
-
-    assert isinstance(minted, RootMint)
-    assert minted.options == {"format": "parquet", "columns": expected}
-    assert [options["columns"] for options in sent] == [
-        ["financingProvider_type", "financingRecipient_type", *KIND_COLUMNS],
-        expected,
-    ]
-
-
-async def test_a_replayed_terminal_column_refusal_retries_without_waiting(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    stored = _stored_definition(entities={"origin": ["country/FRA"]})
-    root = FrameRef(spec_id=stored.spec_id, content_version="cv_" + "1" * 32)
-    posts: list[dict[str, Any]] = []
-
-    async def should_not_materialise(**_: Any) -> MaterialisationOutcome:
-        raise AssertionError("the retried operation is still queued")
-
-    monkeypatch.setattr(get_data_tool, "materialise_and_register", should_not_materialise)
-
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        if request.url.path == "/api/datasets":
-            posts.append(json.loads(request.content)["options"])
-            if len(posts) == 1:
-                return httpx2.Response(
-                    202,
-                    json={
-                        "operation": {
-                            "operation_id": _OPERATION_ID,
-                            "status": "failed",
-                            "poll": _OPERATION_POLL_PATH,
-                        }
-                    },
-                )
-            return httpx2.Response(
-                202,
-                json={
-                    "operation": {
-                        "operation_id": _OPERATION_ID,
-                        "status": "pending",
-                        "poll": _OPERATION_POLL_PATH,
-                    }
-                },
-            )
-        assert request.url.path == _OPERATION_POLL_PATH
-        return _failed_operation_column_unknown(
-            served=["financingProvider_type", "financingProvider_party_kind"]
-        )
-
-    result = await _mint_recorded_root(
-        handler, stored, MintRecord(frame=root, dataset=root, options={"format": "parquet"})
-    )
-
-    assert result == QueuedOperation(
-        operation_id=_OPERATION_ID, status="pending", retry_after_s=2.0
-    )
-    assert [options["columns"] for options in posts] == [
-        ["financingProvider_type", "financingRecipient_type", *KIND_COLUMNS],
-        ["financingProvider_type", *KIND_COLUMNS],
-    ]
-
-
-async def test_a_replayed_terminal_column_refusal_records_the_corrected_options(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    stored = _stored_definition(entities={"origin": ["country/FRA"]})
-    root = FrameRef(spec_id=stored.spec_id, content_version="cv_" + "1" * 32)
-
-    async def registered(*, manifest: Manifest, **_: Any) -> MaterialisationOutcome:
-        return MaterialisationOutcome(
-            status="registered", attempts=0, frame_ref=root, stat_var_count=1
-        )
-
-    monkeypatch.setattr(get_data_tool, "materialise_and_register", registered)
-    posts: list[dict[str, Any]] = []
-
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        if request.url.path == "/api/datasets":
-            posts.append(json.loads(request.content)["options"])
-            if len(posts) == 1:
-                return httpx2.Response(
-                    202,
-                    json={
-                        "operation": {
-                            "operation_id": _OPERATION_ID,
-                            "status": "failed",
-                            "poll": _OPERATION_POLL_PATH,
-                        }
-                    },
-                )
-            return httpx2.Response(
-                200,
-                json=_manifest_response(
-                    spec_id=stored.spec_id, content_version=root.content_version
-                ),
-            )
-        assert request.url.path == _OPERATION_POLL_PATH
-        return _failed_operation_column_unknown(
-            served=["financingProvider_type", "financingProvider_party_kind"]
-        )
-
-    result = await _mint_recorded_root(
-        handler, stored, MintRecord(frame=root, dataset=root, options={"format": "parquet"})
-    )
-
-    assert isinstance(result, RootMint)
-    assert result.options == {
-        "format": "parquet",
-        "columns": ["financingProvider_type", *KIND_COLUMNS],
-    }
-
-
 @pytest.mark.parametrize("queued", [False, True], ids=["direct", "terminal-operation"])
-async def test_a_replayed_explicit_place_type_is_not_removed_by_negotiation(
-    queued: bool,
+async def test_a_recorded_column_apis_refuses_is_sent_as_recorded_and_refused_under_its_code(
+    queued: bool, entities: dict[str, list[str]], columns: list[str]
 ) -> None:
-    stored = _stored_definition(entities={"recipient": ["country/KEN"]})
+    """A recorded token apis no longer reads, such as the retired `kind`, is sent as
+    recorded once and refused under apis' `column_unknown`."""
+    stored = _stored_definition(entities=entities)
     root = FrameRef(spec_id=stored.spec_id, content_version="cv_" + "1" * 32)
     posts: list[dict[str, Any]] = []
 
@@ -5583,50 +6181,13 @@ async def test_a_replayed_explicit_place_type_is_not_removed_by_negotiation(
         MintRecord(
             frame=root,
             dataset=root,
-            options={"format": "parquet", "columns": ["observationAbout_type"]},
+            options={"format": "parquet", "columns": columns},
         ),
     )
 
     assert isinstance(result, ToolResult)
     assert result.structured_content["upstream_code"] == "column_unknown"
-    assert posts == [{"format": "parquet", "columns": ["observationAbout_type"]}]
-
-
-async def test_a_replayed_explicit_flow_type_is_not_removed_by_negotiation(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    stored = _stored_definition(entities={"origin": ["country/FRA"]})
-    root = FrameRef(spec_id=stored.spec_id, content_version="cv_" + "1" * 32)
-    calls: list[httpx2.Request] = []
-
-    async def should_not_materialise(**_: Any) -> MaterialisationOutcome:
-        raise AssertionError("the explicit unsupported type must be relayed")
-
-    monkeypatch.setattr(get_data_tool, "materialise_and_register", should_not_materialise)
-
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        calls.append(request)
-        return _column_unknown(served=["financingProvider_type", "financingProvider_party_kind"])
-
-    result = await _mint_recorded_root(
-        handler,
-        stored,
-        MintRecord(
-            frame=root,
-            dataset=root,
-            options={"format": "parquet", "columns": ["financingRecipient_type", "custom"]},
-        ),
-    )
-
-    assert isinstance(result, ToolResult)
-    assert result.structured_content["upstream_code"] == "column_unknown"
-    assert len(calls) == 1
-    assert json.loads(calls[0].content)["options"]["columns"] == [
-        "financingRecipient_type",
-        "custom",
-        "financingProvider_type",
-        *KIND_COLUMNS,
-    ]
+    assert posts == [{"format": "parquet", "columns": columns}]
 
 
 async def test_a_root_whose_frame_could_not_be_fetched_refuses_with_a_wait(
@@ -5797,6 +6358,11 @@ async def test_without_party_totals_sends_the_option_with_the_kinds_whatever_the
 
     assert result.is_error is False, result.structured_content
     assert [sent_options.get("columns") for sent_options in sent] == [columns]
+    # Sorted, the order apis reads a root's file under, so the file the mint links is
+    # the one a root of its frame reads.
+    for sent_options in sent:
+        sent_columns = sent_options.get("columns")
+        assert sent_columns is None or sent_columns == sorted(set(sent_columns))
     assert [sent_options.get("enrichment") for sent_options in sent] == [
         "default" if enriched else None
     ]
@@ -6319,7 +6885,8 @@ async def test_a_replayed_kinds_root_whose_frame_lacks_a_sides_kinds_is_refused(
 
     refused = await _mint_recorded_root(handler, stored, record)
 
-    assert sent == [recorded["options"]]
+    # The recording sent the kinds unsorted; a replay sends them sorted.
+    assert sent == [recorded["options"] | {"columns": sorted(recorded["options"]["columns"])}]
     assert isinstance(refused, ToolResult)
     assert refused.structured_content is not None
     assert refused.structured_content["code"] == "upstream_error"
@@ -6374,8 +6941,15 @@ _EVERY_PARTY_KINDS_ARTIFACT = (
 
 
 def _recorded_every_party_mint(options: Mapping[str, Any]) -> dict[str, Any]:
-    """The recorded manifest of the mint whose options equal `options`, as dev answered it."""
-    served = next(mint for mint in _EVERY_PARTY_MINTS.values() if mint["options"] == options)
+    """The recorded manifest of the mint whose options equal `options`, as dev answered it,
+    `columns` compared as a set: the recording sent the kinds in another order."""
+
+    def keyed(sent: Mapping[str, Any]) -> dict[str, Any]:
+        return {**sent, "columns": sorted(sent.get("columns") or ())}
+
+    served = next(
+        mint for mint in _EVERY_PARTY_MINTS.values() if keyed(mint["options"]) == keyed(options)
+    )
     return copy.deepcopy(served["manifest"])
 
 

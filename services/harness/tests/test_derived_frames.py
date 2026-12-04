@@ -11,7 +11,7 @@ import pyarrow.parquet as pq
 import pytest
 import rfc8785
 from dfo_frame_grammar import ComposedUnit, StatVarPart, unit_cell_to_json
-from harness import orchestrator_tools
+from harness import frame_rows
 from harness.derived_frames import DerivedFile, holds_rank_positions
 
 _ROOT = {"root": 0}
@@ -68,7 +68,8 @@ def test_a_quotient_file_decodes_its_composed_units() -> None:
         for unit in (_PER_CAPITA, _PER_PERSON_COUNTED)
     ]
 
-    rows = _quotient_file(texts).rows()
+    frame = _quotient_file(texts).frame()
+    rows = [dict(zip(frame.columns, row, strict=True)) for row in frame.rows]
 
     assert [row["unit"] for row in rows] == [_PER_CAPITA, _PER_PERSON_COUNTED]
 
@@ -83,10 +84,10 @@ async def test_a_derived_file_that_does_not_decode_is_logged_with_its_frame_pair
     async def malformed(_: Any) -> DerivedFile:
         return _quotient_file(['{"numerator":"dcid:USDollar"}'])
 
-    monkeypatch.setattr(orchestrator_tools, "derived_file", malformed)
+    monkeypatch.setattr(frame_rows, "derived_file", malformed)
 
-    with caplog.at_level(logging.ERROR, logger=orchestrator_tools.logger.name):
-        outcome = await orchestrator_tools._derived_frame_work(ref, lambda held: held.rows)
+    with caplog.at_level(logging.ERROR, logger=frame_rows.logger.name):
+        outcome = await frame_rows.frame_work(ref, lambda held: held.frame.num_rows)
 
     assert outcome is None
     [record] = [record for record in caplog.records if record.levelno == logging.ERROR]

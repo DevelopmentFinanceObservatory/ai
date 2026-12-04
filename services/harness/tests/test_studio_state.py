@@ -31,7 +31,8 @@ import json
 import logging
 import ssl
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable
+import typing
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
@@ -54,6 +55,7 @@ from harness.graph.state import (
     ORCHESTRATOR_PLAN_RECORDS_KEY,
     ORCHESTRATOR_SEARCHES_KEY,
 )
+from harness.price_decisions import part_identity
 from harness.provenance import CardLineage, ProvenanceInput
 from harness.studio import _answers_refusal, _resume_answer
 from harness.studio_edit import _record_revision, _refresh_block
@@ -88,6 +90,7 @@ from harness.turn.store import TurnStatus, TurnStore
 from harness.turn_records import PlanRecord, RecordedIdentity, SearchReading
 from harness.unit_offer import whole_unit_options, whole_units
 from harness.wire import (
+    STUDIO_FRAME_ADAPTER,
     AddOp,
     ClientFeature,
     ComponentType,
@@ -100,11 +103,15 @@ from harness.wire import (
     MessageComplete,
     MutationOp,
     OptionAnswer,
+    PlanApproved,
+    PlanLink,
     PlanProposed,
+    UnitChoice,
     UnitOffer,
 )
 from planner.plan import PlanStatus
 from planner.workflow import SelectedSource
+from pydantic import BaseModel
 from sqlalchemy import ARRAY, Text, bindparam, text
 from sqlalchemy.exc import DBAPIError, OperationalError
 from sqlalchemy.exc import TimeoutError as SQLAlchemyTimeoutError
@@ -468,7 +475,8 @@ def _entry(
 def test_a_cards_series_ids_are_stored_whole_and_stated_to_no_reader() -> None:
     """A stored entry holds the id of every series its card draws, past the
     twelve the platform's fact summary lists. No canvas view, recall or
-    manifest states them, and a revised card's ids follow its new payload."""
+    manifest states them, nor the card's plan link or readable arguments,
+    and a revised card's ids follow its new payload."""
     codes = [f"country/P{number:02d}" for number in range(24)]
     series = {code: {"2024": 1.0} for code in codes}
     card = drawn_cards.write_reply(
@@ -476,10 +484,14 @@ def test_a_cards_series_ids_are_stored_whole_and_stated_to_no_reader() -> None:
     )
     state = ConversationState(conversation_id=CONVERSATION)
     intent = {"type": "bar_chart", "title": "t", "select": {"observationAbout": codes}}
-    land_component(state, card, intent=intent)
+    plan = PlanLink(plan_version_id="plan_secret", plan_step_id="step_secret")
+    land_component(
+        state, card, intent=intent, plan=plan, unit_card={"spec_id": "spec_secret", "args": {}}
+    )
     card_id = card["component_id"]
 
     ids = [drawn_cards.series_id(code) for code in codes]
+    assert state.components[card_id]["plan_link"] == plan
     assert state.canvas_series_ids() == ids
     assert state.canvas_cards() == [
         {"component_id": card_id, "intent": intent, "revision": card["revision"]}
@@ -496,6 +508,8 @@ def test_a_cards_series_ids_are_stored_whole_and_stated_to_no_reader() -> None:
     )
     assert "series_ids" not in model_facing
     assert "drawn_card" not in model_facing
+    assert "plan_secret" not in model_facing
+    assert "spec_secret" not in model_facing
     assert ids[11] in model_facing
     assert ids[12] not in model_facing
 
@@ -1349,6 +1363,104 @@ def test_a_closed_turn_keeps_its_plans_and_readings_and_reads_each_unsearched_so
     )
 
 
+def test_turns_recorded_before_price_decisions_were_kept_decide_nothing():
+    """Three turns closed as dev recorded them before turn records kept
+    `price_decisions`: a plan whose prices row holds German ODA to Kenya to
+    the user's choice, a card unit change that drew a retrieval, and a turn
+    that read "US ODA" again under another spec_id. No decision is read off
+    such a record, so the next turn's ledger decides none of these parts,
+    nor another window of the plan row's part a later search answers. A
+    record that kept `price_decisions` is read for that alone."""
+    part = _FAMILY_BLOCK["spec_id"]
+    window = copy.deepcopy(_FAMILY_BLOCK)
+    window["definition"]["identity"]["requested_window"] = {"kind": "range", "start_year": 2015}
+    window["spec_id"] = window["definition"]["spec_id"] = "spec_" + "9" * 32
+    used = _PLAN.sources[0].spec_id
+    plan = json.loads(json.dumps(_PLAN_JSON).replace(used, part))
+    plan["decisions"].append(
+        {
+            "slot": f"user_prices_{part}",
+            "chosen": "constant prices",
+            "resolved_by": "user",
+            "rationale": "The user chose constant prices.",
+        }
+    )
+    drawn = _ONE_STAT_VAR_BLOCK["spec_id"]
+    searched, read_again = ("spec_" + c * 32 for c in "ab")
+
+    def reading(text: str, spec_id: str) -> dict[str, Any]:
+        return SearchReading.from_part(
+            {"variable": text, "status": "definite", "spec_id": spec_id}
+        ).model_dump(mode="json")
+
+    state = ConversationState(conversation_id=CONVERSATION)
+    state.turn_plans = [plan]
+    state.turn_specs = {part: _FAMILY_BLOCK}
+    state.turn_readings = [reading("US ODA", searched)]
+    state.close_turn(final_text="German ODA to Kenya.")
+    state.begin_turn()
+    state.turn_card_change = {"component_id": "cmp_1", "kind": "unit", "role": "user"}
+    state.turn_identities = {
+        drawn: RecordedIdentity(identity=_ONE_STAT_VAR_BLOCK["definition"]["identity"]).model_dump(
+            mode="json"
+        )
+    }
+    state.close_turn(final_text="")
+    state.begin_turn()
+    state.turn_readings = [reading("US ODA", read_again)]
+    state.close_turn(final_text="US ODA in constant prices.")
+    for record in state.turns:
+        record.pop("price_decisions")
+    state.begin_turn()
+    state.turn_specs = {window["spec_id"]: window}
+
+    specs = [part, window["spec_id"], drawn, searched, read_again]
+    assert {spec: state.price_decision(spec) for spec in specs} == dict.fromkeys(specs)
+    user = {"unit": _CURRENT_USD, "route": None, "sibling": None, "source": "user", "reason": None}
+    state.turns[0]["price_decisions"] = {part: user}
+    assert state.price_decision(part) == user
+    # A default under the part's identity yields to the user's pick under
+    # its spec_id, as `harness.graph.state.price_decision` reads them.
+    default = {**user, "route": "unit_request", "source": "default"}
+    state.turns[0]["price_decisions"] = {part_identity(_FAMILY_BLOCK, part): default, part: user}
+    assert part_identity(_FAMILY_BLOCK, part) != part
+    assert state.price_decision(part) == user
+
+
+_CURRENT_USD = {"currency": "USD", "prices": "current"}
+# dev Search's block for US total ODA in current US dollars.
+_US_TOTAL = json.loads(
+    (Path(__file__).parent / "fixtures" / "share_wholes_through_search.json").read_text()
+)["us_total"]["part"]
+
+
+def test_a_conversation_with_a_turn_recorded_before_price_decisions_is_marked_for_good():
+    """A conversation whose first turn was recorded before turn records kept
+    `price_decisions`, its user answering a unit question, then a turn
+    recorded since: no unit is read off the old turn's answer, and every
+    later turn's ledger marks the conversation, so none of its parts takes
+    a default. A conversation of new records alone carries no mark."""
+    state = ConversationState(conversation_id=CONVERSATION)
+    state.turn_readings = [
+        SearchReading.from_part(
+            {"variable": "aid", "status": "definite", "spec_id": _US_TOTAL["spec_id"]}
+        ).model_dump(mode="json")
+    ]
+    state.add_to_turn("Constant 2023 US dollars", user_words=True)
+    state.close_turn(final_text="Here it is.")
+    fresh = copy.deepcopy(state)
+    state.turns[0].pop("price_decisions")
+    state.begin_turn()
+    state.close_turn(final_text="Later.")
+    state.begin_turn()
+    fresh.begin_turn()
+
+    ledger = state.prior_ledger_state() or {}
+    assert ledger.get("prices_before_decisions") is True
+    assert state.price_decision(_US_TOTAL["spec_id"]) is None
+    assert "prices_before_decisions" not in (fresh.prior_ledger_state() or {})
+
+
 def test_a_closed_turn_keeps_no_block_for_a_spec_id_only_offered_as_a_candidate():
     candidate = "spec_" + "d" * 32
     state = ConversationState(conversation_id=CONVERSATION)
@@ -1680,9 +1792,34 @@ def test_the_prior_ledger_keeps_each_spec_ids_newest_reading_and_its_turns_block
     assert ledger["spec_ids"] == [_READING_JSON["spec_id"]]
     assert set(ledger["warnings"]) == {_READING_JSON["spec_id"], latest["spec_id"]}
     # The ledger a turn's session is seeded with carries no block; a pin or
-    # a fetch reads the newest one through `earlier_block`.
-    assert set(ledger) == {"readings", "warnings", "spec_ids"}
+    # a fetch reads the newest one through `earlier_block`. Its turns were
+    # recorded before turn records kept `price_decisions`, which it marks.
+    assert set(ledger) == {"readings", "warnings", "spec_ids", "prices_before_decisions"}
     assert state.earlier_block(_READING_JSON["spec_id"]) == {"turn": 3}
+    assert state.earlier_block(latest["spec_id"]) is None
+
+
+def test_a_series_a_later_turn_linked_reads_no_block_its_newest_reading_withholds():
+    """A reading of the latest year contributes no block. A later turn's
+    fetch linked the same spec_id as a default's series and kept a block for
+    it: `earlier_block` still reads none, as the newest reading decides."""
+    latest = SearchReading(
+        text="latest aid",
+        status="definite",
+        spec_id="spec_" + "c" * 32,
+        requested_window_kind="latest",
+    ).model_dump(mode="json")
+    link = {"part": "spec_" + "a" * 32, "unit": None, "sibling": None, "facets": None}
+    state = ConversationState(conversation_id=CONVERSATION)
+    state.turns = [
+        {"user": "q1", "readings": [latest], "specs": {latest["spec_id"]: {"turn": 1}}},
+        {
+            "user": "q2",
+            "specs": {latest["spec_id"]: {"turn": 2}},
+            "unit_defaults": {latest["spec_id"]: [link]},
+        },
+    ]
+
     assert state.earlier_block(latest["spec_id"]) is None
     assert ConversationState(conversation_id=CONVERSATION).prior_ledger_state() is None
 
@@ -1997,6 +2134,216 @@ def test_a_stored_pending_card_keeps_each_decision_s_unit_beside_the_card_and_fr
     assert (restored.card, restored.frames) == (card, (note, card))
 
 
+def test_a_pending_card_or_frame_this_release_cannot_read_is_dropped_on_load() -> None:
+    """A pending entry a later release stored, its card and one frame holding a
+    member this release does not know, loads with neither, and the frames it
+    can read."""
+    raw = json.loads(
+        (
+            Path(__file__).parent / "wire_fixtures" / "studio" / "event-03-plan-proposed.json"
+        ).read_text()
+    )
+    note = MessageComplete(event="message.complete", seq=8, text="Still there.")
+    pending = _PendingInterrupt(
+        adk_id="adk_1", kind="plan", card=PlanProposed.model_validate(raw), frames=(note,)
+    )
+    entry = json.loads(json.dumps(studio_store._serialize_pending({"int_1": pending})["int_1"]))
+    entry["card"]["later_member"] = True
+    entry["frames"] = [{**entry["card"]}, *entry["frames"]]
+
+    restored = studio_store._deserialize_entry(entry)
+
+    assert (restored.card, restored.frames) == (None, (note,))
+
+
+# The members each model of a stored pause or approved plan has on two releases
+# this one can be rolled back to, each of which refuses any other, with the layers
+# of `studio_store._ADDED_MEMBERS` whose keys that release reads back. The base,
+# `feat/studio-prototype`, reads none; `3b2996ad` reads `added`, and puts back
+# every member stored under its keys. Each set is the model's `model_fields` in
+# `git show <release>:services/harness/src/harness/wire.py`.
+_BASE_MEMBERS: dict[str, frozenset[str]] = {
+    name: frozenset(members.split())
+    for name, members in {
+        "PlanProposed": "actions asks caveats decisions event interrupt_id moved new_plan"
+        " operations plan_version_id requirements revision seq steps summary switch_failed"
+        " title version",
+        "PlanStep": "args description gives_answer id label",
+        "PlanDecision": "active_option_id alternatives choice_id chosen id options question"
+        " reason resolved_by unit",
+        "PlanDecisionOption": "label option_id reason status years",
+        "UnitOffer": "currencies presets start",
+        "UnitCurrency": "base_year_max base_year_min code name prices",
+        "UnitChoice": "base_year currency prices",
+        "PlanRequirement": "decision_ids id kind sentence",
+        "PlanOperation": "id kind requirement_id sentence",
+        "PlanAsk": "answered_by ask declined not_computed",
+        "PlanMoved": "choice_id from_label reason to_label",
+        "PlanSwitchFailed": "choice_id code option_id reason retryable",
+        "PlanApproved": "caveats choices event plan_version_id revision seq steps summary"
+        " title version",
+        "PlanApprovedStep": "gives_answer label",
+        "PlanApprovedChoice": "changed_from choice_id chosen question",
+        "MessageComplete": "event seq text",
+    }.items()
+}
+_ROLLBACK_RELEASES: dict[str, tuple[dict[str, frozenset[str]], tuple[str, ...]]] = {
+    "feat/studio-prototype": (_BASE_MEMBERS, ()),
+    "3b2996ad": (
+        _BASE_MEMBERS
+        | {
+            "PlanDecision": _BASE_MEMBERS["PlanDecision"] | {"step_ids"},
+            "PlanApprovedStep": _BASE_MEMBERS["PlanApprovedStep"] | {"id"},
+            "PlanApprovedChoice": _BASE_MEMBERS["PlanApprovedChoice"] | {"step_ids"},
+        },
+        ("added",),
+    ),
+}
+
+
+def _put_back(frame: dict[str, Any], lists: Any) -> dict[str, Any]:
+    """`frame` with every member `lists` holds, by list and item index, put back,
+    as a release reading that layer does, whatever the members are."""
+    return {
+        **frame,
+        **{
+            name: [
+                {**item, **moved.get(str(i), {})} for i, item in enumerate(frame.get(name) or ())
+            ]
+            for name, moved in (lists or {}).items()
+        },
+    }
+
+
+def _rollback_refusals(
+    release: dict[str, frozenset[str]], model: type[BaseModel], stored: Any, where: str = ""
+) -> list[str]:
+    """Each member of `stored`, a value of `model` as stored, that `model` lacks on
+    `release`, by its path. Nested models are found through this release's field
+    types."""
+    known = release[model.__name__]
+    refused = [f"{where}/{member}" for member in stored if member not in known]
+    for name, value in stored.items():
+        annotation = model.model_fields[name].annotation if name in known else None
+        nested = [
+            kind
+            for kind in _annotation_types(annotation)
+            if isinstance(kind, type) and issubclass(kind, BaseModel)
+        ]
+        if not nested:
+            continue
+        (kind,) = nested
+        for index, item in enumerate(value if isinstance(value, list) else [value]):
+            if isinstance(item, dict):
+                refused += _rollback_refusals(release, kind, item, f"{where}/{name}/{index}")
+    return refused
+
+
+def _annotation_types(annotation: Any) -> list[Any]:
+    """`annotation` and every type its arguments name, at any depth."""
+    found = [annotation]
+    for argument in typing.get_args(annotation):
+        found += _annotation_types(argument)
+    return found
+
+
+@pytest.mark.parametrize("release", list(_ROLLBACK_RELEASES))
+def test_a_pause_and_an_approved_plan_are_stored_as_a_rolled_back_release_reads_them(
+    release: str,
+) -> None:
+    """A plan card's `decisions[].step_ids` and `kind` and a `plan.approved`'s
+    `steps[].id` and `choices[].step_ids` and `kind` are members a rolled-back
+    release refuses, so the pause's card and frames, the turn's approved plans and
+    the turn record holding them are stored without them, the members beside them,
+    and restored on load. Each release reads back only the layers it knows."""
+    members, layers = _ROLLBACK_RELEASES[release]
+    fixtures = Path(__file__).parent / "wire_fixtures" / "studio"
+    raw = json.loads((fixtures / "event-03-plan-proposed.json").read_text())
+    proposed = PlanProposed.model_validate(raw)
+    assert all(d.step_ids for d in proposed.decisions or ())
+    assert any(d.kind for d in proposed.decisions or ())
+    raw_unit = json.loads((fixtures / "event-22-plan-proposed-unit.json").read_text())
+    unit_card = PlanProposed.model_validate(
+        {
+            **raw_unit,
+            "decisions": [{**d, "step_ids": ["s1"], "kind": "unit"} for d in raw_unit["decisions"]],
+        }
+    )
+    raw_approved = json.loads((fixtures / "event-16-plan-approved.json").read_text())
+    approved = PlanApproved.model_validate(
+        {**raw_approved, "choices": [{**c, "kind": "window"} for c in raw_approved["choices"]]}
+    )
+    assert approved.steps[0].id and approved.choices and approved.choices[0].step_ids
+    note = MessageComplete(event="message.complete", seq=8, text="Version 1 is still there.")
+    state = ConversationState(conversation_id=CONVERSATION)
+    state.pending["int_1"] = _PendingInterrupt(
+        adk_id="adk_1", kind="plan", card=unit_card, frames=(note, proposed, unit_card)
+    )
+    state.record_approved(approved)
+    state.turns = [{"user": "q", "approved": list(state.turn_approved)}]
+
+    stored = json.loads(json.dumps(studio_store._serialize_durable(state)))
+    reloaded = ConversationState(conversation_id=CONVERSATION)
+    studio_store._apply_delta(reloaded, stored)
+
+    entry = stored["pending"]["int_1"]
+    record = stored["turn:0"]
+
+    def read(frame: dict[str, Any], beside: Mapping[str, Any], key: str, at: str) -> Any:
+        """`frame` as `release` loads it: each layer it knows put back from
+        `beside[<key>_<layer>][at]`."""
+        for layer in layers:
+            frame = _put_back(frame, (beside.get(f"{key}_{layer}") or {}).get(at))
+        return frame
+
+    card = entry["card"]
+    for layer in layers:
+        card = _put_back(card, entry.get(f"card_{layer}"))
+    kept = [
+        (PlanProposed, card),
+        *(
+            (
+                STUDIO_FRAME_ADAPTER.validate_python(frame).__class__,
+                read(frame, entry, "frames", str(index)),
+            )
+            for index, frame in enumerate(entry["frames"])
+        ),
+        *(
+            (PlanApproved, read(frame, stored, "turn_approved", frame["revision"]))
+            for frame in stored["turn_approved"]
+        ),
+        *(
+            (PlanApproved, read(frame, record, "approved", frame["revision"]))
+            for frame in record["approved"]
+        ),
+    ]
+    refused = [
+        where for model, frame in kept for where in _rollback_refusals(members, model, frame)
+    ]
+    assert refused == []
+    (pause,) = reloaded.pending.values()
+    assert (pause.card, pause.frames) == (unit_card, (note, proposed, unit_card))
+    assert reloaded.turn_approved == state.turn_approved
+    assert reloaded.turns == state.turns
+    # A save that changes only the members kept beside the approved plans carries
+    # those alone, and the load puts them back on the plans it holds.
+    first = state.turn_approved[0]
+    state.turn_approved = [
+        {**first, "steps": [{**step, "id": f"x{n}"} for n, step in enumerate(first["steps"])]}
+    ]
+    changed = studio_store._changed_since(
+        json.loads(json.dumps(studio_store._serialize_durable(state))), stored
+    )
+    studio_store._apply_delta(reloaded, changed)
+    assert reloaded.turn_approved == state.turn_approved
+    # A rolled-back release that approves another plan rewrites the approved
+    # plans and leaves the members kept beside them, which stay off its plan.
+    other = {**stored["turn_approved"][0], "revision": "rev_other"}
+    after_rollback = ConversationState(conversation_id=CONVERSATION)
+    studio_store._apply_delta(after_rollback, {**stored, "turn_approved": [other]})
+    assert after_rollback.turn_approved == [other]
+
+
 def test_a_stored_unit_question_is_kept_in_its_whole_units_form() -> None:
     """A unit question marks the emitted frame with the `unit` input and its offer. An
     instance rolled back to a model without them, or to one that adds `decisions` to
@@ -2200,6 +2547,12 @@ async def test_round_trip_of_every_durable_field(new_store) -> None:
     state.turn_components = [{"component_id": "cmp_1", "type": "line_chart", "action": "created"}]
     state.turn_plans = [_PLAN_JSON]
     state.turn_readings = [_READING_JSON]
+    state.turn_price_decisions = {
+        "spec_a": {"unit": None, "route": None, "sibling": None, "source": "user", "reason": None}
+    }
+    state.turn_unit_defaults = {
+        "spec_b": [{"part": "spec_a", "unit": None, "sibling": None, "facets": None}]
+    }
     state.timed_out_calls = {"get_data:call_a", "get_data:call_b"}
     state.plan_version_ids = {1: "plan_a", 2: "plan_b"}
     state.latest_plan_version = 2
@@ -2218,6 +2571,7 @@ async def test_round_trip_of_every_durable_field(new_store) -> None:
         skippable=True,
         step_order=("step_b", "step_a"),
         step_labels={"step_b": "Fetch aid to Kenya", "step_a": "Total aid by year"},
+        card_steps={"step_b": "step_b", "step_b_history": "step_b", "step_a": "step_a"},
         resuming_segment="seg_1",
         answer={"decision": "approve", "option_id": "spec_a"},
     )
@@ -2256,6 +2610,8 @@ async def test_round_trip_of_every_durable_field(new_store) -> None:
     assert loaded.turn_components == state.turn_components
     assert loaded.turn_plans == [_PLAN_JSON]
     assert loaded.turn_readings == [_READING_JSON]
+    assert loaded.turn_price_decisions == state.turn_price_decisions
+    assert loaded.turn_unit_defaults == state.turn_unit_defaults
     assert loaded.timed_out_calls == state.timed_out_calls
     assert loaded.plan_version_ids == {1: "plan_a", 2: "plan_b"}
     assert loaded.latest_plan_version == 2
@@ -2274,6 +2630,11 @@ async def test_round_trip_of_every_durable_field(new_store) -> None:
     assert (pending.skippable, pending.legacy) == (True, False)
     assert pending.step_order == ("step_b", "step_a")
     assert pending.step_labels == {"step_b": "Fetch aid to Kenya", "step_a": "Total aid by year"}
+    assert pending.card_steps == {
+        "step_b": "step_b",
+        "step_b_history": "step_b",
+        "step_a": "step_a",
+    }
     assert pending.resuming_segment == "seg_1"
     assert pending.answer == {"decision": "approve", "option_id": "spec_a"}
     assert loaded.awaiting_answer is False  # its only entry is resuming
@@ -3291,7 +3652,8 @@ async def test_a_card_the_turn_lands_is_written_onto_the_canvas_as_stored(new_st
 
 
 def _card_lineage(component_id: str, *, count: int | None) -> CardLineage:
-    """A card drawn on frame `ops_f` resting on two retrievals, asked for as `ops_asked`."""
+    """A card drawn on frame `ops_f` resting on two retrievals, asked for as
+    `ops_asked`, whose step raised `reporters_summed`."""
     return CardLineage(
         component_id=component_id,
         frame=("ops_f", "ocv_f"),
@@ -3301,6 +3663,7 @@ def _card_lineage(component_id: str, *, count: int | None) -> CardLineage:
         ),
         stat_var_count=count,
         requested=("ops_asked", "ocv_asked"),
+        warnings=({"code": "reporters_summed", "severity": "warning", "message": "m"},),
     )
 
 
@@ -4457,7 +4820,7 @@ def test_a_pending_plan_saved_before_step_labels_were_kept_loads_with_none() -> 
     pending = studio_store._deserialize_pending({"int_1": entry})["int_1"]
 
     assert pending.step_order == ("step_a",)
-    assert pending.step_labels == {}
+    assert (pending.step_labels, pending.card_steps) == ({}, {})
     assert (pending.questions, pending.legacy) == ((), False)
 
 
@@ -4649,7 +5012,8 @@ async def test_a_closed_turn_writes_its_outcome_once_its_write_commits(
             "session_id": CONVERSATION,
             "user_id": _ACCOUNT,
             "tags": ["studio"],
-            "trace_metadata": {},
+            # The conftest runs every test on the forced `digest` arm.
+            "trace_metadata": {"history": "digest", "history_mode": "forced"},
             "request": "life expectancy in Kenya",
             "response": "done",
             "error": None,
@@ -4703,7 +5067,8 @@ async def test_a_turn_whose_record_build_raises_keeps_a_minimal_record(
     and the turn's trace id, whose save writes its line and outcome, and
     leaves nothing open, so the turn is built once and the conversation goes
     on. The record keeps the close's own code: none for a clean close,
-    `abandoned` for the abandoned one."""
+    `abandoned` for the abandoned one, and the turn's decisions on prices
+    with the series it defaulted, so a later turn still reads them."""
     written = _spy_outcomes(monkeypatch)
     builds: list[str] = []
 
@@ -4716,6 +5081,9 @@ async def test_a_turn_whose_record_build_raises_keeps_a_minimal_record(
     state = await store.create("principal", CONVERSATION)
     state.begin_turn()
     state.turn_user_message = "aid to kenya"
+    state.user_prices(["spec_part", "spec_series"], UnitChoice.model_validate(_CURRENT_USD))
+    link = {"part": "spec_part", "unit": _CURRENT_USD, "sibling": None, "facets": None}
+    state.turn_unit_defaults = {"spec_series": [link]}
     turn_1_trace_id = state.trace_id
 
     with caplog.at_level(logging.INFO):
@@ -4735,8 +5103,19 @@ async def test_a_turn_whose_record_build_raises_keeps_a_minimal_record(
         "error": error,
         "trace_id": turn_1_trace_id,
     }
-    assert set(record) == {"turn", "user", "assistant", "trace_id", "usage"} | (
-        {"error"} if error else set()
+    assert set(record) == {
+        "turn",
+        "user",
+        "assistant",
+        "trace_id",
+        "usage",
+        "price_decisions",
+        "unit_defaults",
+    } | ({"error"} if error else set())
+    user = {"unit": _CURRENT_USD, "route": None, "sibling": None, "source": "user", "reason": None}
+    assert (record["price_decisions"], record["unit_defaults"]) == (
+        {"spec_part": user, "spec_series": user},
+        {"spec_series": [link]},
     )
     assert builds == ["built"]
     assert [(w["trace_id"], w["error"]) for w in written] == [(turn_1_trace_id, error)]
@@ -4792,6 +5171,13 @@ async def test_a_closed_turn_logs_one_studio_turn_line_once_its_closing_write_co
         "error": "cancelled",
         "fetched_specs": ["spec_a"],
         "drawn_specs": ["spec_b"],
+        "turn": 1,
+        "history": "digest",
+        "history_arm": None,
+        "history_mode": "forced",
+        "history_assigned_turn": None,
+        "history_chain": None,
+        "carried_tokens": None,
     }
 
 
@@ -5471,24 +5857,42 @@ async def test_a_turn_loaded_from_a_row_with_no_usage_keeps_the_identity_it_take
     ]
 
 
+# Keys a stored `turn_usage` holds that `TurnUsage` has no field for.
+_UNKNOWN_USAGE_KEYS = {
+    "model_calls": 3,
+    "input_tokens": 3_000,
+    "cached_tokens": 1_000,
+    "output_tokens": 30,
+    "thinking_tokens": 9,
+}
+
+
 @pytest.mark.parametrize(
-    ("stored_trace_id", "caller", "started_at"),
+    ("stored_trace_id", "caller", "started_at", "unknown"),
     [
-        ("tr_current", "conversation:" + "c" * 32, "2026-11-19T10:00:00+00:00"),
-        ("tr_earlier", None, None),
+        ("tr_current", "conversation:" + "c" * 32, "2026-11-19T10:00:00+00:00", {}),
+        ("tr_earlier", None, None, {}),
+        (
+            "tr_current",
+            "conversation:" + "c" * 32,
+            "2026-11-19T10:00:00+00:00",
+            _UNKNOWN_USAGE_KEYS,
+        ),
     ],
-    ids=["this-turn", "another-turn"],
+    ids=["this-turn", "another-turn", "unknown-usage-keys"],
 )
 def test_a_stored_usage_reads_only_for_the_turn_it_names(
-    stored_trace_id, caller, started_at
+    stored_trace_id, caller, started_at, unknown
 ) -> None:
-    """A row whose usage names another turn's trace id reads as unset."""
+    """A row whose usage names another turn's trace id reads as unset. A row
+    holding keys `TurnUsage` has no field for reads without them."""
     stored = {
         "trace_id": "tr_current",
         "turn_usage": {
             "trace_id": stored_trace_id,
             "started_at": "2026-11-19T10:00:00+00:00",
             "caller": "conversation:" + "c" * 32,
+            **unknown,
         },
     }
     state = ConversationState(conversation_id=CONVERSATION)

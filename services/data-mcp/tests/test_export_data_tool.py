@@ -16,7 +16,14 @@ from common.caller import (
     conversation_caller,
     supplied_caller,
 )
-from common.materialisation import FrameRef, InMemoryMaterialisationStore, MintRecord, set_store
+from common.live_apis import LiveApisClient
+from common.materialisation import (
+    FrameRef,
+    InMemoryMaterialisationStore,
+    MintRecord,
+    set_record_lookup,
+    set_store,
+)
 from data_mcp import client_holder
 from data_mcp.client import UpstreamClient
 from data_mcp.deadline import EXTERNAL_CALL_BUDGET, use_call_budget
@@ -379,11 +386,11 @@ async def test_a_refused_prepare_maps_to_the_envelope(
     assert result.is_error
     envelope = result.structured_content
     assert envelope is not None
-    assert (envelope["code"], envelope["retry_mode"], envelope["retry_after_s"]) == (
-        code,
-        retry_mode,
-        retry_after_s,
-    )
+    assert (envelope["code"], envelope["retry_mode"]) == (code, retry_mode)
+    if retry_after_s is None:
+        assert "retry_after_s" not in envelope
+    else:
+        assert envelope["retry_after_s"] == retry_after_s
     if fix is not None:
         assert envelope["fix"] == fix
     assert json.loads(text_of(result).rsplit("\n\n", 1)[1])["code"] == code
@@ -394,6 +401,7 @@ async def test_a_refused_prepare_maps_to_the_envelope(
     [
         (404, "snapshot_not_found"),
         (410, "artifact_expired"),
+        (410, "snapshot_revoked"),
         (404, "spec_not_found"),
     ],
 )
@@ -487,20 +495,29 @@ class _UnreadableMintRecords(InMemoryMaterialisationStore):
         raise OSError("store unreachable")
 
 
-@pytest.mark.parametrize(
-    ("options", "fix_options"),
-    [(None, []), ({"format": "parquet", "currency": "EUR"}, ["currency"])],
-    ids=["no-record", "option-no-root-reads"],
-)
-async def test_a_frame_whose_rendering_cannot_be_established_refuses_without_a_prepare(
-    options: dict[str, Any] | None, fix_options: list[str]
-) -> None:
+async def test_a_frame_no_record_names_is_exported_as_given() -> None:
+    """A pair neither the store nor dfo-apis names goes to dfo-apis as given, as every
+    other reader sends it."""
+    held = {"spec_id": FETCHED["spec_id"], "content_version": "cv_" + "6" * 32}
+    set_store(InMemoryMaterialisationStore())
+    requests: list[httpx2.Request] = []
+
+    result = await _call(_door(requests), {"frame_ref": held})
+
+    assert [json.loads(r.content)["frame"] for r in requests] == [held]
+    assert result.structured_content is not None
+    assert result.structured_content["exported_frame_ref"] == held
+
+
+async def test_a_frame_whose_record_names_an_option_no_root_reads_refuses_without_a_prepare() -> (
+    None
+):
     held = {"spec_id": FETCHED["spec_id"], "content_version": "cv_" + "6" * 32}
     store = InMemoryMaterialisationStore()
-    if options is not None:
-        await store.put_mint_record(
-            MintRecord(frame=FrameRef(**held), dataset=FrameRef(**FETCHED), options=options)
-        )
+    options = {"format": "parquet", "currency": "EUR"}
+    await store.put_mint_record(
+        MintRecord(frame=FrameRef(**held), dataset=FrameRef(**FETCHED), options=options)
+    )
     set_store(store)
     requests: list[httpx2.Request] = []
 
@@ -511,7 +528,7 @@ async def test_a_frame_whose_rendering_cannot_be_established_refuses_without_a_p
     assert (envelope["code"], envelope["retry_mode"], envelope["fix"]) == (
         "rendering_not_recorded",
         "correct_and_retry",
-        {"next_step": "get_data", "options": fix_options},
+        {"next_step": "get_data", "options": ["currency"]},
     )
     assert requests == []
 
@@ -528,6 +545,52 @@ async def test_a_failed_read_of_the_mint_record_refuses_retryably_without_a_prep
         "service_unavailable",
         "retry_after_delay",
     )
+    assert requests == []
+
+
+def _refused_name(_request: httpx2.Request) -> httpx2.Response:
+    revoked = {"code": "snapshot_revoked", "retryable": False, "detail": "taken down"}
+    return httpx2.Response(410, json=revoked)
+
+
+def _file_gone(_request: httpx2.Request) -> httpx2.Response:
+    expired = {"code": "artifact_expired", "retryable": False, "detail": "aged out"}
+    return httpx2.Response(410, json=expired)
+
+
+def _unreachable(request: httpx2.Request) -> httpx2.Response:
+    raise httpx2.ConnectError("refused", request=request)
+
+
+@pytest.mark.parametrize(
+    ("answer", "code", "service"),
+    [
+        (_refused_name, "frame_unavailable", None),
+        (_file_gone, "frame_unavailable", None),
+        (_unreachable, "service_unavailable", "dfo-apis"),
+    ],
+    ids=["revoked", "file-gone", "unreachable"],
+)
+async def test_a_frame_dfo_apis_cannot_name_refuses_without_a_prepare(
+    answer: Callable[[httpx2.Request], httpx2.Response], code: str, service: str | None
+) -> None:
+    held = {"spec_id": FETCHED["spec_id"], "content_version": "cv_" + "6" * 32}
+    set_store(InMemoryMaterialisationStore())
+    set_record_lookup(
+        LiveApisClient(
+            base_url="http://apis.test", transport=httpx2.MockTransport(answer), max_attempts=1
+        )
+    )
+    requests: list[httpx2.Request] = []
+    try:
+        result = await _call(_door(requests), {"frame_ref": held})
+    finally:
+        set_record_lookup(None)
+
+    envelope = result.structured_content
+    assert envelope is not None
+    assert envelope["code"] == code
+    assert envelope["fix"].get("service") == service
     assert requests == []
 
 

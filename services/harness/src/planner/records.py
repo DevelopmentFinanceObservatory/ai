@@ -14,7 +14,7 @@ from collections.abc import Callable, Iterable, Sequence
 from enum import StrEnum
 from typing import Annotated, Literal, override
 
-from common.hashed_fields import HASHED_WHEN_SET
+from dfo_analysis_engine.hashed_fields import HASHED_WHEN_SET
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -57,7 +57,8 @@ Identifier = Annotated[str, Field(pattern=rf"^[a-z][a-z0-9_]{{0,{MAX_IDENTIFIER_
 # The longest entity name and role phrase a plan or an operation states, and the
 # most entities one field lists. A name is the entity in the question's own words
 # and a role is a short relational phrase, so both sit several times above any
-# value in the plans the eval sets under `evals/` record. The plan renders them
+# value in the plans the translator eval set
+# (`services/harness/tests/fixtures/harness-translator-v1.evalset.json`) records. The plan renders them
 # in full into the planner's brief, which is what these limits bound. The entity
 # count is data-mcp's own limit. `get_data` takes 50 entity names per call
 # (`_MAX_ENTITY_NAMES` in `data_mcp/get_data_tool.py`), so a plan can state any
@@ -73,9 +74,10 @@ Year = Annotated[int, Field(ge=1900, le=2100)]
 MAX_LISTED_YEARS = MAX_ENTITIES
 
 # How many places a rank keeps, as a rank requirement and its operation state
-# it. A component draws at most 24 series (the apis service's `MAX_SERIES_PER_COMPONENT`),
-# while the narration reads a longer ranking, and a question past 100 places asks
-# for a listing rather than a ranking.
+# it. A component draws at most the series the admitted release's
+# `MAX_SERIES_PER_COMPONENT` allows (`harness.model_facing_limits.limits`), while the
+# narration reads a longer ranking, and a question past 100 places asks for a listing
+# rather than a ranking.
 MAX_RANK_LIMIT = 100
 RankLimit = Annotated[int, Field(ge=1, le=MAX_RANK_LIMIT)]
 

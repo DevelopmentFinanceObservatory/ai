@@ -54,7 +54,6 @@ from enum import StrEnum
 from typing import Annotated, Any, Literal, NamedTuple, Protocol, get_args, overload
 
 import rfc8785
-from common.hashed_fields import HASHED_WHEN_SET, revision_content
 from compiler.sources import (
     named_by_part,
     open_side_column,
@@ -64,6 +63,7 @@ from compiler.sources import (
 from data_mcp.definition_store import IdentityMismatch
 from data_mcp.definition_writes import IdentityUnusable, caller_definition, windowed_identity
 from data_mcp.scope import ChoiceProvenance, ScopeAxis
+from dfo_analysis_engine.hashed_fields import HASHED_WHEN_SET, revision_content
 from harness.scope_choices import PLANNER_AXES_BLOCK_KEY, WholeAxis
 from pydantic import Field, ValidationError, field_validator, model_validator
 
@@ -365,8 +365,9 @@ MAX_ASK_CHARS = 300
 # Length limits on the plan's free text, and count limits on its collections.
 # Each rides on the JSON schema as `maxLength` or `maxItems`, so the model reads
 # it from the declaration and no field description restates one. Each sits
-# several times above the longest value in the plans the eval sets under `evals/`
-# record, and every one of those plans validates. A plan a limit refuses comes
+# several times above the longest value in the plans the translator eval set
+# (`services/harness/tests/fixtures/harness-translator-v1.evalset.json`)
+# records, and every one of those plans validates. A plan a limit refuses comes
 # back to the model as an invalid plan naming the field, without spending a
 # proposal round. The entity limits sit in `planner.records` beside `EntityIn`,
 # which shares them. Per-field limits multiply through the nesting (a decision's
@@ -1373,7 +1374,8 @@ class GrowthRequirement(TaggedModel):
         default=GrowthChange.RELATIVE,
         description=(
             "How the two endpoint values are compared: 'relative' divides the difference by the "
-            "start value and reads a dimensionless ratio, so a share moving 10% to 15% reads +50%; "
+            "start value and reads a fraction, 0.316 for +31.6%, under RelativeChange, so a share "
+            "moving 10% to 15% reads 0.5; "
             "'absolute' subtracts and reads a difference in the input's own unit, so the same move "
             "reads +5 percentage points."
         ),
@@ -2691,7 +2693,7 @@ def without_stated_coverage(requirement: EvidenceRequirement) -> EvidenceRequire
     plan can still hold them. The stored plan keeps them, since they feed the
     revision its user approved (`plan_revision`), and every reader of the whole's
     coverage derives it from the part (`whole_read`). The planner's view of the
-    plan drops them (`harness.planner_adapter._as_authored`), so an amendment
+    plan drops them (`harness.planner_adapter.as_authored`), so an amendment
     repeating what it was shown is not refused.
     """
     if (
@@ -5661,7 +5663,7 @@ def plan_revision(plan: Plan) -> str:
     translation, workflow, version -- and leaves out `status`,
     `approved_revision` and `approved_at`, so approving a revision does not
     change the value that was approved. A `HASHED_WHEN_SET` field enters once it holds
-    something other than its default (`common.hashed_fields.revision_content`), so
+    something other than its default (`dfo_analysis_engine.hashed_fields.revision_content`), so
     a plan saved without the field keeps its revision. Canonical JSON
     (RFC 8785) under SHA-256, the same discipline the data services use for
     their own identities.

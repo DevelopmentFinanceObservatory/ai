@@ -1,8 +1,11 @@
 """The caller reaches the MCP servers on both of the harness's client paths.
 
-`harness.mcp_client.McpExecutor` (the direct `get_data`) and the surface
-`harness.agents.build_tool_surface` builds (the executor's verbs) each hold
-clients built by the harness's own construction code. Only the network
+`harness.mcp_client.McpExecutor` (the direct `get_data`) and the loopback surface
+`harness.agents.build_tool_surface` builds (the executor's verbs under
+`STUDIO_TOOL_TRANSPORT=loopback`, through `harness.agents.build_studio_surface`)
+each hold clients built by the harness's own construction code. The in-process
+transport carries the caller in its context instead, and
+`tests/test_parent_surface.py` checks it names the same caller and turn. Only the network
 layer is replaced: fastmcp's default httpx factory is patched to route
 through `httpx2.ASGITransport` into mounted probe servers, so the header
 travels the same streamable-HTTP path it does in production, on the
@@ -301,6 +304,12 @@ _RELEASE: dict[str, Any] = {
                 "frame_ref": {"$ref": "#/$defs/frame_ref"},
             },
         }
+    },
+    "limits": {
+        "MAX_LINE_CHART_SERIES": 8,
+        "MAX_SERIES_PER_COMPONENT": 24,
+        "MAX_TABLE_ROWS": 2000,
+        "MAX_POINTS_PER_SERIES": 500,
     },
 }
 

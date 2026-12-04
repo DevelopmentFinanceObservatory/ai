@@ -41,11 +41,18 @@ from common import refusal as refusal_module
 from common.apis_auth import AuthProvider, IdTokenProvider
 from common.caller import CALLER_HEADER, supplied_caller
 from common.declaration import declared_schema
-from common.materialisation import FrameRef, InMemoryMaterialisationStore, MintRecord, set_store
+from common.materialisation import (
+    FrameRef,
+    InMemoryMaterialisationStore,
+    MintRecord,
+    aclose_record_lookup,
+    install_record_lookup,
+    record_lookup,
+    set_store,
+)
 from common.materialisation import content_version as content_version_module
 from common.mcp_telemetry import LOOPBACK_SCOPE_KEY
 from common.refusal import REFUSAL_META_KEY, internal_error_message, refusal_text
-from common.row_budget import RowBudgetExhausted
 from fastmcp import Client
 from fastmcp.apps import UI_EXTENSION_ID, UI_MIME_TYPE, ResourceCSP
 from fastmcp.client.client import CallToolResult
@@ -64,15 +71,18 @@ from mcp.types import (
 from presentation_mcp import client as client_module
 from presentation_mcp import server
 from presentation_mcp.app_view import app_data, app_shell, notice_view, view_state
-from presentation_mcp.assembler_holder import get_assembler
+from presentation_mcp.assembler_holder import admitted_release, get_assembler
 from presentation_mcp.chart_worker import ChartWorker
 from presentation_mcp.client import PlatformAssembler
 from presentation_mcp.errors import PlatformError, PlatformTransportError
 from presentation_mcp.platform_contract import (
+    PERIOD_META_KEY,
     RESOLVED_PAYLOAD_META_KEY,
     VIEW_STATE_META_KEY,
+    AdmittedRelease,
     Assembler,
     Caller,
+    ChartLimits,
     Refusal,
     RetryMode,
     WriteReply,
@@ -255,13 +265,34 @@ def _assert_model_vocabulary_only(result: CallToolResult) -> None:
 # --- mounting from a reachable, admissible release --------------------------
 
 
+# Each admissible release, beside the recorded one: a limit name this deployment
+# does not read is left alone.
+_ADMITTED_RELEASES = {
+    "recorded": RELEASE,
+    "unknown-limit": RELEASE | {"limits": RELEASE["limits"] | {"MAX_SELECTORS": 64}},
+}
+
+
+@pytest.mark.parametrize("case", list(_ADMITTED_RELEASES))
 async def test_tools_mount_from_a_mock_transport_served_release(
-    monkeypatch: pytest.MonkeyPatch,
+    case: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(server, "PlatformAssembler", _mock_platform_assembler(RELEASE))
+    monkeypatch.setattr(
+        server, "PlatformAssembler", _mock_platform_assembler(_ADMITTED_RELEASES[case])
+    )
 
     async with Client(mcp) as client:
         tools = {tool.name: tool for tool in await client.list_tools()}
+        admitted = admitted_release()
+
+    assert admitted == AdmittedRelease(
+        catalog_version=RELEASE["catalog_version"],
+        limits=ChartLimits(
+            line_chart_series=8, series_per_component=24, table_rows=2000, points_per_series=500
+        ),
+    )
+    with pytest.raises(RuntimeError, match="no release is admitted"):
+        admitted_release()
 
     assert set(tools) == {"write_component", "describe_frame", "describe_component"}
     assembled = {
@@ -410,6 +441,88 @@ async def test_on_cloud_run_the_assembler_sends_an_id_token_for_the_apis_origin(
     (auth,) = auths
     assert isinstance(auth, IdTokenProvider)
     assert auth.audience == "https://dfo-dev-apis-abc123.a.run.app"
+
+
+# --- record lookup ----------------------------------------------------------------
+
+
+@pytest.mark.parametrize("installed_before", [False, True], ids=["installs", "shared"])
+async def test_the_lifespan_closes_the_record_lookup_only_when_no_other_service_holds_it(
+    monkeypatch: pytest.MonkeyPatch, installed_before: bool
+) -> None:
+    monkeypatch.setattr(server, "PlatformAssembler", _mock_platform_assembler(RELEASE))
+    monkeypatch.setattr(server, "install_store_if_unset", lambda **_: None)
+    monkeypatch.setattr(server, "settings", Settings(frame_store_bucket="test-bucket"))
+    if installed_before:
+        # Another service of the process holds the lookup already.
+        install_record_lookup(base_url="http://apis.test")
+    earlier = record_lookup._installed.client
+    try:
+        async with Client(mcp):
+            during = record_lookup._installed.client
+        after = record_lookup._installed.client
+    finally:
+        await aclose_record_lookup()
+
+    assert during is not None
+    assert (during is earlier) is installed_before
+    assert after is earlier
+    assert (after is None) is not installed_before
+
+
+def _assembler_that_fails(where: str) -> Any:
+    """A factory for `server.PlatformAssembler` that raises when built (`where` is
+    `build`) or when closed (`close`)."""
+
+    def factory(*, settings: Settings, auth: AuthProvider | None = None) -> PlatformAssembler:
+        if where == "build":
+            raise RuntimeError("assembler build")
+        assembler = _mock_platform_assembler(RELEASE)(settings=settings, auth=auth)
+
+        async def aclose() -> None:
+            raise RuntimeError("assembler close")
+
+        assembler.aclose = aclose  # type: ignore[method-assign]
+        return assembler
+
+    return factory
+
+
+@pytest.mark.parametrize("where", ["build", "close"])
+async def test_the_lifespan_releases_the_record_lookup_when_its_assembler_fails(
+    monkeypatch: pytest.MonkeyPatch, where: str
+) -> None:
+    monkeypatch.setattr(server, "PlatformAssembler", _assembler_that_fails(where))
+    monkeypatch.setattr(server, "install_store_if_unset", lambda **_: None)
+    monkeypatch.setattr(server, "settings", Settings(frame_store_bucket="test-bucket"))
+
+    with pytest.raises(RuntimeError, match=f"assembler {where}"):
+        async with server._lifespan(mcp):
+            pass
+
+    assert record_lookup._installed.client is None
+    assert record_lookup._installed.closed
+
+
+async def test_a_failed_record_lookup_install_degrades_healthz_with_its_own_reason(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    def failing(**_: object) -> None:
+        raise ValueError("bad dfo-apis url")
+
+    monkeypatch.setattr(server, "install_store_if_unset", lambda **_: None)
+    monkeypatch.setattr(server, "install_record_lookup", failing)
+    monkeypatch.setattr(server, "settings", Settings(frame_store_bucket="test-bucket"))
+
+    with caplog.at_level(logging.ERROR, logger=server.logger.name):
+        async with Client(mcp) as client:
+            assert await client.list_tools() == []
+            assert server._health["status"] == "degraded"
+            assert "record lookup" in server._health["reason"]
+
+    assert [r.getMessage() for r in caplog.records if r.name == server.logger.name] == [
+        "could not install the dfo-apis record lookup at startup"
+    ]
 
 
 # --- frame store install failure -----------------------------------------------
@@ -567,8 +680,39 @@ def _release_with_a_ref(ref: str, defs: dict[str, Any]) -> dict[str, Any]:
     return release
 
 
+def _release_with_limits(**limits: Any) -> dict[str, Any]:
+    """`RELEASE` with its `limits` updated by `limits`, a `None` value removing the name."""
+    merged = RELEASE["limits"] | limits
+    return RELEASE | {"limits": {name: cap for name, cap in merged.items() if cap is not None}}
+
+
 # Each release this deployment cannot mount, with the text its refusal names.
 _UNMOUNTABLE_RELEASES = {
+    "catalog-version-missing": (
+        {key: value for key, value in RELEASE.items() if key != "catalog_version"},
+        "catalog_version",
+    ),
+    "limits-missing": (
+        {key: value for key, value in RELEASE.items() if key != "limits"},
+        "limits",
+    ),
+    "limits-not-an-object": (RELEASE | {"limits": [8, 24, 2000, 500]}, "limits"),
+    "limit-name-missing": (
+        _release_with_limits(MAX_TABLE_ROWS=None),
+        "MAX_TABLE_ROWS",
+    ),
+    "limit-not-an-integer": (
+        _release_with_limits(MAX_LINE_CHART_SERIES="8"),
+        "MAX_LINE_CHART_SERIES",
+    ),
+    "limit-a-bool": (
+        _release_with_limits(MAX_SERIES_PER_COMPONENT=True),
+        "MAX_SERIES_PER_COMPONENT",
+    ),
+    "limit-zero": (
+        _release_with_limits(MAX_POINTS_PER_SERIES=0),
+        "MAX_POINTS_PER_SERIES",
+    ),
     "diverging-defs": (_release_with_corrupted_defs(), "differs"),
     "non-local-ref": (
         _release_with_a_ref("https://example.org/style", {}),
@@ -596,6 +740,8 @@ async def test_an_unmountable_release_mounts_nothing_and_degrades_healthz(
 
     with pytest.raises(RuntimeError, match="no assembler is wired"):
         get_assembler()
+    with pytest.raises(RuntimeError, match="no release is admitted"):
+        admitted_release()
 
 
 @pytest.mark.parametrize("case", list(_UNMOUNTABLE_RELEASES))
@@ -870,6 +1016,76 @@ async def test_describe_component_carries_the_requested_revisions_envelope_in_me
     assert _envelope(current)["component"]["title"]["text"] == "New"
     assert _envelope(first)["revision"] == 1
     assert _envelope(first)["component"]["title"]["text"] != "New"
+
+
+_PERIOD = {
+    "period_mode": "rolling",
+    "period_start": "2020",
+    "period_end": "2024",
+    "latest_periods": 5,
+    "period_grain": "year",
+}
+
+
+class _PeriodStatingAssembler(StubAssembler):
+    """The stub, with every write reply stating `_PERIOD` as the platform does, and every
+    component read stating `period_mode` alone, as a platform before the window fields did."""
+
+    async def create_component(self, **kwargs: Any) -> Any:
+        reply = await super().create_component(**kwargs)
+        assert isinstance(reply, WriteReply)
+        return dataclasses.replace(reply, **_PERIOD)
+
+    async def revise_component(self, **kwargs: Any) -> Any:
+        reply = await super().revise_component(**kwargs)
+        assert isinstance(reply, WriteReply)
+        return dataclasses.replace(reply, **_PERIOD)
+
+    async def get_component(self, **kwargs: Any) -> Any:
+        return {**await super().get_component(**kwargs), "period_mode": "rolling"}
+
+
+async def test_the_period_members_ride_in_meta_and_leave_the_model_surface_unchanged(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A write whose platform reply states the period members answers the same `content`
+    and `structuredContent` as one stating none, and carries the members in `_meta` under
+    `PERIOD_META_KEY` alone. A read passes the platform's body to the model whole, the
+    `period_mode` an older platform states included, and carries no period `_meta`."""
+    intent = RELEASE["minimal_intents"]["line_chart"]
+    writes = (
+        ("write_component", {"intent": intent}),
+        (
+            "write_component",
+            {"component_id": "cmp_1", "write_token": "cmw_1", "intent": {"title": "New"}},
+        ),
+    )
+    calls = (*writes, ("describe_component", {"component_id": "cmp_1"}))
+
+    async def replies(assembler: Assembler) -> list[CallToolResult]:
+        monkeypatch.setattr(server, "PlatformAssembler", _stub_platform_assembler(assembler))
+        async with _client() as client:
+            return [await _call_result(client, name, args) for name, args in calls]
+
+    *plain_writes, plain_read = await replies(StubAssembler())
+    *stating_writes, stating_read = await replies(_PeriodStatingAssembler())
+
+    for without, with_period in zip(plain_writes, stating_writes, strict=True):
+        assert [block.model_dump() for block in with_period.content] == [
+            block.model_dump() for block in without.content
+        ]
+        assert with_period.structured_content == without.structured_content
+        assert PERIOD_META_KEY not in (without.meta or {})
+        assert (with_period.meta or {})[PERIOD_META_KEY] == _PERIOD
+        assert {
+            key: value for key, value in (with_period.meta or {}).items() if key != PERIOD_META_KEY
+        } == (without.meta or {})
+    assert stating_read.structured_content == {
+        **(plain_read.structured_content or {}),
+        "period_mode": "rolling",
+    }
+    assert json.loads(_text(stating_read)) == stating_read.structured_content
+    assert stating_read.meta == plain_read.meta
 
 
 async def test_a_write_without_an_envelope_still_succeeds_and_logs_a_warning(
@@ -2649,19 +2865,6 @@ _REFUSAL_SAMPLES: dict[str, tuple[str, Callable[[], Refusal | Awaitable[Refusal]
         "describe_frame",
         lambda: client_module._rendering_not_recorded("spec_1", "cv_1"),
     ),
-    "publish-body": (
-        "write_component",
-        lambda: client_module._publish_body_refusal(
-            body_bytes=100, rows=10, ceiling=50, ceiling_kind="publish_body_bytes", what="gzip"
-        ),
-    ),
-    "publish-not-configured": ("write_component", lambda: client_module._PUBLISH_NOT_CONFIGURED),
-    "row-budget": (
-        "write_component",
-        lambda: client_module._row_budget_refusal(
-            RowBudgetExhausted(requested=10, free=1, max_rows=5)
-        ),
-    ),
     "safety-net": ("describe_frame", _safety_net_refusal),
     "transport": (
         "describe_frame",
@@ -2777,3 +2980,77 @@ async def test_a_presentation_fix_names_only_arguments_and_values_its_tool_accep
             field, separator, _ = problem.partition(": ")
             if separator and " " not in field:
                 assert field.split(".")[0] in properties, (sample, problem)
+
+
+@pytest.mark.parametrize(
+    ("refusal", "view", "text", "structured", "meta"),
+    [
+        pytest.param(
+            Refusal(
+                error="over_ceiling",
+                retry=RetryMode.DO_NOT_RETRY,
+                detail="the detail é",
+                fix={"values": [1, 2]},
+                pointer="/body",
+            ),
+            None,
+            'The detail é.\n\n{"code":"over_ceiling","retry_mode":"do_not_retry",'
+            '"fix":{"values":[1,2],"pointer":"/body"}}',
+            {
+                "code": "over_ceiling",
+                "retry_mode": "do_not_retry",
+                "message": "The detail é.",
+                "fix": {"values": [1, 2], "pointer": "/body"},
+            },
+            {"detail": "the detail é", "advice": None, "values": {"values": [1, 2]}},
+            id="plain",
+        ),
+        pytest.param(
+            Refusal(
+                error="resource_exhausted",
+                retry=RetryMode.RETRY_AFTER_DELAY,
+                detail="d",
+                retry_after_s=4.0,
+                limit_name="MAX_LINE_CHART_SERIES",
+            ),
+            None,
+            'D.\n\n{"code":"resource_exhausted","retry_mode":"retry_after_delay",'
+            '"fix":{},"retry_after_s":4.0}',
+            {
+                "code": "resource_exhausted",
+                "retry_mode": "retry_after_delay",
+                "message": "D.",
+                "fix": {},
+                "retry_after_s": 4.0,
+            },
+            {
+                "detail": "d",
+                "advice": None,
+                "values": None,
+                "limit_name": "MAX_LINE_CHART_SERIES",
+            },
+            id="delay",
+        ),
+        pytest.param(
+            Refusal(error="over_ceiling", retry=RetryMode.DO_NOT_RETRY, detail="d"),
+            {"kind": "view", "n": 1},
+            'D.\n\n{"code":"over_ceiling","retry_mode":"do_not_retry","fix":{}}',
+            {"kind": "view", "n": 1},
+            {"detail": "d", "advice": None, "values": None},
+            id="view",
+        ),
+    ],
+)
+def test_refusal_result_renders_each_branch(
+    refusal: Refusal,
+    view: dict[str, Any] | None,
+    text: str,
+    structured: dict[str, Any],
+    meta: dict[str, Any],
+) -> None:
+    result = server._refusal_result(refusal, tool="write_tool", view=view)
+
+    assert result.is_error is True
+    assert result.content[0].text == text
+    assert result.structured_content == structured
+    assert result.meta == {REFUSAL_META_KEY: {"code": refusal.error, **meta}}

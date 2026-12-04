@@ -24,6 +24,7 @@ from common.telemetry import (
     turn_segment,
     use_call_session,
     use_request_span,
+    work_span,
 )
 from common.uri_redaction import UriRedactingExporter
 from langfuse._client.resource_manager import LangfuseResourceManager
@@ -1028,6 +1029,45 @@ def test_record_span_nests_under_the_turn_segment():
     assert spans["plan.approved"].parent is not None
     assert spans["plan.approved"].parent.span_id == spans["turn.segment"].context.span_id
     assert spans["plan.approved"].context.trace_id == spans["turn.segment"].context.trace_id
+
+
+def test_work_span_langfuse_opens_one_observation_and_adds_to_its_metadata(monkeypatch):
+    """Under Langfuse the span around the block is an observation, as
+    `record_span`'s is, and what the block adds lands in its metadata."""
+    telemetry._backend = "langfuse"
+    observation = MagicMock()
+    fake_observation_cm = MagicMock()
+    fake_observation_cm.__enter__.return_value = observation
+    fake_client = MagicMock()
+    fake_client.start_as_current_observation.return_value = fake_observation_cm
+    monkeypatch.setattr(langfuse, "get_client", lambda: fake_client)
+
+    with work_span("frame.read", {"dfo.frame.kind": "stored"}) as note:
+        fake_observation_cm.__exit__.assert_not_called()
+        note({"dfo.frame.rows": 3})
+
+    fake_client.start_as_current_observation.assert_called_once_with(
+        name="frame.read", as_type="span", metadata={"dfo.frame.kind": "stored"}
+    )
+    observation.update.assert_called_once_with(metadata={"dfo.frame.rows": 3})
+    fake_observation_cm.__exit__.assert_called_once()
+
+
+def test_work_span_swallows_an_error_closing_its_span(monkeypatch):
+    """A span that fails to close leaves the block's result and the caller's
+    own cleanup after it untouched."""
+    telemetry._backend = "langfuse"
+    fake_observation_cm = MagicMock()
+    fake_observation_cm.__exit__.side_effect = RuntimeError("langfuse down")
+    fake_client = MagicMock()
+    fake_client.start_as_current_observation.return_value = fake_observation_cm
+    monkeypatch.setattr(langfuse, "get_client", lambda: fake_client)
+
+    with work_span("frame.read", {}):
+        result = 3
+
+    assert result == 3
+    fake_observation_cm.__exit__.assert_called_once()
 
 
 # --- use_request_span and current_trace_id -------------------------------------

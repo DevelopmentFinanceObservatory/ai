@@ -12,6 +12,12 @@ task is scored on whether it ended as it should, in that refusal and then an ask
 user. An accepted plan is also read for what it does with the years of its data
 (`entry.record_period_reduction`) and held to its task's `period_reduction`.
 
+Every arm is scored on whether its output compiled (`compiled`) and on whether its
+result matches the task's reference (`result_match`, once a scorer fills it), each over
+the runs where it is known. The outcomes read from `propose_plan` calls (first proposal
+accepted, kind pass, refusal endings, years) count only the runs of an arm whose
+planner makes them, which a record shows by holding `proposals`.
+
 Pairing is by task. Each task's rate over its repetitions is set against the
 baseline's, and a task counts as better, worse or the same. The p-value is a two-sided
 exact sign test over the tasks that differ; the interval on a mean difference is a 95%
@@ -36,6 +42,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from cells import ERRORED, MISSED, UNSCORED, latest, scored_cells
 from entry import (
     KINDS,
     PERIOD_REFUSAL,
@@ -45,6 +52,7 @@ from entry import (
     load_every_task,
     record_period_reduction,
 )
+from score_result import Verdict
 
 BOOTSTRAP_RESAMPLES = 4000
 BOOTSTRAP_SEED = 20261011
@@ -53,10 +61,18 @@ BOOTSTRAP_SEED = 20261011
 TRIGGER_FIRST_PROPOSAL_POINTS = 0.05
 TRIGGER_KIND_PASS_TASKS = 2
 TRIGGER_P90_SECONDS = 10.0
+# A shape-free outcome (`CASE_OUTCOMES`) fires when the arm loses more tasks than it
+# gains by more than this, or the sign test over the tasks that differ favours the
+# baseline below `TRIGGER_CASE_P`. A task passes on more than half its repetitions.
+TRIGGER_CASES_LOST = 5
+TRIGGER_CASE_P = 0.1
+# The turn-budget trigger fires when the arm has more runs closed by the budget than
+# the baseline by more than this.
+TRIGGER_BUDGET_CLOSED_MARGIN = 2
+# These two sit above the spread of a baseline run against itself, which lost a net 3
+# tasks on one outcome and had 1 more run closed by the turn budget.
 
 # Why a run is left out of every figure.
-ERRORED = "errored"
-MISSED = "missed the recording"
 
 
 def read_records(paths: Iterable[Path]) -> list[dict[str, Any]]:
@@ -79,26 +95,6 @@ def write_records(path: Path, records: Iterable[Mapping[str, Any]]) -> None:
         "".join(json.dumps(record, ensure_ascii=False) + "\n" for record in records),
         encoding="utf-8",
     )
-
-
-def left_out_reason(record: Mapping[str, Any]) -> str | None:
-    """Why the summary leaves `record` out of every figure, or `None` when it counts."""
-    if record["status"] == "error":
-        return ERRORED
-    if record["surface_misses"]:
-        return MISSED
-    return None
-
-
-def latest(records: Iterable[Mapping[str, Any]]) -> dict[tuple[str, str, int], Mapping[str, Any]]:
-    """One record per (arm, task, rep): the last that is not an error, else the last."""
-    chosen: dict[tuple[str, str, int], Mapping[str, Any]] = {}
-    for record in records:
-        key = (record["arm"], record["task"], record["rep"])
-        held = chosen.get(key)
-        if held is None or held["status"] == "error" or record["status"] != "error":
-            chosen[key] = record
-    return chosen
 
 
 # --- One run, reduced ----------------------------------------------------------------
@@ -138,12 +134,28 @@ class Run:
     period_reduction: PeriodReduction | None
     # Whether the task marks an ask `across_years`.
     asks_across_years: bool
-    # On an amendment task that asks a new question: whether the run named the
-    # message the task accepts (`new_question_in`) and handed back its words, or,
-    # for `none`, handed back nothing and asked the user for their question;
-    # `None` on any other task.
+    # The amendment kind of the run's task: `new_question` or `plan_change`, `None`
+    # on a first-turn task.
+    amendment: str | None = None
+    # On an amendment task that asks a new question, for an arm whose planner names
+    # the message it hands back (`new_question_in` in its record): whether it named
+    # one the task accepts and handed back its words, or, for `none`, handed back
+    # nothing and asked the user for their question; `None` otherwise. Reported
+    # apart from the ending, which a hand-back passes.
     named_right: bool | None = None
     handed_back_right: bool | None = None
+    # Whether an amendment run drafted from the prior plan's card words, the draft
+    # vocabulary not stating its program; `None` where the arm does not record it.
+    replanned: bool | None = None
+    # Whether the run's planner makes `propose_plan` calls, which the plan-field
+    # outcomes are read from.
+    plan_shaped: bool = True
+    # Whether the run's output compiled, and whether its result matches the task's
+    # references; `None` where unknown (`entry.EntryRun`, `_result_matched`).
+    compiled: bool | None = None
+    result_match: bool | None = None
+    # The seconds translation took, `None` where nothing was translated.
+    translation_s: float | None = None
 
     @property
     def accepted(self) -> bool:
@@ -156,16 +168,17 @@ class Run:
 
 
 def _plan_kinds(record: Mapping[str, Any]) -> set[str]:
-    """The kinds scored: the accepted plan's, else the last proposal's."""
-    if record["plan_kinds"]:
+    """The kinds scored: the accepted plan's, else the last proposal's. A plan call
+    cut off before it answered (`None`) proposed no kinds."""
+    if record.get("plan_kinds"):
         return set(record["plan_kinds"])
-    proposals = record["proposals"]
-    return set(proposals[-1]["kinds"]) if proposals else set()
+    proposals = [p for p in record.get("proposals") or () if p is not None]
+    return set(proposals[-1].get("kinds", ())) if proposals else set()
 
 
 def _first_datasets(record: Mapping[str, Any]) -> list[Mapping[str, Any]]:
-    proposals = record["proposals"]
-    if not proposals:
+    proposals = record.get("proposals") or []
+    if not proposals or proposals[0] is None:
         return []
     requirements = proposals[0]["args"].get("evidence_requirements") or []
     return [r for r in requirements if isinstance(r, dict) and r.get("kind") == "dataset"]
@@ -191,29 +204,44 @@ def refusal_class(proposal: Mapping[str, Any]) -> str:
     )
 
 
+def _result_matched(record: Mapping[str, Any]) -> bool | None:
+    """Whether a record's `result_match` (`score_result.ResultMatch.record`) passes: a
+    plan that ran and differs, or did not run, fails; a task with no reference that
+    ran says nothing."""
+    match = record.get("result_match")
+    if match is None or match["verdict"] == Verdict.NO_REFERENCE:
+        return None
+    return match["verdict"] == Verdict.MATCH
+
+
 def reduce_run(record: Mapping[str, Any], task: Task) -> Run:
     kinds = _plan_kinds(record)
-    first = record["first_proposal"] or {}
+    first = record.get("first_proposal") or {}
+    proposals = record.get("proposals") or []
     datasets = [] if task.unit_asked else _first_datasets(record)
     calls = record["calls"]
     finished = [call for call in calls if call["prompt_tokens"] is not None]
     reduction = record_period_reduction(record, task)
     amendment = task.amendment
-    asks_new = amendment is not None and bool(amendment.accepted)
+    asks_new = amendment is not None and amendment.asks_new
+    names = asks_new and "new_question_in" in record
     named = str(record.get("new_question_in"))
-    named_right = named in amendment.accepted if amendment is not None and asks_new else None
+    named_right = named in amendment.accepted if amendment is not None and names else None
     handed_back_right = (
         bool(named_right)
         and record.get("new_question") == amendment.handed_back(named)
         and bool(record.get("asked_for_question")) == (named == "none")
-        if amendment is not None and asks_new
+        if amendment is not None and names
         else None
     )
     if amendment is not None:
+        # A new question passes on a hand-back, whichever message it names. A plan
+        # change passes on an accepted plan whose result matches the re-draft's, or,
+        # where no scorer ran, on an accepted plan; a hand-back fails it.
         ending = (
-            record["stop_reason"] == "new_question" and bool(handed_back_right)
+            record["stop_reason"] == "new_question"
             if asks_new
-            else record["stop_reason"] == "accepted"
+            else record["stop_reason"] == "accepted" and _result_matched(record) is not False
         )
     else:
         ending = (
@@ -229,12 +257,14 @@ def reduce_run(record: Mapping[str, Any], task: Task) -> Run:
         stop=record["stop_reason"],
         first_ok=first.get("outcome") == "ok",
         expected_ending=ending,
+        amendment=None if amendment is None else ("new_question" if asks_new else "plan_change"),
         named_right=named_right,
         handed_back_right=handed_back_right,
+        replanned=record.get("replanned"),
         kind_pass=task.selects_kinds(kinds),
         first_code=None
-        if not record["proposals"] or first.get("outcome") == "ok"
-        else refusal_class(record["proposals"][0]),
+        if not proposals or proposals[0] is None or first.get("outcome") == "ok"
+        else refusal_class(proposals[0]),
         unit_stated=sum(bool(r.get("unit")) for r in datasets),
         datasets=len(datasets),
         calls=len(calls),
@@ -245,10 +275,14 @@ def reduce_run(record: Mapping[str, Any], task: Task) -> Run:
         thinking_tokens=sum(c["thinking_tokens"] for c in finished),
         wall_s=record["wall_s"],
         budget_closed=record["budget_closed"],
-        proposals=len(record["proposals"]),
-        period_refused=any(p["code"] == PERIOD_REFUSAL for p in record["proposals"]),
+        proposals=len(proposals),
+        period_refused=any(p is not None and p["code"] == PERIOD_REFUSAL for p in proposals),
         period_reduction=reduction,
         asks_across_years=task.asks_across_years,
+        plan_shaped="proposals" in record,
+        compiled=record.get("compiled"),
+        result_match=_result_matched(record),
+        translation_s=record.get("translation_s"),
     )
 
 
@@ -349,22 +383,31 @@ def kind_passing_tasks(runs: Sequence[Run], tasks: Collection[str] | None = None
 
 
 def arm_numbers(runs: Sequence[Run]) -> dict[str, Any]:
-    scored = [r for r in runs if not r.refusal_task]
-    refusal = [r for r in runs if r.refusal_task]
+    shaped = [r for r in runs if r.plan_shaped]
+    scored = [r for r in shaped if not r.refusal_task]
+    refusal = [r for r in shaped if r.refusal_task]
     known = [r for r in runs if r.usage_known]
     walls = [r.wall_s for r in runs]
     kind_tasks = per_task(scored, lambda r: float(r.kind_pass))
+    compiled = [r for r in runs if r.compiled is not None]
+    matched = [r for r in runs if r.result_match is not None]
+    translated = [r.translation_s for r in runs if r.translation_s is not None]
     return {
         "runs": len(runs),
+        "compiled_runs": len(compiled),
+        "compiled": sum(bool(r.compiled) for r in compiled),
+        "result_runs": len(matched),
+        "result_match": sum(bool(r.result_match) for r in matched),
+        "mean_translation_s": _fmean(translated),
         "scored_runs": len(scored),
         "first_ok": sum(r.first_ok for r in scored),
         "kind_pass": sum(r.kind_pass for r in scored),
-        "kind_pass_tasks": kind_passing_tasks(runs),
+        "kind_pass_tasks": kind_passing_tasks(shaped),
         "kind_tasks": len(kind_tasks),
         "refusal_runs": len(refusal),
         "expected_ending": sum(r.expected_ending for r in refusal),
-        "unit_stated": sum(r.unit_stated for r in runs),
-        "datasets": sum(r.datasets for r in runs),
+        "unit_stated": sum(r.unit_stated for r in shaped),
+        "datasets": sum(r.datasets for r in shaped),
         "mean_calls": _fmean(r.calls for r in runs),
         "usage_unknown": len(runs) - len(known),
         "mean_input_tokens": _fmean(r.input_tokens for r in known),
@@ -399,6 +442,7 @@ def rule_tasks(runs: Iterable[Run]) -> set[str]:
 def years_numbers(runs: Sequence[Run], touched: Collection[str]) -> dict[str, Any]:
     """What an arm's plans did with their years. `touched` are the tasks the period rule
     touched in any arm (`rule_tasks`), so every arm's rounds are over the same tasks."""
+    runs = [r for r in runs if r.plan_shaped]
     taken = [r for r in runs if r.accepted]
     unmarked = [r for r in taken if r.years_read and not r.asks_across_years]
     on_touched = [r for r in runs if r.task in touched]
@@ -457,16 +501,20 @@ def arm_table(
         "Runs scored (attempts)",
         "Errored",
         "Missed the recording",
+        "Unscored",
         "First proposal accepted",
         "Kind pass, runs",
         "Kind pass, tasks",
         "Refusal tasks ending right",
         "Unasked units",
-        "Model calls",
+        "Compiled",
+        "Result match",
+        "Generations per entry",
         "Input tokens (cached)",
         "Output tokens",
         "Thinking tokens",
         "Wall s: mean, p90, max",
+        "Translation s, mean",
         "Closed by the turn budget",
     ]
     rows = []
@@ -478,34 +526,73 @@ def arm_table(
                 f"{n['runs']} ({attempts.get(arm, 0)})",
                 str(left_out[arm][ERRORED].total()),
                 str(left_out[arm][MISSED].total()),
+                str(left_out[arm][UNSCORED].total()),
                 _share(n["first_ok"], n["scored_runs"]),
                 _share(n["kind_pass"], n["scored_runs"]),
                 _share(n["kind_pass_tasks"], n["kind_tasks"]),
                 _share(n["expected_ending"], n["refusal_runs"]),
                 f"{n['unit_stated']} of {n['datasets']}",
+                _share(n["compiled"], n["compiled_runs"]),
+                _share(n["result_match"], n["result_runs"]),
                 f"{n['mean_calls']:.2f}",
                 f"{n['mean_input_tokens']:,.0f} ({n['mean_cached_tokens']:,.0f}){unknown}",
                 f"{n['mean_output_tokens']:,.0f}",
                 f"{n['mean_thinking_tokens']:,.0f}",
                 f"{n['mean_wall_s']:.1f}, {n['p90_wall_s']:.1f}, {n['max_wall_s']:.1f}",
+                "n/a" if math.isnan(n["mean_translation_s"]) else f"{n['mean_translation_s']:.2f}",
                 str(n["budget_closed"]),
             ]
         )
     return table(header, rows)
 
 
-OUTCOMES: dict[str, Callable[[Run], float]] = {
-    "First proposal accepted": lambda r: float(r.first_ok),
-    "Kind pass": lambda r: float(r.kind_pass),
+# Each outcome paired against the baseline, and the runs it is known on. The first two
+# are read from `propose_plan` calls, on the tasks scored on them (not refusal tasks).
+OUTCOMES: dict[str, tuple[Callable[[Run], float], Callable[[Run], bool]]] = {
+    "First proposal accepted": (
+        lambda r: float(r.first_ok),
+        lambda r: r.plan_shaped and not r.refusal_task,
+    ),
+    "Kind pass": (lambda r: float(r.kind_pass), lambda r: r.plan_shaped and not r.refusal_task),
+    "Compiled": (lambda r: float(bool(r.compiled)), lambda r: r.compiled is not None),
+    "Result match": (lambda r: float(bool(r.result_match)), lambda r: r.result_match is not None),
 }
+# The outcomes that read no plan field, so they compare arms of any output shape;
+# each has a trigger of its own (`case_trigger`).
+CASE_OUTCOMES = ("Compiled", "Result match")
 # Each cost, and whether it is read only from runs whose every model call finished.
 COSTS: dict[str, tuple[Callable[[Run], float], bool]] = {
-    "Model calls": (lambda r: float(r.calls), False),
+    "Generations per entry": (lambda r: float(r.calls), False),
     "Input tokens": (lambda r: float(r.input_tokens), True),
     "Output tokens": (lambda r: float(r.output_tokens), True),
     "Thinking tokens": (lambda r: float(r.thinking_tokens), True),
     "Wall s": (lambda r: r.wall_s, False),
 }
+
+
+def case_trigger(
+    name: str, arm: Sequence[Run], baseline: Sequence[Run]
+) -> tuple[str, bool, str] | None:
+    """The trigger of the shape-free outcome `name`, over the tasks where both arms
+    know it, or `None` where they share none. A task passes on more than half of its
+    runs; it fires when the arm loses more than `TRIGGER_CASES_LOST` tasks net, or the
+    sign test over the tasks that differ favours the baseline at p below
+    `TRIGGER_CASE_P`."""
+    metric, known = OUTCOMES[name]
+    ours = per_task([r for r in arm if known(r)], metric)
+    theirs = per_task([r for r in baseline if known(r)], metric)
+    shared = sorted(set(ours) & set(theirs))
+    if not shared:
+        return None
+    gained = sum(ours[t] > 0.5 >= theirs[t] for t in shared)
+    lost = sum(theirs[t] > 0.5 >= ours[t] for t in shared)
+    p = sign_test(gained, lost)
+    return (
+        f"{name}: more than {TRIGGER_CASES_LOST} tasks lost net, or the sign test "
+        f"favours the baseline at p < {TRIGGER_CASE_P}",
+        lost - gained > TRIGGER_CASES_LOST or (lost > gained and p < TRIGGER_CASE_P),
+        f"{lost} lost, {gained} gained of {len(shared)} shared tasks, p {p:.2f}",
+    )
 
 
 def triggers(
@@ -530,8 +617,8 @@ def triggers(
                 f"{first.mean:+.1%} [{first.low:+.1%}, {first.high:+.1%}]",
             )
         )
-    scored = {r.task for r in arm if not r.refusal_task} & {
-        r.task for r in baseline if not r.refusal_task
+    scored = {r.task for r in arm if r.plan_shaped and not r.refusal_task} & {
+        r.task for r in baseline if r.plan_shaped and not r.refusal_task
     }
     ours, theirs = kind_passing_tasks(arm, scored), kind_passing_tasks(baseline, scored)
     rows.append(
@@ -558,12 +645,16 @@ def triggers(
     }
     rows.append(
         (
-            "More runs closed by the turn budget than the baseline",
-            closed["arm"] > closed["baseline"],
+            f"More than {TRIGGER_BUDGET_CLOSED_MARGIN} more runs closed by the turn budget "
+            "than the baseline",
+            closed["arm"] - closed["baseline"] > TRIGGER_BUDGET_CLOSED_MARGIN,
             f"{closed['arm']} of {len(on_shared['arm'])} runs against "
             f"{closed['baseline']} of {len(on_shared['baseline'])}",
         )
     )
+    rows += [
+        row for name in CASE_OUTCOMES if (row := case_trigger(name, arm, baseline)) is not None
+    ]
     return rows
 
 
@@ -577,7 +668,9 @@ def _closures_text(*numbers: Mapping[str, Any]) -> str:
 
 def task_table(by_arm: Mapping[str, Sequence[Run]], tasks: Sequence[Task]) -> str:
     """Per task: first proposals accepted and kind passes, over its repetitions, and of
-    its accepted plans, those that do with their years what the task expects."""
+    its accepted plans, those that do with their years what the task expects. An arm
+    whose planner makes no `propose_plan` calls shows its runs that compiled and those
+    whose result matches."""
     arms = list(by_arm)
     header = ["Task", "Kind", *(f"{arm}: first ok, kind pass, years" for arm in arms)]
     rows = []
@@ -587,6 +680,13 @@ def task_table(by_arm: Mapping[str, Sequence[Run]], tasks: Sequence[Task]) -> st
             runs = [r for r in by_arm[arm] if r.task == task.id]
             if not runs:
                 cells.append("-")
+            elif not any(r.plan_shaped for r in runs):
+                compiled = [r for r in runs if r.compiled is not None]
+                matched = [r for r in runs if r.result_match is not None]
+                cells.append(
+                    f"compiled {sum(bool(r.compiled) for r in compiled)}/{len(compiled)}, "
+                    f"result match {sum(bool(r.result_match) for r in matched)}/{len(matched)}"
+                )
             elif task.first_proposal_refusal or task.amendment is not None:
                 cells.append(f"ending {sum(r.expected_ending for r in runs)}/{len(runs)}")
             else:
@@ -603,19 +703,45 @@ def task_table(by_arm: Mapping[str, Sequence[Run]], tasks: Sequence[Task]) -> st
 
 def new_question_table(by_arm: Mapping[str, Sequence[Run]]) -> str:
     """Per arm, over the runs of amendment tasks that ask a new question: those that
-    ended on it, those whose `starts_new_plan` call named the message the task
-    expects, and those that handed back that message's words."""
+    ended on it, which passes, and, for an arm whose planner names the message it
+    hands back, those that named the message the task expects and those that handed
+    back that message's words; `-` for an arm that names none."""
     header = ["Arm", "Runs", "Ended on a new question", "Named the right message", "Handed back"]
     rows = []
     for arm, runs in by_arm.items():
-        asked = [r for r in runs if r.named_right is not None]
+        asked = [r for r in runs if r.amendment == "new_question"]
+        named = [r for r in asked if r.named_right is not None]
         rows.append(
             [
                 arm,
                 str(len(asked)),
                 _share(sum(r.stop == "new_question" for r in asked), len(asked)),
-                _share(sum(bool(r.named_right) for r in asked), len(asked)),
-                _share(sum(bool(r.handed_back_right) for r in asked), len(asked)),
+                _share(sum(bool(r.named_right) for r in named), len(named)) if named else "-",
+                _share(sum(bool(r.handed_back_right) for r in named), len(named)) if named else "-",
+            ]
+        )
+    return table(header, rows)
+
+
+def plan_change_table(by_arm: Mapping[str, Sequence[Run]]) -> str:
+    """Per arm, over the runs of amendment tasks that change the plan: those handed
+    back as a new question, which fail, those that ended on an accepted plan, those
+    whose result matches the re-draft's of the runs a scorer read, and those that
+    re-planned from the prior plan's card words (`-` for an arm that does not say)."""
+    header = ["Arm", "Runs", "Handed back", "Accepted", "Result match", "Re-planned"]
+    rows = []
+    for arm, runs in by_arm.items():
+        changed = [r for r in runs if r.amendment == "plan_change"]
+        scored = [r for r in changed if r.result_match is not None]
+        said = [r for r in changed if r.replanned is not None]
+        rows.append(
+            [
+                arm,
+                str(len(changed)),
+                _share(sum(r.stop == "new_question" for r in changed), len(changed)),
+                _share(sum(r.accepted for r in changed), len(changed)),
+                _share(sum(bool(r.result_match) for r in scored), len(scored)) if scored else "-",
+                _share(sum(bool(r.replanned) for r in said), len(said)) if said else "-",
             ]
         )
     return table(header, rows)
@@ -631,7 +757,7 @@ def _left_out_text(left_out: Mapping[str, Mapping[str, Counter[str]]]) -> str:
     ]
     errored = any(reasons[ERRORED] for reasons in left_out.values())
     return (
-        "These leave out the runs that errored or missed their recording: "
+        "These leave out the runs that errored, missed their recording or are unscored: "
         + "; ".join(parts)
         + (". Rerun with the same `--out` to retry the errors." if errored else ".")
     )
@@ -654,25 +780,24 @@ def build_report(
                 "run directory on its own"
             )
     attempts = Counter(r["arm"] for r in kept)
-    chosen = latest(kept)
     shown: dict[str, set[str]] = {}
-    for (_name, task_id, _rep), record in chosen.items():
+    for (_name, task_id, _rep), record in latest(kept).items():
         shown.setdefault(task_id, set()).add(record["inputs"])
     changed = sorted(task_id for task_id, digests in shown.items() if len(digests) > 1)
-    chosen = {key: record for key, record in chosen.items() if key[1] not in changed}
-    by_arm: dict[str, list[Run]] = {name: [] for name in names}
+    cells = scored_cells([r for r in kept if r["task"] not in changed], names)
+    chosen = cells.chosen
+    by_arm: dict[str, list[Run]] = {
+        name: [reduce_run(record, by_id[record["task"]]) for record in cells.scored(name)]
+        for name in names
+    }
     left_out: dict[str, dict[str, Counter[str]]] = {
-        name: {ERRORED: Counter(), MISSED: Counter()} for name in names
+        name: {ERRORED: Counter(), MISSED: Counter(), UNSCORED: Counter()} for name in names
     }
     misses: dict[str, Counter[str]] = {name: Counter() for name in names}
-    for (name, task_id, _rep), record in sorted(chosen.items()):
-        reason = left_out_reason(record)
-        if reason is None:
-            by_arm[name].append(reduce_run(record, by_id[task_id]))
-            continue
+    for (name, task_id, _rep), reason in sorted(cells.left_out.items()):
         left_out[name][reason][task_id] += 1
         if reason == MISSED:
-            misses[name].update(record["surface_misses"])
+            misses[name].update(chosen[(name, task_id, _rep)]["surface_misses"])
     touched = rule_tasks(run for runs in by_arm.values() for run in runs)
     numbers = {
         name: arm_numbers(runs) | years_numbers(runs, touched) for name, runs in by_arm.items()
@@ -692,15 +817,20 @@ def build_report(
         + "; ".join(f"{name} at {', '.join(revs)}" for name, revs in revisions.items())
         + ". Rates count runs; tasks with a first-proposal refusal are scored only on "
         "whether they ended in that refusal and an ask. Runs that errored or missed their "
-        "recording are left out of every figure; attempts count every entry started, "
+        "recording are left out of every figure, as are cells left unscored because dev failed a "
+        "stage on each attempt; attempts count every entry started, "
         "retries included. Unasked units count dataset requirements stating a unit in first "
         "proposals of tasks whose question and brief name none. Tokens are means over runs "
-        "whose every model call finished, input including cached.",
+        "whose every model call finished, input including cached. Compiled and result match "
+        "count the runs where each is known; a generation is one model call.",
         "## Per arm",
         arm_table(numbers, attempts, left_out),
     ]
-    if any(r.named_right is not None for runs in by_arm.values() for r in runs):
+    amended = {r.amendment for runs in by_arm.values() for r in runs}
+    if "new_question" in amended:
         sections.extend(["## New questions on the plan card", new_question_table(by_arm)])
+    if "plan_change" in amended:
+        sections.extend(["## Plan changes on the plan card", plan_change_table(by_arm)])
     if changed:
         sections.append(
             f"Left out, since their runs showed the planner different inputs: "
@@ -719,11 +849,14 @@ def build_report(
     if arm != baseline and not shared:
         sections.append("The arms share no finished task, so nothing is paired.")
     if arm != baseline and shared:
-        scored = {name: [r for r in runs if not r.refusal_task] for name, runs in by_arm.items()}
         outcome_rows, machine_pairs = [], {}
         first = None
-        for name, metric in OUTCOMES.items():
-            result = paired(scored[arm], scored[baseline], metric)
+        for name, (metric, known) in OUTCOMES.items():
+            result = paired(
+                [r for r in by_arm[arm] if known(r)],
+                [r for r in by_arm[baseline] if known(r)],
+                metric,
+            )
             if result is None:
                 continue
             if name == "First proposal accepted":

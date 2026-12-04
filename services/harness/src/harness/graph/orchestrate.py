@@ -10,6 +10,7 @@ the action as the next node's input, or `answered` when the agent replied.
 
 from __future__ import annotations
 
+import logging
 from collections.abc import (
     Callable,
     Collection,
@@ -18,7 +19,7 @@ from collections.abc import (
 )
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any, Literal
+from typing import Any, Literal, Protocol
 
 from compiler.surface import ToolSurface
 from orchestrator.agent import Orchestrator
@@ -31,12 +32,15 @@ from orchestrator.run import (
     run_orchestrator,
 )
 from planner.plan import SessionState
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, ValidationError, model_validator
+from pydantic_ai.messages import ModelResponse
 from pydantic_ai.models import Model
 
 from harness.gemini_agent import RecordingState
 from harness.graph.events import AgentStatus, GraphEvent
 from harness.graph.state import (
+    ORCHESTRATOR_CARRIES_KEY,
+    ORCHESTRATOR_CHAIN_RESET_KEY,
     ORCHESTRATOR_GIVEN_BACK_ASKS_KEY,
     ORCHESTRATOR_HISTORY_KEY,
     ORCHESTRATOR_PENDING_KEY,
@@ -44,6 +48,7 @@ from harness.graph.state import (
     ORCHESTRATOR_SPECS_KEY,
     AskOption,
     AskQuestion,
+    CarriedRef,
     PendingAsk,
     TurnInput,
     UnitAsk,
@@ -60,14 +65,18 @@ from harness.graph.state import (
     stored_mapping,
     stored_sequence,
     unit_asks,
+    units_served,
+    user_prices,
 )
 from harness.scope_choices import mark_planner_axes
 from harness.tool_contracts import resolver_digest
 from harness.turn.node import Next, Node, NodeCtx, Pause, TurnKey
 from harness.turn_records import SearchReading
-from harness.unit_offer import served_unit, unit_phrase
+from harness.unit_offer import priced_unit, served_unit, unit_phrase
 from harness.unit_switch import UnitRefused, UnitResubmitted, resubmit_unit
 from harness.wire import UnitChoice, UnitOffer
+
+logger = logging.getLogger(__name__)
 
 
 class AgentHandBack(BaseModel):
@@ -116,10 +125,33 @@ def turn_id(key: TurnKey) -> str:
 HAND_OFF_EDGES = {"plan": "plan", "ask_user": "ask"}
 
 
-def orchestrate_node(*, orchestrator: Orchestrator, model: Callable[[], Model]) -> Node[GraphEvent]:
+class CarriedSource(Protocol):
+    """Where the `orchestrate` node of a `full` turn reads the conversation
+    it extends, and records that it opened from the whole digest instead
+    (`harness.studio_state.make_carried_history`)."""
+
+    def history(self, key: TurnKey) -> Mapping[str, Any] | None:
+        """The conversation's stored carried conversation
+        (`harness.studio_state.ConversationState.carried_history`), for the
+        turn `key` names: an empty mapping when it holds none, and None when
+        the instance holds no state for the conversation."""
+        ...
+
+    def reset(self, key: TurnKey, reason: str) -> None:
+        """Record on the turn `key` names, while it is open, that its
+        orchestrator opened from the whole digest for `reason`, as its
+        `history_chain`, before any model call, so a turn whose first call
+        fails logs the opening it sent."""
+        ...
+
+
+def orchestrate_node(
+    *, orchestrator: Orchestrator, model: Callable[[], Model], carried: CarriedSource
+) -> Node[GraphEvent]:
     """The `orchestrate` node, running `orchestrator` on the model `model`
     builds for each run (`orchestrator.model.orchestrator_model`, on the
-    turn's budget)."""
+    turn's budget). A `full` turn reads the conversation it extends from
+    `carried`."""
 
     async def orchestrate(ctx: NodeCtx[GraphEvent], node_input: Any) -> Next:
         """One run of the agent. Reached from `seed` with nothing or a seed
@@ -131,7 +163,13 @@ def orchestrate_node(*, orchestrator: Orchestrator, model: Callable[[], Model]) 
         the date and the digests (`TurnInput`), with a seed hand-back after
         the message; a later run resumes the conversation the last one
         handed off with (`ORCHESTRATOR_HISTORY_KEY`), its waiting call
-        answered by the hand-back. The run's first `ToolsAnswered` carries
+        answered by the hand-back. A turn of the `full` history arm
+        (`TurnInput.history`) may open on the previous turn's conversation
+        (`TurnInput.carried_from`, read from `carried`, `_carried_opening`),
+        and its run that closes on the reply hands its own on as the
+        `answered` edge's output (`carried_record`), which reaches Studio
+        once the write that closes the turn commits and is never stored in
+        the turn's state. The run's first `ToolsAnswered` carries
         that answer, so the node emits nothing else for it. Every event of
         the run is emitted as it comes.
 
@@ -156,14 +194,25 @@ def orchestrate_node(*, orchestrator: Orchestrator, model: Callable[[], Model]) 
         opening: Opening | None = None
         history: StoredHistory | None = None
         resumed: HandBack | None = None
+        inputs = TurnInput.model_validate(ctx.inputs)
+        run_model = model()
         if hand_back is None or hand_back.answers is None:
-            inputs = TurnInput.model_validate(ctx.inputs)
+            carried_history = (
+                _carried_opening(ctx, inputs.carried_from, carried, model_name=run_model.model_name)
+                if inputs.carried_from is not None
+                else None
+            )
             opening = Opening(
                 question=inputs.message,
                 today=datetime.now(UTC).date(),
                 canvas_digest=inputs.canvas_digest,
-                conversation_digest=inputs.conversation_digest,
+                conversation_digest=(
+                    inputs.conversation_tail
+                    if carried_history is not None
+                    else inputs.conversation_digest
+                ),
                 seeded=hand_back.text if hand_back is not None else None,
+                carried=carried_history,
             )
         else:
             stored = ctx.state.pop(ORCHESTRATOR_HISTORY_KEY, None)
@@ -179,7 +228,7 @@ def orchestrate_node(*, orchestrator: Orchestrator, model: Callable[[], Model]) 
             orchestrator,
             state=ctx.state,
             turn_id=turn_id(ctx.key),
-            model=model(),
+            model=run_model,
             opening=opening,
             history=history,
             hand_back=resumed,
@@ -189,11 +238,78 @@ def orchestrate_node(*, orchestrator: Orchestrator, model: Callable[[], Model]) 
             if isinstance(event, HandedOff):
                 return _handed_off(ctx, event)
             if isinstance(event, Answered):
+                if event.history is not None and inputs.history == "full":
+                    ctx.state[ORCHESTRATOR_CARRIES_KEY] = True
+                    return Next(
+                        "answered",
+                        carried_record(event.history, model_name=run_model.model_name),
+                    )
                 return Next("answered")
             ctx.emit(event)
         raise RuntimeError("the orchestrator's run ended without its reply or a hand-off")
 
     return Node(run=orchestrate)
+
+
+def _carried_opening(
+    ctx: NodeCtx[GraphEvent], ref: CarriedRef, carried: CarriedSource, *, model_name: str
+) -> StoredHistory | None:
+    """The conversation `ref` names, read from `carried`, for a run on the
+    model `model_name`, or None when this instance holds no state for the
+    conversation (`not_in_process`), when another model wrote it
+    (`model_changed`), as when a turn claimed on one instance runs on
+    another whose model differs, since its thought signatures are that
+    model's, or when the stored one is another conversation or does not load
+    as a `StoredHistory` (`unloadable`). Then the turn opens from the whole
+    digest, and the reset is recorded on the turn (`CarriedSource.reset`) and
+    in its state (`ORCHESTRATOR_CHAIN_RESET_KEY`), which carries it to a
+    pause's line and to a segment resumed on another instance."""
+    stored = carried.history(ctx.key)
+    reason = "not_in_process"
+    if stored is not None:
+        reason = "unloadable"
+        text = ref.history_in(stored)
+        if text is not None and stored.get("model") != model_name:
+            reason = "model_changed"
+        elif text is not None:
+            try:
+                return StoredHistory.model_validate_json(text)
+            except ValidationError:
+                pass
+    logger.info(
+        "studio history: chain reset conversation_id=%s turn=%d reason=%s",
+        ctx.key.conversation_id,
+        ctx.key.turn_index,
+        reason,
+    )
+    carried.reset(ctx.key, reason)
+    ctx.state[ORCHESTRATOR_CHAIN_RESET_KEY] = reason
+    return None
+
+
+def carried_record(history: StoredHistory, *, model_name: str) -> dict[str, Any]:
+    """`history`, written by `model_name`, as the conversation keeps it for
+    the next turn (`harness.studio_state.ConversationState.turn_carried`):
+    the `StoredHistory` JSON text, so a JSONB column cannot reorder its keys,
+    the model's name, and as `tokens` the largest input plus output tokens any
+    of its responses reported, which the next turn holds to
+    `harness.studio_state.CARRIED_HISTORY_TOKEN_CAP`. A request holds every
+    message before it, so the largest call is the size of the conversation as
+    last sent. A final response the harness wrote, such as a bound's closing
+    sentence, reports none, so it does not count. `tokens`
+    is None when no response reported any, which the next turn reads as a
+    conversation it cannot size (`ConversationState.carried_opening`)."""
+    reported = [
+        message.usage.input_tokens + message.usage.output_tokens
+        for message in history.conversation.messages
+        if isinstance(message, ModelResponse)
+    ]
+    tokens = max(reported, default=0)
+    return {
+        "history": history.model_dump_json(),
+        "tokens": tokens or None,
+        "model": model_name,
+    }
 
 
 def _handed_off(ctx: NodeCtx[GraphEvent], handed: HandedOff) -> Next:
@@ -245,7 +361,9 @@ def ask_node(*, definition_surface: ToolSurface) -> Node[GraphEvent]:
         the question started on, are read in code first: each part the
         question covers is re-read in that unit (`_unit_reply`), and the
         reply names the spec_id to fetch. Skipping the whole pause skips a
-        lone unit question the same way. The node writes the state through
+        lone unit question the same way; among other questions, each unit
+        question's parts are re-read and decided as on its skip, and the
+        turn closes. The node writes the state through
         one view, and the hand-back names the keys it wrote, so Studio
         reads a re-read's block before the agent fetches it."""
         state = RecordingState(ctx.state)
@@ -255,6 +373,16 @@ def ask_node(*, definition_surface: ToolSurface) -> Node[GraphEvent]:
         if answers is None and len(questions) == 1 and units[0] is not None:
             answers = {"q1": {"kind": "skipped"}}
         if answers is None:
+            # A skip of the whole pause leaves each unit or prices question it
+            # holds to the harness, as a skip of that question alone does: its
+            # parts go on in the unit it started on.
+            for ask in units:
+                if ask is not None:
+                    await _unit_reply(
+                        state, definition_surface, ask, {"kind": "skipped"}, picked=[]
+                    )
+            for parts, unit in _prices_left(state, questions, {}):
+                user_prices(state, parts, unit, source="default")
             replies = [""] * len(questions)
             them = (
                 "the question. Do not answer it or search for it"
@@ -267,6 +395,15 @@ def ask_node(*, definition_surface: ToolSurface) -> Node[GraphEvent]:
             )
         else:
             picked = _picked_spec_ids(questions, answers)
+            # An option the user picked on a prices question decides the
+            # prices of the part the question asked about, and of the reading
+            # picked, in the unit that reading is served in.
+            for parts, unit in _prices_picked(state, questions, answers):
+                user_prices(state, parts, unit)
+            # A prices question skipped goes on with its first option
+            # (`answer_replies`), the harness's decision.
+            for parts, unit in _prices_left(state, questions, answers):
+                user_prices(state, parts, unit, source="default")
             settled = {
                 index: await _unit_reply(
                     state,
@@ -331,7 +468,12 @@ async def _unit_reply(
 ) -> str:
     """The reply to a unit question: the unit the user chose, or the starting
     unit when they left it to the agent, then a sentence for each part it
-    covers (`_part_in_unit`)."""
+    covers (`_part_in_unit`). The unit each part is served in decides the
+    prices of the part, the count picked beside it and the series read for
+    it (`harness.graph.state.user_prices`): the user's when they picked a
+    unit, the harness's (`default`, unless a decision is held) when they
+    left it to the agent. A part Search refused in the unit, or whose served
+    unit is not recorded, decides nothing."""
     unit = answered_unit(ask.offer, answer)
     words = unit_phrase(unit, ask.offer)
     lead = (
@@ -353,10 +495,22 @@ async def _unit_reply(
             ),
             None,
         )
-        sentences.append(
-            await _part_in_unit(
-                state, surface, part, unit, offer=ask.offer, group=ask.parts[0], count=count
-            )
+        sentence, read = await _part_in_unit(
+            state, surface, part, unit, offer=ask.offer, group=ask.parts[0], count=count
+        )
+        sentences.append(sentence)
+        # A part Search refused in the unit decides nothing, nor does one
+        # whose served unit is not recorded: the unit it goes on in is not known.
+        if isinstance(read.result, UnitRefused):
+            continue
+        served = units_served(state).get(part)
+        if served is None or served.unit is None:
+            continue
+        user_prices(
+            state,
+            [part, *([count] if count else []), served.spec_id],
+            served.unit.model_dump(mode="json", exclude_none=True),
+            source="user" if answer.get("kind") == "unit" else "default",
         )
     return " ".join(sentences)
 
@@ -476,24 +630,27 @@ async def _part_in_unit(
     offer: UnitOffer,
     group: str,
     count: str | None,
-) -> str:
+) -> tuple[str, UnitRead]:
     """What the agent fetches for `part` in `unit`, in a sentence: the part
     as it stands, the series Search re-read it as (`read_part_in_unit`), or,
-    for a unit Search does not serve, the part as served, said so."""
+    for a unit Search does not serve, the part as served, said so; with the
+    read."""
     words = unit_phrase(unit, offer)
     read = await read_part_in_unit(state, surface, part, unit, group=group, count=count)
     if read.result is None:
-        return f"{read.label} ({part}) is served in {words}: fetch it as it stands."
+        return f"{read.label} ({part}) is served in {words}: fetch it as it stands.", read
     if isinstance(read.result, UnitRefused):
         served = read.served
         as_served = f", in {unit_phrase(served, offer)}," if served is not None else ""
         return (
             f"Search could not serve {words} for {read.label}: {read.result.reason} Fetch "
-            f"{read.target} as served{as_served} and say so."
+            f"{read.target} as served{as_served} and say so.",
+            read,
         )
     return (
         f"Search read {read.label} in {words} as {read.result.spec_id}: fetch it in place of "
-        f"{read.target}."
+        f"{read.target}.",
+        read,
     )
 
 
@@ -609,6 +766,69 @@ def _offers(specs: Mapping[str, Any]) -> dict[str, _Offer]:
                     ),
                 )
     return offers
+
+
+def _prices_picked(
+    state: SessionState,
+    questions: list[AskQuestion],
+    answers: Mapping[str, Mapping[str, Any]],
+) -> list[tuple[list[str], UnitChoice]]:
+    """For each prices option the user picked (`priced_options`), in
+    question order: the part it prices then the reading picked, when that
+    is another (`AskOption.spec_id`), and the unit the option names
+    (`harness.unit_offer.priced_unit`). A pick whose unit cannot be read is
+    left out, so it decides nothing."""
+    specs = stored_mapping(state, ORCHESTRATOR_SPECS_KEY)
+    picked: list[tuple[list[str], UnitChoice]] = []
+    for index, (question, priced) in enumerate(
+        zip(questions, priced_options(questions, state), strict=True)
+    ):
+        place = _picked_place(question, answers.get(f"q{index + 1}") or {})
+        offer = priced.get(place) if place is not None else None
+        block = specs.get(offer.part) if offer is not None else None
+        if place is None or offer is None or not block:
+            continue
+        reading = question.options[place].spec_id
+        unit = priced_unit(block, offer.prices, spec_id=reading, block_of=specs.get)
+        if unit is not None:
+            picked.append(
+                ([offer.part, *([reading] if reading not in (None, offer.part) else [])], unit)
+            )
+    return picked
+
+
+def _prices_left(
+    state: SessionState,
+    questions: list[AskQuestion],
+    answers: Mapping[str, Mapping[str, Any]],
+) -> list[tuple[list[str], UnitChoice]]:
+    """For each prices question (`priced_options`) that `answers` skips, in
+    question order: the part it prices, with the reading its first option
+    names when that is another, and the unit that option offers
+    (`harness.unit_offer.priced_unit`), the one the agent goes on with
+    (`answer_replies`). A question answered in words decides nothing, since
+    the agent acts on the user's words; nor does one whose first option is
+    not a prices option or whose unit cannot be read."""
+    specs = stored_mapping(state, ORCHESTRATOR_SPECS_KEY)
+    left: list[tuple[list[str], UnitChoice]] = []
+    for index, (question, priced) in enumerate(
+        zip(questions, priced_options(questions, state), strict=True)
+    ):
+        answer = answers.get(f"q{index + 1}") or {"kind": "skipped"}
+        if answer.get("kind") != "skipped" or 0 not in priced:
+            continue
+        place = 0
+        offer = priced[place]
+        block = specs.get(offer.part)
+        reading = question.options[place].spec_id
+        unit = (
+            priced_unit(block, offer.prices, spec_id=reading, block_of=specs.get) if block else None
+        )
+        if unit is not None:
+            left.append(
+                ([offer.part, *([reading] if reading not in (None, offer.part) else [])], unit)
+            )
+    return left
 
 
 def _picked_spec_ids(questions: list[AskQuestion], answers: dict[str, dict[str, Any]]) -> list[str]:

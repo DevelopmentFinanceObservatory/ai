@@ -6,9 +6,9 @@ The registered tools (`verbs`) compute in dfo-apis' analysis runner.
 `run_on_runner` sends a validated op-spec as a one-node tree
 (`runner_tree.verb_tree`) and turns the runner's summary into the reply, its
 `VerbResult` and its digest (`digest.render_summary_digest`), whose breakdown
-cells read as their labels (`common.breakdown_labels`), read from the graph
-nodes of the cells the digest names (`digest.digest_cells`). A digest with no
-cell labelled is rendered once.
+cells, and place and party cells of the frame's role columns, read as their labels
+(`common.breakdown_labels`), read from the graph nodes of the cells the digest names
+(`digest.digest_cells`). A digest with no cell labelled is rendered once.
 
 On a public call (`rebuild_lost_frames`), a call or a replay refused with a code the same
 request can get past (`common.refusal.REPOST_RECOVERS_CODES`, the upstream refreshing under
@@ -43,15 +43,22 @@ import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from common.breakdown_labels import NO_LABELS, NODES_READ_TIMEOUT_S, label_cells
+from common.breakdown_labels import (
+    LABELS_READ_DEADLINE_S,
+    NO_LABELS,
+    entity_role_columns,
+    label_cells,
+)
 from common.call_limit import current_call_deadline
-from common.materialisation import FrameRef
+from common.materialisation import FrameRef, lookups_for_call
 from common.materialisation.rendering import RECORD_WRITE_TIMEOUT_S
+from common.next_moves import moves_meta
 from common.refusal import REPOST_RECOVERS_CODES
 from fastmcp.tools import ToolResult
 from pydantic import BaseModel, ValidationError
 
 from analysis_mcp.digest import digest_cells, render_summary_digest
+from analysis_mcp.output_shape import output_shape
 from analysis_mcp.runner_client import Pair, read_graph_nodes, replay_derived, run_tree
 from analysis_mcp.runner_tree import Tree, newest_ref, record_spec_reads, spec_root, verb_tree
 from analysis_mcp.summary import VerbSummary
@@ -60,7 +67,7 @@ from analysis_mcp.tool_errors import ToolErrorCode, ToolRefusal, to_tool_result
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Collection, Mapping
 
-    from common.place_type import PlaceLevel
+    from dfo_analysis_engine.place_type import PlaceLevel
 
     from analysis_mcp.identity import OpSpecVariant
 
@@ -122,7 +129,7 @@ def _transient(refusal: ToolRefusal) -> bool:
 # it read (`runner_tree.record_spec_reads`) and read the labels of its cells
 # (`common.breakdown_labels.label_cells`), each under its own bound. Both run inside the
 # call's deadline too (`_by_deadline`), so this is all the time they take.
-_AFTER_ANSWER_S = RECORD_WRITE_TIMEOUT_S + NODES_READ_TIMEOUT_S
+_AFTER_ANSWER_S = RECORD_WRITE_TIMEOUT_S + LABELS_READ_DEADLINE_S
 
 
 def _now() -> float:
@@ -152,6 +159,25 @@ async def _by_deadline[T](work: Awaitable[T], *, reserve_s: float, missed: T, wh
             raise
         logger.warning("%s cut short by the call's deadline", what)
         return missed
+
+
+# How long before the call's deadline the cell label read must end, so its own deadline
+# fires before `_by_deadline`'s and the batches that answered keep their labels. Leaving
+# the task group and building the labels takes well under a millisecond; 0.1 s also
+# covers the loop running late on a busy instance.
+_LABELS_BEFORE_DEADLINE_S = 0.1
+
+
+def _label_deadline_at() -> float:
+    """The instant, on the running loop's clock, by which the cell label read ends:
+    `LABELS_READ_DEADLINE_S` from now, or `_LABELS_BEFORE_DEADLINE_S` before the call's
+    deadline when that is sooner. The call's deadline runs on its own clock, so the time
+    it leaves is measured now and added to the loop's."""
+    read_s = LABELS_READ_DEADLINE_S
+    left = _seconds_left(_LABELS_BEFORE_DEADLINE_S)
+    if left is not None:
+        read_s = min(read_s, left)
+    return asyncio.get_running_loop().time() + read_s
 
 
 def _time_for(seconds: float) -> bool:
@@ -250,6 +276,33 @@ async def run_on_runner(
     refine: Callable[[ToolRefusal], ToolRefusal] | None = None,
     heading: str | None = None,
 ) -> ToolResult:
+    """`_run_on_runner`, reading each frame's record lookup once for the call
+    (`common.materialisation.lookups_for_call`), so a rebuild or a call sent again
+    reads the verdict the first send read."""
+    with lookups_for_call():
+        return await _run_on_runner(
+            op_spec,
+            anchor_key=anchor_key,
+            place_level=place_level,
+            newest=newest,
+            follows_tree=follows_tree,
+            rebuild_lost_frames=rebuild_lost_frames,
+            refine=refine,
+            heading=heading,
+        )
+
+
+async def _run_on_runner(
+    op_spec: OpSpecVariant,
+    *,
+    anchor_key: str | None,
+    place_level: PlaceLevel | None,
+    newest: Collection[str],
+    follows_tree: bool,
+    rebuild_lost_frames: bool,
+    refine: Callable[[ToolRefusal], ToolRefusal] | None,
+    heading: str | None,
+) -> ToolResult:
     """The reply every registered verb returns for `op_spec`, computed by the runner.
     A rolling call's `anchor_key` sends the roots of its anchor record beside the
     tree (`runner_tree.verb_tree`), and its answer is checked against them
@@ -266,7 +319,9 @@ async def run_on_runner(
     name.
 
     `structured_content` is the summary's `VerbResult` fields and `content` the
-    digest rendered from its facts, as the in-process tools built both. A frame
+    digest rendered from its facts, as the in-process tools built both. `_meta` names
+    the moves of the result's frame (`_moves_meta`), which `run_steps` renders as a
+    returned step's `Next:` line. A frame
     the tree cannot name, and every runner refusal, comes back as its refusal
     (`runner_client`).
     """
@@ -302,6 +357,7 @@ async def run_on_runner(
             tree.node,
             anchor=tree.anchor,
             refs_by_root=tree.refs_by_root,
+            refs_by_pin=tree.refs_by_pin,
             spec_roots=tree.spec_roots,
             follows_tree=follows_tree,
         )
@@ -341,6 +397,10 @@ async def run_on_runner(
         if lost is not None and answer.lost_frames:
             return to_tool_result(answer.not_rebuilt())
         return to_tool_result(answer if refine is None else refine(answer))
+    digest, cells = digest_cells(answer, heading=heading)
+    # The moves carry the digest as it stands before the labels and sentences, which Jev
+    # reads.
+    meta = _moves_meta(answer, digest=digest)
     # A Spec read left unrecorded costs its sentence and a later call's record, not the
     # answer, so the records give way to the label read and the label read to the deadline.
     read = (
@@ -349,7 +409,7 @@ async def run_on_runner(
                 FrameRef(spec_id=answer.spec_id, content_version=answer.content_version),
                 sent.node,
             ),
-            reserve_s=NODES_READ_TIMEOUT_S,
+            reserve_s=LABELS_READ_DEADLINE_S,
             missed={},
             what="recording the Spec reads",
         )
@@ -364,17 +424,38 @@ async def run_on_runner(
         )
         if sentence is not None
     ]
-    digest, cells = digest_cells(answer, heading=heading)
     labels = await _by_deadline(
-        label_cells(cells, read_nodes=read_graph_nodes),
+        label_cells(
+            cells,
+            read_nodes=read_graph_nodes,
+            entity_columns=entity_role_columns(answer.role_keys or ()),
+            deadline_at=_label_deadline_at(),
+        ),
         reserve_s=0.0,
         missed=NO_LABELS,
         what="reading the cell labels",
     )
     if labels.labels:
-        digest = render_summary_digest(answer, heading=heading, labels=labels)
+        digest = render_summary_digest(answer, heading=heading, labels=labels, decided=True)
+    content = "\n\n".join([" ".join(sentences), digest]) if sentences else digest
     return ToolResult(
-        content="\n\n".join([" ".join(sentences), digest]) if sentences else digest,
+        content=content,
         structured_content=answer.verb_result().model_dump(mode="json"),
         is_error=False,
+        meta=meta,
     )
+
+
+def _moves_meta(answer: VerbSummary, *, digest: str) -> dict[str, Any] | None:
+    """The `_meta` entry naming the moves of the frame `answer` describes
+    (`common.next_moves.moves_meta`), which `run_steps` renders as a returned step's
+    `Next:` line, with `digest`, the digest Jev reads, or `None`.
+
+    The moves are advice on a call that already succeeded, so a fault while reading the
+    summary's facts or building the moves gives no entry and one warning, and the call
+    answers as it would without one."""
+    try:
+        return moves_meta(output_shape(answer), digest=digest)
+    except Exception:
+        logger.warning("%s: no moves for %s", answer.verb, answer.spec_id, exc_info=True)
+        return None

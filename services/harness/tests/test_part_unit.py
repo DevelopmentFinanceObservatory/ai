@@ -1,0 +1,203 @@
+"""One answer for a part's unit, read by fetches and card changes alike.
+
+`harness.price_gate.part_unit` resolves a part once, reads its decision by
+the one read rule (`harness.price_decisions.read_decision`), and judges its
+first read once (`harness.price_gate.first_read`). A fetch (`serve_part`)
+and a card change (`studio_edit`) read the part through it, so the block a
+part is keyed by is the block it is read by, a decision written under a
+spec_id is read by every reader, and a fetch that loses the write to
+another reader is read by the decision that won.
+"""
+
+from __future__ import annotations
+
+import copy
+from typing import Any
+
+from harness import studio_edit
+from harness.graph.state import (
+    ORCHESTRATOR_PRICE_DECISIONS_KEY,
+    ORCHESTRATOR_PRIOR_LEDGER_KEY,
+    price_decision,
+)
+from harness.price_decisions import decided, part_identity
+from harness.price_gate import serve_part
+from harness.studio_state import ConversationState
+from harness.wire import UnitChoice, WindowChange
+from planner.plan import PinSource, save_pin_sources
+
+from .test_orchestrator_tools import (
+    _CONSTANT_2024,
+    _TREND,
+    _US_TOTAL,
+    _US_TOTAL_ID,
+    _unit_requests,
+    _UnitSearch,
+)
+from .test_studio_apply_unit import (
+    _CONSTANT_2023,
+    _ENVELOPE,
+    _SPEC,
+    _Changer,
+    _default_series,
+    _move,
+    _Search,
+)
+
+_CURRENT = UnitChoice.model_validate({"currency": "USD", "prices": "current"})
+_KEY = part_identity(_US_TOTAL, _US_TOTAL_ID)
+
+
+def _shown_us_total() -> dict[str, Any]:
+    """A session whose planner was shown US total ODA: its block is on
+    record (`planner.plan.pin_sources`), and no search of this turn holds it."""
+    state: dict[str, Any] = {"surface": "studio"}
+    save_pin_sources(state, {_US_TOTAL_ID: PinSource(block=dict(_US_TOTAL), settled=True)})
+    return state
+
+
+class _Reads:
+    """`get_data`, answering every call, recording what it was asked."""
+
+    def __init__(self) -> None:
+        self.calls: list[dict[str, Any]] = []
+
+    async def __call__(self, args: dict[str, Any], _seconds: float | None) -> dict[str, Any]:
+        self.calls.append(args)
+        return {"outcome": "ok", "rows": 3}
+
+
+async def test_a_decided_part_fetched_with_no_block_in_hand_reads_its_block_on_record() -> None:
+    """The fetch's caller holds no block of US total ODA, decided in constant
+    2024 US dollars, but the block the planner was shown is on record. The
+    part is keyed and read by that block, so the fetch reads the series in
+    the decided unit."""
+    state = _shown_us_total()
+    constant_2024 = UnitChoice.model_validate(_CONSTANT_2024)
+    state[ORCHESTRATOR_PRICE_DECISIONS_KEY] = {_KEY: decided(constant_2024, source="default")}
+    search, reads = _UnitSearch(), _Reads()
+
+    gated = await serve_part(
+        state,
+        part=_US_TOTAL_ID,
+        block=None,
+        args={"spec_id": _US_TOTAL_ID, "scope": _TREND},
+        surface=search,
+        get_data=reads,
+        block_of=lambda _spec: None,
+    )
+
+    assert gated.refusal is None
+    (posted,) = _unit_requests(search)
+    assert [call["spec_id"] for call in reads.calls] == [posted["spec_id"]]
+
+
+async def test_a_users_pick_held_under_a_spec_id_is_read_by_a_fetch() -> None:
+    """An earlier turn holds the user's pick of current US dollars for US
+    total ODA under its spec_id, written when no block of it was in reach.
+    A trend fetch of the part reads that pick, as searched, and decides
+    nothing new."""
+    state = _shown_us_total()
+    user = decided(_CURRENT, source="user")
+    state[ORCHESTRATOR_PRIOR_LEDGER_KEY] = {"price_decisions": {_US_TOTAL_ID: user}}
+    search, reads = _UnitSearch(), _Reads()
+
+    gated = await serve_part(
+        state,
+        part=_US_TOTAL_ID,
+        block=dict(_US_TOTAL),
+        args={"spec_id": _US_TOTAL_ID, "scope": _TREND},
+        surface=search,
+        get_data=reads,
+        block_of=lambda _spec: None,
+    )
+
+    assert gated.refusal is None
+    assert _unit_requests(search) == []
+    assert [call["spec_id"] for call in reads.calls] == [_US_TOTAL_ID]
+    assert price_decision(state, _KEY) == user
+
+
+async def test_a_fetch_that_loses_the_write_is_read_by_the_decision_that_won() -> None:
+    """A trend fetch of US total ODA, undecided, reads its series in constant
+    prices; while it reads, another reader records the user's pick of current
+    US dollars. The fetch is read by the pick, as searched, and the record
+    holds the pick."""
+    state = _shown_us_total()
+    user = decided(_CURRENT, source="user")
+    search = _UnitSearch()
+    calls: list[str] = []
+
+    async def get_data(args: dict[str, Any], _seconds: float | None) -> dict[str, Any]:
+        calls.append(args["spec_id"])
+        if args["spec_id"] != _US_TOTAL_ID:
+            state[ORCHESTRATOR_PRICE_DECISIONS_KEY] = {_KEY: user}
+        return {"outcome": "ok", "rows": 3}
+
+    gated = await serve_part(
+        state,
+        part=_US_TOTAL_ID,
+        block=dict(_US_TOTAL),
+        args={"spec_id": _US_TOTAL_ID, "scope": _TREND},
+        surface=search,
+        get_data=get_data,
+        block_of=lambda _spec: None,
+    )
+
+    assert gated.refusal is None
+    assert gated.served is None
+    assert calls[-1] == _US_TOTAL_ID
+    assert price_decision(state, _KEY) == user
+
+
+async def test_a_card_change_reads_a_pick_held_under_the_parts_spec_id() -> None:
+    """A card drawn on France's aid to Kenya in current US dollars widens
+    its years; an earlier turn holds the user's pick of constant 2023 US
+    dollars under the part's spec_id. The change fetches the part's series
+    in that unit."""
+    part = _ENVELOPE["parts"][0]["spec"]
+    conversation = ConversationState(conversation_id="c1")
+    decision = decided(UnitChoice.model_validate(_CONSTANT_2023), source="user")
+    conversation.turns = [{"specs": {_SPEC: part}, "price_decisions": {_SPEC: decision}}]
+    move = _move(
+        "France's aid to Kenya", WindowChange(kind="window", start_year=2010, end_year=2022)
+    )
+    search = _Search()
+    changer = _Changer(search=search)
+    read = await studio_edit._read_change(search, move, conversation)  # ty: ignore[invalid-argument-type] -- Search's resolve alone
+    assert isinstance(read, studio_edit._Read)
+
+    gated = await studio_edit._gated_fetch(
+        search,  # ty: ignore[invalid-argument-type] -- Search's resolve alone
+        changer,  # ty: ignore[invalid-argument-type] -- the one tool a change calls
+        conversation,
+        move,
+        studio_edit._changed_card(move, read),
+        read,
+        {"unit": {"ref": "CurrencyUSD"}},
+    )
+
+    assert not isinstance(gated, str)
+    (fetched,) = changer.fetched()
+    assert fetched["spec_id"] == _default_series()
+
+
+async def test_a_part_whose_block_states_no_identity_is_decided_under_its_spec_id() -> None:
+    """The block of US total ODA states no identity, so the part is keyed by
+    its spec_id; its prices are still the harness's to choose, so a trend
+    fetch decides it, under the spec_id."""
+    block = copy.deepcopy(_US_TOTAL)
+    del block["definition"]["identity"]
+    state: dict[str, Any] = {"surface": "studio"}
+
+    await serve_part(
+        state,
+        part=_US_TOTAL_ID,
+        block=block,
+        args={"spec_id": _US_TOTAL_ID, "scope": _TREND},
+        surface=_UnitSearch(),
+        get_data=_Reads(),
+        block_of=lambda _spec: None,
+    )
+
+    assert _US_TOTAL_ID in state[ORCHESTRATOR_PRICE_DECISIONS_KEY]

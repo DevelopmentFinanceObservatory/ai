@@ -1,8 +1,7 @@
 """What the `harness.live_refresh` tests share: apis as a fake whose answers
 on the live-refresh routes are the ones apis recorded.
 
-`RecordedApis` extends `replay_support.FakeApis` (the publish door and versions
-route) with the component read, the recipe read, the frame refresh, the replay
+`RecordedApis` extends `replay_support.FakeApis` (the versions route) with the component read, the recipe read, the frame refresh, the replay
 lookup, and the render. Each answer is a response body of
 `packages/common/tests/fixtures/dfo_apis_live_refresh_wire_pairs.json`, with
 only the ids a scenario names put in. The recording holds no component read of a
@@ -23,8 +22,11 @@ from pathlib import Path
 from typing import Any
 
 import httpx2
+import pytest
 from common.live_apis import PRINCIPAL_HEADER, LiveApisClient
 from common.materialisation import FrameRef
+from fastmcp.client.transports import http as fastmcp_http
+from fastmcp.client.transports.http import StreamableHttpTransport
 
 from .replay_support import PRINCIPAL, FakeApis, Pair, pair
 
@@ -191,3 +193,14 @@ class RecordedApis(FakeApis):
             transport=httpx2.MockTransport(self),
             sleep=no_sleep,
         )
+
+
+def refuse_mcp_http(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make any MCP call over HTTP fail the test: an in-process call opens no client
+    and no streamable HTTP session."""
+
+    def refused(*args: Any, **kwargs: Any) -> Any:
+        raise AssertionError("an in-process call used an MCP HTTP transport")
+
+    monkeypatch.setattr(fastmcp_http, "create_mcp_http_client", refused)
+    monkeypatch.setattr(StreamableHttpTransport, "connect_session", refused)

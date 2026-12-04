@@ -12,10 +12,11 @@ import pytest
 from google.genai import types
 from harness import turn_records
 from harness.gemini_wire import model_retry_options
+from harness.graph.state import BUDGETS
 from harness.orchestrator_tools import MAX_ASK_QUESTIONS, build_orchestrator_tools
 from harness.prefix_cache import PrefixCache
 from harness.surface import FLASH_SURFACE, HYDROGEN_SURFACE, Surface
-from orchestrator.agent import orchestrator_agent, orchestrator_instruction
+from orchestrator.agent import HYDROGEN_INSTRUCTION, orchestrator_agent, orchestrator_instruction
 from orchestrator.model import orchestrator_model
 from orchestrator.run import Opening, run_orchestrator
 
@@ -304,3 +305,10 @@ def test_the_instruction_has_search_elect_the_measure_and_asks_only_what_search_
     )
     assert "takes one question a turn" not in text
     assert "gross or net" not in text
+
+
+def test_the_hydrogen_limits_state_each_tool_budget() -> None:
+    limits = " ".join(HYDROGEN_INSTRUCTION.split("# Limits", 1)[1].split("\n\n", 2)[1].split())
+
+    for tool in ("search", "fetch", "ask_user", "plan", "get_skill", "sources", "recall"):
+        assert f" {BUDGETS[tool]} {tool}" in f" {limits.removeprefix('Per turn: ')}", tool

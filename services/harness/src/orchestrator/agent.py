@@ -6,11 +6,12 @@ model (`orchestrator.model.orchestrator_model`) and is driven by
 `harness.orchestrator_tools.build_orchestrator_tools`, declared as
 `orchestrator.declarations.tool_declaration` states it, and run over the
 call's `orchestrator.call.OrchestratorCall` with the model's arguments as sent
-(`_tool_function`). A tool that raises is answered with `raised` and the run
-goes on. A `plan` or `ask_user` call that records its hand-off
-(`orchestrator.call.HANDED_OFF`) is deferred. The run ends on it, and the
-planner's result or the user's answer is the call's result when the run
-resumes.
+(`_tool_function`). The chart limits in a declaration are stated per model
+request, so the agent builds before a release is admitted (`_tool`). A tool
+that raises is answered with `raised` and the run goes on. A `plan` or
+`ask_user` call that records its hand-off (`orchestrator.call.HANDED_OFF`) is
+deferred. The run ends on it, and the planner's result or the user's answer
+is the call's result when the run resumes.
 
 Every request replays the run's messages less unsigned thought summaries, with
 a call to a tool the agent lacks answered as
@@ -22,15 +23,17 @@ turn to turn opens the contents (`orchestrator.run.Opening`).
 
 from __future__ import annotations
 
+import functools
 import inspect
 import logging
 from collections.abc import Awaitable, Callable, MutableMapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from types import FunctionType
 from typing import TYPE_CHECKING, Any
 
 from common.telemetry import current_trace_id
 from google.genai import types
+from harness import model_facing_limits
 from harness.gemini_agent import (
     UNLIMITED_RETRIES,
     RecordingState,
@@ -51,14 +54,16 @@ from pydantic_ai import (
 )
 from pydantic_ai.capabilities import Instrumentation, ProcessHistory
 from pydantic_ai.models.google import GoogleModelSettings
+from pydantic_ai.tools import ToolDefinition
 
 from orchestrator import AGENT_NAME
 from orchestrator.call import HANDED_OFF, OrchestratorCall
-from orchestrator.declarations import CALL_PARAMETER, tool_declaration
+from orchestrator.declarations import CALL_PARAMETER, unstated_declaration
 
 if TYPE_CHECKING:
     from harness.settings import ThinkingLevelName
     from harness.surface import ToolDescriptions
+    from presentation_mcp.platform_contract import ChartLimits
 
 logger = logging.getLogger(__name__)
 
@@ -84,7 +89,8 @@ Some messages ask for no data: a greeting, thanks, small talk, a question
 about DFO itself or about what can be asked here. Answer those in a few
 plain sentences with no search. For a question about DFO, call explain_dfo
 and answer from it alone, stating only the figures it gives. Do not state a
-figure in a reply to a greeting or small talk.
+figure in a reply to a greeting or small talk. For which datasets or
+publishers DFO holds, or how one is made, call sources.
 
 A data or research question opens with one search. When the user asks for
 something precise, search for exactly that. When the question is broad or
@@ -137,12 +143,30 @@ sentence what search returned for that part. Ask with ask_user how to go on,
 offering the closest measures search named and answering without that part
 as options.
 
+A part's `category` says why it holds nothing. `unresolved` means search
+could not read the user's words, which says nothing of what DFO holds;
+`absent` means it read them and the data holds nothing there. When search
+cannot match a source or dataset the user named, call sources and search
+again with the name the catalogue gives it. The catalogue shows each dataset
+under one name and the publisher DFO reads it from, so an acronym, another
+title or a publisher's name can be missing from it while DFO holds the data.
+Do not say DFO does not hold a dataset or a publisher's data. Say which
+datasets the catalogue matched, or that it lists none under the user's words,
+naming those words, and offer what DFO does hold. When nothing matches, name
+the user's words, give the closest catalogue entries, and ask with ask_user
+what they want. When
+the user named a source or dataset and it could not be matched or held nothing
+for the question, ask with ask_user before showing data from another source,
+with that series first, labelled with its own source.
+
 Load a skill a result names when its description bears on the question.
 
 Ask the user with ask_user whenever one short question would keep you from
 showing the wrong thing. That happens when the question could mean more than
 one thing and the data would differ, when a placeholder stands in for a real
-name ("country X", "a donor"), or when search leaves a choice open below.
+name ("country X", "a donor"), when the user named a source or dataset that
+search could not match or that held nothing (above), or when search leaves a
+choice open below.
 Offer the readings as options, in the user's words, except a part's candidates
 or open prices, whose options are set out in their own paragraphs. A question
 costs the user one click, and a wrong chart costs them the turn. When the
@@ -371,7 +395,10 @@ as not calculated.
 ask_user call. Never end on a question or offer in text ("would you like",
 "let me know", "I can show"): a text offer leaves the user with nothing to
 click. When a series near the one asked is in hand, fetch and draw it,
-labelled as the nearest DFO holds, or ask with it as the first option.
+labelled with the measure and source its result names, or ask with it as the
+first option. When the user named a source or dataset and search could not
+match it or found nothing in it, ask before drawing data from another
+source: that series first, labelled with its own source.
 4. A refusal, a missing place or a missing year is a step, not an answer:
 when a result names a fix, the values it accepts or the years it holds,
 call again with them. Report that something cannot be answered only after
@@ -386,7 +413,8 @@ political views, or help with a request that could cause harm.
 # Limits
 
 Per turn: 8 search, 6 fetch, 5 make_charts that draw and 3 refused, 2
-ask_user, 1 plan, 2 get_skill (4 more for files), 3 recall, 3 remove_cards,
+ask_user, 1 plan, 2 get_skill (4 more for files), 3 sources, 3 recall, 3
+remove_cards,
 and about 30 model calls shared with the planner. Spend searches on new
 attempts and leave room to fetch, plan and draw. Put independent calls in
 one response. A call past its limit is refused: draw what you have.
@@ -397,7 +425,8 @@ A greeting, thanks or small talk gets a few plain sentences with no search.
 Do not state a figure in a reply to a greeting or small talk. For a question
 about DFO itself or what can be asked here, call explain_dfo and answer from
 it alone, stating only the figures it gives. Whether DFO holds data on a
-topic is a data question. Asked why something happened, say what the data
+topic is a data question. Which datasets or publishers DFO holds, or how
+one is made, comes from sources. Asked why something happened, say what the data
 shows and that it cannot establish causes. "What happened?" about a figure
 already shown asks what it is: restate its source and coverage.
 
@@ -429,6 +458,9 @@ one call: a wider or narrower sector, the same flow from another table, the
 aid or debt side of a flow, another count. When a result names a skill for
 the domain, load it and search with a series code it gives as
 `source_code`.
+- A source or dataset search cannot match: call the sources tool, then
+search again with the catalogue's name for it in the search part's `sources`
+field.
 
 Expect two to four searches before you settle on the nearest series. When
 search says it defaulted, dropped or changed part of the question, or
@@ -436,6 +468,16 @@ answered more broadly, tell the user in their terms.
 
 # Reading results
 
+- A part's `category` says why it holds nothing: `unresolved`, search could
+not read the words, which says nothing of what DFO holds; `absent`, it read
+them and the data holds nothing there. The sources catalogue shows each
+dataset under one name and the publisher DFO reads it from, so an acronym,
+another title or a publisher's name can be missing from it while DFO holds
+the data. Do not say DFO does not hold a dataset or a publisher's data: say
+which datasets the catalogue matched, or that it lists none under the user's
+words, naming those words, and offer what DFO does hold. When nothing
+matches, name the user's words, give the closest catalogue entries, and ask
+with ask_user what they want.
 - A close but different measure (national income for "GDP") is named as
 what it is, never as the measure asked for.
 - A loose match (a closest_match departure, or a fetched candidate of a part
@@ -448,9 +490,10 @@ group_read_as_members: its members; say whether you list or add them up.
 flow is counted into `variable` only when the user said it, and let search
 elect the rest. The harness adds a "Counted as" line with buttons for other
 choices, so leave those out.
-- `open_prices` (over several years only): fetch the reading search gave, or
-the constant-price spec_id under `other_prices` when a skill or the user
-prefers constant prices, and say which basis you show. Ask the unit only
+- `open_prices` (over several years only): fetch the reading search gave;
+the result's `unit_served` names the unit the harness served, which you
+state. A scope whose facets name `unit` fetches that unit as asked.
+Ask the unit only
 when the question turns on it and nothing settles it: one question per
 measure, `unit_of` its spec_id, `prices` set when a skill prefers one, one
 question for parts measuring one thing over other years. The answer names
@@ -475,6 +518,9 @@ reading you took:
 - search found only series near the one asked, and drawing the nearest
 would mislead: offer them, the most useful first, each with its spec_id,
 and answering without that part last;
+- the user named a source or dataset that search could not match or that
+held nothing for the question: offer the series from another source first,
+labelled with its own source;
 - the period is named by an event or administration, not years. Search
 every part and ask which years (options such as "2021 to the latest") in
 the same response, stating nothing about the event. Use the years given;
@@ -698,11 +744,61 @@ def orchestrator_agent(
 def _tool(
     function: FunctionType, *, variant: PromptVariant, descriptions: ToolDescriptions
 ) -> Tool[OrchestratorDeps]:
-    return declared_tool(
-        _tool_function(function),
-        name=function.__name__,
-        declaration=tool_declaration(function, variant=variant, descriptions=descriptions),
+    """`function` served under its declaration with the chart limits left as
+    tokens, so the agent builds before presentation-mcp admits a release. A
+    declaration holding a token gets a `prepare` hook stating the admitted
+    limits on each model request (`_stated_definition`); any other is served
+    as declared."""
+    declaration = unstated_declaration(function, variant=variant, descriptions=descriptions)
+    tool: Tool[OrchestratorDeps] = declared_tool(
+        _tool_function(function), name=function.__name__, declaration=declaration
     )
+    if model_facing_limits.holds_token(
+        [declaration.description, declaration.parameters_json_schema]
+    ):
+        tool.prepare = _stated_definition()
+    return tool
+
+
+@functools.cache
+def _log_unadmitted() -> None:
+    """Log, once per process, that Studio's requests leave out the tools that
+    state the chart limits."""
+    logger.error(
+        "no release is admitted, so presentation-mcp did not mount and the chart "
+        "limits are unknown; Studio's requests leave out the tools that state them"
+    )
+
+
+def _stated_definition() -> Callable[
+    [RunContext[OrchestratorDeps], ToolDefinition], Awaitable[ToolDefinition | None]
+]:
+    """A `prepare` hook stating the admitted release's chart limits in a
+    tool's definition, as `tool_declaration` states them, once per table.
+
+    With no release admitted (presentation-mcp did not mount), the hook
+    returns `None`, so the request leaves the tool out, as `/mcp` leaves out
+    `chart`. The first such request in the process logs at ERROR."""
+    stated: dict[ChartLimits, ToolDefinition] = {}
+
+    async def prepare(
+        ctx: RunContext[OrchestratorDeps], definition: ToolDefinition
+    ) -> ToolDefinition | None:
+        limits = model_facing_limits.held_limits()
+        if limits is None:
+            _log_unadmitted()
+            return None
+        if limits not in stated:
+            stated[limits] = replace(
+                definition,
+                description=model_facing_limits.stated(definition.description, limits),
+                parameters_json_schema=model_facing_limits.stated(
+                    definition.parameters_json_schema, limits
+                ),
+            )
+        return stated[limits]
+
+    return prepare
 
 
 def _tool_function(function: FunctionType) -> Callable[..., Awaitable[dict[str, Any]]]:
@@ -725,7 +821,9 @@ def _tool_function(function: FunctionType) -> Callable[..., Awaitable[dict[str, 
         deps = ctx.deps
         arguments = {name: value for name, value in raw.items() if name in accepted}
         if takes_call:
-            arguments[CALL_PARAMETER] = OrchestratorCall(state=deps.view, turn_id=deps.turn_id)
+            arguments[CALL_PARAMETER] = OrchestratorCall(
+                state=deps.view, turn_id=deps.turn_id, call_id=ctx.tool_call_id
+            )
         try:
             answer = function(**arguments)
             if is_async:

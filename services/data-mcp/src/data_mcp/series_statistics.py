@@ -68,7 +68,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from common.call_limit import CallDeadline
 from common.caller import current_surface, shared_work_context
-from dfo_frame_grammar.columnar import array_kernel
+from dfo_frame_grammar.columnar import array_kernel, scalar_kernel
 from pydantic import BaseModel, TypeAdapter, ValidationError
 
 from data_mcp.client_holder import get_client
@@ -553,7 +553,9 @@ def _read(data: bytes, *, expected_series: int | None, continuing: str | None) -
 def _series_count(table: pa.Table, *, continuing: str) -> int:
     """The series `table`'s rows hold, counted as apis' producer counts them
     (`materialise.statistics._FiguresFold`, by `series_index`'s rule)."""
-    return len(set(series_index(table, continuing=continuing).to_pylist()))
+    count = scalar_kernel("count_distinct", series_index(table, continuing=continuing)).as_py()
+    assert isinstance(count, int)
+    return count
 
 
 def series_index(table: pa.Table, *, continuing: str | None) -> pa.Array:
@@ -563,17 +565,119 @@ def series_index(table: pa.Table, *, continuing: str | None) -> pa.Array:
     `measurementMethod`, as apis' producer folds them
     (`materialise.statistics._FiguresFold`). Every other row heads its own
     series, so with nothing `continuing` each row is its own.
+
+    Computed on integer codes, one per distinct `stat_var`, entities list
+    (its elements in order) and facet apart from its method, the facet read
+    as JSON once per distinct string. `continued_series` applies the same
+    rule to models through `_series_identity`.
+
+    Raises:
+        TypeError: a row's `facet` or `entities` is null.
+        ValueError: a `facet` is not JSON.
+        AttributeError: a `facet` is JSON but not an object.
     """
-    keys = [
-        _series_identity(stat_var, entities, json.loads(text))
-        for stat_var, entities, text in zip(
-            table.column("stat_var").to_pylist(),
-            table.column("entities").to_pylist(),
-            table.column("facet").to_pylist(),
-            strict=True,
+    rest_codes, methods = _facet_codes(_combined(table.column("facet")))
+    entities = _combined(table.column("entities"))
+    if entities.null_count:
+        raise TypeError("a series-statistics row has null entities")
+    positions = pa.array(range(table.num_rows), pa.int64())
+    if continuing is None:
+        return positions
+    identity = _pair_codes(
+        _pair_codes(_dense(_combined(table.column("stat_var"))), _entity_list_codes(entities)),
+        rest_codes,
+    )
+    continues = array_kernel(
+        "fill_null", array_kernel("equal", methods, pa.scalar(continuing, pa.string())), False
+    )
+    leads = (
+        pa.table({"identity": identity, "row": positions})
+        .filter(array_kernel("invert", continues))
+        .group_by("identity", use_threads=False)
+        .aggregate([("row", "min")])
+    )
+    lead = array_kernel(
+        "take",
+        leads.column("row_min").combine_chunks(),
+        array_kernel("index_in", identity, value_set=leads.column("identity").combine_chunks()),
+    )
+    return array_kernel("if_else", continues, array_kernel("coalesce", lead, positions), positions)
+
+
+def _facet_codes(facets: pa.Array) -> tuple[pa.Array, pa.Array]:
+    """Per row of `facets`: a dense code for the facet apart from its
+    `measurementMethod`, and that method (null when not a string), each
+    decoded once per distinct facet string as `_series_identity` reads it."""
+    if facets.null_count:
+        raise TypeError("a series-statistics row has a null facet")
+    encoded = array_kernel("dictionary_encode", facets)
+    assert isinstance(encoded, pa.DictionaryArray)
+    rests: list[str] = []
+    methods: list[str | None] = []
+    for text in encoded.dictionary.to_pylist():
+        facet = json.loads(text)
+        rest = {key: value for key, value in facet.items() if key != "measurementMethod"}
+        rests.append(json.dumps(rest, sort_keys=True))
+        method = facet.get("measurementMethod")
+        methods.append(method if isinstance(method, str) else None)
+    return (
+        array_kernel("take", _dense(pa.array(rests, pa.string())), encoded.indices),
+        array_kernel("take", pa.array(methods, pa.string()), encoded.indices),
+    )
+
+
+def _entity_list_codes(entities: pa.Array) -> pa.Array:
+    """A dense code per entities list: lists share a code exactly when they hold
+    equal elements, nulls included, in the same order.
+
+    Pairs the list's length with its element at each position in turn, so a
+    table of two-entity lists costs two passes.
+    """
+    assert isinstance(entities, pa.ListArray | pa.LargeListArray)
+    elements = _struct_codes(entities.flatten())
+    lengths = array_kernel("cast", array_kernel("list_value_length", entities), pa.int64())
+    starts = array_kernel("subtract", array_kernel("cumulative_sum", lengths), lengths)
+    codes = _dense(lengths)
+    for position in range(scalar_kernel("max", lengths).as_py() or 0):
+        offset = pa.scalar(position, pa.int64())
+        at = array_kernel(
+            "if_else",
+            array_kernel("greater", lengths, offset),
+            array_kernel("add", starts, offset),
+            pa.scalar(None, pa.int64()),
         )
-    ]
-    return pa.array(_series_heads(keys, continuing=continuing), pa.int64())
+        codes = _pair_codes(codes, _dense(array_kernel("take", elements, at)))
+    return codes
+
+
+def _struct_codes(values: pa.Array) -> pa.Array:
+    """A dense code per struct of `values`: equal codes for equal fields, with a
+    null struct apart from one whose fields are all null."""
+    assert isinstance(values, pa.StructArray)
+    codes = _dense(array_kernel("is_valid", values))
+    for field in values.flatten():
+        codes = _pair_codes(codes, _dense(field))
+    return codes
+
+
+def _dense(values: pa.Array) -> pa.Array:
+    """`values` as dense `int64` codes, null its own code."""
+    encoded = array_kernel("dictionary_encode", values, null_encoding="encode")
+    assert isinstance(encoded, pa.DictionaryArray)
+    return array_kernel("cast", encoded.indices, pa.int64())
+
+
+def _pair_codes(left: pa.Array, right: pa.Array) -> pa.Array:
+    """A dense code per row for the pair of two dense code arrays, each
+    below the row count, so the combined key stays inside `int64`."""
+    if not len(right):
+        return right
+    width = pa.scalar(len(right), pa.int64())
+    return _dense(array_kernel("add", array_kernel("multiply", left, width), right))
+
+
+def _combined(values: pa.Array | pa.ChunkedArray) -> pa.Array:
+    return values.combine_chunks() if isinstance(values, pa.ChunkedArray) else values
 
 
 class ContinuedSeries(NamedTuple):
@@ -608,7 +712,8 @@ def continued_series(
 
 
 def _series_heads(keys: Sequence[tuple[str, str | None]], *, continuing: str | None) -> list[int]:
-    """`series_index` over each row's `_series_identity`."""
+    """The head row of each row's series, given each row's `_series_identity`
+    (`continued_series`'s rule, which `series_index` computes on codes)."""
     leads: dict[str, int] = {}
     for index, (identity, method) in enumerate(keys):
         if continuing is None or method != continuing:

@@ -18,6 +18,14 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from analysis_mcp import digest
+from analysis_mcp.digest import (
+    DIGEST_MAX_CHARS,
+    digest_cells,
+    render_summary_digest,
+    result_warnings,
+)
+from common.echoed_text import truncate_value
 from digest_corpus import (
     CASES,
     CEILING,
@@ -27,10 +35,13 @@ from digest_corpus import (
     FRAME_PAIRS,
     GROWTH_CASES,
     JOIN_CASES,
+    LONGEST_LABELS,
+    PAIRED_CASES,
     QUOTIENT_OF_CASES,
     RANK_CASES,
     SHARE_OF_CASES,
     SUM_OF_CASES,
+    VECTOR_CASES,
 )
 
 # The root conftest.py chdirs every test into a tmp_path, so this must be absolute.
@@ -45,9 +56,11 @@ _ALL_CASES = (
     + tuple(RANK_CASES)
     + tuple(SHARE_OF_CASES)
     + tuple(SUM_OF_CASES)
+    + tuple(PAIRED_CASES)
     + tuple(QUOTIENT_OF_CASES)
     + tuple(JOIN_CASES)
     + tuple(FILTER_CASES)
+    + tuple(VECTOR_CASES)
 )
 
 
@@ -131,6 +144,60 @@ def test_measurements_match_the_committed_baseline(
         f"({expected['digest_chars']} -> {measured['digest_chars']} chars). "
         f"Regenerate the baseline if this is deliberate: {_REGENERATE}"
     )
+
+
+@pytest.mark.parametrize("case", VECTOR_CASES, ids=[case.id for case in VECTOR_CASES])
+def test_vector_digests_with_the_longest_labels_stay_within_the_total_budget(case) -> None:
+    """Each spec-kit vector's digest, every cell labelled at `MAX_LABEL_CHARS`, fits
+    `DIGEST_MAX_CHARS` before the backstop: no summary the contract allows reaches it."""
+    chars = len(case.render(**case.kwargs, labels=LONGEST_LABELS))
+    assert chars <= DIGEST_MAX_CHARS, (case.id, chars)
+
+
+@pytest.mark.parametrize("checked", ["by-digest-cells", "on-the-final-render"])
+def test_a_digest_of_many_cut_labels_never_passes_the_ceiling(
+    checked: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A label cut to fit its cell gains `...(truncated)`, so a digest naming 60 cells,
+    each labelled past `MAX_LABEL_CHARS`, falls back to its header when the labelled
+    render would pass the ceiling, whether `digest_cells` decides it or the final
+    render `tool_pipeline` sends."""
+    [case] = [case for case in VECTOR_CASES if case.id == "vector_filter"]
+    summary = case.kwargs["summary"]
+    labelled = render_summary_digest(summary, labels=LONGEST_LABELS, decided=True)
+    monkeypatch.setattr(digest, "DIGEST_MAX_CHARS", len(labelled) - 1)
+
+    if checked == "by-digest-cells":
+        # digest_cells itself decides on the header, naming no cell to label.
+        final, cells = digest_cells(summary)
+        assert cells == []
+    else:
+        final = render_summary_digest(summary, labels=LONGEST_LABELS, decided=True)
+
+    assert len(final) < len(labelled)
+
+
+def _stated_warnings(case) -> tuple[str, ...]:
+    result = case.kwargs.get("result") or getattr(case.kwargs.get("summary"), "result", None)
+    return tuple(getattr(result, "warnings", ()) or ())
+
+
+_WARNED = [case for case in _ALL_CASES if _stated_warnings(case)]
+
+
+@pytest.mark.parametrize("case", _WARNED, ids=[case.id for case in _WARNED])
+def test_result_warnings_reads_back_each_caveat_a_digest_lists(case) -> None:
+    """A run_steps step line carries the caveats its digest lists, read back by
+    `result_warnings` from the block `result_warnings_block` writes."""
+    digest = case.render(**case.kwargs)
+
+    assert result_warnings(digest) == tuple(map(truncate_value, _stated_warnings(case)))
+
+
+def test_result_warnings_of_a_digest_listing_none_is_empty() -> None:
+    [case] = [case for case in _ALL_CASES if not _stated_warnings(case)][:1]
+
+    assert result_warnings(case.render(**case.kwargs)) == ()
 
 
 # Gate 3: the two named regressions ------------------------------------------------

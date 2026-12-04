@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import socket
 import subprocess
 import sys
 import uuid
@@ -29,6 +30,7 @@ from harness.settings import (
     DATA_MCP_MOUNT_PATH,
     PRESENTATION_MCP_MOUNT_PATH,
     Settings,
+    StudioToolTransport,
 )
 from harness.studio_stream import SHUTDOWN_WAIT_S
 from harness.studio_translate import _RecordingSurface
@@ -330,13 +332,25 @@ def test_the_server_says_at_startup_whether_early_mints_are_on(
     assert any(line.startswith(f"early mints: {'on' if on else 'off'}") for line in infos)
 
 
+@pytest.mark.parametrize("transport", ["loopback", "in_process"])
+def test_the_server_says_at_startup_which_studio_tool_transport_it_runs(
+    monkeypatch: pytest.MonkeyPatch, transport: StudioToolTransport, pg_database_url: str
+) -> None:
+    logged: list[tuple[object, ...]] = []
+    monkeypatch.setattr(server_module.logger, "info", lambda msg, *args: logged.append(args))
+
+    create_app(settings=Settings(database_url=pg_database_url, studio_tool_transport=transport))
+
+    assert (transport,) in logged
+
+
 def test_the_execute_node_runs_against_the_recorded_surface(
     monkeypatch: pytest.MonkeyPatch,
     pg_database_url: str,
 ) -> None:
     """The `execute` node must run the approved plan against the RECORDED
     surface (`_RecordingSurface`, wrapping `StudioRunner.surface_recorder`),
-    not the bare `ToolSurface` `build_tool_surface` returns -- otherwise
+    not the bare `ToolSurface` `build_studio_surface` returns -- otherwise
     every plan step's `activity.step` frame goes missing on the served path
     and only compose's presentation calls show up. A test that only checked
     the constructor lambda's arity would pass while the feed stayed dark;
@@ -518,7 +532,6 @@ async def test_mounted_data_mcp_reports_its_tools(pg_database_url: str) -> None:
         "sources",
         "export_data",
         "resolve_definition",
-        "catalogue_counts",
     ]
 
 
@@ -646,14 +659,25 @@ async def test_mounted_analysis_mcp_aggregate_returns_a_real_digest_through_the_
 
 
 async def test_mounted_presentation_mcp_reports_zero_tools_when_no_platform_is_reachable(
-    pg_database_url: str,
+    pg_database_url: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """presentation-mcp's own lifespan fetches apis' `/api/presentation/release`
     at startup and mounts its tools from that document; with no platform
     reachable in this in-process test, it comes up tool-less and degraded
     instead (see `presentation_mcp.server`'s tests, which mock that fetch and
-    pin the three-tools-mounted case).
+    pin the three-tools-mounted case). Its platform URL is a port this test bound and
+    released, so a dfo-apis proxy on the default port is not reached.
     """
+    with socket.socket() as closed:
+        closed.bind(("127.0.0.1", 0))
+        port = closed.getsockname()[1]
+    monkeypatch.setattr(
+        presentation_server,
+        "settings",
+        presentation_server.settings.model_copy(
+            update={"dfo_apis_url": f"http://127.0.0.1:{port}"}
+        ),
+    )
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token="test-token"))
 
     async with _running_lifespan(app):
@@ -721,7 +745,6 @@ async def test_mcp_auth_disabled_lets_an_unauthenticated_request_through(
         "sources",
         "export_data",
         "resolve_definition",
-        "catalogue_counts",
     ]
 
 
@@ -740,15 +763,6 @@ async def test_unset_mcp_api_token_mints_one_the_harness_can_call_itself_with(
 
     async with _running_lifespan(app):
         pass
-
-
-def test_run_sse_is_retired_in_favour_of_the_studio_routes(pg_database_url: str) -> None:
-    client = TestClient(create_app(settings=Settings(database_url=pg_database_url)))
-
-    response = client.post("/run_sse")
-
-    assert response.status_code == 410
-    assert "/api/studio/turn" in response.json()["detail"]
 
 
 def test_studio_routes_are_mounted(pg_database_url: str) -> None:

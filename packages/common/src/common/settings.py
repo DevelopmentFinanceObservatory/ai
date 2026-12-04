@@ -24,21 +24,20 @@ class BaseServiceSettings(BaseSettings):
     `harness.settings.Settings.studio_api_token`'s own precedent.
 
     `frame_rows_in_flight_max` bounds the frame rows this process's tool calls hold in
-    memory at once (`common.row_budget`). It lives here so that data-mcp,
-    presentation-mcp and the harness, in one harness process, read one value from one
+    memory at once (`common.row_budget`). It lives here so that data-mcp
+    and the harness, in one harness process, read one value from one
     env var, `FRAME_ROWS_IN_FLIGHT_MAX`. `scripts/bench_frames.py --rows 250000
     --memory-mib <MiB>` prints the implied value:
 
         (instance memory - idle - headroom) / worst bytes a row
 
-    Worst bytes a row is the largest `delta_mb` / claimed rows among the whole calls this
-    process runs, `get_data` and `publish_call`, at 250,000 rows over frames that carry
-    each flow party's kind, as `get_data(without_party_totals=True)` serves every flow
-    retrieval. On a macOS run, `get_data` added 206.2 MiB over 250,000 rows, 865 bytes a
-    row, and `publish_call` 144 MiB. Idle is assumed to be 400 MiB for the harness
-    and three servers; the deployed figure is unmeasured. Headroom is 300 MiB, which
-    absorbs the freed Arrow pages a long-lived allocator keeps. At 2 GiB the implied
-    value is 1,348 MiB / 865 B = 1,634,335 rows.
+    Worst bytes a row is `get_data`'s `delta_mb` / claimed rows, the one whole call the
+    script runs, at 250,000 rows over frames that carry each flow party's kind, as
+    `get_data(without_party_totals=True)` serves every flow retrieval. On a macOS run,
+    `get_data` added 206.2 MiB over 250,000 rows, 865 bytes a row. Idle is assumed to be
+    400 MiB for the harness and three servers; the deployed figure is unmeasured.
+    Headroom is 300 MiB, which absorbs the freed Arrow pages a long-lived allocator
+    keeps. At 2 GiB the implied value is 1,348 MiB / 865 B = 1,634,335 rows.
 
     The default, 1,100,000 rows, sits below that implied value and admits four
     250,000-row calls at once. Recompute the implied value whenever `max_frame_rows`, the instance's
@@ -67,22 +66,21 @@ class BaseServiceSettings(BaseSettings):
 
 
 class FrameServiceSettings(BaseServiceSettings):
-    """The settings data-mcp, analysis-mcp and presentation-mcp share as the services
-    that read frames.
+    """The settings data-mcp and analysis-mcp share as the services that read frames.
+    presentation-mcp reads no frame and subclasses `BaseServiceSettings`.
 
-    `max_frame_rows` is the row ceiling data-mcp and presentation-mcp enforce: data-mcp
-    on a fetched artifact, from its Parquet footer before any row is parsed, and both on
-    a frame read back from the store, whose rows they claim at this ceiling when the
-    store recorded no count. analysis-mcp inherits the field and reads it nowhere, since
-    dfo-apis' analysis runner computes its verbs. It
-    matches the durable store's own ceiling
+    `max_frame_rows` is the row ceiling data-mcp enforces on a fetched artifact, from
+    its Parquet footer before any row is parsed, and on a frame read back from the
+    store, whose rows it claims at this ceiling when the store recorded no count.
+    analysis-mcp inherits the field and reads it nowhere, since dfo-apis' analysis
+    runner computes its verbs. It matches the durable store's own ceiling
     (`common.materialisation.GcsMaterialisationStore`).
 
     `frame_rows_in_flight_max` must be at least `max_frame_rows`. Every claim on the
     frame row budget (`common.row_budget`) is one frame of up to `max_frame_rows`
-    rows: data-mcp's artifact or cache-hit read, presentation-mcp's publish, and the
-    harness's reads of a stored frame. A budget smaller than that refuses such a call
-    on every attempt. Settings that break the rule fail at startup.
+    rows: data-mcp's artifact or cache-hit read, and a read of a stored frame by the
+    harness. A budget smaller than that refuses such a
+    call on every attempt. Settings that break the rule fail at startup.
     """
 
     max_frame_rows: int = 250_000

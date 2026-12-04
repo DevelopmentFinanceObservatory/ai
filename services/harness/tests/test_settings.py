@@ -3,7 +3,8 @@ from __future__ import annotations
 import math
 
 import pytest
-from harness.settings import Settings
+from harness.settings import Settings, SplitOutServerError
+from pydantic import ValidationError
 
 _FIELDS = (
     "DATA_MCP_URL",
@@ -23,6 +24,7 @@ _FIELDS = (
     "MCP_LIST_TIMEOUT_S",
     "MCP_INIT_TIMEOUT_S",
     "EXECUTOR_MAX_CONCURRENT_STEPS",
+    "COMBINED_MCP_MAX_IN_FLIGHT",
 )
 
 
@@ -51,6 +53,7 @@ def test_defaults_without_env() -> None:
     assert settings.mcp_list_timeout_s == 15.0
     assert settings.mcp_init_timeout_s == 10.0
     assert settings.executor_max_concurrent_steps == 4
+    assert settings.combined_mcp_max_in_flight == 16
 
 
 def test_mcp_timeouts_read_from_env(monkeypatch) -> None:
@@ -255,6 +258,82 @@ def test_an_off_loopback_mount_url_is_fine_when_auth_is_disabled(monkeypatch) ->
     monkeypatch.setenv("MCP_AUTH_DISABLED", "true")
 
     assert Settings().data_mcp_url == "https://data-mcp.internal/mcp"
+
+
+@pytest.mark.parametrize(
+    ("data", "analysis", "presentation", "refused"),
+    [
+        ("https://data-mcp.internal/mcp", None, None, ("DATA_MCP_URL",)),
+        (None, "https://analysis-mcp.internal/mcp", None, ("ANALYSIS_MCP_URL",)),
+        (
+            "https://data-mcp.internal/mcp",
+            "https://analysis-mcp.internal/mcp",
+            None,
+            ("DATA_MCP_URL", "ANALYSIS_MCP_URL"),
+        ),
+        ("http://127.0.0.1:9001/mcp", None, None, ("DATA_MCP_URL",)),
+        ("http://localhost:8080/mcp/analysis/mcp", None, None, ("DATA_MCP_URL",)),
+        (None, None, "https://presentation-mcp.internal/mcp", ("PRESENTATION_MCP_URL",)),
+    ],
+    ids=[
+        "data",
+        "analysis",
+        "both",
+        "loopback-on-another-port",
+        "loopback-at-another-mount",
+        "presentation",
+    ],
+)
+def test_in_process_refuses_a_split_out_child_server(
+    monkeypatch,
+    data: str | None,
+    analysis: str | None,
+    presentation: str | None,
+    refused: tuple[str, ...],
+) -> None:
+    """`in_process` calls the servers this process mounts, so a URL that names a
+    split-out server refuses construction, a loopback URL on another port included,
+    naming the settings it refused. The default URLs pass, set or not."""
+    monkeypatch.setenv("MCP_API_TOKEN", "test-token")
+    monkeypatch.setenv("STUDIO_TOOL_TRANSPORT", "in_process")
+    defaults = Settings()
+    assert defaults.studio_tool_transport == "in_process"
+    monkeypatch.setenv("DATA_MCP_URL", defaults.data_mcp_url)
+    assert Settings().studio_tool_transport == "in_process"
+    monkeypatch.delenv("DATA_MCP_URL")
+    for name, url in (
+        ("DATA_MCP_URL", data),
+        ("ANALYSIS_MCP_URL", analysis),
+        ("PRESENTATION_MCP_URL", presentation),
+    ):
+        if url is not None:
+            monkeypatch.setenv(name, url)
+
+    with pytest.raises(ValidationError) as raised:
+        Settings()
+    [error] = raised.value.errors()
+    cause = (error.get("ctx") or {}).get("error")
+    assert isinstance(cause, SplitOutServerError)
+    assert cause.settings == refused
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://localhost:8080/mcp/data/mcp",
+        "http://127.0.0.1:8080/mcp/data/mcp/",
+        "http://[::1]:8080/mcp/data/mcp",
+    ],
+    ids=["localhost", "trailing-slash", "ipv6-loopback"],
+)
+def test_in_process_accepts_this_process_mount_however_it_is_written(monkeypatch, url: str) -> None:
+    """A URL naming this process's own mount by another loopback name, or with a
+    trailing slash, is the mount `in_process` calls, so construction passes."""
+    monkeypatch.setenv("STUDIO_TOOL_TRANSPORT", "in_process")
+    monkeypatch.setenv("PORT", "8080")
+    monkeypatch.setenv("DATA_MCP_URL", url)
+
+    assert Settings().data_mcp_url == url
 
 
 def test_the_default_loopback_urls_never_trip_the_off_loopback_refusal() -> None:

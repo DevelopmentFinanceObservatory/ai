@@ -19,7 +19,7 @@ from __future__ import annotations
 from enum import StrEnum
 from typing import Annotated, Literal
 
-from common.hashed_fields import HASHED_WHEN_SET
+from dfo_analysis_engine.hashed_fields import HASHED_WHEN_SET
 from pydantic import Field, model_validator
 
 from planner.records import (
@@ -126,7 +126,8 @@ class GrowthOperation(TaggedModel):
     change: GrowthChange = Field(
         default=GrowthChange.RELATIVE,
         description=(
-            "How the two endpoint values are compared: 'relative' reads a dimensionless ratio, "
+            "How the two endpoint values are compared: 'relative' reads a fraction, 0.316 for "
+            "+31.6%, under RelativeChange; "
             "'absolute' reads a difference in the input's own unit."
         ),
     )
