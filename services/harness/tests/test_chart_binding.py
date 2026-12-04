@@ -10,14 +10,13 @@ import pytest
 from dfo_frame_grammar.grammar import UnitRequest
 from dfo_frame_grammar.rolling import RollingError
 from harness.chart_binding import (
-    MAX_SERIES_PER_COMPONENT,
-    MAX_TABLE_ROWS,
     TopMembers,
     chart_draws,
     comparable_members,
-    periods_covered,
     top_members,
+    window_periods,
 )
+from harness.model_facing_limits import LIMITS, MAX_SERIES_PER_COMPONENT, MAX_TABLE_ROWS
 
 KENYA = {"financingRecipient": "country/KEN"}
 
@@ -251,19 +250,48 @@ COVERAGES = [
     pytest.param(["2020-Q1", "2021-Q4"], None, id="quarters"),
     pytest.param(["abc", "def"], None, id="no-period"),
     pytest.param(["2015/2020", "2015/2020"], 1, id="span"),
-    pytest.param(None, 1, id="none"),
+    pytest.param(["2023-01-31", "2023-02-30"], 29, id="end-a-day-its-month-lacks"),
+    pytest.param(["2024-04-31", "2024-05-02"], 2, id="start-a-day-its-month-lacks"),
+    pytest.param(None, None, id="none"),
 ]
 
 
 @pytest.mark.parametrize(("coverage", "periods"), COVERAGES)
-def test_periods_covered_counts_what_it_can_read_and_states_none_for_the_rest(
+def test_window_periods_counts_what_it_can_read_and_states_none_for_the_rest(
     coverage: list[str] | None, periods: int | None
 ) -> None:
     """A table's limit is an integer over any coverage, the platform judging the rows
     of one whose periods cannot be counted."""
     view = {"coverage": coverage}
 
-    assert periods_covered(view) == periods
-    draws = chart_draws(type_="table", view=view)
+    assert window_periods(None, view) == periods
+    draws = chart_draws(type_="table", periods=window_periods(None, view), limits=LIMITS)
     most = MAX_SERIES_PER_COMPONENT
     assert draws == (most if periods is None else min(most, MAX_TABLE_ROWS // periods))
+
+
+@pytest.mark.parametrize(
+    ("window", "coverage", "periods"),
+    [
+        pytest.param({"start": "2010", "end": "2024"}, ["2015/2020", "2015/2020"], 1, id="span"),
+        pytest.param(
+            {"start": "2024-02-01", "end": "2024-02-31"},
+            ["2024-01-01", "2024-03-31"],
+            29,
+            id="end-a-day-its-month-lacks",
+        ),
+        pytest.param(
+            {"start": "2024-02-30", "end": "2024-03-02"},
+            ["2024-01-01", "2024-03-31"],
+            2,
+            id="start-a-day-its-month-lacks",
+        ),
+    ],
+)
+def test_a_window_counts_its_periods_as_dfo_apis_counts_them(
+    window: dict[str, str], coverage: list[str], periods: int
+) -> None:
+    """A span frame draws its one span over any window that covers it. A day the
+    calendar lacks bounds a window as dfo-apis' `_day_grain_bounds` bounds it: an
+    end takes its month's last day, and a start moves past it."""
+    assert window_periods(window, {"coverage": coverage}) == periods

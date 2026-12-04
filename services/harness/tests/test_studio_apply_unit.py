@@ -31,9 +31,9 @@ from data_mcp.definition_store import canonicalize, spec_id_for
 from data_mcp.search_result import SEARCH_ENVELOPE_META_KEY
 from harness import card_unit, studio_edit
 from harness.card_unit import UNIT_GONE_NOTE, ChangeMove, UnitCard
-from harness.chart_binding import LINE_CHART_MAX_VALUES
 from harness.conversation import current_conversation_id
 from harness.graph.state import frame_id_for, price_decision
+from harness.model_facing_limits import MAX_LINE_CHART_SERIES
 from harness.place_options import PLACE_OPTIONS_TTL_S, ApisPlaceOptions, PlacesNotServedError
 from harness.price_decisions import decided, part_identity
 from harness.provenance import CARD_LINEAGE_KEY, CardLineage, ProvenanceInput, ProvenanceStore
@@ -1412,20 +1412,20 @@ async def test_a_card_offers_its_places_and_a_change_swaps_one(pg_engine: AsyncE
 
     assert drawn == []
     assert places.asked == ["destination"]
-    # A line chart draws at most `LINE_CHART_MAX_VALUES` series.
+    # A line chart draws at most `MAX_LINE_CHART_SERIES` series.
     assert _frame(first, "component.created")["card_changes"]["places"] == [
         {
             "role": "destination",
             "multiple": True,
             "chosen": [{"id": "country/KEN", "label": "Kenya"}],
-            "max": LINE_CHART_MAX_VALUES,
+            "max": MAX_LINE_CHART_SERIES,
             "label": _RECIPIENTS["noun"],
         },
         {
             "role": "origin",
             "multiple": True,
             "chosen": [{"id": "country/FRA", "label": "France"}],
-            "max": LINE_CHART_MAX_VALUES,
+            "max": MAX_LINE_CHART_SERIES,
         },
     ]
     (fetched,) = changer.fetched()
@@ -2434,7 +2434,7 @@ async def test_a_card_offers_no_places_with_the_door_off(pg_engine: AsyncEngine)
     [
         (["country/TZA"], ["destination"]),
         (["country/KEN"], []),
-        ([f"country/C{n}" for n in range(LINE_CHART_MAX_VALUES + 1)], []),
+        ([f"country/C{n}" for n in range(MAX_LINE_CHART_SERIES + 1)], []),
     ],
     ids=["unlisted", "the-place-it-shows", "more-than-the-chart-draws"],
 )
