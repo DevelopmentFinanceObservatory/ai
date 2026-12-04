@@ -71,7 +71,7 @@ PRINCIPAL_HEADER = "x-dfo-principal"
 
 _RECIPE_PATH = "/api/datasets/frames/{spec_id}/{content_version}/recipe"
 _REPLAY_PATH = "/api/datasets/recipes/replays/{replay_key}"
-_VERSION_PATH = "/api/datasets/{spec_id}/{content_version}"
+_VERSION_DEFINITION_PATH = "/api/datasets/{spec_id}/{content_version}/definition"
 _VERSIONS_PATH = "/api/datasets/{spec_id}/versions"
 _RENDERING_NAME_PATH = "/api/datasets/{spec_id}/renderings/{frame_version}"
 _REFRESH_PATH = "/api/datasets/frames/refresh"
@@ -704,24 +704,25 @@ class LiveApisClient:
     async def read_version_definition(
         self, *, spec_id: str, content_version: str
     ) -> dict[str, Any]:
-        """The definition a stored dataset version was minted under, as the version's
-        immutable manifest states it (`GET /api/datasets/{spec_id}/{content_version}`):
-        `{schema_version, spec_id, identity}`. The route reads the stored version alone, so
-        the call starts no work on apis.
+        """The definition a stored dataset version was minted under, read from the
+        version's own route (`GET /api/datasets/{spec_id}/{content_version}/definition`),
+        which answers `{schema_version, spec_id, content_version, definition}` and returns
+        the `definition`: `{schema_version, spec_id, identity}`, its `spec_id` the id the
+        version was minted under. The route reads the stored version alone, so the call
+        starts no work on apis and lists no artifact.
 
         Raises:
             LiveApisError: apis refused the call, `snapshot_not_found` or `spec_not_found`
-                for a version it does not hold and `snapshot_revoked` or `artifact_expired`
-                for one taken down or aged out included, or answered a body outside the
-                contract (`response_invalid`).
+                for a version it does not hold and `snapshot_revoked` for one taken down
+                included, or answered a body outside the contract (`response_invalid`).
         """
-        path = _VERSION_PATH.format(
+        path = _VERSION_DEFINITION_PATH.format(
             spec_id=_segment(spec_id), content_version=_segment(content_version)
         )
         response = await self._send("GET", path)
-        definition = _json_object(response, "version manifest").get("definition")
+        definition = _json_object(response, "version definition").get("definition")
         if not isinstance(definition, dict) or not isinstance(definition.get("identity"), dict):
-            raise _invalid(response, "version manifest")
+            raise _invalid(response, "version definition")
         return definition
 
     async def list_versions(self, *, spec_id: str) -> tuple[DatasetVersion, ...]:
