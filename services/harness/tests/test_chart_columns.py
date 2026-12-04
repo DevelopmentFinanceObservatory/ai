@@ -198,9 +198,7 @@ def test_the_columnar_passes_decide_as_the_row_passes(seed: int) -> None:
         row_binding.covering_selects(held, selects=selects)
     )
     # The kinds read keeps its members in the order the rows first name them.
-    assert json.dumps(orchestrator_tools._role_cells(held)) == (
-        json.dumps(row_binding.role_cells(held))
-    )
+    assert json.dumps(frame_rows.role_cells(held)) == (json.dumps(row_binding.role_cells(held)))
     for select in selects:
         view = _view(rng)
         assert frame_rows.drawn_period(held, select=select, view=view) == (

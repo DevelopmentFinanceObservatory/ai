@@ -26,7 +26,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from typing import Any, Literal, Protocol, get_args
 
-from dfo_analysis_engine.place_type import TYPED_ROLES
+from dfo_analysis_engine.place_type import TYPED_ROLES, kind_column, type_column
 from dfo_frame_grammar.grammar import TimeGrain
 
 from harness.chart_binding import (
@@ -39,7 +39,6 @@ from harness.chart_binding import (
     dimension_count,
     distinct_count,
     empty_select_refusal,
-    enriched_member,
     every_series_selects,
     held_period,
     is_facet,
@@ -119,11 +118,15 @@ class ChartRequest:
 class ChartFacts:
     """What is known of a chart's frame without its rows: whether its periods
     move with the data (`rolls`), None when that is known only from a read
-    `decide` asks for (`ReadsRolls`), and whether dfo-apis' analysis runner
-    computed it (`derived`), whose members' kinds are not read."""
+    `decide` asks for (`ReadsRolls`), and whether a cut of a typed role whose rows
+    carry no kinds can read them (`reads_kinds`, `harness.frame_rows.reads_kinds`):
+    not on a frame dfo-apis' analysis runner computed, nor on a dataset frame whose
+    own retrieval cannot be minted again. None when that is known only from a read
+    `decide` asks for (`ReadsKinds`), as a surface states it whose answer reads the
+    frame's mint record."""
 
     rolls: bool | None = None
-    derived: bool = False
+    reads_kinds: bool | None = True
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -131,13 +134,15 @@ class Placement:
     """What the reads of a chart's frame gave so far: the facts of the latest
     read, None when none ran or it failed; whether a read ran; and whether the
     members' kinds were asked for, so a cut that still lacks them gives none;
-    and whether the frame rolls, as a `ReadsRolls` read answered it, None
+    and whether the frame rolls, as a `ReadsRolls` read answered it, and whether its
+    members' kinds can be read, as a `ReadsKinds` read answered it, each None
     before."""
 
     facts: PlacementFacts | None = None
     read: bool = False
     kinds_tried: bool = False
     rolls: bool | None = None
+    reads_kinds: bool | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -157,6 +162,17 @@ class ReadsRolls:
     depends on it; None for a read whose refusal stands."""
 
     fallback: ChartRefusal | None = None
+
+
+@dataclass(frozen=True, kw_only=True)
+class ReadsKinds:
+    """The read of whether a cut of the frame's typed roles can read its members'
+    kinds (`ChartFacts.reads_kinds`), which `decide` needs before it decides, asked
+    only of a chart listing more members of a typed role than it draws, whose offer
+    to leave the list out depends on it. `fallback` is the refusal without that
+    offer."""
+
+    fallback: ChartRefusal
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -220,10 +236,12 @@ class ChartRefusal:
 # a decision that asked for more reads than its caller runs; and a fault
 # raised while placing the chart, which its caller refuses by
 # (`placement_fault`), or one a later attempt may not meet, such as memory
-# running short (`placement_transient`).
+# running short (`placement_transient`); and a read the turn had no time left for,
+# which a repeat in the same turn meets again (`turn_time_spent`).
 type RefusalRule = Literal[
     "placement_fault",
     "placement_transient",
+    "turn_time_spent",
     "headline_unshown",
     "compare_unbindable",
     "select_shape",
@@ -248,15 +266,30 @@ class _RollsUnread(Exception):  # noqa: N818 -- named for the state, as `FrameUn
         self.fallback = fallback
 
 
+class _KindsUnknown(Exception):  # noqa: N818 -- named for the state, as `_RollsUnread` is
+    """A rule needed whether the frame's kinds can be read before it was read;
+    `decide` answers with `ReadsKinds(fallback=fallback)`."""
+
+    def __init__(self, fallback: ChartRefusal | None = None) -> None:
+        super().__init__("kinds readability unread")
+        self.fallback = fallback
+
+
 @dataclass(frozen=True, kw_only=True)
 class _Known:
-    """What `decide` knows of the frame: whether it is derived, and whether it
-    rolls, as `ChartFacts` states it or else as a `ReadsRolls` read answered
-    it (`Placement.rolls`). Reading `rolls` before either raises `_RollsUnread`,
-    so no rule acts on an unread value."""
+    """What `decide` knows of the frame: whether its members' kinds can be read and
+    whether it rolls, each as `ChartFacts` states it or else as a `ReadsKinds` or
+    `ReadsRolls` read answered it (`Placement`). Reading either before it is known
+    raises `_KindsUnknown` or `_RollsUnread`, so no rule acts on an unread value."""
 
-    derived: bool
+    known_reads_kinds: bool | None
     known_rolls: bool | None
+
+    @property
+    def reads_kinds(self) -> bool:
+        if self.known_reads_kinds is None:
+            raise _KindsUnknown
+        return self.known_reads_kinds
 
     @property
     def rolls(self) -> bool:
@@ -331,13 +364,13 @@ def _refused_as_asked(
         if isinstance(value, list) and (listed := distinct_count(value)) > cap:
             try:
                 cuts = _cuts_without_list(request, view, dimension=name, facts=facts, limits=limits)
-            except _RollsUnread:
+            except (_RollsUnread, _KindsUnknown) as unread:
                 # The refusal stands whatever the frame does; only its offer to
                 # leave the list out depends on it, so it is withheld unread.
                 fallback = _over_cap(
                     request, view, dimension=name, listed=listed, limits=limits, counted=counted
                 )
-                raise _RollsUnread(fallback) from None
+                raise type(unread)(fallback) from None
             return _over_cap(
                 request,
                 view,
@@ -361,11 +394,10 @@ def _cuts_without_list(
     """Whether `request` with its list of `dimension` left out, its `show` dropped
     or the dimension left unbound, may be cut to the largest members: its period
     does not move (`pick_is_unfollowed`), the cut resolver names a dimension for
-    the select it binds (`cut_dimension_of`), and, on a derived frame, whose cut
-    reads no kinds (`ChartFacts.derived`), a typed role's members carry their own
-    enrichment columns (`_enriched`)."""
-    if facts.derived and dimension in TYPED_ROLES and not _enriched(view, dimension):
-        return False
+    the select it binds (`cut_dimension_of`), and, on a frame whose members' kinds
+    cannot be read (`ChartFacts.reads_kinds`), the view lists the kind or type column
+    of that dimension when it is a typed role (`_typed`), so `plan_cut` would not refuse
+    the cut `kinds_needed`."""
     if request.show is not None:
         bound = _bound(
             replace(request, select={}, show=None, lists_every=False), view, limits=limits
@@ -375,18 +407,23 @@ def _cuts_without_list(
         bound = replace(request, select=select)
     if isinstance(bound, ChartRefusal):
         return False
-    if cut_dimension_of(select=bound.select, view=view, compare=bound.compare) is None:
+    cut = cut_dimension_of(select=bound.select, view=view, compare=bound.compare)
+    if cut is None:
+        return False
+    # Whether the kinds can be read is asked only of a typed role whose view lists
+    # no kind or type column, the one cut it decides.
+    if cut[0] in TYPED_ROLES and not _typed(view, cut[0]) and not facts.reads_kinds:
         return False
     # Last, so whether the frame rolls is read only when it decides the answer.
     return not _moves(request, facts)
 
 
-def _enriched(view: Mapping[str, Any], role: str) -> bool:
-    """Whether `view` lists an enrichment column of `role` (`enriched_member`),
-    whose cells a cut of that role ranks by without a kinds read."""
+def _typed(view: Mapping[str, Any], role: str) -> bool:
+    """Whether `view` lists the kind or type column of `role`, whose cells a cut of
+    that role ranks by without a kinds read (`harness.chart_binding.member_cells`)."""
+    names = {kind_column(role), type_column(role)}
     return any(
-        isinstance(dim, dict) and enriched_member(str(dim.get("name"))) == role
-        for dim in view.get("dimensions") or []
+        isinstance(dim, dict) and dim.get("name") in names for dim in view.get("dimensions") or []
     )
 
 
@@ -982,7 +1019,9 @@ def _cut_of(placed: Placement, facts: _Known, query: PlacementQuery) -> Narrowed
     read = placed.facts
     if read is None:
         return None
-    if read.cut == Unranked("kinds_needed") and not facts.derived and not placed.kinds_tried:
+    # A frame not yet known to read kinds is asked for them: the read finds out.
+    reads = facts.known_reads_kinds is not False
+    if read.cut == Unranked("kinds_needed") and reads and not placed.kinds_tried:
         return Reads(query=query, kinds=True)
     return read.cut if isinstance(read.cut, Narrowed) else None
 
@@ -1028,7 +1067,7 @@ def decide(
     placement: Placement,
     *,
     limits: ChartLimits,
-) -> ChartIntent | ChartRefusal | Reads | ReadsRolls | None:
+) -> ChartIntent | ChartRefusal | Reads | ReadsRolls | ReadsKinds | None:
     """The card `request` writes on a frame with `view`, its refusal, or the
     read it needs first.
 
@@ -1060,16 +1099,24 @@ def decide(
     refused unread states the least it can draw.
 
     Whether the frame rolls is read only when a rule needs it: `ChartFacts.rolls`,
-    else `placement.rolls`, which a `ReadsRolls` read answers.
+    else `placement.rolls`, which a `ReadsRolls` read answers. Whether its members'
+    kinds can be read likewise: `ChartFacts.reads_kinds`, else
+    `placement.reads_kinds`, which a `ReadsKinds` read answers; a cut that needs the
+    kinds before that is known asks for them, and the read finds out.
     """
     known = _Known(
-        derived=facts.derived,
+        known_reads_kinds=(
+            facts.reads_kinds if facts.reads_kinds is not None else placement.reads_kinds
+        ),
         known_rolls=facts.rolls if facts.rolls is not None else placement.rolls,
     )
     try:
         return _decide(request, view, known, placement, limits=limits)
     except _RollsUnread as unread:
         return ReadsRolls(fallback=unread.fallback)
+    except _KindsUnknown as unknown:
+        assert unknown.fallback is not None  # raised only through a cut offer, which carries it
+        return ReadsKinds(fallback=unknown.fallback)
 
 
 def _decide(
@@ -1479,14 +1526,18 @@ PLACEMENT_FAULT = (
 class RowReader(Protocol):
     """How a surface reads a chart's frame for `decide_with_reads`: its rows under a
     `PlacementQuery` and its members' kind cells, each None when the read fails or
-    runs out, and whether it rolls, which raises the surface's own refusal when that
-    cannot be known."""
+    runs out; whether it rolls, which raises the surface's own refusal when that
+    cannot be known; and whether its members' kinds can be read
+    (`ChartFacts.reads_kinds`), which raises the surface's refusal of a read that
+    failed for now."""
 
     async def rows(self, query: PlacementQuery) -> PlacementFacts | None: ...
 
     async def kinds(self) -> Mapping[str, Mapping[str, str]] | None: ...
 
     async def rolls(self) -> bool: ...
+
+    async def reads_kinds(self) -> bool: ...
 
     @property
     def refusals(self) -> tuple[type[Exception], ...]:
@@ -1510,16 +1561,28 @@ async def decide_with_reads(
     Both Studio's `make_charts` and `/mcp`'s `chart` decide through it.
 
     Whether the frame rolls is read once (`ReadsRolls`), kept on `placement`, and
-    counts against no other bound. A read the reader refuses (`RowReader.refusals`)
-    gives the ask's fallback when it has one, and otherwise its refusal goes up to the
-    caller; any other exception is logged as a fault and raised. A decision that asks
-    for more than `MOST_READS` row reads, or for the rolls read a second time, is a
-    fault in `decide`: it is logged at ERROR, naming `frame_ref`, and refused
-    `chart_not_drawn` (`reads_exhausted`)."""
+    counts against no other bound; so is whether its members' kinds can be read
+    (`ReadsKinds`), whose refusal goes up to the caller. A rolls read the reader
+    refuses (`RowReader.refusals`) gives the ask's fallback when it has one, and
+    otherwise its refusal goes up to the caller; any other exception is logged as a
+    fault and raised. A decision that asks for more than `MOST_READS` row reads, or for
+    the rolls read or the `ReadsKinds` read a second time, is a fault in `decide`: it
+    is logged at ERROR, naming `frame_ref`, and refused `chart_not_drawn`
+    (`reads_exhausted`)."""
     reads = 0
     rolls_read = placement.rolls is not None
+    kinds_known = placement.reads_kinds is not None
     while True:
         decided = decide(request, view, facts, placement, limits=limits)
+        if isinstance(decided, ReadsKinds):
+            if kinds_known:
+                logger.error(
+                    "decide asked again whether %s reads kinds for a %s", frame_ref, request.type
+                )
+                return _reads_exhausted(), placement
+            kinds_known = True
+            placement = replace(placement, reads_kinds=await reader.reads_kinds())
+            continue
         if isinstance(decided, ReadsRolls):
             if rolls_read:
                 logger.error(

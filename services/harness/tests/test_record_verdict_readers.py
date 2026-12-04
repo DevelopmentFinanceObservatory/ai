@@ -1,8 +1,9 @@
 """Every reader of a `spec_` frame's mint record answers each outcome of reading it
 (`common.materialisation.record_verdict`) as this table says: analysis-mcp's root and its
-rebuild, `export_data`, presentation-mcp's send, the `run_steps` macros, `chart`, and the
-window both surfaces judge a card's relative period by (`RollingCards.window`). A new outcome
-fails `test_the_table_covers_every_outcome`, and a new reader
+rebuild, `export_data`, presentation-mcp's send, the `run_steps` macros, `chart`, the
+window both surfaces judge a card's relative period by (`RollingCards.window`), and the
+kinds read both surfaces cut a typed role by (`harness.frame_rows.member_kinds`). A new
+outcome fails `test_the_table_covers_every_outcome`, and a new reader
 `test_every_reader_of_a_verdict_is_in_the_table`."""
 
 from __future__ import annotations
@@ -38,6 +39,8 @@ from data_mcp.definition_store import StoredDefinition
 from data_mcp.definition_store import set_store as set_definition_store
 from data_mcp.settings import Settings as DataMcpSettings
 from data_mcp.tool_errors import ToolRefusal as DataRefusal
+from harness import frame_rows, orchestrator_tools
+from harness.frame_rows import KindsUnread
 from harness.public_mcp import steps
 from harness.public_mcp.chart import run_chart
 from harness.public_mcp.macros import macro_handlers, stated_facts
@@ -63,6 +66,11 @@ _DNR = "do_not_retry"
 # `export_data`'s mode for every frame it cannot export, a store hit dfo-apis refuses
 # included: fetch the frame again, then retry.
 _RTR = "refresh_then_retry"
+# The kinds read's answer where it has no read to send: a chart over the cap that no
+# ranking cuts, which no repeat mends.
+_UNCUT = ("show_over_cap", _CAR)
+# Its answer to a read that failed for now, in Studio's words (`_kinds_unread`).
+_KINDS_RETRY = ("transient_unavailable", _RAD)
 
 _READERS = (
     "analysis_root",
@@ -74,6 +82,7 @@ _READERS = (
     "chart_revise",
     "chart_held",
     "card_window",
+    "chart_kinds",
 )
 
 # Each outcome, and what each reader answers it with.
@@ -94,6 +103,7 @@ _TABLE: dict[str, tuple[RecordOutcome, dict[str, Answer]]] = {
             "macros": ("facts_unavailable", _CAR),
             "chart": None,
             "card_window": None,
+            "chart_kinds": None,
         },
     ),
     "unknown-rendering": (
@@ -112,6 +122,8 @@ _TABLE: dict[str, tuple[RecordOutcome, dict[str, Answer]]] = {
             "chart": ("rendering_not_recorded", _CAR),
             # The window is the definition's, whatever the rendering; the write refuses it.
             "card_window": None,
+            # The record names an option no root is read with, so no kinds read can be built.
+            "chart_kinds": _UNCUT,
         },
     ),
     # dfo-apis states facts for the file in the rows below: a record that reads reads
@@ -132,6 +144,7 @@ _TABLE: dict[str, tuple[RecordOutcome, dict[str, Answer]]] = {
             "macros": ("sum_unstated", _CAR),
             "chart": None,
             "card_window": None,
+            "chart_kinds": None,
         },
     ),
     "unknown-rendering-stated": (
@@ -149,6 +162,7 @@ _TABLE: dict[str, tuple[RecordOutcome, dict[str, Answer]]] = {
             "macros": ("rendering_not_recorded", _CAR),
             "chart": ("rendering_not_recorded", _CAR),
             "card_window": None,
+            "chart_kinds": _UNCUT,
         },
     ),
     "not-named": (
@@ -161,6 +175,8 @@ _TABLE: dict[str, tuple[RecordOutcome, dict[str, Answer]]] = {
             "macros": ("facts_unavailable", _CAR),
             "chart": None,
             "card_window": None,
+            # No record names the retrieval to read the kinds from.
+            "chart_kinds": _UNCUT,
         },
     ),
     "outside-contract": (
@@ -173,6 +189,7 @@ _TABLE: dict[str, tuple[RecordOutcome, dict[str, Answer]]] = {
             "macros": ("facts_unavailable", _CAR),
             "chart": None,
             "card_window": None,
+            "chart_kinds": _UNCUT,
         },
     ),
     "undecodable": (
@@ -186,6 +203,7 @@ _TABLE: dict[str, tuple[RecordOutcome, dict[str, Answer]]] = {
             "chart": None,
             # With no record to read, the frame's own stored definition states the window.
             "card_window": None,
+            "chart_kinds": _UNCUT,
         },
     ),
     "store-unread": (
@@ -198,6 +216,7 @@ _TABLE: dict[str, tuple[RecordOutcome, dict[str, Answer]]] = {
             "macros": ("service_unavailable", _RAD),
             "chart": ("service_unavailable", _RAD),
             "card_window": ("service_unavailable", _RAD),
+            "chart_kinds": _KINDS_RETRY,
         },
     ),
     "name-unread": (
@@ -210,6 +229,7 @@ _TABLE: dict[str, tuple[RecordOutcome, dict[str, Answer]]] = {
             "macros": ("service_unavailable", _RAD),
             "chart": ("service_unavailable", _RAD),
             "card_window": ("service_unavailable", _RAD),
+            "chart_kinds": _KINDS_RETRY,
         },
     ),
     "gone": (
@@ -222,6 +242,7 @@ _TABLE: dict[str, tuple[RecordOutcome, dict[str, Answer]]] = {
             "macros": ("frame_expired", _CAR),
             "chart": ("frame_expired", _CAR),
             "card_window": ("frame_expired", _CAR),
+            "chart_kinds": _UNCUT,
         },
     ),
     "revoked": (
@@ -234,6 +255,7 @@ _TABLE: dict[str, tuple[RecordOutcome, dict[str, Answer]]] = {
             "macros": ("snapshot_revoked", _CAR),
             "chart": ("snapshot_revoked", _CAR),
             "card_window": ("snapshot_revoked", _CAR),
+            "chart_kinds": _UNCUT,
         },
     ),
 }
@@ -371,6 +393,35 @@ async def _card_window() -> Answer:
     return None
 
 
+# A view listing a typed role with no kind column, so a cut of it reads the kinds.
+_UNKINDED_VIEW = {"dimensions": [{"name": "financingProvider"}]}
+
+
+async def _chart_kinds() -> Answer:
+    """The kinds read of a cut of a typed role (`harness.frame_rows.member_kinds`): a read
+    it sends proceeds, a read that fails for now refuses as Studio refuses it
+    (`orchestrator_tools._kinds_unread`), and with no read to send the cut is refused as
+    one no ranking cuts. Whether a cut is offered (`frame_rows.reads_kinds`) agrees: it is
+    offered wherever the read is not refused for good."""
+
+    async def send(arguments: dict[str, Any]) -> list[dict[str, Any]] | None:
+        raise _ProceededError("get_data")
+
+    answer: Answer
+    try:
+        kinds = await frame_rows.member_kinds(_REF.model_dump(), send)
+    except _ProceededError:
+        answer = None
+    except KindsUnread:
+        refusal = orchestrator_tools._kinds_unread().refusal
+        answer = refusal["code"], refusal["retry_mode"]
+    else:
+        assert kinds is None
+        answer = _UNCUT
+    assert await frame_rows.reads_kinds(_REF.model_dump(), _UNKINDED_VIEW) is (answer != _UNCUT)
+    return answer
+
+
 _READ_BY: dict[str, Callable[[], Awaitable[Answer]]] = {
     "analysis_root": _analysis_root,
     "analysis_rebuild": _analysis_rebuild,
@@ -381,6 +432,7 @@ _READ_BY: dict[str, Callable[[], Awaitable[Answer]]] = {
     "chart_revise": _chart_revise,
     "chart_held": _chart_held,
     "card_window": _card_window,
+    "chart_kinds": _chart_kinds,
 }
 
 
@@ -452,6 +504,7 @@ def test_every_reader_of_a_verdict_is_in_the_table() -> None:
         "services/harness/src/harness/public_mcp/macros.py",
         "services/harness/src/harness/public_mcp/chart.py",
         "services/harness/src/harness/rolling_cards.py",
+        "services/harness/src/harness/frame_rows.py",
         "packages/common/src/common/materialisation/record_verdict.py",
     }
     assert outcome_readers == {

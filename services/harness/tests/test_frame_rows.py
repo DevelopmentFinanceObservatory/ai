@@ -3,11 +3,19 @@ and every read runs inside a span stating what it read."""
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from types import SimpleNamespace
 from typing import Any
 
 import pyarrow as pa
 import pytest
+from common.materialisation import (
+    DEFAULT_MINT_OPTIONS,
+    FrameNotNamed,
+    FrameRef,
+    MintRecord,
+    verdict_of,
+)
 from dfo_frame_grammar import Frame
 from harness import frame_rows
 from harness.chart_binding import FrameColumns, every_series_selects
@@ -471,3 +479,203 @@ def test_series_are_counted_as_dfo_apis_resolves_them(
     assert count is not None
     assert (facts.series, facts.rows) == (series, series * 2)
     assert count.multiplying == dimensions
+
+
+_THIRTY = [f"donor/{number:02d}" for number in range(30)]
+
+
+_PARTIES = dict.fromkeys(_THIRTY, "party")
+# The largest provider, which the dataset did not type.
+_LARGEST_UNTYPED = {**_PARTIES, "donor/29": "untyped"}
+
+
+@pytest.mark.parametrize(
+    ("own", "kinds", "early", "outcome"),
+    [
+        (None, _PARTIES, False, ("cut", 0)),
+        (None, _LARGEST_UNTYPED, False, ("cut", 1)),
+        (_LARGEST_UNTYPED, None, False, ("cut", 1)),
+        (None, {member: _PARTIES[member] for member in _THIRTY[1:]}, False, "kinds_needed"),
+        ({**_PARTIES, "donor/29": None}, None, False, "kinds_needed"),
+        ({**_PARTIES, "donor/29": None}, {"donor/29": "untyped"}, False, ("cut", 1)),
+        (None, None, False, "kinds_needed"),
+        (_PARTIES, None, True, ("cut", 0)),
+        (None, _PARTIES, True, ("cut", 0)),
+    ],
+    ids=[
+        "kinds-read",
+        "read-untyped",
+        "own-untyped",
+        "read-left-out",
+        "own-cell-missing",
+        "own-cell-missing-read",
+        "none-read",
+        "own-unkinded-outside-window",
+        "read-unkinded-outside-window",
+    ],
+)
+def test_a_typed_role_is_cut_only_when_every_member_it_ranks_has_a_kind(
+    own: dict[str, str | None] | None,
+    kinds: dict[str, str] | None,
+    early: bool,
+    outcome: tuple[str, int] | str,
+) -> None:
+    """A cut of thirty providers to a bar chart's 24 in 2024 ranks by their kinds: the
+    rows' own cells, and the kinds read for the members those hold no cell for. An
+    `untyped` member, the largest here, is of another kind: it is left out and counted.
+    A member neither gives a cell for is refused `kinds_needed`. Only the members of
+    the rows ranked count: one holding a value only in 2015, outside the window, needs
+    no kind."""
+    held = [(number, member, "2024") for number, member in enumerate(_THIRTY)]
+    if early:
+        held.append((99, "donor/99", "2015"))
+    frame = Frame.build(
+        role_keys=[_PROVIDER, *([_KIND] if own else [])],
+        rows=[
+            {
+                "stat_var": "dcid:aid",
+                _PROVIDER: member,
+                **({_KIND: own.get(member) or "-"} if own else {}),
+                "time_period": period,
+                "value": float(number),
+                "unit": "USDollar",
+            }
+            for number, member, period in held
+        ],
+    )
+    if own:
+        # A member with no cell holds a null one, which `Frame.build` refuses.
+        table = frame.table
+        index = table.schema.get_field_index(_KIND)
+        cells = [None if cell == "-" else cell for cell in table.column(_KIND).to_pylist()]
+        table = table.set_column(index, table.schema.field(index), pa.array(cells, pa.string()))
+        frame = Frame.from_table(columns=frame.columns, table=table)
+
+    cut = frame_rows.plan_cut(
+        FrameRows(frame=FrameColumns(frame), rank_positions=False),
+        type_="bar_chart",
+        select={},
+        dimension=_PROVIDER,
+        view=_VIEW,
+        kinds=kinds,
+        limits=LIMITS,
+        periods=1,
+        within=("2023", "2024"),
+    )
+
+    if isinstance(outcome, str):
+        assert cut == frame_rows.Unranked(outcome)
+        return
+    assert isinstance(cut, Narrowed), cut
+    largest = 28 if outcome[1] else 29
+    assert cut.select[_PROVIDER] == [f"donor/{n:02d}" for n in range(largest, largest - 24, -1)]
+    assert cut.cut is not None
+    assert cut.cut.other_kinds == outcome[1]
+
+
+def _kinds_frame(kinds: dict[str, str]) -> Frame:
+    """Aid to Kenya in 2024 from each provider of `kinds`, its party kind beside it."""
+    return Frame.build(
+        role_keys=[_PROVIDER, "financingRecipient", _KIND],
+        rows=[
+            {
+                "stat_var": "dcid:aid",
+                _PROVIDER: provider,
+                "financingRecipient": "country/KEN",
+                _KIND: kind,
+                "time_period": "2024",
+                "value": 1.0,
+                "unit": "USDollar",
+            }
+            for provider, kind in kinds.items()
+        ],
+    )
+
+
+class _PairStore:
+    """The frame store, holding each frame of `frames` under its `content_version`."""
+
+    def __init__(self, frames: dict[str, Frame]) -> None:
+        self.frames = frames
+
+    async def open(self, ref: Any) -> SimpleNamespace | None:
+        frame = self.frames.get(ref.content_version)
+        if frame is None:
+            return None
+
+        async def read(*, max_rows: int) -> tuple[Frame, Any]:
+            return frame, None
+
+        return SimpleNamespace(num_rows=frame.num_rows, read=read)
+
+
+def _record(*, options: Mapping[str, Any] | None = None, **scope: Any) -> MintRecord:
+    """The mint record of a frame stored under `cv_b...` of dataset `spec_a...`, minted
+    with `scope` and `options` beside the default mint options."""
+    return MintRecord(
+        frame=FrameRef(spec_id="spec_" + "a" * 32, content_version="cv_" + "b" * 32),
+        dataset=FrameRef(**_REF),
+        options={**DEFAULT_MINT_OPTIONS, **(options or {})},
+        scope=scope,
+    )
+
+
+_KENYA_SCOPE = {"entities": {"destination": ["country/KEN"]}}
+_SUMMED = {"groupby": {"by": ["time_period"], "op": "sum"}}
+_READ = {"spec_id": _REF["spec_id"], "scope": _KENYA_SCOPE, "place_types": True}
+_SERVED = {"spec_id": _REF["spec_id"], "content_version": "cv_" + "c" * 32}
+_KINDS = {_PROVIDER: {"donor/00": "party", "donor/01": "total"}}
+
+
+@pytest.mark.parametrize(
+    ("spec_id", "record", "served", "sent", "kinds"),
+    [
+        (_REF["spec_id"], _record(**_KENYA_SCOPE), [_SERVED], [_READ], _KINDS),
+        (
+            _REF["spec_id"],
+            _record(options=_SUMMED, **_KENYA_SCOPE),
+            [_SERVED],
+            [{**_READ, "stat_vars": "sum"}],
+            _KINDS,
+        ),
+        ("ops_" + "a" * 32, _record(**_KENYA_SCOPE), [_SERVED], [], None),
+        (_REF["spec_id"], None, [_SERVED], [], None),
+        (_REF["spec_id"], _record(options={"format": "csv"}), [_SERVED], [], None),
+        (_REF["spec_id"], _record(**_KENYA_SCOPE), None, [_READ], None),
+    ],
+    ids=["own-record", "summed", "derived", "no-record", "unsendable-options", "refused"],
+)
+async def test_a_dataset_frames_kinds_are_read_from_its_own_record(
+    monkeypatch: pytest.MonkeyPatch,
+    spec_id: str,
+    record: MintRecord | None,
+    served: list[dict[str, Any]] | None,
+    sent: list[dict[str, Any]],
+    kinds: dict[str, dict[str, str]] | None,
+) -> None:
+    """A frame's kinds are read by minting its own retrieval again, with its dataset,
+    its scope, the arguments that shape its frame and `place_types`, and reading the
+    served frame's cells. A derived frame reads no record and sends nothing; a frame
+    with no record, one minted with options no call sends, and a refused read give no
+    kinds."""
+    frames = {_SERVED["content_version"]: _kinds_frame(_KINDS[_PROVIDER])}
+    monkeypatch.setattr(frame_rows, "get_frame_store", lambda: _PairStore(frames))
+    looked_up: list[tuple[str, str]] = []
+
+    async def verdict(spec_id: str, content_version: str, **_: Any) -> Any:
+        looked_up.append((spec_id, content_version))
+        return verdict_of(record if record is not None else FrameNotNamed())
+
+    monkeypatch.setattr(frame_rows, "frame_verdict", verdict)
+    asked: list[dict[str, Any]] = []
+
+    async def read(arguments: dict[str, Any]) -> list[dict[str, Any]] | None:
+        asked.append(arguments)
+        return served
+
+    ref = {"spec_id": spec_id, "content_version": "cv_" + "b" * 32}
+    got = await frame_rows.member_kinds(ref, read)
+
+    assert got == kinds
+    assert asked == sent
+    assert looked_up == ([] if spec_id.startswith("ops_") else [(spec_id, ref["content_version"])])
