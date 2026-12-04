@@ -27,7 +27,7 @@ from typing import Any
 
 import pyarrow as pa
 from common.breakdown_labels import NO_LABELS, Cell, CellLabels
-from dfo_frame_grammar import array_kernel, scalar_kernel
+from dfo_frame_grammar import array_kernel
 from dfo_frame_grammar.grammar import (
     FACET_IDENTITY_COLUMNS,
     STAT_VAR_COLUMN,
@@ -39,7 +39,7 @@ from dfo_frame_grammar.grammar import (
     parse_time_period,
 )
 
-from harness.chart_binding import FrameColumns, TopMembers, series_codes
+from harness.chart_binding import FrameColumns, TopMembers, series_codes, series_key
 
 # The dimensions of a table row that name no entity, which its label leaves out.
 _UNLABELLED_DIMENSIONS = frozenset({STAT_VAR_COLUMN, UNIT_COLUMN, *FACET_IDENTITY_COLUMNS})
@@ -270,16 +270,24 @@ def unplaced_names(
 
 
 def frame_with_coordinates(
-    series: Sequence[DrawnSeries], frame: FrameColumns, *, columns: Collection[str]
+    series: Sequence[DrawnSeries],
+    frame: FrameColumns,
+    *,
+    select: Mapping[str, Any],
+    view: Mapping[str, Any],
+    columns: Collection[str],
 ) -> list[DrawnSeries]:
     """`series` with the coordinates of each one that states none, found
-    among the rows of `frame`, the frame the card draws, read with only
-    `columns`, being the one series of the frame holding every point the drawn
-    series holds, at the same value. A drawn series that several of the
-    frame's series could be, or that shares its frame series with another,
-    stays without coordinates, as does one with no dated point. A later row
-    of a series at one period stands for it. Only the values at the periods
-    the drawn series hold are read into Python."""
+    among the rows of `frame`, the frame the card draws, that `select`, the
+    card's select, matches: the one series of the frame holding every point
+    the drawn series holds, at the same value. The frame's series are keyed as
+    dfo-apis keys the series a select resolves to (`series_key` over `view`),
+    and the coordinates are the cells of `columns` each row of that series
+    shares. A drawn series that several of the frame's series could be, or
+    that shares its frame series with another, stays without coordinates, as
+    does one with no dated point. A later row of a series at one period stands
+    for it. Only the values at the periods the drawn series hold are read into
+    Python."""
     wanted = [
         index
         for index, one in enumerate(series)
@@ -290,12 +298,13 @@ def frame_with_coordinates(
     if not wanted:
         return list(series)
     coordinates = sorted(name for name in columns if name not in _NOT_COORDINATES)
-    rows = array_kernel(
-        "cast",
-        array_kernel("indices_nonzero", array_kernel("is_valid", frame.column(VALUE_COLUMN))),
-        pa.int64(),
+    valued = array_kernel(
+        "and_kleene",
+        frame.matching(select),
+        array_kernel("is_valid", frame.column(VALUE_COLUMN)),
     )
-    keys = series_codes(frame, coordinates, rows)
+    rows = array_kernel("cast", array_kernel("indices_nonzero", valued), pa.int64())
+    keys = series_codes(frame, series_key(frame, select=select, view=view, rows=rows), rows)
     periods = frame.periods()
     asked = {period for index in wanted for period, _ in series[index].points}
     period_code = {text: code for code, text in enumerate(periods.cells) if text in asked}
@@ -343,13 +352,14 @@ def frame_with_coordinates(
     claimed = Counter(found.values())
     placed: dict[int, dict[str, str]] = {}
     for key in {key for key in found.values() if claimed[key] == 1}:
-        row = rows[scalar_kernel("index", keys, key).as_py()].as_py()
-        texts = ((name, frame.texts(name)) for name in coordinates)
-        placed[key] = {
-            name: text
-            for name, coded in texts
-            if (text := coded.cells[coded.codes[row].as_py()]) is not None
-        }
+        held_rows = array_kernel("filter", rows, array_kernel("equal", keys, key))
+        placed[key] = {}
+        for name in coordinates:
+            coded = frame.texts(name)
+            codes = array_kernel("unique", array_kernel("take", coded.codes, held_rows))
+            code = codes[0].as_py() if len(codes) == 1 else None
+            if code is not None and (text := coded.cells[code]) is not None:
+                placed[key][name] = text
     return [
         replace(one, coordinates=placed[found[index]])
         if index in found and claimed[found[index]] == 1

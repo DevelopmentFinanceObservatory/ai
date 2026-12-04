@@ -24,7 +24,11 @@ from fastmcp import FastMCP
 from fastmcp.tools import Tool
 from pydantic import BaseModel, ConfigDict, Field
 
-from harness.chart_binding import LINE_CHART_MAX_VALUES, MAX_SERIES_PER_COMPONENT, MAX_TABLE_ROWS
+from harness.model_facing_limits import (
+    MAX_LINE_CHART_SERIES,
+    MAX_SERIES_PER_COMPONENT,
+    MAX_TABLE_ROWS,
+)
 
 VERBS = ("filter", "aggregate", "rank", "share_of", "growth", "compare", "join")
 MACROS = ("top_n", "share_of_total", "change_over", "total_by")
@@ -334,10 +338,10 @@ type Recipe = Literal["trend", "ranked_bar", "headline", "table"]
 
 # The most series or bars each chart recipe draws: a `line_chart` select's most values,
 # and the most series the assembler draws in one component. A table draws fewer when its
-# series over the periods the frame covers pass `MAX_TABLE_ROWS` rows
+# series over the periods its window draws pass `MAX_TABLE_ROWS` rows
 # (`harness.chart_binding.chart_draws`).
 RECIPE_CAPS = {
-    "trend": LINE_CHART_MAX_VALUES,
+    "trend": MAX_LINE_CHART_SERIES,
     "ranked_bar": MAX_SERIES_PER_COMPONENT,
     "table": MAX_SERIES_PER_COMPONENT,
     "headline": 1,

@@ -69,7 +69,7 @@ from compiler.surface import ToolSurface, ToolSurfaceUnavailableError
 from data_mcp.get_data_tool import Breakdown, GetDataScope
 from data_mcp.search_tool import MAX_RAW_QUERY_CHARS, SearchContext, SearchPart
 from data_mcp.tool_errors import ToolErrorCode
-from dfo_analysis_engine.place_type import TYPED_ROLES, enrichment_role
+from dfo_analysis_engine.place_type import TYPED_ROLES
 from mcp import MCPError
 from mcp.types import REQUEST_TIMEOUT
 from orchestrator.call import HANDED_OFF, OrchestratorCall
@@ -109,12 +109,11 @@ from translator.discovery import (
     resolved_spec,
 )
 
+from harness import model_facing_limits
 from harness.chart_binding import (
-    LINE_CHART_MAX_VALUES,
     MAX_CHARTS_PER_CALL,
-    MAX_SERIES_PER_COMPONENT,
-    MAX_TABLE_ROWS,
     TopMembers,
+    enriched_member,
     member_cells,
 )
 from harness.chart_intent import (
@@ -173,6 +172,11 @@ from harness.graph.state import (
     stored_sequence,
     turn_budgets,
     unit_asks,
+)
+from harness.model_facing_limits import (
+    MAX_LINE_CHART_SERIES,
+    MAX_SERIES_PER_COMPONENT,
+    MAX_TABLE_ROWS,
 )
 from harness.price_gate import serve_part
 from harness.reply_figures import (
@@ -296,7 +300,7 @@ HYDROGEN_SELECT_JSON_DESCRIPTION = (
     "{} is accepted only when the view lists a single dimension with more than one "
     "value. A refusal names the dimensions still to bind: send the select again "
     "with each bound to a value the view lists. A line_chart "
-    f"draws at most {LINE_CHART_MAX_VALUES} series, and a bar_chart or a table at "
+    f"draws at most {MAX_LINE_CHART_SERIES} series, and a bar_chart or a table at "
     f"most {MAX_SERIES_PER_COMPONENT}, a table fewer when its rows over the periods "
     f"it covers would pass {MAX_TABLE_ROWS:,}. When the compared dimension holds "
     "more than that, leave it unbound: the chart is cut for display to the largest "
@@ -321,7 +325,7 @@ class Chart(BaseModel):
     type: Literal["line_chart", "bar_chart", "stat_card", "table"] = Field(
         description=(
             "line_chart: a series over time, or up to "
-            f"{LINE_CHART_MAX_VALUES} places over time as one chart with the place "
+            f"{MAX_LINE_CHART_SERIES} places over time as one chart with the place "
             "dimension listing them; bar_chart: places or categories "
             "compared at one period; stat_card: one headline value; table: the detail. "
             "A chart shows every period its frame covers. A frame whose rows all cover "
@@ -360,7 +364,7 @@ class Chart(BaseModel):
             'observationAbout, {"observationAbout": ["country/KEN", "country/UGA"]}; '
             'where it lists financingRecipient, {"financingRecipient": "country/MWI"}. A '
             "dimension the select leaves unbound becomes one series per value. A line_chart "
-            f"draws at most {LINE_CHART_MAX_VALUES} series, and a bar_chart or a table at "
+            f"draws at most {MAX_LINE_CHART_SERIES} series, and a bar_chart or a table at "
             f"most {MAX_SERIES_PER_COMPONENT}, a table fewer when its rows over the periods "
             f"it covers would pass {MAX_TABLE_ROWS:,}. When a chart the user asked "
             "to see compares more places, donors or categories than that, leave their "
@@ -760,21 +764,19 @@ async def _decided(
     frame: Mapping[str, Any],
     state: Any,
     executor: Executor,
-    *,
-    placement: Placement,
-    refused: Mapping[str, Any] | None = None,
-) -> tuple[ChartIntent | ChartRefusal | None, Placement]:
+) -> ChartIntent | ChartRefusal | None:
     """`decide` of `request` on `frame`, its reads run by the shared driver
     (`harness.chart_intent.decide_with_reads`) through `_FrameReader`."""
-    return await decide_with_reads(
+    decided, _ = await decide_with_reads(
         request,
         frame["view"],
         _chart_facts(frame),
-        placement,
+        Placement(),
         reader=_FrameReader(chart=chart, frame=frame, state=state, executor=executor),
         frame_ref=frame["ref"],
-        refused=refused,
+        limits=model_facing_limits.LIMITS,
     )
+    return decided
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -840,14 +842,19 @@ def _drawn_store_ref(payload: Mapping[str, Any], frame: Mapping[str, Any]) -> di
     return dict(drawn)
 
 
-def _coordinate_rows(held: FrameRows, *, series: Sequence[DrawnSeries]) -> list[DrawnSeries]:
-    """`series` with the coordinates a stored frame's rows give those that
-    state none (`frame_with_coordinates`). The rows are read without their
-    enrichment columns, which describe a member and split no series."""
-    columns = [
-        name for name in held.frame.columns if enrichment_role(name, roles=TYPED_ROLES) is None
-    ]
-    return frame_with_coordinates(series, held.frame, columns=columns)
+def _coordinate_rows(
+    held: FrameRows,
+    *,
+    series: Sequence[DrawnSeries],
+    select: Mapping[str, Any],
+    view: Mapping[str, Any],
+) -> list[DrawnSeries]:
+    """`series` with the coordinates the rows of a stored frame with `view`
+    that the card's `select` matches give those that state none
+    (`frame_with_coordinates`). The coordinates leave out the enrichment
+    columns, which describe a member."""
+    columns = [name for name in held.frame.columns if enriched_member(name) is None]
+    return frame_with_coordinates(series, held.frame, select=select, view=view, columns=columns)
 
 
 def _budgets(call: OrchestratorCall) -> dict[str, int]:
@@ -2523,6 +2530,7 @@ def build_orchestrator_tools(
         component: Mapping[str, Any],
         *,
         frame: Mapping[str, Any],
+        select: Mapping[str, Any],
         on_canvas: list[str],
         cut: TopMembers | None,
     ) -> dict[str, Any]:
@@ -2549,7 +2557,9 @@ def build_orchestrator_tools(
         if unplaced_names(labelled(series, labels), chart.state_values_for, labels=labels):
             placed = await frame_work(
                 _drawn_store_ref(payload, frame),
-                functools.partial(_coordinate_rows, series=series),
+                functools.partial(
+                    _coordinate_rows, series=series, select=select, view=frame["view"]
+                ),
             )
             if placed:
                 placed_cells = series_cells(placed)
@@ -2605,6 +2615,7 @@ def build_orchestrator_tools(
         *,
         title: str,
         frame: Mapping[str, Any],
+        select: Mapping[str, Any],
         on_canvas: list[str],
         cut: TopMembers | None,
         whole: str | None,
@@ -2613,7 +2624,9 @@ def build_orchestrator_tools(
         `_card_result` and a note of the `whole` its title leaves out and, on
         a cut card, of what the cut leaves out."""
         try:
-            held = await _card_result(chart, component, frame=frame, on_canvas=on_canvas, cut=cut)
+            held = await _card_result(
+                chart, component, frame=frame, select=select, on_canvas=on_canvas, cut=cut
+            )
         except Exception:
             # The card is on the canvas, so only what a reply may state of
             # it is lost, and the charts after it are still drawn.
@@ -2683,7 +2696,7 @@ def build_orchestrator_tools(
             decided: ChartIntent,
             own: dict[str, Any],
             later: bool,
-        ) -> tuple[dict[str, Any], dict[str, Any] | None, bool]:
+        ) -> tuple[dict[str, Any], bool]:
             """Title the card `decide` gave for `chart` and write it, or read the
             card on the canvas that already draws it. A refused write of a
             select other than the model's own (`own`), a cut or the select
@@ -2691,9 +2704,8 @@ def build_orchestrator_tools(
             the platform's refusal against the select it judged.
 
             Returns:
-                The chart's `make_charts` entry; the platform's refusal when it
-                refused the write; and whether the charts after it are left
-                undrawn: after a write that raised and may have stored it, and
+                The chart's `make_charts` entry, and whether the charts after it
+                are left undrawn: after a write that raised and may have stored it, and
                 after a stored card the harness cannot read.
             """
             nonlocal landed, read
@@ -2731,7 +2743,6 @@ def build_orchestrator_tools(
                         "in the reply.",
                         code=HarnessCode.FIGURES_UNREAD,
                     ),
-                    None,
                     unreadable,
                 )
             # A card revised since it was drawn no longer draws this intent.
@@ -2742,6 +2753,7 @@ def build_orchestrator_tools(
                     stored,
                     title=title,
                     frame=frame,
+                    select=select,
                     on_canvas=on_canvas,
                     cut=cut,
                     whole=untitled,
@@ -2756,7 +2768,6 @@ def build_orchestrator_tools(
                             "select or period."
                         )
                     },
-                    None,
                     False,
                 )
             try:
@@ -2771,7 +2782,7 @@ def build_orchestrator_tools(
                             identity,
                             {"component_id": refusal.get("component_id"), "unreadable": True},
                         )
-                        return _unreadable_entry(chart, later=later), None, True
+                        return _unreadable_entry(chart, later=later), True
                     failed = _not_drawn(
                         chart,
                         refusal.get("message") or "the platform refused it",
@@ -2783,7 +2794,7 @@ def build_orchestrator_tools(
                         failed["advice"] = refusal["advice"]
                     if select != own:
                         failed["written_select"] = select
-                    return failed, dict(refusal), False
+                    return failed, False
                 land = getattr(executor, "land_component", None)
                 if land is not None:
                     land(component, plan_step=frame_plan_ref(frame))
@@ -2800,7 +2811,6 @@ def build_orchestrator_tools(
                         + ". Do not draw this chart again: it may be on the canvas already.",
                         code=HarnessCode.WRITE_UNCONFIRMED,
                     ),
-                    None,
                     True,
                 )
             landed = True
@@ -2809,6 +2819,7 @@ def build_orchestrator_tools(
                 component,
                 title=title,
                 frame=frame,
+                select=select,
                 on_canvas=on_canvas,
                 cut=cut,
                 whole=untitled,
@@ -2821,7 +2832,7 @@ def build_orchestrator_tools(
                     **({"cut": True} if cut is not None else {}),
                 },
             )
-            return entry, None, False
+            return entry, False
 
         entered = None
         try:
@@ -2866,9 +2877,7 @@ def build_orchestrator_tools(
                 own = select
                 request = _chart_request(chart, own)
                 try:
-                    decided, placement = await _decided(
-                        chart, request, frame, call.state, executor, placement=Placement()
-                    )
+                    decided = await _decided(chart, request, frame, call.state, executor)
                 except Exception:
                     # A fault placing this chart leaves the charts drawn before
                     # it on the canvas and the ones after it still to try.
@@ -2880,7 +2889,7 @@ def build_orchestrator_tools(
                     drawn.append(_not_drawn(chart, refusal["message"], refusal=refusal))
                     continue
                 assert isinstance(decided, ChartIntent)  # only a refusal stage keeps a refusal
-                entry, refused, stop = await _place(
+                entry, stop = await _place(
                     chart,
                     frame,
                     subject=subject,
@@ -2889,33 +2898,6 @@ def build_orchestrator_tools(
                     own=own,
                     later=later,
                 )
-                if refused is not None:
-                    # Whatever the platform answers, to either write, reaches
-                    # the model as it gave it.
-                    try:
-                        again, _ = await _decided(
-                            chart,
-                            request,
-                            frame,
-                            call.state,
-                            executor,
-                            placement=placement,
-                            refused=refused,
-                        )
-                    except Exception:
-                        # The platform's refusal stays this chart's entry.
-                        logger.exception("recutting a %s on %s failed", chart.type, frame["ref"])
-                        again = None
-                    if isinstance(again, ChartIntent):
-                        entry, _, stop = await _place(
-                            chart,
-                            frame,
-                            subject=subject,
-                            whole=whole,
-                            decided=again,
-                            own=own,
-                            later=later,
-                        )
                 drawn.append(entry)
                 if stop:
                     break
