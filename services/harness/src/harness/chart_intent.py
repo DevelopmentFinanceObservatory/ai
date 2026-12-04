@@ -118,11 +118,13 @@ class ChartRequest:
 class ChartFacts:
     """What is known of a chart's frame without its rows: whether its periods
     move with the data (`rolls`), None when that is known only from a read
-    `decide` asks for (`ReadsRolls`), and whether dfo-apis' analysis runner
-    computed it (`derived`), whose members' kinds are not read."""
+    `decide` asks for (`ReadsRolls`), and whether a cut of a typed role whose rows
+    carry no kinds can read them (`reads_kinds`, `harness.frame_rows.reads_kinds`):
+    not on a frame dfo-apis' analysis runner computed, nor on a dataset frame whose
+    own retrieval cannot be minted again."""
 
     rolls: bool | None = None
-    derived: bool = False
+    reads_kinds: bool = True
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -211,7 +213,8 @@ class ChartRefusal:
 # to bind beside it (`bound_select`); a select of a shape the platform refuses
 # (`select_binding_ok`); a list of more members than the chart draws; a chart
 # counted over its limits whose period moves with the data; one counted over
-# them on one dimension left unbound that no cut narrows (`uncut_over_cap`);
+# them on one dimension left unbound that no cut narrows (`uncut_over_cap`), or
+# whose cut's kinds read left members out, since the data changed (`stale_over_cap`);
 # one counted over them on several dimensions, or on a facet (`over_limit`); a
 # window of more periods than one series draws (`points_over_limit`); an empty
 # select no select names every series of, or whose rows could not be read to
@@ -229,6 +232,7 @@ type RefusalRule = Literal[
     "listed_over_cap",
     "moving_over_cap",
     "uncut_over_cap",
+    "stale_over_cap",
     "over_limit",
     "points_over_limit",
     "matches_no_row",
@@ -249,12 +253,12 @@ class _RollsUnread(Exception):  # noqa: N818 -- named for the state, as `FrameUn
 
 @dataclass(frozen=True, kw_only=True)
 class _Known:
-    """What `decide` knows of the frame: whether it is derived, and whether it
+    """What `decide` knows of the frame: whether its members' kinds can be read, and whether it
     rolls, as `ChartFacts` states it or else as a `ReadsRolls` read answered
     it (`Placement.rolls`). Reading `rolls` before either raises `_RollsUnread`,
     so no rule acts on an unread value."""
 
-    derived: bool
+    reads_kinds: bool
     known_rolls: bool | None
 
     @property
@@ -360,9 +364,10 @@ def _cuts_without_list(
     """Whether `request` with its list of `dimension` left out, its `show` dropped
     or the dimension left unbound, may be cut to the largest members: its period
     does not move (`pick_is_unfollowed`), the cut resolver names a dimension for
-    the select it binds (`cut_dimension_of`), and, on a derived frame, whose cut
-    reads no kinds (`ChartFacts.derived`), the view lists the kind or type column of
-    that dimension when it is a typed role (`_typed`)."""
+    the select it binds (`cut_dimension_of`), and, on a frame whose members' kinds
+    cannot be read (`ChartFacts.reads_kinds`), the view lists the kind or type column
+    of that dimension when it is a typed role (`_typed`), so `plan_cut` would not refuse
+    the cut `kinds_needed`."""
     if request.show is not None:
         bound = _bound(
             replace(request, select={}, show=None, lists_every=False), view, limits=limits
@@ -375,7 +380,7 @@ def _cuts_without_list(
     cut = cut_dimension_of(select=bound.select, view=view, compare=bound.compare)
     if cut is None:
         return False
-    if facts.derived and cut[0] in TYPED_ROLES and not _typed(view, cut[0]):
+    if not facts.reads_kinds and cut[0] in TYPED_ROLES and not _typed(view, cut[0]):
         return False
     # Last, so whether the frame rolls is read only when it decides the answer.
     return not _moves(request, facts)
@@ -982,7 +987,7 @@ def _cut_of(placed: Placement, facts: _Known, query: PlacementQuery) -> Narrowed
     read = placed.facts
     if read is None:
         return None
-    if read.cut == Unranked("kinds_needed") and not facts.derived and not placed.kinds_tried:
+    if read.cut == Unranked("kinds_needed") and facts.reads_kinds and not placed.kinds_tried:
         return Reads(query=query, kinds=True)
     return read.cut if isinstance(read.cut, Narrowed) else None
 
@@ -1063,7 +1068,7 @@ def decide(
     else `placement.rolls`, which a `ReadsRolls` read answers.
     """
     known = _Known(
-        derived=facts.derived,
+        reads_kinds=facts.reads_kinds,
         known_rolls=facts.rolls if facts.rolls is not None else placement.rolls,
     )
     try:
@@ -1176,6 +1181,7 @@ def _first_write(
     dfo-data-tools): the series, the periods of each series, then a table's
     rows."""
     read = placement.facts
+    stale = read is not None and read.cut == Unranked("kinds_stale")
     select, cut = base, None
     count = None if read is None else read.count_at(base)
     if count is not None and count.series == 0 and base:
@@ -1199,6 +1205,7 @@ def _first_write(
             over=over,
             query=query,
             limits=limits,
+            stale=stale,
         )
     intent = _intent(request, view, facts, basis=basis, select=select, cut=cut, read=read)
     points, at_least = _drawn_points(request, intent, view, read=read, count=count)
@@ -1214,6 +1221,7 @@ def _first_write(
             over=over,
             query=query,
             limits=limits,
+            stale=stale,
         )
     return intent
 
@@ -1293,12 +1301,14 @@ def _over_limit_refusal(
     over: Over,
     query: PlacementQuery,
     limits: ChartLimits,
+    stale: bool = False,
 ) -> ChartRefusal:
     """The refusal of a chart counted `over` a limit that no cut narrows, before
     the write. Every cap it states is sized over the periods `count` read
     from the frame's rows, so a chart rewritten to the cap passes. Its one multiplying dimension, as its rows count them: listed by
     the caller, `listed_over_cap`; left unbound on a period that moves with the
-    data, `moving_over_cap`; left unbound otherwise, `uncut_over_cap`, each
+    data, `moving_over_cap`; left unbound otherwise, `uncut_over_cap`, or
+    `stale_over_cap` when the kinds read for its cut left out members (`stale`), each
     `show_over_cap`. Several multiplying dimensions, or a facet, `over_limit`,
     `chart_over_limit`, with each multiplying dimension's count and the one
     kept as the series (`kept`): the caller's compare when it multiplies, else
@@ -1335,6 +1345,7 @@ def _over_limit_refusal(
             members=multiplying[name],
             limits=limits,
             counted=count,
+            stale=stale,
         )
         try:
             moves = _moves(request, facts)
@@ -1401,23 +1412,36 @@ def _uncut_over_cap(
     members: int,
     limits: ChartLimits,
     counted: SeriesCount | None = None,
+    stale: bool = False,
 ) -> ChartRefusal:
     """The refusal of a chart counted over its limits on one dimension left
-    unbound, whose members no cut narrows: its rows give no ranking of them.
-    Its cap is sized over the periods `counted` read."""
+    unbound, whose members no cut narrows: its rows give no ranking of them, or,
+    with `stale`, the kinds read for its cut left members out, since the dataset its
+    frame was fetched from has changed (`harness.frame_rows.Unranked`), which a frame
+    fetched again mends. Its cap is sized over the periods `counted` read."""
     cap = _draws(request, view, limits=limits, counted=counted)
-    message = (
+    drawn = (
         f"This {request.type} would draw {members} members of {dimension}, more than the "
-        f"{cap} it draws, and its rows give no ranking to draw the largest of them by. "
-        f"Name at most {cap} of them."
+        f"{cap} it draws"
     )
+    if stale:
+        message = (
+            f"{drawn}, and the data its frame was fetched from has changed since, so the "
+            "largest of them cannot be found. Fetch the frame again and draw the chart on "
+            f"the frame that returns, or name at most {cap} of them."
+        )
+    else:
+        message = (
+            f"{drawn}, and its rows give no ranking to draw the largest of them by. "
+            f"Name at most {cap} of them."
+        )
     return ChartRefusal(
         refusal=harness_refusal(
             code=HarnessCode.SHOW_OVER_CAP,
             message=message,
             fix={"dimension": dimension, "cap": cap},
         ),
-        rule="uncut_over_cap",
+        rule="stale_over_cap" if stale else "uncut_over_cap",
     )
 
 

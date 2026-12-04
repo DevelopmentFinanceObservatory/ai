@@ -484,39 +484,71 @@ def test_series_are_counted_as_dfo_apis_resolves_them(
 _THIRTY = [f"donor/{number:02d}" for number in range(30)]
 
 
+_PARTIES = dict.fromkeys(_THIRTY, "party")
+# The largest provider, which the dataset did not type.
+_LARGEST_UNTYPED = {**_PARTIES, "donor/29": "untyped"}
+
+
 @pytest.mark.parametrize(
-    ("own", "kinds", "outcome"),
+    ("own", "kinds", "early", "outcome"),
     [
-        (None, dict.fromkeys(_THIRTY, "party"), None),
-        (None, dict.fromkeys(_THIRTY[1:], "party"), "kinds_needed"),
-        (None, {**dict.fromkeys(_THIRTY, "party"), "donor/29": "untyped"}, "kinds_needed"),
-        (None, None, "kinds_needed"),
-        ({**dict.fromkeys(_THIRTY, "party"), "donor/29": "untyped"}, None, "not_ranked"),
+        (None, _PARTIES, False, ("cut", 0)),
+        (None, _LARGEST_UNTYPED, False, ("cut", 1)),
+        (_LARGEST_UNTYPED, None, False, ("cut", 1)),
+        (None, {member: _PARTIES[member] for member in _THIRTY[1:]}, False, "kinds_stale"),
+        ({**_PARTIES, "donor/29": None}, None, False, "kinds_needed"),
+        (None, None, False, "kinds_needed"),
+        (_PARTIES, None, True, ("cut", 0)),
+        (None, _PARTIES, True, ("cut", 0)),
     ],
-    ids=["kinds-read", "member-left-out", "member-untyped", "none-read", "own-cell-untyped"],
+    ids=[
+        "kinds-read",
+        "read-untyped",
+        "own-untyped",
+        "read-left-out",
+        "own-cell-missing",
+        "none-read",
+        "own-unkinded-outside-window",
+        "read-unkinded-outside-window",
+    ],
 )
-def test_a_typed_role_is_cut_only_when_every_member_has_a_kind(
-    own: dict[str, str] | None, kinds: dict[str, str] | None, outcome: str | None
+def test_a_typed_role_is_cut_only_when_every_member_it_ranks_has_a_kind(
+    own: dict[str, str | None] | None,
+    kinds: dict[str, str] | None,
+    early: bool,
+    outcome: tuple[str, int] | str,
 ) -> None:
-    """A cut of thirty providers to a bar chart's 24 ranks by their kinds: the rows' own
-    cells, else the kinds read for them. A member left out or `untyped`, such as one an
-    analysis computed, would count among the other kinds the cut leaves out, so the cut
-    is refused: `kinds_needed` where the read gave them, `not_ranked` where the rows
-    did."""
+    """A cut of thirty providers to a bar chart's 24 in 2024 ranks by their kinds: the
+    rows' own cells, else the kinds read for them. An `untyped` member, the largest
+    here, is of another kind: it is left out and counted. A member the cells hold no
+    cell for is refused `kinds_needed`, or `kinds_stale` when the read left it out,
+    since the dataset's current version no longer holds it. Only the members of the
+    rows ranked count: one holding a value only in 2015, outside the window, needs no
+    kind."""
+    held = [(number, member, "2024") for number, member in enumerate(_THIRTY)]
+    if early:
+        held.append((99, "donor/99", "2015"))
     frame = Frame.build(
         role_keys=[_PROVIDER, *([_KIND] if own else [])],
         rows=[
             {
                 "stat_var": "dcid:aid",
                 _PROVIDER: member,
-                **({_KIND: own[member]} if own else {}),
-                "time_period": "2024",
+                **({_KIND: own.get(member) or "-"} if own else {}),
+                "time_period": period,
                 "value": float(number),
                 "unit": "USDollar",
             }
-            for number, member in enumerate(_THIRTY)
+            for number, member, period in held
         ],
     )
+    if own:
+        # A member with no cell holds a null one, which `Frame.build` refuses.
+        table = frame.table
+        index = table.schema.get_field_index(_KIND)
+        cells = [None if cell == "-" else cell for cell in table.column(_KIND).to_pylist()]
+        table = table.set_column(index, table.schema.field(index), pa.array(cells, pa.string()))
+        frame = Frame.from_table(columns=frame.columns, table=table)
 
     cut = frame_rows.plan_cut(
         FrameRows(frame=FrameColumns(frame), rank_positions=False),
@@ -527,13 +559,17 @@ def test_a_typed_role_is_cut_only_when_every_member_has_a_kind(
         kinds=kinds,
         limits=LIMITS,
         periods=1,
+        within=("2023", "2024"),
     )
 
-    if outcome is None:
-        assert isinstance(cut, Narrowed), cut
-        assert len(cut.select[_PROVIDER]) == 24
-    else:
+    if isinstance(outcome, str):
         assert cut == frame_rows.Unranked(outcome)
+        return
+    assert isinstance(cut, Narrowed), cut
+    largest = 28 if outcome[1] else 29
+    assert cut.select[_PROVIDER] == [f"donor/{n:02d}" for n in range(largest, largest - 24, -1)]
+    assert cut.cut is not None
+    assert cut.cut.other_kinds == outcome[1]
 
 
 def _kinds_frame(kinds: dict[str, str]) -> Frame:

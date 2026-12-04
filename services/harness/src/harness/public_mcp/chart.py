@@ -144,7 +144,6 @@ from dataclasses import dataclass
 from typing import Any, override
 
 import pyarrow as pa
-from analysis_mcp.identity import OP_SPEC_HASH_PREFIX
 from common.call_limit import CallDeadline, current_call_deadline, use_call_deadline
 from common.echoed_text import truncate_value
 from common.materialisation import (
@@ -176,11 +175,13 @@ from harness.chart_intent import (
 )
 from harness.frame_rows import (
     FrameUnread,
+    KindsUnread,
     PlacementFacts,
     PlacementQuery,
     frame_reads_once,
     member_kinds,
     placement_facts,
+    reads_kinds,
 )
 from harness.public_mcp.catalogue import (
     CHART,
@@ -200,7 +201,12 @@ from harness.public_mcp.ops import (
     record_refusal,
     refused_op,
 )
-from harness.public_mcp.refusals import CHART_WINDOW, WINDOW_UNREAD_CODES, narrowed
+from harness.public_mcp.refusals import (
+    CHART_WINDOW,
+    FETCH_AGAIN,
+    WINDOW_UNREAD_CODES,
+    narrowed,
+)
 from harness.public_mcp.stated import PickRefusal, resolve
 from harness.public_mcp.steps import DEFAULT_DEADLINE_S, CatalogueSource, argument_problems
 from harness.rolling_cards import (
@@ -990,7 +996,7 @@ async def _drawn(
     )
     facts = ChartFacts(
         rolls=True if view.rolling else (False if run.rolling is None else None),
-        derived=view.frame["spec_id"].startswith(OP_SPEC_HASH_PREFIX),
+        reads_kinds=await _in_time(reads_kinds(view.frame, view.raw)),
     )
     decided = await _placed_or_fault(_decided(request, view, facts, run), view=view)
     if isinstance(decided, ChartRefusal):
@@ -1232,6 +1238,18 @@ def _unread_words(decided: ChartRefusal, recipe: str, view: FrameView) -> ChartR
     )
 
 
+def _stale_words(decided: ChartRefusal, recipe: str, view: FrameView) -> ChartRefusalError:
+    fix = decided.refusal.get("fix") or {}
+    dimension, cap = str(fix.get("dimension")), int(fix.get("cap") or 0)
+    return ChartRefusalError(
+        "show_over_cap",
+        f"A {recipe} draws at most {cap} values of {dimension}, and the data this frame was "
+        f"read from has changed since, so its largest values cannot be found. {FETCH_AGAIN} "
+        f"Or pass show with at most {cap} values.",
+        {"argument": "show", "cap": cap},
+    )
+
+
 def _transient_words(decided: ChartRefusal, recipe: str, view: FrameView) -> ChartRefusalError:
     return ChartRefusalError(
         "service_unavailable",
@@ -1260,8 +1278,10 @@ def _exhausted_words(decided: ChartRefusal, recipe: str, view: FrameView) -> Cha
 # names every series of as `chart_dimension_unbound`, with `fix.dimensions` mapping each
 # plural dimension to its first values as `bind` gives it; an empty select whose rows
 # could not be read as `service_unavailable`, to repeat after `_READS_RETRY_S`; a decision
-# past its reads as `chart_not_drawn`, not to repeat. A shape the platform refuses
-# (`select_shape`) keeps decide's own words.
+# past its reads as `chart_not_drawn`, not to repeat; a compare past the cap whose kinds
+# read left out members, since the frame's data changed, as `show_over_cap`, saying to get
+# the frame again (`FETCH_AGAIN`). A shape the platform refuses (`select_shape`) keeps
+# decide's own words.
 _REFUSAL_WORDS: dict[str, Callable[[ChartRefusal, str, FrameView], ChartRefusalError]] = {
     "headline_unshown": _unshown_words,
     "compare_unbindable": _unbindable_words,
@@ -1272,6 +1292,7 @@ _REFUSAL_WORDS: dict[str, Callable[[ChartRefusal, str, FrameView], ChartRefusalE
     "moving_over_cap": _moving_words,
     "no_covering_select": _uncovered_words,
     "rows_unread": _unread_words,
+    "stale_over_cap": _stale_words,
 }
 
 
@@ -1344,14 +1365,22 @@ class _McpReader:
         """The members' kinds of a dataset frame whose rows carry none, its own
         retrieval minted again with them through `get_data`
         (`harness.frame_rows.member_kinds`), read no later than the call's deadline less
-        `_WRITE_RESERVE_S` (`_in_time`). The read is shielded, so one still running
-        then goes on and lands its frame in the store for a repeat.
+        `_WRITE_RESERVE_S` (`_in_time`). A `get_data` call already sent when the time
+        runs out goes on to its end, since the read is shielded; a read still waiting
+        on the frame's mint record then sends none, since the call's record reads end
+        with it (`common.materialisation.lookups_for_call`).
 
         Raises:
             ChartRefusalError: `service_unavailable`, to repeat, when the read runs out
-                of time or `get_data` refuses it for now (`_served_pairs`).
+                of time or fails for now (`harness.frame_rows.KindsUnread`), after the
+                wait a `get_data` refusal states, else `_READS_RETRY_S`.
         """
-        return await _in_time(member_kinds(self.frame, functools.partial(_served_pairs, self.run)))
+        read = functools.partial(_served_pairs, self.run)
+        try:
+            return await _in_time(member_kinds(self.frame, read))
+        except KindsUnread as unread:
+            logger.warning("chart: the kinds of %s were not read: %s", self.frame, unread)
+            raise _reads_out_of_time(unread.retry_after_s or _READS_RETRY_S) from None
 
 
 # How long a caller waits before repeating a call whose reads ran out of time.
@@ -1443,14 +1472,14 @@ async def _served_pairs(run: _Run, arguments: dict[str, Any]) -> list[dict[str, 
     (`harness.frame_rows.KindRead`), None when the call was refused for good.
 
     Raises:
-        ChartRefusalError: `service_unavailable`, to repeat after the child's
-            `retry_after_s`, when `get_data` refused for now, such as a mint still
-            running or no mint slot free.
+        KindsUnread: `get_data` refused for now, such as a mint still running or no
+            mint slot free, with the wait it states (`_retry_after`).
     """
     read = await run.executor.call("get_data", arguments)
     if (retry_after_s := _retry_after(read)) is not None:
-        logger.warning("chart: the kind read of %s was refused for now", arguments)
-        raise _reads_out_of_time(retry_after_s)
+        raise KindsUnread(
+            f"get_data refused the kinds read {arguments} for now", retry_after_s=retry_after_s
+        )
     served = frame_pair((read.structured_content or {}).get("frame_ref")) if read.ok else None
     if served is None:
         logger.warning("chart: the kind read of %s was refused", arguments)

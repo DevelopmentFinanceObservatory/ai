@@ -545,7 +545,7 @@ def test_a_list_on_a_derived_frame_needing_kinds_offers_no_cut(derived: bool, cu
     }
 
     decided = decide(
-        request, view, ChartFacts(rolls=False, derived=derived), Placement(), limits=LIMITS
+        request, view, ChartFacts(rolls=False, reads_kinds=not derived), Placement(), limits=LIMITS
     )
 
     assert isinstance(decided, ChartRefusal)
@@ -591,7 +591,7 @@ def test_a_list_on_a_derived_frame_whose_rows_carry_kinds_offers_the_cut(
     }
 
     decided = decide(
-        request, view, ChartFacts(rolls=False, derived=True), Placement(), limits=LIMITS
+        request, view, ChartFacts(rolls=False, reads_kinds=False), Placement(), limits=LIMITS
     )
 
     assert isinstance(decided, ChartRefusal)
@@ -759,7 +759,7 @@ async def _decided_over(
     decided, _ = await chart_intent.decide_with_reads(
         request,
         view,
-        ChartFacts(rolls=rolls, derived=derived),
+        ChartFacts(rolls=rolls, reads_kinds=not derived),
         Placement(),
         reader=reader,
         frame_ref={},
@@ -1163,7 +1163,7 @@ async def test_a_day_chart_reads_its_rows_only_when_held_days_could_pass_a_limit
     decided, _ = await chart_intent.decide_with_reads(
         request_,
         view,
-        ChartFacts(rolls=None, derived=False),
+        ChartFacts(rolls=None, reads_kinds=True),
         Placement(),
         reader=reader,
         frame_ref={},

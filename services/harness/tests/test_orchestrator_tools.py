@@ -35,9 +35,12 @@ from common.materialisation import (
     InMemoryMaterialisationStore,
     MaterialisationTrace,
     MintRecord,
+    StoreUnread,
+    record_verdict,
     set_store,
     verdict_of,
 )
+from common.materialisation import frame_verdict as real_frame_verdict
 from common.row_budget import RowBudget
 from compiler.evidence import EvidenceIssueCode, check_evidence, evidence_from_source
 from compiler.sources import source_from_spec_block
@@ -1792,7 +1795,17 @@ async def test_fetch_reads_a_family_as_its_total_and_a_single_indicator_as_is(
     assert aid["frames"] == [{"frame": frame_id_for(REF), "view": VIEW}]
     assert life["summary"] == "64 observations"
     assert unknown["frames"][0]["frame"] == frame_id_for(REF)
-    assert ctx.state[ORCHESTRATOR_FRAMES_KEY] == {frame_id_for(REF): {"ref": REF, "view": VIEW}}
+    # The frame keeps the arguments of the fetch that last registered it.
+    assert ctx.state[ORCHESTRATOR_FRAMES_KEY] == {
+        frame_id_for(REF): {
+            "ref": REF,
+            "view": VIEW,
+            "fetch_args": {
+                "spec_id": "spec_other",
+                "scope": {"window": {"kind": "range", "start_year": 2015, "end_year": 2020}},
+            },
+        }
+    }
 
 
 async def test_fetch_keeps_the_reading_a_plan_step_used_for_its_spec():
@@ -4759,30 +4772,30 @@ _WIDE_KIND_READ = {"spec_id": SPEC_AID, "scope": _WIDE_SCOPE, "place_types": Tru
 
 
 @pytest.mark.parametrize(
-    ("spec_id", "stored"),
+    ("spec_id", "stored", "asked"),
     [
-        (SPEC_AID, {}),
-        (SPEC_AID, {"store_ref": {"spec_id": SPEC_AID, "content_version": None}}),
-        ("ops_" + "e" * 32, {}),
+        (SPEC_AID, {}, {"spec_id": SPEC_AID, "place_types": True}),
+        (
+            SPEC_AID,
+            {"store_ref": {"spec_id": SPEC_AID, "content_version": None}},
+            {"spec_id": SPEC_AID, "place_types": True},
+        ),
+        ("ops_" + "e" * 32, {}, None),
     ],
     ids=["plan_step_frame", "store_pair_unstated", "analysis_result"],
 )
-async def test_make_charts_reads_a_dataset_frames_kinds_from_its_own_record(
-    monkeypatch: pytest.MonkeyPatch, spec_id: str, stored: dict[str, Any]
+async def test_make_charts_asks_a_frame_with_no_fetch_for_its_kinds_by_its_spec(
+    monkeypatch: pytest.MonkeyPatch,
+    spec_id: str,
+    stored: dict[str, Any],
+    asked: dict[str, Any] | None,
 ) -> None:
-    """A dataset frame's kinds are read with the dataset and scope of its own mint
-    record, read by the frame's pair: an entry that states no store pair, or one with a
-    member missing, by its own. An analysis result whose rows carry no kinds reads none
-    and is refused, since its roots were read without them."""
+    """A frame a plan step registered carries no fetch arguments: its kinds are
+    read from its spec alone. An analysis result, which no retrieval serves, is
+    not narrowed. An entry that states no store pair, or one with a member
+    missing, is read from the store by its own pair."""
     monkeypatch.setattr(frame_rows, "get_frame_store", lambda: HeldFrames(wide=WIDE_REF))
-    rows = HeldFrames().rows()
-
-    async def derived(_: FrameRef) -> DerivedFile:
-        return _runner_file(rows)
-
-    monkeypatch.setattr(frame_rows, "derived_file", derived)
     executor = WideFrameExecutor()
-    executor.scope = _WIDE_SCOPE
     tools, ctx = _tools(executor=executor)
     ref = {**WIDE_REF, "spec_id": spec_id}
     ctx.state[ORCHESTRATOR_FRAMES_KEY] = {
@@ -4794,14 +4807,88 @@ async def test_make_charts_reads_a_dataset_frames_kinds_from_its_own_record(
         [{"frame": "fplan", "type": "table", "title": "t", "select_json": select}], ctx
     )
 
-    read = [args for tool, args in executor.calls if tool == "get_data"]
-    if spec_id.startswith("ops_"):
-        assert (executor.retrieved, read) == ([], [])
-        assert result["charts"][0]["code"] == _OVER_CAP.code
+    calls = [args for tool, args in executor.calls if tool == "get_data"]
+    if asked is None:
+        assert calls == []
+        assert "error" in result["charts"][0]
+    else:
+        assert calls == [asked]
+        assert result["charts"][0]["title"] == "t, 2023 to 2024 (24 largest of 30 in 2024)"
+
+
+class _MovedOn(HeldFrames):
+    """`HeldFrames`, whose kinds read of the wide retrieval serves its dataset's
+    current version, which no longer holds `donor/29`."""
+
+    async def open(self, ref: Any) -> SimpleNamespace | None:
+        if ref.content_version == KINDS_STORE_REF["content_version"]:
+            return await HeldFrames(providers=29).open(ref)
+        return await super().open(ref)
+
+
+class _KindsRefusedForNow(WideFrameExecutor):
+    """`WideFrameExecutor`, which with `refuse_kinds` refuses a kinds read's `get_data`
+    for now, as a mint still running is."""
+
+    refuse_kinds = False
+
+    async def __call__(self, *, tool: str, args: dict[str, Any], on_progress: Any = None):
+        if self.refuse_kinds and tool == "get_data" and args.get("place_types"):
+            self.calls.append((tool, args))
+            refusal = {"code": "mint_busy", "retry_mode": RetryMode.RETRY_AFTER_DELAY.value}
+            return {"outcome": "refused", "refusal": refusal}
+        return await super().__call__(tool=tool, args=args, on_progress=on_progress)
+
+
+@pytest.mark.parametrize(
+    "fault",
+    ["record-unread", "refused-for-now", "out-of-time", "no-budget", "store-failed", "moved-on"],
+)
+async def test_a_kinds_read_that_fails_for_now_refuses_the_chart_as_one_to_repeat(
+    monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    """A table of thirty providers on a dataset frame whose rows carry no kinds needs
+    them read for its cut. A read that fails for now refuses the chart as one to call
+    again, as `/mcp` refuses it: its mint record unread just now, its `get_data`
+    refused for now, past the turn's time, or its served frame unread for the row
+    budget or a store failure. A read of a dataset that has moved on, which leaves
+    a member out, refuses it with words saying to fetch the frame again."""
+    store = _MovedOn() if fault == "moved-on" else HeldFrames()
+    if fault == "record-unread":
+
+        async def unread(*_: Any, **__: Any) -> Any:
+            return verdict_of(StoreUnread())
+
+        monkeypatch.setattr(frame_rows, "frame_verdict", unread)
+    if fault == "out-of-time":
+        monkeypatch.setattr(orchestrator_tools, "turn_time_left", lambda: 0.0)
+    if fault in ("no-budget", "store-failed"):
+        read_frame = frame_rows.read_frame
+        reason = fault.replace("-", "_").replace("store_", "")
+
+        async def unread_kinds(ref: Mapping[str, Any], work: Any) -> Any:
+            if ref["content_version"] == KINDS_STORE_REF["content_version"]:
+                return frame_rows.FrameUnread(reason=reason)
+            return await read_frame(ref, work)
+
+        monkeypatch.setattr(frame_rows, "read_frame", unread_kinds)
+    monkeypatch.setattr(frame_rows, "get_frame_store", lambda: store)
+    executor = _KindsRefusedForNow(view=copy.deepcopy(WIDE_VIEW))
+    tools, ctx = _tools(executor=executor)
+    await tools["fetch"](SPEC_LIFE, ctx)
+    executor.refuse_kinds = fault == "refused-for-now"
+    result = await tools["make_charts"]([_wide_chart()], ctx)
+
+    (chart,) = result["charts"]
+    assert _intents(executor) == []
+    if fault == "moved-on":
+        assert chart["code"] == _OVER_CAP.code
+        assert "fetched from has changed since" in chart["error"]
         return
-    assert executor.retrieved == [ref]
-    assert read == [_WIDE_KIND_READ]
-    assert result["charts"][0]["title"] == "t, 2023 to 2024 (24 largest of 30 in 2024)"
+    assert (chart["code"], chart["retry_mode"]) == (
+        HarnessCode.TRANSIENT_UNAVAILABLE,
+        RetryMode.RETRY_AFTER_DELAY,
+    )
 
 
 async def test_make_charts_cut_title_carries_one_suffix(
@@ -5571,8 +5658,8 @@ async def test_a_cut_of_a_derived_frame_ranks_by_its_own_kind_cells(
     computed is cut from the derived file to the largest eight, ranked by the kind
     cells its rows carry, with no kinds read. Rows carrying none are not cut and read
     nothing, since the frame's roots were read without them. A member the analysis
-    added, which the engine writes `untyped`, leaves the frame unranked, so the
-    chart is refused."""
+    added, the largest, which the engine writes `untyped`, is of another kind and is
+    left out of the cut."""
     members = [f"donor/{number:02d}" for number in range(20)] + (["donor/99"] if computed else [])
     rows = [
         {
@@ -5625,13 +5712,109 @@ async def test_a_cut_of_a_derived_frame_ranks_by_its_own_kind_cells(
     assert len(reads) == 1
     get_data = [args for tool, args in executor.calls if tool == "get_data"]
     assert (kind_reads, executor.retrieved, get_data) == ([], [], [])
-    if computed or not carried:
+    if not carried:
         assert isinstance(plan, ChartRefusal), plan
         return
     assert isinstance(plan, ChartIntent), plan
+    assert plan.cut is not None
+    assert plan.cut.other_kinds == (1 if computed else 0)
     assert plan.select.get("financingProvider") == [
         f"donor/{number:02d}" for number in range(19, 11, -1)
     ]
+
+
+class _RecordOf(WideFrameExecutor):
+    """`WideFrameExecutor`, whose frames' mint record is `record`: none, or one minted
+    with options no `get_data` call sends."""
+
+    def __init__(self, record: str) -> None:
+        super().__init__(view=copy.deepcopy(WIDE_VIEW))
+        self.record = record
+
+    def record_of(self, ref: Mapping[str, Any]) -> Any:
+        if self.record == "none":
+            return FrameNotNamed()
+        minted = mint_record(ref, dataset=WIDE_REF)
+        if self.record == "csv":
+            return minted.model_copy(update={"options": {**DEFAULT_MINT_OPTIONS, "format": "csv"}})
+        return minted
+
+
+@pytest.mark.parametrize(
+    ("ref", "stored", "record", "carried", "offered"),
+    [
+        (WIDE_REF, {"store_ref": WIDE_STORE_REF}, "own", False, True),
+        (WIDE_REF, {}, "none", False, True),
+        (WIDE_REF, {"store_ref": WIDE_STORE_REF}, "none", False, False),
+        (WIDE_REF, {"store_ref": WIDE_STORE_REF}, "csv", False, False),
+        (_DERIVED_REF, {}, "none", False, False),
+        (_DERIVED_REF, {}, "none", True, True),
+    ],
+    ids=[
+        "dataset",
+        "dataset-no-store-pair",
+        "dataset-no-record",
+        "dataset-options-unsent",
+        "derived-no-kinds",
+        "derived-kinds",
+    ],
+)
+async def test_every_cut_a_studio_refusal_offers_is_drawn(
+    monkeypatch: pytest.MonkeyPatch,
+    ref: dict[str, Any],
+    stored: dict[str, Any],
+    record: str,
+    carried: bool,
+    offered: bool,
+) -> None:
+    """A table listing thirty providers is refused `listed_over_cap`, which offers
+    leaving the list out only where the chart is then cut: on a dataset frame whose
+    own retrieval can be minted again with kinds, or, with no store pair stated, read
+    again by its spec, and on a derived frame whose rows carry kinds. A dataset frame
+    with no record or one minted with options no `get_data` call sends, and a derived
+    frame whose rows carry none, are not offered it. Each offer, taken, draws the cut."""
+    # The store holds the rows under the pair the frame is read by.
+    held = HeldFrames(wide=stored.get("store_ref", ref))
+    monkeypatch.setattr(frame_rows, "get_frame_store", lambda: held)
+    view = copy.deepcopy(WIDE_VIEW)
+    if ref is _DERIVED_REF:
+        rows = HeldFrames().rows()
+        if carried:
+            rows = [{**row, "financingProvider_party_kind": "party"} for row in rows]
+            view["dimensions"].append(
+                {"name": "financingProvider_party_kind", "values": ["party"], "total_count": 1}
+            )
+        served = _runner_file(rows)
+
+        async def derived(_: FrameRef) -> DerivedFile:
+            return served
+
+        monkeypatch.setattr(frame_rows, "derived_file", derived)
+    executor = _RecordOf(record)
+    frame = {"ref": ref, "view": view, **stored}
+    state = {ORCHESTRATOR_FRAMES_KEY: {frame_id_for(ref): frame}}
+    chart = orchestrator_tools.Chart.model_validate(_wide_chart() | {"frame": frame_id_for(ref)})
+    every = [f"donor/{number:02d}" for number in range(30)]
+    kenya = {"financingRecipient": "country/KEN"}
+
+    with frame_rows.frame_reads_once():
+        listed = await orchestrator_tools._decided(
+            chart,
+            orchestrator_tools._chart_request(chart, {**kenya, "financingProvider": every}),
+            frame,
+            state,
+            executor,
+        )
+        unlisted = await orchestrator_tools._decided(
+            chart, orchestrator_tools._chart_request(chart, kenya), frame, state, executor
+        )
+
+    assert isinstance(listed, ChartRefusal), listed
+    assert listed.rule == "listed_over_cap"
+    assert ("unbound to draw the largest" in listed.refusal["message"]) is offered
+    assert isinstance(unlisted, ChartIntent) is offered, unlisted
+    if offered:
+        assert unlisted.select["financingProvider"] == every[29:5:-1]
 
 
 async def test_a_cut_of_a_dataset_frame_reads_its_kinds_through_the_studio_executor(
@@ -5639,7 +5822,8 @@ async def test_a_cut_of_a_dataset_frame_reads_its_kinds_through_the_studio_execu
 ) -> None:
     """Through Studio's own executor, `McpExecutor` behind the recording wrapper, a
     table of thirty providers on a dataset frame whose rows carry no kinds reads them
-    once from the frame's mint record and is cut to the largest 24."""
+    from the frame's mint record, read once for the chart, and is cut to the largest
+    24."""
     record = MintRecord(
         frame=FrameRef(**WIDE_STORE_REF),
         dataset=FrameRef(**WIDE_REF),
@@ -5648,11 +5832,13 @@ async def test_a_cut_of_a_dataset_frame_reads_its_kinds_through_the_studio_execu
     )
     asked: list[tuple[str, str]] = []
 
-    async def verdict(spec_id: str, content_version: str, **_: Any) -> Any:
+    async def mint_record(spec_id: str, content_version: str, **_: Any) -> Any:
         asked.append((spec_id, content_version))
-        return verdict_of(record)
+        return record
 
-    monkeypatch.setattr(frame_rows, "frame_verdict", verdict)
+    # Below `frame_verdict`, so the call's one record read (`lookups_for_call`) shows.
+    monkeypatch.setattr(frame_rows, "frame_verdict", real_frame_verdict)
+    monkeypatch.setattr(record_verdict, "frame_mint_record", mint_record)
     monkeypatch.setattr(frame_rows, "get_frame_store", HeldFrames)
     studio = McpExecutor(settings=Settings())
     sent: list[dict[str, Any]] = []
@@ -8110,9 +8296,8 @@ _CUT_CASES = {
         0,
         1,
     ),
-    # A derived frame carries no kinds and the executor names no root to read
-    # them from, so a chart of twenty providers is not cut and is refused before
-    # any write.
+    # A derived frame carries no kinds and none are read for it, so a chart of
+    # twenty providers is not cut and is refused before any write.
     "derived-frame": _Cut(
         lambda: HeldFrames(providers=20),
         20,
@@ -8123,9 +8308,9 @@ _CUT_CASES = {
         0,
         derived=True,
     ),
-    # A derived frame carries no kinds and the executor names no root to read
-    # them from, so the covering select of ten providers is no cut, and the
-    # chart is refused before any write.
+    # A derived frame carries no kinds and none are read for it, so the
+    # covering select of ten providers is no cut, and the chart is refused
+    # before any write.
     "derived-frame-empty-select": _Cut(
         lambda: HeldFrames(providers=10),
         10,
@@ -8269,7 +8454,8 @@ async def test_a_chart_over_its_limit_ends_cut_or_refused(
             derived_reads.append(ref)
             return _runner_file(rows)
 
-        monkeypatch.setattr(frame_rows, "OP_SPEC_HASH_PREFIX", WIDE_REF["spec_id"])
+        for module in (orchestrator_tools, frame_rows):
+            monkeypatch.setattr(module, "OP_SPEC_HASH_PREFIX", WIDE_REF["spec_id"])
         monkeypatch.setattr(frame_rows, "derived_file", derived)
 
     executor, result = await _draw_capped(
@@ -8844,11 +9030,12 @@ async def test_a_defaulted_series_draws_a_card_that_offers_current_prices() -> N
     """The frame a default served names the series it was fetched as, whose
     block the turn holds: a card on it starts on constant 2024 US dollars
     and offers current US dollars (`card_unit.card_unit_change`)."""
-    tools, ctx, executor = await _searched_us_total(_UnitSearch())
+    tools, ctx, _ = await _searched_us_total(_UnitSearch())
 
-    await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
+    found = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
 
-    ((_, fetched),) = [call for call in executor.calls if call[0] == "get_data"]
+    (frame,) = found["frames"]
+    fetched = ctx.state[ORCHESTRATOR_FRAMES_KEY][frame["frame"]]["fetch_args"]
     series = fetched["spec_id"]
     assert series != _US_TOTAL_ID
     change = card_unit.card_unit_change(
@@ -8972,9 +9159,13 @@ def test_a_turn_that_only_defaulted_a_unit_opens_a_prior_ledger() -> None:
     assert ledger["unit_defaults"] == {"spec_series": [link]}
 
 
-def _served_series(executor: Any) -> str:
-    """The one spec_id every `get_data` call `executor` ran was fetched as."""
-    (series,) = {args["spec_id"] for tool, args in executor.calls if tool == "get_data"}
+def _served_series(state: Any, found: Mapping[str, Any]) -> str:
+    """The spec_id the frames of a fetch result `found` were fetched as, as
+    the turn's frames record it (`fetch_args`)."""
+    (series,) = {
+        state[ORCHESTRATOR_FRAMES_KEY][frame["frame"]]["fetch_args"]["spec_id"]
+        for frame in found["frames"]
+    }
     return series
 
 
@@ -8982,11 +9173,7 @@ _CURRENT_USD = {"currency": "USD", "prices": "current"}
 
 
 async def _decided_by(
-    how: str,
-    search: _UnitSearch,
-    tools: dict[str, Any],
-    first: OrchestratorCall,
-    executor: FakeExecutor,
+    how: str, search: _UnitSearch, tools: dict[str, Any], first: OrchestratorCall
 ) -> ConversationState:
     """The conversation after turn 1 put a unit question on US total ODA's
     prices to the user `how`: skipped, answered with a unit Search refused,
@@ -9005,11 +9192,11 @@ async def _decided_by(
     elif how == "picked-constant":
         await _answered(first.state, search, {"kind": "unit", **_CONSTANT_2024})
     else:
-        await tools["fetch"](_US_TOTAL_ID, first, scope=_TREND)
+        found = await tools["fetch"](_US_TOTAL_ID, first, scope=_TREND)
         keep_turn_records(conversation, first.state)
         conversation.close_turn(final_text="Here it is.")
         conversation.begin_turn()
-        series = _served_series(executor)
+        series = _served_series(first.state, found)
         linked = [link["part"] for link in conversation.unit_defaults()[series]]
         conversation.user_prices([series, *linked], UnitChoice.model_validate(_CURRENT_USD))
         first = OrchestratorCall(state={}, turn_id="turn-2")
@@ -9039,7 +9226,7 @@ async def test_only_a_users_pick_keeps_the_part_out_of_a_later_turns_default(
     constant prices."""
     search = _UnitSearch()
     tools, first, executor = await _searched_us_total(search)
-    conversation = await _decided_by(how, search, tools, first, executor)
+    conversation = await _decided_by(how, search, tools, first)
     requests = len(_unit_requests(search))
     fetched = len(_fetched_ids(executor))
     later = _next_turn(conversation, {}, 3)
@@ -9077,7 +9264,7 @@ async def test_a_pick_holds_a_later_search_of_the_part_under_another_window(
     window["spec_id"] = window["definition"]["spec_id"] = other
     search = _UnitSearch()
     tools, first, executor = await _searched_us_total(search)
-    conversation = await _decided_by(how, search, tools, first, executor)
+    conversation = await _decided_by(how, search, tools, first)
     later = _next_turn(conversation, {}, 3)
     again, _, _ = await _searched_parts(search, window, _US_BILATERAL, executor=executor)
     await again["search"](later, [{"variable": "US total ODA"}, {"variable": "US bilateral ODA"}])
@@ -9132,7 +9319,7 @@ async def test_a_chip_turn_takes_the_default() -> None:
     found = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
 
     assert found["unit_served"]["source"] == "default"
-    assert _fetched_ids(executor) == [_served_series(executor)]
+    assert _fetched_ids(executor) == [_served_series(ctx.state, found)]
 
 
 # dev Search's block for US bilateral ODA to Kenya in current US dollars,
@@ -9235,7 +9422,7 @@ async def test_a_defaulted_fetch_posts_the_compiled_identity_and_sends_no_facets
     tools, ctx, executor = await _searched_parts(search, part)
     scope = {**_TREND, **({"facets": facets} if facets is not None else {})}
 
-    await tools["fetch"](part["spec_id"], ctx, scope=scope)
+    found = await tools["fetch"](part["spec_id"], ctx, scope=scope)
 
     alternatives = part["resolved"].get("alternative_measures") or ()
     if alternatives:
@@ -9249,7 +9436,7 @@ async def test_a_defaulted_fetch_posts_the_compiled_identity_and_sends_no_facets
     assert posted["spec_id"] == spec_id_for(canonicalize(expected))
     assert not posted.get("scope_entries")
     ((_, args),) = [call for call in executor.calls if call[0] == "get_data"]
-    assert args["spec_id"] == posted["spec_id"] == _served_series(executor)
+    assert args["spec_id"] == posted["spec_id"] == _served_series(ctx.state, found)
     assert args["scope"] == {"window": _TREND["window"]}
     (reading,) = [
         SearchReading.model_validate(r)
@@ -9442,7 +9629,7 @@ async def test_no_surface_the_model_reads_names_a_defaulted_series() -> None:
     conversation.begin_turn()
 
     series = search.posted[0]["spec_id"]
-    assert _served_series(executor) == series
+    assert _served_series(ctx.state, found) == series
     frames = ctx.state[ORCHESTRATOR_FRAMES_KEY]
     surfaces = {
         "result": found,
@@ -10038,7 +10225,7 @@ async def test_a_default_part_re_searched_with_its_prices_closed_stays_in_its_un
     read of the part."""
     search = _UnitSearch()
     tools, ctx, executor = await _searched_us_total(search)
-    await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
+    first = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
     closed = copy.deepcopy(_US_TOTAL)
     del closed["resolved"]["price_bases"]
     ctx.state["orchestrator:specs"] = {**ctx.state["orchestrator:specs"], _US_TOTAL_ID: closed}
@@ -10046,7 +10233,7 @@ async def test_a_default_part_re_searched_with_its_prices_closed_stays_in_its_un
     again = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
 
     assert again["unit_served"]["source"] == "default"
-    assert _served_series(executor) != _US_TOTAL_ID
+    assert _served_series(ctx.state, again) == _served_series(ctx.state, first)
     assert _US_TOTAL_ID not in _fetched_ids(executor)
 
 
@@ -10056,14 +10243,14 @@ async def test_a_series_reused_by_its_link_in_a_later_turn_keeps_its_block() -> 
     with no resolve, and holds the series' block, which a card drawn on it
     reads its changes from."""
     search = _UnitSearch()
-    tools, first, executor = await _searched_us_total(search)
-    await tools["fetch"](_US_TOTAL_ID, first, scope=_TREND)
-    series = _served_series(executor)
+    tools, first, _ = await _searched_us_total(search)
+    found = await tools["fetch"](_US_TOTAL_ID, first, scope=_TREND)
+    series = _served_series(first.state, found)
     later = _next_turn(ConversationState(conversation_id="c1"), first.state, 2)
 
-    await tools["fetch"](_US_TOTAL_ID, later, scope=_TREND)
+    again = await tools["fetch"](_US_TOTAL_ID, later, scope=_TREND)
 
-    assert _served_series(executor) == series
+    assert _served_series(later.state, again) == series
     assert len(_unit_requests(search)) == 1
     assert series in later.state["orchestrator:specs"]
 
@@ -10079,7 +10266,7 @@ async def test_two_parts_one_series_serves_are_both_linked_to_it() -> None:
     first = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_PROVENANCE_SCOPE)
     second = await tools["fetch"](other["spec_id"], ctx, scope=_PROVENANCE_SCOPE)
 
-    series = _served_series(executor)
+    series = _served_series(ctx.state, first)
     assert first["unit_served"]["source"] == second["unit_served"]["source"] == "default"
     assert _fetched_ids(executor) == [series]
     assert {link["part"] for link in unit_defaults(ctx.state)[series]} == {

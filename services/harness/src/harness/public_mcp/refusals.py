@@ -87,7 +87,9 @@ class Row:
 # ----------------------------------------------------------------------------
 # The messages, by code
 
-_FETCH_AGAIN = (
+# How a refusal of a frame that is gone or out of date says to get it again; `chart`
+# words a cut whose kinds left out members with it too.
+FETCH_AGAIN = (
     "Call get_data again for the same data, repeat the steps that made the frame, and "
     "pass the frame that returns."
 )
@@ -95,7 +97,7 @@ _DEFINITION = (
     "The data definition behind this call cannot be read as stated. Search again and "
     "pass a spec_id the new search returns."
 )
-_LOST = f"The data a frame {{name}} reads is no longer held. {_FETCH_AGAIN}"
+_LOST = f"The data a frame {{name}} reads is no longer held. {FETCH_AGAIN}"
 _BUSY = "The service behind {name} is busy or out of reach. Wait, then repeat the call."
 _NO_PAIRS = (
     "No member of one side pairs with a member of the other, so {name} has nothing to "
@@ -144,9 +146,9 @@ _COMMON: dict[str, str | Row] = {
         prevalidated=True,
     ),
     "frame_integrity_failed": (
-        f"A stored frame {{name}} reads failed its integrity check. {_FETCH_AGAIN}"
+        f"A stored frame {{name}} reads failed its integrity check. {FETCH_AGAIN}"
     ),
-    "frame_unavailable": f"A frame {{name}} reads is not held. {_FETCH_AGAIN}",
+    "frame_unavailable": f"A frame {{name}} reads is not held. {FETCH_AGAIN}",
     "rendering_not_recorded": (
         "A frame {name} reads was fetched with an option it cannot read again. Call "
         "get_data for the same data without that option and pass the frame it returns."
@@ -307,8 +309,8 @@ _ANALYSIS_MESSAGES: dict[str, str | Row] = {
     "non_finite_result": (
         "{name} overflowed to a value that is not finite. The same frame gives the same result."
     ),
-    "frame_not_held": f"A frame {{name}} reads is not held. {_FETCH_AGAIN}",
-    "frame_expired": f"A frame {{name}} reads has aged out. {_FETCH_AGAIN}",
+    "frame_not_held": f"A frame {{name}} reads is not held. {FETCH_AGAIN}",
+    "frame_expired": f"A frame {{name}} reads has aged out. {FETCH_AGAIN}",
     "mixed_time_grain": (
         "The frame {name} reads mixes period grains, such as years and months, so no "
         "operation can read its periods."
@@ -385,7 +387,7 @@ _ANALYSIS_MESSAGES: dict[str, str | Row] = {
         "over a window."
     ),
     "derived_input_unrecoverable": (
-        f"A result {{name}} reads cannot be computed again. {_FETCH_AGAIN}"
+        f"A result {{name}} reads cannot be computed again. {FETCH_AGAIN}"
     ),
     "derived_input_ordinal": (
         "{name} reads rank positions, which have no ratio or growth. Pass the frame the rank read."
@@ -432,7 +434,7 @@ _ANALYSIS_MESSAGES: dict[str, str | Row] = {
     "snapshot_revoked": _LOST,
     "recipe_not_found": _LOST,
     "spec_not_found": _LOST,
-    "recipe_frozen": f"A result {{name}} reads can never be computed again. {_FETCH_AGAIN}",
+    "recipe_frozen": f"A result {{name}} reads can never be computed again. {FETCH_AGAIN}",
     "recipe_not_migrated": (
         "A result {name} reads cannot be computed again yet. Repeat the call later."
     ),

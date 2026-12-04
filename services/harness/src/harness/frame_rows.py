@@ -44,12 +44,13 @@ from common.materialisation import (
     FrameExpired,
     FrameRef,
     MintRecord,
+    Verdict,
     frame_verdict,
 )
 from common.materialisation import get_store as get_frame_store
 from common.row_budget import RowBudgetExhausted, RowClaim, row_budget
 from common.telemetry import work_span
-from dfo_analysis_engine.place_type import TYPED_ROLES, UNTYPED
+from dfo_analysis_engine.place_type import TYPED_ROLES, kind_column, type_column
 from dfo_frame_grammar import FrameError, array_kernel
 from dfo_frame_grammar.grammar import VALUE_COLUMN
 from dfo_frame_grammar.rolling import RollingError
@@ -58,6 +59,7 @@ from harness.card_unit import frame_arguments
 from harness.chart_binding import (
     ChartLimits,
     FrameColumns,
+    MembersUnkinded,
     SeriesCount,
     TopMembers,
     Within,
@@ -422,10 +424,12 @@ def series_values(held: FrameRows, *, select: dict[str, Any]) -> dict[str, float
 @dataclass(frozen=True)
 class Unranked:
     """Why a select's largest members were not picked: a cut of a typed role
-    whose rows carry no kind or type cell, which the frame's kind read
-    settles (`kinds_needed`), or anything else (`not_ranked`)."""
+    whose rows carry no kind or type cell for a member they rank, which the frame's
+    kind read settles (`kinds_needed`); one whose kind read left out a member, since
+    the dataset no longer holds it (`kinds_stale`); or anything else
+    (`not_ranked`)."""
 
-    reason: Literal["kinds_needed", "not_ranked"]
+    reason: Literal["kinds_needed", "kinds_stale", "not_ranked"]
 
 
 @dataclass(frozen=True)
@@ -474,12 +478,15 @@ def plan_cut(
     """`select` cut to the largest members of `dimension` a `type_` chart
     draws under `limits` over the `periods` its window draws (`chart_draws`)
     among a stored frame's rows, or why its rows give no cut: `not_ranked` for a
-    plan's rank positions, rows that give no ranking, members with no anchor period
-    and rows whose own kind or type cells leave a member untyped, and `kinds_needed`
-    for a place or flow party dimension whose rows carry no such cell and for which
-    `kinds` gives none or leaves a member out or untyped. Such a dimension compares
-    only the members one ranking compares, by the cells its rows carry or by
-    `kinds`. Any other dimension compares every member.
+    plan's rank positions, rows that give no ranking and members with no anchor
+    period; for a place or flow party dimension, `kinds_needed` when its rows carry
+    no kind or type cell and `kinds` gives none, or the rows' own cells leave out a
+    member the cut ranks, and `kinds_stale` when `kinds` leaves one out (the kinds are
+    read from the dataset's current version, which no longer holds it). Such a
+    dimension compares only the members one ranking compares, by the cells its rows
+    carry or by `kinds`, an `untyped` member counting as another kind. Any other
+    dimension compares every member, and the members checked are those of the rows
+    ranked, after the select and `within`.
 
     Rows are ranked by their series key with `dimension` first (`series_key`),
     so a column the members determine, such as their region, and a column the
@@ -496,16 +503,14 @@ def plan_cut(
     table's rows."""
     if held.rank_positions:
         return Unranked("not_ranked")
-    cells = None
+    cells: Mapping[str, str] | None = None
+    missing: Literal["kinds_needed", "kinds_stale"] = "kinds_needed"
     if dimension in TYPED_ROLES:
-        # Cells rank a cut only when they type every member the frame holds.
         cells = member_cells(held.frame, dimension)
-        if cells and not _every_member_kinded(held.frame, dimension, cells):
-            return Unranked("not_ranked")
         if not cells:
-            if kinds is None or not _every_member_kinded(held.frame, dimension, kinds):
+            if kinds is None:
                 return Unranked("kinds_needed")
-            cells = dict(kinds)
+            cells, missing = kinds, "kinds_stale"
     frame = held.frame
     unsplit = unsplit_facets(view)
     key = series_key(frame, select=select, view=view, first=dimension)
@@ -533,6 +538,8 @@ def plan_cut(
         )
     except RollingError:
         return Unranked("not_ranked")
+    except MembersUnkinded:
+        return Unranked(missing)
     if top is None or not top.members:
         return Unranked("not_ranked")
     top = _fitting(
@@ -546,17 +553,6 @@ def plan_cut(
         limits=limits,
     )
     return narrowed(select, dimension=dimension, top=top)
-
-
-def _every_member_kinded(frame: FrameColumns, dimension: str, cells: Mapping[str, str]) -> bool:
-    """Whether every `dimension` member among the rows of `frame` has a kind or type
-    cell in `cells` other than `UNTYPED`, which data-mcp and dfo-apis' analysis engine
-    write for a member they cannot type. A member the cells leave out or leave
-    untyped, such as one an analysis computed or one the dataset's current version
-    lacks, would otherwise count among the other kinds a cut leaves out
-    (`TopMembers.other_kinds`)."""
-    members = {str(cell) for cell in frame.cells(dimension).cells if cell is not None}
-    return all(cells.get(member, UNTYPED) != UNTYPED for member in members)
 
 
 def _fitting(
@@ -853,9 +849,24 @@ def _placement(held: FrameRows, *, query: PlacementQuery) -> PlacementFacts:
     )
 
 
+class KindsUnread(Exception):  # noqa: N818 -- named for the state, as `FrameUnread` is
+    """A kinds read that failed for now and may give the kinds when repeated: the
+    frame's mint record could not be read just now, `get_data` refused the read for
+    now or it ran out of time, or the served frame could not be read for the row
+    budget or a store failure. `retry_after_s` is the wait a refusal stated, if any."""
+
+    def __init__(self, why: str, *, retry_after_s: float | None = None) -> None:
+        super().__init__(why)
+        self.retry_after_s = retry_after_s
+
+
 # A surface's `get_data` call for a kinds read: given the arguments, the store pairs
-# of the frames it served, or None when the call failed or was refused.
+# of the frames it served, or None when the call was refused for good. It raises
+# `KindsUnread` for a refusal to repeat.
 type KindRead = Callable[[dict[str, Any]], Awaitable[Sequence[Mapping[str, Any]] | None]]
+
+# The frame reads that may succeed when repeated (`FrameUnread.reason`).
+_UNREAD_FOR_NOW = frozenset({"no_budget", "failed"})
 
 
 def role_cells(held: FrameRows) -> dict[str, dict[str, str]]:
@@ -873,7 +884,7 @@ def _kind_read_arguments(record: MintRecord) -> dict[str, Any] | None:
 
     `get_data` takes no content version, so the read is served the dataset's current
     one; a member the frame holds that the current version lacks then has no kind, and
-    its cut is refused (`plan_cut`)."""
+    its cut is refused `kinds_stale` (`plan_cut`)."""
     shaping = frame_arguments(record.options)
     if shaping is None:
         return None
@@ -883,27 +894,71 @@ def _kind_read_arguments(record: MintRecord) -> dict[str, Any] | None:
     return {**arguments, **shaping, "place_types": True}
 
 
-async def _kind_read(ref: Mapping[str, Any]) -> dict[str, Any] | None:
+async def kind_read_arguments(ref: Mapping[str, Any]) -> dict[str, Any] | None:
     """The `get_data` arguments of the kinds read of the frame stored under the pair
     `ref` (`_kind_read_arguments` of its mint record), None for none: a derived
     (`ops_`) frame, which dfo-apis' analysis runner computed from roots it read itself,
-    a frame whose record cannot be read, or one minted with options no call sends."""
+    a frame with no record, or one minted with options no call sends.
+
+    Raises:
+        KindsUnread: The record could not be read just now (`Verdict.RETRY`).
+    """
     spec_id = str(ref.get("spec_id", ""))
     if spec_id.startswith(OP_SPEC_HASH_PREFIX):
         return None
     read = await frame_verdict(spec_id, str(ref.get("content_version")), logger=logger)
-    return None if read.record is None else _kind_read_arguments(read.record)
+    if read.record is not None:
+        return _kind_read_arguments(read.record)
+    if read.verdict == Verdict.RETRY:
+        raise KindsUnread(f"the mint record of {spec_id} could not be read just now")
+    return None
 
 
-async def member_kinds(ref: Mapping[str, Any], read: KindRead) -> dict[str, dict[str, str]] | None:
+def _views_kinds(view: Mapping[str, Any]) -> bool:
+    """Whether `view` lists a kind or type column beside each typed role it lists, so a
+    cut of any of them ranks by the rows' own cells."""
+    names = {str(dim.get("name")) for dim in view.get("dimensions") or [] if isinstance(dim, dict)}
+    return all(
+        kind_column(role) in names or type_column(role) in names
+        for role in names & set(TYPED_ROLES)
+    )
+
+
+async def reads_kinds(ref: Mapping[str, Any], view: Mapping[str, Any]) -> bool:
+    """Whether a cut of a typed role of the frame stored under the pair `ref`, which
+    `view` describes, can rank by kinds: its view lists the role's kind or type
+    column, or a kinds read can be sent (`kind_read_arguments`), or its record could
+    not be read just now and a repeat may send one. A derived frame whose view lists
+    none reads none. `harness.chart_intent` offers a cut only where this holds
+    (`ChartFacts.reads_kinds`)."""
+    if _views_kinds(view):
+        return True
+    try:
+        return await kind_read_arguments(ref) is not None
+    except KindsUnread:
+        return True
+
+
+async def member_kinds(
+    ref: Mapping[str, Any], read: KindRead, *, arguments: dict[str, Any] | None = None
+) -> dict[str, dict[str, str]] | None:
     """Each typed role's members' kind or type cells, for a cut of the dataset frame
     stored under the pair `ref` whose rows carry none: its own retrieval minted again
-    with `place_types` through `read` (`_kind_read`), and the served frame's rows read
-    (`role_cells`). Studio and `/mcp` both read kinds through it.
+    with `place_types` through `read` (`kind_read_arguments`), or the `arguments` a
+    surface states in place of a record it cannot reach, and the served frame's rows
+    read (`role_cells`). Studio and `/mcp` both read kinds through it.
 
-    None when there is no read to send (`_kind_read`), or the call or decode fails. A
-    member of the frame the read gave no kind refuses its cut (`plan_cut`)."""
-    arguments = await _kind_read(ref)
+    None when there is no read to send, the call is refused for good, or a served
+    frame cannot be read and would not be on a repeat. A member of the frame the read
+    gave no kind refuses its cut (`plan_cut`).
+
+    Raises:
+        KindsUnread: The read failed for now: its record read (`kind_read_arguments`),
+            its `get_data` call (`read`), or a served frame's read for the row budget
+            or a store failure.
+    """
+    if arguments is None:
+        arguments = await kind_read_arguments(ref)
     if arguments is None:
         return None
     served = await read(arguments)
@@ -911,8 +966,10 @@ async def member_kinds(ref: Mapping[str, Any], read: KindRead) -> dict[str, dict
         return None
     kinds: dict[str, dict[str, str]] = {}
     for pair in served:
-        cells = await frame_work(pair, role_cells)
-        if cells is None:
+        cells = await read_frame(pair, role_cells)
+        if isinstance(cells, FrameUnread):
+            if cells.reason in _UNREAD_FOR_NOW:
+                raise KindsUnread(f"the served frame {pair} could not be read: {cells.reason}")
             return None
         for role, members in cells.items():
             kinds.setdefault(role, {}).update(members)

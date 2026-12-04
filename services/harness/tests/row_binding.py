@@ -16,13 +16,7 @@ from types import ModuleType
 from typing import Any
 
 from analysis_mcp.coordinates import coordinate_text
-from dfo_analysis_engine.place_type import (
-    TYPED_ROLES,
-    UNTYPED,
-    enrichment_role,
-    kind_column,
-    type_column,
-)
+from dfo_analysis_engine.place_type import TYPED_ROLES, enrichment_role, kind_column, type_column
 from dfo_frame_grammar import Frame, period_sequence
 from dfo_frame_grammar.grammar import STATUS_COLUMN, TIME_PERIOD_COLUMN, VALUE_COLUMN
 from dfo_frame_grammar.rolling import RollingError, shift_period
@@ -30,6 +24,7 @@ from harness import frame_rows as columnar_rows
 from harness import orchestrator_tools
 from harness.chart_binding import (
     ChartLimits,
+    MembersUnkinded,
     chart_draws,
     is_facet,
     period_inside,
@@ -225,17 +220,13 @@ def plan_cut(
     if held.rank_positions:
         return Unranked("not_ranked")
     cells = None
+    missing = "kinds_needed"
     if dimension in TYPED_ROLES:
-        members = {
-            str(row[dimension]) for row in frame_rows(held) if row.get(dimension) is not None
-        }
         cells = held_cells(dimension, frame_rows(held))
-        if cells and any(cells.get(member, UNTYPED) == UNTYPED for member in members):
-            return Unranked("not_ranked")
         if not cells:
-            if kinds is None or any(kinds.get(member, UNTYPED) == UNTYPED for member in members):
+            if kinds is None:
                 return Unranked("kinds_needed")
-            cells = dict(kinds)
+            cells, missing = dict(kinds), "kinds_stale"
     unsplit = unsplit_facets(view)
     held_rows = frame_rows(held)
     key = series_key(held_rows, select=select, view=view, first=dimension)
@@ -269,6 +260,8 @@ def plan_cut(
         )
     except RollingError:
         return Unranked("not_ranked")
+    except MembersUnkinded:
+        return Unranked(missing)
     if top is None or not top.members:
         return Unranked("not_ranked")
     draws = chart_draws(type_=type_, periods=periods, limits=limits)
