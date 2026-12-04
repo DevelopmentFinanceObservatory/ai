@@ -26,6 +26,7 @@ from harness import prefix_cache as prefix_cache_module
 from harness import server as server_module
 from harness import surface as surface_module
 from harness.conversation import TurnHistory, current_history
+from harness.model_facing_limits import limits, stated
 from harness.orchestrator_tools import TOOL_NAMES, build_orchestrator_tools
 from harness.server import create_app
 from harness.settings import Settings
@@ -505,7 +506,7 @@ def test_hydrogen_changes_only_the_texts_it_names(name: str) -> None:
     changed = set(_descriptions(hydrogen.parameters_json_schema)) - set(
         _descriptions(flash.parameters_json_schema)
     )
-    assert changed == set(params.values())
+    assert changed == {stated(text, limits()) for text in params.values()}
 
 
 # --- fingerprint ---------------------------------------------------------------------

@@ -119,7 +119,14 @@ from harness.studio_state import (
     remove_cards,
 )
 from harness.studio_store import keep_turn_records
-from harness.surface import FLASH_SURFACE, HYDROGEN_SURFACE, Surface, set_studio_surface
+from harness.surface import (
+    FLASH_SURFACE,
+    HYDROGEN_SURFACE,
+    PromptVariant,
+    Surface,
+    ToolDescriptions,
+    set_studio_surface,
+)
 from harness.tool_contracts import (
     CATALOGUE_POINTER,
     HarnessCode,
@@ -438,14 +445,64 @@ def test_every_chart_field_is_described_and_select_json_shows_a_list_of_values()
     assert len({name for example in examples for name in example}) > 1
 
 
-def test_the_chart_descriptions_state_both_series_caps():
-    properties = Chart.model_json_schema()["properties"]
+_LOWERED = ChartLimits(
+    line_chart_series=3, series_per_component=5, table_rows=40, points_per_series=7
+)
 
-    assert f"up to {LIMITS.line_chart_series} places" in properties["type"]["description"]
+
+@pytest.mark.parametrize("variant", ["flash", "hydrogen"])
+@pytest.mark.parametrize("limits", [LIMITS, _LOWERED], ids=["today", "lowered"])
+def test_the_chart_descriptions_state_the_admitted_caps(
+    monkeypatch: pytest.MonkeyPatch, limits: ChartLimits, variant: PromptVariant
+) -> None:
+    """`make_charts` as the model is sent it states the admitted release's
+    caps: 8, 24 and 2,000 today, 3, 5 and 40 under a lowered release."""
+    admit(monkeypatch, limits)
+    tools, _ = _tools()
+    schema = tool_declaration(tools["make_charts"], variant=variant).parameters_json_schema
+    assert isinstance(schema, dict)
+    properties = schema["$defs"]["Chart"]["properties"]
+
+    assert f"up to {limits.line_chart_series} places" in properties["type"]["description"]
     select = properties["select_json"]["description"]
-    assert f"line_chart draws at most {LIMITS.line_chart_series} series" in select
-    assert f"a bar_chart or a table at most {LIMITS.series_per_component}" in select
-    assert f"{LIMITS.table_rows:,}" in select
+    assert f"line_chart draws at most {limits.line_chart_series} series" in select
+    assert f"a bar_chart or a table at most {limits.series_per_component}," in select
+    assert f"would pass {limits.table_rows:,}." in select
+    assert properties["state_values_for"]["maxItems"] == limits.series_per_component
+
+
+@pytest.mark.parametrize("descriptions", ["full", "minimal"])
+@pytest.mark.parametrize("variant", ["flash", "hydrogen"])
+def test_no_limit_token_reaches_a_declaration(
+    variant: PromptVariant, descriptions: ToolDescriptions
+) -> None:
+    tools, _ = _tools()
+    sent = json.dumps(
+        [
+            tool_declaration(fn, variant=variant, descriptions=descriptions).model_dump(
+                exclude_none=True
+            )
+            for fn in tools.values()
+        ]
+    )
+
+    assert "<limit:" not in sent
+    assert not [token for token in model_facing_limits.TOKENS if token in sent]
+
+
+async def test_make_charts_refuses_more_names_to_state_than_the_release_draws(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    admit(monkeypatch, _LOWERED)
+    tools, ctx = _tools()
+    await tools["fetch"](SPEC_LIFE, ctx)
+    chart = {"frame": frame_id_for(REF), "type": "bar_chart", "title": "t", "select_json": "{}"}
+    names = [f"country/C{number}" for number in range(_LOWERED.series_per_component + 1)]
+
+    found = await tools["make_charts"]([{**chart, "state_values_for": names}], ctx)
+
+    assert _stated(found) == (HarnessCode.TOOL_ARGUMENTS_INVALID, "correct_and_retry")
+    assert found["invalid"] == [{"loc": "charts.0.state_values_for", "type": "too_long"}]
 
 
 def test_the_figure_fields_name_what_a_card_returns_for_them():
@@ -540,6 +597,13 @@ async def _charts_one_malformed(tools: dict[str, Any], ctx: Any) -> dict[str, An
     return await tools["make_charts"]([good, {**good, "type": "pie_chart"}], ctx)
 
 
+async def _charts_state_too_many(tools: dict[str, Any], ctx: Any) -> dict[str, Any]:
+    await tools["fetch"](SPEC_LIFE, ctx)
+    names = [f"country/C{number}" for number in range(LIMITS.series_per_component + 1)]
+    chart = {"frame": frame_id_for(REF), "type": "bar_chart", "title": "t", "select_json": "{}"}
+    return await tools["make_charts"]([{**chart, "state_values_for": names}], ctx)
+
+
 async def _plan_non_text_ask(tools: dict[str, Any], ctx: Any) -> dict[str, Any]:
     return tools["plan"]("Kenya's aid", ["the total", 5], ctx)
 
@@ -568,6 +632,13 @@ async def _recall_unknown_part(tools: dict[str, Any], ctx: Any) -> dict[str, Any
             "make_charts_failed",
             "charts.1.type",
             "literal_error",
+        ),
+        (
+            _charts_state_too_many,
+            "make_charts",
+            "make_charts_failed",
+            "charts.0.state_values_for",
+            "too_long",
         ),
         (_plan_non_text_ask, "plan", "plan", "asks.1", "model_type"),
         (_recall_unknown_part, "recall", "recall", "part", "literal_error"),

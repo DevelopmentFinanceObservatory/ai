@@ -17,6 +17,10 @@ tool's description and each parameter description come from `orchestrator.minima
 the name, types, enums, required fields and structure stay as built. A text the
 minimal surface lacks keeps the full one, logged once per process, unless
 `MINIMAL_FULL_PATHS` keeps it on purpose.
+
+Last, every variant states the chart limits of the admitted release where its
+texts hold `harness.model_facing_limits`' tokens (`model_facing_limits.state`),
+so a declaration is built after presentation-mcp admitted a release.
 """
 
 from __future__ import annotations
@@ -29,6 +33,7 @@ from types import FunctionType
 from typing import TYPE_CHECKING, Annotated, Any, get_origin, get_type_hints
 
 from google.genai import types
+from harness import model_facing_limits
 from pydantic import create_model
 from pydantic.fields import FieldInfo
 from pydantic_core import PydanticUndefined
@@ -65,6 +70,7 @@ def tool_declaration(
     Raises:
         TypeError: A parameter is positional-only, `*args` or `**kwargs`, which
             no model call can fill by name.
+        RuntimeError: No release is admitted (`model_facing_limits.limits`).
     """
     name = tool.__name__
     declaration = types.FunctionDeclaration(name=name, description=inspect.getdoc(tool) or None)
@@ -76,8 +82,8 @@ def tool_declaration(
     if variant != "flash":
         declaration = _hydrogen(declaration)
     if descriptions != "full":
-        return _minimal(declaration)
-    return declaration
+        declaration = _minimal(declaration)
+    return model_facing_limits.state(declaration, model_facing_limits.limits())
 
 
 def _hydrogen(declaration: types.FunctionDeclaration) -> types.FunctionDeclaration:

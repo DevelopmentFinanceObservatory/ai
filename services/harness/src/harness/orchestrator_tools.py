@@ -100,7 +100,15 @@ from planner.stated_scope import (
     turn_licence,
 )
 from planner.workflow import ToolId
-from pydantic import BaseModel, Field, TypeAdapter, ValidationError, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    Field,
+    TypeAdapter,
+    ValidationError,
+    model_validator,
+)
+from pydantic_core import PydanticKnownError
 from submission.prices_choice import measure_key
 from translator.discovery import (
     DefinitionNotResolvedError,
@@ -174,6 +182,7 @@ from harness.graph.state import (
     turn_budgets,
     unit_asks,
 )
+from harness.model_facing_limits import LINE_CHART_SERIES, SERIES_PER_COMPONENT, TABLE_ROWS
 from harness.price_gate import serve_part
 from harness.reply_figures import (
     DrawnSeries,
@@ -284,13 +293,6 @@ SOURCES = ToolId(server="data-mcp", name="sources")
 MAX_LATEST_PERIODS = 200
 
 
-# slice-3: the Studio tool text and `Chart.state_values_for` state the chart limits at these
-# values; `model_facing_limits.state`, run over each built declaration, takes
-# them over from the admitted release's table.
-_STATED_LINE_CHART_SERIES = 8
-_STATED_SERIES_PER_COMPONENT = 24
-_STATED_TABLE_ROWS = 2_000
-
 # `Chart.select_json`'s description on the `hydrogen` surface (`harness.surface`,
 # `HYDROGEN_PARAM_DESCRIPTIONS`).
 HYDROGEN_SELECT_JSON_DESCRIPTION = (
@@ -303,9 +305,9 @@ HYDROGEN_SELECT_JSON_DESCRIPTION = (
     "{} is accepted only when the view lists a single dimension with more than one "
     "value. A refusal names the dimensions still to bind: send the select again "
     "with each bound to a value the view lists. A line_chart "
-    f"draws at most {_STATED_LINE_CHART_SERIES} series, and a bar_chart or a table at "
-    f"most {_STATED_SERIES_PER_COMPONENT}, a table fewer when its rows over the periods "
-    f"it covers would pass {_STATED_TABLE_ROWS:,}. When the compared dimension holds "
+    f"draws at most {LINE_CHART_SERIES} series, and a bar_chart or a table at "
+    f"most {SERIES_PER_COMPONENT}, a table fewer when its rows over the periods "
+    f"it covers would pass {TABLE_ROWS}. When the compared dimension holds "
     "more than that, leave it unbound: the chart is cut for display to the largest "
     "at one period, and its title says how many and when. A cut chart shows; it "
     "does not answer which are largest, which needs a ranking calculated. Do not "
@@ -321,6 +323,28 @@ HYDROGEN_PARAM_DESCRIPTIONS: dict[str, dict[str, str]] = {
 }
 
 
+def _within_series_per_component(names: list[str]) -> list[str]:
+    """`names`, refused as pydantic's `max_length` refuses a longer list when
+    they pass the series one component draws under the admitted release."""
+    cap = model_facing_limits.limits().series_per_component
+    if len(names) > cap:
+        raise PydanticKnownError(
+            "too_long", {"field_type": "List", "max_length": cap, "actual_length": len(names)}
+        )
+    return names
+
+
+def _series_per_component_max_items(schema: dict[str, Any]) -> None:
+    """Give `schema` a `maxItems` after `items`, where pydantic's
+    `max_length` puts it, holding the token `model_facing_limits.state`
+    replaces with the admitted release's series per component."""
+    entries = list(schema.items())
+    at = next(i for i, (key, _) in enumerate(entries) if key == "items") + 1
+    entries.insert(at, ("maxItems", SERIES_PER_COMPONENT))
+    schema.clear()
+    schema.update(entries)
+
+
 class Chart(BaseModel):
     """One chart to draw from a frame `fetch` or a plan returned."""
 
@@ -328,7 +352,7 @@ class Chart(BaseModel):
     type: Literal["line_chart", "bar_chart", "stat_card", "table"] = Field(
         description=(
             "line_chart: a series over time, or up to "
-            f"{_STATED_LINE_CHART_SERIES} places over time as one chart with the place "
+            f"{LINE_CHART_SERIES} places over time as one chart with the place "
             "dimension listing them; bar_chart: places or categories "
             "compared at one period; stat_card: one headline value; table: the detail. "
             "A chart shows every period its frame covers. A frame whose rows all cover "
@@ -367,9 +391,9 @@ class Chart(BaseModel):
             'observationAbout, {"observationAbout": ["country/KEN", "country/UGA"]}; '
             'where it lists financingRecipient, {"financingRecipient": "country/MWI"}. A '
             "dimension the select leaves unbound becomes one series per value. A line_chart "
-            f"draws at most {_STATED_LINE_CHART_SERIES} series, and a bar_chart or a table at "
-            f"most {_STATED_SERIES_PER_COMPONENT}, a table fewer when its rows over the periods "
-            f"it covers would pass {_STATED_TABLE_ROWS:,}. When a chart the user asked "
+            f"draws at most {LINE_CHART_SERIES} series, and a bar_chart or a table at "
+            f"most {SERIES_PER_COMPONENT}, a table fewer when its rows over the periods "
+            f"it covers would pass {TABLE_ROWS}. When a chart the user asked "
             "to see compares more places, donors or categories than that, leave their "
             "dimension unbound: the chart is cut for display to the largest of them at one "
             "period, and its title says how many and when. The cut is for showing them: "
@@ -389,9 +413,9 @@ class Chart(BaseModel):
             "first whether this flag is true or false"
         ),
     )
-    state_values_for: list[str] = Field(
+    state_values_for: Annotated[list[str], AfterValidator(_within_series_per_component)] = Field(
         default_factory=list,
-        max_length=_STATED_SERIES_PER_COMPONENT,
+        json_schema_extra=_series_per_component_max_items,
         description=(
             "the series the user asked to be told a value of in words, each named by a "
             "value the frame's view lists for the compared dimension (country/KEN where "
