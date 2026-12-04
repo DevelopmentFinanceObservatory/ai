@@ -815,6 +815,14 @@ class TopMembers:
 _NOT_COORDINATES = frozenset({TIME_PERIOD_COLUMN, VALUE_COLUMN, STATUS_COLUMN})
 
 
+class MembersUnkinded(Exception):  # noqa: N818 -- named for the state, as `FrameUnread` is
+    """Members `top_members` would rank that its `cells` hold no kind or type cell for."""
+
+    def __init__(self, members: Sequence[str]) -> None:
+        super().__init__(f"{len(members)} members hold no kind or type cell")
+        self.members = tuple(members)
+
+
 def top_members(
     *,
     rows: Sequence[Mapping[str, Any]],
@@ -832,7 +840,8 @@ def top_members(
     of those members: the newest period at least `ANCHOR_SHARE` of them hold
     a value at. The members compared are those `select` names, or with `cells`, each
     member's kind or type cell, only the ones one ranking compares
-    (`comparable_members`). A member outside them does not move the period.
+    (`comparable_members`); an `untyped` member is of another kind. A member outside
+    them does not move the period.
     Only a member holding a value at the period is ranked. Cells are compared
     as apis spells them in a view and a select (`coordinate_text`).
 
@@ -846,6 +855,8 @@ def top_members(
         RollingError: The compared members hold several periods and have no
             anchor: no period is held by enough of them, or their periods are
             spans or mix grains.
+        MembersUnkinded: `cells` hold no cell for a member of the matching rows, which
+            would otherwise count as another kind unseen.
     """
     matching = _matching_rows(rows=rows, select=select, dimension=dimension)
     if not matching or _differing(matching, dimension=dimension):
@@ -858,9 +869,10 @@ def top_members(
         periods[row["time_period"]] = row.get("value")
     compared = set(by_member)
     if cells is not None:
+        if unkinded := [member for member in by_member if member not in cells]:
+            raise MembersUnkinded(unkinded)
         compared &= comparable_members(
-            {member: cells[member] for member in by_member if member in cells},
-            dimension=dimension,
+            {member: cells[member] for member in by_member}, dimension=dimension
         )
     if not compared:
         return None

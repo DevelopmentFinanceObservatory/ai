@@ -711,23 +711,21 @@ async def test_every_listed_tool_has_a_title_and_explicit_annotations(
         assert client.protocol_version == revision
         tools = await client.list_tools()
 
+    # Every tool states readOnly, destructive and openWorld as booleans, as the
+    # directories require. Each is read-only, so idempotentHint, which means something
+    # only on a tool that writes, is left unset.
+    hints = {}
     for tool in tools:
         assert tool.title, tool.name
         assert tool.annotations is not None, tool.name
         assert tool.annotations.title == tool.title, tool.name
-        for hint in ("read_only_hint", "destructive_hint", "open_world_hint"):
-            assert isinstance(getattr(tool.annotations, hint), bool), (tool.name, hint)
-    assert {t.name for t in tools if t.annotations.read_only_hint is False} == {
-        "chart",
-        "export_data",
-        "run_steps",
-    }
-    assert not {t.name for t in tools if t.annotations.open_world_hint}
-    (export_data,) = [t for t in tools if t.name == "export_data"]
-    assert (export_data.annotations.destructive_hint, export_data.annotations.idempotent_hint) == (
-        False,
-        True,
-    )
+        hints[tool.name] = (
+            tool.annotations.read_only_hint,
+            tool.annotations.destructive_hint,
+            tool.annotations.open_world_hint,
+            tool.annotations.idempotent_hint,
+        )
+    assert hints == dict.fromkeys(PUBLIC_TOOLS, (True, False, False, None))
 
 
 @REVISIONS

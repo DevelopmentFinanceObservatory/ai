@@ -545,7 +545,7 @@ def test_a_list_on_a_derived_frame_needing_kinds_offers_no_cut(derived: bool, cu
     }
 
     decided = decide(
-        request, view, ChartFacts(rolls=False, derived=derived), Placement(), limits=LIMITS
+        request, view, ChartFacts(rolls=False, reads_kinds=not derived), Placement(), limits=LIMITS
     )
 
     assert isinstance(decided, ChartRefusal)
@@ -564,9 +564,21 @@ def test_a_dimension_listing_its_values_without_a_count_is_counted_by_them() -> 
     assert series_bound(select={}, view=view) > LIMITS.line_chart_series
 
 
-def test_a_list_on_a_derived_frame_whose_rows_carry_kinds_offers_the_cut() -> None:
+@pytest.mark.parametrize(
+    ("column", "cuts"),
+    [
+        ("financingProvider_party_kind", True),
+        ("financingProvider_type", True),
+        ("financingProvider_party_class", False),
+        ("financingProvider_party_whole", False),
+    ],
+)
+def test_a_list_on_a_derived_frame_whose_rows_carry_kinds_offers_the_cut(
+    column: str, cuts: bool
+) -> None:
     """A derived frame's cut reads no kinds, but one whose view lists the providers'
-    own kind column ranks by it, so leaving the list out may cut."""
+    own kind or type column ranks by it, so leaving the list out may cut. A party's
+    class or whole column ranks nothing, so it offers no cut."""
     request = ChartRequest(
         type="line_chart", compare="financingProvider", show=tuple(_PROVIDERS[:10])
     )
@@ -574,16 +586,16 @@ def test_a_list_on_a_derived_frame_whose_rows_carry_kinds_offers_the_cut() -> No
         **_PROVIDER_VIEW,
         "dimensions": [
             *_PROVIDER_VIEW["dimensions"],
-            {"name": "financingProvider_party_kind", "values": ["party"], "total_count": 1},
+            {"name": column, "values": ["party"], "total_count": 1},
         ],
     }
 
     decided = decide(
-        request, view, ChartFacts(rolls=False, derived=True), Placement(), limits=LIMITS
+        request, view, ChartFacts(rolls=False, reads_kinds=False), Placement(), limits=LIMITS
     )
 
     assert isinstance(decided, ChartRefusal)
-    assert decided.cuts_without_show is True
+    assert decided.cuts_without_show is cuts
 
 
 class _RollsReader(_Reader):
@@ -747,7 +759,7 @@ async def _decided_over(
     decided, _ = await chart_intent.decide_with_reads(
         request,
         view,
-        ChartFacts(rolls=rolls, derived=derived),
+        ChartFacts(rolls=rolls, reads_kinds=not derived),
         Placement(),
         reader=reader,
         frame_ref={},
@@ -1151,7 +1163,7 @@ async def test_a_day_chart_reads_its_rows_only_when_held_days_could_pass_a_limit
     decided, _ = await chart_intent.decide_with_reads(
         request_,
         view,
-        ChartFacts(rolls=None, derived=False),
+        ChartFacts(rolls=None, reads_kinds=True),
         Placement(),
         reader=reader,
         frame_ref={},

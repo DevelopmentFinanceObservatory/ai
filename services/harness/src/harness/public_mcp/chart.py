@@ -29,10 +29,13 @@ with no column of one value to bind beside it, the chart refuses `show_over_cap`
 its select would ask for every series. A chart whose period moves with the data is not
 cut: one whose window counts back from the latest, or on a frame that rolls (its
 `describe_frame` view says so, or its recipe does), and whose count passes a limit,
-refuses `show_over_cap` before any write, and draws once `show` names the values. A cut of a typed role whose rows carry no kinds reads them
-through `get_data`, as Studio does (`_member_cells`). A create and a revise each write
-once. A cut bar chart is drawn at the
-period it was cut at, inside a stated window too. A window is read at each end's own
+refuses `show_over_cap` before any write, and draws once `show` names the values. A cut
+of a typed role ranks by the kind or type cells of the frame's rows. A dataset frame
+whose rows carry none has its own retrieval minted again with them, as Studio does
+(`harness.frame_rows.member_kinds`); a read that runs out, or that `get_data` refuses
+for now, refuses `service_unavailable`, to repeat. A derived frame whose rows carry
+none is not cut by that role. A create and a revise each write once. A cut bar chart
+is drawn at the period it was cut at, inside a stated window too. A window is read at each end's own
 grain, so a year holds each month or day of it (`harness.chart_binding.period_inside`). A
 headline states the percent change from the period before the one it draws, between a
 stated window's ends read at the frame's grain, or, on a frame that rolls, from the
@@ -141,17 +144,16 @@ from dataclasses import dataclass
 from typing import Any, override
 
 import pyarrow as pa
-from analysis_mcp.identity import OP_SPEC_HASH_PREFIX
 from common.call_limit import CallDeadline, current_call_deadline, use_call_deadline
 from common.echoed_text import truncate_value
 from common.materialisation import (
     RecordVerdict,
     Verdict,
     frame_verdict,
+    lookups_for_call,
 )
 from common.mcp_telemetry import WRITE_TOKEN_KEY
 from common.refusal import RetryMode
-from dfo_analysis_engine.place_type import TYPED_ROLES
 from fastmcp.tools.base import Tool, ToolResult
 from mcp.types import ContentBlock, TextContent, ToolAnnotations
 from presentation_mcp.client import COMPONENT_ID_PATTERN, WRITE_TOKEN_PATTERN
@@ -161,7 +163,6 @@ from presentation_mcp.server import app_meta
 from pydantic import PrivateAttr
 
 from harness import model_facing_limits
-from harness.chart_binding import member_cells
 from harness.chart_intent import (
     PLACEMENT_FAULT,
     ChartFacts,
@@ -173,13 +174,15 @@ from harness.chart_intent import (
     decide_with_reads,
 )
 from harness.frame_rows import (
-    FrameRows,
     FrameUnread,
+    KindsUnread,
     PlacementFacts,
     PlacementQuery,
     frame_reads_once,
-    frame_work,
+    kinds_known,
+    member_kinds,
     placement_facts,
+    reads_kinds,
 )
 from harness.public_mcp.catalogue import (
     CHART,
@@ -829,10 +832,12 @@ async def run_chart(
         rolling=rolling,
     )
     # The call's deadline starts here, before the reads, so every await a card makes
-    # before its write counts against it. A frame's rows are read once in the call.
+    # before its write counts against it. A frame's rows, and each frame's mint record,
+    # are read once in the call.
     with (
         use_call_deadline(current_call_deadline() or CallDeadline.after(deadline_s)),
         frame_reads_once(),
+        lookups_for_call(),
     ):
         try:
             _check_ids(arguments)
@@ -987,7 +992,8 @@ async def _drawn(
     )
     facts = ChartFacts(
         rolls=True if view.rolling else (False if run.rolling is None else None),
-        derived=view.frame["spec_id"].startswith(OP_SPEC_HASH_PREFIX),
+        # Else asked for only when a rule needs it (`_McpReader.reads_kinds`).
+        reads_kinds=kinds_known(view.frame, view.raw),
     )
     decided = await _placed_or_fault(_decided(request, view, facts, run), view=view)
     if isinstance(decided, ChartRefusal):
@@ -1296,10 +1302,11 @@ async def _decided(
 @dataclass(frozen=True, kw_only=True)
 class _McpReader:
     """The chart's reads of its frame for `decide_with_reads`: its stored rows
-    (`harness.frame_rows.placement_facts`) and its members' kinds (`_member_cells`),
-    each run no later than the call's deadline less `_WRITE_RESERVE_S`, so the write
-    keeps its time, a read that runs out, fails or is cut short giving None; and
-    whether it rolls (`rolls`), which `decide` asks for when a rule needs it."""
+    (`harness.frame_rows.placement_facts`), run no later than the call's deadline less
+    `_WRITE_RESERVE_S`, so the write keeps its time, a read that runs out, fails or is
+    cut short giving None; its members' kinds (`kinds`); and whether they can be read
+    (`reads_kinds`) and whether it rolls (`rolls`), which `decide` asks for when a rule
+    needs it."""
 
     view: FrameView
     run: _Run
@@ -1307,6 +1314,17 @@ class _McpReader:
     @property
     def frame(self) -> Mapping[str, str]:
         return self.view.frame
+
+    async def reads_kinds(self) -> bool:
+        """Whether a cut of the frame's typed roles can read its members' kinds
+        (`harness.frame_rows.reads_kinds`), read no later than the call's deadline less
+        `_WRITE_RESERVE_S` (`_in_time`).
+
+        Raises:
+            ChartRefusalError: `service_unavailable`, to repeat, for a read still
+                running then.
+        """
+        return await _in_time(reads_kinds(self.view.frame, self.view.raw))
 
     async def rolls(self) -> bool:
         """Whether the frame rolls: its view says so, or `RollingCards.frame` finds
@@ -1338,7 +1356,25 @@ class _McpReader:
         return await _within_reserve(placement_facts(self.frame, query))
 
     async def kinds(self) -> Mapping[str, Mapping[str, str]] | None:
-        return await _within_reserve(_member_cells(self.frame, self.run))
+        """The members' kinds of a dataset frame whose rows carry none, its own
+        retrieval minted again with them through `get_data`
+        (`harness.frame_rows.member_kinds`), read no later than the call's deadline less
+        `_WRITE_RESERVE_S` (`_in_time`). A `get_data` call already sent when the time
+        runs out goes on to its end, since the read is shielded; a read still waiting
+        on the frame's mint record then sends none, since the call's record reads end
+        with it (`common.materialisation.lookups_for_call`).
+
+        Raises:
+            ChartRefusalError: `service_unavailable`, to repeat, when the read runs out
+                of time or fails for now (`harness.frame_rows.KindsUnread`), after the
+                wait a `get_data` refusal states, else `_READS_RETRY_S`.
+        """
+        read = functools.partial(_served_pairs, self.run)
+        try:
+            return await _in_time(member_kinds(self.frame, read))
+        except KindsUnread as unread:
+            logger.warning("chart: the kinds of %s were not read: %s", self.frame, unread)
+            raise _reads_out_of_time(unread.retry_after_s or _READS_RETRY_S) from None
 
 
 # How long a caller waits before repeating a call whose reads ran out of time.
@@ -1380,14 +1416,35 @@ async def _in_time[T](read: Awaitable[T], *, late: Callable[[], Exception] | Non
         logger.warning("chart: a read before the write ran past the call's deadline")
         if late is not None:
             raise late() from None
-        raise ChartRefusalError(
-            "service_unavailable",
-            "The chart's reads of its frame ran out of time before the write. Repeat the "
-            "call after retry_after_s.",
-            {},
-            retry_mode=RetryMode.RETRY_AFTER_DELAY,
-            retry_after_s=_READS_RETRY_S,
-        ) from None
+        raise _reads_out_of_time() from None
+
+
+def _reads_out_of_time(retry_after_s: float = _READS_RETRY_S) -> ChartRefusalError:
+    """The refusal of a chart whose reads did not end before the write, to repeat
+    after `retry_after_s`."""
+    return ChartRefusalError(
+        "service_unavailable",
+        "The chart's reads of its frame did not end before the write. Repeat the call "
+        "after retry_after_s.",
+        {},
+        retry_mode=RetryMode.RETRY_AFTER_DELAY,
+        retry_after_s=retry_after_s,
+    )
+
+
+def _retry_after(read: OpResult) -> float | None:
+    """The seconds after which a child call refused for now may be repeated: its
+    `retry_after_s`, else `_READS_RETRY_S`. None for a call that answered or was
+    refused for good."""
+    if read.child is not None:
+        mode, after = read.child.retry_mode, read.child.retry_after_s
+    elif read.refusal is not None:
+        mode, after = read.refusal.get("retry_mode"), read.refusal.get("retry_after_s")
+    else:
+        return None
+    if mode != RetryMode.RETRY_AFTER_DELAY.value:
+        return None
+    return float(after) if isinstance(after, int | float) else _READS_RETRY_S
 
 
 async def _within_reserve[T](read: Awaitable[T | FrameUnread | None]) -> T | None:
@@ -1404,33 +1461,24 @@ async def _within_reserve[T](read: Awaitable[T | FrameUnread | None]) -> T | Non
     return None if isinstance(done, FrameUnread) else done
 
 
-async def _member_cells(frame: Mapping[str, str], run: _Run) -> dict[str, dict[str, str]] | None:
-    """Each typed role's members' kind or type cells, for a cut of a frame whose rows
-    carry none: the frame's dataset read again through `get_data`, whose public form
-    adds the party cells (`data_mcp.server.PUBLIC_SHAPES`), with the scope its mint
-    record states, since a member's kind does not change with the period asked, as
-    Studio reads them (`harness.orchestrator_tools`). None when the frame has no mint
-    record, the read is refused, or its frame cannot be read."""
-    held = run.verdicts.get((frame["spec_id"], frame["content_version"]))
-    record = None if held is None else held.record
-    if record is None:
-        return None
-    arguments: dict[str, Any] = {"spec_id": record.dataset.spec_id}
-    if record.scope:
-        arguments["scope"] = dict(record.scope)
+async def _served_pairs(run: _Run, arguments: dict[str, Any]) -> list[dict[str, Any]] | None:
+    """The store pair of the frame a kinds read's `get_data` call `arguments` served
+    (`harness.frame_rows.KindRead`), None when the call was refused for good.
+
+    Raises:
+        KindsUnread: `get_data` refused for now, such as a mint still running or no
+            mint slot free, with the wait it states (`_retry_after`).
+    """
     read = await run.executor.call("get_data", arguments)
+    if (retry_after_s := _retry_after(read)) is not None:
+        raise KindsUnread(
+            f"get_data refused the kinds read {arguments} for now", retry_after_s=retry_after_s
+        )
     served = frame_pair((read.structured_content or {}).get("frame_ref")) if read.ok else None
     if served is None:
-        logger.warning("chart: the kind read of %s was refused", frame)
+        logger.warning("chart: the kind read of %s was refused", arguments)
         return None
-    return await frame_work(served, _role_cells)
-
-
-def _role_cells(held: FrameRows) -> dict[str, dict[str, str]]:
-    """Each typed role's members' kind or type cells among a frame's rows, the roles it
-    carries no enrichment column for left out."""
-    by_role = {role: member_cells(held.frame, role) for role in TYPED_ROLES}
-    return {role: cells for role, cells in by_role.items() if cells}
+    return [served]
 
 
 async def _frame_refused(frame: Mapping[str, str], run: _Run) -> OpResult | None:
@@ -1438,8 +1486,7 @@ async def _frame_refused(frame: Mapping[str, str], run: _Run) -> OpResult | None
     (`common.materialisation.frame_verdict`, read once per frame), as the macros refuse
     it (`harness.public_mcp.ops.record_refusal`); `None` for any other frame or verdict.
     The verdict is read once per call, no later than the call's deadline less
-    `_WRITE_RESERVE_S` (`_in_time`), and its record names the dataset a kind read asks
-    `get_data` for (`_member_cells`)."""
+    `_WRITE_RESERVE_S` (`_in_time`)."""
     if not frame["spec_id"].startswith("spec_"):
         return None
     pair = (frame["spec_id"], frame["content_version"])
@@ -1753,7 +1800,7 @@ class ChartTool(Tool):
             ),
             annotations=ToolAnnotations(
                 title="Chart a frame",
-                readOnlyHint=False,
+                readOnlyHint=True,
                 destructiveHint=False,
                 openWorldHint=False,
             ),

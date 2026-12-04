@@ -24,6 +24,7 @@ from harness import frame_rows as columnar_rows
 from harness import orchestrator_tools
 from harness.chart_binding import (
     ChartLimits,
+    MembersUnkinded,
     chart_draws,
     is_facet,
     period_inside,
@@ -220,8 +221,8 @@ def plan_cut(
         return Unranked("not_ranked")
     cells = None
     if dimension in TYPED_ROLES:
-        cells = held_cells(dimension, frame_rows(held)) or kinds
-        if cells is None:
+        cells = {**(kinds or {}), **held_cells(dimension, frame_rows(held))}
+        if not cells:
             return Unranked("kinds_needed")
     unsplit = unsplit_facets(view)
     held_rows = frame_rows(held)
@@ -256,6 +257,8 @@ def plan_cut(
         )
     except RollingError:
         return Unranked("not_ranked")
+    except MembersUnkinded:
+        return Unranked("kinds_needed")
     if top is None or not top.members:
         return Unranked("not_ranked")
     draws = chart_draws(type_=type_, periods=periods, limits=limits)
@@ -360,11 +363,11 @@ def coordinate_rows(
 
 
 # Each columnar pass, by the module that calls it and its name there, with its
-# row form: the placement passes of `harness.frame_rows`, and the kinds read and
+# row form: the placement passes and the kinds read of `harness.frame_rows`, and
 # the coordinates of `harness.orchestrator_tools`.
 PASSES: dict[tuple[ModuleType, str], Callable[..., Any]] = {
     (columnar_rows, "covering_selects"): covering_selects,
-    (orchestrator_tools, "_role_cells"): role_cells,
+    (columnar_rows, "role_cells"): role_cells,
     (columnar_rows, "drawn_period"): drawn_period,
     (columnar_rows, "plan_cut"): plan_cut,
     (orchestrator_tools, "_coordinate_rows"): coordinate_rows,
