@@ -1,7 +1,7 @@
 """dfo-faq, the published skill a question about DFO itself is answered from.
 
 The orchestrator's `explain_dfo` (`harness.orchestrator_tools`) reads it with
-data-mcp's `get_skill`, the tool and id the planner's instruction names
+data-mcp's `get_skill`, the tool the planner reads skills through
 (`planner.skills`), so both answer from the one published text.
 `read_dfo_faq` reads it once per question about DFO and holds no copy.
 

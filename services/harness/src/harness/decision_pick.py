@@ -9,7 +9,7 @@ pick off the plan the card showed, as the planner states it.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 
 from planner.plan import AlignedInput, DecisionPick, Plan
 from submission.service import statement
@@ -34,6 +34,7 @@ def decision_pick(
     option_id: str,
     to_origin: Mapping[str, str],
     alignments: Mapping[str, AlignedInput],
+    offered: Collection[str] | None = None,
 ) -> DecisionPick | None:
     """The pick a switch of row `choice_id` to option `option_id` makes on `plan`.
 
@@ -44,20 +45,24 @@ def decision_pick(
     may change and what it must keep (`DecisionPick.on_card`): the origin
     every proposal of the replan is held against, in the view
     `submission.service.admit` reads each proposal in. `None` when `choice_id` names no switchable
-    planner decision of `plan`, or `option_id` none of its options or the
-    one it has chosen, so that switch does not apply.
+    planner decision of `plan` (`harness.plan_display.switchable_decision`, given the
+    slots the server applies a switch of, `offered`), or `option_id` none of its
+    options or the one it has chosen, so that switch does not apply.
     """
     if not is_decision_choice(choice_id):
         return None
     slot = choice_id.removeprefix(DECISION_CHOICE_PREFIX)
     decision = next((d for d in plan.decisions if d.slot == slot), None)
-    if decision is None or decision.fixes is None or not switchable_decision(decision):
+    if decision is None or not switchable_decision(decision, offered=offered):
         return None
     option = next((o for o in decision.options if decision_option_id(o) == option_id), None)
     if option is None or option == decision.chosen:
         return None
     return DecisionPick.on_card(
-        statement(plan, to_origin=to_origin, alignments=alignments), slot=slot, chosen=option
+        statement(plan, to_origin=to_origin, alignments=alignments),
+        slot=slot,
+        chosen=option,
+        sited=offered is not None and slot in offered,
     )
 
 

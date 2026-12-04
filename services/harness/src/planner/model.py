@@ -14,6 +14,7 @@ from __future__ import annotations
 import os
 
 from google.genai import Client
+from harness.conversation import ModelRole
 from harness.gemini_agent import GEMINI_PROFILE
 from harness.gemini_wire import AfterResponse, BeforeRequest, GeminiStream, wrapped_client
 from harness.prefix_cache import PrefixCache
@@ -30,6 +31,7 @@ def planner_model(
     prefix_cache: PrefixCache | None = None,
     before_request: BeforeRequest | None = None,
     after_response: AfterResponse | None = None,
+    role: ModelRole = "planner",
 ) -> GoogleModel:
     """The `GoogleModel` the planner runs on.
 
@@ -43,6 +45,8 @@ def planner_model(
         before_request: Run before each request (`BeforeRequest`).
         after_response: Run on each response the model gave or a bound
             closed (`AfterResponse`).
+        role: The agent each call's usage is recorded under
+            (`harness.conversation.note_model_usage`).
 
     Returns:
         A `GoogleModel` on `harness.gemini_agent.GEMINI_PROFILE`, the profile
@@ -55,7 +59,7 @@ def planner_model(
         prefix_cache=prefix_cache,
         before_request=before_request,
         after_response=after_response,
-        role="planner",
+        role=role,
     )
     provider = GoogleProvider(client=wrapped_client(client, stream))
     return GoogleModel(model_name, provider=provider, profile=GEMINI_PROFILE)
@@ -64,10 +68,12 @@ def planner_model(
 def refuse_vertex_ai(model_name: str, client: Client | None = None) -> None:
     """Refuse to build the planner when its model would call Vertex AI.
 
-    The planner's declarations are the Gemini developer API's form
-    (`planner.tool_spec.function_declaration`), and Vertex AI rejects their
-    optional `anyOf` schemas. `harness.planner_adapter.PlannerAdapter` calls this
-    with the planner's model name and the client it calls through.
+    The planner's declarations (`planner.minimal.declaration.declarations`) are the
+    Gemini developer API's form, and Vertex AI rejects their optional `anyOf`
+    schemas: `ask_user`'s option `spec_id` and question `unit_of` and `prices`, and
+    `get_skill`'s `path` and `digest`. `plan` holds none.
+    `harness.planner_adapter.PlannerAdapter` calls this with the planner's model name
+    and the client it calls through.
 
     A `projects/...` name is refused whatever the client, since it is a Vertex
     AI resource path and the planner runs on the developer API, which serves

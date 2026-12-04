@@ -103,6 +103,7 @@ from compiler.sources import readable_wire_groups, source_from_spec_block
 from compiler.surface import ToolSurface
 from data_mcp.scope import ScopeEntry
 from orchestrator.call import OrchestratorCall
+from planner.draft import repinned_program
 from planner.plan import (
     AlignedInput,
     DatasetRequirement,
@@ -619,6 +620,8 @@ async def _switched_plan(
         )
     revised_plan = PlannerPlan.model_validate(revised["plan"])
     ctx.state["plan"] = revised_plan.model_dump_json()
+    # The minimal planner's program, re-pinned as the revision re-pinned its reads.
+    repinned_program(ctx.state, plan, revised_plan, requirements)
     for item, digest in zip(switched, digests, strict=True):
         store_search(
             ctx.state,
@@ -728,6 +731,8 @@ async def _switched_count(
         )
     revised_plan = PlannerPlan.model_validate(revised["plan"])
     ctx.state["plan"] = revised_plan.model_dump_json()
+    # The minimal planner's program, re-pinned as the revision re-pinned its reads.
+    repinned_program(ctx.state, plan, revised_plan, requirements)
     logger.info(
         "plan count switched: choice_id=%s moves=%s version=%d",
         choice_id,
@@ -874,6 +879,8 @@ async def _switched_unit(
         )
     revised_plan = PlannerPlan.model_validate(revised["plan"])
     ctx.state["plan"] = revised_plan.model_dump_json()
+    # The minimal planner's program, re-pinned as the revision re-pinned its reads.
+    repinned_program(ctx.state, plan, revised_plan, requirements)
     record_units_reread(
         state,
         {

@@ -37,6 +37,7 @@ from harness.graph.state import (
     save_card_unit_offers,
     unit_row_offers,
 )
+from harness.switch_outcome import offered_slots
 from harness.turn.node import Next, Node, NodeCtx, Pause
 from harness.wire import UnitOffer
 
@@ -185,6 +186,7 @@ def decide(
             option_id=str(switch.get("option_id")),
             to_origin=windowed_origins(cast(SessionState, ctx.state)),
             alignments=alignments(cast(SessionState, ctx.state)),
+            offered=offered_slots(ctx.state, plan),
         )
         if pick is not None:
             # A planner decision's pick changes what the plan states, so the

@@ -7,10 +7,6 @@ from google.genai import types
 from harness.settings import ThinkingLevelName
 from pydantic import field_validator
 
-# The name the planner runs under: the name of its agent and its spans, and
-# the agent its usage is logged under.
-AGENT_NAME = "dfo_planner"
-
 # The planner's model, pinned to a concrete version because an eval score has
 # to be attributable to one model: under a floating alias, a score that
 # moves between two runs could mean a changed instruction or a repointed alias,

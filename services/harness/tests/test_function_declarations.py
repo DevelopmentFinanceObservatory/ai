@@ -11,14 +11,10 @@ from collections.abc import Callable, Sequence
 from typing import Any
 
 import pytest
-from compiler.surface import FixtureSurface
 from google.genai import types
 from harness.orchestrator_tools import build_orchestrator_tools
-from harness.settings import Settings
-from harness.wiring import build_planner
 from orchestrator.declarations import tool_declaration
-from planner.declaration import _referred
-from planner.tool_spec import function_declaration
+from planner.minimal.declaration import declarations
 
 
 async def _unused(**kwargs: Any) -> Any:
@@ -28,15 +24,25 @@ async def _unused(**kwargs: Any) -> Any:
 # The declarations of every model the harness runs, by the builder that builds
 # its tools: the planner as the server builds it, and the orchestrator.
 _DECLARATIONS: dict[str, Callable[[], Sequence[types.FunctionDeclaration]]] = {
-    "served_planner": lambda: [
-        function_declaration(spec)
-        for spec in build_planner(settings=Settings(), surface=FixtureSurface(schemas=[]))._specs
-    ],
+    "served_planner": declarations,
     "orchestrator": lambda: [
         tool_declaration(tool)
         for tool in build_orchestrator_tools(resolver=_unused, executor=_unused)
     ],
 }
+
+
+def _referred(node: Any) -> set[str]:
+    """The `$defs` names every `$ref` in `node` points at."""
+    if isinstance(node, list):
+        return {name for item in node for name in _referred(item)}
+    if not isinstance(node, dict):
+        return set()
+    names = {name for value in node.values() for name in _referred(value)}
+    ref = node.get("$ref")
+    if isinstance(ref, str):
+        names.add(ref.removeprefix("#/$defs/"))
+    return names
 
 
 def _refs_beside_other_keys(node: Any, path: str) -> list[str]:

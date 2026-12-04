@@ -2,190 +2,101 @@
   "records": [
     {
       "agent": "planner",
-      "scenario": "bounded-context",
+      "scenario": "answered",
       "call_index": 0,
-      "total_chars": 70930,
-      "system_instruction_chars": 17559,
-      "declaration_total_chars": 40895,
+      "total_chars": 8524,
+      "system_instruction_chars": 1073,
+      "declaration_total_chars": 6613,
       "declarations": [
         {
-          "name": "propose_plan",
-          "chars": 37901
+          "name": "plan",
+          "chars": 4174
         },
         {
-          "name": "ask_user_question",
-          "chars": 1908
+          "name": "ask_user",
+          "chars": 1683
         },
         {
           "name": "get_skill",
-          "chars": 868
-        },
-        {
-          "name": "reject_plan",
-          "chars": 218
+          "chars": 756
         }
       ],
       "contents": {
-        "total_chars": 12864,
+        "total_chars": 816,
         "buckets": [
           {
             "bucket": "text(planner-brief)",
             "count": 1,
-            "chars": 12859
-          },
-          {
-            "bucket": "text",
-            "count": 1,
-            "chars": 5
+            "chars": 816
           }
         ]
       }
     },
     {
       "agent": "planner",
-      "scenario": "bounded-context",
+      "scenario": "answered",
       "call_index": 1,
-      "total_chars": 103813,
-      "system_instruction_chars": 17559,
-      "declaration_total_chars": 40895,
+      "total_chars": 8611,
+      "system_instruction_chars": 1073,
+      "declaration_total_chars": 6613,
       "declarations": [
         {
-          "name": "propose_plan",
-          "chars": 37901
+          "name": "plan",
+          "chars": 4174
         },
         {
-          "name": "ask_user_question",
-          "chars": 1908
+          "name": "ask_user",
+          "chars": 1683
         },
         {
           "name": "get_skill",
-          "chars": 868
-        },
-        {
-          "name": "reject_plan",
-          "chars": 218
+          "chars": 756
         }
       ],
       "contents": {
-        "total_chars": 45585,
+        "total_chars": 898,
         "buckets": [
-          {
-            "bucket": "functionResponse:get_skill",
-            "count": 1,
-            "chars": 32671
-          },
           {
             "bucket": "text(planner-brief)",
             "count": 1,
-            "chars": 12859
-          },
-          {
-            "bucket": "functionCall:get_skill",
-            "count": 1,
-            "chars": 50
-          },
-          {
-            "bucket": "text",
-            "count": 1,
-            "chars": 5
+            "chars": 898
           }
         ]
       }
     },
     {
       "agent": "planner",
-      "scenario": "bounded-context",
+      "scenario": "answered",
       "call_index": 2,
-      "total_chars": 104449,
-      "system_instruction_chars": 17559,
-      "declaration_total_chars": 40895,
+      "total_chars": 8735,
+      "system_instruction_chars": 1073,
+      "declaration_total_chars": 6613,
       "declarations": [
         {
-          "name": "propose_plan",
-          "chars": 37901
+          "name": "plan",
+          "chars": 4174
         },
         {
-          "name": "ask_user_question",
-          "chars": 1908
+          "name": "ask_user",
+          "chars": 1683
         },
         {
           "name": "get_skill",
-          "chars": 868
-        },
-        {
-          "name": "reject_plan",
-          "chars": 218
+          "chars": 756
         }
       ],
       "contents": {
-        "total_chars": 46059,
-        "buckets": [
-          {
-            "bucket": "functionResponse:get_skill",
-            "count": 1,
-            "chars": 32671
-          },
-          {
-            "bucket": "text(planner-brief)",
-            "count": 1,
-            "chars": 12859
-          },
-          {
-            "bucket": "functionResponse:propose_plan",
-            "count": 1,
-            "chars": 423
-          },
-          {
-            "bucket": "functionCall:propose_plan",
-            "count": 1,
-            "chars": 51
-          },
-          {
-            "bucket": "functionCall:get_skill",
-            "count": 1,
-            "chars": 50
-          },
-          {
-            "bucket": "text",
-            "count": 1,
-            "chars": 5
-          }
-        ]
-      }
-    },
-    {
-      "agent": "planner",
-      "scenario": "keep-resumed",
-      "call_index": 0,
-      "total_chars": 58614,
-      "system_instruction_chars": 17559,
-      "declaration_total_chars": 40027,
-      "declarations": [
-        {
-          "name": "propose_plan",
-          "chars": 37901
-        },
-        {
-          "name": "ask_user_question",
-          "chars": 1908
-        },
-        {
-          "name": "reject_plan",
-          "chars": 218
-        }
-      ],
-      "contents": {
-        "total_chars": 2080,
+        "total_chars": 945,
         "buckets": [
           {
             "bucket": "text(planner-brief)",
             "count": 1,
-            "chars": 2075
+            "chars": 898
           },
           {
             "bucket": "text",
-            "count": 1,
-            "chars": 5
+            "count": 2,
+            "chars": 47
           }
         ]
       }
@@ -194,39 +105,30 @@
       "agent": "planner",
       "scenario": "realistic",
       "call_index": 0,
-      "total_chars": 65497,
-      "system_instruction_chars": 17559,
-      "declaration_total_chars": 40895,
+      "total_chars": 8524,
+      "system_instruction_chars": 1073,
+      "declaration_total_chars": 6613,
       "declarations": [
         {
-          "name": "propose_plan",
-          "chars": 37901
+          "name": "plan",
+          "chars": 4174
         },
         {
-          "name": "ask_user_question",
-          "chars": 1908
+          "name": "ask_user",
+          "chars": 1683
         },
         {
           "name": "get_skill",
-          "chars": 868
-        },
-        {
-          "name": "reject_plan",
-          "chars": 218
+          "chars": 756
         }
       ],
       "contents": {
-        "total_chars": 7657,
+        "total_chars": 816,
         "buckets": [
           {
             "bucket": "text(planner-brief)",
             "count": 1,
-            "chars": 7652
-          },
-          {
-            "bucket": "text",
-            "count": 1,
-            "chars": 5
+            "chars": 816
           }
         ]
       }
@@ -235,49 +137,40 @@
       "agent": "planner",
       "scenario": "realistic",
       "call_index": 1,
-      "total_chars": 98380,
-      "system_instruction_chars": 17559,
-      "declaration_total_chars": 40895,
+      "total_chars": 41405,
+      "system_instruction_chars": 1073,
+      "declaration_total_chars": 6613,
       "declarations": [
         {
-          "name": "propose_plan",
-          "chars": 37901
+          "name": "plan",
+          "chars": 4174
         },
         {
-          "name": "ask_user_question",
-          "chars": 1908
+          "name": "ask_user",
+          "chars": 1683
         },
         {
           "name": "get_skill",
-          "chars": 868
-        },
-        {
-          "name": "reject_plan",
-          "chars": 218
+          "chars": 756
         }
       ],
       "contents": {
-        "total_chars": 40378,
+        "total_chars": 33535,
         "buckets": [
           {
             "bucket": "functionResponse:get_skill",
             "count": 1,
-            "chars": 32671
+            "chars": 32669
           },
           {
             "bucket": "text(planner-brief)",
             "count": 1,
-            "chars": 7652
+            "chars": 816
           },
           {
             "bucket": "functionCall:get_skill",
             "count": 1,
             "chars": 50
-          },
-          {
-            "bucket": "text",
-            "count": 1,
-            "chars": 5
           }
         ]
       }
@@ -286,49 +179,97 @@
       "agent": "planner",
       "scenario": "realistic",
       "call_index": 2,
-      "total_chars": 99557,
-      "system_instruction_chars": 17559,
-      "declaration_total_chars": 40895,
+      "total_chars": 41993,
+      "system_instruction_chars": 1073,
+      "declaration_total_chars": 6613,
       "declarations": [
         {
-          "name": "propose_plan",
-          "chars": 37901
+          "name": "plan",
+          "chars": 4174
         },
         {
-          "name": "ask_user_question",
-          "chars": 1908
+          "name": "ask_user",
+          "chars": 1683
         },
         {
           "name": "get_skill",
-          "chars": 868
-        },
-        {
-          "name": "reject_plan",
-          "chars": 218
+          "chars": 756
         }
       ],
       "contents": {
-        "total_chars": 41393,
+        "total_chars": 33961,
         "buckets": [
           {
             "bucket": "functionResponse:get_skill",
             "count": 1,
-            "chars": 32671
+            "chars": 32669
           },
           {
             "bucket": "text(planner-brief)",
             "count": 1,
-            "chars": 7652
+            "chars": 816
           },
           {
-            "bucket": "functionResponse:propose_plan",
+            "bucket": "functionResponse:plan",
             "count": 1,
-            "chars": 964
+            "chars": 238
           },
           {
-            "bucket": "functionCall:propose_plan",
+            "bucket": "functionCall:plan",
             "count": 1,
-            "chars": 51
+            "chars": 188
+          },
+          {
+            "bucket": "functionCall:get_skill",
+            "count": 1,
+            "chars": 50
+          }
+        ]
+      }
+    },
+    {
+      "agent": "planner",
+      "scenario": "realistic",
+      "call_index": 3,
+      "total_chars": 42117,
+      "system_instruction_chars": 1073,
+      "declaration_total_chars": 6613,
+      "declarations": [
+        {
+          "name": "plan",
+          "chars": 4174
+        },
+        {
+          "name": "ask_user",
+          "chars": 1683
+        },
+        {
+          "name": "get_skill",
+          "chars": 756
+        }
+      ],
+      "contents": {
+        "total_chars": 34008,
+        "buckets": [
+          {
+            "bucket": "functionResponse:get_skill",
+            "count": 1,
+            "chars": 32669
+          },
+          {
+            "bucket": "text(planner-brief)",
+            "count": 1,
+            "chars": 816
+          },
+          {
+            "bucket": "functionResponse:plan",
+            "count": 1,
+            "chars": 238
+          },
+          {
+            "bucket": "functionCall:plan",
+            "count": 1,
+            "chars": 188
           },
           {
             "bucket": "functionCall:get_skill",
@@ -337,167 +278,14 @@
           },
           {
             "bucket": "text",
-            "count": 1,
-            "chars": 5
-          }
-        ]
-      }
-    },
-    {
-      "agent": "planner",
-      "scenario": "stated-scope",
-      "call_index": 0,
-      "total_chars": 65785,
-      "system_instruction_chars": 17559,
-      "declaration_total_chars": 40895,
-      "declarations": [
-        {
-          "name": "propose_plan",
-          "chars": 37901
-        },
-        {
-          "name": "ask_user_question",
-          "chars": 1908
-        },
-        {
-          "name": "get_skill",
-          "chars": 868
-        },
-        {
-          "name": "reject_plan",
-          "chars": 218
-        }
-      ],
-      "contents": {
-        "total_chars": 7943,
-        "buckets": [
-          {
-            "bucket": "text(planner-brief)",
-            "count": 1,
-            "chars": 7938
-          },
-          {
-            "bucket": "text",
-            "count": 1,
-            "chars": 5
-          }
-        ]
-      }
-    },
-    {
-      "agent": "planner",
-      "scenario": "stated-scope",
-      "call_index": 1,
-      "total_chars": 98668,
-      "system_instruction_chars": 17559,
-      "declaration_total_chars": 40895,
-      "declarations": [
-        {
-          "name": "propose_plan",
-          "chars": 37901
-        },
-        {
-          "name": "ask_user_question",
-          "chars": 1908
-        },
-        {
-          "name": "get_skill",
-          "chars": 868
-        },
-        {
-          "name": "reject_plan",
-          "chars": 218
-        }
-      ],
-      "contents": {
-        "total_chars": 40664,
-        "buckets": [
-          {
-            "bucket": "functionResponse:get_skill",
-            "count": 1,
-            "chars": 32671
-          },
-          {
-            "bucket": "text(planner-brief)",
-            "count": 1,
-            "chars": 7938
-          },
-          {
-            "bucket": "functionCall:get_skill",
-            "count": 1,
-            "chars": 50
-          },
-          {
-            "bucket": "text",
-            "count": 1,
-            "chars": 5
-          }
-        ]
-      }
-    },
-    {
-      "agent": "planner",
-      "scenario": "stated-scope",
-      "call_index": 2,
-      "total_chars": 99845,
-      "system_instruction_chars": 17559,
-      "declaration_total_chars": 40895,
-      "declarations": [
-        {
-          "name": "propose_plan",
-          "chars": 37901
-        },
-        {
-          "name": "ask_user_question",
-          "chars": 1908
-        },
-        {
-          "name": "get_skill",
-          "chars": 868
-        },
-        {
-          "name": "reject_plan",
-          "chars": 218
-        }
-      ],
-      "contents": {
-        "total_chars": 41679,
-        "buckets": [
-          {
-            "bucket": "functionResponse:get_skill",
-            "count": 1,
-            "chars": 32671
-          },
-          {
-            "bucket": "text(planner-brief)",
-            "count": 1,
-            "chars": 7938
-          },
-          {
-            "bucket": "functionResponse:propose_plan",
-            "count": 1,
-            "chars": 964
-          },
-          {
-            "bucket": "functionCall:propose_plan",
-            "count": 1,
-            "chars": 51
-          },
-          {
-            "bucket": "functionCall:get_skill",
-            "count": 1,
-            "chars": 50
-          },
-          {
-            "bucket": "text",
-            "count": 1,
-            "chars": 5
+            "count": 2,
+            "chars": 47
           }
         ]
       }
     }
   ],
   "declaration_digests": {
-    "served": "991ed6aa9a1c0dfb92f14fbc9ebb9cd4d8de3c61dcb5bbe9ced7261b2bf5d2ff"
+    "served": "f51514fb8a337bbf9420c307a45ca090bd67244e5e24b97e31e3a531dfbe8944"
   }
 }

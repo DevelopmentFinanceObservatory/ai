@@ -18,7 +18,7 @@ from typing import Any, cast
 import pytest
 from analysis_mcp import digest as analysis_digest
 from common.materialisation import FrameRef
-from compiler.surface import FixtureSurface, ToolCallResult
+from compiler.surface import ToolCallResult
 from data_mcp import get_data_digest
 from dfo_analysis_engine.execution_identity import ExecutionIdentity
 from executor.completion import PublishFault
@@ -43,11 +43,10 @@ from harness.graph.state import (
     frame_plan_ref,
 )
 from harness.orchestrator_tools import HANDED_OFF
-from harness.planner_adapter import PlannerAdapter, PlannerAdapterError
+from harness.planner_adapter import PlannerAdapterError
 from harness.provenance import ProvenanceStore
 from harness.scripted import ScriptedPlannerModel, ScriptedSurface, scripted_publish_result
 from harness.sentences import DECLINE_REASONS
-from harness.settings import Settings
 from harness.studio_translate import _RecordingSurface
 from harness.tool_contracts import HarnessCode
 from harness.turn.events import Paused, TurnEvent, TurnFailed
@@ -71,7 +70,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from .graph_turns import agent_read, given, opening_graph
 from .plan_turns import approve_answer, plan_nodes
-from .planner_host import FailingPlanner, RefusingPlanner
+from .planner_host import FailingPlanner, RefusingPlanner, served_planner
 from .replay_support import RUNNER_EXECUTION_IDENTITY
 from .scripted_genai import ScriptedGenai, call_part, reply, text_part
 from .scripted_tools import no_executor, no_resolver, scripted_orchestrator
@@ -1129,11 +1128,10 @@ async def test_a_hand_back_is_still_in_view_after_a_later_pause(pg_engine: Async
 async def test_a_second_plan_call_runs_a_planner_that_never_sees_the_first_hand_back(
     pg_engine: AsyncEngine,
 ):
-    # The planner's model answers each run with text, which ends it with no plan.
-    scripted = ScriptedGenai([reply(text_part("done"))] * 2)
-    adapter = PlannerAdapter(
-        settings=Settings(), surface=FixtureSurface(schemas=[]), client=scripted.client
-    )
+    # The planner's model answers each run with text, which it is told once to follow
+    # with a tool call, and then ends the run with no plan.
+    scripted = ScriptedGenai([reply(text_part("done"))] * 4)
+    adapter = served_planner(scripted)
     runner, model = orchestrator_runner(
         pg_engine,
         call("plan", brief="Kenya's debt, first brief", asks=["Kenya's debt, first brief"]),

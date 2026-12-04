@@ -1760,6 +1760,29 @@ def test_every_reader_of_stored_turn_records_skips_one_that_no_longer_validates(
     assert "skipping a stored" in caplog.text
 
 
+def test_the_prior_ledger_describes_the_skills_its_readings_name():
+    """A closed turn keeps the description of each skill its readings name, and the
+    ledger carries those of the readings it keeps, the newest turn's deciding."""
+    named = {**_READING_JSON, "skills": ["dac-oda"]}
+    state = ConversationState(conversation_id=CONVERSATION)
+    state.begin_turn()
+    state.turn_readings = [named]
+    state.turn_skills = {"dac-oda": "How DAC counts ODA.", "unread": "Named by no reading."}
+    state.close_turn(final_text="a1")
+    state.begin_turn()
+    state.turn_readings = [named]
+    state.turn_skills = {"dac-oda": "How DAC counts ODA, again."}
+    state.close_turn(final_text="a2")
+
+    assert [turn["skills"] for turn in state.turns] == [
+        {"dac-oda": "How DAC counts ODA."},
+        {"dac-oda": "How DAC counts ODA, again."},
+    ]
+    ledger = state.prior_ledger_state()
+    assert ledger is not None
+    assert ledger["skills"] == {"dac-oda": "How DAC counts ODA, again."}
+
+
 def test_the_prior_ledger_keeps_each_spec_ids_newest_reading_and_its_turns_block():
     newer = {**_READING_JSON, "sentence": "newer"}
     latest = SearchReading(
@@ -2547,6 +2570,7 @@ async def test_round_trip_of_every_durable_field(new_store) -> None:
     state.turn_components = [{"component_id": "cmp_1", "type": "line_chart", "action": "created"}]
     state.turn_plans = [_PLAN_JSON]
     state.turn_readings = [_READING_JSON]
+    state.turn_skills = {"dac-oda": "How DAC counts ODA."}
     state.turn_price_decisions = {
         "spec_a": {"unit": None, "route": None, "sibling": None, "source": "user", "reason": None}
     }
@@ -2610,6 +2634,7 @@ async def test_round_trip_of_every_durable_field(new_store) -> None:
     assert loaded.turn_components == state.turn_components
     assert loaded.turn_plans == [_PLAN_JSON]
     assert loaded.turn_readings == [_READING_JSON]
+    assert loaded.turn_skills == {"dac-oda": "How DAC counts ODA."}
     assert loaded.turn_price_decisions == state.turn_price_decisions
     assert loaded.turn_unit_defaults == state.turn_unit_defaults
     assert loaded.timed_out_calls == state.timed_out_calls

@@ -171,7 +171,7 @@ def shown_plan(plan: Plan) -> Plan:
     a copy naming its origin, once. It keeps the aggregates `propose_plan`
     added to sum a whole (`Plan.whole_sums`), each a row of its own; the
     planner's digest leaves them out
-    (`harness.planner_adapter.as_authored`).
+    (`harness.switch_outcome.as_authored`).
 
     The result is a view for reading and is not validated. Shapes, which
     need the first years, are read off `plan` itself (`answer_scopes`).
@@ -1704,7 +1704,7 @@ def _row_slots(plan: Plan, decision: Decision) -> frozenset[str]:
 DECISION_CHOICE_PREFIX = "decision/"
 
 
-def switchable_decision(decision: Decision) -> bool:
+def switchable_decision(decision: Decision, *, offered: Collection[str] | None = None) -> bool:
     """Whether the card offers `decision`'s other options as a switch.
 
     A decision the planner wrote that settles requirement fields (`fixes`)
@@ -1720,11 +1720,24 @@ def switchable_decision(decision: Decision) -> bool:
     (`submission.prices_choice.unit_slot`) offers the units its parts convert
     into (`harness.studio_translate`), and a row a part's whole unit states
     under its own prices slot offers no other option.
+
+    Given `offered`, the slots whose every switch the server applies or hands to a
+    redraft (`harness.switch_outcome.offered_slots`), a decision of a kind the card
+    switches (`offerable_kind`) is switchable where its slot is offered, one fixing
+    nothing included, as a sum's choice of adding its two series is.
     """
-    return (
-        decision.fixes is not None
-        and not _states_whole_unit(decision)
-        and (decision.fixes.prices is not None or not is_code_written(decision))
+    if offered is not None:
+        return offerable_kind(decision) and decision.slot in offered
+    return decision.fixes is not None and offerable_kind(decision)
+
+
+def offerable_kind(decision: Decision) -> bool:
+    """Whether `decision` is of a kind the card switches as a planner decision: the
+    planner's own, or the prices the user chose for a part, other than a whole unit's
+    (`switchable_decision`)."""
+    return not _states_whole_unit(decision) and (
+        (decision.fixes is not None and decision.fixes.prices is not None)
+        or not is_code_written(decision)
     )
 
 
@@ -2790,6 +2803,13 @@ _LABEL_BUILDERS: dict[type, typing.Callable[[typing.Any, Plan], str]] = {
     JoinRequirement: _label_join,
     FilterRequirement: _label_filter,
 }
+
+
+def step_label(requirement_id: str, plan: Plan) -> str:
+    """The label `step_rows` gives the step of `plan`'s requirement `requirement_id`,
+    numbered among namesakes, so no two steps read alike (`_label`)."""
+    shown = shown_plan(plan)
+    return _label(shown.requirement(requirement_id), shown)
 
 
 def _label(requirement: EvidenceRequirement, plan: Plan) -> str:

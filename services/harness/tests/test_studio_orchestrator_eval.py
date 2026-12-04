@@ -24,7 +24,6 @@ from typing import Any
 
 import pytest
 from google.genai import types
-from harness.planner_run import failed_tool_answer
 from harness.reply_figures import card_result
 from harness.studio_state import ConversationState
 from harness.studio_translate import (
@@ -35,7 +34,6 @@ from harness.studio_translate import (
     _Translator,
 )
 from orchestrator.run import ModelResponded, ToolsAnswered
-from planner.skills import GET_SKILL
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from .scripted_tools import (
@@ -107,49 +105,6 @@ async def test_scripted_cases_report_as_marked(pg_engine: AsyncEngine, stated_sc
     assert ["life expectancy at birth"] not in stated_scope.calls
 
 
-class _SkillReadFailedError(RuntimeError):
-    """What the planner's `get_skill` raises in the raising-tool test."""
-
-
-async def test_a_planner_tool_that_raises_is_logged_as_the_answer_the_model_receives(
-    monkeypatch: pytest.MonkeyPatch, pg_engine: AsyncEngine
-) -> None:
-    """A planner tool whose body raises is logged with the answer the adapter gives
-    the model for it (`failed_tool_answer`)."""
-    scripted = _load("orchestrator_scripted")
-    run = _load("run")
-    (case,) = run.load_cases(
-        "scripted", only=["orchestrator-every-ask-reaches-the-card-and-the-hand-back"]
-    )
-    case = copy.deepcopy(case)
-    case["scenario"]["planner"] = [{"call": "get_skill", "args": {"skill_id": "aid"}}]
-    serve = scripted.CannedDataSurface.call_tool
-
-    async def failing_skill_reads(self: Any, *, tool: Any, **kwargs: Any) -> Any:
-        if tool == GET_SKILL:
-            raise _SkillReadFailedError
-        return await serve(self, tool=tool, **kwargs)
-
-    monkeypatch.setattr(scripted.CannedDataSurface, "call_tool", failing_skill_reads)
-
-    async with scripted.orchestrator_client(case["scenario"], engine=pg_engine) as (client, log):
-        await run.run_case(client, case, on_turn=log.mark_turn)
-
-    planner_calls = [
-        entry for entry in log.entries if entry["kind"] == "call" and entry["layer"] == "planner"
-    ]
-    assert planner_calls == [
-        {
-            "kind": "call",
-            "layer": "planner",
-            "tool": "get_skill",
-            "outcome": None,
-            "code": None,
-            "response": failed_tool_answer("get_skill", _SkillReadFailedError()),
-        }
-    ]
-
-
 def _request(agent: str, *texts: str, system: str = "") -> dict[str, Any]:
     parts = [{"text": text} for text in texts]
     return {
@@ -196,12 +151,14 @@ def _plan_call(*asks: str) -> dict[str, Any]:
 
 
 def _proposal(**translation: Any) -> dict[str, Any]:
-    """A `propose_plan` call whose accepted proposal carries `translation`."""
+    """A translation of a `plan` call that answered `translation`."""
     return {
         "kind": "call",
-        "layer": "planner",
-        "tool": "propose_plan",
-        "response": {"outcome": "ok", "translation": {"outcome": "invalid_input", **translation}},
+        "layer": "translation",
+        "tool": "translate",
+        "outcome": "invalid_input",
+        "code": None,
+        "response": {"outcome": "invalid_input", **translation},
     }
 
 

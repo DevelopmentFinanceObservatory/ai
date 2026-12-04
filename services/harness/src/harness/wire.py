@@ -428,9 +428,10 @@ MAX_SEED_SPEC_BYTES = 1_048_576
 MAX_TURN_REQUEST_BYTES = MAX_SEEDS * MAX_SEED_SPEC_BYTES + 65_536
 
 # The most characters of the user's own words an interrupt carries: an amendment
-# (`InterruptResponse.payload`) or a free-text answer (`TextAnswer.text`). The planner
-# reads the last 2,000 characters of a turn's words, so this leaves room for any
-# amendment a person types.
+# (`InterruptResponse.payload`) or a free-text answer (`TextAnswer.text`). The planner's
+# brief reads the first 2,000 characters of each (`planner.plan.MAX_QUESTION_CHARS`,
+# cut by `planner.minimal.brief.render_brief`), so this leaves room for any amendment
+# a person types.
 MAX_INTERRUPT_TEXT_CHARS = 16_000
 
 # The validation context key under which an interrupt `/interrupt` stored is rebuilt

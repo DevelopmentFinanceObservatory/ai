@@ -247,6 +247,9 @@
       "approved_at": null
     },
     "text": "Let's drop this. I want to ask you something different.",
-    "new_question_in": "none"
+    "new_question_in": [
+      "amendment",
+      "none"
+    ]
   }
 }

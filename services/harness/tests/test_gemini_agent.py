@@ -5,7 +5,7 @@ from __future__ import annotations
 import base64
 
 import pytest
-from harness.gemini_agent import without_unsigned_thoughts
+from harness.gemini_agent import RecordingState, as_function_response, without_unsigned_thoughts
 from pydantic_ai.messages import ModelResponse, ModelResponsePart, TextPart, ThinkingPart
 
 _SIGNATURE = {"thought_signature": base64.b64encode(b"sig").decode()}
@@ -33,3 +33,24 @@ def test_the_thought_rule_keeps_the_signed_parts_and_the_answer(
     ruled = without_unsigned_thoughts(ModelResponse(parts=parts))
 
     assert ruled.parts == kept
+
+
+@pytest.mark.parametrize(
+    ("value", "response"),
+    [
+        pytest.param({"outcome": "ok"}, {"outcome": "ok"}, id="dict-as-it-is"),
+        pytest.param("Accra", {"result": "Accra"}, id="text-under-result"),
+        pytest.param([1, 2], {"result": [1, 2]}, id="list-under-result"),
+    ],
+)
+def test_a_function_response_carries_a_dict_whole_and_anything_else_under_result(
+    value: object, response: dict[str, object]
+) -> None:
+    assert as_function_response(value) == response
+
+
+def test_a_recording_view_answers_membership_from_the_state_it_wraps() -> None:
+    view = RecordingState({"seen": 1})
+
+    assert "seen" in view
+    assert "absent" not in view

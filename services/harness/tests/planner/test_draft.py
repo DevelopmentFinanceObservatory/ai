@@ -17,6 +17,7 @@ from __future__ import annotations
 import dataclasses
 import hashlib
 import importlib.util
+import json
 import re
 import sys
 import warnings
@@ -27,6 +28,7 @@ from typing import Any
 
 import pytest
 import rfc8785
+from harness.switch_outcome import _user_picks, program_of
 from planner.draft import (
     DEFAULT_TOP_N,
     Ask,
@@ -34,17 +36,24 @@ from planner.draft import (
     Draft,
     DraftError,
     InexpressibleError,
+    Lowered,
     Op,
     Party,
     ProviderChoice,
     ProviderOption,
     Reading,
     Readings,
+    Site,
     Step,
+    edited,
+    load_program,
     lower,
+    lowered,
     project,
+    store_program,
 )
-from planner.plan import AnswerMode, load_plan
+from planner.minimal.agent import lower_settling
+from planner.plan import AnswerMode, Plan, load_plan
 from planner.stated_scope import StatedOption
 from planner.workflow import Workflow
 from submission.service import COMBINE_OPTION, Proposal
@@ -83,7 +92,6 @@ INEXPRESSIBLE = {
     "aggregate-health-population-oda-kenya-by-sector/reference": "series: .* stat_vars",
     "rank-dac-humanitarian-2019-and-2023/reference": "series: .* stat_vars",
     "share-togo-education-health-of-total-aid/reference": "series: .* stat_vars",
-    "rank-france-oda-by-sector-2024/reference": "a keyed or scoped share of another result",
     "rank-france-bilateral-oda-recipients-2024/reference": "a keyed or scoped share",
     "share-us-bilateral-of-us-oda-kenya-yearly-and-cumulative/reference": (
         "one provider option per figure"
@@ -93,6 +101,7 @@ INEXPRESSIBLE = {
     "rank-dac-humanitarian-2023/reference": "another plan: humanitarian_aid ",
     "rank-top-donors-afghanistan-somalia-haiti-2020/reference": "another plan: aid_afghanistan ",
     "share-saudi-arabia-of-all-donors-oda-2022/reference": "another plan: ",
+    "rank-france-oda-by-sector-2024/reference": "another plan: french_oda_by_sector ",
     # A side narrowed to one of several entities becomes a filter before the step.
     "comparison-oda-kenya-uganda/reference": "another plan: ",
     "comparison-us-uk-oda-kenya/reference": "another plan: gap ",
@@ -101,15 +110,9 @@ INEXPRESSIBLE = {
     "rank-germany-aid-targeting-2024/reference": "another plan: ",
     "rank-us-top-recipients-2023/reference": "another plan: ",
     # The reference holds a decision the draft has no field for: a price basis the
-    # user chose, a default year, change kind or open side the planner settled.
+    # user chose.
     "growth-dac-countries-cut-oda-2020-2024/reference": "another plan: decisions ",
     "growth-dac-countries-cut-oda-2024-2025/reference": "another plan: decisions ",
-    "rank-top-donors-malawi/reference": "another plan: decisions ",
-    "rank-top-donors-malawi-latest-year-and-series/reference": "another plan: decisions ",
-    "quotient-gdp-per-person-guatemala/reference": "another plan: decisions ",
-    "growth-uk-total-oda-2010-2025/reference": "another plan: decisions ",
-    "filter-donors-above-10b-2021/reference": "another plan: decisions ",
-    "filter-donors-above-200m-kenya/reference": "another plan: decisions ",
 }
 
 # The payloads whose draft is admitted and compiles to another workflow than the
@@ -160,7 +163,7 @@ def arguments(proposal: Proposal) -> dict[str, Any]:
 async def admitted(task: Any, payload: Any) -> dict[str, Any]:
     """The entry's state once `propose_plan` admits `payload`, translation not run."""
     run = await validate.accepted_run(task, entry.load_recording(task.id), payload)
-    assert run.probe.plan is not None, entry.tool_calls(run.records)[-1]["response"]
+    assert run.plan is not None, run.calls[-1]["response"]
     return run.state
 
 
@@ -169,7 +172,7 @@ async def compiled(task: Any, payload: Any, translation: Any) -> tuple[str, dict
     translation.misses.clear()
     run = await validate.accepted_run(task, entry.load_recording(task.id), payload, translation)
     assert run.error is None, run.error
-    assert run.probe.plan is not None, entry.tool_calls(run.records)[-1]["response"]
+    assert run.plan is not None, run.calls[-1]["response"]
     assert validate.translation_faults(run, translation) == []
     plan = load_plan(run.state)
     assert plan is not None and plan.workflow is not None
@@ -183,14 +186,14 @@ class RoundTripWarning(UserWarning):
     """A pinned payload that now round-trips."""
 
 
-def test_the_pins_name_twenty_two_payloads_of_the_corpus() -> None:
+def test_the_pins_name_sixteen_payloads_of_the_corpus() -> None:
     labels = {
         f"{task.id}/{payload.label}" for task in TASKS for payload in validate.task_payloads(task)
     }
     pinned = set(INEXPRESSIBLE) | set(OTHER_WORKFLOW)
     assert not set(INEXPRESSIBLE) & set(OTHER_WORKFLOW)
     assert pinned <= labels
-    assert len(pinned) == 22
+    assert len(pinned) == 16
 
 
 @pytest.mark.parametrize("task", TASKS, ids=[task.id for task in TASKS])
@@ -542,6 +545,301 @@ def test_a_ranking_projects_the_number_it_was_drafted_with(n: int | None) -> Non
     projected = project(lower(draft, _oda_readings()), _oda_readings())
 
     assert projected.steps[1].n == n
+
+
+def _across_years() -> Readings:
+    reading = _one_reading(window=(2015, 2022), parties=(Party(name="Zambia", role="debtor"),))
+    return Readings(
+        question="q",
+        asks=(Ask(text="total debt service", across_years=True),),
+        readings={reading.spec_id: reading},
+    )
+
+
+_ODA = {"id": "oda", "op": "read", "spec": "spec_00000000000000000000000000000000"}
+_TOP = {"id": "top", "op": "top_n", "of": "oda", "by": "donor", "ask": [0]}
+_DEBT = {"id": "debt", "op": "read", "ask": [0]}
+
+
+@pytest.mark.parametrize(
+    ("readings", "steps", "slot", "requirement", "fixed", "decided"),
+    [
+        (
+            _oda_readings,
+            [_ODA, {**_TOP, "picked": {"n": 5}}],
+            "top_n",
+            "top",
+            ("limit", 5),
+            ("5", "user"),
+        ),
+        (_oda_readings, [_ODA, {**_TOP, "n": 20}], "top_n", "top", ("limit", 20), None),
+        (_oda_readings, [_ODA, _TOP], "top_n", "top", ("limit", 10), ("10", "planner_default")),
+        (
+            _across_years,
+            [{**_DEBT, "picked": {"years": "mean"}}],
+            "debt_total_years",
+            "debt_total",
+            ("reduction", "mean"),
+            ("mean", "user"),
+        ),
+        (
+            _across_years,
+            [_DEBT],
+            "debt_total_years",
+            "debt_total",
+            ("reduction", "sum"),
+            ("sum", "planner_default"),
+        ),
+    ],
+    ids=["count-picked", "count-stated", "count-default", "years-picked", "years-default"],
+)
+def test_a_step_lowers_the_users_pick_it_carries_as_their_decision(
+    readings: Callable[[], Readings],
+    steps: list[dict[str, Any]],
+    slot: str,
+    requirement: str,
+    fixed: tuple[str, Any],
+    decided: tuple[str, str] | None,
+) -> None:
+    """A pick on a step (`Step.picked`) lowers to the user's decision on the
+    requirement the step lowers to; a count the step states is a plan fact with no
+    decision; neither is the planner's default."""
+    base = readings()
+    spec = next(iter(base.readings))
+    draft = Draft.model_validate(
+        {"steps": [{**s, "spec": spec} if s["op"] == "read" else s for s in steps]}
+    )
+
+    lowered = lower(draft, base)
+
+    found = [(d["chosen"], d["resolved_by"]) for d in lowered.decisions if d["slot"] == slot]
+    assert found == ([decided] if decided is not None else [])
+    (cited,) = [r for r in lowered.evidence_requirements if r["id"] == requirement]
+    assert cited[fixed[0]] == fixed[1]
+
+
+@pytest.mark.parametrize(
+    ("step", "field"),
+    [
+        ({**_ODA, "picked": {"n": 5}}, "picked"),
+        ({**_TOP, "picked": {"years": "mean"}}, "picked"),
+    ],
+    ids=["count-on-a-read", "years-on-a-ranking"],
+)
+def test_a_pick_on_a_step_that_cannot_hold_it_is_a_problem(
+    step: dict[str, Any], field: str
+) -> None:
+    draft = Draft.model_validate({"steps": [_ODA, step] if step["op"] != "read" else [step]})
+
+    with pytest.raises(DraftError) as raised:
+        lower(draft, _oda_readings())
+
+    assert [(p.field, p.code) for p in raised.value.problems] == [(field, "field_not_taken")]
+
+
+def _unmarked() -> Readings:
+    """Zambia's debt service, its ask not marked across years."""
+    base = _across_years()
+    return dataclasses.replace(base, asks=(Ask(text="debt service"),))
+
+
+def _members() -> Readings:
+    """Zambia's debt service read across every creditor, its ask marked across years."""
+    base = _across_years()
+    (reading,) = base.readings.values()
+    return dataclasses.replace(
+        base, readings={reading.spec_id: dataclasses.replace(reading, across=("creditor",))}
+    )
+
+
+@pytest.mark.parametrize(
+    ("readings", "years"),
+    [(_unmarked, {}), (_across_years, {"from": "2020", "to": "2020"}), (_members, {})],
+    ids=["ask-unmarked", "one-year", "read-across-members"],
+)
+@pytest.mark.parametrize("kind", ["amendment", "repair", "pick"])
+def test_a_pick_lowering_does_not_use_is_said_never_dropped(
+    readings: Callable[[], Readings], years: dict[str, str], kind: str
+) -> None:
+    """A sum or mean of the years picked on a step whose total lowering does not write
+    (an ask no longer marked across years, one year, or a read held open on a side)
+    is a `picked_not_used` problem: an amendment drops it as the server's own fix,
+    recorded among the fields the server set, and a repair or a pick's replan sees it
+    named."""
+    base = readings()
+    spec = next(iter(base.readings))
+    draft = Draft.model_validate(
+        {"steps": [{**_DEBT, **years, "spec": spec, "picked": {"years": "mean"}}]}
+    )
+
+    with pytest.raises(DraftError) as raised:
+        lower(draft, base)
+    found, settled, lowered_from = lower_settling(draft, base, kind=kind)
+
+    assert [(p.step, p.field, p.code) for p in raised.value.problems] == [
+        ("debt", "picked", "picked_not_used")
+    ]
+    if kind == "amendment":
+        assert isinstance(found, Lowered)
+        assert settled == [{"step": "debt", "field": "picked", "code": "picked_not_used"}]
+        assert [step.picked for step in lowered_from.steps] == [None]
+    else:
+        assert [(p["step"], p["code"]) for p in found] == [("debt", "picked_not_used")]
+
+
+@pytest.mark.parametrize(
+    ("readings", "steps", "slot", "chosen", "requirement", "field", "value"),
+    [
+        (_oda_readings, [_ODA, _TOP], "top_n", "5", "top", "limit", 5),
+        (_across_years, [_DEBT], "debt_total_years", "mean", "debt_total", "reduction", "mean"),
+    ],
+    ids=["count", "years"],
+)
+def test_a_switch_edits_the_step_its_site_names(
+    readings: Callable[[], Readings],
+    steps: list[dict[str, Any]],
+    slot: str,
+    chosen: str,
+    requirement: str,
+    field: str,
+    value: Any,
+) -> None:
+    """Lowering names the step each decision slot it writes belongs to (`Site`); a
+    switch sets the pick on that step (`edited`), whose lowering writes the option
+    on the requirement as the user's decision. An option the pick cannot hold
+    edits nothing."""
+    base = readings()
+    spec = next(iter(base.readings))
+    draft = Draft.model_validate(
+        {"steps": [{**s, "spec": spec} if s["op"] == "read" else s for s in steps]}
+    )
+    site = lowered(draft, base).sites[slot]
+
+    program = edited(draft, site, chosen)
+
+    assert program is not None
+    after = lower(program, base)
+    (cited,) = [r for r in after.evidence_requirements if r["id"] == requirement]
+    assert cited[field] == value
+    assert [(d["chosen"], d["resolved_by"]) for d in after.decisions if d["slot"] == slot] == [
+        (chosen, "user")
+    ]
+    assert edited(draft, site, "many") is None
+
+
+@pytest.mark.parametrize("read", [False, True], ids=["sum-answers", "sum-read-by-a-share"])
+def test_a_sum_is_offered_apart_only_where_no_step_reads_it(read: bool) -> None:
+    """Lowering names a sum's choice of adding its two series as a site the server
+    edits only where no step reads the sum: taking out a sum another step reads
+    would break that step, so the card offers no such switch."""
+    base = _oda_readings()
+    spec = next(iter(base.readings))
+    steps: list[dict[str, Any]] = [
+        {"id": "a", "op": "read", "spec": spec},
+        {"id": "b", "op": "read", "spec": spec, "from": "2016"},
+        {
+            "id": "both",
+            "op": "compare",
+            "of": "a",
+            "with": "b",
+            "how": "sum",
+            "ask": [] if read else [0],
+        },
+    ]
+    if read:
+        steps.append(
+            {"id": "share", "op": "share_of", "of": "a", "per": "both", "how": "share", "ask": [0]}
+        )
+
+    sites = lowered(Draft.model_validate({"steps": steps}), base).sites
+
+    assert ("both_combine" in sites) is not read
+
+
+def test_showing_a_sum_apart_keeps_an_inputs_own_years_or_edits_nothing() -> None:
+    """An input of a sum holding a sum or mean of years other than the one the user
+    picked for the sum keeps it: the edit of showing them apart applies to nothing."""
+    base = _across_years()
+    spec = next(iter(base.readings))
+    draft = Draft.model_validate(
+        {
+            "steps": [
+                {"id": "a", "op": "read", "spec": spec, "picked": {"years": "sum"}},
+                {"id": "b", "op": "read", "spec": spec},
+                {
+                    "id": "both",
+                    "op": "compare",
+                    "of": "a",
+                    "with": "b",
+                    "how": "sum",
+                    "ask": [0],
+                    "picked": {"years": "mean"},
+                },
+            ]
+        }
+    )
+
+    assert edited(draft, Site("separate", ("both",)), "show them separately") is None
+
+
+def test_a_stored_program_is_read_back_for_its_plan_alone() -> None:
+    """A program is kept against the plan it compiled to, and no other plan reads it."""
+    base = _oda_readings()
+    draft = Draft.model_validate({"steps": [_ODA, _TOP]})
+    found = lowered(draft, base)
+    requirements = [
+        {k: v for k, v in r.items() if k != "decision_ids"}
+        for r in found.proposal.evidence_requirements
+    ]
+
+    def plan_of(limit: int) -> Plan:
+        return Plan.model_validate(
+            {
+                "question": "q",
+                "status": "pending_approval",
+                "evidence_requirements": [
+                    {**r, "limit": limit} if r["kind"] == "rank" else r for r in requirements
+                ],
+            }
+        )
+
+    plan = plan_of(10)
+    state: dict[str, Any] = {}
+
+    store_program(state, plan, draft)
+
+    assert load_program(state, plan) == draft
+    assert load_program(state, plan.model_copy(update={"version": 2})) is not None
+    assert load_program(state, plan_of(5)) is None
+    # Each field the program lowers to moves the key.
+    for changed in (
+        {"question": "another question"},
+        {
+            "answer_mode": AnswerMode.SERIES
+            if plan.answer_mode is AnswerMode.COMPUTED
+            else AnswerMode.COMPUTED
+        },
+        {"dropped_asks": (0,)},
+    ):
+        assert load_program(state, plan.model_copy(update=changed)) is None, changed
+
+
+def test_a_default_count_fixing_more_than_the_limit_is_no_count_the_draft_leaves_out() -> None:
+    """A draft leaves a count out only where the planner's default decision fixes the
+    limit alone, as lowering writes it; one fixing the direction too is no default of
+    lowering's, so the draft states the count and leaves the planner's decision out."""
+    draft = Draft.model_validate({"steps": [_ODA, _TOP]})
+    lowered = lower(draft, _oda_readings())
+    decisions = tuple(
+        {**d, "fixes": ["direction", "limit"]} if d["slot"] == "top_n" else d
+        for d in lowered.decisions
+    )
+
+    projected = project(dataclasses.replace(lowered, decisions=decisions), _oda_readings())
+
+    top = next(step for step in projected.steps if step.id == "top")
+    assert (top.n, top.picked) == (DEFAULT_TOP_N, None)
+    assert lower(projected, _oda_readings()).decisions == ()
 
 
 def test_a_decline_the_draft_cannot_state_is_inexpressible() -> None:
@@ -1126,6 +1424,28 @@ def test_a_requirement_the_server_adds_takes_an_id_no_step_holds(
     assert project(lowered, readings()).steps == tuple(steps)
 
 
+def test_a_country_filter_as_a_stored_plan_states_it_folds_into_its_read() -> None:
+    """A stored plan states the place-level filter lowering writes with its defaults
+    filled in, which still folds into the read it follows."""
+    steps = (
+        Step(id="gdp", op="read", spec="spec_00000000000000000000000000000000"),
+        Step(id="top", op="top_n", of="gdp", by="country", n=3, ask=(0,)),
+    )
+    lowered = lower(Draft(steps=steps), _country_readings())
+    stored = tuple(
+        {**r, "predicates": [{**p, "role": None, "strict": False} for p in r["predicates"]]}
+        if r["kind"] == "filter"
+        else r
+        for r in lowered.evidence_requirements
+    )
+
+    projected = project(
+        dataclasses.replace(lowered, evidence_requirements=stored), _country_readings()
+    )
+
+    assert projected.steps == steps
+
+
 def test_a_share_of_the_whole_of_a_read_over_every_country_round_trips() -> None:
     """The share reads the place-level filter after the read; the whole is the read's."""
     reading = Reading(
@@ -1248,3 +1568,95 @@ def test_a_share_of_a_read_that_did_not_lower_adds_no_problem_of_its_own() -> No
     with pytest.raises(DraftError) as raised:
         lower(draft, Readings(question="q"))
     assert [p.code for p in raised.value.problems] == ["unknown_spec"]
+
+
+# Stored plans with no program, one for each of the eval's payloads
+# (`legacy_compiled_plans.json`), as open conversations hold them.
+LEGACY_PLANS = json.loads(
+    (Path(__file__).resolve().parents[1] / "fixtures" / "legacy_compiled_plans.json").read_text()
+)
+# Each task as the fixture's capture proposed it: a plan-change amendment as the
+# first turn its re-draft is proposed in (`entry.plan_change_task`).
+_LEGACY_VIEWS = {
+    task.id: task
+    for task in [
+        *TASKS,
+        *(
+            entry.plan_change_task(amendment)
+            for amendment in entry.load_amendment_tasks(tasks=TASKS)
+            if amendment.amendment is not None and not amendment.amendment.asks_new
+        ),
+    ]
+}
+# The legacy plans no draft states, and why. Each but the last three compiles to the
+# workflow of a draft that computes the same figures, which `_same_plan` refuses as
+# another plan.
+LEGACY_INEXPRESSIBLE = {
+    # A read states stat_vars 'sum', the reading's own default: the workflow differs
+    # only in who set the reading (`stat_var_reading_set_by`).
+    "aggregate-health-population-oda-germany-by-sector/reference": "series: .* stat_vars",
+    "aggregate-health-population-oda-kenya-by-sector/reference": "series: .* stat_vars",
+    "rank-dac-humanitarian-2019-and-2023/reference": "series: .* stat_vars",
+    "share-togo-education-health-of-total-aid/reference": "series: .* stat_vars",
+    "amend-plan-share-togo-education-health-of-total-aid/reference": "series: .* stat_vars",
+    # A pinned read names fewer parties or opens fewer sides than its reading: the
+    # retrieval is the spec's, and the workflow differs in its predicted role keys and
+    # the `scope_entities_wider` warning.
+    "rank-dac-humanitarian-2023/reference": "another plan: humanitarian_aid ",
+    "rank-france-oda-by-sector-2024/reference": "another plan: french_oda_by_sector ",
+    "amend-plan-rank-france-oda-by-sector-2024/reference": "another plan: french_oda_by_sector ",
+    "rank-top-donors-afghanistan-somalia-haiti-2020/reference": "another plan: aid_afghanistan ",
+    "share-saudi-arabia-of-all-donors-oda-2022/reference": "another plan: oda_saudi ",
+    # A comparison keys each side by an entity, which the draft states as a filter.
+    "comparison-oda-kenya-uganda/reference": "another plan: gap ",
+    "comparison-us-uk-oda-kenya/reference": "another plan: gap ",
+    # A one-year ranking by a side states no reduction, where the draft sums.
+    "rank-germany-aid-targeting-2024/reference": "another plan: top_10_recipients ",
+    "rank-us-top-recipients-2023/reference": "another plan: top_10_recipients ",
+    # No draft word: a share of a ranking, and a provider option per read.
+    "rank-france-bilateral-oda-recipients-2024/reference": "a keyed or scoped share",
+    "share-us-bilateral-of-us-oda-kenya-yearly-and-cumulative/reference": (
+        "one provider option per figure"
+    ),
+    "amend-plan-share-us-bilateral-of-us-oda-kenya-yearly-and-cumulative/reference": (
+        "one provider option per figure"
+    ),
+}
+# The inexpressible legacy plans holding a decision the user resolved, which an entry
+# refuses (`USER_PICK_NOT_HELD`) where the rest are redrafted from the card's words:
+# the prices the old planner recorded as the user's words, fixing the unit.
+LEGACY_PICKS_HELD = {
+    "amend-plan-share-us-bilateral-of-us-oda-kenya-yearly-and-cumulative/reference": [
+        "price_basis"
+    ],
+}
+
+
+@pytest.mark.parametrize("legacy", LEGACY_PLANS, ids=[plan["id"] for plan in LEGACY_PLANS])
+async def test_every_legacy_plan_projects_to_a_program(legacy: dict[str, Any]) -> None:
+    """A plan the old planner left on an open conversation's card projects to the
+    program the minimal planner redrafts from, the user's picks on its steps
+    (`harness.switch_outcome.program_of`), in the state its entry compiled it in,
+    or is pinned in `LEGACY_INEXPRESSIBLE` with why."""
+    entry.quiet_logs()
+    task_id, label = legacy["id"].split("/")
+    task = _LEGACY_VIEWS[task_id]
+    payload = next(p for p in validate.task_payloads(task) if p.label.replace(" ", "-") == label)
+    recording = entry.load_recording(task.recording_id)
+    translation = entry.TranslationCalls(
+        recording.get("translation") or {}, schemas=await validate.tool_schemas()
+    )
+    run = await validate.accepted_run(task, recording, payload, translation)
+    assert run.error is None, run.error
+    state = run.state
+
+    plan = Plan.model_validate(legacy["plan"])
+    try:
+        program_of(plan, state)
+    except InexpressibleError as exc:
+        assert legacy["id"] in LEGACY_INEXPRESSIBLE, f"{legacy['id']}: {exc}"
+        assert re.search(LEGACY_INEXPRESSIBLE[legacy["id"]], str(exc)), f"{legacy['id']}: {exc}"
+        # Only a plan holding no pick of the user's is redrafted from the card's words.
+        assert _user_picks(plan) == LEGACY_PICKS_HELD.get(legacy["id"], [])
+        return
+    assert legacy["id"] not in LEGACY_INEXPRESSIBLE, f"{legacy['id']} now projects"

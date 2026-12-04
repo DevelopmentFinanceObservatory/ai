@@ -8,9 +8,16 @@
       },
       {
         "type": "tool_call",
-        "id": "p1",
-        "name": "propose_plan",
-        "arguments": {}
+        "id": "a1",
+        "name": "ask_user",
+        "arguments": {
+          "questions": [
+            {
+              "question": "Which donor do you mean?",
+              "options": []
+            }
+          ]
+        }
       }
     ],
     "finish_reason": "stop"

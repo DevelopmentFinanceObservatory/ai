@@ -16,24 +16,35 @@ by-sector step needs, a share's `whole_of` total and its pooled denominator, and
 the keys of a per-entity quotient. Its result is a `submission.service.Proposal`,
 so admission, translation and compiling run on it unchanged.
 
-`project(proposal, readings)` is the inverse: the smallest draft that lowers to the
-same requirements, or `InexpressibleError` naming what the draft vocabulary cannot say.
+`lowered(draft, readings)` is `lower` with the decision slots it writes, each with
+the step a card switch of the slot edits and how (`Site`). `store_program` keeps the
+draft a plan was compiled from beside it in the turn's state, under `PROGRAM_STATE_KEY`,
+and `load_program` reads it back for that plan alone. A card switch of a slot with a
+site edits the stored draft and lowers it again (`switched`), so the plan's decisions
+are always lowering's own.
+
+`project(proposal, readings)` is the inverse of `lower`, for stored plans that keep
+no draft: the smallest draft that lowers to the same
+requirements, or `InexpressibleError` naming what the draft vocabulary cannot say.
 """
 
 from __future__ import annotations
 
 import dataclasses
+import hashlib
+import logging
 import math
 import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Any, cast
+from typing import Any, Literal, cast
 
+import rfc8785
 from compiler.evidence import named_members
 from compiler.sources import readable_source
 from harness.graph.state import ORCHESTRATOR_BRIEF_KEY, conversation_readings
-from harness.planner_adapter import pin_sources
+from harness.reading_pins import pin_sources
 from harness.scope_choices import PROVIDER_AXIS, part_scope
 from harness.tool_contracts import reading_facts, resolver_digest
 from harness.turn_records import SearchReading, named_spec_ids
@@ -46,38 +57,59 @@ from pydantic import (
     field_validator,
     model_validator,
 )
-from submission.service import COMBINE_OPTION, Proposal
+from submission.prices_choice import PRICES_SLOT_PREFIX, USER_PRICES_SLOT_PREFIXES
+from submission.service import COMBINE_OPTION, Proposal, held_units, statement
 
-from planner.call import PlannerCall, combination_picks, elected_spec_ids
+from planner.call import CallSession, PlannerCall, combination_picks, elected_spec_ids
 from planner.call import Step as SessionStep
 from planner.plan import (
+    PLAN_STATE_KEY,
     AnswerMode,
     DatasetRequirement,
     EvidenceRequirement,
+    Plan,
     UnsupportedOperation,
+    alignments,
     answer_mode_of,
+    authored,
     inputs_of,
     load_asks,
     load_asks_across_years,
+    windowed_origins,
 )
 from planner.stated_scope import StatedOption, stated_scope_record, stated_uncompiled
+from planner.tool_results import ProblemCode
 from planner.workflow import SelectedSource
 
 __all__ = [
+    "PICKED_FIXES",
+    "PICK_OPS",
+    "PROGRAM_STATE_KEY",
     "Ask",
     "Declined",
     "Draft",
     "DraftError",
     "InexpressibleError",
+    "Lowered",
     "Op",
     "Party",
+    "Picked",
     "Reading",
     "Readings",
+    "Site",
     "Step",
     "Unit",
+    "drop_program",
+    "edited",
+    "load_program",
     "lower",
+    "lowered",
     "picked_candidates",
+    "prices_sites",
+    "program_key",
     "project",
+    "repinned_program",
+    "store_program",
     "unpinned_read",
 ]
 
@@ -119,6 +151,38 @@ class Unit(_Model):
     base_year: int | None = None
 
 
+class Picked(_Model):
+    """The options the user picked on the plan card for what the server writes on a
+    step: `n`, how many a ranking keeps; `years`, whether the years of a step whose
+    asks are marked across years are summed or averaged; and `scope`, whether each
+    member's share divides by the total over every member or by its own. The server
+    writes it (`project`) and carries it from one draft to the next
+    (`planner.minimal.agent.carried_picks`)."""
+
+    n: int | None = Field(default=None, gt=0)
+    years: Literal["sum", "mean"] | None = None
+    scope: Literal["pooled", "per_axis"] | None = None
+
+
+# The requirement field the decision lowering writes for each pick of `Picked` fixes,
+# and fixes alone: a ranking's limit, the reduction of a total of years, a share's
+# denominator. A card pick on any other field is no pick a draft carries.
+PICKED_FIXES: Mapping[str, str] = {
+    "n": "limit",
+    "years": "reduction",
+    "scope": "denominator_scope",
+}
+
+
+# The ops a step's pick of each kind lands on (`Picked`): a count on a ranking, the
+# years on any step but a ranking, and the share's denominator on a share.
+PICK_OPS: Mapping[str, frozenset[Op]] = {
+    "n": frozenset({Op.TOP_N}),
+    "years": frozenset(Op) - {Op.TOP_N},
+    "scope": frozenset({Op.SHARE_OF, Op.SHARE_OF_TOTAL}),
+}
+
+
 class Step(_Model):
     """One step of a draft. Which fields an op takes is checked by `lower`."""
 
@@ -148,6 +212,7 @@ class Step(_Model):
     unit: Unit | None = None
     code: str | None = None
     source: str | None = None
+    picked: Picked | None = None
 
     @field_validator("ask", mode="before")
     @classmethod
@@ -264,7 +329,9 @@ SESSION_STEPS_KEY = "planner:draft_session_steps"
 
 
 def session_steps(state: Mapping[str, Any]) -> tuple[SessionStep, ...]:
-    """The steps of its session a draft entry's `state` holds."""
+    """The steps of its session a draft entry's `state` holds, each numbered by its
+    place among them (`SessionStep.record`): the clock the plan on record's
+    `planner.call.PLAN_READ_STATE_KEY` is read on in a draft session."""
     return tuple(
         SessionStep(
             kind=held["kind"],
@@ -272,8 +339,9 @@ def session_steps(state: Mapping[str, Any]) -> tuple[SessionStep, ...]:
             args=held.get("args"),
             body=held.get("body") or {},
             name=held.get("name"),
+            record=index,
         )
-        for held in state.get(SESSION_STEPS_KEY) or ()
+        for index, held in enumerate(state.get(SESSION_STEPS_KEY) or ())
     )
 
 
@@ -325,6 +393,44 @@ def picked_candidates(state: Mapping[str, Any]) -> dict[str, str]:
     return {spec_id: labels.get(spec_id, spec_id) for spec_id in sorted(elected)}
 
 
+def user_units(state: Mapping[str, Any], plan: Plan | None = None) -> dict[str, dict[str, Any]]:
+    """The unit admission holds a read of each part the user chose prices for to, by
+    the part's spec id, as admission's own function reads it
+    (`submission.service.held_units`): over the steps `state` holds, against `plan`,
+    the plan admission reads the draft against, as the planner states it
+    (`submission.service.statement`). A part whose prices only another series serves,
+    or that no series shown serves, has none: its read keeps its reading's unit, and
+    admission says what it needs."""
+    if plan is not None:
+        state = {**state, PLAN_STATE_KEY: plan.model_dump_json()}
+    session = cast(Any, state)
+    view = CallSession(cast(PlannerCall, _SessionCall(session_steps(state), state)))
+    previous = (
+        statement(plan, to_origin=windowed_origins(session), alignments=alignments(session))
+        if plan is not None
+        else None
+    )
+    units = {
+        part: unit.model_dump(mode="json", exclude_none=True)
+        for part, unit in held_units(view, previous).items()
+    }
+    # A read the user's prices or unit row put in a unit keeps the unit `plan`
+    # states for it where admission holds it to none, as after an amendment releases
+    # the row: the plan's stated unit wins over the earlier pick.
+    for requirement in previous.evidence_requirements if previous is not None else ():
+        if (
+            isinstance(requirement, DatasetRequirement)
+            and requirement.source_spec_id is not None
+            and requirement.unit is not None
+            and any(slot.startswith(USER_PRICES_SLOT_PREFIXES) for slot in requirement.decision_ids)
+        ):
+            units.setdefault(
+                requirement.source_spec_id,
+                requirement.unit.model_dump(mode="json", exclude_none=True),
+            )
+    return units
+
+
 def _picked_reading(spec_id: str, label: str, block: Mapping[str, Any]) -> SearchReading:
     """The reading of `block`, the candidate `spec_id` the user picked, as a search
     stores a definite part's (`harness.graph.state.store_search`): its years the
@@ -340,9 +446,13 @@ def _picked_reading(spec_id: str, label: str, block: Mapping[str, Any]) -> Searc
 @dataclass(frozen=True)
 class Readings:
     """What the turn holds that lowering reads: the brief's question and asks, the
-    readings by spec id, the user's picks on earlier asks by decision slot, the one
-    provider option the user's words state, if any, and the options Search refused to
-    compile on a pin, as `(spec_id, option_id)`."""
+    readings by spec id, the user's picks, the one provider option the user's words
+    state, if any, and the options Search refused to compile on a pin, as
+    `(spec_id, option_id)`.
+
+    `picks` are the answers the user gave in this entry, by the decision slot they
+    answer. A pick on the plan card travels on the step it belongs to
+    (`Step.picked`)."""
 
     question: str
     asks: tuple[Ask, ...] = ()
@@ -352,17 +462,25 @@ class Readings:
     uncompiled: frozenset[tuple[str, str]] = frozenset()
     # The spec ids a part with no spec of its own offers the user to pick among.
     candidates: frozenset[str] = frozenset()
+    # The unit each part the user chose prices for is read in, by spec id
+    # (`user_units`), which the server writes on a read of it.
+    units: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
 
     @classmethod
     def from_state(
-        cls, state: Mapping[str, Any], *, picks: Mapping[str, str] | None = None
+        cls,
+        state: Mapping[str, Any],
+        *,
+        picks: Mapping[str, str] | None = None,
+        plan: Plan | None = None,
     ) -> Readings:
         """The readings a planner entry's session state holds, newest per spec id,
-        each read from the block a pin of it reads (`harness.planner_adapter.pin_sources`):
+        each read from the block a pin of it reads (`harness.reading_pins.pin_sources`):
         an earlier turn's from the block its own turn stored. A candidate the user picked
         answering an ask is a reading of its own block (`picked_candidates`). The user's
         combination picks among the entry's own steps (`combine_picks`) come with
-        `picks` over them."""
+        `picks` over them. The units of the parts the user chose prices for are read
+        against `plan`, else the plan `state` holds (`user_units`)."""
         session = dict(state)
         marked = set(load_asks_across_years(session))
         asks = tuple(
@@ -375,28 +493,29 @@ class Readings:
         # Each spec block as a pin of it reads it: an earlier turn's reading the
         # block its own turn stored, any other this turn's.
         sources = pin_sources(session, raws, named)
-        held: dict[str, Reading] = {}
+        found: dict[str, Reading] = {}
         candidates: set[str] = set()
         for reading in parsed:
             if (spec_id := reading.spec_id) is not None:
-                held[spec_id] = _reading(reading, sources[spec_id].spec_block(spec_id))
+                found[spec_id] = _reading(reading, sources[spec_id].spec_block(spec_id))
             candidates |= {c.spec_id for c in reading.candidates if c.spec_id}
         # A candidate the user picked is a reading of its own block.
         for spec_id, label in picked_candidates(session).items():
             source = sources.get(spec_id)
             block = source.spec_block(spec_id) if source is not None else None
-            if spec_id not in held and block is not None:
-                held[spec_id] = _reading(_picked_reading(spec_id, label, block), block)
+            if spec_id not in found and block is not None:
+                found[spec_id] = _reading(_picked_reading(spec_id, label, block), block)
         record = stated_scope_record(session)
         words = record.readings.get(record.words) if record is not None else None
         return cls(
             question=str(state.get(ORCHESTRATOR_BRIEF_KEY) or ""),
             asks=asks,
-            readings=held,
+            readings=found,
             picks={**combine_picks(state), **(picks or {})},
             stated=words.stated if words is not None else None,
             uncompiled=frozenset(stated_uncompiled(session)),
-            candidates=frozenset(candidates - set(held)),
+            candidates=frozenset(candidates - set(found)),
+            units=user_units(state, plan),
         )
 
 
@@ -619,7 +738,7 @@ def _check(draft: Draft) -> dict[str, Step]:
 
 def _field_problems(step: Step) -> list[Problem]:
     """The fields `step` sets that its op does not take, lacks, or sets to a value it refuses."""
-    allowed = _OP_FIELDS[step.op] | {"id", "op", "ask"}
+    allowed = _OP_FIELDS[step.op] | {"id", "op", "ask", "picked"}
     problems = [
         Problem(step.id, name.rstrip("_"), "field_not_taken", f"{step.op} takes no {name}")
         for name in Step.model_fields
@@ -632,6 +751,12 @@ def _field_problems(step: Step) -> list[Problem]:
     ]
     if step.op is Op.READ and step.spec is None and step.measure is None:
         problems.append(Problem(step.id, "spec", "field_missing", "read a spec or a measure"))
+    picked = step.picked or Picked()
+    problems += [
+        Problem(step.id, "picked", "field_not_taken", f"{step.op} takes no picked {name}")
+        for name, ops in PICK_OPS.items()
+        if getattr(picked, name) is not None and step.op not in ops
+    ]
     if step.how is not None and step.how not in _HOW.get(step.op, ()):
         options = ", ".join(_HOW.get(step.op, ())) or "none"
         problems.append(Problem(step.id, "how", "bad_value", f"how takes {options}"))
@@ -677,6 +802,12 @@ class _Lowering:
     # The requirement that answers a step's asks in its place: the total the server
     # adds after a step left spanning the years an ask puts to one figure.
     outputs: dict[str, str] = field(default_factory=dict)
+    # Each decision slot lowering wrote, with the step a card switch of it edits.
+    sites: dict[str, Site] = field(default_factory=dict)
+    # The fields of `Step.picked` lowering used, as (step id, field).
+    used: set[tuple[str, str]] = field(default_factory=set)
+    # The share steps lowered as a share of one total, which hold no picked scope.
+    one_total: set[str] = field(default_factory=set)
 
     def reads_of(self, step_id: str) -> list[Step]:
         """The read steps `step_id`'s result rests on, in draft order."""
@@ -722,27 +853,54 @@ def year_of(text: str, *, latest: int | None) -> int | None:
     return None
 
 
+# How a card switch of a decision slot edits the program it was lowered from: set the
+# step's picked count (`n`), sum or mean of years (`years`) or share denominator
+# (`scope`); take a sum out, its two inputs answering its asks (`separate`); or leave
+# the program as it is and lower it again on the user's prices (`prices`).
+type Edit = Literal["n", "years", "scope", "separate", "prices"]
+
+
+@dataclass(frozen=True)
+class Site:
+    """Where a card switch of one decision slot lands on a program: the `edit` and
+    the steps it applies to, the one step lowering wrote the slot for, or for a
+    part's prices each read citing it."""
+
+    edit: Edit
+    steps: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Lowered:
+    """A draft's lowering: the `propose_plan` arguments, and the site of each decision
+    slot lowering wrote (`Site`)."""
+
+    proposal: Proposal
+    sites: Mapping[str, Site]
+
+
 def lower(draft: Draft, readings: Readings) -> Proposal:
-    """The `propose_plan` arguments `draft` stands for, given what the turn holds.
+    """The `propose_plan` arguments `draft` stands for, given what the turn holds
+    (`lowered`)."""
+    return lowered(draft, readings).proposal
+
+
+def lowered(draft: Draft, readings: Readings) -> Lowered:
+    """The `propose_plan` arguments `draft` stands for, given what the turn holds, and
+    the site of each decision slot they hold.
 
     Pure: the same draft and readings give the same proposal. Raises `DraftError`
-    with every problem found when the draft cannot be lowered.
+    with every problem found when the draft cannot be lowered. A field of a step's
+    `picked` that lowering left unused is a `picked_not_used` problem, whose fix is the
+    step without it, so every dropped pick is said.
 
     An ask in `draft.removed_asks` goes in the proposal's `removed_asks`, and the
     steps that answered only removed asks, with the steps only they read, are left out.
     """
-    _check(draft)
-    draft = _without_removed(draft)
-    steps = _check(draft)
-    consumers: dict[str, list[Step]] = {}
-    for step in draft.steps:
-        for ref in dict.fromkeys(_inputs(step)):
-            consumers.setdefault(ref, []).append(step)
-    state = _Lowering(draft=draft, readings=readings, steps=steps, consumers=consumers)
-    for step in draft.steps:
-        _lower_step(state, step)
-    for step in draft.steps:
-        _sum_marked_years(state, step)
+    state = _lowering(draft, readings)
+    draft, consumers = state.draft, state.consumers
+    if not state.problems:
+        state.problems += _picks_not_used(state)
     if state.problems:
         raise DraftError(state.problems)
     answered: dict[int, list[str]] = {}
@@ -754,7 +912,7 @@ def lower(draft: Draft, readings: Readings) -> Proposal:
             )
     read_ids = {step.id for step in draft.steps if step.op is Op.READ}
     computed = all(consumers.get(read) or read in state.outputs for read in read_ids)
-    return Proposal(
+    proposal = Proposal(
         question=readings.question,
         answer_mode=AnswerMode.COMPUTED if computed else AnswerMode.SERIES,
         decisions=tuple(state.decisions),
@@ -774,6 +932,72 @@ def lower(draft: Draft, readings: Readings) -> Proposal:
         ),
         removed_asks=tuple(sorted(set(draft.removed_asks))),
     )
+    return Lowered(proposal=proposal, sites=dict(state.sites))
+
+
+def _lowering(draft: Draft, readings: Readings) -> _Lowering:
+    """Every step of `draft` lowered on `readings`, with the problems found, which
+    `lowered` raises."""
+    _check(draft)
+    draft = _without_removed(draft)
+    steps = _check(draft)
+    consumers: dict[str, list[Step]] = {}
+    for step in draft.steps:
+        for ref in dict.fromkeys(_inputs(step)):
+            consumers.setdefault(ref, []).append(step)
+    state = _Lowering(draft=draft, readings=readings, steps=steps, consumers=consumers)
+    for step in draft.steps:
+        _lower_step(state, step)
+    for step in draft.steps:
+        _sum_marked_years(state, step)
+    return state
+
+
+def shares_of_one_total(draft: Draft, readings: Readings) -> frozenset[str]:
+    """The ids of the share steps of `draft` that lowering on `readings` makes a share
+    of one total, which hold no picked share denominator (`_scope_not_taken`); empty
+    where the draft is malformed, whose problems lowering reports."""
+    try:
+        return frozenset(_lowering(draft, readings).one_total)
+    except DraftError:
+        return frozenset()
+
+
+# The picks of `Picked`, by field, in words for a problem naming one.
+_PICK_NAMES = {"n": "count", "years": "sum or mean of the years", "scope": "share denominator"}
+
+
+def _picks_not_used(state: _Lowering) -> list[Problem]:
+    """A `picked_not_used` problem for each field of a step's `picked` lowering left
+    unused, as on a step whose asks the draft marks across years nowhere or whose
+    span is one year: the fix is the step without it."""
+    problems: list[Problem] = []
+    for step in state.draft.steps:
+        picked = step.picked
+        if picked is None:
+            continue
+        unused = [
+            name
+            for name in PICK_OPS
+            if getattr(picked, name) is not None and (step.id, name) not in state.used
+        ]
+        if not unused:
+            continue
+        kept = picked.model_copy(update=dict.fromkeys(unused))
+        fixed = step.model_copy(update={"picked": kept if kept != Picked() else None}).model_dump(
+            mode="json", by_alias=True, exclude_defaults=True
+        )
+        problems.append(
+            Problem(
+                step.id,
+                "picked",
+                "picked_not_used",
+                f"the user's pick of the {', '.join(_PICK_NAMES[name] for name in unused)} "
+                f"applies to nothing {step.id} writes",
+                fix=(fixed,),
+            )
+        )
+    return problems
 
 
 def _without_removed(draft: Draft) -> Draft:
@@ -954,8 +1178,10 @@ def _lower_pinned_read(state: _Lowering, step: Step) -> None:
     if reading.across:
         body["across"] = list(reading.across)
     body["source_spec_id"] = step.spec
-    if reading.unit is not None:
-        body["unit"] = dict(reading.unit)
+    # The unit the user chose prices for, else the reading's: the server writes it,
+    # and a draft states none.
+    if (unit := state.readings.units.get(str(step.spec)) or reading.unit) is not None:
+        body["unit"] = dict(unit)
     if (option := _stated_option(state, step, reading)) is not None:
         body["scope_options"] = [option]
     _finish_read(
@@ -1039,6 +1265,17 @@ def _country_filter_follows(state: _Lowering, read: Step) -> bool:
 
 def _place_level() -> dict[str, Any]:
     return {"kind": "place_level", "level": _COUNTRY_LEVEL}
+
+
+def _is_place_level(predicate: Mapping[str, Any]) -> bool:
+    """Whether `predicate` is the place-level filter to countries lowering writes
+    (`_place_level`), as a stored plan states it, with its defaults filled in."""
+    return (
+        predicate.get("kind") == "place_level"
+        and predicate.get("level") == _COUNTRY_LEVEL
+        and predicate.get("role") is None
+        and not predicate.get("strict")
+    )
 
 
 def _input_id(state: _Lowering, ref: str) -> str:
@@ -1144,7 +1381,8 @@ def _sum_marked_years(state: _Lowering, step: Step) -> None:
     """Total the years of a step whose asks are all marked across years and whose
     result still spans several: an aggregate summing each party's years, which
     answers those asks in the step's place, with the sum shown on the card as a
-    default the user can change to an average. A ranking sums its own years, and a
+    default the user can change to an average, or the user's pick of the two
+    (`Step.picked`). A ranking sums its own years, and a
     result over a side read member by member is left as it is: summing would also
     sum that side away."""
     if not step.ask or step.op is Op.TOP_N or not state.marked(step.ask):
@@ -1157,25 +1395,30 @@ def _sum_marked_years(state: _Lowering, step: Step) -> None:
         return
     total = _free_id(state, f"{step.id}_total")
     slot = f"{total}_years"
-    state.decisions.append(
-        {
-            "slot": slot,
-            "description": "How the years are put to one figure.",
-            "options": ["sum", "mean"],
-            "chosen": "sum",
-            "resolved_by": "planner_default",
-            "rationale": "The ask puts several years to one figure and names no way.",
-            "fixes": ["reduction"],
-        }
-    )
     named = all(state.parties.get(read.id) for read in reads) and _keeps_roles(state, step.id)
+    picked = step.picked.years if step.picked is not None else None
+    if picked is not None:
+        state.used.add((step.id, "years"))
+    state.sites[slot] = Site("years", (step.id,))
+    reduction = picked or "sum"
+    state.decisions.append(
+        _default_decision(
+            slot,
+            description="How the years are put to one figure.",
+            options=["sum", "mean"],
+            chosen=reduction,
+            picked=picked,
+            rationale="The ask puts several years to one figure and names no way.",
+            fixes=[PICKED_FIXES["years"]],
+        )
+    )
     _add(
         state,
         step,
         {
             "kind": "aggregate",
             "input_id": step.id,
-            "reduction": "sum",
+            "reduction": reduction,
             "group_by": ["entity"] if named else [],
             "decision_ids": [slot],
         },
@@ -1183,6 +1426,30 @@ def _sum_marked_years(state: _Lowering, step: Step) -> None:
     )
     _one_span(state, total)
     state.outputs[step.id] = total
+
+
+def _default_decision(
+    slot: str,
+    *,
+    description: str,
+    options: list[str],
+    chosen: str,
+    picked: str | None,
+    rationale: str,
+    fixes: list[str],
+) -> dict[str, Any]:
+    """The decision under `slot` a value the program leaves to the server settles: the
+    planner's default, or the option the user `picked` for it, which is theirs."""
+    theirs = picked == chosen
+    return {
+        "slot": slot,
+        "description": description,
+        "options": options,
+        "chosen": chosen,
+        "resolved_by": "user" if theirs else "planner_default",
+        "rationale": "The user picked it." if theirs else rationale,
+        "fixes": fixes,
+    }
 
 
 def _free_id(state: _Lowering, wanted: str) -> str:
@@ -1209,19 +1476,26 @@ def _lower_top_n(state: _Lowering, step: Step) -> None:
         body["axis"] = _rank_axis(state, step.of, step.by)
     if step.by is not None or source.op is Op.AGGREGATE or marked:
         body["reduction"] = "sum"
+    slot = f"{step.id}_n"
     if step.n is None:
-        body["limit"] = DEFAULT_TOP_N
-        slot = f"{step.id}_n"
+        # A count the program leaves out is the server's default, or the user's pick on
+        # the card (`Step.picked`); a count it states is a plan fact, the user's words.
+        picked = str(step.picked.n) if step.picked is not None and step.picked.n else None
+        if picked is not None:
+            state.used.add((step.id, "n"))
+        chosen = picked or str(DEFAULT_TOP_N)
+        body["limit"] = int(chosen)
+        state.sites[slot] = Site("n", (step.id,))
         state.decisions.append(
-            {
-                "slot": slot,
-                "description": "How many the ranking keeps.",
-                "options": list(_TOP_N_OPTIONS),
-                "chosen": str(DEFAULT_TOP_N),
-                "resolved_by": "planner_default",
-                "rationale": "The question names no number.",
-                "fixes": ["limit"],
-            }
+            _default_decision(
+                slot,
+                description="How many the ranking keeps.",
+                options=list(dict.fromkeys([*_TOP_N_OPTIONS, chosen])),
+                chosen=chosen,
+                picked=picked,
+                rationale="The question names no number.",
+                fixes=[PICKED_FIXES["n"]],
+            )
         )
         body["decision_ids"] = [slot]
     elif step.n > 0:
@@ -1370,6 +1644,8 @@ def _lower_compare(state: _Lowering, step: Step) -> None:
         return
     slot = f"{step.id}_combine"
     picked = state.readings.picks.get(slot) or state.readings.picks.get("combine")
+    if picked is not None and picked != COMBINE_OPTION:
+        _shown_apart(state, step)
     state.decisions.append(
         {
             "slot": slot,
@@ -1380,8 +1656,33 @@ def _lower_compare(state: _Lowering, step: Step) -> None:
             "rationale": "The question adds them.",
         }
     )
+    if not state.consumers.get(step.id):
+        # A sum another step reads stays: the server takes out only a sum no step reads.
+        state.sites[slot] = Site("separate", (step.id,))
     _add(state, step, {"kind": "sum_of", "left": left, "right": right, "decision_ids": [slot]})
     _one_span_when_collapsed(state, step)
+
+
+def _shown_apart(state: _Lowering, step: Step) -> None:
+    """Note that `step` adds two series the user chose to see side by side: the fix is
+    the draft without it, its two inputs answering its asks."""
+    assert step.of is not None and step.with_ is not None
+    fix = tuple(
+        state.steps[ref]
+        .model_copy(update={"ask": tuple(sorted({*state.steps[ref].ask, *step.ask}))})
+        .model_dump(mode="json", by_alias=True, exclude_defaults=True)
+        for ref in (step.of, step.with_)
+    )
+    state.problems.append(
+        Problem(
+            step.id,
+            "",
+            ProblemCode.USER_PICK_NOT_HELD.value,
+            f"The user chose to see the two series side by side; leave {step.id} out, "
+            f"and let {step.of} and {step.with_} answer its asks.",
+            fix,
+        )
+    )
 
 
 def _lower_share_of_total(state: _Lowering, step: Step) -> None:
@@ -1444,6 +1745,7 @@ def _lower_share_of_total(state: _Lowering, step: Step) -> None:
     if lowered is None:
         # The read did not lower; its own problem says why.
         return
+    _scope_not_taken(state, step)
     whole_id = _free_id(state, f"{step.of}_whole")
     _add(
         state,
@@ -1476,18 +1778,28 @@ def _add_pooled_share(
     state: _Lowering, step: Step, numerator: str, denominator: str, *, axis: str
 ) -> None:
     """A share of each member of side `axis` in the total over every member, with
-    the pooled denominator shown on the card as a default."""
+    the pooled denominator on the card as the planner's default, which admission
+    needs a decision to state (`planner.plan`'s check of a pooled share over
+    entities nobody named). The per-axis option the decision lists would divide by a
+    total with no `axis` side, or by one resting on the numerator's own rows; a
+    switch to it is the server's revision, whose refusal shows under the row. The
+    option the user picked on the card (`Step.picked`) is theirs."""
     slot = f"{step.id}_total"
+    picked = step.picked.scope if step.picked is not None else None
+    if picked is not None:
+        state.used.add((step.id, "scope"))
+    state.sites[slot] = Site("scope", (step.id,))
+    chosen = picked or "pooled"
     state.decisions.append(
-        {
-            "slot": slot,
-            "description": "What each share is a share of.",
-            "options": ["pooled", "per_axis"],
-            "chosen": "pooled",
-            "resolved_by": "planner_default",
-            "rationale": "A share of the whole is a share of the total across every member.",
-            "fixes": ["denominator_scope"],
-        }
+        _default_decision(
+            slot,
+            description="What each share is a share of.",
+            options=["pooled", "per_axis"],
+            chosen=chosen,
+            picked=picked,
+            rationale="A share of the whole is a share of the total across every member.",
+            fixes=[PICKED_FIXES["scope"]],
+        )
     )
     _add(
         state,
@@ -1497,10 +1809,22 @@ def _add_pooled_share(
             "numerator": {"input_id": numerator},
             "denominator": {"input_id": denominator},
             "axis": axis,
-            "denominator_scope": "pooled",
+            "denominator_scope": chosen,
             "decision_ids": [slot],
         },
     )
+
+
+def _scope_not_taken(state: _Lowering, step: Step) -> None:
+    """Mark `step` a share of one total (`shares_of_one_total`), with a problem for a
+    picked share denominator on it, which has no choice of it to hold."""
+    state.one_total.add(step.id)
+    if step.picked is not None and step.picked.scope is not None:
+        # Said here, so no `picked_not_used` problem says it again.
+        state.used.add((step.id, "scope"))
+        state.problems.append(
+            Problem(step.id, "picked", "field_not_taken", "this share takes no picked scope")
+        )
 
 
 def _open_upstream(state: _Lowering, step: Step, side: str) -> bool:
@@ -1524,6 +1848,7 @@ def _lower_share_of(state: _Lowering, step: Step) -> None:
             axis=_SECTOR,
         )
         return
+    _scope_not_taken(state, step)
     numerator, denominator = _same_years(
         state, step, _input_id(state, step.of), _input_id(state, step.per)
     )
@@ -1621,6 +1946,196 @@ def _role_of(state: _Lowering, step_id: str, name: str) -> str | None:
     return None
 
 
+# The stored program.
+
+# The draft the plan on record was compiled from, keyed on the plan
+# (`store_program`, `load_program`). A `planner:` key, so a switch that fails puts it
+# back as it stood (`harness.graph.switch._restore`).
+PROGRAM_STATE_KEY = "planner:program"
+
+logger = logging.getLogger(__name__)
+
+
+def program_key(plan: Plan) -> str:
+    """The key a program is stored under for `plan`: a digest of what the program
+    lowers to, as `plan` states it once authored (`planner.plan.authored`): its
+    question, answer mode, requirements, decisions, answered asks, declines and
+    dropped asks. An approval and a run change none of these, and two plans of one
+    version differ in them."""
+    written = authored(plan)
+    content = {
+        "question": written.question,
+        "answer_mode": written.answer_mode.value,
+        "requirements": [r.model_dump(mode="json") for r in written.evidence_requirements],
+        "decisions": [d.model_dump(mode="json") for d in written.decisions],
+        "answered": [a.model_dump(mode="json") for a in written.answered],
+        "declined": [d.model_dump(mode="json") for d in written.declined],
+        "dropped_asks": list(written.dropped_asks),
+    }
+    return hashlib.sha256(rfc8785.dumps(content)).hexdigest()
+
+
+def store_program(state: dict[str, Any], plan: Plan, draft: Draft) -> None:
+    """Keep `draft`, as lowered to `plan`, in `state` against `plan`. The draft is kept
+    as lowering reads it (`_without_removed`), so an edit of it and its lowering see
+    the same steps."""
+    state[PROGRAM_STATE_KEY] = {
+        "plan": program_key(plan),
+        "draft": _without_removed(draft).model_dump(
+            mode="json", by_alias=True, exclude_defaults=True
+        ),
+    }
+
+
+def load_program(state: Mapping[str, Any], plan: Plan) -> Draft | None:
+    """The program `state` keeps for `plan` (`store_program`), `None` where it keeps
+    none for that plan, such as a plan stored before programs were kept. A program kept
+    for another plan is logged as an error: a revision of the plan that carried no
+    program onto it (`repinned_program`)."""
+    held = state.get(PROGRAM_STATE_KEY)
+    if not isinstance(held, Mapping):
+        return None
+    if held.get("plan") != program_key(plan):
+        logger.error(
+            "plan %s: the program kept in the state is another plan's; the plan reads as "
+            "one with none",
+            plan.version,
+        )
+        return None
+    try:
+        return Draft.model_validate(held["draft"])
+    except (KeyError, TypeError, ValueError):
+        logger.exception("the program stored for plan %s cannot be read", plan.version)
+        return None
+
+
+def prices_sites(plan: Plan, draft: Draft) -> dict[str, Site]:
+    """The site of each part's prices `plan` decides: the pinned reads of `draft`
+    citing it, which a switch of the prices lowers again with no edit."""
+    reads = {step.id for step in draft.steps if step.op is Op.READ and step.spec is not None}
+    written = authored(plan)
+    sites = {
+        decision.slot: Site(
+            "prices",
+            tuple(
+                r.id
+                for r in written.evidence_requirements
+                if decision.slot in r.decision_ids and r.id in reads
+            ),
+        )
+        for decision in written.decisions
+        if decision.slot.startswith(PRICES_SLOT_PREFIX)
+    }
+    return {slot: site for slot, site in sites.items() if site.steps}
+
+
+def drop_program(state: dict[str, Any]) -> None:
+    """Forget the program `state` keeps, so the next entry reads the plan as one with
+    none."""
+    state[PROGRAM_STATE_KEY] = None
+
+
+def repinned_program(
+    state: dict[str, Any],
+    prior: Plan,
+    revised: Plan,
+    requirements: Sequence[Mapping[str, Any]],
+) -> None:
+    """Carry the program kept for `prior` onto `revised`, the plan a revision in code
+    made of it with `requirements`, dataset requirements as the planner states them.
+    Each requirement's step is a read, which reads the requirement's pin: a pinned
+    read takes the pin as its `spec`; a read Search settled the pin for takes it as
+    its `spec` with its own years, and leaves the rest to the pin's reading. A whole
+    lowering derives from its part (`DatasetRequirement.whole_of`) follows its part.
+    A requirement naming no read step drops the program, logged as an error, and the
+    next entry reads `revised` as a plan with none. A plan with no program keeps
+    none."""
+    stored = load_program(state, prior)
+    if stored is None:
+        return
+    steps = {step.id: step for step in stored.steps}
+    pinned: dict[str, Step] = {}
+    for requirement in requirements:
+        if requirement.get("whole_of"):
+            continue
+        step = steps.get(str(requirement.get("id")))
+        pin = requirement.get("source_spec_id")
+        if step is None or step.op is not Op.READ or not pin:
+            logger.error(
+                "plan %s revised in code: requirement %s names no read of its program, "
+                "which is dropped",
+                revised.version,
+                requirement.get("id"),
+            )
+            drop_program(state)
+            return
+        pinned[step.id] = step.model_copy(
+            update={"spec": str(pin), **{name: _STEP_DEFAULTS[name] for name in _READING_FIELDS}}
+        )
+    draft = stored.model_copy(
+        update={"steps": tuple(pinned.get(step.id, step) for step in stored.steps)}
+    )
+    store_program(state, revised, draft)
+
+
+def edited(program: Draft, site: Site, chosen: str) -> Draft | None:
+    """`program` with `site`'s edit for option `chosen`, `None` where the edit takes no
+    such option or finds its step gone. A part's prices leave the program as it is:
+    its switch is lowered again on the user's prices."""
+    if site.edit == "prices":
+        return program
+    (step_id,) = site.steps
+    step = next((s for s in program.steps if s.id == step_id), None)
+    if step is None:
+        return None
+    if site.edit == "separate":
+        return _without_sum(program, step, chosen)
+    try:
+        value: Any = int(chosen) if site.edit == "n" else chosen
+        picked = (step.picked or Picked()).model_copy(update={site.edit: value})
+        Picked.model_validate(picked.model_dump())
+    except ValueError:
+        return None
+    return program.model_copy(
+        update={
+            "steps": tuple(
+                s.model_copy(update={"picked": picked}) if s.id == step_id else s
+                for s in program.steps
+            )
+        }
+    )
+
+
+def _without_sum(program: Draft, step: Step, chosen: str) -> Draft | None:
+    """`program` without the sum `step`, its two inputs answering its asks, for the
+    option `chosen` of showing them apart; `None` for the option of adding them,
+    where a step reads the sum, or where an input holds a sum or mean of years other
+    than the one the user picked for the sum. An input holding none takes the sum's."""
+    if chosen == COMBINE_OPTION or step.op is not Op.COMPARE or step.how != "sum":
+        return None
+    if any(step.id in _inputs(other) for other in program.steps):
+        return None
+    inputs = {step.of, step.with_}
+    years = step.picked.years if step.picked is not None else None
+    held = {s.picked.years for s in program.steps if s.id in inputs and s.picked and s.picked.years}
+    if years is not None and held - {years}:
+        return None
+
+    def taking_over(s: Step) -> Step:
+        update: dict[str, Any] = {"ask": tuple(sorted({*s.ask, *step.ask}))}
+        if years is not None:
+            update["picked"] = (s.picked or Picked()).model_copy(update={"years": years})
+        return s.model_copy(update=update)
+
+    return program.model_copy(
+        update={
+            "steps": tuple(
+                taking_over(s) if s.id in inputs else s for s in program.steps if s.id != step.id
+            )
+        }
+    )
+
+
 # Projection.
 
 _OPTIONAL_ORDER = (
@@ -1654,7 +2169,16 @@ def project(proposal: Proposal, readings: Readings) -> Draft:
     for answer in proposal.answered:
         for output in answer["outputs"]:
             asks.setdefault(output, []).append(answer["ask"])
-    steps = _full_steps(requirements, by_id, asks, _defaulted_limits(proposal))
+    picked = _picked_steps(proposal)
+    steps = [
+        step.model_copy(update={"picked": picked[step.id]}) if step.id in picked else step
+        for step in _full_steps(
+            requirements,
+            by_id,
+            asks,
+            _defaulted_limits(proposal) | {i for i, p in picked.items() if p.n is not None},
+        )
+    ]
     if unreferred := [d for d in proposal.declined if d.get("ask_ref") is None]:
         raise InexpressibleError(
             f"a decline names its ask only in words: {unreferred[0].get('ask')!r}"
@@ -1710,8 +2234,17 @@ def _same_plan(readings: Readings, proposal: Proposal, lowered: Proposal) -> Non
     the option chosen, who chose it) or declines (code and ask) differ from the
     lowering's once both are in `_canonical` form. A pinned read's `unit` and
     `source` stated on one side alone are its reading's, so they are compared only
-    where both state them."""
+    where both state them. A decision the planner settled by default that the
+    lowering does not write, such as a stored plan's growth kind or ranked
+    year, is left out: the requirements state the value it settled, and a decision
+    compiles to nothing in the workflow."""
     stated, found = _canonical(proposal, readings), _canonical(lowered, readings)
+    stated = dataclasses.replace(
+        stated,
+        decisions=[
+            d for d in stated.decisions if d[2] != "planner_default" or d in found.decisions
+        ],
+    )
     for theirs, mine in zip(stated.requirements, found.requirements, strict=False):
         if theirs.get("source_spec_id") and theirs["source_spec_id"] == mine.get("source_spec_id"):
             for name in _READING_STATED:
@@ -2038,12 +2571,51 @@ def _defaulted_limits(proposal: Proposal) -> frozenset[str]:
         d["slot"]
         for d in proposal.decisions
         if d.get("resolved_by") == "planner_default"
-        and "limit" in (d.get("fixes") or ())
+        and _fixed(d) == ("limit",)
         and str(d.get("chosen")) == str(DEFAULT_TOP_N)
     }
     return frozenset(
         r["id"] for r in proposal.evidence_requirements if slots & set(r.get("decision_ids") or ())
     )
+
+
+def _fixed(decision: Mapping[str, Any]) -> tuple[str, ...]:
+    """The requirement fields `decision` fixes: the names a lowered decision lists, or
+    the fields a stored one states a value for."""
+    fixes = decision.get("fixes")
+    if isinstance(fixes, Mapping):
+        return tuple(sorted(name for name, value in fixes.items() if value is not None))
+    return tuple(str(name) for name in fixes or ())
+
+
+def _picked_steps(proposal: Proposal) -> dict[str, Picked]:
+    """The user's picks `proposal` records on what lowering writes, by the step each
+    lands on (`Step.picked`): the count of a ranking whose limit decision the user
+    resolved, and the denominator of a share whose scope decision the user resolved,
+    as a card switch of a stored plan with no program records them
+    (`harness.switch_outcome.picked_revision`)."""
+    chosen = {
+        str(d["slot"]): (str(d["chosen"]), _fixed(d))
+        for d in proposal.decisions
+        if d.get("resolved_by") == "user"
+    }
+    picked: dict[str, Picked] = {}
+    for requirement in proposal.evidence_requirements:
+        for slot in requirement.get("decision_ids") or ():
+            option, fixed = chosen.get(slot, ("", ()))
+            if (
+                requirement.get("kind") == "rank"
+                and fixed == (PICKED_FIXES["n"],)
+                and option.isdigit()
+            ):
+                picked[requirement["id"]] = Picked(n=int(option))
+            elif (
+                requirement.get("kind") == "share_of"
+                and fixed == (PICKED_FIXES["scope"],)
+                and option in ("pooled", "per_axis")
+            ):
+                picked[requirement["id"]] = Picked(scope=option)
+    return picked
 
 
 def _full_steps(
@@ -2053,13 +2625,16 @@ def _full_steps(
     defaulted: frozenset[str] = frozenset(),
 ) -> list[Step]:
     """One step per requirement, every field the vocabulary has stated, with the
-    server's own expansions folded back into the step they came from."""
+    server's own expansions `_folded` tells by shape folded back into the step they
+    came from."""
     skipped = _folded(requirements, by_id)
     steps: list[Step] = []
     rewire = {
-        r["id"]: r["input_id"] for r in requirements if r["id"] in skipped and r["kind"] == "filter"
+        r["id"]: r["input_id"]
+        for r in requirements
+        if r["id"] in skipped and r["kind"] in ("filter", "aggregate")
     }
-    # A folded filter's asks are the read's it follows, which answers through it.
+    # A folded filter's asks are those of the step it follows, which answers through it.
     owned = {key: list(value) for key, value in asks.items()}
     for folded, read in rewire.items():
         owned[read] = sorted({*owned.get(read, ()), *asks.get(folded, ())})
@@ -2081,7 +2656,12 @@ def _folded(requirements: list[dict[str, Any]], by_id: Mapping[str, dict[str, An
         for ref in _requirement_inputs(requirement):
             readers.setdefault(ref, []).append(requirement)
     for requirement in requirements:
-        if requirement["kind"] == "filter" and requirement["predicates"] == [_place_level()]:
+        predicates = requirement.get("predicates") or ()
+        if (
+            requirement["kind"] == "filter"
+            and len(predicates) == 1
+            and _is_place_level(predicates[0])
+        ):
             source = by_id.get(requirement["input_id"], {})
             if source.get("kind") == "dataset" and "country" in (source.get("across") or ()):
                 folded.add(requirement["id"])
@@ -2250,16 +2830,32 @@ def _read_step(requirement: Mapping[str, Any]) -> Step:
     if requirement.get("source_spec_id"):
         return Step(id=step_id, op=Op.READ, spec=requirement["source_spec_id"], **years)
     unit = requirement.get("unit")
+    across = tuple(requirement.get("across") or ())
+    if _sector_breakdown(requirement):
+        # Read member by member, sector is the read's breakdown (`unpinned_read`).
+        across += (_SECTOR,)
     return Step(
         id=step_id,
         op=Op.READ,
         measure=requirement["measure"],
         who=tuple(Party.model_validate(entity) for entity in requirement.get("entities") or ()),
-        across=tuple(requirement.get("across") or ()),
+        across=across,
         unit=None if unit is None else Unit.model_validate(unit),
         code=requirement.get("source_code"),
         source=requirement.get("source"),
         **years,
+    )
+
+
+def _sector_breakdown(requirement: Mapping[str, Any]) -> bool:
+    """Whether a read states the sector breakdown lowering derives (`_finish_read`)."""
+    return (
+        requirement.get("breakdown")
+        == {
+            "dimension": _SECTOR,
+            "level": 0,
+        }
+        and requirement.get("stat_vars") == "separate"
     )
 
 
@@ -2269,7 +2865,7 @@ def _filter_step(requirement: Mapping[str, Any], by_id: Mapping[str, dict[str, A
     source = by_id.get(requirement["input_id"], {})
     predicates = list(requirement["predicates"])
     if source.get("kind") == "dataset" and "country" in (source.get("across") or ()):
-        if not predicates or predicates[0] != _place_level():
+        if not predicates or not _is_place_level(predicates[0]):
             raise InexpressibleError(
                 f"{requirement['id']}: a filter over every country without the place level"
             )
@@ -2305,9 +2901,15 @@ def _share_step(
             raise InexpressibleError(f"{step_id}: divides by the whole of another part")
         return Step(id=step_id, op=Op.SHARE_OF_TOTAL, of=ref(numerator), over=whole["axis"])
     if numerator == denominator:
-        if requirement.get("denominator_scope") != "pooled" or requirement.get("axis") is None:
-            raise InexpressibleError(f"{step_id}: a share of itself that is not pooled over a side")
+        if requirement.get("denominator_scope") is None or requirement.get("axis") is None:
+            raise InexpressibleError(f"{step_id}: a share of itself over no side")
         return Step(id=step_id, op=Op.SHARE_OF_TOTAL, of=ref(numerator), over=requirement["axis"])
+    if requirement.get("axis") == _SECTOR and requirement.get("denominator_scope") is not None:
+        # Each sector's share of a total of the same reads (`_lower_share_of`), which
+        # states the totals a share of each sector in the whole adds as steps.
+        return Step(
+            id=step_id, op=Op.SHARE_OF, of=ref(numerator), per=ref(denominator), how="share"
+        )
     if requirement.get("axis") is not None or requirement.get("denominator_scope") is not None:
         raise InexpressibleError(f"{step_id}: a keyed or scoped share of another result")
     return Step(id=step_id, op=Op.SHARE_OF, of=ref(numerator), per=ref(denominator), how="share")

@@ -25,9 +25,6 @@ sentence fails `tests/test_sentences.py`:
   ceiling it names. `failure_sentence` reads them with the refusal's retry
   mode, and `RETRY_MODE_SENTENCES` words a code no class names.
 
-`referral_sentence` states a referral's reason as a whole sentence, the lead of
-the question a referral the user decides puts to them.
-
 The first three hold reason clauses, lower case and without a full stop, so a
 stop sentence can carry one (`{why}`) and a declined ask reads "not computed
 because <reason>". A `STOP_SENTENCES` entry is a template filled by
@@ -87,19 +84,6 @@ class StopCode(StrEnum):
     # plan compiled.
     PLAN_NOT_READY = "plan_not_ready"
 
-
-# The `propose_plan` refusals that record nothing and end the entry.
-TERMINAL_PROPOSE_CODES = frozenset(
-    {
-        ProblemCode.BUDGET_EXHAUSTED,
-        ProblemCode.QUESTION_FIXED,
-        ProblemCode.NOTHING_TO_PLAN,
-        ProblemCode.PRICES_UNSERVED,
-        ProblemCode.STATED_SCOPE_UNREADABLE,
-        ProblemCode.STATED_SCOPE_UNAVAILABLE,
-        ProblemCode.STATED_COMPILE_UNREACHABLE,
-    }
-)
 
 # Clauses more than one vocabulary gives.
 _CANNOT_ANSWER = "the data found cannot answer this as asked"
@@ -409,9 +393,7 @@ STOP_SENTENCES: Mapping[StopCode | ProblemCode, str] = {
     ProblemCode.USER_DECISION_CONTRADICTED: _DECISION_KEPT,
     ProblemCode.USER_DECISION_DROPPED: _DECISION_KEPT,
     ProblemCode.SHARED_DECISION_CONTRADICTED: _DECISION_KEPT,
-    ProblemCode.USER_PICK_NOT_HELD: (
-        "The plan did not keep the option picked on the plan card, so nothing was recorded."
-    ),
+    ProblemCode.USER_PICK_NOT_HELD: "The plan {kept}, so nothing was recorded.",
     ProblemCode.PERIOD_PARTIAL_UNNAMED: (
         "The plan reads a year its source has reported only in part, which the user did not "
         "name, so nothing was recorded. End its years at the newest complete year unless the "
@@ -482,7 +464,7 @@ STOP_REASONS: Mapping[StopCode | ProblemCode, str] = {
     ProblemCode.SHARED_DECISION_CONTRADICTED: (
         "the plan would have changed a choice already made{at}"
     ),
-    ProblemCode.USER_PICK_NOT_HELD: "the plan did not keep the option picked on the plan card",
+    ProblemCode.USER_PICK_NOT_HELD: "the plan {kept}",
     ProblemCode.PERIOD_PARTIAL_UNNAMED: (
         "the plan reads a year its source has reported only in part, which the request does "
         "not name"
@@ -544,15 +526,6 @@ def referral_reason(
     return _STOPPED
 
 
-def referral_sentence(
-    kind: object, constraint: object = None, *, source_mismatch: bool = False
-) -> str:
-    """`referral_reason` as a sentence of its own, which leads the question
-    `harness.planner_adapter` puts to the user for a referral they decide."""
-    reason = referral_reason(kind, constraint, source_mismatch=source_mismatch)
-    return f"{reason[0].upper()}{reason[1:]}."
-
-
 @dataclass(frozen=True)
 class PlanWords:
     """How the requirements of the plan a refusal is about read
@@ -604,7 +577,8 @@ def _refusal_fields(refused: Mapping[str, object], words: PlanWords | None) -> d
 def _fields(detail: Mapping[Any, object], words: PlanWords | None) -> dict[str, object]:
     """What a `STOP_SENTENCES` or `STOP_REASONS` template reads, from a
     refusal's `detail`: a requirement by its reader's name in `words`, or by
-    its id when `words` is `None`."""
+    its id when `words` is `None`, and the user's picks a plan did not keep
+    (`picks`), in the card's words."""
     basis = detail.get("basis")
     basis = basis if isinstance(basis, Mapping) else None
     requirement_id = detail.get("requirement_id") or (basis or {}).get("requirement_id")
@@ -637,6 +611,9 @@ def _fields(detail: Mapping[Any, object], words: PlanWords | None) -> dict[str, 
         if isinstance(reading := detail.get("reading") or detail.get("part"), str)
         else "one reading",
         "chosen": detail.get("chosen") or "other prices",
+        "kept": f"could not keep your choice of {' and '.join(str(pick) for pick in picks)}"
+        if isinstance(picks := detail.get("picks"), list) and picks
+        else "did not keep the option picked on the plan card",
     }
 
 

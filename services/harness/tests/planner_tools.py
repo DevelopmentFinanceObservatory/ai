@@ -1,17 +1,67 @@
-"""Test helpers that reach a planner tool through its `ToolSpec`.
+"""Test helpers that call a planner tool's function in `planner.tools` by its name.
+
+A tool is named by a `PlannerTool`: the tool's name and what its function runs
+over, the translation, tool surface and stated-scope reader the served planner
+hands it. `planner_tools` builds one of each. A call passes the arguments as
+given, as the served planner passes its own, to `planner.tools.propose`,
+`propose_reading_sources` or `propose_and_translate` for `propose_plan` (chosen by
+what the tool runs over), `planner.tools.ask_user` for `ask_user_question`,
+and `planner.skills.read_skill_page` for `get_skill`.
 
 A tool call runs on a context holding the turn's `state`, its transcript
-`records`, the served call's `function_call_id` and `run_ended`, which the
-tool's `end_run` sets (`planner.tool_spec.EndRun`).
+`records`, the served call's `function_call_id` and `run_ended`, which the tool's
+`end_run` sets (`planner.tools.EndRun`).
 """
 
 from __future__ import annotations
 
+import inspect
+from collections.abc import Mapping
+from dataclasses import dataclass, fields
 from typing import Any
 
-from google.genai import types
+from compiler.surface import ToolSurface
+from harness.turn_events import PLANNER_ASK
+from planner import tools as planner_functions
 from planner.session import SessionCall
-from planner.tool_spec import EndRun, ToolSpec, function_declaration, run_tool, serve_tool
+from planner.skills import read_skill_page
+from planner.stated_scope import StatedScopeReader
+from planner.tools import EndRun
+from submission.service import PROPOSE_PLAN as PROPOSE_PLAN_PROPOSER
+from submission.service import Proposal
+from translator.tool import Translate
+
+PROPOSE_PLAN = PROPOSE_PLAN_PROPOSER.call
+GET_SKILL = "get_skill"
+
+
+@dataclass(frozen=True)
+class PlannerTool:
+    """A planner tool a test calls by `name`, over the `translate`, `surface` and
+    `stated_scope` the served planner hands its function."""
+
+    name: str
+    translate: Translate | None = None
+    surface: ToolSurface | None = None
+    stated_scope: StatedScopeReader | None = None
+
+
+def planner_tools(
+    *,
+    translate: Translate | None = None,
+    surface: ToolSurface | None = None,
+    stated_scope: StatedScopeReader | None = None,
+) -> dict[str, PlannerTool]:
+    """Each planner tool by its name, over `translate`, `surface` and `stated_scope`.
+
+    `propose_plan` translates the plan it records when given `translate`, reads
+    sources through `surface` and the stated scope through `stated_scope` when given
+    either, and otherwise only records it, its call answering at once. `get_skill`
+    needs a `surface`."""
+    return {
+        name: PlannerTool(name, translate=translate, surface=surface, stated_scope=stated_scope)
+        for name in (PLANNER_ASK, PROPOSE_PLAN, GET_SKILL)
+    }
 
 
 def session_call(tool_context: Any) -> SessionCall:
@@ -28,29 +78,66 @@ def end_run_on(tool_context: Any) -> EndRun:
     return end_run
 
 
-def call_planner_tool(spec: ToolSpec, /, *, tool_context: Any, **arguments: Any) -> Any:
-    """Return the tool's answer to `arguments`, a coroutine when the body is async.
-
-    The call goes through `run_tool`, as a served call does. The arguments are
-    converted and checked before the body runs. Every keyword must name one of
-    the spec's parameters, so a misspelt one fails here and the conversion
-    cannot drop it.
-    """
-    unknown = set(arguments) - {parameter.name for parameter in spec.parameters}
-    assert not unknown, f"{spec.name} has no parameter {sorted(unknown)}"
-    return run_tool(
-        spec, arguments, call=session_call(tool_context), end_run=end_run_on(tool_context)
-    )
-
-
-async def serve_planner_tool(spec: ToolSpec, *, args: dict[str, Any], tool_context: Any) -> Any:
-    """Return the awaited answer to a call with `args`, as `serve_tool` serves it."""
-    return await serve_tool(
-        spec, args, call=session_call(tool_context), end_run=end_run_on(tool_context)
-    )
+# What `ask_user` takes for an argument the call leaves out.
+_ASK_DEFAULTS: Mapping[str, Any] = {
+    "candidates": [],
+    "options": [],
+    "recommended_spec_id": None,
+    "rationale": None,
+}
+# The arguments each tool takes, by the tool's name.
+_ARGUMENTS: Mapping[str, frozenset[str]] = {
+    PLANNER_ASK: frozenset({"message", *_ASK_DEFAULTS}),
+    PROPOSE_PLAN: frozenset(field.name for field in fields(Proposal)),
+    GET_SKILL: frozenset({"skill_id", "path", "offset", "digest"}),
+}
 
 
-def planner_tool_declaration(tool: ToolSpec) -> types.FunctionDeclaration:
-    """Return the function declaration the model is shown for the tool, as the
-    planner's request declares it."""
-    return function_declaration(tool)
+def call_planner_tool(tool: PlannerTool, /, *, tool_context: Any, **arguments: Any) -> Any:
+    """Return the tool's answer to `arguments`, a coroutine when its function is async.
+
+    Every keyword must name one of the tool's arguments, so a misspelt one fails
+    here."""
+    unknown = set(arguments) - _ARGUMENTS[tool.name]
+    assert not unknown, f"{tool.name} has no argument {sorted(unknown)}"
+    return _call(tool, arguments, tool_context=tool_context)
+
+
+async def serve_planner_tool(tool: PlannerTool, *, args: dict[str, Any], tool_context: Any) -> Any:
+    """Return the awaited answer to a call of `tool` with the model's `args`, each
+    argument the tool does not take left out."""
+    taken = {name: value for name, value in args.items() if name in _ARGUMENTS[tool.name]}
+    answer = _call(tool, taken, tool_context=tool_context)
+    return await answer if inspect.isawaitable(answer) else answer
+
+
+def _call(tool: PlannerTool, arguments: Mapping[str, Any], *, tool_context: Any) -> Any:
+    """The answer of `tool`'s function to `arguments` on `tool_context`."""
+    call = session_call(tool_context)
+    end_run = end_run_on(tool_context)
+    if tool.name == PLANNER_ASK:
+        return planner_functions.ask_user(call, end_run, **{**_ASK_DEFAULTS, **arguments})
+    if tool.name == PROPOSE_PLAN:
+        if tool.translate is not None:
+            return planner_functions.propose_and_translate(
+                call,
+                end_run,
+                arguments=arguments,
+                translate=tool.translate,
+                surface=tool.surface,
+                stated_scope=tool.stated_scope,
+            )
+        if tool.surface is not None or tool.stated_scope is not None:
+            return planner_functions.propose_reading_sources(
+                call, arguments, surface=tool.surface, stated_scope=tool.stated_scope
+            )
+        return planner_functions.propose(call, arguments)
+    if tool.name == GET_SKILL:
+        assert tool.surface is not None, "get_skill reads through a tool surface"
+        read = {
+            name: value
+            for name, value in arguments.items()
+            if value is not None and (name != "offset" or value)
+        }
+        return read_skill_page(tool.surface, read)
+    raise AssertionError(f"no planner tool is named {tool.name!r}")

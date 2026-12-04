@@ -25,7 +25,6 @@
           ]
         }
       ],
-      "plan_spec_id": "spec_11111111111111111111111111111111",
       "orchestrator": [
         {
           "call": "search",
@@ -49,6 +48,48 @@
         {
           "text": "Life expectancy in Kenya rose over the period."
         }
+      ],
+      "planner": [
+        {
+          "call": "plan",
+          "args": {
+            "steps": [
+              {
+                "id": "life_expectancy",
+                "op": "read",
+                "spec": "spec_11111111111111111111111111111111",
+                "from": "2000",
+                "to": "2020"
+              },
+              {
+                "id": "life_expectancy_by_period",
+                "op": "aggregate",
+                "of": "life_expectancy",
+                "how": "mean",
+                "ask": [
+                  0
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "translator_search": [
+        {
+          "parts": [
+            {
+              "variable": "life expectancy",
+              "status": "definite",
+              "spec_id": "spec_11111111111111111111111111111111",
+              "sentence": "life expectancy at birth in Kenya",
+              "coverage": [
+                1990,
+                2020
+              ],
+              "warnings": []
+            }
+          ]
+        }
       ]
     },
     "growth-between-two-years": {
@@ -68,7 +109,6 @@
           ]
         }
       ],
-      "plan_spec_id": "spec_22222222222222222222222222222222",
       "orchestrator": [
         {
           "call": "search",
@@ -91,6 +131,31 @@
         },
         {
           "text": "Life expectancy in Kenya grew between 2015 and 2022."
+        }
+      ],
+      "planner": [
+        {
+          "call": "plan",
+          "args": {
+            "steps": [
+              {
+                "id": "life_expectancy",
+                "op": "read",
+                "spec": "spec_22222222222222222222222222222222",
+                "from": "2015",
+                "to": "2022"
+              },
+              {
+                "id": "life_expectancy_by_period",
+                "op": "aggregate",
+                "of": "life_expectancy",
+                "how": "mean",
+                "ask": [
+                  0
+                ]
+              }
+            ]
+          }
         }
       ]
     },
@@ -117,7 +182,6 @@
           ]
         }
       ],
-      "plan_spec_id": "spec_11111111111111111111111111111111",
       "get_data_refusals": {
         "spec_11111111111111111111111111111111": {
           "code": "facet_not_available",
@@ -155,6 +219,86 @@
         },
         {
           "text": "The plan could not be run."
+        }
+      ],
+      "planner": [
+        {
+          "call": "plan",
+          "args": {
+            "steps": [
+              {
+                "id": "life_expectancy",
+                "op": "read",
+                "spec": "spec_11111111111111111111111111111111",
+                "from": "2000",
+                "to": "2020"
+              },
+              {
+                "id": "life_expectancy_by_period",
+                "op": "aggregate",
+                "of": "life_expectancy",
+                "how": "mean",
+                "ask": [
+                  0
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "call": "plan",
+          "args": {
+            "steps": [
+              {
+                "id": "life_expectancy",
+                "op": "read",
+                "spec": "spec_11111111111111111111111111111111",
+                "from": "2015",
+                "to": "2020"
+              },
+              {
+                "id": "life_expectancy_by_period",
+                "op": "aggregate",
+                "of": "life_expectancy",
+                "how": "mean",
+                "ask": [
+                  0
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "translator_search": [
+        {
+          "parts": [
+            {
+              "variable": "life expectancy",
+              "status": "definite",
+              "spec_id": "spec_11111111111111111111111111111111",
+              "sentence": "life expectancy at birth in Kenya",
+              "coverage": [
+                1990,
+                2020
+              ],
+              "warnings": []
+            }
+          ]
+        },
+        {
+          "parts": [
+            {
+              "variable": "life expectancy",
+              "status": "definite",
+              "spec_id": "spec_11111111111111111111111111111111",
+              "sentence": "life expectancy at birth in Kenya",
+              "coverage": [
+                1990,
+                2020
+              ],
+              "warnings": []
+            }
+          ]
         }
       ]
     },
@@ -259,67 +403,27 @@
       ],
       "planner": [
         {
-          "call": "propose_plan",
+          "call": "plan",
           "args": {
-            "decisions": [
+            "steps": [
               {
-                "slot": "measure",
-                "description": "Which measure answers the question.",
-                "options": [
-                  "life expectancy at birth",
-                  "healthy life expectancy"
-                ],
-                "chosen": "life expectancy at birth",
-                "resolved_by": "planner_default",
-                "rationale": "Life expectancy at birth is the measure the question names."
-              }
-            ],
-            "evidence_requirements": [
-              {
-                "kind": "dataset",
                 "id": "life_expectancy",
-                "decision_ids": [
-                  "measure"
-                ],
-                "measure": "life expectancy at birth",
-                "entities": [
-                  {
-                    "name": "Kenya"
-                  }
-                ],
-                "period": {
-                  "start": 2000,
-                  "end": 2020
-                },
-                "source_spec_id": "spec_11111111111111111111111111111111"
+                "op": "read",
+                "spec": "spec_11111111111111111111111111111111",
+                "from": "2000",
+                "to": "2020"
               },
               {
-                "kind": "aggregate",
                 "id": "life_expectancy_by_period",
-                "decision_ids": [
-                  "measure"
-                ],
-                "input_id": "life_expectancy",
-                "reduction": "mean",
-                "group_by": [
-                  "period"
-                ]
-              }
-            ],
-            "question": "How fast did life expectancy grow in Kenya since 2000?",
-            "answer_mode": "computed",
-            "answered": [
-              {
-                "ask": 0,
-                "outputs": [
-                  "life_expectancy_by_period"
+                "op": "aggregate",
+                "of": "life_expectancy",
+                "how": "mean",
+                "ask": [
+                  0
                 ]
               }
             ]
           }
-        },
-        {
-          "text": "The plan is ready for your approval."
         }
       ],
       "orchestrator": [
@@ -369,188 +473,89 @@
           ]
         }
       ],
-      "translator_search": [
-        {
-          "parts": [
-            {
-              "variable": "life expectancy",
-              "status": "definite",
-              "spec_id": "spec_11111111111111111111111111111111",
-              "sentence": "life expectancy at birth in Kenya",
-              "coverage": [
-                2000,
-                2020
-              ],
-              "warnings": [],
-              "entities": [
-                "Kenya",
-                "Uganda"
-              ]
-            }
-          ]
-        }
-      ],
       "planner": [
         {
-          "call": "propose_plan",
+          "call": "plan",
           "args": {
-            "decisions": [
+            "steps": [
               {
-                "slot": "measure",
-                "description": "Which measure answers the question.",
-                "options": [
-                  "life expectancy at birth",
-                  "healthy life expectancy"
-                ],
-                "chosen": "life expectancy at birth",
-                "resolved_by": "planner_default",
-                "rationale": "Life expectancy at birth is the measure the question names."
-              }
-            ],
-            "evidence_requirements": [
-              {
-                "kind": "dataset",
                 "id": "life_expectancy",
-                "decision_ids": [
-                  "measure"
-                ],
+                "op": "read",
                 "measure": "life expectancy at birth",
-                "entities": [
+                "who": [
                   {
                     "name": "Kenya"
                   }
                 ],
-                "period": {
-                  "start": 2000,
-                  "end": 2020
-                },
-                "source_spec_id": "spec_11111111111111111111111111111111"
+                "from": "2000",
+                "to": "2020"
               },
               {
-                "kind": "aggregate",
                 "id": "life_expectancy_by_period",
-                "decision_ids": [
-                  "measure"
-                ],
-                "input_id": "life_expectancy",
-                "reduction": "mean",
-                "group_by": [
-                  "period"
-                ]
-              }
-            ],
-            "question": "How fast did life expectancy grow in Kenya since 2000?",
-            "answer_mode": "computed",
-            "answered": [
-              {
-                "ask": 0,
-                "outputs": [
-                  "life_expectancy_by_period"
+                "op": "aggregate",
+                "of": "life_expectancy",
+                "how": "mean",
+                "ask": [
+                  0
                 ]
               }
             ]
           }
         },
         {
-          "call": "propose_plan",
+          "call": "plan",
           "args": {
-            "decisions": [
+            "steps": [
               {
-                "slot": "measure",
-                "description": "Which measure answers the question.",
-                "options": [
-                  "life expectancy at birth",
-                  "healthy life expectancy"
-                ],
-                "chosen": "life expectancy at birth",
-                "resolved_by": "planner_default",
-                "rationale": "Life expectancy at birth is the measure the question names."
-              }
-            ],
-            "evidence_requirements": [
-              {
-                "kind": "dataset",
                 "id": "life_expectancy",
-                "decision_ids": [
-                  "measure"
-                ],
+                "op": "read",
                 "measure": "life expectancy at birth",
-                "entities": [
+                "who": [
                   {
                     "name": "Kenya"
                   }
                 ],
-                "period": {
-                  "start": 2000,
-                  "end": 2020
-                },
-                "source_spec_id": "spec_11111111111111111111111111111111"
+                "from": "2000",
+                "to": "2020"
               },
               {
-                "kind": "aggregate",
                 "id": "life_expectancy_by_period",
-                "decision_ids": [
-                  "measure"
-                ],
-                "input_id": "life_expectancy",
-                "reduction": "mean",
-                "group_by": [
-                  "period"
+                "op": "aggregate",
+                "of": "life_expectancy",
+                "how": "mean",
+                "ask": [
+                  0
                 ]
               }
-            ],
-            "amends_version": 1
+            ]
           }
         },
         {
-          "call": "propose_plan",
+          "call": "plan",
           "args": {
-            "decisions": [
+            "steps": [
               {
-                "slot": "measure",
-                "description": "Which measure answers the question.",
-                "options": [
-                  "life expectancy at birth",
-                  "healthy life expectancy"
-                ],
-                "chosen": "life expectancy at birth",
-                "resolved_by": "planner_default",
-                "rationale": "Life expectancy at birth is the measure the question names."
-              }
-            ],
-            "evidence_requirements": [
-              {
-                "kind": "dataset",
                 "id": "life_expectancy",
-                "decision_ids": [
-                  "measure"
-                ],
+                "op": "read",
                 "measure": "life expectancy at birth",
-                "entities": [
+                "who": [
                   {
                     "name": "Kenya"
                   }
                 ],
-                "period": {
-                  "start": 2000,
-                  "end": 2020
-                },
-                "source_spec_id": "spec_11111111111111111111111111111111"
+                "from": "2000",
+                "to": "2020"
               },
               {
-                "kind": "aggregate",
                 "id": "life_expectancy_by_period",
-                "decision_ids": [
-                  "measure"
-                ],
-                "input_id": "life_expectancy",
-                "reduction": "mean",
-                "group_by": [
-                  "period"
+                "op": "aggregate",
+                "of": "life_expectancy",
+                "how": "mean",
+                "ask": [
+                  0
                 ]
               }
-            ],
-            "amends_version": 2
+            ]
           }
         },
         {
@@ -580,6 +585,65 @@
         {
           "text": "The plan could not be carried out."
         }
+      ],
+      "translator_search": [
+        {
+          "parts": [
+            {
+              "variable": "life expectancy",
+              "status": "definite",
+              "spec_id": "spec_11111111111111111111111111111111",
+              "sentence": "life expectancy at birth in Kenya",
+              "coverage": [
+                2000,
+                2020
+              ],
+              "warnings": [],
+              "entities": [
+                "Kenya",
+                "Uganda"
+              ]
+            }
+          ]
+        },
+        {
+          "parts": [
+            {
+              "variable": "life expectancy",
+              "status": "definite",
+              "spec_id": "spec_11111111111111111111111111111111",
+              "sentence": "life expectancy at birth in Kenya",
+              "coverage": [
+                2000,
+                2020
+              ],
+              "warnings": [],
+              "entities": [
+                "Kenya",
+                "Uganda"
+              ]
+            }
+          ]
+        },
+        {
+          "parts": [
+            {
+              "variable": "life expectancy",
+              "status": "definite",
+              "spec_id": "spec_11111111111111111111111111111111",
+              "sentence": "life expectancy at birth in Kenya",
+              "coverage": [
+                2000,
+                2020
+              ],
+              "warnings": [],
+              "entities": [
+                "Kenya",
+                "Uganda"
+              ]
+            }
+          ]
+        }
       ]
     },
     "plan-then-a-question-about-it": {
@@ -605,7 +669,6 @@
           ]
         }
       ],
-      "plan_spec_id": "spec_11111111111111111111111111111111",
       "orchestrator": [
         {
           "call": "search",
@@ -631,6 +694,48 @@
         },
         {
           "text": "The plan assumed the period and read one source."
+        }
+      ],
+      "planner": [
+        {
+          "call": "plan",
+          "args": {
+            "steps": [
+              {
+                "id": "life_expectancy",
+                "op": "read",
+                "spec": "spec_11111111111111111111111111111111",
+                "from": "2000",
+                "to": "2020"
+              },
+              {
+                "id": "life_expectancy_by_period",
+                "op": "aggregate",
+                "of": "life_expectancy",
+                "how": "mean",
+                "ask": [
+                  0
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "translator_search": [
+        {
+          "parts": [
+            {
+              "variable": "life expectancy",
+              "status": "definite",
+              "spec_id": "spec_11111111111111111111111111111111",
+              "sentence": "life expectancy at birth in Kenya",
+              "coverage": [
+                1990,
+                2020
+              ],
+              "warnings": []
+            }
+          ]
         }
       ]
     },
@@ -671,161 +776,33 @@
       ],
       "planner": [
         {
-          "call": "propose_plan",
+          "call": "plan",
           "args": {
-            "decisions": [
+            "steps": [
               {
-                "slot": "measure",
-                "description": "Which measure answers the question.",
-                "options": [
-                  "life expectancy at birth",
-                  "healthy life expectancy"
-                ],
-                "chosen": "life expectancy at birth",
-                "resolved_by": "planner_default",
-                "rationale": "Life expectancy at birth is the measure the question names."
-              }
-            ],
-            "evidence_requirements": [
-              {
-                "kind": "dataset",
                 "id": "life_expectancy",
-                "decision_ids": [
-                  "measure"
-                ],
-                "measure": "life expectancy at birth",
-                "entities": [
-                  {
-                    "name": "Kenya"
-                  }
-                ],
-                "period": {
-                  "start": 2000,
-                  "end": 2020
-                },
-                "source_spec_id": "spec_11111111111111111111111111111111"
+                "op": "read",
+                "spec": "spec_11111111111111111111111111111111",
+                "from": "2000",
+                "to": "2020"
               },
               {
-                "kind": "dataset",
-                "id": "healthy_life_expectancy",
-                "decision_ids": [
-                  "measure"
-                ],
-                "measure": "healthy life expectancy",
-                "entities": [
-                  {
-                    "name": "Kenya"
-                  }
-                ],
-                "period": {
-                  "start": 2000,
-                  "end": 2020
-                },
-                "source_spec_id": "spec_11111111111111111111111111111111"
-              },
-              {
-                "kind": "join",
-                "id": "joined",
-                "decision_ids": [
-                  "measure"
-                ],
-                "left_id": "life_expectancy",
-                "right_id": "healthy_life_expectancy"
-              },
-              {
-                "kind": "aggregate",
-                "id": "joined_by_period",
-                "decision_ids": [
-                  "measure"
-                ],
-                "input_id": "joined",
-                "reduction": "mean",
-                "group_by": [
-                  "period"
-                ]
-              }
-            ],
-            "question": "How fast did life expectancy grow in Kenya since 2000?",
-            "answer_mode": "computed",
-            "answered": [
-              {
-                "ask": 0,
-                "outputs": [
-                  "joined_by_period"
-                ]
-              }
-            ]
-          }
-        },
-        {
-          "call": "propose_plan",
-          "args": {
-            "decisions": [
-              {
-                "slot": "measure",
-                "description": "Which measure answers the question.",
-                "options": [
-                  "life expectancy at birth",
-                  "healthy life expectancy"
-                ],
-                "chosen": "life expectancy at birth",
-                "resolved_by": "planner_default",
-                "rationale": "Life expectancy at birth is the measure the question names."
-              }
-            ],
-            "evidence_requirements": [
-              {
-                "kind": "dataset",
-                "id": "life_expectancy",
-                "decision_ids": [
-                  "measure"
-                ],
-                "measure": "life expectancy at birth",
-                "entities": [
-                  {
-                    "name": "Kenya"
-                  }
-                ],
-                "period": {
-                  "start": 2000,
-                  "end": 2020
-                },
-                "source_spec_id": "spec_11111111111111111111111111111111"
-              },
-              {
-                "kind": "aggregate",
                 "id": "life_expectancy_by_period",
-                "decision_ids": [
-                  "measure"
-                ],
-                "input_id": "life_expectancy",
-                "reduction": "mean",
-                "group_by": [
-                  "period"
-                ]
-              }
-            ],
-            "question": "How fast did life expectancy grow in Kenya since 2000?",
-            "answer_mode": "computed",
-            "answered": [
-              {
-                "ask": 0,
-                "outputs": [
-                  "life_expectancy_by_period"
+                "op": "aggregate",
+                "of": "life_expectancy",
+                "how": "mean",
+                "ask": [
+                  0
                 ]
               }
             ],
             "declined": [
               {
-                "ask": "a ranking of the East African countries by life expectancy",
-                "code": "calculation_over_combined",
-                "ask_ref": 1
+                "ask": 1,
+                "why": "No dataset the search found ranks the East African countries by life expectancy."
               }
             ]
           }
-        },
-        {
-          "text": "The plan is ready for your approval."
         }
       ],
       "orchestrator": [

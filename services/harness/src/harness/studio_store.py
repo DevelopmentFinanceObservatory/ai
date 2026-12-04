@@ -133,6 +133,7 @@ from harness.graph.state import (
     ORCHESTRATOR_PLAN_RECORDS_KEY,
     ORCHESTRATOR_PRICE_DECISIONS_KEY,
     ORCHESTRATOR_SEARCHES_KEY,
+    ORCHESTRATOR_SKILL_DESCRIPTIONS_KEY,
     ORCHESTRATOR_SPECS_KEY,
     ORCHESTRATOR_UNIT_DEFAULTS_KEY,
 )
@@ -235,6 +236,7 @@ _KEY_TURN_RECORDED = "turn_recorded"
 _KEY_TURN_PLANS = "turn_plans"
 _KEY_TURN_PROJECTION_ASKED = "turn_projection_asked"
 _KEY_TURN_READINGS = "turn_readings"
+_KEY_TURN_SKILLS = "turn_skills"
 _KEY_TURN_PRICE_DECISIONS = "turn_price_decisions"
 _KEY_TURN_UNIT_DEFAULTS = "turn_unit_defaults"
 _KEY_TURN_APPLIED_CHOICE = "turn_applied_choice"
@@ -264,6 +266,7 @@ _SCALAR_KEYS = frozenset(
         _KEY_TURN_PLANS,
         _KEY_TURN_PROJECTION_ASKED,
         _KEY_TURN_READINGS,
+        _KEY_TURN_SKILLS,
         _KEY_TURN_PRICE_DECISIONS,
         _KEY_TURN_UNIT_DEFAULTS,
         _KEY_TURN_APPLIED_CHOICE,
@@ -921,6 +924,7 @@ def _serialize_durable(state: ConversationState) -> Snapshot:
         _KEY_TURN_PLANS: state.turn_plans,
         _KEY_TURN_PROJECTION_ASKED: state.turn_projection_asked,
         _KEY_TURN_READINGS: state.turn_readings,
+        _KEY_TURN_SKILLS: state.turn_skills,
         _KEY_TURN_PRICE_DECISIONS: state.turn_price_decisions,
         _KEY_TURN_UNIT_DEFAULTS: state.turn_unit_defaults,
         _KEY_TURN_APPLIED_CHOICE: state.turn_applied_choice,
@@ -1010,6 +1014,8 @@ def _apply_delta(state: ConversationState, delta: dict[str, Any]) -> None:
             state.turn_projection_asked = value is True
         elif key == _KEY_TURN_READINGS:
             state.turn_readings = list(value)
+        elif key == _KEY_TURN_SKILLS:
+            state.turn_skills = dict(value or {})
         elif key == _KEY_TURN_PRICE_DECISIONS:
             state.turn_price_decisions = merged_decisions(value or {})
         elif key == _KEY_TURN_UNIT_DEFAULTS:
@@ -2050,9 +2056,10 @@ async def _insert_card_lineage(conn: AsyncConnection, pk: int, row: Mapping[str,
 
 
 def keep_turn_records(conversation: ConversationState, state: Mapping[str, Any]) -> None:
-    """Keep the plan records, search readings, spec blocks, the turn's lasting
-    decisions on prices and the series its fetches defaulted, and applied
-    chip `state`, a turn's state, holds, for `ConversationState.close_turn` to
+    """Keep the plan records, search readings, skill descriptions, spec blocks,
+    the turn's lasting decisions on prices and the series its fetches
+    defaulted, and applied chip `state`, a turn's state, holds, for
+    `ConversationState.close_turn` to
     store with the turn, whether the read of the turn's own words asked about
     projections (`ConversationState.turn_projection_asked`), the
     conversation's licence that read left (`ConversationState.licence`), and
@@ -2074,6 +2081,8 @@ def keep_turn_records(conversation: ConversationState, state: Mapping[str, Any])
         conversation.turn_projection_asked = reading is not None and reading.projection
     if ORCHESTRATOR_SEARCHES_KEY in state:
         conversation.turn_readings = list(state[ORCHESTRATOR_SEARCHES_KEY] or [])
+    if ORCHESTRATOR_SKILL_DESCRIPTIONS_KEY in state:
+        conversation.turn_skills = dict(state[ORCHESTRATOR_SKILL_DESCRIPTIONS_KEY] or {})
     if ORCHESTRATOR_SPECS_KEY in state:
         conversation.turn_specs = dict(state[ORCHESTRATOR_SPECS_KEY] or {})
     # A card's unit change may have added to them this turn.
@@ -2104,7 +2113,8 @@ def set_aside_question(cursor: Cursor) -> str | None:
 def asked_for_question(cursor: Cursor) -> bool:
     """Whether turn `cursor` closed `done` with its plan card set aside for a
     new question no message of the user's states, asking them to send it
-    (`harness.graph.state.ASK_FOR_QUESTION_KEY`)."""
+    (`harness.graph.state.ASK_FOR_QUESTION_KEY`). Only a cursor stored before
+    the planner stopped naming such a question holds the key."""
     return cursor.status is TurnStatus.DONE and cursor.state.get(ASK_FOR_QUESTION_KEY) is True
 
 
