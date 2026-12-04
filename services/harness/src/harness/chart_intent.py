@@ -78,14 +78,14 @@ class ChartRequest:
     a request names a compare or a select, not both. `lists_every` marks a
     select whose list names every member of its dimension the frame holds,
     standing for every value rather than a caller's choice.
-    `latest_periods` counts periods back from the latest data. `window` states
-    the periods drawn, each end a period label or a period counted back from
-    the latest (`{"anchor": "latest", "offset": -1}`), and is written as
-    stated. `order_by_value` draws the members largest first. `change` is the
+    `window` states the periods drawn, each end a period label or a period
+    counted back from the latest (`{"anchor": "latest", "offset": -1}`), and
+    is written as stated; a chart of the latest N periods names
+    `latest_window(N)`. `order_by_value` draws the members largest first. `change` is the
     change a headline states beside its value; one with no `basis` compares
     the window's ends, on a frame that rolls the period before the latest and
     the latest, or else the period the card draws and the one before it
-    (`_headline_change`).
+    (`_basis_of`).
     """
 
     type: ChartType
@@ -93,18 +93,16 @@ class ChartRequest:
     compare: str | None = None
     show: tuple[str, ...] | None = None
     lists_every: bool = False
-    latest_periods: int | None = None
     window: dict[str, Any] | None = None
     order_by_value: bool = False
     change: dict[str, Any] | None = None
 
     @property
     def relative(self) -> bool:
-        """Whether the chart counts its periods from the latest data:
-        `latest_periods`, or a `window` with an end counted from the latest."""
-        return self.latest_periods is not None or (
-            self.window is not None
-            and any(isinstance(end, Mapping) for end in self.window.values())
+        """Whether the chart counts its periods from the latest data: a
+        `window` with an end counted from the latest."""
+        return self.window is not None and any(
+            isinstance(end, Mapping) for end in self.window.values()
         )
 
     @property
@@ -606,8 +604,7 @@ def _card_period(
     """The period a card's title states, None when nothing can or a cut bar
     chart's suffix states it, and the window its intent names, None for none.
 
-    A card counting `latest_periods` back states them as relative periods. A
-    card drawing every period its frame covers states them (`_covered_range`):
+    A card drawing every period its frame covers states them (`_covered_range`):
     a line chart, a table, and a bar chart whose select lists no dimension,
     which apis draws as one bar a period. A bar chart
     whose select lists one is drawn at one period, the latest every selected
@@ -619,8 +616,6 @@ def _card_period(
     the cut's period, which its suffix states, and a cut line chart or table
     states its frame's periods beside it."""
     at_one = drawn_at_one(request.type, select)
-    if request.latest_periods is not None:
-        return _latest_text(request.latest_periods, view), latest_window(request.latest_periods)
     if cut is not None and at_one:
         return None, {"start": cut.period, "end": cut.period}
     covered = _covered_range(view, rolls=facts.rolls)
@@ -643,30 +638,6 @@ def _reads_period(
     frame's rows (`_card_period`), or a headline's change is checked against
     them (`_headline_change`)."""
     return drawn_at_one(request.type, select) and _reads_periods(request, view, facts=facts)
-
-
-def _reads_values(request: ChartRequest, view: Mapping[str, Any], *, facts: _Known) -> bool:
-    """Whether a stat card's values are read from its frame's rows, to check
-    the change it states: one asked for a change whose basis is of period
-    labels (`_label_basis`), on a frame of several periods."""
-    if request.type != "stat_card" or request.change is None:
-        return False
-    covered = _covered_range(view, rolls=False)
-    several = covered is None or covered[1]
-    return several and _label_basis(request, facts=facts)
-
-
-def _label_basis(request: ChartRequest, *, facts: _Known) -> bool:
-    """Whether a stat card's change basis is of period labels (`_basis`): the one
-    asked, the stated window's ends, or with neither, on a frame that does not
-    roll, the period the card draws and the one before."""
-    basis = (request.change or {}).get("basis")
-    if basis is None and request.window is not None:
-        # An end the window leaves out is counted from the latest.
-        basis = [request.window.get("start"), request.window.get("end")]
-    if basis is None:
-        return not facts.rolls
-    return not any(end is None or isinstance(end, Mapping) for end in basis)
 
 
 def _reads_periods(request: ChartRequest, view: Mapping[str, Any], *, facts: _Known) -> bool:
@@ -697,85 +668,122 @@ _QUARTER = re.compile(r"(\d{4})-Q([1-4])")
 _MONTH = re.compile(r"(\d{4})-(0[1-9]|1[0-2])")
 
 
+@dataclass(frozen=True, kw_only=True)
+class _Relative:
+    """A change basis with an end counted from the latest, which moves with the
+    data and is written as asked, for the platform to judge."""
+
+    ends: list[Any]
+
+
+@dataclass(frozen=True, kw_only=True)
+class _Labels:
+    """A change basis of two period labels, checked against the series' values
+    before the write (`_basis_dropped`)."""
+
+    labels: list[str]
+
+
+@dataclass(frozen=True, kw_only=True)
+class _Drawn:
+    """A change from the period before the one the card draws to that period,
+    both read from the frame's rows (`_drawn_basis`)."""
+
+
+@dataclass(frozen=True, kw_only=True)
+class _Dropped:
+    """A change dropped before any read, and why."""
+
+    reason: ChangeDropped
+
+
+type _Basis = _Relative | _Labels | _Drawn | _Dropped
+
+
+def _latest_ends() -> list[dict[str, Any]]:
+    """The period before the latest and the latest, counted from the latest."""
+    return [{"anchor": "latest", "offset": -1}, {"anchor": "latest", "offset": 0}]
+
+
+def _basis_of(request: ChartRequest, view: Mapping[str, Any], facts: _Known) -> _Basis | None:
+    """The basis of the change a stat card states, chosen once before any read,
+    which decides what is read for it (`_query`); None for a card asked for no
+    change. The basis is the one asked, else the ends of the stated window, an
+    end it leaves out counted from the latest, else on a frame that rolls the
+    period before the latest and the latest, else the period the card draws and
+    the one before it. A basis counted from the latest is written as asked; one
+    of period labels, or of the period drawn, is checked against the series'
+    values, and dropped outright on a frame covering one period."""
+    if request.type != "stat_card" or request.change is None:
+        return None
+    ends = request.change.get("basis")
+    if ends is None and request.window is not None:
+        ends = [
+            request.window.get("start") or _latest_ends()[0],
+            request.window.get("end") or _latest_ends()[1],
+        ]
+    if ends is None and facts.rolls:
+        ends = _latest_ends()
+    if ends is not None and any(isinstance(end, Mapping) for end in ends):
+        return _Relative(ends=list(ends))
+    covered = _covered_range(view, rolls=False)
+    if covered is not None and not covered[1]:
+        return _Dropped(reason="one_period")
+    if ends is None:
+        return _Drawn()
+    return _Labels(labels=[str(end) for end in ends])
+
+
+def _reads_values(basis: _Basis | None) -> bool:
+    """Whether a stat card's values are read from its frame's rows to check the
+    change its `basis` states."""
+    return isinstance(basis, _Labels | _Drawn)
+
+
 def _headline_change(
     request: ChartRequest,
+    basis: _Basis | None,
     select: Mapping[str, Any],
     read: PlacementFacts | None,
     window: dict[str, Any] | None,
-    *,
-    view: Mapping[str, Any],
-    facts: _Known,
 ) -> tuple[dict[str, Any] | None, dict[str, Any] | None, ChangeDropped | None]:
-    """The change a card states, the window it is written with, and why a
-    change asked for is dropped (`ChangeDropped`), None when it is not.
-
-    Only a stat card asked for a change states one, over the basis `_basis`
-    gives. A basis of period labels is checked against the rows before the
-    write (`_basis_dropped`); a basis that fails is dropped and the card
-    states its value alone. A basis counted from the latest moves with the
-    data and is written as asked, for the platform to judge."""
+    """The change a card states over its `basis` (`_basis_of`), the window it is
+    written with, and why a change asked for is dropped (`ChangeDropped`), None
+    when it is not. A basis of period labels, or of the period drawn, is checked
+    against the rows before the write (`_basis_dropped`); a basis that fails is
+    dropped and the card states its value alone. A card drawn over the period
+    before the one it draws is written with that window."""
     asked = request.change
-    if asked is None or request.type != "stat_card":
+    if basis is None or asked is None:
         return asked, window, None
-    based = _basis(request, select, read, window, view=view, facts=facts)
-    if isinstance(based, str):
-        return None, window, based
-    basis, drawn_over = based
-    if any(isinstance(end, Mapping) for end in basis):
-        return {**asked, "basis": list(basis)}, drawn_over, None
-    labels = [str(end) for end in basis]
-    covered = _covered_range(view, rolls=False)
-    if covered is not None and not covered[1]:
-        return None, window, "one_period"
+    if isinstance(basis, _Dropped):
+        return None, window, basis.reason
+    if isinstance(basis, _Relative):
+        return {**asked, "basis": list(basis.ends)}, window, None
+    if isinstance(basis, _Labels):
+        labels, drawn_over = basis.labels, window
+    else:
+        drawn = _drawn_basis(select, read)
+        if isinstance(drawn, str):
+            return None, window, drawn
+        labels, drawn_over = drawn, {"start": drawn[0], "end": drawn[1]}
     values = {} if read is None else read.values_at(select)
     if (dropped := _basis_dropped(labels, values)) is not None:
         return None, window, dropped
     return {**asked, "basis": labels}, drawn_over, None
 
 
-def _basis(
-    request: ChartRequest,
-    select: Mapping[str, Any],
-    read: PlacementFacts | None,
-    window: dict[str, Any] | None,
-    *,
-    view: Mapping[str, Any],
-    facts: _Known,
-) -> tuple[list[Any], dict[str, Any] | None] | ChangeDropped:
-    """A stat card's change basis and the window it is drawn over, or why it
-    has none. The basis is the one asked, else the ends of the stated window,
-    else on a frame that rolls the period before the latest and the latest,
-    counted from the latest as the frame's periods are and with no window,
-    else the period the card draws and the one before it, which the card is
-    then drawn over."""
-    asked = (request.change or {}).get("basis")
-    if asked is not None:
-        return list(asked), window
-    if request.window is not None:
-        return [
-            request.window.get("start") or {"anchor": "latest", "offset": -1},
-            request.window.get("end") or {"anchor": "latest", "offset": 0},
-        ], window
-    if facts.rolls:
-        return [{"anchor": "latest", "offset": -1}, {"anchor": "latest", "offset": 0}], window
-    return _drawn_basis(select, read, view=view)
-
-
 def _drawn_basis(
-    select: Mapping[str, Any], read: PlacementFacts | None, *, view: Mapping[str, Any]
-) -> tuple[list[Any], dict[str, Any] | None] | ChangeDropped:
-    """The period a stat card draws and the one before it, as its basis and
-    the window it is drawn over, or why it has none."""
-    covered = _covered_range(view, rolls=False)
-    if covered is not None and not covered[1]:
-        return "one_period"
+    select: Mapping[str, Any], read: PlacementFacts | None
+) -> list[str] | ChangeDropped:
+    """The period a stat card draws and the one before it, or why it has none."""
     drawn = None if read is None else read.period_at(select)
     if drawn is None:
         return "unread"
     before = previous_period(drawn)
     if before is None:
         return "no_earlier_period"
-    return [before, drawn], {"start": before, "end": drawn}
+    return [before, drawn]
 
 
 def _basis_dropped(labels: list[str], values: Mapping[str, float]) -> ChangeDropped | None:
@@ -816,6 +824,7 @@ def _intent(
     view: Mapping[str, Any],
     facts: _Known,
     *,
+    basis: _Basis | None,
     select: dict[str, Any],
     cut: TopMembers | None,
     read: PlacementFacts | None,
@@ -827,9 +836,7 @@ def _intent(
         period, window = _card_period(
             request, view=view, facts=facts, select=select, cut=cut, drawn=drawn
         )
-    change, window, dropped = _headline_change(
-        request, select, read, window, view=view, facts=facts
-    )
+    change, window, dropped = _headline_change(request, basis, select, read, window)
     return ChartIntent(
         select=select,
         window=window,
@@ -857,10 +864,10 @@ def _members(request: ChartRequest, cut: TopMembers | None) -> Members:
 
 def _periods(request: ChartRequest, view: Mapping[str, Any]) -> int | None:
     """The periods each series of `request` draws (`window_periods`) by the
-    view alone: over its stated window, its latest periods, or else every
-    period its frame covers. None when the view cannot count them: a window
-    with one end counted from the latest, whose anchor the rows give. On a
-    day frame it is the least the window can count (`_period_range`)."""
+    view alone: over its stated window, or else every period its frame
+    covers. None when the view cannot count them: a window with one end
+    counted from the latest, whose anchor the rows give. On a day frame it is
+    the least the window can count (`_period_range`)."""
     return window_periods(_drawn_window(request), view)
 
 
@@ -890,10 +897,8 @@ def _recount_window(request: ChartRequest, view: Mapping[str, Any]) -> dict[str,
 
 
 def _drawn_window(request: ChartRequest) -> dict[str, Any]:
-    """The window `request` draws: its stated window, its latest periods
-    (`latest_window`), or empty for every period its frame covers."""
-    if request.window is None and request.latest_periods is not None:
-        return dict(latest_window(request.latest_periods))
+    """The window `request` draws: its stated window, or empty for every
+    period its frame covers."""
     return dict(request.window or {})
 
 
@@ -937,6 +942,7 @@ def _query(
     view: dict[str, Any],
     facts: _Known,
     *,
+    basis: _Basis | None,
     select: dict[str, Any],
     candidates: tuple[dict[str, Any], ...] | None,
     limits: ChartLimits | None,
@@ -948,10 +954,9 @@ def _query(
         view=view,
         candidates=candidates,
         cuts=not _moves(request, facts),
-        periods=_reads_periods(request, view, facts=facts)
-        or _reads_values(request, view, facts=facts),
+        periods=_reads_periods(request, view, facts=facts) or _reads_values(basis),
         window=request.fixed_window,
-        values=_reads_values(request, view, facts=facts),
+        values=_reads_values(basis),
         compare=request.compare,
         limits=limits,
         table_periods=table_periods,
@@ -963,9 +968,9 @@ def _query(
 def _kept_window(request: ChartRequest, view: Mapping[str, Any]) -> dict[str, Any] | None:
     """The window a table's rows are counted over as the points kept, on a
     frame whose view states it keeps a selection in each period
-    (`selects_per_period`): the window the card is written with, its stated
-    window or its latest periods (`_drawn_window`), and empty for the
-    frame's whole coverage. None for any other chart."""
+    (`selects_per_period`): the window the card is written with
+    (`_drawn_window`), empty for the frame's whole coverage. None for any
+    other chart."""
     if request.type != "table" or not view.get("selects_per_period"):
         return None
     return _drawn_window(request)
@@ -1115,10 +1120,12 @@ def _decide(
             request, candidates or (own,), view, limits=limits, table_periods=bound_periods
         )
     ) and _counted(request, facts)
+    basis = _basis_of(request, view, facts)
     query = _query(
         request,
         view,
         facts,
+        basis=basis,
         select=own,
         candidates=candidates,
         limits=limits if counts else None,
@@ -1128,7 +1135,7 @@ def _decide(
         candidates is not None
         or counts
         or _reads_period(request, own, view, facts=facts)
-        or _reads_values(request, view, facts=facts)
+        or _reads_values(basis)
     ):
         return Reads(query=query)
     read = placement.facts
@@ -1146,7 +1153,9 @@ def _decide(
             refusal=empty_select_refusal(type_=request.type, view=view, unread=read is None),
             rule="rows_unread" if read is None else "no_covering_select",
         )
-    return _first_write(request, view, facts, placement, query=query, base=base, limits=limits)
+    return _first_write(
+        request, view, facts, placement, query=query, basis=basis, base=base, limits=limits
+    )
 
 
 def _first_write(
@@ -1156,6 +1165,7 @@ def _first_write(
     placement: Placement,
     *,
     query: PlacementQuery,
+    basis: _Basis | None,
     base: dict[str, Any],
     limits: ChartLimits,
 ) -> ChartIntent | ChartRefusal | Reads:
@@ -1190,7 +1200,7 @@ def _first_write(
             query=query,
             limits=limits,
         )
-    intent = _intent(request, view, facts, select=select, cut=cut, read=read)
+    intent = _intent(request, view, facts, basis=basis, select=select, cut=cut, read=read)
     points, at_least = _drawn_points(request, intent, view, read=read, count=count)
     if points is not None and points > limits.points_per_series:
         return _points_refusal(points, limits=limits, at_least=at_least)
@@ -1231,11 +1241,9 @@ def _drawn_points(
 
 
 def _written(request: ChartRequest) -> dict[str, Any] | None:
-    """The window `request` is written with as asked: its stated window or
-    its latest periods, None for neither."""
-    if request.window is None and request.latest_periods is None:
-        return None
-    return _drawn_window(request)
+    """The window `request` is written with as asked: its stated window, None
+    for none."""
+    return None if request.window is None else dict(request.window)
 
 
 def _multiplying_advice(counts: Mapping[str, int], *, listed: int, kept: str | None) -> str:
