@@ -28,12 +28,12 @@ from compiler.sources import (
     total_reading,
     warning_code,
 )
-from data_mcp.search.digest import (
+from data_mcp.search.answer import source_codes
+from data_mcp.sources.render import (
     catalogue_tail,
     holding_question,
     holding_sentence,
     named_sources,
-    source_codes,
 )
 from pydantic import ValidationError
 

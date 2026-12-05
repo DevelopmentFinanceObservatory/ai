@@ -12,7 +12,8 @@ import httpx2
 import pytest
 from common.service.call_limit import CallDeadline, use_call_deadline
 from data_mcp.search import tool as search_tool
-from data_mcp.search.digest import NOT_READABLE, render_answer, render_digest
+from data_mcp.search.answer import render_answer
+from data_mcp.search.digest import render_digest
 from data_mcp.search.result import (
     SEARCH_CONTEXT_META_KEY,
     SEARCH_DOCUMENTS_META_KEY,
@@ -31,6 +32,7 @@ from data_mcp.search.tool import (
 )
 from data_mcp.server import mcp
 from data_mcp.sources import tool as sources_tool
+from data_mcp.sources.render import NOT_READABLE
 from data_mcp.upstream import holder as client_holder
 from fastmcp import Client
 from fastmcp.client.client import CallToolResult
