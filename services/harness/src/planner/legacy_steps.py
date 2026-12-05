@@ -631,9 +631,16 @@ def legacy_revision(raw_plan: JsonValue) -> str:
         UnreadablePlanError: If `raw_plan` is no JSON object, or holds a value
             canonical JSON cannot encode or nests too deeply.
     """
+    return _sha256(legacy_revision_content(raw_plan))
+
+
+def legacy_revision_content(raw_plan: JsonValue) -> JsonValue:
+    """The content `legacy_revision` hashes: the stored plan `raw_plan` less the
+    fields a revision leaves out, each field its writer hashed only once set at its
+    default dropped. Raises what `legacy_revision` raises."""
     stored = _loaded(raw_plan)
     revised = {key: value for key, value in stored.items() if key not in _UNREVISED}
-    return _sha256(_walked(revised, "Plan", "", 0, drop_unset=True, canonical=True))
+    return _walked(revised, "Plan", "", 0, drop_unset=True, canonical=True)
 
 
 def legacy_digest(record: JsonValue, submission: JsonValue) -> str:
