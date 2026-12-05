@@ -1369,21 +1369,26 @@ def _still_names(row: BoundEntity, origin: SelectedSource, block: SelectedSource
     """Whether `row`, a row of the search that served `origin`, names on `block`
     what it names on `origin` (`with_origin_showing_keys`).
 
-    The entities it names are compared, `origin`'s and `block`'s own: equal and
-    not empty. A row naming none, only a set's ref, published total or registry
+    The entities it names are compared, `origin`'s and `block`'s own, each with
+    its role column: equal and not empty. A row naming none, only a set's ref, published total or registry
     id, names each such set `origin` states: `block` has to state the set on the
     same role column and bind there exactly the members `origin` binds, and
     `origin` has to bind at least one.
     """
-    named = {entity.ref for entity in origin.entities}.intersection(row.refs)
+    named = _named_on_roles(origin, row)
     if named:
-        return named == {entity.ref for entity in block.entities}.intersection(row.refs)
+        return named == _named_on_roles(block, row)
     groups = [
         group
         for group in origin.groups
         if {group.ref, group.total, group.group_id}.intersection(row.refs)
     ]
     return bool(groups) and all(_same_members(group, origin, block) for group in groups)
+
+
+def _named_on_roles(source: SelectedSource, row: BoundEntity) -> set[tuple[str, str]]:
+    """The (role column, ref) pairs of `source`'s entities that `row` names."""
+    return {(entity.role, entity.ref) for entity in source.entities if entity.ref in row.refs}
 
 
 def _same_members(group: ResolvedGroup, origin: SelectedSource, block: SelectedSource) -> bool:
