@@ -5341,6 +5341,10 @@ _SINCE_2015 = {
     "window": {"start": "2015", "end": "2022"},
     "change": {"derivation": "difference", "basis": ["2015", "2022"]},
 }
+_NOT_HELD = (
+    "The card shows its value with no change: the data holds no value at one of the "
+    "periods it compares."
+)
 _SINCE_2015_NO_WINDOW = {key: value for key, value in _SINCE_2015.items() if key != "window"}
 _LATEST_TWO = [{"anchor": "latest", "offset": -1}, {"anchor": "latest", "offset": 0}]
 _FROM_THE_LATEST = {
@@ -5425,8 +5429,7 @@ def _moved_headline(
             (2015, 2022),
             None,
             None,
-            "The card now shows Uganda. The card shows its value with no change: the data "
-            "holds no value at one of the periods it compares.",
+            f"The card now shows Uganda. {_NOT_HELD}",
             (2016, 2022),
             id="places-since-2015-start-missing",
         ),
@@ -5505,33 +5508,60 @@ async def test_a_headline_moved_fetches_the_periods_its_change_compares(
 
 
 @pytest.mark.parametrize(
-    ("change", "kept", "reply"),
+    ("stored", "change", "years", "covered", "kept", "reply"),
     [
-        pytest.param(_UGANDA, True, "The card now shows Uganda.", id="places"),
         pytest.param(
+            _HEADLINE, _UGANDA, (2021, 2022), None, True, "The card now shows Uganda.", id="places"
+        ),
+        pytest.param(
+            _HEADLINE,
             _TO_2020,
+            (2019, 2020),
+            None,
             False,
             "The card now shows 2020 to 2020. The card shows its value with no change: the "
             "data could not be read just now to check it.",
             id="years",
+        ),
+        pytest.param(
+            _SINCE_2015_NO_WINDOW,
+            _UGANDA,
+            (2015, 2022),
+            None,
+            True,
+            "The card now shows Uganda.",
+            id="places-since-2015-no-window",
+        ),
+        pytest.param(
+            _SINCE_2015_NO_WINDOW,
+            _UGANDA,
+            (2015, 2022),
+            (2016, 2022),
+            False,
+            f"The card now shows Uganda. {_NOT_HELD}",
+            id="places-since-2015-start-missing",
         ),
     ],
 )
 async def test_a_headline_moved_over_unread_rows_keeps_only_the_change_it_held(
     pg_engine: AsyncEngine,
     monkeypatch: pytest.MonkeyPatch,
+    stored: dict[str, Any],
     change: dict[str, Any],
+    years: tuple[int, int],
+    covered: tuple[int, int] | None,
     kept: bool,
     reply: str,
 ) -> None:
-    """A key number moved over a frame holding the periods its change compares, its
-    rows unread. A change of places keeps the stored change, which was checked when it
-    was written; a change of years works the change out again and cannot check it, so
+    """A key number moved over a frame, its rows unread. A change of places draws the
+    year it drew again, so it keeps the stored change, which was checked when it was
+    written, where the new place's data (`covered`, where it differs from the years
+    fetched) holds each period its basis names, and drops it and says why where it
+    lacks one. A change of years works the change out again and cannot check it, so
     the card lands with its value alone and says why."""
     app = _one_year_app(pg_engine, 2022)
     app.state.studio.place_options = _Places()
-    start, end = (2021, 2022) if change is _UGANDA else (2019, 2020)
-    changer, _ = _moved_headline(_HEADLINE, change, (start, end))
+    changer, _ = _moved_headline(stored, change, covered or years)
     _rows_at(monkeypatch, None)
     async with _client(app) as client:
         await _stream(client, "/api/studio/turn", _turn_body("France's aid to Kenya"))
@@ -5539,10 +5569,10 @@ async def test_a_headline_moved_over_unread_rows_keeps_only_the_change_it_held(
         await _stream(client, "/api/studio/turn", _change_body("cmp_01unit0001", _SPEC, change))
 
     (fetched,) = changer.fetched()
+    start, end = years
     assert fetched["scope"]["window"] == {"kind": "range", "start_year": start, "end_year": end}
     (written,) = changer.written()
-    assert (written.get("change") == _HEADLINE["change"]) is kept
-    assert ("change" in written) is kept
+    assert written.get("change") == (stored["change"] if kept else None)
     record = app.state.studio.store.current(PRINCIPAL, CONVERSATION).turns[-1]
     assert record["assistant"] == reply
 
@@ -6152,14 +6182,13 @@ async def test_a_changed_sum_reads_its_rows_at_the_sums_own_pair(
     }
 
 
-async def test_a_places_change_over_other_years_drops_a_change_its_rows_cannot_check(
+async def test_a_places_change_over_years_lacking_the_basis_drops_its_change(
     pg_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A key number compares 2021 with 2022. A change of places fetches a frame
-    covering 2022 to 2023, which may not hold 2021, so the stored basis is not kept:
-    `decide` works the change out again over the card's window, and with the rows
-    unread it cannot check it. The card is written without its change, and the reply
-    says why."""
+    covering 2022 to 2023, whose coverage shows 2021 absent, so with the rows unread
+    the card is written without its change, and the reply says the data holds no
+    value at one of the periods it compares."""
     app = _one_year_app(pg_engine, 2022)
     app.state.studio.place_options = _Places()
     changer = _DecidedChanger(_HEADLINE, _fetched_view(["country/UGA"], 2022, 2023))
@@ -6172,10 +6201,7 @@ async def test_a_places_change_over_other_years_drops_a_change_its_rows_cannot_c
     (written,) = changer.written()
     assert "change" not in written
     record = app.state.studio.store.current(PRINCIPAL, CONVERSATION).turns[-1]
-    assert record["assistant"] == (
-        "The card now shows Uganda. The card shows its value with no change: the data "
-        "could not be read just now to check it."
-    )
+    assert record["assistant"] == f"The card now shows Uganda. {_NOT_HELD}"
 
 
 async def test_a_card_stored_with_no_type_is_left_unchanged(pg_engine: AsyncEngine) -> None:

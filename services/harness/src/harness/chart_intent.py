@@ -2061,7 +2061,6 @@ def frame_moves_periods(
     *,
     window: Mapping[str, Any] | None,
     new_frame: bool,
-    drawn_again: bool = False,
 ) -> bool:
     """Whether a chart stored as `stored`, drawn again on the frame `view` describes
     under `window`, the window the request writes, states a period that frame may not
@@ -2069,16 +2068,10 @@ def frame_moves_periods(
     (`window_of`) moves every period: the stored basis was worked out over the stored
     window, so it stands only where that window stands. A request naming no window
     moves a basis of fixed periods too, since the new frame draws its own latest
-    period, unless the caller knows that period is the one the stored chart drew
-    (`drawn_again`), as on a key number moved to other places over a fetch ending at
-    the year it draws; a basis counted from the latest stays. Otherwise a period moves when
+    period; a basis counted from the latest stays. Otherwise a period moves when
     it lies outside the view's coverage (`harness.chart_binding.period_inside`): a
     period its change's basis compares, an end of its window, or the period its order
-    ranks at. An end counted from the latest moves with the frame and is held. Under
-    `drawn_again` a basis of fixed periods is kept whatever the coverage, so `decide`
-    checks it against the rows and drops the change, saying why, where they lack one
-    of its periods, as a key number moved to a place whose data starts after the year
-    it compares from does. A view
+    ranks at. An end counted from the latest moves with the frame and is held. A view
     that states no coverage holds none of them, so a chart stating any is moved and
     never keeps a basis the new frame may lack. Studio's card changes and `/mcp`'s
     `chart` both ask it before `revised_change`."""
@@ -2089,12 +2082,12 @@ def frame_moves_periods(
         if asked != window_of(stored.get("window")):
             return True
         fixed = isinstance(basis, list) and any(isinstance(end, str | int) for end in basis)
-        if asked is None and fixed and not drawn_again:
+        if asked is None and fixed:
             return True
     window = window_of(stored.get("window")) or {}
     order = stored.get("order")
     stated = [
-        *(basis if isinstance(basis, list) and not drawn_again else []),
+        *(basis if isinstance(basis, list) else []),
         window.get("start"),
         window.get("end"),
         order.get("period") if isinstance(order, Mapping) else None,

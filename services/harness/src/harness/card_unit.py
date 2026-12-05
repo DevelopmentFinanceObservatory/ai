@@ -1485,9 +1485,9 @@ def basis_window(
     its window keeps (`kept_window`), else the year before, and each basis end
     counted from the latest, which the change keeps. An end counted from the
     latest counts years back from the year drawn, and is fetched no further back
-    than `first_year`, the first year the card's data holds; with no such year
-    no further back than the year before, as on a change of years. The start is only ever lowered, and a window with no years,
-    or a card with no change, is returned as given."""
+    than `first_year`, the first year the card's data holds, or with no such year
+    than `_OFFSET_FLOOR` years back. The start is only ever lowered, and a window
+    with no years, or a card with no change, is returned as given."""
     start, end = window.get("start_year"), window.get("end_year")
     change = stored.get("change")
     if not (isinstance(start, int) and isinstance(end, int) and isinstance(change, Mapping)):
@@ -1507,15 +1507,23 @@ def basis_window(
     return {**window, "start_year": min([start, *(y for y in years if y is not None)])}
 
 
+# How many years back `basis_window` fetches an end counted from the latest when
+# the card's data states no first year. A stored offset was resolved against the
+# series' own periods, so it is bounded by the series' length; the floor stops a
+# malformed one.
+_OFFSET_FLOOR = 50
+
+
 def _period_year(period: Any, *, end: int, first_year: int | None) -> int | None:
     """The year `basis_window` fetches from for `period`: a label's own year, and
     for an end counted from the latest `end` plus its offset, no earlier than
-    `first_year`, or than the year before `end` when `first_year` is `None`."""
+    `first_year`, or than `_OFFSET_FLOOR` years before `end` when `first_year` is
+    `None`."""
     offset = _latest_end(period)
     if offset is None:
         return _year(period)
     if first_year is None:
-        return end + max(offset, -1)
+        return max(end + offset, end - _OFFSET_FLOOR)
     return max(end + offset, min(first_year, end))
 
 
