@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 from collections.abc import AsyncIterator, Mapping
 from dataclasses import dataclass
 from typing import Any, Literal
@@ -195,7 +194,3 @@ class RenderDataStream:
     content_disposition: str | None
     content_length: int | None
     chunks: AsyncIterator[bytes]
-
-
-async def _default_sleep(seconds: float) -> None:
-    await asyncio.sleep(seconds)

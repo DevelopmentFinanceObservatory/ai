@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 from collections.abc import Mapping
 from typing import Any, cast
 from urllib.parse import quote
@@ -16,26 +15,12 @@ from common.apis.models import (
     StatedScopeEntry,
     StatedScopeReading,
 )
+from common.http import parse_problem_json
 
 
 def _segment(value: str) -> str:
     """`value` as one URL path segment, so an id cannot alter the route."""
     return quote(value, safe="")
-
-
-def _problem(body: bytes) -> dict[str, Any] | None:
-    """The body as an apis service problem document, else `None`.
-
-    A document counts only with a bool `retryable`, which separates a
-    apis refusal from a proxy's own error body on the same status.
-    """
-    try:
-        parsed = json.loads(body) if body else None
-    except (json.JSONDecodeError, UnicodeDecodeError):
-        return None
-    if not isinstance(parsed, dict) or not isinstance(parsed.get("retryable"), bool):
-        return None
-    return parsed
 
 
 def _text(value: object) -> str | None:
@@ -48,7 +33,7 @@ _TRANSIENT_STATUSES = frozenset({408, 425, 429})
 
 
 def _error_from(response: httpx2.Response) -> LiveApisError:
-    problem = _problem(response.content)
+    problem = parse_problem_json(response.content)
     if problem is None:
         status = response.status_code
         return LiveApisError(

@@ -17,7 +17,6 @@ on the wire.
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 import random
 import re
@@ -45,6 +44,7 @@ from common.apis.models import (
     Moved,
     Pending,
 )
+from common.http import default_sleep, parse_problem_json
 from common.materialisation.frame_name import WITHOUT_PARTY_TOTALS, frame_ref_for
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.mint_record import MintRecord
@@ -121,11 +121,6 @@ _WRITE_REFUSED_FIX = (
 DEFAULT_ACCEPT_HEADER = "application/json"
 
 SleepFn = Callable[[float], Awaitable[None]]
-
-
-async def _default_sleep(seconds: float) -> None:
-    """Real sleep; tests inject a fake to keep backoff assertions fast."""
-    await asyncio.sleep(seconds)
 
 
 def _new_write_token() -> str:
@@ -469,26 +464,6 @@ def _frame_ref_or_refusal(frame_ref: Mapping[str, Any]) -> tuple[str, str | None
     return spec_id, content_version
 
 
-def _parse_problem_json(body: bytes) -> dict[str, Any] | None:
-    """Parse `body` as an apis service problem document, ignoring `Content-Type`.
-
-    Returns `None` unless `retryable` is present as a real bool, which is
-    what separates an apis service problem (`dfo_platform.problem.ProblemDetails`)
-    from a proxy's `{"error": "unavailable"}` on the same status.
-    """
-    if not body:
-        return None
-    try:
-        parsed = json.loads(body)
-    except (json.JSONDecodeError, UnicodeDecodeError):
-        return None
-    if not isinstance(parsed, dict):
-        return None
-    if not isinstance(parsed.get("retryable"), bool):
-        return None
-    return parsed
-
-
 def _str_member(problem: Mapping[str, Any], name: str) -> str | None:
     """The non-empty string member `name` of `problem`, else `None`."""
     value = problem.get(name)
@@ -566,7 +541,7 @@ class PlatformAssembler:
         *,
         settings: Settings,
         auth: AuthProvider | None = None,
-        sleep: SleepFn = _default_sleep,
+        sleep: SleepFn = default_sleep,
         transport: httpx2.AsyncBaseTransport | None = None,
     ) -> None:
         """Build a client from `settings`.
@@ -1419,7 +1394,7 @@ class PlatformAssembler:
         unparsed 4xx as not, leaving `code` as `None` either way -- `code` is
         only ever read off the wire.
         """
-        problem = _parse_problem_json(response.content)
+        problem = parse_problem_json(response.content)
         if problem is None:
             return PlatformError(
                 status=response.status_code,
