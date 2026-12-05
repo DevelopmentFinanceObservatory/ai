@@ -272,17 +272,21 @@ from planner.workflow import OpenEntityAxis, SelectedSource
 from pydantic import BaseModel, Field, JsonValue, TypeAdapter, ValidationError, model_validator
 from pydantic_core import to_jsonable_python
 from translator.discovery import (
-    STATED_DROP_STATUS,
-    StatedDropAnswer,
     load_log,
     narrowed_pin,
     requirement_open_roles,
     requirement_parties,
     requirement_revision,
     search_part,
-    stated_drop_answer,
 )
 from translator.referral import USER_DECIDES, Referral, ReferralKind, load_referral
+from translator.stated_drop import (
+    STATED_DROP_STATUS,
+    StatedDropAnswer,
+    accepted_drops,
+    note_stated_drop,
+    stated_drop_answer,
+)
 from translator.tool import authored_answer
 
 from submission.prices_choice import (
@@ -5042,9 +5046,9 @@ class SearchedPin(StrictModel):
     `candidates`, `no_data`), `refused` for a refusal that cannot succeed
     later, `unreadable` for an answer holding no one part, or
     `stated_choice_not_applied` for a definite part that left out a choice the
-    searched words state (`translator.discovery.stated_drop_answer`), which keeps
+    searched words state (`translator.stated_drop.stated_drop_answer`), which keeps
     its `spec_id` and `digest` and which `_aligned_bases` refuses each time it is
-    read. `asked_roles` and `open_roles` are the parties the search named
+    read until the user accepts the drop. `asked_roles` and `open_roles` are the parties the search named
     and held open.
     """
 
@@ -5886,13 +5890,18 @@ def _aligned_bases(
     )
 
 
-def _stated_drop_held(pin: SearchedPin | None) -> StatedDropAnswer | None:
-    """The stated choice `pin`, a search held for an unpinned input, left out, read off
-    its digest's block; `None` for a pin held with no such drop."""
+def _stated_drop_held(pin: SearchedPin | None, *, state: SessionState) -> StatedDropAnswer | None:
+    """The stated choices `pin`, a search held for an unpinned input, left out, read
+    off its digest's block, less those the user accepted this turn
+    (`translator.stated_drop.accepted_drops`); `None` for a pin held with none."""
     if pin is None or pin.status != STATED_DROP_STATUS or pin.spec_id is None:
         return None
     block = (pin.digest or {}).get("spec_block")
-    return stated_drop_answer(pin.spec_id, block if isinstance(block, Mapping) else None)
+    return stated_drop_answer(
+        pin.spec_id,
+        block if isinstance(block, Mapping) else None,
+        accepted=accepted_drops(state),
+    )
 
 
 def _stated_drops_refused(
@@ -5903,47 +5912,42 @@ def _stated_drops_refused(
     proposer: Proposer,
 ) -> None:
     """Refuse the first of `searchable`, the unpinned inputs, whose held search left out
-    a choice its words state (`_stated_drop_held`).
+    choices its words state that the user has not accepted (`_stated_drop_held`).
 
-    A stated provider option the part offers is counted once the requirement
-    declares it (`DatasetRequirement.scope_options`), which takes the held pin.
-    Any other drop has no dataset found that counts the input as its words state,
-    so the planner asks the user which reading to use, or removes the figure and
-    declines the part asking for it (`UNSUPPORTED_ASK`).
+    No dataset found counts the input as its words state, so the user picks a reading
+    (`translator.stated_drop`), or the planner removes the figure and declines the
+    part asking for it (`UNSUPPORTED_ASK`).
 
     Raises:
-        _Unservable: `STATED_CHOICE_NOT_APPLIED` naming the input, the drop and the
+        _Unservable: `STATED_CHOICE_NOT_APPLIED` naming the input, every drop and the
             readings that may serve it.
     """
     for requirement in searchable:
-        dropped = _stated_drop_held(held.get(requirement_revision(requirement)))
-        if dropped is None or (
-            dropped.repairable and requirement.provider_option == dropped.drop.requested
-        ):
-            continue
-        raise _Unservable(
-            _stated_choice_refused(requirement.id, dropped, view=view, proposer=proposer)
-        )
+        dropped = _stated_drop_held(held.get(requirement_revision(requirement)), state=view.state)
+        if dropped is not None:
+            raise _Unservable(
+                _stated_choice_refused(requirement, dropped, view=view, proposer=proposer)
+            )
 
 
 def _stated_choice_refused(
-    requirement_id: str, dropped: StatedDropAnswer, *, view: SessionView, proposer: Proposer
+    requirement: DatasetRequirement,
+    dropped: StatedDropAnswer,
+    *,
+    view: SessionView,
+    proposer: Proposer,
 ) -> dict[str, object]:
-    """The `STATED_CHOICE_NOT_APPLIED` problem for `requirement_id` (`_stated_drops_refused`)."""
-    if not dropped.repairable:
-        view.record_optional_decline(UnsupportedOperation.UNSUPPORTED_ASK)
-    reason = dropped.reason(requirement_id)
-    if dropped.repairable:
-        reason = (
-            f"{reason} Declaring {dropped.drop.requested} in scope_options alone also "
-            "takes the dataset."
-        )
+    """The `STATED_CHOICE_NOT_APPLIED` problem for `requirement`
+    (`_stated_drops_refused`), held for the planner to put to the user
+    (`translator.stated_drop.note_stated_drop`)."""
+    view.record_optional_decline(UnsupportedOperation.UNSUPPORTED_ASK)
+    note_stated_drop(view.state, requirement.id, dropped, requirement.unit)
     return problem(
         ProblemCode.STATED_CHOICE_NOT_APPLIED,
-        reason,
+        dropped.reason(requirement.id, requirement.unit),
         outcome=Outcome.INVALID_INPUT,
         action=proposer.action(needs=("evidence_requirements",)),
-        detail=dropped.detail(requirement_id),
+        detail=dropped.detail(requirement.id, requirement.unit),
     )
 
 

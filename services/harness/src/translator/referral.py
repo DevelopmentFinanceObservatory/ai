@@ -122,9 +122,6 @@ class ReferralKind(StrEnum):
     DISCOVERY_BUDGET_EXHAUSTED = "discovery_budget_exhausted"
     PINNED_SOURCE_NOT_FOUND = "pinned_source_not_found"
     ASK_NOT_UNDERSTOOD = "ask_not_understood"
-    # Search left out a scope choice the requirement's words state, and the dataset it
-    # answered offers that choice, so the planner pins the dataset and declares it.
-    STATED_CHOICE_NOT_APPLIED = "stated_choice_not_applied"
     # A `search` that timed out or that data-mcp refused outright (a
     # transport failure, or an envelope `outcome_from_envelope` could not
     # read) -- a fact about the data service right now, not about the
@@ -175,7 +172,6 @@ OUTCOME_OF: Mapping[ReferralKind, Outcome] = {
     ReferralKind.NO_DATA: Outcome.INVALID_INPUT,
     ReferralKind.REQUIREMENT_UNMEETABLE: Outcome.INVALID_INPUT,
     ReferralKind.ASK_NOT_UNDERSTOOD: Outcome.INVALID_INPUT,
-    ReferralKind.STATED_CHOICE_NOT_APPLIED: Outcome.INVALID_INPUT,
     ReferralKind.DISCOVERY_BUDGET_EXHAUSTED: Outcome.INVALID_INPUT,
     ReferralKind.REQUIREMENT_NEEDS_REPAIR: Outcome.INVALID_INPUT,
     ReferralKind.UNSUPPORTED_ASK: Outcome.UNSUPPORTED,
@@ -209,7 +205,6 @@ ABOUT_A_REQUIREMENT = frozenset(
         ReferralKind.REQUIREMENT_UNMEETABLE,
         ReferralKind.PINNED_SOURCE_NOT_FOUND,
         ReferralKind.ASK_NOT_UNDERSTOOD,
-        ReferralKind.STATED_CHOICE_NOT_APPLIED,
         ReferralKind.DISCOVERY_UNAVAILABLE,
         ReferralKind.NO_OPERATION_COVERS,
         ReferralKind.REQUIREMENT_NEEDS_REPAIR,

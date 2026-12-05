@@ -50,7 +50,9 @@ What a run drafts, by the entry:
   again, the question and the answer in the brief, the pick's change kept on a pick's
   replan. A turn paused on an ask an earlier planner put, which recorded it as a
   `PLANNER_ASK` call and no session step, is resumed the same way: its pending ask is
-  noted as the session's ask first (`_note_held_ask`).
+  noted as the session's ask first (`_note_held_ask`). A pick of the served reading
+  on the question about a stated choice Search left out accepts the drops it named
+  for the turn (`translator.stated_drop.accept_stated_drops`).
 
 Each model response of the run, and the answers of its calls, go to the turn's
 transcript as records and to the node's events (`planner.pydantic_agent.PlannerResponse`,
@@ -169,6 +171,7 @@ from submission.service import (
 from translator.discovery import CutCalls, current_cut_calls, resolving_once
 from translator.mechanical import clear_compile_failures
 from translator.referral import ReferralKind
+from translator.stated_drop import STATED_DROP_STATUS, accept_stated_drops
 from translator.tool import Translate, build_translate
 
 from harness import plan_display, switch_outcome
@@ -728,6 +731,9 @@ class PlannerAdapter:
                 state[_PAUSED_KEEP_STATE_KEY] = None
             _note_held_ask(ctx.state, entry.asked)
             reply = _reply(entry.answer)
+            # A pick of the served reading the question about a stated choice Search
+            # left out offered accepts the drops it named, for this turn.
+            accept_stated_drops(state, entry.asked.call_id, reply)
             answered = (str(entry.asked.args.get("message") or ""), _said(entry.asked, reply))
         run = await run_minimal_planner(
             ctx.state,
@@ -1439,8 +1445,16 @@ def store_searched_pin_readings(state: SessionState) -> None:
     resubmits from the compile itself (`harness.graph.switch`), and a later
     turn reads its spec_id as any source the translator found
     (`harness.turn_records.PlanRecord.source_readings`).
+
+    A search whose part left out a choice its words state
+    (`translator.stated_drop.STATED_DROP_STATUS`) is no reading either: it counts
+    another option than those words ask for.
     """
-    searched = [pin for pin in searched_pins(state) if pin.spec_id and pin.digest]
+    searched = [
+        pin
+        for pin in searched_pins(state)
+        if pin.spec_id and pin.digest and pin.status != STATED_DROP_STATUS
+    ]
     if not searched:
         return
     stored = {

@@ -95,6 +95,12 @@ from submission.service import (
     searched_pins,
 )
 from translator.discovery import build_discover_source, load_log, requirement_revision
+from translator.stated_drop import (
+    ACCEPTED_DROPS_STATE_KEY,
+    CURRENT_PRICES_READING,
+    SERVED_READING,
+    load_stated_drop,
+)
 
 from ..basis_alignment import (
     HEALTH,
@@ -3110,20 +3116,15 @@ async def test_a_share_whose_searched_input_dropped_the_stated_scope_is_refused_
         return
     assert first["code"] == _STATED_DROP, first
     assert first["detail"]["requirement_id"] == "developing"
-    assert first["detail"]["readings"] == [
-        {
-            "option_id": _BILATERAL,
-            "spec_id": developing["spec_id"],
-            "change": f"pin {developing['spec_id']}, counted as {_BILATERAL}",
-            "confirmed": True,
-        },
-        {
-            "option_id": _INCLUSIVE,
-            "spec_id": None,
-            "change": "state the unit in current prices",
-            "confirmed": False,
-        },
-    ]
+    assert [
+        (reading["id"], reading["spec_id"], reading["option_ids"])
+        for reading in first["detail"]["readings"]
+    ] == [(SERVED_READING, developing["spec_id"], [_BILATERAL])]
+    assert load_stated_drop(ctx.state) == {
+        **first["detail"],
+        "question": "Net bilateral plus imputed multilateral as published, by convention, 1975 "
+        "to 2024 is not published in constant prices. Which should this use?",
+    }
     assert load_plan(ctx.state) is None
     assert UnsupportedOperation.UNSUPPORTED_ASK in load_optional_declines(ctx.state)
     (held,) = searched_pins(ctx.state)
@@ -3135,54 +3136,15 @@ async def test_a_share_whose_searched_input_dropped_the_stated_scope_is_refused_
     assert again["code"] == _STATED_DROP, again
     assert again["detail"] == first["detail"]
 
-
-async def test_a_searched_input_declaring_the_dropped_option_it_offers_takes_the_pin() -> None:
-    """G7 aid to developing countries searched in words stating provider:inclusive,
-    which Search dropped although the part offers it. Declaring the option takes the
-    held search's pin and counts it there, as the refusal names."""
-    ctx = _Context()
-    africa, developing = _block("africa_bilateral"), _block("g7_bilateral")
-    answered = copy.deepcopy(developing)
-    answered["resolved"]["scope_choices"]["dropped_entries"] = [
-        {**entry, "cause": "not_served"}
-        for entry in _CONSTANT_BLOCK["resolved"]["scope_choices"]["dropped_entries"]
-    ]
-    _show(ctx, africa)
-    surface = _Searching(lambda _: answered, africa, answered)
-    africa_read = _dataset(
-        "africa", africa["spec_id"], "net ODA", recipient="Africa", declares=_INCLUSIVE
+    # The user accepts the drop: the held search's pin is taken.
+    ctx.state[ACCEPTED_DROPS_STATE_KEY] = [["provider", _INCLUSIVE, _BILATERAL]]
+    accepted = await _propose(
+        ctx, requirements, words=None, surface=surface, answer_mode="computed"
     )
 
-    refused = await _propose(
-        ctx,
-        [
-            africa_read,
-            _unpinned("developing", "developing countries"),
-            _share("africa", "developing"),
-        ],
-        words=None,
-        surface=surface,
-        answer_mode="computed",
-    )
-    declared = await _propose(
-        ctx,
-        [
-            africa_read,
-            _unpinned("developing", "developing countries", scope_options=[_INCLUSIVE]),
-            _share("africa", "developing"),
-        ],
-        words=None,
-        surface=surface,
-        answer_mode="computed",
-    )
-
-    assert refused["code"] == _STATED_DROP, refused
-    assert f"declare {_INCLUSIVE} in scope_options" in refused["message"]
-    assert declared["outcome"] == Outcome.OK.value, declared
-    assert _pins(ctx) == {
-        "africa": _spec("africa_inclusive"),
-        "developing": _spec("g7_inclusive"),
-    }
+    assert len(surface.searched) == 1
+    assert accepted["outcome"] == Outcome.OK.value, accepted
+    assert _pins(ctx)["developing"] == developing["spec_id"]
 
 
 def _g7_africa_read(**fields: Any) -> dict[str, Any]:
@@ -3220,20 +3182,6 @@ def _bilateral_not_served(_: Mapping[str, Any]) -> Mapping[str, Any]:
     return block
 
 
-class _Compiled(_Searching):
-    """`_Searching` that keeps each compile it answers, so a resolve of a compiled pin
-    reads it back."""
-
-    async def call_tool(
-        self, *, op: str, arguments: Mapping[str, Any], on_progress: Any = None
-    ) -> ToolCallResult:
-        answer = await super().call_tool(op=op, arguments=arguments, on_progress=on_progress)
-        if op == "resolve_definition" and "scope_entries" in arguments:
-            (part,) = (answer.meta or {})[SEARCH_ENVELOPE_META_KEY]["parts"]
-            self.blocks = (*self.blocks, part["spec"])
-        return answer
-
-
 async def _discovered(ctx: _Context, surface: _Searching) -> dict[str, Any]:
     """Discovery's answer for `aid` of the plan `ctx` holds, and the source a
     retrieval of it may name (`selectable`), its spec_id or `None`."""
@@ -3249,21 +3197,23 @@ async def _discovered(ctx: _Context, surface: _Searching) -> dict[str, Any]:
     return {**result, "selected": found["aid"].spec_id if "aid" in found else None}
 
 
-def _changed(reading: Mapping[str, Any]) -> dict[str, Any]:
-    """The requirement's fields a reading's `change` names."""
-    change = str(reading["change"])
-    if reading["spec_id"] is None:
-        assert change == "state the unit in current prices"
-        return {"unit": {"currency": "USD", "prices": "current"}}
-    if "scope_options" in change:
-        return {"source_spec_id": reading["spec_id"], "scope_options": [reading["option_id"]]}
-    return {"source_spec_id": reading["spec_id"]}
+def _taken(ctx: _Context, reading: Mapping[str, Any], drops: Sequence[Any]) -> dict[str, Any]:
+    """The requirement's fields that reach `reading` of a refusal naming `drops`: none
+    for the served reading, which the user's pick accepts for the turn, and current
+    prices for the stated option in them."""
+    if reading["id"] == SERVED_READING:
+        ctx.state[ACCEPTED_DROPS_STATE_KEY] = [
+            [drop["axis"], drop["requested"], drop["served"]] for drop in drops
+        ]
+        return {}
+    assert reading["id"] == CURRENT_PRICES_READING
+    return {"unit": {"currency": "USD", "prices": "current"}}
 
 
 @pytest.mark.parametrize(
     ("read", "answer", "found"),
     [
-        # The live answer in constant prices: the bilateral series pinned, or the
+        # The live answer in constant prices: the bilateral series accepted, or the
         # inclusive count in current prices, which the recorded current-price search
         # applies.
         pytest.param(
@@ -3272,27 +3222,21 @@ def _changed(reading: Mapping[str, Any]) -> dict[str, Any]:
             [_CONSTANT_BLOCK["spec_id"], _spec("africa_inclusive_stated")],
             id="constant-prices",
         ),
-        # A stated option the part offers: its total pinned, or the part pinned and
-        # compiled on the stated option.
-        pytest.param(
-            _g7_total_read,
-            _bilateral_not_served,
-            [DAC1, None],
-            id="offered-not-served",
-        ),
+        # A stated option the part offers: its total accepted, the one reading offered.
+        pytest.param(_g7_total_read, _bilateral_not_served, [DAC1], id="offered-not-served"),
     ],
 )
 async def test_each_reading_a_stated_drop_lists_is_admitted_and_found(
     read: Callable[..., dict[str, Any]],
     answer: Callable[[Mapping[str, Any]], Mapping[str, Any]],
-    found: list[str | None],
+    found: list[str],
 ) -> None:
     """The words read as written are admitted, and discovery refuses the answer that
-    dropped the option they state. Each reading the refusal lists, written into the
-    requirement as its `change` says, is admitted and discovery finds a source for it:
-    the one `found` names, or, for a pin compiled on the stated option, that compile."""
+    dropped the option they state. Each reading the refusal lists, reached as the
+    user's pick reaches it (`_taken`), is admitted and discovery finds the source
+    `found` names for it."""
     ctx = _Context()
-    surface = _Compiled(answer, _CONSTANT_BLOCK, _block("dac1"))
+    surface = _Searching(answer, _CONSTANT_BLOCK, _block("dac1"))
     stated = await _propose(ctx, [read()], words=None, surface=surface)
     assert stated["outcome"] == Outcome.OK.value, stated
     refused = await _discovered(ctx, surface)
@@ -3302,14 +3246,13 @@ async def test_each_reading_a_stated_drop_lists_is_admitted_and_found(
     assert len(readings) == len(found)
 
     for reading, expected in zip(readings, found, strict=True):
-        version = load_plan(ctx.state).version  # type: ignore[union-attr]
+        plan = load_plan(ctx.state)
+        assert plan is not None
+        fields = _taken(ctx, reading, refused["detail"]["drops"])
         admitted = await _propose(
-            ctx, [read(**_changed(reading))], words=None, surface=surface, amends_version=version
+            ctx, [read(**fields)], words=None, surface=surface, amends_version=plan.version
         )
         assert admitted["outcome"] == Outcome.OK.value, (reading, admitted)
         discovered = await _discovered(ctx, surface)
         assert discovered["outcome"] == Outcome.OK.value, (reading, discovered)
-        pin = _pins(ctx)["aid"]
-        if expected is None:
-            assert pin == _held(ctx, DAC1, reading["option_id"]), reading
-        assert discovered["selected"] == (expected or pin), reading
+        assert discovered["selected"] == expected, reading

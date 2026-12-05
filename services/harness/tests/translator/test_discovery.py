@@ -108,6 +108,12 @@ from translator.discovery import (
     save_log,
 )
 from translator.referral import Referral, ReferralKind
+from translator.stated_drop import (
+    ACCEPTED_DROPS_STATE_KEY,
+    CURRENT_PRICES_READING,
+    SERVED_READING,
+    load_stated_drop,
+)
 
 from ..data_mcp_definitions import DataMcpDefinitions, GroupsSearchStub
 from ..unreachable_surface import unreachable_surface
@@ -4178,62 +4184,135 @@ def _constant_over_a_partial_year() -> tuple[dict[str, Any], dict[str, Any]]:
     return envelope, licensed
 
 
-_SERVED_BILATERAL = {
-    "option_id": "provider:bilateral",
-    "spec_id": _G7_CONSTANT_SPEC,
-    "change": f"pin {_G7_CONSTANT_SPEC}, counted as provider:bilateral",
-    "confirmed": True,
-}
+def _served(spec_id: str, option_id: str, label: str) -> dict[str, Any]:
+    """The served reading a stated drop's refusal offers: `spec_id` as Search counted
+    it, on `option_id`, labelled in the unit the requirement states."""
+    return {
+        "id": SERVED_READING,
+        "label": f"{label}, in constant 2024 USD",
+        "spec_id": spec_id,
+        "option_ids": [option_id],
+        "confirmed": True,
+    }
+
+
+_SERVED_BILATERAL = _served(
+    _G7_CONSTANT_SPEC,
+    "provider:bilateral",
+    "bilateral flows to countries and regions, without core contributions to multilateral agencies",
+)
 _INCLUSIVE_IN_CURRENT_PRICES = {
-    "option_id": "provider:inclusive",
+    "id": CURRENT_PRICES_READING,
+    "label": "bilateral plus imputed multilateral, in current USD",
     "spec_id": None,
-    "change": "state the unit in current prices",
+    "option_ids": ["provider:inclusive"],
     "confirmed": False,
 }
-_SERVED_CONTRIBUTIONS = {
-    "option_id": "provider:contributions",
-    "spec_id": _DAC1_SPEC,
-    "change": f"pin {_DAC1_SPEC}, counted as provider:contributions",
-    "confirmed": True,
-}
+_SERVED_CONTRIBUTIONS = _served(
+    _DAC1_SPEC, "provider:contributions", "bilateral plus core contributions to multilaterals"
+)
+
+
+def _inclusive_drop(served: str, cause: str, why: str | None) -> dict[str, Any]:
+    return {
+        "axis": "provider",
+        "requested": "provider:inclusive",
+        "served": served,
+        "cause": cause,
+        "why": why,
+    }
+
+
+def _two_drops() -> dict[str, Any]:
+    """Hand-built, as no recording holds two: the live constant-price answer with a
+    second stated drop, grant equivalents, which the part does not publish."""
+    envelope = copy.deepcopy(_G7_CONSTANT)
+    scope = envelope["parts"][0]["spec"]["resolved"]["scope_choices"]
+    (provider,) = scope["dropped_entries"]
+    entry = {**provider["entry"], "axis": "measure_basis"}
+    entry["option_id"] = "measure_basis:grant_equivalent"
+    scope["dropped_entries"].append(
+        {"entry": entry, "code": "stated_choice_not_applied", "cause": "entry_on_axis"}
+    )
+    return envelope
 
 
 @pytest.mark.parametrize(
-    ("answer", "kind", "readings"),
+    ("answer", "accepted", "drops", "readings"),
     [
         # The control: Search applied the stated provider:inclusive entry, so the
         # answer is the requirement's source.
         pytest.param(
-            lambda: _definite(_G7_BLOCKS["africa_inclusive_stated"]), None, None, id="applied"
+            lambda: _definite(_G7_BLOCKS["africa_inclusive_stated"]),
+            (),
+            None,
+            None,
+            id="applied",
         ),
         # dev Search's own answer in constant prices: inclusive is not published
         # there, and the bilateral series answers in its place.
         pytest.param(
             lambda: _G7_CONSTANT,
-            ReferralKind.REQUIREMENT_UNMEETABLE,
+            (),
+            [_inclusive_drop("provider:bilateral", "provider_not_offered", "constant_prices")],
             [_SERVED_BILATERAL, _INCLUSIVE_IN_CURRENT_PRICES],
             id="constant-prices",
+        ),
+        # The same answer once the user accepted its drop this turn.
+        pytest.param(
+            lambda: _G7_CONSTANT,
+            (["provider", "provider:inclusive", "provider:bilateral"],),
+            None,
+            None,
+            id="accepted",
+        ),
+        # Every drop is named; the served reading alone is offered for two.
+        pytest.param(
+            _two_drops,
+            (),
+            [
+                _inclusive_drop("provider:bilateral", "provider_not_offered", "constant_prices"),
+                {
+                    "axis": "measure_basis",
+                    "requested": "measure_basis:grant_equivalent",
+                    "served": "measure_basis:net",
+                    "cause": "entry_on_axis",
+                    "why": None,
+                },
+            ],
+            [
+                {
+                    **_SERVED_BILATERAL,
+                    "label": "bilateral flows to countries and regions, without core "
+                    "contributions to multilateral agencies, net disbursements, constant 2024 "
+                    "USD, donor prices, in constant 2024 USD",
+                    "option_ids": ["provider:bilateral", "measure_basis:net"],
+                }
+            ],
+            id="two-drops",
         ),
         # The DAC1 total counts core contributions, which hold the imputed shares.
         pytest.param(
             lambda: _definite(_G7_BLOCKS["dac1"]),
-            ReferralKind.REQUIREMENT_UNMEETABLE,
+            (),
+            [_inclusive_drop("provider:contributions", "contributions_counted", None)],
             [_SERVED_CONTRIBUTIONS],
             id="contributions-counted",
         ),
-        # The stated option is one the part offers: the planner pins and declares it.
+        # The stated option is one the part offers: the served reading alone.
         pytest.param(
             lambda: _definite(_stated_bilateral_on_dac1()),
-            ReferralKind.STATED_CHOICE_NOT_APPLIED,
+            (),
             [
-                _SERVED_CONTRIBUTIONS,
                 {
-                    "option_id": "provider:bilateral",
-                    "spec_id": _DAC1_SPEC,
-                    "change": f"pin {_DAC1_SPEC} and declare provider:bilateral in scope_options",
-                    "confirmed": True,
-                },
+                    "axis": "provider",
+                    "requested": "provider:bilateral",
+                    "served": "provider:contributions",
+                    "cause": "not_served",
+                    "why": None,
+                }
             ],
+            [_SERVED_CONTRIBUTIONS],
             id="offered-not-served",
         ),
     ],
@@ -4241,14 +4320,17 @@ _SERVED_CONTRIBUTIONS = {
 async def test_a_definite_answer_that_dropped_a_stated_choice_is_refused(
     context_holding: ContextHolding,
     answer: Callable[[], dict[str, Any]],
-    kind: ReferralKind | None,
+    accepted: tuple[list[str], ...],
+    drops: list[dict[str, Any]] | None,
     readings: list[dict[str, Any]] | None,
 ) -> None:
     """ "G7 aid to Africa including imputed multilateral aid": the words state
-    provider:inclusive. An answer counting another provider is refused with the
-    readings that may serve, its record is never selectable, and its block is held
-    so a pin of it reads as a shown one's."""
+    provider:inclusive. An answer counting another provider is refused, naming every
+    drop and the readings a code path reaches, as `requirement_unmeetable` with the
+    stop code; its record is never selectable, and the refusal is held for the
+    planner to put to the user. A drop the user accepted this turn is not refused."""
     context = context_holding(_g7_africa_plan())
+    context.state[ACCEPTED_DROPS_STATE_KEY] = list(accepted)
     envelope = answer()
     (part,) = envelope["parts"]
     spec_id = part["spec"]["spec_id"]
@@ -4261,23 +4343,29 @@ async def test_a_definite_answer_that_dropped_a_stated_choice_is_refused(
     selectable = log.selectable(
         requirement_keys=_requirement_keys(context, "g7_africa_aid"), pinned={}
     )
-    if kind is None:
+    if drops is None:
         assert result["status"] == "definite", result
         assert record.blocked_by == ()
         assert [source.spec_id for source in selectable.values()] == [spec_id]
+        assert load_stated_drop(context.state) is None
         return
     assert result["code"] == ProblemCode.STATED_CHOICE_NOT_APPLIED.value, result
+    assert result["detail"]["drops"] == drops
     assert result["detail"]["readings"] == readings
     arguments = result["action"]["arguments"]
     assert result["action"]["call"] == "return_to_planner"
     referral = Referral.model_validate(arguments)
-    assert referral.kind is kind
-    assert referral.stop_code == (
-        None if kind is ReferralKind.STATED_CHOICE_NOT_APPLIED else "stated_choice_not_applied"
-    )
+    assert referral.kind is ReferralKind.REQUIREMENT_UNMEETABLE
+    assert referral.stop_code == "stated_choice_not_applied"
     assert record.blocked_by == ("stated_choice_not_applied",)
     assert selectable == {}
-    assert spec_id in found_sources(context.state)
+    held = load_stated_drop(context.state)
+    assert held is not None
+    assert (held["requirement_id"], held["drops"], held["readings"]) == (
+        "g7_africa_aid",
+        drops,
+        readings,
+    )
 
 
 async def test_a_stated_drop_is_read_off_the_search_and_not_the_licensed_resolve(
@@ -4296,7 +4384,6 @@ async def test_a_stated_drop_is_read_off_the_search_and_not_the_licensed_resolve
     assert [call["spec_id"] for call in resolving.calls] == [licensed["spec_id"]]
     assert result["code"] == ProblemCode.STATED_CHOICE_NOT_APPLIED.value, result
     assert result["detail"]["spec_id"] == licensed["spec_id"]
-    assert set(found_sources(context.state)) == {licensed["spec_id"]}
     log = load_log(context.state)
     keys = _requirement_keys(context, "g7_africa_aid")
     assert log.selectable(requirement_keys=keys, pinned={}) == {}

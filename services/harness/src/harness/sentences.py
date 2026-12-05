@@ -119,9 +119,6 @@ REFERRAL_REASONS: Mapping[ReferralKind, str] = {
     ),
     ReferralKind.PINNED_SOURCE_NOT_FOUND: "the dataset the plan named could not be found again",
     ReferralKind.ASK_NOT_UNDERSTOOD: "part of the request could not be matched to data",
-    ReferralKind.STATED_CHOICE_NOT_APPLIED: (
-        "the data found is counted another way than the request states"
-    ),
     ReferralKind.DISCOVERY_UNAVAILABLE: "the data service did not answer in time",
     ReferralKind.REQUIREMENT_NEEDS_REPAIR: (
         "the plan asked for its data in a form the calculation cannot use"
@@ -384,7 +381,8 @@ STOP_SENTENCES: Mapping[StopCode | ProblemCode, str] = {
         "Part of the request could not be matched to data{at}, so nothing was recorded."
     ),
     ProblemCode.STATED_CHOICE_NOT_APPLIED: (
-        "The data cannot be counted the way the request states{at}, so nothing was recorded."
+        "The data found is counted another way than the request states{at}, so nothing "
+        "was recorded.{readings}"
     ),
     ProblemCode.SEARCH_REFUSED: "Search refused to look up the data{at}, so nothing was recorded.",
     ProblemCode.SURFACE_UNAVAILABLE: (
@@ -461,7 +459,7 @@ STOP_REASONS: Mapping[StopCode | ProblemCode, str] = {
     ),
     ProblemCode.ASK_NOT_UNDERSTOOD: "{lead}part of the request could not be matched to data",
     ProblemCode.STATED_CHOICE_NOT_APPLIED: (
-        "{lead}the data cannot be counted the way the request states"
+        "{lead}the data found is counted another way than the request states"
     ),
     ProblemCode.SEARCH_REFUSED: "Search refused to look up the data{at}",
     ProblemCode.SURFACE_UNAVAILABLE: "a service the plan needs could not be reached",
@@ -586,8 +584,9 @@ def _refusal_fields(refused: Mapping[str, object], words: PlanWords | None) -> d
 def _fields(detail: Mapping[Any, object], words: PlanWords | None) -> dict[str, object]:
     """What a `STOP_SENTENCES` or `STOP_REASONS` template reads, from a
     refusal's `detail`: a requirement by its reader's name in `words`, or by
-    its id when `words` is `None`, and the user's picks a plan did not keep
-    (`picks`), in the card's words."""
+    its id when `words` is `None`, the user's picks a plan did not keep
+    (`picks`), in the card's words, and the readings a stated choice's refusal
+    names (`readings`, `translator.stated_drop`)."""
     basis = detail.get("basis")
     basis = basis if isinstance(basis, Mapping) else None
     requirement_id = detail.get("requirement_id") or (basis or {}).get("requirement_id")
@@ -623,7 +622,20 @@ def _fields(detail: Mapping[Any, object], words: PlanWords | None) -> dict[str, 
         "kept": f"could not keep your choice of {' and '.join(str(pick) for pick in picks)}"
         if isinstance(picks := detail.get("picks"), list) and picks
         else "did not keep the option picked on the plan card",
+        "readings": f" It may be read as {', or as '.join(readings)}."
+        if (readings := _reading_labels(detail.get("readings")))
+        else "",
     }
+
+
+def _reading_labels(readings: object) -> list[str]:
+    """The label of each reading a stated choice's refusal names, given as the label
+    or as the reading with its `label` (`translator.stated_drop`)."""
+    labels = [
+        reading.get("label") if isinstance(reading, Mapping) else reading
+        for reading in (readings if isinstance(readings, list) else [])
+    ]
+    return [label for label in labels if isinstance(label, str) and label]
 
 
 def _realigned(basis: Mapping[Any, object], about: str | None, words: PlanWords) -> str:
@@ -1102,7 +1114,7 @@ CODE_SENTENCES: Mapping[str, FailureText] = {
         "so ask for a breakdown it holds",
     ),
     ProblemCode.STATED_CHOICE_NOT_APPLIED: FailureText(
-        "The data cannot be counted the way the request states"
+        "The data found is counted another way than the request states"
     ),
     "member_not_resolvable": FailureText(
         "The data holds indicators the system cannot confirm", "so ask for it from another source"

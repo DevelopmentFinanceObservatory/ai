@@ -68,7 +68,6 @@ from submission.service import (
 from submission.service import PROPOSE_PLAN as PROPOSE_PLAN_PROPOSER
 from translator.discovery import (
     SEARCH,
-    STATED_DROP_STATUS,
     DefinitionNotResolvedError,
     PartNotResolvedError,
     answered_once_at,
@@ -79,8 +78,8 @@ from translator.discovery import (
     resolve_definition,
     resolve_definition_at,
     resolved_spec,
-    stated_drop_answer,
 )
+from translator.stated_drop import STATED_DROP_STATUS, stated_drop_answer
 
 from planner.plan import (
     FullHistory,
@@ -850,10 +849,10 @@ async def pin_by_search(surface: ToolSurface, unpinned: Unpinned) -> SourceRead:
     pins it and the planner adapter stores it as a reading of the conversation
     (`harness.planner_adapter.store_searched_pin_readings`). A `definite` answer
     whose part left out a choice the searched words state
-    (`translator.discovery.stated_drop_answer`) is shown and held the same way,
-    under the status `stated_choice_not_applied`, and every proposal reading the
-    held search is refused until the requirement declares the stated option the
-    part offers, or changes (`submission.service._aligned_bases`). Any other
+    (`translator.stated_drop.stated_drop_answer`) is shown and held the same way,
+    under the status `stated_choice_not_applied`, which is stored as no reading,
+    and every proposal reading the held search is refused until the user accepts
+    the drop or the requirement changes (`submission.service._aligned_bases`). Any other
     answer is held as a search that settled on nothing, under Search's part
     status, or `refused` for a refusal, and the next proposal is refused
     (`submission.service._aligned_bases`). The search takes the time the

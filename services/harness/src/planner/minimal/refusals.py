@@ -266,7 +266,6 @@ _REFERRAL_WORDS: Mapping[ReferralKind, str] = {
         "A read's measure was not understood. Read a listed reading, or name the "
         "measure in plainer words."
     ),
-    ReferralKind.STATED_CHOICE_NOT_APPLIED: _STATED_NOT_APPLIED,
     ReferralKind.DISCOVERY_UNAVAILABLE: _TRY_AGAIN,
     ReferralKind.SURFACE_UNAVAILABLE: _TRY_AGAIN,
     ReferralKind.INTERNAL_FAILURE: _SERVER_SIDE,

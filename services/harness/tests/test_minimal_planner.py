@@ -14,12 +14,14 @@ import copy
 import importlib.util
 import json
 import sys
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 from types import ModuleType
 from typing import Any, cast
 
 import pytest
+from compiler.surface import FixtureSurface, ToolCallResult
+from data_mcp.search_result import SEARCH_ENVELOPE_META_KEY
 from google.genai import types
 from harness import plan_display, planner_adapter, switch_outcome
 from harness.conversation import ModelCall, current_model_usage
@@ -40,16 +42,18 @@ from harness.graph.state import (
 from harness.plan_display import card_questions, decision_option_id, switchable_decision
 from harness.planner_adapter import PlannerAdapter
 from harness.planner_run import closing_refusal
+from harness.scope_choices import PartScope
 from harness.sentences import StopCode, refusal_reason, refusal_sentence
 from harness.settings import Settings
 from harness.studio_state import ConversationState
 from harness.studio_store import keep_turn_records
-from harness.studio_translate import _RecordingExecutor, _Translator
+from harness.studio_translate import _planner_question, _RecordingExecutor, _Translator
 from harness.switch_outcome import picked_revision
 from harness.turn import transcript
 from harness.turn.events import NodeDone
 from harness.turn.node import Next, Pause
 from harness.turn_budget import TurnBudget, current_turn_budget
+from harness.turn_records import SearchReading
 from planner.call import CallSession, Step, prices_chosen, user_spoke_since_recorded
 from planner.draft import (
     DEFAULT_TOP_N,
@@ -106,9 +110,11 @@ from submission.service import Proposal, statement
 from translator import discovery
 from translator.discovery import current_cut_calls
 from translator.mechanical import COMPILE_FAILURES_STATE_KEY
+from translator.stated_drop import CURRENT_PRICES_READING, SERVED_READING, accepted_drops
 from translator.tool import build_translate
 
-from .planner_host import node_ctx
+from .planner_host import PlannerHarness, node_ctx, plan_call, served_planner
+from .scripted_genai import ScriptedGenai, reply, text_part
 from .translating import translated
 from .turn_driver import unconnected_store
 
@@ -2302,3 +2308,331 @@ async def test_an_entry_opens_and_closes_around_its_run(
     assert stored == [turn.state]
     assert current_cut_calls.get() is None and current_discovery_time_left.get() is None
     assert turn.state[PENDING_ASK_STATE_KEY] is None
+
+
+# --- a stated choice Search left out ----------------------------------------------
+
+# dev Search's answer to G7 aid to Africa as "net ODA including imputed multilateral
+# aid" in constant 2024 USD: the bilateral series, the stated provider:inclusive dropped
+# (`provider_not_offered`, why `constant_prices`).
+_CONSTANT_ENVELOPE: dict[str, Any] = json.loads(
+    (FIXTURES / "g7_africa_constant_stated_drop.json").read_text()
+)["envelope"]
+_CONSTANT_BLOCK: dict[str, Any] = _CONSTANT_ENVELOPE["parts"][0]["spec"]
+_G7_BLOCKS: dict[str, Any] = json.loads(
+    (FIXTURES / "g7_inclusive_share_spec_blocks.json").read_text()
+)
+_INCLUSIVE_WORDS = "net ODA including imputed multilateral aid"
+_G7_BRIEF = "G7 aid to Africa including imputed multilateral aid, constant 2024 USD"
+_SERVED_LABEL = (
+    "bilateral flows to countries and regions, without core contributions to multilateral "
+    "agencies, in constant 2024 USD"
+)
+_CURRENT_LABEL = "bilateral plus imputed multilateral, in current USD"
+_CONSTANT_2024 = {"currency": "USD", "prices": "constant", "base_year": 2024}
+
+
+def _g7_read(step_id: str = "aid", recipient: str = "Africa", **fields: Any) -> dict[str, Any]:
+    """G7 aid to `recipient` in words stating provider:inclusive, 1975 to 2024, in
+    constant 2024 USD unless `fields` state another unit, pinning no dataset."""
+    return {
+        "id": step_id,
+        "op": "read",
+        "measure": _INCLUSIVE_WORDS,
+        "who": [
+            {"name": "Group of Seven", "role": "donor"},
+            {"name": recipient, "role": "recipient"},
+        ],
+        "from": "1975",
+        "to": "2024",
+        "unit": _CONSTANT_2024,
+        **fields,
+    }
+
+
+def _by_prices(part: Mapping[str, Any]) -> Mapping[str, Any]:
+    """Search's answer by the unit a part asks for: the live constant-price answer, or,
+    in current prices, the recorded answer applying the stated provider:inclusive."""
+    if str(part.get("unit", "")).startswith("constant"):
+        return _CONSTANT_BLOCK
+    return _G7_BLOCKS["africa_inclusive_stated"]
+
+
+def _two_drops(_: Mapping[str, Any]) -> Mapping[str, Any]:
+    """Hand-built, as no recording holds two: the live constant-price answer with a
+    second stated drop, grant equivalents, which the part does not publish."""
+    block = copy.deepcopy(_CONSTANT_BLOCK)
+    scope = block["resolved"]["scope_choices"]
+    (provider,) = scope["dropped_entries"]
+    entry = {**provider["entry"], "axis": "measure_basis"}
+    entry["option_id"] = "measure_basis:grant_equivalent"
+    scope["dropped_entries"].append(
+        {"entry": entry, "code": "stated_choice_not_applied", "cause": "entry_on_axis"}
+    )
+    return block
+
+
+def _bilateral_not_served(_: Mapping[str, Any]) -> Mapping[str, Any]:
+    """Hand-built, as no recording holds one: the recorded DAC1 total, its stated drop
+    one of provider:bilateral, which the part offers and Search reports `not_served`."""
+    block = copy.deepcopy(_G7_BLOCKS["dac1"])
+    (dropped,) = block["resolved"]["scope_choices"]["dropped_entries"]
+    dropped["entry"]["option_id"] = "provider:bilateral"
+    dropped["cause"] = "not_served"
+    return block
+
+
+def _dropped_in_constant_prices(block: Mapping[str, Any]) -> dict[str, Any]:
+    """A recorded DAC2a bilateral part as Search answers it asked in constant prices in
+    words stating provider:inclusive: inclusive unavailable, as the live answer holds
+    it, and the live answer's stated entry dropped."""
+    probe = copy.deepcopy(dict(block))
+    scope = probe["resolved"]["scope_choices"]
+    (provider,) = [choice for choice in scope["choices"] if choice["axis"] == "provider"]
+    (live,) = [
+        choice
+        for choice in _CONSTANT_BLOCK["resolved"]["scope_choices"]["choices"]
+        if choice["axis"] == "provider"
+    ]
+    provider["options"] = copy.deepcopy(live["options"])
+    scope["dropped_entries"] = copy.deepcopy(
+        _CONSTANT_BLOCK["resolved"]["scope_choices"]["dropped_entries"]
+    )
+    return probe
+
+
+class _Searching(FixtureSurface):
+    """data-mcp's and analysis-mcp's schemas, `search` answered with one definite part
+    holding the block `answer` gives for the part posted; each part posted is kept in
+    `searched`."""
+
+    def __init__(self, schemas: Any, answer: Any) -> None:
+        super().__init__(schemas=schemas)
+        self.answer = answer
+        self.searched: list[Mapping[str, Any]] = []
+
+    async def call_tool(
+        self, *, op: str, arguments: Mapping[str, Any], on_progress: Any = None
+    ) -> ToolCallResult:
+        if op != "search":
+            return await super().call_tool(op=op, arguments=arguments)
+        (part,) = arguments["parts"]
+        self.searched.append(part)
+        # The live answer's part, its entity references G7's and Africa's, answering
+        # with the block `answer` gives.
+        (live,) = copy.deepcopy(_CONSTANT_ENVELOPE["parts"])
+        envelope = {**_CONSTANT_ENVELOPE, "parts": [{**live, "spec": dict(self.answer(part))}]}
+        return ToolCallResult(is_error=False, meta={SEARCH_ENVELOPE_META_KEY: envelope})
+
+
+async def _no_names(scope: Any) -> dict[str, Any]:
+    """A resolve door that resolves no name."""
+    del scope
+    return {}
+
+
+async def _drop_turn(
+    answer: Any, *drafts: Mapping[str, Any], state: Mapping[str, Any] | None = None
+) -> tuple[PlannerHarness, Any, _Searching, ScriptedGenai]:
+    """A turn whose planner drafts each of `drafts` in turn, over a surface answering
+    `search` with `answer`: the turn's harness, its adapter, the surface and the
+    scripted model."""
+    surface = _Searching(await validate.tool_schemas(), answer)
+    translate = build_translate(
+        surface=surface, resolve_entities=_no_names, anchor_read=entry.no_anchor_read
+    )
+    scripted = ScriptedGenai(
+        [
+            *(reply(plan_call(draft)) for draft in drafts),
+            reply(text_part("done")),
+            reply(text_part("done")),
+        ]
+    )
+    harness = PlannerHarness({ORCHESTRATOR_BRIEF_KEY: _G7_BRIEF, **(state or {})})
+    return (
+        harness,
+        served_planner(scripted, surface=surface, translate=translate),
+        surface,
+        scripted,
+    )
+
+
+def _picked(option_id: str) -> dict[str, Any]:
+    return {"answers": {"q1": {"kind": "option", "spec_id": option_id}}}
+
+
+@pytest.mark.parametrize(
+    ("answer", "message", "labels"),
+    [
+        # dev Search's own answer: inclusive is not published in constant prices.
+        pytest.param(
+            _by_prices,
+            "Bilateral plus imputed multilateral is not published in constant prices. "
+            "Which should this use?",
+            [_SERVED_LABEL, _CURRENT_LABEL],
+            id="constant-prices",
+        ),
+        pytest.param(
+            _two_drops,
+            "Bilateral plus imputed multilateral is not published in constant prices. "
+            "Grant equivalents, constant 2024 USD, donor prices is not published for the "
+            "data found. Which should this use?",
+            [
+                "bilateral flows to countries and regions, without core contributions to "
+                "multilateral agencies, net disbursements, constant 2024 USD, donor prices, "
+                "in constant 2024 USD"
+            ],
+            id="two-drops",
+        ),
+        # A stated option the part offers: the served reading alone.
+        pytest.param(
+            _bilateral_not_served,
+            "Bilateral flows only was not applied to the data found. Which should this use?",
+            ["bilateral plus core contributions to multilaterals, in constant 2024 USD"],
+            id="offered-not-served",
+        ),
+    ],
+)
+async def test_a_read_search_answered_without_its_stated_choice_asks_the_user_in_code(
+    answer: Any, message: str, labels: list[str]
+) -> None:
+    """One `plan` draft of a read whose words state a choice Search left out ends the
+    entry asked after one generation: the question, built in code, names every drop
+    and offers the readings a code path reaches, which Studio shows with no free
+    text."""
+    harness, adapter, _, scripted = await _drop_turn(answer, {"steps": [_g7_read()]})
+
+    asked = await harness.run(adapter, question=_G7_BRIEF, readings=[])
+
+    assert asked is None and harness.pause is not None
+    pending = load_pending_ask(await harness.state())
+    assert pending is not None
+    assert pending.args["message"] == message
+    assert [option["label"] for option in pending.args["options"]] == labels
+    question = _planner_question(pending.args)
+    assert question.allow_free_text is False
+    assert [option.label for option in question.options or ()] == labels
+    assert len(scripted.requests) == 1
+
+
+async def test_a_pick_of_the_served_reading_lands_the_unchanged_read_on_it() -> None:
+    """The user picks the served reading and the planner drafts the read again with
+    its words unchanged: the drop is accepted for the turn, and the plan compiles on
+    the dataset Search answered."""
+    draft = {"steps": [_g7_read()]}
+    harness, adapter, surface, _ = await _drop_turn(_by_prices, draft, draft)
+    await harness.run(adapter, question=_G7_BRIEF, readings=[])
+
+    done = await harness.run(
+        adapter, answer=_picked(SERVED_READING), question=_G7_BRIEF, readings=[]
+    )
+
+    assert done is not None and "plan" in done, done
+    plan = Plan.model_validate(done["plan"])
+    assert plan.workflow is not None
+    assert [source.spec_id for source in plan.workflow.sources] == [_CONSTANT_BLOCK["spec_id"]]
+    assert len(surface.searched) == 2
+    state = await harness.state()
+    assert accepted_drops(state) == {("provider", "provider:inclusive", "provider:bilateral")}
+
+
+@pytest.mark.parametrize("unit", ["unchanged", "current"])
+async def test_a_pick_of_current_prices_lands_only_a_read_in_current_prices(unit: str) -> None:
+    """The user picks the stated option in current prices. A redraft that changes the
+    unit compiles on Search's answer applying the stated option. One that keeps
+    constant prices meets the same drop again, which is not asked twice: the entry
+    closes on the refusal, naming both readings."""
+    redraft = (
+        _g7_read()
+        if unit == "unchanged"
+        else _g7_read(unit={"currency": "USD", "prices": "current"})
+    )
+    harness, adapter, _, _ = await _drop_turn(
+        _by_prices, {"steps": [_g7_read()]}, {"steps": [redraft]}
+    )
+    await harness.run(adapter, question=_G7_BRIEF, readings=[])
+
+    done = await harness.run(
+        adapter, answer=_picked(CURRENT_PRICES_READING), question=_G7_BRIEF, readings=[]
+    )
+
+    assert done is not None and harness.pause is None
+    state = await harness.state()
+    assert accepted_drops(state) == frozenset()
+    if unit == "current":
+        plan = Plan.model_validate(done["plan"])
+        assert plan.workflow is not None
+        stated = _G7_BLOCKS["africa_inclusive_stated"]["spec_id"]
+        assert [source.spec_id for source in plan.workflow.sources] == [stated]
+        return
+    refused = done["refused"]
+    assert refused["code"] == ProblemCode.STATED_CHOICE_NOT_APPLIED.value
+    assert _SERVED_LABEL in refused["text"] and _CURRENT_LABEL in refused["text"]
+
+
+def _reading(block: Mapping[str, Any], words: str) -> dict[str, Any]:
+    """The turn's search reading of `block` under `words`, as `search` stores it."""
+    return SearchReading.from_part(
+        {
+            "variable": words,
+            "status": "definite",
+            "spec_id": block["spec_id"],
+            "scope": PartScope.from_search(block["resolved"]["scope_choices"]).model_dump(
+                mode="json"
+            ),
+            "asked_roles": ["donor", "recipient"],
+            "window": {"start": 1975, "end": 2024, "source": "requested"},
+        }
+    ).model_dump(mode="json")
+
+
+async def test_a_share_whose_searched_input_left_out_its_stated_choice_asks_the_same() -> None:
+    """G7 aid to Africa, read from the turn's reading, as a share of G7 aid to
+    developing countries, which pins no dataset. Search answers the denominator in the
+    planner's words with the bilateral series, the stated provider:inclusive dropped:
+    the entry asks as a read's drop does, and a pick of the served reading admits the
+    unchanged draft on the held search's dataset."""
+    developing = _dropped_in_constant_prices(_G7_BLOCKS["g7_bilateral"])
+    readings = [_reading(_CONSTANT_BLOCK, _INCLUSIVE_WORDS)]
+    draft = {
+        "steps": [
+            {
+                "id": "africa",
+                "op": "read",
+                "spec": _CONSTANT_BLOCK["spec_id"],
+                "from": "1975",
+                "to": "2024",
+            },
+            _g7_read("developing", "developing countries"),
+            {"id": "share", "op": "share_of", "of": "africa", "per": "developing", "how": "share"},
+        ]
+    }
+    harness, adapter, _, _ = await _drop_turn(
+        lambda _: developing,
+        draft,
+        draft,
+        state={
+            ORCHESTRATOR_SEARCHES_KEY: readings,
+            ORCHESTRATOR_SPECS_KEY: {_CONSTANT_BLOCK["spec_id"]: _CONSTANT_BLOCK},
+        },
+    )
+
+    asked = await harness.run(adapter, question=_G7_BRIEF, readings=readings)
+
+    assert asked is None and harness.pause is not None
+    assert harness.pause.payload["message"] == (
+        "Bilateral plus imputed multilateral is not published in constant prices. "
+        "Which should this use?"
+    )
+    # The held search counts another option than its words state: no reading.
+    stored = [reading["spec_id"] for reading in harness.live_state()[ORCHESTRATOR_SEARCHES_KEY]]
+    assert stored == [_CONSTANT_BLOCK["spec_id"]]
+    done = await harness.run(
+        adapter, answer=_picked(SERVED_READING), question=_G7_BRIEF, readings=readings
+    )
+    assert done is not None
+    state = await harness.state()
+    plan = load_plan(state)
+    assert plan is not None
+    (pinned,) = [r for r in plan.evidence_requirements if r.id == "developing"]
+    assert getattr(pinned, "source_spec_id", None) == developing["spec_id"], done
