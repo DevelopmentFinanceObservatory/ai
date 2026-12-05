@@ -89,7 +89,7 @@ from harness.graph.delivery import Delivery, deliver
 from harness.graph.events import GraphEvent
 from harness.graph.interfaces import Executor
 from harness.graph.plan_done import HandBack, StepSummary
-from harness.plan_display import share_wholes
+from harness.plan_display import change_inputs, share_wholes
 from harness.tool_contracts import HarnessCode
 from harness.turn.node import NodeCtx
 
@@ -251,6 +251,7 @@ def run_resumer(
         )
         tools = {record.step_id: record.tool.name for record in outcome.steps}
         wholes = share_wholes(plan) if plan is not None else {}
+        changes = change_inputs(plan) if plan is not None else {}
         read = True
         for step_id, frame in answer_frames(outcome).items():
             try:
@@ -259,6 +260,8 @@ def run_resumer(
                     tool=tools[step_id],
                     store_ref=frame.store.model_dump(),
                     whole=wholes.get(step_id),
+                    step_id=step_id,
+                    change_of=changes.get(step_id),
                 )
             except Exception:
                 logger.exception("resume: describing %s raised", frame.presented.spec_id)

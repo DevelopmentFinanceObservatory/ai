@@ -64,6 +64,7 @@ from harness.frame_rows import (
     drawn_at_one,
 )
 from harness.tool_contracts import HarnessCode, harness_refusal
+from harness.wire import ErrorCode
 
 logger = logging.getLogger(__name__)
 
@@ -230,7 +231,10 @@ class ChartIntent:
     window it was written without states why (`window_dropped`). `asked_change` is
     the change asked for in the derivation the series' unit states it in
     (`stated_change`), kept when the change is dropped, so a revise that keeps a
-    stored change over unread rows keeps it in that derivation (`revise_patch`)."""
+    stored change over unread rows keeps it in that derivation (`revise_patch`).
+    `unchanged_window` is the window of the same card with no change: a change of
+    the period drawn widens `window` to its basis (`_headline_change`), and the card
+    written without that change is drawn over this window."""
 
     select: dict[str, Any]
     window: dict[str, Any] | None
@@ -242,6 +246,7 @@ class ChartIntent:
     asked_change: dict[str, Any] | None = None
     change_dropped: ChangeDropped | None = None
     window_dropped: WindowDropped | None = None
+    unchanged_window: dict[str, Any] | None = None
 
 
 # Why a card draws the members it draws: every member of its dimension, the
@@ -820,9 +825,10 @@ def _basis_of(request: ChartRequest, view: Mapping[str, Any], facts: _Known) -> 
     change. The basis is the one asked, else the ends of the stated window, an
     end it leaves out counted from the latest, else on a frame that rolls the
     period before the latest and the latest, else the period the card draws and
-    the one before it. A basis counted from the latest is written as asked; one
-    of period labels, or of the period drawn, is checked against the series'
-    values, and dropped outright on a frame covering one period. On a frame of
+    the one before it. A basis counted from the latest is written as asked, and
+    dropped when its two ends are one period, as the window of the latest period
+    alone gives; one of period labels, or of the period drawn, is checked against
+    the series' values, and dropped outright on a frame covering one period. On a frame of
     one span (`frame_span`) any basis is dropped before whether the frame rolls
     is read: nothing counts from the span and no period comes before it."""
     if request.type != "stat_card" or request.change is None:
@@ -838,7 +844,7 @@ def _basis_of(request: ChartRequest, view: Mapping[str, Any], facts: _Known) -> 
     if ends is None and facts.rolls:
         ends = _latest_ends()
     if ends is not None and any(isinstance(end, Mapping) for end in ends):
-        return _Relative(ends=list(ends))
+        return _Dropped(reason="one_period") if ends[0] == ends[1] else _Relative(ends=list(ends))
     covered = _covered_range(view, rolls=False)
     if covered is not None and not covered[1]:
         return _Dropped(reason="one_period")
@@ -1066,10 +1072,10 @@ def _intent(
             request, view=view, facts=facts, select=select, cut=cut, drawn=drawn
         )
     asked = _asked_change(request, basis, view, select, read)
-    change, window, dropped = _headline_change(asked, basis, select, read, window)
+    change, changed_window, dropped = _headline_change(asked, basis, select, read, window)
     return ChartIntent(
         select=select,
-        window=window,
+        window=changed_window,
         order=_card_order(request, cut, view),
         change=change,
         period=period,
@@ -1077,6 +1083,7 @@ def _intent(
         members=_members(request, cut),
         asked_change=asked,
         change_dropped=dropped,
+        unchanged_window=window,
     )
 
 
@@ -2166,6 +2173,24 @@ def new_headline_change(asked: Named[Mapping[str, Any]]) -> dict[str, Any] | Non
     if asked is CLEARED:
         return None
     return dict(asked) if isinstance(asked, Mapping) else dict(HEADLINE_CHANGE)
+
+
+def change_refused(
+    *, code: str | None, pointer_root: str | None, window: Mapping[str, Any] | None
+) -> bool:
+    """Whether the platform's refusal of a headline written with a change, its `code`
+    and the root of its pointer into the intent (`pointer_root`), is a verdict on that
+    change, so the headline is written once more without it. It is when the pointer's
+    root is `change`, as for `stat_change_basis_observed` at `/change/basis`, and for
+    `relative_period_on_closed_window` when the card's `window` holds no end counted
+    from the latest, which leaves the change's basis the only one. With such a window
+    the second write is refused the same way. Any other refusal stands: a change the
+    schema refuses (`schema_invalid`), which is DFO's own fault, and a window the
+    platform could not read just now."""
+    if pointer_root == "change":
+        return code != ErrorCode.SCHEMA_INVALID
+    relative = any(isinstance(end, Mapping) for end in (window or {}).values())
+    return code == HarnessCode.RELATIVE_PERIOD_ON_CLOSED_WINDOW and not relative
 
 
 def frame_moves_periods(

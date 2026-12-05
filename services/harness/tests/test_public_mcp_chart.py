@@ -1400,6 +1400,49 @@ async def test_a_schema_invalid_write_is_the_callers_only_where_its_arguments_se
 
 
 @pytest.mark.parametrize(
+    ("error", "pointer", "retried"),
+    [
+        pytest.param("constraint_violation", "/change/basis", True, id="basis-unobserved"),
+        pytest.param("binding_invalid", "/change/basis", True, id="basis-outside-frame"),
+        pytest.param("binding_invalid", "/select/financingProvider", False, id="select"),
+    ],
+)
+async def test_a_headline_whose_change_the_platform_refuses_is_written_without_it(
+    held: Hold, caplog: pytest.LogCaptureFixture, error: str, pointer: str, retried: bool
+) -> None:
+    """A headline create refused at its change, the default DFO asked for, is sent once
+    more with no change, with a warning, and draws, as Studio's `make_charts` draws it.
+    A refusal pointing elsewhere stands with no second write."""
+    await held(DEU, _growing(_MEMBERS[:4], [str(year) for year in range(2015, 2024)]))
+    refused = _refusal_result(
+        Refusal(error=error, retry=RetryMode.CORRECT_AND_RETRY, detail="refused", pointer=pointer),
+        tool="write_component",
+    )
+    executor = _Answers(
+        describe_frame=[_view(_MEMBERS[:4], coverage=["2015", "2023"])],
+        write_component=[refused, _WROTE],
+    )
+    arguments = {
+        "frame_ref": DEU,
+        "recipe": "headline",
+        "compare": "financingProvider",
+        "show": _MEMBERS[:1],
+    }
+
+    with caplog.at_level(logging.WARNING, logger="harness.public_mcp.chart"):
+        result = await run_chart(arguments, executor)
+
+    writes = [args["intent"] for tool, args in executor.calls if tool == "write_component"]
+    assert ["change" in intent for intent in writes] == ([True, False] if retried else [True])
+    assert result.ok is retried
+    retries = [r for r in caplog.records if "refused the change" in r.getMessage()]
+    assert len(retries) == (1 if retried else 0)
+    if retried:
+        # The card written without its change is drawn at its own period, not its basis.
+        assert "window" not in writes[1]
+
+
+@pytest.mark.parametrize(
     ("intent", "arguments", "sent"),
     [
         pytest.param({"frame_ref": DEU}, _TREND, {"frame_ref": "frame_ref"}, id="the-calls-frame"),
