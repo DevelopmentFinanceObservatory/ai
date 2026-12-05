@@ -2413,6 +2413,211 @@ async def test_a_show_restating_a_cuts_members_keeps_its_select_and_period() -> 
     assert other.select == {"stat_var": "dcid:aid", "financingProvider": list(members[:3])}
 
 
+# dev's views of the two growth frames the parity test charts, every row of each
+# covering one span: `fixed` (2019/2022) and `rolling` (2021/2024), whose span moves.
+_FIXED_SPAN = "GET /api/presentation/frames/ops_f8e2c2c557f695a03e68dee6d4cff897/"
+_ROLLING_SPAN = "GET /api/presentation/frames/ops_39d307cc6e4df3355071bcfe1814a317/"
+_SPAN_AID = "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal"
+_THREE_DONORS = {
+    "stat_var": _SPAN_AID,
+    "financingProvider": ["country/FRA", "country/GBR", "country/USA"],
+}
+_FRANCE = {"stat_var": _SPAN_AID, "financingProvider": "country/FRA"}
+_PERCENT = {"derivation": "percent_change"}
+_SPAN_ROWS = {
+    "line": (_FIXED_SPAN, ChartRequest(type="line_chart", select=_THREE_DONORS)),
+    "one-series-bar": (_FIXED_SPAN, ChartRequest(type="bar_chart", select=_FRANCE)),
+    "latest-four": (
+        _FIXED_SPAN,
+        ChartRequest(type="bar_chart", select=_THREE_DONORS, window=latest_window(4)),
+    ),
+    "latest-four-rolling": (
+        _ROLLING_SPAN,
+        ChartRequest(type="bar_chart", select=_THREE_DONORS, window=latest_window(4)),
+    ),
+    "latest-one": (
+        _FIXED_SPAN,
+        ChartRequest(type="bar_chart", select=_THREE_DONORS, window=latest_window(1)),
+    ),
+    "one-series-bar-inside-labels": (
+        _FIXED_SPAN,
+        ChartRequest(type="bar_chart", select=_FRANCE, window={"start": "2021", "end": "2022"}),
+    ),
+    "ends-before-latest": (
+        _FIXED_SPAN,
+        ChartRequest(
+            type="bar_chart",
+            select=_THREE_DONORS,
+            window={
+                "start": {"anchor": "latest", "offset": -3},
+                "end": {"anchor": "latest", "offset": -1},
+            },
+        ),
+    ),
+    "covering-labels": (
+        _FIXED_SPAN,
+        ChartRequest(
+            type="bar_chart", select=_THREE_DONORS, window={"start": "2015", "end": "2024"}
+        ),
+    ),
+    "the-span": (
+        _FIXED_SPAN,
+        ChartRequest(
+            type="bar_chart",
+            select=_THREE_DONORS,
+            window={"start": "2019/2022", "end": "2019/2022"},
+        ),
+    ),
+    "inside-labels": (
+        _FIXED_SPAN,
+        ChartRequest(
+            type="bar_chart", select=_THREE_DONORS, window={"start": "2021", "end": "2022"}
+        ),
+    ),
+    "start-only": (
+        _FIXED_SPAN,
+        ChartRequest(type="bar_chart", select=_THREE_DONORS, window={"start": "2020"}),
+    ),
+    "rolling-headline": (
+        _ROLLING_SPAN,
+        ChartRequest(type="stat_card", select=_FRANCE, change=_PERCENT),
+    ),
+    "relative-basis": (
+        _FIXED_SPAN,
+        ChartRequest(
+            type="stat_card",
+            select=_FRANCE,
+            change={
+                **_PERCENT,
+                "basis": [{"anchor": "latest", "offset": -1}, {"anchor": "latest"}],
+            },
+        ),
+    ),
+    "table-ranked-at-a-year": (
+        _FIXED_SPAN,
+        ChartRequest(type="table", select=_THREE_DONORS, order=Order("descending", "2022")),
+    ),
+}
+
+
+@pytest.mark.parametrize(
+    ("row", "refused", "written"),
+    [
+        pytest.param("line", "type", None, id="line"),
+        pytest.param("one-series-bar", "type", None, id="one-series-bar"),
+        pytest.param(
+            "one-series-bar-inside-labels", "type", None, id="one-series-bar-inside-labels"
+        ),
+        pytest.param("ends-before-latest", "window", None, id="ends-before-latest"),
+        pytest.param("inside-labels", "window", None, id="inside-labels"),
+        pytest.param("start-only", "window", None, id="start-only"),
+        pytest.param("latest-four", None, ("2019 to 2022", "one_span", None), id="latest-four"),
+        pytest.param("latest-four-rolling", None, (None, "one_span", None), id="latest-rolling"),
+        pytest.param("covering-labels", None, ("2019 to 2022", "one_span", None), id="covering"),
+        pytest.param("the-span", None, ("2019 to 2022", None, None), id="the-span"),
+        pytest.param("latest-one", None, ("2019 to 2022", None, None), id="latest-one"),
+        pytest.param("rolling-headline", None, (None, None, "one_period"), id="rolling-headline"),
+        pytest.param(
+            "relative-basis", None, ("2019 to 2022", None, "one_period"), id="relative-basis"
+        ),
+    ],
+)
+def test_a_frame_of_one_span_draws_that_span_or_refuses_before_the_write(
+    row: str, refused: str | None, written: tuple[str | None, str | None, str | None] | None
+) -> None:
+    """Every row of a growth frame covers one span, which dfo-apis binds as the frame's
+    one period. A line chart, and a bar chart of one series, cannot draw it and are
+    refused naming the type. A window holding the whole span is written as none, and
+    marked dropped when it named other periods; the card states the span, except on a
+    frame that rolls, whose span moves. A window holding only part of it, or none, is
+    refused naming the window. A headline's change is dropped, whatever basis it
+    states and whether the frame rolls."""
+    key, request = _SPAN_ROWS[row]
+    rolls = key == _ROLLING_SPAN
+
+    decided = decide(
+        request, _recorded_view(key), ChartFacts(rolls=rolls), Placement(), limits=LIMITS
+    )
+
+    if refused is not None:
+        assert isinstance(decided, ChartRefusal), decided
+        assert decided.rule == "one_span"
+        assert decided.refusal["code"] == HarnessCode.FRAME_HOLDS_ONE_SPAN
+        assert decided.refusal["fix"]["argument"] == refused
+        return
+    assert isinstance(decided, ChartIntent), decided
+    assert written is not None
+    assert decided.window is None
+    assert (decided.period, decided.window_dropped, decided.change_dropped) == written
+    assert decided.change is None
+
+
+def test_an_order_on_a_frame_of_one_span_states_no_period() -> None:
+    """A table ranked at 2022 on a frame of the one period 2019/2022 is ranked at the
+    span, the one period dfo-apis ranks at there, so its order states none."""
+    key, request = _SPAN_ROWS["table-ranked-at-a-year"]
+
+    decided = decide(
+        request, _recorded_view(key), ChartFacts(rolls=False), Placement(), limits=LIMITS
+    )
+
+    assert isinstance(decided, ChartIntent), decided
+    assert decided.order == {"by": "value", "direction": "descending"}
+
+
+@pytest.mark.parametrize(
+    ("view", "types"),
+    [
+        pytest.param(_FIXED_SPAN, ["bar_chart", "table", "stat_card"], id="compares-providers"),
+        pytest.param(None, ["table", "stat_card"], id="one-series"),
+    ],
+)
+def test_a_line_on_a_frame_of_one_span_is_offered_a_bar_only_with_members_to_compare(
+    view: str | None, types: list[str]
+) -> None:
+    """dfo-apis offers a bar chart for a frame of one span only when it has members to
+    compare, so the refusal of a line chart offers one only when the view holds a
+    dimension of several members that is no facet."""
+    held = (
+        _recorded_view(view)
+        if view is not None
+        else {
+            "dimensions": [{"name": "stat_var", "values": [_SPAN_AID], "plural": False}],
+            "coverage": ["2019/2022", "2019/2022"],
+        }
+    )
+
+    decided = decide(
+        ChartRequest(type="line_chart", select={"stat_var": _SPAN_AID}),
+        held,
+        ChartFacts(rolls=False),
+        Placement(),
+        limits=LIMITS,
+    )
+
+    assert isinstance(decided, ChartRefusal), decided
+    assert decided.refusal["fix"]["types"] == types
+
+
+async def test_a_bar_listing_no_dimension_on_a_frame_of_one_span_is_refused_once_it_counts_one() -> (
+    None
+):
+    """A bar chart binding Kenya and listing no provider could draw one bar for each of
+    three providers, so the view's bound leaves it open; its rows hold one provider
+    giving to Kenya, which dfo-apis draws as one bar of its one period and refuses. The
+    rows are read for the count, and the chart is refused before the write."""
+    span = ("2019/2022",)
+    pairs = [("donor/00", "country/KEN"), ("donor/01", "country/ETH"), ("donor/02", "country/ETH")]
+    view = _aid_view(3, 2, coverage=["2019/2022", "2019/2022"])
+    request = ChartRequest(type="bar_chart", select=_KENYA)
+
+    decided, reader = await _decided_over(request, view, _aid_rows(pairs, periods=span))
+
+    assert isinstance(decided, ChartRefusal), decided
+    assert decided.refusal["fix"]["argument"] == "type"
+    assert reader.reads == 1
+
+
 # The patch a revise writes: `revise_patch` of a decided intent over the stored one
 
 

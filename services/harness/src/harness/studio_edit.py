@@ -86,6 +86,7 @@ from harness.card_unit import (
     unlike_series,
     years_identity,
 )
+from harness.chart_binding import frame_span
 from harness.chart_intent import (
     CLEARED,
     ChangeDropped,
@@ -2607,6 +2608,7 @@ def _written_edit(
     edit: Edit,
     request: ChartRequest,
     frame_ref: Mapping[str, Any],
+    span: str | None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """The revise patch and the written intent of `card`, the card `decide` gave for
     `drafted`, an edit of the `stored` intent, on `frame_ref`.
@@ -2628,6 +2630,7 @@ def _written_edit(
         order_named=edit.order is not None,
         asked_change=request.change,
         change_dropped=card.change_dropped,
+        span=span,
     )
     if recreate:
         others = (set(intent) | set(stored)) - {"select", "frame_ref", *_DECIDED_KEYS, "title"}
@@ -2862,6 +2865,7 @@ async def _decided_edit(  # noqa: PLR0911 -- one ending per read or rule that st
         edit=edit,
         request=request,
         frame_ref=frame_ref,
+        span=frame_span(view),
     )
     sentences = []
     if card.cut is not None:

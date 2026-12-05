@@ -226,16 +226,26 @@ ROWS: dict[str, Row] = {
         frame="closed", recipe="trend", relative=True, expect="relative_period_on_closed_window"
     ),
     "closed-bar-listed": Row(frame="closed", recipe="ranked_bar"),
-    "rolling-trend-all": Row(frame="rolling", recipe="trend", show="all", expect="show_over_cap"),
+    # Every row of a growth frame covers one span (2021/2024 here, 2019/2022 on
+    # `fixed`), which no line draws, so both surfaces refuse its type before any cap.
+    "rolling-trend-all": Row(
+        frame="rolling", recipe="trend", show="all", expect="frame_holds_one_span"
+    ),
     "rolling-bar-all": Row(
         frame="rolling", recipe="ranked_bar", show="all", expect="show_over_cap"
     ),
     "fixed-bar-listed": Row(frame="fixed", recipe="ranked_bar"),
+    "fixed-trend-listed": Row(frame="fixed", recipe="trend", expect="frame_holds_one_span"),
+    # The latest four periods of a frame of one span reach the span, so each surface
+    # writes the card with no window, the card `fixed-bar-listed` writes.
+    "fixed-bar-listed-relative": Row(frame="fixed", recipe="ranked_bar", relative=True),
     # The kinds of a derived frame's members are not read, so its typed role is not cut,
     # and both surfaces refuse it before the write once its rows count more members
     # than it draws.
     "fixed-bar-all": Row(frame="fixed", recipe="ranked_bar", show="all", expect="show_over_cap"),
     "fixed-headline-one": Row(frame="fixed", recipe="headline", show="one"),
+    # No window and, over one period, no change: the card `fixed-headline-one` writes.
+    "fixed-headline-one-relative": Row(frame="fixed", recipe="headline", show="one", relative=True),
     "commitments-bar-all": Row(frame="commitments", recipe="ranked_bar", show="all"),
     "commitments-trend-all": Row(frame="commitments", recipe="trend", show="all"),
     "export_credits-bar-all": Row(frame="export_credits", recipe="ranked_bar", show="all"),
