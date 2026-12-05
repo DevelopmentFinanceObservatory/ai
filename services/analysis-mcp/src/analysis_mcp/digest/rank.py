@@ -14,10 +14,8 @@ from analysis_mcp.digest.shared import (
     _ORIGIN_ROLES,
     _OTHER_MEMBER_NOUNS,
     _absent_clause,
-    _artifact_sections,
-    _derived_note,
+    _finish_sections,
     _format_number,
-    _identity_block,
     _key_text,
     _rows,
     _truncation_note,
@@ -310,15 +308,12 @@ def render_rank_digest(
     time_line = _rank_time_line(
         time, per_period=result.per_period, periods_in_window=result.periods_in_window
     )
-    sections.extend(_artifact_sections(exclusions=exclusions, time_line=time_line))
-    derived_note = _derived_note(derived)
-    if derived_note is not None:
-        sections.append(derived_note)
-    sections.append(
-        _identity_block(
-            op_spec_hash=op_spec_hash,
-            content_version=content_version,
-            execution_identity=execution_identity,
-        )
+    return _finish_sections(
+        sections,
+        exclusions=exclusions,
+        time_line=time_line,
+        derived=derived,
+        op_spec_hash=op_spec_hash,
+        content_version=content_version,
+        execution_identity=execution_identity,
     )
-    return "\n\n".join(sections)

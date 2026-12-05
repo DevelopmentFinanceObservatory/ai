@@ -28,7 +28,6 @@ from data_mcp.upstream.graph_wire import (
     DatasetNode,
     GroupNode,
     MembershipBlock,
-    NodeRef,
     NotHeldEntry,
     OrganisationNode,
     OtherNode,
@@ -41,7 +40,7 @@ from data_mcp.upstream.graph_wire import (
     SubregionNode,
     UnitNode,
 )
-from data_mcp.upstream.nodes import HeldNode, NodeOutcome, definition_line
+from data_mcp.upstream.nodes import HeldNode, NodeOutcome, definition_line, node_name
 
 # At most this many references are named per list (containment, sources,
 # gaps); the rest are only counted. The node door bounds none of them.
@@ -118,8 +117,8 @@ def _block_lines(node: HeldNode) -> list[str]:
                 f"codes of the {system.plain_name} property ({system.property}): {system.code_count}"
             ]
         case CodeNode(code=code):
-            system = _name(code.code_system) if code.code_system else _NOT_RECORDED
-            parent = _name(code.parent) if code.parent else "none"
+            system = node_name(code.code_system) if code.code_system else _NOT_RECORDED
+            parent = node_name(code.parent) if code.parent else "none"
             lines = [f"code {code.code} of {system} ({code.property})", f"parent: {parent}"]
         case UnitNode(unit=unit):
             lines = [f"unit class: {unit.unit_class}", f"currency: {unit.currency_noun or 'none'}"]
@@ -152,7 +151,7 @@ def _source_lines(block: SourceBlock) -> list[str]:
     freshness = block.freshness
     release = freshness.release_frequency_label or freshness.release_frequency or _NOT_RECORDED
     lines = [
-        f"publisher: {_name(block.publisher) if block.publisher else _NOT_RECORDED}",
+        f"publisher: {node_name(block.publisher) if block.publisher else _NOT_RECORDED}",
         f"licence: {block.license or _NOT_RECORDED} ({block.license_type or _NOT_RECORDED})",
         f"freshness: release {release} · refresh {freshness.refresh_type or _NOT_RECORDED}",
         f"url: {block.url or _NOT_RECORDED}",
@@ -163,7 +162,7 @@ def _source_lines(block: SourceBlock) -> list[str]:
 
 
 def _place_lines(place: PlaceBlock) -> list[str]:
-    names = [_name(ref) for ref in place.contained_in]
+    names = [node_name(ref) for ref in place.contained_in]
     lines = [f"contained in: {_joined_with_cap(names) or 'nothing recorded'}"]
     if place.membership is not None:
         lines.extend(_membership_lines(place.membership))
@@ -190,10 +189,6 @@ def _other_lines(node: OtherNode) -> list[str]:
             "A place resolves through search."
         )
     return lines
-
-
-def _name(ref: NodeRef) -> str:
-    return ref.label or ref.ref
 
 
 def _joined_with_cap(items: Sequence[str]) -> str:

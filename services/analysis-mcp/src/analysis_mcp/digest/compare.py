@@ -10,11 +10,9 @@ from dfo_analysis_engine.execution_identity import ExecutionIdentity
 
 from analysis_mcp.digest.shared import (
     _MAGNITUDE_SELECTION,
-    _artifact_sections,
     _compared_points_places,
-    _derived_note,
+    _finish_sections,
     _format_number,
-    _identity_block,
     _period_range_text,
     _points_text,
     _sides_label,
@@ -100,18 +98,15 @@ def render_compare_digest(
     sections = [header, label_line, comparisons_block, coverage_line, unit_line]
     if result.warnings:
         sections.append(result_warnings_block(result.warnings))
-    sections.extend(_artifact_sections(exclusions=exclusions, time_line=_time_line(time)))
-    derived_note = _derived_note(derived)
-    if derived_note is not None:
-        sections.append(derived_note)
-    sections.append(
-        _identity_block(
-            op_spec_hash=op_spec_hash,
-            content_version=content_version,
-            execution_identity=execution_identity,
-        )
+    return _finish_sections(
+        sections,
+        exclusions=exclusions,
+        time_line=_time_line(time),
+        derived=derived,
+        op_spec_hash=op_spec_hash,
+        content_version=content_version,
+        execution_identity=execution_identity,
     )
-    return "\n\n".join(sections)
 
 
 def _sum_line(entry: PeriodSum) -> str:
@@ -189,15 +184,12 @@ def render_sum_of_digest(
     sections += [sums_block, coverage_line, f"unit: {_unit_text(result.unit)}"]
     if result.warnings:
         sections.append(result_warnings_block(result.warnings))
-    sections.extend(_artifact_sections(exclusions=exclusions, time_line=_time_line(time)))
-    derived_note = _derived_note(derived)
-    if derived_note is not None:
-        sections.append(derived_note)
-    sections.append(
-        _identity_block(
-            op_spec_hash=op_spec_hash,
-            content_version=content_version,
-            execution_identity=execution_identity,
-        )
+    return _finish_sections(
+        sections,
+        exclusions=exclusions,
+        time_line=_time_line(time),
+        derived=derived,
+        op_spec_hash=op_spec_hash,
+        content_version=content_version,
+        execution_identity=execution_identity,
     )
-    return "\n\n".join(sections)
