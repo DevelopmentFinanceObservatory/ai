@@ -11,6 +11,7 @@ from enum import StrEnum
 from typing import Any, Literal
 
 from common.mcp.refusal import (
+    RetryMode,
     detail_sentence,
     internal_error_message,
     log_unexpected_error,
@@ -30,7 +31,6 @@ from presentation_mcp.assembler.contract import (
     VIEW_STATE_META_KEY,
     Caller,
     Refusal,
-    RetryMode,
     WriteReply,
     period_members,
 )

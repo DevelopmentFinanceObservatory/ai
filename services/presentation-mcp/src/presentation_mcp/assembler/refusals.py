@@ -18,9 +18,10 @@ from common.materialisation.records.mint_record import MintRecord
 from common.materialisation.records.record_verdict import RecordVerdict, Verdict
 from common.materialisation.rendering import record_bare_read, write_mint_record
 from common.mcp.echoed_text import truncate_value
+from common.mcp.refusal import RetryMode
 from pydantic import ValidationError
 
-from presentation_mcp.assembler.contract import Refusal, RetryMode, WriteReply
+from presentation_mcp.assembler.contract import Refusal, WriteReply
 from presentation_mcp.assembler.errors import PlatformError
 from presentation_mcp.assembler.tool_schema import (
     COMPONENT_ID_REGEX,
