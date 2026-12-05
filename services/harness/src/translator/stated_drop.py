@@ -16,23 +16,40 @@ a code path reaches:
   every drop the question named (`accept_stated_drops`), and both checks skip an
   accepted drop for the rest of the turn (`accepted_drops`), so the planner's
   unchanged read passes;
-- the stated option in current prices, where it is the answer's one drop and Search
-  holds it back for constant prices (`why` `constant_prices`). Search names constant
-  prices as the first reason it holds the option back, so this reading may not exist:
-  the planner reads it by changing the unit, and the next search checks it.
+- the stated option in current prices, where it is the answer's one drop, Search
+  holds it back for constant prices (`why` `constant_prices`), and no other input of
+  a calculation reading the figure pins a dataset (`offers_current_prices`). Search
+  names constant prices as the first reason it holds the option back, so this
+  reading may not exist: the planner reads it by changing the unit, and the next
+  search checks it.
 
 A stated option the part offers and Search did not apply is asked with the served
-reading alone. Each set of drops is asked once a turn (`asked_before`): the same set
+reading alone. The question names the figure it is about in the requirement's own
+words (`figure_words`). Each set of drops is asked once a turn (`asked_before`): the same set
 refused again after its question closes the run.
 """
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Mapping, Sequence
 from typing import Any, NamedTuple, cast
 
-from harness.scope_choices import StatedDrop, measure_changing_drops, part_scope
-from planner.plan import SessionState, Unit
+from harness.scope_choices import (
+    PROVIDER_OPTION_LABELS,
+    StatedDrop,
+    measure_changing_drops,
+    part_scope,
+)
+from planner.parties import flow_side
+from planner.phrasing import entities_phrase
+from planner.plan import (
+    DatasetRequirement,
+    Entity,
+    EvidenceRequirement,
+    SessionState,
+    Unit,
+    inputs_of,
+)
 from pydantic import JsonValue
 
 # The status a search held for an unpinned input states when its definite part left
@@ -71,32 +88,88 @@ def _capital(text: str) -> str:
     return f"{text[:1].upper()}{text[1:]}"
 
 
+def figure_words(requirement: DatasetRequirement) -> str:
+    """The figure `requirement` reads, in its own words: its `measure` and the parties
+    it names, by the side of the flow each is on ("net ODA from Group of Seven to
+    Africa")."""
+    sides: dict[str | None, list[Entity]] = {"giving": [], "receiving": [], None: []}
+    for entity in requirement.entities:
+        sides[flow_side(entity.role) if entity.role else None].append(entity)
+    parties = [
+        f"{preposition} {entities_phrase(sides[side])}"
+        for side, preposition in (("giving", "from"), ("receiving", "to"), (None, "for"))
+        if sides[side]
+    ]
+    return " ".join([requirement.measure, *parties])
+
+
+def offers_current_prices(requirement_id: str, requirements: Sequence[EvidenceRequirement]) -> bool:
+    """Whether the planner can follow a pick of the stated option in current prices for
+    `requirement_id`, one of `requirements`: where no calculation reads it, or where
+    every other dataset input of the calculations reading it pins no dataset. A pinned
+    input reads in its dataset's prices, so a calculation over it and an input moved
+    to current prices is refused."""
+    by_id = {requirement.id: requirement for requirement in requirements}
+    readers: dict[str, list[str]] = {}
+    for requirement in requirements:
+        for input_id in inputs_of(requirement):
+            readers.setdefault(input_id, []).append(requirement.id)
+    above: set[str] = set()
+    walk = [requirement_id]
+    while walk:
+        for reader in readers.get(walk.pop(), ()):
+            if reader not in above:
+                above.add(reader)
+                walk.append(reader)
+    beneath: set[str] = set()
+    walk = list(above)
+    while walk:
+        held = by_id.get(rid := walk.pop())
+        if held is None or rid in beneath:
+            continue
+        beneath.add(rid)
+        walk.extend(inputs_of(held))
+    return not any(
+        isinstance(other := by_id[rid], DatasetRequirement) and other.source_spec_id is not None
+        for rid in beneath - {requirement_id}
+    )
+
+
 class StatedDropAnswer(NamedTuple):
     """A definite answer to a search in the planner's words whose part `spec_id` left
     out choices those words state (`drops`, each that changes what the part counts).
-    `labels` holds each option's label on the part, by option id, the words the plan
-    card shows for it."""
+    `labels` holds each option's label on the part, by option id. `current_prices` is
+    whether the question offers the stated option in current prices where Search holds
+    it back for constant prices (`offers_current_prices`)."""
 
     spec_id: str
     drops: tuple[StatedDrop, ...]
     labels: Mapping[str, str]
+    current_prices: bool = False
 
     def _label(self, option_id: str) -> str:
-        return self.labels.get(option_id) or option_id.partition(":")[2].replace("_", " ")
+        """The words the plan card names `option_id` in, else its label on the part."""
+        return (
+            PROVIDER_OPTION_LABELS.get(option_id)
+            or self.labels.get(option_id)
+            or option_id.partition(":")[2].replace("_", " ")
+        )
 
     def readings(self, unit: Unit | None) -> list[dict[str, JsonValue]]:
         """The readings the question offers (the module docstring), each with its
-        option `id`, its `label` in the part's option labels and `unit`, the dataset it
-        reads (`None` for one no search has found), the options it counts, and whether
-        Search's answer shows it is served."""
+        option `id`, its `label` in the plan card's words for its options and `unit`,
+        the dataset it reads (`None` for one no search has found), the options it
+        counts, and whether Search's answer shows it is served. A measure-basis
+        option's label states the prices already, so no unit is added to it."""
         served = list(dict.fromkeys(drop.served for drop in self.drops if drop.served))
+        priced = any(drop.served and drop.axis == "measure_basis" for drop in self.drops)
         readings: list[dict[str, JsonValue]] = []
         if served:
             words = ", ".join(self._label(option) for option in served)
             readings.append(
                 {
                     "id": SERVED_READING,
-                    "label": f"{words}, in {_unit_words(unit)}" if unit else words,
+                    "label": f"{words}, in {_unit_words(unit)}" if unit and not priced else words,
                     "spec_id": self.spec_id,
                     "option_ids": cast("list[JsonValue]", served),
                     "confirmed": True,
@@ -104,7 +177,8 @@ class StatedDropAnswer(NamedTuple):
             )
         only = self.drops[0] if len(self.drops) == 1 else None
         if (
-            only is not None
+            self.current_prices
+            and only is not None
             and only.why == "constant_prices"
             and unit is not None
             and unit.prices == "constant"
@@ -121,9 +195,11 @@ class StatedDropAnswer(NamedTuple):
             )
         return readings
 
-    def question(self) -> str:
-        """The question put to the user: why each stated option is not what the data
-        found counts, true whoever wrote the words that state it."""
+    def question(self, requirement: DatasetRequirement) -> str:
+        """The question put to the user about `requirement`'s figure (`figure_words`):
+        why each stated option is not what the data found counts, true whoever wrote
+        the words that state it, and the reading to use, or which where it offers
+        two."""
         said = []
         for drop in self.drops:
             stated = _capital(self._label(drop.requested))
@@ -133,26 +209,32 @@ class StatedDropAnswer(NamedTuple):
                 said.append(f"{stated} was not applied to the data found.")
             else:
                 said.append(f"{stated} is not published for the data found.")
-        return f"{' '.join(said)} Which should this use?"
+        said[0] = f"For {figure_words(requirement)}, {said[0][:1].lower()}{said[0][1:]}"
+        readings = self.readings(requirement.unit)
+        if len(readings) == 1:
+            said.append(f"Use {readings[0]['label']} instead?")
+        else:
+            said.append("Which should this figure use?")
+        return " ".join(said)
 
-    def reason(self, requirement_id: str, unit: Unit | None) -> str:
+    def reason(self, requirement: DatasetRequirement) -> str:
         """Why the answer is refused, naming every drop and the readings, in the
         planner's terms."""
         stated = ", ".join(f"{drop.requested} ({drop.cause})" for drop in self.drops)
         served = ", ".join(drop.served for drop in self.drops if drop.served) or "other options"
         asked = (
-            f"The words of {requirement_id!r} state {stated}, which Search's answer "
+            f"The words of {requirement.id!r} state {stated}, which Search's answer "
             f"{self.spec_id} does not count; it counts {served}, so it is not selectable."
         )
-        readings = [str(reading["label"]) for reading in self.readings(unit)]
+        readings = [str(reading["label"]) for reading in self.readings(requirement.unit)]
         if not readings:
             return f"{asked} No reading counts it as stated; ask the user how to proceed."
         return f"{asked} Ask the user which reading to use: {'; '.join(readings)}."
 
-    def detail(self, requirement_id: str, unit: Unit | None) -> dict[str, JsonValue]:
+    def detail(self, requirement: DatasetRequirement) -> dict[str, JsonValue]:
         """The refusal's `detail`: every drop and the readings, as data."""
         return {
-            "requirement_id": requirement_id,
+            "requirement_id": requirement.id,
             "spec_id": self.spec_id,
             "drops": [
                 {
@@ -164,7 +246,7 @@ class StatedDropAnswer(NamedTuple):
                 }
                 for drop in self.drops
             ],
-            "readings": cast("list[JsonValue]", self.readings(unit)),
+            "readings": cast("list[JsonValue]", self.readings(requirement.unit)),
         }
 
 
@@ -192,13 +274,13 @@ def stated_drop_answer(
 
 
 def note_stated_drop(
-    state: SessionState, requirement_id: str, answer: StatedDropAnswer, unit: Unit | None
+    state: SessionState, requirement: DatasetRequirement, answer: StatedDropAnswer
 ) -> None:
-    """Hold the refusal of `answer` for `requirement_id` as the proposal's last: its
+    """Hold the refusal of `answer` for `requirement` as the proposal's last: its
     `detail` and the question it puts to the user."""
     state[STATED_DROP_STATE_KEY] = {
-        **answer.detail(requirement_id, unit),
-        "question": answer.question(),
+        **answer.detail(requirement),
+        "question": answer.question(requirement),
     }
 
 

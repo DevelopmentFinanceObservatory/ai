@@ -45,13 +45,17 @@ from planner.plan import (
     DatasetRequirement,
     Decision,
     Entity,
+    EvidenceRequirement,
     FirstYear,
     GrowthRequirement,
     PinSource,
     PinVerdict,
     Plan,
     PlanStatus,
+    RequirementSide,
     ResolvedBy,
+    ShareOfRequirement,
+    SumOfRequirement,
     Unit,
     WindowedPin,
     current_discovery_time_left,
@@ -113,6 +117,7 @@ from translator.stated_drop import (
     CURRENT_PRICES_READING,
     SERVED_READING,
     load_stated_drop,
+    offers_current_prices,
 )
 
 from ..data_mcp_definitions import DataMcpDefinitions, GroupsSearchStub
@@ -4196,20 +4201,18 @@ def _served(spec_id: str, option_id: str, label: str) -> dict[str, Any]:
     }
 
 
-_SERVED_BILATERAL = _served(
-    _G7_CONSTANT_SPEC,
-    "provider:bilateral",
-    "bilateral flows to countries and regions, without core contributions to multilateral agencies",
-)
+_SERVED_BILATERAL = _served(_G7_CONSTANT_SPEC, "provider:bilateral", "bilateral aid only")
 _INCLUSIVE_IN_CURRENT_PRICES = {
     "id": CURRENT_PRICES_READING,
-    "label": "bilateral plus imputed multilateral, in current USD",
+    "label": "bilateral aid plus imputed multilateral aid, in current USD",
     "spec_id": None,
     "option_ids": ["provider:inclusive"],
     "confirmed": False,
 }
 _SERVED_CONTRIBUTIONS = _served(
-    _DAC1_SPEC, "provider:contributions", "bilateral plus core contributions to multilaterals"
+    _DAC1_SPEC,
+    "provider:contributions",
+    "bilateral aid plus core contributions to multilateral agencies",
 )
 
 
@@ -4283,9 +4286,8 @@ def _two_drops() -> dict[str, Any]:
             [
                 {
                     **_SERVED_BILATERAL,
-                    "label": "bilateral flows to countries and regions, without core "
-                    "contributions to multilateral agencies, net disbursements, constant 2024 "
-                    "USD, donor prices, in constant 2024 USD",
+                    "label": "bilateral aid only, net disbursements, constant 2024 USD, "
+                    "donor prices",
                     "option_ids": ["provider:bilateral", "measure_basis:net"],
                 }
             ],
@@ -4387,6 +4389,75 @@ async def test_a_stated_drop_is_read_off_the_search_and_not_the_licensed_resolve
     log = load_log(context.state)
     keys = _requirement_keys(context, "g7_africa_aid")
     assert log.selectable(requirement_keys=keys, pinned={}) == {}
+
+
+def _g7_read(requirement_id: str, *, pinned: bool = False) -> DatasetRequirement:
+    """G7 aid to Africa in constant 2024 USD, pinning the DAC1 total where `pinned`."""
+    return DatasetRequirement(
+        id=requirement_id,
+        measure="net ODA",
+        entities=[Entity(name="Group of Seven", role="donor")],
+        period=Period(start=1975, end=2024),
+        unit=Unit(currency="USD", prices="constant", base_year=2024),
+        source_spec_id=_DAC1_SPEC if pinned else None,
+    )
+
+
+def _share(numerator: str, denominator: str) -> ShareOfRequirement:
+    return ShareOfRequirement(
+        id="share",
+        numerator=RequirementSide(input_id=numerator),
+        denominator=RequirementSide(input_id=denominator),
+    )
+
+
+@pytest.mark.parametrize(
+    ("requirements", "offered"),
+    [
+        # A lone read, totalled: no other input to keep in step.
+        pytest.param(
+            [
+                _g7_read("aid"),
+                AggregateRequirement(
+                    id="total", input_id="aid", reduction=Reduction.SUM, group_by=(GroupBy.PERIOD,)
+                ),
+            ],
+            True,
+            id="lone-read",
+        ),
+        pytest.param(
+            [_g7_read("part"), _g7_read("aid"), _share("part", "aid")], True, id="share-unpinned"
+        ),
+        # The pinned numerator reads in its dataset's constant prices.
+        pytest.param(
+            [_g7_read("part", pinned=True), _g7_read("aid"), _share("part", "aid")],
+            False,
+            id="share-pinned",
+        ),
+        # A pinned input of a sum the share divides by is another input of the share.
+        pytest.param(
+            [
+                _g7_read("aid"),
+                _g7_read("left"),
+                _g7_read("right", pinned=True),
+                SumOfRequirement(
+                    id="both",
+                    left=RequirementSide(input_id="left"),
+                    right=RequirementSide(input_id="right"),
+                ),
+                _share("aid", "both"),
+            ],
+            False,
+            id="share-of-pinned-sum",
+        ),
+    ],
+)
+def test_current_prices_are_offered_where_every_other_input_is_unpinned(
+    requirements: list[EvidenceRequirement], offered: bool
+) -> None:
+    """The stated option in current prices is offered for `aid` only where no other
+    input of a calculation reading it pins a dataset."""
+    assert offers_current_prices("aid", requirements) is offered
 
 
 def _g7_africa_plan() -> Plan:

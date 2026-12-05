@@ -166,6 +166,7 @@ from submission.service import (
     SourceReadings,
     pinned_sources,
     searched_pins,
+    stated_drop_held,
     submit,
 )
 from translator.discovery import CutCalls, current_cut_calls, resolving_once
@@ -1447,13 +1448,17 @@ def store_searched_pin_readings(state: SessionState) -> None:
     (`harness.turn_records.PlanRecord.source_readings`).
 
     A search whose part left out a choice its words state
-    (`translator.stated_drop.STATED_DROP_STATUS`) is no reading either: it counts
-    another option than those words ask for.
+    (`translator.stated_drop.STATED_DROP_STATUS`) is no reading either while the
+    user has not accepted that drop: it counts another option than those words ask
+    for. One whose drops the user accepted this turn (`submission.service.stated_drop_held`)
+    is a reading like any other definite search.
     """
     searched = [
         pin
         for pin in searched_pins(state)
-        if pin.spec_id and pin.digest and pin.status != STATED_DROP_STATUS
+        if pin.spec_id
+        and pin.digest
+        and (pin.status != STATED_DROP_STATUS or stated_drop_held(pin, state=state) is None)
     ]
     if not searched:
         return

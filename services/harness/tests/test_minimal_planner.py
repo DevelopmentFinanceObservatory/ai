@@ -2324,11 +2324,9 @@ _G7_BLOCKS: dict[str, Any] = json.loads(
 )
 _INCLUSIVE_WORDS = "net ODA including imputed multilateral aid"
 _G7_BRIEF = "G7 aid to Africa including imputed multilateral aid, constant 2024 USD"
-_SERVED_LABEL = (
-    "bilateral flows to countries and regions, without core contributions to multilateral "
-    "agencies, in constant 2024 USD"
-)
-_CURRENT_LABEL = "bilateral plus imputed multilateral, in current USD"
+_SERVED_LABEL = "bilateral aid only, in constant 2024 USD"
+_CURRENT_LABEL = "bilateral aid plus imputed multilateral aid, in current USD"
+_G7_AFRICA = "For net ODA including imputed multilateral aid from Group of Seven to Africa, "
 _CONSTANT_2024 = {"currency": "USD", "prices": "constant", "base_year": 2024}
 
 
@@ -2467,28 +2465,30 @@ def _picked(option_id: str) -> dict[str, Any]:
         # dev Search's own answer: inclusive is not published in constant prices.
         pytest.param(
             _by_prices,
-            "Bilateral plus imputed multilateral is not published in constant prices. "
-            "Which should this use?",
+            f"{_G7_AFRICA}bilateral aid plus imputed multilateral aid is not published in "
+            "constant prices. Which should this figure use?",
             [_SERVED_LABEL, _CURRENT_LABEL],
             id="constant-prices",
         ),
+        # A measure-basis label states the prices, so no unit is added to it.
         pytest.param(
             _two_drops,
-            "Bilateral plus imputed multilateral is not published in constant prices. "
-            "Grant equivalents, constant 2024 USD, donor prices is not published for the "
-            "data found. Which should this use?",
-            [
-                "bilateral flows to countries and regions, without core contributions to "
-                "multilateral agencies, net disbursements, constant 2024 USD, donor prices, "
-                "in constant 2024 USD"
-            ],
+            f"{_G7_AFRICA}bilateral aid plus imputed multilateral aid is not published in "
+            "constant prices. Grant equivalents, constant 2024 USD, donor prices is not "
+            "published for the data found. Use bilateral aid only, net disbursements, "
+            "constant 2024 USD, donor prices instead?",
+            ["bilateral aid only, net disbursements, constant 2024 USD, donor prices"],
             id="two-drops",
         ),
         # A stated option the part offers: the served reading alone.
         pytest.param(
             _bilateral_not_served,
-            "Bilateral flows only was not applied to the data found. Which should this use?",
-            ["bilateral plus core contributions to multilaterals, in constant 2024 USD"],
+            f"{_G7_AFRICA}bilateral aid only was not applied to the data found. Use "
+            "bilateral aid plus core contributions to multilateral agencies, in constant "
+            "2024 USD instead?",
+            [
+                "bilateral aid plus core contributions to multilateral agencies, in constant 2024 USD"
+            ],
             id="offered-not-served",
         ),
     ],
@@ -2590,8 +2590,9 @@ async def test_a_share_whose_searched_input_left_out_its_stated_choice_asks_the_
     """G7 aid to Africa, read from the turn's reading, as a share of G7 aid to
     developing countries, which pins no dataset. Search answers the denominator in the
     planner's words with the bilateral series, the stated provider:inclusive dropped:
-    the entry asks as a read's drop does, and a pick of the served reading admits the
-    unchanged draft on the held search's dataset."""
+    the entry asks as a read's drop does, offering the served reading alone, since the
+    numerator pins a constant-price dataset. A pick of it admits the unchanged draft on
+    the held search's dataset, which joins the conversation's readings."""
     developing = _dropped_in_constant_prices(_G7_BLOCKS["g7_bilateral"])
     readings = [_reading(_CONSTANT_BLOCK, _INCLUSIVE_WORDS)]
     draft = {
@@ -2620,10 +2621,14 @@ async def test_a_share_whose_searched_input_left_out_its_stated_choice_asks_the_
     asked = await harness.run(adapter, question=_G7_BRIEF, readings=readings)
 
     assert asked is None and harness.pause is not None
+    # The numerator pins a constant-price dataset, so the denominator in current
+    # prices is no reading the planner can follow: the served reading alone.
     assert harness.pause.payload["message"] == (
-        "Bilateral plus imputed multilateral is not published in constant prices. "
-        "Which should this use?"
+        "For net ODA including imputed multilateral aid from Group of Seven to developing "
+        "countries, bilateral aid plus imputed multilateral aid is not published in constant "
+        f"prices. Use {_SERVED_LABEL} instead?"
     )
+    assert [option["label"] for option in harness.pause.payload["options"]] == [_SERVED_LABEL]
     # The held search counts another option than its words state: no reading.
     stored = [reading["spec_id"] for reading in harness.live_state()[ORCHESTRATOR_SEARCHES_KEY]]
     assert stored == [_CONSTANT_BLOCK["spec_id"]]
@@ -2636,3 +2641,6 @@ async def test_a_share_whose_searched_input_left_out_its_stated_choice_asks_the_
     assert plan is not None
     (pinned,) = [r for r in plan.evidence_requirements if r.id == "developing"]
     assert getattr(pinned, "source_spec_id", None) == developing["spec_id"], done
+    # The accepted search is a reading of the conversation like any definite one.
+    stored = [reading["spec_id"] for reading in harness.live_state()[ORCHESTRATOR_SEARCHES_KEY]]
+    assert stored == [_CONSTANT_BLOCK["spec_id"], developing["spec_id"]]

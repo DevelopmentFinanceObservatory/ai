@@ -218,6 +218,7 @@ from translator.stated_drop import (
     StatedDropAnswer,
     accepted_drops,
     note_stated_drop,
+    offers_current_prices,
     stated_drop_answer,
 )
 
@@ -3787,8 +3788,8 @@ def _stated_choice_dropped(
     reading (`requirement_unmeetable`, which `planner.tools.declare_ready` holds the
     plan over until the user answers).
     """
-    reason = dropped.reason(requirement.id, requirement.unit)
-    note_stated_drop(state, requirement.id, dropped, requirement.unit)
+    reason = dropped.reason(requirement)
+    note_stated_drop(state, requirement, dropped)
     return problem(
         ProblemCode.STATED_CHOICE_NOT_APPLIED,
         reason,
@@ -3803,7 +3804,7 @@ def _stated_choice_dropped(
             },
         ),
         detail={
-            **dropped.detail(requirement.id, requirement.unit),
+            **dropped.detail(requirement),
             "budget_remaining": budget_remaining,
         },
     )
@@ -4093,7 +4094,12 @@ def build_discover_source(*, surface: ToolSurface) -> Callable[..., Awaitable[di
             (source,) = sources
             return _stated_choice_dropped(
                 requirement,
-                dropped._replace(spec_id=source.spec_id),
+                dropped._replace(
+                    spec_id=source.spec_id,
+                    current_prices=offers_current_prices(
+                        requirement.id, plan.evidence_requirements
+                    ),
+                ),
                 state=state,
                 budget_remaining=budget_remaining,
             )

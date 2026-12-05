@@ -52,6 +52,17 @@ logger = logging.getLogger(__name__)
 # The scope axis of whose spending a part counts.
 PROVIDER_AXIS = "provider"
 
+# The words the plan card's provider rows name each provider option in
+# (`submission.service._provider_line`), and the question about a stated choice
+# Search left out names it in (`translator.stated_drop`). An option missing here is
+# named by the label its provider choice gives it.
+PROVIDER_OPTION_LABELS: Mapping[str, str] = {
+    "provider:bilateral": "bilateral aid only",
+    "provider:multilateral": "core contributions to multilateral agencies",
+    "provider:inclusive": "bilateral aid plus imputed multilateral aid",
+    "provider:contributions": "bilateral aid plus core contributions to multilateral agencies",
+}
+
 # Whose spending a provider option counts: bilateral flows alone, with imputed
 # shares of multilateral spending, with core contributions to multilaterals as a
 # published donor total such as DAC1's counts them, or the core contributions

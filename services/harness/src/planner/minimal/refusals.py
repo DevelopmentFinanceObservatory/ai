@@ -89,10 +89,10 @@ _DECLINE = (
     "The system cannot compute this; no change to the step makes it work. Put the ask "
     "in declined with this code as why, and plan the rest."
 )
-# A reading Search counted another way than a read's words state:
+# A reading Search counted another way than a read's words state, which the run puts
+# to the user in code before the model reads any problem (`planner.minimal.agent`):
 _STATED_NOT_APPLIED = (
-    "Search counts a read another way than its words state. Read a reading the reason "
-    "lists, or ask the user which one."
+    "Search counts a read another way than its words state. The user is asked which reading to use."
 )
 # A refusal the lowering should have prevented:
 _LOWERING = (

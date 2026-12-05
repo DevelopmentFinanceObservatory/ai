@@ -3122,8 +3122,9 @@ async def test_a_share_whose_searched_input_dropped_the_stated_scope_is_refused_
     ] == [(SERVED_READING, developing["spec_id"], [_BILATERAL])]
     assert load_stated_drop(ctx.state) == {
         **first["detail"],
-        "question": "Net bilateral plus imputed multilateral as published, by convention, 1975 "
-        "to 2024 is not published in constant prices. Which should this use?",
+        "question": "For net ODA including imputed multilateral aid from Group of Seven to "
+        "developing countries, bilateral aid plus imputed multilateral aid is not published in "
+        "constant prices. Use bilateral aid only instead?",
     }
     assert load_plan(ctx.state) is None
     assert UnsupportedOperation.UNSUPPORTED_ASK in load_optional_declines(ctx.state)
