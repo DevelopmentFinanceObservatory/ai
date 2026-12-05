@@ -30,6 +30,7 @@ import mcp.types as mt
 import pytest
 from analysis_mcp.runner.derived import DerivedUnread
 from common.materialisation.frame_ref import FrameRef
+from common.mcp.refusal import RetryMode
 from common.reading.period_note import period_note
 from common.service.caller import (
     conversation_caller,
@@ -114,7 +115,6 @@ from presentation_mcp.assembler.contract import (
     Caller,
     Ceiling,
     Refusal,
-    RetryMode,
 )
 from pydantic import TypeAdapter, ValidationError
 from testkit.clock import FakeClock, until

@@ -30,9 +30,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from common.mcp.refusal import RetryMode
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import best_match
-from presentation_mcp.assembler.contract import Caller, Refusal, RetryMode, WriteReply
+from presentation_mcp.assembler.contract import Caller, Refusal, WriteReply
 
 _FIXTURES = Path(__file__).parent.parent / "fixtures"
 

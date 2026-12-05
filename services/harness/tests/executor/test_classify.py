@@ -9,6 +9,7 @@ from typing import Any, cast, get_args
 import pytest
 from analysis_mcp.errors.codes import ToolErrorCode as AnalysisCode
 from analysis_mcp.runner.client import RUNNER_CODES
+from common.mcp.refusal import RetryMode
 from data_mcp.refusals.codes import CeilingKind
 from data_mcp.refusals.codes import ToolErrorCode as DataCode
 from data_mcp.refusals.refusal import ToolRefusal, from_upstream_error, to_tool_result
@@ -35,7 +36,7 @@ from executor.classify import (
     retry_delay,
 )
 from harness.mcp_client import _presentation_refusal_outcome
-from presentation_mcp.assembler.contract import Ceiling, Refusal, RetryMode
+from presentation_mcp.assembler.contract import Ceiling, Refusal
 from presentation_mcp.tools import _refusal_result
 
 from .conftest import runner_refused
