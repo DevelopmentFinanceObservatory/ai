@@ -9,7 +9,8 @@ from dfo_analysis_engine.rolling import ANCHOR_KEY_PATTERN
 from fastmcp.tools import ToolResult
 from pydantic import Field
 
-from analysis_mcp.opspec.models import FrameRefArgument, PinnedUnit, WindowRolling, WindowYear
+from analysis_mcp.opspec.models import PinnedUnit
+from analysis_mcp.opspec.types import FrameRefArgument, WindowRolling, WindowYear
 
 
 async def growth(

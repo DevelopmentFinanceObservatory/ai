@@ -76,7 +76,8 @@ from dataclasses import dataclass
 from typing import Any, Final, Literal, Protocol
 
 import rfc8785
-from analysis_mcp.opspec.models import Verb, tool_arguments
+from analysis_mcp.opspec.models import tool_arguments
+from analysis_mcp.opspec.types import Verb
 from common.apis.client import LiveApisClient
 from common.apis.errors import LiveApisError
 from common.apis.recipe import (

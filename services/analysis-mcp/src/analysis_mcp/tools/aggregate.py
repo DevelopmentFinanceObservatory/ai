@@ -8,11 +8,11 @@ from typing import Annotated
 from fastmcp.tools import ToolResult
 from pydantic import Field
 
-from analysis_mcp.opspec.models import (
+from analysis_mcp.opspec.models import PinnedUnit
+from analysis_mcp.opspec.types import (
     AGGREGATIONS,
     ALLOW_SPARSE_BREAKDOWNS_DESCRIPTION,
     FrameRefArgument,
-    PinnedUnit,
 )
 
 

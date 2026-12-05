@@ -28,7 +28,7 @@ from fastmcp.tools import ToolResult
 from pydantic import BaseModel, ConfigDict, Field
 
 from analysis_mcp.errors.refusal import ToolRefusal, to_tool_result
-from analysis_mcp.opspec.models import PairingPopulation, Population, Populations, RootPopulation
+from analysis_mcp.opspec.types import PairingPopulation, Population, Populations, RootPopulation
 
 RESOLVE_ANCHOR_VERSION = "1"
 

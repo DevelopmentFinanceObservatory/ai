@@ -105,14 +105,8 @@ from pydantic import ValidationError
 
 from analysis_mcp.errors.refusal import ToolRefusal
 from analysis_mcp.opspec.identity import OpSpecVariant
-from analysis_mcp.opspec.models import (
-    AggregateOpSpec,
-    FilterOpSpec,
-    PlaceLevelPredicate,
-    Populations,
-    RankOpSpec,
-    Verb,
-)
+from analysis_mcp.opspec.models import AggregateOpSpec, FilterOpSpec, RankOpSpec
+from analysis_mcp.opspec.types import PlaceLevelPredicate, Populations, Verb
 from analysis_mcp.runner.client import (
     Anchor,
     DerivedUnread,

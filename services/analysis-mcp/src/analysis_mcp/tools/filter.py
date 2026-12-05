@@ -9,7 +9,7 @@ from dfo_analysis_engine.rolling import ANCHOR_KEY_PATTERN
 from fastmcp.tools import ToolResult
 from pydantic import Field
 
-from analysis_mcp.opspec.models import (
+from analysis_mcp.opspec.types import (
     CategoryMatchPredicate,
     FilterRolling,
     FrameRefArgument,
