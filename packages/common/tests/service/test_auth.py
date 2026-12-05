@@ -1,4 +1,4 @@
-"""`common.auth`: policy resolution, `apply_gate`, and `BearerTokenVerifier`.
+"""`common.service.auth`: policy resolution, `apply_gate`, and `BearerTokenVerifier`.
 
 The root `conftest.py`'s `_reset_mcp_auth_gate` fixture clears the
 process-wide policy after every test in the workspace. Nothing here needs
@@ -67,7 +67,7 @@ def test_apply_gate_disabled_clears_auth_and_bearer_token() -> None:
 def test_apply_gate_first_call_wins() -> None:
     """Every server's own `apply_gate` call resolves the same process-wide
     policy. Only the first one actually decides it (mirrors
-    `common.materialisation.factory.install_store_if_unset`)."""
+    `common.materialisation.stores.factory.install_store_if_unset`)."""
     first = SimpleNamespace(auth="unused")
     second = SimpleNamespace(auth="unused")
 

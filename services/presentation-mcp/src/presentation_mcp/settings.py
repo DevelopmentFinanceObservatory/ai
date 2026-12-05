@@ -180,10 +180,12 @@ class Settings(BaseServiceSettings):
     chart_render_timeout_s: float = 2.0
     chart_worker_warm: bool = True
 
-    # A blank env value means "unconfigured", as for `mcp_api_token`: an env file that
+    # A blank env value means "unconfigured", matching
+    # `BaseServiceSettings._blank_mcp_token_is_unset`'s own precedent -- an env file that
     # sets `DATASETS_FIRST_PARTY_PRINCIPAL=` or `DFO_CALLER_PRINCIPAL=` (present but
-    # empty) degrades the same way as leaving it out, rather than sending an empty header
-    # value apis' own principal check would refuse as a non-matching principal.
+    # empty) must degrade the same way as leaving it out entirely, not send an empty
+    # header value apis' own principal check would refuse as a non-matching principal
+    # instead of as "not configured".
     _blank_principal_is_unset = field_validator(
         "datasets_first_party_principal",
         "dfo_caller_principal",

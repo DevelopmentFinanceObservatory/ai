@@ -1,4 +1,4 @@
-"""`common.live_apis` against requests and answers recorded from apis.
+"""`common.apis.client` against requests and answers recorded from apis.
 
 `fixtures/dfo_apis_live_refresh_wire_pairs.json` is apis' own recording of
 its live-refresh routes (`tests/live_refresh/wire_pairs.py` there). Each test

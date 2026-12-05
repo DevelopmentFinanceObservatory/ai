@@ -1,4 +1,4 @@
-"""`common.materialisation.record_lookup`: a frame the store holds no mint record for
+"""`common.materialisation.records.record_lookup`: a frame the store holds no mint record for
 resolves through dfo-apis' rendering name route, read by `frame_mint_record` and
 `frame_verdict`."""
 

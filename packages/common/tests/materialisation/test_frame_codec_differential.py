@@ -9,7 +9,7 @@ layout passes as long as it round-trips every frame to the same bytes.
 Cases are seeded (`_SEED`) and cover roleless and multi-role frames, string,
 converted (`UnitRequest`) and absent units in one column, facets, non-ASCII
 refs, extreme doubles and an empty frame. Record the fixture again with
-`uv run --package common python packages/common/tests/test_frame_codec_differential.py`.
+`uv run --package common python packages/common/tests/materialisation/test_frame_codec_differential.py`.
 """
 
 from __future__ import annotations

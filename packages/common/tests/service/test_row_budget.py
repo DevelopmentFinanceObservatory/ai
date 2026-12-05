@@ -1,4 +1,4 @@
-"""Tests for `common.row_budget`: claims, release, refusal, work that outlives its
+"""Tests for `common.service.row_budget`: claims, release, refusal, work that outlives its
 caller, and consistency under threads and coroutines."""
 
 from __future__ import annotations

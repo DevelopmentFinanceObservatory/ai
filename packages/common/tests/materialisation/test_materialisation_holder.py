@@ -1,4 +1,4 @@
-"""`common.materialisation.holder`: confirms it wires `Holder[MaterialisationStore]`
+"""`common.materialisation.stores.holder`: confirms it wires `Holder[MaterialisationStore]`
 correctly -- not a re-test of `Holder` itself (see `test_holder.py` for that)."""
 
 from __future__ import annotations

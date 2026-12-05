@@ -68,7 +68,7 @@ class Settings(FrameServiceSettings):
     wraps either store in; the class default matches
     `definition_store.caching.DEFAULT_MAX_ENTRIES`.
 
-    `max_frame_rows` comes from `common.FrameServiceSettings`, shared with
+    `max_frame_rows` comes from `common.service.settings.FrameServiceSettings`, shared with
     analysis-mcp and presentation-mcp: this service bounds a fetched artifact's parse
     with it, from Parquet metadata alone, before any row is materialised, and the
     store read of a pair already held. `artifact_fetch_budget_s` caps the whole post-mint fetch step in

@@ -1,4 +1,4 @@
-"""`common.next_moves`: which moves a frame admits, how the `Next:` line renders them,
+"""`common.moves.rules` and `common.moves.jev`: which moves a frame admits, how the `Next:` line renders them,
 and how Jev's order replaces the tier-one order or falls back to it. Jev is reached
 through `httpx2.MockTransport`, or a local server where a test needs real
 connections."""

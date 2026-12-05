@@ -226,7 +226,7 @@ _ENVELOPE_METADATA_KEY = "envelope"
 # A service's own `settings.max_frame_rows` check is a separate, service-level
 # business ceiling on top of this one.
 
-# The default of the `max_frame_rows` setting (`common.FrameServiceSettings`) that
+# The default of the `max_frame_rows` setting (`common.service.settings.FrameServiceSettings`) that
 # data-mcp and presentation-mcp enforce; a service may set its own
 # lower, and claims and reads at that.
 _DEFAULT_MAX_FRAME_ROWS = 250_000
