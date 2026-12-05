@@ -7170,25 +7170,58 @@ def save_found_sources(state: SessionState, blocks: Mapping[str, Mapping[str, An
     state[FOUND_SOURCES_STATE_KEY] = with_blocks(found_sources(state), blocks)
 
 
+def save_read_sources(state: SessionState, blocks: Mapping[str, Mapping[str, Any]]) -> None:
+    """Hold `blocks`, by spec_id, the blocks a scope read or the price gate answered
+    with no words of its own, beside the found sources' blocks already held
+    (`save_found_sources`).
+
+    Each block carries the rows (`_bound_refs`) of the block on record it was read
+    from. Those of a block the planner was shown or a compile are marked as rows
+    no discovery search recorded (`READ_ROWS_BLOCK_KEY`), and so are a marked
+    found block's. A found block a search stamped (`FOUND_BY_BLOCK_KEY`), or one
+    stored before blocks were marked, holds a search's rows and is written
+    unmarked, so a later search replaces them (`save_searched_sources`).
+    """
+    found = found_sources(state)
+    shown = pin_sources(state)
+    compiled = {pin.spec_id for pin in aligned_pins(state) if pin.block is not None}
+    written: dict[str, Mapping[str, Any]] = {}
+    for spec_id, block in blocks.items():
+        prior = found.get(spec_id)
+        searched = (
+            spec_id not in shown
+            and spec_id not in compiled
+            and prior is not None
+            and not prior.get(READ_ROWS_BLOCK_KEY)
+        )
+        written[spec_id] = (
+            block
+            if not block.get("_bound_refs") or FOUND_BY_BLOCK_KEY in block or searched
+            else {**block, READ_ROWS_BLOCK_KEY: True}
+        )
+    save_found_sources(state, written)
+
+
 def save_searched_sources(
     state: SessionState, blocks: Mapping[str, Mapping[str, Any]], *, revision: str
 ) -> None:
     """Hold `blocks`, by spec_id, the blocks a discovery search for the draft
     `revision` found, beside the found sources' blocks already held (`with_blocks`).
 
-    Each is stamped with `revision` (`FOUND_BY_BLOCK_KEY`). A held block with no
-    stamp that states rows (`_bound_refs`), one a scope read or the price gate
-    wrote from rows no discovery record holds, keeps them and its source
-    mentions, so whether a sibling search for the draft is on record yet does
-    not decide which rows it holds. A block a search stamped is replaced: its
-    rows are that search's record's (`translator.discovery.DiscoveryLog`), and
-    admission reads the block's rows for the words the user last used.
+    Each is stamped with `revision` (`FOUND_BY_BLOCK_KEY`). A held block whose
+    rows no discovery search recorded (`READ_ROWS_BLOCK_KEY`) keeps them, its
+    source mentions and its marker: no record holds them, and whether a sibling
+    search for the draft is on record yet would otherwise decide which rows it
+    holds. Every other held block is replaced, a search's or one stored before
+    blocks were marked: its rows are a search's, which the discovery log holds
+    (`translator.discovery.DiscoveryLog`), and admission reads the block's rows
+    for the words the user last used.
     """
     held = found_sources(state)
     written: dict[str, Mapping[str, Any]] = {}
     for spec_id, block in blocks.items():
         prior = held.get(spec_id)
-        if prior is not None and prior.get("_bound_refs") and FOUND_BY_BLOCK_KEY not in prior:
+        if prior is not None and prior.get("_bound_refs") and prior.get(READ_ROWS_BLOCK_KEY):
             written[spec_id] = {
                 **{key: value for key, value in block.items() if key not in _SHOWING_KEYS},
                 **{key: prior[key] for key in _SHOWING_KEYS if key in prior},
@@ -7225,11 +7258,18 @@ def scope_unread(block: Mapping[str, Any]) -> dict[str, Any]:
 # scope read answered carries none.
 FOUND_BY_BLOCK_KEY = "_found_by"
 
+# The key a found block carries, `True`, when its rows are ones no discovery
+# search recorded: those of a block the planner was shown, a compile, or another
+# block so marked, held by a scope read or the price gate (`save_read_sources`).
+# A later discovery search leaves them (`save_searched_sources`).
+READ_ROWS_BLOCK_KEY = "_rows_read"
+
 # The keys a spec block carries for the search answer that served it rather
 # than for the series its spec_id names: the source constraints the part was
 # asked with, the entity rows it bound (`compiler.sources.outcome_from_envelope`),
-# and the draft whose search found it (`FOUND_BY_BLOCK_KEY`).
-_SHOWING_KEYS = ("_resolved_sources", "_bound_refs", FOUND_BY_BLOCK_KEY)
+# the draft whose search found it (`FOUND_BY_BLOCK_KEY`), and whether no search
+# recorded those rows (`READ_ROWS_BLOCK_KEY`).
+_SHOWING_KEYS = ("_resolved_sources", "_bound_refs", FOUND_BY_BLOCK_KEY, READ_ROWS_BLOCK_KEY)
 
 
 @overload

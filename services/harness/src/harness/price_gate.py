@@ -34,7 +34,7 @@ from planner.plan import (
     is_scope_choice,
     is_search_pin,
     pin_slot_moves,
-    save_found_sources,
+    save_read_sources,
     save_windowed_pins,
     scope_unread,
     windowed_origins,
@@ -614,7 +614,7 @@ class PricedPlan:
                 state, [copy for spec_id, copy in held_copies.items() if spec_id in pinned]
             )
         if self.found:
-            save_found_sources(state, self.found)
+            save_read_sources(state, self.found)
         for served in self.series:
             _keep_series(state, served, lambda spec_id: own_block(state, spec_id))
 

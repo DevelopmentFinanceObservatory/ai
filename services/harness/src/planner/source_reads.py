@@ -94,9 +94,9 @@ from planner.plan import (
     record_optional_decline,
     record_spec_searched,
     record_unsupported,
-    save_found_sources,
     save_full_history,
     save_pin_sources,
+    save_read_sources,
     warning_codes,
 )
 from planner.records import (
@@ -510,7 +510,7 @@ async def read_scope(
     `held` is the blocks on record (`planner.plan.held_sources`), taken
     before any read of the refusal waits. Resolves the pin's identity once
     (`translator.discovery.read_found_scope`) and holds the definite block
-    Search answers with its scope choices (`planner.plan.save_found_sources`),
+    Search answers with its scope choices (`planner.plan.save_read_sources`),
     so the next proposal aligns the input as any other
     (`submission.service._aligned_bases`). It answers `None` once the block
     is held, or the refusal the proposal answers: `SURFACE_UNAVAILABLE` when
@@ -543,7 +543,7 @@ async def read_scope(
                 read, f"Search does not say how {read.requirement_id!r}'s dataset is counted: {exc}"
             )
         )
-    return lambda into: save_found_sources(into, found)
+    return lambda into: save_read_sources(into, found)
 
 
 def _scope_unservable(read: ScopeRead, reason: str) -> dict[str, object]:

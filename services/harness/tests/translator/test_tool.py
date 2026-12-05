@@ -80,6 +80,7 @@ from planner.plan import (
     save_alignments,
     save_found_sources,
     save_pin_sources,
+    save_read_sources,
     save_searched_sources,
     save_windowed_pins,
     split_of,
@@ -1666,8 +1667,8 @@ async def test_translate_names_a_pinned_set_by_the_rows_its_search_bound(
         )
         if held != "found-by-this-draft":
             # A scope read answers with no words and writes no discovery record;
-            # its block carries the rows of the search it read the scope of.
-            save_found_sources(context.state, {found: searched.blocks[0]})
+            # its block carries the rows of the block it read the scope of.
+            save_read_sources(context.state, {found: searched.blocks[0]})
         if held != "found-by-a-wordless-read":
             # A sibling requirement's search for this draft finds the dataset.
             save_log(context.state, load_log(context.state).with_record(sibling, searched.sources))

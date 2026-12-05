@@ -43,6 +43,7 @@ from harness.turn_records import RecordedIdentity
 from planner.plan import (
     FOUND_BY_BLOCK_KEY,
     PLAN_STATE_KEY,
+    READ_ROWS_BLOCK_KEY,
     AggregateRequirement,
     DatasetRequirement,
     Decision,
@@ -71,6 +72,7 @@ from planner.plan import (
     save_found_sources,
     save_pin_sources,
     save_pin_verdicts,
+    save_read_sources,
     save_searched_sources,
     save_windowed_pins,
 )
@@ -1783,23 +1785,64 @@ def test_a_found_block_is_read_for_rows_unless_a_search_for_the_draft_wrote_them
     )
 
 
-def test_a_later_search_in_new_words_refreshes_a_found_blocks_rows() -> None:
-    """A referral's search for one draft holds the dataset's block with the rows it
-    bound. A search for the next draft in new words finds the dataset again, and the
-    block admission reads (`held_sources`) holds that search's rows and stamp: the
-    words the user last used."""
+@pytest.mark.parametrize(
+    "held_by", ["a-search", "a-search-before-blocks-were-marked", "a-scope-read"]
+)
+def test_a_later_search_in_new_words_refreshes_a_found_blocks_rows(held_by: str) -> None:
+    """A found block holds the rows of a referral's search for one draft, as written
+    now or before blocks were stamped and marked. A search for the next draft in new
+    words finds the dataset again, and the block admission reads (`held_sources`)
+    holds that search's rows and stamp: the words the user last used. Rows a scope
+    read carried from the block the planner was shown are no search's, so no record
+    holds them, and they stay."""
     searched, block = _kenya_search()
     france = _of_france(searched).bound_refs
     newer = {**block, "_bound_refs": [row.model_dump(mode="json") for row in france]}
     state: dict[str, Any] = {}
+    if held_by == "a-search":
+        save_searched_sources(state, {searched.spec_id: block}, revision="draft-1")
+    elif held_by == "a-search-before-blocks-were-marked":
+        save_found_sources(state, {searched.spec_id: block})
+    else:
+        save_pin_sources(state, {searched.spec_id: PinSource(block=block, settled=True)})
+        save_read_sources(state, {searched.spec_id: block})
+        save_pin_sources(state, {})
 
-    save_searched_sources(state, {searched.spec_id: block}, revision="draft-1")
     save_searched_sources(state, {searched.spec_id: newer}, revision="draft-2")
 
     held = held_sources(state)[searched.spec_id].block
     assert held is not None
+    if held_by == "a-scope-read":
+        assert held["_bound_refs"] == block["_bound_refs"]
+        assert held.get(FOUND_BY_BLOCK_KEY) is None
+        return
     assert held["_bound_refs"] == newer["_bound_refs"]
     assert held[FOUND_BY_BLOCK_KEY] == "draft-2"
+
+
+@pytest.mark.parametrize(
+    ("on_record", "marked"),
+    [("shown", True), ("none", True), ("found-by-a-search", False), ("found-unmarked", False)],
+)
+def test_a_scope_read_marks_only_rows_no_search_recorded(on_record: str, marked: bool) -> None:
+    """A scope read holds a block with the rows of the block it was read from. Rows
+    of a block the planner was shown, or of none on record, are no search's and are
+    marked kept. Rows of a found block a search wrote, stamped or stored before blocks
+    were marked, are a search's and are not."""
+    searched, block = _kenya_search()
+    state: dict[str, Any] = {}
+    read = dict(block)
+    if on_record == "shown":
+        save_pin_sources(state, {searched.spec_id: PinSource(block=block, settled=True)})
+    elif on_record == "found-by-a-search":
+        save_searched_sources(state, {searched.spec_id: block}, revision="draft-1")
+        read = found_sources(state)[searched.spec_id]
+    elif on_record == "found-unmarked":
+        save_found_sources(state, {searched.spec_id: block})
+
+    save_read_sources(state, {searched.spec_id: read})
+
+    assert bool(found_sources(state)[searched.spec_id].get(READ_ROWS_BLOCK_KEY)) is marked
 
 
 def test_a_record_stored_before_its_wording_reads_the_source_only_while_it_is_its_own() -> None:
