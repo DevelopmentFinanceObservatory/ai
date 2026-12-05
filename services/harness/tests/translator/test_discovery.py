@@ -44,6 +44,7 @@ from planner.plan import (
     FOUND_BY_BLOCK_KEY,
     PLAN_STATE_KEY,
     READ_ROWS_BLOCK_KEY,
+    SCOPE_UNREAD_BLOCK_KEY,
     AggregateRequirement,
     DatasetRequirement,
     Decision,
@@ -1822,13 +1823,20 @@ def test_a_later_search_in_new_words_refreshes_a_found_blocks_rows(held_by: str)
 
 @pytest.mark.parametrize(
     ("on_record", "marked"),
-    [("shown", True), ("none", True), ("found-by-a-search", False), ("found-unmarked", False)],
+    [
+        ("shown", True),
+        ("none", True),
+        ("found-by-a-search", False),
+        ("found-by-a-search-other-rows", True),
+        ("found-unmarked", False),
+    ],
 )
 def test_a_scope_read_marks_only_rows_no_search_recorded(on_record: str, marked: bool) -> None:
     """A scope read holds a block with the rows of the block it was read from. Rows
     of a block the planner was shown, or of none on record, are no search's and are
     marked kept. Rows of a found block a search wrote, stamped or stored before blocks
-    were marked, are a search's and are not."""
+    were marked, are a search's and are not. Rows other than the found block's, as
+    the price gate reads from this turn's own search, are no discovery search's."""
     searched, block = _kenya_search()
     state: dict[str, Any] = {}
     read = dict(block)
@@ -1837,12 +1845,48 @@ def test_a_scope_read_marks_only_rows_no_search_recorded(on_record: str, marked:
     elif on_record == "found-by-a-search":
         save_searched_sources(state, {searched.spec_id: block}, revision="draft-1")
         read = found_sources(state)[searched.spec_id]
+    elif on_record == "found-by-a-search-other-rows":
+        save_searched_sources(state, {searched.spec_id: block}, revision="draft-1")
+        read = {**block, "_bound_refs": _rows_of(_of_france(searched))}
     elif on_record == "found-unmarked":
         save_found_sources(state, {searched.spec_id: block})
 
     save_read_sources(state, {searched.spec_id: read})
 
     assert bool(found_sources(state)[searched.spec_id].get(READ_ROWS_BLOCK_KEY)) is marked
+
+
+def _rows_of(source: SelectedSource) -> list[dict[str, Any]]:
+    return [entity.model_dump(mode="json") for entity in source.bound_refs]
+
+
+def test_a_search_block_read_over_marked_rows_holds_its_own_rows_unmarked() -> None:
+    """A block a search stamped, read over a marked block whose scope it leaves unread,
+    takes that block's scope content but keeps its own rows, which no marker holds, so
+    a later search replaces them."""
+    searched, block = _kenya_search()
+    state: dict[str, Any] = {}
+    shown = {**block, "_bound_refs": _rows_of(_of_france(searched))}
+    save_pin_sources(state, {searched.spec_id: PinSource(block=shown, settled=True)})
+    save_read_sources(state, {searched.spec_id: shown})
+    save_pin_sources(state, {})
+    assert found_sources(state)[searched.spec_id].get(READ_ROWS_BLOCK_KEY)
+
+    save_read_sources(
+        state,
+        {
+            searched.spec_id: {
+                **block,
+                FOUND_BY_BLOCK_KEY: "draft-1",
+                SCOPE_UNREAD_BLOCK_KEY: True,
+            }
+        },
+    )
+
+    held = found_sources(state)[searched.spec_id]
+    assert held["_bound_refs"] == block["_bound_refs"]
+    assert held[FOUND_BY_BLOCK_KEY] == "draft-1"
+    assert READ_ROWS_BLOCK_KEY not in held
 
 
 def test_a_record_stored_before_its_wording_reads_the_source_only_while_it_is_its_own() -> None:

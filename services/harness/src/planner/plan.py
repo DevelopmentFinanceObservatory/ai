@@ -7176,11 +7176,13 @@ def save_read_sources(state: SessionState, blocks: Mapping[str, Mapping[str, Any
     (`save_found_sources`).
 
     Each block carries the rows (`_bound_refs`) of the block on record it was read
-    from. Those of a block the planner was shown or a compile are marked as rows
-    no discovery search recorded (`READ_ROWS_BLOCK_KEY`), and so are a marked
-    found block's. A found block a search stamped (`FOUND_BY_BLOCK_KEY`), or one
-    stored before blocks were marked, holds a search's rows and is written
-    unmarked, so a later search replaces them (`save_searched_sources`).
+    from. Rows no discovery search recorded are marked (`READ_ROWS_BLOCK_KEY`):
+    those of a block the planner was shown, a compile or this turn's search, and
+    any other than those of the unmarked found block held for the spec_id. A block
+    that carries the marker keeps it. A block holding the rows of a found block a
+    search stamped (`FOUND_BY_BLOCK_KEY`), or of one stored before blocks were
+    marked, holds a search's rows and is written unmarked, so a later search
+    replaces them (`save_searched_sources`).
     """
     found = found_sources(state)
     shown = pin_sources(state)
@@ -7193,6 +7195,7 @@ def save_read_sources(state: SessionState, blocks: Mapping[str, Mapping[str, Any
             and spec_id not in compiled
             and prior is not None
             and not prior.get(READ_ROWS_BLOCK_KEY)
+            and block.get("_bound_refs") == prior.get("_bound_refs")
         )
         written[spec_id] = (
             block
