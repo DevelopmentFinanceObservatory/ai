@@ -250,6 +250,26 @@ def _bound_refs_as_text(value: _Json) -> _Json:
     return legacy
 
 
+async def _close_beside_a_readable_plan(engine: AsyncEngine, pk: int) -> None:
+    """Close each turn while its node input held its legacy plan beside a plan in
+    this release's form."""
+    readable = Plan.model_validate(_entry_naming("rank")["plan"]).model_dump(mode="json")
+    async with engine.begin() as conn:
+        cursors = await conn.execute(
+            text("SELECT id, state::text FROM turn_cursors WHERE conversation = :pk"), {"pk": pk}
+        )
+        for cursor, state in cursors.all():
+            legacy = plan_rewrite._object(json.loads(state)["plan"])
+            held = {"plan": legacy, "answer": {"text": "Use 2022 instead"}, "prior": readable}
+            await conn.execute(
+                text(
+                    "UPDATE turn_cursors SET node_input = CAST(:held AS json), "
+                    "status = 'cancelled' WHERE id = :id"
+                ),
+                {"held": to_json_param(held), "id": cursor},
+            )
+
+
 async def _no_change(engine: AsyncEngine, pk: int) -> None:
     pass
 
@@ -308,6 +328,14 @@ async def _compact_the_state(engine: AsyncEngine, pk: int) -> None:
         ),
         pytest.param(
             bound_refs_as_a_map,
+            _close_beside_a_readable_plan,
+            False,
+            "left_over",
+            "unreadable",
+            id="closed beside a plan it keeps",
+        ),
+        pytest.param(
+            bound_refs_as_a_map,
             _name_the_readable_plan,
             False,
             "left_over",
@@ -348,39 +376,116 @@ async def test_a_conversation_the_retire_refuses_is_left_whole(
     assert await _rows(pg_engine) == before
 
 
-async def test_a_legacy_card_left_on_a_closed_turn_is_retired(
+def _card(plan: Plan) -> _Json:
+    return plan_card(plan, summary="Total aid")
+
+
+def _amend_with_answer(plan: Plan) -> _Json:
+    """`approve`'s input to `amend` for an answer that approves nothing."""
+    return {"plan": plan.model_dump(mode="json"), "answer": {"text": "Use 2022 instead"}}
+
+
+def _amend_with_pick(plan: Plan) -> _Json:
+    """`approve`'s input to `amend` for a switch of a planner decision."""
+    switch = {"choice_id": "choice_1", "option_id": "option_2"}
+    return {"plan": plan.model_dump(mode="json"), "pick": switch, "switch": switch}
+
+
+@pytest.mark.parametrize(
+    ("node_input", "status"),
+    [
+        pytest.param(_card, "done", id="card"),
+        pytest.param(_amend_with_answer, "cancelled", id="amend with an answer"),
+        pytest.param(_amend_with_pick, "failed", id="amend with a pick"),
+    ],
+)
+async def test_a_legacy_plan_left_on_a_closed_turn_is_retired(
     pg_engine: AsyncEngine,
     clock: StoreClock,  # noqa: F811
+    node_input: Callable[[Plan], _Json],
+    status: str,
 ) -> None:
-    # The turn closed while it held the approved plan's card, offered again.
+    # The turn closed while its node input held the approved plan.
     seeded = await _seed(pg_engine, clock, "conversation-1")
     plan = Plan.model_validate(_entry_naming("sum_of")["plan"]).approve(at=_APPROVED_AT)
     async with pg_engine.begin() as conn:
         await conn.execute(
             text(
-                "UPDATE turn_cursors SET node_input = CAST(:card AS json), status = 'done' "
+                "UPDATE turn_cursors SET node_input = CAST(:held AS json), status = :status, "
+                "error = CASE WHEN :status = 'failed' "
+                'THEN CAST(\'{"type": "RuntimeError"}\' AS json) END '
                 "WHERE conversation = :pk"
             ),
-            {"card": to_json_param(plan_card(plan, summary="Total aid")), "pk": seeded.pk},
+            {"held": to_json_param(node_input(plan)), "status": status, "pk": seeded.pk},
         )
     await store_legacy(pg_engine, bound_refs_as_a_map, submission=True)
     before = await _rows(pg_engine)
 
-    status, summary, lines = await _retire(pg_engine, Mode.APPLY, expect={"bound_refs_map": 1})
+    status_, summary, lines = await _retire(pg_engine, Mode.APPLY, expect={"bound_refs_map": 1})
 
-    assert (status, summary["committed"]) == (0, True)
+    assert (status_, summary["committed"]) == (0, True)
     assert lines[0]["retired"]["turn_cursors.node_input"] == 1
     (cursor,) = (await _rows(pg_engine))["turn_cursors"].values()
     (held,) = before["turn_cursors"].values()
-    assert (cursor["node_input"], held["node_input"]["summary"]) == (None, "Total aid")
+    assert (cursor["node_input"], held["node_input"]) == (None, held["node_input"])
+    assert held["node_input"] is not None
     images = await _all(
         pg_engine,
-        f"SELECT row::jsonb -> 'node_input' ->> 'summary' FROM {plan_rewrite.BACKUP_TABLE} "
+        f"SELECT row::jsonb ->> 'node_input' FROM {plan_rewrite.BACKUP_TABLE} "
         "WHERE table_name = 'turn_cursors'",
     )
-    assert images == [("Total aid",)]
+    assert [json.loads(image) for (image,) in images] == [held["node_input"]]
     for targets in (plan_rewrite.CURRENT_TARGETS, _MOVED):
         assert (await _rewrite(pg_engine, Mode.COUNT, targets=targets))[0] == 0
+
+
+async def test_a_run_scoped_past_a_paused_card_retires_the_rest(
+    pg_engine: AsyncEngine,
+    clock: StoreClock,  # noqa: F811
+) -> None:
+    paused = await _seed(pg_engine, clock, "conversation-1")
+    first = await _seed(pg_engine, clock, "conversation-2")
+    second = await _seed(pg_engine, clock, "conversation-3")
+    await _pause_on_its_card(pg_engine, paused.pk)
+    await store_legacy(pg_engine, bound_refs_as_a_map, submission=True)
+    before = await _rows(pg_engine)
+
+    status, summary, lines = await _retire(pg_engine, Mode.COUNT)
+
+    assert status == 1
+    assert summary["candidates"] == [first.pk, second.pk]
+    assert summary["blocking"] == [{"conversation": paused.pk, "reason": "in_card", "paused": True}]
+    (left,) = [line for line in lines if line["outcome"] == "skipped"]
+    assert {(d["column"], d["status"]) for d in left["details"]} == {
+        ("node_input", "paused"),
+        ("pause_payload", "paused"),
+    }
+
+    status, summary, _ = await _retire(pg_engine, Mode.APPLY, expect={"bound_refs_map": 2})
+    assert (status, summary["committed"]) == (1, False)
+    assert await _rows(pg_engine) == before
+
+    arguments = retire_legacy_plans._arguments(
+        ["--conversation", str(first.pk), "--conversation", str(second.pk)]
+    )
+    status, summary, lines = await _retire(
+        pg_engine,
+        Mode.APPLY,
+        expect={"bound_refs_map": 2},
+        conversations=arguments.conversation,
+    )
+
+    assert (status, summary["committed"], summary["blocking"]) == (0, True, [])
+    assert [(line["conversation"], line["outcome"]) for line in lines] == [
+        (first.pk, "retired"),
+        (second.pk, "retired"),
+    ]
+    after = await _rows(pg_engine)
+    assert (
+        after["conversations"][json.dumps([paused.pk])]
+        == (before["conversations"][json.dumps([paused.pk])])
+    )
+    assert [json.loads(key)[0] for key in after["run_plans"]] == [paused.pk]
 
 
 async def _clear_the_legacy_rows(engine: AsyncEngine, pk: int) -> None:
@@ -522,32 +627,49 @@ async def test_a_retire_past_its_time_limit_is_rolled_back(
 
 
 @pytest.mark.parametrize(
-    ("failure", "left"),
+    ("failure", "ended", "left"),
     [
-        pytest.param(asyncpg.SerializationError("refused"), "error", id="refused"),
-        pytest.param(ConnectionResetError("lost"), "commit_unknown", id="lost"),
+        pytest.param(asyncpg.SerializationError("refused"), True, "error", id="refused"),
+        pytest.param(ConnectionResetError("lost"), False, "commit_unknown", id="lost"),
     ],
 )
 async def test_a_failed_commit_names_whether_it_may_have_landed(
     pg_engine: AsyncEngine,
     clock: StoreClock,  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
     failure: Exception,
+    ended: bool,
     left: str,
 ) -> None:
     seeded = await _seed(pg_engine, clock, "conversation-1")
     await store_legacy(pg_engine, bound_refs_as_a_map, submission=True)
     before = await _rows(pg_engine)
+    execute = asyncpg.connection.Connection.execute
+    write = retire_legacy_plans._write
+    wrote: list[int] = []
 
-    async def failing(self: Any) -> None:
+    async def writing(*args: Any, **kwargs: Any) -> None:
+        await write(*args, **kwargs)
+        wrote.append(1)
+
+    async def failing(self: Any, query: str, *args: Any, **kwargs: Any) -> Any:
+        # Only the commit of the retire's writes fails: the survey's read-only
+        # transactions commit before it.
+        if query != "COMMIT;" or not wrote:
+            return await execute(self, query, *args, **kwargs)
+        if ended:
+            # The server ends a transaction whose COMMIT it refuses.
+            await execute(self, "ROLLBACK;")
         raise failure
 
-    # Only the retire's own commit fails; the test database's teardown commits.
     with monkeypatch.context() as patched:
-        patched.setattr(asyncpg.transaction.Transaction, "commit", failing)
+        patched.setattr(retire_legacy_plans, "_write", writing)
+        patched.setattr(asyncpg.connection.Connection, "execute", failing)
         status, summary, _ = await _retire(pg_engine, Mode.APPLY, expect={"bound_refs_map": 1})
 
     assert (status, summary["committed"], summary["remainder"]) == (1, False, {left: [seeded.pk]})
+    assert "rollback failed" not in caplog.text
     assert await _rows(pg_engine) == before
 
 
