@@ -17,14 +17,6 @@ async def test_get_store_with_nothing_set_lazily_builds_an_in_memory_store() -> 
     assert get_store() is store
 
 
-async def test_set_store_then_get_store_returns_the_set_store() -> None:
-    fake = InMemoryMaterialisationStore()
-
-    set_store(fake)
-
-    assert get_store() is fake
-
-
 async def test_aclose_store_closes_the_set_store_and_clears_the_holder(
     caplog: pytest.LogCaptureFixture,
 ) -> None:

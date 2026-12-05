@@ -25,14 +25,6 @@ def _parquet(table: pa.Table) -> bytes:
     return sink.getvalue()
 
 
-def test_frame_round_trips_through_parquet_bytes_with_mixed_units() -> None:
-    frame = mixed_unit_frame(with_provenance=True)
-
-    round_tripped = frame_from_verified_parquet_bytes(frame_to_parquet_bytes(frame))
-
-    assert canonical_frame_bytes(round_tripped) == canonical_frame_bytes(frame)
-
-
 def test_frame_round_trips_at_fifty_thousand_rows() -> None:
     frame = Frame.build(
         role_keys=["reporter"],

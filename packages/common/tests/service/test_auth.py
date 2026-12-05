@@ -103,32 +103,25 @@ def test_apply_gate_warns_when_no_token_is_given_on_a_cloud_run_instance(
     assert not any(minted in w for w in warnings)
 
 
-def test_apply_gate_does_not_warn_when_a_token_is_given_on_a_cloud_run_instance(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize(
+    ("k_service", "token"),
+    [("data-mcp", "s3cret"), (None, None)],
+    ids=["token-given-on-cloud-run", "no-token-off-cloud-run"],
+)
+def test_apply_gate_does_not_warn_unless_a_cloud_run_instance_has_no_token(
+    monkeypatch: pytest.MonkeyPatch, k_service: str | None, token: str | None
 ) -> None:
-    monkeypatch.setenv("K_SERVICE", "data-mcp")
+    if k_service is None:
+        monkeypatch.delenv("K_SERVICE", raising=False)
+    else:
+        monkeypatch.setenv("K_SERVICE", k_service)
     warnings: list[str] = []
     monkeypatch.setattr(
         auth_module.logger, "warning", lambda msg, *args: warnings.append(msg % args)
     )
     mcp = SimpleNamespace(auth="unused")
 
-    apply_gate(mcp, token="s3cret", disabled=False)
-
-    assert warnings == []
-
-
-def test_apply_gate_does_not_warn_when_no_token_is_given_off_cloud_run(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.delenv("K_SERVICE", raising=False)
-    warnings: list[str] = []
-    monkeypatch.setattr(
-        auth_module.logger, "warning", lambda msg, *args: warnings.append(msg % args)
-    )
-    mcp = SimpleNamespace(auth="unused")
-
-    apply_gate(mcp, token=None, disabled=False)
+    apply_gate(mcp, token=token, disabled=False)
 
     assert warnings == []
 

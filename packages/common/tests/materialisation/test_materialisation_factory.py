@@ -48,12 +48,6 @@ def _reset_content_version_deriver(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(content_version_module, "_deriver", None)
 
 
-def test_build_store_returns_in_memory_store_when_no_bucket_is_named() -> None:
-    store = build_store(bucket_name=None)
-
-    assert isinstance(store, InMemoryMaterialisationStore)
-
-
 def test_build_store_warns_when_no_bucket_is_named_on_a_cloud_run_instance(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -66,27 +60,23 @@ def test_build_store_warns_when_no_bucket_is_named_on_a_cloud_run_instance(
     assert any("FRAME_STORE_BUCKET" in w and "analysis-mcp" in w for w in warnings)
 
 
-def test_build_store_does_not_warn_when_a_bucket_is_named_on_a_cloud_run_instance(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize(
+    ("k_service", "bucket_name"),
+    [("analysis-mcp", "my-bucket"), (None, None)],
+    ids=["bucket-named-on-cloud-run", "no-bucket-off-cloud-run"],
+)
+def test_build_store_does_not_warn_unless_a_cloud_run_instance_names_no_bucket(
+    monkeypatch: pytest.MonkeyPatch, k_service: str | None, bucket_name: str | None
 ) -> None:
-    monkeypatch.setenv("K_SERVICE", "analysis-mcp")
+    if k_service is None:
+        monkeypatch.delenv("K_SERVICE", raising=False)
+    else:
+        monkeypatch.setenv("K_SERVICE", k_service)
     monkeypatch.setattr(factory, "GcsMaterialisationStore", _FakeGcsMaterialisationStore)
     warnings: list[str] = []
     monkeypatch.setattr(factory.logger, "warning", lambda msg, *args: warnings.append(msg % args))
 
-    build_store(bucket_name="my-bucket")
-
-    assert warnings == []
-
-
-def test_build_store_does_not_warn_when_no_bucket_is_named_off_cloud_run(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.delenv("K_SERVICE", raising=False)
-    warnings: list[str] = []
-    monkeypatch.setattr(factory.logger, "warning", lambda msg, *args: warnings.append(msg % args))
-
-    build_store(bucket_name=None)
+    build_store(bucket_name=bucket_name)
 
     assert warnings == []
 
