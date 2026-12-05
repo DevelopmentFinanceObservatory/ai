@@ -28,7 +28,7 @@ from typing import Any, Protocol, cast
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
-from analysis_mcp.runner.client import DerivedUnread
+from analysis_mcp.runner.derived import DerivedUnread
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records import record_verdict
 from common.materialisation.records.mint_record import (

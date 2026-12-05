@@ -61,7 +61,7 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
 from analysis_mcp.opspec.identity import OP_SPEC_HASH_PREFIX
-from analysis_mcp.runner.client import DerivedUnread
+from analysis_mcp.runner.derived import DerivedUnread
 from common.materialisation.frame_name import KIND_COLUMNS, WITHOUT_PARTY_TOTALS
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.mint_record import DEFAULT_MINT_OPTIONS

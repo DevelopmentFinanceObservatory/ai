@@ -14,7 +14,7 @@ from collections.abc import Mapping
 from typing import Any
 
 import pytest
-from analysis_mcp.runner.client import DerivedUnread
+from analysis_mcp.runner.derived import DerivedUnread
 from common.materialisation.frame_ref import FrameRef
 from executor.completion import PUBLISH_ATTEMPTS, FramePublished, PublishFault
 from executor.ledger import (
