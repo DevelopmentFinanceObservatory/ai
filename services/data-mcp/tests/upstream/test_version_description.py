@@ -16,8 +16,9 @@ import pytest
 from common.materialisation.frame_ref import FrameRef
 from data_mcp.frames.register import MaterialisationOutcome
 from data_mcp.get_data import tool as get_data_tool
-from data_mcp.get_data.digest import render_get_data_digest, summed_family
+from data_mcp.get_data.digest import summed_family
 from data_mcp.get_data.manifest import Manifest, SeriesStatisticsModel, strip_manifest
+from data_mcp.get_data.statistics_digest import render_get_data_digest
 from data_mcp.upstream.version_description import VersionDescription
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 
