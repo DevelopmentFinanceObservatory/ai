@@ -866,8 +866,9 @@ def test_dev_endpoints_get_the_bearer_and_prod_is_refused(monkeypatch: pytest.Mo
     assert (
         claude.mcp_config(endpoint)["mcpServers"]["dfo"]["headers"]["Authorization"] == "Bearer t0k"
     )
-    with pytest.raises(EndpointRefusedError):
-        arm_endpoint("https://developmentfinance.org", "seven")
+    for production in ("https://developmentfinance.org", "https://mcp.developmentfinance.org"):
+        with pytest.raises(EndpointRefusedError):
+            arm_endpoint(production, "seven")
 
 
 # --- case lists and cost -------------------------------------------------------------

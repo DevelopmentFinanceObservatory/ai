@@ -31,7 +31,8 @@ def check_endpoint(endpoint: str) -> None:
         EndpointRefusedError: `endpoint` is on developmentfinance.org or names prod.
     """
     host = (urlsplit(endpoint).hostname or "").lower()
-    if host.endswith("developmentfinance.org") or "prod" in endpoint.lower():
+    production = host == "developmentfinance.org" or host.endswith(".developmentfinance.org")
+    if production or "prod" in endpoint.lower():
         raise EndpointRefusedError(f"refusing {endpoint}: production is out of scope")
 
 
