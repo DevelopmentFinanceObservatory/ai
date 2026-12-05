@@ -29,12 +29,8 @@ from common.moves.jev import JevSettings, jev_settings, start_next_line
 from common.moves.rules import MOVES_META_KEY, frame_moves
 from data_mcp.definitions.identity import canonicalize, spec_id_for
 from data_mcp.definitions.protocol import StoredDefinition
-from data_mcp.frames.register import (
-    MaterialisationOutcome,
-    _read_outcome,
-    frame_from_parquet_bytes,
-    frame_ref_for,
-)
+from data_mcp.frames.parse import frame_from_parquet_bytes
+from data_mcp.frames.register import MaterialisationOutcome, _read_outcome, frame_ref_for
 from data_mcp.get_data import tool as get_data_tool
 from data_mcp.get_data.admission import BACKGROUND_OUTCOME_KEY
 from data_mcp.get_data.manifest import Manifest

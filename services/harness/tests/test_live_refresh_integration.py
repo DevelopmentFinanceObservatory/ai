@@ -30,7 +30,7 @@ from common.service.caller import (
     TURN_HEADER,
 )
 from compiler.surface import ToolCallResult
-from data_mcp.frames import register as frame_materialisation
+from data_mcp.frames import register
 from data_mcp.upstream import holder as client_holder
 from fastapi import FastAPI
 from harness.agents import build_studio_surface
@@ -180,7 +180,7 @@ async def harness(
     pg_database_url: str,
 ) -> AsyncIterator[Harness]:
     upstream = Upstream()
-    monkeypatch.setattr(frame_materialisation, "_fetch_artifact_bytes", upstream.fetch)
+    monkeypatch.setattr(register, "_fetch_artifact_bytes", upstream.fetch)
     client_holder.set_client(data_mcp_client(upstream.handler))
     settings = Settings(
         database_url=pg_database_url,

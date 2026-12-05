@@ -36,9 +36,9 @@ from common.service.row_budget import (
     row_budget,
     set_row_budget,
 )
-from data_mcp.frames import register as frame_materialisation
+from data_mcp.frames import fetch, parse, register
+from data_mcp.frames.fetch import _ARTIFACT_GET_ATTEMPTS
 from data_mcp.frames.register import (
-    _ARTIFACT_GET_ATTEMPTS,
     CANONICAL_FRAME_RENDERING,
     KIND_COLUMNS,
     MaterialisationOutcome,
@@ -419,7 +419,7 @@ async def test_a_held_frames_stat_vars_are_read_off_its_rows(
 ) -> None:
     ref = FrameRef(spec_id=_SPEC_ID, content_version=_CONTENT_VERSION)
     store = _RecordingMaterialisationStore()
-    store.seed(ref, frame=frame_materialisation.frame_from_parquet_bytes(data))
+    store.seed(ref, frame=parse.frame_from_parquet_bytes(data))
     set_frame_store(store)
 
     def unreachable(_request: httpx2.Request) -> httpx2.Response:
@@ -443,7 +443,7 @@ async def test_already_held_pair_is_a_no_op_fetch() -> None:
     manifest = _manifest()
     ref = FrameRef(spec_id=_SPEC_ID, content_version=_CONTENT_VERSION)
     store = _RecordingMaterialisationStore()
-    store.seed(ref, frame=frame_materialisation.frame_from_parquet_bytes(_parquet_bytes()))
+    store.seed(ref, frame=parse.frame_from_parquet_bytes(_parquet_bytes()))
     set_frame_store(store)
     scope = {"entities": {"recipient": ["country/UGA"]}}
 
@@ -575,7 +575,7 @@ async def test_a_cache_hit_whose_recomputed_content_version_mismatches_refuses()
     )
     await store.put(
         ref,
-        frame=frame_materialisation.frame_from_parquet_bytes(_parquet_bytes()),
+        frame=parse.frame_from_parquet_bytes(_parquet_bytes()),
         trace=MaterialisationTrace(
             upstream_trace={}, spec_id=_SPEC_ID, content_version=_CONTENT_VERSION
         ),
@@ -611,7 +611,7 @@ _LOWERED_MAX_FRAME_ROWS = 100_000
 async def _gcs_store_holding(rows: int, *, record_rows: bool) -> GcsMaterialisationStore:
     """A store holding `rows` copies of `_parquet_bytes`' one row under the manifest's
     pair, with or without the row count `put` records."""
-    one_row = frame_materialisation.frame_from_parquet_bytes(_parquet_bytes())
+    one_row = parse.frame_from_parquet_bytes(_parquet_bytes())
     frame = Frame.from_table(columns=one_row.columns, table=one_row.table.take([0] * rows))
     client = _FakeGcsClient()
     store = GcsMaterialisationStore(bucket_name="frames", client=client)
@@ -710,7 +710,7 @@ async def test_a_cache_hit_is_refused_while_the_row_budget_is_full() -> None:
     retryable `service_unavailable` the fetch path refuses, with nothing read."""
     ref = FrameRef(spec_id=_SPEC_ID, content_version=_CONTENT_VERSION)
     store = _RecordingMaterialisationStore()
-    store.seed(ref, frame=frame_materialisation.frame_from_parquet_bytes(_parquet_bytes()))
+    store.seed(ref, frame=parse.frame_from_parquet_bytes(_parquet_bytes()))
     set_frame_store(store)
     set_row_budget(RowBudget(max_rows=1))
 
@@ -909,7 +909,7 @@ async def test_the_fetched_artifact_is_the_one_whose_rendering_the_mint_requeste
         fetched.append(artifact_digest)
         return blobs[artifact_digest]
 
-    monkeypatch.setattr(frame_materialisation, "_fetch_artifact_bytes", fake_fetch)
+    monkeypatch.setattr(register, "_fetch_artifact_bytes", fake_fetch)
     set_frame_store(InMemoryMaterialisationStore())
     outcome = await materialise_and_register(
         options=options,
@@ -946,7 +946,7 @@ async def test_a_manifest_without_the_requested_rendering_refuses_without_fetchi
     async def unreachable(**_: Any) -> bytes:
         raise AssertionError("no fetch is expected without the requested rendering")
 
-    monkeypatch.setattr(frame_materialisation, "_fetch_artifact_bytes", unreachable)
+    monkeypatch.setattr(register, "_fetch_artifact_bytes", unreachable)
     set_frame_store(InMemoryMaterialisationStore())
     blobs = _bytes_by_digest(2)
     outcome = await materialise_and_register(
@@ -1057,7 +1057,7 @@ async def test_an_id_token_that_cannot_mint_fails_each_get_as_a_transport_error(
 ) -> None:
     """The snapshot read takes the first token. Every mint for the link GET fails
     and is retried as a failed GET is, and the fetch degrades with nothing sent."""
-    monkeypatch.setattr(frame_materialisation, "_ARTIFACT_GET_BACKOFF_S", 0.0)
+    monkeypatch.setattr(fetch, "_ARTIFACT_GET_BACKOFF_S", 0.0)
     manifest = _manifest()
     seen: list[httpx2.Request] = []
 
@@ -1209,7 +1209,7 @@ async def test_row_count_over_the_ceiling_refuses_before_any_row_is_parsed(
     def _unreachable(_data: bytes) -> Any:
         raise AssertionError("frame_from_parquet_bytes must not be reached over the ceiling")
 
-    monkeypatch.setattr(frame_materialisation, "frame_from_parquet_bytes", _unreachable)
+    monkeypatch.setattr(register, "frame_from_parquet_bytes", _unreachable)
     set_frame_store(InMemoryMaterialisationStore())
 
     async with _client(snapshot_handler) as upstream:
@@ -1489,7 +1489,7 @@ async def test_an_expired_held_entry_is_treated_as_not_held_and_heals_on_put() -
     # verification `get()`'s own two reads.
     clock = iter([seed_time, past_ttl, past_ttl, past_ttl, past_ttl])
     store = InMemoryMaterialisationStore(now=lambda: next(clock))
-    seeded_frame = frame_materialisation.frame_from_parquet_bytes(data)
+    seeded_frame = parse.frame_from_parquet_bytes(data)
     seeded_trace = MaterialisationTrace(
         upstream_trace={}, spec_id=_SPEC_ID, content_version=_CONTENT_VERSION
     )
@@ -1526,7 +1526,7 @@ async def _fetch_budget_under(
         budgets.append(budget_s)
         return None
 
-    monkeypatch.setattr(frame_materialisation, "_fetch_artifact_bytes", fake_fetch)
+    monkeypatch.setattr(register, "_fetch_artifact_bytes", fake_fetch)
     set_frame_store(InMemoryMaterialisationStore())
     outcome = await materialise_and_register(
         options=_TYPED_OPTIONS,
@@ -1669,12 +1669,12 @@ class _SlowMintRecordStore(InMemoryMaterialisationStore):
 async def test_a_mint_record_write_that_outruns_its_slice_leaves_the_frame_registered(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(frame_materialisation, "_RECORD_WRITE_S", 0.05)
+    monkeypatch.setattr(register, "_RECORD_WRITE_S", 0.05)
     clock = FakeClock()
     store = _SlowMintRecordStore(clock)
     await store.put(
         _FRAME_REF,
-        frame=frame_materialisation.frame_from_parquet_bytes(_parquet_bytes()),
+        frame=parse.frame_from_parquet_bytes(_parquet_bytes()),
         trace=MaterialisationTrace(
             upstream_trace={}, spec_id=_SPEC_ID, content_version=_CONTENT_VERSION
         ),
@@ -1713,10 +1713,10 @@ async def test_a_frame_write_that_runs_to_its_cutoff_leaves_the_record_write_its
 ) -> None:
     """On the real monotonic clock, with the reserves scaled down so the test runs in a
     second: the frame write ends at its cutoff, and the record write still lands."""
-    monkeypatch.setattr(frame_materialisation, "_STORE_WRITE_RESERVE_S", 0.1)
-    monkeypatch.setattr(frame_materialisation, "_MIN_FETCH_BUDGET_S", 0.1)
-    monkeypatch.setattr(frame_materialisation, "_AFTER_WRITE_RESERVE_S", 0.2)
-    monkeypatch.setattr(frame_materialisation, "_RECORD_WRITE_S", 0.3)
+    monkeypatch.setattr(register, "_STORE_WRITE_RESERVE_S", 0.1)
+    monkeypatch.setattr(register, "_MIN_FETCH_BUDGET_S", 0.1)
+    monkeypatch.setattr(register, "_AFTER_WRITE_RESERVE_S", 0.2)
+    monkeypatch.setattr(register, "_RECORD_WRITE_S", 0.3)
     data = _parquet_bytes()
     digest = _digest_for(data)
 
@@ -1758,7 +1758,7 @@ async def test_a_fetch_degrade_of_a_rendering_stores_its_record_without_a_count(
     async def failed_fetch(**_: Any) -> None:
         return None
 
-    monkeypatch.setattr(frame_materialisation, "_fetch_artifact_bytes", failed_fetch)
+    monkeypatch.setattr(register, "_fetch_artifact_bytes", failed_fetch)
     set_frame_store(InMemoryMaterialisationStore())
     digest = _digest_for(_parquet_bytes())
 
@@ -1788,7 +1788,7 @@ async def test_a_mint_record_write_that_raises_leaves_the_outcome_and_is_logged(
 
     store = _FailingMintRecordStore()
     set_frame_store(store)
-    monkeypatch.setattr(frame_materialisation, "_fetch_artifact_bytes", failed_fetch)
+    monkeypatch.setattr(register, "_fetch_artifact_bytes", failed_fetch)
     digest = _digest_for(_parquet_bytes())
     ref = frame_ref_for(
         spec_id=_SPEC_ID,
@@ -1799,14 +1799,14 @@ async def test_a_mint_record_write_that_raises_leaves_the_outcome_and_is_logged(
     if frame_read:
         await store.put(
             ref,
-            frame=frame_materialisation.frame_from_parquet_bytes(_parquet_bytes()),
+            frame=parse.frame_from_parquet_bytes(_parquet_bytes()),
             trace=MaterialisationTrace(
                 upstream_trace={}, spec_id=_SPEC_ID, content_version=_CONTENT_VERSION
             ),
             writer="tester",
         )
 
-    with caplog.at_level("WARNING", logger=frame_materialisation.logger.name):
+    with caplog.at_level("WARNING", logger=fetch.logger.name):
         outcome = await materialise_and_register(
             options=_TYPED_OPTIONS,
             manifest=_manifest(renderings={digest: _TYPED_OPTIONS}),
@@ -1900,7 +1900,7 @@ def _unit_struct_parquet(unit: dict[str, object]) -> bytes:
 
 
 def _decoded_unit(unit: dict[str, object]) -> object:
-    frame = frame_materialisation.frame_from_parquet_bytes(_unit_struct_parquet(unit))
+    frame = parse.frame_from_parquet_bytes(_unit_struct_parquet(unit))
     return frame.rows[0][frame.columns.index("unit")]
 
 
@@ -1953,9 +1953,7 @@ def _decoded(
             table_columns[name] = column
     buf = io.BytesIO()
     pq.write_table(pa.table(table_columns), buf, row_group_size=row_group_size)
-    return frame_materialisation.frame_from_parquet_bytes(
-        buf.getvalue(), composed_units=composed_units
-    )
+    return parse.frame_from_parquet_bytes(buf.getvalue(), composed_units=composed_units)
 
 
 def _cells(frame: Any, column: str) -> dict[str, object]:
@@ -2150,10 +2148,10 @@ def test_a_temporal_period_decodes_to_its_exact_date_or_refuses(
 
     if expected is None:
         with pytest.raises(FrameError) as raised:
-            frame_materialisation._time_period_text(column)
+            parse._time_period_text(column)
         assert raised.value.category == "invalid_time_period"
     else:
-        decoded = frame_materialisation._time_period_text(column)
+        decoded = parse._time_period_text(column)
         assert decoded.to_pylist() == [expected, expected]
 
 
@@ -2161,7 +2159,7 @@ def test_a_timestamp_period_in_an_unknown_zone_refuses() -> None:
     column = pa.chunked_array([pa.array([0], type=pa.timestamp("s", tz="Mars/Olympus"))])
 
     with pytest.raises(FrameError) as raised:
-        frame_materialisation._time_period_text(column)
+        parse._time_period_text(column)
 
     assert raised.value.category == "invalid_time_period"
 
@@ -2330,7 +2328,7 @@ def test_an_empty_parquet_file_missing_time_period_raises_key_error() -> None:
     pq.write_table(table, buf)
 
     with pytest.raises(KeyError):
-        frame_materialisation.frame_from_parquet_bytes(buf.getvalue())
+        parse.frame_from_parquet_bytes(buf.getvalue())
 
 
 @pytest.mark.parametrize("column", ["unit", "measurementMethod", "provenance"])
@@ -2395,7 +2393,7 @@ def test_an_empty_parquet_file_missing_a_required_column_refuses(column: str) ->
     pq.write_table(pa.table(columns), buf)
 
     with pytest.raises((KeyError, FrameError)):
-        frame_materialisation.frame_from_parquet_bytes(buf.getvalue())
+        parse.frame_from_parquet_bytes(buf.getvalue())
 
 
 @pytest.mark.parametrize("column", ["observationAbout", "time_period", "unit"])
@@ -2412,7 +2410,7 @@ def test_an_empty_parquet_file_with_an_int_typed_column_refuses(column: str) -> 
     pq.write_table(pa.table(columns), buf)
 
     with pytest.raises(FrameError) as raised:
-        frame_materialisation.frame_from_parquet_bytes(buf.getvalue())
+        parse.frame_from_parquet_bytes(buf.getvalue())
 
     assert raised.value.category == "schema_violation"
 
@@ -2456,9 +2454,9 @@ def _every_place_parquet(
 
 
 def test_a_place_type_column_is_a_role_and_an_empty_cell_reads_untyped() -> None:
-    frame = frame_materialisation.frame_from_parquet_bytes(_every_place_parquet())
+    frame = parse.frame_from_parquet_bytes(_every_place_parquet())
 
-    role_keys, stat_var_count = frame_materialisation.observed_shape(frame)
+    role_keys, stat_var_count = parse.observed_shape(frame)
     types = dict(
         zip(
             frame.table.column("observationAbout").to_pylist(),
@@ -2495,7 +2493,7 @@ def test_an_empty_flow_party_kind_or_type_cell_reads_untyped(described: str) -> 
     buf = io.BytesIO()
     pq.write_table(table, buf)
 
-    frame = frame_materialisation.frame_from_parquet_bytes(buf.getvalue())
+    frame = parse.frame_from_parquet_bytes(buf.getvalue())
 
     cells = dict(
         zip(
@@ -2539,7 +2537,7 @@ def test_a_partys_class_and_whole_cells_pass_through_and_an_empty_class_reads_un
     buf = io.BytesIO()
     pq.write_table(table, buf)
 
-    frame = frame_materialisation.frame_from_parquet_bytes(buf.getvalue())
+    frame = parse.frame_from_parquet_bytes(buf.getvalue())
 
     rows = frame.table.select(
         ["financingProvider", "financingProvider_party_class", "financingProvider_party_whole"]
@@ -2555,7 +2553,7 @@ def test_a_partys_class_and_whole_cells_pass_through_and_an_empty_class_reads_un
 
 def test_a_place_type_column_of_nulls_reads_untyped() -> None:
     nulls = pa.array([None] * len(_EVERY_PLACE_ROWS), type=pa.string())
-    frame = frame_materialisation.frame_from_parquet_bytes(_every_place_parquet(nulls))
+    frame = parse.frame_from_parquet_bytes(_every_place_parquet(nulls))
 
     assert set(frame.table.column("observationAbout_type").to_pylist()) == {"untyped"}
 
@@ -2564,9 +2562,9 @@ def test_a_decoded_code_system_column_survives_beside_the_place_type_column() ->
     # A mint that names only `observationAbout_type` in `options.columns` keeps every default
     # column, so the Parquet carries `stat_var_<code system>` beside the type.
     decoded = {"stat_var_sector": pa.array(["Basic health care"] * len(_EVERY_PLACE_ROWS))}
-    frame = frame_materialisation.frame_from_parquet_bytes(_every_place_parquet(decoded=decoded))
+    frame = parse.frame_from_parquet_bytes(_every_place_parquet(decoded=decoded))
 
-    role_keys, stat_var_count = frame_materialisation.observed_shape(frame)
+    role_keys, stat_var_count = parse.observed_shape(frame)
 
     assert set(role_keys) == {"observationAbout", "observationAbout_type", "stat_var_sector"}
     assert stat_var_count == 1
@@ -2746,7 +2744,7 @@ async def test_two_manifests_differing_in_the_enrichment_stamp_register_two_fram
     async def fake_fetch(**_: Any) -> bytes:
         return blob
 
-    monkeypatch.setattr(frame_materialisation, "_fetch_artifact_bytes", fake_fetch)
+    monkeypatch.setattr(register, "_fetch_artifact_bytes", fake_fetch)
     store = InMemoryMaterialisationStore()
     set_frame_store(store)
 
@@ -2789,7 +2787,7 @@ async def test_a_manifest_without_a_stamp_keeps_todays_ref_and_a_record_without_
     async def fake_fetch(**_: Any) -> bytes:
         return blob
 
-    monkeypatch.setattr(frame_materialisation, "_fetch_artifact_bytes", fake_fetch)
+    monkeypatch.setattr(register, "_fetch_artifact_bytes", fake_fetch)
     store = InMemoryMaterialisationStore()
     set_frame_store(store)
 
@@ -2829,7 +2827,7 @@ def test_a_groupby_artifact_is_matched_whatever_order_its_by_was_rendered_in(
     digest = "sha256:" + "5" * 64
     manifest = _manifest(renderings={digest: _OPTIONS | {"groupby": {"by": rendered, "op": "sum"}}})
 
-    selected = frame_materialisation.select_requested_artifact(
+    selected = register.select_requested_artifact(
         manifest, options=_OPTIONS | {"groupby": {"by": sent, "op": "sum"}}
     )
 
@@ -2856,7 +2854,7 @@ async def test_a_mint_pins_thecanonical_columns_file_whatever_order_it_sent(
         fetched.append(artifact_digest)
         return blobs[artifact_digest]
 
-    monkeypatch.setattr(frame_materialisation, "_fetch_artifact_bytes", fake_fetch)
+    monkeypatch.setattr(register, "_fetch_artifact_bytes", fake_fetch)
     store = InMemoryMaterialisationStore()
     set_frame_store(store)
     manifest = _manifest(
@@ -2917,9 +2915,7 @@ def test_columns_are_sorted_for_a_frame_layout_alone_and_only_when_they_are_name
         }
     )
 
-    selected = frame_materialisation.select_requested_artifact(
-        manifest, options=base | {"columns": requested}
-    )
+    selected = register.select_requested_artifact(manifest, options=base | {"columns": requested})
 
     assert selected is not None
     assert selected.artifact_digest == digests[selected_index]
@@ -2935,12 +2931,12 @@ def test_a_default_enrichment_resolves_two_orders_of_one_column_set_as_one_rende
         }
     )
 
-    resolved = frame_materialisation.resolved_options(
-        _OPTIONS | {frame_materialisation.ENRICHMENT: frame_materialisation.DEFAULT_ENRICHMENT},
+    resolved = register.resolved_options(
+        _OPTIONS | {register.ENRICHMENT: register.DEFAULT_ENRICHMENT},
         manifest=manifest,
     )
 
-    assert frame_materialisation.ENRICHMENT not in resolved
+    assert register.ENRICHMENT not in resolved
     assert sorted(resolved["columns"]) == _SORTED_KINDS
 
 
@@ -2955,7 +2951,7 @@ async def test_a_groupby_mint_records_its_options_as_sent(
     async def fake_fetch(**_: Any) -> bytes:
         return blob
 
-    monkeypatch.setattr(frame_materialisation, "_fetch_artifact_bytes", fake_fetch)
+    monkeypatch.setattr(register, "_fetch_artifact_bytes", fake_fetch)
     store = InMemoryMaterialisationStore()
     set_frame_store(store)
     unsorted = _OPTIONS | {"groupby": {"by": ["time_period", "stat_var"], "op": "sum"}}
@@ -2987,7 +2983,7 @@ async def test_a_frame_is_named_under_the_stamp_of_the_artifact_it_is_read_from(
     async def fake_fetch(*, artifact_digest: str, **_: Any) -> bytes:
         return blobs[artifact_digest]
 
-    monkeypatch.setattr(frame_materialisation, "_fetch_artifact_bytes", fake_fetch)
+    monkeypatch.setattr(register, "_fetch_artifact_bytes", fake_fetch)
     store = InMemoryMaterialisationStore()
     set_frame_store(store)
     manifest = _manifest(
@@ -3044,7 +3040,7 @@ def test_a_stamped_manifest_selects_the_artifact_whose_rendering_equals_the_opti
         stamps={digests[1]: "stamp-a"},
     )
 
-    selected = frame_materialisation.select_requested_artifact(manifest, options=_KIND_OPTIONS)
+    selected = register.select_requested_artifact(manifest, options=_KIND_OPTIONS)
 
     assert selected is not None
     assert selected.artifact_digest == digests[1]
@@ -3069,7 +3065,7 @@ def test_a_request_reads_an_incomplete_twin_when_apis_lists_no_complete_file(
     digests = list(_bytes_by_digest(len(listed)))
     manifest = _manifest(renderings=dict(zip(digests, listed, strict=True)))
 
-    selected = frame_materialisation.select_requested_artifact(manifest, options=_TYPED_OPTIONS)
+    selected = register.select_requested_artifact(manifest, options=_TYPED_OPTIONS)
 
     assert selected is not None
     assert selected.artifact_digest == digests[selected_index]
@@ -3080,8 +3076,8 @@ def test_a_default_enrichment_resolves_an_incomplete_twin_to_its_complete_render
     one file apis served, without the `metadata` member a failed graph read added."""
     manifest = _manifest(renderings={_ARTIFACT_DIGEST: _INCOMPLETE_TYPED})
 
-    resolved = frame_materialisation.resolved_options(
-        _OPTIONS | {frame_materialisation.ENRICHMENT: frame_materialisation.DEFAULT_ENRICHMENT},
+    resolved = register.resolved_options(
+        _OPTIONS | {register.ENRICHMENT: register.DEFAULT_ENRICHMENT},
         manifest=manifest,
     )
 
@@ -3254,7 +3250,7 @@ async def test_a_canonical_frame_that_does_not_mint_its_content_version_refuses(
     assert [
         record.args
         for record in caplog.records
-        if record.name == frame_materialisation.__name__ and record.levelname == "WARNING"
+        if record.name == register.__name__ and record.levelname == "WARNING"
     ] == [(_SPEC_ID, _CONTENT_VERSION, _content_version_of(other))]
     assert await get_frame_store().get(_FRAME_REF) is None
     assert await get_frame_store().get_mint_record(_FRAME_REF) is None
@@ -3325,7 +3321,7 @@ async def test_a_groupby_mint_registers_its_rendering_under_the_pair_naming_it(
         fetched.append((artifact_digest, link))
         return summed
 
-    monkeypatch.setattr(frame_materialisation, "_fetch_artifact_bytes", fake_fetch)
+    monkeypatch.setattr(register, "_fetch_artifact_bytes", fake_fetch)
     set_frame_store(InMemoryMaterialisationStore())
 
     outcome = await materialise_and_register(
@@ -3399,7 +3395,7 @@ async def test_a_kinds_request_needs_the_kinds_of_every_flow_party_role_within_t
     async def fake_fetch(**_: Any) -> bytes:
         return blob
 
-    monkeypatch.setattr(frame_materialisation, "_fetch_artifact_bytes", fake_fetch)
+    monkeypatch.setattr(register, "_fetch_artifact_bytes", fake_fetch)
     store = InMemoryMaterialisationStore()
     set_frame_store(store)
 
@@ -3439,9 +3435,9 @@ def test_a_frame_naming_its_reporting_organisations_reads_with_its_own_roles() -
         ],
     )
 
-    read = frame_materialisation.frame_from_parquet_bytes(frame_to_parquet_bytes(frame))
+    read = parse.frame_from_parquet_bytes(frame_to_parquet_bytes(frame))
 
-    assert frame_materialisation.observed_shape(read) == (("observationAbout",), 1)
+    assert parse.observed_shape(read) == (("observationAbout",), 1)
     reporter = read.columns.index("reporting_organisation")
     assert [row[reporter] for row in read.rows] == ["provenance/North", None]
 
@@ -3477,7 +3473,7 @@ async def _mint_into(
     def snapshot_handler(_request: httpx2.Request) -> httpx2.Response:
         return httpx2.Response(200, json=_snapshot_payload(artifact_digest=digest))
 
-    monkeypatch.setattr(frame_materialisation, "_fetch_artifact_bytes", fake_fetch)
+    monkeypatch.setattr(register, "_fetch_artifact_bytes", fake_fetch)
     set_frame_store(store)
     async with _client(snapshot_handler) as upstream:
         client_holder.set_client(upstream)
