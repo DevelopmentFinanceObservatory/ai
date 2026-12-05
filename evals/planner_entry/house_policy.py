@@ -34,6 +34,7 @@ choice on an axis it cannot read is never passed unseen.
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -53,7 +54,7 @@ from harness.scope_choices import (
     switch_entries,
 )
 from harness.tool_contracts import resolver_digest
-from planner.plan import AlignedPin, held_sources, windowed_pins
+from planner.plan import AlignedPin, held_sources, load_plan, windowed_pins
 from pydantic import BaseModel, ConfigDict, ValidationError
 from translator.discovery import SEARCH, DefinitionNotResolvedError, resolve_definition_at
 
@@ -175,11 +176,15 @@ def departures(
     default with no licence in `texts` or `picks`.
 
     A choice is checked when its provenance is not `default`, or its axis is one the
-    planner settled (`harness.scope_choices.planner_axes`). A block with no scope
+    planner settled (`harness.scope_choices.planner_axes`). A calculation's input
+    compiled onto the option another source holds follows that source
+    (`_realigned`). A block with no scope
     choices, as for GDP or population, holds nothing to check. A block of `None`, a
     source with no block on record, is named `unreadable`.
     """
     found: list[Departure] = []
+    scopes: dict[str, PartScope] = {}
+    checked: list[tuple[str, ScopeChoice, PartScope]] = []
     for spec_id, block in sources.items():
         if block is None:
             found.append(Departure(spec_id, "unreadable"))
@@ -192,24 +197,62 @@ def departures(
         except ValidationError:
             found.append(Departure(spec_id, "unreadable"))
             continue
+        scopes[spec_id] = scope
         raw_choices = raw.get("choices") if isinstance(raw, Mapping) else None
         if isinstance(raw_choices, list) and len(raw_choices) > len(scope.choices):
             found.append(Departure(spec_id, "unread_choice"))
         planners = planner_axes(block)
-        for choice in scope.choices:
-            if choice.provenance == "default" and choice.axis not in planners:
-                continue
-            if not _licensed(choice, scope, texts, picks):
-                found.append(
-                    Departure(
-                        spec_id,
-                        "unstated",
-                        axis=choice.axis,
-                        active=choice.active,
-                        provenance=choice.provenance,
-                    )
-                )
+        checked += [
+            (spec_id, choice, scope)
+            for choice in scope.choices
+            if choice.provenance != "default" or choice.axis in planners
+        ]
+    departed = [
+        (spec_id, choice)
+        for spec_id, choice, scope in checked
+        if not _licensed(choice, scope, texts, picks)
+    ]
+    held = {(spec_id, choice.axis) for spec_id, choice in departed}
+    for spec_id, choice in departed:
+        if _realigned(spec_id, choice, scopes, held):
+            continue
+        found.append(
+            Departure(
+                spec_id,
+                "unstated",
+                axis=choice.axis,
+                active=choice.active,
+                provenance=choice.provenance,
+            )
+        )
     return found
+
+
+def _realigned(
+    spec_id: str,
+    choice: ScopeChoice,
+    scopes: Mapping[str, PartScope],
+    departed: Collection[tuple[str, str]],
+) -> bool:
+    """Whether `choice` is a calculation's realignment of its input onto another
+    source's option, which the policy follows as it follows that source.
+
+    The plan's admission compiles an input of a calculation on the option another
+    input holds, so both count alike (`planner.source_reads.compile_on_basis`), as
+    an explicit entry from the choice (`harness.scope_choices.ChoiceOrigin`). Such a
+    choice is licensed when another source of the plan holds the same option on
+    the same axis and that source's choice departs from nothing.
+    """
+    scope = scopes[spec_id]
+    entry = next((e for e in scope.entries if e.axis == choice.axis), None)
+    if entry is None or entry.origin.kind != "choice" or entry.option_id != choice.active:
+        return False
+    return any(
+        other_id != spec_id
+        and (other_id, choice.axis) not in departed
+        and any(c.axis == choice.axis and c.active == choice.active for c in other.choices)
+        for other_id, other in scopes.items()
+    )
 
 
 def plan_sources(
@@ -220,24 +263,52 @@ def plan_sources(
     """The spec block of each of `spec_ids`, the sources a plan reads: the block on
     record in `state` (`planner.plan.held_sources`), else, for a copy of a pin over
     a requirement's window (`planner.plan.windowed_pins`), its pin's, else the block a
-    search in the planner's words answered (`searched`, `SearchWatch.blocks`);
-    `None` for one with none of these.
+    search in the planner's words answered (`searched`, `SearchWatch.blocks`),
+    else the block on record whose identity is the source's (its workflow
+    `SelectedSource.identity`) apart from the requested window; `None` for one
+    with none of these.
 
     A resubmit of a definition is not read: Search states every choice its
-    identity holds as its default there, so a departure would read as none.
+    identity holds as its default there, so a departure would read as none. A
+    source translation resubmitted on other years therefore reads the choices of
+    the block it was resubmitted from, which the window does not change.
     """
     held = held_sources(dict(state))
     copies = windowed_pins(dict(state))
     searched = searched or {}
+    plan = load_plan(dict(state))
+    identities = (
+        {source.spec_id: source.identity for source in plan.workflow.sources}
+        if plan is not None and plan.workflow is not None
+        else {}
+    )
+    by_identity: dict[str, Mapping[str, Any]] = {}
+    for known in [*(s.block for s in held.values() if s.block is not None), *searched.values()]:
+        key = _windowless((known.get("definition") or {}).get("identity"))
+        if key is not None:
+            by_identity.setdefault(key, known)
 
     def block(spec_id: str) -> Mapping[str, Any] | None:
         if (source := held.get(spec_id)) is not None and source.block is not None:
             return source.block
         if (copy := copies.get(spec_id)) is not None:
             return block(copy.windowed_from)
-        return searched.get(spec_id)
+        if (found := searched.get(spec_id)) is not None:
+            return found
+        key = _windowless(identities.get(spec_id))
+        return by_identity.get(key) if key is not None else None
 
     return {spec_id: block(spec_id) for spec_id in spec_ids}
+
+
+def _windowless(identity: object) -> str | None:
+    """`identity` less its requested window, as one comparable key; `None` for no
+    identity."""
+    if not isinstance(identity, Mapping):
+        return None
+    return json.dumps(
+        {k: v for k, v in identity.items() if k != "requested_window"}, sort_keys=True
+    )
 
 
 class SearchWatch:

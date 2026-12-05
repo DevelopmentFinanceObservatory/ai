@@ -7,6 +7,18 @@ dependencies = []
 
 [tool.uv]
 package = false
+# Relative durations need uv 0.9.17 or later.
+required-version = ">=0.9.17"
+# Hold back releases newer than 3 days, shorter than the 7-day Dependabot
+# cooldown so Dependabot opens a pull request only once uv admits the version.
+# To admit a fresh security fix, add a per-package entry with the timestamp
+# of the fix, then run `uv lock --upgrade-package <name>`:
+#   exclude-newer-package = { <name> = "<RFC 3339 time after the fix's upload>" }
+# or pass `--exclude-newer-package <name>=<RFC 3339 time>` once on the
+# command line. Remove the entry once the release is older than 3 days.
+# The git-rev dependencies (dfo-spec-kit, dfo-analysis-engine) are bumped by
+# hand, outside the gate and Dependabot.
+exclude-newer = "3 days"
 
 [tool.uv.workspace]
 members = ["packages/*", "services/*"]

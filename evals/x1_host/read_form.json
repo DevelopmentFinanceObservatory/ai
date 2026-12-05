@@ -1,0 +1,1211 @@
+{
+  "read_form": "read(measure, who) alone",
+  "counts": {
+    "differs": 42,
+    "no_spec_read": 29,
+    "inexpressible": 16,
+    "equal": 4
+  },
+  "fields_cleared": [
+    "ambiguous_sources",
+    "asked_roles",
+    "candidates",
+    "departures",
+    "flagged_match",
+    "open_roles",
+    "planner_axes",
+    "requested_window_kind",
+    "sentence",
+    "separate",
+    "share_over",
+    "text",
+    "unbound_qualifiers"
+  ],
+  "tasks": {
+    "series-debt-stock-kenya-ghana": {
+      "verdict": "differs",
+      "searched": [
+        [
+          0,
+          "admission",
+          [
+            "ok"
+          ]
+        ]
+      ],
+      "cleared": [
+        [
+          0,
+          "admission",
+          [
+            "ok"
+          ]
+        ]
+      ],
+      "fields": [
+        "[0].evidence_requirements[0].measure: 'external debt stock' | 'Outstanding external debt'"
+      ]
+    },
+    "series-france-oda-africa": {
+      "verdict": "differs",
+      "searched": [
+        [
+          0,
+          "admission",
+          [
+            "ok"
+          ]
+        ]
+      ],
+      "cleared": [
+        [
+          0,
+          "admission",
+          [
+            "ok"
+          ]
+        ]
+      ],
+      "fields": [
+        "[0].evidence_requirements[0].measure: 'aid' | 'gross disbursements (official development assistance)'"
+      ]
+    },
+    "series-gdp-ghana": {
+      "verdict": "no_spec_read"
+    },
+    "series-oda-by-sector-kenya": {
+      "verdict": "differs",
+      "searched": [
+        [
+          0,
+          "admission",
+          [
+            "ok"
+          ]
+        ]
+      ],
+      "cleared": [
+        [
+          0,
+          "admission",
+          [
+            "ok"
+          ]
+        ]
+      ],
+      "fields": [
+        "[0].evidence_requirements[0].measure: 'official development assistance by sector' | 'gross disbursements (official development assistance)'"
+      ]
+    },
+    "series-oda-germany-kenya": {
+      "verdict": "no_spec_read"
+    },
+    "series-population-three": {
+      "verdict": "no_spec_read"
+    },
+    "series-zambia-debt-to-china": {
+      "verdict": "no_spec_read"
+    },
+    "aggregate-average-gdp-ghana": {
+      "verdict": "differs",
+      "searched": [
+        [
+          0,
+          "admission",
+          [
+            "ok"
+          ]
+        ]
+      ],
+      "cleared": [
+        [
+          0,
+          "admission",
+          [
+            "ok"
+          ]
+        ]
+      ],
+      "fields": [
+        "[0].evidence_requirements[0].measure: 'GDP' | 'Nominal gross domestic product'"
+      ]
+    },
+    "aggregate-average-oda-kenya": {
+      "verdict": "differs",
+      "searched": [
+        [
+          0,
+          "admission",
+          [
+            "ok"
+          ]
+        ]
+      ],
+      "cleared": [
+        [
+          0,
+          "admission",
+          [
+            "ok"
+          ]
+        ]
+      ],
+      "fields": [
+        "[0].evidence_requirements[0].measure: 'official development assistance' | 'gross disbursements (official development assistance)'"
+      ]
+    },
+    "aggregate-combined-oda-kenya-uganda": {
+      "verdict": "differs",
+      "searched": [
+        [
+          0,
+          "admission",
+          [
+            "ok"
+          ]
+        ]
+      ],
+      "cleared": [
+        [
+          0,
+          "admission",
+          [
+            "ok"
+          ]
+        ]
+      ],
+      "fields": [
+        "[0].evidence_requirements[0].measure: 'official development assistance' | 'gross disbursements (official development assistance)'"
+      ]
+    },
+    "aggregate-cumulative-debt-flows-china-kenya": {
+      "verdict": "no_spec_read"
+    },
+    "aggregate-cumulative-oda-g7-africa": {
+      "verdict": "differs",
+      "searched": [
+        [
+          0,
+          "admission",
+          [
+            "ok"
+          ]
+        ]
+      ],
+      "cleared": [
+        [
+          0,
+          "admission",
+          [
+            "ok"
+          ]
+        ]
+      ],
+      "fields": [
+        "[0].evidence_requirements[0].measure: 'Gross disbursements of official development assistance' | 'gross disbursements (official development assistance)'"
+      ]
+    },
+    "aggregate-health-oda-kenya-ghana": {
+      "verdict": "differs",
+      "searched": [
+        [
+          0,
+          "admission",
+          [
+            "ok"
+          ]
+        ]
+      ],
+      "cleared": [
+        [
+          0,
+          "admission",
+          [
+            "ok"
+          ]
+        ]
+      ],
+      "fields": [
+        "[0].evidence_requirements[0].measure: 'gross ODA disbursements for health' | 'gross disbursements (health, official development assistance)'"
+      ]
+    },
+    "aggregate-health-population-oda-all-donors": {
+      "verdict": "no_spec_read"
+    },
+    "aggregate-health-population-oda-germany-by-sector": {
+      "verdict": "inexpressible",
+      "why": "no word to sum a reading's series: combined reads stat_vars 'sum'"
+    },
+    "aggregate-health-population-oda-kenya-by-sector": {
+      "verdict": "inexpressible",
+      "why": "no word to sum a reading's series: combined reads stat_vars 'sum'"
+    },
+    "aggregate-malaria-oda-all-recipients": {
+      "verdict": "differs",
+      "searched": [
+        [
+          0,
+          "admission",
+          [
+            "ok"
+          ]
+        ]
+      ],
+      "cleared": [
+        [
+          0,
+          "admission",
+          [
+            "ok"
+          ]
+        ]
+      ],
+      "fields": [
+        "[0].evidence_requirements[0].measure: 'malaria control oda' | 'gross disbursements (malaria control, official development assistance)'"
+      ]
+    },
+    "aggregate-peak-year-oda-kenya": {
+      "verdict": "differs",
+      "searched": [
+        [
+          0,
+          "admission",
+          [
+            "ok"
+          ]
+        ]
+      ],
+      "cleared": [
+        [
+          0,
+          "admission",
+          [
+            "ok"
+          ]
+        ]
+      ],
+      "fields": [
+        "[0].evidence_requirements[0].measure: 'official development assistance' | 'gross disbursements (official development assistance)'"
+      ]
+    },
+    "aggregate-total-aid-kenya-all-years": {
+      "verdict": "differs",
+      "searched": [
+        [
+          0,
+          "admission",
+          [
+            "ok"
+          ]
+        ]
+      ],
+      "cleared": [
+        [
+          0,
+          "admission",
+          [
+            "ok"
+          ]
+        ]
+      ],
+      "fields": [
+        "[0].evidence_requirements[0].measure: 'official development assistance' | 'gross disbursements (official development assistance)'"
+      ]
+    },
+    "aggregate-total-debt-service-zambia": {
+      "verdict": "differs",
+      "searched": [
+        [
+          0,
+          "admission",
+          [
+            "ok"
+          ]
+        ]
+      ],
+      "cleared": [
+        [
+          0,
+          "admission",
+          [
+            "ok"
+          ]
+        ]
+      ],
+      "fields": [
+        "[0].evidence_requirements[0].measure: 'external debt service' | 'Debt service on external debt'"
+      ]
+    },
+    "aggregate-total-education-oda-kenya-all-providers": {
+      "verdict": "differs",
+      "searched": [
+        [
+          0,
+          "admission",
+          [
+            "ok"
+          ]
+        ]
+      ],
+      "cleared": [
+        [
+          0,
+          "admission",
+          [
+            "ok"
+          ]
+        ]
+      ],
+      "fields": [
+        "[0].evidence_requirements[0].measure: 'net ODA for education' | 'net disbursements (education, official development assistance)'"
+      ]
+    },
+    "aggregate-total-education-oda-kenya-coverage-brief": {
+      "verdict": "differs",
+      "searched": [
+        [
+          0,
+          "admission",
+          [
+            "ok"
+          ]
+        ]
+      ],
+      "cleared": [
+        [
+          0,
+          "admission",
+          [
+            "ok"
+          ]
+        ]
+      ],
+      "fields": [
+        "[0].evidence_requirements[0].measure: 'net ODA for education' | 'net disbursements (education, official development assistance)'"
+      ]
+    },
+    "aggregate-total-oda-kenya": {
+      "verdict": "differs",
+      "searched": [
+        [
+          0,
+          "admission",
+          [
+            "ok"
+          ]
+        ]
+      ],
+      "cleared": [
+        [
+          0,
+          "admission",
+          [
+            "ok"
+          ]
+        ]
+      ],
+      "fields": [
+        "[0].evidence_requirements[0].measure: 'official development assistance' | 'gross disbursements (official development assistance)'"
+      ]
+    },
+    "aggregate-two-donors-yearly": {
+      "verdict": "no_spec_read"
+    },
+    "growth-absolute-debt-zambia": {
+      "verdict": "no_spec_read"
+    },
+    "growth-dac-countries-cut-oda-2020-2024": {
+      "verdict": "inexpressible",
+      "why": "the draft lowers to another plan: decisions [(['r0'], 'constant prices', 'user')], the draft []"
+    },
+    "growth-dac-countries-cut-oda-2024-2025": {
+      "verdict": "inexpressible",
+      "why": "the draft lowers to another plan: decisions [(['r0'], 'constant 2024 prices in USD', 'user')], the draft []"
+    },
+    "growth-decline-german-oda": {
+      "verdict": "differs",
+      "searched": [
+        [
+          0,
+          "admission",
+          [
+            "ok"
+          ]
+        ]
+      ],
+      "cleared": [
+        [
+          0,
+          "admission",
+          [
+            "ok"
+          ]
+        ]
+      ],
+      "fields": [
+        "[0].evidence_requirements[0].measure: 'ODA' | 'gross disbursements (official development assistance)'"
+      ]
+    },
+    "growth-gdp-kenya": {
+      "verdict": "no_spec_read"
+    },
+    "growth-population-nigeria": {
+      "verdict": "differs",
+      "searched": [
+        [
+          0,
+          "admission",
+          [
+            "ok"
+          ]
+        ]
+      ],
+      "cleared": [
+        [
+          0,
+          "admission",
+          [
+            "ok"
+          ]
+        ]
+      ],
+      "fields": [
+        "[0].evidence_requirements[0].measure: 'population' | 'Total population'"
+      ]
+    },
+    "growth-total-oda-ghana": {
+      "verdict": "no_spec_read"
+    },
+    "growth-uk-oda-kenya": {
+      "verdict": "differs",
+      "searched": [
+        [
+          0,
+          "admission",
+          [
+            "ok"
+          ]
+        ]
+      ],
+      "cleared": [
+        [
+          0,
+          "admission",
+          [
+            "ok"
+          ]
+        ]
+      ],
+      "fields": [
+        "[0].evidence_requirements[0].measure: 'official development assistance' | 'gross disbursements (official development assistance)'"
+      ]
+    },
+    "growth-uk-total-oda-2010-2025": {
+      "verdict": "differs",
+      "searched": [
+        [
+          0,
+          "admission",
+          [
+            "ok"
+          ]
+        ]
+      ],
+      "cleared": [
+        [
+          0,
+          "admission",
+          [
+            "ok"
+          ]
+        ]
+      ],
+      "fields": [
+        "[0].evidence_requirements[0].measure: 'total ODA' | 'net disbursements (official development assistance)'"
+      ]
+    },
+    "comparison-debt-service-health-oda-kenya": {
+      "verdict": "no_spec_read"
+    },
+    "comparison-debt-stock-gdp-ghana": {
+      "verdict": "no_spec_read"
+    },
+    "comparison-oda-kenya-uganda": {
+      "verdict": "inexpressible",
+      "why": "the draft lowers to another plan: gap states {'id': 'r2', 'minuend': {'input_id': 'r1', 'entity': 'Kenya'}, 'subtrahend': {'input_id': 'r1', 'entity': 'Uganda'}}, the draft {'id': 'r2', 'input_id': 'r"
+    },
+    "comparison-uganda-health-education-aid": {
+      "verdict": "no_spec_read"
+    },
+    "comparison-us-uk-oda-kenya": {
+      "verdict": "inexpressible",
+      "why": "the draft lowers to another plan: gap states {'id': 'r1', 'minuend': {'input_id': 'r0', 'entity': 'United States'}, 'subtrahend': {'input_id': 'r0', 'entity': 'United Kingdom'}}, the draft {'id': 'r1'"
+    },
+    "sum-bilateral-plus-imputed-france-guatemala": {
+      "verdict": "differs",
+      "searched": [
+        [
+          0,
+          "admission",
+          [
+            "ok"
+          ]
+        ]
+      ],
+      "cleared": [
+        [
+          0,
+          "admission",
+          [
+            "ok"
+          ]
+        ]
+      ],
+      "fields": [
+        "[0].evidence_requirements[0].measure: 'official development assistance' | 'gross disbursements (official development assistance)'",
+        "[0].evidence_requirements[1].measure: 'imputed multilateral ODA' | 'imputed multilateral ODA (imputed multilateral ODA)'"
+      ]
+    },
+    "sum-bilateral-plus-imputed-japan-indonesia": {
+      "verdict": "differs",
+      "searched": [
+        [
+          0,
+          "admission",
+          [
+            "ok"
+          ]
+        ]
+      ],
+      "cleared": [
+        [
+          0,
+          "admission",
+          [
+            "ok"
+          ]
+        ]
+      ],
+      "fields": [
+        "[0].evidence_requirements[0].measure: 'official development assistance' | 'gross disbursements (official development assistance)'",
+        "[0].evidence_requirements[1].measure: 'imputed multilateral ODA' | 'imputed multilateral ODA (imputed multilateral ODA)'"
+      ]
+    },
+    "sum-oda-oof-ethiopia": {
+      "verdict": "differs",
+      "searched": [
+        [
+          0,
+          "admission",
+          [
+            "ok"
+          ]
+        ]
+      ],
+      "cleared": [
+        [
+          0,
+          "admission",
+          [
+            "ok"
+          ]
+        ]
+      ],
+      "fields": [
+        "[0].evidence_requirements[0].measure: 'official development assistance' | 'net disbursements (official development assistance)'",
+        "[0].evidence_requirements[1].measure: 'other official flows' | 'gross disbursements (other official flow)'"
+      ]
+    },
+    "sum-then-quotient-germany-tanzania": {
+      "verdict": "differs",
+      "searched": [
+        [
+          0,
+          "admission",
+          [
+            "ok"
+          ]
+        ]
+      ],
+      "cleared": [
+        [
+          0,
+          "admission",
+          [
+            "ok"
+          ]
+        ]
+      ],
+      "fields": [
+        "[0].evidence_requirements[0].measure: 'official development assistance' | 'gross disbursements (official development assistance)'",
+        "[0].evidence_requirements[1].measure: 'imputed multilateral ODA' | 'imputed multilateral ODA (imputed multilateral ODA)'"
+      ]
+    },
+    "rank-bottom-five-african-oda-2021": {
+      "verdict": "differs",
+      "searched": [
+        [
+          0,
+          "admission",
+          [
+            "ok"
+          ]
+        ]
+      ],
+      "cleared": [
+        [
+          0,
+          "admission",
+          [
+            "ok"
+          ]
+        ]
+      ],
+      "fields": [
+        "[0].evidence_requirements[0].measure: 'official development assistance' | 'gross disbursements (official development assistance)'"
+      ]
+    },
+    "rank-dac-humanitarian-2019-and-2023": {
+      "verdict": "inexpressible",
+      "why": "no word to sum a reading's series: req_humanitarian_aid reads stat_vars 'sum'"
+    },
+    "rank-dac-humanitarian-2023": {
+      "verdict": "inexpressible",
+      "why": "the draft lowers to another plan: humanitarian_aid states {'id': 'r0', 'period': {'start': 2023, 'end': 2023}, 'source_spec_id': 'spec_a0bae43fbff80e08f0a6982e2bb88ce5', 'parties': [['destination', 'n"
+    },
+    "rank-donor-each-year-kenya": {
+      "verdict": "no_spec_read"
+    },
+    "rank-external-debt-african-countries": {
+      "verdict": "differs",
+      "searched": [
+        [
+          0,
+          "admission",
+          [
+            "ok"
+          ]
+        ]
+      ],
+      "cleared": [
+        [
+          0,
+          "admission",
+          [
+            "ok"
+          ]
+        ]
+      ],
+      "fields": [
+        "[0].evidence_requirements[0].measure: 'external debt' | 'Outstanding external debt'"
+      ]
+    },
+    "rank-fastest-gdp-growth": {
+      "verdict": "no_spec_read"
+    },
+    "rank-france-bilateral-oda-recipients-2024": {
+      "verdict": "inexpressible",
+      "why": "top_10_shares: a keyed or scoped share of another result"
+    },
+    "rank-france-oda-by-sector-2024": {
+      "verdict": "inexpressible",
+      "why": "the draft lowers to another plan: french_oda_by_sector states {'id': 'r0', 'period': {'start': 2024, 'end': 2024}, 'source_spec_id': 'spec_6a1cf7b6572b9482e13b90957d3cd867', 'stat_vars': 'separate', '"
+    },
+    "rank-germany-aid-targeting-2024": {
+      "verdict": "inexpressible",
+      "why": "the draft lowers to another plan: top_10_recipients states {'id': 'r1', 'input_id': 'r0', 'direction': 'highest_first', 'axis': 'recipient', 'window_start': 2024, 'window_end': 2024, 'limit': 10}, the"
+    },
+    "rank-sectors-kenya": {
+      "verdict": "differs",
+      "searched": [
+        [
+          0,
+          "admission",
+          [
+            "ok"
+          ]
+        ]
+      ],
+      "cleared": [
+        [
+          0,
+          "admission",
+          [
+            "ok"
+          ]
+        ]
+      ],
+      "fields": [
+        "[0].evidence_requirements[0].measure: 'official development assistance by sector' | 'gross disbursements (official development assistance)'"
+      ]
+    },
+    "rank-top-donors-afghanistan-somalia-haiti-2020": {
+      "verdict": "inexpressible",
+      "why": "the draft lowers to another plan: aid_afghanistan states {'id': 'r0', 'period': {'start': 2020, 'end': 2020}, 'source_spec_id': 'spec_7c3168c2ab0de66325025c37b3c0e924', 'parties': [['destination', 'bo"
+    },
+    "rank-top-donors-guatemala": {
+      "verdict": "no_spec_read"
+    },
+    "rank-top-donors-guatemala-since-2020": {
+      "verdict": "no_spec_read"
+    },
+    "rank-top-donors-malawi": {
+      "verdict": "differs",
+      "searched": [
+        [
+          0,
+          "admission",
+          [
+            "ok"
+          ]
+        ]
+      ],
+      "cleared": [
+        [
+          0,
+          "admission",
+          [
+            "ok"
+          ]
+        ]
+      ],
+      "fields": [
+        "[0].evidence_requirements[0].measure: 'official development assistance' | 'gross disbursements (official development assistance)'"
+      ]
+    },
+    "rank-top-donors-malawi-latest-year-and-series": {
+      "verdict": "differs",
+      "searched": [
+        [
+          0,
+          "admission",
+          [
+            "ok"
+          ]
+        ]
+      ],
+      "cleared": [
+        [
+          0,
+          "admission",
+          [
+            "ok"
+          ]
+        ]
+      ],
+      "fields": [
+        "[0].evidence_requirements[0].measure: 'official development assistance' | 'gross disbursements (official development assistance)'"
+      ]
+    },
+    "rank-top-five-donors-ethiopia": {
+      "verdict": "differs",
+      "searched": [
+        [
+          0,
+          "admission",
+          [
+            "ok"
+          ]
+        ]
+      ],
+      "cleared": [
+        [
+          0,
+          "admission",
+          [
+            "ok"
+          ]
+        ]
+      ],
+      "fields": [
+        "[0].evidence_requirements[0].measure: 'net disbursements of official development assistance (ODA)' | 'net disbursements (official development assistance)'"
+      ]
+    },
+    "rank-top-gdp-2022": {
+      "verdict": "no_spec_read"
+    },
+    "rank-top-ida-recipients-2022": {
+      "verdict": "differs",
+      "searched": [
+        [
+          0,
+          "admission",
+          [
+            "ok"
+          ]
+        ]
+      ],
+      "cleared": [
+        [
+          0,
+          "admission",
+          [
+            "ok"
+          ]
+        ]
+      ],
+      "fields": [
+        "[0].evidence_requirements[0].measure: 'gross disbursements' | 'gross disbursements (official development assistance)'"
+      ]
+    },
+    "rank-us-top-recipients-2023": {
+      "verdict": "inexpressible",
+      "why": "the draft lowers to another plan: top_10_recipients states {'id': 'r2', 'input_id': 'r1', 'direction': 'highest_first', 'axis': 'recipient', 'window_start': 2023, 'window_end': 2023, 'limit': 10}, the"
+    },
+    "share-each-donor-of-uganda-oda": {
+      "verdict": "no_spec_read"
+    },
+    "share-france-of-dac-total-oda-2022": {
+      "verdict": "differs",
+      "searched": [
+        [
+          0,
+          "admission",
+          [
+            "ok"
+          ]
+        ]
+      ],
+      "cleared": [
+        [
+          0,
+          "admission",
+          [
+            "ok"
+          ]
+        ]
+      ],
+      "fields": [
+        "[0].evidence_requirements[0].measure: 'ODA' | 'grant equivalents (official development assistance)'",
+        "[0].evidence_requirements[1].measure: 'ODA' | 'grant equivalents (official development assistance)'"
+      ]
+    },
+    "share-g7-africa-of-g7-developing-inclusive": {
+      "verdict": "no_spec_read"
+    },
+    "share-g7-africa-of-g7-total-aid": {
+      "verdict": "equal"
+    },
+    "share-germany-of-oda-ethiopia": {
+      "verdict": "differs",
+      "searched": [
+        [
+          0,
+          "admission",
+          [
+            "ok"
+          ]
+        ]
+      ],
+      "cleared": [
+        [
+          0,
+          "admission",
+          [
+            "ok"
+          ]
+        ]
+      ],
+      "fields": [
+        "[0].evidence_requirements[0].measure: 'official development assistance' | 'gross disbursements (official development assistance)'",
+        "[0].evidence_requirements[1].measure: 'official development assistance' | 'gross disbursements (official development assistance)'"
+      ]
+    },
+    "share-health-oda-kenya": {
+      "verdict": "no_spec_read"
+    },
+    "share-kenya-health-of-oda-2024": {
+      "verdict": "differs",
+      "searched": [
+        [
+          0,
+          "admission",
+          [
+            "ok"
+          ]
+        ]
+      ],
+      "cleared": [
+        [
+          0,
+          "admission",
+          [
+            "ok"
+          ]
+        ]
+      ],
+      "fields": [
+        "[0].evidence_requirements[0].measure: 'ODA for health' | 'gross disbursements (health and population policy, programme, and reproductive h'",
+        "[0].evidence_requirements[2].measure: 'Total gross ODA disbursements' | 'gross disbursements (official development assistance)'"
+      ]
+    },
+    "share-nigeria-education-health-of-total-aid": {
+      "verdict": "no_spec_read"
+    },
+    "share-nigeria-world-population": {
+      "verdict": "no_spec_read"
+    },
+    "share-saudi-arabia-of-all-donors-oda-2022": {
+      "verdict": "inexpressible",
+      "why": "the draft lowers to another plan: oda_saudi states {'id': 'r0', 'period': {'start': 2022, 'end': 2022}, 'source_spec_id': 'spec_856888809da766c19ebd844dfd9a654a', 'parties': [['origin', 'bound', ['cou"
+    },
+    "share-togo-education-health-of-total-aid": {
+      "verdict": "inexpressible",
+      "why": "no word to sum a reading's series: req_edu reads stat_vars 'sum'"
+    },
+    "share-two-donors-of-kenya-oda": {
+      "verdict": "no_spec_read"
+    },
+    "share-uk-of-dac-total-oda-over-time": {
+      "verdict": "equal"
+    },
+    "share-us-bilateral-of-us-oda-kenya-yearly-and-cumulative": {
+      "verdict": "inexpressible",
+      "why": "one provider option per figure: the reads declare 2, and the draft states one for all"
+    },
+    "share-us-of-kenya-oda-scoped-pin": {
+      "verdict": "equal"
+    },
+    "share-us-of-nigeria-oda-2020": {
+      "verdict": "equal"
+    },
+    "quotient-debt-service-per-gdp-ghana": {
+      "verdict": "no_spec_read"
+    },
+    "quotient-external-debt-gdp-kenya-nigeria": {
+      "verdict": "differs",
+      "searched": [
+        [
+          0,
+          "admission",
+          [
+            "ok"
+          ]
+        ]
+      ],
+      "cleared": [
+        [
+          0,
+          "admission",
+          [
+            "ok"
+          ]
+        ]
+      ],
+      "fields": [
+        "[0].evidence_requirements[0].measure: 'external debt' | 'Outstanding external debt'",
+        "[0].evidence_requirements[1].measure: 'GDP' | 'Nominal gross domestic product'"
+      ]
+    },
+    "quotient-gdp-per-person-guatemala": {
+      "verdict": "differs",
+      "searched": [
+        [
+          0,
+          "admission",
+          [
+            "ok"
+          ]
+        ]
+      ],
+      "cleared": [
+        [
+          0,
+          "admission",
+          [
+            "ok"
+          ]
+        ]
+      ],
+      "fields": [
+        "[0].evidence_requirements[0].measure: 'gross domestic product' | 'Nominal gross domestic product'",
+        "[0].evidence_requirements[1].measure: 'population' | 'Total population'"
+      ]
+    },
+    "quotient-keyed-oda-per-person-three": {
+      "verdict": "no_spec_read"
+    },
+    "quotient-oda-per-person-ethiopia": {
+      "verdict": "differs",
+      "searched": [
+        [
+          0,
+          "admission",
+          [
+            "ok"
+          ]
+        ]
+      ],
+      "cleared": [
+        [
+          0,
+          "admission",
+          [
+            "ok"
+          ]
+        ]
+      ],
+      "fields": [
+        "[0].evidence_requirements[0].measure: 'official development assistance' | 'gross disbursements (official development assistance)'",
+        "[0].evidence_requirements[2].measure: 'population' | 'Total population'"
+      ]
+    },
+    "quotient-oda-per-person-france": {
+      "verdict": "differs",
+      "searched": [
+        [
+          0,
+          "admission",
+          [
+            "ok"
+          ]
+        ]
+      ],
+      "cleared": [
+        [
+          0,
+          "admission",
+          [
+            "ok"
+          ]
+        ]
+      ],
+      "fields": [
+        "[0].evidence_requirements[0].measure: 'official development assistance' | 'gross disbursements (official development assistance)'",
+        "[0].evidence_requirements[1].measure: 'population' | 'Total population'"
+      ]
+    },
+    "quotient-oda-per-person-malawi": {
+      "verdict": "no_spec_read"
+    },
+    "join-gdp-debt-service-ghana": {
+      "verdict": "no_spec_read"
+    },
+    "join-malaria-domestic-and-aid-kenya": {
+      "verdict": "differs",
+      "searched": [
+        [
+          0,
+          "admission",
+          [
+            "ok"
+          ]
+        ]
+      ],
+      "cleared": [
+        [
+          0,
+          "admission",
+          [
+            "ok"
+          ]
+        ]
+      ],
+      "fields": [
+        "[0].evidence_requirements[0].measure: 'domestic spending on malaria' | 'Domestic expenditure on malaria'",
+        "[0].evidence_requirements[1].measure: 'ODA for malaria' | 'gross disbursements (health, official development assistance)'"
+      ]
+    },
+    "join-oda-debt-service-zambia": {
+      "verdict": "differs",
+      "searched": [
+        [
+          0,
+          "admission",
+          [
+            "ok"
+          ]
+        ]
+      ],
+      "cleared": [
+        [
+          0,
+          "admission",
+          [
+            "ok"
+          ]
+        ]
+      ],
+      "fields": [
+        "[0].evidence_requirements[0].measure: 'official development assistance' | 'gross disbursements (official development assistance)'",
+        "[0].evidence_requirements[2].measure: 'external debt service' | 'Debt service on external debt'"
+      ]
+    },
+    "join-population-gdp-kenya": {
+      "verdict": "differs",
+      "searched": [
+        [
+          0,
+          "admission",
+          [
+            "ok"
+          ]
+        ]
+      ],
+      "cleared": [
+        [
+          0,
+          "admission",
+          [
+            "ok"
+          ]
+        ]
+      ],
+      "fields": [
+        "[0].evidence_requirements[0].measure: 'population' | 'Total population'",
+        "[0].evidence_requirements[1].measure: 'GDP' | 'Nominal gross domestic product'"
+      ]
+    },
+    "filter-donors-above-10b-2021": {
+      "verdict": "differs",
+      "searched": [
+        [
+          0,
+          "admission",
+          [
+            "ok"
+          ]
+        ]
+      ],
+      "cleared": [
+        [
+          0,
+          "admission",
+          [
+            "ok"
+          ]
+        ]
+      ],
+      "fields": [
+        "[0].evidence_requirements[0].measure: 'official development assistance' | 'gross disbursements (official development assistance)'"
+      ]
+    },
+    "filter-donors-above-200m-kenya": {
+      "verdict": "differs",
+      "searched": [
+        [
+          0,
+          "admission",
+          [
+            "ok"
+          ]
+        ]
+      ],
+      "cleared": [
+        [
+          0,
+          "admission",
+          [
+            "ok"
+          ]
+        ]
+      ],
+      "fields": [
+        "[0].evidence_requirements[0].measure: 'official development assistance' | 'gross disbursements (official development assistance)'"
+      ]
+    },
+    "filter-gdp-above-trillion-2022": {
+      "verdict": "no_spec_read"
+    }
+  }
+}

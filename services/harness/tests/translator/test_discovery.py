@@ -94,6 +94,8 @@ from translator.discovery import (
     DiscoveryRecord,
     PartFault,
     PartNotResolvedError,
+    _licensed_outcome,
+    _named_on_record,
     _resolved_key,
     build_discover_source,
     compact_source,
@@ -1625,6 +1627,93 @@ async def test_an_unpinned_search_opting_into_a_year_the_user_did_not_name_is_cu
     assert result["status"] == "definite"
     assert [found["spec_id"] for found in result["sources"]] == [licensed["spec_id"]]
     assert set(load_log(context.state).sources["annual_debt_service"]) == {licensed["spec_id"]}
+
+
+async def test_a_source_resolved_again_over_its_licensed_years_keeps_the_rows_search_bound(
+    draft: DraftFactory,
+    requirement: RequirementFactory,
+    derived_requirement: DerivedRequirementFactory,
+) -> None:
+    """Search's answer for the licensed identity has no words, so it binds no rows and
+    confirms no source. The source and the block that replace the searched ones keep the
+    rows the search bound for the requirement's words, so a later reader of either names
+    "Kenya" by its row, and the source the search confirmed, so a `source_ref` still
+    reads as confirmed."""
+    crs = {"kind": "partial", "source": "dc/oecd_crs", "start_year": 2025, "end_year": 2025}
+    years = {"kind": "range", "start_year": 2015, "end_year": 2025}
+    licensed = _over(years, crs)
+    part = {
+        "status": "definite",
+        "spec": _over({**years, "include": ["partial"]}, {**crs, "served": True}),
+        "restatement": {
+            "entities": [{"text": "Kenya", "role_text": "by"}],
+            "sources": [{"text": "OECD", "ref": "provenance/OECD"}],
+        },
+        "entity_refs": [{"text": "Kenya", "refs": ["country/KEN"]}],
+    }
+    searched = outcome_from_envelope({"parts": [part]})
+    assert searched.sources[0].bound_refs
+    assert searched.sources[0].resolved_sources
+    plan = draft(
+        evidence_requirements=[
+            requirement(period=Period(start=2015, end=2025)),
+            derived_requirement(),
+        ],
+        named_years=(2015,),
+    )
+    pinless = plan.evidence_requirements[0]
+    assert isinstance(pinless, DatasetRequirement)
+    resolving = DataMcpDefinitions(InMemoryDefinitionStore(), served=[licensed])
+
+    outcome = await _licensed_outcome(
+        resolving, searched, plan=plan, requirement=pinless, entities=()
+    )
+
+    (source,) = outcome.sources
+    (block,) = outcome.blocks
+    assert source.spec_id == licensed["spec_id"]
+    assert source.bound_refs == searched.sources[0].bound_refs
+    assert source_from_spec_block(block).bound_refs == searched.sources[0].bound_refs
+    assert source.resolved_sources == searched.sources[0].resolved_sources
+    assert source_from_spec_block(block).resolved_sources == searched.sources[0].resolved_sources
+
+
+def test_a_pin_whose_block_is_unreadable_reads_its_rows_from_the_log_and_says_so(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A spec block on record that does not read as a source is passed over for the
+    rows an earlier draft's search recorded, and the warning names the pin and the error."""
+    part = {
+        "status": "definite",
+        "spec": _over({"kind": "range", "start_year": 2015, "end_year": 2025}),
+        "restatement": {"entities": [{"text": "Kenya", "role_text": "by"}]},
+        "entity_refs": [{"text": "Kenya", "refs": ["country/KEN"]}],
+    }
+    outcome = outcome_from_envelope({"parts": [part]})
+    (searched,) = outcome.sources
+    earlier = DiscoveryRecord(
+        revision="an-earlier-draft",
+        tool="search",
+        requirement_id="earlier_search",
+        requirement_key="earlier_search",
+        status=DiscoveryStatus.DEFINITE,
+        spec_ids=(searched.spec_id,),
+    )
+    log = DiscoveryLog().with_record(earlier, (searched,))
+
+    with caplog.at_level(logging.WARNING, logger="translator.discovery"):
+        named = _named_on_record(
+            {**outcome.blocks[0], "_bound_refs": "not rows"},
+            log=log,
+            spec_id=searched.spec_id,
+            revision="this-draft",
+        )
+
+    assert named is not None
+    assert named.bound_refs == searched.bound_refs
+    (logged,) = caplog.records
+    assert logged.levelno == logging.WARNING
+    assert logged.args == (searched.spec_id, "ValueError")
 
 
 @pytest.mark.parametrize("axis_open", [True, False], ids=["axis-open", "axis-closed"])
