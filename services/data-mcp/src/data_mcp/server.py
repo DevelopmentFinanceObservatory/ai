@@ -31,14 +31,11 @@ from fastmcp.tools import Tool
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
-from data_mcp.definitions import (
-    CachingDefinitionStore,
-    DefinitionStore,
-    GCSDefinitionStore,
-    InMemoryDefinitionStore,
-    aclose_store,
-    set_store,
-)
+from data_mcp.definitions.caching import CachingDefinitionStore
+from data_mcp.definitions.gcs import GCSDefinitionStore
+from data_mcp.definitions.holder import aclose_store, set_store
+from data_mcp.definitions.memory import InMemoryDefinitionStore
+from data_mcp.definitions.protocol import DefinitionStore
 from data_mcp.definitions.resolve_tool import resolve_definition
 from data_mcp.describe.tool import describe
 from data_mcp.export.artifact_resource import serve_artifact

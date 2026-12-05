@@ -19,14 +19,9 @@ from typing import Any
 import rfc8785
 from fastmcp.tools import ToolResult
 
-from data_mcp.definitions import (
-    DefinitionStoreUnavailable,
-    StoredDefinition,
-    canonicalize,
-    get_store,
-    spec_id_for,
-    verify_write,
-)
+from data_mcp.definitions.holder import get_store
+from data_mcp.definitions.identity import canonicalize, spec_id_for, verify_write
+from data_mcp.definitions.protocol import DefinitionStoreUnavailable, StoredDefinition
 from data_mcp.refusals.refusal import ToolRefusal, to_tool_result
 
 # A definition-store write failure carries no `UpstreamError` to compute a
@@ -35,7 +30,7 @@ _DEFINITION_STORE_RETRY_AFTER_S = 5.0
 _DEFINITION_STORE_SERVICE_NAME = "the definition store"
 
 # "spec_" and the 32 lowercase hex characters
-# `data_mcp.definitions.spec_id_for` mints.
+# `data_mcp.definitions.identity.spec_id_for` mints.
 SPEC_ID_PATTERN = r"^spec_[0-9a-f]{32}$"
 
 # The largest identity the apis service's registry takes, in bytes of compact UTF-8

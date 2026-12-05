@@ -170,12 +170,9 @@ from common.service.call_limit import CallDeadline
 from common.service.caller import STUDIO_SURFACE
 from common.service.row_budget import RowBudgetExhausted, row_budget
 from compiler.surface import ToolSurfaceUnavailableError
-from data_mcp.definitions import (
-    SCHEMA_VERSION,
-    DefinitionStoreUnavailable,
-    IdentityMismatch,
-)
-from data_mcp.definitions import get_store as definition_store
+from data_mcp.definitions.holder import get_store as definition_store
+from data_mcp.definitions.identity import IdentityMismatch
+from data_mcp.definitions.protocol import SCHEMA_VERSION, DefinitionStoreUnavailable
 from data_mcp.get_data.tool import RootMint, mint_recorded_root
 from data_mcp.upstream.deadline import EXTERNAL_CALL_BUDGET, use_call_budget
 from data_mcp.upstream.operations import QueuedOperation

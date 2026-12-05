@@ -18,7 +18,7 @@ from pathlib import Path
 import httpx2
 import jsonschema
 import pytest
-from data_mcp.definitions import canonicalize, spec_id_for
+from data_mcp.definitions.identity import canonicalize, spec_id_for
 from data_mcp.search.tool import SearchContext, SearchPart, SearchSource, to_wire_request
 from data_mcp.upstream.graph_wire import (
     CountryNode,

@@ -24,7 +24,7 @@ from fastmcp.tools import ToolResult
 from mcp.types import TextContent
 from pydantic import Field
 
-from data_mcp.definitions import IdentityMismatch
+from data_mcp.definitions.identity import IdentityMismatch
 from data_mcp.definitions.writes import SPEC_ID_PATTERN, IdentityUnusable, caller_definition
 from data_mcp.refusals.refusal import ToolRefusal, to_tool_result
 from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY

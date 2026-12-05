@@ -37,7 +37,7 @@ from compiler.compile import CompileIssueCode
 from compiler.evidence import check_evidence, errors, evidence_from_manifest, resolve_name
 from compiler.sources import bound_refs
 from compiler.surface import FixtureSurface, ToolCallResult, ToolSurfaceUnavailableError
-from data_mcp.definitions import canonicalize, spec_id_for
+from data_mcp.definitions.identity import canonicalize, spec_id_for
 from data_mcp.definitions.writes import windowed_identity
 from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from executor.classify import ToolFailure

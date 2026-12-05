@@ -21,7 +21,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from data_mcp.definitions import canonicalize, spec_id_for
+from data_mcp.definitions.identity import canonicalize, spec_id_for
 from harness.reading_pins import _pin_sources
 from harness.turn_records import RecordedIdentity, SearchReading
 from planner.plan import (

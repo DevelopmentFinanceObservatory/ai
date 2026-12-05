@@ -62,15 +62,11 @@ from common.service.logging import JSON_FIELDS, configure_logging
 from common.telemetry import tracing as telemetry
 from common.telemetry.uri_redaction import UriRedactingExporter
 from data_mcp import server as data_server
-from data_mcp.definitions import (
-    DefinitionStoreUnavailable,
-    InMemoryDefinitionStore,
-    StoredDefinition,
-    get_store,
-    set_store,
-)
 from data_mcp.definitions import registration as definition_registration
+from data_mcp.definitions.holder import get_store, set_store
 from data_mcp.definitions.identity import canonicalize, spec_id_for
+from data_mcp.definitions.memory import InMemoryDefinitionStore
+from data_mcp.definitions.protocol import DefinitionStoreUnavailable, StoredDefinition
 from data_mcp.export import artifact_resource
 from data_mcp.frames.register import (
     MaterialisationOutcome,

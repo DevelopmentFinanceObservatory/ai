@@ -50,8 +50,8 @@ from compiler.surface import (
     current_spec_uses,
     transient,
 )
-from data_mcp.definitions import DefinitionStoreUnavailable
-from data_mcp.definitions import set_store as set_definition_store
+from data_mcp.definitions.holder import set_store as set_definition_store
+from data_mcp.definitions.protocol import DefinitionStoreUnavailable
 from data_mcp.frames import stat_var_list
 from data_mcp.frames.stat_var_list import STAT_VARS_OMITTED_KEY
 from data_mcp.get_data import admission as mint_admission

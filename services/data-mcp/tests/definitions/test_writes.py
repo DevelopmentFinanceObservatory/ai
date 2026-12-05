@@ -9,16 +9,10 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from data_mcp.definitions import (
-    DefinitionStoreUnavailable,
-    IdentityMismatch,
-    InMemoryDefinitionStore,
-    StoredDefinition,
-    canonicalize,
-    get_store,
-    set_store,
-    spec_id_for,
-)
+from data_mcp.definitions.holder import get_store, set_store
+from data_mcp.definitions.identity import IdentityMismatch, canonicalize, spec_id_for
+from data_mcp.definitions.memory import InMemoryDefinitionStore
+from data_mcp.definitions.protocol import DefinitionStoreUnavailable, StoredDefinition
 from data_mcp.definitions.writes import (
     MAX_IDENTITY_BYTES,
     IdentityUnusable,

@@ -37,7 +37,7 @@ from compiler.surface import (
     ToolCallResult,
     ToolSchema,
 )
-from data_mcp.definitions import canonicalize, spec_id_for
+from data_mcp.definitions.identity import canonicalize, spec_id_for
 from data_mcp.frames import register as frame_materialisation
 from data_mcp.frames.register import KIND_COLUMNS, frame_ref_for
 from data_mcp.frames.series_statistics import series_statistics_table

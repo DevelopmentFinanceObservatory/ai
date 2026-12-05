@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 from compiler.surface import ProgressCallback
-from data_mcp.definitions import InMemoryDefinitionStore
+from data_mcp.definitions.memory import InMemoryDefinitionStore
 from harness import scripted
 from harness.graph.seed import chip_fetch
 from harness.graph.state import (
