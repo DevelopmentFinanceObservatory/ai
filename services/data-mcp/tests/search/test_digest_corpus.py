@@ -15,7 +15,7 @@ import re
 
 from data_mcp.search.digest import render_digest
 
-from ..digest_corpus import CASES, FRAME_PAIRS, SENTENCE_PAIRS
+from ..support.digest_corpus import CASES, FRAME_PAIRS, SENTENCE_PAIRS
 
 # One pattern per status, matched against the digest's start; the count stays
 # unbound as `\d+` so an over-cap case (e.g. `candidates_12`) stays covered for

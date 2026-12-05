@@ -21,7 +21,9 @@ from analysis_mcp.digest import header
 from analysis_mcp.digest.header import DIGEST_MAX_CHARS, digest_cells, render_summary_digest
 from analysis_mcp.digest.shared import result_warnings
 from common.mcp.echoed_text import truncate_value
-from digest_corpus import (
+from testkit.digest_budget import assert_ids_match, regenerate_baseline_if_requested
+
+from ..support.digest_corpus import (
     CASES,
     CEILING,
     COMPARE_CASES,
@@ -38,7 +40,6 @@ from digest_corpus import (
     SUM_OF_CASES,
     VECTOR_CASES,
 )
-from testkit.digest_budget import assert_ids_match, regenerate_baseline_if_requested
 
 # The root conftest.py chdirs every test into a tmp_path, so this must be absolute.
 _BASELINE_PATH = Path(__file__).resolve().parent.parent / "digest_baseline.json"

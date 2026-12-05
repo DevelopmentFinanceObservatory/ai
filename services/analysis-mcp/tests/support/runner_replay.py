@@ -47,7 +47,7 @@ from common.materialisation.stores.holder import get_store
 from common.reading.breakdown_labels import NODES_PATH
 from dfo_frame_grammar import Frame, canonical_frame_bytes
 
-REPLIES_PATH = Path(__file__).resolve().parent / "fixtures" / "runner_replies.json"
+REPLIES_PATH = Path(__file__).resolve().parent.parent / "fixtures" / "runner_replies.json"
 RUNNER_URL = "http://runner.test"
 # The member of a replies file naming the revisions its replies were recorded at
 # (`runner_record/record.py` writes it); no request key takes this form.

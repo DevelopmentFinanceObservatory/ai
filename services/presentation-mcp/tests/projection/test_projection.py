@@ -38,7 +38,7 @@ from presentation_mcp.projection.projection import (
     warning_texts,
 )
 
-from ..stub_assembler import resolved_revision
+from ..support.stub_assembler import resolved_revision
 
 MEMBERS = ("line_chart", "bar_chart", "table", "stat_card", "note_narration", "source_card")
 # The catalogue's payloads whose unit is a quotient of two measures.

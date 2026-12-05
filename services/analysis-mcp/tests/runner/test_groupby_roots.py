@@ -21,7 +21,8 @@ from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.materialisation.trace import MaterialisationTrace
 from dfo_frame_grammar import Frame
 from fastmcp.tools import ToolResult
-from runner_replay import ReplayedRunner, frame_digest
+
+from ..support.runner_replay import ReplayedRunner, frame_digest
 
 _AXIS = "reporter"
 _SUM = {"by": ["time_period"], "op": "sum"}

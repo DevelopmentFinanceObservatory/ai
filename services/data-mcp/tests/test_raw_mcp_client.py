@@ -33,7 +33,7 @@ from mcp.client.streamable_http import streamable_http_client
 from mcp.types import ResourceLink, TextContent
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 
-from .get_data.test_tool import _manifest_response, _stored_definition, mint_pair
+from .support.get_data_tool import _manifest_response, _stored_definition, mint_pair
 
 _SENTINEL_URL = "/links/only-on-the-raw-session-read"
 _TEST_TOKEN = "test-token"

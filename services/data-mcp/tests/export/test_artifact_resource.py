@@ -14,7 +14,7 @@ from fastmcp import Client
 from mcp import MCPError
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 
-from ..upstream.test_client import _client, _problem_body, _settings
+from ..support.upstream_client import _client, _problem_body, _settings
 
 Handler = (
     Callable[[httpx2.Request], httpx2.Response]

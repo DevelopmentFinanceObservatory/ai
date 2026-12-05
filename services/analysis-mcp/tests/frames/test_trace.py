@@ -10,8 +10,9 @@ from common.materialisation.frame_ref import FrameRef
 from common.materialisation.trace_codec import decode_trace, encode_trace
 from dfo_analysis_engine.artifact import Observation
 from dfo_analysis_engine.steps import LeftOut, Step, VersionRef
-from engine_identity import EXECUTION_IDENTITY
 from pydantic import ValidationError
+
+from ..support.engine_identity import EXECUTION_IDENTITY
 
 SNAPSHOT_REF = {"spec_id": "spec_" + "a" * 32, "content_version": "cv_" + "b" * 32}
 

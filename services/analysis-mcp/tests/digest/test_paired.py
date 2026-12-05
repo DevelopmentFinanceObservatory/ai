@@ -25,11 +25,13 @@ from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.materialisation.trace import MaterialisationTrace
 from dfo_client_contract.analysis_summary import LIST_CAP
 from dfo_frame_grammar import Frame
-from digest_corpus import CEILING
-from engine_summaries import bodies as engine_bodies
 from fastmcp.tools import ToolResult
 from mcp.types import TextContent
-from paired_frames import (
+from pydantic import ValidationError
+
+from ..support.digest_corpus import CEILING
+from ..support.engine_summaries import bodies as engine_bodies
+from ..support.paired_frames import (
     AID,
     FEW,
     FLOWS,
@@ -49,8 +51,7 @@ from paired_frames import (
     frame,
     paired_bodies,
 )
-from pydantic import ValidationError
-from runner_replay import ReplayedRunner, frame_digest
+from ..support.runner_replay import ReplayedRunner, frame_digest
 
 
 def _trace(ref: FrameRef) -> MaterialisationTrace:

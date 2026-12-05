@@ -22,7 +22,7 @@ from fastmcp.tools import ToolResult
 from testkit.clock import FakeClock
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 
-from .test_client import _client, _problem_body, _recording_sleep, _settings
+from ..support.upstream_client import _client, _problem_body, _recording_sleep, _settings
 
 # Shaped like apis' own `op_` + sha256-hex ids (`OperationEnvelope.operation_id`'s
 # own pattern constraint) so these tests exercise the real validated shape rather than
