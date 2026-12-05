@@ -85,16 +85,6 @@ def test_read_derived_marker_reads_a_stored_trace_carrying_retired_keys() -> Non
     )
 
 
-def _frame_with_periods(*periods: str) -> Frame:
-    return Frame.build(
-        role_keys=["reporter"],
-        rows=[
-            {"stat_var": "dcid:X", "reporter": "dcid:USA", "time_period": period, "value": 1.0}
-            for period in periods
-        ],
-    )
-
-
 def test_derive_frame_content_version_is_registered_as_the_stores_deriver() -> None:
     """Importing this module (transitively, as every verb tool already does) registers
     `derive_frame_content_version` into `common.materialisation.content_version`'s

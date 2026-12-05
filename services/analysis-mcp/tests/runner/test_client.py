@@ -196,6 +196,11 @@ async def _served(result: ToolResult, *, goal: str | None = None) -> ToolResult:
     )
 
 
+def _structured(result: ToolResult) -> dict[str, Any]:
+    assert result.structured_content is not None
+    return result.structured_content
+
+
 @pytest.fixture
 def store() -> Iterator[InMemoryMaterialisationStore]:
     held = InMemoryMaterialisationStore()
@@ -390,8 +395,7 @@ async def test_a_rolling_call_that_read_data_outside_its_anchor_record_refuses(
 
     result = await _rolling_growth(frame_ref, record.anchor_key)
 
-    structured = result.structured_content
-    assert structured is not None
+    structured = _structured(result)
     assert structured["code"] == "rolling_anchor_unresolved"
     assert structured["fix"] == {
         "detail": "root_not_in_record",
@@ -427,8 +431,7 @@ async def test_a_rolling_call_that_read_a_rendering_is_checked_by_its_base_versi
 
     result = await _rolling_growth(_FRAME, record.anchor_key)
 
-    structured = result.structured_content
-    assert structured is not None
+    structured = _structured(result)
     if covered:
         assert result.is_error is False, result.content
         return
@@ -454,8 +457,7 @@ async def test_a_rolling_call_over_other_populations_than_its_record_refuses_bef
         anchor_key=record.anchor_key,
     )
 
-    structured = result.structured_content
-    assert structured is not None
+    structured = _structured(result)
     assert structured["code"] == "rolling_anchor_unresolved"
     assert structured["fix"]["detail"] == "populations_differ"
     assert runner.requests == []
@@ -470,8 +472,7 @@ async def test_a_lost_anchor_root_refuses_the_anchor_not_a_frame_the_call_never_
 
     result = await _rolling_growth(_FRAME, record.anchor_key)
 
-    structured = result.structured_content
-    assert structured is not None
+    structured = _structured(result)
     assert (structured["code"], structured["retry_mode"]) == (
         "rolling_anchor_unresolved",
         "correct_and_retry",
@@ -518,8 +519,7 @@ async def test_an_anchor_root_pinned_to_another_file_of_a_passed_frames_version_
 
     result = await _rolling_growth(_FRAME, record.anchor_key)
 
-    structured = result.structured_content
-    assert structured is not None
+    structured = _structured(result)
     assert structured["code"] == "rolling_anchor_unresolved"
     assert structured["fix"] == {
         "detail": "anchor_root_lost",
@@ -760,8 +760,7 @@ async def test_a_failed_mint_record_read_refuses_before_any_call(
     finally:
         set_store(None)
 
-    structured = result.structured_content
-    assert structured is not None
+    structured = _structured(result)
     assert (structured["code"], structured["retry_mode"]) == (code, retry_mode)
     assert runner.requests == []
 
@@ -888,8 +887,7 @@ async def test_a_pinned_root_the_runner_cannot_read_refuses_as_the_frame_lost(
 
     result = await verbs.aggregate(frame_ref=_FRAME, aggregation="sum")
 
-    structured = result.structured_content
-    assert structured is not None
+    structured = _structured(result)
     assert (structured["code"], structured["retry_mode"]) == (code, "correct_and_retry")
     assert structured["fix"] == expected
 
@@ -920,8 +918,7 @@ async def test_two_pinned_frames_of_one_version_are_named_with_a_get_data_call(
 
     result = await verbs.compare(frame_ref=_FRAME, right_frame_ref=second)
 
-    structured = result.structured_content
-    assert structured is not None
+    structured = _structured(result)
     assert structured["code"] == code
     assert structured["fix"]["tool"] == "get_data"
     assert sorted(structured["fix"]["frame_refs"], key=str) == sorted([_FRAME, second], key=str)
@@ -998,8 +995,7 @@ async def test_a_pinned_root_whose_version_is_lost_names_the_unpinned_frames_of_
 
     result = await verbs.compare(frame_ref=_FRAME, right_frame_ref=plain)
 
-    structured = result.structured_content
-    assert structured is not None
+    structured = _structured(result)
     assert structured["code"] == code
     assert sorted(structured["fix"]["frame_refs"], key=str) == sorted([_FRAME, plain], key=str)
 
@@ -1017,8 +1013,7 @@ async def test_a_pinned_refusal_names_no_unpinned_frame_of_the_same_version(
 
     result = await verbs.compare(frame_ref=_FRAME, right_frame_ref=plain)
 
-    structured = result.structured_content
-    assert structured is not None
+    structured = _structured(result)
     assert (structured["code"], structured["fix"]) == ("frame_expired", _GET_DATA_FIX)
 
 
@@ -1042,8 +1037,7 @@ async def test_a_frame_dfo_apis_cannot_name_refuses_before_any_call(
     runner = _install(_problem(422, "op_spec_invalid"))
     result = await verbs.aggregate(frame_ref=_NAMED_FRAME.model_dump(), aggregation="sum")
 
-    structured = result.structured_content
-    assert structured is not None
+    structured = _structured(result)
     assert (structured["code"], structured["fix"].get("service")) == (code, service)
     assert runner.requests == []
 
@@ -1114,8 +1108,7 @@ async def test_a_gone_frame_asks_dfo_apis_once_and_is_never_rebuilt(
         frame_ref=_NAMED_FRAME.model_dump(), aggregation="sum", rebuild_lost_frames=True
     )
 
-    structured = result.structured_content
-    assert structured is not None
+    structured = _structured(result)
     assert (structured["code"], structured["retry_mode"]) == ("frame_expired", "correct_and_retry")
     assert structured["message"] == (
         ToolRefusal.frame_file_gone(spec_id=_SPEC, content_version=_NAMED_FRAME.content_version)
@@ -1137,8 +1130,7 @@ async def test_a_gone_frame_sent_with_no_rebuild_names_get_data_and_no_rebuild(
 
     result = await verbs.aggregate(frame_ref=_NAMED_FRAME.model_dump(), aggregation="sum")
 
-    structured = result.structured_content
-    assert structured is not None
+    structured = _structured(result)
     assert (structured["code"], structured["retry_mode"]) == ("frame_expired", "correct_and_retry")
     assert structured["message"] == (
         ToolRefusal.frame_file_gone(
@@ -1833,8 +1825,7 @@ async def test_a_summary_without_a_parameter_its_digest_reads_refuses_naming_it(
     else:
         result = await verbs.aggregate(frame_ref=_FRAME, aggregation="sum")
 
-    structured = result.structured_content
-    assert structured is not None
+    structured = _structured(result)
     assert (structured["code"], structured["upstream_code"]) == (
         "upstream_error",
         "response_invalid",
@@ -1853,8 +1844,7 @@ async def test_a_summary_with_a_malformed_partition_by_refuses_naming_it(
 
     result = await verbs.rank(frame_ref=_FRAME, rank_by=["donor"])
 
-    structured = result.structured_content
-    assert structured is not None
+    structured = _structured(result)
     assert (structured["code"], structured["upstream_code"]) == (
         "upstream_error",
         "response_invalid",
@@ -2205,8 +2195,7 @@ async def test_a_lost_root_behind_a_derived_input_refuses_that_input_unrecoverab
     _install(_problem(404, code, fix=root))
     result = await verbs.aggregate(frame_ref=_DERIVED, aggregation="sum")
 
-    structured = result.structured_content
-    assert structured is not None
+    structured = _structured(result)
     assert (structured["code"], structured["retry_mode"]) == (
         "derived_input_unrecoverable",
         "do_not_retry",
@@ -2237,8 +2226,7 @@ async def test_a_derived_input_with_no_recipe_refuses_by_whether_it_follows_the_
         frame_ref=_FRAME, right_frame_ref=_DERIVED, rolling_follows_tree=follows_tree
     )
 
-    structured = result.structured_content
-    assert structured is not None
+    structured = _structured(result)
     assert (structured["code"], structured["retry_mode"]) == (code, "correct_and_retry")
     if fix is not None:
         assert structured["fix"] == fix
@@ -2262,10 +2250,13 @@ async def test_an_input_whose_manifest_cannot_be_read_is_not_named_as_computed_a
         frame_ref=_FRAME, right_frame_ref=_DERIVED, rolling_follows_tree=True
     )
 
+    assert result.is_error is False, _text(result)
     assert [request.method for request in runner.requests] == ["POST", "GET"]
     text = result.content[0].text
     assert "Rolling: the latest year is" in text
     assert "computed its rolling inputs again" not in text
+    # The input whose year went unread is named as unconfirmed.
+    assert f"from its own result: {_OPS}, {_OCV}." in text
 
 
 @pytest.mark.parametrize(
@@ -2290,8 +2281,7 @@ async def test_both_sides_read_from_one_lost_dataset_version_are_named_in_one_re
 
     result = await verbs.compare(frame_ref=_FRAME, right_frame_ref=second)
 
-    structured = result.structured_content
-    assert structured is not None
+    structured = _structured(result)
     assert structured["code"] == lost
     assert structured["fix"]["frame_refs"] == [second, _FRAME]
 
@@ -2323,8 +2313,7 @@ async def test_a_lost_root_names_only_the_derived_input_computed_from_it(
     )
     result = await verbs.share_of(frame_ref=_DERIVED, denominator_frame_ref=other)
 
-    structured = result.structured_content
-    assert structured is not None
+    structured = _structured(result)
     assert structured["code"] == "derived_input_unrecoverable"
     assert structured["fix"]["frame_refs"] == [_DERIVED]
     assert sorted(reads) == sorted(roots)
@@ -2361,8 +2350,7 @@ async def test_an_unreachable_runner_refuses_retryable_upstream_error(
     )
     result = await verbs.aggregate(frame_ref=_FRAME, aggregation="sum")
 
-    structured = result.structured_content
-    assert structured is not None
+    structured = _structured(result)
     assert (structured["code"], structured["retry_mode"]) == ("upstream_error", "retry_after_delay")
     assert structured["retry_after_s"] == 5.0
 
@@ -2643,8 +2631,7 @@ async def test_a_bare_frame_dfo_apis_cannot_serve_is_named_in_a_lost_frame_refus
         frame_ref={"spec_id": _SPEC}, right_frame_ref=_DERIVED, rebuild_lost_frames=True
     )
 
-    structured = result.structured_content
-    assert structured is not None
+    structured = _structured(result)
     assert (structured["code"], structured["retry_mode"]) == (lost, "correct_and_retry")
     assert structured["fix"] == {"spec_ids": [_SPEC]}
     assert len(runner.requests) == 1
@@ -2669,8 +2656,7 @@ async def test_a_refusal_over_another_frame_is_not_read_as_the_rebuilt_ones(
         rebuild_lost_frames=True,
     )
 
-    structured = result.structured_content
-    assert structured is not None
+    structured = _structured(result)
     assert structured["code"] == "rolling_reanchor_unavailable"
     assert structured["fix"]["frame_refs"] == [_DERIVED]
 
@@ -2695,8 +2681,7 @@ async def test_a_refusal_no_retry_mends_stays_so_on_the_call_sent_again(
         frame_ref=_FRAME, right_frame_ref=_OTHER_FRAME, rebuild_lost_frames=True
     )
 
-    structured = result.structured_content
-    assert structured is not None
+    structured = _structured(result)
     assert (structured["code"], structured["retry_mode"]) == (
         "non_finite_result",
         "do_not_retry",
@@ -2796,8 +2781,7 @@ async def test_a_lost_frame_no_record_states_refuses_with_no_rebuild(
     runner = _install(_problem(404, "snapshot_not_found", fix=_FRAME))
     result = await verbs.aggregate(frame_ref=_FRAME, aggregation="sum", rebuild_lost_frames=True)
 
-    structured = result.structured_content
-    assert structured is not None
+    structured = _structured(result)
     assert structured["message"] == (
         ToolRefusal.frame_not_held(
             spec_id=_FRAME["spec_id"], content_version=_FRAME["content_version"]
@@ -2840,8 +2824,7 @@ async def test_a_lost_frame_is_rebuilt_from_the_record_its_root_read() -> None:
     finally:
         set_store(None)
 
-    structured = result.structured_content
-    assert structured is not None
+    structured = _structured(result)
     assert structured["code"] == "non_finite_result"
     assert store.reads == 1
     assert len(runner.requests) == 2
@@ -2849,26 +2832,6 @@ async def test_a_lost_frame_is_rebuilt_from_the_record_its_root_read() -> None:
         "spec_id": _SPEC,
         "rendering": {"without_party_totals": False, "columns": []},
     }
-
-
-async def test_an_input_whose_year_cannot_be_read_is_named_as_unconfirmed(
-    store: InMemoryMaterialisationStore,
-) -> None:
-    ready = _recorded_ready("growth", resolved=True)
-    assert ready["resolved_periods"]
-
-    def answer(body: dict[str, Any]) -> httpx2.Response:
-        if "get" in body:
-            return _problem(404, "snapshot_not_found")
-        return httpx2.Response(200, json=ready)
-
-    _install(answer)
-    result = await verbs.compare(
-        frame_ref=_FRAME, right_frame_ref=_DERIVED, rolling_follows_tree=True
-    )
-
-    assert result.is_error is False, _text(result)
-    assert f"from its own result: {_OPS}, {_OCV}." in _text(result)
 
 
 async def test_a_rebuilt_input_the_tree_recomputed_is_named_by_its_replayed_pair(
@@ -2934,8 +2897,7 @@ async def test_a_transient_failure_of_the_call_sent_again_stays_retryable(
     _install(answer)
     result = await verbs.aggregate(frame_ref=_FRAME, aggregation="sum", rebuild_lost_frames=True)
 
-    structured = result.structured_content
-    assert structured is not None
+    structured = _structured(result)
     assert (structured["code"], structured["retry_mode"]) == (code, "retry_after_delay")
     assert structured["retry_after_s"] is not None
 
@@ -2996,8 +2958,7 @@ async def test_a_frame_the_server_cannot_rebuild_refuses_as_the_first_call_did(
         frame_ref=frame_ref, aggregation="sum", rebuild_lost_frames=True
     )
 
-    structured = unrebuilt.structured_content
-    assert structured is not None
+    structured = _structured(unrebuilt)
     assert (structured["code"], structured["retry_mode"]) == (code, retry_mode)
     # The call, then one rebuild: the Spec fetched again, or the recipe replayed.
     assert len(runner.requests) == 2
@@ -3095,8 +3056,7 @@ async def test_a_derived_input_whose_replay_cannot_run_yet_refuses_with_its_dela
             frame_ref=_DERIVED, aggregation="sum", rebuild_lost_frames=True
         )
 
-    structured = result.structured_content
-    assert structured is not None
+    structured = _structured(result)
     assert (structured["code"], structured.get("retry_after_s")) == (code, retry_after_s)
     assert any(_OPS in record.getMessage() for record in caplog.records) is logged
 
@@ -3142,8 +3102,7 @@ async def test_a_replay_the_upstream_refreshed_under_is_run_once_more(
     result = await verbs.aggregate(frame_ref=_DERIVED, aggregation="sum", rebuild_lost_frames=True)
 
     assert sum(json.loads(request.content)["latest"] for request in runner.requests) == 2
-    structured = result.structured_content
-    assert structured is not None
+    structured = _structured(result)
     if code is None:
         assert result.is_error is False, _text(result)
     else:
@@ -3199,8 +3158,7 @@ async def test_a_public_call_the_upstream_refreshed_under_is_sent_once_more(
     result = await verbs.aggregate(frame_ref={"spec_id": _SPEC}, aggregation="sum", **flags)
 
     assert sum(request.method == "POST" for request in runner.requests) == posts
-    structured = result.structured_content
-    assert structured is not None
+    structured = _structured(result)
     assert structured.get("code") == code
 
 
@@ -3241,8 +3199,7 @@ async def test_a_public_call_is_sent_once_more_only_when_its_deadline_leaves_tim
         )
 
     assert sum(request.method == "POST" for request in runner.requests) == posts
-    structured = result.structured_content
-    assert structured is not None
+    structured = _structured(result)
     assert (structured["code"], structured["retry_mode"]) == (
         "upstream_version_changed",
         "refresh_then_retry",
@@ -3286,8 +3243,7 @@ async def test_a_second_send_that_outruns_the_deadline_answers_the_first_refusal
 
     assert time.monotonic() - started < 1.0
     assert sends == 2
-    structured = result.structured_content
-    assert structured is not None
+    structured = _structured(result)
     assert structured["code"] == "upstream_version_changed"
 
 
@@ -3602,8 +3558,7 @@ async def test_a_runner_place_levels_mixed_names_the_level_to_keep(
     _install(_problem(422, "place_levels_mixed", fix=fix))
     result = await verbs.rank(frame_ref=_FRAME, rank_by=("observationAbout",))
 
-    structured = result.structured_content
-    assert structured is not None
+    structured = _structured(result)
     assert structured["code"] == "place_levels_mixed"
     assert structured["fix"].get("place_level") == place_level
     # The message is this service's, written from the fix: the engine's names calls
@@ -3620,8 +3575,7 @@ async def test_a_malformed_bare_spec_id_refuses_as_an_argument_error(
         frame_ref={"spec_id": "spec_abc"}, window_start="2021", window_end="2022"
     )
 
-    structured = result.structured_content
-    assert structured is not None
+    structured = _structured(result)
     assert structured["code"] == "op_spec_invalid"
     assert structured["retry_mode"] == "correct_and_retry"
     assert runner.requests == []
@@ -3637,8 +3591,7 @@ async def test_a_tool_without_place_level_is_told_to_filter(
         frame_ref=_FRAME, denominator_frame_ref=_OTHER_FRAME, numerator_unit="USD"
     )
 
-    structured = result.structured_content
-    assert structured is not None
+    structured = _structured(result)
     assert structured["code"] == "place_levels_mixed"
     assert structured["fix"] == fix
     assert "place_level set to" not in structured["message"]
@@ -3661,8 +3614,7 @@ async def test_a_party_refusal_keeps_its_own_advice_on_a_tool_without_place_leve
         frame_ref=_FRAME, denominator_frame_ref=_OTHER_FRAME, numerator_unit="USD"
     )
 
-    structured = result.structured_content
-    assert structured is not None
+    structured = _structured(result)
     assert structured["fix"]["whole_total"] == "DAC countries"
 
 
@@ -3683,8 +3635,7 @@ async def test_a_call_with_no_anchor_key_is_not_told_to_resolve_one(
         window_end={"anchor": "latest", "offset": 0},
     )
 
-    structured = result.structured_content
-    assert structured is not None
+    structured = _structured(result)
     assert structured["code"] == "rolling_anchor_unresolved"
     assert structured["fix"] == fix
     assert "resolve_anchor" not in structured["message"]
@@ -3699,8 +3650,7 @@ async def test_a_call_with_no_anchor_key_names_the_derived_input_it_computes_aga
 
     result = await verbs.growth(frame_ref=_DERIVED, window_start="2021", window_end="2022")
 
-    structured = result.structured_content
-    assert structured is not None
+    structured = _structured(result)
     assert structured["code"] == "rolling_anchor_unresolved"
     assert _OPS in structured["message"]
 
@@ -3902,8 +3852,7 @@ async def test_resolve_anchor_asks_the_anchor_route_and_stores_the_record(
         "populations": [{"spec_id": _SPEC, "bindings": {}}],
         "latest": False,
     }
-    structured = result.structured_content
-    assert structured is not None
+    structured = _structured(result)
     assert structured["period"] == "2022"
     assert structured["left_out"] == [
         {"root": 0, "coordinates": {"observationAbout": "country/KEN"}}

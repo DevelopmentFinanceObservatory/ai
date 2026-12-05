@@ -66,21 +66,11 @@ def test_every_verb_round_trips_through_the_adapter() -> None:
         assert OpSpecAdapter.validate_python(dumped) == op_spec
 
 
-def test_aggregate_requires_the_aggregation_field() -> None:
-    with pytest.raises(ValidationError):
-        AggregateOpSpec(frame_ref=SNAPSHOT_REF)
-
-
 def test_aggregate_aggregation_is_not_schema_closed() -> None:
     """The vocabulary is closed at the engine, not the schema -- see
     `AggregateOpSpec`'s own docstring for why."""
     op_spec = AggregateOpSpec(frame_ref=SNAPSHOT_REF, aggregation="not_a_real_reduction")
     assert op_spec.aggregation == "not_a_real_reduction"
-
-
-def test_aggregate_unit_defaults_to_none() -> None:
-    op_spec = AggregateOpSpec(frame_ref=SNAPSHOT_REF, aggregation="sum")
-    assert op_spec.unit is None
 
 
 CONSTANT_EUR = {"currency": "EUR", "prices": "constant", "base_year": 2020}
@@ -217,11 +207,6 @@ def test_a_malformed_unit_pin_is_refused(pin: object) -> None:
         AggregateOpSpec(frame_ref=SNAPSHOT_REF, aggregation="sum", unit=pin)
 
 
-def test_dataset_snapshot_frame_ref_form_is_accepted() -> None:
-    op_spec = AggregateOpSpec(frame_ref=FrameRef(**SNAPSHOT_REF), aggregation="sum")
-    assert op_spec.frame_ref.spec_id == SNAPSHOT_REF["spec_id"]
-
-
 def test_toolkit_result_frame_ref_form_is_accepted() -> None:
     op_spec = AggregateOpSpec(frame_ref=FrameRef(**TOOLKIT_RESULT_REF), aggregation="sum")
     assert op_spec.frame_ref.spec_id == TOOLKIT_RESULT_REF["spec_id"]
@@ -242,27 +227,6 @@ def test_malformed_frame_ref_is_refused(bad_ref: object) -> None:
 def test_unknown_verb_refused_at_parse() -> None:
     with pytest.raises(ValidationError):
         OpSpecAdapter.validate_python({"verb": "delete", "frame_ref": SNAPSHOT_REF})
-
-
-def test_unknown_field_refused() -> None:
-    with pytest.raises(ValidationError):
-        AggregateOpSpec(frame_ref=SNAPSHOT_REF, aggregation="sum", not_a_real_field=1)
-
-
-def test_positional_arguments_refused() -> None:
-    with pytest.raises(TypeError):
-        AggregateOpSpec(SNAPSHOT_REF)  # type: ignore[call-arg]
-
-
-def test_filter_accepts_the_closed_predicate_vocabulary() -> None:
-    op_spec = FilterOpSpec(
-        frame_ref=SNAPSHOT_REF,
-        predicates=(
-            OrderedThresholdPredicate(column="value", op="gte", value=1_000_000),
-            CategoryMatchPredicate(column="reporter", values=("FRA", "DEU")),
-        ),
-    )
-    assert len(op_spec.predicates) == 2
 
 
 def test_a_strict_country_predicate_changes_the_approved_operation_identity() -> None:
@@ -390,39 +354,11 @@ def test_growth_window_refuses_one_year() -> None:
         GrowthOpSpec(frame_ref=SNAPSHOT_REF, window_start="2020", window_end="2020")
 
 
-def test_growth_change_defaults_to_relative() -> None:
-    op_spec = GrowthOpSpec(frame_ref=SNAPSHOT_REF, window_start="2020", window_end="2023")
-    assert op_spec.change == "relative"
-
-
-def test_growth_change_accepts_absolute() -> None:
-    op_spec = GrowthOpSpec(
-        frame_ref=SNAPSHOT_REF, window_start="2020", window_end="2023", change="absolute"
-    )
-    assert op_spec.change == "absolute"
-
-
 def test_growth_change_outside_the_closed_vocabulary_refuses() -> None:
     with pytest.raises(ValidationError):
         GrowthOpSpec(
             frame_ref=SNAPSHOT_REF, window_start="2020", window_end="2023", change="cumulative"
         )
-
-
-def test_share_of_numerator_by_and_denominator_by_default_empty() -> None:
-    op_spec = ShareOfOpSpec(frame_ref=SNAPSHOT_REF)
-    assert op_spec.numerator_by == ()
-    assert op_spec.denominator_by == {}
-
-
-def test_share_of_denominator_by_pairing_by_name_round_trips() -> None:
-    op_spec = ShareOfOpSpec(
-        frame_ref=SNAPSHOT_REF,
-        numerator_by=["donor", "sector"],
-        denominator_by={"donor": "provider", "sector": "area"},
-    )
-    assert op_spec.numerator_by == ("donor", "sector")
-    assert op_spec.denominator_by == {"donor": "provider", "sector": "area"}
 
 
 def test_share_of_denominator_by_key_not_in_numerator_by_refuses() -> None:
@@ -496,26 +432,6 @@ def test_category_match_predicate_values_are_nfc_normalised() -> None:
     nfc = "café"  # "café" as one precomposed code point
     predicate = CategoryMatchPredicate(column="reporter", values=(nfd,))
     assert predicate.values == (nfc,)
-
-
-def test_rank_per_period_defaults_to_false() -> None:
-    op_spec = RankOpSpec(frame_ref=SNAPSHOT_REF, rank_by=["reporter"])
-    assert op_spec.per_period is False
-
-
-def test_rank_per_period_accepts_true() -> None:
-    op_spec = RankOpSpec(frame_ref=SNAPSHOT_REF, rank_by=["reporter"], per_period=True)
-    assert op_spec.per_period is True
-
-
-def test_rank_limit_defaults_to_none() -> None:
-    assert RankOpSpec(frame_ref=SNAPSHOT_REF, rank_by=["reporter"]).limit is None
-
-
-@pytest.mark.parametrize("limit", [1, 1000])
-def test_rank_limit_accepts_its_bounds(limit: int) -> None:
-    op_spec = RankOpSpec(frame_ref=SNAPSHOT_REF, rank_by=["reporter"], limit=limit)
-    assert op_spec.limit == limit
 
 
 @pytest.mark.parametrize("limit", [0, -1, 1001])

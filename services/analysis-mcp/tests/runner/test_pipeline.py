@@ -28,10 +28,4 @@ def test_op_spec_invalid_detail_names_the_field_without_the_pydantic_class_or_li
     assert "pattern" in detail
     assert "AggregateOpSpec" not in detail
     assert "errors.pydantic.dev" not in detail
-
-
-def test_op_spec_invalid_detail_carries_a_short_offending_input() -> None:
-    result = build_op_spec_or_refusal(_build_with_overlong_content_version)
-
-    detail = result.structured_content["fix"]["detail"]
     assert _OVERLONG_CONTENT_VERSION in detail
