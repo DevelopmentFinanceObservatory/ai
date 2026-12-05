@@ -31,6 +31,7 @@ refused again after its question closes the run.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Collection, Mapping, Sequence
 from typing import Any, NamedTuple, cast
 
@@ -105,10 +106,9 @@ def figure_words(requirement: DatasetRequirement) -> str:
 
 def offers_current_prices(requirement_id: str, requirements: Sequence[EvidenceRequirement]) -> bool:
     """Whether the planner can follow a pick of the stated option in current prices for
-    `requirement_id`, one of `requirements`: where no calculation reads it, or where
-    every other dataset input of the calculations reading it pins no dataset. A pinned
-    input reads in its dataset's prices, so a calculation over it and an input moved
-    to current prices is refused."""
+    `requirement_id`, one of `requirements`: where it is the only dataset input beneath
+    every calculation reading it. A calculation over inputs read in different prices
+    is refused, and a pick of current prices moves this figure alone."""
     by_id = {requirement.id: requirement for requirement in requirements}
     readers: dict[str, list[str]] = {}
     for requirement in requirements:
@@ -129,10 +129,7 @@ def offers_current_prices(requirement_id: str, requirements: Sequence[EvidenceRe
             continue
         beneath.add(rid)
         walk.extend(inputs_of(held))
-    return not any(
-        isinstance(other := by_id[rid], DatasetRequirement) and other.source_spec_id is not None
-        for rid in beneath - {requirement_id}
-    )
+    return not any(isinstance(by_id[rid], DatasetRequirement) for rid in beneath - {requirement_id})
 
 
 class StatedDropAnswer(NamedTuple):
@@ -159,13 +156,13 @@ class StatedDropAnswer(NamedTuple):
         """The readings the question offers (the module docstring), each with its
         option `id`, its `label` in the plan card's words for its options and `unit`,
         the dataset it reads (`None` for one no search has found), the options it
-        counts, and whether Search's answer shows it is served. A measure-basis
-        option's label states the prices already, so no unit is added to it."""
+        counts, and whether Search's answer shows it is served. The unit is added unless
+        the served labels already name its currency."""
         served = list(dict.fromkeys(drop.served for drop in self.drops if drop.served))
-        priced = any(drop.served and drop.axis == "measure_basis" for drop in self.drops)
         readings: list[dict[str, JsonValue]] = []
         if served:
             words = ", ".join(self._label(option) for option in served)
+            priced = unit is not None and re.search(rf"\b{unit.currency}\b", words) is not None
             readings.append(
                 {
                     "id": SERVED_READING,

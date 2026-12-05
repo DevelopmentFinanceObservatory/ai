@@ -37,7 +37,7 @@ from data_mcp.definition_writes import windowed_identity
 from data_mcp.errors import UpstreamError
 from data_mcp.graph_wire import CodeNode
 from data_mcp.search_result import SEARCH_ENVELOPE_META_KEY
-from harness.scope_choices import PLANNER_AXES_BLOCK_KEY
+from harness.scope_choices import PLANNER_AXES_BLOCK_KEY, StatedDrop
 from harness.turn_records import RecordedIdentity
 from planner.plan import (
     PLAN_STATE_KEY,
@@ -116,6 +116,7 @@ from translator.stated_drop import (
     ACCEPTED_DROPS_STATE_KEY,
     CURRENT_PRICES_READING,
     SERVED_READING,
+    StatedDropAnswer,
     load_stated_drop,
     offers_current_prices,
 )
@@ -4426,7 +4427,7 @@ def _share(numerator: str, denominator: str) -> ShareOfRequirement:
             id="lone-read",
         ),
         pytest.param(
-            [_g7_read("part"), _g7_read("aid"), _share("part", "aid")], True, id="share-unpinned"
+            [_g7_read("part"), _g7_read("aid"), _share("part", "aid")], False, id="share-unpinned"
         ),
         # The pinned numerator reads in its dataset's constant prices.
         pytest.param(
@@ -4496,3 +4497,41 @@ def _g7_africa_plan() -> Plan:
         ],
         status=PlanStatus.DRAFT,
     )
+
+
+@pytest.mark.parametrize(
+    ("served", "label", "expected"),
+    [
+        pytest.param(
+            "measure_basis:oecd_headline",
+            "OECD headline (net flows to 2017, grant equivalents from 2018)",
+            "OECD headline (net flows to 2017, grant equivalents from 2018), in constant 2024 USD",
+            id="label-without-prices",
+        ),
+        pytest.param(
+            "measure_basis:net_constant",
+            "net disbursements, constant 2024 USD, donor prices",
+            "net disbursements, constant 2024 USD, donor prices",
+            id="label-with-prices",
+        ),
+    ],
+)
+def test_a_served_reading_states_its_unit_unless_its_label_names_the_currency(
+    served: str, label: str, expected: str
+) -> None:
+    answer = StatedDropAnswer(
+        spec_id="spec_served",
+        drops=(
+            StatedDrop(
+                "measure_basis",
+                "measure_basis:net",
+                served,
+                "entry_on_axis",
+                None,
+                False,
+            ),
+        ),
+        labels={served: label},
+    )
+    [reading] = answer.readings(Unit(currency="USD", prices="constant", base_year=2024))
+    assert reading["label"] == expected
