@@ -2061,6 +2061,7 @@ def frame_moves_periods(
     *,
     window: Mapping[str, Any] | None,
     new_frame: bool,
+    drawn_again: bool = False,
 ) -> bool:
     """Whether a chart stored as `stored`, drawn again on the frame `view` describes
     under `window`, the window the request writes, states a period that frame may not
@@ -2068,7 +2069,9 @@ def frame_moves_periods(
     (`window_of`) moves every period: the stored basis was worked out over the stored
     window, so it stands only where that window stands. A request naming no window
     moves a basis of fixed periods too, since the new frame draws its own latest
-    period; a basis counted from the latest stays. Otherwise a period moves when
+    period, unless the caller knows that period is the one the stored chart drew
+    (`drawn_again`), as on a key number moved to other places over a fetch ending at
+    the year it draws; a basis counted from the latest stays. Otherwise a period moves when
     it lies outside the view's coverage (`harness.chart_binding.period_inside`): a
     period its change's basis compares, an end of its window, or the period its order
     ranks at. An end counted from the latest moves with the frame and is held. A view
@@ -2082,7 +2085,7 @@ def frame_moves_periods(
         if asked != window_of(stored.get("window")):
             return True
         fixed = isinstance(basis, list) and any(isinstance(end, str | int) for end in basis)
-        if asked is None and fixed:
+        if asked is None and fixed and not drawn_again:
             return True
     window = window_of(stored.get("window")) or {}
     order = stored.get("order")

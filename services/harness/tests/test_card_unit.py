@@ -1831,7 +1831,7 @@ def test_a_key_numbers_fetch_starts_at_the_first_period_its_change_compares(
     inside it fetch the one year."""
     end = window["end_year"]
 
-    widened = card_unit.basis_window(window, stored, years_moved=years_moved)
+    widened = card_unit.basis_window(window, stored, years_moved=years_moved, first_year=1990)
 
     assert widened == {**window, "start_year": start, "end_year": end}
 
@@ -1839,7 +1839,34 @@ def test_a_key_numbers_fetch_starts_at_the_first_period_its_change_compares(
 def test_a_window_with_no_years_is_fetched_as_given() -> None:
     window = {"kind": "range", "include": ["estimates"]}
 
-    assert card_unit.basis_window(window, _KEY_NUMBER, years_moved=False) == window
+    widened = card_unit.basis_window(window, _KEY_NUMBER, years_moved=False, first_year=1990)
+
+    assert widened == window
+
+
+@pytest.mark.parametrize(
+    ("offset", "first_year", "start"),
+    [
+        pytest.param(-9999, 1990, 1990, id="past-the-first-year"),
+        pytest.param(-3, 2020, 2020, id="past-a-later-first-year"),
+        pytest.param(-3, None, 2022, id="no-first-year"),
+    ],
+)
+def test_a_basis_from_the_latest_is_fetched_no_further_back_than_the_data(
+    offset: int, first_year: int | None, start: int
+) -> None:
+    """An end counted from the latest is fetched from no earlier than the first year
+    the card's data holds, and from the year drawn alone when that year is unknown."""
+    stored = {
+        "type": "stat_card",
+        "change": {"derivation": "difference", "basis": [_LAST_TWO[0] | {"offset": offset}]},
+    }
+
+    widened = card_unit.basis_window(
+        _one_year(2022), stored, years_moved=False, first_year=first_year
+    )
+
+    assert widened["start_year"] == start
 
 
 @pytest.mark.parametrize(

@@ -88,6 +88,7 @@ from harness.card_unit import (
     unit_card,
     unit_pattern,
     unlike_series,
+    years_held,
     years_identity,
 )
 from harness.chart_binding import frame_span
@@ -1234,7 +1235,7 @@ async def _change_flow(  # noqa: PLR0911 -- one ending per step that can refuse 
         return
     yield _step("u1", "Read the card")
 
-    move, drawn_at = _basis_move(move, stored, conversation)
+    move, drawn_at = _basis_move(move, stored, conversation, drawn=_drawn_period(described))
     read = await _read_change(surface, move, conversation)
     if isinstance(read, UnitRefused):
         if isinstance(move, UnitMove):
@@ -1390,8 +1391,9 @@ async def _change_flow(  # noqa: PLR0911 -- one ending per step that can refuse 
     # A fetch widened to the periods a key number's change compares can hold
     # the year before the one asked and not that year for the series the card
     # selects, and the platform then draws the year before under a title
-    # naming the year asked.
-    if drawn_at is not None and drawn_year(written["component"]) not in (None, drawn_at):
+    # naming the year asked. A stat card always states the year it draws, so
+    # one that states none is refused too.
+    if drawn_at is not None and drawn_year(written["component"]) != drawn_at:
         yield _step("u3", "Redraw the card", failed=_NO_DATA)
         for event in _close(f"{_UNIT_UNCHANGED} {_NO_DATA}"):
             yield event
@@ -1603,32 +1605,69 @@ async def _summed_again(  # noqa: PLR0911 -- one sentence per way the sum fails
     return {"spec_id": spec_id, "content_version": content_version}, summed
 
 
+def _drawn_period(described: Mapping[str, Any]) -> str | None:
+    """The period a stat card's stored revision draws, as its resolved payload
+    (`describe_component`'s `resolved_payload`) states it: `2022`, `2022-06` or
+    `2022-06-15`; `None` for any other card, or a read that carried none."""
+    envelope = described.get("resolved_payload")
+    drawn = envelope.get("component") if isinstance(envelope, Mapping) else None
+    if not isinstance(drawn, Mapping) or drawn.get("type") != "stat_card":
+        return None
+    period = drawn.get("period")
+    return period if isinstance(period, str) else None
+
+
 def _basis_move(
-    move: UnitMove | ChangeMove, stored: Mapping[str, Any], conversation: ConversationState
+    move: UnitMove | ChangeMove,
+    stored: Mapping[str, Any],
+    conversation: ConversationState,
+    *,
+    drawn: str | None,
 ) -> tuple[UnitMove | ChangeMove, int | None]:
     """`move` with its fetch widened to the periods the change of a key number
     stored as `stored` compares (`harness.card_unit.basis_window`), and the
     year the card draws, which its redraw must still draw; `move` as given and
     `None` for any other move. A key number shows one year, so a change of its
     years or places fetches that year alone, and its change would have no
-    earlier period to compare. The fetch widens only where it binds every
-    facet the card was drawn with (`harness.card_unit.facets_held`), so the
-    data API elects no other over the wider years."""
-    if not isinstance(move, ChangeMove) or not move.card.single:
+    earlier period to compare.
+
+    Only a key number drawn at a year (`drawn`, the period its stored revision
+    draws) widens: a month's or a day's is fetched by its year, which draws the
+    latest month or day the new year holds, not the one stored. A key number on a
+    sum (`UnitCard.total`) does not, since its members can differ from year to
+    year and its change would compare unlike totals. The fetch widens only where
+    it binds every facet the card was drawn with (`harness.card_unit.facets_held`),
+    and, for a series a fetch served by default, where the default's link binds
+    them (`_default_of`), so the data API elects no other over the wider years."""
+    if not isinstance(move, ChangeMove) or not move.card.single or move.card.total is not None:
         return move, None
     window = move.scope.get("window")
     if (
         stored.get("type") != "stat_card"
         or not isinstance(stored.get("change"), Mapping)
         or not isinstance(window, Mapping)
-        or not isinstance(drawn := window.get("end_year"), int)
+        or not isinstance(drawn_at := window.get("end_year"), int)
+        or drawn is None
+        or not (len(drawn) == 4 and drawn.isdigit())
     ):
         return move, None
     block = stored_block(conversation.turn_specs, conversation.turns, move.card.spec_id)
     if not facets_held(move.card, block):
         return move, None
-    widened = basis_window(window, stored, years_moved=isinstance(move.change, WindowChange))
-    return replace(move, scope={**move.scope, "window": widened}), drawn
+    if (held := _default_of(conversation, move.card.spec_id)) is not None and not set(
+        move.card.facets or {}
+    ) <= set(held[0].get("facets") or {}):
+        return move, None
+    offered = move.offer.window
+    years = years_held(block) if block is not None else None
+    first_year = offered.first_year if offered is not None else years[0] if years else None
+    widened = basis_window(
+        window,
+        stored,
+        years_moved=isinstance(move.change, WindowChange),
+        first_year=first_year,
+    )
+    return replace(move, scope={**move.scope, "window": widened}), drawn_at
 
 
 def _changed_card(move: UnitMove | ChangeMove, read: _Read) -> UnitCard:
@@ -3180,7 +3219,15 @@ async def _redrawn(
     edit = _redrawn_edit(stored, draft, move, drawn_at=drawn_at)
     request = revised_request(stored, edit, view)
     assert request is not None, "a redraw on a new frame gives a request"
-    moved = frame_moves_periods(stored, view, window=request.window, new_frame=edit.new_frame)
+    # A key number moved to other places over a fetch ending at the year it draws
+    # draws that year again, so a basis of fixed years stays where the frame holds it.
+    moved = frame_moves_periods(
+        stored,
+        view,
+        window=request.window,
+        new_frame=edit.new_frame,
+        drawn_again=drawn_at is not None and drawn_at == move.card.drawn_year,
+    )
     kept = revised_change(
         stored.get("change"), stored=stored, window=request.window, periods_moved=moved
     )

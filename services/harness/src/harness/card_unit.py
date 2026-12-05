@@ -1471,18 +1471,23 @@ def kept_window(stored: Mapping[str, Any], year: int) -> dict[str, Any] | None:
 
 
 def basis_window(
-    window: Mapping[str, Any], stored: Mapping[str, Any], *, years_moved: bool
+    window: Mapping[str, Any],
+    stored: Mapping[str, Any],
+    *,
+    years_moved: bool,
+    first_year: int | None,
 ) -> dict[str, Any]:
-    """`window`, the `get_data` window a change of a key number's years or
-    places fetches, ending at the year it draws, its start lowered so the
-    frame holds the periods the change stored as `stored` compares: on a
-    change of places (`years_moved` false) each period the stored card states,
-    its basis's ends and its window's, else the year before; on a change of
-    years the start its window keeps (`kept_window`), else the year before,
-    and each basis end counted from the latest, which the change keeps. An end
-    counted from the latest counts back from the year drawn. Quarters and
-    months are fetched by their year. The start is only ever lowered, and a
-    window with no years, or a card with no change, is returned as given."""
+    """`window`, the `get_data` window a change of a yearly key number's years or
+    places fetches, ending at the year it draws, its start lowered so the frame
+    holds the periods the change stored as `stored` compares: on a change of
+    places (`years_moved` false) each period the stored card states, its basis's
+    ends and its window's, else the year before; on a change of years the start
+    its window keeps (`kept_window`), else the year before, and each basis end
+    counted from the latest, which the change keeps. An end counted from the
+    latest counts years back from the year drawn, and is fetched no further back
+    than `first_year`, the first year the card's data holds; with no such year
+    it adds none. The start is only ever lowered, and a window with no years,
+    or a card with no change, is returned as given."""
     start, end = window.get("start_year"), window.get("end_year")
     change = stored.get("change")
     if not (isinstance(start, int) and isinstance(end, int) and isinstance(change, Mapping)):
@@ -1498,11 +1503,20 @@ def basis_window(
         periods = [*basis, stated.get("start"), stated.get("end")]
         if all(period is None for period in periods):
             periods = [str(end - 1)]
-    years = [
-        end + offset if (offset := _latest_end(period)) is not None else _year(period)
-        for period in periods
-    ]
+    years = [_period_year(period, end=end, first_year=first_year) for period in periods]
     return {**window, "start_year": min([start, *(y for y in years if y is not None)])}
+
+
+def _period_year(period: Any, *, end: int, first_year: int | None) -> int | None:
+    """The year `basis_window` fetches from for `period`: a label's own year, an
+    end counted from the latest `end` plus its offset, no earlier than
+    `first_year`, and `None` for such an end when `first_year` is `None`."""
+    offset = _latest_end(period)
+    if offset is None:
+        return _year(period)
+    if first_year is None:
+        return None
+    return max(end + offset, min(first_year, end))
 
 
 def effective_identity(card: UnitCard, block: Mapping[str, Any]) -> dict[str, Any]:
