@@ -52,13 +52,11 @@ from typing import Any
 from common.apis.auth import apis_auth_provider
 from common.materialisation.records.record_lookup import aclose_record_lookup, install_record_lookup
 from common.materialisation.stores.factory import install_store_if_unset
+from common.mcp.bootstrap import install_middleware, serve, start_process
 from common.mcp.declaration import declared_schema
 from common.mcp.public_shape import PublicShape, is_public_surface
 from common.mcp.tool_annotations import READ_ONLY_CATALOGUE
-from common.service.auth import BearerTokenVerifier, apply_gate
-from common.service.logging import configure_logging
-from common.telemetry.mcp_middleware import LangfuseSessionMiddleware, LangfuseToolIoMiddleware
-from common.telemetry.tracing import init_telemetry
+from common.service.auth import BearerTokenVerifier
 from fastmcp import FastMCP
 from fastmcp.apps import UI_MIME_TYPE, AppConfig, ResourceCSP, app_config_to_meta_dict
 from fastmcp.resources import ResourceContent, ResourceResult
@@ -498,8 +496,7 @@ async def _platform_lifespan() -> AsyncGenerator[None]:
 
 
 mcp = FastMCP(name="presentation-mcp", lifespan=_lifespan, auth=BearerTokenVerifier())
-mcp.add_middleware(LangfuseSessionMiddleware())
-mcp.add_middleware(LangfuseToolIoMiddleware())
+install_middleware(mcp)
 
 
 def _renderer_result() -> ResourceResult:
@@ -602,11 +599,13 @@ async def theme_css(request: Request) -> Response:
 
 def main() -> None:
     """Console-script entry point: run presentation-mcp over streamable HTTP."""
-    configure_logging()
-    init_telemetry(service_name="presentation-mcp")
-    apply_gate(mcp, token=settings().mcp_api_token, disabled=settings().mcp_auth_disabled)
-    logger.info("Starting presentation-mcp on port %d", settings().port)
-    mcp.run(transport="streamable-http", host="0.0.0.0", port=settings().port)
+    start_process(service_name="presentation-mcp")
+    serve(
+        mcp,
+        settings=settings(),
+        logger=logger,
+        start_message="Starting presentation-mcp on port %d",
+    )
 
 
 if __name__ == "__main__":
