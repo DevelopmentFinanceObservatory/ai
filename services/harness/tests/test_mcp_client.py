@@ -106,7 +106,7 @@ from harness.wire import (
 from mcp import MCPError
 from mcp.types import INTERNAL_ERROR, INVALID_PARAMS, REQUEST_TIMEOUT, ErrorData
 from opentelemetry import context as otel_context
-from presentation_mcp import server as presentation_server
+from presentation_mcp import server as presentation_mcp_server
 from presentation_mcp import tools
 from presentation_mcp.platform.contract import (
     PERIOD_META_KEY,
@@ -3253,7 +3253,7 @@ def _without_clock(outcome: dict[str, Any]) -> dict[str, Any]:
 
 def _real_child(name: str) -> FastMCP:
     """The real child server `name`, which the composed app's lifespan starts."""
-    return data_mcp if name == "data-mcp" else presentation_server.mcp
+    return data_mcp if name == "data-mcp" else presentation_mcp_server.mcp
 
 
 async def test_one_turn_sends_each_child_what_its_readers_read(
@@ -3284,7 +3284,7 @@ async def test_one_turn_sends_each_child_what_its_readers_read(
     async with running_lifespan(app):
         current_conversation_id.set(_PARITY_CONVERSATION)
         current_turn_id.set(_PARITY_TURN)
-        servers = (data_mcp, presentation_server.mcp)
+        servers = (data_mcp, presentation_mcp_server.mcp)
         for server in servers:
             server.middleware.insert(0, recorder)
         resolver = McpResolver(settings=settings)
@@ -3450,7 +3450,7 @@ async def _classified_call(
     """How a call to a real child with `fault` ends, and how many times the child
     saw the call cancelled."""
     child, kind = fault.split("-", 1)
-    server = data_mcp if child == "data" else presentation_server.mcp
+    server = data_mcp if child == "data" else presentation_mcp_server.mcp
     # Short only where the call is held: a refused call's traceback is logged
     # before it answers, which can take longer.
     held = kind.startswith("hangs-past-its-deadline")
@@ -3469,7 +3469,7 @@ async def _classified_call(
             patch.setattr(search_tool, "get_client", _raising_tool)
         elif kind == "tool-raises":
             # Tests start presentation-mcp with no platform, so it mounts no tools.
-            presentation_server.mcp.tool(name="describe_frame")(_raising_describe_frame)
+            presentation_mcp_server.mcp.tool(name="describe_frame")(_raising_describe_frame)
         elif kind == "caller-unnamed":
             patch.setattr(mcp_client_module, "current_caller_turn", _unnamed_caller)
         else:
@@ -3492,7 +3492,7 @@ async def _classified_call(
                 await until(lambda: hangs.cancelled > 0, timeout=1.0)
         finally:
             if kind == "tool-raises" and child == "presentation":
-                presentation_server.mcp.local_provider.remove_tool("describe_frame")
+                presentation_mcp_server.mcp.local_provider.remove_tool("describe_frame")
             if added is not None:
                 server.middleware.remove(added)
     return classified, hangs.cancelled

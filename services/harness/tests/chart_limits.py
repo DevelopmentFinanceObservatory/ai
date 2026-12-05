@@ -10,7 +10,7 @@ holds it with `admit`."""
 from __future__ import annotations
 
 import pytest
-from presentation_mcp.platform import holder as assembler_holder
+from presentation_mcp.platform import holder
 from presentation_mcp.platform.contract import AdmittedRelease, ChartLimits
 
 LIMITS = ChartLimits(
@@ -28,4 +28,4 @@ def admit(monkeypatch: pytest.MonkeyPatch, limits: ChartLimits) -> None:
     release = AdmittedRelease(catalog_version=RELEASE.catalog_version, limits=limits)
     # The holder takes an assembler with its release (`set_assembler`); a test
     # that writes nothing holds the release alone.
-    monkeypatch.setattr(assembler_holder._holder, "_release", release)
+    monkeypatch.setattr(holder._holder, "_release", release)

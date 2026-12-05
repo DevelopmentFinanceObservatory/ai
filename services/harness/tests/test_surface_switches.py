@@ -51,7 +51,7 @@ from orchestrator.agent import Orchestrator, orchestrator_agent
 from orchestrator.declarations import described_paths, tool_declaration
 from orchestrator.model import orchestrator_model
 from orchestrator.run import Opening, run_orchestrator
-from presentation_mcp.platform import holder as assembler_holder
+from presentation_mcp.platform import holder
 
 from .chart_limits import admit
 from .orchestrator.pai_runs import DIGESTS, TODAY
@@ -184,7 +184,7 @@ async def test_the_app_builds_before_a_release_is_admitted_and_each_request_stat
     """presentation-mcp admits the release in its lifespan, after `create_app`
     built the orchestrator. A request the orchestrator sends then states the
     admitted limits: 3 lines and 5 series under a lowered release."""
-    monkeypatch.setattr(assembler_holder._holder, "_release", None)
+    monkeypatch.setattr(holder._holder, "_release", None)
     built: list[Orchestrator] = []
 
     def recorded_agent(*args: Any, **kwargs: Any) -> Orchestrator:
@@ -223,7 +223,7 @@ async def test_a_turn_with_no_release_admitted_runs_without_make_charts(
     orchestrator = orchestrator_agent(
         build_orchestrator_tools(resolver=_unused, executor=_unused), surface=FLASH_SURFACE
     )
-    monkeypatch.setattr(assembler_holder._holder, "_release", None)
+    monkeypatch.setattr(holder._holder, "_release", None)
     agent_module._log_unadmitted.cache_clear()
     caplog.set_level(logging.ERROR, logger=agent_module.__name__)
 
