@@ -40,13 +40,8 @@ from common.materialisation.store import FrameIntegrityError
 from common.materialisation.stores.holder import set_store
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.mcp.refusal import SERVICE_FAILURE
-from common.moves.rules import (
-    MOVES_META_KEY,
-    NEXT_LINE_PREFIX,
-    frame_moves,
-    jev_settings,
-    start_next_line,
-)
+from common.moves.jev import jev_settings, start_next_line
+from common.moves.rules import MOVES_META_KEY, NEXT_LINE_PREFIX, frame_moves
 from common.reading.breakdown_labels import LABELS_READ_DEADLINE_S, NODES_PATH, NODES_READ_TIMEOUT_S
 from common.service.call_limit import CallDeadline, use_call_deadline
 from dfo_analysis_engine.calls import CarriedFacts, admit, build_op_spec, call_verb

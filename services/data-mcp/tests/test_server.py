@@ -20,7 +20,7 @@ from common.materialisation.stores.holder import get_store as get_frame_store
 from common.materialisation.stores.holder import set_store as set_frame_store
 from common.materialisation.stores.holder import store_is_set as frame_store_is_set
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
-from common.moves import rules as next_moves
+from common.moves import jev
 from data_mcp import server
 from data_mcp.definition_store import CachingDefinitionStore, InMemoryDefinitionStore
 from data_mcp.manifest import ARTIFACT_URI_TEMPLATE
@@ -237,7 +237,7 @@ class _FakeGcsMaterialisationStore:
 
 async def test_lifespan_closes_the_jev_client() -> None:
     async with server._lifespan(mcp):
-        client = await next_moves._shared_client()
+        client = await jev._shared_client()
 
     assert client.is_closed
 

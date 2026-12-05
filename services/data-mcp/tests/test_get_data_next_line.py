@@ -23,14 +23,10 @@ import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
 import pytest
+from common.moves import jev as jev_
 from common.moves import rules as next_moves
-from common.moves.rules import (
-    MOVES_META_KEY,
-    JevSettings,
-    frame_moves,
-    jev_settings,
-    start_next_line,
-)
+from common.moves.jev import JevSettings, jev_settings, start_next_line
+from common.moves.rules import MOVES_META_KEY, frame_moves
 from data_mcp import get_data_tool
 from data_mcp.definition_store import StoredDefinition, canonicalize, spec_id_for
 from data_mcp.frame_materialisation import (
@@ -233,8 +229,8 @@ async def test_a_goal_reorders_the_line_and_appears_nowhere_in_the_result(
     async def shared() -> httpx2.AsyncClient:
         return client
 
-    monkeypatch.setattr(next_moves, "_shared_client", shared)
-    monkeypatch.setattr(next_moves, "jev_settings", lambda: JevSettings(dfo_jev_api_key="test-key"))
+    monkeypatch.setattr(jev_, "_shared_client", shared)
+    monkeypatch.setattr(jev_, "jev_settings", lambda: JevSettings(dfo_jev_api_key="test-key"))
     plain = await _get_data(manifest)
     asked = await _get_data(manifest, goal=goal)
 

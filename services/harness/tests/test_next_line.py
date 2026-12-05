@@ -11,15 +11,9 @@ from typing import Any, override
 
 import httpx2
 import pytest
-from common.moves import rules as next_moves
-from common.moves.rules import (
-    MOVES_META_KEY,
-    NEXT_LINE_LOG,
-    FrameMoves,
-    JevSettings,
-    Move,
-    moves_taker,
-)
+from common.moves import jev as jev_
+from common.moves.jev import JevSettings
+from common.moves.rules import MOVES_META_KEY, NEXT_LINE_LOG, FrameMoves, Move, moves_taker
 from common.service.call_limit import CallDeadline, use_call_deadline
 from common.service.logging import JSON_FIELDS
 from fastmcp import Client, FastMCP
@@ -129,7 +123,7 @@ async def test_the_line_follows_jevs_order_and_logs_the_mcp_fields(
         )
 
     _asking_jev(monkeypatch, httpx2.MockTransport(jev))
-    with caplog.at_level(logging.INFO, logger=next_moves.logger.name):
+    with caplog.at_level(logging.INFO, logger=jev_.logger.name):
         result = await _call(_parent(_child(), _renamed), goal="top donors")
 
     assert _text(result).endswith(
@@ -147,8 +141,8 @@ def _asking_jev(monkeypatch: pytest.MonkeyPatch, transport: httpx2.MockTransport
     async def shared() -> httpx2.AsyncClient:
         return client
 
-    monkeypatch.setattr(next_moves, "_shared_client", shared)
-    monkeypatch.setattr(next_moves, "jev_settings", lambda: JevSettings(dfo_jev_api_key="k"))
+    monkeypatch.setattr(jev_, "_shared_client", shared)
+    monkeypatch.setattr(jev_, "jev_settings", lambda: JevSettings(dfo_jev_api_key="k"))
 
 
 class _Deadline(Middleware):
@@ -195,7 +189,7 @@ async def test_a_call_cancelled_while_the_line_waits_for_jev_ends_the_line(
 
     _asking_jev(monkeypatch, httpx2.MockTransport(never))
     parent = _parent(_child())
-    with caplog.at_level(logging.INFO, logger=next_moves.logger.name):
+    with caplog.at_level(logging.INFO, logger=jev_.logger.name):
         async with Client(parent) as client:
             call = asyncio.ensure_future(client.call_tool("frame", {"goal": "top donors"}))
             await asyncio.wait_for(asked.wait(), timeout=5)
@@ -209,7 +203,7 @@ async def test_a_call_cancelled_while_the_line_waits_for_jev_ends_the_line(
 
     [record] = [r for r in caplog.records if r.getMessage() == NEXT_LINE_LOG]
     assert getattr(record, JSON_FIELDS)["fallback"] == "abandoned"
-    assert not next_moves._exchanges
+    assert not jev_._exchanges
 
 
 async def test_moves_that_do_not_parse_leave_the_digest_and_log_one_warning(
@@ -259,7 +253,7 @@ async def test_only_a_call_entering_a_mounted_child_takes_its_moves_early(
         if taker is not None:
             await taker.take(carried)
             # The exchange started before the child returns.
-            assert next_moves._exchanges
+            assert jev_._exchanges
         return ToolResult(content=DIGEST, meta=carried)
 
     parent = _parent(child)
