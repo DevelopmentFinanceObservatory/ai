@@ -11,7 +11,7 @@ from typing import get_args
 
 import dfo_spec_kit
 import pytest
-from analysis_mcp.tool_errors import ToolErrorCode as AnalysisCode
+from analysis_mcp.errors.refusal import ToolErrorCode as AnalysisCode
 from compiler.compile import CompileIssueCode
 from data_mcp.refusals.codes import CeilingKind
 from data_mcp.refusals.codes import ToolErrorCode as DataCode

@@ -7,8 +7,8 @@ import random
 from typing import Any, cast, get_args
 
 import pytest
-from analysis_mcp.runner_client import RUNNER_CODES
-from analysis_mcp.tool_errors import ToolErrorCode as AnalysisCode
+from analysis_mcp.errors.refusal import ToolErrorCode as AnalysisCode
+from analysis_mcp.runner.client import RUNNER_CODES
 from data_mcp.refusals.codes import CeilingKind
 from data_mcp.refusals.codes import ToolErrorCode as DataCode
 from data_mcp.refusals.refusal import ToolRefusal, from_upstream_error, to_tool_result

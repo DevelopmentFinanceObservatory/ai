@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 import pytest
-from analysis_mcp import verbs
+from analysis_mcp.runner import verbs
 from compiler.arguments import (
     literal_argument_errors,
     op_spec_errors,

@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import pyarrow as pa
-from analysis_mcp.coordinates import canonicalize, coordinate_text
+from analysis_mcp.opspec.units import coordinate_text
 from dfo_analysis_engine.place_type import (
     PARTY_ROLES,
     PLACE_LEVELS,
@@ -42,6 +42,7 @@ from dfo_frame_grammar.grammar import (
     VALUE_COLUMN,
 )
 from dfo_frame_grammar.rolling import RollingError, latest_anchor, shift_period
+from dfo_spec_kit.identity import canonicalize
 from presentation_mcp.platform_contract import ChartLimits
 
 from harness.tool_contracts import HarnessCode, harness_refusal

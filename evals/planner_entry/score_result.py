@@ -46,7 +46,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Self
 
-from analysis_mcp.runner_client import DerivedUnread
+from analysis_mcp.runner.client import DerivedUnread
 from attribution import (
     ANSWER_NOT_HELD,
     DERIVED_UNREAD,

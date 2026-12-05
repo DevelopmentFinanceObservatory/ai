@@ -15,7 +15,7 @@ from dataclasses import replace
 from types import ModuleType
 from typing import Any
 
-from analysis_mcp.coordinates import coordinate_text
+from analysis_mcp.opspec.units import coordinate_text
 from dfo_analysis_engine.place_type import TYPED_ROLES, enrichment_role, kind_column, type_column
 from dfo_frame_grammar import Frame, period_sequence
 from dfo_frame_grammar.grammar import STATUS_COLUMN, TIME_PERIOD_COLUMN, VALUE_COLUMN

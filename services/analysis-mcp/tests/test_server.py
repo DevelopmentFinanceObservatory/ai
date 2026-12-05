@@ -11,28 +11,26 @@ from pathlib import Path
 import httpx2
 import jsonschema
 import pytest
-from analysis_mcp import (
-    aggregate_tool,
-    compare_tool,
-    filter_tool,
-    growth_tool,
-    join_tool,
-    quotient_of_tool,
-    rank_tool,
-    rolling_tool,
-    share_of_tool,
-    sum_of_tool,
-    verbs,
-)
 from analysis_mcp import server as server_module
-from analysis_mcp.aggregate_tool import aggregate
-from analysis_mcp.compare_tool import compare
-from analysis_mcp.fixtures import seed_fixture_store
-from analysis_mcp.result import IMPLEMENTATION_VERSIONS, VERB_OUTPUT_SCHEMA
-from analysis_mcp.rolling_tool import RESOLVE_ANCHOR_OUTPUT_SCHEMA, RESOLVE_ANCHOR_VERSION
+from analysis_mcp.frames.seed import seed_fixture_store
+from analysis_mcp.runner import verbs
+from analysis_mcp.runner.verbs import FOLLOWS_TREE
 from analysis_mcp.server import _build_store, _lifespan, _with_internal_error_backstop, mcp
 from analysis_mcp.settings import Settings
-from analysis_mcp.verbs import FOLLOWS_TREE
+from analysis_mcp.summary.result import IMPLEMENTATION_VERSIONS, VERB_OUTPUT_SCHEMA
+from analysis_mcp.tools import aggregate as aggregate_tool
+from analysis_mcp.tools import compare as compare_tool
+from analysis_mcp.tools import filter as filter_tool
+from analysis_mcp.tools import growth as growth_tool
+from analysis_mcp.tools import join as join_tool
+from analysis_mcp.tools import quotient_of as quotient_of_tool
+from analysis_mcp.tools import rank as rank_tool
+from analysis_mcp.tools import resolve_anchor as rolling_tool
+from analysis_mcp.tools import share_of as share_of_tool
+from analysis_mcp.tools import sum_of as sum_of_tool
+from analysis_mcp.tools.aggregate import aggregate
+from analysis_mcp.tools.compare import compare
+from analysis_mcp.tools.resolve_anchor import RESOLVE_ANCHOR_OUTPUT_SCHEMA, RESOLVE_ANCHOR_VERSION
 from common.materialisation.records import record_lookup
 from common.materialisation.records.record_lookup import aclose_record_lookup, install_record_lookup
 from common.materialisation.stores.holder import get_store, set_store

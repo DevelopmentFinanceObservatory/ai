@@ -49,7 +49,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import httpx2
-from analysis_mcp.identity import OP_SPEC_HASH_PREFIX
+from analysis_mcp.opspec.identity import OP_SPEC_HASH_PREFIX
 from analysis_mcp.server import mcp as analysis_mcp
 from attribution import (
     DEGRADED_FETCH,

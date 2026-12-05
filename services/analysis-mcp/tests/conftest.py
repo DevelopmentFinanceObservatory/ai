@@ -37,7 +37,7 @@ from testkit.env import no_jev_key  # noqa: F401 -- a fixture, found by name
 
 sys.path.insert(0, str(Path(__file__).parent))
 
-from analysis_mcp.runner_client import runner_holder
+from analysis_mcp.runner.client import runner_holder
 from runner_replay import ReplayedRunner, replayed_runner
 
 

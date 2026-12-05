@@ -542,7 +542,7 @@ digest-baseline:
 
 # Re-measure analysis-mcp's aggregate digest corpus and rewrite its committed baseline
 analysis-digest-baseline:
-    DIGEST_BASELINE_UPDATE=1 uv run pytest services/analysis-mcp/tests/test_digest_budget.py -q
+    DIGEST_BASELINE_UPDATE=1 uv run pytest services/analysis-mcp/tests/digest/test_digest_budget.py -q
 
 # Re-measure what the served planner's model is handed and rewrite the committed
 # composition baseline. Run after any deliberate change to the planner's

@@ -48,7 +48,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any, Literal, Protocol
 
-from analysis_mcp.result import IMPLEMENTATION_VERSIONS
+from analysis_mcp.summary.result import IMPLEMENTATION_VERSIONS
 from common.apis.derived_replay import DEFAULT_RETRY_AFTER_S
 from common.apis.move_facts import MoveFacts
 from common.materialisation.records.record_verdict import RecordVerdict, Verdict

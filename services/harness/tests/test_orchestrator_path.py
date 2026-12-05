@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any, cast
 
 import pytest
-from analysis_mcp import digest as analysis_digest
+from analysis_mcp.digest import shared as analysis_digest
 from common.materialisation.frame_ref import FrameRef
 from compiler.surface import ToolCallResult
 from data_mcp.get_data import digest as get_data_digest

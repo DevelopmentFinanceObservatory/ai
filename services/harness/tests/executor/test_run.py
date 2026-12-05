@@ -24,7 +24,7 @@ import executor.run as executor_run
 import httpx2
 import pyarrow as pa
 import pytest
-from analysis_mcp.tool_errors import ToolRefusal, to_tool_result
+from analysis_mcp.errors.refusal import ToolRefusal, to_tool_result
 from common.materialisation.frame_ref import FrameRef
 from common.service.call_limit import CallDeadline
 from compiler.capabilities import CAPABILITIES, ToolCapability

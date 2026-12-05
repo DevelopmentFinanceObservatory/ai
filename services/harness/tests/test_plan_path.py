@@ -18,9 +18,9 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
-from analysis_mcp.digest import render_rank_digest
-from analysis_mcp.summary import EntityRank, RankFacts, result_facts
-from analysis_mcp.tool_errors import ToolRefusal as AnalysisRefusal
+from analysis_mcp.digest.shared import render_rank_digest
+from analysis_mcp.errors.refusal import ToolRefusal as AnalysisRefusal
+from analysis_mcp.summary.models import EntityRank, RankFacts, result_facts
 from compiler.surface import ToolCallResult
 from data_mcp.refusals.codes import ToolErrorCode as DataCode
 from data_mcp.refusals.refusal import ToolRefusal as DataRefusal
@@ -1064,7 +1064,7 @@ def test_a_ranking_of_unknown_or_empty_frame_hands_back_its_count_and_no_rows(
     assert _rows_of("\n".join(handed)) == []
 
 
-# The shapes `analysis_mcp.digest` writes for the six other per-entity digests:
+# The shapes `analysis_mcp.digest.shared` writes for the six other per-entity digests:
 # the digest's opening line, the heading that states the count, one line.
 _COUNT_ONLY_SHAPES = {
     "aggregate": (
