@@ -68,11 +68,8 @@ from data_mcp.definitions.identity import canonicalize, spec_id_for
 from data_mcp.definitions.memory import InMemoryDefinitionStore
 from data_mcp.definitions.protocol import DefinitionStoreUnavailable, StoredDefinition
 from data_mcp.export import artifact_resource
-from data_mcp.frames.register import (
-    MaterialisationOutcome,
-    _read_outcome,
-    frame_from_parquet_bytes,
-)
+from data_mcp.frames.parse import frame_from_parquet_bytes
+from data_mcp.frames.register import MaterialisationOutcome, _read_outcome
 from data_mcp.get_data import tool as get_data_tool
 from data_mcp.get_data.ledger import MintLedger
 from data_mcp.refusals import refusal as data_tool_errors

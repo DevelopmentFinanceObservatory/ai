@@ -17,7 +17,7 @@ from common.materialisation.frame_codec import frame_to_parquet_bytes
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.mint_record import MintRecord
 from common.service.call_limit import CallDeadline
-from data_mcp.frames import register as frame_materialisation
+from data_mcp.frames import register
 from data_mcp.get_data import tool as get_data_tool
 from data_mcp.get_data.tool import RootMint, mint_recorded_root
 from data_mcp.upstream import holder as client_holder
@@ -140,7 +140,7 @@ async def test_a_frame_data_mcp_registers_resolves_through_an_analysis_mcp_verb(
     async def fake_fetch(**_kwargs: Any) -> bytes:
         return _parquet_bytes()
 
-    monkeypatch.setattr(frame_materialisation, "_fetch_artifact_bytes", fake_fetch)
+    monkeypatch.setattr(register, "_fetch_artifact_bytes", fake_fetch)
 
     def mint_handler(request: httpx2.Request) -> httpx2.Response:
         if request.url.path == "/api/datasets":
@@ -243,7 +243,7 @@ async def test_a_kinds_frame_pins_the_bytes_its_analysis_root_reads(
         fetched.append(file_bytes[artifact_digest])
         return file_bytes[artifact_digest]
 
-    monkeypatch.setattr(frame_materialisation, "_fetch_artifact_bytes", fake_fetch)
+    monkeypatch.setattr(register, "_fetch_artifact_bytes", fake_fetch)
 
     def mint_handler(request: httpx2.Request) -> httpx2.Response:
         if request.url.path != "/api/datasets":

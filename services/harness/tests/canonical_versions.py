@@ -17,7 +17,7 @@ from typing import Any
 import pytest
 from common.materialisation.frame_codec import frame_to_parquet_bytes
 from common.materialisation.frame_ref import FrameRef
-from data_mcp.frames import register as frame_materialisation
+from data_mcp.frames import parse, register
 from dfo_frame_grammar import frame_sha256, mint_content_version
 
 _LINK_PREFIX = "canonical:"
@@ -30,7 +30,7 @@ _CANONICAL: dict[str, bytes] = {}
 def version_of(frame_file: bytes) -> str:
     """The `content_version` of the version whose frame file is `frame_file`: the
     token of the frame data-mcp parses out of it."""
-    frame = frame_materialisation.frame_from_parquet_bytes(frame_file)
+    frame = parse.frame_from_parquet_bytes(frame_file)
     content_version = mint_content_version(frame_sha256=frame_sha256(frame))
     _CANONICAL[content_version] = frame_to_parquet_bytes(frame)
     return content_version
@@ -55,6 +55,6 @@ def serve_canonical_frames(
         fetched.append(content_version)
         return _CANONICAL[content_version]
 
-    monkeypatch.setattr(frame_materialisation, "_locate_canonical_frame", locate)
-    monkeypatch.setattr(frame_materialisation, "_fetch_artifact_bytes", fetch_any)
+    monkeypatch.setattr(register, "_locate_canonical_frame", locate)
+    monkeypatch.setattr(register, "_fetch_artifact_bytes", fetch_any)
     return fetched

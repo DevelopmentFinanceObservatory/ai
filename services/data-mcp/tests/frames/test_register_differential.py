@@ -26,7 +26,7 @@ from typing import Any
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
-from data_mcp.frames.register import frame_from_parquet_bytes
+from data_mcp.frames.parse import frame_from_parquet_bytes
 from dfo_frame_grammar import FrameError, frame_sha256
 
 _FIXTURE_PATH = (
