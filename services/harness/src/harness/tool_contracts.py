@@ -27,6 +27,7 @@ from compiler.sources import (
     resolved_source_mentions,
     total_reading,
     warning_code,
+    with_origin_showing_keys,
 )
 from data_mcp.digest import (
     catalogue_tail,
@@ -517,6 +518,7 @@ def resolver_digest(
     *,
     documents: Mapping[str, str] | None = None,
     refused: Mapping[str, str] | None = None,
+    named_by: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """The digest a `harness.orchestrator_tools.Resolver` returns for a search envelope.
 
@@ -535,28 +537,50 @@ def resolver_digest(
     of itself: a resolution, a catalogue, or a declined question, `resolution`
     when it states none. The skills it names for `get_skill` are
     `graph_envelope`'s own `skills`. `documents` and `refused` pass to `graph_envelope`.
+
+    `named_by` is the spec block an envelope answered for an identity with no
+    words was compiled from: a compile on another basis, a scope or unit switch.
+    Each block the digest carries then holds the rows and source constraints of
+    the search that served `named_by`, where they still name its parties
+    (`compiler.sources.with_origin_showing_keys`).
     """
     digest = graph_envelope(envelope, documents=documents, refused=refused)
     raw_parts = envelope.get("parts") or []
     raw_part = raw_parts[0] if raw_parts else {}
+
+    def block(part: Mapping[str, Any], spec: Any) -> Any:
+        carried = _with_bound_refs(part, spec)
+        if named_by is None or not isinstance(carried, Mapping):
+            return carried
+        return with_origin_showing_keys(carried, origin=named_by)
+
     digest["spec_block"] = (
-        _with_bound_refs(raw_part, raw_part.get("spec"))
-        if digest.get("status") == "definite"
-        else None
+        block(raw_part, raw_part.get("spec")) if digest.get("status") == "definite" else None
     )
     for part, summary in zip(raw_parts, digest.get("part_digests") or [], strict=False):
         summary["spec_block"] = (
-            _with_bound_refs(part, part.get("spec"))
-            if summary.get("status") == "definite"
-            else None
+            block(part, part.get("spec")) if summary.get("status") == "definite" else None
         )
         summary["candidate_blocks"] = {
-            spec["spec_id"]: _with_bound_refs(part, spec)
+            spec["spec_id"]: block(part, spec)
             for spec in _offered_specs(part)
             if spec.get("spec_id")
         }
     digest["kind"] = envelope.get("kind") or "resolution"
     return digest
+
+
+def compiled_digest(
+    envelope: dict[str, Any], *, origin: Mapping[str, Any] | None, pin: str | None
+) -> dict[str, Any]:
+    """`resolver_digest` of `envelope`, Search's answer for `pin`'s identity with
+    no words, its blocks named by `origin`, the block `pin` was compiled from
+    (`named_by`). With no `origin` on record, or an empty one, its blocks carry
+    no search rows, so a pin names a set by its label; that is logged."""
+    if not origin:
+        logger.info("compiled block has no origin, so it carries no search rows: pin=%s", pin)
+        return resolver_digest(envelope)
+    return resolver_digest(envelope, named_by=origin)
 
 
 def _with_bound_refs(part: Mapping[str, Any], spec: Any) -> Any:

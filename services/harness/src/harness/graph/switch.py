@@ -189,7 +189,7 @@ from harness.scope_choices import (
     switch_entries,
 )
 from harness.sentences import StopCode
-from harness.tool_contracts import HarnessCode, resolver_digest
+from harness.tool_contracts import HarnessCode, compiled_digest
 from harness.turn.node import Next, Node, NodeCtx
 from harness.turn_records import (
     CHIP_STALE_NOTE,
@@ -309,6 +309,12 @@ class _Target:
     input alignment moved onto a compile (`planner.plan.AlignedPin`), the
     decision on an axis it moved is that requirement's alone: `moved_for` is
     its id, `scope` the compile's, and `block` the compile's spec block.
+
+    `origin` is the spec block the switch posts the named sets of (`_groups`)
+    and copies the rows of the search that served it from
+    (`compiler.sources.with_origin_showing_keys`): `block` where there is one,
+    else the block stored for `pin` or the one the planner was shown for it.
+    `None` when none is on record, as for a scope read from a reading alone.
     """
 
     pin: str
@@ -317,6 +323,7 @@ class _Target:
     choice: ScopeChoice
     moved_for: str | None = None
     block: Mapping[str, Any] | None = None
+    origin: Mapping[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -325,7 +332,8 @@ class _Switched:
     the answer Search gave, and the spec_id and scope that answer states.
     `moved_for` names the one requirement it moves, `None` when it moves every
     requirement stating `pin`, and `block` is the spec block the switch read
-    the scope from when no reading held it (`_Target`)."""
+    the scope from when no reading held it, `origin` the block it names the
+    answer's sets by (`_Target`)."""
 
     pin: str
     reading: SearchReading
@@ -335,6 +343,7 @@ class _Switched:
     after: PartScope
     moved_for: str | None = None
     block: Mapping[str, Any] | None = None
+    origin: Mapping[str, Any] | None = None
 
 
 def switch_node(*, planner: PlannerModel, definition_surface: ToolSurface) -> Node[GraphEvent]:
@@ -556,19 +565,12 @@ async def _switched_plan(
         raise SwitchFailedError(
             f"Search does not offer {label} for this source.", code=_OPTION_UNAVAILABLE
         )
-    specs = stored_mapping(ctx.state, ORCHESTRATOR_SPECS_KEY)
     switched = await run_together(
         _resubmit(
             surface,
             target=target,
             entries=switch_entries(target.scope, choice=target.choice, option_id=option_id),
-            groups=_groups(
-                target.reading,
-                target.block
-                if target.block is not None
-                else specs.get(target.pin) or _source_block(sources.get(target.pin), target.pin),
-                pin=target.pin,
-            ),
+            groups=_groups(target.reading, target.origin, pin=target.pin),
             label=label,
         )
         for target in targets
@@ -1013,7 +1015,9 @@ def _hold_read_sources(ctx: NodeCtx[GraphEvent], reads: Mapping[str, UnitResubmi
         reading = next((r for r in readings if r.spec_id == result.spec_id), None)
         if reading is None:
             continue
-        digest = resolver_digest({"parts": [dict(result.part)]})
+        digest = compiled_digest(
+            {"parts": [dict(result.part)]}, origin=pin_block(state, pin), pin=pin
+        )
         held[result.spec_id] = _pin_source(sources.get(pin), digest, reading)
     if held:
         save_pin_sources(state, {**sources, **held})
@@ -1243,7 +1247,12 @@ def _target(
         if newest is not None:
             reading, choice = newest
             assert reading.scope is not None
-            return _Target(pin=pin, reading=reading, scope=reading.scope, choice=choice)
+            origin = stored_mapping(state, ORCHESTRATOR_SPECS_KEY).get(pin) or _source_block(
+                pin_sources(state).get(pin), pin
+            )
+            return _Target(
+                pin=pin, reading=reading, scope=reading.scope, choice=choice, origin=origin
+            )
         source = on_record.get(pin)
         block = source.spec_block(pin) if source is not None else None
         scope, choice = _scope_on(pin, block, axis=axis)
@@ -1253,6 +1262,7 @@ def _target(
             scope=scope,
             choice=choice,
             block=block,
+            origin=block,
         )
     if decision.caveat is not None:
         raise _choice_gone()
@@ -1282,6 +1292,7 @@ def _target(
         choice=choice,
         moved_for=moved.requirement_id,
         block=compiled.block,
+        origin=compiled.block,
     )
 
 
@@ -1468,6 +1479,7 @@ async def _resubmit(
         after=after,
         moved_for=target.moved_for,
         block=target.block,
+        origin=target.origin,
     )
 
 
@@ -1498,8 +1510,13 @@ def _reading_digest(item: _Switched, *, axis: str) -> dict[str, Any]:
     those its words settled on the reading (`SearchReading.planner_axes`), or,
     for a source read from its block (`_Target.block`), those the block marks,
     every axis alignment moved among them.
+
+    Each block it carries holds the rows of the search that served the block
+    the switch posted from (`_Target.origin`), so a pin names the answer's sets
+    by the words that search named them in. With no such block it holds none,
+    and a pin names a set by its label.
     """
-    digest = resolver_digest(item.envelope)
+    digest = compiled_digest(item.envelope, origin=item.origin, pin=item.pin)
     (part,) = digest.get("part_digests") or [{}]
     part["variable"] = item.reading.text
     settled = item.reading.planner_axes if item.block is None else planner_axes(item.block)
@@ -1628,15 +1645,14 @@ async def apply_stored_choice(
             )
         assert reading.scope is not None and reading.spec_id is not None
         pin = reading.spec_id
+        origin = stored_mapping(ctx.state, ORCHESTRATOR_SPECS_KEY).get(pin) or earlier_block(pin)
         switched = await _resubmit(
             surface,
-            target=_Target(pin=pin, reading=reading, scope=reading.scope, choice=choice),
-            entries=switch_entries(reading.scope, choice=choice, option_id=option_id),
-            groups=_groups(
-                reading,
-                stored_mapping(ctx.state, ORCHESTRATOR_SPECS_KEY).get(pin) or earlier_block(pin),
-                pin=pin,
+            target=_Target(
+                pin=pin, reading=reading, scope=reading.scope, choice=choice, origin=origin
             ),
+            entries=switch_entries(reading.scope, choice=choice, option_id=option_id),
+            groups=_groups(reading, origin, pin=pin),
             label=label,
         )
     except SwitchFailedError as exc:
