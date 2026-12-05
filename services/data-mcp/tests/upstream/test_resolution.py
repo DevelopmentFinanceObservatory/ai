@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import Callable, Coroutine
 from typing import Any
 
 import httpx2
@@ -26,12 +25,7 @@ from pydantic import ValidationError
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 
 from ..support.resolve_results import resolve_result, resolved_result
-from ..support.upstream_client import _client
-
-Handler = (
-    Callable[[httpx2.Request], httpx2.Response]
-    | Callable[[httpx2.Request], Coroutine[None, None, httpx2.Response]]
-)
+from ..support.upstream_client import Handler, _client
 
 _G7_MEMBERS = [
     {"ref": "country/CAN", "label": "Canada"},

@@ -19,8 +19,7 @@ from data_mcp.upstream import holder as client_holder
 from fastmcp import Client
 from fastmcp.client.client import CallToolResult
 
-from ..support.search_tool import Handler
-from ..support.upstream_client import _client, _problem_body
+from ..support.upstream_client import Handler, _client, _problem_body
 
 # The dev Search API's answer for "population of Guatemala": one definite part.
 _RECORDED = json.loads(

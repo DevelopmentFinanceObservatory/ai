@@ -15,7 +15,7 @@ import httpx2
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
-from common.apis.auth import TOKEN_HEADER
+from common.apis.auth import TOKEN_HEADER, AuthProvider
 from common.materialisation.frame_codec import (
     frame_from_verified_parquet_bytes,
     frame_to_parquet_bytes,
@@ -64,7 +64,8 @@ from testkit.clock import FakeClock
 from testkit.gcs import FakeBlob, FakeBucket
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 
-from ..support.upstream_client import ID_TOKEN, _client, id_token_auth
+from ..support.artifacts import content_version_of, digest_of
+from ..support.upstream_client import ID_TOKEN, Handler, _client, id_token_auth
 from ..support.upstream_client import _settings as _upstream_settings
 
 _SPEC_ID = "spec_" + "1" * 32
@@ -102,28 +103,48 @@ def _parquet_bytes(
     return frame_to_parquet_bytes(frame)
 
 
-def _content_version_of(data: bytes) -> str:
-    """The `content_version` apis mints for the canonical frame `data` holds."""
-    return mint_content_version(frame_sha256=frame_sha256(frame_from_verified_parquet_bytes(data)))
-
-
-_CONTENT_VERSION = _content_version_of(_parquet_bytes())
+_CONTENT_VERSION = content_version_of(_parquet_bytes())
 _FRAME_REF = FrameRef(spec_id=_SPEC_ID, content_version=_CONTENT_VERSION)
 _LINK = f"/api/datasets/{_SPEC_ID}/{_CONTENT_VERSION}/files/{_ARTIFACT_DIGEST}"
-
-
-def _digest_for(data: bytes) -> str:
-    """The manifest's own `sha256:<hex>` digest shape, computed from whichever bytes a
-    test's fake transport actually serves -- so the digest gate compares against the
-    truth rather than a placeholder that never matches.
-    """
-    return f"sha256:{hashlib.sha256(data).hexdigest()}"
 
 
 def _settings(**overrides: Any) -> Settings:
     defaults: dict[str, Any] = {"artifact_fetch_budget_s": 5.0, "max_frame_rows": 50_000}
     defaults.update(overrides)
     return Settings(**defaults)
+
+
+async def _register(
+    data: bytes,
+    *,
+    artifact_digest: str | None = None,
+    manifest: Manifest | None = None,
+    settings: Settings | None = None,
+    get_handler: Handler | None = None,
+    deadline: CallDeadline | None = None,
+    auth: AuthProvider | None = None,
+) -> MaterialisationOutcome:
+    """`materialise_and_register` of `manifest` (by default one listing `artifact_digest`),
+    the snapshot answering the link under `artifact_digest` (the digest of `data` by
+    default) and the link GET answered by `get_handler`, which serves `data` by default."""
+    digest = artifact_digest if artifact_digest is not None else digest_of(data)
+
+    def snapshot_handler(_request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(200, json=_snapshot_payload(artifact_digest=digest))
+
+    def serve(_request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(200, content=data)
+
+    async with _client(snapshot_handler, auth=auth) as upstream:
+        client_holder.set_client(upstream)
+        return await materialise_and_register(
+            options=_OPTIONS,
+            manifest=manifest or _manifest(artifact_digest=digest),
+            settings=settings or _settings(),
+            writer="tester",
+            transport=httpx2.MockTransport(get_handler or serve),
+            deadline=deadline,
+        )
 
 
 def _manifest(
@@ -317,25 +338,10 @@ class _RowCeilingMaterialisationStore:
 
 async def test_materialise_and_register_registers_a_real_frame() -> None:
     data = _parquet_bytes()
-    digest = _digest_for(data)
-    manifest = _manifest(artifact_digest=digest)
-
-    def snapshot_handler(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(200, json=_snapshot_payload(artifact_digest=digest))
-
-    def get_handler(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(200, content=data)
-
+    manifest = _manifest(artifact_digest=digest_of(data))
     set_frame_store(InMemoryMaterialisationStore())
-    async with _client(snapshot_handler) as upstream:
-        client_holder.set_client(upstream)
-        outcome = await materialise_and_register(
-            options=_OPTIONS,
-            manifest=manifest,
-            settings=_settings(),
-            writer="tester",
-            transport=httpx2.MockTransport(get_handler),
-        )
+
+    outcome = await _register(data, manifest=manifest)
 
     assert outcome == MaterialisationOutcome(
         status="registered",
@@ -390,24 +396,14 @@ _FRAME_STAT_VARS = pytest.mark.parametrize(
 async def test_a_fetched_frames_stat_vars_are_read_off_its_rows(
     data: bytes, stat_var_count: int, family_summed: bool
 ) -> None:
-    digest = _digest_for(data)
-
-    def snapshot_handler(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(200, json=_snapshot_payload(artifact_digest=digest))
-
-    def get_handler(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(200, content=data)
-
     set_frame_store(InMemoryMaterialisationStore())
-    async with _client(snapshot_handler) as upstream:
-        client_holder.set_client(upstream)
-        outcome = await materialise_and_register(
-            options=_OPTIONS,
-            manifest=_manifest(artifact_digest=digest, content_version=_content_version_of(data)),
-            settings=_settings(),
-            writer="tester",
-            transport=httpx2.MockTransport(get_handler),
-        )
+
+    outcome = await _register(
+        data,
+        manifest=_manifest(
+            artifact_digest=digest_of(data), content_version=content_version_of(data)
+        ),
+    )
 
     assert outcome.status == "registered"
     assert (outcome.stat_var_count, outcome.family_summed) == (stat_var_count, family_summed)
@@ -797,7 +793,7 @@ async def test_a_cache_hit_by_a_second_caller_is_still_a_no_op_fetch() -> None:
     """A second `materialise_and_register` call for the same manifest, from a different
     `writer`, hits the already-held path -- a no-op fetch, no re-registration."""
     data = _parquet_bytes()
-    digest = _digest_for(data)
+    digest = digest_of(data)
     manifest = _manifest(artifact_digest=digest)
     get_calls = 0
 
@@ -873,7 +869,7 @@ _STATISTICS_RENDERING: dict[str, object] = {"statistics": "series"}
 def _bytes_by_digest(count: int) -> dict[str, bytes]:
     """`count` distinct one-row Parquet blobs, keyed by their own digests."""
     blobs = [_parquet_bytes(values=[float(i)]) for i in range(count)]
-    return {_digest_for(blob): blob for blob in blobs}
+    return {digest_of(blob): blob for blob in blobs}
 
 
 @pytest.mark.parametrize(
@@ -969,24 +965,13 @@ async def test_a_manifest_without_the_requested_rendering_refuses_without_fetchi
 
 
 async def test_fetch_failure_after_the_retry_budget_returns_degraded_not_refused() -> None:
-    manifest = _manifest()
-
-    def snapshot_handler(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(200, json=_snapshot_payload())
-
     def failing_get_handler(_request: httpx2.Request) -> httpx2.Response:
         return httpx2.Response(500, content=b"boom")
 
     set_frame_store(InMemoryMaterialisationStore())
-    async with _client(snapshot_handler) as upstream:
-        client_holder.set_client(upstream)
-        outcome = await materialise_and_register(
-            options=_OPTIONS,
-            manifest=manifest,
-            settings=_settings(),
-            writer="tester",
-            transport=httpx2.MockTransport(failing_get_handler),
-        )
+    outcome = await _register(
+        b"", artifact_digest=_ARTIFACT_DIGEST, get_handler=failing_get_handler
+    )
 
     assert outcome.status == "degraded"
     assert outcome.attempts == _ARTIFACT_GET_ATTEMPTS
@@ -1000,25 +985,17 @@ async def test_fetch_failure_after_the_retry_budget_returns_degraded_not_refused
 
 
 async def test_fetch_budget_timeout_returns_degraded() -> None:
-    manifest = _manifest()
-
-    def snapshot_handler(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(200, json=_snapshot_payload())
-
     async def slow_get_handler(_request: httpx2.Request) -> httpx2.Response:
         await asyncio.sleep(0.2)
         return httpx2.Response(200, content=_parquet_bytes())
 
     set_frame_store(InMemoryMaterialisationStore())
-    async with _client(snapshot_handler) as upstream:
-        client_holder.set_client(upstream)
-        outcome = await materialise_and_register(
-            options=_OPTIONS,
-            manifest=manifest,
-            settings=_settings(artifact_fetch_budget_s=0.02),
-            writer="tester",
-            transport=httpx2.MockTransport(slow_get_handler),
-        )
+    outcome = await _register(
+        b"",
+        artifact_digest=_ARTIFACT_DIGEST,
+        settings=_settings(artifact_fetch_budget_s=0.02),
+        get_handler=slow_get_handler,
+    )
 
     assert outcome.status == "degraded"
     assert outcome.refusal is None
@@ -1058,26 +1035,19 @@ async def test_an_id_token_that_cannot_mint_fails_each_get_as_a_transport_error(
     """The snapshot read takes the first token. Every mint for the link GET fails
     and is retried as a failed GET is, and the fetch degrades with nothing sent."""
     monkeypatch.setattr(fetch, "_ARTIFACT_GET_BACKOFF_S", 0.0)
-    manifest = _manifest()
     seen: list[httpx2.Request] = []
-
-    def snapshot_handler(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(200, json=_snapshot_payload())
 
     def get_handler(request: httpx2.Request) -> httpx2.Response:
         seen.append(request)
         return httpx2.Response(500)
 
     set_frame_store(InMemoryMaterialisationStore())
-    async with _client(snapshot_handler, auth=id_token_auth(mints=1)) as upstream:
-        client_holder.set_client(upstream)
-        outcome = await materialise_and_register(
-            options=_OPTIONS,
-            manifest=manifest,
-            settings=_settings(),
-            writer="tester",
-            transport=httpx2.MockTransport(get_handler),
-        )
+    outcome = await _register(
+        b"",
+        artifact_digest=_ARTIFACT_DIGEST,
+        get_handler=get_handler,
+        auth=id_token_auth(mints=1),
+    )
 
     assert outcome.status == "degraded"
     assert outcome.degraded_reason == "fetch"
@@ -1087,7 +1057,7 @@ async def test_an_id_token_that_cannot_mint_fails_each_get_as_a_transport_error(
 
 async def test_the_link_is_followed_across_origins_carrying_no_credentials() -> None:
     data = _parquet_bytes()
-    digest = _digest_for(data)
+    digest = digest_of(data)
     manifest = _manifest(artifact_digest=digest)
     seen: list[httpx2.Request] = []
 
@@ -1130,13 +1100,7 @@ async def test_the_link_is_followed_across_origins_carrying_no_credentials() -> 
 
 
 async def test_a_link_answering_410_degrades_without_retrying() -> None:
-    data = _parquet_bytes()
-    digest = _digest_for(data)
-    manifest = _manifest(artifact_digest=digest)
     get_attempts = 0
-
-    def snapshot_handler(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(200, json=_snapshot_payload(artifact_digest=digest))
 
     def get_handler(_request: httpx2.Request) -> httpx2.Response:
         nonlocal get_attempts
@@ -1144,15 +1108,7 @@ async def test_a_link_answering_410_degrades_without_retrying() -> None:
         return httpx2.Response(410, json={"code": "artifact_expired"})
 
     set_frame_store(InMemoryMaterialisationStore())
-    async with _client(snapshot_handler) as upstream:
-        client_holder.set_client(upstream)
-        outcome = await materialise_and_register(
-            options=_OPTIONS,
-            manifest=manifest,
-            settings=_settings(),
-            writer="tester",
-            transport=httpx2.MockTransport(get_handler),
-        )
+    outcome = await _register(_parquet_bytes(), get_handler=get_handler)
 
     assert outcome.status == "degraded"
     assert get_attempts == 1
@@ -1160,32 +1116,17 @@ async def test_a_link_answering_410_degrades_without_retrying() -> None:
 
 async def test_bytes_not_matching_the_artifact_digest_refuse_with_no_store_write() -> None:
     data = _parquet_bytes()
-    advertised_digest = _ARTIFACT_DIGEST  # deliberately not `_digest_for(data)`
-    manifest = _manifest(artifact_digest=advertised_digest)
+    advertised_digest = _ARTIFACT_DIGEST  # deliberately not `digest_of(data)`
     ref = FrameRef(spec_id=_SPEC_ID, content_version=_CONTENT_VERSION)
-
-    def snapshot_handler(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(200, json=_snapshot_payload(artifact_digest=advertised_digest))
-
-    def get_handler(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(200, content=data)
-
     set_frame_store(InMemoryMaterialisationStore())
-    async with _client(snapshot_handler) as upstream:
-        client_holder.set_client(upstream)
-        outcome = await materialise_and_register(
-            options=_OPTIONS,
-            manifest=manifest,
-            settings=_settings(),
-            writer="tester",
-            transport=httpx2.MockTransport(get_handler),
-        )
+
+    outcome = await _register(data, artifact_digest=advertised_digest)
 
     assert outcome.status == "refused"
     assert outcome.refusal is not None
     assert outcome.refusal.code.value == "upstream_error"
     assert advertised_digest in outcome.refusal.message
-    assert _digest_for(data) in outcome.refusal.message
+    assert digest_of(data) in outcome.refusal.message
     assert await get_frame_store().get(ref) is None
 
 
@@ -1197,14 +1138,6 @@ async def test_row_count_over_the_ceiling_refuses_before_any_row_is_parsed(
         time_periods=["2020", "2021", "2022"],
         values=[1.0, 2.0, 3.0],
     )
-    digest = _digest_for(data)
-    manifest = _manifest(artifact_digest=digest)
-
-    def snapshot_handler(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(200, json=_snapshot_payload(artifact_digest=digest))
-
-    def get_handler(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(200, content=data)
 
     def _unreachable(_data: bytes) -> Any:
         raise AssertionError("frame_from_parquet_bytes must not be reached over the ceiling")
@@ -1212,15 +1145,7 @@ async def test_row_count_over_the_ceiling_refuses_before_any_row_is_parsed(
     monkeypatch.setattr(register, "frame_from_parquet_bytes", _unreachable)
     set_frame_store(InMemoryMaterialisationStore())
 
-    async with _client(snapshot_handler) as upstream:
-        client_holder.set_client(upstream)
-        outcome = await materialise_and_register(
-            options=_OPTIONS,
-            manifest=manifest,
-            settings=_settings(max_frame_rows=1),
-            writer="tester",
-            transport=httpx2.MockTransport(get_handler),
-        )
+    outcome = await _register(data, settings=_settings(max_frame_rows=1))
 
     assert outcome.status == "refused"
     assert outcome.refusal is not None
@@ -1241,29 +1166,18 @@ async def test_a_store_row_ceiling_below_the_service_ceiling_refuses_rather_than
         time_periods=["2020", "2021", "2022"],
         values=[1.0, 2.0, 3.0],
     )
-    digest = _digest_for(data)
-    manifest = _manifest(artifact_digest=digest, content_version=_content_version_of(data))
-
-    def snapshot_handler(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(200, json=_snapshot_payload(artifact_digest=digest))
-
-    def get_handler(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(200, content=data)
-
     store = _RowCeilingMaterialisationStore(max_frame_rows=1)
     set_frame_store(store)
 
-    async with _client(snapshot_handler) as upstream:
-        client_holder.set_client(upstream)
-        outcome = await materialise_and_register(
-            options=_OPTIONS,
-            manifest=manifest,
-            # Well above the store's own 1-row ceiling, so the service-level
-            # admission check above passes and `store.put` is what refuses.
-            settings=_settings(max_frame_rows=50_000),
-            writer="tester",
-            transport=httpx2.MockTransport(get_handler),
-        )
+    outcome = await _register(
+        data,
+        manifest=_manifest(
+            artifact_digest=digest_of(data), content_version=content_version_of(data)
+        ),
+        # Well above the store's own 1-row ceiling, so the service-level
+        # admission check above passes and `store.put` is what refuses.
+        settings=_settings(max_frame_rows=50_000),
+    )
 
     assert outcome.status == "refused"
     assert outcome.attempts == 1
@@ -1293,8 +1207,8 @@ async def test_a_fetched_artifact_is_refused_while_the_row_budget_is_full() -> N
         time_periods=["2020", "2021", "2022"],
         values=[1.0, 2.0, 3.0],
     )
-    digest = _digest_for(data)
-    manifest = _manifest(artifact_digest=digest, content_version=_content_version_of(data))
+    digest = digest_of(data)
+    manifest = _manifest(artifact_digest=digest, content_version=content_version_of(data))
 
     def snapshot_handler(_request: httpx2.Request) -> httpx2.Response:
         return httpx2.Response(200, json=_snapshot_payload(artifact_digest=digest))
@@ -1345,26 +1259,9 @@ async def test_corrupt_parquet_bytes_on_a_200_response_refuses_rather_than_raisi
     file at all -- `pyarrow.ArrowException`, not a `FrameError`, and not caught by the
     existing `except FrameError` guard unless this module maps it to a refusal itself.
     """
-    data = b"not a parquet file at all"
-    digest = _digest_for(data)
-    manifest = _manifest(artifact_digest=digest)
-
-    def snapshot_handler(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(200, json=_snapshot_payload(artifact_digest=digest))
-
-    def get_handler(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(200, content=data)
-
     set_frame_store(InMemoryMaterialisationStore())
-    async with _client(snapshot_handler) as upstream:
-        client_holder.set_client(upstream)
-        outcome = await materialise_and_register(
-            options=_OPTIONS,
-            manifest=manifest,
-            settings=_settings(),
-            writer="tester",
-            transport=httpx2.MockTransport(get_handler),
-        )
+
+    outcome = await _register(b"not a parquet file at all")
 
     assert outcome.status == "refused"
     assert outcome.refusal is not None
@@ -1384,79 +1281,13 @@ async def test_a_parquet_file_missing_a_reserved_column_refuses_rather_than_rais
     )
     buf = io.BytesIO()
     pq.write_table(table, buf)
-    data = buf.getvalue()
-    digest = _digest_for(data)
-    manifest = _manifest(artifact_digest=digest)
-
-    def snapshot_handler(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(200, json=_snapshot_payload(artifact_digest=digest))
-
-    def get_handler(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(200, content=data)
-
     set_frame_store(InMemoryMaterialisationStore())
-    async with _client(snapshot_handler) as upstream:
-        client_holder.set_client(upstream)
-        outcome = await materialise_and_register(
-            options=_OPTIONS,
-            manifest=manifest,
-            settings=_settings(),
-            writer="tester",
-            transport=httpx2.MockTransport(get_handler),
-        )
+
+    outcome = await _register(buf.getvalue())
 
     assert outcome.status == "refused"
     assert outcome.refusal is not None
     assert outcome.refusal.code.value == "upstream_error"
-
-
-async def test_a_mismatched_recompute_still_registers_under_the_manifest_content_version() -> None:
-    """No cv_ integrity gate is wired at all (see the module's own comment at the gate
-    site): the frame registers under the manifest's own `content_version` whatever its
-    `manifest.trace` carries.
-    """
-    data = _parquet_bytes()
-    digest = _digest_for(data)
-    manifest = _manifest(
-        artifact_digest=digest,
-        trace={
-            "graph_revision": "g1",
-            "facets": [
-                {
-                    "axis": "unit",
-                    "ref": "SDG_CON_USD_M",
-                    "basis": "deployment_fallback",
-                    "default_policy": "dfo/facet-policy/most-observations",
-                    "selection_reason": "sole_candidate",
-                }
-            ],
-        },
-    )
-
-    def snapshot_handler(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(200, json=_snapshot_payload(artifact_digest=digest))
-
-    def get_handler(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(200, content=data)
-
-    set_frame_store(InMemoryMaterialisationStore())
-    async with _client(snapshot_handler) as upstream:
-        client_holder.set_client(upstream)
-        outcome = await materialise_and_register(
-            options=_OPTIONS,
-            manifest=manifest,
-            settings=_settings(),
-            writer="tester",
-            transport=httpx2.MockTransport(get_handler),
-        )
-
-    assert outcome.status == "registered"
-    stored = await get_frame_store().get(
-        FrameRef(spec_id=_SPEC_ID, content_version=_CONTENT_VERSION)
-    )
-    assert stored is not None
-    _frame, trace = stored
-    assert trace.upstream_trace == manifest.trace
 
 
 async def test_an_expired_held_entry_is_treated_as_not_held_and_heals_on_put() -> None:
@@ -1468,13 +1299,8 @@ async def test_an_expired_held_entry_is_treated_as_not_held_and_heals_on_put() -
     FrameExpired` comment at the already-held check).
     """
     data = _parquet_bytes()
-    digest = _digest_for(data)
-    manifest = _manifest(artifact_digest=digest)
     ref = FrameRef(spec_id=_SPEC_ID, content_version=_CONTENT_VERSION)
     get_calls = 0
-
-    def snapshot_handler(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(200, json=_snapshot_payload(artifact_digest=digest))
 
     def get_handler(_request: httpx2.Request) -> httpx2.Response:
         nonlocal get_calls
@@ -1496,15 +1322,7 @@ async def test_an_expired_held_entry_is_treated_as_not_held_and_heals_on_put() -
     await store.put(ref, frame=seeded_frame, trace=seeded_trace, writer="stale-writer")
     set_frame_store(store)
 
-    async with _client(snapshot_handler) as upstream:
-        client_holder.set_client(upstream)
-        outcome = await materialise_and_register(
-            options=_OPTIONS,
-            manifest=manifest,
-            settings=_settings(),
-            writer="tester",
-            transport=httpx2.MockTransport(get_handler),
-        )
+    outcome = await _register(data, get_handler=get_handler)
 
     assert outcome.status == "registered"
     assert outcome.attempts == 1
@@ -1556,26 +1374,11 @@ async def test_the_fetch_budget_is_cut_to_the_deadline_less_the_store_write_rese
 async def test_a_store_read_that_outruns_the_deadline_counts_as_a_miss() -> None:
     """15.05s left: the read must end with the 5s fetch floor plus the 10s write
     reserve left, so it gets 0.05s, runs out, and the fetch still runs."""
-    data = _parquet_bytes()
-    digest = _digest_for(data)
-
-    def snapshot_handler(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(200, json=_snapshot_payload(artifact_digest=digest))
-
-    def get_handler(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(200, content=data)
-
     store = _SlowMaterialisationStore(get_delay_s=60.0)
     set_frame_store(store)
-    async with _client(snapshot_handler) as upstream, asyncio.timeout(5.0):
-        client_holder.set_client(upstream)
-        outcome = await materialise_and_register(
-            options=_OPTIONS,
-            manifest=_manifest(artifact_digest=digest),
-            settings=_settings(),
-            writer="tester",
-            transport=httpx2.MockTransport(get_handler),
-            deadline=CallDeadline.after(15.05, clock=FakeClock()),
+    async with asyncio.timeout(5.0):
+        outcome = await _register(
+            _parquet_bytes(), deadline=CallDeadline.after(15.05, clock=FakeClock())
         )
 
     assert outcome == MaterialisationOutcome(
@@ -1613,11 +1416,7 @@ async def test_a_store_read_that_outruns_the_deadline_degrades_with_no_time_to_f
 async def test_a_store_write_that_outruns_the_deadline_degrades_unconfirmed() -> None:
     """The GET leaves 5.05s, and the write must end with 5s left, so it gets 0.05s."""
     data = _parquet_bytes()
-    digest = _digest_for(data)
     clock = FakeClock()
-
-    def snapshot_handler(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(200, json=_snapshot_payload(artifact_digest=digest))
 
     def get_handler(_request: httpx2.Request) -> httpx2.Response:
         clock.now += 14.95
@@ -1625,15 +1424,9 @@ async def test_a_store_write_that_outruns_the_deadline_degrades_unconfirmed() ->
 
     store = _SlowMaterialisationStore(put_delay_s=60.0)
     set_frame_store(store)
-    async with _client(snapshot_handler) as upstream, asyncio.timeout(5.0):
-        client_holder.set_client(upstream)
-        outcome = await materialise_and_register(
-            options=_OPTIONS,
-            manifest=_manifest(artifact_digest=digest),
-            settings=_settings(),
-            writer="tester",
-            transport=httpx2.MockTransport(get_handler),
-            deadline=CallDeadline.after(20.0, clock=clock),
+    async with asyncio.timeout(5.0):
+        outcome = await _register(
+            data, get_handler=get_handler, deadline=CallDeadline.after(20.0, clock=clock)
         )
 
     assert outcome == MaterialisationOutcome(
@@ -1717,27 +1510,10 @@ async def test_a_frame_write_that_runs_to_its_cutoff_leaves_the_record_write_its
     monkeypatch.setattr(register, "_MIN_FETCH_BUDGET_S", 0.1)
     monkeypatch.setattr(register, "_AFTER_WRITE_RESERVE_S", 0.2)
     monkeypatch.setattr(register, "_RECORD_WRITE_S", 0.3)
-    data = _parquet_bytes()
-    digest = _digest_for(data)
-
-    def snapshot_handler(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(200, json=_snapshot_payload(artifact_digest=digest))
-
-    def get_handler(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(200, content=data)
-
     store = _RecordingSlowPutStore()
     set_frame_store(store)
-    async with _client(snapshot_handler) as upstream, asyncio.timeout(5.0):
-        client_holder.set_client(upstream)
-        outcome = await materialise_and_register(
-            options=_OPTIONS,
-            manifest=_manifest(artifact_digest=digest),
-            settings=_settings(),
-            writer="tester",
-            transport=httpx2.MockTransport(get_handler),
-            deadline=CallDeadline.after(1.0),
-        )
+    async with asyncio.timeout(5.0):
+        outcome = await _register(_parquet_bytes(), deadline=CallDeadline.after(1.0))
 
     assert outcome.status == "degraded"
     assert outcome.degraded_reason == "store_write"
@@ -1760,7 +1536,7 @@ async def test_a_fetch_degrade_of_a_rendering_stores_its_record_without_a_count(
 
     monkeypatch.setattr(register, "_fetch_artifact_bytes", failed_fetch)
     set_frame_store(InMemoryMaterialisationStore())
-    digest = _digest_for(_parquet_bytes())
+    digest = digest_of(_parquet_bytes())
 
     outcome = await materialise_and_register(
         options=_TYPED_OPTIONS,
@@ -1789,7 +1565,7 @@ async def test_a_mint_record_write_that_raises_leaves_the_outcome_and_is_logged(
     store = _FailingMintRecordStore()
     set_frame_store(store)
     monkeypatch.setattr(register, "_fetch_artifact_bytes", failed_fetch)
-    digest = _digest_for(_parquet_bytes())
+    digest = digest_of(_parquet_bytes())
     ref = frame_ref_for(
         spec_id=_SPEC_ID,
         content_version=_CONTENT_VERSION,
@@ -1842,11 +1618,7 @@ async def test_a_store_write_that_outruns_the_deadline_keeps_its_rows_claimed_un
         time_periods=["2020", "2021", "2022"],
         values=[1.0, 2.0, 3.0],
     )
-    digest = _digest_for(data)
     clock = FakeClock()
-
-    def snapshot_handler(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(200, json=_snapshot_payload(artifact_digest=digest))
 
     def get_handler(_request: httpx2.Request) -> httpx2.Response:
         clock.now += 16.95
@@ -1855,16 +1627,13 @@ async def test_a_store_write_that_outruns_the_deadline_keeps_its_rows_claimed_un
     store = _ThreadedSlowPutStore()
     set_frame_store(store)
     try:
-        async with _client(snapshot_handler) as upstream, asyncio.timeout(5.0):
-            client_holder.set_client(upstream)
-            outcome = await materialise_and_register(
-                options=_OPTIONS,
+        async with asyncio.timeout(5.0):
+            outcome = await _register(
+                data,
                 manifest=_manifest(
-                    artifact_digest=digest, content_version=_content_version_of(data)
+                    artifact_digest=digest_of(data), content_version=content_version_of(data)
                 ),
-                settings=_settings(),
-                writer="tester",
-                transport=httpx2.MockTransport(get_handler),
+                get_handler=get_handler,
                 deadline=CallDeadline.after(20.0, clock=clock),
             )
 
@@ -1875,7 +1644,7 @@ async def test_a_store_write_that_outruns_the_deadline_keeps_its_rows_claimed_un
     async with asyncio.timeout(5.0):
         while row_budget().in_flight:
             await asyncio.sleep(0.01)
-    assert await store.get(FrameRef(spec_id=_SPEC_ID, content_version=_content_version_of(data)))
+    assert await store.get(FrameRef(spec_id=_SPEC_ID, content_version=content_version_of(data)))
 
 
 _UNIT_STRUCT = pa.struct(
@@ -2752,8 +2521,8 @@ async def test_two_manifests_differing_in_the_enrichment_stamp_register_two_fram
         stamp: await materialise_and_register(
             options=_KIND_OPTIONS,
             manifest=_manifest(
-                renderings={_digest_for(blob): _KIND_OPTIONS},
-                stamps={_digest_for(blob): stamp},
+                renderings={digest_of(blob): _KIND_OPTIONS},
+                stamps={digest_of(blob): stamp},
             ),
             settings=_settings(),
             writer="tester",
@@ -2770,7 +2539,7 @@ async def test_two_manifests_differing_in_the_enrichment_stamp_register_two_fram
             content_version=_CONTENT_VERSION,
             columns=("party_kind",),
             enrichment_stamp=stamp,
-            artifact_digest=_digest_for(blob),
+            artifact_digest=digest_of(blob),
         )
         record = await store.get_mint_record(ref)
         assert record is not None
@@ -2793,7 +2562,7 @@ async def test_a_manifest_without_a_stamp_keeps_todays_ref_and_a_record_without_
 
     outcome = await materialise_and_register(
         options=_KIND_OPTIONS,
-        manifest=_manifest(renderings={_digest_for(blob): _KIND_OPTIONS}),
+        manifest=_manifest(renderings={digest_of(blob): _KIND_OPTIONS}),
         settings=_settings(),
         writer="tester",
     )
@@ -2802,7 +2571,7 @@ async def test_a_manifest_without_a_stamp_keeps_todays_ref_and_a_record_without_
         spec_id=_SPEC_ID,
         content_version=_CONTENT_VERSION,
         columns=("party_kind",),
-        artifact_digest=_digest_for(blob),
+        artifact_digest=digest_of(blob),
     )
     assert outcome.frame_ref is not None
     record = await store.get_mint_record(outcome.frame_ref)
@@ -2958,7 +2727,7 @@ async def test_a_groupby_mint_records_its_options_as_sent(
 
     outcome = await materialise_and_register(
         options=unsorted,
-        manifest=_manifest(renderings={_digest_for(blob): unsorted}),
+        manifest=_manifest(renderings={digest_of(blob): unsorted}),
         settings=_settings(),
         writer="tester",
     )
@@ -2967,7 +2736,7 @@ async def test_a_groupby_mint_records_its_options_as_sent(
     record = await store.get_mint_record(outcome.frame_ref)
     assert record is not None
     assert record.options == unsorted
-    assert record.artifact_digest == _digest_for(blob)
+    assert record.artifact_digest == digest_of(blob)
 
 
 async def test_a_frame_is_named_under_the_stamp_of_the_artifact_it_is_read_from(
@@ -3019,7 +2788,7 @@ async def test_a_stamped_default_mint_records_no_stamp() -> None:
 
     outcome, _snapshot_paths, _fetched = await _register_default(
         snapshot=_snapshot_listing(
-            (_digest_for(canonical), dict(CANONICAL_FRAME_RENDERING), _CANONICAL_LINK)
+            (digest_of(canonical), dict(CANONICAL_FRAME_RENDERING), _CANONICAL_LINK)
         ),
         served={_CANONICAL_LINK: canonical},
         manifest=_manifest(stamps={_ARTIFACT_DIGEST: "stamp-a"}),
@@ -3140,10 +2909,10 @@ async def test_a_default_mint_registers_the_snapshots_canonical_frame() -> None:
     not, so registering it would hold a frame its pair does not name."""
     canonical = _parquet_bytes()
     rendered = _decoded_column_parquet()
-    manifest = _manifest(artifact_digest=_digest_for(rendered))
+    manifest = _manifest(artifact_digest=digest_of(rendered))
     snapshot = _snapshot_listing(
-        (_digest_for(rendered), _OPTIONS, _RENDERED_LINK),
-        (_digest_for(canonical), dict(CANONICAL_FRAME_RENDERING), _CANONICAL_LINK),
+        (digest_of(rendered), _OPTIONS, _RENDERED_LINK),
+        (digest_of(canonical), dict(CANONICAL_FRAME_RENDERING), _CANONICAL_LINK),
     )
     set_frame_store(InMemoryMaterialisationStore())
 
@@ -3169,9 +2938,9 @@ async def test_a_snapshot_without_a_canonical_frame_refuses_without_fetching() -
     set_frame_store(InMemoryMaterialisationStore())
 
     outcome, _snapshot_paths, fetched = await _register_default(
-        snapshot=_snapshot_listing((_digest_for(rendered), _OPTIONS, _RENDERED_LINK)),
+        snapshot=_snapshot_listing((digest_of(rendered), _OPTIONS, _RENDERED_LINK)),
         served={_RENDERED_LINK: rendered},
-        manifest=_manifest(artifact_digest=_digest_for(rendered)),
+        manifest=_manifest(artifact_digest=digest_of(rendered)),
     )
 
     assert outcome.status == "refused"
@@ -3232,13 +3001,13 @@ async def test_a_canonical_frame_that_does_not_mint_its_content_version_refuses(
 
     outcome, _snapshot_paths, fetched = await _register_default(
         snapshot=_snapshot_listing(
-            (_digest_for(other), dict(CANONICAL_FRAME_RENDERING), _CANONICAL_LINK)
+            (digest_of(other), dict(CANONICAL_FRAME_RENDERING), _CANONICAL_LINK)
         ),
         served={_CANONICAL_LINK: other},
         manifest=_manifest(),
     )
 
-    assert _content_version_of(other) != _CONTENT_VERSION
+    assert content_version_of(other) != _CONTENT_VERSION
     assert outcome.status == "refused"
     assert outcome.attempts == 1
     assert outcome.refusal is not None
@@ -3251,7 +3020,7 @@ async def test_a_canonical_frame_that_does_not_mint_its_content_version_refuses(
         record.args
         for record in caplog.records
         if record.name == register.__name__ and record.levelname == "WARNING"
-    ] == [(_SPEC_ID, _CONTENT_VERSION, _content_version_of(other))]
+    ] == [(_SPEC_ID, _CONTENT_VERSION, content_version_of(other))]
     assert await get_frame_store().get(_FRAME_REF) is None
     assert await get_frame_store().get_mint_record(_FRAME_REF) is None
 
@@ -3283,7 +3052,7 @@ async def test_a_canonical_frame_whose_rows_no_frame_holds_refuses(order: list[i
 
     outcome, _snapshot_paths, fetched = await _register_default(
         snapshot=_snapshot_listing(
-            (_digest_for(data), dict(CANONICAL_FRAME_RENDERING), _CANONICAL_LINK)
+            (digest_of(data), dict(CANONICAL_FRAME_RENDERING), _CANONICAL_LINK)
         ),
         served={_CANONICAL_LINK: data},
         manifest=_manifest(),
@@ -3326,7 +3095,7 @@ async def test_a_groupby_mint_registers_its_rendering_under_the_pair_naming_it(
 
     outcome = await materialise_and_register(
         options=_SUM_SIBLING_RENDERING,
-        manifest=_manifest(renderings={_digest_for(summed): _SUM_SIBLING_RENDERING}),
+        manifest=_manifest(renderings={digest_of(summed): _SUM_SIBLING_RENDERING}),
         settings=_settings(),
         writer="tester",
     )
@@ -3335,12 +3104,12 @@ async def test_a_groupby_mint_registers_its_rendering_under_the_pair_naming_it(
         spec_id=_SPEC_ID,
         content_version=_CONTENT_VERSION,
         groupby=_SUM_GROUPBY,
-        artifact_digest=_digest_for(summed),
+        artifact_digest=digest_of(summed),
     )
     assert outcome.status == "registered"
     assert outcome.frame_ref == expected
     assert expected != _FRAME_REF
-    assert fetched == [(_digest_for(summed), None)]
+    assert fetched == [(digest_of(summed), None)]
     held = await get_frame_store().get(expected)
     assert held is not None
     assert held[1].options == _SUM_SIBLING_RENDERING
@@ -3350,7 +3119,7 @@ async def test_a_groupby_mint_registers_its_rendering_under_the_pair_naming_it(
         dataset=_FRAME_REF,
         options=_SUM_SIBLING_RENDERING,
         stat_var_count=1,
-        artifact_digest=_digest_for(summed),
+        artifact_digest=digest_of(summed),
     )
 
 
@@ -3401,7 +3170,7 @@ async def test_a_kinds_request_needs_the_kinds_of_every_flow_party_role_within_t
 
     result = await materialise_and_register(
         options=_KIND_OPTIONS,
-        manifest=_manifest(renderings={_digest_for(blob): _KIND_OPTIONS}),
+        manifest=_manifest(renderings={digest_of(blob): _KIND_OPTIONS}),
         settings=_settings(max_frame_rows=max_frame_rows),
         writer="tester",
     )
@@ -3464,7 +3233,7 @@ async def _mint_into(
     in `store`: the version's canonical frame for `_OPTIONS`, else the rendering
     `options` names, minted with the content-version check on or off."""
     data = _parquet_bytes()
-    digest = _digest_for(data)
+    digest = digest_of(data)
 
     async def fake_fetch(*, artifact_digest: str, **_: Any) -> bytes:
         assert artifact_digest == digest

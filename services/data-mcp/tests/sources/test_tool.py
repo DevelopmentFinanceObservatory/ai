@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from datetime import date
 from typing import Any
 
@@ -23,9 +22,7 @@ from testkit.clock import FakeClock
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 
 from ..support.sources_tool import CRS, _catalogue, _documentation
-from ..support.upstream_client import _client, _problem_body, text_of
-
-Handler = Callable[[httpx2.Request], httpx2.Response]
+from ..support.upstream_client import SyncHandler, _client, _problem_body, text_of
 
 
 @pytest.fixture(autouse=True)
@@ -59,8 +56,8 @@ def _serving(
     body: dict[str, Any],
     requests: list[httpx2.Request] | None = None,
     *,
-    search_catalogue: Handler | None = None,
-) -> Handler:
+    search_catalogue: SyncHandler | None = None,
+) -> SyncHandler:
     """Serve `body` on the Graph API's doors and `search_catalogue` (by default
     `_search_catalogue()`) on the search catalogue route; `requests` records
     the Graph API reads."""
@@ -77,7 +74,7 @@ def _serving(
     return handler
 
 
-def _refusing(status: int, code: str, detail: str | None = None) -> Handler:
+def _refusing(status: int, code: str, detail: str | None = None) -> SyncHandler:
     def handler(_request: httpx2.Request) -> httpx2.Response:
         extra = {"detail": detail} if detail is not None else {}
         return httpx2.Response(status, content=_problem_body(code=code, retryable=False, **extra))
@@ -85,7 +82,7 @@ def _refusing(status: int, code: str, detail: str | None = None) -> Handler:
     return handler
 
 
-async def _call_sources(handler: Handler, ref: str | None = None) -> CallToolResult:
+async def _call_sources(handler: SyncHandler, ref: str | None = None) -> CallToolResult:
     arguments: dict[str, object] = {} if ref is None else {"ref": ref}
     async with _client(handler) as upstream:
         client_holder.set_client(upstream)
@@ -160,7 +157,7 @@ async def test_the_catalogue_answer_carries_the_counts_and_the_publishers() -> N
     ids=["no_catalogue_published", "wrong_shape"],
 )
 async def test_a_search_catalogue_that_cannot_be_read_opens_the_digest_with_no_count(
-    search_catalogue: Handler,
+    search_catalogue: SyncHandler,
 ) -> None:
     """The source catalogue still answers; the counts line says the counts are
     unavailable, and no count comes from anywhere else. The counts route is read
@@ -515,14 +512,14 @@ def _publisher(ref: str, label: str) -> dict[str, str]:
     return {"ref": ref, "label": label, "kind": "source"}
 
 
-async def _named_reads(handler: Handler, *sources: dict[str, str]) -> named.NamedSourceReads:
+async def _named_reads(handler: SyncHandler, *sources: dict[str, str]) -> named.NamedSourceReads:
     envelope = {"kind": "catalogue", "scope": {"sources": list(sources)}}
     async with _client(handler) as upstream:
         client_holder.set_client(upstream)
         return await sources_tool.named_source_documents(envelope)
 
 
-async def _named_documents(handler: Handler, *sources: dict[str, str]) -> dict[str, str]:
+async def _named_documents(handler: SyncHandler, *sources: dict[str, str]) -> dict[str, str]:
     return (await _named_reads(handler, *sources)).documents
 
 
@@ -573,7 +570,7 @@ async def test_a_named_source_the_graph_refuses_keeps_its_refusal_code() -> None
     ],
 )
 async def test_a_final_refusal_of_the_catalogue_read_carries_its_code_to_each_publisher(
-    handler: Handler, code: str | None
+    handler: SyncHandler, code: str | None
 ) -> None:
     """A final refusal of the one catalogue read lands its code on every named
     publisher, so the digest states each as unknown without "just now"; a retryable

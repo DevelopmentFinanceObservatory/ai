@@ -12,10 +12,8 @@ from data_mcp.upstream.client import (
 from fastmcp.client.client import CallToolResult
 from mcp.types import TextContent
 
-Handler = (
-    Callable[[httpx2.Request], httpx2.Response]
-    | Callable[[httpx2.Request], Coroutine[None, None, httpx2.Response]]
-)
+SyncHandler = Callable[[httpx2.Request], httpx2.Response]
+Handler = SyncHandler | Callable[[httpx2.Request], Coroutine[None, None, httpx2.Response]]
 
 
 def _settings(**overrides: object) -> Settings:

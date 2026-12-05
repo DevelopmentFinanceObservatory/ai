@@ -6,7 +6,6 @@ from __future__ import annotations
 import ast
 import inspect
 import json
-from collections.abc import Callable
 from typing import Any
 
 import httpx2
@@ -33,38 +32,24 @@ from data_mcp.upstream.nodes import (
 from pydantic import ValidationError
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 
-from ..support.node_fixtures import NODE_FIXTURES, load_node_fixture, node_fixture
-from ..support.upstream_client import _client
+from ..support.node_fixtures import (
+    NODE_FIXTURES,
+    country_node,
+    load_node_fixture,
+    node_fixture,
+    nodes_handler,
+)
+from ..support.upstream_client import SyncHandler, _client
 
-Handler = Callable[[httpx2.Request], httpx2.Response]
 
-
-async def _describe(handler: Handler, dcids: list[str]) -> dict[str, Any]:
+async def _describe(handler: SyncHandler, dcids: list[str]) -> dict[str, Any]:
     async with _client(handler) as upstream:
         client_holder.set_client(upstream)
         return await describe_nodes(dcids)
 
 
-def _batch_handler(
-    entry_for: Callable[[str], dict[str, Any]], requests: list[list[str]] | None = None
-) -> Handler:
-    """Answer each batch request with `entry_for(dcid)` per requested dcid, in order."""
-
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        dcids = json.loads(request.content)["dcids"]
-        if requests is not None:
-            requests.append(dcids)
-        return httpx2.Response(200, json={"nodes": [entry_for(dcid) for dcid in dcids]})
-
-    return handler
-
-
-def _country(dcid: str) -> dict[str, Any]:
-    return {**load_node_fixture("node_country"), "ref": dcid, "label": dcid}
-
-
-def _fixture_handler(payload: dict[str, Any]) -> Handler:
-    return _batch_handler(lambda _dcid: payload)
+def _fixture_handler(payload: dict[str, Any]) -> SyncHandler:
+    return nodes_handler(lambda _dcid: payload)
 
 
 # 1. Fixture round-trips, one per kind.
@@ -140,7 +125,7 @@ async def test_response_ref_mismatch_raises_value_error() -> None:
 
 async def test_an_answer_with_fewer_entries_than_dcids_raises_value_error() -> None:
     def handler(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(200, json={"nodes": [_country("country/KEN")]})
+        return httpx2.Response(200, json={"nodes": [country_node("country/KEN")]})
 
     with pytest.raises(ValueError, match="zip"):
         await _describe(handler, ["country/KEN", "country/UGA"])
@@ -153,7 +138,7 @@ async def test_eight_dcids_come_back_keyed_by_dcid_from_one_request() -> None:
     dcids = [f"country/{i:03d}" for i in range(8)]
     requests: list[list[str]] = []
 
-    outcomes = await _describe(_batch_handler(_country, requests), dcids)
+    outcomes = await _describe(nodes_handler(country_node, requests), dcids)
 
     assert requests == [dcids]
     assert list(outcomes) == dcids
@@ -166,7 +151,7 @@ async def test_more_dcids_than_one_batch_takes_split_into_batches_of_fifty() -> 
     dcids = [f"country/{i:03d}" for i in range(120)]
     requests: list[list[str]] = []
 
-    outcomes = await _describe(_batch_handler(_country, requests), dcids)
+    outcomes = await _describe(nodes_handler(country_node, requests), dcids)
 
     assert sorted(len(batch) for batch in requests) == [20, 50, 50]
     assert list(outcomes) == dcids
@@ -188,7 +173,7 @@ async def test_refs_that_are_not_dcids_are_never_posted_and_answer_not_held(
 ) -> None:
     requests: list[list[str]] = []
 
-    outcomes = await _describe(_batch_handler(_country, requests), refs)
+    outcomes = await _describe(nodes_handler(country_node, requests), refs)
 
     assert requests == posted
     assert list(outcomes) == refs
@@ -220,7 +205,7 @@ async def test_request_posts_the_dcids_to_the_nodes_route(
 
     def handler(request: httpx2.Request) -> httpx2.Response:
         seen.append(request)
-        return httpx2.Response(200, json={"nodes": [_country("country/KEN")]})
+        return httpx2.Response(200, json={"nodes": [country_node("country/KEN")]})
 
     await _describe(handler, ["country/KEN"])
 
@@ -240,9 +225,9 @@ async def test_not_held_entry_is_partial_the_rest_still_describe() -> None:
     def entry_for(dcid: str) -> dict[str, Any]:
         if dcid == not_held_dcid:
             return {"ref": dcid, "status": "not_held"}
-        return _country(dcid)
+        return country_node(dcid)
 
-    outcomes = await _describe(_batch_handler(entry_for), dcids)
+    outcomes = await _describe(nodes_handler(entry_for), dcids)
 
     assert outcomes[not_held_dcid] == NotHeldEntry(ref=not_held_dcid, status="not_held")
     for dcid in dcids:
@@ -278,7 +263,7 @@ async def test_duplicate_dcids_are_requested_once() -> None:
     requests: list[list[str]] = []
 
     outcomes = await _describe(
-        _batch_handler(_country, requests), ["country/KEN", "country/KEN", "country/UGA"]
+        nodes_handler(country_node, requests), ["country/KEN", "country/KEN", "country/UGA"]
     )
 
     assert requests == [["country/KEN", "country/UGA"]]
@@ -288,7 +273,7 @@ async def test_duplicate_dcids_are_requested_once() -> None:
 async def test_no_dcids_makes_no_request() -> None:
     requests: list[list[str]] = []
 
-    assert await _describe(_batch_handler(_country, requests), []) == {}
+    assert await _describe(nodes_handler(country_node, requests), []) == {}
     assert requests == []
 
 

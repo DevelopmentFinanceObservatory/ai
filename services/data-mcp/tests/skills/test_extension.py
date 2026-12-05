@@ -32,7 +32,6 @@ from ..support.skills_fixtures import (
     REFERENCES,
     SKILL_ID,
     SKILL_MD,
-    Handler,
     _skill_md_of,
     call_tool,
     digest_of,
@@ -42,7 +41,7 @@ from ..support.skills_fixtures import (
     serving_skill,
     skill_body,
 )
-from ..support.upstream_client import _client
+from ..support.upstream_client import SyncHandler, _client
 
 
 class _AnyResult(BaseModel):
@@ -52,7 +51,7 @@ class _AnyResult(BaseModel):
 
 
 async def _request(
-    handler: Handler,
+    handler: SyncHandler,
     method: str,
     params: dict[str, Any],
     *,
@@ -72,7 +71,7 @@ async def _request(
     return {key: value for key, value in (result.model_extra or {}).items() if key != "_meta"}
 
 
-async def _refused(handler: Handler, method: str, params: dict[str, Any]) -> MCPError:
+async def _refused(handler: SyncHandler, method: str, params: dict[str, Any]) -> MCPError:
     with pytest.raises(MCPError) as raised:
         await _request(handler, method, params)
     return raised.value
@@ -428,7 +427,7 @@ def _unmounted(request: httpx2.Request) -> httpx2.Response:
     ids=["unmounted", "building"],
 )
 async def test_an_unmounted_or_building_skills_api_is_an_internal_error(
-    method: str, handler: Handler, message: str
+    method: str, handler: SyncHandler, message: str
 ) -> None:
     error = await _refused(handler, method, {"uri": f"skill://{SKILL_ID}/SKILL.md"})
 

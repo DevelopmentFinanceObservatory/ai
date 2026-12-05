@@ -22,7 +22,6 @@ from ..support.skills_fixtures import (
     REFERENCES,
     SKILL_ID,
     SKILL_MD,
-    Handler,
     call_tool,
     digest_of,
     refusal_of,
@@ -30,10 +29,10 @@ from ..support.skills_fixtures import (
     serving_skill,
     skill_body,
 )
-from ..support.upstream_client import _problem_body, text_of
+from ..support.upstream_client import SyncHandler, _problem_body, text_of
 
 
-async def _get_skill(handler: Handler, skill_id: str = SKILL_ID) -> CallToolResult:
+async def _get_skill(handler: SyncHandler, skill_id: str = SKILL_ID) -> CallToolResult:
     return await call_tool(handler, "get_skill", {"skill_id": skill_id})
 
 
@@ -179,7 +178,7 @@ async def test_the_path_parameter_says_a_refused_file_is_not_retried_under_a_gue
 _CORE = "references/core-oda.md"
 
 
-async def _read(handler: Handler, **arguments: Any) -> CallToolResult:
+async def _read(handler: SyncHandler, **arguments: Any) -> CallToolResult:
     return await call_tool(handler, "get_skill", {"skill_id": SKILL_ID, **arguments})
 
 
