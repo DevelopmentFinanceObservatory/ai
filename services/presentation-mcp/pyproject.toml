@@ -14,7 +14,7 @@ dependencies = [
     # Prefab renders write_component and describe_component as an MCP App
     # (`presentation_mcp.app_view`). The package is pre-1.0 and breaks
     # between minors, so it is pinned exactly.
-    "prefab-ui==0.20.2",
+    "prefab-ui==0.21.1",
     "pydantic-settings>=2.14.2",
     # `chart_image` rasterises its SVG with resvg. The package is pre-1.0, so
     # a minor release may change its API, and the cap holds it to 0.5.
