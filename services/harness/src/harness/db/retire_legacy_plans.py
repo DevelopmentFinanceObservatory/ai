@@ -16,8 +16,8 @@ reads as no plan:
   slot;
 - the `node_input` of a closed turn (`done`, `failed`, `cancelled` or
   `abandoned`) is set to NULL when every plan it holds, at any depth, is
-  retired: a plan card, or `approve`'s input to `amend` with the plan under
-  `"plan"`. Closing a turn clears its pause and keeps its `node_input`, and the
+  retired, such as a plan card or `approve`'s input to `amend` with the plan
+  under `"plan"`. Closing a turn clears its pause and keeps its `node_input`, and the
   turn store resumes only a running or paused turn, so nothing reads it again.
 
 Turn and approval records, components, transcripts and run records stay as they
@@ -85,7 +85,10 @@ conversation it retires or refuses, naming its row id and public id, the rows
 retired by cause and by column, and up to 20 refusal details, and one summary
 line, which lists the conversations the run would retire (`candidates`) and
 each one left (`blocking`) with its reason and whether a turn of it is
-paused. Exit status: 0 when every selected conversation is retired, or would be.
+paused (`null` for one not read). A database error leaves its conversation as
+`error`, and one that ends the connection leaves every conversation not yet
+read as `error` too. With `--expect`, `mismatch` names each cause whose count
+differs, with both counts. Exit status: 0 when every selected conversation is retired, or would be.
 1 when the database refused or a conversation is left for any reason but
 `busy`: refused, gone, holding nothing left to retire under the lock
 (`changed`), an exception before the commit (`error`), `timed_out`, a commit
@@ -619,6 +622,16 @@ class Summary:
             return None
         return self.counted() == {cause.value: self.expected.get(cause.value, 0) for cause in Cause}
 
+    def mismatch(self) -> dict[str, JsonValue]:
+        """Each cause whose count differs from the one expected, with both counts."""
+        if self.expected is None:
+            return {}
+        return {
+            cause: {"expected": self.expected.get(cause, 0), "counted": counted}
+            for cause, counted in self.counted().items()
+            if counted != self.expected.get(cause, 0)
+        }
+
     def line(self) -> dict[str, JsonValue]:
         return {
             "event": "retire_legacy_plans_summary",
@@ -633,6 +646,7 @@ class Summary:
             "retired": dict(sorted(self.columns.items())),
             "expected": dict(self.expected) if self.expected is not None else None,
             "expect_met": self.expect_met(),
+            "mismatch": self.mismatch(),
             "remainder": {left: sorted(pks) for left, pks in sorted(self.remainder.items())},
             "blocking": sorted(
                 (
@@ -677,7 +691,8 @@ def _line(
         "reason": left.value if left is not None else None,
     }
     if selection is not None:
-        line["paused"] = selection.paused
+        # A selection that raised did not read the turns.
+        line["paused"] = None if left is Left.ERROR else selection.paused
         line["causes"] = dict(sorted(selection.causes.items()))
         line["retired"] = dict(sorted(selection.columns.items()))
         if selection.details:
@@ -835,16 +850,22 @@ async def _read(conn: Any, shared: _Pass, pk: int, *, lock: bool) -> _Read | Non
 
 def _left(shared: _Pass, pk: int, left: Left, selection: Selection | None = None) -> None:
     shared.summary.remainder[left].append(pk)
-    shared.summary.paused[pk] = selection.paused if selection is not None else None
+    shared.summary.paused[pk] = (
+        selection.paused if selection is not None and left is not Left.ERROR else None
+    )
     _report(shared.out, _line(shared, pk, "skipped", selection, left=left))
 
 
 async def _survey(conn: Any, shared: _Pass, pks: Sequence[int]) -> list[tuple[int, Selection]]:
     """Read each of `pks` in its own read-only transaction, report each one left,
-    and return each one with a value to retire, counting its causes."""
+    and return each one with a value to retire, counting its causes.
+
+    A database error leaves its conversation as `error` and the survey goes on.
+    One that leaves `conn` unusable also leaves every conversation not yet read
+    as `error`, and is raised."""
     summary = shared.summary
     candidates: list[tuple[int, Selection]] = []
-    for pk in pks:
+    for index, pk in enumerate(pks):
         summary.conversations += 1
         try:
             async with conn.transaction(isolation="repeatable_read", readonly=True):
@@ -853,6 +874,13 @@ async def _survey(conn: Any, shared: _Pass, pks: Sequence[int]) -> list[tuple[in
         except plan_rewrite._BusyError:
             _left(shared, pk, Left.BUSY)
             continue
+        except plan_rewrite._DATABASE_ERRORS as exc:
+            _left_after(shared, pk, Left.ERROR, exc)
+            if not plan_rewrite._lost(conn, exc):
+                continue
+            for unread in pks[index + 1 :]:
+                _left_after(shared, unread, Left.ERROR, exc)
+            raise
         if read is None:
             _left(shared, pk, Left.GONE)
             continue
@@ -948,6 +976,7 @@ async def _retire_all(conn: Any, shared: _Pass, pks: Sequence[int], *, time_limi
 
 def _left_after(shared: _Pass, pk: int, left: Left, exc: BaseException) -> None:
     shared.summary.remainder[left].append(pk)
+    shared.summary.paused[pk] = None
     line = _line(shared, pk, "skipped", None, left=left)
     _report(shared.out, {**line, "error": type(exc).__name__})
 

@@ -488,6 +488,55 @@ async def test_a_run_scoped_past_a_paused_card_retires_the_rest(
     assert [json.loads(key)[0] for key in after["run_plans"]] == [paused.pk]
 
 
+@pytest.mark.parametrize(
+    ("failing", "failure", "unread"),
+    [
+        pytest.param("rows", asyncpg.QueryCanceledError("timeout"), False, id="read refused"),
+        pytest.param("select", ValueError("broken"), False, id="selection raised"),
+        pytest.param("rows", asyncpg.InterfaceError("lost"), True, id="connection lost"),
+    ],
+)
+async def test_a_survey_lists_each_conversation_it_failed_to_read(
+    pg_engine: AsyncEngine,
+    clock: StoreClock,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    failing: str,
+    failure: Exception,
+    unread: bool,
+) -> None:
+    first = await _seed(pg_engine, clock, "conversation-1")
+    failed = await _seed(pg_engine, clock, "conversation-2")
+    last = await _seed(pg_engine, clock, "conversation-3")
+    await store_legacy(pg_engine, bound_refs_as_a_map, submission=True)
+    read_rows, select = plan_rewrite._read_rows, retire_legacy_plans.select
+
+    async def rows_failing(conn: Any, pk: int) -> Any:
+        if pk == failed.pk:
+            raise failure
+        return await read_rows(conn, pk)
+
+    def select_failing(rows: Any, *, principal: str, conversation_id: str) -> Any:
+        if conversation_id == "conversation-2":
+            raise failure
+        return select(rows, principal=principal, conversation_id=conversation_id)
+
+    if failing == "rows":
+        monkeypatch.setattr(plan_rewrite, "_read_rows", rows_failing)
+    else:
+        monkeypatch.setattr(retire_legacy_plans, "select", select_failing)
+
+    status, summary, _ = await _retire(pg_engine, Mode.COUNT)
+
+    errors = [failed.pk, last.pk] if unread else [failed.pk]
+    assert status == 1
+    assert summary["candidates"] == ([first.pk] if unread else [first.pk, last.pk])
+    assert summary["blocking"] == [
+        {"conversation": pk, "reason": "error", "paused": None} for pk in errors
+    ]
+    assert ("refused" in capsys.readouterr().err) is unread
+
+
 async def _clear_the_legacy_rows(engine: AsyncEngine, pk: int) -> None:
     """Clear every legacy value of conversation `pk`, as the retire would."""
     async with engine.begin() as conn:
@@ -697,17 +746,18 @@ async def test_a_failed_unlock_after_a_commit_keeps_the_runs_status(
 
 
 @pytest.mark.parametrize(
-    "expect",
+    ("expect", "mismatch"),
     [
-        pytest.param({"bound_refs_map": 2}, id="more"),
-        pytest.param({}, id="none stated"),
-        pytest.param({"bound_refs_map": 1, "drift": 1}, id="another cause"),
+        pytest.param({"bound_refs_map": 2}, {"bound_refs_map": (2, 1)}, id="more"),
+        pytest.param({}, {"bound_refs_map": (0, 1)}, id="none stated"),
+        pytest.param({"bound_refs_map": 1, "drift": 1}, {"drift": (1, 0)}, id="another cause"),
     ],
 )
 async def test_counts_other_than_those_expected_write_nothing(
     pg_engine: AsyncEngine,
     clock: StoreClock,  # noqa: F811
     expect: dict[str, int],
+    mismatch: dict[str, tuple[int, int]],
 ) -> None:
     await _seed(pg_engine, clock, "conversation-1")
     await store_legacy(pg_engine, bound_refs_as_a_map, submission=True)
@@ -717,6 +767,10 @@ async def test_counts_other_than_those_expected_write_nothing(
         status, summary, lines = await _retire(pg_engine, mode, expect=expect)
         assert (status, summary["expect_met"], summary["committed"]) == (1, False, False)
         assert summary["causes"]["bound_refs_map"] == 1
+        assert summary["mismatch"] == {
+            cause: {"expected": expected, "counted": counted}
+            for cause, (expected, counted) in mismatch.items()
+        }
         assert [line["outcome"] for line in lines] == ["would_retire"]
     assert await _snapshot(pg_engine) == before
 
