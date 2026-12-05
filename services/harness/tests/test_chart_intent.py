@@ -54,6 +54,7 @@ from harness.chart_intent import (
     revised_change,
     revised_request,
     same_select,
+    series_unit,
 )
 from harness.frame_rows import PlacementFacts, PlacementQuery
 from harness.graph.state import ORCHESTRATOR_FRAMES_KEY, stored_mapping
@@ -275,6 +276,173 @@ def test_a_headline_states_why_its_change_is_dropped(
     assert (decided.change is None) is (dropped is not None)
     if decided.change is not None:
         assert decided.change["basis"] == list(window.values())
+
+
+_COMPOSED = '{"denominator":{"stat_var":"dcid:Count_Person"},"numerator":"USDollar"}'
+
+
+@pytest.mark.parametrize(
+    ("unit", "ratio"),
+    [
+        pytest.param("Percent", True, id="percent"),
+        pytest.param("dcid:Percent", True, id="dcid-percent"),
+        pytest.param("SDG_PERCENT", True, id="sdg-percent"),
+        pytest.param("RelativeChange", True, id="relative-change"),
+        pytest.param("USD", False, id="usd"),
+        pytest.param("CurrencyUSD", False, id="currency-usd"),
+        pytest.param(None, False, id="none"),
+        pytest.param("USD/constant/2023", False, id="converted-as-text"),
+        pytest.param(_COMPOSED, False, id="composed"),
+        pytest.param("undata/UNIT_MEASURE-RATIO_COUNT_PER_1000_COUNT_LIVEBIRTHS", False, id="rate"),
+    ],
+)
+def test_a_ratio_unit_is_one_the_unit_registry_reads_as_a_percent(
+    unit: str | None, ratio: bool
+) -> None:
+    """A ratio unit is one the spec-kit registry reads as `Percent` or `RelativeChange`,
+    a `dcid:` prefix dropped. A currency, a converted unit as the view renders it, a
+    composed unit, a rate and no unit at all are not."""
+    assert chart_intent.ratio_unit(unit) is ratio
+
+
+def _unit_dimension(values: list[str], **extra: Any) -> dict[str, Any]:
+    return {"name": "unit", "values": values, "total_count": len(values), **extra}
+
+
+@pytest.mark.parametrize(
+    ("select", "dimensions", "unit"),
+    [
+        pytest.param(
+            {"unit": "Percent"},
+            [_unit_dimension(["CurrencyUSD", "Percent"])],
+            "Percent",
+            id="named-by-the-select",
+        ),
+        pytest.param(
+            {"unit": ["SDG_PERCENT"]},
+            [_unit_dimension(["SDG_PERCENT", "USD"])],
+            "SDG_PERCENT",
+            id="listed-once-by-the-select",
+        ),
+        pytest.param({}, [_unit_dimension(["SDG_PERCENT"])], "SDG_PERCENT", id="one-value"),
+        pytest.param({}, [_unit_dimension(["Percent", "USD"])], None, id="several-values"),
+        pytest.param(
+            {},
+            [{"name": "unit", "values": ["Percent"], "total_count": 2, "truncated": True}],
+            None,
+            id="truncated",
+        ),
+        pytest.param({}, [], None, id="no-unit-dimension"),
+    ],
+)
+def test_a_series_unit_is_read_from_the_select_else_the_views_one_unit(
+    select: dict[str, Any], dimensions: list[dict[str, Any]], unit: str | None
+) -> None:
+    """A series' unit is the one its select names, else the one value of the view's
+    `unit` dimension, and unknown when the view lists several or cuts the list short."""
+    assert series_unit({"dimensions": dimensions}, select) == unit
+
+
+@pytest.mark.parametrize(
+    ("derivation", "dropped"),
+    [("difference", None), (None, None), ("percent_change", "not_positive")],
+    ids=["difference", "absent", "percent-change"],
+)
+def test_a_zero_first_value_drops_only_a_percent_change(
+    derivation: str | None, dropped: str | None
+) -> None:
+    """A share of zero in the first year has a defined difference, so only a percent
+    change, which divides by it, is dropped as `not_positive`."""
+    values = {"2021": 0.0, "2022": 1.5}
+
+    assert chart_intent._basis_dropped(["2021", "2022"], values, derivation) == dropped
+
+
+@pytest.mark.parametrize(
+    ("unit", "asked", "values", "derivation"),
+    [
+        pytest.param(
+            "Percent", "percent_change", {"2021": 0.33, "2022": 0.37}, "difference", id="share"
+        ),
+        pytest.param(
+            "SDG_PERCENT",
+            "percent_change",
+            {"2021": 12.0, "2022": 13.0},
+            "difference",
+            id="sdg-percent",
+        ),
+        pytest.param(
+            "RelativeChange",
+            "percent_change",
+            {"2021": 0.02, "2022": 0.05},
+            "difference",
+            id="several-period-growth",
+        ),
+        pytest.param(
+            "Percent",
+            "percent_change",
+            {"2021": 0.0, "2022": 0.4},
+            "difference",
+            id="share-from-zero",
+        ),
+        pytest.param(
+            "USD/constant/2023",
+            "percent_change",
+            {"2021": 1.0, "2022": 2.0},
+            "percent_change",
+            id="converted-unit-as-text",
+        ),
+        pytest.param(
+            "CurrencyUSD",
+            "percent_change",
+            {"2021": 1.0, "2022": 2.0},
+            "percent_change",
+            id="currency",
+        ),
+        pytest.param(
+            _COMPOSED, "percent_change", {"2021": 1.0, "2022": 2.0}, "percent_change", id="composed"
+        ),
+        pytest.param(
+            "undata/UNIT_MEASURE-RATIO_COUNT_PER_1000_COUNT_LIVEBIRTHS",
+            "percent_change",
+            {"2021": 1.0, "2022": 2.0},
+            "percent_change",
+            id="rate",
+        ),
+        pytest.param(
+            None, "percent_change", {"2021": 0.33, "2022": 0.37}, "percent_change", id="no-unit"
+        ),
+    ],
+)
+def test_a_headline_on_a_series_in_a_percent_unit_states_a_difference(
+    unit: str | None, asked: str, values: dict[str, float], derivation: str
+) -> None:
+    """A headline's change on a series whose unit is a ratio (`ratio_unit`), a share, an
+    `SDG_PERCENT` series or a growth series of several periods, is a `difference`,
+    stated in percentage points, whatever derivation was asked or stored, and holds from
+    a first value of zero. A currency, a converted unit the view renders as text, a
+    composed unit, a rate and a series of no known unit keep the percent change."""
+    dimensions: list[dict[str, Any]] = [
+        {"name": "financingProvider", "values": ["a", "b"], "plural": True, "total_count": 2}
+    ]
+    if unit is not None:
+        dimensions.append(_unit_dimension([unit]))
+    view = {"dimensions": dimensions, "coverage": ["2015", "2022"]}
+    request = ChartRequest(
+        type="stat_card",
+        select=_HEADLINE_SELECT,
+        window={"start": "2021", "end": "2022"},
+        change={"derivation": asked, "basis": ["2021", "2022"]},
+    )
+    key = json.dumps(_HEADLINE_SELECT, sort_keys=True)
+    read = PlacementFacts(select=_HEADLINE_SELECT, periods={key: "2022"}, values={key: values})
+
+    decided = decide(
+        request, view, ChartFacts(rolls=False), Placement(facts=read, read=True), limits=LIMITS
+    )
+
+    assert isinstance(decided, ChartIntent), decided
+    assert decided.change == {"derivation": derivation, "basis": ["2021", "2022"]}
 
 
 _GUARD_SELECT = {

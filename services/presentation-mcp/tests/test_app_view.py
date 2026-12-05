@@ -546,6 +546,22 @@ def test_a_relative_change_stat_reads_its_value_and_change_in_its_own_terms() ->
     }
 
 
+@pytest.mark.parametrize("unit", ["Percent", "Percentage"])
+def test_a_share_stat_reads_its_change_in_points_to_two_decimals(unit: str) -> None:
+    """A share moving from 0.33 to 0.37 per cent states its change as "+0.04 percentage
+    points", as Studio's card does, where one decimal would read "0"."""
+    envelope = resolved_revision("stat_card")
+    envelope["component"] |= {
+        "value": 0.37,
+        "unit": unit,
+        "change": {"derivation": "difference", "basis": ["2021", "2022"], "value": 0.37 - 0.33},
+    }
+
+    assert app_data(envelope)["change"] == (
+        "Change: +0.04 percentage points (difference, 2021 to 2022)."
+    )
+
+
 @pytest.mark.parametrize(
     ("value", "text"),
     [

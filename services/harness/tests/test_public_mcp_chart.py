@@ -1000,9 +1000,10 @@ def _view(
     coverage: list[str] | None,
     truncated: bool = False,
     plural: bool = False,
+    unit: str | None = None,
 ) -> ToolResult:
     """`describe_frame`'s view of a frame of one StatVar over `values` donors, the
-    donors marked `plural` when asked."""
+    donors marked `plural` when asked, listing the frame's one `unit` when given."""
     view = {
         "dimensions": [
             {
@@ -1013,6 +1014,7 @@ def _view(
                 **({"plural": True} if plural else {}),
             },
             {"name": "stat_var", "values": [ODA], "total_count": 1},
+            *([{"name": "unit", "values": [unit], "total_count": 1}] if unit else []),
         ],
         "coverage": coverage,
         "series_count": len(values),
@@ -5006,6 +5008,46 @@ async def test_studio_and_mcp_cut_an_over_cap_compare_on_the_same_frames(
     assert isinstance(studio, ChartIntent) == uncounted
     assert (studio_cuts or uncounted) == written
     assert written != refused_over_cap
+
+
+@pytest.mark.parametrize(
+    ("unit", "derivation"),
+    [("Percent", "difference"), ("SDG_PERCENT", "difference"), (None, "percent_change")],
+    ids=["share", "sdg-percent", "no-unit"],
+)
+async def test_a_headline_on_a_share_states_its_change_in_points(
+    held: Hold, unit: str | None, derivation: str
+) -> None:
+    """A headline built new on a series in a percent unit states the `difference`, which
+    reads in percentage points, where the default asks a percent change; one of no known
+    unit keeps the percent change. A revise of a share headline stored with a percent
+    change, through `decide`, writes the difference."""
+    await held(DEU, _pinned_late())
+    view = _view(sorted(_pinned_late()), coverage=["2015", "2022"], unit=unit)
+    created = {"recipe": "headline", "compare": "financingProvider", "show": [_MEMBERS[2]]}
+
+    stored = await _created(view, {**created, "window": _HEADLINE_WINDOW})
+
+    assert stored["change"] == {"derivation": derivation, "basis": ["2018", "2021"]}
+    stored["change"] = {**stored["change"], "derivation": "percent_change"}
+    executor = _Answers(
+        describe_component=[_described("cmp_1", stored)],
+        describe_frame=[view],
+        write_component=[_written("cmp_1", "cmw_1")],
+    )
+
+    result = await run_chart(
+        {
+            "component_id": "cmp_1",
+            "write_token": "cmw_1",
+            "window": {"start": "2019", "end": "2021"},
+        },
+        executor,
+    )
+
+    assert result.ok, result.text
+    patch = _write_of(executor)["intent"]
+    assert {**stored, **patch}["change"] == {"derivation": derivation, "basis": ["2019", "2021"]}
 
 
 # ----------------------------------------------------------------------------

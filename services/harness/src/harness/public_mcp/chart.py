@@ -38,17 +38,19 @@ none is not cut by that role. A create and a revise each write once. A cut bar c
 is drawn at the period it was cut at, inside a stated window too. A window is read at each end's own
 grain, so a year holds each month or day of it (`harness.chart_binding.period_inside`). A
 headline built new, by a create or by a revise to the headline recipe, states the percent
-change (`harness.chart_intent.new_headline_change`) from the period before the one it
-draws, between a stated window's ends read at the frame's grain, or, on a frame that
+change (`harness.chart_intent.new_headline_change`), or on a series in a percent unit
+the difference in percentage points (`harness.chart_intent.ratio_unit`), from the
+period before the one it draws, between a stated window's ends read at the frame's grain, or, on a frame that
 rolls, from the period before the latest to the latest, counted from the latest. A revise
 of a headline keeps the change stored, its basis worked out again over a new window, on
 another frame drawn under any window but the stored one, or over a frame whose coverage
 may not hold a period the stored chart states
 (`harness.chart_intent.frame_moves_periods`), and
 adds none to a headline stored without one (`harness.chart_intent.revised_change`), as
-Studio's Edit Card does. A fixed basis needs a
-positive value at its first end; otherwise the headline states its value alone, and says
-why only when that value is not positive. A chart with no compare that asks for every
+Studio's Edit Card does; a revise through `decide` of a headline on a series in a
+percent unit states the difference, whatever derivation is stored. A fixed basis of a
+percent change needs a positive value at its first end; otherwise the headline states its
+value alone, and says why only when that value is not positive. A chart with no compare that asks for every
 series refuses `service_unavailable`, to repeat after a wait, when the frame's rows
 cannot be read, and `chart_dimension_unbound` when no dimension names every series.
 Each of `decide`'s refusals is worded by the rule that refused it (`_REFUSAL_WORDS`), and

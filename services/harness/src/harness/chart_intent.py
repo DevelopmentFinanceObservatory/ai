@@ -31,6 +31,7 @@ from typing import Any, Literal, Protocol, get_args
 from dfo_analysis_engine.place_type import TYPED_ROLES, kind_column, type_column
 from dfo_frame_grammar import FrameError, count_periods
 from dfo_frame_grammar.grammar import TimeGrain, parse_time_period
+from dfo_spec_kit.units import Percent, RelativeChange, parse_unit
 
 from harness.chart_binding import (
     ChartLimits,
@@ -248,9 +249,9 @@ type Members = Literal["every", "listed", "cut"]
 # Why a stat card asked for a change states none: the period it draws has no
 # period before it at its grain (`no_earlier_period`), the frame covers one
 # period or the basis ends name one (`one_period`), its rows were not read
-# (`unread`), the series holds no value at either basis end (`not_held`), or its
-# value at the basis's first end is not positive, which a percent change
-# cannot divide by (`not_positive`).
+# (`unread`), the series holds no value at either basis end (`not_held`), or it
+# states a percent change and its value at the basis's first end is not
+# positive, which a percent change cannot divide by (`not_positive`).
 type ChangeDropped = Literal[
     "no_earlier_period", "one_period", "unread", "not_held", "not_positive"
 ]
@@ -851,19 +852,28 @@ def _reads_values(basis: _Basis | None) -> bool:
 def _headline_change(
     request: ChartRequest,
     basis: _Basis | None,
+    view: Mapping[str, Any],
     select: Mapping[str, Any],
     read: PlacementFacts | None,
     window: dict[str, Any] | None,
 ) -> tuple[dict[str, Any] | None, dict[str, Any] | None, ChangeDropped | None]:
     """The change a card states over its `basis` (`_basis_of`), the window it is
     written with, and why a change asked for is dropped (`ChangeDropped`), None
-    when it is not. A basis of period labels, or of the period drawn, is checked
-    against the rows before the write (`_basis_dropped`); a basis that fails is
-    dropped and the card states its value alone. A card drawn over the period
-    before the one it draws is written with that window."""
+    when it is not. A series in a ratio unit (`ratio_unit`) states a `difference`,
+    in percentage points, whatever derivation was asked: a percent change of a
+    share reads as a move of the share itself. A basis of period labels, or of the
+    period drawn, is checked against the rows before the write
+    (`_basis_dropped`); a basis that fails is dropped and the card states its
+    value alone. A card drawn over the period before the one it draws is written
+    with that window."""
     asked = request.change
     if basis is None or asked is None:
         return asked, window, None
+    unit = series_unit(view, select)
+    if ratio_unit(unit):
+        asked = {**asked, "derivation": "difference"}
+    elif unit is None:
+        logger.debug("headline change on a series of no known unit: %s", asked)
     if isinstance(basis, _Dropped):
         return None, window, basis.reason
     if isinstance(basis, _Relative):
@@ -876,7 +886,7 @@ def _headline_change(
             return None, window, drawn
         labels, drawn_over = drawn, {"start": drawn[0], "end": drawn[1]}
     values = {} if read is None else read.values_at(select)
-    if (dropped := _basis_dropped(labels, values)) is not None:
+    if (dropped := _basis_dropped(labels, values, asked.get("derivation"))) is not None:
         return None, window, dropped
     return {**asked, "basis": labels}, drawn_over, None
 
@@ -894,11 +904,14 @@ def _drawn_basis(
     return [before, drawn]
 
 
-def _basis_dropped(labels: list[str], values: Mapping[str, float]) -> ChangeDropped | None:
+def _basis_dropped(
+    labels: list[str], values: Mapping[str, float], derivation: Any
+) -> ChangeDropped | None:
     """Why a basis of period `labels` is dropped against the series' `values`
     by period, None when it holds: each end read at the series' grain
-    (`held_period`), at two periods, with a positive value at the first, which
-    a percent change divides by."""
+    (`held_period`), at two periods, and for a `percent_change` with a positive
+    value at the first, which it divides by. A `difference`, the derivation an
+    absent one means, holds from any first value, zero included."""
     if not values:
         return "unread"
     first, last = (held_period(label, values) for label in labels)
@@ -906,7 +919,41 @@ def _basis_dropped(labels: list[str], values: Mapping[str, float]) -> ChangeDrop
         return "not_held"
     if first == last:
         return "one_period"
-    return None if values[first] > 0 else "not_positive"
+    if derivation != "percent_change" or values[first] > 0:
+        return None
+    return "not_positive"
+
+
+def series_unit(view: Mapping[str, Any], select: Mapping[str, Any]) -> str | None:
+    """The unit ref of the series `select` binds, read from the frame's `view` before
+    any read: the unit `select` names, else the one value of the view's `unit`
+    dimension. None when the view lists no unit, or several, or cuts the list short.
+    A converted or composed unit arrives as the text the view renders it as."""
+    named = select.get("unit")
+    if isinstance(named, list) and len(named) == 1:
+        named = named[0]
+    if isinstance(named, str):
+        return named
+    for dim in view.get("dimensions") or []:
+        if not isinstance(dim, Mapping) or dim.get("name") != "unit":
+            continue
+        values = dim.get("values")
+        if dim.get("truncated") or dimension_count(dim) != 1:
+            return None
+        if isinstance(values, list) and len(values) == 1 and isinstance(values[0], str):
+            return values[0]
+        return None
+    return None
+
+
+def ratio_unit(unit: str | None) -> bool:
+    """Whether values in `unit` are ratios, whose change states a `difference` in
+    percentage points: a unit the spec-kit unit registry (`parse_unit`) reads as
+    `Percent`, `SDG_PERCENT` included, or as `RelativeChange`, the unit a growth
+    writes. A `dcid:` prefix is dropped first; None is no ratio."""
+    if unit is None:
+        return False
+    return isinstance(parse_unit(unit.removeprefix("dcid:")), Percent | RelativeChange)
 
 
 def _card_order(
@@ -955,7 +1002,7 @@ def _intent(
         period, window = _card_period(
             request, view=view, facts=facts, select=select, cut=cut, drawn=drawn
         )
-    change, window, dropped = _headline_change(request, basis, select, read, window)
+    change, window, dropped = _headline_change(request, basis, view, select, read, window)
     return ChartIntent(
         select=select,
         window=window,
@@ -2038,7 +2085,8 @@ def stored_order(stored: Mapping[str, Any]) -> Order | None:
 
 # The change a headline built new states unless its request names one: the percent
 # change between the window's ends, or with no window from the period before the one it
-# draws (`ChartRequest.change`).
+# draws (`ChartRequest.change`). `decide` states a difference instead on a series in a
+# ratio unit (`ratio_unit`).
 HEADLINE_CHANGE: Mapping[str, Any] = {"derivation": "percent_change"}
 
 

@@ -442,6 +442,9 @@ def test_value_text_reads_per_cents_and_points_to_one_decimal(
         ("difference", 0.004, "RelativeChange", "+0.4 percentage points"),
         ("difference", -0.25, "RelativeChange", "-25 percentage points"),
         ("difference", 1.5, "Percent", "+1.5 percentage points"),
+        ("difference", 0.37 - 0.33, "Percent", "+0.04 percentage points"),
+        ("difference", -0.0451, "Percentage", "-0.05 percentage points"),
+        ("difference", 0.00123, "RelativeChange", "+0.12 percentage points"),
         ("difference", -45_678.0, "US Dollar", "-45,678"),
         ("difference", 0.0034, None, "+0.0034"),
         ("difference", 7e-15, "RelativeChange", "0 percentage points"),
@@ -456,8 +459,10 @@ def test_value_text_reads_per_cents_and_points_to_one_decimal(
 def test_change_text_reads_the_change_in_the_headlines_terms(
     derivation: str, value: float, unit: object, text: str
 ) -> None:
-    """A difference of two values of a per-cent kind is in percentage points, a fraction's
-    moved two places; a percent change is in per cent already."""
+    """A difference of two values of a per-cent kind, `SDG_PERCENT`'s label "Percentage"
+    included, is in percentage points to two decimals, a fraction's moved two places, so
+    a share moving from 0.33 to 0.37 reads "+0.04"; a percent change is in per cent
+    already, to one decimal."""
     change = {"derivation": derivation, "value": value, "basis": ["2020", "2022"]}
 
     assert change_text(change, unit) == f"{text} ({derivation.replace('_', ' ')}, 2020 to 2022)"
