@@ -78,7 +78,7 @@ from common.service.caller import WEBSITE_SURFACE, shared_work_context
 from common.telemetry.tracing import EventLevel, use_request_span
 from compiler.surface import ToolSurface, ToolSurfaceUnavailableError
 from data_mcp.frames.register import requests_kinds
-from data_mcp.get_data.tool import RootMint
+from data_mcp.get_data.mint import RootMint
 from dfo_analysis_engine.recipe import replay_key, root_identity
 from fastapi import APIRouter, Header, Request
 from fastapi.responses import JSONResponse

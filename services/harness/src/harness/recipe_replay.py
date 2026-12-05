@@ -95,7 +95,7 @@ from common.materialisation.store import (
 )
 from common.service.call_limit import CallDeadline
 from common.service.caller import shared_work_context
-from data_mcp.get_data.tool import RootMint, mint_recorded_root
+from data_mcp.get_data.mint import RootMint, mint_recorded_root
 from data_mcp.refusals.refusal import ToolErrorCode
 from data_mcp.upstream.deadline import EXTERNAL_CALL_BUDGET, CallBudget, use_call_budget
 from data_mcp.upstream.operations import QueuedOperation

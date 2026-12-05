@@ -21,7 +21,7 @@ from common.service.auth import apply_gate
 from data_mcp.definitions.holder import set_store
 from data_mcp.definitions.memory import InMemoryDefinitionStore
 from data_mcp.frames.register import MaterialisationOutcome
-from data_mcp.get_data import tool as get_data_tool
+from data_mcp.get_data import mint
 from data_mcp.get_data.manifest import ARTIFACT_URI_TEMPLATE, Manifest
 from data_mcp.server import mcp
 from data_mcp.settings import Settings
@@ -53,7 +53,7 @@ def _stub_materialise_and_register(monkeypatch: pytest.MonkeyPatch) -> None:
             status="registered", attempts=0, frame_ref=mint_pair(manifest)
         )
 
-    monkeypatch.setattr(get_data_tool, "materialise_and_register", _stub)
+    monkeypatch.setattr(mint, "materialise_and_register", _stub)
 
 
 def _routing_handler(*, mint_payload: dict[str, Any], snapshot_payload: dict[str, Any]) -> Any:

@@ -23,7 +23,7 @@ from common.materialisation.stores.holder import set_store as set_frame_store
 from common.service.logging import JSON_FIELDS
 from data_mcp.definitions.holder import set_store
 from data_mcp.frames.series_statistics import clear_series_statistics_cache
-from data_mcp.get_data import tool as get_data_tool
+from data_mcp.get_data import mint
 from data_mcp.get_data.ledger import MintLedger
 from data_mcp.upstream import holder as client_holder
 from testkit.env import no_jev_key  # noqa: F401 -- a fixture, found by name
@@ -49,7 +49,7 @@ async def _reset_frame_store() -> Any:
 
 @pytest.fixture(autouse=True)
 def _empty_mint_ledger(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(get_data_tool, "_mint_ledger", MintLedger())
+    monkeypatch.setattr(mint, "_mint_ledger", MintLedger())
 
 
 @pytest.fixture(autouse=True)
