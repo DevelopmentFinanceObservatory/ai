@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from common.service.settings import FrameServiceSettings
+from common.service.settings import FrameServiceSettings, blank_is_unset
 from pydantic import SecretStr, field_validator
 
 
@@ -57,9 +57,6 @@ class Settings(FrameServiceSettings):
     derived_read_timeout_s: float = 15.0
     dfo_caller_principal: SecretStr | None = None
 
-    @field_validator("dfo_caller_principal", mode="before")
-    @classmethod
-    def _blank_principal_is_unset(cls, value: object) -> object:
-        if isinstance(value, str) and not value.strip():
-            return None
-        return value
+    _blank_principal_is_unset = field_validator("dfo_caller_principal", mode="before")(
+        blank_is_unset
+    )

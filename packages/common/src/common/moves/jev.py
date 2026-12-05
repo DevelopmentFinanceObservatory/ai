@@ -17,6 +17,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from common.moves.rules import _CHART, NEXT_LINE_LOG, normalise_goal, tier_one_line
 from common.service.call_limit import CallDeadline
 from common.service.logging import JSON_FIELDS
+from common.service.settings import blank_is_unset
 
 if TYPE_CHECKING:
     from common.moves.rules import Fallback, Move
@@ -70,12 +71,7 @@ class JevSettings(BaseSettings):
 
     dfo_jev_api_key: SecretStr | None = None
 
-    @field_validator("dfo_jev_api_key", mode="before")
-    @classmethod
-    def _blank_key_is_unset(cls, value: object) -> object:
-        if isinstance(value, str) and not value.strip():
-            return None
-        return value
+    _blank_key_is_unset = field_validator("dfo_jev_api_key", mode="before")(blank_is_unset)
 
 
 @cache
