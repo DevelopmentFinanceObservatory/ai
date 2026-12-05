@@ -73,7 +73,7 @@ from xml.sax.saxutils import escape
 import resvg_py
 from fontTools.ttLib import TTFont
 
-from presentation_mcp.projection.projection import per_cent_text
+from presentation_mcp.projection.card_facts import per_cent_text
 from presentation_mcp.views.app_view import ChartModel, PlottedSeries, chart_model, plots_as_chart
 from presentation_mcp.views.theme import DFO_LOGO
 
