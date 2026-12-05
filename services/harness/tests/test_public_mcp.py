@@ -19,11 +19,11 @@ import httpx2
 import pytest
 import tiktoken
 from analysis_mcp.server import mcp as analysis_mcp
-from common import auth as mcp_auth
-from common.call_limit import EXTERNAL_CALL_LIMIT_S
 from common.materialisation import FrameRef, MintRecord
 from common.materialisation import get_store as get_frame_store
-from common.next_moves import MOVES_META_KEY, FrameMoves, Move
+from common.moves.rules import MOVES_META_KEY, FrameMoves, Move
+from common.service import auth as mcp_auth
+from common.service.call_limit import EXTERNAL_CALL_LIMIT_S
 from data_mcp import client_holder, get_data_tool
 from data_mcp.client import UpstreamClient
 from data_mcp.definition_store import InMemoryDefinitionStore, StoredDefinition, set_store

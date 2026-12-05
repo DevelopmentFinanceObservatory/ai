@@ -34,7 +34,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any, Literal, NamedTuple
 
-from common.held_back import HeldBack, held_back_of
+from common.apis.held_back import HeldBack, held_back_of
 
 HeldKind = Literal["partial", "projected"]
 

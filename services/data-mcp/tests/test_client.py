@@ -9,16 +9,16 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine, Itera
 
 import httpx2
 import pytest
-from common.apis_auth import TOKEN_HEADER, ApisAuthError, AuthProvider
-from common.call_limit import CallDeadline
-from common.caller import (
+from common.apis.auth import TOKEN_HEADER, ApisAuthError, AuthProvider
+from common.service.call_limit import CallDeadline
+from common.service.caller import (
     CALLER_HEADER,
     CALLER_PRINCIPAL_HEADER,
     MCP_CLIENT_HEADER,
     SURFACE_HEADER,
     USER_AGENT_HEADER,
 )
-from common.logging import JSON_FIELDS
+from common.service.logging import JSON_FIELDS
 from data_mcp.client import (
     _PROBE_TIMEOUT_S,
     DATASETS_PREFIX,

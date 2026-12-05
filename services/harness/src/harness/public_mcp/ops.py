@@ -49,14 +49,14 @@ from enum import StrEnum
 from typing import Any, Literal, Protocol
 
 from analysis_mcp.result import IMPLEMENTATION_VERSIONS
-from common.derived_replay import DEFAULT_RETRY_AFTER_S
+from common.apis.derived_replay import DEFAULT_RETRY_AFTER_S
+from common.apis.move_facts import MoveFacts
 from common.materialisation import RecordVerdict, Verdict
-from common.move_facts import MoveFacts
-from common.next_moves import frame_moves
-from common.refusal import REFUSAL_META_KEY, RetryMode, log_unexpected_error, refusal_meta
-from common.refusal_result import refusal_result
-from common.supplied_call import ProgressSink, supplying_call
-from common.uri_redaction import redact_uris
+from common.mcp.refusal import REFUSAL_META_KEY, RetryMode, log_unexpected_error, refusal_meta
+from common.mcp.refusal_result import refusal_result
+from common.moves.rules import frame_moves
+from common.service.supplied_call import ProgressSink, supplying_call
+from common.telemetry.uri_redaction import redact_uris
 from fastmcp import FastMCP
 from fastmcp.exceptions import DisabledError, FastMCPError, NotFoundError, ValidationError
 from fastmcp.server.telemetry import seam_span

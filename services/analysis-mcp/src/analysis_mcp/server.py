@@ -33,9 +33,6 @@ from contextlib import AsyncExitStack, asynccontextmanager
 from typing import Any
 
 import mcp.types as mt
-from common.auth import BearerTokenVerifier, apply_gate
-from common.declaration import declared_tool
-from common.logging import configure_logging
 from common.materialisation import (
     InMemoryMaterialisationStore,
     MaterialisationStore,
@@ -46,12 +43,15 @@ from common.materialisation import (
     set_store,
     store_is_set,
 )
-from common.mcp_telemetry import LangfuseSessionMiddleware, LangfuseToolIoMiddleware
-from common.next_moves import aclose_jev_client
-from common.public_shape import PublicShape
-from common.refusal import log_unexpected_error
-from common.telemetry import init_telemetry
-from common.tool_annotations import READ_ONLY_CATALOGUE
+from common.mcp.declaration import declared_tool
+from common.mcp.public_shape import PublicShape
+from common.mcp.refusal import log_unexpected_error
+from common.mcp.tool_annotations import READ_ONLY_CATALOGUE
+from common.moves.rules import aclose_jev_client
+from common.service.auth import BearerTokenVerifier, apply_gate
+from common.service.logging import configure_logging
+from common.telemetry.mcp_middleware import LangfuseSessionMiddleware, LangfuseToolIoMiddleware
+from common.telemetry.turns import init_telemetry
 from fastmcp import FastMCP
 from fastmcp.exceptions import NotFoundError, ToolError
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
@@ -236,7 +236,7 @@ mcp.add_tool(
 
 
 # The public form of each verb, as `/mcp`'s `run_steps` lists it as an op and calls
-# it, where it differs from this server's own (`common.public_shape`). A rolling call needs `resolve_anchor`'s
+# it, where it differs from this server's own (`common.mcp.public_shape`). A rolling call needs `resolve_anchor`'s
 # `anchor_key`, and only the harness calls `resolve_anchor`. Every public verb lets
 # a derived input's rolling years follow the call's tree, and rebuilds a frame the
 # runner no longer holds.

@@ -25,7 +25,7 @@ from analysis_mcp.digest import (
     render_summary_digest,
     result_warnings,
 )
-from common.echoed_text import truncate_value
+from common.mcp.echoed_text import truncate_value
 from digest_corpus import (
     CASES,
     CEILING,

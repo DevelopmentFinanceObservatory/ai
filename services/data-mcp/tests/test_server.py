@@ -11,19 +11,19 @@ import httpx2
 import pytest
 from analysis_mcp import server as analysis_server
 from analysis_mcp.server import mcp as analysis_mcp
-from common import next_moves
 from common.materialisation import (
     ContentVersionDeriverUnregistered,
     InMemoryMaterialisationStore,
     aclose_record_lookup,
     install_record_lookup,
-    record_lookup,
 )
 from common.materialisation import content_version as content_version_module
-from common.materialisation import factory as materialisation_factory
 from common.materialisation import get_store as get_frame_store
 from common.materialisation import set_store as set_frame_store
 from common.materialisation import store_is_set as frame_store_is_set
+from common.materialisation.records import record_lookup
+from common.materialisation.stores import factory as materialisation_factory
+from common.moves import rules as next_moves
 from data_mcp import server
 from data_mcp.definition_store import CachingDefinitionStore, InMemoryDefinitionStore
 from data_mcp.manifest import ARTIFACT_URI_TEMPLATE

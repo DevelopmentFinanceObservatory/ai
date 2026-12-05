@@ -19,9 +19,9 @@ from collections.abc import Callable, Iterator
 from typing import Any
 
 import pytest
-from common.logging import JSON_FIELDS
 from common.materialisation import set_store as set_frame_store
-from common.next_moves import jev_settings
+from common.moves.rules import jev_settings
+from common.service.logging import JSON_FIELDS
 from data_mcp import client_holder, get_data_tool
 from data_mcp.definition_store import set_store
 from data_mcp.mint_ledger import MintLedger

@@ -23,7 +23,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from common.composite import COMPONENTS_KEY
+from common.apis.composite import COMPONENTS_KEY
 from fastmcp.exceptions import ResourceError
 
 from data_mcp.client_holder import get_client

@@ -40,9 +40,9 @@ import pytest
 import rfc8785
 from analysis_mcp import runner_client
 from analysis_mcp.runner_client import RunnerClient, runner_holder
-from common.breakdown_labels import NODES_PATH
 from common.materialisation import FrameRef, get_store
 from common.materialisation.frame_codec import frame_to_parquet_bytes
+from common.reading.breakdown_labels import NODES_PATH
 from dfo_frame_grammar import Frame, canonical_frame_bytes
 
 REPLIES_PATH = Path(__file__).resolve().parent / "fixtures" / "runner_replies.json"

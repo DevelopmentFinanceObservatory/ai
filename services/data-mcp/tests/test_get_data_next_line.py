@@ -23,8 +23,8 @@ import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
 import pytest
-from common import next_moves
-from common.next_moves import (
+from common.moves import rules as next_moves
+from common.moves.rules import (
     MOVES_META_KEY,
     JevSettings,
     frame_moves,

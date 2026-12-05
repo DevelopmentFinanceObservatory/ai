@@ -57,8 +57,8 @@ from contextlib import asynccontextmanager
 from typing import Any, override
 
 from analysis_mcp.server import mcp as analysis_mcp
-from common.call_limit import EXTERNAL_CALL_LIMIT_S
-from common.caller import MCP_SURFACE
+from common.service.call_limit import EXTERNAL_CALL_LIMIT_S
+from common.service.caller import MCP_SURFACE
 from data_mcp.server import mcp as data_mcp
 from fastmcp import FastMCP
 from fastmcp.server.providers.fastmcp_provider import FastMCPProvider

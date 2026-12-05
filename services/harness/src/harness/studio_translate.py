@@ -53,10 +53,10 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any, Literal, NamedTuple, TypedDict, cast, get_args
 
-from common.mcp_telemetry import WRITE_TOKEN_KEY
-from common.period_note import period_note
-from common.refusal import refusal_code
-from common.telemetry import record_event, record_span
+from common.mcp.refusal import refusal_code
+from common.reading.period_note import period_note
+from common.telemetry.mcp_middleware import WRITE_TOKEN_KEY
+from common.telemetry.turns import record_event, record_span
 from compiler.arguments import step_verb
 from compiler.surface import (
     ProgressCallback,

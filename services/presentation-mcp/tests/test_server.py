@@ -37,22 +37,22 @@ import httpx2
 import jsonschema
 import pytest
 import resvg_py
-from common import refusal as refusal_module
-from common.apis_auth import AuthProvider, IdTokenProvider
-from common.caller import CALLER_HEADER, supplied_caller
-from common.declaration import declared_schema
+from common.apis.auth import AuthProvider, IdTokenProvider
 from common.materialisation import (
     FrameRef,
     InMemoryMaterialisationStore,
     MintRecord,
     aclose_record_lookup,
     install_record_lookup,
-    record_lookup,
     set_store,
 )
 from common.materialisation import content_version as content_version_module
-from common.refusal import REFUSAL_META_KEY, internal_error_message, refusal_text
-from common.supplied_call import supplying_call
+from common.materialisation.records import record_lookup
+from common.mcp import refusal as refusal_module
+from common.mcp.declaration import declared_schema
+from common.mcp.refusal import REFUSAL_META_KEY, internal_error_message, refusal_text
+from common.service.caller import CALLER_HEADER, supplied_caller
+from common.service.supplied_call import supplying_call
 from fastmcp import Client
 from fastmcp.apps import UI_EXTENSION_ID, UI_MIME_TYPE, ResourceCSP
 from fastmcp.client.client import CallToolResult

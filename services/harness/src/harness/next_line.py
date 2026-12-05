@@ -43,9 +43,7 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, override
 
-from common.call_limit import current_call_deadline
-from common.logging import JSON_FIELDS
-from common.next_moves import (
+from common.moves.rules import (
     MOVES_META_KEY,
     FrameMoves,
     Move,
@@ -55,6 +53,8 @@ from common.next_moves import (
     start_next_line,
     taking_moves,
 )
+from common.service.call_limit import current_call_deadline
+from common.service.logging import JSON_FIELDS
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
 from fastmcp.server.providers.fastmcp_provider import FastMCPProviderTool
 from fastmcp.tools.base import ToolResult

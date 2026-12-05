@@ -10,7 +10,7 @@ from typing import Any
 import httpx2
 import jsonschema
 import pytest
-from common.refusal import REFUSAL_META_KEY, SERVICE_FAILURE
+from common.mcp.refusal import REFUSAL_META_KEY, SERVICE_FAILURE
 from data_mcp import server
 from data_mcp.errors import UpstreamError, UpstreamSurfaceUnavailable, UpstreamTransportError
 from data_mcp.tool_errors import (

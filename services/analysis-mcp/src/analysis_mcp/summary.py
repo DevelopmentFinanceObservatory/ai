@@ -50,8 +50,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Annotated, Any, Literal, Self, get_args
 
+from common.apis.move_facts import LineOnly, MoveFacts
 from common.materialisation import FrameRef
-from common.move_facts import LineOnly, MoveFacts
 from dfo_analysis_engine.artifact import (
     Exclusion,
     ExclusionReason,

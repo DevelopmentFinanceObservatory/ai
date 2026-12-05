@@ -45,7 +45,6 @@ import httpx2
 import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
-from common.call_limit import CallDeadline
 from common.materialisation import (
     DEFAULT_MINT_OPTIONS,
     KIND_COLUMNS,
@@ -64,7 +63,8 @@ from common.materialisation import (
     normal_groupby,
     requests_kinds,
 )
-from common.row_budget import RowBudgetExhausted, RowClaim, row_budget
+from common.service.call_limit import CallDeadline
+from common.service.row_budget import RowBudgetExhausted, RowClaim, row_budget
 from dfo_analysis_engine.place_type import (
     UNTYPED,
     enrichment_role,

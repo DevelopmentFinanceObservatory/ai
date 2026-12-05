@@ -31,7 +31,7 @@ from dataclasses import dataclass, field, replace
 from types import FunctionType
 from typing import TYPE_CHECKING, Any
 
-from common.telemetry import current_trace_id
+from common.telemetry.turns import current_trace_id
 from google.genai import types
 from harness import model_facing_limits
 from harness.gemini_agent import (

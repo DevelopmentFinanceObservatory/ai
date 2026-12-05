@@ -22,13 +22,13 @@ from contextlib import suppress
 from types import SimpleNamespace
 from typing import Any
 
-import common.telemetry as telemetry_module
+import common.telemetry.turns as telemetry_module
 import harness.studio as studio_module
 import harness.studio_stream as studio_stream_module
 import httpx2
 import pytest
-from common.logging import JSON_FIELDS
-from common.telemetry import init_telemetry
+from common.service.logging import JSON_FIELDS
+from common.telemetry.turns import init_telemetry
 from compiler.surface import record_tool_result
 from data_mcp.mint_admission import BACKGROUND_OUTCOME_KEY
 from google.genai import types

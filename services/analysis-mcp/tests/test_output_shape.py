@@ -10,8 +10,8 @@ from typing import Any
 import pytest
 from analysis_mcp.output_shape import output_shape
 from analysis_mcp.summary import VerbSummary
-from common.move_facts import MOVE_FACTS_VERSION, MoveFacts
-from common.next_moves import tier_one_line, valid_moves
+from common.apis.move_facts import MOVE_FACTS_VERSION, MoveFacts
+from common.moves.rules import tier_one_line, valid_moves
 from runner_replay import recorded_replies
 
 _IDENTITY = {
@@ -222,7 +222,7 @@ def test_every_recorded_summarys_move_facts_read_whole(caplog: pytest.LogCapture
     stated = [wire for wire in _recorded_summaries() if wire.get("move_facts") is not None]
     assert stated
 
-    with caplog.at_level(logging.WARNING, logger="common.move_facts"):
+    with caplog.at_level(logging.WARNING, logger="common.apis.move_facts"):
         facts = [VerbSummary.parse(wire).move_facts for wire in stated]
 
     assert caplog.records == []

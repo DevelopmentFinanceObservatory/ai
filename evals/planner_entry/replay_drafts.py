@@ -67,7 +67,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, NoReturn
 
-from common.live_apis import LiveApisError
+from common.apis.client import LiveApisError
 from compiler.surface import ToolCallResult, ToolSchema, ToolSurfaceUnavailableError
 from entry import (
     EntrySettings,

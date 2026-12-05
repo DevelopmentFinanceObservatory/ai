@@ -31,19 +31,19 @@ from typing import Annotated, Any, Literal
 
 import httpx2
 import pyarrow as pa
-from common.breakdown_labels import (
+from common.materialisation import FrameRef, MintRecord
+from common.mcp.refusal import render_validation_errors_without_input
+from common.moves.rules import GOAL_DESCRIPTION, FrameFacts, moves_meta, moves_taker
+from common.reading.breakdown_labels import (
     LABELS_READ_DEADLINE_S,
     CellLabels,
     entity_role_columns,
     label_cells,
 )
-from common.call_limit import CallDeadline, Clock
-from common.caller import current_writer
-from common.logging import JSON_FIELDS
-from common.materialisation import FrameRef, MintRecord
-from common.next_moves import GOAL_DESCRIPTION, FrameFacts, moves_meta, moves_taker
-from common.refusal import render_validation_errors_without_input
-from common.supplied_call import supplied_progress
+from common.service.call_limit import CallDeadline, Clock
+from common.service.caller import current_writer
+from common.service.logging import JSON_FIELDS
+from common.service.supplied_call import supplied_progress
 from fastmcp import Context
 from fastmcp.exceptions import ResourceError
 from fastmcp.tools import ToolResult
@@ -1109,7 +1109,7 @@ async def _finish_mint_response(
     # `"fetch"` or `"store_unchecked"` degrade its columns were never read, which the
     # moves are built from. When a server renders the line, the moves go to it before the
     # cell labels are read, with the digest as it stands before them, so Jev ranks the
-    # moves during the read (`common.next_moves.MovesTaker`). A digest that cannot render
+    # moves during the read (`common.moves.rules.MovesTaker`). A digest that cannot render
     # hands over no moves; the render below refuses the call.
     meta: dict[str, Any] | None = None
     label_free: str | None = None

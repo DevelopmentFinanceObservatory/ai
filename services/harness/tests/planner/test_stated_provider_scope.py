@@ -30,7 +30,7 @@ from typing import Any, cast, get_args
 
 import httpx2
 import pytest
-from common.live_apis import LiveApisClient
+from common.apis.client import LiveApisClient
 from compiler.sources import open_side_column, source_from_spec_block
 from compiler.surface import ToolCallResult, ToolSurface, ToolSurfaceUnavailableError
 from data_mcp.search_result import SEARCH_ENVELOPE_META_KEY

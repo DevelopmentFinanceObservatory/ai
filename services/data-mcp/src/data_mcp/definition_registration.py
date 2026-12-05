@@ -17,7 +17,7 @@ import asyncio
 import json
 import logging
 
-from common.call_limit import CallDeadline
+from common.service.call_limit import CallDeadline
 from fastmcp.tools import ToolResult
 
 from data_mcp.client_holder import get_client

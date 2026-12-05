@@ -33,17 +33,17 @@ from analysis_mcp.rolling_tool import RESOLVE_ANCHOR_OUTPUT_SCHEMA, RESOLVE_ANCH
 from analysis_mcp.server import _build_store, _lifespan, _with_internal_error_backstop, mcp
 from analysis_mcp.settings import Settings
 from analysis_mcp.verbs import FOLLOWS_TREE
-from common import next_moves
-from common import refusal as refusal_module
-from common.declaration import declared_tool
 from common.materialisation import (
     InMemoryMaterialisationStore,
     aclose_record_lookup,
     get_store,
     install_record_lookup,
-    record_lookup,
     set_store,
 )
+from common.materialisation.records import record_lookup
+from common.mcp import refusal as refusal_module
+from common.mcp.declaration import declared_tool
+from common.moves import rules as next_moves
 from fastmcp import Client, FastMCP
 from fastmcp.tools import Tool
 

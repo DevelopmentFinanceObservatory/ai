@@ -52,8 +52,8 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any, NamedTuple, Protocol
 
-from common.apis_auth import apis_auth_provider
-from common.live_apis import LiveApisClient, LiveApisError, StatedScopeReading
+from common.apis.auth import apis_auth_provider
+from common.apis.client import LiveApisClient, LiveApisError, StatedScopeReading
 from harness.conversation import current_user_message
 from harness.scope_choices import PROVIDER_AXIS
 

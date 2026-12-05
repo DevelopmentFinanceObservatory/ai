@@ -17,7 +17,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 
-from common.refusal import refusal_code
+from common.mcp.refusal import refusal_code
 from compiler.surface import ToolSurface, ToolSurfaceUnavailableError
 from data_mcp.catalogue_counts import COUNTS_UNAVAILABLE, counts_sentence, read_catalogue_counts
 from data_mcp.errors import UpstreamError

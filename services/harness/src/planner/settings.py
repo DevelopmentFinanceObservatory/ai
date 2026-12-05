@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from common.settings import BaseServiceSettings
+from common.service.settings import BaseServiceSettings
 from google.genai import types
 from harness.settings import ThinkingLevelName
 from pydantic import field_validator

@@ -51,9 +51,6 @@ import harness.turn.store as turn_store_module
 import httpx2
 import pytest
 from analysis_mcp.server import mcp as analysis_mcp
-from common import telemetry
-from common.caller import CALLER_HEADER, CALLER_PRINCIPAL_HEADER, TURN_HEADER, conversation_caller
-from common.logging import JSON_FIELDS
 from common.materialisation import (
     DEFAULT_MINT_OPTIONS,
     FrameRef,
@@ -62,7 +59,15 @@ from common.materialisation import (
     MintRecord,
     set_store,
 )
-from common.telemetry import record_event
+from common.service.caller import (
+    CALLER_HEADER,
+    CALLER_PRINCIPAL_HEADER,
+    TURN_HEADER,
+    conversation_caller,
+)
+from common.service.logging import JSON_FIELDS
+from common.telemetry import turns as telemetry
+from common.telemetry.turns import record_event
 from compiler.parent_surface import CallerTurn, ParentSurface
 from compiler.surface import (
     FixtureSurface,

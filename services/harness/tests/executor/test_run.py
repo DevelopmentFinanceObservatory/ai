@@ -25,8 +25,8 @@ import httpx2
 import pyarrow as pa
 import pytest
 from analysis_mcp.tool_errors import ToolRefusal, to_tool_result
-from common.call_limit import CallDeadline
 from common.materialisation import FrameRef
+from common.service.call_limit import CallDeadline
 from compiler.capabilities import CAPABILITIES, ToolCapability
 from compiler.compile import compile_plan
 from compiler.surface import (
