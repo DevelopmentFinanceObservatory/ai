@@ -1704,6 +1704,7 @@ def test_a_pin_whose_block_is_unreadable_reads_its_rows_from_the_log_and_says_so
     with caplog.at_level(logging.WARNING, logger="translator.discovery"):
         named = _named_on_record(
             {**outcome.blocks[0], "_bound_refs": "not rows"},
+            found=None,
             log=log,
             spec_id=searched.spec_id,
             revision="this-draft",
@@ -1714,6 +1715,44 @@ def test_a_pin_whose_block_is_unreadable_reads_its_rows_from_the_log_and_says_so
     (logged,) = caplog.records
     assert logged.levelno == logging.WARNING
     assert logged.args == (searched.spec_id, "ValueError")
+
+
+@pytest.mark.parametrize(
+    ("tool", "read"), [("pin", True), ("search", False)], ids=["pin-record", "search-record"]
+)
+def test_a_found_block_is_passed_over_for_rows_only_where_a_search_named_its_dataset(
+    tool: str, read: bool
+) -> None:
+    """A found block a scope read answered with no words holds the rows of the search
+    it read. A `pin` record of the draft being translated copies a source on record
+    and wrote no found block, so the block's rows stand beside it. A `search` record
+    of that draft may have written the block, so its rows are passed over."""
+    part = {
+        "status": "definite",
+        "spec": _over({"kind": "range", "start_year": 2015, "end_year": 2025}),
+        "restatement": {"entities": [{"text": "Kenya", "role_text": "by"}]},
+        "entity_refs": [{"text": "Kenya", "refs": ["country/KEN"]}],
+    }
+    outcome = outcome_from_envelope({"parts": [part]})
+    (searched,) = outcome.sources
+    record = DiscoveryRecord(
+        revision="this-draft",
+        tool=tool,
+        requirement_id="pinned",
+        requirement_key="pinned",
+        status=DiscoveryStatus.DEFINITE,
+        spec_ids=(searched.spec_id,),
+    )
+    log = DiscoveryLog().with_record(record, (searched,))
+
+    named = _named_on_record(
+        None, found=outcome.blocks[0], log=log, spec_id=searched.spec_id, revision="this-draft"
+    )
+
+    assert searched.bound_refs
+    assert (named.bound_refs if named is not None else None) == (
+        searched.bound_refs if read else None
+    )
 
 
 @pytest.mark.parametrize("axis_open", [True, False], ids=["axis-open", "axis-closed"])

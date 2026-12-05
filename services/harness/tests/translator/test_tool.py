@@ -77,6 +77,7 @@ from planner.plan import (
     period_window,
     plan_revision,
     save_alignments,
+    save_found_sources,
     save_pin_sources,
     save_windowed_pins,
     split_of,
@@ -1413,6 +1414,16 @@ async def test_translate_resolves_a_pinned_identity_on_record_once(
     assert context.state[PLAN_STATE_KEY] == translated
 
 
+# The `held` records that leave a pin's source with no rows from another draft,
+# so a set it names by other words than Search's label is searched again.
+_SEARCHED_AGAIN = frozenset(
+    {
+        "log-of-this-draft",
+        "log-rowless-then-rebound-by-this-draft",
+        "found-then-searched-by-this-draft",
+    }
+)
+
 # Dev Search's parts for named sets: each task's search part (`searches`) and
 # its answer to `resolve_definition` for an identity it minted (`replies`).
 _NAMED_SETS = json.loads(
@@ -1452,8 +1463,48 @@ _NAMED_SETS = json.loads(
             "log-of-this-draft",
             [Entity(name="Development Assistance Committee", role="donor", members=True)],
             Period(start=2019, end=2023),
-            None,
-            id="dac-by-rows-a-search-for-this-draft-bound",
+            {"Development Assistance Committee": (None, None, "groups/OECD.DAC")},
+            id="dac-searched-again-past-rows-a-search-for-this-draft-bound",
+        ),
+        pytest.param(
+            "dac-members",
+            "log-rebound-by-this-draft",
+            [Entity(name="Development Assistance Committee", role="donor", members=True)],
+            Period(start=2019, end=2023),
+            {"Development Assistance Committee": (None, None, "groups/OECD.DAC")},
+            id="dac-by-the-rows-an-earlier-draft-bound-before-this-draft-searched-again",
+        ),
+        pytest.param(
+            "dac-members",
+            "log-rowless-then-rebound-by-this-draft",
+            [Entity(name="Development Assistance Committee", role="donor", members=True)],
+            Period(start=2019, end=2023),
+            {"Development Assistance Committee": (None, None, "groups/OECD.DAC")},
+            id="dac-searched-again-past-no-rows-an-earlier-draft-bound",
+        ),
+        pytest.param(
+            "dac-members",
+            "log-under-a-rowless-pin",
+            [Entity(name="Development Assistance Committee", role="donor", members=True)],
+            Period(start=2019, end=2023),
+            {"Development Assistance Committee": (None, None, "groups/OECD.DAC")},
+            id="dac-read-past-a-later-pin-with-no-rows",
+        ),
+        pytest.param(
+            "dac-members",
+            "found-by-a-wordless-read",
+            [Entity(name="Development Assistance Committee", role="donor", members=True)],
+            Period(start=2019, end=2023),
+            {"Development Assistance Committee": (None, None, "groups/OECD.DAC")},
+            id="dac-by-the-block-a-wordless-read-found",
+        ),
+        pytest.param(
+            "dac-members",
+            "found-then-searched-by-this-draft",
+            [Entity(name="Development Assistance Committee", role="donor", members=True)],
+            Period(start=2019, end=2023),
+            {"Development Assistance Committee": (None, None, "groups/OECD.DAC")},
+            id="dac-searched-again-past-the-block-a-search-for-this-draft-replaced",
         ),
         pytest.param(
             "africa-node",
@@ -1511,8 +1562,14 @@ async def test_translate_names_a_pinned_set_by_the_rows_its_search_bound(
     "Africa (DAC)" label each set's published total, a reading these rows did not
     bind. A windowed copy takes them from the record of the
     pin it was copied from: its block, else (`held` "log") this session's discovery
-    log for an earlier draft. A search for the draft being translated is passed
-    over, since its requirements are discovered concurrently."""
+    log for an earlier draft, as that draft's search bound them whatever a later
+    search for the same requirement bound, and past a later pin whose source holds
+    no rows. A search for the draft being translated is passed over, since its
+    requirements are discovered concurrently, and so is the block it found: a found
+    block is read only where no search names its dataset, as for one a scope read
+    answered with no words. A pin left with no rows, whose set Search's label does
+    not name, is searched again with the requirement's own words (`held` in
+    `_SEARCHED_AGAIN`), which bind the set."""
     recorded = _NAMED_SETS["replies"][case]
     spec_id = recorded["spec_id"]
     pinned = requirement(
@@ -1540,27 +1597,85 @@ async def test_translate_names_a_pinned_set_by_the_rows_its_search_bound(
                 )
             ],
         )
+    rowless = tuple(one.model_copy(update={"bound_refs": ()}) for one in searched.sources)
     if held == "block":
         save_pin_sources(context.state, {found: PinSource(block=searched.blocks[0], settled=True)})
+    elif held.startswith("found"):
+        # A scope read answers with no words and writes no discovery record; its
+        # block carries the rows of the search it read the scope of.
+        save_found_sources(context.state, {found: searched.blocks[0]})
+        if held == "found-then-searched-by-this-draft":
+            sibling = DiscoveryRecord(
+                revision=plan_revision(plan),
+                tool="search",
+                requirement_id="sibling_search",
+                requirement_key="sibling_search",
+                status=DiscoveryStatus.DEFINITE,
+                spec_ids=(found,),
+            )
+            save_log(context.state, load_log(context.state).with_record(sibling, searched.sources))
+            save_found_sources(context.state, {found: searched.blocks[0]})
     else:
+        this_draft = held in {"log-of-this-draft", "log-rowless-then-rebound-by-this-draft"}
         earlier = DiscoveryRecord(
-            revision=plan_revision(plan) if held == "log-of-this-draft" else "an-earlier-draft",
+            revision=plan_revision(plan) if this_draft else "an-earlier-draft",
             tool="search",
             requirement_id="earlier_search",
             requirement_key="earlier_search",
             status=DiscoveryStatus.DEFINITE,
             spec_ids=(found,),
         )
-        save_log(context.state, load_log(context.state).with_record(earlier, searched.sources))
+        log = load_log(context.state)
+        if held == "log-rowless-then-rebound-by-this-draft":
+            log = log.with_record(
+                DiscoveryRecord(
+                    **earlier.model_dump(exclude={"id", "revision"}), revision="an-earlier-draft"
+                ),
+                rowless,
+            )
+        log = log.with_record(earlier, searched.sources)
+        if held == "log-rebound-by-this-draft":
+            # The same requirement finds the same dataset again for this draft, in
+            # words that bind no rows.
+            log = log.with_record(
+                DiscoveryRecord(
+                    **earlier.model_dump(exclude={"id", "revision"}), revision=plan_revision(plan)
+                ),
+                rowless,
+            )
+        if held == "log-under-a-rowless-pin":
+            pin = DiscoveryRecord(
+                revision="a-later-draft",
+                tool="pin",
+                requirement_id="later_pin",
+                requirement_key="later_pin",
+                status=DiscoveryStatus.DEFINITE,
+                spec_ids=(found,),
+            )
+            log = log.with_record(pin, rowless)
+        save_log(context.state, log)
     reply = ToolCallResult(
         is_error=False,
         meta={SEARCH_ENVELOPE_META_KEY: {"parts": [recorded["reply"]]}},
     )
-    surface = _CountingSurface(schemas=real_schemas, responses={"resolve_definition": reply})
+    search = ToolCallResult(
+        is_error=False,
+        meta={SEARCH_ENVELOPE_META_KEY: {"parts": [_NAMED_SETS["searches"][recorded["task"]]]}},
+    )
+    surface = _SearchRecordingSurface(
+        schemas=real_schemas, responses={"resolve_definition": reply, "search": search}
+    )
 
     answer = await build_translate(surface=surface)(FakeCall(context.state))
 
-    assert surface.calls == {"resolve_definition": 1}
+    if held in _SEARCHED_AGAIN:
+        assert surface.calls == {"resolve_definition": 1, "search": 1}
+        ((part,),) = surface.searched
+        assert part["entities"] == [
+            {"text": entity.name, "role": entity.role, "members": True} for entity in entities
+        ]
+    else:
+        assert surface.calls == {"resolve_definition": 1}
     if named is None:
         assert answer["outcome"] == Outcome.INVALID_INPUT.value, answer
         assert answer["kind"] == "requirement_unmeetable", answer
@@ -1574,6 +1689,51 @@ async def test_translate_names_a_pinned_set_by_the_rows_its_search_bound(
         name: None if group is None else (group.ref, group.total, group.group_id)
         for name, group in groups.items()
     } == named
+
+
+async def test_translate_names_a_set_by_a_wordless_found_block_again_for_the_same_draft(
+    real_schemas: list[ToolSchema],
+    draft: DraftFactory,
+    pinning_decision: Callable[..., Any],
+    requirement: RequirementFactory,
+    derived_requirement: DerivedRequirementFactory,
+    context_holding: ContextHolding,
+) -> None:
+    """A found block a scope read answered with no words carries the rows of the
+    search it read. Translating the draft records the pin honoured from it, a `pin`
+    record of this draft, and a second translation of the same draft reads the
+    block's rows again: only a `search` record passes a found block over, since
+    only a search writes one."""
+    recorded = _NAMED_SETS["replies"]["dac-members"]
+    spec_id = recorded["spec_id"]
+    pinned = requirement(
+        measure="official development assistance",
+        entities=[Entity(name="Development Assistance Committee", role="donor", members=True)],
+        period=Period(start=2019, end=2023),
+        source_spec_id=spec_id,
+        unit=None,
+    )
+    plan = draft(
+        decisions=[pinning_decision(spec_id)],
+        evidence_requirements=[pinned, derived_requirement()],
+    )
+    context = context_holding(plan)
+    searched = outcome_from_envelope({"parts": [_NAMED_SETS["searches"][recorded["task"]]]})
+    save_found_sources(context.state, {spec_id: searched.blocks[0]})
+    reply = ToolCallResult(
+        is_error=False, meta={SEARCH_ENVELOPE_META_KEY: {"parts": [recorded["reply"]]}}
+    )
+    translate = build_translate(
+        surface=_CountingSurface(schemas=real_schemas, responses={"resolve_definition": reply})
+    )
+
+    answer = await translate(FakeCall(context.state))
+    assert [record.tool for record in load_log(context.state).records] == ["pin"]
+    context.state[PLAN_STATE_KEY] = plan.model_dump_json()
+    again = await translate(FakeCall(context.state))
+
+    assert answer["outcome"] == Outcome.OK.value, answer
+    assert again == answer
 
 
 _CRS = "provenance/OECDCreditorReportingSystem"
@@ -1665,6 +1825,65 @@ async def test_translate_names_a_set_on_a_pin_admission_compiled_from_a_searched
     group = resolve_group(pinned.entities[0], read)
     assert group is not None
     assert (group.ref, group.total, group.group_id) == (None, None, "groups/OECD.DAC")
+
+
+async def test_translate_searches_again_for_a_set_a_pin_stored_without_rows_cannot_name(
+    real_schemas: list[ToolSchema],
+    draft: DraftFactory,
+    pinning_decision: Callable[..., Any],
+    requirement: RequirementFactory,
+    derived_requirement: DerivedRequirementFactory,
+    context_holding: ContextHolding,
+) -> None:
+    """ "The DAC countries that gave the most humanitarian aid in 2023", pinned to a
+    block stored before blocks carried the rows Search bound. The block names its set
+    by Search's label, "OECD Development Assistance Committee", alone, so "DAC
+    countries" names nothing on it, nor on Search's answer for the pin's identity, which
+    has no words. The pin is not honoured: discovery searches with the requirement's
+    own words, which confirm the pin and bind the set."""
+    searched = _NAMED_SETS["searches"]["rank-dac-humanitarian-2023"]
+    stored = {
+        key: value
+        for key, value in resolver_digest({"parts": [searched]})["spec_block"].items()
+        if key not in {"_bound_refs", "_resolved_sources"}
+    }
+    pinned = requirement(
+        measure="humanitarian aid",
+        entities=[Entity(name="DAC countries", role="donor", members=True)],
+        period=Period(start=2023, end=2023),
+        source_spec_id=stored["spec_id"],
+        unit=None,
+    )
+    context = context_holding(
+        draft(
+            decisions=[pinning_decision(stored["spec_id"])],
+            evidence_requirements=[pinned, derived_requirement()],
+        )
+    )
+    save_pin_sources(context.state, {stored["spec_id"]: PinSource(block=stored, settled=True)})
+    resolved = ToolCallResult(
+        is_error=False,
+        meta={
+            SEARCH_ENVELOPE_META_KEY: {"parts": [{"status": "definite", "spec": searched["spec"]}]}
+        },
+    )
+    reply = ToolCallResult(is_error=False, meta={SEARCH_ENVELOPE_META_KEY: {"parts": [searched]}})
+    surface = _SearchRecordingSurface(
+        schemas=real_schemas, responses={"resolve_definition": resolved, "search": reply}
+    )
+
+    answer = await build_translate(surface=surface)(FakeCall(context.state))
+
+    assert surface.calls == {"resolve_definition": 1, "search": 1}
+    ((part,),) = surface.searched
+    assert part["entities"] == [{"text": "DAC countries", "role": "donor", "members": True}]
+    assert answer["outcome"] == Outcome.OK.value, answer
+    translated = Plan.model_validate_json(context.state[PLAN_STATE_KEY])
+    assert translated.workflow is not None
+    (read,) = [one for one in translated.workflow.sources if one.spec_id == stored["spec_id"]]
+    group = resolve_group(pinned.entities[0], read)
+    assert group is not None
+    assert group.group_id == "groups/OECD.DAC"
 
 
 async def test_translate_asks_search_once_for_a_pinned_identity_it_cannot_reach(

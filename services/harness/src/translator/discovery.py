@@ -111,6 +111,7 @@ from weakref import WeakValueDictionary
 
 import rfc8785
 from compiler.evidence import (
+    BoundEntity,
     named_members,
     named_on_open_axes,
     named_refs,
@@ -299,6 +300,15 @@ _HINT_KIND: dict[DiscoveryStatus, ReferralKind] = {
 }
 
 
+class RecordedRows(StrictModel):
+    """The rows one discovery call's answer bound for one source: the entity rows
+    Search bound for the call's words (`SelectedSource.bound_refs`) and the source
+    mentions it confirmed (`SelectedSource.resolved_sources`)."""
+
+    bound_refs: tuple[BoundEntity, ...] = ()
+    resolved_sources: tuple[ResolvedSourceMention, ...] = ()
+
+
 class DiscoveryRecord(StrictModel):
     """One discovery call: what it asked about and what came back.
 
@@ -359,6 +369,12 @@ class DiscoveryRecord(StrictModel):
     system (`fetch_code_paths`), which spends no budget either; the paths
     found are on that source's `code_paths`, and a failed read is
     `transport_failed` with the error as its `detail`.
+
+    `rows` holds, by spec_id, the rows this call's own answer bound for each
+    source it recorded (`DiscoveryLog.with_record`). `DiscoveryLog.sources`
+    holds one source per requirement and spec_id, which the latest record to
+    name the pair wrote, so these are what an earlier record's words bound. A
+    record stored before the field, or one recording no sources, holds `None`.
     """
 
     id: str = Field(default_factory=lambda: uuid.uuid4().hex)
@@ -379,6 +395,9 @@ class DiscoveryRecord(StrictModel):
     )
     blocked_by: tuple[str, ...] = ()
     transport_failed: bool = False
+    rows: dict[SpecId, RecordedRows] | None = Field(
+        default=None, exclude_if=lambda rows: rows is None
+    )
 
     @property
     def blocked(self) -> bool:
@@ -721,21 +740,59 @@ class DiscoveryLog(StrictModel):
         held = self.set_aside_pin(requirement_revision(requirement), requirement.id)
         return None if held is None or _holds_closed(requirement, held) else held
 
-    def recorded_source(
-        self, spec_id: str, *, excluding_revision: str | None = None
-    ) -> SelectedSource | None:
-        """The source a record of this log last named `spec_id` with, or `None` when none did.
+    def recorded_source(self, spec_id: str) -> SelectedSource | None:
+        """The source a record of this log last named `spec_id` with, holding that
+        record's own rows (`DiscoveryRecord.rows`), or `None` when none did."""
+        for record in reversed(self.records):
+            if (found := self._recorded(record, spec_id)) is not None:
+                return found
+        return None
 
-        Records serving `excluding_revision`, a `plan_revision`, are passed over.
+    def bound_source(self, spec_id: str, *, excluding_revision: str) -> SelectedSource | None:
+        """The latest source a record of this log names `spec_id` with whose own rows
+        bind something (`SelectedSource.bound_refs`), passing over the records serving
+        `excluding_revision`, a `plan_revision`; `None` when no record holds such a
+        source.
+
+        A record naming `spec_id` with no rows, such as a pin whose source Search
+        read from an identity, is passed over too: it states no words.
         """
         for record in reversed(self.records):
             if record.revision == excluding_revision:
                 continue
-            if record.requirement_id is not None and spec_id in record.spec_ids:
-                found = self.sources.get(record.requirement_id, {}).get(spec_id)
-                if found is not None:
-                    return found
+            found = self._recorded(record, spec_id)
+            if found is not None and found.bound_refs:
+                return found
         return None
+
+    def searched(self, spec_id: str) -> bool:
+        """Whether a `search` record of this log, for any draft, names `spec_id`.
+
+        Only a search writes a found block (`discover_source`); a `pin`,
+        `resolve` or `code_paths` record copies a source already on record.
+        """
+        return any(
+            record.tool == "search" and spec_id in record.spec_ids for record in self.records
+        )
+
+    def _recorded(self, record: DiscoveryRecord, spec_id: str) -> SelectedSource | None:
+        """The source `record` names `spec_id` with, holding `record`'s own rows,
+        or `None` when `record` names no such source.
+
+        `sources` holds the source the latest record naming the requirement and
+        spec_id wrote, so its rows are replaced by `record`'s own where it holds
+        them (`DiscoveryRecord.rows`); a record stored without them reads the
+        source as `sources` holds it.
+        """
+        if record.requirement_id is None or spec_id not in record.spec_ids:
+            return None
+        found = self.sources.get(record.requirement_id, {}).get(spec_id)
+        rows = (record.rows or {}).get(spec_id)
+        if found is None or rows is None:
+            return found
+        return found.model_copy(
+            update={"bound_refs": rows.bound_refs, "resolved_sources": rows.resolved_sources}
+        )
 
     def recorded_definition(self, spec_id: str) -> _RecordedSourceDefinition | None:
         """The verified definition of `spec_id` a source this log holds states, or `None`.
@@ -857,6 +914,8 @@ class DiscoveryLog(StrictModel):
     ) -> DiscoveryLog:
         """Return a new log carrying `record` and `sources`; `self` is unchanged.
 
+        `record` holds the rows each of `sources` binds (`DiscoveryRecord.rows`).
+
         Assigns `record.sequence` from this log's own high-water mark,
         whatever the caller built `record` with, so append order survives
         the persisted log's own union of several calls' snapshots (see
@@ -870,14 +929,21 @@ class DiscoveryLog(StrictModel):
         record = record.model_copy(update={"sequence": next_sequence})
         if not sources:
             return DiscoveryLog(records=(*self.records, record), sources=self.sources)
-        if record.requirement_id is None:
+        requirement_id = record.requirement_id
+        if requirement_id is None:
             raise ValueError("sources are recorded against the requirement that found them")
-        own = self.sources.get(record.requirement_id, {})
+        rows = {
+            source.spec_id: RecordedRows(
+                bound_refs=source.bound_refs, resolved_sources=source.resolved_sources
+            )
+            for source in sources
+        }
+        own = self.sources.get(requirement_id, {})
         return DiscoveryLog(
-            records=(*self.records, record),
+            records=(*self.records, record.model_copy(update={"rows": rows})),
             sources={
                 **self.sources,
-                record.requirement_id: {**own, **{source.spec_id: source for source in sources}},
+                requirement_id: {**own, **{source.spec_id: source for source in sources}},
             },
         )
 
@@ -2651,8 +2717,7 @@ async def _recorded_source(
     copy = records.copies.get(spec_id)
     recorded = copy or definition_on_record(spec_id, held=on_record, log=records.log)
     identity = recorded.identity if recorded is not None else None
-    # The block admission's `_window_pins` read the `include` against, and
-    # the rows Search bound for the words that found the dataset.
+    # The block admission's `_window_pins` read the `include` against.
     block = include_block(spec_id, blocks=on_record, copies=records.copies)
     if (
         recorded is None
@@ -2671,10 +2736,12 @@ async def _recorded_source(
         )
         resolved_spec(part, spec_id=spec_id)
         source = outcome_from_envelope({"parts": [part]}).sources[0]
+        origin = copy.windowed_from if copy is not None else spec_id
         named = _named_on_record(
-            block,
+            _shown_block(records, spec_id),
+            found=records.found.get(origin),
             log=records.log,
-            spec_id=copy.windowed_from if copy is not None else spec_id,
+            spec_id=origin,
             revision=revision,
         )
         if named is not None:
@@ -2701,39 +2768,69 @@ async def _recorded_source(
 
 
 def _named_on_record(
-    block: Mapping[str, Any] | None, *, log: DiscoveryLog, spec_id: str, revision: str
+    block: Mapping[str, Any] | None,
+    *,
+    found: Mapping[str, Any] | None,
+    log: DiscoveryLog,
+    spec_id: str,
+    revision: str,
 ) -> SelectedSource | None:
     """The source on record for `spec_id` that holds the rows Search bound for the
     words that found it (`SelectedSource.bound_refs`), or `None` when none does.
 
-    That is the source of `block`, `spec_id`'s spec block on record, else the
-    source this session's discovery `log` last named it with for a draft other
-    than `revision`, the one being translated (`DiscoveryLog.recorded_source`).
     Search answers an identity (`resolve_definition`) with no words, so its
-    source binds no rows and a named set is read by these. The draft's own
-    records are passed over: its requirements are discovered concurrently, so
-    whether a sibling's search is on record yet depends on timing, and two
-    translations of one draft would read different rows. A block that cannot be
-    read is logged and passed over.
+    source binds no rows and a named set is read by these. They are read from,
+    in order:
+
+    - `block`, `spec_id`'s block as the planner was shown it or a compile
+      aligned it (`_shown_block`);
+    - the latest source this session's discovery `log` holds with rows a
+      search for a draft other than `revision`, the one being translated,
+      bound (`DiscoveryLog.bound_source`);
+    - `found`, `spec_id`'s found block (`planner.plan.found_sources`), only
+      when no search `log` records names `spec_id`, as for a block a scope
+      read answered with no words (`DiscoveryLog.searched`).
+
+    The draft's own searches are passed over: its requirements are discovered
+    concurrently, so whether a sibling's search is on record yet depends on
+    timing, and two translations of one draft would read different rows. A
+    found block a search wrote is passed over for the same reason, since the
+    record of that search is the one that says which draft it served. A block
+    that cannot be read is logged and passed over.
     """
-    if block is not None:
-        try:
-            shown = source_from_spec_block(block)
-        except ValueError as exc:
-            logger.warning(
-                "the spec block on record for %s is unreadable (%s); its rows are read "
-                "from the discovery log",
-                spec_id,
-                type(exc).__name__,
-            )
-            shown = None
-        if shown is not None and shown.bound_refs:
-            return shown
-    recorded = log.recorded_source(spec_id, excluding_revision=revision)
-    if recorded is None or not recorded.bound_refs:
+    if (shown := _block_rows(block, spec_id)) is not None:
+        return shown
+    recorded = log.bound_source(spec_id, excluding_revision=revision)
+    if recorded is not None or log.searched(spec_id):
+        return recorded
+    return _block_rows(found, spec_id)
+
+
+def _shown_block(records: _PinRecords, spec_id: str) -> Mapping[str, Any] | None:
+    """The block of the pin `spec_id` as the planner was shown it or a compile
+    aligned it: for a windowed copy, the block of the pin it was copied from
+    (`planner.plan.include_block`). `None` when neither holds one."""
+    return include_block(
+        spec_id, blocks=held_blocks(records.shown, records.compiled, {}), copies=records.copies
+    )
+
+
+def _block_rows(block: Mapping[str, Any] | None, spec_id: str) -> SelectedSource | None:
+    """The source of `block`, `spec_id`'s spec block, when it binds rows
+    (`SelectedSource.bound_refs`); `None` when it binds none or is `None`. A
+    block that cannot be read is logged and read as binding none."""
+    if block is None:
         return None
-    logger.info("pin rows read from the discovery log: spec_id=%s", spec_id)
-    return recorded
+    try:
+        source = source_from_spec_block(block)
+    except ValueError as exc:
+        logger.warning(
+            "the spec block on record for %s is unreadable (%s); its rows are passed over",
+            spec_id,
+            type(exc).__name__,
+        )
+        return None
+    return source if source.bound_refs else None
 
 
 async def _licensed_outcome(
@@ -3299,8 +3396,15 @@ async def _pin_source(
     check alone. A source that does not confirm the `source` or the
     `source_code` the requirement states
     (`compiler.evidence.source_requirement_matches`) is not honoured either,
-    so the caller searches again with them. `None` when no reader holds a
-    source; a problem a reader met is returned as it is.
+    so the caller searches again with them. Nor is a pin whose source no
+    reader found rows for when it holds a named set and names nothing for an
+    entity the requirement names (`compiler.evidence.named_members`). With no
+    rows a set is named by Search's label alone, so "DAC countries" names
+    nothing on a block stored before blocks carried rows, or on a pin whose
+    only rows a search for this draft bound (`_named_on_record`). The caller
+    searches with the requirement's own words, whose answer binds them.
+    `None` when no reader holds a source; a problem a reader met is returned
+    as it is.
     """
     records = _PinRecords(state)
     source: SelectedSource | dict[str, object] | None = None
@@ -3331,7 +3435,18 @@ async def _pin_source(
         # retaining the pin's scope, so a replacement cannot silently widen a
         # closed group.
         honoured = False
+    elif honoured and _names_by_label_alone(requirement, source):
+        honoured = False
     return source.model_copy(update={"searched_as": requirement.measure}), honoured
+
+
+def _names_by_label_alone(requirement: DatasetRequirement, source: SelectedSource) -> bool:
+    """Whether `source`, read for `requirement`'s pin, binds no rows, holds a named
+    set, and names nothing for an entity `requirement` names
+    (`compiler.evidence.named_members`)."""
+    if source.bound_refs or not source.groups:
+        return False
+    return any(not named_members(entity, source) for entity in requirement.entities)
 
 
 def _holds_closed(requirement: DatasetRequirement, source: SelectedSource) -> bool:
