@@ -8,12 +8,14 @@ run submissions, each submission too.
 
 from __future__ import annotations
 
+import asyncio
 import copy
 import io
 import json
 from collections.abc import Callable
 from typing import Any, Final
 
+import asyncpg
 import pytest
 from harness.db import plan_rewrite, retire_legacy_plans
 from harness.db.jsonb import to_json_param
@@ -252,6 +254,20 @@ async def _no_change(engine: AsyncEngine, pk: int) -> None:
     pass
 
 
+async def _compact_the_state(engine: AsyncEngine, pk: int) -> None:
+    """Store each turn's state compact, as no writer of the column writes it."""
+    async with engine.begin() as conn:
+        cursors = await conn.execute(
+            text("SELECT id, state::text FROM turn_cursors WHERE conversation = :pk"), {"pk": pk}
+        )
+        for cursor, state in cursors.all():
+            compact = json.dumps(json.loads(state), separators=(",", ":"))
+            await conn.execute(
+                text("UPDATE turn_cursors SET state = CAST(:state AS json) WHERE id = :id"),
+                {"state": compact, "id": cursor},
+            )
+
+
 @pytest.mark.parametrize(
     ("legacy", "spoil", "before_legacy", "left", "found"),
     [
@@ -267,7 +283,20 @@ async def _no_change(engine: AsyncEngine, pk: int) -> None:
             _bound_refs_as_text, _no_change, False, "unshaped", "unreadable", id="unshaped"
         ),
         pytest.param(
-            bound_refs_as_a_map, _pause_on_its_card, True, "in_card", "in_card", id="in a card"
+            bound_refs_as_a_map,
+            _pause_on_its_card,
+            True,
+            "in_card",
+            "in_card",
+            id="in a paused card",
+        ),
+        pytest.param(
+            bound_refs_as_a_map,
+            _compact_the_state,
+            False,
+            "not_round_trip",
+            "not_round_trip",
+            id="state not round-tripping",
         ),
         pytest.param(
             bound_refs_as_a_map,
@@ -296,7 +325,8 @@ async def test_a_conversation_the_retire_refuses_is_left_whole(
     left: str,
     found: str,
 ) -> None:
-    # The run retires the second conversation and leaves the first.
+    # The second conversation could be retired, but the first one left stops
+    # the run before it writes anything.
     seeded = await _seed(pg_engine, clock, "conversation-1")
     retired = await _seed(pg_engine, clock, "conversation-2")
     if before_legacy:
@@ -309,20 +339,239 @@ async def test_a_conversation_the_retire_refuses_is_left_whole(
 
     status, summary, lines = await _retire(pg_engine, Mode.APPLY, expect={"bound_refs_map": 1})
 
-    assert (status, summary["committed"], summary["remainder"]) == (1, True, {left: [seeded.pk]})
+    assert (status, summary["committed"], summary["remainder"]) == (1, False, {left: [seeded.pk]})
     assert [(line["conversation"], line["outcome"], line["reason"]) for line in lines] == [
         (seeded.pk, "skipped", left),
-        (retired.pk, "retired", None),
+        (retired.pk, "would_retire", None),
     ]
     assert found in {detail["reason"] for detail in lines[0]["details"]}
+    assert await _rows(pg_engine) == before
+
+
+async def test_a_legacy_card_left_on_a_closed_turn_is_retired(
+    pg_engine: AsyncEngine,
+    clock: StoreClock,  # noqa: F811
+) -> None:
+    # The turn closed while it held the approved plan's card, offered again.
+    seeded = await _seed(pg_engine, clock, "conversation-1")
+    plan = Plan.model_validate(_entry_naming("sum_of")["plan"]).approve(at=_APPROVED_AT)
+    async with pg_engine.begin() as conn:
+        await conn.execute(
+            text(
+                "UPDATE turn_cursors SET node_input = CAST(:card AS json), status = 'done' "
+                "WHERE conversation = :pk"
+            ),
+            {"card": to_json_param(plan_card(plan, summary="Total aid")), "pk": seeded.pk},
+        )
+    await store_legacy(pg_engine, bound_refs_as_a_map, submission=True)
+    before = await _rows(pg_engine)
+
+    status, summary, lines = await _retire(pg_engine, Mode.APPLY, expect={"bound_refs_map": 1})
+
+    assert (status, summary["committed"]) == (0, True)
+    assert lines[0]["retired"]["turn_cursors.node_input"] == 1
+    (cursor,) = (await _rows(pg_engine))["turn_cursors"].values()
+    (held,) = before["turn_cursors"].values()
+    assert (cursor["node_input"], held["node_input"]["summary"]) == (None, "Total aid")
+    images = await _all(
+        pg_engine,
+        f"SELECT row::jsonb -> 'node_input' ->> 'summary' FROM {plan_rewrite.BACKUP_TABLE} "
+        "WHERE table_name = 'turn_cursors'",
+    )
+    assert images == [("Total aid",)]
+    for targets in (plan_rewrite.CURRENT_TARGETS, _MOVED):
+        assert (await _rewrite(pg_engine, Mode.COUNT, targets=targets))[0] == 0
+
+
+async def _clear_the_legacy_rows(engine: AsyncEngine, pk: int) -> None:
+    """Clear every legacy value of conversation `pk`, as the retire would."""
+    async with engine.begin() as conn:
+        await conn.execute(text("DELETE FROM run_plans WHERE conversation = :pk"), {"pk": pk})
+        await conn.execute(
+            text("UPDATE runs SET submission = NULL WHERE conversation = :pk"), {"pk": pk}
+        )
+        cursors = await conn.execute(
+            text("SELECT id, state::text FROM turn_cursors WHERE conversation = :pk"), {"pk": pk}
+        )
+        for cursor, state in cursors.all():
+            cleared = {**json.loads(state), "plan": None, PLAN_STATE_KEY: None}
+            await conn.execute(
+                text("UPDATE turn_cursors SET state = CAST(:state AS json) WHERE id = :id"),
+                {"state": to_json_param(cleared), "id": cursor},
+            )
+
+
+async def _lease_it(engine: AsyncEngine, pk: int) -> None:
+    """Give conversation `pk` a live lease."""
+    async with engine.begin() as conn:
+        await conn.execute(
+            text(
+                "UPDATE conversations SET lease_segment_id = 'seg_live', lease_owner = 'other', "
+                "lease_expires_at = 'infinity' WHERE id = :pk"
+            ),
+            {"pk": pk},
+        )
+
+
+async def _delete_it(engine: AsyncEngine, pk: int) -> None:
+    async with engine.begin() as conn:
+        await conn.execute(text("DELETE FROM conversations WHERE id = :pk"), {"pk": pk})
+
+
+@pytest.mark.parametrize(
+    ("change", "left", "status"),
+    [
+        pytest.param(_clear_the_legacy_rows, "changed", 1, id="nothing left to retire"),
+        pytest.param(_spoil_a_spec_digest, "off_list", 1, id="refused"),
+        pytest.param(_delete_it, "gone", 1, id="gone"),
+        pytest.param(_lease_it, "busy", 3, id="leased"),
+    ],
+)
+async def test_a_conversation_that_changes_before_its_lock_stops_the_apply(
+    pg_engine: AsyncEngine,
+    clock: StoreClock,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    change: Callable[[AsyncEngine, int], Any],
+    left: str,
+    status: int,
+) -> None:
+    changed = await _seed(pg_engine, clock, "conversation-1")
+    other = await _seed(pg_engine, clock, "conversation-2")
+    await store_legacy(pg_engine, bound_refs_as_a_map, submission=True)
+    retire_all = retire_legacy_plans._retire_all
+    before: dict[str, Any] = {}
+
+    async def changing(*args: Any, **kwargs: Any) -> bool:
+        await change(pg_engine, changed.pk)
+        before["rows"] = await _rows(pg_engine)
+        return await retire_all(*args, **kwargs)
+
+    monkeypatch.setattr(retire_legacy_plans, "_retire_all", changing)
+
+    ran, summary, lines = await _retire(pg_engine, Mode.APPLY, expect={"bound_refs_map": 2})
+
+    assert (ran, summary["committed"], summary["remainder"]) == (
+        status,
+        False,
+        {left: [changed.pk]},
+    )
+    assert [(line["conversation"], line["outcome"]) for line in lines] == [
+        (changed.pk, "skipped"),
+        (other.pk, "would_retire"),
+    ]
+    assert await _rows(pg_engine) == before["rows"]
+
+
+@pytest.mark.parametrize(
+    ("lease", "status", "committed"),
+    [
+        pytest.param(_lease_it, 3, False, id="live"),
+        pytest.param(_no_change, 0, True, id="lapsed"),
+    ],
+)
+async def test_a_live_lease_stops_the_run_and_a_lapsed_one_is_cleared(
+    pg_engine: AsyncEngine,
+    clock: StoreClock,  # noqa: F811
+    lease: Callable[[AsyncEngine, int], Any],
+    status: int,
+    committed: bool,
+) -> None:
+    leased = await _seed(pg_engine, clock, "conversation-1")
+    await _seed(pg_engine, clock, "conversation-2")
+    await store_legacy(pg_engine, bound_refs_as_a_map, submission=True)
+    await lease(pg_engine, leased.pk)
+    before = await _rows(pg_engine)
+
+    ran, summary, _ = await _retire(pg_engine, Mode.APPLY, expect={"bound_refs_map": 2})
+
+    assert (ran, summary["committed"]) == (status, committed)
     after = await _rows(pg_engine)
-    for table, held in before.items():
-        assert _of(after[table], seeded.pk) == _of(held, seeded.pk), table
+    if committed:
+        held = after["conversations"][json.dumps([leased.pk])]
+        assert held["lease_segment_id"] is None
+        assert before["conversations"][json.dumps([leased.pk])]["lease_segment_id"] is not None
+    else:
+        assert summary["remainder"] == {"busy": [leased.pk]}
+        assert after == before
 
 
-def _of(rows: dict[str, _Json], pk: int) -> dict[str, _Json]:
-    """The rows of conversation row `pk`, a turn's by its cursor."""
-    return {key: row for key, row in rows.items() if pk in (row.get("conversation"), row.get("id"))}
+async def test_a_retire_past_its_time_limit_is_rolled_back(
+    pg_engine: AsyncEngine,
+    clock: StoreClock,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seeded = await _seed(pg_engine, clock, "conversation-1")
+    await store_legacy(pg_engine, bound_refs_as_a_map, submission=True)
+    before = await _rows(pg_engine)
+    write = retire_legacy_plans._write
+
+    async def slow(*args: Any, **kwargs: Any) -> None:
+        await write(*args, **kwargs)
+        await asyncio.sleep(1)
+
+    monkeypatch.setattr(retire_legacy_plans, "_write", slow)
+
+    status, summary, lines = await _retire(
+        pg_engine, Mode.APPLY, expect={"bound_refs_map": 1}, time_limit=0.2
+    )
+
+    assert (status, summary["committed"]) == (1, False)
+    assert summary["remainder"] == {"timed_out": [seeded.pk]}
+    assert lines[0]["reason"] == "timed_out"
+    assert await _rows(pg_engine) == before
+
+
+@pytest.mark.parametrize(
+    ("failure", "left"),
+    [
+        pytest.param(asyncpg.SerializationError("refused"), "error", id="refused"),
+        pytest.param(ConnectionResetError("lost"), "commit_unknown", id="lost"),
+    ],
+)
+async def test_a_failed_commit_names_whether_it_may_have_landed(
+    pg_engine: AsyncEngine,
+    clock: StoreClock,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    failure: Exception,
+    left: str,
+) -> None:
+    seeded = await _seed(pg_engine, clock, "conversation-1")
+    await store_legacy(pg_engine, bound_refs_as_a_map, submission=True)
+    before = await _rows(pg_engine)
+
+    async def failing(self: Any) -> None:
+        raise failure
+
+    # Only the retire's own commit fails; the test database's teardown commits.
+    with monkeypatch.context() as patched:
+        patched.setattr(asyncpg.transaction.Transaction, "commit", failing)
+        status, summary, _ = await _retire(pg_engine, Mode.APPLY, expect={"bound_refs_map": 1})
+
+    assert (status, summary["committed"], summary["remainder"]) == (1, False, {left: [seeded.pk]})
+    assert await _rows(pg_engine) == before
+
+
+async def test_a_failed_unlock_after_a_commit_keeps_the_runs_status(
+    pg_engine: AsyncEngine,
+    clock: StoreClock,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    await _seed(pg_engine, clock, "conversation-1")
+    await store_legacy(pg_engine, bound_refs_as_a_map, submission=True)
+    execute = asyncpg.connection.Connection.execute
+
+    async def unlock_fails(self: Any, query: str, *args: Any, **kwargs: Any) -> Any:
+        if query.startswith("SELECT pg_advisory_unlock"):
+            raise asyncpg.InterfaceError("gone")
+        return await execute(self, query, *args, **kwargs)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(asyncpg.connection.Connection, "execute", unlock_fails)
+        status, summary, _ = await _retire(pg_engine, Mode.APPLY, expect={"bound_refs_map": 1})
+
+    assert (status, summary["committed"]) == (0, True)
+    assert "the unlock failed" in caplog.text
 
 
 @pytest.mark.parametrize(

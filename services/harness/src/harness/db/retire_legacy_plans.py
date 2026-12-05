@@ -1,7 +1,7 @@
 """Retires the stored plans and run submissions this release refuses in earlier releases' forms.
 
 `python -m harness.db.retire_legacy_plans [--count | --apply] [--expect CAUSE=N ...]
-[--conversation PK ...]` finds each conversation `harness.db.plan_rewrite` leaves
+[--time-limit SECONDS] [--conversation PK ...]` finds each conversation `harness.db.plan_rewrite` leaves
 over, and writes each of its legacy values as the null form the app already
 reads as no plan:
 
@@ -13,7 +13,11 @@ reads as no plan:
 - a plan in a turn's state (`turn_cursors.state`, under `"plan"` or
   `planner.plan.PLAN_STATE_KEY`) is set to null, as
   `harness.graph.state.readable_plan` and `planner.plan.clear_plan` leave the
-  slot.
+  slot;
+- a plan card, or a plan, left in the `node_input` of a closed turn (`done`,
+  `failed`, `cancelled` or `abandoned`) is set to NULL. Closing a turn clears
+  its pause and keeps its `node_input`, and the turn store resumes only a
+  running or paused turn, so nothing reads it again.
 
 Turn and approval records, components, transcripts and run records stay as they
 are, so the conversation's history survives. Nothing else is written.
@@ -37,8 +41,8 @@ and the set this job selects can only shrink.
 
 A conversation is left byte-equal, and the run exits 1, when it holds a refusal
 off that list (`off_list`), a value whose shape does not match its cause
-(`unshaped`), a retired plan that also sits in a plan card
-(`turn_cursors.node_input` or `pause_payload`, `in_card`), or a turn state that
+(`unshaped`), a legacy plan in a card a turn still holds (the `pause_payload`
+or the `node_input` of a running or paused turn, `in_card`), or a turn state that
 does not round-trip through its writer's encoder (`not_round_trip`). Before
 writing, the rows the retire leaves are analysed again with `plan_rewrite`,
 under its current targets and under a target that moves every plan's revision
@@ -51,11 +55,20 @@ two never run together.
 
 Modes: `--count` reads each conversation in its own read-only transaction and
 reports what would be retired. The default dry run and `--apply` first do the
-same, then retire every selected conversation in one transaction, read and
-checked again under its lock, and roll it back, or under `--apply` commit it.
-`--expect CAUSE=N`, repeatable, states how many of the conversations the run
-retires hold each cause, a cause left out stating 0. Any difference ends the
-run with exit 1, and an apply commits nothing. `--apply` requires it.
+same. When that survey leaves any conversation, busy or refused, they stop
+there and write nothing. Otherwise they retire every selected conversation in
+one transaction, read and checked again under its lock, and roll it back, or
+under `--apply` commit it. `--expect CAUSE=N`, repeatable, states how many of
+the conversations the run retires hold each cause, a cause left out stating 0.
+Any difference ends the run with exit 1, and an apply commits nothing.
+`--apply` requires it.
+
+That transaction holds each selected conversation's row lock and the
+migrations' advisory lock until it ends, so a turn on one of those
+conversations, or a starting instance's migration, waits for it. It is bounded:
+a lock not granted within 2 seconds, a statement running past 10, or the whole
+retire running past `--time-limit` (60 seconds by default, `timed_out`) rolls
+it back. Run the job outside a deploy.
 
 An apply records each conversation it wrote in `plan_rewrite_conversations`
 under its `rewrite_id`, with targets `retire_legacy_plans`, and the
@@ -67,11 +80,15 @@ Output: a start line naming the mode and the `rewrite_id`, one JSON line per
 conversation it retires or refuses, naming its row id and public id, the rows
 retired by cause and by column, and up to 20 refusal details, and one summary
 line. Exit status: 0 when every selected conversation is retired, or would be.
-1 when the database refused, a conversation is refused or gone, or the counts
-differ from `--expect`. 3 when only `busy` conversations are left, so the
-runbook runs it again. A selected conversation that is busy, gone or refused
-when the retire takes its lock stops an apply from committing anything. 2 on a
-usage error or with no or an invalid database configuration.
+1 when the database refused or a conversation is left for any reason but
+`busy`: refused, gone, holding nothing left to retire under the lock
+(`changed`), an exception before the commit (`error`), `timed_out`, a commit
+the server refused (`error`), or a commit whose outcome is unknown
+(`commit_unknown`), which is settled by a `plan_rewrite_conversations` row for
+the run's `rewrite_id`. 1 also when the counts differ from `--expect`. 3 when
+only `busy` conversations are left, so the runbook runs it again. Anything left
+writes nothing. A failed unlock after the run is logged and does not change its
+status. 2 on a usage error or with no or an invalid database configuration.
 
 The job is deleted once prod is retired.
 """
@@ -81,6 +98,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import logging
 import re
 import sys
 import uuid
@@ -90,6 +108,7 @@ from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from typing import Any, Final, TextIO
 
+import asyncpg
 import pydantic
 from planner.plan import PLAN_STATE_KEY
 from pydantic import JsonValue
@@ -113,6 +132,17 @@ from harness.settings import Settings
 from harness.studio_store import DATABASE_NOW
 
 TARGETS_NAME: Final = "retire_legacy_plans"
+_log = logging.getLogger(__name__)
+
+# The bounds on the one transaction that retires every selected conversation.
+# It holds each one's row lock and the migrations' advisory lock until it ends,
+# so a lease claim on one of them, or a starting instance's migration, waits.
+# A lock not granted within `_LOCK_TIMEOUT_S`, a statement running past
+# `_STATEMENT_TIMEOUT_S`, or the whole retire running past `time_limit`
+# (`_TIME_LIMIT_S` by default) rolls it back.
+_LOCK_TIMEOUT_S: Final = 2.0
+_STATEMENT_TIMEOUT_S: Final = 10.0
+_TIME_LIMIT_S: Final = 60.0
 
 
 class Cause(StrEnum):
@@ -134,7 +164,9 @@ class Left(StrEnum):
     IN_CARD = "in_card"
     NOT_ROUND_TRIP = "not_round_trip"
     LEFT_OVER = "left_over"
+    CHANGED = "changed"
     ERROR = "error"
+    TIMED_OUT = "timed_out"
     COMMIT_UNKNOWN = "commit_unknown"
 
 
@@ -229,14 +261,24 @@ DECLARED: Final = (
     _Declared(cause=Cause.DRIFT, reason=Reason.MODEL_DRIFT, hash="plan_revision", shaped=_is_plan),
 )
 
-# Where a retired value may sit: the table and column of its refusal.
+# Where a retired value may sit: the table and column of its refusal. A card in
+# `node_input` is retired only on a closed turn (`_CLOSED`).
 _PLACES: Final = frozenset(
-    {("run_plans", "plan"), ("runs", "submission"), ("turn_cursors", "state")}
+    {
+        ("run_plans", "plan"),
+        ("runs", "submission"),
+        ("turn_cursors", "state"),
+        ("turn_cursors", "node_input"),
+    }
 )
 # The turn state keys a plan is held under.
 _STATE_KEYS: Final = ("plan", PLAN_STATE_KEY)
-# The turn cursor columns a paused plan card is stored in.
+# The turn cursor columns a plan card is stored in.
 _CARD_COLUMNS: Final = ("node_input", "pause_payload")
+# The statuses of a turn that is over (`harness.turn.store`). Closing a turn
+# clears its pause and keeps its `node_input`, which no reader of a closed turn
+# runs; the turn store resumes only a running or paused one.
+_CLOSED: Final = frozenset({"done", "failed", "cancelled", "abandoned"})
 
 
 _DECLARED_BY: Final = {declared.cause: declared for declared in DECLARED}
@@ -282,15 +324,16 @@ class Selection:
 
     `causes` counts the retired values by cause, `columns` by table and column.
     `run_plans` holds the key of each `run_plans` row to delete, `submissions`
-    that of each run whose submission is set to NULL, and `states` each turn
-    cursor's state as the retire writes it."""
+    that of each run whose submission is set to NULL, and `cursors` each turn
+    cursor's columns as the retire writes them: its state, and a closed turn's
+    `node_input` set to NULL."""
 
     left: Left | None = None
     causes: Counter[str] = field(default_factory=Counter)
     columns: Counter[str] = field(default_factory=Counter)
     run_plans: list[_Key] = field(default_factory=list)
     submissions: list[_Key] = field(default_factory=list)
-    states: dict[_Key, str] = field(default_factory=dict)
+    cursors: dict[_Key, dict[str, str | None]] = field(default_factory=dict)
     details: list[dict[str, JsonValue]] = field(default_factory=list)
 
     @property
@@ -311,8 +354,8 @@ class Selection:
             texts: dict[str, str | None] = dict(row.texts)
             if row.table == "runs" and row.key in self.submissions:
                 texts["submission"] = None
-            elif row.table == "turn_cursors" and row.key in self.states:
-                texts["state"] = self.states[row.key]
+            elif row.table == "turn_cursors":
+                texts.update(self.cursors.get(row.key, {}))
             after.append(replace(row, texts=texts))
         return after
 
@@ -363,7 +406,12 @@ def select(rows: Sequence[Row], *, principal: str, conversation_id: str) -> Sele
     found = analyse(rows, principal=principal, conversation_id=conversation_id)
     if found.reason is None:
         return selection
-    if carded := [d for d in found.details if d.get("column") in _CARD_COLUMNS and _matched(d)]:
+    closed = {
+        row.key
+        for row in rows
+        if row.table == "turn_cursors" and json.loads(row.whole).get("status") in _CLOSED
+    }
+    if carded := [d for d in found.details if _in_open_card(d, closed) and _matched(d)]:
         return selection.refuse(Left.IN_CARD, carded)
     if off := [detail for detail in found.details if _cause(detail) is None]:
         return selection.refuse(Left.OFF_LIST, off)
@@ -384,12 +432,23 @@ def select(rows: Sequence[Row], *, principal: str, conversation_id: str) -> Sele
             _retire_submission(row, values, selection)
         elif row.table == "turn_cursors":
             _retire_state(row, values, selection, retired_plans)
+            if row.key in closed:
+                _retire_closed_card(row, values, selection, retired_plans)
         if selection.left is not None:
             return selection
 
     return _check_after(
         selection, rows, retired_plans, principal=principal, conversation_id=conversation_id
     )
+
+
+def _in_open_card(detail: Mapping[str, JsonValue], closed: set[_Key]) -> bool:
+    """Whether refusal `detail` was found in a card a turn still holds: a pause's
+    payload, or the `node_input` of a turn not closed."""
+    column, key = detail.get("column"), detail.get("key")
+    if column not in _CARD_COLUMNS:
+        return False
+    return column != "node_input" or not isinstance(key, list) or tuple(key) not in closed
 
 
 def _check_after(
@@ -400,8 +459,8 @@ def _check_after(
     principal: str,
     conversation_id: str,
 ) -> Selection:
-    """Refuse `selection` when a plan it retires also sits in a plan card
-    (`in_card`), or when `plan_rewrite` refuses the rows it leaves, under the
+    """Refuse `selection` when a plan it retires also sits in a card a turn still
+    holds (`in_card`), or when `plan_rewrite` refuses the rows it leaves, under the
     current targets or `_PROBE` (`left_over`)."""
     after = selection.after(rows)
     for row in after:
@@ -462,7 +521,24 @@ def _retire_state(row: Row, values: _Values, selection: Selection, retired_plans
             [{"reason": Left.NOT_ROUND_TRIP.value, "table": "turn_cursors", "key": list(row.key)}],
         )
         return
-    selection.states[row.key] = to_json_param(nulled)
+    selection.cursors.setdefault(row.key, {})["state"] = to_json_param(nulled)
+
+
+def _retire_closed_card(
+    row: Row, values: _Values, selection: Selection, retired_plans: set[str]
+) -> None:
+    """Set closed turn cursor `row`'s `node_input` to NULL when it is a plan card,
+    or a plan, that is retired. A card held inside a larger value stays, and the
+    check after the retire refuses it."""
+    at = ("turn_cursors", row.key, "node_input")
+    held = values[at]
+    found = list(plan_rewrite._plans(held))
+    if len(found) != 1 or found[0].route not in ("plan", "card>plan"):
+        return
+    plan = found[0].plan
+    if _retired(plan, _refusals(held, at), selection, "turn_cursors.node_input"):
+        retired_plans.add(_fingerprint(plan))
+        selection.cursors.setdefault(row.key, {})["node_input"] = None
 
 
 # --- the report ----------------------------------------------------------------------
@@ -516,9 +592,14 @@ class Summary:
         }
 
     def status(self) -> int:
-        if self.expect_met() is False or any(left != Left.BUSY for left in self.remainder):
+        """1 for any conversation left for a reason other than `busy`; else 3
+        while one is busy, since the counts then miss it; else 1 when the counts
+        differ from those expected, and 0 when they match."""
+        if any(left != Left.BUSY for left in self.remainder):
             return 1
-        return 3 if self.remainder else 0
+        if self.remainder:
+            return 3
+        return 1 if self.expect_met() is False else 0
 
 
 def _report(out: TextIO, line: Mapping[str, JsonValue]) -> None:
@@ -571,14 +652,16 @@ async def run(
     expect: Mapping[str, int] | None = None,
     conversations: Sequence[int] = (),
     time_sql: str = DATABASE_NOW,
+    time_limit: float = _TIME_LIMIT_S,
     out: TextIO = sys.stdout,
 ) -> int:
     """Run `mode` over `conversations` (every conversation when empty) on `engine`,
     print its report to `out`, and return the exit status.
 
     `expect` maps each cause to the number of conversations expected to hold it.
-    `time_sql` is the SQL expression a lease's expiry is compared with. The
-    summary line prints however the run ends."""
+    `time_sql` is the SQL expression a lease's expiry is compared with.
+    `time_limit` bounds, in seconds, the transaction that retires. The summary
+    line prints however the run ends."""
     if mode is Mode.DROP_BACKUP:
         print("retire_legacy_plans: use plan_rewrite --drop-backup", file=sys.stderr)
         return 2
@@ -627,13 +710,24 @@ async def run(
                     {record["id"]: record["conversation_id"] for record in records},
                 )
                 candidates = await _survey(conn, shared, named or [r["id"] for r in records])
-                if mode is Mode.COUNT or not candidates or summary.expect_met() is False:
+                # Any conversation left in the survey stops the retire: a busy one
+                # was not read, and a refused one holds a form the job does not
+                # declare.
+                if (
+                    mode is Mode.COUNT
+                    or not candidates
+                    or summary.remainder
+                    or summary.expect_met() is False
+                ):
                     for pk, selection in candidates:
                         _report(out, _line(shared, pk, "would_retire", selection))
+                    usable = True
                 else:
-                    await _retire_all(conn, shared, [pk for pk, _ in candidates])
-                await conn.execute("SELECT pg_advisory_unlock($1)", plan_rewrite._RUN_LOCK_KEY)
-                usable = True
+                    usable = await _retire_all(
+                        conn, shared, [pk for pk, _ in candidates], time_limit=time_limit
+                    )
+                if usable:
+                    usable = await _unlock(conn)
             finally:
                 if not usable:
                     # Closing the connection releases the session lock and
@@ -648,6 +742,17 @@ async def run(
     finally:
         _report(out, summary.line())
     return summary.status() if status is None else status
+
+
+async def _unlock(conn: Any) -> bool:
+    """Release the session lock; `False`, logged, when that fails. Whatever the
+    run wrote is settled by then, so its status stands."""
+    try:
+        await conn.execute("SELECT pg_advisory_unlock($1)", plan_rewrite._RUN_LOCK_KEY)
+    except Exception as exc:
+        _log.warning("retire_legacy_plans: the unlock failed: %r", exc)
+        return False
+    return True
 
 
 @dataclass(frozen=True)
@@ -706,64 +811,107 @@ async def _survey(conn: Any, shared: _Pass, pks: Sequence[int]) -> list[tuple[in
     return candidates
 
 
-async def _retire_all(conn: Any, shared: _Pass, pks: Sequence[int]) -> None:
+async def _retire_all(conn: Any, shared: _Pass, pks: Sequence[int], *, time_limit: float) -> bool:
     """Retire each of `pks` in one transaction, each read and selected again under
     its lock, and commit under `Mode.APPLY` only when each one is retired and the
-    counts are those `expect` states."""
+    counts are those `expect` states. Returns whether `conn` is still usable.
+
+    Anything that stops the retire before the commit is sent rolls it all back:
+    a conversation busy, gone, refused or with nothing left to retire
+    (`changed`), an exception (`error`, against the conversation being read),
+    or the `time_limit` passing (`timed_out`). A commit the server refuses on a
+    live connection did not land (`error`); any other failed commit may have
+    (`commit_unknown`)."""
     summary = shared.summary
     summary.causes, summary.columns, summary.retiring = Counter(), Counter(), []
     written: list[tuple[int, Selection]] = []
     whole = True
+    current: int | None = None
     transaction = conn.transaction()
     await transaction.start()
     try:
-        await bound_and_lock(conn)
-        for pk in pks:
-            try:
-                # A savepoint, so a refused lock leaves the transaction usable.
-                async with conn.transaction():
-                    read = await _read(conn, shared, pk, lock=True)
-                    if read is not None and read.selection.retiring:
-                        await _write(conn, shared, pk, read)
-            except plan_rewrite._BusyError:
-                whole = False
-                _left(shared, pk, Left.BUSY)
-                continue
-            if read is None:
-                whole = False
-                _left(shared, pk, Left.GONE)
-            elif not read.selection.retiring:
-                whole = False
-                _left(shared, pk, read.selection.left or Left.LEFT_OVER, read.selection)
-            else:
-                summary.count(pk, read.selection)
-                written.append((pk, read.selection))
-    except BaseException:
-        await transaction.rollback()
-        raise
-    if shared.mode is Mode.APPLY and whole and summary.expect_met():
-        try:
-            await transaction.commit()
-        except Exception as exc:
-            summary.remainder[Left.COMMIT_UNKNOWN].extend(summary.retiring)
-            _report(
-                shared.out,
-                {
-                    "event": "retire_legacy_plans_commit",
-                    "error": type(exc).__name__,
-                    "next": f"a {plan_rewrite.CONVERSATIONS_TABLE} row for this rewrite_id "
-                    "means the commit landed; then rerun the dry run",
-                },
+        async with asyncio.timeout(time_limit):
+            await bound_and_lock(
+                conn, timeout_s=_STATEMENT_TIMEOUT_S, lock_timeout_s=_LOCK_TIMEOUT_S
             )
-            raise
-        summary.committed = True
-    else:
-        await transaction.rollback()
-    for pk, selection in written:
+            for pk in pks:
+                current = pk
+                try:
+                    # A savepoint, so a refused lock leaves the transaction usable.
+                    async with conn.transaction():
+                        read = await _read(conn, shared, pk, lock=True)
+                        if read is not None and read.selection.retiring:
+                            await _write(conn, shared, pk, read)
+                except plan_rewrite._BusyError:
+                    whole = False
+                    _left(shared, pk, Left.BUSY)
+                    continue
+                if read is None:
+                    whole = False
+                    _left(shared, pk, Left.GONE)
+                elif read.selection.left is not None:
+                    whole = False
+                    _left(shared, pk, read.selection.left, read.selection)
+                elif not read.selection.retiring:
+                    whole = False
+                    _left(shared, pk, Left.CHANGED)
+                else:
+                    summary.count(pk, read.selection)
+                    written.append((pk, read.selection))
+            current = None
+    except Exception as exc:
+        left = Left.TIMED_OUT if isinstance(exc, TimeoutError) else Left.ERROR
+        _left_after(shared, current if current is not None else pks[0], left, exc)
+        return await _rolled_back(transaction, written, shared)
+    if not (shared.mode is Mode.APPLY and whole and summary.expect_met()):
+        return await _rolled_back(transaction, written, shared)
+    try:
+        await transaction.commit()
+    except Exception as exc:
+        if isinstance(exc, asyncpg.PostgresError) and not plan_rewrite._lost(conn, exc):
+            _left_after(shared, written[0][0], Left.ERROR, exc)
+            return await _rolled_back(transaction, written, shared)
+        summary.remainder[Left.COMMIT_UNKNOWN].extend(summary.retiring)
         _report(
             shared.out,
-            _line(shared, pk, "retired" if summary.committed else "would_retire", selection),
+            {
+                "event": "retire_legacy_plans_commit",
+                "error": type(exc).__name__,
+                "next": f"a {plan_rewrite.CONVERSATIONS_TABLE} row for this rewrite_id "
+                "means the commit landed; then rerun the dry run",
+            },
         )
+        return False
+    summary.committed = True
+    _report_written(shared, written)
+    return True
+
+
+def _left_after(shared: _Pass, pk: int, left: Left, exc: BaseException) -> None:
+    shared.summary.remainder[left].append(pk)
+    line = _line(shared, pk, "skipped", None, left=left)
+    _report(shared.out, {**line, "error": type(exc).__name__})
+
+
+async def _rolled_back(
+    transaction: Any, written: Sequence[tuple[int, Selection]], shared: _Pass
+) -> bool:
+    """Roll the retire back and report what it would have written; `False` when
+    the rollback fails, so the connection is not used again."""
+    try:
+        await transaction.rollback()
+    except Exception as exc:
+        _log.warning("retire_legacy_plans: the rollback failed: %r", exc)
+        return False
+    finally:
+        _report_written(shared, written)
+    return True
+
+
+def _report_written(shared: _Pass, written: Sequence[tuple[int, Selection]]) -> None:
+    outcome = "retired" if shared.summary.committed else "would_retire"
+    for pk, selection in written:
+        _report(shared.out, _line(shared, pk, outcome, selection))
 
 
 async def _write(conn: Any, shared: _Pass, pk: int, read: _Read) -> None:
@@ -779,7 +927,7 @@ async def _write(conn: Any, shared: _Pass, pk: int, read: _Read) -> None:
     changed = {
         *(("run_plans", key) for key in selection.run_plans),
         *(("runs", key) for key in selection.submissions),
-        *(("turn_cursors", key) for key in selection.states),
+        *(("turn_cursors", key) for key in selection.cursors),
     }
     images = [
         row for row in read.rows if row.table == "conversations" or (row.table, row.key) in changed
@@ -804,12 +952,19 @@ async def _write(conn: Any, shared: _Pass, pk: int, read: _Read) -> None:
             run_id,
             timeout=MIGRATION_CALL_TIMEOUT_S,
         )
-    for (cursor,), state in selection.states.items():
+    for (cursor,), columns in selection.cursors.items():
+        texts = [text for text in columns.values() if text is not None]
+        sets = [f"{column} = NULL" for column, text in columns.items() if text is None]
+        sets += [
+            f"{column} = ${texts.index(text) + 2}::text::json"
+            for column, text in columns.items()
+            if text is not None
+        ]
         await conn.execute(
-            "UPDATE turn_cursors SET state = $1::text::json, version = version + 1, "
-            "updated_at = now() WHERE id = $2",
-            state,
+            f"UPDATE turn_cursors SET {', '.join(sets)}, version = version + 1, "
+            "updated_at = now() WHERE id = $1",
             cursor,
+            *texts,
             timeout=MIGRATION_CALL_TIMEOUT_S,
         )
     lease = (
@@ -853,6 +1008,13 @@ def _arguments(argv: Sequence[str] | None) -> argparse.Namespace:
         help="the conversations expected to hold CAUSE; repeatable, a cause left out is 0",
     )
     parser.add_argument(
+        "--time-limit",
+        type=float,
+        default=_TIME_LIMIT_S,
+        metavar="SECONDS",
+        help="roll the retire back when it runs longer than this",
+    )
+    parser.add_argument(
         "--conversation",
         type=int,
         action="append",
@@ -893,7 +1055,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     async def go() -> int:
         try:
             return await run(
-                database.engine, mode=mode, expect=expect, conversations=arguments.conversation
+                database.engine,
+                mode=mode,
+                expect=expect,
+                conversations=arguments.conversation,
+                time_limit=arguments.time_limit,
             )
         finally:
             await database.aclose()
