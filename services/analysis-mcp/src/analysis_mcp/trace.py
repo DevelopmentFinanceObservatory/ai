@@ -48,7 +48,7 @@ from __future__ import annotations
 
 from typing import Annotated, Any, Literal
 
-from common.materialisation import register_trace_codec
+from common.materialisation.trace_codec import register_trace_codec
 from dfo_analysis_engine.artifact import Exclusion, Observation, Time
 from dfo_analysis_engine.execution_identity import ExecutionIdentity
 from dfo_analysis_engine.steps import Step

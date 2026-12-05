@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from common.materialisation import FrameRef
+from common.materialisation.frame_ref import FrameRef
 from common.reading.breakdown_labels import NO_LABELS, CellLabels
 from common.reading.period_note import period_note
 from data_mcp.frame_materialisation import DegradedReason, MaterialisationOutcome

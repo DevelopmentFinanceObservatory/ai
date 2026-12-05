@@ -190,7 +190,7 @@ from typing import Any
 
 import httpx2
 import pyarrow as pa
-from common.materialisation import FrameRef
+from common.materialisation.frame_ref import FrameRef
 from common.mcp.refusal import internal_error_message
 from common.reading.breakdown_labels import Cell, breakdown_axis, code_label
 from common.service.call_limit import CallDeadline

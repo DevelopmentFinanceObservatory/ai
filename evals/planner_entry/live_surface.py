@@ -57,8 +57,8 @@ from attribution import (
     TRANSPORT_FAILURE,
     tool_refusal_is_dev_fault,
 )
-from common.materialisation import FrameRef
-from common.materialisation import get_store as get_frame_store
+from common.materialisation.frame_ref import FrameRef
+from common.materialisation.stores.holder import get_store as get_frame_store
 from compiler.parent_surface import ParentSurface
 from compiler.surface import ToolCallResult, ToolSchema
 from data_mcp import resolution

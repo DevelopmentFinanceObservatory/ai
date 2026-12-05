@@ -17,7 +17,7 @@ from typing import Any, cast
 
 import pytest
 from analysis_mcp.server import mcp as analysis_mcp
-from common.materialisation import FrameRef
+from common.materialisation.frame_ref import FrameRef
 from compiler.compile import compile_plan
 from compiler.parent_surface import ParentSurface
 from compiler.sources import source_from_spec_block

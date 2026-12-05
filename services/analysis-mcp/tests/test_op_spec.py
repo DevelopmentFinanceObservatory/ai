@@ -29,7 +29,7 @@ from analysis_mcp.op_spec import (
     compare_tool_on,
     with_anchor_key,
 )
-from common.materialisation import FrameRef
+from common.materialisation.frame_ref import FrameRef
 from dfo_analysis_engine.rolling import canonical_populations
 from dfo_frame_grammar import ANCHOR_RULE
 from dfo_frame_grammar.grammar import ComposedUnit, StatVarPart, UnitRequest

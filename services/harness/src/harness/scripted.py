@@ -17,7 +17,7 @@ from collections.abc import AsyncIterator, Callable, Collection, Mapping, Sequen
 from dataclasses import dataclass
 from typing import Any
 
-from common.materialisation import FrameRef
+from common.materialisation.frame_ref import FrameRef
 from common.telemetry.mcp_middleware import WRITE_TOKEN_KEY
 from compiler.surface import (
     ProgressCallback,

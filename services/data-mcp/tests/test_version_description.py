@@ -13,7 +13,7 @@ from typing import Any
 
 import httpx2
 import pytest
-from common.materialisation import FrameRef
+from common.materialisation.frame_ref import FrameRef
 from data_mcp import get_data_tool
 from data_mcp.frame_materialisation import MaterialisationOutcome
 from data_mcp.get_data_digest import render_get_data_digest, summed_family

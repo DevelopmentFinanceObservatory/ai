@@ -43,13 +43,9 @@ from typing import Annotated, Literal, NotRequired, TypedDict
 
 from common.apis.client import ARTIFACT_EXPIRED, SNAPSHOT_REVOKED
 from common.apis.derived_replay import DEFAULT_RETRY_AFTER_S
-from common.materialisation import (
-    FrameRef,
-    RecordVerdict,
-    Verdict,
-    frame_verdict,
-    record_bare_read,
-)
+from common.materialisation.frame_ref import FrameRef
+from common.materialisation.records.record_verdict import RecordVerdict, Verdict, frame_verdict
+from common.materialisation.rendering import record_bare_read
 from common.service.call_limit import (
     EXTERNAL_CALL_LIMIT_S,
     EXTERNAL_CALL_MARGIN_S,

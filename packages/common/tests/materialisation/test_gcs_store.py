@@ -19,24 +19,25 @@ from typing import cast
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
-from common.materialisation import (
+from common.materialisation.frame_codec import frame_to_parquet_bytes
+from common.materialisation.frame_name import frame_ref_for_options
+from common.materialisation.frame_ref import FrameRef
+from common.materialisation.records.anchor_record import (
     AnchorRecord,
     AnchorRecordIntegrityError,
+    encode_anchor_record,
+)
+from common.materialisation.records.mint_record import MintRecord, encode_mint_record
+from common.materialisation.store import (
     FrameExpired,
     FrameIntegrityError,
     FrameListing,
-    FrameRef,
     FrameTooLarge,
-    GcsMaterialisationStore,
-    MaterialisationTrace,
-    MintRecord,
-    encode_anchor_record,
-    encode_mint_record,
-    encode_trace,
-    frame_ref_for_options,
-    frame_to_parquet_bytes,
 )
 from common.materialisation.stores import gcs as gcs_store
+from common.materialisation.stores.gcs import GcsMaterialisationStore
+from common.materialisation.trace import MaterialisationTrace
+from common.materialisation.trace_codec import encode_trace
 from dfo_frame_grammar import (
     ComposedUnit,
     Frame,

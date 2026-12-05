@@ -21,7 +21,8 @@ from __future__ import annotations
 from collections.abc import Iterable, Iterator
 from typing import Annotated, Any
 
-from common.materialisation import FrameRef, LeftOutSeries
+from common.materialisation.frame_ref import FrameRef
+from common.materialisation.records.anchor_record import LeftOutSeries
 from dfo_analysis_engine.rolling import ANCHOR_KEY_PATTERN
 from fastmcp.tools import ToolResult
 from pydantic import BaseModel, ConfigDict, Field

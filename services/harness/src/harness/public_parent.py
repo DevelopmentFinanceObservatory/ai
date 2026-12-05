@@ -107,8 +107,8 @@ from typing import Any, override
 from analysis_mcp.server import PUBLIC_SHAPES as ANALYSIS_PUBLIC_SHAPES
 from analysis_mcp.server import healthz as analysis_healthz
 from analysis_mcp.server import mcp as analysis_mcp
-from common.materialisation import get_store as get_frame_store
-from common.materialisation import lookups_for_call
+from common.materialisation.records.record_verdict import lookups_for_call
+from common.materialisation.stores.holder import get_store as get_frame_store
 from common.mcp.echoed_text import truncate_value
 from common.mcp.public_shape import PublicShape, on_public_surface
 from common.mcp.refusal import (

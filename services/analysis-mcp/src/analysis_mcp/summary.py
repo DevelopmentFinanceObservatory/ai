@@ -51,7 +51,7 @@ from dataclasses import dataclass
 from typing import Annotated, Any, Literal, Self, get_args
 
 from common.apis.move_facts import LineOnly, MoveFacts
-from common.materialisation import FrameRef
+from common.materialisation.frame_ref import FrameRef
 from dfo_analysis_engine.artifact import (
     Exclusion,
     ExclusionReason,

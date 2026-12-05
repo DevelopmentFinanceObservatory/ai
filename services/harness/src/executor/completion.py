@@ -30,7 +30,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any, Protocol
 
-from common.materialisation import FrameRef
+from common.materialisation.frame_ref import FrameRef
 
 from executor.classify import (
     MAX_RETRY_AFTER_SECONDS,

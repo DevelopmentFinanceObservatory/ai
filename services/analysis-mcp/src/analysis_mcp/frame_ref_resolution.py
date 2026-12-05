@@ -16,13 +16,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from common.materialisation import register_content_version_deriver
+from common.materialisation.content_version import register_content_version_deriver
 from dfo_frame_grammar.content_version import frame_sha256, mint_content_version
 
 from analysis_mcp.trace import Trace
 
 if TYPE_CHECKING:
-    from common.materialisation import StoredFrameTrace
+    from common.materialisation.trace import StoredFrameTrace
     from dfo_frame_grammar import Frame
 
 

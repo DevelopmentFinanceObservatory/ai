@@ -31,7 +31,8 @@ from typing import Annotated, Any, Literal
 
 import httpx2
 import pyarrow as pa
-from common.materialisation import FrameRef, MintRecord
+from common.materialisation.frame_ref import FrameRef
+from common.materialisation.records.mint_record import MintRecord
 from common.mcp.refusal import render_validation_errors_without_input
 from common.moves.rules import GOAL_DESCRIPTION, FrameFacts, moves_meta, moves_taker
 from common.reading.breakdown_labels import (

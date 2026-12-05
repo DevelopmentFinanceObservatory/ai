@@ -42,7 +42,9 @@ from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from typing import Annotated, Any
 
-from common.materialisation import AnchorRecord, FrameRef, get_store
+from common.materialisation.frame_ref import FrameRef
+from common.materialisation.records.anchor_record import AnchorRecord
+from common.materialisation.stores.holder import get_store
 from dfo_analysis_engine.place_type import (
     PARTY_ROLES,
     TYPED_ROLES,

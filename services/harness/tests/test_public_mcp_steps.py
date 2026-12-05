@@ -15,7 +15,7 @@ from typing import Any
 import pytest
 from analysis_mcp.digest import result_warnings_block
 from analysis_mcp.fixtures import seed_fixture_store
-from common.materialisation import get_store as get_frame_store
+from common.materialisation.stores.holder import get_store as get_frame_store
 from common.mcp.refusal import REFUSAL_META_KEY, RetryMode
 from common.service.call_limit import CallDeadline, use_call_deadline
 from fastmcp import Client

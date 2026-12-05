@@ -159,18 +159,12 @@ import rfc8785
 from analysis_mcp.runner_client import DerivedUnread
 from common.apis.client import LiveApisError, LiveApisNotConfigured, LiveApisTransportError
 from common.apis.recipe import read_roots, recipe_migration
-from common.materialisation import (
-    FrameExpired,
-    FrameIntegrityError,
-    FrameRef,
-    FrameTooLarge,
-    MintRecord,
-    Verdict,
-    frame_verdict,
-    get_store,
-    read_mint_record,
-    record_lookup_client,
-)
+from common.materialisation.frame_ref import FrameRef
+from common.materialisation.records.mint_record import MintRecord, read_mint_record
+from common.materialisation.records.record_lookup import record_lookup_client
+from common.materialisation.records.record_verdict import Verdict, frame_verdict
+from common.materialisation.store import FrameExpired, FrameIntegrityError, FrameTooLarge
+from common.materialisation.stores.holder import get_store
 from common.mcp.refusal import RetryMode
 from common.service.call_limit import CallDeadline
 from common.service.caller import STUDIO_SURFACE

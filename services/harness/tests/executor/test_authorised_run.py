@@ -13,7 +13,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
-from common.materialisation import FrameRef
+from common.materialisation.frame_ref import FrameRef
 from compiler.compile import compile_plan
 from compiler.surface import ProgressCallback, ToolCallResult, ToolSchema
 from executor.classify import ExecutorCode

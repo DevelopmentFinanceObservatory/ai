@@ -45,8 +45,9 @@ from analysis_mcp.runner_client import RunnerClient, runner_holder
 from analysis_mcp.summary import VerbSummary
 from analysis_mcp.verbs import FOLLOWS_TREE
 from common.apis.move_facts import MoveFacts
-from common.materialisation import FrameRef, MintRecord
-from common.materialisation import get_store as get_frame_store
+from common.materialisation.frame_ref import FrameRef
+from common.materialisation.records.mint_record import MintRecord
+from common.materialisation.stores.holder import get_store as get_frame_store
 from common.mcp import refusal as refusal_module
 from common.mcp.refusal import internal_error_message, refusal_meta
 from common.moves import rules as next_moves

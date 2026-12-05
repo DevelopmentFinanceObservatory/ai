@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from typing import Any
 
 import pytest
-from common.materialisation import MaterialisationTrace
+from common.materialisation.trace import MaterialisationTrace
 from common.materialisation.trace_codec import (
     TraceCodecUnknown,
     decode_trace,

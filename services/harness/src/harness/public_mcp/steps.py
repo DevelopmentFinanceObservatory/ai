@@ -96,7 +96,7 @@ from typing import Any, Literal, override
 
 from analysis_mcp.digest import LEAD_CHARS, result_warnings
 from common.apis.move_facts import MoveFacts
-from common.materialisation import RecordVerdict
+from common.materialisation.records.record_verdict import RecordVerdict
 from common.mcp.refusal import (
     RetryMode,
     internal_error_message,

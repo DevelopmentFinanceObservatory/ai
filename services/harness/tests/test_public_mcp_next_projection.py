@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 from analysis_mcp.output_shape import output_shape
 from common.apis.move_facts import MoveFacts
-from common.materialisation import FrameRef
+from common.materialisation.frame_ref import FrameRef
 from common.moves.rules import (
     MOVES_META_KEY,
     NEXT_LINE_LOG,

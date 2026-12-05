@@ -19,20 +19,19 @@ import pytest
 from analysis_mcp import runner_tree
 from analysis_mcp.tool_errors import ToolRefusal as AnalysisRefusal
 from common.apis.move_facts import MoveFacts
-from common.materialisation import (
-    DEFAULT_MINT_OPTIONS,
+from common.materialisation.frame_ref import FrameRef
+from common.materialisation.records import record_verdict
+from common.materialisation.records.mint_record import MintRecord
+from common.materialisation.records.record_lookup import (
     FrameGone,
     FrameNotNamed,
-    FrameRef,
     FrameRevoked,
-    MintRecord,
     NameOutsideContract,
     NameUnread,
-    RecordOutcome,
-    RecordUndecodable,
-    StoreUnread,
 )
-from common.materialisation.records import record_verdict
+from common.materialisation.records.record_verdict import RecordOutcome
+from common.materialisation.rendering import DEFAULT_MINT_OPTIONS
+from common.materialisation.stores.holder import RecordUndecodable, StoreUnread
 from data_mcp import client_holder, export_data_tool
 from data_mcp.client import UpstreamClient
 from data_mcp.definition_store import StoredDefinition

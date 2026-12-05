@@ -40,7 +40,7 @@ from typing import Any, NamedTuple, cast
 
 from common.apis.composite import ManifestComponent, manifest_components, year_spans, years_of
 from common.apis.held_back import reached_held_back, served_window
-from common.materialisation import FrameRef
+from common.materialisation.frame_ref import FrameRef
 from common.reading.breakdown_labels import NO_LABELS, CellLabels
 from common.reading.held_note import held_lines, include_hint
 from common.reading.period_note import period_note

@@ -18,7 +18,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from common.apis.move_facts import MoveFacts, StatedCall
-from common.materialisation import FrameRef
+from common.materialisation.frame_ref import FrameRef
 from common.moves.rules import FrameFacts
 
 from analysis_mcp.summary import AggregateFacts, FilterFacts, GrowthFacts, VerbSummary

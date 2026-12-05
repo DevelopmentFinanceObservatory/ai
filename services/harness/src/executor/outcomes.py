@@ -14,7 +14,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from enum import StrEnum
 from typing import Annotated, Any, Literal, NamedTuple, overload
 
-from common.materialisation import FrameRef
+from common.materialisation.frame_ref import FrameRef
 from compiler.capabilities import ToolCapability
 from compiler.evidence import EvidenceIssue, EvidenceIssueCode, errors
 from compiler.surface import ToolCallResult
