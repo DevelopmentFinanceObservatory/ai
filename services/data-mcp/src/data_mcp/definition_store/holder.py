@@ -15,36 +15,18 @@ working one -- just not one any other process instance can see.
 
 from __future__ import annotations
 
+from common.service.holder import Holder
+
 from data_mcp.definition_store.caching import CachingDefinitionStore
 from data_mcp.definition_store.memory import InMemoryDefinitionStore
 from data_mcp.definition_store.protocol import DefinitionStore
 
 
-class _StoreHolder:
-    """Module-level holder for the definition store tools call."""
-
-    def __init__(self) -> None:
-        self._store: DefinitionStore | None = None
-
-    def set(self, store: DefinitionStore | None) -> None:
-        self._store = store
-
-    def get(self) -> DefinitionStore:
-        if self._store is None:
-            self._store = CachingDefinitionStore(InMemoryDefinitionStore())
-        return self._store
-
-    async def aclose(self) -> None:
-        # Checked directly rather than routed through `get()`, so shutdown
-        # never lazily builds a store no call ever used. Cleared after
-        # closing, so a later `get()` (a second server lifespan) rebuilds
-        # instead of handing out the closed store.
-        if self._store is not None:
-            await self._store.aclose()
-            self._store = None
+def _default_store() -> DefinitionStore:
+    return CachingDefinitionStore(InMemoryDefinitionStore())
 
 
-_holder = _StoreHolder()
+_holder: Holder[DefinitionStore] = Holder(default_factory=_default_store)
 
 
 def get_store() -> DefinitionStore:

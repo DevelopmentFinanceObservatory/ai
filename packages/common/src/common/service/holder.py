@@ -1,9 +1,8 @@
 """A generic lazy-singleton holder: `get()` builds `default_factory()` on first use if nothing
 has been `set()` yet; `aclose()` releases whatever is held and clears it, so a later `get()`
-rebuilds rather than handing back a closed instance -- the shape every per-service holder in
-this workspace already hand-copies (`data_mcp.client_holder`, `data_mcp.definition_store.holder`,
-`presentation_mcp.assembler_holder`), each with an independent copy of this class's logic.
-New holders should build on this one instead of adding a fourth hand-copy."""
+rebuilds rather than handing back a closed instance. The process-wide clients and stores of
+`data_mcp.client_holder`, `data_mcp.definition_store.holder`,
+`common.materialisation.stores.holder` and `analysis_mcp.runner_client` are held this way."""
 
 from __future__ import annotations
 
