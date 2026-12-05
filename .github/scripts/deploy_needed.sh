@@ -57,6 +57,7 @@ EXCLUDED=(
   ':(exclude,glob)packages/*/tests/**'
   ':(exclude,glob)packages/testkit/**'
   ':(exclude,glob)services/*/tests/**'
+  ':(exclude,glob)tests/**'
   ':(exclude,glob)packages/*/README.md'
   ':(exclude,glob)services/*/README.md'
   ':(exclude,glob)conftest.py'

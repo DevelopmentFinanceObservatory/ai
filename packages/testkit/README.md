@@ -1,7 +1,6 @@
 # testkit
 
-Test support the workspace's suites share. Every module here replaces copies that
-lived in several test trees.
+Test support the workspace's suites share.
 
 | Module                  | Provides                                                                                          |
 | ----------------------- | ------------------------------------------------------------------------------------------------- |
