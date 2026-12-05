@@ -92,12 +92,12 @@ _DESCRIBE_INCLUDE_PROJECTION_DESCRIPTION = (
     "view."
 )
 
-# Kept in step with apis' presentation path-parameter checks and the
-# client-side refusals in `client.py`.
-_COMPONENT_ID_PATTERN = r"^cmp_[A-Za-z0-9_-]{1,64}$"
-_WRITE_TOKEN_PATTERN = r"^cmw_[A-Za-z0-9_-]{1,64}$"
-_SPEC_ID_PATTERN = r"^(?:spec|ops)_[a-z0-9]{1,64}$"
-_CONTENT_VERSION_PATTERN = r"^(?:cv|ocv)_[a-z0-9]{1,64}$"
+# Kept in step with apis' presentation path-parameter checks. `refusals.py` compiles
+# the same strings for its client-side refusals.
+COMPONENT_ID_REGEX = r"^cmp_[A-Za-z0-9_-]{1,64}$"
+WRITE_TOKEN_REGEX = r"^cmw_[A-Za-z0-9_-]{1,64}$"
+SPEC_ID_REGEX = r"^(?:spec|ops)_[a-z0-9]{1,64}$"
+CONTENT_VERSION_REGEX = r"^(?:cv|ocv)_[a-z0-9]{1,64}$"
 
 _MEMBER_HOUSEKEEPING = ("$defs", "$schema", "$id")
 
@@ -188,12 +188,12 @@ def write_component_schema(*, release: Mapping[str, Any]) -> dict[str, Any]:
             "component_id": {
                 "type": "string",
                 "minLength": 1,
-                "pattern": _COMPONENT_ID_PATTERN,
+                "pattern": COMPONENT_ID_REGEX,
                 "description": _COMPONENT_ID_DESCRIPTION,
             },
             "write_token": {
                 "type": "string",
-                "pattern": _WRITE_TOKEN_PATTERN,
+                "pattern": WRITE_TOKEN_REGEX,
                 "description": _WRITE_TOKEN_DESCRIPTION,
             },
             "include_projection": {
@@ -229,10 +229,10 @@ def describe_frame_schema(*, release: Mapping[str, Any]) -> dict[str, Any]:
     properties = frame_ref["properties"]
     frame_ref["properties"] = {
         **properties,
-        "spec_id": {**properties["spec_id"], "pattern": _SPEC_ID_PATTERN},
+        "spec_id": {**properties["spec_id"], "pattern": SPEC_ID_REGEX},
         "content_version": {
             **properties["content_version"],
-            "pattern": _CONTENT_VERSION_PATTERN,
+            "pattern": CONTENT_VERSION_REGEX,
         },
     }
     frame_ref["description"] = f"{_FRAME_REF_DESCRIPTION} {_BARE_SPEC_ID_SENTENCE}"
@@ -276,7 +276,7 @@ def describe_component_schema() -> dict[str, Any]:
             "component_id": {
                 "type": "string",
                 "minLength": 1,
-                "pattern": _COMPONENT_ID_PATTERN,
+                "pattern": COMPONENT_ID_REGEX,
                 "description": _DESCRIBE_COMPONENT_ID_DESCRIPTION,
             },
             "revision": {

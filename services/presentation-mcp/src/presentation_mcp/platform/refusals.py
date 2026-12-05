@@ -22,16 +22,22 @@ from pydantic import ValidationError
 
 from presentation_mcp.platform.contract import Refusal, RetryMode, WriteReply
 from presentation_mcp.platform.errors import PlatformError
+from presentation_mcp.platform.tool_schema import (
+    COMPONENT_ID_REGEX,
+    CONTENT_VERSION_REGEX,
+    SPEC_ID_REGEX,
+    WRITE_TOKEN_REGEX,
+)
 
 logger = logging.getLogger(__name__)
 
 # These match apis' presentation path-parameter checks. They deliberately
 # admit well-formed unknown ids so the platform, rather than this client,
 # decides whether a referenced component or frame exists.
-COMPONENT_ID_PATTERN = re.compile(r"^cmp_[A-Za-z0-9_-]{1,64}$")
-WRITE_TOKEN_PATTERN = re.compile(r"^cmw_[A-Za-z0-9_-]{1,64}$")
-_SPEC_ID_PATTERN = re.compile(r"^(?:spec|ops)_[a-z0-9]{1,64}$")
-_CONTENT_VERSION_PATTERN = re.compile(r"^(?:cv|ocv)_[a-z0-9]{1,64}$")
+COMPONENT_ID_PATTERN = re.compile(COMPONENT_ID_REGEX)
+WRITE_TOKEN_PATTERN = re.compile(WRITE_TOKEN_REGEX)
+_SPEC_ID_PATTERN = re.compile(SPEC_ID_REGEX)
+_CONTENT_VERSION_PATTERN = re.compile(CONTENT_VERSION_REGEX)
 
 # Sent on the two calls whose apis route reads it, a first-party component
 # create and revise. apis spends one unit of a per-caller daily card allowance
