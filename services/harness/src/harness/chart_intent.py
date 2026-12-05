@@ -1711,8 +1711,9 @@ def _span_type_refusal(type_: str, *, view: dict[str, Any]) -> ChartRefusal:
     before the write, as dfo-apis refuses it (`_refuse_span_frame` in dfo-data-tools'
     `assembler/pipeline/candidate.py`): a line chart, with no run of periods to draw,
     and a bar chart of one series, which draws one bar. `fix.types` names the types
-    that draw the frame: a bar chart only when the view holds a dimension of several
-    members to compare (`compares_members`), then a table and a stat card."""
+    that draw the frame, never `type_` itself: a bar chart only when the view holds a
+    dimension of several members to compare (`compares_members`), then a table and a
+    stat card."""
     span = frame_span(view)
     assert span is not None  # refused only on a span frame
     drawn = (
@@ -1720,7 +1721,11 @@ def _span_type_refusal(type_: str, *, view: dict[str, Any]) -> ChartRefusal:
         if type_ == "line_chart"
         else "a bar chart of one series draws one bar"
     )
-    types = [*(["bar_chart"] if compares_members(view) else []), "table", "stat_card"]
+    types = [
+        one
+        for one in (*(["bar_chart"] if compares_members(view) else []), "table", "stat_card")
+        if one != type_
+    ]
     words = {
         "bar_chart": "a bar chart listing the members to compare in select",
         "table": "a table",

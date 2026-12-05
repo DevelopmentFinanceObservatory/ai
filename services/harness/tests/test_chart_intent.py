@@ -2527,7 +2527,7 @@ def test_a_frame_of_one_span_draws_that_span_or_refuses_before_the_write(
 ) -> None:
     """Every row of a growth frame covers one span, which dfo-apis binds as the frame's
     one period. A line chart, and a bar chart of one series, cannot draw it and are
-    refused naming the type. A window holding the whole span is written as none, and
+    refused naming the type, which offers other types than the one refused. A window holding the whole span is written as none, and
     marked dropped when it named other periods; the card states the span, except on a
     frame that rolls, whose span moves. A window holding only part of it, or none, is
     refused naming the window. A headline's change is dropped, whatever basis it
@@ -2544,6 +2544,8 @@ def test_a_frame_of_one_span_draws_that_span_or_refuses_before_the_write(
         assert decided.rule == "one_span"
         assert decided.refusal["code"] == HarnessCode.FRAME_HOLDS_ONE_SPAN
         assert decided.refusal["fix"]["argument"] == refused
+        if refused == "type":
+            assert request.type not in decided.refusal["fix"]["types"]
         return
     assert isinstance(decided, ChartIntent), decided
     assert written is not None

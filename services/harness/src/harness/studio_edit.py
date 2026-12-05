@@ -2908,7 +2908,9 @@ async def _decided_edit(  # noqa: PLR0911 -- one ending per read or rule that st
     if dropped_now:
         assert dropped is not None
         sentences.append(f"The card shows its value with no change: {_CHANGE_DROPPED[dropped]}.")
-    if card.window_dropped is not None:
+    if card.window_dropped is not None and isinstance(edit.window, Mapping):
+        # A window only the stored card holds is written as none without a word: the
+        # edit asked for no years.
         sentences.append(_WINDOW_DROPPED)
     if reader.unread:
         logger.warning(
