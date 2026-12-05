@@ -1849,14 +1849,16 @@ def test_a_window_with_no_years_is_fetched_as_given() -> None:
     [
         pytest.param(-9999, 1990, 1990, id="past-the-first-year"),
         pytest.param(-3, 2020, 2020, id="past-a-later-first-year"),
-        pytest.param(-3, None, 2022, id="no-first-year"),
+        pytest.param(-1, None, 2021, id="no-first-year"),
+        pytest.param(-3, None, 2021, id="no-first-year-further-back"),
     ],
 )
 def test_a_basis_from_the_latest_is_fetched_no_further_back_than_the_data(
     offset: int, first_year: int | None, start: int
 ) -> None:
     """An end counted from the latest is fetched from no earlier than the first year
-    the card's data holds, and from the year drawn alone when that year is unknown."""
+    the card's data holds, and from no earlier than the year before the one drawn
+    when that year is unknown."""
     stored = {
         "type": "stat_card",
         "change": {"derivation": "difference", "basis": [_LAST_TWO[0] | {"offset": offset}]},

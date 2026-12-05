@@ -1486,7 +1486,7 @@ def basis_window(
     counted from the latest, which the change keeps. An end counted from the
     latest counts years back from the year drawn, and is fetched no further back
     than `first_year`, the first year the card's data holds; with no such year
-    it adds none. The start is only ever lowered, and a window with no years,
+    no further back than the year before, as on a change of years. The start is only ever lowered, and a window with no years,
     or a card with no change, is returned as given."""
     start, end = window.get("start_year"), window.get("end_year")
     change = stored.get("change")
@@ -1508,14 +1508,14 @@ def basis_window(
 
 
 def _period_year(period: Any, *, end: int, first_year: int | None) -> int | None:
-    """The year `basis_window` fetches from for `period`: a label's own year, an
-    end counted from the latest `end` plus its offset, no earlier than
-    `first_year`, and `None` for such an end when `first_year` is `None`."""
+    """The year `basis_window` fetches from for `period`: a label's own year, and
+    for an end counted from the latest `end` plus its offset, no earlier than
+    `first_year`, or than the year before `end` when `first_year` is `None`."""
     offset = _latest_end(period)
     if offset is None:
         return _year(period)
     if first_year is None:
-        return None
+        return end + max(offset, -1)
     return max(end + offset, min(first_year, end))
 
 

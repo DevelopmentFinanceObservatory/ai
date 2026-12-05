@@ -5367,7 +5367,7 @@ def _moved_headline(
 
 
 @pytest.mark.parametrize(
-    ("stored", "change", "years", "change_written", "window", "reply"),
+    ("stored", "change", "years", "change_written", "window", "reply", "covered"),
     [
         pytest.param(
             _HEADLINE,
@@ -5376,6 +5376,7 @@ def _moved_headline(
             _HEADLINE["change"],
             _HEADLINE["window"],
             "The card now shows Uganda.",
+            None,
             id="places",
         ),
         pytest.param(
@@ -5385,6 +5386,7 @@ def _moved_headline(
             {"derivation": "difference", "basis": ["2019", "2020"]},
             {"start": "2019", "end": "2020"},
             "The card now shows 2020 to 2020.",
+            None,
             id="years",
         ),
         pytest.param(
@@ -5394,6 +5396,7 @@ def _moved_headline(
             {"derivation": "difference", "basis": ["2015", "2020"]},
             {"start": "2015", "end": "2020"},
             "The card now shows 2020 to 2020.",
+            None,
             id="years-since-2015",
         ),
         pytest.param(
@@ -5403,6 +5406,7 @@ def _moved_headline(
             {"derivation": "difference", "basis": ["2013", "2014"]},
             {"start": "2013", "end": "2014"},
             "The card now shows 2014 to 2014.",
+            None,
             id="years-before-2015",
         ),
         pytest.param(
@@ -5412,7 +5416,19 @@ def _moved_headline(
             _SINCE_2015["change"],
             None,
             "The card now shows Uganda.",
+            None,
             id="places-since-2015-no-window",
+        ),
+        pytest.param(
+            _SINCE_2015_NO_WINDOW,
+            _UGANDA,
+            (2015, 2022),
+            None,
+            None,
+            "The card now shows Uganda. The card shows its value with no change: the data "
+            "holds no value at one of the periods it compares.",
+            (2016, 2022),
+            id="places-since-2015-start-missing",
         ),
         pytest.param(
             _FROM_THE_LATEST,
@@ -5421,6 +5437,7 @@ def _moved_headline(
             _FROM_THE_LATEST["change"],
             None,
             "The card now shows Uganda.",
+            None,
             id="places-from-the-latest",
         ),
         pytest.param(
@@ -5430,6 +5447,7 @@ def _moved_headline(
             _FROM_THE_LATEST["change"],
             None,
             "The card now shows 2020 to 2020.",
+            None,
             id="years-from-the-latest",
         ),
         pytest.param(
@@ -5439,6 +5457,7 @@ def _moved_headline(
             _LAST_FIVE["change"],
             _LAST_FIVE["window"],
             "The card now shows 2020 to 2020.",
+            None,
             id="years-last-five",
         ),
     ],
@@ -5452,17 +5471,20 @@ async def test_a_headline_moved_fetches_the_periods_its_change_compares(
     change_written: dict[str, Any],
     window: dict[str, Any] | None,
     reply: str,
+    covered: tuple[int, int] | None,
 ) -> None:
     """A key number shows one year. A change of its places fetches from the first
-    period its change compares to the year it draws, and keeps the change as stored. A
+    period its change compares to the year it draws, and keeps the change as stored, or
+    drops it and says why when the new place's data (`covered`, where it differs from
+    the years fetched) lacks one of the periods it compares. A
     change of its years fetches from the year before the one asked, and compares the
     two as a new key number does, unless its change compares from a start before that
     year ("since 2015"), which it keeps, or counts from the latest, which it keeps
     whole."""
     app = _one_year_app(pg_engine, 2022)
     app.state.studio.place_options = _Places()
-    changer, places = _moved_headline(stored, change, years)
-    _rows_at(monkeypatch, _held_rows(places, *years))
+    changer, places = _moved_headline(stored, change, covered or years)
+    _rows_at(monkeypatch, _held_rows(places, *(covered or years)))
     async with _client(app) as client:
         await _stream(client, "/api/studio/turn", _turn_body("France's aid to Kenya"))
         app.state.studio.recorder._executor = changer

@@ -2074,7 +2074,11 @@ def frame_moves_periods(
     the year it draws; a basis counted from the latest stays. Otherwise a period moves when
     it lies outside the view's coverage (`harness.chart_binding.period_inside`): a
     period its change's basis compares, an end of its window, or the period its order
-    ranks at. An end counted from the latest moves with the frame and is held. A view
+    ranks at. An end counted from the latest moves with the frame and is held. Under
+    `drawn_again` a basis of fixed periods is kept whatever the coverage, so `decide`
+    checks it against the rows and drops the change, saying why, where they lack one
+    of its periods, as a key number moved to a place whose data starts after the year
+    it compares from does. A view
     that states no coverage holds none of them, so a chart stating any is moved and
     never keeps a basis the new frame may lack. Studio's card changes and `/mcp`'s
     `chart` both ask it before `revised_change`."""
@@ -2090,7 +2094,7 @@ def frame_moves_periods(
     window = window_of(stored.get("window")) or {}
     order = stored.get("order")
     stated = [
-        *(basis if isinstance(basis, list) else []),
+        *(basis if isinstance(basis, list) and not drawn_again else []),
         window.get("start"),
         window.get("end"),
         order.get("period") if isinstance(order, Mapping) else None,
