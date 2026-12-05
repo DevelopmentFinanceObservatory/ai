@@ -33,6 +33,7 @@ from common.materialisation import (
     encode_anchor_record,
     encode_mint_record,
     encode_trace,
+    frame_ref_for_options,
     frame_to_parquet_bytes,
     gcs_store,
 )
@@ -498,11 +499,11 @@ async def test_verify_content_version_on_read_refuses_rendering_inputs_naming_an
         await store.get(ref)
 
 
-async def test_verify_content_version_on_read_serves_a_rendering_whose_trace_records_no_pair(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    """A rendering stored before its trace recorded the apis pair has nothing its rows can
-    be checked against, so it is served and logged."""
+async def test_verify_content_version_on_read_refuses_a_rendering_whose_trace_records_no_pair() -> (
+    None
+):
+    """A trace with no apis pair expects the reference's own `content_version`, so a
+    rendering stored before the trace recorded one is refused."""
     client = _FakeStorageClient()
     ref = _ref()
     store = GcsMaterialisationStore(
@@ -513,6 +514,67 @@ async def test_verify_content_version_on_read_serves_a_rendering_whose_trace_rec
     )
     trace = MaterialisationTrace(
         upstream_trace={}, spec_id=ref.spec_id, content_version=ref.content_version, options=_TYPED
+    )
+    await store.put(ref, frame=_frame(), trace=trace, writer="writer-1")
+
+    with pytest.raises(FrameIntegrityError):
+        await store.get(ref)
+
+
+async def test_verify_content_version_on_read_refuses_a_changed_root_frame_whose_trace_reads_as_legacy() -> (
+    None
+):
+    """Rewriting a canonical frame's footer trace into the legacy rendering form
+    (rendering options, no apis pair) does not waive the check on its rows."""
+    client = _FakeStorageClient()
+    ref = FrameRef(spec_id=_ref().spec_id, content_version=_derive(_frame()))
+    store = GcsMaterialisationStore(
+        bucket_name=_BUCKET,
+        client=client,
+        verify_content_version_on_read=True,
+        derive_content_version=_derive,
+    )
+    changed = Frame.build(
+        role_keys=["reporter"],
+        rows=[
+            {
+                "stat_var": "dcid:OdaDisbursedAmount",
+                "reporter": "dcid:USA",
+                "time_period": "2020",
+                "value": 101.5,
+                "unit": "dcid:USDollar",
+            }
+        ],
+    )
+    trace = MaterialisationTrace(
+        upstream_trace={}, spec_id=ref.spec_id, content_version=ref.content_version, options=_TYPED
+    )
+    await store.put(ref, frame=changed, trace=trace, writer="writer-1")
+
+    with pytest.raises(FrameIntegrityError):
+        await store.get(ref)
+
+
+async def test_verify_content_version_on_read_serves_a_rendering_minted_with_the_check_off(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A rendering whose trace records the apis pair but no rendered content_version has
+    nothing its rows can be checked against, so it is served and logged."""
+    client = _FakeStorageClient()
+    dataset_cv = "cv_" + "c" * 32
+    ref = frame_ref_for_options(spec_id=_ref().spec_id, content_version=dataset_cv, options=_TYPED)
+    store = GcsMaterialisationStore(
+        bucket_name=_BUCKET,
+        client=client,
+        verify_content_version_on_read=True,
+        derive_content_version=_derive,
+    )
+    trace = MaterialisationTrace(
+        upstream_trace={},
+        spec_id=ref.spec_id,
+        content_version=ref.content_version,
+        options=_TYPED,
+        dataset_content_version=dataset_cv,
     )
     await store.put(ref, frame=_frame(), trace=trace, writer="writer-1")
 

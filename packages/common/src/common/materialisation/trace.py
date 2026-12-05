@@ -66,7 +66,7 @@ class MaterialisationTrace:
     the member.
 
     `rendered_content_version` is a rendering's own frame-grammar `cv_`
-    (`mint_content_version` over the stored frame's `frame_sha256`), which its pair does
+    (`mint_content_version` over the stored frame's `dfo_frame_grammar.frame_sha256`, the hash of its rows), which its pair does
     not hash. data-mcp records it while the frame store checks content versions on read
     (`frame_store_verify_content_version`). `None` on the canonical frame, whose pair's
     `content_version` is its own, and on a rendering registered without the check.

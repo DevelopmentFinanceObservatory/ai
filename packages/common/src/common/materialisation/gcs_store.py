@@ -168,9 +168,9 @@ import io
 import json
 import logging
 import re
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable
 from datetime import datetime
-from typing import TYPE_CHECKING, Any, Protocol, cast
+from typing import TYPE_CHECKING, Protocol, cast
 
 import pyarrow.parquet as pq
 from dfo_analysis_engine.place_type import PARTY_ROLES, kind_column
@@ -725,7 +725,7 @@ class GcsMaterialisationStore:
 
 def _expected_content_version(ref: FrameRef, trace: StoredFrameTrace) -> str | None:
     """The frame-grammar `cv_` the frame stored under `ref` with `trace` must recompute
-    to, or `None` for a rendering whose trace records none, which is logged and served.
+    to, or `None` for a rendering minted with the check off, which is logged and served.
 
     - An `ocv_` reference: the trace's `frame_content_version`.
     - A `cv_` reference whose trace records the apis pair it was minted under: the trace's
@@ -733,9 +733,8 @@ def _expected_content_version(ref: FrameRef, trace: StoredFrameTrace) -> str | N
       else `FrameIntegrityError`. When they name the pair itself, the frame is the
       version's canonical frame and `ref.content_version` is expected. Otherwise it is a
       rendering, and its `rendered_content_version` is expected.
-    - A `cv_` reference whose trace records no apis pair: a rendering's options mean a
-      rendering stored before the trace recorded one, whose rows and name nothing here
-      can check. Any other trace expects `ref.content_version`.
+    - A `cv_` reference whose trace records no apis pair expects `ref.content_version`,
+      so a rendering stored before the trace recorded one is refused.
 
     Raises:
         FrameIntegrityError: When the trace's rendering inputs do not name `ref`.
@@ -744,23 +743,14 @@ def _expected_content_version(ref: FrameRef, trace: StoredFrameTrace) -> str | N
         return trace.frame_content_version
     if not isinstance(trace, MaterialisationTrace):
         return ref.content_version
-    options = trace.options or {}
     if trace.dataset_content_version is None:
-        if _names_a_rendering(ref, options):
-            logger.warning(
-                "frame store: %s/%s is a rendering whose trace records no apis pair or "
-                "rendered content_version, so its rows are served unchecked",
-                ref.spec_id,
-                ref.content_version,
-            )
-            return None
         return ref.content_version
     try:
         dataset = FrameRef(spec_id=trace.spec_id, content_version=trace.dataset_content_version)
         named = frame_ref_for_options(
             spec_id=dataset.spec_id,
             content_version=dataset.content_version,
-            options=options,
+            options=trace.options or {},
             enrichment_stamp=trace.enrichment_stamp,
             artifact_digest=trace.artifact_digest,
         )
@@ -782,17 +772,3 @@ def _expected_content_version(ref: FrameRef, trace: StoredFrameTrace) -> str | N
             ref.content_version,
         )
     return trace.rendered_content_version
-
-
-def _names_a_rendering(ref: FrameRef, options: Mapping[str, Any]) -> bool:
-    """Whether a mint sent with `options` reads a rendering, a frame `frame_ref_for`
-    names apart from the apis pair. Options it cannot name a frame by name no pair."""
-    try:
-        return (
-            frame_ref_for_options(
-                spec_id=ref.spec_id, content_version=ref.content_version, options=options
-            )
-            != ref
-        )
-    except ValueError:
-        return True
