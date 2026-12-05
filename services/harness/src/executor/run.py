@@ -954,6 +954,15 @@ async def load_submission(ledger: RunLedger, run_id: str) -> Submission:
     """
     async with store_faults(run_id):
         raw = await ledger.submission(run_id)
+    return read_submission(raw, run_id=run_id)
+
+
+def read_submission(raw: object, *, run_id: str) -> Submission:
+    """The submission `raw`, stored with run `run_id`, as this release reads it.
+
+    Raises:
+        UnreadableRunError: `raw` is none, or one this release cannot read.
+    """
     if raw is None:
         raise UnreadableRunError(f"run {run_id} has no stored submission to carry on from")
     try:

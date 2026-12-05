@@ -100,6 +100,7 @@ from harness.graph.state import (
     ORCHESTRATOR_PRIOR_LEDGER_KEY,
     ORCHESTRATOR_SEARCHES_KEY,
     ORCHESTRATOR_SPECS_KEY,
+    UNREADABLE_PLAN_NOTE,
     frame_id_for,
 )
 from harness.mcp_client import McpExecutor
@@ -203,6 +204,12 @@ from translator.stated_drop import SERVED_READING
 from .data_mcp_definitions import DataMcpDefinitions, SearchStub
 from .failure_text import classed_sentence, is_user_sentence
 from .graph_turns import agent_read
+from .legacy_plans import (
+    bound_refs_as_a_map,
+    rolling_past_the_data,
+    store_legacy,
+    whole_over_the_sector,
+)
 from .planner_host import served_planner
 from .resolved_revision import resolved_revision
 from .runner_frames import hold_root
@@ -12285,6 +12292,74 @@ async def test_a_rejected_plan_turn_is_recorded() -> None:
     assert record["user"] == "q with forks"
     assert "rejected" in record["assistant"].lower()
     assert "error" not in record
+
+
+class _RecordingPlanner(ScriptedPlannerModel):
+    """`ScriptedPlannerModel`, keeping the prior plan and restart flag of each call."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[dict[str, Any] | None, bool]] = []
+
+    async def __call__(self, **kwargs: Any) -> dict[str, Any]:
+        self.calls.append((kwargs.get("prior_plan"), bool(kwargs.get("restart"))))
+        return await super().__call__(**kwargs)
+
+
+@pytest.mark.parametrize(
+    "legacy",
+    [bound_refs_as_a_map, whole_over_the_sector, rolling_past_the_data],
+    ids=["bound refs as a map", "sector whole", "rolling past the data"],
+)
+async def test_a_conversation_holding_a_legacy_plan_plans_afresh_with_its_history(
+    legacy: Callable[[dict[str, Any]], dict[str, Any]],
+) -> None:
+    """A conversation an earlier release stored, one turn run and the next
+    paused on its plan card, every plan and run submission in a form this
+    release refuses, is loaded from the database by another instance. The
+    answer to the card plans the question afresh, from no prior plan, the
+    card says why, and the new plan runs. The closed turn's record stays."""
+    app = _app(
+        *_plan("q with forks", *_charts_the_plan()),
+        *_plan("q with forks"),
+        tool_surface=ScriptedSurface(),
+    )
+    async with _client(app) as client:
+        first = await _paused_plan(client)
+        ran = await _stream(
+            client, "/api/studio/interrupt", _interrupt_body(first["interrupt_id"], "approve")
+        )
+        assert _events(ran)[-1] == "done"
+        paused = await _paused_plan(client)
+    await store_legacy(_engine(), legacy, submission=True)
+    stored = await StudioStore(_engine()).load(PRINCIPAL, CONVERSATION)
+    assert stored is not None
+    history = copy.deepcopy(stored.turns)
+
+    planner = _RecordingPlanner()
+    other = _app(
+        *_charts_the_plan(),
+        planner=planner,
+        tool_surface=ScriptedSurface(),
+        store=StudioStore(_engine()),
+    )
+    async with _client(other) as client:
+        answered = await _stream(
+            client, "/api/studio/interrupt", _interrupt_body(paused["interrupt_id"], "approve")
+        )
+        card = _frame(answered, "plan.proposed")
+        done = await _stream(
+            client, "/api/studio/interrupt", _interrupt_body(card["interrupt_id"], "approve")
+        )
+
+    assert planner.calls == [(None, True)]
+    notes = [frame["text"] for frame in answered if frame["event"] == "message.complete"]
+    assert (notes, card["version"]) == ([UNREADABLE_PLAN_NOTE], 1)
+    assert card["interrupt_id"] != paused["interrupt_id"]
+    assert _events(done)[-1] == "done"
+    loaded = await StudioStore(_engine()).load(PRINCIPAL, CONVERSATION)
+    assert loaded is not None
+    assert loaded.turns[: len(history)] == history
+    assert [turn["user"] for turn in loaded.turns] == ["q with forks", "q with forks"]
 
 
 async def test_an_amendment_reaches_the_turn_record() -> None:
