@@ -16,9 +16,9 @@ from data_mcp.get_data.digest import (
     BreakdownLevel,
     SummedFamily,
     labelled_warnings,
-    render_get_data_digest,
 )
 from data_mcp.get_data.manifest import Manifest, SeriesStatisticsModel, strip_manifest
+from data_mcp.get_data.statistics_digest import render_get_data_digest
 
 
 def _manifest_payload(
