@@ -208,20 +208,14 @@ python-version = "3.13"
 # no __init__.py to disambiguate them, causing an "import file mismatch"
 # error at collection time.
 #
-# consider_namespace_packages handles the other half of that problem. Two
-# service directories carry a tests/__init__.py (data-mcp, presentation-mcp)
-# so that their own test files can use relative imports for shared local
-# helpers. Every service directory has a hyphen in its name, so
-# --import-mode=importlib's package walk stops there and both directories'
-# packages resolve to the same dotted name, "tests". Without this option,
-# whichever service's tests import first wins that name in sys.modules, and
-# the other service's same-named test modules (test_server.py, ...) are
-# collected but never actually run. Their nodeids re-execute the first
-# service's test functions. consider_namespace_packages lets pytest keep
-# walking past the hyphenated directory as a PEP 420 namespace package, so
-# each resolves to a distinct dotted name
-# ("services.data-mcp.tests.test_server" vs.
-# "services.presentation-mcp.tests.test_server").
+# consider_namespace_packages handles the other half of that problem. No
+# service tests directory has an __init__.py, and every service directory
+# has a hyphen in its name. With this option pytest treats each tests
+# directory as a PEP 420 namespace package and walks past the hyphenated
+# directory, so same-named test modules in different services resolve to
+# distinct dotted names ("services.data-mcp.tests.test_server" vs.
+# "services.presentation-mcp.tests.test_server"), and relative imports such
+# as `from ..support.digest_corpus import ...` resolve within their own tree.
 [tool.pytest.ini_options]
 testpaths = [
     "tests",
