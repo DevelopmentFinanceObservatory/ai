@@ -68,6 +68,21 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 
 FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7 AS runtime
 
+# Debian fixes not yet in the pinned python:3.13-slim digest: openssl,
+# libssl3t64 and openssl-provider-legacy (CVE-2026-107494, CVE-2026-124709)
+# and libzstd1 (CVE-2026-124851). Drop this layer once the pinned digest
+# carries them.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends --only-upgrade \
+        openssl libssl3t64 openssl-provider-legacy libzstd1 \
+    && rm -rf /var/lib/apt/lists/*
+
+# The base image's system pip vendors setuptools, msgpack and urllib3 copies
+# the scanner reports (CVE-2025-47273, CVE-2026-114613, CVE-2026-97687,
+# CVE-2026-97689). Nothing at runtime calls pip: the venv is copied from the
+# builder stage and CMD runs harness-server.
+RUN python -m pip uninstall --yes pip
+
 RUN groupadd --system app \
     && useradd --system --gid app --uid 1000 --home-dir /app --no-create-home app
 
