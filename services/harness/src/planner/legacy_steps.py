@@ -27,7 +27,6 @@ Every function is pure and offline. A value neither shape reads raises
 
 from __future__ import annotations
 
-import hashlib
 import json
 import math
 from collections.abc import Mapping
@@ -35,7 +34,7 @@ from enum import StrEnum
 from types import MappingProxyType
 from typing import Final, override
 
-import rfc8785
+from common.canonical import canonical_digest
 from pydantic import JsonValue
 
 # Every tool a legacy step or run record could name, with the server it ran on.
@@ -631,7 +630,7 @@ def legacy_revision(raw_plan: JsonValue) -> str:
         UnreadablePlanError: If `raw_plan` is no JSON object, or holds a value
             canonical JSON cannot encode or nests too deeply.
     """
-    return _sha256(legacy_revision_content(raw_plan))
+    return canonical_digest(legacy_revision_content(raw_plan))
 
 
 def legacy_revision_content(raw_plan: JsonValue) -> JsonValue:
@@ -666,7 +665,7 @@ def legacy_digest(record: JsonValue, submission: JsonValue) -> str:
             policy, None, "authorisation.source_policy", 0, drop_unset=False, canonical=True
         ),
     }
-    return _sha256(content)
+    return canonical_digest(content)
 
 
 def legacy_key(record: JsonValue, *, principal: str, conversation_id: str) -> str:
@@ -719,7 +718,7 @@ def _run_key(*, caller: str, conversation_id: str, task: str) -> str:
         "task": task,
         "generation": 0,
     }
-    return f"rk_{_sha256(content)[:32]}"
+    return f"rk_{canonical_digest(content)[:32]}"
 
 
 # --- steps ----------------------------------------------------------------------
@@ -1010,12 +1009,6 @@ def _tags_agree(value: Mapping[str, JsonValue], model: str) -> bool:
     """Whether `value` holds each tag of `model` at one of its values."""
     tags = _TAGS.get(model, {})
     return bool(tags) and all(value.get(name) in allowed for name, allowed in tags.items())
-
-
-def _sha256(content: JsonValue) -> str:
-    """The SHA-256 of `content` as canonical JSON. `_walked` with `canonical` has
-    refused every value RFC 8785 cannot encode."""
-    return hashlib.sha256(rfc8785.dumps(content)).hexdigest()
 
 
 # --- reading --------------------------------------------------------------------

@@ -54,7 +54,6 @@ conversation's `runs` table.
 
 from __future__ import annotations
 
-import hashlib
 import uuid
 from collections import defaultdict
 from collections.abc import AsyncGenerator, Callable
@@ -64,7 +63,7 @@ from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from typing import Annotated, Any, Literal, Protocol
 
-import rfc8785
+from common.canonical import canonical_digest
 from dfo_analysis_engine.hashed_fields import revision_content
 from planner.records import SpecId, StrictModel
 from pydantic import AfterValidator, BaseModel, Field, JsonValue
@@ -478,10 +477,6 @@ async def record_change(ledger: RunLedger, run_id: str, change: RunChange) -> Ru
 # --- identity and admission --------------------------------------------------
 
 
-def _digest(content: JsonValue) -> str:
-    return hashlib.sha256(rfc8785.dumps(content)).hexdigest()
-
-
 def idempotency_key(*, caller: str, conversation_id: str, task: str, generation: int = 0) -> str:
     """The key naming one piece of work for one caller in one conversation.
     `task` names the work, such as a plan's approved revision; an intentional
@@ -492,7 +487,7 @@ def idempotency_key(*, caller: str, conversation_id: str, task: str, generation:
         "task": task,
         "generation": generation,
     }
-    return f"rk_{_digest(content)[:32]}"
+    return f"rk_{canonical_digest(content)[:32]}"
 
 
 def submission_content(submission: BaseModel) -> dict[str, Any]:
@@ -514,7 +509,7 @@ def submission_digest(*, submission: BaseModel, source_policy: SourcePolicy) -> 
         "submission": submission_content(submission),
         "source_policy": source_policy.model_dump(mode="json"),
     }
-    return _digest(content)
+    return canonical_digest(content)
 
 
 def new_run(

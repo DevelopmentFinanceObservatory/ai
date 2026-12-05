@@ -123,6 +123,7 @@ from typing import Any, Final, NamedTuple, TextIO
 import asyncpg
 import pydantic
 import rfc8785
+from common.canonical import canonical_digest
 from dfo_analysis_engine.hashed_fields import revision_content
 from executor.ledger import RunRecord, stored_run, submission_digest
 from executor.run import Submission
@@ -566,9 +567,7 @@ def _lookup(revisions: Mapping[str, str]) -> dict[str, str]:
 
 def live_graph_digest(workflow: JsonValue) -> str:
     """`legacy_graph_digest` as the live `Workflow` model reads `workflow`."""
-    return hashlib.sha256(
-        rfc8785.dumps(revision_content(Workflow.model_validate(workflow)))
-    ).hexdigest()
+    return canonical_digest(revision_content(Workflow.model_validate(workflow)))
 
 
 # --- the analysis of one conversation ------------------------------------------------
