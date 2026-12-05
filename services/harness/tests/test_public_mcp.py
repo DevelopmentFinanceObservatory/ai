@@ -29,11 +29,8 @@ from data_mcp.definitions.holder import set_store
 from data_mcp.definitions.identity import canonicalize
 from data_mcp.definitions.memory import InMemoryDefinitionStore
 from data_mcp.definitions.protocol import StoredDefinition
-from data_mcp.frames.register import (
-    MaterialisationOutcome,
-    _read_outcome,
-    frame_from_parquet_bytes,
-)
+from data_mcp.frames.parse import frame_from_parquet_bytes
+from data_mcp.frames.register import MaterialisationOutcome, _read_outcome
 from data_mcp.get_data import tool as get_data_tool
 from data_mcp.server import mcp as data_mcp
 from data_mcp.settings import Settings as DataMcpSettings

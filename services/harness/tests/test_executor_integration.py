@@ -38,7 +38,7 @@ from compiler.surface import (
     ToolSchema,
 )
 from data_mcp.definitions.identity import canonicalize, spec_id_for
-from data_mcp.frames import register as frame_materialisation
+from data_mcp.frames import register
 from data_mcp.frames.register import KIND_COLUMNS, frame_ref_for
 from data_mcp.frames.series_statistics import series_statistics_table
 from data_mcp.get_data.manifest import SeriesStatisticsModel
@@ -2292,8 +2292,8 @@ def _serve_gdp_in_both_renderings(
         raise AssertionError(f"unexpected call to {request.url.path}")
 
     serve_canonical_frames(monkeypatch, fake_fetch)
-    fetch_any = frame_materialisation._fetch_artifact_bytes
-    monkeypatch.setattr(frame_materialisation, "_fetch_artifact_bytes", record_canonical)
+    fetch_any = register._fetch_artifact_bytes
+    monkeypatch.setattr(register, "_fetch_artifact_bytes", record_canonical)
     client_holder.set_client(data_mcp_client(mint_handler))
     return fetched
 

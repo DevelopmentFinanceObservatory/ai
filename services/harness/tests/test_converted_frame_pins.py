@@ -34,7 +34,7 @@ from common.materialisation.frame_ref import FrameRef
 from common.materialisation.stores.holder import set_store
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.materialisation.trace import MaterialisationTrace
-from data_mcp.frames.register import frame_from_parquet_bytes
+from data_mcp.frames.parse import frame_from_parquet_bytes
 from dfo_analysis_engine.unit_refs import PERCENT_UNIT
 from dfo_frame_grammar import canonical_frame_bytes
 from dfo_frame_grammar.grammar import UnitRequest

@@ -29,7 +29,7 @@ from compiler.surface import ToolCallResult
 from data_mcp.definitions.holder import set_store as set_definition_store
 from data_mcp.definitions.memory import InMemoryDefinitionStore
 from data_mcp.definitions.protocol import StoredDefinition
-from data_mcp.frames import register as frame_materialisation
+from data_mcp.frames import register
 from data_mcp.server import mcp as data_mcp
 from data_mcp.upstream import holder as client_holder
 from harness.public_mcp.ops import vouched_executor
@@ -123,7 +123,7 @@ async def services(
     pg_database_url: str,
 ) -> AsyncIterator[Services]:
     upstream = Upstream()
-    monkeypatch.setattr(frame_materialisation, "_fetch_artifact_bytes", upstream.fetch)
+    monkeypatch.setattr(register, "_fetch_artifact_bytes", upstream.fetch)
     client_holder.set_client(data_mcp_client(upstream.handler))
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token="test-token"))
     async with running_lifespan(app):
