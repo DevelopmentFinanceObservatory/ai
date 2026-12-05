@@ -23,8 +23,8 @@ from data_mcp.resolution import (
     resolve_entities,
 )
 from pydantic import ValidationError
+from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 
-from .net_guard import no_network  # noqa: F401 -- imported for its autouse fixture
 from .resolve_results import resolve_result, resolved_result
 from .test_client import _client
 

@@ -9,7 +9,7 @@ measures each case's rendered digest against a committed character budget.
 This module defines its **own** envelope factories rather than importing `_spec` /
 `_envelope` from `test_digest.py`: those defaults are tuned for that test's minimal
 needs, and reusing them would mean every budget number moves when someone tunes them
-for an unrelated reason. It also imports nothing from `net_guard.py` — the coherence
+for an unrelated reason. It also imports nothing from `testkit.net` — the coherence
 checks here need no network guard, which keeps this module independent of what
 `test_digest_budget.py` loads.
 

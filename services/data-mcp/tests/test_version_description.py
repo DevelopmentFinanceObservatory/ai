@@ -19,8 +19,8 @@ from data_mcp.frame_materialisation import MaterialisationOutcome
 from data_mcp.get_data_digest import render_get_data_digest, summed_family
 from data_mcp.manifest import Manifest, SeriesStatisticsModel, strip_manifest
 from data_mcp.version_description import VersionDescription
+from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 
-from .net_guard import no_network  # noqa: F401 -- imported for its autouse fixture
 from .test_client import _problem_body, text_of
 from .test_get_data_digest import _frame_ref, _manifest_payload, _series
 from .test_get_data_tool import (

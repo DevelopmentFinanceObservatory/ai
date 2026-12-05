@@ -30,8 +30,8 @@ from data_mcp.node_lookup import (
     variable_text,
 )
 from pydantic import ValidationError
+from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 
-from .net_guard import no_network  # noqa: F401 -- imported for its autouse fixture
 from .node_fixtures import NODE_FIXTURES, load_node_fixture, node_fixture
 from .test_client import _client
 

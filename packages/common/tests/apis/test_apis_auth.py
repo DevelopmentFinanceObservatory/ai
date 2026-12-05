@@ -18,6 +18,7 @@ from common.apis.auth import (
     IdTokenProvider,
     apis_auth_provider,
 )
+from testkit.clock import FakeClock
 
 AUDIENCE = "https://dfo-dev-apis-abc123.a.run.app"
 NOW = 1_800_000_000.0
@@ -42,14 +43,6 @@ class Metadata:
         return httpx2.Response(200, text=token)
 
 
-class Clock:
-    def __init__(self) -> None:
-        self.now = NOW
-
-    def __call__(self) -> float:
-        return self.now
-
-
 def provider(
     handler: Callable[[httpx2.Request], httpx2.Response], clock: Callable[[], float] = lambda: NOW
 ) -> IdTokenProvider:
@@ -64,7 +57,7 @@ def token_number(headers: Mapping[str, str]) -> int:
 
 
 async def test_mints_from_the_metadata_server_for_the_audience() -> None:
-    clock = Clock()
+    clock = FakeClock(NOW)
     metadata = Metadata(clock)
 
     headers = await provider(metadata, clock)()
@@ -78,7 +71,7 @@ async def test_mints_from_the_metadata_server_for_the_audience() -> None:
 
 
 async def test_caches_the_token_until_the_refresh_margin_then_mints_again() -> None:
-    clock = Clock()
+    clock = FakeClock(NOW)
     metadata = Metadata(clock)
     auth = provider(metadata, clock)
 
@@ -93,7 +86,7 @@ async def test_caches_the_token_until_the_refresh_margin_then_mints_again() -> N
 
 
 async def test_concurrent_calls_on_a_stale_cache_share_one_request() -> None:
-    clock = Clock()
+    clock = FakeClock(NOW)
     metadata = Metadata(clock)
     release = asyncio.Event()
 
@@ -154,7 +147,7 @@ async def test_a_metadata_failure_raises_and_logs(
 async def test_a_failed_refresh_sends_the_held_token_until_its_exp(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    clock = Clock()
+    clock = FakeClock(NOW)
     metadata = Metadata(clock)
     down = False
 
@@ -178,7 +171,7 @@ async def test_a_failed_refresh_sends_the_held_token_until_its_exp(
 
 
 async def test_one_failed_refresh_covers_the_callers_queued_behind_it() -> None:
-    clock = Clock()
+    clock = FakeClock(NOW)
     metadata = Metadata(clock)
     down = False
     release = asyncio.Event()

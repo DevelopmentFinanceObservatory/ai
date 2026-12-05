@@ -25,51 +25,9 @@ from common.materialisation.content_version import get_content_version_deriver
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.stores.gcs import GcsMaterialisationStore
 from dfo_frame_grammar import canonical_frame_bytes
-from google.api_core.exceptions import NotFound, PreconditionFailed
+from testkit.gcs import FakeBucket
 
 _BUCKET = "dev-fin-observatory-frames"
-
-
-class _FakeBlob:
-    def __init__(
-        self, objects: dict[str, bytes], metadata_store: dict[str, dict[str, str]], name: str
-    ) -> None:
-        self._objects = objects
-        self._metadata_store = metadata_store
-        self._name = name
-        self.metadata: dict[str, str] | None = None
-        self.size: int | None = None
-
-    def upload_from_string(
-        self, data: bytes, *, content_type: str, if_generation_match: int
-    ) -> None:
-        assert if_generation_match == 0
-        if self._name in self._objects:
-            raise PreconditionFailed("already exists")
-        self._objects[self._name] = data
-        self._metadata_store[self._name] = dict(self.metadata or {})
-
-    def download_as_bytes(self) -> bytes:
-        if self._name not in self._objects:
-            raise NotFound(f"no such object: {self._name}")
-        return self._objects[self._name]
-
-    def reload(self) -> None:
-        if self._name not in self._objects:
-            raise NotFound(f"no such object: {self._name}")
-        self.metadata = dict(self._metadata_store.get(self._name, {}))
-        self.size = len(self._objects[self._name])
-
-
-class _FakeBucket:
-    def __init__(
-        self, objects: dict[str, bytes], metadata_store: dict[str, dict[str, str]]
-    ) -> None:
-        self._objects = objects
-        self._metadata_store = metadata_store
-
-    def blob(self, name: str) -> _FakeBlob:
-        return _FakeBlob(self._objects, self._metadata_store, name)
 
 
 class _FakeStorageClient:
@@ -81,9 +39,9 @@ class _FakeStorageClient:
         self.objects: dict[str, bytes] = objects if objects is not None else {}
         self.metadata: dict[str, dict[str, str]] = metadata if metadata is not None else {}
 
-    def bucket(self, name: str) -> _FakeBucket:
+    def bucket(self, name: str) -> FakeBucket:
         assert name == _BUCKET
-        return _FakeBucket(self.objects, self.metadata)
+        return FakeBucket(self.objects, self.metadata)
 
     def close(self) -> None:
         pass

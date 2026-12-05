@@ -49,58 +49,16 @@ from dfo_frame_grammar import (
     frame_sha256,
     mint_content_version,
 )
-from google.api_core.exceptions import NotFound, PreconditionFailed
+from testkit.gcs import FakeBlob, FakeBucket
 
 _BUCKET = "dev-fin-observatory-frames"
 _WRITTEN_PREFIX = "frames/v5"
-
-
-class _FakeBlob:
-    def __init__(
-        self, objects: dict[str, bytes], metadata_store: dict[str, dict[str, str]], name: str
-    ) -> None:
-        self._objects = objects
-        self._metadata_store = metadata_store
-        self._name = name
-        self.metadata: dict[str, str] | None = None
-        self.size: int | None = None
-
-    def upload_from_string(
-        self, data: bytes, *, content_type: str, if_generation_match: int
-    ) -> None:
-        assert if_generation_match == 0
-        if self._name in self._objects:
-            raise PreconditionFailed("already exists")
-        self._objects[self._name] = data
-        self._metadata_store[self._name] = dict(self.metadata or {})
-
-    def download_as_bytes(self) -> bytes:
-        if self._name not in self._objects:
-            raise NotFound(f"no such object: {self._name}")
-        return self._objects[self._name]
-
-    def reload(self) -> None:
-        if self._name not in self._objects:
-            raise NotFound(f"no such object: {self._name}")
-        self.metadata = dict(self._metadata_store.get(self._name, {}))
-        self.size = len(self._objects[self._name])
 
 
 @dataclass(frozen=True)
 class _FakeListedBlob:
     name: str
     time_created: datetime | None
-
-
-class _FakeBucket:
-    def __init__(
-        self, objects: dict[str, bytes], metadata_store: dict[str, dict[str, str]]
-    ) -> None:
-        self._objects = objects
-        self._metadata_store = metadata_store
-
-    def blob(self, name: str) -> _FakeBlob:
-        return _FakeBlob(self._objects, self._metadata_store, name)
 
 
 class _FakeStorageClient:
@@ -122,9 +80,9 @@ class _FakeStorageClient:
         self.created: dict[str, datetime] = {}
         self.closed = False
 
-    def bucket(self, name: str) -> _FakeBucket:
+    def bucket(self, name: str) -> FakeBucket:
         assert name == _BUCKET
-        return _FakeBucket(self.objects, self.metadata)
+        return FakeBucket(self.objects, self.metadata)
 
     def list_blobs(self, bucket_or_name: str, *, prefix: str) -> list[_FakeListedBlob]:
         """Every object under `prefix`, in name order as a bucket lists them, created
@@ -208,13 +166,13 @@ async def test_open_reads_the_recorded_row_count_without_downloading_and_read_re
     frame = _frame()
     await store.put(ref, frame=frame, trace=_trace(ref), writer="writer-1")
     downloads: list[str] = []
-    download = _FakeBlob.download_as_bytes
+    download = FakeBlob.download_as_bytes
 
-    def _counting_download(self: _FakeBlob) -> bytes:
+    def _counting_download(self: FakeBlob) -> bytes:
         downloads.append(self._name)
         return download(self)
 
-    monkeypatch.setattr(_FakeBlob, "download_as_bytes", _counting_download)
+    monkeypatch.setattr(FakeBlob, "download_as_bytes", _counting_download)
 
     held = await store.open(ref)
 
@@ -287,10 +245,10 @@ async def test_open_refuses_a_recorded_row_count_over_the_ceiling_before_downloa
         bucket_name=_BUCKET, client=_FakeStorageClient(objects, metadata), max_frame_rows=1
     )
 
-    def _fail_if_called(self: _FakeBlob) -> bytes:
+    def _fail_if_called(self: FakeBlob) -> bytes:
         raise AssertionError("download_as_bytes must not run past the recorded row count")
 
-    monkeypatch.setattr(_FakeBlob, "download_as_bytes", _fail_if_called)
+    monkeypatch.setattr(FakeBlob, "download_as_bytes", _fail_if_called)
 
     with pytest.raises(FrameTooLarge, match=r"2 rows.*1-row ceiling"):
         await store.open(ref)
@@ -740,10 +698,10 @@ async def test_get_refuses_an_oversized_object_before_downloading_it(
     ref = _ref()
     await store.put(ref, frame=_frame(), trace=_trace(ref), writer="writer-1")
 
-    def _fail_if_called(self: _FakeBlob) -> bytes:
+    def _fail_if_called(self: FakeBlob) -> bytes:
         raise AssertionError("download_as_bytes must not run past the size ceiling check")
 
-    monkeypatch.setattr(_FakeBlob, "download_as_bytes", _fail_if_called)
+    monkeypatch.setattr(FakeBlob, "download_as_bytes", _fail_if_called)
 
     with pytest.raises(FrameTooLarge, match="byte ceiling"):
         await store.get(ref)
@@ -807,18 +765,18 @@ async def test_put_propagates_a_non_precondition_upload_failure() -> None:
     propagate out of `put`, not be swallowed alongside the idempotent case
     `contextlib.suppress(PreconditionFailed)` handles."""
 
-    class _FailingBlob(_FakeBlob):
+    class _FailingBlob(FakeBlob):
         def upload_from_string(
             self, data: bytes, *, content_type: str, if_generation_match: int
         ) -> None:
             raise RuntimeError("upload failed")
 
-    class _FailingBucket(_FakeBucket):
-        def blob(self, name: str) -> _FakeBlob:
+    class _FailingBucket(FakeBucket):
+        def blob(self, name: str) -> FakeBlob:
             return _FailingBlob(self._objects, self._metadata_store, name)
 
     class _FailingClient(_FakeStorageClient):
-        def bucket(self, name: str) -> _FakeBucket:
+        def bucket(self, name: str) -> FakeBucket:
             assert name == _BUCKET
             return _FailingBucket(self.objects, self.metadata)
 

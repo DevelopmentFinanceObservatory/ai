@@ -55,6 +55,7 @@ EXCLUDED=(
   ':(exclude,glob)evals/**'
   ':(exclude,glob)scripts/**'
   ':(exclude,glob)packages/*/tests/**'
+  ':(exclude,glob)packages/testkit/**'
   ':(exclude,glob)services/*/tests/**'
   ':(exclude,glob)packages/*/README.md'
   ':(exclude,glob)services/*/README.md'

@@ -90,12 +90,12 @@ from fastmcp.exceptions import ResourceError
 from fastmcp.tools import ToolResult
 from mcp.types import ResourceLink, TextContent
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+from testkit.clock import FakeClock
+from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 
-from .net_guard import no_network  # noqa: F401 -- imported for its autouse fixture
 from .node_fixtures import load_node_fixture
 from .resolve_results import members_result, resolve_result, resolved_result
 from .test_client import _client, _problem_body, _settings, id_token_auth, text_of
-from .test_operations import _FakeClock
 
 Handler = (
     Callable[[httpx2.Request], httpx2.Response]
@@ -1020,7 +1020,7 @@ async def test_a_mint_admitted_at_the_last_instant_of_its_wait_is_sent(
     """The slot wait is sized to leave the POST its minimum. The slot frees at the
     wait's last instant and the scheduler overshoots it by 0.3 s, which the sizing's
     margin absorbs, so `_send_mint` sends the POST instead of refusing it as short."""
-    clock = _FakeClock()
+    clock = FakeClock()
     budget = EXTERNAL_CALL_BUDGET
     deadline = CallDeadline(expires_at=budget.deadline_s or 0.0, clock=clock)
     held = HeldMint(request_key="k", started_at=0.0, answer_by=100.0, expires_at=130.0)
@@ -1427,7 +1427,7 @@ async def test_202_operation_still_running_at_the_poll_reserve_refuses_retryably
     left refuses on the first check, without polling: deterministic, and the same
     refusal a real, much longer-running operation eventually hits.
     """
-    clock = _FakeClock()
+    clock = FakeClock()
     monkeypatch.setattr(get_data_tool, "_deadline_clock", clock)
     stored = _stored_definition()
 
@@ -2580,7 +2580,7 @@ async def test_remint_persist_past_its_deadline_reserve_degrades_the_same_way(
     """The write above must finish with `CallBudget.post_mint_reserve_s` (30s) of the call deadline
     left. A write that outruns that bound degrades like a store outage does, and the
     frame fetch after it still gets the 30s."""
-    clock = _FakeClock()
+    clock = FakeClock()
     monkeypatch.setattr(get_data_tool, "_deadline_clock", clock)
     stored = _stored_definition()
     new_identity = _identity_doc(entities={"recipient": ["country/UGA"]})
@@ -3462,7 +3462,7 @@ async def test_a_breakdown_code_cell_is_named_by_its_label_and_a_label_cell_stay
     time the digest keeps beyond it."""
     stored = _stored_definition()
     cells = ("CRSPurposeCode15220", "agriculture")
-    clock = _FakeClock()
+    clock = FakeClock()
     monkeypatch.setattr(get_data_tool, "_deadline_clock", clock)
 
     async def fake_fetch(*, deadline: CallDeadline, **_kwargs: Any) -> list[SeriesStatisticsModel]:
@@ -3619,7 +3619,7 @@ async def test_a_direct_call_takes_its_deadline_from_settings(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """An override between the 165s default and the 170s cap takes effect."""
-    clock = _FakeClock()
+    clock = FakeClock()
     monkeypatch.setattr(get_data_tool, "_deadline_clock", clock)
     monkeypatch.setattr(get_data_tool, "Settings", lambda: Settings(get_data_deadline_s=168.0))
     stored = _stored_definition()
@@ -3677,7 +3677,7 @@ async def test_the_mint_post_keeps_the_reserve_for_what_follows_it(
 ) -> None:
     """Resolution spends 20s of the 165s deadline; the mint POST then gets
     165 - 20 - 30 = 115s, not its 125s cap."""
-    clock = _FakeClock()
+    clock = FakeClock()
     monkeypatch.setattr(get_data_tool, "_deadline_clock", clock)
     stored = _stored_definition()
     mint_read_timeouts: list[float] = []
@@ -3704,7 +3704,7 @@ async def test_the_mint_post_keeps_the_reserve_for_what_follows_it(
 async def test_a_mint_post_cut_by_the_deadline_refuses_as_unanswered(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    clock = _FakeClock()
+    clock = FakeClock()
     monkeypatch.setattr(get_data_tool, "_deadline_clock", clock)
     stored = _stored_definition()
 
@@ -3733,7 +3733,7 @@ async def test_a_mint_post_cut_by_its_own_cap_with_deadline_left_refuses_as_unan
     165s call deadline (135s remained after the pre-mint reserve). apis does not
     cancel a mint whose client went away, so this refuses with `mint_unanswered`, like
     a deadline-cut POST, whose message says the mint may still be running."""
-    clock = _FakeClock()
+    clock = FakeClock()
     monkeypatch.setattr(get_data_tool, "_deadline_clock", clock)
     stored = _stored_definition()
 
@@ -3758,7 +3758,7 @@ async def test_a_near_deadline_async_mint_finishes_inside_the_deadline(
     """A 202 after 100s, then 20s of polling to `done`, leaves 45s: the frame fetch
     and the statistics fetch each see what is left, and the call returns its digest
     with the deadline unspent."""
-    clock = _FakeClock()
+    clock = FakeClock()
     monkeypatch.setattr(get_data_tool, "_deadline_clock", clock)
     stored = _stored_definition()
     seen_remaining: dict[str, float] = {}
@@ -3812,7 +3812,7 @@ async def test_a_near_deadline_async_mint_finishes_inside_the_deadline(
 # The external call budget
 
 
-def _poll_waits_move(clock: _FakeClock, monkeypatch: pytest.MonkeyPatch) -> None:
+def _poll_waits_move(clock: FakeClock, monkeypatch: pytest.MonkeyPatch) -> None:
     """Make the operation poll's waits move `clock` instead of real time."""
 
     async def sleep(seconds: float) -> None:
@@ -3825,7 +3825,7 @@ def _poll_waits_move(clock: _FakeClock, monkeypatch: pytest.MonkeyPatch) -> None
     )
 
 
-def _operation_done_at(clock: _FakeClock, *, done_at: float, spec_id: str) -> Handler:
+def _operation_done_at(clock: FakeClock, *, done_at: float, spec_id: str) -> Handler:
     """apis for one mint over its sync budget, done once `clock` reaches `done_at`.
 
     Every POST answers 202 with the same operation id, as a repeat submit rejoins
@@ -3854,7 +3854,7 @@ async def test_an_external_call_refuses_a_202_inside_42s_and_a_repeat_returns_th
 ) -> None:
     """The poll stops with the external budget's 10s post-mint reserve in hand, and
     the repeat call the refusal asks for rejoins the operation and returns its frame."""
-    clock = _FakeClock()
+    clock = FakeClock()
     monkeypatch.setattr(get_data_tool, "_deadline_clock", clock)
     _poll_waits_move(clock, monkeypatch)
     stored = _stored_definition()
@@ -3883,7 +3883,7 @@ async def test_an_external_call_refuses_a_202_inside_42s_and_a_repeat_returns_th
 async def test_an_external_call_sees_a_125s_operation_finish_within_four_calls(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    clock = _FakeClock()
+    clock = FakeClock()
     monkeypatch.setattr(get_data_tool, "_deadline_clock", clock)
     _poll_waits_move(clock, monkeypatch)
     stored = _stored_definition()
@@ -3912,7 +3912,7 @@ async def test_an_external_mint_post_gets_the_32s_before_the_reserve_and_promise
 ) -> None:
     """A synchronous mint slower than the external budget allows gets no answer; the
     refusal says a repeat may run it again rather than that a repeat is safe."""
-    clock = _FakeClock()
+    clock = FakeClock()
     monkeypatch.setattr(get_data_tool, "_deadline_clock", clock)
     stored = _stored_definition()
     mint_read_timeouts: list[float] = []
@@ -3939,7 +3939,7 @@ async def test_an_external_mint_post_gets_the_32s_before_the_reserve_and_promise
     assert "is safe" not in message
 
 
-def _mint_never_answers(clock: _FakeClock, posted: list[str]) -> Handler:
+def _mint_never_answers(clock: FakeClock, posted: list[str]) -> Handler:
     """apis running every mint synchronously for longer than the external
     budget's 32s: each POST records its spec_id and gets no answer."""
 
@@ -3993,7 +3993,7 @@ async def test_an_abandoned_external_mint_holds_its_slot_until_its_window_ends(
     ledger holds its slot a further margin past that. Until then a mint for another
     definition finds the one external slot held and refuses without sending, with the
     time left as its wait."""
-    clock = _FakeClock()
+    clock = FakeClock()
     monkeypatch.setattr(get_data_tool, "_deadline_clock", clock)
     # The clock moves only when the test moves it, so a slot wait would run out on
     # real time; this test is about the window alone.
@@ -4029,7 +4029,7 @@ async def test_a_repeat_of_an_abandoned_external_mint_refuses_until_its_window_e
 ) -> None:
     """A repeat of the same call inside the window would start the same mint twice; it
     refuses with the time left, and a repeat once that has passed mints again."""
-    clock = _FakeClock()
+    clock = FakeClock()
     monkeypatch.setattr(get_data_tool, "_deadline_clock", clock)
     stored = _stored_definition()
     posted: list[str] = []
@@ -4060,7 +4060,7 @@ async def test_a_direct_call_is_neither_limited_nor_counted_by_the_mint_ledger(
     """With the external slot held, direct calls still mint, and a direct mint that got
     no answer holds no slot: an external call for its definition mints once the
     external mint's window has ended."""
-    clock = _FakeClock()
+    clock = FakeClock()
     monkeypatch.setattr(get_data_tool, "_deadline_clock", clock)
     held, other = _stored_definition(), _stored_definition(shape_id="OtherShape")
     posted: list[str] = []
@@ -4408,7 +4408,7 @@ async def test_a_call_that_joined_a_post_never_sent_waits_only_what_is_left_of_i
     request that opens meanwhile, and that POST fails 4.8 s in on the call's clock
     before its body's write began. The call waits for a slot again only for the 0.2 s
     left of its one 5 s wait, and refuses once that has run out."""
-    clock = _FakeClock()
+    clock = FakeClock()
     wanted_body = {"input": {"kind": "spec_id", "spec_id": "spec_" + "b" * 32}}
     get_data_tool._mint_ledger._held.append(
         HeldMint(request_key="holder", started_at=0.0, answer_by=1e12, expires_at=1e12)
@@ -4460,7 +4460,7 @@ async def test_a_slot_won_too_late_to_mint_is_given_back(
 ) -> None:
     """A call admitted with less than the shortest mint left refuses without sending,
     and frees the slot it was given."""
-    clock = _FakeClock()
+    clock = FakeClock()
     monkeypatch.setattr(get_data_tool, "_deadline_clock", clock)
     holder, wanted = _stored_definition(), _stored_definition(shape_id="OtherShape")
     holder_posted, release = asyncio.Event(), asyncio.Event()
@@ -4539,7 +4539,7 @@ async def test_statistics_below_the_floor_are_skipped_and_degraded(
         return []
 
     monkeypatch.setattr(get_data_tool, "fetch_series_statistics", fetch_statistics)
-    clock = _FakeClock()
+    clock = FakeClock()
 
     result = await get_data_tool._fetch_statistics_for_digest(
         _statistics_manifest(), deadline=CallDeadline.after(7.9, clock=clock)
@@ -4559,7 +4559,7 @@ async def test_statistics_run_with_the_reserve_held_back(
         return []
 
     monkeypatch.setattr(get_data_tool, "fetch_series_statistics", fetch_statistics)
-    clock = _FakeClock()
+    clock = FakeClock()
 
     result = await get_data_tool._fetch_statistics_for_digest(
         _statistics_manifest(), deadline=CallDeadline.after(8.0, clock=clock)
@@ -7181,7 +7181,7 @@ async def test_every_warnings_refs_are_labelled_by_one_node_lookup() -> None:
 async def test_a_failed_label_lookup_names_the_warnings_refs_bare(
     monkeypatch: pytest.MonkeyPatch, nodes: Handler, seconds_left: float | None
 ) -> None:
-    clock = _FakeClock()
+    clock = FakeClock()
     monkeypatch.setattr(get_data_tool, "_deadline_clock", clock)
     stored = _stored_definition()
     node_requests: list[list[str]] = []

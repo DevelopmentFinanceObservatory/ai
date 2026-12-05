@@ -51,14 +51,9 @@ The autouse `_admitted_release` holds `chart_limits.RELEASE` as the release
 presentation-mcp admitted, so every chart decision reads its limits;
 `chart_limits.admit` holds another table for one test.
 
-`pg_empty_engine` and `pg_engine` give a test its own Postgres schema on a
-database each xdist worker (or the one process) gets for the run, on the
-server `HARNESS_TEST_DATABASE_URL` names (an asyncpg SQLAlchemy URL, see
-`just pg-up`): `pg_empty_engine` has no tables, `pg_engine` has the harness
-tables applied. A database per worker, because the migrations' advisory lock
-covers a whole database, and workers sharing one would wait on and time out
-against each other's migrations. Every connection of the engine resolves
-unqualified names in that schema, which is dropped when the test ends.
+`pg_empty_engine`, from the `testkit.postgres` plugin, gives a test its own Postgres
+schema with no tables, on the server `HARNESS_TEST_DATABASE_URL` names (an asyncpg
+SQLAlchemy URL, see `just pg-up`); `pg_engine` has the harness tables applied.
 `pg_database_url` is a fresh database on the same server, copied from a
 template with the harness tables applied, for a test that builds the app
 with `Settings(database_url=...)`. The variable is separate from
@@ -72,7 +67,6 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import importlib.util
-import os
 import sys
 import uuid
 from collections.abc import (
@@ -80,10 +74,8 @@ from collections.abc import (
     Callable,
     Iterator,
     Mapping,
-    MutableMapping,
     Sequence,
 )
-from contextlib import asynccontextmanager
 from pathlib import Path
 from types import ModuleType
 from typing import Any, cast
@@ -91,7 +83,6 @@ from typing import Any, cast
 import httpx2
 import pytest
 from analysis_mcp.runner_client import runner_holder
-from common.moves.jev import jev_settings
 from common.service import auth as mcp_auth
 from common.service.caller import set_supplied_caller, set_supplied_turn
 from compiler.sources import member_digest
@@ -127,9 +118,10 @@ from planner.plan import (
 from planner.settings import AgentSettings
 from planner.workflow import ResolvedEntity, SelectedSource
 from presentation_mcp.settings import settings as presentation_settings
-from sqlalchemy import text
-from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
+from testkit.asgi import run_lifespan
+from testkit.env import no_jev_key  # noqa: F401 -- a fixture, found by name
+from testkit.postgres import create_database, database_url, drop_database, server_url
 
 from .chart_limits import LIMITS, admit
 
@@ -221,16 +213,6 @@ def _admitted_release(monkeypatch: pytest.MonkeyPatch) -> None:
 def _no_shared_secret_from_the_developer_env(monkeypatch: pytest.MonkeyPatch) -> None:
     """Run every test with `STUDIO_API_TOKEN` unset."""
     monkeypatch.setenv("STUDIO_API_TOKEN", "")
-
-
-@pytest.fixture(autouse=True)
-def _no_jev_key(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    """No test reaches Jev. A blank `DFO_JEV_API_KEY` reads as unset
-    (`common.next_moves.JevSettings`) and outranks a `.env` file's key."""
-    monkeypatch.setenv("DFO_JEV_API_KEY", "")
-    jev_settings.cache_clear()
-    yield
-    jev_settings.cache_clear()
 
 
 @pytest.fixture(autouse=True)
@@ -524,48 +506,12 @@ def wide_source(source: Callable[..., SelectedSource]) -> Callable[..., Selected
 
 @pytest.fixture
 def running_lifespan() -> Callable[[FastAPI], Any]:
-    """Return an async context manager driving `app`'s ASGI lifespan by hand.
-
-    `httpx2.ASGITransport` never forwards lifespan events, but a mounted FastMCP
-    app's session manager only starts inside its own lifespan, so an in-process
-    MCP handshake needs the lifespan run explicitly.
+    """Return `testkit.asgi.run_lifespan`, an async context manager driving `app`'s
+    ASGI lifespan by hand: `httpx2.ASGITransport` never forwards lifespan events, but
+    a mounted FastMCP app's session manager only starts inside its own lifespan, so an
+    in-process MCP handshake needs the lifespan run explicitly.
     """
-
-    @asynccontextmanager
-    async def _running(app: FastAPI) -> AsyncIterator[None]:
-        receive_queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
-        startup_complete = asyncio.Event()
-        shutdown_complete = asyncio.Event()
-
-        async def receive() -> MutableMapping[str, Any]:
-            return await receive_queue.get()
-
-        async def send(message: MutableMapping[str, Any]) -> None:
-            if message["type"] == "lifespan.startup.complete":
-                startup_complete.set()
-            elif message["type"] == "lifespan.shutdown.complete":
-                shutdown_complete.set()
-
-        task = asyncio.create_task(app({"type": "lifespan", "state": {}}, receive, send))
-        await receive_queue.put({"type": "lifespan.startup"})
-        await asyncio.wait(
-            {task, asyncio.ensure_future(startup_complete.wait())},
-            return_when=asyncio.FIRST_COMPLETED,
-        )
-        if task.done():
-            task.result()  # surface a startup failure instead of hanging forever
-        try:
-            yield
-        finally:
-            await receive_queue.put({"type": "lifespan.shutdown"})
-            await asyncio.wait(
-                {task, asyncio.ensure_future(shutdown_complete.wait())},
-                return_when=asyncio.FIRST_COMPLETED,
-            )
-            if not task.done():
-                await task
-
-    return _running
+    return run_lifespan
 
 
 @pytest.fixture
@@ -609,63 +555,6 @@ def mounted_mcp_transport() -> Callable[..., StreamableHttpTransport]:
     return _transport
 
 
-TEST_DATABASE_URL_VAR = "HARNESS_TEST_DATABASE_URL"
-
-
-def _test_database_url() -> str:
-    url = os.environ.get(TEST_DATABASE_URL_VAR)
-    if url:
-        return url
-    pytest.fail(f"{TEST_DATABASE_URL_VAR} is not set; run `just pg-up` and use its URL")
-
-
-@pytest.fixture(scope="session")
-def _pg_worker_database(testrun_uid: str, worker_id: str) -> Iterator[str]:
-    """The URL of this worker's own database, created for the session and
-    dropped at its end. xdist's `testrun_uid` is in the name as well as its
-    `worker_id` (`gw0`, ... or `master`), so two runs against one server, from
-    two checkouts sharing `just pg-up`'s container, never meet."""
-    base = make_url(_test_database_url())
-    name = f"w_{testrun_uid[:12]}_{worker_id}"
-
-    async def admin(statement: str) -> None:
-        engine = create_async_engine(base, isolation_level="AUTOCOMMIT")
-        async with engine.connect() as conn:
-            await conn.execute(text(statement))
-        await engine.dispose()
-
-    asyncio.run(admin(f"CREATE DATABASE {name}"))
-    try:
-        yield base.set(database=name).render_as_string(hide_password=False)
-    finally:
-        asyncio.run(admin(f"DROP DATABASE {name} WITH (FORCE)"))
-
-
-@pytest.fixture
-async def pg_empty_engine(_pg_worker_database: str) -> AsyncIterator[AsyncEngine]:
-    """An engine on a fresh, empty Postgres schema of this worker's database,
-    dropped after the test. Its pool of two connections without overflow
-    matches the deployed session-store pool."""
-    url = _pg_worker_database
-    schema = f"t_{uuid.uuid4().hex[:12]}"
-    admin = create_async_engine(url)
-    async with admin.begin() as conn:
-        await conn.execute(text(f"CREATE SCHEMA {schema}"))
-    engine = create_async_engine(
-        url,
-        pool_size=2,
-        max_overflow=0,
-        connect_args={"server_settings": {"search_path": schema}},
-    )
-    try:
-        yield engine
-    finally:
-        await engine.dispose()
-        async with admin.begin() as conn:
-            await conn.execute(text(f"DROP SCHEMA {schema} CASCADE"))
-        await admin.dispose()
-
-
 @pytest.fixture
 async def pg_engine(pg_empty_engine: AsyncEngine) -> AsyncEngine:
     """`pg_empty_engine` with the harness migrations applied."""
@@ -679,31 +568,22 @@ def _pg_template_database() -> Iterator[str]:
     session and dropped at its end, which every `pg_database_url` database is
     copied from. Copying a template takes tens of milliseconds where applying
     the migrations takes seconds."""
-    base = make_url(_test_database_url())
+    base = server_url()
     name = f"tmpl_{uuid.uuid4().hex[:12]}"
 
     async def build() -> None:
-        admin = create_async_engine(base, isolation_level="AUTOCOMMIT")
-        async with admin.connect() as conn:
-            await conn.execute(text(f"CREATE DATABASE {name}"))
-        await admin.dispose()
+        await create_database(base, name)
         engine = create_async_engine(base.set(database=name))
         try:
             await apply_pending(engine)
         finally:
             await engine.dispose()
 
-    async def drop() -> None:
-        admin = create_async_engine(base, isolation_level="AUTOCOMMIT")
-        async with admin.connect() as conn:
-            await conn.execute(text(f"DROP DATABASE {name} WITH (FORCE)"))
-        await admin.dispose()
-
     asyncio.run(build())
     try:
         yield name
     finally:
-        asyncio.run(drop())
+        asyncio.run(drop_database(base, name))
 
 
 @pytest.fixture
@@ -713,14 +593,10 @@ async def pg_database_url(_pg_template_database: str) -> AsyncIterator[str]:
     rather than a schema, because the app's own startup applies its migrations
     to the URL's default schema. It is a copy of a template that already has
     them, so that startup finds nothing left to apply."""
-    base = make_url(_test_database_url())
+    base = server_url()
     name = f"t_{uuid.uuid4().hex[:12]}"
-    admin = create_async_engine(base, isolation_level="AUTOCOMMIT")
-    async with admin.connect() as conn:
-        await conn.execute(text(f"CREATE DATABASE {name} TEMPLATE {_pg_template_database}"))
+    await create_database(base, name, template=_pg_template_database)
     try:
-        yield base.set(database=name).render_as_string(hide_password=False)
+        yield database_url(base, name)
     finally:
-        async with admin.connect() as conn:
-            await conn.execute(text(f"DROP DATABASE {name} WITH (FORCE)"))
-        await admin.dispose()
+        await drop_database(base, name)

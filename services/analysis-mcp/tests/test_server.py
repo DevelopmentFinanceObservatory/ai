@@ -42,15 +42,12 @@ from common.mcp.declaration import declared_tool
 from common.moves import jev
 from fastmcp import Client, FastMCP
 from fastmcp.tools import Tool
+from testkit.env import clean_env
 
 _ENV_VARS = ("PORT", "MODEL_NAME")
 
 
-@pytest.fixture(autouse=True)
-def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Isolate tests from any of these vars set in the ambient environment."""
-    for var in _ENV_VARS:
-        monkeypatch.delenv(var, raising=False)
+_clean_env = clean_env(_ENV_VARS)
 
 
 def test_defaults_without_env() -> None:

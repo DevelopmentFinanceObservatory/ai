@@ -69,6 +69,12 @@ exclude_lines = [
 show_missing = true
 precision = 2
 
+[dependency-groups]
+dev = [
+    "testkit",
+]
+
 [tool.uv.sources]
+testkit = { workspace = true }
 dfo-spec-kit-frame-grammar = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "536168b82328b623111ab0975000dbc7997dc924", subdirectory = "python/frame-grammar" }
 dfo-analysis-engine = { git = "https://github.com/DevelopmentFinanceObservatory/apis.git", rev = "7b845e86370b24f8adc86dbf6a38a462f1aa2e11", subdirectory = "packages/dfo-analysis-engine" }

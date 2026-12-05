@@ -41,8 +41,8 @@ from dfo_analysis_engine import calls as engine_calls
 from dfo_analysis_engine.place_type import UNTYPED
 from fastmcp.client.client import CallToolResult
 from mcp.types import TextContent
+from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 
-from .net_guard import no_network  # noqa: F401 -- imported for its autouse fixture
 from .test_client import text_of
 from .test_get_data_tool import (
     _BACKGROUND_META,

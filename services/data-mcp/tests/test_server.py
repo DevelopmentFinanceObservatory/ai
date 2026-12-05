@@ -29,8 +29,7 @@ from data_mcp.settings import Settings
 from data_mcp.skills_resources import SKILL_FILE_TEMPLATE
 from fastmcp import Client
 from pydantic import ValidationError
-
-from .net_guard import no_network  # noqa: F401 -- imported for its autouse fixture
+from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 
 
 async def test_server_exposes_its_seven_tools() -> None:

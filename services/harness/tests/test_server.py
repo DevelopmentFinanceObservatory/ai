@@ -5,8 +5,7 @@ import os
 import subprocess
 import sys
 import uuid
-from collections.abc import AsyncIterator, Awaitable, Callable, MutableMapping
-from contextlib import asynccontextmanager
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any, cast
 
@@ -31,12 +30,11 @@ from presentation_mcp import server as presentation_server
 from presentation_mcp.theme import THEME_CSS, THEME_HASH
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
+from testkit.asgi import run_lifespan
+from testkit.env import clean_env
 
-
-@pytest.fixture(autouse=True)
-def _clean_env(monkeypatch):
-    """Isolate tests from any of these vars set in the ambient environment."""
-    for var in (
+_clean_env = clean_env(
+    (
         "DATABASE_URL",
         "SESSION_STORE_INSTANCE_CONNECTION_NAME",
         "SESSION_STORE_DATABASE",
@@ -45,55 +43,8 @@ def _clean_env(monkeypatch):
         "SESSION_STORE_MAX_OVERFLOW",
         "SESSION_STORE_CONNECT_TIMEOUT_S",
         "PORT",
-    ):
-        monkeypatch.delenv(var, raising=False)
-
-
-@asynccontextmanager
-async def _running_lifespan(app: FastAPI) -> AsyncIterator[None]:
-    """Drive `app`'s ASGI lifespan by hand for an in-process MCP handshake.
-
-    `httpx2.ASGITransport` only forwards HTTP request/response events, not
-    lifespan events -- but the combined server's
-    `StreamableHTTPSessionManager` and the child servers' stores start inside
-    the app's lifespan (`combine_lifespans` in `harness.server.create_app`).
-    Without running the lifespan, a request to `/mcp/` fails with "session
-    manager task group was not initialized". Real servers (uvicorn, Cloud Run) send these events
-    automatically; this replays just enough of the ASGI lifespan protocol --
-    including the `state` key Starlette's lifespan handling requires -- to
-    exercise the same startup/shutdown path in a test.
-    """
-    receive_queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
-    startup_complete = asyncio.Event()
-    shutdown_complete = asyncio.Event()
-
-    async def receive() -> MutableMapping[str, Any]:
-        return await receive_queue.get()
-
-    async def send(message: MutableMapping[str, Any]) -> None:
-        if message["type"] == "lifespan.startup.complete":
-            startup_complete.set()
-        elif message["type"] == "lifespan.shutdown.complete":
-            shutdown_complete.set()
-
-    task = asyncio.create_task(app({"type": "lifespan", "state": {}}, receive, send))
-    await receive_queue.put({"type": "lifespan.startup"})
-    await asyncio.wait(
-        {task, asyncio.ensure_future(startup_complete.wait())},
-        return_when=asyncio.FIRST_COMPLETED,
     )
-    if task.done():
-        task.result()  # surface a startup failure instead of hanging forever
-    try:
-        yield
-    finally:
-        await receive_queue.put({"type": "lifespan.shutdown"})
-        await asyncio.wait(
-            {task, asyncio.ensure_future(shutdown_complete.wait())},
-            return_when=asyncio.FIRST_COMPLETED,
-        )
-        if not task.done():
-            await task
+)
 
 
 @pytest.mark.parametrize("database_url", [None, "sqlite+aiosqlite:///:memory:"])
@@ -134,7 +85,7 @@ async def test_lifespan_shutdown_waits_for_the_stream_owners_before_it_closes_th
         order.append("owner finished")
 
     app.state.database_aclose = recorded_close
-    async with _running_lifespan(app):
+    async with run_lifespan(app):
         app.state.early_mints = Mints()
         app.state.studio.owners.start(settling())
 
@@ -151,7 +102,7 @@ async def test_the_app_starts_presentation_mcps_chart_worker_once_and_stops_it(
     monkeypatch.setattr(worker, "_warm", True)
     app = create_app(settings=Settings(database_url=pg_database_url))
 
-    async with _running_lifespan(app):
+    async with run_lifespan(app):
         assert worker._warming is not None
         await worker._warming
         process = worker._process
@@ -328,7 +279,7 @@ async def test_the_combined_server_serves_an_outside_client(pg_database_url: str
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token="test-token"))
 
     async with (
-        _running_lifespan(app),
+        run_lifespan(app),
         httpx2.AsyncClient(
             transport=httpx2.ASGITransport(app=app, client=_OUTSIDE_CLIENT),
             base_url="http://testserver",
@@ -361,7 +312,7 @@ async def test_the_presentation_mount_serves_its_stylesheet_alone_and_the_child_
     }
 
     async with (
-        _running_lifespan(app),
+        run_lifespan(app),
         httpx2.AsyncClient(
             transport=httpx2.ASGITransport(app=app, client=_OUTSIDE_CLIENT),
             base_url="http://testserver",
@@ -421,7 +372,7 @@ async def test_lifespan_disposes_the_database_on_shutdown(
 
     monkeypatch.setattr(app.state, "database_aclose", tracking_aclose)
 
-    async with _running_lifespan(app):
+    async with run_lifespan(app):
         assert closed == []
 
     assert closed == [True]
@@ -441,7 +392,7 @@ async def test_lifespan_applies_the_harness_migrations_on_postgres(
     url = base_url.set(database=name)
     try:
         app = create_app(settings=Settings(database_url=url.render_as_string(hide_password=False)))
-        async with _running_lifespan(app):
+        async with run_lifespan(app):
             engine = app.state.database_engine
             async with engine.connect() as conn:
                 tables = set(
