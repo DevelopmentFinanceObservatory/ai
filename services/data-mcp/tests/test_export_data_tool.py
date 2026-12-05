@@ -29,8 +29,8 @@ from data_mcp.server import mcp
 from fastmcp import Client
 from fastmcp.client.client import CallToolResult
 from mcp.types import ResourceLink
+from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 
-from .net_guard import no_network  # noqa: F401 -- imported for its autouse fixture
 from .test_client import _client, _problem_body, _settings, text_of
 
 Handler = Callable[[httpx2.Request], httpx2.Response]

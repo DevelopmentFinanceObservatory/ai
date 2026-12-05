@@ -3,6 +3,7 @@ import math
 import pytest
 from data_mcp.settings import Settings
 from pydantic import ValidationError
+from testkit.env import clean_env
 
 _ENV_VARS = ("PORT", "MODEL_NAME", "DFO_APIS_URL", "DFO_SITE_ORIGIN", "K_SERVICE")
 
@@ -20,11 +21,7 @@ _WAIT_BOUND_FIELDS = (
 )
 
 
-@pytest.fixture(autouse=True)
-def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Isolate tests from any of these vars set in the ambient environment."""
-    for var in _ENV_VARS:
-        monkeypatch.delenv(var, raising=False)
+_clean_env = clean_env(_ENV_VARS)
 
 
 def test_defaults_without_env() -> None:

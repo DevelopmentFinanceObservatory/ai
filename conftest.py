@@ -27,6 +27,9 @@ from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
+# `pg_empty_engine`, which the harness suite and the evals build on.
+pytest_plugins = ["testkit.postgres"]
+
 # presentation-mcp's `Settings` has no default for `PRESENTATION_PUBLIC_URL`, and
 # any suite that starts presentation-mcp (the harness runs it in process) or calls its
 # tools reads them (`presentation_mcp.settings.settings`). Set at import time, before

@@ -92,6 +92,7 @@ from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from pydantic import TypeAdapter
+from testkit.clock import FakeClock
 
 from .replay_support import (
     OPTIONS,
@@ -286,14 +287,6 @@ class Platform:
     async def stored(self, component_id: str) -> Mapping[str, Any] | None:
         self.stored_reads.append(component_id)
         return self._stored.get(component_id)
-
-
-class Clock:
-    def __init__(self) -> None:
-        self.now = 0.0
-
-    def __call__(self) -> float:
-        return self.now
 
 
 async def _admit(
@@ -568,7 +561,7 @@ async def test_the_root_mints_and_the_replay_share_one_deadline(
     """A slow mint leaves the replay the rest of the card's deadline, so the card's
     worst case is one deadline and one hard stop, however many roots it mints."""
     ref, _, _ = await _runner_named(scene, monkeypatch, _SUMMED)
-    clock = Clock()
+    clock = FakeClock()
     left: list[float] = []
 
     async def slow(record: MintRecord, *, deadline: CallDeadline) -> Any:
@@ -605,7 +598,7 @@ async def test_a_card_that_stops_waiting_on_a_replay_holds_its_series(
         finally:
             ended.set()
 
-    clock = Clock()
+    clock = FakeClock()
     cards = RollingCards(replay=hung, deadline_s=0.02, clock=clock)
     card = _card(ref.model_dump(), select={"reporter": [FRANCE]})
 
@@ -645,7 +638,7 @@ async def test_a_root_mint_refused_for_good_holds_every_card_on_the_frame(
             },
         )
 
-    clock = Clock()
+    clock = FakeClock()
     cards = RollingCards(replay=_ReplayedOnce(), mint_root=refused, clock=clock)
     select = {"reporter": [FRANCE]}
 
@@ -740,7 +733,7 @@ async def _left_waiting(
             return outcome
 
     replays = Gated()
-    cards = RollingCards(replay=replays, mint_root=slow, deadline_s=0.05, clock=Clock())
+    cards = RollingCards(replay=replays, mint_root=slow, deadline_s=0.05, clock=FakeClock())
     card = _card(ref.model_dump(), select={"reporter": [FRANCE]})
     with pytest.raises(CardWithheld) as withheld:
         await _admit(cards, card)
@@ -799,7 +792,7 @@ async def test_a_root_read_past_its_hard_stop_holds_every_card_on_the_frame(
         sent.append(record)
         await asyncio.Event().wait()
 
-    clock = Clock()
+    clock = FakeClock()
     cards = RollingCards(replay=_ReplayedOnce(), mint_root=hung, deadline_s=0.02, clock=clock)
     card = _card(ref.model_dump(), select={"reporter": [FRANCE]})
 
@@ -1021,7 +1014,7 @@ async def test_a_card_is_drawn_on_a_moved_dataset_once_its_kept_replay_lapses(
     it replays over the new version, which then serves the next card."""
     ref, _ = await scene.rolling()
     replays = _MintingReplay(scene)
-    clock = Clock()
+    clock = FakeClock()
     cards = RollingCards(replay=replays, clock=clock)
     card = _card(ref.model_dump(), select={"reporter": FRANCE})
     first_version = scene.dataset.content_version
@@ -1048,7 +1041,7 @@ async def test_a_replay_over_a_moved_dataset_is_kept_under_the_version_it_read(
     the first once the new version is known."""
     ref, _ = await scene.rolling()
     replays = _MintingReplay(scene)
-    clock = Clock()
+    clock = FakeClock()
     cards = RollingCards(replay=replays, clock=clock)
     france = _card(ref.model_dump(), select={"reporter": FRANCE})
     first_version = scene.dataset.content_version
@@ -1084,7 +1077,7 @@ async def test_a_root_whose_dataset_moved_during_its_mint_is_minted_once_more(
     is, and the card is written on the second mint with no hold."""
     ref, _, _ = await _runner_named(scene, monkeypatch, _SUMMED)
     scene.dataset.answers = [_upstream_changed()]
-    cards = RollingCards(replay=_ReplayedOnce(), mint_root=scene.dataset, clock=Clock())
+    cards = RollingCards(replay=_ReplayedOnce(), mint_root=scene.dataset, clock=FakeClock())
     card = _card(ref.model_dump(), select={"reporter": [FRANCE]})
 
     assert (await _admit(cards, card))["frame_ref"] == _REPLAYED.model_dump()
@@ -1100,7 +1093,7 @@ async def test_a_root_whose_dataset_moves_on_every_mint_holds_its_frame_for_a_sh
     the same way names, which is far shorter than the hold of a refusal."""
     ref, _, _ = await _runner_named(scene, monkeypatch, _SUMMED)
     scene.dataset.answers = [_upstream_changed(), _upstream_changed()]
-    clock = Clock()
+    clock = FakeClock()
     cards = RollingCards(replay=_ReplayedOnce(), mint_root=scene.dataset, clock=clock)
     card = _card(ref.model_dump(), select={"reporter": [FRANCE]})
 
@@ -1491,7 +1484,7 @@ async def test_a_replay_that_gives_no_frame_withholds_every_card_of_its_series(
     `Pending`, and `WITHHELD_FOR_S` for one that was refused."""
     ref, _ = await scene.rolling()
     replays = await arrange(scene)
-    clock = Clock()
+    clock = FakeClock()
     cards = RollingCards(replay=replays, clock=clock)
     card = _card(ref.model_dump(), select={"reporter": FRANCE})
 
@@ -1535,7 +1528,7 @@ async def test_a_card_whose_recipe_awaits_the_migration_is_held_as_a_wait(
             return await super().__call__(dict(recipe) | version, **kwargs)
 
     replays = BeforeTheMigration(scene)
-    clock = Clock()
+    clock = FakeClock()
     cards = RollingCards(replay=replays, clock=clock)
     card = _card(ref.model_dump(), select={"reporter": FRANCE})
 
@@ -1574,7 +1567,7 @@ async def test_a_card_reads_the_recipe_the_migration_wrote_behind_the_same_frame
 
     monkeypatch.setattr(derived_frames, "read_derived_manifest", migrating_manifest)
     replays = Seen(scene)
-    clock = Clock()
+    clock = FakeClock()
     cards = RollingCards(replay=replays, clock=clock)
     card = _card(ref.model_dump(), select={"reporter": FRANCE})
 
@@ -1607,7 +1600,7 @@ async def test_a_card_whose_manifest_recipe_is_marked_frozen_is_withheld_for_goo
 
     monkeypatch.setattr(derived_frames, "read_derived_manifest", frozen_manifest)
     replays = Replays(scene)
-    clock = Clock()
+    clock = FakeClock()
     cards = RollingCards(replay=replays, clock=clock)
     card = _card(ref.model_dump(), select={"reporter": FRANCE})
 
@@ -1624,7 +1617,7 @@ async def test_a_replay_cut_at_its_deadline_is_tried_again_after_the_wait_it_nam
     """A replay that ended `Pending` withholds its cards for the wait it named,
     not `WITHHELD_FOR_S`."""
     ref, _ = await scene.rolling()
-    ran_out = Clock()
+    ran_out = FakeClock()
 
     class CutAfterTheVerb(Replays):
         async def __call__(
@@ -1644,7 +1637,7 @@ async def test_a_replay_cut_at_its_deadline_is_tried_again_after_the_wait_it_nam
 
     scene.tools.after = run_out
     replays = CutAfterTheVerb(scene)
-    clock = Clock()
+    clock = FakeClock()
     cards = RollingCards(replay=replays, clock=clock)
     card = _card(ref.model_dump(), select={"reporter": FRANCE})
 
@@ -2497,7 +2490,7 @@ async def test_a_busy_card_whose_kept_column_names_have_lapsed_reads_no_columns(
     """Kept names serve cards only while they last (`KEPT_FOR_S`); once they lapse the
     card's read is new work, which `max_replays` replays already running refuse."""
     ref, _ = await scene.rolling()
-    clock = Clock()
+    clock = FakeClock()
     cards = RollingCards(replay=Replays(scene), max_replays=1, clock=clock)
     read: list[object] = []
 

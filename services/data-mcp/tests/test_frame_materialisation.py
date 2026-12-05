@@ -60,11 +60,11 @@ from dfo_frame_grammar import (
     unit_cell_array,
 )
 from google.api_core.exceptions import NotFound
+from testkit.clock import FakeClock
+from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 
-from .net_guard import no_network  # noqa: F401 -- imported for its autouse fixture
 from .test_client import ID_TOKEN, _client, id_token_auth
 from .test_client import _settings as _upstream_settings
-from .test_operations import _FakeClock
 
 _SPEC_ID = "spec_" + "1" * 32
 _ARTIFACT_DIGEST = "sha256:" + "3" * 64
@@ -811,7 +811,7 @@ async def test_a_store_read_that_outruns_the_deadline_keeps_its_rows_claimed_unt
                 settings=_settings(),
                 writer="tester",
                 transport=httpx2.MockTransport(handler),
-                deadline=CallDeadline.after(14.05, clock=_FakeClock()),
+                deadline=CallDeadline.after(14.05, clock=FakeClock()),
             )
 
         assert outcome.degraded_reason == "store_unchecked"
@@ -989,7 +989,7 @@ async def test_a_manifest_without_the_requested_rendering_refuses_without_fetchi
         ),
         settings=_settings(),
         writer="tester",
-        deadline=None if deadline_s is None else CallDeadline.after(deadline_s, clock=_FakeClock()),
+        deadline=None if deadline_s is None else CallDeadline.after(deadline_s, clock=FakeClock()),
     )
 
     assert outcome.status == "refused"
@@ -1573,7 +1573,7 @@ async def _fetch_budget_under(
 async def test_the_fetch_budget_is_cut_to_the_deadline_less_the_store_write_reserve(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    clock = _FakeClock()
+    clock = FakeClock()
 
     cut = await _fetch_budget_under(monkeypatch, deadline=CallDeadline.after(35.0, clock=clock))
     capped = await _fetch_budget_under(monkeypatch, deadline=CallDeadline.after(165.0, clock=clock))
@@ -1606,7 +1606,7 @@ async def test_a_store_read_that_outruns_the_deadline_counts_as_a_miss() -> None
             settings=_settings(),
             writer="tester",
             transport=httpx2.MockTransport(get_handler),
-            deadline=CallDeadline.after(15.05, clock=_FakeClock()),
+            deadline=CallDeadline.after(15.05, clock=FakeClock()),
         )
 
     assert outcome == MaterialisationOutcome(
@@ -1633,7 +1633,7 @@ async def test_a_store_read_that_outruns_the_deadline_degrades_with_no_time_to_f
             settings=_settings(),
             writer="tester",
             transport=httpx2.MockTransport(handler),
-            deadline=CallDeadline.after(14.05, clock=_FakeClock()),
+            deadline=CallDeadline.after(14.05, clock=FakeClock()),
         )
 
     assert outcome == MaterialisationOutcome(
@@ -1645,7 +1645,7 @@ async def test_a_store_write_that_outruns_the_deadline_degrades_unconfirmed() ->
     """The GET leaves 5.05s, and the write must end with 5s left, so it gets 0.05s."""
     data = _parquet_bytes()
     digest = _digest_for(data)
-    clock = _FakeClock()
+    clock = FakeClock()
 
     def snapshot_handler(_request: httpx2.Request) -> httpx2.Response:
         return httpx2.Response(200, json=_snapshot_payload(artifact_digest=digest))
@@ -1683,7 +1683,7 @@ class _SlowMintRecordStore(InMemoryMaterialisationStore):
     """An in-memory store whose frame read takes 16.95s of `clock` and whose mint
     record write never ends."""
 
-    def __init__(self, clock: _FakeClock) -> None:
+    def __init__(self, clock: FakeClock) -> None:
         super().__init__()
         self._clock = clock
 
@@ -1701,7 +1701,7 @@ async def test_a_mint_record_write_that_outruns_its_slice_leaves_the_frame_regis
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(frame_materialisation, "_RECORD_WRITE_S", 0.05)
-    clock = _FakeClock()
+    clock = FakeClock()
     store = _SlowMintRecordStore(clock)
     await store.put(
         _FRAME_REF,
@@ -1874,7 +1874,7 @@ async def test_a_store_write_that_outruns_the_deadline_keeps_its_rows_claimed_un
         values=[1.0, 2.0, 3.0],
     )
     digest = _digest_for(data)
-    clock = _FakeClock()
+    clock = FakeClock()
 
     def snapshot_handler(_request: httpx2.Request) -> httpx2.Response:
         return httpx2.Response(200, json=_snapshot_payload(artifact_digest=digest))

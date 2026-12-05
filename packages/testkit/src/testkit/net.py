@@ -1,7 +1,7 @@
 """A network-blocking pytest fixture for offline test modules.
 
 `no_network` is an autouse-ready pytest fixture: import it into a test module
-(`from .net_guard import no_network`) to make every test in that module refuse
+(`from testkit.net import no_network`) to make every test in that module refuse
 outbound network sockets, so "no network call" is a fact the suite enforces rather
 than a claim about how a test happens to be written.
 """

@@ -70,6 +70,9 @@ jobs:
       - name: ty check -- common
         run: uv run ty check packages/common/src
 
+      - name: ty check -- testkit
+        run: uv run ty check packages/testkit/src
+
       - name: ty check -- harness
         run: uv run ty check services/harness/src
 

@@ -1,6 +1,6 @@
 """`PlatformAssembler` tests: the wire shape of each of the five calls, the
 `WriteReply`/`Refusal` translation, and the retry loop. `httpx2.MockTransport`
-throughout, so `.net_guard`'s `no_network` fixture is what proves no test
+throughout, so `testkit.net`'s `no_network` fixture is what proves no test
 here reaches a real socket rather than merely relying on the mock.
 """
 
@@ -60,8 +60,7 @@ from presentation_mcp.platform_contract import (
 )
 from presentation_mcp.settings import Settings
 from starlette.requests import Request
-
-from .net_guard import no_network  # noqa: F401 -- imported for its autouse fixture
+from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 
 
 @pytest.fixture

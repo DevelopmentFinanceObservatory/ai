@@ -133,6 +133,7 @@ from submission.service import (
     save_searched_pin,
     scope_choice_decisions,
 )
+from testkit.clock import until
 from translator.discovery import RESOLVED_STATE_PREFIX, _PinRecords, _resolve_pin_block
 from translator.tool import build_translate
 
@@ -225,12 +226,6 @@ def _output_of(run: SegmentRun, node: str) -> Any:
 
 def _pauses_on_the_card(run: SegmentRun) -> bool:
     return run.outcome is Outcome.PAUSED and run.pause.kind == "approve"
-
-
-async def _until(check: Callable[[], bool]) -> None:
-    async with asyncio.timeout(5):
-        while not check():
-            await asyncio.sleep(0.005)
 
 
 # --- a planner decision's pick ----------------------------------------------------------
@@ -758,7 +753,7 @@ async def test_stopping_a_turn_mid_step_cancels_the_run_and_leaves_no_task_behin
     running = asyncio.ensure_future(
         driver.answer(approve_answer(card.payload["revision"]), to=card)
     )
-    await _until(lambda: surface.waiting is not None)
+    await until(lambda: surface.waiting is not None, tick=0.005)
     assert await driver.stop()
     run = await asyncio.wait_for(running, timeout=5)
 

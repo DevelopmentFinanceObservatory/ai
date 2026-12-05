@@ -57,6 +57,8 @@ from harness.settings import Settings
 from presentation_mcp import server as presentation_server
 from presentation_mcp.platform_contract import Caller, WriteReply
 from presentation_mcp.server import mcp as presentation_mcp
+from testkit.clock import until
+from testkit.env import clean_env
 
 from .resolved_revision import resolved_revision
 from .test_combined_mcp import (
@@ -65,16 +67,12 @@ from .test_combined_mcp import (
     _envelope,
     _minted_with_a_scalar_rank_by,
     _StubPlatform,
-    _until,
 )
 
 COMBINED = "/mcp/"
 
 
-@pytest.fixture(autouse=True)
-def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    for var in ("DATABASE_URL", "PORT"):
-        monkeypatch.delenv(var, raising=False)
+_clean_env = clean_env(("DATABASE_URL", "PORT"))
 
 
 @pytest.fixture(autouse=True)
@@ -443,7 +441,7 @@ async def test_a_call_holds_the_slots_its_cost_names_or_none(
         Client(mounted_mcp_transport(app, "/", token=TOKEN)) as client,
     ):
         unit = asyncio.create_task(client.call_tool("hold", {"key": "unit"}))
-        await _until(lambda: started == ["unit"])
+        await until(lambda: started == ["unit"])
         refused = await client.call_tool("heavy", {}, raise_on_error=False)
         count_while_refused = limits.in_flight.count
         releases["unit"].set()

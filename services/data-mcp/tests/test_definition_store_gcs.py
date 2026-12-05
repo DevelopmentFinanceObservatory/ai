@@ -1,6 +1,6 @@
 """Tests for `GCSDefinitionStore` against an injected mock client.
 
-`no_network` (autouse, from `net_guard.py`) blocks every real socket, so
+`no_network` (autouse, from `testkit.net`) blocks every real socket, so
 every test here injects `client` explicitly -- never the real
 `google.cloud.storage.Client()`, whose construction can reach the metadata
 server for Application Default Credentials.
@@ -16,8 +16,7 @@ from data_mcp.definition_store.gcs import GCSDefinitionStore
 from data_mcp.definition_store.identity import IdentityMismatch, spec_id_for
 from data_mcp.definition_store.protocol import StoredDefinition
 from google.api_core.exceptions import NotFound, PreconditionFailed, ServiceUnavailable
-
-from .net_guard import no_network  # noqa: F401 -- imported for its autouse fixture
+from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 
 _BUCKET = "dev-fin-observatory-definitions"
 

@@ -105,8 +105,8 @@ from presentation_mcp.tool_schema import (
     describe_frame_schema,
     write_component_schema,
 )
+from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 
-from .net_guard import no_network  # noqa: F401 -- imported for its autouse fixture
 from .stub_assembler import StubAssembler, load_release, resolved_revision
 
 RELEASE = load_release()

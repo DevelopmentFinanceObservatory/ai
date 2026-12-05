@@ -108,6 +108,7 @@ from planner.records import (
 )
 from planner.workflow import OpenEntityAxis, ResolvedEntity, SelectedSource
 from presentation_mcp.platform_contract import RESOLVED_PAYLOAD_META_KEY
+from testkit.env import clean_env
 from translator.mechanical import build_translation
 
 from .canonical_versions import serve_canonical_frames, version_of
@@ -129,10 +130,7 @@ IDENTITY: dict[str, Any] = {
 }
 
 
-@pytest.fixture(autouse=True)
-def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    for var in ("DATABASE_URL", "PORT"):
-        monkeypatch.delenv(var, raising=False)
+_clean_env = clean_env(("DATABASE_URL", "PORT"))
 
 
 @pytest.fixture

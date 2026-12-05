@@ -12,8 +12,8 @@ from data_mcp import client_holder
 from data_mcp.server import mcp
 from fastmcp import Client
 from mcp import MCPError
+from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 
-from .net_guard import no_network  # noqa: F401 -- imported for its autouse fixture
 from .test_client import _client, _problem_body, _settings
 
 Handler = (

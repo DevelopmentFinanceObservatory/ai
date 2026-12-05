@@ -49,8 +49,8 @@ from data_mcp.series_statistics import (
 from fastmcp.exceptions import ResourceError
 from fastmcp.server.http import set_http_request
 from starlette.requests import Request
+from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 
-from .net_guard import no_network  # noqa: F401 -- imported for its autouse fixture
 from .test_client import ID_TOKEN, _client, _settings, id_token_auth
 
 _SPEC_ID = "spec_" + "1" * 32

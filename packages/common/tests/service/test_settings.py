@@ -1,5 +1,6 @@
 import pytest
 from common.service.settings import BaseServiceSettings, FrameServiceSettings
+from testkit.env import clean_env
 
 _BASE_FIELDS = (
     "PORT",
@@ -14,11 +15,7 @@ _BASE_FIELDS = (
 )
 
 
-@pytest.fixture(autouse=True)
-def _clean_env(monkeypatch):
-    """Isolate tests from any of these vars set in the ambient environment."""
-    for var in _BASE_FIELDS:
-        monkeypatch.delenv(var, raising=False)
+_clean_env = clean_env(_BASE_FIELDS)
 
 
 def test_defaults_without_env() -> None:
