@@ -380,6 +380,10 @@ STOP_SENTENCES: Mapping[StopCode | ProblemCode, str] = {
     ProblemCode.ASK_NOT_UNDERSTOOD: (
         "Part of the request could not be matched to data{at}, so nothing was recorded."
     ),
+    ProblemCode.STATED_CHOICE_NOT_APPLIED: (
+        "The data found is counted another way than the request states{at}, so nothing "
+        "was recorded.{readings}"
+    ),
     ProblemCode.SEARCH_REFUSED: "Search refused to look up the data{at}, so nothing was recorded.",
     ProblemCode.SURFACE_UNAVAILABLE: (
         "A service the plan needs could not be reached{at}, so nothing was recorded. Try "
@@ -454,6 +458,9 @@ STOP_REASONS: Mapping[StopCode | ProblemCode, str] = {
         "{lead}the plan says whose spending some figures of one calculation count and not others"
     ),
     ProblemCode.ASK_NOT_UNDERSTOOD: "{lead}part of the request could not be matched to data",
+    ProblemCode.STATED_CHOICE_NOT_APPLIED: (
+        "{lead}the data found is counted another way than the request states"
+    ),
     ProblemCode.SEARCH_REFUSED: "Search refused to look up the data{at}",
     ProblemCode.SURFACE_UNAVAILABLE: "a service the plan needs could not be reached",
     ProblemCode.RUN_WOULD_STOP: "the newest year the plan counts from could not be read{at}",
@@ -577,8 +584,9 @@ def _refusal_fields(refused: Mapping[str, object], words: PlanWords | None) -> d
 def _fields(detail: Mapping[Any, object], words: PlanWords | None) -> dict[str, object]:
     """What a `STOP_SENTENCES` or `STOP_REASONS` template reads, from a
     refusal's `detail`: a requirement by its reader's name in `words`, or by
-    its id when `words` is `None`, and the user's picks a plan did not keep
-    (`picks`), in the card's words."""
+    its id when `words` is `None`, the user's picks a plan did not keep
+    (`picks`), in the card's words, and the readings a stated choice's refusal
+    names (`readings`, `translator.stated_drop`)."""
     basis = detail.get("basis")
     basis = basis if isinstance(basis, Mapping) else None
     requirement_id = detail.get("requirement_id") or (basis or {}).get("requirement_id")
@@ -614,7 +622,20 @@ def _fields(detail: Mapping[Any, object], words: PlanWords | None) -> dict[str, 
         "kept": f"could not keep your choice of {' and '.join(str(pick) for pick in picks)}"
         if isinstance(picks := detail.get("picks"), list) and picks
         else "did not keep the option picked on the plan card",
+        "readings": f" It may be read as {', or as '.join(readings)}."
+        if (readings := _reading_labels(detail.get("readings")))
+        else "",
     }
+
+
+def _reading_labels(readings: object) -> list[str]:
+    """The label of each reading a stated choice's refusal names, given as the label
+    or as the reading with its `label` (`translator.stated_drop`)."""
+    labels = [
+        reading.get("label") if isinstance(reading, Mapping) else reading
+        for reading in (readings if isinstance(readings, list) else [])
+    ]
+    return [label for label in labels if isinstance(label, str) and label]
 
 
 def _realigned(basis: Mapping[Any, object], about: str | None, words: PlanWords) -> str:
@@ -836,6 +857,7 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
             HarnessCode.RELATIVE_PERIOD_ON_CLOSED_WINDOW,
             ProblemCode.RUN_WOULD_STOP,
             ProblemCode.PRICES_UNSERVED,
+            ProblemCode.STATED_CHOICE_NOT_APPLIED,
         }
     ),
     FailureClass.UNITS: frozenset(
@@ -1090,6 +1112,9 @@ CODE_SENTENCES: Mapping[str, FailureText] = {
     "facet_not_available": FailureText(
         "The data is not broken down the way that was asked",
         "so ask for a breakdown it holds",
+    ),
+    ProblemCode.STATED_CHOICE_NOT_APPLIED: FailureText(
+        "The data found is counted another way than the request states"
     ),
     "member_not_resolvable": FailureText(
         "The data holds indicators the system cannot confirm", "so ask for it from another source"

@@ -200,7 +200,20 @@ _UNIT_LABELS: Mapping[str, str] = {RELATIVE_CHANGE_UNIT: "Relative change"}
 
 # The units whose values a difference reads in percentage points, each with the
 # places a value moves to read as per cent: a fraction two, a value in per cent none.
-_PER_CENT_KINDS: Mapping[str, int] = {RELATIVE_CHANGE_UNIT: 2, "Percent": 0}
+# A card's unit is dfo-apis' label for the unit ref, else the ref: `Percent` has no
+# graph label, and `SDG_PERCENT` is labelled "Percentage". Each ref the harness states
+# a difference for (`harness.chart_intent.ratio_unit`) is listed, with and without its
+# `dcid:` prefix, so a payload carrying the ref reads in points whatever the graph
+# labels.
+_PER_CENT_KINDS: Mapping[str, int] = {
+    RELATIVE_CHANGE_UNIT: 2,
+    f"dcid:{RELATIVE_CHANGE_UNIT}": 2,
+    "Percent": 0,
+    "dcid:Percent": 0,
+    "SDG_PERCENT": 0,
+    "dcid:SDG_PERCENT": 0,
+    "Percentage": 0,
+}
 # Description step ops that keep their input's values (`same_as_input`), and those
 # that compute a difference of two values in one unit.
 _VALUE_KEEPING_OPS = frozenset({"select", "filter", "aggregate", "rank"})
@@ -251,15 +264,17 @@ def number_text(value: float) -> str:
     return f"{value:,}"
 
 
-def per_cent_text(value: float, *, places: int = 0, grouped: bool = True) -> str:
+def per_cent_text(value: float, *, places: int = 0, grouped: bool = True, decimals: int = 1) -> str:
     """A per cent or a count of percentage points: `value` with its decimal point moved
     `places` places on its shortest decimal form, then rounded half away from zero to
-    one decimal, a trailing ".0" dropped, with thousands separators where `grouped`.
-    0.0035 moved two places gives "0.4", 25 moved two places "2,500", and a value that
-    rounds to zero, such as 0.0004 moved two places or float noise, gives an unsigned
-    "0"."""
+    `decimals` decimals, trailing zeros after the point dropped, with thousands
+    separators where `grouped`. 0.0035 moved two places gives "0.4", 25 moved two
+    places "2,500", and a value that rounds to zero, such as 0.0004 moved two places or
+    float noise, gives an unsigned "0"."""
     exact = Decimal(repr(float(value))).scaleb(places)
-    text = f"{half_up(exact, 1):{',' if grouped else ''}f}".removesuffix(".0")
+    text = f"{half_up(exact, decimals):{',' if grouped else ''}f}"
+    if "." in text:
+        text = text.rstrip("0").removesuffix(".")
     return "0" if text == "-0" else text
 
 
@@ -379,9 +394,11 @@ def change_text(
 
     A `percent_change` is in per cent already, so it reads to one decimal as every
     per cent does (`per_cent_text`) and takes "%". A `difference` of two values of a
-    per-cent kind reads in percentage points (`difference_reading`), so 0.004 under a
-    relative growth gives "+0.4 percentage points"; any other difference is written
-    by `number`."""
+    per-cent kind reads in percentage points (`difference_reading`) to two decimals,
+    as Studio's card reads it, since a share's yearly move is often below a tenth of
+    a point: 0.04 under `Percent` gives "+0.04 percentage points" and 0.004 under a
+    relative growth "+0.4 percentage points". Any other difference is written by
+    `number`."""
     start, end = change["basis"]
     if change["derivation"] == "percent_change":
         value = signed_text(change["value"], number=per_cent_text)
@@ -390,7 +407,11 @@ def change_text(
     if reading.kind == "plain":
         value = signed_text(change["value"], number=number)
     else:
-        value = reading.text(change["value"], signed=True)
+
+        def points(figure: float) -> str:
+            return per_cent_text(figure, places=reading.places, decimals=2)
+
+        value = f"{signed_text(change['value'], number=points)} percentage points"
     return f"{value} (difference, {start} to {end})"
 
 
@@ -550,8 +571,9 @@ def _points_of(steps: Sequence[Mapping[str, Any]]) -> str | None:
     The card's values are those of its last step. Walking back through steps that keep
     their input's values and unit, the first step that computes them is a difference
     when it is a `compare` or an absolute `growth`. Its unit, which every step after
-    it keeps, is the unit of the two values it subtracts, and a `RelativeChange` or
-    `Percent` difference reads in percentage points."""
+    it keeps, is the unit of the two values it subtracts, and a difference in a unit
+    `_PER_CENT_KINDS` lists, `SDG_PERCENT` and `dcid:` refs included, reads in
+    percentage points."""
     if not steps:
         return None
     by_id = {step["id"]: step for step in steps}

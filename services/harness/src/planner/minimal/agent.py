@@ -20,7 +20,11 @@ is asked, or the run gives up:
   no requirement; where admission finds every decline earned it answers `ProblemCode.NOTHING_TO_PLAN`, which ends the run refused on that
   answer, naming the declined asks. A translation whose referral closes the entry
   (`harness.planner_run.closing_refusal`: a failure repeated, an internal one, or one
-  past a bound of the turn's budget) ends the run refused on that refusal.
+  past a bound of the turn's budget) ends the run refused on that refusal. A
+  proposal refused because Search left out a scope choice the read's words state
+  (`translator.stated_drop`) shows the model no problem: the run puts the question
+  to the user in code and ends asked, or, where a question this turn named the same
+  drops, ends refused on them (`_Run._stated_drop`).
 - `get_skill` reads a page through data-mcp (`planner.skills.read_skill_page`), and
   the run records which generation asked for it.
 - `ask_user` takes one question and stores it as the planner's pending ask, in the
@@ -95,6 +99,12 @@ from submission.prices_choice import PRICES_OPTIONS
 from submission.service import COMBINATION_OPTIONS, Proposal, refused_in_force
 from translator.discovery import SEARCH
 from translator.discovery import search_part as discovery_search_part
+from translator.stated_drop import (
+    asked_before,
+    clear_stated_drop,
+    load_stated_drop,
+    note_asked,
+)
 from translator.tool import Translate
 
 from planner import tools as planner_tools
@@ -887,6 +897,7 @@ class _Run:
         if isinstance(arguments, list):
             return self._answer(arguments)
         before = load_plan(self.state)
+        clear_stated_drop(self.state)
         try:
             answer = await planner_tools.propose_and_translate(
                 call,
@@ -907,17 +918,9 @@ class _Run:
             # The refusal an ask about the sum is read against, as a served turn's
             # transcript holds its response (`planner.call.combination_picks`).
             note_step(self.state, Step(kind="response", name=PROPOSE_PLAN, body=answer))
+        if (ending := self._ending(answer, call)) is not None:
+            return ending
         outcome = answer.get("outcome")
-        closing = (
-            # Every ask declined, each decline earned: no other draft answers more.
-            dict(answer)
-            if answer.get("code") == ProblemCode.NOTHING_TO_PLAN.value
-            # A repeated, internal or out-of-budget failure: the next translation
-            # stops where this one did.
-            else closing_refusal(referral_of(_mapping(answer.get("translation"))))
-        )
-        if closing is not None:
-            return self._closed(closing)
         if "summary" in answer:
             self.record.translation = _mapping(answer.get("translation"))
             self.record.summary = _mapping(answer["summary"])
@@ -937,6 +940,52 @@ class _Run:
             translation_problems(translation, self.draft_ids)
             or admission_problems(answer, arguments, self.draft_ids)
         )
+
+    def _ending(self, answer: Mapping[str, Any], call: DraftCall) -> dict[str, Any] | None:
+        """How the run ends on a `plan` call's `answer` before any problem is listed:
+        asked about a stated choice Search left out (`_stated_drop`), or refused on a
+        refusal that ends the entry; `None` where the answer leaves the run going."""
+        dropped = load_stated_drop(self.state)
+        if dropped is not None and _stated_drop_refused(answer):
+            return self._stated_drop(dropped, call)
+        closing = (
+            # Every ask declined, each decline earned: no other draft answers more.
+            dict(answer)
+            if answer.get("code") == ProblemCode.NOTHING_TO_PLAN.value
+            # A repeated, internal or out-of-budget failure: the next translation
+            # stops where this one did.
+            else closing_refusal(referral_of(_mapping(answer.get("translation"))))
+        )
+        return self._closed(closing) if closing is not None else None
+
+    def _stated_drop(self, refused: Mapping[str, Any], call: DraftCall) -> dict[str, Any]:
+        """Put the question about the stated choices Search left out to the user, as
+        `refused` holds it (`translator.stated_drop.note_stated_drop`), and end the run
+        asked; or, where a question this turn already named the same drops, close the
+        run on the readings, so no answer is asked twice."""
+        readings = list(refused.get("readings") or ())
+        if asked_before(self.state, refused):
+            return self._closed(
+                {
+                    "code": ProblemCode.STATED_CHOICE_NOT_APPLIED.value,
+                    "detail": {"readings": [reading["label"] for reading in readings]},
+                }
+            )
+        assert call.call_id is not None, "every function call has an id"
+        question = str(refused["question"])
+        args: dict[str, Any] = {
+            "message": question,
+            "candidates": [],
+            "options": [{"id": reading["id"], "label": reading["label"]} for reading in readings],
+            "recommended_spec_id": None,
+            "rationale": None,
+        }
+        planner_tools.hold_ask(self.state, call.call_id, args)
+        note_step(self.state, Step(kind="call", call_id=call.call_id, args=args))
+        note_asked(self.state, call.call_id, refused)
+        self.asked = True
+        self._asked(question)
+        return dict(planner_tools.ASK_ACCEPTED)
 
     def _closed(self, refusal: dict[str, Any]) -> dict[str, Any]:
         """End the run refused on `refusal`, which ends the entry (`MinimalRun.closing`)."""
@@ -1153,6 +1202,15 @@ class _Run:
             )
             return answer
         return self._answer([tool_problem(answer)])
+
+
+def _stated_drop_refused(answer: Mapping[str, Any]) -> bool:
+    """Whether a `plan` call's `answer` is the refusal of a search answer that left out
+    a choice its words state: admission's (`submission.service._aligned_bases`) or
+    translation's, a referral stopping on that code (`translator.discovery`)."""
+    code = ProblemCode.STATED_CHOICE_NOT_APPLIED.value
+    translation = _mapping(answer.get("translation")) or {}
+    return answer.get("code") == code or translation.get("stop_code") == code
 
 
 def _refusal_code(answer: Mapping[str, Any]) -> str | None:

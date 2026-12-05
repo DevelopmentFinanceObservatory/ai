@@ -23,7 +23,10 @@ the words the source answered.
 and answer the narrower ask, saying so only in a warning. An answer carrying
 one of those warnings is refused as `ask_not_understood` and its record is
 never selectable, pinned or not: the source found is a source for a different
-question.
+question. So is a `definite` answer to a requirement with no pin whose part left
+out scope choices the requirement's words state and counts other options in their
+place (`translator.stated_drop`), unless the user accepted those drops this turn:
+it is refused as `stated_choice_not_applied` and its record blocked the same way.
 
 Every `search` call is counted against `DISCOVERY_CALL_BUDGET` for the plan
 *revision* it serves, and a second, narrower ceiling,
@@ -212,6 +215,13 @@ from translator.referral import (
     kept_scope_repair,
     scope_repair,
 )
+from translator.stated_drop import (
+    StatedDropAnswer,
+    accepted_drops,
+    note_stated_drop,
+    offers_current_prices,
+    stated_drop_answer,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -307,7 +317,9 @@ class DiscoveryRecord(StrictModel):
     closed reason code (`compiler.sources.DiscoveryOutcome.reason`), `None`
     for every other status. `warnings` are every warning the answer carried,
     and `blocked_by` the codes among them under which `search` dropped part
-    of the ask; a record with any is never selectable. `transport_failed`
+    of the ask, and `stated_choice_not_applied` for a definite answer that left
+    out a choice the requirement's words state; a record with any is never
+    selectable. `transport_failed`
     marks a call whose deadline elapsed before `data-mcp` answered at all:
     `status` stays `None` on such a record, same as a `describe` call's own
     record, so a dedicated field is what tells the two apart rather than
@@ -3845,6 +3857,43 @@ def _ask_not_understood(
     )
 
 
+def _stated_choice_dropped(
+    requirement: DatasetRequirement,
+    dropped: StatedDropAnswer,
+    *,
+    state: SessionState,
+    budget_remaining: int,
+) -> dict[str, object]:
+    """The refusal for a definite answer that left out choices the requirement's
+    words state (`translator.stated_drop.stated_drop_answer`), held for the planner to
+    put to the user (`translator.stated_drop.note_stated_drop`).
+
+    No dataset found counts the requirement as its words state, so the user picks a
+    reading (`requirement_unmeetable`, which `planner.tools.declare_ready` holds the
+    plan over until the user answers).
+    """
+    reason = dropped.reason(requirement)
+    note_stated_drop(state, requirement, dropped)
+    return problem(
+        ProblemCode.STATED_CHOICE_NOT_APPLIED,
+        reason,
+        outcome=Outcome.REFUSED,
+        action=Action(
+            call="return_to_planner",
+            arguments={
+                "kind": ReferralKind.REQUIREMENT_UNMEETABLE.value,
+                "requirement_id": requirement.id,
+                "reason": reason,
+                "stop_code": ProblemCode.STATED_CHOICE_NOT_APPLIED.value,
+            },
+        ),
+        detail={
+            **dropped.detail(requirement),
+            "budget_remaining": budget_remaining,
+        },
+    )
+
+
 def found_blocks(outcome: DiscoveryOutcome) -> dict[str, dict[str, Any]]:
     """The block of each source `outcome`, an answer to discovery's search, names,
     by spec_id, held so a pin of one a referral offers reads its block as a
@@ -3914,7 +3963,7 @@ async def read_found_scope(
 def build_discover_source(*, surface: ToolSurface) -> Callable[..., Awaitable[dict[str, object]]]:
     """Build `discover_source`, closing over `surface` for the call."""
 
-    async def discover_source(
+    async def discover_source(  # noqa: PLR0911 -- one return per way an answer is refused
         requirement_id: str,
         state: SessionState,
     ) -> dict[str, object]:
@@ -4038,6 +4087,7 @@ def build_discover_source(*, surface: ToolSurface) -> Callable[..., Awaitable[di
             EntityKey(name=entity.name, role=entity.role) for entity in requirement.entities
         ]
         read: DiscoveryOutcome | None = None
+        dropped: StatedDropAnswer | None = None
         try:
             envelope = (answer.meta or {}).get(SEARCH_ENVELOPE_META_KEY)
             if not isinstance(envelope, dict):
@@ -4045,6 +4095,18 @@ def build_discover_source(*, surface: ToolSurface) -> Callable[..., Awaitable[di
                     f"the search result carries no envelope under _meta[{SEARCH_ENVELOPE_META_KEY!r}]"
                 )
             read = outcome_from_envelope(cast("Mapping[str, object]", envelope), entities=entities)
+            # Read off the search's own blocks: a block resolved again over the
+            # licensed window answers a resubmit, which reads no words, so it states
+            # no drop of what the words asked for.
+            dropped = (
+                stated_drop_answer(
+                    read.sources[0].spec_id, read.blocks[0], accepted=accepted_drops(state)
+                )
+                if read.status is DiscoveryStatus.DEFINITE
+                and requirement.source_spec_id is None
+                and len(read.blocks) == 1
+                else None
+            )
             outcome = await _licensed_outcome(
                 surface, read, plan=plan, requirement=requirement, entities=entities
             )
@@ -4076,8 +4138,15 @@ def build_discover_source(*, surface: ToolSurface) -> Callable[..., Awaitable[di
         sources = tuple(
             source.model_copy(update={"searched_as": variable}) for source in outcome.sources
         )
-        blocked_by = tuple(
+        narrowed_by = tuple(
             dict.fromkeys(w.code for w in outcome.warnings if w.code in BLOCKING_WARNING_CODES)
+        )
+        # An answer counting another option than the words state is never a source
+        # for the requirement as its words stand, so its record is blocked too.
+        blocked_by = (
+            narrowed_by
+            if dropped is None
+            else (*narrowed_by, ProblemCode.STATED_CHOICE_NOT_APPLIED.value)
         )
         log = await _finish(
             record.model_copy(
@@ -4097,12 +4166,25 @@ def build_discover_source(*, surface: ToolSurface) -> Callable[..., Awaitable[di
         warnings = [w.model_dump(mode="json", exclude_none=True) for w in outcome.warnings]
         budget_remaining = DISCOVERY_CALL_BUDGET - log.calls(revision)
 
-        if blocked_by:
+        if narrowed_by:
             return _ask_not_understood(
                 requirement,
                 part,
-                blocked_by=blocked_by,
+                blocked_by=narrowed_by,
                 warnings=warnings,
+                budget_remaining=budget_remaining,
+            )
+        if dropped is not None:
+            (source,) = sources
+            return _stated_choice_dropped(
+                requirement,
+                dropped._replace(
+                    spec_id=source.spec_id,
+                    current_prices=offers_current_prices(
+                        requirement.id, plan.evidence_requirements
+                    ),
+                ),
+                state=state,
                 budget_remaining=budget_remaining,
             )
 

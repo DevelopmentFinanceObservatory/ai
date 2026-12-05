@@ -23,11 +23,13 @@ class StoredFrameTrace(Protocol):
     def frame_content_version(self) -> str:
         """The stored frame's own frame-grammar `cv_` content version.
 
-        For a direct materialisation (`MaterialisationTrace`), this is the
+        For a version's canonical frame (`MaterialisationTrace`), this is the
         manifest's own minted token, already known at registration and
         equal to the `FrameRef.content_version` it's stored under. For a
-        toolkit verb result (`analysis_mcp.trace.Trace`), this is the value
-        derived once when that result was written.
+        rendering, it is the token its writer derived from the frame
+        (`MaterialisationTrace.rendered_content_version`). For a toolkit verb
+        result (`analysis_mcp.trace.Trace`), this is the value derived once
+        when that result was written.
         """
         ...
 
@@ -57,6 +59,17 @@ class MaterialisationTrace:
     (`common.materialisation.frame_ref_for`): set on a frame read from a rendering's
     file, and `None` on the canonical frame and on one registered with a trace that
     lacks the member.
+
+    `dataset_content_version` is the `content_version` of the apis pair the frame was
+    minted under (the mint record's `dataset`), from which `frame_ref_for` derives the
+    pair a rendering is named by. `None` on a frame registered with a trace that lacks
+    the member.
+
+    `rendered_content_version` is a rendering's own frame-grammar `cv_`
+    (`mint_content_version` over the stored frame's `dfo_frame_grammar.frame_sha256`, the hash of its rows), which its pair does
+    not hash. data-mcp records it while the frame store checks content versions on read
+    (`frame_store_verify_content_version`). `None` on the canonical frame, whose pair's
+    `content_version` is its own, and on a rendering registered without the check.
     """
 
     upstream_trace: dict[str, Any]
@@ -65,10 +78,12 @@ class MaterialisationTrace:
     options: dict[str, Any] | None = None
     enrichment_stamp: str | None = None
     artifact_digest: str | None = None
+    dataset_content_version: str | None = None
+    rendered_content_version: str | None = None
 
     @property
     def frame_content_version(self) -> str:
-        """`content_version` under this trace's own name. A direct
-        materialisation's `content_version` is the stored frame's own
-        `cv_`, minted upstream."""
-        return self.content_version
+        """The stored frame's own frame-grammar `cv_`: a rendering's
+        `rendered_content_version` when recorded, else `content_version`, which for the
+        canonical frame is minted upstream from its rows."""
+        return self.rendered_content_version or self.content_version

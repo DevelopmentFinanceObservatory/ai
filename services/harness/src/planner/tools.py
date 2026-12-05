@@ -364,6 +364,14 @@ def load_pending_ask(state: SessionState) -> AcceptedAsk | None:
     return AcceptedAsk(held["call_id"], dict(held["args"])) if isinstance(held, dict) else None
 
 
+def hold_ask(state: SessionState, call_id: str, args: dict[str, Any]) -> None:
+    """Hold the ask of call `call_id`, with `args`, as the one waiting for the user.
+    `ask_user` holds the model's ask once `ask_refusal` accepts it. The minimal planner
+    holds the question about a stated choice Search left out, built in code with
+    options no model may offer (`translator.stated_drop`)."""
+    state[PENDING_ASK_STATE_KEY] = {"call_id": call_id, "args": args}
+
+
 def clear_pending_ask(state: SessionState) -> None:
     """Forget the ask waiting for the user."""
     state[PENDING_ASK_STATE_KEY] = None
@@ -426,7 +434,7 @@ def ask_user(
         return refusal
     call_id = call.call_id
     assert call_id is not None, "every function call has an id"
-    state[PENDING_ASK_STATE_KEY] = {"call_id": call_id, "args": args}
+    hold_ask(state, call_id, args)
     end_run()
     return dict(ASK_ACCEPTED)
 

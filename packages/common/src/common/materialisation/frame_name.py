@@ -109,3 +109,29 @@ def frame_ref_for(
     return FrameRef(
         spec_id=spec_id, content_version=f"cv_{hashlib.sha256(rendering).hexdigest()[:32]}"
     )
+
+
+def frame_ref_for_options(
+    *,
+    spec_id: str,
+    content_version: str,
+    options: Mapping[str, Any],
+    enrichment_stamp: str | None = None,
+    artifact_digest: str | None = None,
+) -> FrameRef:
+    """`frame_ref_for` of a mint sent with `options`: its `columns`, `groupby` and
+    `without_party_totals` members, as data-mcp names the frame it registers and the
+    frame store checks a stored rendering's name (`gcs_store`).
+
+    Raises:
+        ValueError: As `frame_ref_for` does.
+    """
+    return frame_ref_for(
+        spec_id=spec_id,
+        content_version=content_version,
+        columns=tuple(options.get("columns") or ()),
+        groupby=options.get("groupby"),
+        without_party_totals=options.get(WITHOUT_PARTY_TOTALS) is True,
+        enrichment_stamp=enrichment_stamp,
+        artifact_digest=artifact_digest,
+    )

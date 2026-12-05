@@ -4120,9 +4120,12 @@ async def test_make_charts_refuses_a_moving_chart_over_its_limit_before_the_writ
 class RowFrames(HeldFrames):
     """The store, holding each provider's aid to Kenya by period as `values` gives it."""
 
-    def __init__(self, values: dict[str, dict[str, float]], **held: Any) -> None:
+    def __init__(
+        self, values: dict[str, dict[str, float]], *, unit: str = "USDollar", **held: Any
+    ) -> None:
         super().__init__(providers=len(values), **held)
         self.values = values
+        self.unit = unit
 
     def rows(self) -> list[dict[str, Any]]:
         return [
@@ -4132,7 +4135,7 @@ class RowFrames(HeldFrames):
                 "financingRecipient": "country/KEN",
                 "time_period": period,
                 "value": value,
-                "unit": "USDollar",
+                "unit": self.unit,
             }
             for provider, by_period in self.values.items()
             for period, value in by_period.items()
@@ -4450,10 +4453,6 @@ _SHARE_VIEW: dict[str, Any] = {
         {"name": "unit", "values": ["Percent"], "plural": False, "total_count": 1},
     ],
 }
-_UNTIL_POINTS = pytest.mark.xfail(
-    reason="a change on a percent unit is a points difference once that change merges",
-    strict=False,
-)
 
 
 @pytest.mark.parametrize(
@@ -4506,7 +4505,6 @@ _UNTIL_POINTS = pytest.mark.xfail(
             {"derivation": "difference", "basis": ["2021", "2022"]},
             {"start": "2021", "end": "2022"},
             id="share",
-            marks=_UNTIL_POINTS,
         ),
     ],
 )
@@ -4526,7 +4524,7 @@ async def test_a_stat_card_states_dfos_default_change(
     points."""
     executor, _ = await _draw_wide(
         monkeypatch,
-        RowFrames(values),
+        RowFrames(values, unit="Percent" if view is _SHARE_VIEW else "USDollar"),
         providers=1,
         view=view,
         type="stat_card",

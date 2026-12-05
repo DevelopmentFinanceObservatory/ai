@@ -26,6 +26,7 @@ from common.materialisation.frame_name import (
     KIND_COLUMNS,
     WITHOUT_PARTY_TOTALS,
     frame_ref_for,
+    frame_ref_for_options,
     requests_kinds,
 )
 from common.materialisation.frame_ref import FrameRef
@@ -143,6 +144,7 @@ __all__ = [
     "frame_from_verified_parquet_bytes",
     "frame_mint_record",
     "frame_ref_for",
+    "frame_ref_for_options",
     "frame_to_parquet_bytes",
     "frame_verdict",
     "get_content_version_deriver",

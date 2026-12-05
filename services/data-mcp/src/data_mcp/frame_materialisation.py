@@ -59,6 +59,7 @@ from common.materialisation import (
     MintRecord,
     frame_from_verified_parquet_bytes,
     frame_ref_for,
+    frame_ref_for_options,
     get_store,
     normal_groupby,
     requests_kinds,
@@ -756,6 +757,7 @@ async def _verify_parse_and_register(
         return await _parse_and_register(
             fetched=fetched,
             canonical=canonical,
+            record_rendered=settings.frame_store_verify_content_version,
             ref=ref,
             manifest=manifest,
             options=options,
@@ -782,6 +784,7 @@ async def _parse_and_register(
     *,
     fetched: bytes,
     canonical: bool,
+    record_rendered: bool,
     ref: FrameRef,
     manifest: Manifest,
     options: Mapping[str, Any],
@@ -805,7 +808,11 @@ async def _parse_and_register(
     registered under its derived pair unchecked.
 
     The frame's trace keeps the mint's `options`, `stamp`, the stamp `ref` is named
-    under, and the digest `ref` is named by (`_named_digest`).
+    under, the digest `ref` is named by (`_named_digest`) and the manifest's
+    `content_version`, which together name `ref` (`frame_ref_for_options`). With
+    `record_rendered`, set while the frame store checks content versions on read, a
+    rendering's trace also keeps the frame's own `content_version`, the one value its
+    rows can be checked against, since its pair hashes none of them.
     """
     # `pyarrow.ArrowException` (a 2xx response whose body isn't a valid/complete Parquet
     # file) and `KeyError` (a Parquet file missing its `time_period` or `value` column,
@@ -819,7 +826,11 @@ async def _parse_and_register(
             if canonical
             else frame_from_parquet_bytes(fetched)
         )
-        minted = mint_content_version(frame_sha256=frame_sha256(frame)) if canonical else None
+        minted = (
+            mint_content_version(frame_sha256=frame_sha256(frame))
+            if canonical or record_rendered
+            else None
+        )
     except (FrameError, pa.ArrowException, KeyError) as exc:
         return _unparseable(exc)
     if canonical and minted != ref.content_version:
@@ -845,6 +856,8 @@ async def _parse_and_register(
         options=dict(options),
         enrichment_stamp=stamp,
         artifact_digest=_named_digest(manifest, options=options, ref=ref),
+        dataset_content_version=manifest.content_version,
+        rendered_content_version=None if canonical else minted,
     )
     try:
         async with asyncio.timeout(_seconds_left(write_deadline)):
@@ -911,12 +924,10 @@ def _ref_or_refusal(
     doesn't match `FrameRef`'s own pair shape.
     """
     try:
-        return frame_ref_for(
+        return frame_ref_for_options(
             spec_id=manifest.definition.spec_id,
             content_version=manifest.content_version,
-            columns=tuple(options.get("columns") or ()),
-            groupby=options.get("groupby"),
-            without_party_totals=options.get(WITHOUT_PARTY_TOTALS) is True,
+            options=options,
             enrichment_stamp=stamp,
             artifact_digest=_requested_digest(manifest, options=options),
         )

@@ -254,6 +254,22 @@ def _step(step_id: str, op: str, unit: str, **fields: Any) -> dict[str, Any]:
             id="change-in-a-share",
         ),
         pytest.param(
+            "SDG_PERCENT",
+            5.0,
+            _step("s2", "compare", "SDG_PERCENT"),
+            "5",
+            "percentage points",
+            id="gap-between-two-sdg-shares",
+        ),
+        pytest.param(
+            "dcid:Percent",
+            5.0,
+            _step("s2", "growth", "dcid:Percent", input="s1", params={"change": "absolute"}),
+            "5",
+            "percentage points",
+            id="change-in-a-share-by-its-dcid-ref",
+        ),
+        pytest.param(
             "RelativeChange",
             0.4,
             _step("s2", "growth", "RelativeChange", input="s1", params={"change": "relative"}),
@@ -275,9 +291,10 @@ def test_a_difference_of_per_cent_kind_values_projects_in_percentage_points(
     unit: str, value: float, computed: dict[str, Any], text: str, words: str
 ) -> None:
     """A described card's steps name the step that computed its values. A `compare` or
-    an absolute `growth` of values in `RelativeChange` or `Percent` is a difference,
-    which reads in percentage points, named once in the unit line; a relative growth
-    reads in per cent."""
+    an absolute `growth` of values in `RelativeChange` or a percent unit, `Percent` and
+    `SDG_PERCENT` each with or without `dcid:`, is a difference, which reads in
+    percentage points, named once in the unit line; a relative growth reads in per
+    cent."""
     envelope = resolved_revision("line_chart_description")
     component = envelope["component"]
     for one in component["series"]:
@@ -442,6 +459,12 @@ def test_value_text_reads_per_cents_and_points_to_one_decimal(
         ("difference", 0.004, "RelativeChange", "+0.4 percentage points"),
         ("difference", -0.25, "RelativeChange", "-25 percentage points"),
         ("difference", 1.5, "Percent", "+1.5 percentage points"),
+        ("difference", 0.37 - 0.33, "Percent", "+0.04 percentage points"),
+        ("difference", -0.0451, "Percentage", "-0.05 percentage points"),
+        ("difference", 0.37 - 0.33, "SDG_PERCENT", "+0.04 percentage points"),
+        ("difference", 0.37 - 0.33, "dcid:Percent", "+0.04 percentage points"),
+        ("difference", 0.00123, "dcid:RelativeChange", "+0.12 percentage points"),
+        ("difference", 0.00123, "RelativeChange", "+0.12 percentage points"),
         ("difference", -45_678.0, "US Dollar", "-45,678"),
         ("difference", 0.0034, None, "+0.0034"),
         ("difference", 7e-15, "RelativeChange", "0 percentage points"),
@@ -456,8 +479,10 @@ def test_value_text_reads_per_cents_and_points_to_one_decimal(
 def test_change_text_reads_the_change_in_the_headlines_terms(
     derivation: str, value: float, unit: object, text: str
 ) -> None:
-    """A difference of two values of a per-cent kind is in percentage points, a fraction's
-    moved two places; a percent change is in per cent already."""
+    """A difference of two values of a per-cent kind, by its ref with or without
+    `dcid:` or by `SDG_PERCENT`'s label "Percentage", is in percentage points to two
+    decimals, a fraction's moved two places, so a share moving from 0.33 to 0.37 reads
+    "+0.04"; a percent change is in per cent already, to one decimal."""
     change = {"derivation": derivation, "value": value, "basis": ["2020", "2022"]}
 
     assert change_text(change, unit) == f"{text} ({derivation.replace('_', ' ')}, 2020 to 2022)"

@@ -48830,16 +48830,16 @@
       "status": 200
     }
   ],
-  "POST /api/presentation/components  {\"intent\":{\"change\":{\"basis\":[\"2021\",\"2022\"],\"derivation\":\"percent_change\"},\"frame_ref\":{\"content_version\":\"ocv_0fa21c321663ac7813455f52b983d41c\",\"spec_id\":\"ops_c39155373875fac21899c9a5a0876c35\"},\"select\":{\"financingProvider\":\"country/FRA\",\"stat_var\":\"dcid:ops_c39155373875fac21899c9a5a0876c35\"},\"title\":\"Aid by donor, 2022\",\"type\":\"stat_card\",\"window\":{\"end\":\"2022\",\"start\":\"2021\"}}}": [
+  "POST /api/presentation/components  {\"intent\":{\"change\":{\"basis\":[\"2021\",\"2022\"],\"derivation\":\"difference\"},\"frame_ref\":{\"content_version\":\"ocv_0fa21c321663ac7813455f52b983d41c\",\"spec_id\":\"ops_c39155373875fac21899c9a5a0876c35\"},\"select\":{\"financingProvider\":\"country/FRA\",\"stat_var\":\"dcid:ops_c39155373875fac21899c9a5a0876c35\"},\"title\":\"Aid by donor, 2022\",\"type\":\"stat_card\",\"window\":{\"end\":\"2022\",\"start\":\"2021\"}}}": [
     {
       "headers": {
         "content-type": "application/json"
       },
       "json": {
-        "affordance": "Revise this component with PATCH /api/presentation/components/cmp_01M938SHZQCMNR13AKDPPYVSPG, sending only the fields to change and this reply's write_token as x-dfo-write-token, or read it back with GET /api/presentation/components/cmp_01M938SHZQCMNR13AKDPPYVSPG.",
+        "affordance": "Revise this component with PATCH /api/presentation/components/cmp_01M93CQ67E8GR2Q34K02C1VE6D, sending only the fields to change and this reply's write_token as x-dfo-write-token, or read it back with GET /api/presentation/components/cmp_01M93CQ67E8GR2Q34K02C1VE6D.",
         "catalog_version": "2026.12.2",
         "changed": [],
-        "component_id": "cmp_01M938SHZQCMNR13AKDPPYVSPG",
+        "component_id": "cmp_01M93CQ67E8GR2Q34K02C1VE6D",
         "composition_id": null,
         "composition_revision": null,
         "fact_summary": {
@@ -48848,8 +48848,8 @@
               "2021",
               "2022"
             ],
-            "derivation": "percent_change",
-            "value": -31.854456531540265
+            "derivation": "difference",
+            "value": -3.322467881702904
           },
           "changed": [],
           "defaults": [],
@@ -48892,8 +48892,8 @@
                 "2021",
                 "2022"
               ],
-              "derivation": "percent_change",
-              "value": -31.854456531540265
+              "derivation": "difference",
+              "value": -3.322467881702904
             },
             "label": "France",
             "period": "2022",
@@ -48905,7 +48905,7 @@
             "unit": "Percent",
             "value": 7.107683009156611
           },
-          "component_id": "cmp_01M938SHZQCMNR13AKDPPYVSPG",
+          "component_id": "cmp_01M93CQ67E8GR2Q34K02C1VE6D",
           "description": {
             "about": {
               "drawn": {
@@ -48934,7 +48934,7 @@
               }
             ],
             "cite": {
-              "component_id": "cmp_01M938SHZQCMNR13AKDPPYVSPG",
+              "component_id": "cmp_01M93CQ67E8GR2Q34K02C1VE6D",
               "content_version": "ocv_0fa21c321663ac7813455f52b983d41c",
               "data": "/api/presentation/frames/ops_c39155373875fac21899c9a5a0876c35/ocv_0fa21c321663ac7813455f52b983d41c",
               "id": "ops_c39155373875fac21899c9a5a0876c35",
@@ -48951,7 +48951,7 @@
               "title": "Net disbursements to Kenya for official development assistance as a share of net disbursements to Kenya for official development assistance (United States of America)"
             },
             "describes": {
-              "component_id": "cmp_01M938SHZQCMNR13AKDPPYVSPG",
+              "component_id": "cmp_01M93CQ67E8GR2Q34K02C1VE6D",
               "kind": "card_revision",
               "revision": 1
             },
@@ -49125,17 +49125,17 @@
                     "2021",
                     "2022"
                   ],
-                  "derivation": "percent_change"
+                  "derivation": "difference"
                 },
                 "policy": "change_between_basis_periods",
-                "text": "Took the percent change in net disbursements to Kenya for official development assistance as a share of net disbursements to Kenya for official development assistance (United States of America) from 2021 to 2022."
+                "text": "Took the difference in net disbursements to Kenya for official development assistance as a share of net disbursements to Kenya for official development assistance (United States of America) from 2021 to 2022."
               }
             ],
             "title": "Net disbursements to Kenya for official development assistance as a share of net disbursements to Kenya for official development assistance (United States of America), 2021 to 2022"
           },
           "provenance": {
             "execution_ref": "rpk_4b1721537b4b671df58fd315ac3bc2f6",
-            "generated_at": "2026-12-05T14:12:41.511589Z",
+            "generated_at": "2026-12-05T15:21:18.087985Z",
             "inputs": [
               {
                 "content_version": "ocv_0fa21c321663ac7813455f52b983d41c",
@@ -49157,16 +49157,16 @@
       "status": 201
     }
   ],
-  "POST /api/presentation/components  {\"intent\":{\"change\":{\"basis\":[\"2021\",\"2022\"],\"derivation\":\"percent_change\"},\"frame_ref\":{\"content_version\":\"ocv_0fa21c321663ac7813455f52b983d41c\",\"spec_id\":\"ops_c39155373875fac21899c9a5a0876c35\"},\"select\":{\"financingProvider\":\"country/FRA\"},\"title\":\"Aid by donor\",\"type\":\"stat_card\",\"window\":{\"end\":\"2022\",\"start\":\"2021\"}}}": [
+  "POST /api/presentation/components  {\"intent\":{\"change\":{\"basis\":[\"2021\",\"2022\"],\"derivation\":\"difference\"},\"frame_ref\":{\"content_version\":\"ocv_0fa21c321663ac7813455f52b983d41c\",\"spec_id\":\"ops_c39155373875fac21899c9a5a0876c35\"},\"select\":{\"financingProvider\":\"country/FRA\"},\"title\":\"Aid by donor\",\"type\":\"stat_card\",\"window\":{\"end\":\"2022\",\"start\":\"2021\"}}}": [
     {
       "headers": {
         "content-type": "application/json"
       },
       "json": {
-        "affordance": "Revise this component with PATCH /api/presentation/components/cmp_01M938SKCFSRAJNPXA04AR5S27, sending only the fields to change and this reply's write_token as x-dfo-write-token, or read it back with GET /api/presentation/components/cmp_01M938SKCFSRAJNPXA04AR5S27.",
+        "affordance": "Revise this component with PATCH /api/presentation/components/cmp_01M93CQ6P1QKCGTY3TS6YZHXDZ, sending only the fields to change and this reply's write_token as x-dfo-write-token, or read it back with GET /api/presentation/components/cmp_01M93CQ6P1QKCGTY3TS6YZHXDZ.",
         "catalog_version": "2026.12.2",
         "changed": [],
-        "component_id": "cmp_01M938SKCFSRAJNPXA04AR5S27",
+        "component_id": "cmp_01M93CQ6P1QKCGTY3TS6YZHXDZ",
         "composition_id": null,
         "composition_revision": null,
         "fact_summary": {
@@ -49175,8 +49175,8 @@
               "2021",
               "2022"
             ],
-            "derivation": "percent_change",
-            "value": -31.854456531540265
+            "derivation": "difference",
+            "value": -3.322467881702904
           },
           "changed": [],
           "defaults": [],
@@ -49219,8 +49219,8 @@
                 "2021",
                 "2022"
               ],
-              "derivation": "percent_change",
-              "value": -31.854456531540265
+              "derivation": "difference",
+              "value": -3.322467881702904
             },
             "label": "France",
             "period": "2022",
@@ -49232,7 +49232,7 @@
             "unit": "Percent",
             "value": 7.107683009156611
           },
-          "component_id": "cmp_01M938SKCFSRAJNPXA04AR5S27",
+          "component_id": "cmp_01M93CQ6P1QKCGTY3TS6YZHXDZ",
           "description": {
             "about": {
               "drawn": {
@@ -49261,7 +49261,7 @@
               }
             ],
             "cite": {
-              "component_id": "cmp_01M938SKCFSRAJNPXA04AR5S27",
+              "component_id": "cmp_01M93CQ6P1QKCGTY3TS6YZHXDZ",
               "content_version": "ocv_0fa21c321663ac7813455f52b983d41c",
               "data": "/api/presentation/frames/ops_c39155373875fac21899c9a5a0876c35/ocv_0fa21c321663ac7813455f52b983d41c",
               "id": "ops_c39155373875fac21899c9a5a0876c35",
@@ -49278,7 +49278,7 @@
               "title": "Net disbursements to Kenya for official development assistance as a share of net disbursements to Kenya for official development assistance (United States of America)"
             },
             "describes": {
-              "component_id": "cmp_01M938SKCFSRAJNPXA04AR5S27",
+              "component_id": "cmp_01M93CQ6P1QKCGTY3TS6YZHXDZ",
               "kind": "card_revision",
               "revision": 1
             },
@@ -49452,17 +49452,17 @@
                     "2021",
                     "2022"
                   ],
-                  "derivation": "percent_change"
+                  "derivation": "difference"
                 },
                 "policy": "change_between_basis_periods",
-                "text": "Took the percent change in net disbursements to Kenya for official development assistance as a share of net disbursements to Kenya for official development assistance (United States of America) from 2021 to 2022."
+                "text": "Took the difference in net disbursements to Kenya for official development assistance as a share of net disbursements to Kenya for official development assistance (United States of America) from 2021 to 2022."
               }
             ],
             "title": "Net disbursements to Kenya for official development assistance as a share of net disbursements to Kenya for official development assistance (United States of America), 2021 to 2022"
           },
           "provenance": {
             "execution_ref": "rpk_4b1721537b4b671df58fd315ac3bc2f6",
-            "generated_at": "2026-12-05T14:12:42.537066Z",
+            "generated_at": "2026-12-05T15:21:18.301495Z",
             "inputs": [
               {
                 "content_version": "ocv_0fa21c321663ac7813455f52b983d41c",

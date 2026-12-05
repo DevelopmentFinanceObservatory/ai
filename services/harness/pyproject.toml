@@ -15,6 +15,8 @@ dependencies = [
     # dfo-apis' analysis engine: the harness imports its `rolling`, `place_type`,
     # `hashed_fields`, `unit_refs`, `refusal` and `execution_identity`.
     "dfo-analysis-engine",
+    # `harness.chart_intent.ratio_unit` reads a series' unit through the unit registry.
+    "dfo-spec-kit",
     # `compiler.compile` reads the frame grammar's column names, and
     # `compiler.evidence` runs its Arrow kernels over the series-statistics table.
     "dfo-spec-kit-frame-grammar",
@@ -97,5 +99,6 @@ analysis_mcp = { workspace = true }
 common = { workspace = true }
 data_mcp = { workspace = true }
 dfo-analysis-engine = { git = "https://github.com/DevelopmentFinanceObservatory/apis.git", rev = "7b845e86370b24f8adc86dbf6a38a462f1aa2e11", subdirectory = "packages/dfo-analysis-engine" }
+dfo-spec-kit = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "536168b82328b623111ab0975000dbc7997dc924", subdirectory = "python/spec-kit" }
 dfo-spec-kit-frame-grammar = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "536168b82328b623111ab0975000dbc7997dc924", subdirectory = "python/frame-grammar" }
 presentation_mcp = { workspace = true }

@@ -119,6 +119,7 @@ from harness.settings import Settings
 from harness.shared_tool_texts import ASK_USER_NAME
 from harness.studio import (
     _acquire_or_conflict,
+    _answer_turn_lines,
     _spec_use_sink,
     _switch_answer,
     create_studio_router,
@@ -130,7 +131,9 @@ from harness.studio_state import (
     SegmentLost,
     TurnUsage,
     _PendingChoice,
+    _PendingInterrupt,
     _PendingOption,
+    _PendingQuestion,
 )
 from harness.studio_store import (
     SEQ_BLOCK,
@@ -195,6 +198,7 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncEngine
 from starlette.requests import ClientDisconnect
 from submission.service import measure_choices
+from translator.stated_drop import SERVED_READING
 
 from .data_mcp_definitions import DataMcpDefinitions, SearchStub
 from .failure_text import classed_sentence, is_user_sentence
@@ -6112,7 +6116,12 @@ def _edit_body(message: str) -> dict[str, Any]:
     }
 
 
-def _described(revision: int = 1, *, stored_intent: dict[str, Any] | None = None) -> dict[str, Any]:
+def _described(
+    revision: int = 1,
+    *,
+    stored_intent: dict[str, Any] | None = None,
+    fact_summary: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     return {
         "outcome": "ok",
         "frame_refs": [],
@@ -6120,7 +6129,7 @@ def _described(revision: int = 1, *, stored_intent: dict[str, Any] | None = None
             "component_id": "cmp_01test0001",
             "revision": revision,
             "stored_intent": stored_intent or STORED_INTENT,
-            "fact_summary": COMPONENT["fact_summary"],
+            "fact_summary": fact_summary or COMPONENT["fact_summary"],
         },
     }
 
@@ -7653,14 +7662,16 @@ async def _edited(
     values: Mapping[str, Mapping[str, float]] | None = None,
     card: Sequence[dict[str, Any]] | None = None,
     kinds: bool = True,
+    fact_summary: dict[str, Any] | None = None,
 ) -> tuple[list[dict[str, Any]], ScriptedExecutor]:
     """A card drawn by one turn, then edited by `draft` from `stored`, its frame
     described by `view` (none when `view` is None) and its rows `values` held once the
-    card is drawn. `writes` answer the edit's writes in order; any further call fails."""
+    card is drawn, its read summarised by `fact_summary` when given. `writes` answer the
+    edit's writes in order; any further call fails."""
     executor = ScriptedExecutor(
         [
             *(card if card is not None else _card_results(write_token=WRITE_TOKEN)),
-            _described(stored_intent=stored),
+            _described(stored_intent=stored, fact_summary=fact_summary),
             *([] if view is None else [view]),
             *writes,
         ],
@@ -8079,6 +8090,67 @@ async def test_an_edit_whose_frame_cannot_be_described_applies_a_title_alone(
             "has no view" in record.getMessage() and "cmp_01test0001" in record.getMessage()
             for record in caplog.records
         )
+
+
+_SHARE_CHANGE = {"derivation": "percent_change", "basis": ["2018", "2020"]}
+
+
+def _one_series(unit: str) -> dict[str, Any]:
+    """`COMPONENT`'s fact summary, its one series in `unit`."""
+    series = [{"id": "ken", "label": "Kenya", "coordinates": {"unit": unit}}]
+    return {**COMPONENT["fact_summary"], "series": series}
+
+
+@pytest.mark.parametrize(
+    ("select", "summary", "change", "patched"),
+    [
+        pytest.param(
+            {"unit": "Percent"},
+            None,
+            _SHARE_CHANGE,
+            {"derivation": "difference", "basis": ["2018", "2020"]},
+            id="share",
+        ),
+        pytest.param(
+            {},
+            _one_series("Percent"),
+            _SHARE_CHANGE,
+            {"derivation": "difference", "basis": ["2018", "2020"]},
+            id="summary-share",
+        ),
+        pytest.param({}, _one_series("CurrencyUSD"), _SHARE_CHANGE, None, id="summary-currency"),
+        pytest.param({}, None, _SHARE_CHANGE, None, id="no-unit"),
+        pytest.param(
+            {"unit": "Percent"}, None, {"basis": ["2018", "2020"]}, None, id="share-no-derivation"
+        ),
+    ],
+)
+async def test_a_title_edit_of_a_share_headline_states_its_change_as_mcp_does(
+    select: dict[str, Any],
+    summary: dict[str, Any] | None,
+    change: dict[str, Any],
+    patched: dict[str, Any] | None,
+) -> None:
+    """A new title draws nothing and reads no rows, so it states the stored change by
+    the unit the stored select names, else by the one series the card's fact summary
+    lists, as `/mcp`'s title revise does
+    (`harness.chart_intent.stored_stated_change`): a difference on a share, written
+    with the title. Any other change is left as stored and the title written alone."""
+    stored = {**STORED_INTENT, "select": {**STORED_INTENT["select"], **select}, "change": change}
+
+    _, executor = await _edited(
+        stored,
+        _TITLE_PATCH,
+        view=_VIEW,
+        writes=[{"outcome": "ok", "frame_refs": [], "component": _REVISED}],
+        fact_summary=summary,
+    )
+
+    [write] = _edit_writes(executor)
+    assert write["intent"] == {
+        "title": "Aid, renamed",
+        **({"change": patched} if patched is not None else {}),
+    }
 
 
 async def test_a_stat_card_patch_naming_only_an_order_is_not_possible() -> None:
@@ -15676,3 +15748,31 @@ async def test_a_held_removal_waits_through_a_multi_step_turn_on_turn(
         assert order[update + 1] == "component.created"
     else:
         assert order[update - 1 :] == ["message.complete", "composition.updated", "done"]
+
+
+@pytest.mark.parametrize(
+    ("option_id", "user_words"),
+    [("prices:constant", True), (SERVED_READING, False)],
+    ids=["prices-option", "stated-drop-reading"],
+)
+def test_a_pick_of_a_code_written_reading_adds_no_words_of_the_users(
+    option_id: str, user_words: bool
+) -> None:
+    """A pick of a prices option is the user's words in the turn's record. A pick of a
+    reading of the question about a stated choice Search left out names a label code
+    wrote, which Search would read as scope the user stated, so it is none."""
+    label = "bilateral flows to countries and regions, in constant 2024 USD"
+    pending = _PendingInterrupt(
+        adk_id="int_1",
+        kind="elicitation",
+        questions=(
+            _PendingQuestion(
+                id="q1", question="Which should this use?", options={option_id: label}
+            ),
+        ),
+    )
+    body = InterruptResponse.model_validate(
+        _interrupt_body("int_1", "answer", answers={"q1": _pick(option_id)})
+    )
+
+    assert _answer_turn_lines(pending, body) == [(label, user_words)]
