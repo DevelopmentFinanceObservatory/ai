@@ -29,15 +29,13 @@ from typing import Any
 import httpx2
 from pydantic import ValidationError
 
+from common.apis.errors import RESPONSE_INVALID
 from common.materialisation.frame_ref import FrameRef
 
 ANALYSIS_PATH = "/api/datasets/analysis"
 
 # The wait a retryable answer names when dfo-apis sent none.
 DEFAULT_RETRY_AFTER_S = 5.0
-
-# The code of a 200 that names no single frame.
-RESPONSE_INVALID = "response_invalid"
 
 _BUSY_CODE = "service_unavailable"
 
