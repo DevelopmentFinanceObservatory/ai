@@ -5,7 +5,7 @@
 `data_mcp.graph_wire` models. An entry is one envelope per kind (`ref`, `label`, `kind`,
 `types`, `description`, `links`, `gaps`, `built_from` and the kind's block), or a
 `NotHeldEntry` for a dcid this deployment's graph does not hold. A failed request fails the
-whole call. A ref that is not a dcid (`data_mcp.dcid.is_dcid`) is never sent, since the
+whole call. A ref that is not a dcid (`common.apis.dcid.is_dcid`) is never sent, since the
 route refuses the whole batch for it; it is answered as a `NotHeldEntry`.
 
 `variable_text` is the line that stands for a variable in planner text: its `description`,
@@ -23,11 +23,11 @@ import itertools
 from collections.abc import Mapping, Sequence
 
 import httpx2
+from common.apis.dcid import bare_dcid, is_dcid
 from pydantic import ValidationError
 
 from data_mcp.client import GRAPH_PREFIX
 from data_mcp.client_holder import get_client
-from data_mcp.dcid import bare_dcid, is_dcid
 from data_mcp.graph_wire import (
     AggregateNode,
     CodeNode,

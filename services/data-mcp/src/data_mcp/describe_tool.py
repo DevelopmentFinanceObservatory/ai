@@ -16,11 +16,11 @@ from __future__ import annotations
 
 from typing import Annotated
 
+from common.apis.dcid import DCID_MAX_LENGTH, bare_dcid, has_dot_segment, is_dcid
 from fastmcp.tools import ToolResult
 from pydantic import Field, ValidationError
 
 from data_mcp import node_lookup
-from data_mcp.dcid import DCID_MAX_LENGTH, bare_dcid, has_dot_segment, is_dcid
 from data_mcp.describe_digest import render_describe_digest
 from data_mcp.errors import UpstreamError
 from data_mcp.graph_wire import NotHeldEntry

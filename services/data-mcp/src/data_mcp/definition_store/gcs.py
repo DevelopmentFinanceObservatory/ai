@@ -35,9 +35,8 @@ from typing import Protocol, cast
 from google.api_core.exceptions import NotFound, PreconditionFailed
 from google.cloud import storage
 
-from data_mcp.definition_store.errors import DefinitionStoreUnavailable
 from data_mcp.definition_store.identity import verify_read
-from data_mcp.definition_store.protocol import StoredDefinition
+from data_mcp.definition_store.protocol import DefinitionStoreUnavailable, StoredDefinition
 
 _CONTENT_TYPE = "application/json"
 

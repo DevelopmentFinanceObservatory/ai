@@ -11,10 +11,9 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from data_mcp.definition_store.errors import DefinitionStoreUnavailable
 from data_mcp.definition_store.gcs import GCSDefinitionStore
 from data_mcp.definition_store.identity import IdentityMismatch, spec_id_for
-from data_mcp.definition_store.protocol import StoredDefinition
+from data_mcp.definition_store.protocol import DefinitionStoreUnavailable, StoredDefinition
 from google.api_core.exceptions import NotFound, PreconditionFailed, ServiceUnavailable
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 
