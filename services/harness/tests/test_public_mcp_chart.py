@@ -191,17 +191,24 @@ def _key(tool: str, arguments: Mapping[str, Any]) -> str:
     return tool + json.dumps(arguments, sort_keys=True)
 
 
-def _described(component_id: str, stored_intent: Mapping[str, Any]) -> ToolResult:
+def _described(
+    component_id: str,
+    stored_intent: Mapping[str, Any],
+    *,
+    fact_summary: Mapping[str, Any] | None = None,
+) -> ToolResult:
     """presentation-mcp's recorded `describe_component` result, naming `component_id`
-    and holding `stored_intent`."""
+    and holding `stored_intent`, and `fact_summary` in place of the recorded one when
+    given."""
     content = []
     for block in _DESCRIBED["content"]:
         text = block["text"]
         if text.startswith("{"):
             body = json.loads(text)
-            text = json.dumps(
-                {**body, "component_id": component_id, "stored_intent": stored_intent}
-            )
+            body = {**body, "component_id": component_id, "stored_intent": stored_intent}
+            if fact_summary is not None:
+                body["fact_summary"] = fact_summary
+            text = json.dumps(body)
         content.append(TextContent(type="text", text=text))
     return ToolResult(content=content)
 
@@ -2204,7 +2211,6 @@ async def test_studio_and_mcp_retype_a_card_to_a_headline_alike(held: Hold, chan
             **({"change": None} if change == "null" else {}),
         },
         stored,
-        json.loads(view.content[0].text),
     )
     studio = await studio_edit._decided_edit(
         _NoCalls(),  # ty: ignore[invalid-argument-type] -- an edit that makes no call
@@ -2225,31 +2231,79 @@ async def test_studio_and_mcp_retype_a_card_to_a_headline_alike(held: Hold, chan
         assert studio.written == mcp_intent
 
 
-@pytest.mark.parametrize(
-    ("units", "select", "derivation"),
-    [
-        pytest.param(["Percent"], {}, "difference", id="share"),
-        pytest.param(["USD", "Percent"], {"unit": "Percent"}, "difference", id="share-named"),
-        pytest.param(["USD", "Percent"], {}, "percent_change", id="unit-unknown"),
-        pytest.param(["USD"], {}, "percent_change", id="currency"),
-    ],
-)
-def test_studios_retype_to_a_headline_states_a_shares_change_as_a_difference(
-    units: list[str], select: dict[str, Any], derivation: str
+async def test_studios_retype_to_a_headline_states_its_change_from_the_rows_decide_reads(
+    held: Hold,
 ) -> None:
-    """Studio's rebuild of a card as a headline carries its change on every write,
-    drafted ones included, so the change is stated in the unit the stored frame's view
-    gives the draft's select before any write: a difference on a share. A view of
-    several units and a select naming none leaves the unit to the rows `decide` reads."""
-    view = {"dimensions": [{"name": "unit", "values": units, "total_count": len(units)}]}
-
+    """Studio's rebuild of a trend as a headline leaves its change to `decide`, which
+    states it in the unit of the rows it reads: a frame whose view lists a percent unit
+    but whose bound rows hold a currency keeps the percent change."""
+    await held(DEU, _pinned_late())
+    view = _view(sorted(_pinned_late()), coverage=["2015", "2022"], unit="Percent")
+    stored = await _created(
+        view, {"recipe": "trend", "compare": "financingProvider", "show": _MEMBERS[:3]}
+    )
+    raw = json.loads(view.content[0].text)
     recreate = studio_edit._retyped(
-        {"type": "stat_card", "select": {"stat_var": ODA, **select}},
-        {"type": "line_chart"},
-        view,
+        {
+            "type": "stat_card",
+            "select": {**stored["select"], "financingProvider": _MEMBERS[2]},
+            "window": {"start": "2018", "end": "2021"},
+        },
+        stored,
     )
 
-    assert recreate["change"] == {"derivation": derivation}
+    studio = await studio_edit._decided_edit(
+        _NoCalls(),  # ty: ignore[invalid-argument-type] -- an edit that makes no call
+        component_id="cmp_1",
+        stored=stored,
+        edit=studio_edit._drafted_edit(stored, patch=None, recreate=recreate),
+        drafted=recreate,
+        recreate=True,
+        viewed={"outcome": "ok", "view": raw},
+        write_deadline_s=60.0,
+    )
+
+    assert isinstance(studio, studio_edit._EditDecided), studio
+    assert studio.written["change"] == {
+        "derivation": "percent_change",
+        "basis": ["2018", "2021"],
+    }
+
+
+@pytest.mark.parametrize(
+    ("units", "select", "change", "derivation"),
+    [
+        pytest.param(["Percent"], {}, "percent_change", "difference", id="share"),
+        pytest.param(
+            ["USD", "Percent"],
+            {"unit": "Percent"},
+            "percent_change",
+            "difference",
+            id="share-named",
+        ),
+        pytest.param(["USD", "Percent"], {}, "percent_change", "percent_change", id="unit-unknown"),
+        pytest.param(["USD"], {}, "percent_change", "percent_change", id="currency"),
+        pytest.param(["Percent"], {}, None, None, id="share-no-derivation"),
+    ],
+)
+def test_a_drafted_studio_write_states_a_shares_change_from_its_frames_view(
+    units: list[str], select: dict[str, Any], change: str | None, derivation: str | None
+) -> None:
+    """A Studio draft written with no `decide`, such as a rebuild over rows that went
+    unread, states its change in the unit the view of the frame it is written on gives
+    its select: a difference on a share. A view of several units and a select naming
+    none leaves the change as drafted, as does a change naming no derivation, which
+    reads as a difference already."""
+    view = {"dimensions": [{"name": "unit", "values": units, "total_count": len(units)}]}
+    basis = {"basis": ["2018", "2021"]}
+    drafted = {**basis, **({"derivation": change} if change else {})}
+    draft_select = {"stat_var": ODA, **select}
+
+    stated = studio_edit._stated_draft(
+        {"type": "stat_card", "select": draft_select, "change": drafted}, draft_select, view
+    )
+
+    assert stated["change"] == {**basis, **({"derivation": derivation} if derivation else {})}
 
 
 _HEADLINE_WINDOW = {"start": "2018", "end": "2021"}
@@ -2671,36 +2725,63 @@ async def test_a_title_revise_keeps_a_headlines_value_and_reads_no_frame(
 
 
 _PERCENT_CHANGE = {"derivation": "percent_change", "basis": ["2018", "2020"]}
+_POINTS_CHANGE = {"change": {"derivation": "difference", "basis": ["2018", "2020"]}}
+
+
+def _one_series(unit: str) -> dict[str, Any]:
+    """A stat card's `fact_summary`, its one series in `unit`."""
+    return {"series": [{"id": "s_1", "coordinates": {"unit": unit}}], "unit": unit}
 
 
 @pytest.mark.parametrize(
-    ("unit", "patch"),
+    ("unit", "summary", "change", "patch"),
     [
+        pytest.param({"unit": "Percent"}, None, _PERCENT_CHANGE, _POINTS_CHANGE, id="share"),
         pytest.param(
-            {"unit": "Percent"},
-            {"change": {"derivation": "difference", "basis": ["2018", "2020"]}},
-            id="share",
+            {}, _one_series("Percent"), _PERCENT_CHANGE, _POINTS_CHANGE, id="summary-share"
         ),
-        pytest.param({"unit": "USD"}, {}, id="currency"),
-        pytest.param({}, {}, id="unit-unknown"),
+        pytest.param(
+            {}, _one_series("dcid:SDG_PERCENT"), _PERCENT_CHANGE, _POINTS_CHANGE, id="summary-sdg"
+        ),
+        pytest.param({"unit": "USD"}, None, _PERCENT_CHANGE, {}, id="currency"),
+        pytest.param({}, _one_series("CurrencyUSD"), _PERCENT_CHANGE, {}, id="summary-currency"),
+        pytest.param({}, None, _PERCENT_CHANGE, {}, id="several-series"),
+        pytest.param(
+            {},
+            {**_one_series("Percent"), "series_truncated": True},
+            _PERCENT_CHANGE,
+            {},
+            id="summary-cut-short",
+        ),
+        pytest.param(
+            {"unit": "Percent"}, None, {"basis": ["2018", "2020"]}, {}, id="share-no-derivation"
+        ),
+        pytest.param(
+            {"unit": "USD"}, None, {"basis": ["2018", "2020"]}, {}, id="currency-no-derivation"
+        ),
     ],
 )
 async def test_a_title_revise_of_a_share_headline_states_its_change_as_a_difference(
-    unit: dict[str, Any], patch: dict[str, Any]
+    unit: dict[str, Any],
+    summary: dict[str, Any] | None,
+    change: dict[str, Any],
+    patch: dict[str, Any],
 ) -> None:
     """A title revise reads no frame, so it judges a stored percent change by the unit
-    the stored select names: on a share it writes the difference with the title, the
-    basis kept. A select naming no unit leaves the stored change as it is."""
+    the stored select names, else by the one series the stored card's `fact_summary`
+    lists: on a share it writes the difference with the title, the basis kept. A
+    summary of several series, or one cut short, leaves the change as stored, and a
+    change naming no derivation, which reads as a difference, is never patched."""
     stored = {
         "type": "stat_card",
         "frame_ref": DEU,
         "select": {"financingProvider": "country/KEN", **unit},
         "window": _YEARS,
-        "change": _PERCENT_CHANGE,
+        "change": change,
         "title": "Kenya",
     }
     executor = _Answers(
-        describe_component=[_described("cmp_1", stored)],
+        describe_component=[_described("cmp_1", stored, fact_summary=summary)],
         write_component=[_written("cmp_1", "cmw_1")],
     )
 

@@ -705,8 +705,8 @@ class PlacementFacts:
     query's `periods` names,
     the latest period every series of it holds (`drawn_period`), and
     `values`, when the query asks, the value of its one series at each period
-    (`series_values`), and `units` the unit those valued rows hold
-    (`series_unit_ref`) for each select whose values were read.
+    (`series_values`), and `units` the unit the valued rows of a stat card's
+    select hold (`series_unit_ref`), read with any rows.
     """
 
     select: dict[str, Any] | None
@@ -871,7 +871,10 @@ def _placement(held: FrameRows, *, query: PlacementQuery) -> PlacementFacts:
                 periods[key] = drawn_period(held, select=one, view=query.view, within=window)
                 if query.values:
                     values[key] = series_values(held, select=one)
-                    units[key] = series_unit_ref(held, select=one)
+    if query.type == "stat_card":
+        # A card's change is stated in the unit of the series it binds, whatever its
+        # basis, so the unit is read wherever its rows are.
+        units[_select_key(select)] = series_unit_ref(held, select=select)
     return PlacementFacts(
         select=select,
         dimension=dimension,

@@ -973,15 +973,50 @@ def ratio_unit(unit: str | None) -> bool:
 
 
 def stated_change(change: Mapping[str, Any] | None, unit: str | None) -> dict[str, Any] | None:
-    """`change` as a card on a series in `unit` states it: a `difference`, read in
-    percentage points, on a ratio unit (`ratio_unit`), whatever derivation it names,
-    since a percent change of a share misreads a move of the share itself; else as it
-    is. None for no change. `decide` states every change it writes so, from the unit
-    of the rows it read or the view's (`series_unit`), and Studio's Edit Card states a
-    retyped draft's change so before any write (`harness.studio_edit`)."""
+    """`change` as a card on a series in `unit` states it: a `percent_change` on a ratio
+    unit (`ratio_unit`) becomes a `difference`, read in percentage points, since a
+    percent change of a share misreads a move of the share itself; any other change is
+    as it is, one naming no derivation included, which the platform reads as a
+    difference. None for no change. `decide` states every change it writes so, from the
+    unit of the rows it read or the view's (`series_unit`); a write that bypasses
+    `decide` states its change so from the frame it writes (`stored_stated_change`,
+    `harness.studio_edit`)."""
     if change is None:
         return None
-    return {**change, "derivation": "difference"} if ratio_unit(unit) else dict(change)
+    if ratio_unit(unit) and change.get("derivation") == "percent_change":
+        return {**change, "derivation": "difference"}
+    return dict(change)
+
+
+def summary_unit(fact_summary: Any) -> str | None:
+    """The unit ref of the one series a stored card's `fact_summary` lists, the summary
+    presentation-mcp's `describe_component` reply carries beside the stored intent:
+    `coordinates.unit` of that series. None when it lists no series, several, or only
+    some (`series_truncated`), or names no unit ref."""
+    if not isinstance(fact_summary, Mapping) or fact_summary.get("series_truncated"):
+        return None
+    series = fact_summary.get("series")
+    if not isinstance(series, list) or len(series) != 1 or not isinstance(series[0], Mapping):
+        return None
+    coordinates = series[0].get("coordinates")
+    unit = coordinates.get("unit") if isinstance(coordinates, Mapping) else None
+    return unit if isinstance(unit, str) and unit else None
+
+
+def stored_stated_change(stored: Mapping[str, Any], fact_summary: Any) -> dict[str, Any] | None:
+    """The `stored` card's change as its series' unit states it (`stated_change`), for
+    a write that reads no frame, such as a new title alone; None when the stored change
+    is so stated already, or there is none. The unit is the one the stored select names
+    (`series_unit` with no view), else the one series the stored card's `fact_summary`
+    lists (`summary_unit`), so the write needs no frame read that could refuse it.
+    `/mcp`'s `chart` and Studio's Edit Card both state a title-only edit's change here."""
+    change = stored.get("change")
+    if not isinstance(change, Mapping):
+        return None
+    select = stored.get("select")
+    unit = series_unit({}, select if isinstance(select, Mapping) else {})
+    stated = stated_change(change, unit or summary_unit(fact_summary))
+    return None if stated == change else stated
 
 
 def _card_order(
@@ -2329,11 +2364,13 @@ def _revise_changes(
         and asked_basis in (None, stored_basis)
     ):
         patch.pop("change", None)
+        # An absent derivation reads as a difference, so only a derivation that
+        # differs in meaning patches the stored change.
         derivation = asked_change.get("derivation")
         if (
             isinstance(stored_change, Mapping)
             and derivation is not None
-            and stored_change.get("derivation") != derivation
+            and (stored_change.get("derivation") or "difference") != derivation
         ):
             patch["change"] = {**stored_change, "derivation": derivation}
     return patch

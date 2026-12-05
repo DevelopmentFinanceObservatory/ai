@@ -115,6 +115,7 @@ from harness.chart_intent import (
     series_unit,
     stated_change,
     stored_order,
+    stored_stated_change,
     window_of,
 )
 from harness.conversation import current_conversation_id, current_conversation_key
@@ -1891,7 +1892,7 @@ async def _edit_flow(  # noqa: PLR0911 -- one ending per refusal of the edit
             yield frame
         return
     if recreate and not patch:
-        recreate = _retyped(recreate, stored, frame_view)
+        recreate = _retyped(recreate, stored)
     edit = _drafted_edit(stored, patch=patch, recreate=None if patch else recreate)
     if patch:
         patch = _named_patch(patch, edit)
@@ -1928,6 +1929,14 @@ async def _edit_flow(  # noqa: PLR0911 -- one ending per refusal of the edit
                 for key in patch
                 if key in (*_DECIDED_KEYS, "title")
             }
+    if decided is None and patch:
+        # Written as drafted, so the patch states its change itself: one it names from
+        # the stored frame's view, and for an edit drawing nothing, such as a title
+        # alone, the stored change as `/mcp`'s `chart` states it on a title revise.
+        if edit.draws or "change" in patch:
+            patch = _stated_draft(patch, patch.get("select", stored.get("select")), frame_view)
+        elif (change := stored_stated_change(stored, body.get("fact_summary"))) is not None:
+            patch["change"] = change
     sentence = decided.sentence if decided is not None else ""
     cut = decided.cut if decided is not None else None
 
@@ -2044,7 +2053,10 @@ async def _edit_flow(  # noqa: PLR0911 -- one ending per refusal of the edit
         if decided is not None:
             intent = decided.written
         else:
-            intent = {**recreate, "frame_ref": stored.get("frame_ref")}
+            intent = {
+                **_stated_draft(recreate, recreate.get("select"), frame_view),
+                "frame_ref": stored.get("frame_ref"),
+            }
         step_label = "Rebuild the card"
         closing = _closing(text or "Done -- the card was rebuilt with your change.", sentence)
     written = await recorder(tool="write_component", args={"intent": intent})
@@ -2464,24 +2476,31 @@ def _patched[T](patch: Mapping[str, Any], key: str, value: T | None) -> Named[T]
     return value
 
 
-def _retyped(
-    recreate: Mapping[str, Any], stored: Mapping[str, Any], view: Mapping[str, Any]
-) -> Mapping[str, Any]:
+def _retyped(recreate: Mapping[str, Any], stored: Mapping[str, Any]) -> Mapping[str, Any]:
     """`recreate`, a draft rebuilding the `stored` card, with the change a stat card built
     from another type states (`harness.chart_intent.new_headline_change`), as `/mcp`'s
     headline recipe does: the one the draft names, none for a draft naming `change`
-    null, which asks for the value alone, or else the default. It is stated in the unit
-    the stored frame's `view` gives the draft's select
-    (`harness.chart_intent.stated_change`, `series_unit`), so every write of the
-    rebuild, decided or drafted, carries a difference on a series in a ratio unit. Any
-    other draft is `recreate` as it is."""
+    null, which asks for the value alone, or else the default. Every write of the
+    rebuild carries it, stated in the unit of the frame that write reads: `decide`
+    states it from the rows it reads, and a draft written as drafted from its frame's
+    view (`_stated_draft`). Any other draft is `recreate` as it is."""
     if recreate.get("type") != "stat_card" or stored.get("type") == "stat_card":
         return recreate
     asked = recreate.get("change")
     named = CLEARED if "change" in recreate and asked is None else asked
-    select = recreate.get("select")
+    return {**recreate, "change": new_headline_change(named)}
+
+
+def _stated_draft(draft: Mapping[str, Any], select: Any, view: Mapping[str, Any]) -> dict[str, Any]:
+    """`draft`, an intent or patch written as drafted with no `decide`, with the change
+    it names stated in the unit `view`, the view of the frame it is written on, gives
+    `select` (`harness.chart_intent.stated_change`, `series_unit`); as it is when it
+    names no change."""
+    change = draft.get("change")
+    if not isinstance(change, Mapping):
+        return dict(draft)
     unit = series_unit(view, select if isinstance(select, Mapping) else {})
-    return {**recreate, "change": stated_change(new_headline_change(named), unit)}
+    return {**draft, "change": stated_change(change, unit)}
 
 
 def _drafted_edit(

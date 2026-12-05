@@ -254,6 +254,22 @@ def _step(step_id: str, op: str, unit: str, **fields: Any) -> dict[str, Any]:
             id="change-in-a-share",
         ),
         pytest.param(
+            "SDG_PERCENT",
+            5.0,
+            _step("s2", "compare", "SDG_PERCENT"),
+            "5",
+            "percentage points",
+            id="gap-between-two-sdg-shares",
+        ),
+        pytest.param(
+            "dcid:Percent",
+            5.0,
+            _step("s2", "growth", "dcid:Percent", input="s1", params={"change": "absolute"}),
+            "5",
+            "percentage points",
+            id="change-in-a-share-by-its-dcid-ref",
+        ),
+        pytest.param(
             "RelativeChange",
             0.4,
             _step("s2", "growth", "RelativeChange", input="s1", params={"change": "relative"}),
@@ -275,9 +291,10 @@ def test_a_difference_of_per_cent_kind_values_projects_in_percentage_points(
     unit: str, value: float, computed: dict[str, Any], text: str, words: str
 ) -> None:
     """A described card's steps name the step that computed its values. A `compare` or
-    an absolute `growth` of values in `RelativeChange` or `Percent` is a difference,
-    which reads in percentage points, named once in the unit line; a relative growth
-    reads in per cent."""
+    an absolute `growth` of values in `RelativeChange` or a percent unit, `Percent` and
+    `SDG_PERCENT` each with or without `dcid:`, is a difference, which reads in
+    percentage points, named once in the unit line; a relative growth reads in per
+    cent."""
     envelope = resolved_revision("line_chart_description")
     component = envelope["component"]
     for one in component["series"]:

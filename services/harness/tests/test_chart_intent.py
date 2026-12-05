@@ -529,6 +529,48 @@ def test_a_headlines_change_is_stated_in_the_unit_of_the_rows_it_binds(
     assert decided.change_dropped == dropped
 
 
+@pytest.mark.parametrize(
+    ("held", "derivation"),
+    [
+        pytest.param(HeldUnit("Percent"), "difference", id="share-rows"),
+        pytest.param(HeldUnit("CurrencyUSD"), "percent_change", id="currency-rows"),
+        pytest.param(None, "percent_change", id="rows-unread-view-of-several-units"),
+    ],
+)
+def test_a_rolling_headlines_change_is_stated_in_the_unit_of_rows_read(
+    held: HeldUnit | None, derivation: str
+) -> None:
+    """A headline on a rolling frame counts its basis from the latest, so it reads no
+    values; where its rows are read for another reason their unit still decides the
+    change, and only over unread rows does the view, here listing several units, leave
+    the percent change asked for."""
+    view = {
+        "dimensions": [
+            {"name": "financingProvider", "values": ["a"], "total_count": 1},
+            _unit_dimension(["CurrencyUSD", "Percent"], plural=True),
+        ],
+        "coverage": ["2015", "2022"],
+        "rolling": True,
+    }
+    request = ChartRequest(
+        type="stat_card", select=_HEADLINE_SELECT, change={"derivation": "percent_change"}
+    )
+    key = json.dumps(_HEADLINE_SELECT, sort_keys=True)
+    read = None if held is None else PlacementFacts(select=_HEADLINE_SELECT, units={key: held})
+
+    decided = decide(
+        request,
+        view,
+        ChartFacts(rolls=True),
+        Placement(facts=read, read=held is not None),
+        limits=LIMITS,
+    )
+
+    assert isinstance(decided, ChartIntent), decided
+    assert decided.change is not None
+    assert decided.change["derivation"] == derivation
+
+
 _GUARD_SELECT = {
     "stat_var": "dcid:aid",
     "financingProvider": "donor/01",

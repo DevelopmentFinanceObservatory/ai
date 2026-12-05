@@ -311,20 +311,24 @@ def test_a_series_value_beside_a_row_holding_none_at_its_period_is_read() -> Non
 
 
 @pytest.mark.parametrize(
-    ("unvalued", "select", "unit"),
+    ("unvalued", "select", "unit", "reads_values"),
     [
-        pytest.param(False, {_PROVIDER: "donor/01"}, "USDollar", id="one-unit"),
-        pytest.param(True, {_PROVIDER: "donor/01"}, "EUR", id="the-valued-rows-unit"),
-        pytest.param(False, {_PROVIDER: "donor/09"}, None, id="no-rows"),
+        pytest.param(False, {_PROVIDER: "donor/01"}, "USDollar", True, id="one-unit"),
+        pytest.param(True, {_PROVIDER: "donor/01"}, "EUR", True, id="the-valued-rows-unit"),
+        pytest.param(False, {_PROVIDER: "donor/09"}, None, True, id="no-rows"),
+        pytest.param(
+            False, {_PROVIDER: "donor/01"}, "USDollar", False, id="rows-read-for-no-values"
+        ),
     ],
 )
-def test_a_stat_cards_read_values_carry_the_unit_their_rows_hold(
-    unvalued: bool, select: dict[str, Any], unit: str | None
+def test_a_stat_cards_read_rows_carry_the_unit_they_hold(
+    unvalued: bool, select: dict[str, Any], unit: str | None, reads_values: bool
 ) -> None:
-    """A placement that reads a stat card's values reads the unit cell its valued rows
-    hold beside them, so the change is judged in the unit of the series it binds, not
-    the view's list of units; a row of another unit holding no value is left out, as
-    `series_values` leaves it out."""
+    """A placement that reads a stat card's rows reads the unit cell its valued rows
+    hold, whether or not it reads the values, so the change is judged in the unit of
+    the series it binds, not the view's list of units, a basis counted from the latest
+    included; a row of another unit holding no value is left out, as `series_values`
+    leaves it out."""
     values = {"donor/01": {"2023": 4.0, "2024": 5.0}, "donor/02": {"2024": 1.0}}
     held = FrameRows(
         frame=FrameColumns(_by_period(values, unvalued=unvalued)), rank_positions=False
@@ -333,7 +337,11 @@ def test_a_stat_cards_read_values_carry_the_unit_their_rows_hold(
     facts = frame_rows._placement(
         held,
         query=PlacementQuery(
-            type="stat_card", select=select, view=_VIEW, periods=True, values=True
+            type="stat_card",
+            select=select,
+            view=_VIEW,
+            periods=reads_values,
+            values=reads_values,
         ),
     )
 

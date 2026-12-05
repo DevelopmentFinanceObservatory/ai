@@ -571,8 +571,9 @@ def _points_of(steps: Sequence[Mapping[str, Any]]) -> str | None:
     The card's values are those of its last step. Walking back through steps that keep
     their input's values and unit, the first step that computes them is a difference
     when it is a `compare` or an absolute `growth`. Its unit, which every step after
-    it keeps, is the unit of the two values it subtracts, and a `RelativeChange` or
-    `Percent` difference reads in percentage points."""
+    it keeps, is the unit of the two values it subtracts, and a difference in a unit
+    `_PER_CENT_KINDS` lists, `SDG_PERCENT` and `dcid:` refs included, reads in
+    percentage points."""
     if not steps:
         return None
     by_id = {step["id"]: step for step in steps}

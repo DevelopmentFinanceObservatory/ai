@@ -48,13 +48,14 @@ may not hold a period the stored chart states
 (`harness.chart_intent.frame_moves_periods`), and
 adds none to a headline stored without one (`harness.chart_intent.revised_change`), as
 Studio's Edit Card does. A revise of a headline on a series in a percent unit states
-the difference, whatever derivation is stored: `decide` judges the unit by the rows it
+the difference in place of a stored percent change: `decide` judges the unit by the rows it
 reads, else by the frame's view (`harness.chart_intent.series_unit`), and a stored
 change kept over rows that went unread keeps that derivation
 (`harness.chart_intent.revise_patch`). A revise naming nothing the chart draws, such as
-a title alone, reads no frame, so it judges the unit by the stored select alone
-(`_stated_stored_change`), and leaves a stored percent change on a select naming no
-unit as it is: a frame read that could refuse would block the title. A fixed basis of a
+a title alone, reads no frame, so it judges the unit by the unit the stored select
+names, else by the one series the stored chart's `fact_summary` lists, and leaves the
+change as stored when neither names one
+(`harness.chart_intent.stored_stated_change`), as Studio's Edit Card does. A fixed basis of a
 percent change needs a positive value at its first end; otherwise the headline states its
 value alone, and says why only when that value is not positive. A chart with no compare that asks for every
 series refuses `service_unavailable`, to repeat after a wait, when the frame's rows
@@ -224,10 +225,9 @@ from harness.chart_intent import (
     revised_change,
     revised_request,
     same_select,
-    series_unit,
     shown_select,
-    stated_change,
     stored_compare,
+    stored_stated_change,
     window_of,
 )
 from harness.frame_rows import (
@@ -1816,7 +1816,8 @@ async def _revise(arguments: Mapping[str, Any], run: _Run) -> OpResult:
     if drawn is None:
         # Nothing the chart draws is named, so its select and window stay as stored.
         patch = {"title": title} if title != stored.get("title") else {}
-        if patch and (change := _stated_stored_change(stored)) is not None:
+        summary = (_stored_body(read) or {}).get("fact_summary")
+        if patch and (change := stored_stated_change(stored, summary)) is not None:
             patch["change"] = change
     else:
         patch = revise_patch(
@@ -1956,20 +1957,6 @@ def _stored_body(read: OpResult) -> dict[str, Any] | None:
         if isinstance(body, dict) and isinstance(body.get("stored_intent"), dict):
             return body
     return None
-
-
-def _stated_stored_change(stored: Mapping[str, Any]) -> dict[str, Any] | None:
-    """The `stored` chart's change as its series' unit states it
-    (`harness.chart_intent.stated_change`), for a revise that reads no frame, None when
-    it states it so already. The unit is the one the stored select names
-    (`harness.chart_intent.series_unit` with no view), since such a revise reads no
-    view of the frame; a select naming no unit leaves the change as stored."""
-    change = stored.get("change")
-    if not isinstance(change, Mapping):
-        return None
-    select = stored.get("select")
-    stated = stated_change(change, series_unit({}, select if isinstance(select, Mapping) else {}))
-    return None if stated == change else stated
 
 
 def _stored_intent(read: OpResult) -> dict[str, Any] | None:
