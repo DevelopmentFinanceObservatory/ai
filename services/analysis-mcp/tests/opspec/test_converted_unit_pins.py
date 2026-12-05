@@ -12,7 +12,7 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from analysis_mcp import server as server_module
+from analysis_mcp import server
 from analysis_mcp.frames.trace import AppliedPolicy, ExecutionRecord, Trace
 from analysis_mcp.opspec.identity import op_spec_hash_for
 from analysis_mcp.opspec.models import AggregateOpSpec
@@ -110,7 +110,7 @@ async def store(monkeypatch: pytest.MonkeyPatch) -> InMemoryMaterialisationStore
     async def _stub_build_store(_settings: object) -> InMemoryMaterialisationStore:
         return store
 
-    monkeypatch.setattr(server_module, "_build_store", _stub_build_store)
+    monkeypatch.setattr(server, "_build_store", _stub_build_store)
     return store
 
 
@@ -119,7 +119,7 @@ _DIGEST = "_digest"
 
 
 async def _call(tool: str, arguments: dict[str, Any]) -> dict[str, Any]:
-    async with Client(server_module.mcp) as client:
+    async with Client(server.mcp) as client:
         result = await client.call_tool(tool, arguments, raise_on_error=False)
     assert result.structured_content is not None
     return {**result.structured_content, _DIGEST: result.content[0].text}
@@ -307,7 +307,7 @@ async def test_every_unit_pin_advertises_a_composed_unit_as_a_refusal_s_object()
     the ref string. A composed unit is copied from a refusal, so the schema
     admits an object for it and spells out none of its members. The sentence
     saying so is declared once per tool (`common.mcp.declaration`)."""
-    async with Client(server_module.mcp) as client:
+    async with Client(server.mcp) as client:
         tools = {tool.name: tool for tool in await client.list_tools()}
 
     for verb, parameters in PIN_PARAMETERS.items():
@@ -329,7 +329,7 @@ async def test_a_malformed_composed_pin_is_refused_before_any_engine_runs(
 ) -> None:
     arguments = await _arguments("aggregate", store, (EUR_PER_KM, USD_PER_PERSON))
 
-    async with Client(server_module.mcp) as client:
+    async with Client(server.mcp) as client:
         result = await client.call_tool(
             "aggregate",
             {**arguments, "unit": {"numerator": "dcid:USDollar", "denominator": EUR_PER_KM}},
@@ -357,7 +357,7 @@ async def test_a_malformed_converted_pin_is_refused_before_any_engine_runs(
 ) -> None:
     arguments = await _arguments("aggregate", store)
 
-    async with Client(server_module.mcp) as client:
+    async with Client(server.mcp) as client:
         result = await client.call_tool(
             "aggregate",
             {**arguments, "unit": {"currency": "EUR", "prices": "constant"}},

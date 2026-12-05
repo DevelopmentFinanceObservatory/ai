@@ -8,7 +8,7 @@ from collections.abc import Callable
 from typing import Any
 
 import pytest
-from analysis_mcp.digest import shared as digest_module
+from analysis_mcp.digest import shared
 from analysis_mcp.digest.aggregate import render_aggregate_digest
 from analysis_mcp.digest.compare import render_compare_digest
 from analysis_mcp.digest.growth import render_growth_digest
@@ -1295,7 +1295,7 @@ def test_a_rank_digest_tags_each_private_pair_beside_itself(
 
 def test_a_rank_digest_tags_a_labelled_private_pair_after_its_dcid() -> None:
     """A labelled cell reads `label (value)`, and the tag follows the whole cell."""
-    token = digest_module._cell_label.set(
+    token = shared._cell_label.set(
         lambda column, value: "Gates Foundation" if value == "GatesFoundation" else None
     )
     try:
@@ -1306,7 +1306,7 @@ def test_a_rank_digest_tags_a_labelled_private_pair_after_its_dcid() -> None:
             private=((PROVIDER, "GatesFoundation"),),
         )
     finally:
-        digest_module._cell_label.reset(token)
+        shared._cell_label.reset(token)
 
     assert _private_tags(digest) == [(PROVIDER, "Gates Foundation (GatesFoundation)")]
 
@@ -1365,11 +1365,11 @@ def test_a_digest_names_only_the_cells_it_shows(render: Callable[[], str]) -> No
     def record(column: str, value: str) -> None:
         named.append((column, value))
 
-    token = digest_module._cell_label.set(record)
+    token = shared._cell_label.set(record)
     try:
         digest = render()
     finally:
-        digest_module._cell_label.reset(token)
+        shared._cell_label.reset(token)
 
     assert named
     assert [cell for cell in named if f"{cell[0]}={cell[1]}" not in digest] == []
@@ -1385,13 +1385,13 @@ def test_a_digest_names_only_the_cells_it_shows(render: Callable[[], str]) -> No
 def test_a_long_label_is_cut_and_its_dcid_is_shown_whole(label: str, shown: str) -> None:
     """A label and its dcid share the 200-character cap, the dcid first: ` (dcid:R0)` takes
     10, so a label past 190 is cut and the dcid a selection binds survives."""
-    token = digest_module._cell_label.set(
+    token = shared._cell_label.set(
         lambda column, value: label if (column, value) == ("recipient", "dcid:R0") else None
     )
     try:
         digest = _zero_denominator_digest(1)
     finally:
-        digest_module._cell_label.reset(token)
+        shared._cell_label.reset(token)
 
     assert f"recipient={shown} (dcid:R0)" in digest
 

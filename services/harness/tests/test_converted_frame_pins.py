@@ -29,7 +29,7 @@ from typing import Any
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
-from analysis_mcp import server as analysis_server
+from analysis_mcp import server
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.stores.holder import set_store
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
@@ -124,7 +124,7 @@ async def _register(store: InMemoryMaterialisationStore, artifact: bytes) -> dic
 
 
 async def _call(tool: str, arguments: Mapping[str, object]) -> dict[str, Any]:
-    async with Client(analysis_server.mcp) as client:
+    async with Client(server.mcp) as client:
         result = await client.call_tool(tool, dict(arguments), raise_on_error=False)
     assert result.structured_content is not None
     return result.structured_content

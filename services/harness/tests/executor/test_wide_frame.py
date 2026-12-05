@@ -20,7 +20,7 @@ from functools import partial
 from typing import Any
 
 import pytest
-from analysis_mcp import server as analysis_server
+from analysis_mcp import server
 from common.materialisation.frame_name import KIND_COLUMNS, WITHOUT_PARTY_TOTALS
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.mint_record import DEFAULT_MINT_OPTIONS
@@ -286,7 +286,7 @@ def frame_store(monkeypatch: pytest.MonkeyPatch) -> InMemoryMaterialisationStore
     async def _build_store(_settings: object) -> InMemoryMaterialisationStore:
         return store
 
-    monkeypatch.setattr(analysis_server, "_build_store", _build_store)
+    monkeypatch.setattr(server, "_build_store", _build_store)
     return store
 
 
@@ -297,13 +297,13 @@ async def surface_for(
     """Return a factory for a `FrameSurface` answering `get_data` (and any other
     tool named) from `responses`."""
     del frame_store
-    engines = ParentSurface(servers=(analysis_server.mcp,), executor=vouched_executor)
+    engines = ParentSurface(servers=(server.mcp,), executor=vouched_executor)
 
     def _surface(**responses: Sequence[ToolCallResult | Exception]) -> FrameSurface:
         return FrameSurface(schemas=real_schemas, responses=responses, engines=engines)
 
     # A session held open runs analysis-mcp's lifespan, which installs the store.
-    async with Client(analysis_server.mcp):
+    async with Client(server.mcp):
         yield _surface
 
 
@@ -2215,7 +2215,7 @@ async def test_a_yearly_total_over_every_donor_sums_the_frame_served_without_don
         "frame_ref": without_totals_ref.model_dump(),
         "role_keys": list(observed_shape(without_totals_frame)[0]),
     }
-    engines = ParentSurface(servers=(analysis_server.mcp,), executor=vouched_executor)
+    engines = ParentSurface(servers=(server.mcp,), executor=vouched_executor)
     surface = _WithoutTotalsOnRequest(
         answers={False: plain, True: without_totals},
         schemas=real_schemas,
@@ -2223,7 +2223,7 @@ async def test_a_yearly_total_over_every_donor_sums_the_frame_served_without_don
         engines=engines,
     )
 
-    async with Client(analysis_server.mcp):
+    async with Client(server.mcp):
         outcome = await _run(plan, surface)
 
     assert isinstance(outcome, Accepted), outcome
