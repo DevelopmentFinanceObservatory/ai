@@ -37,7 +37,7 @@ from data_mcp.definition_writes import windowed_identity
 from data_mcp.errors import UpstreamError
 from data_mcp.graph_wire import CodeNode
 from data_mcp.search_result import SEARCH_ENVELOPE_META_KEY
-from harness.scope_choices import PLANNER_AXES_BLOCK_KEY
+from harness.scope_choices import PLANNER_AXES_BLOCK_KEY, StatedDrop
 from harness.turn_records import RecordedIdentity
 from planner.plan import (
     PLAN_STATE_KEY,
@@ -45,12 +45,17 @@ from planner.plan import (
     DatasetRequirement,
     Decision,
     Entity,
+    EvidenceRequirement,
     FirstYear,
     GrowthRequirement,
     PinSource,
     PinVerdict,
     Plan,
     PlanStatus,
+    RequirementSide,
+    ResolvedBy,
+    ShareOfRequirement,
+    SumOfRequirement,
     Unit,
     WindowedPin,
     current_discovery_time_left,
@@ -69,7 +74,9 @@ from planner.plan import (
 from planner.records import (
     Breakdown,
     BreakdownDimension,
+    GroupBy,
     Period,
+    Reduction,
     RelativePeriod,
     ResolvedSourceMention,
     RollingWindow,
@@ -106,7 +113,15 @@ from translator.discovery import (
     resolving_once,
     save_log,
 )
-from translator.referral import ReferralKind
+from translator.referral import Referral, ReferralKind
+from translator.stated_drop import (
+    ACCEPTED_DROPS_STATE_KEY,
+    CURRENT_PRICES_READING,
+    SERVED_READING,
+    StatedDropAnswer,
+    load_stated_drop,
+    offers_current_prices,
+)
 
 from ..data_mcp_definitions import DataMcpDefinitions, GroupsSearchStub
 from ..unreachable_surface import unreachable_surface
@@ -4209,3 +4224,403 @@ def test_a_found_block_marks_the_axes_its_search_settled_as_the_planners(
     (block,) = found_blocks(outcome_from_envelope(envelope)).values()
 
     assert block.get(PLANNER_AXES_BLOCK_KEY) == marked
+
+
+_G7_BLOCKS: dict[str, Any] = json.loads(
+    (Path(__file__).parents[1] / "fixtures" / "g7_inclusive_share_spec_blocks.json").read_text()
+)
+_G7_CONSTANT: dict[str, Any] = json.loads(
+    (Path(__file__).parents[1] / "fixtures" / "g7_africa_constant_stated_drop.json").read_text()
+)["envelope"]
+_G7_CONSTANT_SPEC = "spec_76b8287a4d5135f606200faa13ac2a7c"
+_DAC1_SPEC = _G7_BLOCKS["dac1"]["spec_id"]
+
+
+def _definite(block: dict[str, Any]) -> dict[str, Any]:
+    """`block` as Search's one-part definite answer."""
+    return {
+        "schema_version": 1,
+        "status": "definite",
+        "parts": [{"status": "definite", "spec": block}],
+    }
+
+
+def _stated_bilateral_on_dac1() -> dict[str, Any]:
+    """The recorded DAC1 total, its stated drop changed to one of provider:bilateral,
+    which the part offers and Search reports `not_served`, as its README states a
+    stated "bilateral" on a DAC1 total."""
+    block = copy.deepcopy(_G7_BLOCKS["dac1"])
+    (dropped,) = block["resolved"]["scope_choices"]["dropped_entries"]
+    dropped["entry"]["option_id"] = "provider:bilateral"
+    dropped["cause"] = "not_served"
+    return block
+
+
+def _constant_over_a_partial_year() -> tuple[dict[str, Any], dict[str, Any]]:
+    """The live constant-price answer with its window opting into a partly reported
+    2024, and Search's answer to resolving it again over 1975 to 2024 alone, a
+    resubmit that reads no words and so states no drop."""
+    envelope = copy.deepcopy(_G7_CONSTANT)
+    (part,) = envelope["parts"]
+    block = part["spec"]
+    identity = block["definition"]["identity"]
+    years = {"kind": "range", "start_year": 1975, "end_year": 2024}
+    run = {"kind": "partial", "source": "dc/oecd_dac2a", "start_year": 2024, "end_year": 2024}
+    licensed = copy.deepcopy(block)
+    for windowed, window, served in (
+        (block, {**years, "include": ["partial"]}, True),
+        (licensed, years, False),
+    ):
+        spec_id, moved = windowed_identity(identity, window)
+        windowed["spec_id"] = windowed["definition"]["spec_id"] = spec_id
+        windowed["definition"]["identity"] = moved
+        windowed["resolved"]["coverage"]["held_back"] = [{**run, "served": served}]
+    licensed["resolved"]["scope_choices"]["dropped_entries"] = []
+    return envelope, licensed
+
+
+def _served(spec_id: str, option_id: str, label: str) -> dict[str, Any]:
+    """The served reading a stated drop's refusal offers: `spec_id` as Search counted
+    it, on `option_id`, labelled in the unit the requirement states."""
+    return {
+        "id": SERVED_READING,
+        "label": f"{label}, in constant 2024 USD",
+        "spec_id": spec_id,
+        "option_ids": [option_id],
+        "confirmed": True,
+    }
+
+
+_SERVED_BILATERAL = _served(_G7_CONSTANT_SPEC, "provider:bilateral", "bilateral aid only")
+_INCLUSIVE_IN_CURRENT_PRICES = {
+    "id": CURRENT_PRICES_READING,
+    "label": "bilateral aid plus imputed multilateral aid, in current USD",
+    "spec_id": None,
+    "option_ids": ["provider:inclusive"],
+    "confirmed": False,
+}
+_SERVED_CONTRIBUTIONS = _served(
+    _DAC1_SPEC,
+    "provider:contributions",
+    "bilateral aid plus core contributions to multilateral agencies",
+)
+
+
+def _inclusive_drop(served: str, cause: str, why: str | None) -> dict[str, Any]:
+    return {
+        "axis": "provider",
+        "requested": "provider:inclusive",
+        "served": served,
+        "cause": cause,
+        "why": why,
+    }
+
+
+def _two_drops() -> dict[str, Any]:
+    """Hand-built, as no recording holds two: the live constant-price answer with a
+    second stated drop, grant equivalents, which the part does not publish."""
+    envelope = copy.deepcopy(_G7_CONSTANT)
+    scope = envelope["parts"][0]["spec"]["resolved"]["scope_choices"]
+    (provider,) = scope["dropped_entries"]
+    entry = {**provider["entry"], "axis": "measure_basis"}
+    entry["option_id"] = "measure_basis:grant_equivalent"
+    scope["dropped_entries"].append(
+        {"entry": entry, "code": "stated_choice_not_applied", "cause": "entry_on_axis"}
+    )
+    return envelope
+
+
+@pytest.mark.parametrize(
+    ("answer", "accepted", "drops", "readings"),
+    [
+        # The control: Search applied the stated provider:inclusive entry, so the
+        # answer is the requirement's source.
+        pytest.param(
+            lambda: _definite(_G7_BLOCKS["africa_inclusive_stated"]),
+            (),
+            None,
+            None,
+            id="applied",
+        ),
+        # dev Search's own answer in constant prices: inclusive is not published
+        # there, and the bilateral series answers in its place.
+        pytest.param(
+            lambda: _G7_CONSTANT,
+            (),
+            [_inclusive_drop("provider:bilateral", "provider_not_offered", "constant_prices")],
+            [_SERVED_BILATERAL, _INCLUSIVE_IN_CURRENT_PRICES],
+            id="constant-prices",
+        ),
+        # The same answer once the user accepted its drop this turn.
+        pytest.param(
+            lambda: _G7_CONSTANT,
+            (["provider", "provider:inclusive", "provider:bilateral"],),
+            None,
+            None,
+            id="accepted",
+        ),
+        # Every drop is named; the served reading alone is offered for two.
+        pytest.param(
+            _two_drops,
+            (),
+            [
+                _inclusive_drop("provider:bilateral", "provider_not_offered", "constant_prices"),
+                {
+                    "axis": "measure_basis",
+                    "requested": "measure_basis:grant_equivalent",
+                    "served": "measure_basis:net",
+                    "cause": "entry_on_axis",
+                    "why": None,
+                },
+            ],
+            [
+                {
+                    **_SERVED_BILATERAL,
+                    "label": "bilateral aid only, net disbursements, constant 2024 USD, "
+                    "donor prices",
+                    "option_ids": ["provider:bilateral", "measure_basis:net"],
+                }
+            ],
+            id="two-drops",
+        ),
+        # The DAC1 total counts core contributions, which hold the imputed shares.
+        pytest.param(
+            lambda: _definite(_G7_BLOCKS["dac1"]),
+            (),
+            [_inclusive_drop("provider:contributions", "contributions_counted", None)],
+            [_SERVED_CONTRIBUTIONS],
+            id="contributions-counted",
+        ),
+        # The stated option is one the part offers: the served reading alone.
+        pytest.param(
+            lambda: _definite(_stated_bilateral_on_dac1()),
+            (),
+            [
+                {
+                    "axis": "provider",
+                    "requested": "provider:bilateral",
+                    "served": "provider:contributions",
+                    "cause": "not_served",
+                    "why": None,
+                }
+            ],
+            [_SERVED_CONTRIBUTIONS],
+            id="offered-not-served",
+        ),
+    ],
+)
+async def test_a_definite_answer_that_dropped_a_stated_choice_is_refused(
+    context_holding: ContextHolding,
+    answer: Callable[[], dict[str, Any]],
+    accepted: tuple[list[str], ...],
+    drops: list[dict[str, Any]] | None,
+    readings: list[dict[str, Any]] | None,
+) -> None:
+    """ "G7 aid to Africa including imputed multilateral aid": the words state
+    provider:inclusive. An answer counting another provider is refused, naming every
+    drop and the readings a code path reaches, as `requirement_unmeetable` with the
+    stop code; its record is never selectable, and the refusal is held for the
+    planner to put to the user. A drop the user accepted this turn is not refused."""
+    context = context_holding(_g7_africa_plan())
+    context.state[ACCEPTED_DROPS_STATE_KEY] = list(accepted)
+    envelope = answer()
+    (part,) = envelope["parts"]
+    spec_id = part["spec"]["spec_id"]
+    surface = _SearchAnswering(envelope, DataMcpDefinitions(InMemoryDefinitionStore()))
+
+    result = await _discover(surface, context, "g7_africa_aid")
+
+    log = load_log(context.state)
+    (record,) = log.records
+    selectable = log.selectable(
+        requirement_keys=_requirement_keys(context, "g7_africa_aid"), pinned={}
+    )
+    if drops is None:
+        assert result["status"] == "definite", result
+        assert record.blocked_by == ()
+        assert [source.spec_id for source in selectable.values()] == [spec_id]
+        assert load_stated_drop(context.state) is None
+        return
+    assert result["code"] == ProblemCode.STATED_CHOICE_NOT_APPLIED.value, result
+    assert result["detail"]["drops"] == drops
+    assert result["detail"]["readings"] == readings
+    arguments = result["action"]["arguments"]
+    assert result["action"]["call"] == "return_to_planner"
+    referral = Referral.model_validate(arguments)
+    assert referral.kind is ReferralKind.REQUIREMENT_UNMEETABLE
+    assert referral.stop_code == "stated_choice_not_applied"
+    assert record.blocked_by == ("stated_choice_not_applied",)
+    assert selectable == {}
+    held = load_stated_drop(context.state)
+    assert held is not None
+    assert (held["requirement_id"], held["drops"], held["readings"]) == (
+        "g7_africa_aid",
+        drops,
+        readings,
+    )
+
+
+async def test_a_stated_drop_is_read_off_the_search_and_not_the_licensed_resolve(
+    context_holding: ContextHolding,
+) -> None:
+    """The constant-price answer opting into a partly reported 2024 the user did not
+    name is resolved again over the licensed years. That resubmit reads no words and
+    states no drop, and the answer is still refused for the drop the search made."""
+    envelope, licensed = _constant_over_a_partial_year()
+    context = context_holding(_g7_africa_plan())
+    resolving = DataMcpDefinitions(InMemoryDefinitionStore(), served=[licensed])
+    surface = _SearchAnswering(envelope, resolving)
+
+    result = await _discover(surface, context, "g7_africa_aid")
+
+    assert [call["spec_id"] for call in resolving.calls] == [licensed["spec_id"]]
+    assert result["code"] == ProblemCode.STATED_CHOICE_NOT_APPLIED.value, result
+    assert result["detail"]["spec_id"] == licensed["spec_id"]
+    log = load_log(context.state)
+    keys = _requirement_keys(context, "g7_africa_aid")
+    assert log.selectable(requirement_keys=keys, pinned={}) == {}
+
+
+def _g7_read(requirement_id: str, *, pinned: bool = False) -> DatasetRequirement:
+    """G7 aid to Africa in constant 2024 USD, pinning the DAC1 total where `pinned`."""
+    return DatasetRequirement(
+        id=requirement_id,
+        measure="net ODA",
+        entities=[Entity(name="Group of Seven", role="donor")],
+        period=Period(start=1975, end=2024),
+        unit=Unit(currency="USD", prices="constant", base_year=2024),
+        source_spec_id=_DAC1_SPEC if pinned else None,
+    )
+
+
+def _share(numerator: str, denominator: str) -> ShareOfRequirement:
+    return ShareOfRequirement(
+        id="share",
+        numerator=RequirementSide(input_id=numerator),
+        denominator=RequirementSide(input_id=denominator),
+    )
+
+
+@pytest.mark.parametrize(
+    ("requirements", "offered"),
+    [
+        # A lone read, totalled: no other input to keep in step.
+        pytest.param(
+            [
+                _g7_read("aid"),
+                AggregateRequirement(
+                    id="total", input_id="aid", reduction=Reduction.SUM, group_by=(GroupBy.PERIOD,)
+                ),
+            ],
+            True,
+            id="lone-read",
+        ),
+        pytest.param(
+            [_g7_read("part"), _g7_read("aid"), _share("part", "aid")], False, id="share-unpinned"
+        ),
+        # The pinned numerator reads in its dataset's constant prices.
+        pytest.param(
+            [_g7_read("part", pinned=True), _g7_read("aid"), _share("part", "aid")],
+            False,
+            id="share-pinned",
+        ),
+        # A pinned input of a sum the share divides by is another input of the share.
+        pytest.param(
+            [
+                _g7_read("aid"),
+                _g7_read("left"),
+                _g7_read("right", pinned=True),
+                SumOfRequirement(
+                    id="both",
+                    left=RequirementSide(input_id="left"),
+                    right=RequirementSide(input_id="right"),
+                ),
+                _share("aid", "both"),
+            ],
+            False,
+            id="share-of-pinned-sum",
+        ),
+    ],
+)
+def test_current_prices_are_offered_where_every_other_input_is_unpinned(
+    requirements: list[EvidenceRequirement], offered: bool
+) -> None:
+    """The stated option in current prices is offered for `aid` only where no other
+    input of a calculation reading it pins a dataset."""
+    assert offers_current_prices("aid", requirements) is offered
+
+
+def _g7_africa_plan() -> Plan:
+    """A draft reading G7 aid to Africa as "net ODA including imputed multilateral aid"
+    in constant 2024 USD, with no pin, and totalling it over the years."""
+    measure = Decision(
+        slot="measure",
+        description="What G7 aid to Africa counts.",
+        options=["net ODA including imputed multilateral aid", "bilateral net ODA"],
+        chosen="net ODA including imputed multilateral aid",
+        resolved_by=ResolvedBy.PLANNER_DEFAULT,
+        rationale="The question asks for imputed multilateral aid.",
+    )
+    return Plan(
+        question="G7 aid to Africa including imputed multilateral aid, constant 2024 USD",
+        decisions=[measure],
+        evidence_requirements=[
+            DatasetRequirement(
+                id="g7_africa_aid",
+                decision_ids=["measure"],
+                measure="net ODA including imputed multilateral aid",
+                entities=[
+                    Entity(name="Group of Seven", role="donor"),
+                    Entity(name="Africa", role="recipient"),
+                ],
+                period=Period(start=1975, end=2024),
+                unit=Unit(currency="USD", prices="constant", base_year=2024),
+            ),
+            AggregateRequirement(
+                id="g7_africa_total",
+                decision_ids=["measure"],
+                input_id="g7_africa_aid",
+                reduction=Reduction.SUM,
+                group_by=(GroupBy.PERIOD,),
+            ),
+        ],
+        status=PlanStatus.DRAFT,
+    )
+
+
+@pytest.mark.parametrize(
+    ("served", "label", "expected"),
+    [
+        pytest.param(
+            "measure_basis:oecd_headline",
+            "OECD headline (net flows to 2017, grant equivalents from 2018)",
+            "OECD headline (net flows to 2017, grant equivalents from 2018), in constant 2024 USD",
+            id="label-without-prices",
+        ),
+        pytest.param(
+            "measure_basis:net_constant",
+            "net disbursements, constant 2024 USD, donor prices",
+            "net disbursements, constant 2024 USD, donor prices",
+            id="label-with-prices",
+        ),
+    ],
+)
+def test_a_served_reading_states_its_unit_unless_its_label_names_the_currency(
+    served: str, label: str, expected: str
+) -> None:
+    answer = StatedDropAnswer(
+        spec_id="spec_served",
+        drops=(
+            StatedDrop(
+                "measure_basis",
+                "measure_basis:net",
+                served,
+                "entry_on_axis",
+                None,
+                False,
+            ),
+        ),
+        labels={served: label},
+    )
+    [reading] = answer.readings(Unit(currency="USD", prices="constant", base_year=2024))
+    assert reading["label"] == expected

@@ -87,6 +87,11 @@ class ProblemCode(StrEnum):
     RUN_WOULD_STOP = "run_would_stop"
     NO_CANDIDATES_RECORDED = "no_candidates_recorded"
     ASK_NOT_UNDERSTOOD = "ask_not_understood"
+    # Search answered a search in the planner's words with a part that left out a scope
+    # choice those words state, so the answer counts another option than they ask for
+    # (`harness.scope_choices.measure_changing_drops`; `translator.discovery`,
+    # `submission.service._aligned_bases`).
+    STATED_CHOICE_NOT_APPLIED = "stated_choice_not_applied"
     SOURCE_NOT_OFFERED = "source_not_offered"
     COMBINATION_UNASKED = "combination_unasked"
     OPERATION_UNSUPPORTED = "operation_unsupported"

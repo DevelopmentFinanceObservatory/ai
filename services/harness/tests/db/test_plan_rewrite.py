@@ -535,6 +535,8 @@ async def test_a_plan_the_live_model_hashes_otherwise_is_drift_and_left_whole(
         "hash": "plan_revision",
         "stored": legacy_revision(target)[:12],
         "live": plan_revision(Plan.model_validate(target))[:12],
+        "fields": ["evidence_requirements"],
+        "found_at": "text>plan",
     }
 
     for mode in (Mode.COUNT, Mode.APPLY):
@@ -1193,7 +1195,106 @@ def test_a_validation_path_names_declared_fields_only(
     with pytest.raises(pydantic.ValidationError) as raised:
         model.model_validate(value)
 
-    assert plan_rewrite._unreadable(raised.value) == {"code": f"validation.{code}", "path": path}
+    detail = plan_rewrite._unreadable(raised.value)
+    named = {key: detail.pop(key) for key in ("offending_key", "error_class") if key in detail}
+    assert detail == {"code": f"validation.{code}", "path": path}
+    assert named.get("offending_key", "<undeclared>") == "<undeclared>" or (
+        plan_rewrite._SAFE_KEY.fullmatch(named["offending_key"]) is not None
+    )
+
+
+class _RefusedError(ValueError):
+    pass
+
+
+class _Guarded(pydantic.BaseModel, extra="forbid"):
+    value: int = 0
+
+    @pydantic.model_validator(mode="after")
+    def _reject(self) -> _Guarded:
+        raise _RefusedError("Kenya's aid is 12")
+
+
+@pytest.mark.parametrize(
+    ("model", "value", "extra"),
+    [
+        pytest.param(Plan, _plan_with(), {"offending_key": "<undeclared>"}, id="mixed case"),
+        pytest.param(
+            _Held,
+            {"steps": [{"value": 1, "kenya_aid": 2}]},
+            {"offending_key": "kenya_aid"},
+            id="safe",
+        ),
+        pytest.param(
+            _Held,
+            {"steps": [{"value": 1, "a" * 65: 2}]},
+            {"offending_key": "<undeclared>"},
+            id="too long",
+        ),
+        pytest.param(
+            _Held,
+            {"steps": [{"value": 1, "a" * 64: 2}]},
+            {"offending_key": "a" * 64},
+            id="longest safe",
+        ),
+        pytest.param(
+            _Held,
+            {"steps": [{"value": 1, "aid to kenya": 2}]},
+            {"offending_key": "<undeclared>"},
+            id="spaces",
+        ),
+        pytest.param(_Guarded, {}, {"error_class": "_RefusedError"}, id="validator error class"),
+    ],
+)
+def test_a_validation_detail_names_the_forbidden_key_or_the_validator_error_class(
+    monkeypatch: pytest.MonkeyPatch,
+    model: type[pydantic.BaseModel],
+    value: _Json,
+    extra: dict[str, str],
+) -> None:
+    monkeypatch.setitem(plan_rewrite._VALIDATED, "_Held", _Held)
+    monkeypatch.setitem(plan_rewrite._VALIDATED, "_Guarded", _Guarded)
+    with pytest.raises(pydantic.ValidationError) as raised:
+        model.model_validate(value)
+
+    detail = plan_rewrite._unreadable(raised.value)
+
+    assert {k: v for k, v in detail.items() if k not in ("code", "path")} == extra
+    assert "Kenya" not in json.dumps(detail)
+
+
+@pytest.mark.parametrize(
+    ("nest", "route"),
+    [
+        pytest.param(lambda plan: plan, "plan", id="at the column"),
+        pytest.param(lambda plan: {"held": [plan]}, "object>list>plan", id="in an object and list"),
+        pytest.param(
+            lambda plan: {"held": json.dumps(plan)}, "object>text>plan", id="in a JSON string"
+        ),
+    ],
+)
+def test_a_plan_problem_names_the_containers_its_plan_was_found_through(
+    nest: Callable[[_Json], _Json], route: str
+) -> None:
+    bad = _plan_with()
+    found = plan_rewrite.Analysis()
+
+    plan_rewrite._map_plans(found, [], {("turn_cursors", (1,), "node_input"): nest(bad)}, _MOVED)
+
+    assert [(d["reason"], d["found_at"], d["offending_key"]) for d in found.details] == [
+        ("unreadable", route, "<undeclared>")
+    ]
+
+
+def test_a_plan_drift_names_the_fields_whose_hashed_form_differs() -> None:
+    accepting = copy.deepcopy(_entry_naming("compare")["plan"])
+    next(r for r in accepting["evidence_requirements"] if r.get("kind") == "comparison")[
+        "accept_provider_difference"
+    ] = True
+    target = _MOVED.plan(accepting)
+    live = Plan.model_validate(target)
+
+    assert plan_rewrite._drifted_fields(target, live) == ["evidence_requirements"]
 
 
 def test_a_validation_error_of_no_readable_shape_is_still_unreadable() -> None:

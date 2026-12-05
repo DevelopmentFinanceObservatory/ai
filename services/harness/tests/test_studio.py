@@ -119,6 +119,7 @@ from harness.settings import Settings
 from harness.shared_tool_texts import ASK_USER_NAME
 from harness.studio import (
     _acquire_or_conflict,
+    _answer_turn_lines,
     _spec_use_sink,
     _switch_answer,
     create_studio_router,
@@ -130,7 +131,9 @@ from harness.studio_state import (
     SegmentLost,
     TurnUsage,
     _PendingChoice,
+    _PendingInterrupt,
     _PendingOption,
+    _PendingQuestion,
 )
 from harness.studio_store import (
     SEQ_BLOCK,
@@ -195,6 +198,7 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncEngine
 from starlette.requests import ClientDisconnect
 from submission.service import measure_choices
+from translator.stated_drop import SERVED_READING
 
 from .data_mcp_definitions import DataMcpDefinitions, SearchStub
 from .failure_text import classed_sentence, is_user_sentence
@@ -15744,3 +15748,31 @@ async def test_a_held_removal_waits_through_a_multi_step_turn_on_turn(
         assert order[update + 1] == "component.created"
     else:
         assert order[update - 1 :] == ["message.complete", "composition.updated", "done"]
+
+
+@pytest.mark.parametrize(
+    ("option_id", "user_words"),
+    [("prices:constant", True), (SERVED_READING, False)],
+    ids=["prices-option", "stated-drop-reading"],
+)
+def test_a_pick_of_a_code_written_reading_adds_no_words_of_the_users(
+    option_id: str, user_words: bool
+) -> None:
+    """A pick of a prices option is the user's words in the turn's record. A pick of a
+    reading of the question about a stated choice Search left out names a label code
+    wrote, which Search would read as scope the user stated, so it is none."""
+    label = "bilateral flows to countries and regions, in constant 2024 USD"
+    pending = _PendingInterrupt(
+        adk_id="int_1",
+        kind="elicitation",
+        questions=(
+            _PendingQuestion(
+                id="q1", question="Which should this use?", options={option_id: label}
+            ),
+        ),
+    )
+    body = InterruptResponse.model_validate(
+        _interrupt_body("int_1", "answer", answers={"q1": _pick(option_id)})
+    )
+
+    assert _answer_turn_lines(pending, body) == [(label, user_words)]

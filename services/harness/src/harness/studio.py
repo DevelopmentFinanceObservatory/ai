@@ -78,6 +78,7 @@ from planner.stated_scope import LICENCE_STATE_KEY
 from pydantic import BaseModel, ValidationError
 from sqlalchemy.ext.asyncio import AsyncConnection
 from starlette.types import Receive, Scope
+from translator.stated_drop import STATED_DROP_OPTION_PREFIX
 
 from harness.approval import ApprovalDecision, ApprovalRecord
 from harness.auth import principal_for
@@ -1003,12 +1004,20 @@ def _answer_turn_lines(
     answers, a switch's choice, an amendment. The record must carry them or
     the next turn's digest shows only the un-refined ask. A switch's line
     names an option's label, which Search would read as scope the user
-    stated, so it is no user's words. An approval, a rejection and a skip
-    add none."""
+    stated, so it is no user's words, nor is the pick of an option of the
+    question about a stated choice Search left out, whose label code wrote
+    (`translator.stated_drop`). An approval, a rejection and a skip add
+    none."""
     if pending.kind == "elicitation":
         if body.decision is InterruptDecision.SKIP:
             return []
-        return [(line, True) for line in _answered_lines(pending, _given_answers(pending, body))]
+        answers = _given_answers(pending, body)
+        user_words = not any(
+            isinstance(answer, OptionAnswer)
+            and answer.option_id.startswith(STATED_DROP_OPTION_PREFIX)
+            for answer in answers.values()
+        )
+        return [(line, user_words) for line in _answered_lines(pending, answers)]
     match body.decision:
         case InterruptDecision.SWITCH:
             assert body.choice_id is not None and body.option_id is not None
