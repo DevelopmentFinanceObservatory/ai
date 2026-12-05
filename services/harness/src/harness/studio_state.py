@@ -428,13 +428,13 @@ class _PendingInterrupt:
     # single-answer `payload` for it.
     legacy: bool = False
     # A "plan" interrupt's workflow step order at the moment `plan.proposed`
-    # was built (`_RecordingSurface._step_order`, `studio_translate.py`).
-    # Restored before a resumed segment starts so activity steps stay
-    # numbered by plan order, whichever instance answers the interrupt.
+    # was built. Nothing reads it; it stays in the stored shape of an
+    # interrupt.
     step_order: tuple[str, ...] = ()
-    # The same plan's label for each step, by step id, restored beside
-    # `step_order` so a resumed segment's Activity lines carry the plan's
-    # own step names. Empty for an interrupt saved before labels were kept.
+    # The same plan's label for each step, by step id, restored before a
+    # resumed segment starts so its Activity lines carry the plan's own step
+    # names, whichever instance answers the interrupt. Empty for an
+    # interrupt saved before labels were kept.
     step_labels: dict[str, str] = field(default_factory=dict)
     # The plan card's step each workflow step runs for
     # (`harness.plan_display.card_steps`), restored beside `step_labels` so a

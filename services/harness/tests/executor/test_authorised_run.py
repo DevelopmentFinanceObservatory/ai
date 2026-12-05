@@ -59,6 +59,7 @@ from executor.run import (
     load_submission,
     resume_run,
 )
+from harness.graph.events import StepSettled
 from harness.graph.resume import run_resumer
 from harness.graph.state import ORCHESTRATOR_FRAMES_KEY
 from harness.studio_state import SegmentLost
@@ -75,6 +76,7 @@ from .conftest import (
     SPEC_POPULATION,
     ScriptedSurface,
     ok,
+    refusal,
     with_raw_schema_pins,
 )
 
@@ -777,7 +779,7 @@ async def test_a_carried_on_run_describes_its_frames_by_the_pair_dfo_apis_serves
     )
 
     ctx = _Context()
-    handed_back = await resume(ctx)  # type: ignore[arg-type] -- reads only `state`
+    handed_back = await resume(ctx)  # type: ignore[arg-type] -- reads only `state` and `emit`
 
     served = {"spec_id": SPEC_KENYA, "content_version": CONTENT_VERSION}
     assert described == [served]
@@ -817,6 +819,10 @@ async def test_a_pending_run_past_its_age_fails_without_another_publish(
 class _Context:
     def __init__(self) -> None:
         self.state: dict[str, Any] = {}
+        self.emitted: list[object] = []
+
+    def emit(self, event: object) -> None:
+        self.emitted.append(event)
 
 
 def _runs(text: str) -> list[dict[str, Any]]:
@@ -831,6 +837,189 @@ async def _describes(*, tool: str, args: dict[str, Any]) -> Any:
 class _Broken(ScriptedSurface):
     async def call_tool(self, **_: Any) -> ToolCallResult:
         raise RuntimeError("a defect")
+
+
+class _BreaksAtAggregate(ScriptedSurface):
+    """`ScriptedSurface`, whose `aggregate` raises a defect of the run's own."""
+
+    async def call_tool(self, *, op: str, **rest: Any) -> ToolCallResult:
+        if op == "aggregate":
+            raise RuntimeError("a defect")
+        return await super().call_tool(op=op, **rest)
+
+
+async def test_a_carried_on_run_that_raises_settles_only_the_steps_it_finished(
+    approved_plan: PlanFactory, manifest: ManifestFactory, real_schemas: list[ToolSchema]
+) -> None:
+    """A run carried on whose `aggregate` raises has no outcome: its
+    retrieval, which finished, settles complete, and the step that raised
+    records no ending, so no line opens for it. The run is recorded failed."""
+    alive = InMemoryRunLedger()
+    submission = _submission(approved_plan())
+    with pytest.raises(_ProcessDiedError):
+        await execute_authorised(
+            submission,
+            authorisation=_approval(
+                approved_plan(), submission.source_policy(), expires_at=datetime.now(UTC) + HOUR
+            ),
+            idempotency_key=idempotency_key(caller="u", conversation_id="c", task="a"),
+            ledger=_Dies(alive, lambda change: isinstance(change, Attempt)),
+            surface=_surface(real_schemas, manifest()),
+            publisher=None,
+        )
+    (left,) = await alive.unfinished()
+    resume = run_resumer(
+        run_ledger=alive,
+        publisher=None,
+        executor=_describes,
+        tool_surface=_BreaksAtAggregate(
+            schemas=real_schemas, responses={"get_data": [ok(manifest())]}
+        ),
+        max_concurrent_steps=4,
+        fetch_series_stats=default_fetch_series_stats,
+        label_refs=default_label_refs,
+    )
+    ctx = _Context()
+
+    await resume(ctx)  # type: ignore[arg-type] -- reads only `state` and `emit`
+
+    assert [
+        (event.step_id, event.complete, event.run_id)
+        for event in ctx.emitted
+        if isinstance(event, StepSettled)
+    ] == [("debt", True, left.run_id)]
+    failed = await alive.get(left.run_id)
+    assert failed is not None and failed.failure is not None
+    assert failed.failure.code == "internal_error"
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [ConversationStale("another writer landed first"), RuntimeError("a defect")],
+    ids=["ledger-fault", "defect"],
+)
+async def test_a_carried_on_run_that_raises_after_a_refusal_settles_the_refused_step(
+    approved_plan: PlanFactory,
+    manifest: ManifestFactory,
+    real_schemas: list[ToolSchema],
+    fault: Exception,
+) -> None:
+    """A carried-on run whose `aggregate` is refused, and whose ledger then
+    fails to record the stop, raises with no outcome. Each step still ends as
+    the run saw it end: the retrieval finished, and `totals` refused, with
+    the tool's own refusal for its line to state rather than the turn's
+    error or the run's code."""
+    alive = InMemoryRunLedger()
+    await _left_running(alive, approved_plan(), _surface(real_schemas, manifest()))
+    fetched = ok(manifest())
+    refused = refusal("over_ceiling", "correct_and_retry", fix={"max_rows": 10})
+    resume = run_resumer(
+        run_ledger=_Flaky(alive, fault, at=Fail),  # type: ignore[arg-type] -- the ledger's protocol, structurally
+        publisher=None,
+        executor=_describes,
+        tool_surface=ScriptedSurface(
+            schemas=real_schemas,
+            responses={"get_data": [fetched], "aggregate": [refused]},
+        ),
+        max_concurrent_steps=4,
+        fetch_series_stats=default_fetch_series_stats,
+        label_refs=default_label_refs,
+    )
+    ctx = _Context()
+
+    await resume(ctx)  # type: ignore[arg-type] -- reads only `state` and `emit`
+
+    assert [
+        (event.step_id, event.complete, event.called, event.result)
+        for event in ctx.emitted
+        if isinstance(event, StepSettled)
+    ] == [("debt", True, "get_data", fetched), ("totals", False, "aggregate", refused)]
+    # The stop was never recorded: the run raised.
+    (run,) = await alive.unfinished()
+    assert (run.status, run.outcome) == (RunStatus.RUNNING, None)
+
+
+async def test_a_carried_on_run_whose_endings_cannot_be_emitted_keeps_its_ledger_fault(
+    approved_plan: PlanFactory,
+    manifest: ManifestFactory,
+    real_schemas: list[ToolSchema],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A carried-on run whose ledger fails to record its stop raises, and
+    emitting its endings fails too. The emit's fault is logged, and the
+    run's own ledger fault decides: the run stays unfinished for a later
+    turn, where the emit's fault would have had it recorded failed."""
+
+    def fails(*args: object, **kwargs: object) -> None:
+        raise ValueError("no endings")
+
+    monkeypatch.setattr("harness.graph.resume.settled_steps", fails)
+    alive = InMemoryRunLedger()
+    await _left_running(alive, approved_plan(), _surface(real_schemas, manifest()))
+    resume = run_resumer(
+        run_ledger=_Flaky(alive, ConversationStale("another writer landed first"), at=Fail),  # type: ignore[arg-type] -- the ledger's protocol, structurally
+        publisher=None,
+        executor=_describes,
+        tool_surface=ScriptedSurface(
+            schemas=real_schemas,
+            responses={
+                "get_data": [ok(manifest())],
+                "aggregate": [refusal("over_ceiling", "correct_and_retry")],
+            },
+        ),
+        max_concurrent_steps=4,
+        fetch_series_stats=default_fetch_series_stats,
+        label_refs=default_label_refs,
+    )
+
+    with caplog.at_level("ERROR", logger="harness.graph.resume"):
+        await resume(_Context())  # type: ignore[arg-type] -- reads only `state` and `emit`
+
+    (run,) = await alive.unfinished()
+    assert (run.status, run.outcome) == (RunStatus.RUNNING, None)
+    (logged,) = [
+        r for r in caplog.records if r.name == "harness.graph.resume" and r.levelname == "ERROR"
+    ]
+    assert logged.exc_info is not None and logged.exc_info[0] is ValueError
+
+
+async def test_a_carried_on_run_that_completes_keeps_its_result_when_its_endings_cannot_be_emitted(
+    approved_plan: PlanFactory,
+    manifest: ManifestFactory,
+    real_schemas: list[ToolSchema],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A carried-on run comes to its outcome and emitting its endings fails.
+    The fault is logged, and the run still completes and is handed back."""
+
+    def fails(*args: object, **kwargs: object) -> None:
+        raise ValueError("no endings")
+
+    monkeypatch.setattr("harness.graph.resume.settled_steps", fails)
+    alive = InMemoryRunLedger()
+    left = await _left_running(alive, approved_plan(), _surface(real_schemas, manifest()))
+    resume = run_resumer(
+        run_ledger=alive,
+        publisher=_Publisher(FramePublished(replay_key=REPLAY_KEY)),
+        executor=_describes,
+        tool_surface=_surface(real_schemas, manifest()),
+        max_concurrent_steps=4,
+        fetch_series_stats=default_fetch_series_stats,
+        label_refs=default_label_refs,
+    )
+
+    with caplog.at_level("ERROR", logger="harness.graph.resume"):
+        handed_back = await resume(_Context())  # type: ignore[arg-type] -- reads only `state` and `emit`
+
+    assert handed_back is not None
+    finished = await alive.get(left.run_id)
+    assert finished is not None and finished.status is RunStatus.COMPLETED
+    (logged,) = [
+        r for r in caplog.records if r.name == "harness.graph.resume" and r.levelname == "ERROR"
+    ]
+    assert logged.exc_info is not None and logged.exc_info[0] is ValueError
 
 
 async def test_carrying_runs_on_records_each_that_cannot_be_and_never_raises(
@@ -865,7 +1054,7 @@ async def test_carrying_runs_on_records_each_that_cannot_be_and_never_raises(
         label_refs=default_label_refs,
     )
 
-    handed_back = await resume(_Context())  # type: ignore[arg-type] -- reads only `state`
+    handed_back = await resume(_Context())  # type: ignore[arg-type] -- reads only `state` and `emit`
 
     assert handed_back is not None
     assert await alive.unfinished() == ()
@@ -983,11 +1172,11 @@ async def test_a_transient_ledger_fault_leaves_the_run_unfinished_for_the_next_r
         label_refs=default_label_refs,
     )
 
-    assert await resume(_Context()) is None  # type: ignore[arg-type] -- reads only `state`
+    assert await resume(_Context()) is None  # type: ignore[arg-type] -- reads only `state` and `emit`
     unfinished = await alive.get(left.run_id)
     assert unfinished is not None and unfinished.status is RunStatus.RUNNING
 
-    handed_back = await resume(_Context())  # type: ignore[arg-type] -- reads only `state`
+    handed_back = await resume(_Context())  # type: ignore[arg-type] -- reads only `state` and `emit`
 
     assert handed_back is not None
     finished = await alive.get(left.run_id)
@@ -1310,7 +1499,7 @@ async def test_the_next_turn_carries_on_a_stored_run_a_request_authorised(
         label_refs=default_label_refs,
     )
 
-    handed_back = await resume(_Context())  # type: ignore[arg-type] -- reads only `state`
+    handed_back = await resume(_Context())  # type: ignore[arg-type] -- reads only `state` and `emit`
 
     assert handed_back is not None
     run = await ledger.get(admitted.run.run_id)

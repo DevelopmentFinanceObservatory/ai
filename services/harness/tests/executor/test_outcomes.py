@@ -27,6 +27,7 @@ from executor.outcomes import (
     STOP_CAUSES,
     Accepted,
     AnchorResult,
+    AnswerCheck,
     EvidenceRecord,
     LeftOutSeries,
     MethodChoiceNeeded,
@@ -34,11 +35,13 @@ from executor.outcomes import (
     RefusalKind,
     Refused,
     Remedy,
+    StepEnding,
     StepRecord,
     StopCause,
     failed_step,
     outcome_from_json,
     remedy,
+    step_endings,
     stop_cause,
     stop_remedy,
 )
@@ -573,3 +576,238 @@ def test_a_waves_remedy_is_its_most_severe_stops(
     # The step, the code and the user's words name the stop that decides.
     assert failed["code"] == EvidenceIssueCode.WINDOW_SHORT.value
     assert _user_sentence(failed) == failure_sentence(EvidenceIssueCode.WINDOW_SHORT.value)
+
+
+def _finished(*step_ids: str) -> tuple[StepRecord, ...]:
+    """A record of each of `step_ids` finishing."""
+    return tuple(
+        StepRecord(
+            step_id=step_id,
+            tool=ToolId(server="data-mcp", name="get_data"),
+            attempts=1,
+            frame_ref=FrameRef(spec_id="ops_" + "2" * 32, content_version="ocv_" + "3" * 32),
+            digest="d",
+        )
+        for step_id in step_ids
+    )
+
+
+def _empty(*step_ids: str) -> tuple[StepRecord, ...]:
+    """A record of each of `step_ids` finishing with zero rows."""
+    return tuple(record.model_copy(update={"row_count": 0}) for record in _finished(*step_ids))
+
+
+_ANCHOR_FAULT = ToolFailure(
+    code="internal_error",
+    message="m",
+    retry_mode="do_not_retry",
+    fix={"refusal": {"code": "rolling_anchor_unresolved"}},
+)
+
+
+_R = "r" * 64
+
+
+# `totals` stands as an answer with no row count. `pop_totals`'s tool
+# promises one, which no `_finished` record carries, so its frame does not.
+_CHECKS = {
+    "totals": AnswerCheck(output_schema_declared=False, empty_is_an_answer=False),
+    "pop_totals": AnswerCheck(output_schema_declared=True, empty_is_an_answer=False),
+    "empty_ok": AnswerCheck(output_schema_declared=False, empty_is_an_answer=True),
+}
+
+
+_EMPTY_TOTALS = StepEnding(
+    "totals",
+    "refused",
+    duration_ms=4,
+    terms={"code": "empty_answer", "retry_mode": "do_not_retry", "fix": None},
+)
+
+
+@pytest.mark.parametrize(
+    ("outcome", "recorded", "endings"),
+    [
+        pytest.param(
+            Accepted(revision=_R, evidence=(), steps=_finished("debt", "totals"), results={}),
+            {},
+            [("debt", "finished", None), ("totals", "finished", None)],
+            id="accepted",
+        ),
+        pytest.param(
+            Refused(
+                revision=_R,
+                refusal=RefusalKind.STEP_REFUSED,
+                detail="refused",
+                step_id="totals",
+                payload=_ANCHOR_FAULT,
+                completed=_finished("debt"),
+            ),
+            {},
+            [
+                (
+                    "totals",
+                    "refused",
+                    {
+                        "code": "internal_error",
+                        "retry_mode": "do_not_retry",
+                        "fix": _ANCHOR_FAULT.fix,
+                    },
+                ),
+                ("debt", "finished", None),
+            ],
+            id="a-payload-gives-its-terms",
+        ),
+        pytest.param(
+            Refused(
+                revision=_R,
+                refusal=RefusalKind.EMPTY_ANSWER,
+                detail="no rows",
+                step_id="totals",
+                completed=_finished("debt", "totals", "pop", "pop_totals"),
+                also_stopped=(
+                    Refused(
+                        revision=_R,
+                        refusal=RefusalKind.TRANSPORT_FAILED,
+                        detail="unreachable",
+                        step_id="pop",
+                    ),
+                ),
+            ),
+            {},
+            [
+                (
+                    "totals",
+                    "refused",
+                    {"code": "empty_answer", "retry_mode": "do_not_retry", "fix": None},
+                ),
+                (
+                    "pop",
+                    "refused",
+                    {"code": "transport_failed", "retry_mode": "do_not_retry", "fix": None},
+                ),
+                (
+                    "pop_totals",
+                    "refused",
+                    {"code": "step_result_unusable", "retry_mode": "do_not_retry", "fix": None},
+                ),
+                ("debt", "finished", None),
+            ],
+            id="each-stop-refuses-its-own-step",
+        ),
+        pytest.param(
+            Refused(
+                revision=_R,
+                refusal=RefusalKind.MANIFEST_OUTSIDE_AUTHORISATION,
+                detail="outside",
+                completed=_finished("debt", "totals", "pop_totals"),
+            ),
+            {},
+            [
+                (
+                    "pop_totals",
+                    "refused",
+                    {"code": "step_result_unusable", "retry_mode": "do_not_retry", "fix": None},
+                ),
+                ("debt", "finished", None),
+                ("totals", "finished", None),
+            ],
+            id="a-stop-with-no-answers-refuses-only-the-terminal-steps-that-do-not-stand",
+        ),
+        pytest.param(
+            Refused(
+                revision=_R,
+                refusal=RefusalKind.TRANSPORT_FAILED,
+                detail="unreachable",
+                step_id="debt",
+                retryable=False,
+            ),
+            {},
+            [
+                (
+                    "debt",
+                    "refused",
+                    {"code": "internal_error", "retry_mode": "do_not_retry", "fix": None},
+                )
+            ],
+            id="a-transport-stop-no-attempt-gets-past",
+        ),
+        pytest.param(
+            Refused(revision=_R, refusal=RefusalKind.SURFACE_CHANGED, detail="changed"),
+            {},
+            [],
+            id="a-stop-naming-no-step",
+        ),
+        pytest.param(
+            Refused(
+                revision=_R,
+                refusal=RefusalKind.STEP_REFUSED,
+                detail="refused",
+                step_id="pop_totals",
+                completed=_finished("debt", "totals"),
+            ),
+            {"totals": _EMPTY_TOTALS},
+            [
+                (
+                    "totals",
+                    "refused",
+                    {"code": "empty_answer", "retry_mode": "do_not_retry", "fix": None},
+                ),
+                (
+                    "pop_totals",
+                    "refused",
+                    {"code": "step_refused", "retry_mode": "do_not_retry", "fix": None},
+                ),
+                ("debt", "finished", None),
+            ],
+            id="a-recorded-ending-decides-its-step",
+        ),
+        pytest.param(
+            Refused(
+                revision=_R,
+                refusal=RefusalKind.SURFACE_CHANGED,
+                detail="changed",
+                completed=_empty("totals", "empty_ok"),
+            ),
+            {},
+            [
+                (
+                    "totals",
+                    "refused",
+                    {"code": "empty_answer", "retry_mode": "do_not_retry", "fix": None},
+                ),
+                ("empty_ok", "finished", None),
+            ],
+            id="a-zero-row-terminal-step-is-an-answer-only-where-its-tool-says-so",
+        ),
+        pytest.param(
+            None,
+            {"totals": _EMPTY_TOTALS},
+            [
+                (
+                    "totals",
+                    "refused",
+                    {"code": "empty_answer", "retry_mode": "do_not_retry", "fix": None},
+                )
+            ],
+            id="a-run-that-raised-keeps-its-recorded-endings",
+        ),
+    ],
+)
+def test_each_step_ends_as_the_run_recorded_it_else_as_its_outcome_states(
+    outcome: Accepted | Refused | None,
+    recorded: dict[str, StepEnding],
+    endings: list[tuple[str, str, dict[str, Any] | None]],
+) -> None:
+    """A step's recorded ending decides it. A step with none ends as the
+    outcome states: each stop naming a step refuses it, the first deciding,
+    with the terms of the refusal or payload it carries, else its own code
+    read as `do_not_retry`. Each terminal step a stopped run finished whose
+    frame does not stand is refused with its own answer check's code,
+    whatever stop ended the run and whatever its `answers` hold. Each other
+    step the run finished is finished. With no outcome, only the recorded
+    endings stand."""
+    assert [
+        (ending.step_id, ending.status, None if ending.terms is None else dict(ending.terms))
+        for ending in step_endings(recorded, outcome, checks=_CHECKS)
+    ] == endings

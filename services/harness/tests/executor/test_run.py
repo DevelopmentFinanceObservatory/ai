@@ -55,9 +55,13 @@ from executor.outcomes import (
     RediscoveryNeeded,
     RefusalKind,
     Refused,
+    StepEnding,
     StopCause,
+    answer_checks,
     failed_step,
+    step_endings,
     stop_cause,
+    stop_terms,
 )
 from executor.run import (
     EVIDENCE_ALLOWANCE_S,
@@ -71,6 +75,7 @@ from executor.run import (
     execute_approved_plan,
     step_budget_s,
 )
+from harness.graph.execute import _replan_refusal
 from harness.graph.plan_done import _user_sentence
 from harness.sentences import failure_sentence
 from planner.operations import (
@@ -1960,6 +1965,40 @@ def three_step_plan(
     )
 
 
+@pytest.mark.parametrize(
+    ("stands", "endings"),
+    [
+        (True, [("debt", "finished", None), ("totals", "finished", None)]),
+        (False, [("debt", "finished", None), ("totals", "refused", "empty_answer")]),
+    ],
+)
+async def test_a_terminal_step_finishes_only_once_its_frame_stands(
+    approved_plan: PlanFactory,
+    manifest: ManifestFactory,
+    real_schemas: list[ToolSchema],
+    stands: bool,
+    endings: list[tuple[str, str, str | None]],
+) -> None:
+    """The run ends the terminal `totals` finished only when its frame
+    stands as an answer, and refused with the answer check's code otherwise,
+    so a caller left with no outcome, as a ledger fault after the answer
+    check leaves `execute`, never reads a refused one as complete. A
+    finished step carries its call's answer and how long the call took."""
+    result = RESULT_FRAME if stands else {**RESULT_FRAME, "rows": 0, "stat_var_count": 0}
+    surface = _surface(real_schemas, manifest(), aggregate=[ok(result)])
+    heard: list[StepEnding] = []
+
+    await _run(approved_plan(), surface=surface, sleep=_Sleeps(), on_step_ended=heard.append)
+
+    assert [
+        (e.step_id, e.status, None if e.terms is None else e.terms["code"]) for e in heard
+    ] == endings
+    assert [(e.called, e.result is not None, e.duration_ms is not None) for e in heard] == [
+        ("get_data", True, True),
+        ("aggregate" if stands else None, stands, True),
+    ]
+
+
 async def test_a_zero_row_terminal_result_is_refused(
     approved_plan: PlanFactory, manifest: ManifestFactory, real_schemas: list[ToolSchema]
 ) -> None:
@@ -2239,6 +2278,139 @@ async def test_two_refusals_in_one_wave_carry_the_second_as_a_sibling(
     assert sibling.step_id == "pop"
     assert sibling.spec_id == SPEC_POPULATION
     assert [step.step_id for step in sibling.completed] == []
+
+
+async def test_each_refused_terminal_step_fails_its_line_and_the_run_stops_on_the_first(
+    two_source_plan: PlanFactory,
+    manifest_for: Callable[..., dict[str, Any]],
+    source: Callable[..., SelectedSource],
+    population_source: Callable[..., SelectedSource],
+    real_schemas: list[ToolSchema],
+) -> None:
+    """Both terminal steps finish with zero rows, which no aggregate's answer
+    may hold. The run stops on the first alone, so the planner's replan
+    reads one stop, and each step ends refused with the answer check's code,
+    also as the outcome alone states it, for a run read back from the ledger
+    or another caller's drive, which records no endings here."""
+    empty = ok({**RESULT_FRAME, "rows": 0, "stat_var_count": 0})
+    surface = ScriptedSurface(
+        schemas=real_schemas,
+        responses={
+            "get_data": [ok(manifest_for(source())), ok(manifest_for(population_source()))],
+            "aggregate": [empty, empty],
+        },
+    )
+    plan = two_source_plan()
+    recorded: dict[str, StepEnding] = {}
+
+    outcome = await _run(
+        plan,
+        surface=surface,
+        sleep=_Sleeps(),
+        on_step_ended=lambda ending: recorded.update({ending.step_id: ending}),
+    )
+
+    assert isinstance(outcome, Refused), outcome
+    assert (outcome.step_id, outcome.refusal, outcome.also_stopped, outcome.answers) == (
+        "totals",
+        RefusalKind.EMPTY_ANSWER,
+        (),
+        {},
+    )
+    replan = _replan_refusal(outcome, origins={})
+    assert (replan["step_id"], replan["also_stopped"]) == ("totals", [])
+    assert plan.workflow is not None
+    for endings in (recorded, {}):
+        assert {
+            e.step_id: (e.status, e.terms and e.terms["code"])
+            for e in step_endings(
+                endings, outcome, checks=answer_checks(plan.workflow, CAPABILITIES)
+            )
+        } == {
+            "debt": ("finished", None),
+            "pop": ("finished", None),
+            "totals": ("refused", "empty_answer"),
+            "population_totals_op": ("refused", "empty_answer"),
+        }
+
+
+@pytest.mark.parametrize(
+    ("second", "stop"),
+    [
+        pytest.param(
+            ok({k: v for k, v in RESULT_FRAME.items() if k != "rows"}),
+            (RefusalKind.STEP_RESULT_UNUSABLE, "population_totals_op", "totals"),
+            id="its-answer-check",
+        ),
+        pytest.param(
+            ok({k: v for k, v in RESULT_FRAME.items() if k != "spec_id"}),
+            (RefusalKind.STEP_RESULT_UNUSABLE, "population_totals_op", None),
+            id="a-mid-run-unusable-result",
+        ),
+        pytest.param(
+            refusal("over_ceiling", "correct_and_retry"),
+            (RefusalKind.STEP_REFUSED, "population_totals_op", None),
+            id="a-tools-refusal",
+        ),
+    ],
+)
+async def test_a_terminal_step_whose_frame_does_not_stand_fails_with_its_own_code(
+    two_source_plan: PlanFactory,
+    manifest_for: Callable[..., dict[str, Any]],
+    source: Callable[..., SelectedSource],
+    population_source: Callable[..., SelectedSource],
+    real_schemas: list[ToolSchema],
+    second: ToolCallResult,
+    stop: tuple[RefusalKind, str, str | None],
+) -> None:
+    """`totals` matches no rows while its sibling terminal step stops for a
+    reason of its own: the answer check finding no row count, a frame the
+    run cannot read, or the tool's refusal. Whichever stop the run comes to,
+    and whether or not the answer check ran, `totals` ends refused with its
+    own `empty_answer` and the sibling with its own stop's code. The outcome
+    names the sibling as the run's stop, as it did before endings."""
+    empty = ok({**RESULT_FRAME, "rows": 0, "stat_var_count": 0})
+    surface = ScriptedSurface(
+        schemas=real_schemas,
+        responses={
+            "get_data": [ok(manifest_for(source())), ok(manifest_for(population_source()))],
+            "aggregate": [empty, second],
+        },
+    )
+    plan = two_source_plan()
+    recorded: dict[str, StepEnding] = {}
+
+    outcome = await _run(
+        plan,
+        surface=surface,
+        sleep=_Sleeps(),
+        on_step_ended=lambda ending: recorded.update({ending.step_id: ending}),
+    )
+
+    kind, sibling_step, first_stop = stop
+    assert isinstance(outcome, Refused), outcome
+    stops = [(stopped.refusal, stopped.step_id) for stopped in (outcome, *outcome.also_stopped)]
+    if first_stop is None:
+        assert stops == [(kind, sibling_step)]
+    else:
+        assert stops == [(RefusalKind.EMPTY_ANSWER, first_stop)]
+    sibling_code = stop_terms(
+        Refused(revision="r" * 64, refusal=kind, detail="d", step_id=sibling_step)
+    )["code"]
+    assert plan.workflow is not None
+    checks = answer_checks(plan.workflow, CAPABILITIES)
+    ended = {e.step_id: e for e in step_endings(recorded, outcome, checks=checks)}
+    assert ended["totals"].status == "refused"
+    assert ended["totals"].terms == {
+        "code": "empty_answer",
+        "retry_mode": "do_not_retry",
+        "fix": None,
+    }
+    if kind is RefusalKind.STEP_REFUSED:
+        assert ended[sibling_step].result == second
+    else:
+        assert ended[sibling_step].terms is not None
+        assert ended[sibling_step].terms["code"] == sibling_code
 
 
 @pytest.mark.parametrize(("rows", "answers"), [(1, ["totals"]), (0, [])])
