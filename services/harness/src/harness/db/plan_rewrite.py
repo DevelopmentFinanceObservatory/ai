@@ -72,7 +72,12 @@ conversation with a change or a problem, then one summary line. A
 conversation's line lists up to 20 problems in `details`, each with its reason,
 its row, and, for `unreadable` and `model_drift`, the code and path or the hash
 and its prefixes. A path names only declared fields, with `[key]` for any
-other part, so none holds a user's text.
+other part, so none holds a user's text. An `extra_forbidden` error adds the
+forbidden key's name when it is a short lowercase identifier (`offending_key`,
+else `<undeclared>`), and a `value_error` the exception's class
+(`error_class`). A plan drift adds the `Plan` fields whose hashed form differs
+(`fields`). A problem in a plan found inside another value adds the containers
+it was found through (`found_at`, such as `object>text>plan`).
 
 Exit status: 0 when nothing is left over. 1 when the database refused or when a
 conversation lands in the remainder for a reason other than `busy`. Among those
@@ -121,6 +126,7 @@ from planner.legacy_steps import (
     legacy_digest,
     legacy_key,
     legacy_revision,
+    legacy_revision_content,
 )
 from planner.plan import Plan, plan_revision
 from planner.workflow import Workflow
@@ -346,19 +352,21 @@ def _is_plan(value: object) -> bool:
     return isinstance(value, dict) and value.keys() >= _PLAN_KEYS
 
 
-def _plans(value: JsonValue) -> Iterator[Json]:
-    """Every stored plan `value` holds, at any depth and inside JSON strings."""
+def _plans(value: JsonValue, route: tuple[str, ...] = ()) -> Iterator[tuple[str, Json]]:
+    """Every stored plan `value` holds, at any depth and inside JSON strings, each
+    with its route: the kinds of container `_is_plan` matched it through
+    (`object`, `list`, `text` for a JSON string) ending in `plan`."""
     if _is_plan(value):
         assert isinstance(value, dict)
-        yield value
+        yield ">".join((*route, "plan")), value
     elif isinstance(value, dict):
         for member in value.values():
-            yield from _plans(member)
+            yield from _plans(member, (*route, "object"))
     elif isinstance(value, list):
         for member in value:
-            yield from _plans(member)
+            yield from _plans(member, (*route, "list"))
     elif isinstance(value, str) and (inner := _nested(value)) is not None:
-        yield from _plans(inner)
+        yield from _plans(inner, (*route, "text"))
 
 
 def _legacy_shapes(value: JsonValue) -> int:
@@ -586,19 +594,38 @@ def _unreadable(exc: Exception) -> dict[str, JsonValue]:
     """The code and path of a read error, holding no stored value. An
     `UnreadablePlanError` gives its own: its path is built from declared field
     names, `[key]` and list indexes. A validation error gives its first error's
-    type and `_field_path`. Anything else, or an error of no readable shape,
-    gives `validation.unknown` at `[?]`."""
+    type and `_field_path`, plus, for an `extra_forbidden` error, the undeclared
+    key's name when `_SAFE_KEY` allows it, and for a `value_error`, the class of the
+    exception a validator raised. Pydantic does not say which validator raised it.
+    Anything else, or an error of no readable shape, gives `validation.unknown` at
+    `[?]`."""
     if isinstance(exc, UnreadablePlanError):
         return {"code": exc.code.value, "path": exc.path}
     try:
         assert isinstance(exc, pydantic.ValidationError)
         first = exc.errors()[0]
-        return {
+        detail: dict[str, JsonValue] = {
             "code": f"validation.{first['type']}",
             "path": _field_path(_VALIDATED.get(exc.title), first["loc"]),
         }
+        if first["type"] == "extra_forbidden":
+            detail["offending_key"] = _safe_key(first["loc"][-1])
+        elif first["type"] == "value_error":
+            detail["error_class"] = type(first["ctx"]["error"]).__name__
+        return detail
     except Exception:  # The path is a diagnostic, so it must not fail the read.
         return {"code": "validation.unknown", "path": "[?]"}
+
+
+# A key a model forbids is not a declared field, so its name can hold stored
+# text (a country, a sentence). It is logged only when it looks like an
+# identifier a writer could have emitted, which a name of user text cannot be
+# relied on to; anything else is `<undeclared>`.
+_SAFE_KEY: Final = re.compile(r"[a-z_][a-z0-9_]{0,63}")
+
+
+def _safe_key(key: object) -> str:
+    return key if isinstance(key, str) and _SAFE_KEY.fullmatch(key) else "<undeclared>"
 
 
 def _field_path(model: type[pydantic.BaseModel] | None, loc: Sequence[int | str]) -> str:
@@ -676,10 +703,34 @@ def _member(annotation: Any, tag: str) -> type[pydantic.BaseModel] | None:
     return None
 
 
-def _drift(name: str, stored: str, live: str) -> dict[str, JsonValue]:
+def _drift(
+    name: str, stored: str, live: str, *, fields: list[str] | None = None
+) -> dict[str, JsonValue]:
     """Which hash the frozen and live models disagree on, with each value's
-    prefix."""
-    return {"hash": name, "stored": stored[:_PREFIX], "live": live[:_PREFIX]}
+    prefix and, when known, the declared fields whose canonical form differs."""
+    detail: dict[str, JsonValue] = {
+        "hash": name,
+        "stored": stored[:_PREFIX],
+        "live": live[:_PREFIX],
+    }
+    if fields is not None:
+        detail["fields"] = list(fields)
+    return detail
+
+
+def _drifted_fields(target: Json, live: Plan) -> list[str]:
+    """The top-level `Plan` fields whose canonical form differs between the hashed
+    content of the stored `target` (`legacy_revision_content`) and the live plan's
+    (`revision_content`). Only declared field names are returned. The stored form
+    is the one the job already reads, so nothing old is stored to compute this."""
+    stored = legacy_revision_content(target)
+    now = revision_content(live, exclude={"status", "approved_revision", "approved_at"})
+    assert isinstance(stored, dict)
+    return sorted(
+        name
+        for name in Plan.model_fields
+        if rfc8785.dumps(stored.get(name)) != rfc8785.dumps(now.get(name))
+    )
 
 
 # The order a conversation's first reason is chosen in.
@@ -766,7 +817,7 @@ def _map_plans(found: Analysis, rows: Sequence[Row], values: _Values, targets: T
     for (table, key, column), value in values.items():
         if _BY_NAME[table].transcript:
             continue
-        for plan in _plans(value):
+        for route, plan in _plans(value):
             fingerprint = json.dumps(plan, sort_keys=True)
             if fingerprint in fingerprints:
                 continue
@@ -776,17 +827,26 @@ def _map_plans(found: Analysis, rows: Sequence[Row], values: _Values, targets: T
                 old = legacy_revision(plan)
                 target = targets.plan(plan)
                 new = legacy_revision(target)
-                live = plan_revision(Plan.model_validate_json(json.dumps(target)))
+                live_plan = Plan.model_validate_json(json.dumps(target))
+                live = plan_revision(live_plan)
             except _READ_ERRORS as exc:
-                found.refuse(Reason.UNREADABLE, (table, key, column), **_unreadable(exc))
+                found.refuse(
+                    Reason.UNREADABLE,
+                    (table, key, column),
+                    found_at=route,
+                    **_unreadable(exc),
+                )
                 continue
             seen.add(old)
             approved = plan.get("approved_revision")
             if approved is not None and approved != old:
-                found.refuse(Reason.VERIFY_FAILED, (table, key, column))
+                found.refuse(Reason.VERIFY_FAILED, (table, key, column), found_at=route)
             if new != live:
                 found.refuse(
-                    Reason.MODEL_DRIFT, (table, key, column), **_drift("plan_revision", new, live)
+                    Reason.MODEL_DRIFT,
+                    (table, key, column),
+                    found_at=route,
+                    **_drift("plan_revision", new, live, fields=_drifted_fields(target, live_plan)),
                 )
             elif new != old:
                 _move(found, old, new, (table, key, column))
