@@ -38,17 +38,26 @@ none is not cut by that role. A create and a revise each write once. A cut bar c
 is drawn at the period it was cut at, inside a stated window too. A window is read at each end's own
 grain, so a year holds each month or day of it (`harness.chart_binding.period_inside`). A
 headline built new, by a create or by a revise to the headline recipe, states the percent
-change (`harness.chart_intent.new_headline_change`) from the period before the one it
-draws, between a stated window's ends read at the frame's grain, or, on a frame that
+change (`harness.chart_intent.new_headline_change`), or on a series in a percent unit
+the difference in percentage points (`harness.chart_intent.stated_change`), from the
+period before the one it draws, between a stated window's ends read at the frame's grain, or, on a frame that
 rolls, from the period before the latest to the latest, counted from the latest. A revise
 of a headline keeps the change stored, its basis worked out again over a new window, on
 another frame drawn under any window but the stored one, or over a frame whose coverage
 may not hold a period the stored chart states
 (`harness.chart_intent.frame_moves_periods`), and
 adds none to a headline stored without one (`harness.chart_intent.revised_change`), as
-Studio's Edit Card does. A fixed basis needs a
-positive value at its first end; otherwise the headline states its value alone, and says
-why only when that value is not positive. A chart with no compare that asks for every
+Studio's Edit Card does. A revise of a headline on a series in a percent unit states
+the difference in place of a stored percent change: `decide` judges the unit by the rows it
+reads, else by the frame's view (`harness.chart_intent.series_unit`), and a stored
+change kept over rows that went unread keeps that derivation
+(`harness.chart_intent.revise_patch`). A revise naming nothing the chart draws, such as
+a title alone, reads no frame, so it judges the unit by the unit the stored select
+names, else by the one series the stored chart's `fact_summary` lists, and leaves the
+change as stored when neither names one
+(`harness.chart_intent.stored_stated_change`), as Studio's Edit Card does. A fixed basis of a
+percent change needs a positive value at its first end; otherwise the headline states its
+value alone, and says why only when that value is not positive. A chart with no compare that asks for every
 series refuses `service_unavailable`, to repeat after a wait, when the frame's rows
 cannot be read, and `chart_dimension_unbound` when no dimension names every series.
 Each of `decide`'s refusals is worded by the rule that refused it (`_REFUSAL_WORDS`), and
@@ -218,6 +227,7 @@ from harness.chart_intent import (
     same_select,
     shown_select,
     stored_compare,
+    stored_stated_change,
     window_of,
 )
 from harness.frame_rows import (
@@ -1121,7 +1131,7 @@ async def _drawn_of(
             span=frame_span(view.raw),
             window_named=window_named,
         ),
-        asked_change=request.change,
+        asked_change=decided.asked_change,
         change_dropped=decided.change_dropped,
         span=frame_span(view.raw),
     )
@@ -1130,8 +1140,10 @@ async def _drawn_of(
 @dataclass(frozen=True, kw_only=True)
 class _Drawn:
     """What a chart draws: the `write_component` `intent`, the `compare` it binds, the
-    `note` on how its values were chosen, and the change it asked for
-    (`asked_change`) with why `decide` dropped it (`change_dropped`)."""
+    `note` on how its values were chosen, and the change it asked for, in the
+    derivation the series' unit states it in (`asked_change`,
+    `harness.chart_intent.ChartIntent.asked_change`), with why `decide` dropped it
+    (`change_dropped`)."""
 
     intent: dict[str, Any]
     compare: str | None
@@ -1804,6 +1816,9 @@ async def _revise(arguments: Mapping[str, Any], run: _Run) -> OpResult:
     if drawn is None:
         # Nothing the chart draws is named, so its select and window stay as stored.
         patch = {"title": title} if title != stored.get("title") else {}
+        summary = (_stored_body(read) or {}).get("fact_summary")
+        if patch and (change := stored_stated_change(stored, summary)) is not None:
+            patch["change"] = change
     else:
         patch = revise_patch(
             drawn.intent,
