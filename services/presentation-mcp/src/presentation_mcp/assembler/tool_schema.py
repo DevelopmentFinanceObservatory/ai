@@ -268,7 +268,7 @@ def describe_component_schema() -> dict[str, Any]:
     incoming arguments against `describe_component`'s permissive function
     signature, so `minLength`/`pattern`/`minimum` here serve the client as
     documentation.
-    The component-id refusal is enforced in `platform/client.py`.
+    The component-id refusal is enforced in `assembler/client.py`.
     """
     return {
         "type": "object",

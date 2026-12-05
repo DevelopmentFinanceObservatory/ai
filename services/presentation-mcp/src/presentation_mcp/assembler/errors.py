@@ -1,7 +1,7 @@
 """Errors raised by `PlatformAssembler` for apis presentation-surface call failures.
 
 Two classes: a parsed or classified RFC 9457 problem, and the transport
-failure that never got a response. `platform/client.py`'s `request()` raises one of
+failure that never got a response. `assembler/client.py`'s `request()` raises one of
 these on every non-2xx or unreachable call; its callers translate them into
 the `Refusal` the `Assembler` Protocol returns.
 """
