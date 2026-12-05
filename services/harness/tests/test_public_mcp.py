@@ -25,8 +25,10 @@ from common.materialisation.stores.holder import get_store as get_frame_store
 from common.moves.rules import MOVES_META_KEY, FrameMoves, Move
 from common.service import auth as mcp_auth
 from common.service.call_limit import EXTERNAL_CALL_LIMIT_S
-from data_mcp.definitions import InMemoryDefinitionStore, StoredDefinition, set_store
+from data_mcp.definitions.holder import set_store
 from data_mcp.definitions.identity import canonicalize
+from data_mcp.definitions.memory import InMemoryDefinitionStore
+from data_mcp.definitions.protocol import StoredDefinition
 from data_mcp.frames.register import (
     MaterialisationOutcome,
     _read_outcome,

@@ -34,7 +34,8 @@ from pydantic import (
     model_validator,
 )
 
-from data_mcp.definitions import IdentityMismatch, StoredDefinition
+from data_mcp.definitions.identity import IdentityMismatch
+from data_mcp.definitions.protocol import StoredDefinition
 from data_mcp.definitions.writes import put_definitions, stored_definition
 from data_mcp.refusals.refusal import ToolRefusal, from_upstream_error, to_tool_result
 from data_mcp.search.digest import render_answer, render_digest

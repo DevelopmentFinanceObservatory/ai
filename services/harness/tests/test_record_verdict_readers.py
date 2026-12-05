@@ -31,8 +31,8 @@ from common.materialisation.records.record_lookup import (
 )
 from common.materialisation.records.record_verdict import RecordOutcome
 from common.materialisation.stores.holder import RecordUndecodable, StoreUnread
-from data_mcp.definitions import StoredDefinition
-from data_mcp.definitions import set_store as set_definition_store
+from data_mcp.definitions.holder import set_store as set_definition_store
+from data_mcp.definitions.protocol import StoredDefinition
 from data_mcp.export import tool as export_data_tool
 from data_mcp.refusals.refusal import ToolRefusal as DataRefusal
 from data_mcp.settings import Settings as DataMcpSettings

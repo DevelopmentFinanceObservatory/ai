@@ -21,7 +21,7 @@ import pytest
 from compiler.evidence import RetrievalEvidence, check_evidence
 from compiler.sources import source_from_spec_block
 from compiler.surface import ToolCallResult, ToolSurface
-from data_mcp.definitions import canonicalize, spec_id_for
+from data_mcp.definitions.identity import canonicalize, spec_id_for
 from data_mcp.definitions.writes import windowed_identity
 from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from harness.graph import switch as switch_module

@@ -27,7 +27,8 @@ import pytest
 from common.apis.errors import LiveApisError
 from common.telemetry.mcp_middleware import WRITE_TOKEN_KEY
 from compiler.surface import ProgressCallback, ToolCallResult, ToolSurfaceUnavailableError
-from data_mcp.definitions import InMemoryDefinitionStore, canonicalize, spec_id_for
+from data_mcp.definitions.identity import canonicalize, spec_id_for
+from data_mcp.definitions.memory import InMemoryDefinitionStore
 from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from dfo_analysis_engine.place_type import IDENTITY_KEY_AXES
 from dfo_frame_grammar import Frame

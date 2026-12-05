@@ -33,14 +33,11 @@ from common.service.caller import (
 )
 from compiler.parent_surface import ParentSurface
 from compiler.surface import current_spec_uses
-from data_mcp.definitions import (
-    InMemoryDefinitionStore,
-    StoredDefinition,
-    get_store,
-    set_store,
-)
 from data_mcp.definitions import registration as definition_registration
+from data_mcp.definitions.holder import get_store, set_store
 from data_mcp.definitions.identity import canonicalize, spec_id_for
+from data_mcp.definitions.memory import InMemoryDefinitionStore
+from data_mcp.definitions.protocol import StoredDefinition
 from data_mcp.settings import Settings as DataMcpSettings
 from data_mcp.upstream import holder as client_holder
 from data_mcp.upstream.client import UpstreamClient

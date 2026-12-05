@@ -26,8 +26,9 @@ from common.materialisation.stores.holder import get_store
 from common.service.call_limit import CallDeadline
 from compiler.parent_surface import ParentSurface
 from compiler.surface import ToolCallResult
-from data_mcp.definitions import InMemoryDefinitionStore, StoredDefinition
-from data_mcp.definitions import set_store as set_definition_store
+from data_mcp.definitions.holder import set_store as set_definition_store
+from data_mcp.definitions.memory import InMemoryDefinitionStore
+from data_mcp.definitions.protocol import StoredDefinition
 from data_mcp.frames import register as frame_materialisation
 from data_mcp.server import mcp as data_mcp
 from data_mcp.upstream import holder as client_holder

@@ -20,13 +20,10 @@ from typing import Any
 import httpx2
 import pytest
 from compiler.sources import source_from_spec_block, wire_groups
-from data_mcp.definitions import (
-    DefinitionStoreUnavailable,
-    InMemoryDefinitionStore,
-    canonicalize,
-    spec_id_for,
-)
-from data_mcp.definitions import set_store as set_definition_store
+from data_mcp.definitions.holder import set_store as set_definition_store
+from data_mcp.definitions.identity import canonicalize, spec_id_for
+from data_mcp.definitions.memory import InMemoryDefinitionStore
+from data_mcp.definitions.protocol import DefinitionStoreUnavailable
 from data_mcp.server import mcp as data_mcp
 from data_mcp.settings import Settings as DataMcpSettings
 from data_mcp.upstream import holder as client_holder
