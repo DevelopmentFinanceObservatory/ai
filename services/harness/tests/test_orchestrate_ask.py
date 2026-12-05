@@ -17,7 +17,7 @@ from typing import Any
 
 import pytest
 from compiler.surface import ProgressCallback, ToolCallResult
-from data_mcp.refusals.refusal import ToolErrorCode
+from data_mcp.refusals.codes import ToolErrorCode
 from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from google.genai import types
 from harness.graph.approve import offer

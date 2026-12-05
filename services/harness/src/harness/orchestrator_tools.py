@@ -69,7 +69,7 @@ from compiler.sources import (
 )
 from compiler.surface import ToolSurface, ToolSurfaceUnavailableError
 from data_mcp.get_data.models import Breakdown, GetDataScope
-from data_mcp.refusals.refusal import ToolErrorCode
+from data_mcp.refusals.codes import ToolErrorCode
 from data_mcp.search.tool import MAX_RAW_QUERY_CHARS, SearchContext, SearchPart
 from mcp import MCPError
 from mcp.types import REQUEST_TIMEOUT

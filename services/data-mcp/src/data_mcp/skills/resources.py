@@ -41,7 +41,7 @@ from fastmcp.utilities.components import FastMCPComponent
 from fastmcp.utilities.versions import VersionSpec
 from pydantic import AnyUrl
 
-from data_mcp.refusals.refusal import ToolErrorCode
+from data_mcp.refusals.codes import ToolErrorCode
 from data_mcp.skills.client import (
     SKILL_MAIN_FILE,
     SkillReadRefused,

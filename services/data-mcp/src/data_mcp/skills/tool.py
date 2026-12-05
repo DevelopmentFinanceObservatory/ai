@@ -31,7 +31,8 @@ from fastmcp.tools import ToolResult
 from mcp.types import ResourceLink, TextContent
 from pydantic import Field
 
-from data_mcp.refusals.refusal import ToolErrorCode, ToolRefusal, to_tool_result
+from data_mcp.refusals.codes import ToolErrorCode
+from data_mcp.refusals.refusal import ToolRefusal, to_tool_result
 from data_mcp.skills.client import (
     PATH_MAX_CHARS,
     SKILL_ID_MAX_CHARS,

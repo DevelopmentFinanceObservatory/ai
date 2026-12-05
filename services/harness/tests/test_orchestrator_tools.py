@@ -41,7 +41,7 @@ from compiler.sources import source_from_spec_block
 from compiler.surface import ToolCallResult, ToolSurfaceUnavailableError
 from data_mcp.definitions.identity import canonicalize, spec_id_for
 from data_mcp.frames.register import KIND_COLUMNS, frame_ref_for
-from data_mcp.refusals.refusal import ToolErrorCode
+from data_mcp.refusals.codes import ToolErrorCode
 from data_mcp.search.tool import MAX_PARTS, MAX_RAW_QUERY_CHARS, SearchContext
 from data_mcp.upstream import holder as client_holder
 from data_mcp.upstream.catalogue_counts import COUNTS_UNAVAILABLE
