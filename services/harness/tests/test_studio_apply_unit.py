@@ -3831,10 +3831,11 @@ def _summed_app(
     surface: _SummingSearch,
     facets: Mapping[str, str] | None = None,
     parameters: Mapping[str, Any] = _SUM_PARAMETERS,
+    year: int | None = None,
 ) -> tuple[Any, ProvenanceStore]:
     """The first turn draws France's aid to Kenya on the sum by year and
     recipient of its retrieval, called with `parameters`, whose recipe the
-    runner serves."""
+    runner serves; with `year`, as a key number drawing that year."""
 
     async def recipe_of(ref: Any) -> dict[str, Any] | None:
         if ref.spec_id != _SUM_OPS["spec_id"]:
@@ -3844,11 +3845,19 @@ def _summed_app(
     monkeypatch.setattr(card_unit, "derived_recipe", recipe_of)
     provenance = ProvenanceStore()
     results = _first_results()
+    turn = _first_turn()
+    if year is not None:
+        results[-1] = _written("cmp_01unit0001", _REF, f"Aid to Kenya, {year}", (year, year))
+        turn = (
+            *turn[:2],
+            make_charts_call(chart(frame_id_for(_REF), type_="stat_card", title=_TITLE)),
+            *turn[3:],
+        )
     results[-1] = _on_sum(_stored_apart(results[-1]), _SUM_OPS)
     if facets is not None:
         results[-1] = _faceted(results[-1], facets)
     app = _app(
-        *_first_turn(),
+        *turn,
         resolver=CannedSearch(_ENVELOPE),
         executor=ScriptedExecutor(results),
         tool_surface=surface,  # ty: ignore[invalid-argument-type] -- resolve and aggregate
@@ -3902,6 +3911,37 @@ async def test_a_card_on_a_sum_changes_by_summing_its_new_retrieval_as_recorded(
     assert created["replaces"] == "cmp_01unit0001"
     assert "window" in created["card_changes"]
     assert "unit_change" not in created
+
+
+class _SummedHeadlineChanger(_SummedChanger):
+    """`_SummedChanger` over a key number on the sum, drawn at 2022 and stored with a
+    change from 2021."""
+
+    async def __call__(self, *, tool: str, args: dict[str, Any], **kw: Any) -> dict[str, Any]:
+        answer = await super().__call__(tool=tool, args=args, **kw)
+        if tool == "describe_component":
+            answer["component_body"]["stored_intent"] = {**_HEADLINE, "frame_ref": dict(_SUM_OPS)}
+            answer["resolved_payload"] = {"component": {"type": "stat_card", "period": "2022"}}
+        return answer
+
+
+async def test_a_headline_on_a_sum_moved_fetches_the_year_it_draws_alone(
+    pg_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A key number on a sum compares 2021 with 2022. The members a sum adds up can
+    differ from year to year, so its change of places fetches 2022 alone and does not
+    compare two totals of unlike members."""
+    surface = _SummingSearch()
+    app, provenance = _summed_app(pg_engine, monkeypatch, surface, year=2022)
+    app.state.studio.place_options = _Places()
+    changer = _SummedHeadlineChanger(provenance)
+    async with _client(app) as client:
+        await _stream(client, "/api/studio/turn", _turn_body("France's aid to Kenya"))
+        app.state.studio.recorder._executor = changer
+        await _stream(client, "/api/studio/turn", _change_body("cmp_01unit0001", _SPEC, _UGANDA))
+
+    (fetched,) = changer.fetched()
+    assert fetched["scope"]["window"] == {"kind": "range", "start_year": 2022, "end_year": 2022}
 
 
 async def test_a_sum_the_analysis_service_refuses_leaves_the_card(
@@ -5197,14 +5237,18 @@ _STORE_CV = "cv_" + "8" * 32
 class _DecidedChanger(_Changer):
     """`_Changer` over a card stored as `stored`, each new frame described by
     `described` (a view, a whole reply, or an exception to raise) and stored under a
-    pair of its own, as a frame minted with extra columns is."""
+    pair of its own, as a frame minted with extra columns is. A stored stat card's
+    resolved revision draws `period`."""
 
-    def __init__(self, stored: Mapping[str, Any], described: Any, *, rows: int = 12) -> None:
+    def __init__(
+        self, stored: Mapping[str, Any], described: Any, *, rows: int = 12, period: str = "2022"
+    ) -> None:
         super().__init__(rows=rows)
         self.stored = dict(stored)
         self.described = described
         self.title = stored["title"]
         self.type = stored["type"]
+        self.period = period
 
     async def __call__(self, *, tool: str, args: dict[str, Any], **kw: Any) -> dict[str, Any]:
         if tool == "describe_frame":
@@ -5217,6 +5261,10 @@ class _DecidedChanger(_Changer):
         answer = await super().__call__(tool=tool, args=args, **kw)
         if tool == "describe_component":
             answer["component_body"]["stored_intent"] = copy.deepcopy(self.stored)
+            if self.stored.get("type") == "stat_card":
+                answer["resolved_payload"] = {
+                    "component": {"type": "stat_card", "period": self.period}
+                }
         if tool == "get_data" and answer.get("outcome") == "ok":
             (ref,) = answer["frame_refs"]
             answer["store_refs"] = [{"spec_id": ref["spec_id"], "content_version": _STORE_CV}]
@@ -5230,33 +5278,37 @@ _ONE_PERIOD = "The card shows its value with no change: the data covers one peri
 
 
 @pytest.mark.parametrize(
-    ("change", "view", "shown", "window"),
+    ("change", "view", "shown", "window", "fetched"),
     [
         (
             _UGANDA,
             _fetched_view(["country/UGA"], 2022, 2022),
             "Uganda",
             {"start": "2021", "end": "2022"},
+            (2021, 2022),
         ),
         (
             {"kind": "window", "start_year": 2020, "end_year": 2020},
             _fetched_view(["country/KEN"], 2020, 2020),
             "2020 to 2020",
             None,
+            (2019, 2020),
         ),
     ],
     ids=["places", "years"],
 )
-async def test_a_headline_moved_to_one_period_lands_with_its_value_alone(
+async def test_a_headline_moved_where_its_series_lacks_the_basis_lands_with_its_value_alone(
     pg_engine: AsyncEngine,
     change: dict[str, Any],
     view: dict[str, Any],
     shown: str,
     window: dict[str, str] | None,
+    fetched: tuple[int, int],
 ) -> None:
-    """A key number shows one year, so a change of its places fetches that year alone
-    and a change of its years fetches the one year asked. Its stored change compares
-    2021 with 2022, which the new frame does not hold, so the card lands with its value
+    """A key number compares 2021 with 2022. A change of its places fetches from 2021
+    to the year it draws, and a change of its years to 2020 fetches 2019 to 2020, so
+    the frame can hold the periods its change compares. The new series starts at the
+    year drawn, so the frame covers that year alone, and the card lands with its value
     alone and says why, as a create on that frame would. A change of places keeps the
     window and names the new place; a change of years clears the window."""
     app = _one_year_app(pg_engine, 2022)
@@ -5269,6 +5321,9 @@ async def test_a_headline_moved_to_one_period_lands_with_its_value_alone(
             client, "/api/studio/turn", _change_body("cmp_01unit0001", _SPEC, change)
         )
 
+    (asked,) = changer.fetched()
+    start, end = fetched
+    assert asked["scope"]["window"] == {"kind": "range", "start_year": start, "end_year": end}
     (written,) = changer.written()
     assert "change" not in written
     assert written.get("window") == window
@@ -5277,6 +5332,585 @@ async def test_a_headline_moved_to_one_period_lands_with_its_value_alone(
     assert "component.created" in [f["event"] for f in frames]
     record = app.state.studio.store.current(PRINCIPAL, CONVERSATION).turns[-1]
     assert record["assistant"] == f"The card now shows {shown}. {_ONE_PERIOD}"
+
+
+_TO_2020 = {"kind": "window", "start_year": 2020, "end_year": 2020}
+_TO_2020_CHANGE = WindowChange(kind="window", start_year=2020, end_year=2020)
+_SINCE_2015 = {
+    **_HEADLINE,
+    "window": {"start": "2015", "end": "2022"},
+    "change": {"derivation": "difference", "basis": ["2015", "2022"]},
+}
+_NOT_HELD = (
+    "The card shows its value with no change: the data holds no value at one of the "
+    "periods it compares."
+)
+_SINCE_2015_NO_WINDOW = {key: value for key, value in _SINCE_2015.items() if key != "window"}
+_WIDE_WINDOW = {**_SINCE_2015, "window": {"start": "2010", "end": "2022"}}
+_MIXED_BASIS = {
+    **_SINCE_2015_NO_WINDOW,
+    "change": {
+        "derivation": "difference",
+        "basis": ["2015", {"anchor": "latest", "offset": 0}],
+    },
+}
+_LATEST_TWO = [{"anchor": "latest", "offset": -1}, {"anchor": "latest", "offset": 0}]
+_FROM_THE_LATEST = {
+    **{key: value for key, value in _HEADLINE.items() if key != "window"},
+    "change": {"derivation": "difference", "basis": _LATEST_TWO},
+}
+_LAST_FIVE = {
+    **_HEADLINE,
+    "window": {"start": {"anchor": "latest", "offset": -4}, "end": _LATEST_TWO[1]},
+    "change": {
+        "derivation": "difference",
+        "basis": [_LATEST_TWO[1] | {"offset": -4}, _LATEST_TWO[1]],
+    },
+}
+
+
+def _moved_headline(
+    stored: Mapping[str, Any], change: Mapping[str, Any], years: tuple[int, int]
+) -> tuple[_DecidedChanger, list[str]]:
+    """A `_DecidedChanger` over `stored` whose new frame covers `years` of the place the
+    change shows, and those places."""
+    places = ["country/UGA"] if change is _UGANDA else ["country/KEN"]
+    return _DecidedChanger(stored, _fetched_view(places, *years)), places
+
+
+@pytest.mark.parametrize(
+    ("stored", "change", "years", "change_written", "window", "reply", "covered"),
+    [
+        pytest.param(
+            _HEADLINE,
+            _UGANDA,
+            (2021, 2022),
+            _HEADLINE["change"],
+            _HEADLINE["window"],
+            "The card now shows Uganda.",
+            None,
+            id="places",
+        ),
+        pytest.param(
+            _HEADLINE,
+            _TO_2020,
+            (2019, 2020),
+            {"derivation": "difference", "basis": ["2019", "2020"]},
+            {"start": "2019", "end": "2020"},
+            "The card now shows 2020 to 2020.",
+            None,
+            id="years",
+        ),
+        pytest.param(
+            _SINCE_2015,
+            _TO_2020,
+            (2015, 2020),
+            {"derivation": "difference", "basis": ["2015", "2020"]},
+            {"start": "2015", "end": "2020"},
+            "The card now shows 2020 to 2020.",
+            None,
+            id="years-since-2015",
+        ),
+        pytest.param(
+            _SINCE_2015,
+            {"kind": "window", "start_year": 2014, "end_year": 2014},
+            (2013, 2014),
+            {"derivation": "difference", "basis": ["2013", "2014"]},
+            {"start": "2013", "end": "2014"},
+            "The card now shows 2014 to 2014.",
+            None,
+            id="years-before-2015",
+        ),
+        pytest.param(
+            _SINCE_2015_NO_WINDOW,
+            _UGANDA,
+            (2015, 2022),
+            _SINCE_2015["change"],
+            None,
+            "The card now shows Uganda.",
+            None,
+            id="places-since-2015-no-window",
+        ),
+        pytest.param(
+            _SINCE_2015_NO_WINDOW,
+            _UGANDA,
+            (2015, 2022),
+            None,
+            None,
+            f"The card now shows Uganda. {_NOT_HELD}",
+            (2016, 2022),
+            id="places-since-2015-start-missing",
+        ),
+        pytest.param(
+            _FROM_THE_LATEST,
+            _UGANDA,
+            (2021, 2022),
+            _FROM_THE_LATEST["change"],
+            None,
+            "The card now shows Uganda.",
+            None,
+            id="places-from-the-latest",
+        ),
+        pytest.param(
+            _FROM_THE_LATEST,
+            _TO_2020,
+            (2019, 2020),
+            _FROM_THE_LATEST["change"],
+            None,
+            "The card now shows 2020 to 2020.",
+            None,
+            id="years-from-the-latest",
+        ),
+        pytest.param(
+            _LAST_FIVE,
+            _TO_2020,
+            (2016, 2020),
+            _LAST_FIVE["change"],
+            _LAST_FIVE["window"],
+            "The card now shows 2020 to 2020.",
+            None,
+            id="years-last-five",
+        ),
+    ],
+)
+async def test_a_headline_moved_fetches_the_periods_its_change_compares(
+    pg_engine: AsyncEngine,
+    monkeypatch: pytest.MonkeyPatch,
+    stored: dict[str, Any],
+    change: dict[str, Any],
+    years: tuple[int, int],
+    change_written: dict[str, Any],
+    window: dict[str, Any] | None,
+    reply: str,
+    covered: tuple[int, int] | None,
+) -> None:
+    """A key number shows one year. A change of its places fetches from the first
+    period its change compares to the year it draws, and keeps the change as stored, or
+    drops it and says why when the new place's data (`covered`, where it differs from
+    the years fetched) lacks one of the periods it compares. A
+    change of its years fetches from the year before the one asked, and compares the
+    two as a new key number does, unless its change compares from a start before that
+    year ("since 2015"), which it keeps, or counts from the latest, which it keeps
+    whole."""
+    app = _one_year_app(pg_engine, 2022)
+    app.state.studio.place_options = _Places()
+    changer, places = _moved_headline(stored, change, covered or years)
+    _rows_at(monkeypatch, _held_rows(places, *(covered or years)))
+    async with _client(app) as client:
+        await _stream(client, "/api/studio/turn", _turn_body("France's aid to Kenya"))
+        app.state.studio.recorder._executor = changer
+        frames = await _stream(
+            client, "/api/studio/turn", _change_body("cmp_01unit0001", _SPEC, change)
+        )
+
+    (fetched,) = changer.fetched()
+    start, end = years
+    assert fetched["scope"]["window"] == {"kind": "range", "start_year": start, "end_year": end}
+    (written,) = changer.written()
+    assert written.get("change") == change_written
+    assert written.get("window") == window
+    assert written["select"] == {"stat_var": "dcid:Aid", "financingRecipient": places[0]}
+    assert "component.created" in [f["event"] for f in frames]
+    record = app.state.studio.store.current(PRINCIPAL, CONVERSATION).turns[-1]
+    assert record["assistant"] == reply
+
+
+@pytest.mark.parametrize(
+    ("stored", "change", "years", "covered", "kept", "reply"),
+    [
+        pytest.param(
+            _HEADLINE, _UGANDA, (2021, 2022), None, True, "The card now shows Uganda.", id="places"
+        ),
+        pytest.param(
+            _HEADLINE,
+            _TO_2020,
+            (2019, 2020),
+            None,
+            False,
+            "The card now shows 2020 to 2020. The card shows its value with no change: the "
+            "data could not be read just now to check it.",
+            id="years",
+        ),
+        pytest.param(
+            _SINCE_2015_NO_WINDOW,
+            _UGANDA,
+            (2015, 2022),
+            None,
+            True,
+            "The card now shows Uganda.",
+            id="places-since-2015-no-window",
+        ),
+        pytest.param(
+            _SINCE_2015_NO_WINDOW,
+            _UGANDA,
+            (2015, 2022),
+            (2016, 2022),
+            False,
+            f"The card now shows Uganda. {_NOT_HELD}",
+            id="places-since-2015-start-missing",
+        ),
+        pytest.param(
+            _WIDE_WINDOW,
+            _UGANDA,
+            (2010, 2022),
+            (2012, 2022),
+            True,
+            "The card now shows Uganda.",
+            id="places-wide-window",
+        ),
+        pytest.param(
+            _MIXED_BASIS,
+            _UGANDA,
+            (2015, 2022),
+            (2016, 2022),
+            False,
+            f"The card now shows Uganda. {_NOT_HELD}",
+            id="places-mixed-basis-start-missing",
+        ),
+    ],
+)
+async def test_a_headline_moved_over_unread_rows_keeps_only_the_change_it_held(
+    pg_engine: AsyncEngine,
+    monkeypatch: pytest.MonkeyPatch,
+    stored: dict[str, Any],
+    change: dict[str, Any],
+    years: tuple[int, int],
+    covered: tuple[int, int] | None,
+    kept: bool,
+    reply: str,
+) -> None:
+    """A key number moved over a frame, its rows unread. A change of places draws the
+    year it drew again, so it keeps the stored change, which was checked when it was
+    written, where the new place's data (`covered`, where it differs from the years
+    fetched) holds each period its basis names, and drops it and says why where it
+    lacks one. A change of years works the change out again and cannot check it, so
+    the card lands with its value alone and says why."""
+    app = _one_year_app(pg_engine, 2022)
+    app.state.studio.place_options = _Places()
+    changer, _ = _moved_headline(stored, change, covered or years)
+    _rows_at(monkeypatch, None)
+    async with _client(app) as client:
+        await _stream(client, "/api/studio/turn", _turn_body("France's aid to Kenya"))
+        app.state.studio.recorder._executor = changer
+        await _stream(client, "/api/studio/turn", _change_body("cmp_01unit0001", _SPEC, change))
+
+    (fetched,) = changer.fetched()
+    start, end = years
+    assert fetched["scope"]["window"] == {"kind": "range", "start_year": start, "end_year": end}
+    (written,) = changer.written()
+    assert written.get("change") == (stored["change"] if kept else None)
+    record = app.state.studio.store.current(PRINCIPAL, CONVERSATION).turns[-1]
+    assert record["assistant"] == reply
+
+
+def _rows_by(years: Mapping[str, tuple[int, int]]) -> frame_rows.FrameRows:
+    """The rows of a France to each recipient frame, each holding positive aid over the
+    years given for it."""
+    frame = Frame.build(
+        role_keys=["financingRecipient", "financingRecipient_party_kind"],
+        rows=[
+            {
+                "stat_var": "dcid:Aid",
+                "financingRecipient": recipient,
+                "financingRecipient_party_kind": "party",
+                "time_period": str(year),
+                "value": float(10 + year - start),
+                "unit": "USDollar",
+            }
+            for recipient, (start, end) in years.items()
+            for year in range(start, end + 1)
+        ],
+    )
+    return frame_rows.FrameRows(frame=FrameColumns(frame), rank_positions=False)
+
+
+class _DrawingChanger(_DecidedChanger):
+    """`_DecidedChanger` whose written card draws the period the platform draws a stat
+    card at: `latest`, the latest year the series it selects holds, inside its intent's
+    window when it names one. With `latest` `None` the written card states no period."""
+
+    def __init__(self, stored: Mapping[str, Any], described: Any, *, latest: int | None) -> None:
+        super().__init__(stored, described)
+        self.latest = latest
+
+    async def __call__(self, *, tool: str, args: dict[str, Any], **kw: Any) -> dict[str, Any]:
+        answer = await super().__call__(tool=tool, args=args, **kw)
+        if tool == "write_component":
+            drawn = answer["component"]["payload"]["component"]
+            if self.latest is None:
+                del drawn["period"]
+                return answer
+            end = (args["intent"].get("window") or {}).get("end")
+            drawn["period"] = str(min(int(end), self.latest) if end is not None else self.latest)
+        return answer
+
+
+@pytest.mark.parametrize(
+    ("change", "covered", "held", "latest"),
+    [
+        pytest.param(
+            _TO_2020, (2019, 2019), {"country/KEN": (2019, 2019)}, 2019, id="years-coverage"
+        ),
+        pytest.param(
+            _UGANDA, (2021, 2021), {"country/UGA": (2021, 2021)}, 2021, id="places-coverage"
+        ),
+        pytest.param(
+            _TO_2020,
+            (2019, 2020),
+            {"country/KEN": (2019, 2019), "country/UGA": (2019, 2020)},
+            2019,
+            id="years-two-series",
+        ),
+        pytest.param(
+            _UGANDA,
+            (2021, 2022),
+            {"country/UGA": (2021, 2021), "country/KEN": (2021, 2022)},
+            2021,
+            id="places-two-series",
+        ),
+        pytest.param(
+            _UGANDA, (2021, 2022), {"country/UGA": (2021, 2022)}, None, id="places-no-period"
+        ),
+    ],
+)
+async def test_a_headline_moved_to_a_year_its_series_lacks_is_left_unchanged(
+    pg_engine: AsyncEngine,
+    monkeypatch: pytest.MonkeyPatch,
+    change: dict[str, Any],
+    covered: tuple[int, int],
+    held: dict[str, tuple[int, int]],
+    latest: int | None,
+) -> None:
+    """A key number's move fetches from the year before the one it draws, so the frame
+    can hold that earlier year and not the year drawn. A frame covering no later year
+    ends the change before any write. A frame whose other series holds the year drawn,
+    while the series the card selects does not, draws the year before under a title
+    naming the year asked, so the change ends after the redraw, and the card keeps its
+    slot, as it does when the redrawn card states no year at all. Either way the reply
+    says the data holds no figures for that choice."""
+    app = _one_year_app(pg_engine, 2022)
+    app.state.studio.place_options = _Places()
+    changer = _DrawingChanger(_HEADLINE, _fetched_view(list(held), *covered), latest=latest)
+    _rows_at(monkeypatch, _rows_by(held))
+    async with _client(app) as client:
+        await _stream(client, "/api/studio/turn", _turn_body("France's aid to Kenya"))
+        app.state.studio.recorder._executor = changer
+        frames = await _stream(
+            client, "/api/studio/turn", _change_body("cmp_01unit0001", _SPEC, change)
+        )
+
+    assert len(changer.written()) == (latest is None or covered[1] > latest)
+    assert "component.created" not in [f["event"] for f in frames]
+    steps = [f for f in frames if f["event"] == "activity.step"]
+    assert (steps[-1]["step_id"], steps[-1]["status"]) == ("u3", "failed")
+    assert _frame(frames, "message.complete")["text"] == (
+        "The card is unchanged. The data holds no figures for that choice."
+    )
+    blocks = app.state.studio.store.current(PRINCIPAL, CONVERSATION).composition.blocks
+    assert [b.component_id for b in blocks] == ["cmp_01unit0001"]
+
+
+async def test_a_headline_moved_again_lists_places_at_the_year_it_draws(
+    pg_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A key number moved to 2020 stores the scope its fetch widened to, 2019 to 2020.
+    The picker still lists places over 2020 alone, the year the card draws, and a
+    change of places then fetches from 2019, the first period its change compares."""
+    app = _one_year_app(pg_engine, 2022)
+    door = _Asked()
+    app.state.studio.place_options = door
+    changer = _DecidedChanger(_HEADLINE, _fetched_view(["country/KEN"], 2019, 2020))
+    _rows_at(monkeypatch, _held_rows(["country/KEN", "country/UGA"], 2019, 2020))
+    async with _client(app) as client:
+        await _stream(client, "/api/studio/turn", _turn_body("France's aid to Kenya"))
+        app.state.studio.recorder._executor = changer
+        moved = await _stream(
+            client, "/api/studio/turn", _change_body("cmp_01unit0001", _SPEC, _TO_2020)
+        )
+        created = _frame(moved, "component.created")
+        (written,) = changer.written()
+        changer.stored = copy.deepcopy(written)
+        changer.described = _fetched_view(["country/UGA"], 2019, 2020)
+        picker = await client.get(
+            "/api/studio/places",
+            params=_places_query(component_id=created["component_id"]),
+            headers=AUTH,
+        )
+        again = await _stream(
+            client, "/api/studio/turn", _change_body(created["component_id"], _SPEC, _UGANDA)
+        )
+
+    assert picker.status_code == 200
+    one_year = {"kind": "range", "start_year": 2020, "end_year": 2020}
+    assert [identity.get("requested_window") for identity in door.identities] == [one_year] * 2
+    assert [fetched["scope"]["window"] for fetched in changer.fetched()] == [
+        {"kind": "range", "start_year": 2019, "end_year": 2020}
+    ] * 2
+    assert "component.created" in [f["event"] for f in again]
+    assert changer.written()[-1]["change"] == written["change"]
+
+
+@pytest.mark.parametrize("unbound", ["continued", "unit-request"])
+async def test_a_headline_moved_with_a_facet_unbound_fetches_the_year_it_draws_alone(
+    pg_engine: AsyncEngine, unbound: str
+) -> None:
+    """A key number whose series the data API continued with its source's estimates
+    fetches with its method unbound, and one whose spec asks for constant prices binds
+    no facet by ref. A wider fetch could elect another method or source, which the
+    redraw is refused for, so its change of places fetches the year it draws alone, as
+    a key number with no change does."""
+    first_results = _first_results()
+    first_results[-1] = _faceted(
+        _written("cmp_01unit0001", _REF, "Aid to Kenya, 2022", (2022, 2022)), _ELECTED
+    )
+    envelope = copy.deepcopy(_ENVELOPE)
+    if unbound == "continued":
+        (member,) = first_results[-1][CARD_LINEAGE_KEY].lineage
+        member.manifest["trace"] = {
+            "continuations": [
+                {"axis": "measurementMethod", "method": "Estimated", "periods": ["2022"]}
+            ]
+        }
+    else:
+        identity = envelope["parts"][0]["spec"]["definition"]["identity"]
+        identity.setdefault("facets", {})["unit"] = {
+            "state": "request",
+            "request": {"currency": "USD", "prices": "constant", "base_year": 2023},
+        }
+    app = _app(
+        search_call("aid from France to Kenya"),
+        fetch_call(_SPEC, stat_vars="sum"),
+        make_charts_call(chart(frame_id_for(_REF), type_="stat_card", title=_TITLE)),
+        text_part("Here is the card."),
+        resolver=CannedSearch(envelope),
+        executor=ScriptedExecutor(first_results),
+        tool_surface=_Search(),
+        engine=pg_engine,
+    )
+    app.state.studio.place_options = _Places()
+    changer = _DecidedChanger(_HEADLINE, _fetched_view(["country/UGA"], 2022, 2022))
+    async with _client(app) as client:
+        await _stream(client, "/api/studio/turn", _turn_body("France's aid to Kenya"))
+        app.state.studio.recorder._executor = changer
+        await _stream(client, "/api/studio/turn", _change_body("cmp_01unit0001", _SPEC, _UGANDA))
+
+    (fetched,) = changer.fetched()
+    assert fetched["scope"]["window"] == {"kind": "range", "start_year": 2022, "end_year": 2022}
+    assert "measurementMethod" not in (fetched["scope"].get("facets") or {})
+
+
+def _key_number_move(change: Any) -> ChangeMove:
+    """`_move` of a key number drawn at 2022."""
+    move = _move("Aid to Kenya, 2022", change)
+    return replace(move, card=replace(move.card, single=True, drawn_year=2022))
+
+
+@pytest.mark.parametrize(
+    ("drawn", "start"), [(None, 2020), ("2022", 2019)], ids=["one-year", "widened"]
+)
+async def test_a_widened_fetch_of_a_part_refused_a_default_asks_the_same_unit(
+    drawn: str | None, start: int
+) -> None:
+    """A part whose prices an earlier turn decided `default_refused` is read as asked.
+    A key number's fetch widened to the year before the one it draws asks the same
+    spec, with the same facets and arguments, as the one-year fetch: only the window
+    moves, so no unit is chosen over the wider years."""
+    part = _ENVELOPE["parts"][0]["spec"]
+    conversation = ConversationState(conversation_id="c1")
+    decision = decided(None, source="default_refused", reason="covered one period")
+    conversation.turns = [
+        {"specs": {_SPEC: part}, "price_decisions": {part_identity(part, _SPEC): decision}}
+    ]
+    move, _ = studio_edit._basis_move(
+        _key_number_move(_TO_2020_CHANGE), _HEADLINE, conversation, drawn=drawn
+    )
+    window = {"kind": "range", "start_year": start, "end_year": 2020}
+    assert isinstance(move, ChangeMove)
+    assert move.scope["window"] == window
+    search = _Search()
+    changer = _Changer(search=search)
+    read = await studio_edit._read_change(search, move, conversation)
+    assert isinstance(read, studio_edit._Read)
+
+    gated = await studio_edit._gated_fetch(
+        search,
+        changer,  # ty: ignore[invalid-argument-type] -- the one tool a change calls
+        conversation,
+        move,
+        studio_edit._changed_card(move, read),
+        read,
+        None,
+    )
+
+    assert not isinstance(gated, str)
+    _, served = gated
+    assert served.part is None
+    (fetched,) = changer.fetched()
+    assert fetched == {"spec_id": _SPEC, "stat_vars": "sum", "scope": {"window": window}}
+
+
+_FAR_BACK = {
+    **_HEADLINE,
+    "change": {"derivation": "difference", "basis": [_LATEST_TWO[1] | {"offset": -9999}]},
+}
+
+
+@pytest.mark.parametrize(
+    ("stored", "card", "drawn", "linked", "start"),
+    [
+        pytest.param(_HEADLINE, {}, "2022", None, 2019, id="year"),
+        pytest.param(_FAR_BACK, {}, "2022", None, 1978, id="offset-past-the-data"),
+        pytest.param(_HEADLINE, {}, "2022-06", None, None, id="month"),
+        pytest.param(_HEADLINE, {}, None, None, None, id="no-period-read"),
+        pytest.param(_HEADLINE, {"total": _SUMMED_CARD}, "2022", None, None, id="sum"),
+        pytest.param(
+            _HEADLINE,
+            {"facets": {"provenance": "provenance/ONEDAC2a"}},
+            "2022",
+            {},
+            None,
+            id="default-binds-fewer-facets",
+        ),
+        pytest.param(
+            _HEADLINE,
+            {"facets": {"provenance": "provenance/ONEDAC2a"}},
+            "2022",
+            _PROVENANCE,
+            2019,
+            id="default-binds-every-facet",
+        ),
+    ],
+)
+def test_a_key_numbers_fetch_widens_only_at_a_year_it_can_bound(
+    monkeypatch: pytest.MonkeyPatch,
+    stored: dict[str, Any],
+    card: dict[str, Any],
+    drawn: str | None,
+    linked: dict[str, Any] | None,
+    start: int | None,
+) -> None:
+    """A key number drawn at 2022 moved to 2020 fetches from the first period its
+    change compares, no earlier than the first year its data holds (1978). One drawn
+    at a month, or whose drawn period went unread, one on a sum, and one on a series
+    served by default whose link binds fewer facets than the card was drawn with
+    fetch 2020 alone."""
+    if linked is not None:
+        unit = UnitChoice(currency="USD", prices="current")
+        monkeypatch.setattr(
+            studio_edit, "_default_of", lambda *_: ({"part": _SPEC, "facets": linked}, {}, unit)
+        )
+    move = _key_number_move(_TO_2020_CHANGE)
+    move = replace(move, card=replace(move.card, **card))
+    conversation = ConversationState(conversation_id="c1")
+
+    moved, drawn_at = studio_edit._basis_move(move, stored, conversation, drawn=drawn)
+
+    if start is None:
+        assert (moved, drawn_at) == (move, None)
+    else:
+        assert isinstance(moved, ChangeMove)
+        assert moved.scope["window"] == {"kind": "range", "start_year": start, "end_year": 2020}
+        assert drawn_at == 2020
 
 
 @pytest.mark.parametrize("read", [True, False], ids=["rows-read", "rows-unread"])
@@ -5574,14 +6208,13 @@ async def test_a_changed_sum_reads_its_rows_at_the_sums_own_pair(
     }
 
 
-async def test_a_places_change_over_other_years_drops_a_change_its_rows_cannot_check(
+async def test_a_places_change_over_years_lacking_the_basis_drops_its_change(
     pg_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A key number compares 2021 with 2022. A change of places fetches a frame
-    covering 2022 to 2023, which may not hold 2021, so the stored basis is not kept:
-    `decide` works the change out again over the card's window, and with the rows
-    unread it cannot check it. The card is written without its change, and the reply
-    says why."""
+    covering 2022 to 2023, whose coverage shows 2021 absent, so with the rows unread
+    the card is written without its change, and the reply says the data holds no
+    value at one of the periods it compares."""
     app = _one_year_app(pg_engine, 2022)
     app.state.studio.place_options = _Places()
     changer = _DecidedChanger(_HEADLINE, _fetched_view(["country/UGA"], 2022, 2023))
@@ -5594,10 +6227,7 @@ async def test_a_places_change_over_other_years_drops_a_change_its_rows_cannot_c
     (written,) = changer.written()
     assert "change" not in written
     record = app.state.studio.store.current(PRINCIPAL, CONVERSATION).turns[-1]
-    assert record["assistant"] == (
-        "The card now shows Uganda. The card shows its value with no change: the data "
-        "could not be read just now to check it."
-    )
+    assert record["assistant"] == f"The card now shows Uganda. {_NOT_HELD}"
 
 
 async def test_a_card_stored_with_no_type_is_left_unchanged(pg_engine: AsyncEngine) -> None:

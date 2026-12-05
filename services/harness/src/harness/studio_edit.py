@@ -66,13 +66,17 @@ from harness.card_unit import (
     SummedFrame,
     UnitCard,
     UnitMove,
+    basis_window,
     bound_facets,
     card_changes,
     card_unit_change,
     drawn_places,
+    drawn_year,
     encoded,
+    facets_held,
     joined_words,
     kept_card,
+    kept_window,
     place_labels,
     retitled,
     root_facets,
@@ -84,9 +88,10 @@ from harness.card_unit import (
     unit_card,
     unit_pattern,
     unlike_series,
+    years_held,
     years_identity,
 )
-from harness.chart_binding import frame_span
+from harness.chart_binding import frame_span, period_inside
 from harness.chart_intent import (
     CLEARED,
     ChangeDropped,
@@ -1230,6 +1235,7 @@ async def _change_flow(  # noqa: PLR0911 -- one ending per step that can refuse 
         return
     yield _step("u1", "Read the card")
 
+    move, drawn_at = _basis_move(move, stored, conversation, drawn=_drawn_period(described))
     read = await _read_change(surface, move, conversation)
     if isinstance(read, UnitRefused):
         if isinstance(move, UnitMove):
@@ -1360,7 +1366,13 @@ async def _change_flow(  # noqa: PLR0911 -- one ending per step that can refuse 
         frame_ref=frame_ref,
         pair=pair,
         write_deadline_s=write_deadline_s,
+        drawn_at=drawn_at,
     )
+    if isinstance(decided, str):
+        yield _step("u3", "Redraw the card", failed=decided)
+        for event in _close(f"{_UNIT_UNCHANGED} {decided}"):
+            yield event
+        return
     if not isinstance(decided, _EditDecided):
         for event in _refused("u3", "Redraw the card", _UNIT_UNCHANGED, decided):
             yield event
@@ -1374,6 +1386,16 @@ async def _change_flow(  # noqa: PLR0911 -- one ending per step that can refuse 
     if strayed_facets(card, written["component"].get("fact_summary")):
         yield _step("u3", "Redraw the card", failed=_OTHER_BASIS)
         for event in _close(f"{_UNIT_UNCHANGED} {_OTHER_BASIS}"):
+            yield event
+        return
+    # A fetch widened to the periods a key number's change compares can hold
+    # the year before the one asked and not that year for the series the card
+    # selects, and the platform then draws the year before under a title
+    # naming the year asked. A stat card always states the year it draws, so
+    # one that states none is refused too.
+    if drawn_at is not None and drawn_year(written["component"]) != drawn_at:
+        yield _step("u3", "Redraw the card", failed=_NO_DATA)
+        for event in _close(f"{_UNIT_UNCHANGED} {_NO_DATA}"):
             yield event
         return
     shown = read.phrase.removeprefix("in ").removeprefix("for ")
@@ -1581,6 +1603,71 @@ async def _summed_again(  # noqa: PLR0911 -- one sentence per way the sum fails
         parameters=dict(total.parameters),
     )
     return {"spec_id": spec_id, "content_version": content_version}, summed
+
+
+def _drawn_period(described: Mapping[str, Any]) -> str | None:
+    """The period a stat card's stored revision draws, as its resolved payload
+    (`describe_component`'s `resolved_payload`) states it: `2022`, `2022-06` or
+    `2022-06-15`; `None` for any other card, or a read that carried none."""
+    envelope = described.get("resolved_payload")
+    drawn = envelope.get("component") if isinstance(envelope, Mapping) else None
+    if not isinstance(drawn, Mapping) or drawn.get("type") != "stat_card":
+        return None
+    period = drawn.get("period")
+    return period if isinstance(period, str) else None
+
+
+def _basis_move(
+    move: UnitMove | ChangeMove,
+    stored: Mapping[str, Any],
+    conversation: ConversationState,
+    *,
+    drawn: str | None,
+) -> tuple[UnitMove | ChangeMove, int | None]:
+    """`move` with its fetch widened to the periods the change of a key number
+    stored as `stored` compares (`harness.card_unit.basis_window`), and the
+    year the card draws, which its redraw must still draw; `move` as given and
+    `None` for any other move. A key number shows one year, so a change of its
+    years or places fetches that year alone, and its change would have no
+    earlier period to compare.
+
+    Only a key number drawn at a year (`drawn`, the period its stored revision
+    draws) widens: a month's or a day's is fetched by its year, which draws the
+    latest month or day the new year holds, not the one stored. A key number on a
+    sum (`UnitCard.total`) does not, since its members can differ from year to
+    year and its change would compare unlike totals. The fetch widens only where
+    it binds every facet the card was drawn with (`harness.card_unit.facets_held`),
+    and, for a series a fetch served by default, where the default's link binds
+    them (`_default_of`), so the data API elects no other over the wider years."""
+    if not isinstance(move, ChangeMove) or not move.card.single or move.card.total is not None:
+        return move, None
+    window = move.scope.get("window")
+    if (
+        stored.get("type") != "stat_card"
+        or not isinstance(stored.get("change"), Mapping)
+        or not isinstance(window, Mapping)
+        or not isinstance(drawn_at := window.get("end_year"), int)
+        or drawn is None
+        or not (len(drawn) == 4 and drawn.isdigit())
+    ):
+        return move, None
+    block = stored_block(conversation.turn_specs, conversation.turns, move.card.spec_id)
+    if not facets_held(move.card, block):
+        return move, None
+    if (held := _default_of(conversation, move.card.spec_id)) is not None and not set(
+        move.card.facets or {}
+    ) <= set(held[0].get("facets") or {}):
+        return move, None
+    offered = move.offer.window
+    years = years_held(block) if block is not None else None
+    first_year = offered.first_year if offered is not None else years[0] if years else None
+    widened = basis_window(
+        window,
+        stored,
+        years_moved=isinstance(move.change, WindowChange),
+        first_year=first_year,
+    )
+    return replace(move, scope={**move.scope, "window": widened}), drawn_at
 
 
 def _changed_card(move: UnitMove | ChangeMove, read: _Read) -> UnitCard:
@@ -2446,13 +2533,19 @@ def _drafted_edit(
 
 
 def _redrawn_edit(
-    stored: Mapping[str, Any], draft: Mapping[str, Any], move: UnitMove | ChangeMove
+    stored: Mapping[str, Any],
+    draft: Mapping[str, Any],
+    move: UnitMove | ChangeMove,
+    *,
+    drawn_at: int | None = None,
 ) -> Edit:
     """The `harness.chart_intent.Edit` a card's change `move` names of the `stored`
     intent, redrawn from `draft` (`_redrawn_intent`) on a new frame, which
     `revised_request` reads as a create: it names every field. The select is the
     draft's, `{}` read as every series. The window is the stored one, cleared by a
-    change of years, whose new years the fetch bounds. The order is the stored one,
+    change of years, whose new years the fetch bounds, unless the fetch was widened
+    to a key number's change (`drawn_at`, the year it draws) whose start the window
+    keeps (`harness.card_unit.kept_window`). The order is the stored one,
     unnamed when an `Order` cannot state it, so it stays as stored; a change of places
     that selects other members orders as an Edit Card naming them does
     (`harness.chart_intent.members_order`)."""
@@ -2467,10 +2560,11 @@ def _redrawn_edit(
         and (named := members_order(stored, type_=stored["type"])) is not None
     ):
         order = named
-    years = isinstance(move, ChangeMove) and isinstance(move.change, WindowChange)
+    if isinstance(move, ChangeMove) and isinstance(move.change, WindowChange):
+        window = kept_window(stored, drawn_at) if drawn_at is not None else None
     return Edit(
         select=dict(select) if isinstance(select, Mapping) and select else CLEARED,
-        window=window if window is not None and not years else CLEARED,
+        window=window if window is not None else CLEARED,
         order=order,
         new_frame=True,
     )
@@ -3081,7 +3175,8 @@ async def _redrawn(
     frame_ref: Mapping[str, Any],
     pair: Mapping[str, Any],
     write_deadline_s: float,
-) -> _EditDecided | dict[str, Any]:
+    drawn_at: int | None = None,
+) -> _EditDecided | dict[str, Any] | str:
     """The card a change `move` redraws of the `stored` intent on `frame_ref`, the new
     frame, decided as a create of the same request is: `draft` (`_redrawn_intent`) as
     `_redrawn_edit` names it, over the frame's view and its rows, which the store holds
@@ -3092,14 +3187,25 @@ async def _redrawn(
     the request writes a window other than the stored one, as a change of years does
     over a stored window, or the new frame's coverage may not hold a period the stored
     card states, its change's basis, window or order's period (`frame_moves_periods`),
-    the basis drops and `decide` works the change out again, or drops it with a sentence, and
-    an order `Order` cannot state loses its period; otherwise the basis stays. A
+    the basis drops and `decide` works the change out again, and an order `Order`
+    cannot state loses its period; otherwise the basis stays. A
     select that needs rows that went unread is written as drafted, with the window and
     order the request names; on such a frame it is written without its change, ending
     on the sentence for unread rows, and an order `Order` cannot state without its
     period. A rule `decide` refuses by ends the change on the sentence for its code,
     or on `_refusal_sentence`'s where the change's own controls can meet it
-    (`_change_sentence`)."""
+    (`_change_sentence`).
+
+    A fetch widened to a key number's change ends at `drawn_at`, the year the card
+    draws; a frame whose coverage ends before it holds no figures for that year, and
+    the change ends on `_NO_DATA`, returned as its sentence, before any write. Where
+    that year is the one the card drew (`UnitCard.drawn_year`), the card draws it
+    again, so the periods of its basis that are labels (`_fixed_ends`) are judged
+    against the frame's coverage alone, over rows read or unread: the basis is kept
+    where the coverage holds each of them, and the change is dropped, ending on the
+    sentence for a period the data does not hold, or for data covering one period,
+    where it misses one. The card's other periods are judged by `frame_moves_periods`
+    as on any change."""
     viewed = await _described(recorder, frame_ref)
     view = _view_of(viewed)
     if view is None:
@@ -3111,14 +3217,51 @@ async def _redrawn(
         )
         refused = viewed.get("refusal")
         return _edit_refused(refused) if isinstance(refused, Mapping) else {}
-    edit = _redrawn_edit(stored, draft, move)
+    # Coverage is compared by year, as the fetch is bounded: a quarterly frame's ends
+    # on `2020-Q2`.
+    coverage = [str(label) for label in view.get("coverage") or []]
+    last = coverage[1][:4] if len(coverage) == 2 else ""
+    if drawn_at is not None and last.isdigit() and int(last) < drawn_at:
+        return _NO_DATA
+    edit = _redrawn_edit(stored, draft, move, drawn_at=drawn_at)
     request = revised_request(stored, edit, view)
     assert request is not None, "a redraw on a new frame gives a request"
-    moved = frame_moves_periods(stored, view, window=request.window, new_frame=edit.new_frame)
-    kept = revised_change(
-        stored.get("change"), stored=stored, window=request.window, periods_moved=moved
+    fixed = _fixed_ends(stored)
+    basis_held: bool | None = None
+    if drawn_at is not None and drawn_at == move.card.drawn_year and fixed:
+        # The card draws its stored year again, so its fixed basis compares the
+        # periods it compared, and stands exactly where the frame's coverage holds
+        # each of them, over rows read or unread. `frame_moves_periods` judges the
+        # card's other periods.
+        basis_held = len(coverage) == 2 and all(
+            period_inside(label, (coverage[0], coverage[1])) for label in fixed
+        )
+    moved = frame_moves_periods(
+        _without_basis(stored) if basis_held is not None else stored,
+        view,
+        window=request.window,
+        new_frame=edit.new_frame,
     )
+    # Whether the change is lost with the periods it states: a decided basis stands
+    # or falls on its coverage, and the window alone does not drop it.
+    change_moved = moved if basis_held is None else not basis_held
+    stored_change = stored.get("change")
+    if basis_held is None:
+        kept = revised_change(
+            stored_change, stored=stored, window=request.window, periods_moved=moved
+        )
+    else:
+        kept = dict(stored_change) if basis_held and isinstance(stored_change, Mapping) else None
     request = replace(request, change=kept)
+    # A frame covering one period is the more specific reason, as `decide` gives it.
+    reason: ChangeDropped = (
+        "one_period" if len(coverage) == 2 and coverage[0] == coverage[1] else "not_held"
+    )
+    unheld = (
+        f"The card shows its value with no change: {_CHANGE_DROPPED[reason]}."
+        if basis_held is False
+        else ""
+    )
     decided = await _decided_on(
         recorder,
         component_id=move.component_id,
@@ -3131,15 +3274,17 @@ async def _redrawn(
         pair=pair,
         view=view,
         write_deadline_s=write_deadline_s,
-        periods_moved=moved,
+        periods_moved=change_moved,
         worded=_change_sentence,
     )
+    if isinstance(decided, _EditDecided) and unheld:
+        return replace(decided, sentence=" ".join(filter(None, (decided.sentence, unheld))))
     if decided is not None:
         return decided
     written = {
         key: value
         for key, value in draft.items()
-        if key != "window" and not (moved and key == "change")
+        if key != "window" and not (change_moved and key == "change")
     }
     if request.window is not None:
         written["window"] = dict(request.window)
@@ -3152,11 +3297,30 @@ async def _redrawn(
         written.pop("order", None)
     elif moved and isinstance(held := written.get("order"), Mapping) and "period" in held:
         written["order"] = {key: value for key, value in held.items() if key != "period"}
-    dropped = moved and isinstance(draft.get("change"), Mapping)
-    sentence = (
+    dropped = change_moved and isinstance(draft.get("change"), Mapping)
+    sentence = unheld or (
         f"The card shows its value with no change: {_CHANGE_DROPPED['unread']}." if dropped else ""
     )
     return _EditDecided(patch={}, written=written, cut=None, sentence=sentence)
+
+
+def _fixed_ends(stored: Mapping[str, Any]) -> list[str]:
+    """The ends of the `stored` card's change basis that are period labels, each as
+    text; an end counted from the latest moves with the data and is left out."""
+    change = stored.get("change")
+    basis = change.get("basis") if isinstance(change, Mapping) else None
+    if not isinstance(basis, list):
+        return []
+    return [str(end) for end in basis if isinstance(end, str | int) and not isinstance(end, bool)]
+
+
+def _without_basis(stored: Mapping[str, Any]) -> dict[str, Any]:
+    """The `stored` intent with its change's basis left out, for `frame_moves_periods`
+    to judge the periods it states besides a basis already judged."""
+    change = stored.get("change")
+    if not isinstance(change, Mapping):
+        return dict(stored)
+    return {**stored, "change": {key: value for key, value in change.items() if key != "basis"}}
 
 
 async def _described(recorder: _RecordingExecutor, frame_ref: Mapping[str, Any]) -> dict[str, Any]:

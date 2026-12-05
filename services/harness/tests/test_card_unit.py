@@ -1705,3 +1705,278 @@ def test_a_truncated_fact_summary_binds_no_facet_and_its_card_offers_no_change()
         component={"fact_summary": cut},
     )
     assert card_unit.card_changes(card, block, fact_summary=cut, places=True) is None
+
+
+# A key number for 2022 compared with 2021, as `decide` stores a headline with a change.
+_KEY_NUMBER = {
+    "type": "stat_card",
+    "window": {"start": "2021", "end": "2022"},
+    "change": {"derivation": "difference", "basis": ["2021", "2022"]},
+}
+_LAST_TWO = [{"anchor": "latest", "offset": -1}, {"anchor": "latest", "offset": 0}]
+
+
+def _one_year(year: int) -> dict[str, Any]:
+    return {"kind": "range", "start_year": year, "end_year": year, "include": ["estimates"]}
+
+
+@pytest.mark.parametrize(
+    ("stored", "window", "years_moved", "start"),
+    [
+        pytest.param(_KEY_NUMBER, _one_year(2022), False, 2021, id="places-basis"),
+        pytest.param(
+            {**_KEY_NUMBER, "window": {"start": "2018", "end": "2022"}},
+            _one_year(2022),
+            False,
+            2018,
+            id="places-window-wider-than-basis",
+        ),
+        pytest.param(
+            {"type": "stat_card", "change": {"derivation": "difference"}},
+            _one_year(2022),
+            False,
+            2021,
+            id="places-no-period-stated",
+        ),
+        pytest.param(
+            {
+                "type": "stat_card",
+                "change": {
+                    "derivation": "difference",
+                    "basis": [_LAST_TWO[0] | {"offset": -3}, _LAST_TWO[1]],
+                },
+            },
+            _one_year(2022),
+            False,
+            2019,
+            id="places-basis-from-the-latest",
+        ),
+        pytest.param(
+            {
+                "type": "stat_card",
+                "change": {"derivation": "difference", "basis": ["2022-Q3", "2022-Q4"]},
+            },
+            _one_year(2022),
+            False,
+            2022,
+            id="places-quarters-inside-the-year",
+        ),
+        pytest.param(
+            {
+                "type": "stat_card",
+                "change": {"derivation": "difference", "basis": ["2023", "2024"]},
+            },
+            _one_year(2022),
+            False,
+            2022,
+            id="places-basis-after-the-year",
+        ),
+        pytest.param({"type": "stat_card"}, _one_year(2022), False, 2022, id="no-change"),
+        pytest.param(
+            {"type": "bar_chart", "window": {"start": "2022", "end": "2022"}},
+            _one_year(2022),
+            False,
+            2022,
+            id="listed-bar",
+        ),
+        pytest.param(_KEY_NUMBER, _one_year(2020), True, 2019, id="years-one-year-basis"),
+        pytest.param(
+            {
+                **_KEY_NUMBER,
+                "window": {"start": "2015", "end": "2022"},
+                "change": {"derivation": "difference", "basis": ["2015", "2022"]},
+            },
+            _one_year(2020),
+            True,
+            2015,
+            id="years-keeps-its-start",
+        ),
+        pytest.param(
+            {
+                **_KEY_NUMBER,
+                "window": {"start": "2015", "end": "2022"},
+                "change": {"derivation": "difference", "basis": ["2015", "2022"]},
+            },
+            _one_year(2015),
+            True,
+            2014,
+            id="years-at-its-start",
+        ),
+        pytest.param(
+            {"type": "stat_card", "change": {"derivation": "difference", "basis": _LAST_TWO}},
+            _one_year(2020),
+            True,
+            2019,
+            id="years-basis-from-the-latest",
+        ),
+        pytest.param(
+            {
+                "type": "stat_card",
+                "window": {"start": {"anchor": "latest", "offset": -4}, "end": _LAST_TWO[1]},
+                "change": {"derivation": "difference"},
+            },
+            _one_year(2020),
+            True,
+            2016,
+            id="years-window-from-the-latest",
+        ),
+    ],
+)
+def test_a_key_numbers_fetch_starts_at_the_first_period_its_change_compares(
+    stored: dict[str, Any], window: dict[str, Any], years_moved: bool, start: int
+) -> None:
+    """A key number's change of places or years fetches from the first period its
+    change compares to the year it draws, which stays the end, with the window's
+    `include`. A card with no change, a basis after the year drawn, and quarters
+    inside it fetch the one year."""
+    end = window["end_year"]
+
+    widened = card_unit.basis_window(window, stored, years_moved=years_moved, first_year=1990)
+
+    assert widened == {**window, "start_year": start, "end_year": end}
+
+
+def test_a_window_with_no_years_is_fetched_as_given() -> None:
+    window = {"kind": "range", "include": ["estimates"]}
+
+    widened = card_unit.basis_window(window, _KEY_NUMBER, years_moved=False, first_year=1990)
+
+    assert widened == window
+
+
+@pytest.mark.parametrize(
+    ("offset", "first_year", "start"),
+    [
+        pytest.param(-9999, 1990, 1990, id="past-the-first-year"),
+        pytest.param(-3, 2020, 2020, id="past-a-later-first-year"),
+        pytest.param(-1, None, 2021, id="no-first-year"),
+        pytest.param(-3, None, 2019, id="no-first-year-further-back"),
+        pytest.param(-9999, None, 1972, id="no-first-year-past-the-floor"),
+    ],
+)
+def test_a_basis_from_the_latest_is_fetched_no_further_back_than_the_data(
+    offset: int, first_year: int | None, start: int
+) -> None:
+    """An end counted from the latest is fetched from no earlier than the first year
+    the card's data holds, and from its own offset, no more than fifty years back,
+    when that year is unknown."""
+    stored = {
+        "type": "stat_card",
+        "change": {"derivation": "difference", "basis": [_LAST_TWO[0] | {"offset": offset}]},
+    }
+
+    widened = card_unit.basis_window(
+        _one_year(2022), stored, years_moved=False, first_year=first_year
+    )
+
+    assert widened["start_year"] == start
+
+
+@pytest.mark.parametrize(
+    ("stored", "year", "kept"),
+    [
+        pytest.param(
+            {**_KEY_NUMBER, "change": {"derivation": "difference", "basis": ["2015", "2022"]}},
+            2020,
+            {"start": "2015", "end": "2020"},
+            id="since-2015",
+        ),
+        pytest.param(
+            {
+                "type": "stat_card",
+                "window": {"start": "2015", "end": "2022"},
+                "change": {"derivation": "difference"},
+            },
+            2020,
+            {"start": "2015", "end": "2020"},
+            id="since-the-windows-start",
+        ),
+        pytest.param(
+            {**_KEY_NUMBER, "change": {"derivation": "difference", "basis": ["2015", "2022"]}},
+            2015,
+            None,
+            id="at-its-start",
+        ),
+        pytest.param(_KEY_NUMBER, 2020, None, id="year-on-year"),
+        pytest.param(
+            {
+                "type": "stat_card",
+                "window": {"start": _LAST_TWO[0] | {"offset": -4}, "end": _LAST_TWO[1]},
+                "change": {"derivation": "difference"},
+            },
+            2020,
+            {"start": _LAST_TWO[0] | {"offset": -4}, "end": _LAST_TWO[1]},
+            id="from-the-latest",
+        ),
+        pytest.param(
+            {
+                "type": "stat_card",
+                "window": {"start": _LAST_TWO[0], "end": _LAST_TWO[0]},
+                "change": {"derivation": "difference"},
+            },
+            2020,
+            None,
+            id="ending-before-the-latest",
+        ),
+        pytest.param(
+            {
+                "type": "stat_card",
+                "change": {"derivation": "difference", "basis": ["2015-Q1", "2022-Q4"]},
+            },
+            2020,
+            None,
+            id="quarters",
+        ),
+        pytest.param({**_KEY_NUMBER, "type": "bar_chart"}, 2020, None, id="no-key-number"),
+    ],
+)
+def test_a_key_number_moved_to_another_year_keeps_the_start_it_compares_from(
+    stored: dict[str, Any], year: int, kept: dict[str, Any] | None
+) -> None:
+    """A key number "since 2015" moved to 2020 compares 2020 with 2015, and one counted
+    from the latest keeps its window. One moved to its start, one comparing the year
+    before, and one of quarters compare the year before, as a new key number does."""
+    assert card_unit.kept_window(stored, year) == kept
+
+
+_FACETS = {"provenance": "provenance/OECDDAC2A", "measurementMethod": "GrantEquivalent"}
+
+
+@pytest.mark.parametrize(
+    ("card", "identity_facets", "held"),
+    [
+        pytest.param(card_unit.UnitCard(spec_id="s", args={}), {}, True, id="no-drawn-facets"),
+        pytest.param(
+            card_unit.UnitCard(spec_id="s", args={}, facets=_FACETS),
+            {},
+            True,
+            id="every-facet-bound",
+        ),
+        pytest.param(
+            card_unit.UnitCard(spec_id="s", args={}, facets=_FACETS, continued=True),
+            {},
+            False,
+            id="continued",
+        ),
+        pytest.param(
+            card_unit.UnitCard(spec_id="s", args={}, facets=_FACETS, continued=True),
+            {"measurementMethod": {"state": "value", "ref": "GrantEquivalent"}},
+            True,
+            id="continued-method-bound-by-its-spec",
+        ),
+        pytest.param(
+            card_unit.UnitCard(spec_id="s", args={}, facets=_FACETS),
+            {"unit": {"state": "request", "request": {"currency": "USD", "prices": "constant"}}},
+            False,
+            id="unit-request",
+        ),
+    ],
+)
+def test_a_fetch_widens_only_where_it_binds_every_drawn_facet(
+    card: card_unit.UnitCard, identity_facets: dict[str, Any], held: bool
+) -> None:
+    """A fetch over more years than a card draws can elect another source or method
+    unless it binds every facet the card was drawn with."""
+    block = {"definition": {"identity": {"facets": identity_facets}}}
+
+    assert card_unit.facets_held(card, block) is held
