@@ -162,14 +162,26 @@ async def test_call_uses_retry_true_and_the_default_timeout() -> None:
 # Aged out: the upstream 410 `artifact_expired` code
 
 
-async def test_aged_out_410_refuses_with_artifact_expired_marker() -> None:
+@pytest.mark.parametrize(
+    ("status", "code", "retryable", "marker"),
+    [
+        (410, "artifact_expired", False, "artifact_expired"),
+        (503, "service_unavailable", True, "service_unavailable"),
+        (500, "internal_error", False, "upstream_response_unusable"),
+        (500, "internal_error", True, "service_unavailable"),
+    ],
+    ids=["aged-out-410", "503", "non-retryable-500", "retryable-500"],
+)
+async def test_an_upstream_refusal_maps_to_its_marker(
+    status: int, code: str, retryable: bool, marker: str
+) -> None:
     def handler(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(410, content=_problem_body(code="artifact_expired", retryable=False))
+        return httpx2.Response(status, content=_problem_body(code=code, retryable=retryable))
 
     with pytest.raises(MCPError) as exc_info:
         await _call_read_artifact(handler, _uri())
 
-    assert exc_info.value.error.message.startswith("artifact_expired: ")
+    assert exc_info.value.error.message.startswith(f"{marker}: ")
 
 
 # Absent from the snapshot: a digest this content_version never minted, its own marker
@@ -212,41 +224,9 @@ async def test_upstream_not_found_and_revoked_codes_map_to_their_own_marker(
     assert exc_info.value.error.message.startswith(f"{code}: ")
 
 
-async def test_503_maps_to_service_unavailable() -> None:
-    def handler(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(
-            503, content=_problem_body(code="service_unavailable", retryable=True)
-        )
-
-    with pytest.raises(MCPError) as exc_info:
-        await _call_read_artifact(handler, _uri())
-
-    assert exc_info.value.error.message.startswith("service_unavailable: ")
-
-
 async def test_transport_failure_maps_to_service_unavailable() -> None:
     def handler(request: httpx2.Request) -> httpx2.Response:
         raise httpx2.ConnectError("boom", request=request)
-
-    with pytest.raises(MCPError) as exc_info:
-        await _call_read_artifact(handler, _uri())
-
-    assert exc_info.value.error.message.startswith("service_unavailable: ")
-
-
-async def test_non_retryable_500_internal_error_maps_to_upstream_response_unusable() -> None:
-    def handler(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(500, content=_problem_body(code="internal_error", retryable=False))
-
-    with pytest.raises(MCPError) as exc_info:
-        await _call_read_artifact(handler, _uri())
-
-    assert exc_info.value.error.message.startswith("upstream_response_unusable: ")
-
-
-async def test_retryable_500_internal_error_maps_to_service_unavailable() -> None:
-    def handler(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(500, content=_problem_body(code="internal_error", retryable=True))
 
     with pytest.raises(MCPError) as exc_info:
         await _call_read_artifact(handler, _uri())
