@@ -63,20 +63,16 @@ declarations as sent.
 from __future__ import annotations
 
 import asyncio
-import itertools
 import json
 import logging
-import re
 import uuid
 from collections.abc import AsyncGenerator, AsyncIterator, Callable
 from contextlib import aclosing
 from dataclasses import dataclass, field
-from functools import lru_cache
-from typing import Any, cast, get_args
+from typing import Any, cast
 
 from google.genai import Client, errors, types
 from opentelemetry import trace
-from pydantic_ai import _framing
 from pydantic_ai.exceptions import ModelAPIError
 
 from harness.conversation import ModelRole, current_history, note_model_usage
@@ -574,12 +570,9 @@ def in_canonical_form(config: Any) -> types.GenerateContentConfig:
     Each field Pydantic AI sends is rewritten, and a value of any other shape
     raises `UnexpectedRequestFormError`:
 
-    - the system instruction, one user `Content` of text parts, becomes
-      their texts joined by a blank line. The last part is the agent's
-      instruction. Each part ahead of it must be a note Pydantic AI adds when
-      the history holds text that looks like one of its frames, such as a
-      `<system>` tag: the note on that text or the announcement of what such
-      notes mean (`_is_lookalike_note`);
+    - the system instruction, one user `Content` of one text part, becomes
+      that text. Pydantic AI's notes on lookalike frames go in the contents
+      (`harness.gemini_agent.GeminiModel`);
     - one `Tool` per function declaration becomes one `Tool` of them all, in
       order;
     - a declaration whose parameters schema is the empty object
@@ -613,77 +606,13 @@ def in_canonical_form(config: Any) -> types.GenerateContentConfig:
 
 
 def _instruction_as_text(instruction: Any) -> str | None:
-    """The text of `instruction`, one `Content` of text parts: Pydantic AI's
-    lookalike notes, if any, then the agent's instruction."""
-    if (
-        isinstance(instruction, types.Content)
-        and instruction.parts
-        and all(part.model_dump(exclude_none=True).keys() == {"text"} for part in instruction.parts)
-    ):
-        texts = [part.text or "" for part in instruction.parts]
-        if all(_is_lookalike_note(text) for text in texts[:-1]):
-            return "\n\n".join(texts)
+    """The text of `instruction`, one `Content` of one text part."""
+    if isinstance(instruction, types.Content) and instruction.parts and len(instruction.parts) == 1:
+        part = instruction.parts[0]
+        if part.model_dump(exclude_none=True).keys() == {"text"}:
+            return part.text
     raise UnexpectedRequestFormError(
-        f"the system instruction is not the instruction after Pydantic AI's notes alone: "
-        f"{instruction!r}"
-    )
-
-
-# Whether Gemini has a mid-conversation system role, as `GEMINI_PROFILE`
-# (`harness.gemini_agent`) declares with `supports_inline_system_prompts`.
-# Pydantic AI words its notes for that, and sends them in the system
-# instruction.
-_SYSTEM_ROLE = True
-
-# How a note names a tool result: by its tool, and its call when the id is a
-# plain identifier (`pydantic_ai._framing._lookalike_item_name`).
-_NAMED_TOOL = re.compile(r"from `([^`]+)`(?: \(call `([^`]+)`\))?")
-
-
-@lru_cache(maxsize=1024)
-def _is_lookalike_note(text: str) -> bool:
-    """Whether `text` is a note Pydantic AI writes in the application's voice
-    about text that looks like one of its frames, or its announcement of what
-    those notes mean.
-
-    `text` must be what `pydantic_ai._framing.lookalike_frame_note` or
-    `lookalike_note_announcement` returns for some arguments, so a note in any
-    other wording is refused. The arguments tried are read off `text`: the
-    tags it names among those the lookalike check looks for, in the order it
-    names them, and the tool and call it names. A note about a capability
-    part's body, which names another model or the part's own frame, is not
-    tried, as no agent sends one.
-    """
-    if text == _framing.lookalike_note_announcement(system_role=_SYSTEM_ROLE):
-        return True
-    # The tags a note can name: the system-voice tags and the framework's data frames.
-    known = (*_framing._system_voice_tags, *_framing._NOTED_DATA_TAGS)
-    named = sorted(
-        (tag for tag in known if f"<{tag}>" in text or f"</{tag}>" in text),
-        key=lambda tag: min(
-            at for at in (text.find(f"<{tag}>"), text.find(f"</{tag}>")) if at >= 0
-        ),
-    )
-    tools: list[tuple[str | None, str | None]] = [(None, None)]
-    if match := _NAMED_TOOL.search(text):
-        tools += [(match[1], None), (match[1], match[2])]
-    return any(
-        text
-        == _framing.lookalike_frame_note(
-            source,
-            preceding=preceding,
-            tags=list(tags),
-            system_role=_SYSTEM_ROLE,
-            genuine_change=genuine_change,
-            tool_name=tool_name,
-            tool_call_id=tool_call_id,
-        )
-        for size in range(1, len(named) + 1)
-        for tags in itertools.combinations(named, size)
-        for source in get_args(_framing.LookalikeSource)
-        for preceding in (True, False)
-        for genuine_change in (True, False)
-        for tool_name, tool_call_id in tools
+        f"the system instruction is not one text part: {instruction!r}"
     )
 
 

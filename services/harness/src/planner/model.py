@@ -1,6 +1,7 @@
 """The Gemini model the planner runs on, kept to the turn's budget.
 
-`planner_model` builds Pydantic AI's `GoogleModel` over a google-genai client
+`planner_model` builds `harness.gemini_agent.GeminiModel`, Pydantic AI's `GoogleModel`
+with its lookalike notes sent in the contents, over a google-genai client
 whose streamed call is `harness.gemini_wire.GeminiStream`. That call puts the
 request in one fixed form, sends it against the shared prefix cache under the
 turn's budget, sends a malformed function call again once, and records its
@@ -15,11 +16,10 @@ import os
 
 from google.genai import Client
 from harness.conversation import ModelRole
-from harness.gemini_agent import GEMINI_PROFILE
+from harness.gemini_agent import GEMINI_PROFILE, GeminiModel
 from harness.gemini_wire import AfterResponse, BeforeRequest, GeminiStream, wrapped_client
 from harness.prefix_cache import PrefixCache
 from harness.turn_budget import TurnBudget
-from pydantic_ai.models.google import GoogleModel
 from pydantic_ai.providers.google import GoogleProvider
 
 
@@ -32,8 +32,8 @@ def planner_model(
     before_request: BeforeRequest | None = None,
     after_response: AfterResponse | None = None,
     role: ModelRole = "planner",
-) -> GoogleModel:
-    """The `GoogleModel` the planner runs on.
+) -> GeminiModel:
+    """The `GeminiModel` the planner runs on.
 
     Args:
         model_name: The Gemini model, as google-genai names it.
@@ -49,7 +49,7 @@ def planner_model(
             (`harness.conversation.note_model_usage`).
 
     Returns:
-        A `GoogleModel` on `harness.gemini_agent.GEMINI_PROFILE`, the profile
+        A `harness.gemini_agent.GeminiModel` on `GEMINI_PROFILE`, the profile
         `harness.gemini_wire.in_canonical_form` expects, whose streamed calls
         go through `GeminiStream`.
     """
@@ -62,7 +62,7 @@ def planner_model(
         role=role,
     )
     provider = GoogleProvider(client=wrapped_client(client, stream))
-    return GoogleModel(model_name, provider=provider, profile=GEMINI_PROFILE)
+    return GeminiModel(model_name, provider=provider, profile=GEMINI_PROFILE)
 
 
 def refuse_vertex_ai(model_name: str, client: Client | None = None) -> None:
