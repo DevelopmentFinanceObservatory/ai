@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import logging
 import re
-from collections.abc import Callable, Coroutine
 from typing import Any
 
 import httpx2
@@ -40,17 +39,10 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 from pydantic import TypeAdapter, ValidationError
 from testkit.clock import FakeClock
 
-from ..conftest import (
-    _reset_client,  # noqa: F401 (re-exported for test_search_tool_definition_store.py)
-)
-from ..sources.test_tool import _catalogue, _documentation
-from ..upstream.test_client import _client, _problem_body, text_of
-from .test_digest import _envelope, _spec
-
-Handler = (
-    Callable[[httpx2.Request], httpx2.Response]
-    | Callable[[httpx2.Request], Coroutine[None, None, httpx2.Response]]
-)
+from ..support.search_digest import _envelope, _spec
+from ..support.search_tool import Handler, _json_handler
+from ..support.sources_tool import _catalogue, _documentation
+from ..support.upstream_client import _client, _problem_body, text_of
 
 
 async def _call_search(
@@ -63,13 +55,6 @@ async def _call_search(
         client_holder.set_client(upstream)
         async with Client(mcp) as client:
             return await client.call_tool("search", arguments, raise_on_error=False)
-
-
-def _json_handler(status: int, payload: dict[str, Any]) -> Handler:
-    def handler(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(status, json=payload)
-
-    return handler
 
 
 # to_wire_request translation

@@ -52,9 +52,10 @@ from dfo_analysis_engine.execution_identity import ExecutionIdentity
 from dfo_client_contract.analysis_summary import LIST_CAP
 from dfo_frame_grammar import Frame
 from dfo_frame_grammar.grammar import ComposedUnit, StatVarPart
-from digest_corpus import quotient_of_result, share_of_result
-from digest_facts import computed, computed_json, facts
-from party_frames import (
+
+from ..support.digest_corpus import quotient_of_result, share_of_result
+from ..support.digest_facts import computed, computed_json, facts
+from ..support.party_frames import (
     GROUP_TOTAL,
     OFFICIAL,
     OFFICIAL_WHOLE,

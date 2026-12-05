@@ -20,8 +20,9 @@ from collections.abc import Mapping
 from typing import Any
 
 from dfo_frame_grammar import Frame
-from engine_summaries import bodies
-from runner_replay import recorded_replies
+
+from .engine_summaries import bodies
+from .runner_replay import recorded_replies
 
 AID = "dcid:Amount_FinancialFlow_Received_Test"
 GDP = "dcid:Amount_EconomicActivity_GrossDomesticProduction_Nominal"

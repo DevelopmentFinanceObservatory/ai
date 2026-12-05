@@ -23,9 +23,10 @@ from common.materialisation.frame_ref import FrameRef
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from dfo_frame_grammar import Frame
 from dfo_frame_grammar.grammar import unit_cell_from_json
-from engine_identity import EXECUTION_IDENTITY
 from fastmcp import Client
-from runner_replay import ReplayedRunner, frame_digest, request_key
+
+from ..support.engine_identity import EXECUTION_IDENTITY
+from ..support.runner_replay import ReplayedRunner, frame_digest, request_key
 
 # A constant-price cell names whose prices deflated it, as every conversion
 # writes it, and dfo-apis refuses a constant-price pin that names no basis.

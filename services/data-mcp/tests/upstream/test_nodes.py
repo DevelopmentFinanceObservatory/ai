@@ -33,8 +33,8 @@ from data_mcp.upstream.nodes import (
 from pydantic import ValidationError
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 
-from ..node_fixtures import NODE_FIXTURES, load_node_fixture, node_fixture
-from .test_client import _client
+from ..support.node_fixtures import NODE_FIXTURES, load_node_fixture, node_fixture
+from ..support.upstream_client import _client
 
 Handler = Callable[[httpx2.Request], httpx2.Response]
 

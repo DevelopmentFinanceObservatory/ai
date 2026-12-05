@@ -18,7 +18,7 @@ from fastmcp.client.client import CallToolResult
 from mcp.types import ResourceLink
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 
-from ..skills_fixtures import (
+from ..support.skills_fixtures import (
     REFERENCES,
     SKILL_ID,
     SKILL_MD,
@@ -30,7 +30,7 @@ from ..skills_fixtures import (
     serving_skill,
     skill_body,
 )
-from ..upstream.test_client import _problem_body, text_of
+from ..support.upstream_client import _problem_body, text_of
 
 
 async def _get_skill(handler: Handler, skill_id: str = SKILL_ID) -> CallToolResult:

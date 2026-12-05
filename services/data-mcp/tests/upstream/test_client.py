@@ -5,11 +5,11 @@ import logging
 import socket
 import struct
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine, Iterator, Mapping
+from collections.abc import AsyncIterator, Iterator, Mapping
 
 import httpx2
 import pytest
-from common.apis.auth import TOKEN_HEADER, ApisAuthError, AuthProvider
+from common.apis.auth import TOKEN_HEADER
 from common.service.call_limit import CallDeadline
 from common.service.caller import (
     CALLER_HEADER,
@@ -19,7 +19,6 @@ from common.service.caller import (
     USER_AGENT_HEADER,
 )
 from common.service.logging import JSON_FIELDS
-from data_mcp.settings import Settings
 from data_mcp.upstream.client import (
     _PROBE_TIMEOUT_S,
     DATASETS_PREFIX,
@@ -34,102 +33,19 @@ from data_mcp.upstream.errors import (
     UpstreamSurfaceUnavailable,
     UpstreamTransportError,
 )
-from fastmcp.client.client import CallToolResult
 from fastmcp.server.http import set_http_request
-from mcp.types import TextContent
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from starlette.requests import Request
 from testkit.clock import FakeClock
 
-Handler = (
-    Callable[[httpx2.Request], httpx2.Response]
-    | Callable[[httpx2.Request], Coroutine[None, None, httpx2.Response]]
+from ..support.upstream_client import (
+    ID_TOKEN,
+    _client,
+    _counting_handler,
+    _problem_body,
+    _recording_sleep,
+    _settings,
 )
-
-
-def _settings(**overrides: object) -> Settings:
-    """Settings tuned for fast tests, with short timeouts, near-zero backoff, and a generous budget."""
-    defaults: dict[str, object] = {
-        "upstream_connect_timeout_s": 1.0,
-        "upstream_read_timeout_s": 1.0,
-        "upstream_retry_budget_s": 10.0,
-        "upstream_max_attempts": 3,
-        "upstream_backoff_base_s": 0.01,
-    }
-    defaults.update(overrides)
-    return Settings(**defaults)
-
-
-def _recording_sleep() -> tuple[list[float], Callable[[float], Awaitable[None]]]:
-    delays: list[float] = []
-
-    async def sleep(seconds: float) -> None:
-        delays.append(seconds)
-
-    return delays, sleep
-
-
-def _client(
-    handler: Handler, *, settings: Settings | None = None, **kwargs: object
-) -> UpstreamClient:
-    return UpstreamClient(
-        settings=settings or _settings(),
-        transport=httpx2.MockTransport(handler),
-        **kwargs,
-    )
-
-
-ID_TOKEN = "Bearer test-id-token"
-
-
-def id_token_auth(*, mints: int | None = None) -> AuthProvider:
-    """An auth hook sending `ID_TOKEN` in `TOKEN_HEADER`, which fails with
-    `ApisAuthError` once it has answered `mints` calls, when `mints` is set."""
-    answered = 0
-
-    async def auth() -> Mapping[str, str]:
-        nonlocal answered
-        if mints is not None and answered >= mints:
-            raise ApisAuthError("metadata server unreachable: ConnectError")
-        answered += 1
-        return {TOKEN_HEADER: ID_TOKEN}
-
-    return auth
-
-
-def _problem_body(*, code: str, retryable: bool, **extra: object) -> bytes:
-    payload: dict[str, object] = {
-        "code": code,
-        "title": "refused",
-        "detail": "because",
-        "retryable": retryable,
-        "trace_id": "trace-1",
-        "capability_version": "v1",
-        **extra,
-    }
-    return json.dumps(payload).encode()
-
-
-def text_of(result: CallToolResult) -> str:
-    """The text of a tool result's first content block.
-
-    `CallToolResult.content` is a union of five block types and only `TextContent`
-    carries `.text`; every test here expects a text response, so narrow once here
-    instead of asserting `isinstance` at each call site.
-    """
-    block = result.content[0]
-    assert isinstance(block, TextContent), f"expected text content, got {type(block).__name__}"
-    return block.text
-
-
-def _counting_handler(response: httpx2.Response) -> tuple[list[httpx2.Request], Handler]:
-    requests: list[httpx2.Request] = []
-
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        requests.append(request)
-        return response
-
-    return requests, handler
 
 
 async def test_base_url_and_prefixes_resolve_from_settings() -> None:

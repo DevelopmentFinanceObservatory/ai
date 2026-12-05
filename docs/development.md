@@ -52,7 +52,7 @@ To rotate a credential, add a new version to the secret in Secret Manager, delet
 
 ## Committed baselines
 
-`data-mcp`'s digest corpus (`services/data-mcp/tests/digest_corpus.py`) measures the model-facing character cost of every semantic status the search door can render, against a committed baseline and a per-status budget. The budgets fail only when a status grows past its budget. A deliberate digest change that moves the recorded numbers means running `just digest-baseline`, so the committed record stays current. Reviewers read the regenerated diff to `digest_baseline.json`. `just analysis-digest-baseline` does the same for `analysis-mcp`.
+`data-mcp`'s digest corpus (`services/data-mcp/tests/support/digest_corpus.py`) measures the model-facing character cost of every semantic status the search door can render, against a committed baseline and a per-status budget. The budgets fail only when a status grows past its budget. A deliberate digest change that moves the recorded numbers means running `just digest-baseline`, so the committed record stays current. Reviewers read the regenerated diff to `digest_baseline.json`. `just analysis-digest-baseline` does the same for `analysis-mcp`.
 
 `services/harness/tests/context_baseline.json` records what the planner model is handed. Regenerate it with `just context-baseline` after a deliberate change to the planner's instructions, tool surface, or history handling.
 

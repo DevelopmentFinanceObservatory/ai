@@ -21,7 +21,8 @@ from dfo_client_contract.analysis_summary import (
     fit_summary,
 )
 from dfo_frame_grammar import Frame
-from runner_record.bounded_summaries import call, full_summary
+
+from ..runner_record.bounded_summaries import call, full_summary
 
 
 def served_summary(verb_call: VerbCall) -> dict[str, Any]:

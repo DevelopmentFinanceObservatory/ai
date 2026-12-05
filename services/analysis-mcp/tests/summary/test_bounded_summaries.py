@@ -38,12 +38,13 @@ from dfo_client_contract.analysis_summary import (
     LIST_CAP,
     bound_summary,
 )
-from digest_facts import facts
-from engine_summaries import served_summary
-from paired_frames import MANY, WIDE, donor_bodies, paired_bodies
 from pydantic import ValidationError
-from runner_record.bounded_summaries import CASES, call
-from runner_replay import REPLIES_PATH
+
+from ..runner_record.bounded_summaries import CASES, call
+from ..support.digest_facts import facts
+from ..support.engine_summaries import served_summary
+from ..support.paired_frames import MANY, WIDE, donor_bodies, paired_bodies
+from ..support.runner_replay import REPLIES_PATH
 
 SUMMARIES_PATH = Path(__file__).resolve().parent.parent / "fixtures" / "bounded_summaries.json"
 

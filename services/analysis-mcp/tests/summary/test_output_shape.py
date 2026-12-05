@@ -12,7 +12,8 @@ from analysis_mcp.summary.checks import VerbSummary
 from analysis_mcp.summary.output_shape import output_shape
 from common.apis.move_facts import MOVE_FACTS_VERSION, MoveFacts
 from common.moves.rules import tier_one_line, valid_moves
-from runner_replay import recorded_replies
+
+from ..support.runner_replay import recorded_replies
 
 _IDENTITY = {
     "engine_version": "0.1.0",

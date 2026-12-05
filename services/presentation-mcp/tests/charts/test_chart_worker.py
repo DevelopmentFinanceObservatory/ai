@@ -25,7 +25,7 @@ import resvg_py
 from presentation_mcp.charts import chart_image, chart_worker
 from presentation_mcp.charts.chart_worker import ChartWorker
 
-from ..stub_assembler import resolved_revision
+from ..support.stub_assembler import resolved_revision
 
 _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 

@@ -25,8 +25,8 @@ from data_mcp.upstream.resolution import (
 from pydantic import ValidationError
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 
-from ..resolve_results import resolve_result, resolved_result
-from .test_client import _client
+from ..support.resolve_results import resolve_result, resolved_result
+from ..support.upstream_client import _client
 
 Handler = (
     Callable[[httpx2.Request], httpx2.Response]

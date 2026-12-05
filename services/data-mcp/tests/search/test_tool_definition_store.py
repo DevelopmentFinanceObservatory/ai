@@ -20,13 +20,11 @@ from data_mcp.upstream import holder as client_holder
 from fastmcp import Client
 from fastmcp.client.client import CallToolResult
 
-from ..upstream.test_client import _client, text_of
-from .test_digest import _envelope, _spec
-from .test_tool import Handler, _json_handler, _reset_client
+from ..support.search_digest import _envelope, _spec
+from ..support.search_tool import Handler, _json_handler
+from ..support.upstream_client import _client, text_of
 
 _FIXTURES = Path(__file__).parent.parent / "fixtures"
-
-__all__ = ["_reset_client"]  # re-exported so pytest picks it up as an autouse fixture here too
 
 
 @pytest.fixture(autouse=True)

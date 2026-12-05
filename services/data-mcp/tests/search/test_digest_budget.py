@@ -32,7 +32,7 @@ from data_mcp.search.digest import render_digest
 from testkit.digest_budget import assert_ids_match, regenerate_baseline_if_requested
 from testkit.net import no_network  # noqa: F401 - autouse effect
 
-from ..digest_corpus import (
+from ..support.digest_corpus import (
     BUDGETS,
     CASES,
     FRAME_PAIRS,

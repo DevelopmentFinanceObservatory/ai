@@ -45,7 +45,7 @@ ambiguous when the workspace root has one too.
 The autouse `runner` fixture answers every call the analysis verbs make to
 dfo-apis' analysis runner, and every read of a frame it stored, from the replies
 recorded in `fixtures/runner_replies.json`, through analysis-mcp's own replay
-(`services/analysis-mcp/tests/runner_replay.py`, which says how to record more).
+(`services/analysis-mcp/tests/support/runner_replay.py`, which says how to record more).
 
 The autouse `_admitted_release` holds `chart_limits.RELEASE` as the release
 presentation-mcp admitted, so every chart decision reads its limits;
@@ -134,7 +134,13 @@ _RUNNER_REPLIES = Path(__file__).resolve().parent / "fixtures" / "runner_replies
 def _load_runner_replay() -> ModuleType:
     """analysis-mcp's `runner_replay`, loaded from its file: that suite's tests are
     no package another suite imports from."""
-    path = Path(__file__).resolve().parents[2] / "analysis-mcp" / "tests" / "runner_replay.py"
+    path = (
+        Path(__file__).resolve().parents[2]
+        / "analysis-mcp"
+        / "tests"
+        / "support"
+        / "runner_replay.py"
+    )
     spec = importlib.util.spec_from_file_location("harness_tests_runner_replay", path)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)

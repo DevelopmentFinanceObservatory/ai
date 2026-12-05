@@ -27,7 +27,7 @@ from mcp_types import INTERNAL_ERROR, INVALID_PARAMS
 from pydantic import BaseModel, ConfigDict
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 
-from ..skills_fixtures import (
+from ..support.skills_fixtures import (
     MAX_AGE_S,
     REFERENCES,
     SKILL_ID,
@@ -42,7 +42,7 @@ from ..skills_fixtures import (
     serving_skill,
     skill_body,
 )
-from ..upstream.test_client import _client
+from ..support.upstream_client import _client
 
 
 class _AnyResult(BaseModel):

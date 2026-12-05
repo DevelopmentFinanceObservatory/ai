@@ -19,7 +19,7 @@ from prefab_ui.renderer import get_renderer_csp, get_renderer_html
 from presentation_mcp.views import theme
 from presentation_mcp.views.app_view import app_shell
 
-from ..stub_assembler import resolved_revision
+from ..support.stub_assembler import resolved_revision
 
 BASE_URL = "https://example.test:8443/mcp/presentation"
 SERIES_PALETTE = ["#6467de", "#f6935a", "#f46f58", "#bb6fdc", "#662d6e", "#463138"]

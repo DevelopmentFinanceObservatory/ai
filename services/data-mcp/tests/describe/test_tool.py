@@ -21,8 +21,8 @@ from fastmcp import Client
 from fastmcp.client.client import CallToolResult
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 
-from ..node_fixtures import load_node_fixture, node_fixture
-from ..upstream.test_client import _client, text_of
+from ..support.node_fixtures import load_node_fixture, node_fixture
+from ..support.upstream_client import _client, text_of
 
 Handler = (
     Callable[[httpx2.Request], httpx2.Response]

@@ -109,7 +109,7 @@ from presentation_mcp.views.theme import (
 )
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 
-from .stub_assembler import StubAssembler, load_release, resolved_revision
+from .support.stub_assembler import StubAssembler, load_release, resolved_revision
 
 RELEASE = load_release()
 _BASE_URL = server.settings().presentation_public_url

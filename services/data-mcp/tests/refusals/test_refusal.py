@@ -36,7 +36,7 @@ from fastmcp import Client, FastMCP
 from fastmcp.exceptions import ToolError
 from fastmcp.tools import ToolResult
 
-from ..upstream.test_client import _client, _counting_handler, _problem_body
+from ..support.upstream_client import _client, _counting_handler, _problem_body
 
 
 # 1. Table completeness.

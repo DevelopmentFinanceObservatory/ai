@@ -41,7 +41,7 @@ from dfo_frame_grammar import Frame, frame_sha256
 from dfo_frame_grammar.grammar import ComposedUnit, UnitRequest
 from pydantic import BaseModel
 
-FACTS_PATH = Path(__file__).resolve().parent / "fixtures" / "digest_engine_facts.json"
+FACTS_PATH = Path(__file__).resolve().parent.parent / "fixtures" / "digest_engine_facts.json"
 
 
 # The facts model of each verb `computed` replays.

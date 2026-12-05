@@ -27,8 +27,8 @@ from fastmcp import Client
 from mcp.types import ResourceLink
 from testkit.net import no_network  # noqa: F401 (imported for its autouse fixture)
 
-from ..get_data.test_tool import _identity_doc, _manifest_response, mint_pair
-from ..upstream.test_client import _client
+from ..support.get_data_tool import _identity_doc, _manifest_response, mint_pair
+from ..support.upstream_client import _client
 
 Handler = Callable[[httpx2.Request], httpx2.Response]
 
