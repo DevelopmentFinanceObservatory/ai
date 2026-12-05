@@ -67,11 +67,13 @@ import httpx2
 from common.apis.auth import ApisAuthError, apis_auth_provider
 from common.apis.client import (
     ARTIFACT_EXPIRED,
-    RESPONSE_INVALID,
     SNAPSHOT_NOT_FOUND,
     SNAPSHOT_REVOKED,
     SPEC_NOT_FOUND,
     LiveApisClient,
+)
+from common.apis.models import (
+    RESPONSE_INVALID,
     LiveApisError,
     LiveApisTransportError,
     RenderingName,
