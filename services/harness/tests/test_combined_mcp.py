@@ -128,9 +128,9 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 from opentelemetry.trace import SpanKind, StatusCode, format_trace_id
 from opentelemetry.util._once import Once
 from presentation_mcp import server
-from presentation_mcp.platform import holder
-from presentation_mcp.platform.client import PlatformAssembler
-from presentation_mcp.platform.contract import (
+from presentation_mcp.assembler import holder
+from presentation_mcp.assembler.client import PlatformAssembler
+from presentation_mcp.assembler.contract import (
     RESOLVED_PAYLOAD_META_KEY,
     VIEW_SHELL_META_KEY,
     VIEW_STATE_META_KEY,
@@ -140,7 +140,7 @@ from presentation_mcp.platform.contract import (
     RetryMode,
     WriteReply,
 )
-from presentation_mcp.platform.refusals import WRITE_TOKEN_HEADER
+from presentation_mcp.assembler.refusals import WRITE_TOKEN_HEADER
 from presentation_mcp.projection.projection import ROWLESS_NOTICE, UNKNOWN_HOST_ROWLESS_NOTICE
 from presentation_mcp.views import theme
 from pydantic import BaseModel, ConfigDict, field_validator

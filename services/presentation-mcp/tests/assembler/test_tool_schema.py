@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from presentation_mcp.platform.tool_schema import (
+from presentation_mcp.assembler.tool_schema import (
     describe_component_schema,
     describe_frame_schema,
     write_component_schema,

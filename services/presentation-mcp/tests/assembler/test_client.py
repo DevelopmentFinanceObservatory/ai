@@ -41,9 +41,9 @@ from common.service.caller import (
 )
 from fastmcp.server.http import set_http_request
 from presentation_mcp import tools
-from presentation_mcp.platform import client, refusals
-from presentation_mcp.platform.client import PlatformAssembler
-from presentation_mcp.platform.contract import (
+from presentation_mcp.assembler import client, refusals
+from presentation_mcp.assembler.client import PlatformAssembler
+from presentation_mcp.assembler.contract import (
     FRAME_NOTE_KEY,
     AdmittedRelease,
     Caller,
@@ -52,9 +52,9 @@ from presentation_mcp.platform.contract import (
     RetryMode,
     WriteReply,
 )
-from presentation_mcp.platform.errors import PlatformError, PlatformTransportError
-from presentation_mcp.platform.holder import set_assembler
-from presentation_mcp.platform.refusals import PRINCIPAL_HEADER, WRITE_TOKEN_HEADER
+from presentation_mcp.assembler.errors import PlatformError, PlatformTransportError
+from presentation_mcp.assembler.holder import set_assembler
+from presentation_mcp.assembler.refusals import PRINCIPAL_HEADER, WRITE_TOKEN_HEADER
 from presentation_mcp.settings import Settings
 from starlette.requests import Request
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
@@ -484,7 +484,7 @@ async def test_a_spec_pair_whose_mint_record_does_not_decode_goes_to_the_platfor
 
     assert await _frame_ref_on_the_wire(call, _DERIVED_REF) == _DERIVED_REF.model_dump()
 
-    [record] = [r for r in caplog.records if r.name == "presentation_mcp.platform.client"]
+    [record] = [r for r in caplog.records if r.name == "presentation_mcp.assembler.client"]
     assert record.levelno == logging.WARNING
     assert _DERIVED_REF.spec_id in record.getMessage()
 
@@ -518,7 +518,7 @@ async def test_a_spec_pair_whose_mint_record_read_fails_refuses_retryably_unsent
     assert isinstance(reply, Refusal)
     assert (reply.error, reply.retry) == ("transient_unavailable", RetryMode.RETRY_AFTER_DELAY)
     assert requests == []
-    [record] = [r for r in caplog.records if r.name == "presentation_mcp.platform.client"]
+    [record] = [r for r in caplog.records if r.name == "presentation_mcp.assembler.client"]
     assert isinstance(record.exc_info and record.exc_info[1], OSError)
 
 
@@ -800,7 +800,7 @@ async def test_a_write_minted_under_another_catalog_version_logs_an_error_once_p
         finally:
             set_assembler(None)
 
-    records = [r for r in caplog.records if r.name == "presentation_mcp.platform.client"]
+    records = [r for r in caplog.records if r.name == "presentation_mcp.assembler.client"]
     assert [(r.levelno, r.args) for r in records] == [(logging.ERROR, args) for args in logged]
 
 
@@ -1023,7 +1023,7 @@ async def test_a_platform_refusal_leaves_the_platforms_trace_id_out_of_the_reply
         "detail": "Internal error",
     }
     assert "41d94ed2" not in json.dumps(wire)
-    [record] = [r for r in caplog.records if r.name == "presentation_mcp.platform.client"]
+    [record] = [r for r in caplog.records if r.name == "presentation_mcp.assembler.client"]
     assert "41d94ed2" in record.getMessage()
     assert "internal_error" in record.getMessage()
 
@@ -1047,7 +1047,7 @@ async def test_a_platform_refusal_without_a_usable_trace_id_logs_nothing(
         reply = await assembler.get_component(component_id="cmp_1")
 
     assert isinstance(reply, Refusal)
-    assert [r for r in caplog.records if r.name == "presentation_mcp.platform.client"] == []
+    assert [r for r in caplog.records if r.name == "presentation_mcp.assembler.client"] == []
 
 
 @pytest.mark.parametrize(
@@ -2410,7 +2410,7 @@ async def test_4xx_is_never_retried() -> None:
 async def test_backoff_delays_use_full_jitter_up_to_the_exponential_cap(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr("presentation_mcp.platform.client.random.uniform", lambda _low, high: high)
+    monkeypatch.setattr("presentation_mcp.assembler.client.random.uniform", lambda _low, high: high)
     calls, handler = _counting_handler(
         httpx2.Response(503, content=_problem_body(code="service_unavailable", retryable=True))
     )

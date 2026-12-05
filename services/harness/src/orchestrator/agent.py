@@ -61,7 +61,7 @@ from orchestrator.declarations import CALL_PARAMETER, unstated_declaration
 
 if TYPE_CHECKING:
     from harness.settings import ThinkingLevelName
-    from presentation_mcp.platform.contract import ChartLimits
+    from presentation_mcp.assembler.contract import ChartLimits
 
 logger = logging.getLogger(__name__)
 

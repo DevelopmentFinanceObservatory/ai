@@ -67,10 +67,9 @@ from mcp.types import (
 )
 from presentation_mcp import server
 from presentation_mcp import tools as presentation_mcp_tools
-from presentation_mcp.charts.chart_worker import ChartWorker
-from presentation_mcp.platform import refusals
-from presentation_mcp.platform.client import PlatformAssembler
-from presentation_mcp.platform.contract import (
+from presentation_mcp.assembler import refusals
+from presentation_mcp.assembler.client import PlatformAssembler
+from presentation_mcp.assembler.contract import (
     PERIOD_META_KEY,
     RESOLVED_PAYLOAD_META_KEY,
     VIEW_STATE_META_KEY,
@@ -82,13 +81,14 @@ from presentation_mcp.platform.contract import (
     RetryMode,
     WriteReply,
 )
-from presentation_mcp.platform.errors import PlatformError, PlatformTransportError
-from presentation_mcp.platform.holder import admitted_release, get_assembler
-from presentation_mcp.platform.tool_schema import (
+from presentation_mcp.assembler.errors import PlatformError, PlatformTransportError
+from presentation_mcp.assembler.holder import admitted_release, get_assembler
+from presentation_mcp.assembler.tool_schema import (
     describe_component_schema,
     describe_frame_schema,
     write_component_schema,
 )
+from presentation_mcp.charts.chart_worker import ChartWorker
 from presentation_mcp.projection.projection import (
     ROWLESS_NOTICE,
     UNKNOWN_HOST_ROWLESS_NOTICE,
@@ -2804,7 +2804,7 @@ async def test_every_presentation_code_has_a_refusal_sample() -> None:
     """The samples cover every code this service writes itself and every code the
     release's retry table names."""
     package = Path(server.__file__).parent
-    sources = (package / "platform" / "client.py", package / "server.py")
+    sources = (package / "assembler" / "client.py", package / "server.py")
     written = {
         code
         for source in sources

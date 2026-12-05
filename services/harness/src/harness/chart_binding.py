@@ -43,7 +43,7 @@ from dfo_frame_grammar.grammar import (
 )
 from dfo_frame_grammar.rolling import RollingError, latest_anchor, shift_period
 from dfo_spec_kit.identity import canonicalize
-from presentation_mcp.platform.contract import ChartLimits
+from presentation_mcp.assembler.contract import ChartLimits
 
 from harness.tool_contracts import HarnessCode, harness_refusal
 
