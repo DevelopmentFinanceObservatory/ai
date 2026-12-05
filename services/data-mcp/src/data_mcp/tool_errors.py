@@ -30,7 +30,7 @@ unreachable definition store (`search` and `get_data`), `get_data`'s refusals
 for work the call deadline left no time for, or for a mint the mint ledger
 (`data_mcp.mint_ledger`) has no slot for (`mint_still_running`, `mint_slots_full`),
 and `row_budget_full`, for a held pair or a fetched artifact whose rows the
-process's frame row budget (`common.row_budget`) has no room for.
+process's frame row budget (`common.service.row_budget`) has no room for.
 
 `skill_not_found` and `skill_resource_not_found` bypass `from_upstream_error`
 too. `data_mcp.skills_client` reads the Skills API's own codes of those names
@@ -1344,7 +1344,7 @@ def to_tool_result(refusal: ToolRefusal, *, preamble: str | None = None) -> Tool
             content sees an ordinary refusal envelope whether or not a
             preamble was rendered into `content`.
 
-    `content` is `common.refusal.refusal_text`: `refusal.message`, then a blank
+    `content` is `common.mcp.refusal.refusal_text`: `refusal.message`, then a blank
     line, then `code`, `retry_mode`, `fix` and `retry_after_s` when set as one
     line of compact JSON, so a client that renders only `content` still sees
     them. `upstream_code` and `capability_version` stay in `structured_content`
@@ -1353,7 +1353,7 @@ def to_tool_result(refusal: ToolRefusal, *, preamble: str | None = None) -> Tool
     `upstream_code`, `retry_after_s` and `capability_version` only when set. `trace_id`, the upstream's own
     trace id for the refused call, is logged and left out of the result.
 
-    `meta` is `common.refusal.refusal_meta` of `code` and `upstream_code`.
+    `meta` is `common.mcp.refusal.refusal_meta` of `code` and `upstream_code`.
     """
     if refusal.trace_id:
         logger.warning(

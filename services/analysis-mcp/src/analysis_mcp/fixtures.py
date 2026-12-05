@@ -21,7 +21,7 @@ frame-grammar's `status` column actually populates.
 
 Every fixture shares one `stat_var` vocabulary (development-finance content:
 ODA disbursements, GNI, sized in the tens of rows) and is registered under a
-`common.materialisation.MaterialisationTrace` by `_fixture_trace`, standing
+`common.materialisation.trace.MaterialisationTrace` by `_fixture_trace`, standing
 in for the trace a real `get_data` materialisation would carry.
 
 Policy language downstream should say "skips absent grid cells," not "skips

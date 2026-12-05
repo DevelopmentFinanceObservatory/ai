@@ -188,7 +188,7 @@ def summed_frame(  # noqa: PLR0911 -- one `None` per way a recipe is not one sum
     derived frame `frame` (`harness.derived_frames.derived_recipe`), records:
     `None` unless its tree is one `aggregate` node with `aggregation` `sum`
     whose one input is the root node of its one root (`{"frame", "root"}` in
-    `common.recipe`), its `group_by` keeps the period, it names no parameter
+    `common.apis.recipe`), its `group_by` keeps the period, it names no parameter
     `aggregate` does not take, it pins no unit but by ref (a change binds the
     pinned unit on its refetch, `root_facets`), it has no rolling anchor, and
     its root was minted with no scope member a `get_data` scope does not

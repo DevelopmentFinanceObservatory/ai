@@ -1,6 +1,6 @@
 """Replays a stored recipe on current data on dfo-apis' analysis runner.
 
-A recipe (`common.recipe`) is the tree of op-specs that computed a derived frame,
+A recipe (`common.apis.recipe`) is the tree of op-specs that computed a derived frame,
 down to the mint records of its root datasets. `replay_recipe` computes that tree
 again on the data apis holds now:
 
@@ -8,7 +8,7 @@ again on the data apis holds now:
    (`data_mcp.get_data_tool.mint_recorded_root`), which registers the current frame
    of that rendering in the materialisation store. A recipe dfo-apis' recipe
    migration has not made canonical, one below `schema_version` 2
-   (`common.recipe.recipe_migration`), refuses `recipe_not_migrated` before any
+   (`common.apis.recipe.recipe_migration`), refuses `recipe_not_migrated` before any
    mint, or `recipe_frozen`, which no retry clears, when its body holds the
    `frozen` mark dfo-apis' `normalise-recipes --accept` writes on a row the
    migration cannot settle. The mint sends the recorded options as they are, so
@@ -28,7 +28,7 @@ again on the data apis holds now:
    refuses `root_rendering_ambiguous` before any mint, and never replays. Such a
    root was copied from a store mint record whose pair a summed and an unsummed read
    shared while one StatVar contributed, so the record cannot say which of the two
-   its frame was (`common.materialisation.mint_record`). A replay could only restate
+   its frame was (`common.materialisation.records.mint_record`). A replay could only restate
    the recorded options, and the runner would store its roots without the mark, so
    the card keeps its last frame. Every other root states its rendering in `options`
    and replays.
@@ -58,7 +58,7 @@ over the tool surface the executor uses, the store, and the apis client.
 
 Two things reach the process-wide holders instead of the arguments, because
 data-mcp reads them there: the mint posts through `data_mcp.client_holder`, and
-writes `common.materialisation.get_store()`. `store` must be that store.
+writes `common.materialisation.stores.holder.get_store()`. `store` must be that store.
 
 Every expected outcome is a return value: `Replayed`, `Pending`, or `Refused`
 with a machine-readable code. A verb's own refusal on current data is returned
@@ -660,7 +660,7 @@ def _parsed(recipe: Mapping[str, Any]) -> tuple[Mapping[str, Any], list[MintReco
 
     Raises:
         _Stopped: `recipe_not_migrated` for a recipe dfo-apis' recipe migration has
-            not made canonical (`common.recipe.recipe_migration`), whose roots may
+            not made canonical (`common.apis.recipe.recipe_migration`), whose roots may
             hold a request apis' mint refuses or a rendering their records cannot
             name; `recipe_frozen` for such a recipe whose body holds `frozen`, which
             the migration will not settle; `recipe_invalid` for a recipe of any other version, or one this
@@ -874,12 +874,12 @@ async def replay_recipe(
             the runner.
         call_tool: Calls an analysis-mcp tool by name: the eight verbs and
             `resolve_anchor`.
-        store: The process's materialisation store, `common.materialisation.get_store()`.
+        store: The process's materialisation store, `common.materialisation.stores.holder.get_store()`.
         apis: The apis client. `read_recipe` is called under the datasets
             principal.
         surface: The surface the replay serves, one of
-            `common.caller.SHARED_SURFACES`, which its derived nodes' dfo-apis
-            calls name with no caller (`common.caller.shared_work_context`):
+            `common.service.caller.SHARED_SURFACES`, which its derived nodes' dfo-apis
+            calls name with no caller (`common.service.caller.shared_work_context`):
             `studio` for a Studio card, `website` for a share the website
             refreshes.
         populations: Replaces the populations every rolling op-spec carries, for a

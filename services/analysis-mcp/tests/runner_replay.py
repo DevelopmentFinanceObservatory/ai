@@ -176,7 +176,7 @@ class ReplayedRunner:
     replay key, so a fake of dfo-apis can hold what the runner stored for this
     test alone.
 
-    A graph nodes read (`common.breakdown_labels.NODES_PATH`), which labels a
+    A graph nodes read (`common.reading.breakdown_labels.NODES_PATH`), which labels a
     digest's breakdown cells, answers every dcid as not held, so each cell keeps
     its value, and is kept in `node_reads`. An unrecorded request answers 409
     with the problem code `unrecorded`, which the tools refuse at once and no

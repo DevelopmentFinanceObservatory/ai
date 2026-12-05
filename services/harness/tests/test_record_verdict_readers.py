@@ -1,5 +1,5 @@
 """Every reader of a `spec_` frame's mint record answers each outcome of reading it
-(`common.materialisation.record_verdict`) as this table says: analysis-mcp's root and its
+(`common.materialisation.records.record_verdict`) as this table says: analysis-mcp's root and its
 rebuild, `export_data`, presentation-mcp's send, the `run_steps` macros, `chart`, the
 window both surfaces judge a card's relative period by (`RollingCards.window`), and the
 kinds read both surfaces cut a typed role by (`harness.frame_rows.member_kinds`). A new

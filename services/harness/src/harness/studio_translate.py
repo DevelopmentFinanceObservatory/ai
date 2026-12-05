@@ -858,7 +858,7 @@ def _surface_call_outcome(tool: str, result: ToolCallResult) -> dict[str, Any]:
 
     A successful `get_data` call's summary is its manifest's one line, the
     one a direct fetch shows (`harness.mcp_client._manifest_summary`), beside
-    the `period_note` of its coverage (`common.period_note.period_note`)
+    the `period_note` of its coverage (`common.reading.period_note.period_note`)
     when there is one, as a direct fetch states it. Any other successful
     call has no summary, since its plan step's label already says what it
     did, and states the `rows` its result holds when its structured content

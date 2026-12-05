@@ -121,7 +121,7 @@ def frame_ref_for_options(
 ) -> FrameRef:
     """`frame_ref_for` of a mint sent with `options`: its `columns`, `groupby` and
     `without_party_totals` members, as data-mcp names the frame it registers and the
-    frame store checks a stored rendering's name (`gcs_store`).
+    frame store checks a stored rendering's name (`common.materialisation.stores.gcs`).
 
     Raises:
         ValueError: As `frame_ref_for` does.

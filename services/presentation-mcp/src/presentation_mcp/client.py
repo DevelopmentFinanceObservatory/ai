@@ -207,7 +207,7 @@ def _frame_lost(exc: PlatformError, spec_id: str) -> bool:
     back as the retryable refusals they are. With `rebuild_lost_frames`, the frame is then built again as the analysis
     verbs' rebuild builds it, a `spec_` frame in the rendering it holds
     (`_lost_spec_frame`) and an `ops_` frame computed again from its recipe
-    (`common.derived_replay`)."""
+    (`common.apis.derived_replay`)."""
     return (
         exc.code == "frame_unavailable"
         and exc.status == httpx2.codes.NOT_FOUND
@@ -293,7 +293,7 @@ def _frame_taken_down(spec_id: str, asked: str) -> Refusal:
 
 def _verdict_refusal(spec_id: str, asked: str, read: RecordVerdict) -> Refusal | None:
     """The refusal of the frame `spec_id`, `asked` whose record read gave `read`
-    (`common.materialisation.verdict_of`) before the platform is called, `None` for a
+    (`common.materialisation.records.record_verdict.verdict_of`) before the platform is called, `None` for a
     verdict that sends a pair. The one place this module turns a verdict into a refusal
     that names no platform answer."""
     match read.verdict:
@@ -315,7 +315,7 @@ def _verdict_refusal(spec_id: str, asked: str, read: RecordVerdict) -> Refusal |
 @dataclass(frozen=True, kw_only=True)
 class _Sent:
     """The pair the platform is sent for a frame_ref, and the verdict of its record read
-    (`common.materialisation.frame_verdict`). A rebuild of the frame reads this verdict,
+    (`common.materialisation.records.record_verdict.frame_verdict`). A rebuild of the frame reads this verdict,
     so dfo-apis is asked once per frame."""
 
     pair: tuple[str, str]
@@ -425,7 +425,7 @@ async def _named_frame(answer: Current | Moved, record: MintRecord | None) -> _R
 
 async def _record_drawn_pair(spec_id: str, reply: WriteReply) -> None:
     """Write the mint record of the pair a create resolved the bare `spec_id` to, which
-    the reply's provenance names (`common.materialisation.record_bare_read`)."""
+    the reply's provenance names (`common.materialisation.rendering.record_bare_read`)."""
     version = _input_version(reply.resolved_payload, spec_id)
     if isinstance(version, str):
         await record_bare_read(spec_id, version, logger=logger)
@@ -551,7 +551,7 @@ class PlatformAssembler:
                 the `upstream_*` timeout/retry knobs.
             auth: Async credential provider, called once per call rather than
                 per attempt. The deployed assembler gets
-                `common.apis_auth.apis_auth_provider`'s Cloud Run ID token.
+                `common.apis.auth.apis_auth_provider`'s Cloud Run ID token.
                 Injects nothing by default. The refresh client sends the same one.
             sleep: Backoff sleep, which tests replace to avoid waiting.
             transport: `httpx2` transport override, `httpx2.MockTransport` in
@@ -838,7 +838,7 @@ class PlatformAssembler:
         return replayed
 
     async def _post_analysis(self, path: str, body: Mapping[str, Any]) -> httpx2.Response | Refusal:
-        """POST `body` to apis' analysis `path` once, for `common.derived_replay`.
+        """POST `body` to apis' analysis `path` once, for `common.apis.derived_replay`.
         Returns the response whatever its status, or `transient_unavailable` for a
         call that got none. It names the caller and turn as analysis-mcp's own
         analysis calls do (`vouched_caller_headers`): an `ip:` or `user:` caller with its
@@ -1005,7 +1005,7 @@ class PlatformAssembler:
     ) -> Mapping[str, Any] | Refusal:
         """The view of `spec_id` at its newest version, which apis resolves and
         names in the body. The pair it names gets a mint record
-        (`common.materialisation.record_bare_read`), so a later call can name it."""
+        (`common.materialisation.rendering.record_bare_read`), so a later call can name it."""
         path = _SPEC_FRAME_ROUTE.format(spec_id=spec_id)
         view = await self._frame_view(path, route=_SPEC_FRAME_ROUTE, params=params)
         match view:
@@ -1222,7 +1222,7 @@ class PlatformAssembler:
 
     async def _platform_pair(self, spec_id: str, content_version: str) -> _Sent | Refusal:
         """The pair apis holds for the frame `{spec_id, content_version}`, with the verdict
-        of the record read that named it (`common.materialisation.frame_verdict`), or the
+        of the record read that named it (`common.materialisation.records.record_verdict.frame_verdict`), or the
         refusal of a frame no pair can be sent for (`_verdict_refusal`).
 
         A record names the dataset pair (`MintRecord.dataset`); one holding an option no

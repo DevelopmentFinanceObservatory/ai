@@ -1,7 +1,7 @@
 """Bearer-token auth for the MCP servers served over HTTP, shared by every service that builds one.
 
 Three states, resolved once per process (first caller wins, mirroring
-`common.materialisation.factory.install_store_if_unset`'s ownership rule for
+`common.materialisation.stores.factory.install_store_if_unset`'s ownership rule for
 the shared store holder):
 
 - `MCP_API_TOKEN` set: that token is required.
@@ -36,7 +36,7 @@ production rebuilds a server's app twice), so the enabled path always
 reinstates a verifier rather than assuming the constructor's is still
 sitting on `.auth`.
 
-A plain module-level singleton, not `common.holder.Holder`: that holder's
+A plain module-level singleton, not `common.service.holder.Holder`: that holder's
 generic bound requires an `aclose()`-able resource, and a bearer token has
 nothing to close.
 """

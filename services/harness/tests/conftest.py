@@ -13,7 +13,7 @@ dataset requirements each have to be read by a derived one -- so an inline
 literal in every test would repeat those pairings.
 
 The autouse fixtures run every test with the studio shared secret unset, and
-reset `common.auth`'s process-wide bearer-token policy after every test.
+reset `common.service.auth`'s process-wide bearer-token policy after every test.
 Every test runs with `STUDIO_HISTORY=digest` unless it sets the variable
 itself, so the recorded request fixtures, whose conversations would otherwise
 take an arm from a hash of their ids under the code default `split`, pin the
@@ -23,12 +23,12 @@ every test request's bearer token refused. A blank value is the setting unset.
 No `.env` file reaches `Settings`, since the root conftest's `_isolate_dotenv`
 chdirs every test into an empty `tmp_path`.
 
-The workspace-root `conftest.py` carries the same `common.auth` reset, but
+The workspace-root `conftest.py` carries the same `common.service.auth` reset, but
 `services/harness/pyproject.toml` sets `[tool.pytest.ini_options]`, which
 makes pytest's rootdir `services/harness` whenever this suite is invoked
 from that directory without `--confcutdir` pointed at the workspace root.
 conftest.py collection stops at the rootdir in that case, so the
-workspace-root fixture never runs and `common.auth`'s first-caller-wins
+workspace-root fixture never runs and `common.service.auth`'s first-caller-wins
 policy leaks from whichever test resolves it first into every test that
 follows in the same process. Resetting it here too makes this suite
 self-isolating regardless of how it is invoked.
@@ -280,9 +280,9 @@ def _no_graph_nodes(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture(autouse=True)
 def _reset_mcp_auth_gate() -> Any:
-    """Give every test a known starting state for `common.auth`'s policy.
+    """Give every test a known starting state for `common.service.auth`'s policy.
 
-    `common.auth` resolves its bearer-token policy once per process, first
+    `common.service.auth` resolves its bearer-token policy once per process, first
     caller wins, and this suite (like every workspace member's) can run in
     the same process as every other test file. A test that resolves it
     (directly, or by building any FastMCP app that calls `apply_gate`) must
@@ -520,7 +520,7 @@ def mounted_mcp_transport() -> Callable[..., StreamableHttpTransport]:
     such as the combined server at `/mcp/`.
 
     `token`, when given, is carried as the transport's own bearer auth, so the
-    client reaches a mount `common.auth.apply_gate` has gated. `statuses`, when given, collects the
+    client reaches a mount `common.service.auth.apply_gate` has gated. `statuses`, when given, collects the
     HTTP status of every response: mcp's client raises a non-2xx answer as
     `MCPError(INTERNAL_ERROR)` without its status, so a test reads a 401 off
     this list.

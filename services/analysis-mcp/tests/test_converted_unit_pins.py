@@ -306,7 +306,7 @@ async def test_every_unit_pin_advertises_a_composed_unit_as_a_refusal_s_object()
     """Each pin's input schema states the converted object's members beside
     the ref string. A composed unit is copied from a refusal, so the schema
     admits an object for it and spells out none of its members. The sentence
-    saying so is declared once per tool (`common.declaration`)."""
+    saying so is declared once per tool (`common.mcp.declaration`)."""
     async with Client(server_module.mcp) as client:
         tools = {tool.name: tool for tool in await client.list_tools()}
 

@@ -5,7 +5,7 @@ A rolling call states a period relative to the latest period of the data and
 carries the literal period that stood for. `resolve_anchor` finds that latest
 period once, over the populations of a question (`analysis_mcp.op_spec.Populations`)
 and its root frames, and stores it as an anchor record
-(`common.materialisation.AnchorRecord`) under `dfo_analysis_engine.rolling.anchor_key`.
+(`common.materialisation.records.anchor_record.AnchorRecord`) under `dfo_analysis_engine.rolling.anchor_key`.
 `verbs.resolve_anchor` registers the signature and docstring here, runs
 `_too_many` and `_unmatched`, and asks dfo-apis' analysis runner for the period
 (`runner_client.find_anchor`).

@@ -25,7 +25,7 @@ just before it). Compare `delta_mb` across runs; `peak_rss_mb` is what a contain
 A whole call's `delta_mb` is what one call adds to an idle instance.
 
 A whole call also reports `claimed_rows`, the most rows it held at once in the process's
-frame row budget (`common.row_budget`). Every step lifts every ceiling. After the
+frame row budget (`common.service.row_budget`). Every step lifts every ceiling. After the
 table the script checks the budget. It refuses, and exits 1, unless every whole-call step ran at
 the largest row count and claimed rows, so a subset run or a call that stopped claiming
 cannot pass. Otherwise it prints the worst bytes a claimed row, the largest `delta_mb` /

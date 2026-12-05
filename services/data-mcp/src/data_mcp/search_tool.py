@@ -528,7 +528,7 @@ async def _register_definitions(envelope: Mapping[str, Any]) -> ToolResult | Non
 
 
 def _request_context() -> object | None:
-    """The context the current call's `_meta` carries (`common.mcp_telemetry.
+    """The context the current call's `_meta` carries (`common.telemetry.mcp_middleware.
     call_meta`, an in-process call's included), unread; `None` when it carries
     none or no call is in flight."""
     meta = call_meta()

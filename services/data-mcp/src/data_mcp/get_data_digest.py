@@ -313,13 +313,13 @@ def render_get_data_digest(
             a frame that summed none.
         cell_labels: The labels of the cells the series statistics name: breakdown
             cells (`stat_var_<axis>` entities) and place and party cells
-            (`common.breakdown_labels`). A cell without one is named by its value.
+            (`common.reading.breakdown_labels`). A cell without one is named by its value.
 
     Returns:
         A short prose digest: an acknowledgement of what was retrieved, its
         coverage, the components of a composite frame (`trace.components`), the group totals apis left out of the frame
         (`trace.party_totals_left_out`), any warnings that qualify that coverage, the period note
-        of a one-year frame (`common.period_note.period_note`), the partial and
+        of a one-year frame (`common.reading.period_note.period_note`), the partial and
         projected years the frame holds or left out (`_held_lines`), the frame
         reference for downstream tools, then the citation, per-series statistics, any
         dropped-role, remint-persistence, or operation-poll
@@ -511,9 +511,9 @@ def _joined_with_cap(items: Sequence[str], cap: int) -> str:
 
 def _held_lines(manifest: Manifest) -> list[str]:
     """The partial and projected years the frame holds or left out that its
-    window reaches, one data line each (`common.held_note.held_lines`), with one
+    window reaches, one data line each (`common.reading.held_note.held_lines`), with one
     line, after them, naming the window member that serves the years left out
-    (`include_hint`, over `common.held_back.reached_held_back`)."""
+    (`include_hint`, over `common.apis.held_back.reached_held_back`)."""
     dumped = manifest.model_dump(mode="json")
     lines = held_lines([dumped])
     if hint := include_hint(reached_held_back(dumped.get("coverage") or {})):

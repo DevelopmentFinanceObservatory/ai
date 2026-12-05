@@ -713,7 +713,7 @@ def test_the_call_deadlines_are_keyed_by_op() -> None:
 
 
 async def test_a_public_executor_makes_no_harness_call() -> None:
-    """`raw_call` marks its call as the harness's own (`common.supplied_call`), so an
+    """`raw_call` marks its call as the harness's own (`common.service.supplied_call`), so an
     executor built for outside callers refuses it before any child runs."""
     with pytest.raises(ValueError):
         await ChildExecutor(servers=(data_server.mcp,)).raw_call("get_data", {})

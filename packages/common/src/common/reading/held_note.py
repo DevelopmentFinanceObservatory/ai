@@ -3,7 +3,7 @@
 A source's partly reported years (CRS 2025) and the projected years continuing
 a reported series (IDS 2026 to 2030) are left out of a read unless its window
 opts in. A get_data manifest states every such run its source holds on
-`coverage.held_back` (`common.held_back.HeldBack`), one per kind and source,
+`coverage.held_back` (`common.apis.held_back.HeldBack`), one per kind and source,
 each marked `served` where the read drew it; Search states the same runs on
 `resolved.coverage`. Every sentence and line here is built from those runs
 alone, so one run gives one fact. The closing line of a Studio reply and a

@@ -118,7 +118,7 @@ def _isolate_dotenv(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
 
 @pytest.fixture(autouse=True)
 def _reset_mcp_auth_gate() -> Any:
-    """`common.auth` resolves its bearer-token policy once per process
+    """`common.service.auth` resolves its bearer-token policy once per process
     (first caller wins), and every member's suite runs in this one process,
     so a test that resolves it (directly, or by building any FastMCP app
     that calls `apply_gate`) must not leak into a later, unrelated test.
@@ -129,7 +129,7 @@ def _reset_mcp_auth_gate() -> Any:
 
 @pytest.fixture(autouse=True)
 def _reset_row_budget() -> Any:
-    """`common.row_budget` holds one budget per process, and every member's
+    """`common.service.row_budget` holds one budget per process, and every member's
     suite runs in this one process, so a budget a test installs, and any
     claim it leaves open, must not reach a later test. The next
     `row_budget()` builds a fresh one from settings.
@@ -140,7 +140,7 @@ def _reset_row_budget() -> Any:
 
 @pytest.fixture(autouse=True)
 def _reset_record_lookup() -> Any:
-    """`common.materialisation.record_lookup` holds one dfo-apis client per process,
+    """`common.materialisation.records.record_lookup` holds one dfo-apis client per process,
     which a service lifespan with a frame store bucket installs and, on exit, closes,
     after which a lookup answers `NameUnread`. Every member's suite runs in this one
     process, so neither the client, left open, nor the closed state may reach a later

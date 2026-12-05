@@ -27,7 +27,7 @@ and an op's own refusal comes back on its step's line and in the envelope. A pla
 refuses whole, `steps_invalid` (`steps_invalid`), and runs nothing.
 
 `run_plan` runs the steps as their references allow, at most `CONCURRENCY` at once,
-under the call's deadline (`common.call_limit.current_call_deadline`), which each op
+under the call's deadline (`common.service.call_limit.current_call_deadline`), which each op
 reads to bound its own work. Each step ends in one `StepState`: `ok`, `refused`,
 `skipped` when a step it reads did not end `ok`, or `not_run` when the deadline passed
 before it started or while it ran. Independent steps keep running when one refuses,

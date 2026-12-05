@@ -712,7 +712,7 @@ def kind_recipe(
 ) -> dict[str, Any]:
     """A recipe of `frame` whose root records the kind columns and `stamp`, the stamp of
     the kind file its mint read. `keyed` gives it the replay key the runner stores a
-    replay under (`common.recipe.replay_key`), for a recipe a replay gives."""
+    replay under (`common.apis.recipe.replay_key`), for a recipe a replay gives."""
     recipe = recipe_of(frame)
     recipe["roots"][0] |= {
         "frame": frame_ref_for(
@@ -895,7 +895,7 @@ def replayed_under(stamp: str, *, content_version: str = FIRST) -> dict[str, Any
     """The recipe a replay of `recipe_of(STORED)` gives when its flow root mints
     `content_version` with party kinds under `stamp`: the root states its recorded
     options and the stamp its mint record holds, and the key names the stamp
-    (`common.recipe.replay_key`)."""
+    (`common.apis.recipe.replay_key`)."""
     root = MintRecord(
         frame=frame_ref_for(
             spec_id=SPEC,

@@ -8,7 +8,7 @@ route refuses a whole batch that holds one id outside it.
 data-mcp's `get_data_tool._DCID_PATTERN` is a different test. It decides whether a ref a
 caller typed is a dcid for `get_data` or a name to resolve, and is narrower
 (lowercase-initial namespace). This module decides what the nodes route accepts, for data-mcp's
-node lookups and for the breakdown cell labels every service reads (`common.breakdown_labels`).
+node lookups and for the breakdown cell labels every service reads (`common.reading.breakdown_labels`).
 """
 
 import re

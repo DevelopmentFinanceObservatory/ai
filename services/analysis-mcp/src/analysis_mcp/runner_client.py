@@ -50,7 +50,7 @@ answer, or the `ToolRefusal` its reply maps to:
   `RUNNER_CODES` is every code the code registry (`dfo_spec_kit.registry`) maps
   to the analysis route. A code outside it passes through too, and is logged.
   A code passed through that the runner answered with a 5xx is the runner's own
-  failure, and its `fix.kind` says so (`common.refusal.SERVICE_FAILURE`).
+  failure, and its `fix.kind` says so (`common.mcp.refusal.SERVICE_FAILURE`).
 - An answer outside that contract, an unreachable dfo-apis, a timeout and a
   failed credential are `upstream_error`, the last three retryable.
 
@@ -71,7 +71,7 @@ periods, so a cut root is covered only by its own pair.
 
 `replay_derived` asks the runner to compute a derived frame again from its stored
 recipe with `latest: true`, which reads its roots at their datasets' current
-versions, and returns the pair it computed (`common.derived_replay`, which
+versions, and returns the pair it computed (`common.apis.derived_replay`, which
 presentation-mcp shares). A call whose derived input lost a
 root sends the replayed pair in its place (`tool_pipeline.run_on_runner`). Every
 other call sends `latest: false`, reading each root at the version it names.
@@ -83,7 +83,7 @@ so the input's own rolling years follow that one latest year too, and the
 summary names each input that took another year alone (`run_tree`).
 
 `read_graph_nodes` reads one batch of graph nodes from `POST /api/graph/nodes`,
-which names a digest's breakdown and entity cells (`common.breakdown_labels`).
+which names a digest's breakdown and entity cells (`common.reading.breakdown_labels`).
 
 `read_derived_manifest` and `read_derived_file` read a frame the runner stored,
 by its `ops_` pair, from `GET /api/datasets/derived/{spec_id}/{content_version}`
@@ -92,8 +92,8 @@ and its `/file`, for a caller that needs its recipe or its rows. Each raises
 `derived_read_timeout_s`, far less than a compute call's
 `analysis_runner_timeout_s`, so a stalled dfo-apis fails a read in seconds.
 
-Every call carries the Cloud Run ID token (`common.apis_auth`) and the headers
-that name its caller (`common.caller.vouched_caller_headers`), which hold when
+Every call carries the Cloud Run ID token (`common.apis.auth`) and the headers
+that name its caller (`common.service.caller.vouched_caller_headers`), which hold when
 this process has the caller principal. For an `ip:` or `user:` caller the website named,
 they are `x-dfo-caller-principal`, `x-dfo-caller`, `x-dfo-surface: mcp`, and
 `x-dfo-user-agent`, the whole User-Agent clipped to 256 characters, and
@@ -878,7 +878,7 @@ def _ready_summary(
 
 async def replay_derived(ref: FrameRef) -> FrameRef | ToolRefusal:
     """The pair of the derived frame `ref` computed again from its stored recipe on
-    its datasets' current versions (`common.derived_replay`), or the refusal for a
+    its datasets' current versions (`common.apis.derived_replay`), or the refusal for a
     runner that computes no frame: 202 is `analysis_pending` and a busy runner
     `service_unavailable`, each with its delay. Any other refusal is logged with
     `ref`."""
@@ -951,7 +951,7 @@ def _derived_unread(answer: httpx2.Response | ToolRefusal) -> DerivedUnread:
 
 async def read_graph_nodes(dcids: list[str]) -> Sequence[Mapping[str, Any]]:
     """The entries `POST /api/graph/nodes` answers for one batch of `dcids`
-    (`common.breakdown_labels.ReadNodes`) within `NODES_READ_TIMEOUT_S`, or none when
+    (`common.reading.breakdown_labels.ReadNodes`) within `NODES_READ_TIMEOUT_S`, or none when
     the read failed, which is logged. A digest then names the cells by their values."""
     answer = await runner_holder.get().post(
         NODES_PATH, {"dcids": dcids}, timeout_s=NODES_READ_TIMEOUT_S

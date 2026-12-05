@@ -47,7 +47,7 @@ class MaterialisationTrace:
 
     `options` is the apis mint request's `options` the frame was registered
     from, or `None` for a frame registered before the trace kept them. A frame
-    registered under a pair `common.materialisation.frame_ref_for` derives
+    registered under a pair `common.materialisation.frame_name.frame_ref_for` derives
     from its columns and groupby carries what that pair was derived from.
 
     `enrichment_stamp` is the stamp the pair is named under
@@ -56,7 +56,7 @@ class MaterialisationTrace:
     registered with a trace that lacks the member.
 
     `artifact_digest` is the digest of the file the pair is named by
-    (`common.materialisation.frame_ref_for`): set on a frame read from a rendering's
+    (`common.materialisation.frame_name.frame_ref_for`): set on a frame read from a rendering's
     file, and `None` on the canonical frame and on one registered with a trace that
     lacks the member.
 

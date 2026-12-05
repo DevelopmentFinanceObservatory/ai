@@ -5,7 +5,7 @@ JCS (RFC 8785) + SHA-256 discipline via `dfo_spec_kit.identity.canonicalize`
 `op_spec_hash` (domain separator `ops1`, prefix `ops_`): minted over the
 fully expanded op-spec -- verb, frame_ref, and that verb's own parameters.
 `frame_ref` here is always the `{spec_id, content_version}` pair
-(`common.materialisation.FrameRef`), content-addressed by construction: two
+(`common.materialisation.frame_ref.FrameRef`), content-addressed by construction: two
 callers naming the identical pair mint the identical hash, whether that pair
 names a Datasets snapshot or a prior toolkit result. The hash guarantees
 this: replaying the identical op-spec against the identical `frame_ref`

@@ -2282,7 +2282,7 @@ def _stopped_envelope(tool: str, limit_s: float = LIMIT_S) -> dict[str, Any]:
 
 def test_the_combined_server_stops_calls_at_the_external_call_limit_by_default() -> None:
     """`get_data`'s own deadline is sized to end inside this limit
-    (`common.call_limit.EXTERNAL_CALL_MARGIN_S`)."""
+    (`common.service.call_limit.EXTERNAL_CALL_MARGIN_S`)."""
     combined = build_combined_mcp(settings=Settings(mcp_api_token=TOKEN))
     [limit] = [m for m in combined.middleware if isinstance(m, public_parent._CallLimit)]
 
@@ -4652,7 +4652,7 @@ def _next_facts(
     ordinal: bool = False,
 ) -> FrameFacts:
     """A frame whose move facts state `calls`, each one that runs, as the engine states
-    them (`common.move_facts`)."""
+    them (`common.apis.move_facts`)."""
     return FrameFacts(
         frame_ref=frame_ref,
         rows=rows,

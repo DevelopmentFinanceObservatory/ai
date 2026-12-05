@@ -28,14 +28,14 @@ class BaseServiceSettings(BaseSettings):
     vars are ignored so services can share one `.env` in local dev.
 
     `mcp_api_token` and `mcp_auth_disabled` gate every service's MCP endpoint
-    (`common.auth`). Every one of the four services reads the same env vars,
+    (`common.service.auth`). Every one of the four services reads the same env vars,
     since the harness runs the other three in process and the token has
-    to agree with whatever `common.auth.apply_gate` resolves first. A blank
+    to agree with whatever `common.service.auth.apply_gate` resolves first. A blank
     `MCP_API_TOKEN=` in an env file leaves the setting unset, matching
     `harness.settings.Settings.studio_api_token`'s own precedent.
 
     `frame_rows_in_flight_max` bounds the frame rows this process's tool calls hold in
-    memory at once (`common.row_budget`). It lives here so that data-mcp
+    memory at once (`common.service.row_budget`). It lives here so that data-mcp
     and the harness, in one harness process, read one value from one
     env var, `FRAME_ROWS_IN_FLIGHT_MAX`. `scripts/bench_frames.py --rows 250000
     --memory-mib <MiB>` prints the implied value:
@@ -80,10 +80,10 @@ class FrameServiceSettings(BaseServiceSettings):
     store, whose rows it claims at this ceiling when the store recorded no count.
     analysis-mcp inherits the field and reads it nowhere, since dfo-apis' analysis
     runner computes its verbs. It matches the durable store's own ceiling
-    (`common.materialisation.GcsMaterialisationStore`).
+    (`common.materialisation.stores.gcs.GcsMaterialisationStore`).
 
     `frame_rows_in_flight_max` must be at least `max_frame_rows`. Every claim on the
-    frame row budget (`common.row_budget`) is one frame of up to `max_frame_rows`
+    frame row budget (`common.service.row_budget`) is one frame of up to `max_frame_rows`
     rows: data-mcp's artifact or cache-hit read, and a read of a stored frame by the
     harness. A budget smaller than that refuses such a
     call on every attempt. Settings that break the rule fail at startup.

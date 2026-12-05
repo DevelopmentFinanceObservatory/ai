@@ -3536,7 +3536,7 @@ def _held_back_years_read(plan: Plan, sources: SourceReadings) -> dict[str, obje
     the user's words do not license, or `None`.
 
     Search states on a pin's coverage the runs of years it holds back
-    (`common.held_back.HeldBack`): a source's partly reported years and the
+    (`common.apis.held_back.HeldBack`): a source's partly reported years and the
     projected years that continue a reported series. A step's read is refused at a
     stated run whose class the user's words (`Plan.named_years`,
     `Plan.projection_asked`) do not license its period to serve

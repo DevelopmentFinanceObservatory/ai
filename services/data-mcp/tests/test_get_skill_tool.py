@@ -524,7 +524,7 @@ async def test_a_harness_read_logs_studio_and_its_turn(
     read_lines: Callable[[], list[dict[str, Any]]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A read the harness makes in process, with no HTTP request
-    (`common.supplied_call`), is Studio's, and names the harness's client."""
+    (`common.service.supplied_call`), is Studio's, and names the harness's client."""
     monkeypatch.setattr(skill_read_log, "current_turn", lambda: "turn-1")
 
     with supplying_call(meta=None, on_progress=None):

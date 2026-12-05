@@ -1,7 +1,7 @@
 """The one reader of move facts on `/mcp`: the calls they state, and the one a
 `run_steps` macro or `chart` sends.
 
-dfo-apis states over a frame (`common.move_facts.MoveFacts`) the `rank` and `growth`
+dfo-apis states over a frame (`common.apis.move_facts.MoveFacts`) the `rank` and `growth`
 calls the engine checked, each with every argument but its frame and the refusal code
 that exact call gives, and the refusal code of each `aggregate` sum: `sum_all` for
 `group_by=["time_period"]` and a role's `MoveRole.sum_over` for

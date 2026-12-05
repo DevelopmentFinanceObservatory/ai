@@ -50,7 +50,7 @@ class _FakeStorageClient:
 async def test_get_verifies_a_live_shaped_trace_through_the_real_deriver() -> None:
     """Importing `analysis_mcp.frame_ref_resolution` (above) already
     registered the real deriver at module import time; `get_content_version_deriver`
-    reads back that same callable, exactly as `common.materialisation.factory
+    reads back that same callable, exactly as `common.materialisation.stores.factory
     .build_store` sources the check it wires into a durable store.
 
     `ref.content_version` is minted by `derive_frame_content_version`
