@@ -61,14 +61,39 @@ dev = [
 ]
 
 [tool.importlinter]
-root_packages = ["common", "testkit", "data_mcp", "analysis_mcp", "presentation_mcp", "harness"]
+root_packages = [
+    "common",
+    "testkit",
+    "data_mcp",
+    "analysis_mcp",
+    "presentation_mcp",
+    "harness",
+    "planner",
+    "compiler",
+    "translator",
+    "executor",
+    "submission",
+    "orchestrator",
+]
 exclude_type_checking_imports = true
 
 [[tool.importlinter.contracts]]
 name = "common imports no service or test kit"
 type = "forbidden"
 source_modules = ["common"]
-forbidden_modules = ["testkit", "data_mcp", "analysis_mcp", "presentation_mcp", "harness"]
+forbidden_modules = [
+    "testkit",
+    "data_mcp",
+    "analysis_mcp",
+    "presentation_mcp",
+    "harness",
+    "planner",
+    "compiler",
+    "translator",
+    "executor",
+    "submission",
+    "orchestrator",
+]
 
 [[tool.importlinter.contracts]]
 name = "MCP services are independent"
@@ -79,12 +104,21 @@ modules = ["data_mcp", "analysis_mcp", "presentation_mcp"]
 name = "MCP services import no harness or test kit"
 type = "forbidden"
 source_modules = ["data_mcp", "analysis_mcp", "presentation_mcp"]
-forbidden_modules = ["harness", "testkit"]
+forbidden_modules = [
+    "harness",
+    "testkit",
+    "planner",
+    "compiler",
+    "translator",
+    "executor",
+    "submission",
+    "orchestrator",
+]
 
 [[tool.importlinter.contracts]]
 name = "harness imports no test kit"
 type = "forbidden"
-source_modules = ["harness"]
+source_modules = ["harness", "planner", "compiler", "translator", "executor", "submission", "orchestrator"]
 forbidden_modules = ["testkit"]
 
 [tool.ruff]
