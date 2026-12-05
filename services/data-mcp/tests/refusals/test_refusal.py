@@ -10,7 +10,7 @@ from typing import Any
 import httpx2
 import jsonschema
 import pytest
-from common.mcp.refusal import REFUSAL_META_KEY, SERVICE_FAILURE
+from common.mcp.refusal import REFUSAL_META_KEY, SERVICE_FAILURE, RetryMode
 from data_mcp import server
 from data_mcp.refusals.codes import (
     _RETRY_MODE_BY_CODE,
@@ -18,7 +18,7 @@ from data_mcp.refusals.codes import (
     TOOL_ARGUMENTS,
     ToolErrorCode,
 )
-from data_mcp.refusals.refusal import RetryMode, ToolRefusal, from_upstream_error, to_tool_result
+from data_mcp.refusals.refusal import ToolRefusal, from_upstream_error, to_tool_result
 from data_mcp.refusals.upstream_map import (
     _FAILED_OPERATION_CAUSES_RETRIED_IN_PLACE,
     _UPSTREAM_CEILING_KINDS,

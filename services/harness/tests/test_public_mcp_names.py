@@ -48,7 +48,7 @@ from data_mcp.search.digest import render_digest
 from data_mcp.search.result import SEARCH_DOCUMENTS_META_KEY, SEARCH_ENVELOPE_META_KEY
 from data_mcp.server import mcp as data_mcp
 from data_mcp.settings import Settings
-from data_mcp.sources import named as named_
+from data_mcp.sources import named as sources_named
 from data_mcp.upstream.client import UpstreamClient
 from fastmcp.tools.base import ToolResult
 from harness.combined_mcp import CHILDREN
@@ -314,10 +314,10 @@ async def test_a_catalogue_answers_summaries_on_mcp_name_only_describe() -> None
     no tool, so `/mcp`, which serves no `sources`, points at `describe` alone."""
     census = {"ref": "dc/d/KenyaCensus", "label": "Kenya Census", "kind": "dataset"}
     knbs = {"ref": "dc/s/KNBS", "label": "KNBS", "kind": "source"}
-    doc = named_._Documentation.model_validate(
+    doc = sources_named._Documentation.model_validate(
         {"details": {"name_of_source": "Kenya Census"}, "license": {"type": "CC BY 4.0"}}
     )
-    entry = named_._CatalogueEntry.model_validate(
+    entry = sources_named._CatalogueEntry.model_validate(
         {
             "source": {"ref": knbs["ref"], "label": "KNBS"},
             "data_commons": {"id": "base", "label": "Base"},
@@ -325,8 +325,10 @@ async def test_a_catalogue_answers_summaries_on_mcp_name_only_describe() -> None
         }
     )
     documents = {
-        census["ref"]: named_._documentation_summary(census["ref"], doc, today=date(2026, 12, 2)),
-        knbs["ref"]: named_._publisher_summary(knbs["ref"], "KNBS", [entry]),
+        census["ref"]: sources_named._documentation_summary(
+            census["ref"], doc, today=date(2026, 12, 2)
+        ),
+        knbs["ref"]: sources_named._publisher_summary(knbs["ref"], "KNBS", [entry]),
     }
     child = ToolResult(
         content="unused",

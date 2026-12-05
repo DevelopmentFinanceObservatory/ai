@@ -41,9 +41,6 @@ import httpx2
 import pyarrow as pa
 from common.materialisation.frame_codec import frame_from_verified_parquet_bytes
 from common.materialisation.frame_name import (
-    KIND_COLUMNS,
-    WITHOUT_PARTY_TOTALS,
-    frame_ref_for,
     frame_ref_for_options,
     requests_kinds,
 )
@@ -79,12 +76,8 @@ logger = logging.getLogger(__name__)
 
 __all__ = [
     "CANONICAL_FRAME_RENDERING",
-    "KIND_COLUMNS",
-    "WITHOUT_PARTY_TOTALS",
     "DegradedReason",
     "MaterialisationOutcome",
-    "frame_from_parquet_bytes",
-    "frame_ref_for",
     "materialise_and_register",
     "recorded_stamp",
 ]

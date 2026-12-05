@@ -16,6 +16,7 @@ import httpx2
 import pytest
 from common.apis.auth import ApisAuthError, IdTokenProvider
 from common.apis.client import LiveApisClient
+from common.materialisation.frame_name import KIND_COLUMNS, frame_ref_for
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.mint_record import MintRecord
 from common.service.call_limit import CallDeadline
@@ -24,7 +25,6 @@ from compiler.surface import ToolSurfaceUnavailableError
 from data_mcp.definitions.holder import set_store as set_definition_store
 from data_mcp.definitions.memory import InMemoryDefinitionStore
 from data_mcp.definitions.protocol import StoredDefinition
-from data_mcp.frames.register import KIND_COLUMNS, frame_ref_for
 from data_mcp.get_data.mint import RootMint
 from dfo_analysis_engine.execution_identity import ExecutionIdentity
 from dfo_analysis_engine.recipe import replay_key, root_identity

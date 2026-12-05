@@ -24,6 +24,7 @@ from common.materialisation.frame_codec import (
     frame_from_verified_parquet_bytes,
     frame_to_parquet_bytes,
 )
+from common.materialisation.frame_name import KIND_COLUMNS, frame_ref_for
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.mint_record import DEFAULT_MINT_OPTIONS, MintRecord
 from common.materialisation.rendering import record_bare_read
@@ -38,12 +39,7 @@ from data_mcp.definitions.identity import IdentityMismatch, canonicalize, spec_i
 from data_mcp.definitions.protocol import DefinitionStoreUnavailable, StoredDefinition
 from data_mcp.frames.fetch import FLOW_PARTY_ROLE_COLUMNS, _kind_columns_refusal
 from data_mcp.frames.parse import frame_from_parquet_bytes
-from data_mcp.frames.register import (
-    CANONICAL_FRAME_RENDERING,
-    KIND_COLUMNS,
-    MaterialisationOutcome,
-    frame_ref_for,
-)
+from data_mcp.frames.register import CANONICAL_FRAME_RENDERING, MaterialisationOutcome
 from data_mcp.frames.series_statistics import SeriesStatisticsSchemaError
 from data_mcp.frames.stat_var_list import (
     COMPONENT_STAT_VARS_OMITTED_KEY,
@@ -52,7 +48,7 @@ from data_mcp.frames.stat_var_list import (
     with_stat_var_list,
 )
 from data_mcp.get_data import admission as mint_admission
-from data_mcp.get_data import mint as mint_
+from data_mcp.get_data import mint as get_data_mint
 from data_mcp.get_data import tool as get_data_tool
 from data_mcp.get_data.admission import (
     BACKGROUND_MINT_SPAN_ATTRIBUTE,
@@ -124,7 +120,7 @@ def _stub_materialise_and_register(monkeypatch: pytest.MonkeyPatch) -> None:
             status="registered", attempts=0, frame_ref=mint_pair(manifest)
         )
 
-    monkeypatch.setattr(mint_, "materialise_and_register", _stub)
+    monkeypatch.setattr(get_data_mint, "materialise_and_register", _stub)
 
 
 @pytest.fixture(autouse=True)
@@ -140,7 +136,7 @@ def _stub_description_read() -> Iterator[None]:
         return None
 
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(mint_, "fetch_version_description", _no_description)
+        patch.setattr(get_data_mint, "fetch_version_description", _no_description)
         yield
 
 
@@ -468,7 +464,7 @@ async def test_mint_request_body_matches_exactly_with_a_scope_override(
             status="registered", attempts=0, frame_ref=mint_pair(manifest)
         )
 
-    monkeypatch.setattr(mint_, "materialise_and_register", materialise)
+    monkeypatch.setattr(get_data_mint, "materialise_and_register", materialise)
 
     def handler(request: httpx2.Request) -> httpx2.Response:
         if request.url.path == "/api/graph/resolve":
@@ -756,7 +752,7 @@ async def _background_call(apis: _ApisStillMinting, store: Any, *, answer: bool)
                     timeout=5,
                 )
                 assert not apis.answered
-                (posting,) = mint_._background_mints
+                (posting,) = get_data_mint._background_mints
                 assert not posting.done()
                 if answer:
                     apis.answer.set()
@@ -778,7 +774,7 @@ async def test_a_background_call_answers_posted_once_its_post_is_out_and_keeps_i
     assert (result.structured_content or {})[BACKGROUND_OUTCOME_KEY] == "posted"
     assert apis.answered
     assert apis.posts == 1
-    assert not mint_._background_mints
+    assert not get_data_mint._background_mints
 
 
 async def test_apis_declining_a_posted_background_mint_is_logged_as_declined(
@@ -806,7 +802,7 @@ async def test_a_background_mint_holds_no_progress_reporter_past_its_request(
     """The background mint's task outlives the request, so it is given no `on_poll`,
     which would hold the request's `Context`."""
     given: list[object] = []
-    attempt_mint = mint_._attempt_mint
+    attempt_mint = get_data_mint._attempt_mint
 
     async def recording(**kwargs: Any) -> ToolResult:
         given.append(kwargs["on_poll"])
@@ -868,7 +864,7 @@ async def test_a_foreground_mint_of_an_open_background_post_takes_its_answer() -
 
     assert result.is_error is False
     assert apis.posts == 1
-    assert not mint_._open_mint_posts
+    assert not get_data_mint._open_mint_posts
 
 
 async def test_a_background_call_for_a_request_already_being_posted_answers_joined_unsent() -> None:
@@ -902,7 +898,7 @@ async def test_a_background_call_for_a_request_already_being_posted_answers_join
 
     assert (joined.structured_content or {})[BACKGROUND_OUTCOME_KEY] == "joined"
     assert apis.posts == 1
-    assert not mint_._open_mint_posts
+    assert not get_data_mint._open_mint_posts
 
 
 class _ApisFirstPostOpen(httpx2.AsyncBaseTransport):
@@ -951,7 +947,7 @@ async def _open_post(
 ) -> asyncio.Task[httpx2.Response | ToolResult]:
     """A `_post_mint` of `_REQUEST_BODY` under the default budget, once apis has its POST."""
     task = asyncio.create_task(
-        mint_._post_mint(
+        get_data_mint._post_mint(
             upstream,
             _REQUEST_BODY,
             spec_id="spec",
@@ -976,7 +972,7 @@ async def test_a_foreground_mint_out_of_time_on_an_open_post_refuses_without_pos
         async with asyncio.timeout(5):
             open_post = await _open_post(upstream, apis)
             with use_call_budget(_SHORT_BUDGET):
-                joined = await mint_._post_mint(
+                joined = await get_data_mint._post_mint(
                     upstream,
                     _REQUEST_BODY,
                     spec_id="spec",
@@ -996,7 +992,7 @@ async def test_a_foreground_mint_out_of_time_on_an_open_post_refuses_without_pos
     assert "elapsed_s" not in refusal["fix"]
     assert isinstance(answered, httpx2.Response)
     assert apis.posts == 1
-    assert not mint_._open_mint_posts
+    assert not get_data_mint._open_mint_posts
 
 
 class _AnsweringApis(httpx2.AsyncBaseTransport):
@@ -1028,27 +1024,27 @@ async def test_a_mint_admitted_at_the_last_instant_of_its_wait_is_sent(
         clock.now += kwargs["wait_s"] + 0.3
         return held
 
-    monkeypatch.setattr(mint_._mint_ledger, "admit_within", admit_at_the_last_instant)
+    monkeypatch.setattr(get_data_mint._mint_ledger, "admit_within", admit_at_the_last_instant)
     apis = _AnsweringApis()
 
     async with UpstreamClient(settings=_settings(), transport=apis) as upstream:
         with use_call_budget(budget):
-            admitted = await mint_._admit_external_mint(
+            admitted = await get_data_mint._admit_external_mint(
                 request_key="k",
                 spec_id="spec",
                 settings=_settings(),
                 deadline=deadline,
-                slot_wait_ends=clock.now + mint_._MINT_SLOT_WAIT_S,
+                slot_wait_ends=clock.now + get_data_mint._MINT_SLOT_WAIT_S,
             )
             assert admitted is held
-            sent = await mint_._send_mint(
+            sent = await get_data_mint._send_mint(
                 upstream,
                 _REQUEST_BODY,
                 held=held,
                 spec_id="spec",
                 deadline=deadline,
                 admission=None,
-                written=mint_._WrittenOut(on_sent=None, held=held, clock=clock),
+                written=get_data_mint._WrittenOut(on_sent=None, held=held, clock=clock),
             )
 
     assert isinstance(sent, httpx2.Response)
@@ -1065,7 +1061,7 @@ async def test_a_foreground_mint_joined_to_an_open_post_raises_its_failure() -> 
         async with asyncio.timeout(5):
             open_post = await _open_post(upstream, apis)
             joined = asyncio.ensure_future(
-                mint_._post_mint(
+                get_data_mint._post_mint(
                     upstream,
                     _REQUEST_BODY,
                     spec_id="spec",
@@ -1082,7 +1078,7 @@ async def test_a_foreground_mint_joined_to_an_open_post_raises_its_failure() -> 
 
     assert from_joined.value.code == from_open.value.code == "spec_not_found"
     assert apis.posts == 1
-    assert not mint_._open_mint_posts
+    assert not get_data_mint._open_mint_posts
 
 
 async def test_a_foreground_mint_joined_to_a_cancelled_post_refuses_without_posting() -> None:
@@ -1094,7 +1090,7 @@ async def test_a_foreground_mint_joined_to_a_cancelled_post_refuses_without_post
         async with asyncio.timeout(5):
             open_post = await _open_post(upstream, apis)
             joined = asyncio.ensure_future(
-                mint_._post_mint(
+                get_data_mint._post_mint(
                     upstream,
                     _REQUEST_BODY,
                     spec_id="spec",
@@ -1112,7 +1108,7 @@ async def test_a_foreground_mint_joined_to_a_cancelled_post_refuses_without_post
     assert refusal["retry_mode"] == "retry_after_delay"
     assert "waited_s" in refusal["fix"]
     assert apis.posts == 1
-    assert not mint_._open_mint_posts
+    assert not get_data_mint._open_mint_posts
 
 
 @pytest.mark.parametrize("joiners", [1, 3])
@@ -1129,7 +1125,7 @@ async def test_foreground_mints_joined_to_a_background_post_never_written_out_po
             open_post = await _open_post(upstream, apis, admission="background")
             foreground = [
                 asyncio.ensure_future(
-                    mint_._post_mint(
+                    get_data_mint._post_mint(
                         upstream,
                         _REQUEST_BODY,
                         spec_id="spec",
@@ -1150,7 +1146,7 @@ async def test_foreground_mints_joined_to_a_background_post_never_written_out_po
     assert len(posted) == joiners
     assert all(isinstance(each, httpx2.Response) and each.status_code == 200 for each in posted)
     assert apis.posts == 2
-    assert not mint_._open_mint_posts
+    assert not get_data_mint._open_mint_posts
 
 
 async def test_a_foreground_mint_joined_to_a_declined_background_post_posts_its_own() -> None:
@@ -1172,7 +1168,7 @@ async def test_a_foreground_mint_joined_to_a_declined_background_post_posts_its_
         async with asyncio.timeout(5):
             open_post = await _open_post(upstream, apis, admission="background")
             joined = asyncio.ensure_future(
-                mint_._post_mint(
+                get_data_mint._post_mint(
                     upstream,
                     _REQUEST_BODY,
                     spec_id="spec",
@@ -1190,7 +1186,7 @@ async def test_a_foreground_mint_joined_to_a_declined_background_post_posts_its_
     assert isinstance(posted, httpx2.Response)
     assert posted.status_code == 200
     assert apis.posts == 2
-    assert not mint_._open_mint_posts
+    assert not get_data_mint._open_mint_posts
 
 
 def _post_mint_as(
@@ -1202,7 +1198,7 @@ def _post_mint_as(
     budget = EXTERNAL_CALL_BUDGET if outside else DIRECT_CALL_BUDGET
     with use_call_budget(budget):
         return asyncio.create_task(
-            mint_._post_mint(
+            get_data_mint._post_mint(
                 upstream,
                 _REQUEST_BODY,
                 spec_id="spec",
@@ -1270,7 +1266,7 @@ async def test_a_mint_joins_an_open_post_of_its_request_unless_a_harness_call_me
     else:
         assert isinstance(ended[1], httpx2.Response)
         assert ended[1].status_code == 200
-    assert not mint_._open_mint_posts
+    assert not get_data_mint._open_mint_posts
 
 
 async def test_shutdown_closes_a_background_post_apis_has_not_answered() -> None:
@@ -1280,7 +1276,7 @@ async def test_shutdown_closes_a_background_post_apis_has_not_answered() -> None
     await _background_call(apis, _StubStore(stored), answer=False)
 
     assert not apis.answered
-    assert not mint_._background_mints
+    assert not get_data_mint._background_mints
 
 
 @pytest.mark.parametrize("supplied", [False, True], ids=["client", "supplied"])
@@ -1477,14 +1473,16 @@ async def test_a_202_hands_the_poll_the_calls_own_deadline(
             elapsed_s=0.0,
         )
 
-    monkeypatch.setattr(mint_, "resolve_operation_response", _fake_resolve_operation_response)
+    monkeypatch.setattr(
+        get_data_mint, "resolve_operation_response", _fake_resolve_operation_response
+    )
     response = httpx2.Response(
         202,
         json={"operation": {"operation_id": _OPERATION_ID, "status": "pending"}},
     )
     deadline = CallDeadline.after(40.0)
 
-    result = await mint_._mint_payload_or_refusal(
+    result = await get_data_mint._mint_payload_or_refusal(
         response, client=object(), settings=Settings(), deadline=deadline
     )
 
@@ -2603,7 +2601,7 @@ async def test_remint_persist_past_its_deadline_reserve_degrades_the_same_way(
             status="registered", attempts=1, frame_ref=mint_pair(manifest)
         )
 
-    monkeypatch.setattr(mint_, "materialise_and_register", materialise)
+    monkeypatch.setattr(get_data_mint, "materialise_and_register", materialise)
 
     result = await _call_get_data(handler, _SlowPutStore(stored), {"spec_id": stored.spec_id})
 
@@ -2633,7 +2631,7 @@ async def test_an_unconfirmed_frame_store_write_returns_the_digest_without_a_not
             frame_ref=mint_pair(manifest),
         )
 
-    monkeypatch.setattr(mint_, "materialise_and_register", materialise)
+    monkeypatch.setattr(get_data_mint, "materialise_and_register", materialise)
 
     result = await _call_get_data(handler, _StubStore(stored), {"spec_id": stored.spec_id})
 
@@ -2671,7 +2669,7 @@ async def test_the_result_reports_the_frames_role_keys_and_stat_var_count_beside
             frame_ref=mint_pair(manifest),
         )
 
-    monkeypatch.setattr(mint_, "materialise_and_register", materialise)
+    monkeypatch.setattr(get_data_mint, "materialise_and_register", materialise)
 
     result = await _call_get_data(handler, _StubStore(stored), {"spec_id": stored.spec_id})
 
@@ -2702,7 +2700,7 @@ async def test_the_result_states_no_frame_shape_when_the_frame_was_not_read(
             status="degraded", attempts=3, degraded_reason="fetch", frame_ref=mint_pair(manifest)
         )
 
-    monkeypatch.setattr(mint_, "materialise_and_register", materialise)
+    monkeypatch.setattr(get_data_mint, "materialise_and_register", materialise)
 
     result = await _call_get_data(handler, _StubStore(stored), {"spec_id": stored.spec_id})
 
@@ -2877,7 +2875,7 @@ def test_a_resource_link_title_names_its_artifact_once(
     response = _manifest_response(spec_id="spec_" + "a" * 32)
     response["artifacts"][0].update(rendering=rendering)
 
-    (link,) = mint_._artifact_resource_links(Manifest.model_validate(response))
+    (link,) = get_data_mint._artifact_resource_links(Manifest.model_validate(response))
 
     assert link.title == title
     # The link resolves to the JSON document holding the download URL.
@@ -3427,7 +3425,7 @@ async def test_statistics_are_fetched_and_rendered_in_the_digest(
             )
         ]
 
-    monkeypatch.setattr(mint_, "fetch_series_statistics", fake_fetch)
+    monkeypatch.setattr(get_data_mint, "fetch_series_statistics", fake_fetch)
     country = load_node_fixture("node_country")
     mint = _manifest_response_with_statistics(spec_id=stored.spec_id)
 
@@ -3480,7 +3478,7 @@ async def test_a_breakdown_code_cell_is_named_by_its_label_and_a_label_cell_stay
             for cell in cells
         ]
 
-    monkeypatch.setattr(mint_, "fetch_series_statistics", fake_fetch)
+    monkeypatch.setattr(get_data_mint, "fetch_series_statistics", fake_fetch)
     code = load_node_fixture("node_code")
     node_requests: list[list[str]] = []
     mint = _manifest_response_with_statistics(spec_id=stored.spec_id, series_count=len(cells))
@@ -3542,7 +3540,7 @@ async def test_a_label_read_fault_is_a_warning_only_when_the_answer_was_invalid(
     """An answer the nodes route got wrong reads as an upstream failure, one warning. A
     `ValueError` from get_data's own code is a bug, logged as an error with its traceback.
     Either way the cell keeps its value."""
-    monkeypatch.setattr(mint_.node_lookup, "describe_nodes", describe)
+    monkeypatch.setattr(get_data_mint.node_lookup, "describe_nodes", describe)
     point = {"value": 1000.0, "period": "2015"}
     series = SeriesStatisticsModel.model_validate(
         {
@@ -3555,7 +3553,7 @@ async def test_a_label_read_fault_is_a_warning_only_when_the_answer_was_invalid(
     )
 
     with caplog.at_level(logging.WARNING, logger="common.reading.breakdown_labels"):
-        labels = await mint_._fetch_cell_labels([series], deadline=CallDeadline.after(10.0))
+        labels = await get_data_mint._fetch_cell_labels([series], deadline=CallDeadline.after(10.0))
 
     assert labels.labels == {}
     assert [record.levelno for record in caplog.records] == levels
@@ -3569,7 +3567,7 @@ async def test_a_statistics_fetch_failure_degrades_to_a_count_only_line(
     async def failing_fetch(**_kwargs: Any) -> list[SeriesStatisticsModel]:
         raise SeriesStatisticsSchemaError("expected dfo.schema=... got None")
 
-    monkeypatch.setattr(mint_, "fetch_series_statistics", failing_fetch)
+    monkeypatch.setattr(get_data_mint, "fetch_series_statistics", failing_fetch)
 
     handler = _mint_only_handler(200, _manifest_response_with_statistics(spec_id=stored.spec_id))
     result = await _call_get_data(handler, _StubStore(stored), {"spec_id": stored.spec_id})
@@ -3587,7 +3585,7 @@ async def test_statistics_past_the_cap_never_fetches(monkeypatch: pytest.MonkeyP
         calls.append(kwargs)
         return []
 
-    monkeypatch.setattr(mint_, "fetch_series_statistics", fake_fetch)
+    monkeypatch.setattr(get_data_mint, "fetch_series_statistics", fake_fetch)
 
     handler = _mint_only_handler(
         200,
@@ -3632,7 +3630,7 @@ async def test_a_direct_call_takes_its_deadline_from_settings(
             status="registered", attempts=1, frame_ref=mint_pair(manifest)
         )
 
-    monkeypatch.setattr(mint_, "materialise_and_register", materialise)
+    monkeypatch.setattr(get_data_mint, "materialise_and_register", materialise)
 
     result = await _call_get_data(handler, _StubStore(stored), {"spec_id": stored.spec_id})
 
@@ -3794,8 +3792,8 @@ async def test_a_near_deadline_async_mint_finishes_inside_the_deadline(
         seen_remaining["statistics"] = deadline.remaining()
         return []
 
-    monkeypatch.setattr(mint_, "materialise_and_register", materialise)
-    monkeypatch.setattr(mint_, "fetch_series_statistics", fetch_statistics)
+    monkeypatch.setattr(get_data_mint, "materialise_and_register", materialise)
+    monkeypatch.setattr(get_data_mint, "fetch_series_statistics", fetch_statistics)
 
     result = await _call_get_data(handler, _StubStore(stored), {"spec_id": stored.spec_id})
 
@@ -3814,9 +3812,9 @@ def _poll_waits_move(clock: FakeClock, monkeypatch: pytest.MonkeyPatch) -> None:
         clock.now += seconds
 
     monkeypatch.setattr(
-        mint_,
+        get_data_mint,
         "resolve_operation_response",
-        functools.partial(mint_.resolve_operation_response, sleep=sleep),
+        functools.partial(get_data_mint.resolve_operation_response, sleep=sleep),
     )
 
 
@@ -3958,7 +3956,7 @@ def mint_slots(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) 
     call to use it competes for, and the ledger counts both."""
     slots: int = request.param
     monkeypatch.setenv("EXTERNAL_MINT_CONCURRENCY", str(slots))
-    mint_._mint_ledger._held.extend(
+    get_data_mint._mint_ledger._held.extend(
         HeldMint(
             request_key=f"{_SPARE_SLOT_KEY}{index}",
             started_at=0.0,
@@ -3975,7 +3973,7 @@ def _real_holds() -> list[HeldMint]:
     """The ledger's holds, less the `mint_slots` fixture's spare slots."""
     return [
         mint
-        for mint in mint_._mint_ledger._held
+        for mint in get_data_mint._mint_ledger._held
         if not mint.request_key.startswith(_SPARE_SLOT_KEY)
     ]
 
@@ -3992,7 +3990,7 @@ async def test_an_abandoned_external_mint_holds_its_slot_until_its_window_ends(
     monkeypatch.setattr(get_data_tool, "_deadline_clock", clock)
     # The clock moves only when the test moves it, so a slot wait would run out on
     # real time; this test is about the window alone.
-    monkeypatch.setattr(mint_, "_MINT_SLOT_WAIT_S", 0.0)
+    monkeypatch.setattr(get_data_mint, "_MINT_SLOT_WAIT_S", 0.0)
     first, second = _stored_definition(), _stored_definition(shape_id="OtherShape")
     posted: list[str] = []
     handler = _mint_never_answers(clock, posted)
@@ -4279,7 +4277,7 @@ async def test_a_mint_post_cancelled_frees_its_slot_only_when_nothing_was_sent(
     with use_call_budget(EXTERNAL_CALL_BUDGET):
         async with _client(handler) as upstream:
             posting = asyncio.create_task(
-                mint_._post_mint(
+                get_data_mint._post_mint(
                     upstream,
                     {"input": {"kind": "spec_id", "spec_id": "spec_" + "a" * 32}},
                     spec_id="spec_" + "a" * 32,
@@ -4319,7 +4317,7 @@ async def test_a_mint_post_that_fails_frees_its_slot_only_when_its_write_never_b
 
     with use_call_budget(EXTERNAL_CALL_BUDGET):
         async with _client(handler) as upstream:
-            refused = await mint_._post_mint(
+            refused = await get_data_mint._post_mint(
                 upstream,
                 {"input": {"kind": "spec_id", "spec_id": spec_id}},
                 spec_id=spec_id,
@@ -4366,7 +4364,7 @@ async def test_a_call_waiting_for_a_slot_joins_a_post_of_its_request_that_opens_
 
     def post(upstream: UpstreamClient, body: dict[str, Any]) -> asyncio.Task[Any]:
         return asyncio.create_task(
-            mint_._post_mint(
+            get_data_mint._post_mint(
                 upstream,
                 body,
                 spec_id=body["input"]["spec_id"],
@@ -4405,7 +4403,7 @@ async def test_a_call_that_joined_a_post_never_sent_waits_only_what_is_left_of_i
     left of its one 5 s wait, and refuses once that has run out."""
     clock = FakeClock()
     wanted_body = {"input": {"kind": "spec_id", "spec_id": "spec_" + "b" * 32}}
-    mint_._mint_ledger._held.append(
+    get_data_mint._mint_ledger._held.append(
         HeldMint(request_key="holder", started_at=0.0, answer_by=1e12, expires_at=1e12)
     )
 
@@ -4417,7 +4415,7 @@ async def test_a_call_that_joined_a_post_never_sent_waits_only_what_is_left_of_i
     async with _client(handler) as upstream:
         with use_call_budget(EXTERNAL_CALL_BUDGET):
             waiting = asyncio.create_task(
-                mint_._post_mint(
+                get_data_mint._post_mint(
                     upstream,
                     wanted_body,
                     spec_id=wanted_body["input"]["spec_id"],
@@ -4428,7 +4426,7 @@ async def test_a_call_that_joined_a_post_never_sent_waits_only_what_is_left_of_i
                 )
             )
         await asyncio.sleep(0.05)
-        direct = await mint_._post_mint(
+        direct = await get_data_mint._post_mint(
             upstream,
             wanted_body,
             spec_id=wanted_body["input"]["spec_id"],
@@ -4533,10 +4531,10 @@ async def test_statistics_below_the_floor_are_skipped_and_degraded(
         calls.append(kwargs)
         return []
 
-    monkeypatch.setattr(mint_, "fetch_series_statistics", fetch_statistics)
+    monkeypatch.setattr(get_data_mint, "fetch_series_statistics", fetch_statistics)
     clock = FakeClock()
 
-    result = await mint_._fetch_statistics_for_digest(
+    result = await get_data_mint._fetch_statistics_for_digest(
         _statistics_manifest(), deadline=CallDeadline.after(7.9, clock=clock)
     )
 
@@ -4553,10 +4551,10 @@ async def test_statistics_run_with_the_reserve_held_back(
         seen_remaining.append(deadline.remaining())
         return []
 
-    monkeypatch.setattr(mint_, "fetch_series_statistics", fetch_statistics)
+    monkeypatch.setattr(get_data_mint, "fetch_series_statistics", fetch_statistics)
     clock = FakeClock()
 
-    result = await mint_._fetch_statistics_for_digest(
+    result = await get_data_mint._fetch_statistics_for_digest(
         _statistics_manifest(), deadline=CallDeadline.after(8.0, clock=clock)
     )
 
@@ -4570,9 +4568,9 @@ async def test_a_statistics_fetch_that_outruns_its_deadline_degrades(
     async def fetch_statistics(**_: Any) -> list[SeriesStatisticsModel]:
         raise TimeoutError
 
-    monkeypatch.setattr(mint_, "fetch_series_statistics", fetch_statistics)
+    monkeypatch.setattr(get_data_mint, "fetch_series_statistics", fetch_statistics)
 
-    result = await mint_._fetch_statistics_for_digest(
+    result = await get_data_mint._fetch_statistics_for_digest(
         _statistics_manifest(), deadline=CallDeadline.after(60.0)
     )
 
@@ -4601,13 +4599,15 @@ async def test_statistics_fetch_passes_the_manifests_series_count_and_continuati
         seen.append((expected_series, continuing))
         return []
 
-    monkeypatch.setattr(mint_, "fetch_series_statistics", fetch_statistics)
+    monkeypatch.setattr(get_data_mint, "fetch_series_statistics", fetch_statistics)
     manifest = _statistics_manifest()
     manifest = manifest.model_copy(
         update={"trace": {**manifest.trace, "continuations": continuations}}
     )
 
-    result = await mint_._fetch_statistics_for_digest(manifest, deadline=CallDeadline.after(60.0))
+    result = await get_data_mint._fetch_statistics_for_digest(
+        manifest, deadline=CallDeadline.after(60.0)
+    )
 
     assert result == ([], False)
     assert seen == [(manifest.series_count, continuing)]
@@ -4619,9 +4619,9 @@ async def test_a_row_count_mismatch_degrades_the_statistics_line(
     async def fetch_statistics(**_: Any) -> list[SeriesStatisticsModel]:
         raise SeriesStatisticsSchemaError("decoded 0 row(s), but the manifest named 1")
 
-    monkeypatch.setattr(mint_, "fetch_series_statistics", fetch_statistics)
+    monkeypatch.setattr(get_data_mint, "fetch_series_statistics", fetch_statistics)
 
-    result = await mint_._fetch_statistics_for_digest(
+    result = await get_data_mint._fetch_statistics_for_digest(
         _statistics_manifest(), deadline=CallDeadline.after(60.0)
     )
 
@@ -5331,9 +5331,9 @@ async def test_a_file_apis_lists_only_as_incomplete_is_read_under_its_own_digest
     ]
     assert [
         [warning["code"] for warning in content["warnings"]] for content in contents if content
-    ] == [[], [mint_.INCOMPLETE_METADATA_WARNING], []]
-    assert mint_.INCOMPLETE_METADATA_WARNING in text_of(results[1])
-    assert mint_.INCOMPLETE_METADATA_WARNING not in text_of(results[2])
+    ] == [[], [get_data_mint.INCOMPLETE_METADATA_WARNING], []]
+    assert get_data_mint.INCOMPLETE_METADATA_WARNING in text_of(results[1])
+    assert get_data_mint.INCOMPLETE_METADATA_WARNING not in text_of(results[2])
 
 
 async def test_a_sole_contributor_summed_call_returns_the_raw_frame_without_error(
@@ -5812,7 +5812,7 @@ async def _mint_recorded_root(
     async with _client(handler) as upstream:
         client_holder.set_client(upstream)
         set_store(_StubStore(stored))
-        return await mint_.mint_recorded_root(record, deadline=CallDeadline.after(165.0))
+        return await get_data_mint.mint_recorded_root(record, deadline=CallDeadline.after(165.0))
 
 
 async def test_a_recorded_root_is_minted_again_with_its_options_and_scope(
@@ -5878,7 +5878,7 @@ async def test_the_record_of_a_bare_read_is_minted_again(
             status="degraded", attempts=1, degraded_reason="fetch", frame_ref=mint_pair(manifest)
         )
 
-    monkeypatch.setattr(mint_, "materialise_and_register", degraded)
+    monkeypatch.setattr(get_data_mint, "materialise_and_register", degraded)
     sent: list[dict[str, Any]] = []
 
     def handler(request: httpx2.Request) -> httpx2.Response:
@@ -5983,7 +5983,7 @@ async def test_a_recorded_root_is_minted_again_with_its_options_as_recorded(
             status="degraded", attempts=1, degraded_reason="fetch", frame_ref=mint_pair(manifest)
         )
 
-    monkeypatch.setattr(mint_, "materialise_and_register", degraded)
+    monkeypatch.setattr(get_data_mint, "materialise_and_register", degraded)
     sent: list[dict[str, Any]] = []
 
     def handler(request: httpx2.Request) -> httpx2.Response:
@@ -6014,7 +6014,7 @@ async def test_a_root_recorded_with_columns_in_another_order_is_minted_with_them
             status="degraded", attempts=1, degraded_reason="fetch", frame_ref=mint_pair(manifest)
         )
 
-    monkeypatch.setattr(mint_, "materialise_and_register", degraded)
+    monkeypatch.setattr(get_data_mint, "materialise_and_register", degraded)
     sent: list[dict[str, Any]] = []
 
     def handler(request: httpx2.Request) -> httpx2.Response:
@@ -6055,7 +6055,7 @@ async def test_a_recorded_unsorted_groupby_reads_the_artifact_apis_rendered_for_
             status="degraded", attempts=1, degraded_reason="fetch", frame_ref=mint_pair(manifest)
         )
 
-    monkeypatch.setattr(mint_, "materialise_and_register", degraded)
+    monkeypatch.setattr(get_data_mint, "materialise_and_register", degraded)
     sent: list[dict[str, Any]] = []
     as_sent, as_sorted = "sha256:" + "3" * 64, "sha256:" + "4" * 64
 
@@ -6106,7 +6106,7 @@ async def test_a_recorded_root_without_party_totals_is_minted_again_with_the_opt
             stat_var_count=1,
         )
 
-    monkeypatch.setattr(mint_, "materialise_and_register", registered_as_asked)
+    monkeypatch.setattr(get_data_mint, "materialise_and_register", registered_as_asked)
     sent: list[dict[str, Any]] = []
 
     def handler(request: httpx2.Request) -> httpx2.Response:
@@ -6192,7 +6192,7 @@ async def test_a_root_whose_frame_could_not_be_fetched_refuses_with_a_wait(
             frame_ref=mint_pair(manifest),
         )
 
-    monkeypatch.setattr(mint_, "materialise_and_register", degraded)
+    monkeypatch.setattr(get_data_mint, "materialise_and_register", degraded)
     root = FrameRef(spec_id=stored.spec_id, content_version="cv_" + "1" * 32)
     record = MintRecord(frame=root, dataset=root, options={"format": "parquet"})
 
@@ -6329,7 +6329,7 @@ async def test_without_party_totals_sends_the_option_with_the_kinds_whatever_the
             status="registered", attempts=0, frame_ref=mint_pair(manifest)
         )
 
-    monkeypatch.setattr(mint_, "materialise_and_register", record)
+    monkeypatch.setattr(get_data_mint, "materialise_and_register", record)
     sent: list[dict[str, Any]] = []
 
     def handler(request: httpx2.Request) -> httpx2.Response:
@@ -7037,9 +7037,12 @@ def test_a_refusal_names_a_place_by_its_label_and_only_counts_one_without() -> N
     """A model repeats a refusal's message to the user, so a place get_data holds no
     label for (one the spec's identity binds) is counted, never shown as its dcid."""
     labels = {"country/KEN": "Kenya"}
-    assert mint_._places_named(["country/KEN"], labels) == "Kenya"
-    assert mint_._places_named(["country/KEN", "country/GHA"], labels) == "Kenya and 1 more place"
-    assert mint_._places_named(["country/GHA", "country/NGA"], labels) == "2 places"
+    assert get_data_mint._places_named(["country/KEN"], labels) == "Kenya"
+    assert (
+        get_data_mint._places_named(["country/KEN", "country/GHA"], labels)
+        == "Kenya and 1 more place"
+    )
+    assert get_data_mint._places_named(["country/GHA", "country/NGA"], labels) == "2 places"
 
 
 # Warning refs: every warning's refs labelled by one node lookup
@@ -7166,7 +7169,7 @@ async def test_every_warnings_refs_are_labelled_by_one_node_lookup() -> None:
         (lambda _request: httpx2.Response(200, json={"nodes": "not a list"}), None),
         # The mint answers with 3.05s of the call deadline left, so the label read, which
         # must leave 3s unspent, gets 0.05s: its request is sent and cut unanswered.
-        (_never_answers, mint_._STATISTICS_RESERVE_S + 0.05),
+        (_never_answers, get_data_mint._STATISTICS_RESERVE_S + 0.05),
     ],
     ids=["refused", "unparsable", "past_its_reserve"],
 )

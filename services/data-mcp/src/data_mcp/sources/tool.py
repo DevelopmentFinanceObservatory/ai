@@ -354,4 +354,4 @@ async def _named_publishers(
     }
 
 
-__all__ = ["NamedSourceReads", "named_source_documents", "never_readable_sources", "sources"]
+__all__ = ["named_source_documents", "never_readable_sources", "sources"]
