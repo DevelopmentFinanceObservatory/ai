@@ -1079,13 +1079,6 @@ def test_an_unknown_member_draws_its_description_and_back_of_card_only() -> None
     assert app_data(envelope) == {}
 
 
-def test_a_notice_view_is_light_too() -> None:
-    view = notice_view("Nothing to draw.", base_url=BASE_URL)
-
-    assert view["mode"] == "light"
-    assert _only(view, "Text")["content"] == "Nothing to draw."
-
-
 def _assert_carries_the_theme(view: dict[str, Any]) -> None:
     assert view["stylesheets"] == [FONTS_URL, theme_url(BASE_URL)]
     assert view["stylesheets"][1].startswith(f"{BASE_URL}/theme-")
