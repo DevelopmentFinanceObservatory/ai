@@ -9,7 +9,8 @@ emits `PlannerStarted` as each entry starts, then each model response
 its run as they happen (`planner.pydantic_agent`). `execute` emits each
 progress report of a plan step as the executor sends it (`StepProgress`),
 and once the run is over each step's ending (`StepSettled`), as does `seed`
-for a run it carries on (`harness.graph.resume`). `GraphEvent` is their union.
+for a run it carries on (`harness.graph.resume`). `seed` also emits the turn
+state it wrote (`SeedWritten`). `GraphEvent` is their union.
 """
 
 from __future__ import annotations
@@ -90,6 +91,16 @@ class StepSettled:
     run_id: str | None = None
 
 
+@dataclass(frozen=True)
+class SeedWritten:
+    """A copy of the value of each turn state key the `seed` node wrote, taken
+    as the node ends: the blocks, readings and applied chip of the datasets
+    the user brought from Search or the chip the user clicked, which the
+    cards the agent draws next read before any later event carries them."""
+
+    state: dict[str, Any]
+
+
 type GraphEvent = (
     AgentStatus
     | TextDelta
@@ -100,4 +111,5 @@ type GraphEvent = (
     | PlannerAnswers
     | StepProgress
     | StepSettled
+    | SeedWritten
 )

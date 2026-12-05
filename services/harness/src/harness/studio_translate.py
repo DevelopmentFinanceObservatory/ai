@@ -101,6 +101,7 @@ from harness.graph.events import (
     AgentStatus,
     GraphEvent,
     PlannerStarted,
+    SeedWritten,
     StepProgress,
     StepSettled,
 )
@@ -2013,7 +2014,7 @@ class _Translator:
                 # A hand-off no `ToolsAnswered` drew: the response made the
                 # hand-off call alone.
                 return await self._agent_answers(self._answered(()), records)
-            case PlannerAnswers(state=state):
+            case PlannerAnswers(state=state) | SeedWritten(state=state):
                 keep_turn_records(self._conversation, state)
         frames: list[Any] = await self._record_frames(records)
         match event:
