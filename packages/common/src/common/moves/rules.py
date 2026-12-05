@@ -23,15 +23,7 @@ line (`harness.next_line`), offering each move as the operation it serves that r
 
 `tier_one_line(moves)` renders the line in the order given: every move up to the
 `MAX_CALLS`-th complete call in its own form, a call when complete and the bare name
-otherwise, then `also:` and every other move by name. `next_line(moves, goal=...,
-body=...)` asks Jev to reorder the moves for the user's `goal` first, within
-`JEV_TIMEOUT_S` or what the call's deadline leaves if less, and falls back to the
-tier-one order when the goal is blank, no key is set (`DFO_JEV_API_KEY`), the deadline
-leaves under `JEV_MIN_WAIT_S`, or Jev errors, answers malformed, or runs out of time.
-Either way the set of moves is the same and only their order differs. The goal text is
-sent to Jev and written nowhere else, logs included. The logs name the two orders tier
-one (the fixed order) and tier two (Jev's order). Jev scores each move as a noul, its
-probability that the move answers the goal.
+otherwise, then `also:` and every other move by name.
 
 Every call renders as `name(argument=<JSON>, ...)`, each value compact JSON, so a
 caller can parse a call back into the arguments it sends.
@@ -82,7 +74,7 @@ _SEPARATOR = " · "
 
 # The order of the public tool list, which the moves offered by name follow.
 _CATALOGUE = ("aggregate", "compare", "growth", "rank", "share_of", "filter")
-_CHART = "write_component"
+CHART = "write_component"
 
 type Fallback = Literal[
     "no_goal",
@@ -179,7 +171,7 @@ def valid_moves(facts: FrameFacts) -> tuple[Move, ...]:
     """
     if facts.rows <= 0:
         return ()
-    named = {"filter": Move("filter"), _CHART: Move(_CHART)}
+    named = {"filter": Move("filter"), CHART: Move(CHART)}
     stated = facts.move_facts
     if stated is None:
         return _in_order((), named)
@@ -349,7 +341,7 @@ def _pooling_sum_runs(stated: MoveFacts, plural: Sequence[MoveRole]) -> bool:
 
 def _in_order(complete: Sequence[Move], named: Mapping[str, Move]) -> tuple[Move, ...]:
     """The complete calls in the order given, then the named moves in catalogue order."""
-    return (*complete, *(named[verb] for verb in (*_CATALOGUE, _CHART) if verb in named))
+    return (*complete, *(named[verb] for verb in (*_CATALOGUE, CHART) if verb in named))
 
 
 def tier_one_line(moves: Sequence[Move]) -> str | None:

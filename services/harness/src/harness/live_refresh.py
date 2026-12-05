@@ -20,13 +20,13 @@ One refresh (`LiveRefresh._refresh`):
    (`_listed_stamp`), which is the stamp of the replay's kind file and of the mint
    record the replay keeps. The route is read once per dataset in a refresh
    (`LiveRefresh._listed_stamps`). The card is `current` when every root's dataset
-   pair stands and each root's identity (`common.apis.recipe.root_identity`: the pair,
+   pair stands and each root's identity (`dfo_analysis_engine.recipe.root_identity`: the pair,
    and the stamp a kind root is named under) is the one its mint record holds. A
    replay mints each root with its recorded options, so a root recorded without
    kinds mints none.
 4. Computes the replay key of the recipe on the roots' current identities and the
    execution identity apis' capabilities document names for its analysis runner
-   (`common.apis.recipe.replay_key`, `harness.recipe_replay.runner_execution_identity`)
+   (`dfo_analysis_engine.recipe.replay_key`, `harness.recipe_replay.runner_execution_identity`)
    and asks apis for the frame stored under it. An apis that names no identity
    gets no lookup, and the card is replayed. A hit is rendered without replaying, so a card
    replays once for each change of a root's pair or stamp: the runner stores the
@@ -68,15 +68,9 @@ from typing import Any, Final
 from common.apis import models
 from common.apis.auth import apis_auth_provider
 from common.apis.client import LiveApisClient
-from common.apis.models import (
-    DatasetVersion,
-    FramePair,
-    LiveApisError,
-    LiveApisNotConfigured,
-    LiveApisTransportError,
-    RefreshResult,
-)
-from common.apis.recipe import recipe_migration, replay_key, root_identity
+from common.apis.errors import LiveApisError, LiveApisNotConfigured, LiveApisTransportError
+from common.apis.models import DatasetVersion, FramePair, RefreshResult
+from common.apis.recipe import recipe_migration
 from common.materialisation.records.mint_record import MintRecord, read_mint_record
 from common.materialisation.stores.holder import get_store
 from common.service.call_limit import CallDeadline
@@ -85,6 +79,7 @@ from common.telemetry.tracing import EventLevel, use_request_span
 from compiler.surface import ToolSurface, ToolSurfaceUnavailableError
 from data_mcp.frame_materialisation import requests_kinds
 from data_mcp.get_data_tool import RootMint
+from dfo_analysis_engine.recipe import replay_key, root_identity
 from fastapi import APIRouter, Header, Request
 from fastapi.responses import JSONResponse
 from fastmcp.server.middleware.rate_limiting import TokenBucketRateLimiter
@@ -428,7 +423,7 @@ class _RootCheck:
 
     def identity(self) -> dict[str, str]:
         """The root's identity on the dataset pair the refresh answered
-        (`common.apis.recipe.root_identity`). Not for a `Pending` answer."""
+        (`dfo_analysis_engine.recipe.root_identity`). Not for a `Pending` answer."""
         assert not isinstance(self.result, models.Pending)
         return root_identity(self.result.frame.as_json(), enrichment_stamp=self.stamp)
 

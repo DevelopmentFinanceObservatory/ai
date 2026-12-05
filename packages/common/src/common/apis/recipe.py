@@ -22,8 +22,7 @@ distinct `ExecutionIdentity.canonical_string()` in the tree, sorted. A live refr
 computes the key before it replays: the hash from the stored recipe, the roots'
 current identities, and the identity of the runner's engine
 (`harness.live_refresh`). apis computes the same key for the replays its runner
-stores (`dfo_analysis_engine.recipe.replay_key`, which this module re-exports with
-`root_identity`).
+stores (`dfo_analysis_engine.recipe.replay_key` and `root_identity`).
 """
 
 from __future__ import annotations
@@ -31,15 +30,11 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any, Literal
 
-from dfo_analysis_engine.recipe import replay_key, root_identity
-
 __all__ = [
     "RECIPE_SCHEMA_VERSION",
     "RECIPE_UNMIGRATED_SCHEMA_VERSION",
     "read_roots",
     "recipe_migration",
-    "replay_key",
-    "root_identity",
 ]
 
 RECIPE_SCHEMA_VERSION = 2

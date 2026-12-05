@@ -51,7 +51,7 @@ from typing import Any, Protocol
 
 from common.apis.auth import apis_auth_provider
 from common.apis.client import LiveApisClient
-from common.apis.models import RESPONSE_INVALID, LiveApisError
+from common.apis.errors import RESPONSE_INVALID, LiveApisError
 from dfo_analysis_engine.place_type import PLACE_ROLE
 
 logger = logging.getLogger(__name__)

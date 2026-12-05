@@ -21,7 +21,7 @@ from analysis_mcp.tool_errors import ToolRefusal as AnalysisRefusal
 from common.apis.move_facts import MoveFacts
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records import record_verdict
-from common.materialisation.records.mint_record import MintRecord
+from common.materialisation.records.mint_record import DEFAULT_MINT_OPTIONS, MintRecord
 from common.materialisation.records.record_lookup import (
     FrameGone,
     FrameNotNamed,
@@ -30,7 +30,6 @@ from common.materialisation.records.record_lookup import (
     NameUnread,
 )
 from common.materialisation.records.record_verdict import RecordOutcome
-from common.materialisation.rendering import DEFAULT_MINT_OPTIONS
 from common.materialisation.stores.holder import RecordUndecodable, StoreUnread
 from data_mcp import client_holder, export_data_tool
 from data_mcp.client import UpstreamClient

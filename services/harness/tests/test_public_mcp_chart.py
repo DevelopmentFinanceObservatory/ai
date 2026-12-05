@@ -31,7 +31,11 @@ import pytest
 from analysis_mcp.runner_client import DerivedUnread
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records import record_verdict
-from common.materialisation.records.mint_record import MintRecord, read_mint_record
+from common.materialisation.records.mint_record import (
+    DEFAULT_MINT_OPTIONS,
+    MintRecord,
+    read_mint_record,
+)
 from common.materialisation.records.record_lookup import (
     FrameGone,
     FrameNotNamed,
@@ -40,7 +44,6 @@ from common.materialisation.records.record_lookup import (
     set_record_lookup,
 )
 from common.materialisation.records.record_verdict import lookups_for_call, verdict_of
-from common.materialisation.rendering import DEFAULT_MINT_OPTIONS
 from common.materialisation.store import FrameIntegrityError
 from common.materialisation.stores import holder
 from common.materialisation.stores.holder import StoreUnread, set_store

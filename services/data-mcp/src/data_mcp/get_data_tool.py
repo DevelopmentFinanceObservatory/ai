@@ -32,7 +32,7 @@ from typing import Annotated, Any, Literal
 import httpx2
 import pyarrow as pa
 from common.materialisation.frame_ref import FrameRef
-from common.materialisation.records.mint_record import MintRecord
+from common.materialisation.records.mint_record import DEFAULT_MINT_OPTIONS, MintRecord
 from common.mcp.refusal import render_validation_errors_without_input
 from common.moves.rules import GOAL_DESCRIPTION, FrameFacts, moves_meta, moves_taker
 from common.reading.breakdown_labels import (
@@ -67,7 +67,6 @@ from data_mcp.definition_store import (
 from data_mcp.errors import UpstreamAuthUnavailable, UpstreamError, UpstreamTransportError
 from data_mcp.frame_materialisation import (
     DEFAULT_ENRICHMENT,
-    DEFAULT_MINT_OPTIONS,
     ENRICHMENT,
     KIND_COLUMNS,
     WITHOUT_PARTY_TOTALS,

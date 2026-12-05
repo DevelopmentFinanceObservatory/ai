@@ -32,7 +32,7 @@ from pathlib import Path
 from typing import Any, cast, override
 
 import pytest
-from common.apis.models import LiveApisError
+from common.apis.errors import LiveApisError
 from compiler.compile import CompileIssueCode
 from compiler.evidence import check_evidence, errors, evidence_from_manifest, resolve_name
 from compiler.sources import bound_refs

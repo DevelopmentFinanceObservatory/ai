@@ -17,15 +17,17 @@ from common.apis.client import (
     SPEC_NOT_FOUND,
     LiveApisClient,
 )
-from common.apis.models import (
+from common.apis.errors import (
     RESPONSE_INVALID,
-    Current,
-    DatasetVersion,
-    FramePair,
     LiveApisError,
     LiveApisNotConfigured,
     LiveApisTransportError,
     LiveApisUnreadableAnswerError,
+)
+from common.apis.models import (
+    Current,
+    DatasetVersion,
+    FramePair,
     Moved,
     Pending,
     StatedScopeEntry,

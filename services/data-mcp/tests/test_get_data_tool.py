@@ -25,8 +25,8 @@ from common.materialisation.frame_codec import (
     frame_to_parquet_bytes,
 )
 from common.materialisation.frame_ref import FrameRef
-from common.materialisation.records.mint_record import MintRecord
-from common.materialisation.rendering import DEFAULT_MINT_OPTIONS, record_bare_read
+from common.materialisation.records.mint_record import DEFAULT_MINT_OPTIONS, MintRecord
+from common.materialisation.rendering import record_bare_read
 from common.materialisation.stores.holder import set_store as set_frame_store
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.moves.rules import MOVES_META_KEY

@@ -17,13 +17,14 @@ from typing import Any
 import pytest
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.mint_record import (
+    DEFAULT_MINT_OPTIONS,
     MintRecord,
     decode_mint_record,
     encode_mint_record,
 )
 from common.materialisation.records.record_lookup import FrameNotNamed
 from common.materialisation.records.record_verdict import RecordVerdict, Verdict, frame_verdict
-from common.materialisation.rendering import DEFAULT_MINT_OPTIONS, record_bare_read, root_rendering
+from common.materialisation.rendering import record_bare_read, root_rendering
 from common.materialisation.store import (
     FrameExpired,
     FrameIntegrityError,

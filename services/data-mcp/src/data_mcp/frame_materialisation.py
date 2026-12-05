@@ -55,7 +55,6 @@ from common.materialisation.frame_name import (
 )
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.mint_record import MintRecord, normal_groupby
-from common.materialisation.rendering import DEFAULT_MINT_OPTIONS
 from common.materialisation.store import (
     FrameExpired,
     FrameIntegrityError,
@@ -106,7 +105,6 @@ from data_mcp.tool_errors import ToolRefusal
 
 __all__ = [
     "CANONICAL_FRAME_RENDERING",
-    "DEFAULT_MINT_OPTIONS",
     "KIND_COLUMNS",
     "WITHOUT_PARTY_TOTALS",
     "DegradedReason",
