@@ -39,12 +39,12 @@ from common.service.caller import (
     vouched_caller_headers,
 )
 from compiler.parent_surface import CallerTurn
-from data_mcp.frame_materialisation import (
+from data_mcp.frames.register import (
     WITHOUT_PARTY_TOTALS,
     frame_ref_for,
 )
-from data_mcp.get_data_tool import RootMint
-from data_mcp.operations import QueuedOperation
+from data_mcp.get_data.tool import RootMint
+from data_mcp.upstream.operations import QueuedOperation
 from dfo_frame_grammar import Frame, frame_sha256, mint_content_version
 from fastmcp.tools import ToolResult
 from harness.conversation import current_caller_turn, current_conversation_id, current_turn_id

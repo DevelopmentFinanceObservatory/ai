@@ -17,7 +17,7 @@ from typing import Any
 
 import pytest
 from compiler.surface import ToolCallResult
-from data_mcp.get_data_digest import DEGRADED_FRAME_NOTE
+from data_mcp.get_data.digest import DEGRADED_FRAME_NOTE
 
 EVAL_DIR = Path(__file__).resolve().parents[3] / "evals" / "planner_entry"
 
@@ -155,7 +155,7 @@ def test_a_dropped_session_leaves_the_stores_intact(monkeypatch: pytest.MonkeyPa
     one session per server open for the whole block. Without them the stores a run reads its
     frames from would be rebuilt empty mid-run."""
     from common.materialisation.stores.holder import get_store as frame_store  # noqa: PLC0415
-    from data_mcp.definition_store.holder import get_store as definition_store  # noqa: PLC0415
+    from data_mcp.definitions.holder import get_store as definition_store  # noqa: PLC0415
 
     async def reachable(url: str, **_: Any) -> None:
         return None

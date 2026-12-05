@@ -22,11 +22,11 @@ from common.materialisation.stores.holder import store_is_set as frame_store_is_
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.moves import jev
 from data_mcp import server
-from data_mcp.definition_store import CachingDefinitionStore, InMemoryDefinitionStore
-from data_mcp.manifest import ARTIFACT_URI_TEMPLATE
+from data_mcp.definitions import CachingDefinitionStore, InMemoryDefinitionStore
+from data_mcp.get_data.manifest import ARTIFACT_URI_TEMPLATE
 from data_mcp.server import mcp
 from data_mcp.settings import Settings
-from data_mcp.skills_resources import SKILL_FILE_TEMPLATE
+from data_mcp.skills.resources import SKILL_FILE_TEMPLATE
 from fastmcp import Client
 from pydantic import ValidationError
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture

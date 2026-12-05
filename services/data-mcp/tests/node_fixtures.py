@@ -15,8 +15,8 @@ import json
 from pathlib import Path
 from typing import Any
 
-from data_mcp.graph_wire import NodeResponse
-from data_mcp.node_lookup import HeldNode
+from data_mcp.upstream.graph_wire import NodeResponse
+from data_mcp.upstream.nodes import HeldNode
 
 _FIXTURES_DIR = Path(__file__).parent / "fixtures"
 

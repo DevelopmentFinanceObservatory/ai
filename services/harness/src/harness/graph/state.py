@@ -24,7 +24,7 @@ from datetime import UTC, datetime
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Annotated, Any, Final, Literal, NamedTuple
 
-from data_mcp.search_tool import MAX_PARTS
+from data_mcp.search.tool import MAX_PARTS
 from planner.plan import (
     AskBreakdown,
     DatasetRequirement,

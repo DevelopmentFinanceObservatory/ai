@@ -29,9 +29,9 @@ from typing import Any
 
 from compiler.sources import readable_wire_groups
 from compiler.surface import ToolSurface
-from data_mcp.definition_store import canonicalize, spec_id_for
-from data_mcp.definition_writes import unit_identity
-from data_mcp.tool_errors import ToolErrorCode
+from data_mcp.definitions import canonicalize, spec_id_for
+from data_mcp.definitions.writes import unit_identity
+from data_mcp.refusals.refusal import ToolErrorCode
 from planner.plan import scope_unread
 from translator.discovery import (
     DefinitionNotResolvedError,

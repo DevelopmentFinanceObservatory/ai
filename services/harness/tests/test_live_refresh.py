@@ -21,13 +21,13 @@ from common.materialisation.records.mint_record import MintRecord
 from common.service.call_limit import CallDeadline
 from compiler.parent_surface import ParentSurface
 from compiler.surface import ToolSurfaceUnavailableError
-from data_mcp.definition_store import (
+from data_mcp.definitions import (
     InMemoryDefinitionStore,
     StoredDefinition,
 )
-from data_mcp.definition_store import set_store as set_definition_store
-from data_mcp.frame_materialisation import KIND_COLUMNS, frame_ref_for
-from data_mcp.get_data_tool import RootMint
+from data_mcp.definitions import set_store as set_definition_store
+from data_mcp.frames.register import KIND_COLUMNS, frame_ref_for
+from data_mcp.get_data.tool import RootMint
 from dfo_analysis_engine.execution_identity import ExecutionIdentity
 from dfo_analysis_engine.recipe import replay_key, root_identity
 from fastapi import FastAPI, HTTPException

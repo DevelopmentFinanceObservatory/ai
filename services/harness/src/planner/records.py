@@ -61,7 +61,7 @@ Identifier = Annotated[str, Field(pattern=rf"^[a-z][a-z0-9_]{{0,{MAX_IDENTIFIER_
 # (`services/harness/tests/fixtures/harness-translator-v1.evalset.json`) records. The plan renders them
 # in full into the planner's brief, which is what these limits bound. The entity
 # count is data-mcp's own limit. `get_data` takes 50 entity names per call
-# (`_MAX_ENTITY_NAMES` in `data_mcp/get_data_tool.py`), so a plan can state any
+# (`_MAX_ENTITY_NAMES` in `data_mcp/get_data/tool.py`), so a plan can state any
 # requirement the tool can carry out, including one that names all 27 EU members.
 MAX_ENTITY_NAME_CHARS = 200
 MAX_ENTITY_ROLE_CHARS = 100
@@ -89,7 +89,7 @@ SpecId = Annotated[str, Field(pattern=r"^spec_[0-9a-f]{32}$")]
 # Whether one of a Search part's scope choice options can be served
 # (`harness.scope_choices`). A plan's scope decision states it too
 # (`planner.plan.DecisionScope`), beside the choice's axis
-# (`data_mcp.scope.ScopeAxis`).
+# (`data_mcp.search.scope.ScopeAxis`).
 OptionStatus = Literal["available", "partial", "unavailable"]
 
 

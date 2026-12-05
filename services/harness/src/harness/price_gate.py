@@ -24,7 +24,7 @@ from typing import Any, Literal, cast
 from compiler.sources import source_from_spec_block
 from compiler.surface import ToolSurface
 from compiler.unit_pairs import unit_groups
-from data_mcp.definition_writes import windowed_identity
+from data_mcp.definitions.writes import windowed_identity
 from planner.operations import RetrieveOperation, Translation
 from planner.plan import (
     DatasetRequirement,

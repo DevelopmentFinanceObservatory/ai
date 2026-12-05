@@ -12,7 +12,7 @@ from typing import Any
 
 from compiler.sources import open_entity_axes_of, open_side_column
 from compiler.surface import ToolCallResult
-from data_mcp.search_result import SEARCH_ENVELOPE_META_KEY
+from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 
 from .test_turn_records import _switchable_scope
 

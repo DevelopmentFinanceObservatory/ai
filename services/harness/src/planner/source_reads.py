@@ -27,8 +27,8 @@ from compiler.sources import (
     readable_wire_groups,
 )
 from compiler.surface import ToolSurface, ToolSurfaceUnavailableError
-from data_mcp.definition_writes import windowed_identity
-from data_mcp.search_result import SEARCH_ENVELOPE_META_KEY
+from data_mcp.definitions.writes import windowed_identity
+from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from harness.scope_choices import (
     PartScope,
     ScopeChoice,

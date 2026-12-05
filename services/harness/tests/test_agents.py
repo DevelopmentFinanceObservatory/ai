@@ -14,7 +14,7 @@ import pytest
 import translator.tool as translator_tool
 from compiler.parent_surface import ParentSurface
 from compiler.surface import FixtureSurface, ToolCallResult, ToolSurface
-from data_mcp import resolution
+from data_mcp.upstream import resolution
 from harness.agents import build_studio_surface, studio_deadlines
 from harness.planner_adapter import PlannerAdapter
 from harness.settings import Settings
@@ -82,7 +82,7 @@ async def test_the_served_translation_resolves_through_the_graph_and_reads_the_n
 
     assert built["resolve_entities"] is discovery.graph_resolve
     assert built["anchor_read"] is translator_tool.read_within_entry
-    # `graph_resolve` reads `data_mcp.resolution` when called, so the conftest's
+    # `graph_resolve` reads `data_mcp.upstream.resolution` when called, so the conftest's
     # stand-in for the graph answers here.
     outcomes = await discovery.graph_resolve({"names": ["Kenya"]})
     assert outcomes == {"names": {"Kenya": resolution.NotFound(near_matches=[])}}

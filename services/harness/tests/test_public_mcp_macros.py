@@ -29,9 +29,9 @@ from common.mcp.echoed_text import MAX_LABEL_CHARS
 from common.mcp.refusal import REFUSAL_META_KEY, RetryMode
 from common.mcp.refusal_result import refusal_result
 from common.moves.rules import FrameFacts, moves_meta
-from data_mcp import client_holder
-from data_mcp.client import UpstreamClient
 from data_mcp.settings import Settings as DataMcpSettings
+from data_mcp.upstream import holder as client_holder
+from data_mcp.upstream.client import UpstreamClient
 from fastmcp import Client
 from fastmcp.client.transports import StreamableHttpTransport
 from fastmcp.tools.base import ToolResult

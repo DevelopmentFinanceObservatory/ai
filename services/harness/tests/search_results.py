@@ -11,8 +11,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from data_mcp.digest import render_answer
-from data_mcp.search_result import SEARCH_ENVELOPE_META_KEY
+from data_mcp.search.digest import render_answer
+from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 
 
 def search_result_parts(envelope: dict[str, Any]) -> dict[str, Any]:

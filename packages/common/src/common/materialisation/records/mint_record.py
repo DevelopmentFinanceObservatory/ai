@@ -116,13 +116,13 @@ MINT_RECORD_SCHEMA_VERSION = 1
 
 # The `options` of a mint that sums nothing and selects no columns. Its frame is
 # read from the version's canonical frame
-# (`data_mcp.frame_materialisation.CANONICAL_FRAME_RENDERING`), and the requested
+# (`data_mcp.frames.register.CANONICAL_FRAME_RENDERING`), and the requested
 # rendering itself is never fetched. A mint cannot ask for the canonical frame alone,
 # since apis' `MintOptions.format` is `csv`, `xlsx` or `parquet` and every mint renders
 # one of them, so this asks for the cheapest, a bare parquet file in the frame layout,
 # written with no projection and no graph name read. A mint with `columns` adds them
 # to these options, and its frame is that rendering
-# (`data_mcp.frame_materialisation.select_requested_artifact`).
+# (`data_mcp.frames.register.select_requested_artifact`).
 DEFAULT_MINT_OPTIONS: Mapping[str, Any] = MappingProxyType(
     {"format": "parquet", "bundle": False, "layout": "frame"}
 )

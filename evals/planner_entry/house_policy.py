@@ -43,9 +43,9 @@ from typing import Any
 from common.apis.client import LiveApisClient
 from compiler.sources import readable_wire_groups
 from compiler.surface import ToolCallResult, ToolSchema
-from data_mcp.node_lookup import NodeOutcome
-from data_mcp.resolution import ResolutionOutcome
-from data_mcp.search_result import SEARCH_ENVELOPE_META_KEY
+from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
+from data_mcp.upstream.nodes import NodeOutcome
+from data_mcp.upstream.resolution import ResolutionOutcome
 from harness.scope_choices import (
     PartScope,
     ScopeChoice,

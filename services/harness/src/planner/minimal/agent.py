@@ -75,7 +75,7 @@ from typing import Any, Literal, cast
 
 from common.telemetry.tracing import current_trace_id
 from compiler.surface import ToolSurface, ToolSurfaceUnavailableError
-from data_mcp.search_result import SEARCH_ENVELOPE_META_KEY
+from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from google.genai import Client, types
 from harness import plan_display
 from harness.gemini_agent import declared_tool

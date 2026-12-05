@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 from common.apis.errors import LiveApisError
-from data_mcp.get_data_tool import _SUM_STAT_VARS_GROUPBY, Breakdown
+from data_mcp.get_data.tool import _SUM_STAT_VARS_GROUPBY, Breakdown
 from harness import card_unit, chart_binding, derived_frames, place_options
 from harness.card_unit import frame_arguments, retitled, unit_card
 from harness.chart_binding import ChartLimits

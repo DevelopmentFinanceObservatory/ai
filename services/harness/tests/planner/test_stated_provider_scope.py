@@ -33,7 +33,7 @@ import pytest
 from common.apis.client import LiveApisClient
 from compiler.sources import open_side_column, source_from_spec_block
 from compiler.surface import ToolCallResult, ToolSurface, ToolSurfaceUnavailableError
-from data_mcp.search_result import SEARCH_ENVELOPE_META_KEY
+from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from harness import studio as studio_module
 from harness.conversation import current_user_message
 from harness.graph import approve as approve_module

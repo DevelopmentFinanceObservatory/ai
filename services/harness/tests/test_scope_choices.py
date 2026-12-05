@@ -13,7 +13,7 @@ from typing import Any, cast
 import pytest
 from compiler.sources import outcome_from_envelope
 from compiler.surface import ToolCallResult
-from data_mcp.search_result import SEARCH_ENVELOPE_META_KEY
+from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from harness.scope_choices import (
     PLANNER_AXES_BLOCK_KEY,
     PartScope,

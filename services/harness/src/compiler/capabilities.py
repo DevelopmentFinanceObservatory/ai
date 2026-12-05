@@ -176,7 +176,7 @@ CAPABILITIES: tuple[ToolCapability, ...] = (
         implementation_version="1",
         input_schema_hash="50517f3e3dd2ae19b2ea00cee80cc13de840d21b2dbbb3b27ab67c90404b2b0d",
         # Above data-mcp's resubmit budget
-        # (`data_mcp.resolve_definition_tool.RESUBMIT_CALL_BUDGET_S`, 100 s), itself
+        # (`data_mcp.definitions.resolve_tool.RESUBMIT_CALL_BUDGET_S`, 100 s), itself
         # above the apis service's 90 s deadline for a resubmit whose member walk reads a
         # family's whole subject set.
         call_timeout_s=110.0,
@@ -192,7 +192,7 @@ CAPABILITIES: tuple[ToolCapability, ...] = (
         implementation_version="1",
         # Pins the `place_types`, `without_party_totals` and `breakdown` parameters.
         input_schema_hash="d8b8dd9059baef635de51d8fcf56737a47d7a5ea5e9488edd61ae62a423ca736",
-        # A mint is not safely retryable (`data_mcp.get_data_tool._post_mint`).
+        # A mint is not safely retryable (`data_mcp.get_data.tool._post_mint`).
         # The call timeout sits above data-mcp's `Settings.get_data_deadline_s`,
         # so get_data returns a result or a typed refusal before it fires.
         retry_on_transport_failure=False,

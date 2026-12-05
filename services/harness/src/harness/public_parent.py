@@ -124,17 +124,11 @@ from common.service.caller import MCP_CLIENT_NAME_LIMIT, current_caller, current
 from common.service.logging import JSON_FIELDS
 from common.telemetry.tracing import EventLevel, RequestSpan, current_trace_id, use_request_span
 from common.telemetry.uri_redaction import loggable_uri
-from data_mcp.deadline import (
-    DEADLINE_RETRY_AFTER_S,
-    EXTERNAL_CALL_BUDGET,
-    CallBudget,
-    use_call_budget,
-)
-from data_mcp.definition_registration import register_held_definition
-from data_mcp.definition_store import get_store as get_definition_store
-from data_mcp.definition_writes import SPEC_ID_PATTERN
-from data_mcp.digest import render_digest
-from data_mcp.search_result import (
+from data_mcp.definitions import get_store as get_definition_store
+from data_mcp.definitions.registration import register_held_definition
+from data_mcp.definitions.writes import SPEC_ID_PATTERN
+from data_mcp.search.digest import render_digest
+from data_mcp.search.result import (
     SEARCH_DOCUMENTS_META_KEY,
     SEARCH_ENVELOPE_META_KEY,
     SEARCH_REFUSED_META_KEY,
@@ -142,7 +136,13 @@ from data_mcp.search_result import (
 from data_mcp.server import PUBLIC_SHAPES as DATA_PUBLIC_SHAPES
 from data_mcp.server import healthz as data_healthz
 from data_mcp.server import mcp as data_mcp
-from data_mcp.skills_extension import HandlerGuard, SkillsExtension
+from data_mcp.skills.extension import HandlerGuard, SkillsExtension
+from data_mcp.upstream.deadline import (
+    DEADLINE_RETRY_AFTER_S,
+    EXTERNAL_CALL_BUDGET,
+    CallBudget,
+    use_call_budget,
+)
 from fastmcp import FastMCP
 from fastmcp.apps import UI_EXTENSION_ID
 from fastmcp.exceptions import FastMCPError, NotFoundError, ResourceError, ValidationError

@@ -9,8 +9,8 @@ from urllib.parse import urlsplit
 from common.service.settings import FrameServiceSettings, blank_is_unset
 from pydantic import Field, SecretStr, field_validator, model_validator
 
-from data_mcp.deadline import DIRECT_CALL_BUDGET
-from data_mcp.definition_store.caching import DEFAULT_MAX_ENTRIES
+from data_mcp.definitions.caching import DEFAULT_MAX_ENTRIES
+from data_mcp.upstream.deadline import DIRECT_CALL_BUDGET
 
 
 def _is_origin(url: str) -> bool:

@@ -170,15 +170,15 @@ from common.service.call_limit import CallDeadline
 from common.service.caller import STUDIO_SURFACE
 from common.service.row_budget import RowBudgetExhausted, row_budget
 from compiler.surface import ToolSurfaceUnavailableError
-from data_mcp.deadline import EXTERNAL_CALL_BUDGET, use_call_budget
-from data_mcp.definition_store import (
+from data_mcp.definitions import (
     SCHEMA_VERSION,
     DefinitionStoreUnavailable,
     IdentityMismatch,
 )
-from data_mcp.definition_store import get_store as definition_store
-from data_mcp.get_data_tool import RootMint, mint_recorded_root
-from data_mcp.operations import QueuedOperation
+from data_mcp.definitions import get_store as definition_store
+from data_mcp.get_data.tool import RootMint, mint_recorded_root
+from data_mcp.upstream.deadline import EXTERNAL_CALL_BUDGET, use_call_budget
+from data_mcp.upstream.operations import QueuedOperation
 from dfo_analysis_engine.rolling import (
     anchor_populations,
     canonical_populations,
@@ -291,7 +291,7 @@ CALLER_WAIT_RETRY_S: Final = 5.0
 # before the first answer could arrive.
 MIN_CALLER_WAIT_S: Final = 2.0
 # Seconds one replay has before it starts no new step. A root mint starts only
-# with 25 s of it left (`data_mcp.deadline.EXTERNAL_CALL_BUDGET`).
+# with 25 s of it left (`data_mcp.upstream.deadline.EXTERNAL_CALL_BUDGET`).
 CARD_REPLAY_DEADLINE_S: Final = 45.0
 # How long after its deadline a replay is cancelled. The deadline stops new
 # steps; this bounds the one already in flight.

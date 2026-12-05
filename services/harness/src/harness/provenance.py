@@ -63,7 +63,7 @@ from dataclasses import dataclass, replace
 from datetime import date
 from typing import Any, Protocol
 
-from data_mcp.stat_var_list import with_stat_var_list
+from data_mcp.frames.stat_var_list import with_stat_var_list
 from fastmcp.exceptions import ResourceError
 
 logger = logging.getLogger(__name__)

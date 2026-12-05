@@ -39,14 +39,14 @@ from compiler.surface import (
     ToolCallResult,
     ToolSchema,
 )
-from data_mcp import client_holder
-from data_mcp.client import UpstreamClient
-from data_mcp.definition_store import InMemoryDefinitionStore
-from data_mcp.definition_store.identity import canonicalize, spec_id_for
-from data_mcp.definition_writes import unit_identity, windowed_identity
-from data_mcp.search_result import SEARCH_ENVELOPE_META_KEY
+from data_mcp.definitions import InMemoryDefinitionStore
+from data_mcp.definitions.identity import canonicalize, spec_id_for
+from data_mcp.definitions.writes import unit_identity, windowed_identity
+from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from data_mcp.server import mcp as data_mcp
 from data_mcp.settings import Settings as DataMcpSettings
+from data_mcp.upstream import holder as client_holder
+from data_mcp.upstream.client import UpstreamClient
 from executor.ledger import InMemoryRunLedger
 from executor.outcomes import Accepted
 from executor.run import execute_approved_plan

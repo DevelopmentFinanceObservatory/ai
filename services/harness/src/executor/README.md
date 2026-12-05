@@ -149,7 +149,7 @@ not a passed one. Per-series figures live in the manifest's own statistics
 artifact: `FetchSeriesStats` (`executor.run.default_fetch_series_stats` by
 default) resolves the manifest's `series_count` and statistics-artifact
 reference into the Arrow table `evidence_from_manifest` reads column by
-column, through `data_mcp.series_statistics.fetch_series_statistics_table`; at
+column, through `data_mcp.frames.series_statistics.fetch_series_statistics_table`; at
 25,000 series that table holds about 8 MiB where one pydantic model a series
 held about 180 MiB. A caller whose tool surface allows no real
 upstream call, such as the scripted studio eval

@@ -14,7 +14,7 @@ from collections.abc import Iterable, Mapping
 from common.materialisation.frame_ref import FrameRef
 from compiler.capabilities import Extract
 from compiler.frame_columns import FrameColumns, frame_columns
-from data_mcp.manifest import Manifest
+from data_mcp.get_data.manifest import Manifest
 from dfo_frame_grammar.grammar import FrameError, normalize_role_keys
 from pydantic import ValidationError
 

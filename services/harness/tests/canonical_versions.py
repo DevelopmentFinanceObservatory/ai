@@ -17,7 +17,7 @@ from typing import Any
 import pytest
 from common.materialisation.frame_codec import frame_to_parquet_bytes
 from common.materialisation.frame_ref import FrameRef
-from data_mcp import frame_materialisation
+from data_mcp.frames import register as frame_materialisation
 from dfo_frame_grammar import frame_sha256, mint_content_version
 
 _LINK_PREFIX = "canonical:"
