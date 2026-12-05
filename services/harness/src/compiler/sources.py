@@ -18,13 +18,12 @@ with the producer.
 
 from __future__ import annotations
 
-import hashlib
 import logging
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from enum import StrEnum
 from typing import Any, NamedTuple, cast
 
-import rfc8785
+from common.canonical import canonical_digest
 from dfo_analysis_engine.place_type import FLOW_ROLE_COLUMNS, IDENTITY_KEY_AXES, PartyClass
 from planner.parties import Party, flow_side, role_party
 from planner.records import (
@@ -883,7 +882,7 @@ def member_digest(dcids: Iterable[str]) -> str:
     `statvar_members.digest.member_digest`). Callers pass bare dcids, without
     the `dcid:` prefix.
     """
-    return hashlib.sha256(rfc8785.dumps(sorted(dcids))).hexdigest()
+    return canonical_digest(sorted(dcids))
 
 
 def default_reading(source: SelectedSource) -> StatVarReading:

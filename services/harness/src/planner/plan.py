@@ -38,7 +38,6 @@ one already recorded.
 from __future__ import annotations
 
 import functools
-import hashlib
 import itertools
 import json
 import logging
@@ -52,7 +51,7 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Annotated, Any, Literal, NamedTuple, Protocol, get_args, overload
 
-import rfc8785
+from common.canonical import canonical_digest
 from compiler.sources import (
     named_by_part,
     open_side_column,
@@ -5399,7 +5398,7 @@ def plan_revision(plan: Plan) -> str:
     their own identities.
     """
     content = revision_content(plan, exclude={"status", "approved_revision", "approved_at"})
-    return hashlib.sha256(rfc8785.dumps(content)).hexdigest()
+    return canonical_digest(content)
 
 
 def split_of(plan: Plan) -> HistorySplit:
@@ -7820,7 +7819,7 @@ def is_code_written(decision: Decision) -> bool:
 
 def content_digest(item: StrictModel) -> str:
     """The digest of `item`'s whole content. Canonical JSON (RFC 8785) under SHA-256."""
-    return _digest(item.model_dump(mode="json"))
+    return canonical_digest(item.model_dump(mode="json"))
 
 
 def requirement_digest(requirement: EvidenceRequirement, *, code_written: Collection[str]) -> str:
@@ -7830,7 +7829,7 @@ def requirement_digest(requirement: EvidenceRequirement, *, code_written: Collec
     content["decision_ids"] = [
         slot for slot in requirement.decision_ids if slot not in code_written
     ]
-    return _digest(content)
+    return canonical_digest(content)
 
 
 def requirement_readings(requirements: Sequence[EvidenceRequirement]) -> dict[str, str]:
@@ -7856,16 +7855,12 @@ def requirement_readings(requirements: Sequence[EvidenceRequirement]) -> dict[st
                     if input_id in by_id
                 },
             )
-            digests[requirement.id] = _digest(
+            digests[requirement.id] = canonical_digest(
                 read.model_dump(mode="json", exclude={"id", "decision_ids"})
             )
         return digests[requirement.id]
 
     return {requirement.id: digest(requirement) for requirement in requirements}
-
-
-def _digest(content: dict[str, Any] | list[str]) -> str:
-    return hashlib.sha256(rfc8785.dumps(content)).hexdigest()
 
 
 class UnreadablePickError(ValueError):
