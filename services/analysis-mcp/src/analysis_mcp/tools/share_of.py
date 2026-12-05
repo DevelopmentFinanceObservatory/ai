@@ -8,22 +8,17 @@ from typing import Annotated, Literal
 from fastmcp.tools import ToolResult
 from pydantic import Field
 
-from analysis_mcp.opspec.models import PinnedUnit
 from analysis_mcp.opspec.types import FrameRefArgument
+from analysis_mcp.tools.params import (
+    DenominatorEntity,
+    DenominatorUnit,
+    NumeratorFrameRef,
+    NumeratorUnit,
+)
 
 
 async def share_of(
-    frame_ref: Annotated[
-        FrameRefArgument,
-        Field(
-            description=(
-                "The numerator's {spec_id, content_version} pair, naming a materialised "
-                "frame or a prior verb result. Obtained from get_data's or a prior verb's "
-                "own digest -- never invented. "
-                "A bare spec_id also works: the server fetches the data itself."
-            )
-        ),
-    ],
+    frame_ref: NumeratorFrameRef,
     denominator_frame_ref: Annotated[
         FrameRefArgument | None,
         Field(
@@ -51,32 +46,9 @@ async def share_of(
             ),
         ),
     ] = None,
-    denominator_entity: Annotated[
-        dict[str, str] | None,
-        Field(default=None, description="Same as numerator_entity, for the denominator side."),
-    ] = None,
-    numerator_unit: Annotated[
-        PinnedUnit | None,
-        Field(
-            default=None,
-            description=(
-                "Pins the numerator's unit: one of a unit_heterogeneous refusal's fix.units values, a "
-                "unit ref, a converted unit's {currency, prices, base_year, deflation_basis} object, or a composed "
-                "unit's {numerator, denominator} object."
-            ),
-        ),
-    ] = None,
-    denominator_unit: Annotated[
-        PinnedUnit | None,
-        Field(
-            default=None,
-            description=(
-                "Pins the denominator's unit: one of a unit_heterogeneous refusal's fix.units values, a "
-                "unit ref, a converted unit's {currency, prices, base_year, deflation_basis} object, or a composed "
-                "unit's {numerator, denominator} object."
-            ),
-        ),
-    ] = None,
+    denominator_entity: DenominatorEntity = None,
+    numerator_unit: NumeratorUnit = None,
+    denominator_unit: DenominatorUnit = None,
     numerator_by: Annotated[
         list[str] | None,
         Field(
