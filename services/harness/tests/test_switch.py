@@ -29,6 +29,8 @@ from typing import Any, NamedTuple, cast, override
 import httpx2
 import pytest
 from analysis_mcp.server import mcp as analysis_mcp
+from compiler.evidence import resolve_group
+from compiler.sources import source_from_spec_block
 from compiler.surface import (
     FixtureSurface,
     McpSurface,
@@ -105,6 +107,7 @@ from planner.plan import (
     current_recorded_identity,
     decision_pick,
     load_plan,
+    pin_sources,
     plan_revision,
     save_decision_pick,
     save_pin_sources,
@@ -810,12 +813,14 @@ async def _switch(
     stored_groups: list[dict[str, Any]] | None = None,
     planner_type: type[_RevisingPlanner] = _RevisingPlanner,
     earlier_whole: AlignedPin | None = None,
+    named: Mapping[str, Any] | None = None,
 ) -> _Switch:
     """A turn paused on a plan pinning the compiled US health aid source, its
     reading stored (marked as one the planner compiled to align a basis when
     `aligned`, as one whose sets were not readable when `stored_unreadable`,
     and as one resolved with `stored_groups` when given) beside its block
-    naming `entity_groups` when given, held as the whole `earlier_whole` an
+    naming `entity_groups` when given, with the `named` keys besides (its
+    resolved parties and the rows its search bound) when given, held as the whole `earlier_whole` an
     earlier plan compiled from its part when given, then answered with a
     switch to `option_id`, by default its sector to CRS 120 and 130, through
     `search`."""
@@ -848,7 +853,12 @@ async def _switch(
         {
             pin: {
                 "spec_id": pin,
-                "resolved": {"scope_choices": scope, "entity_groups": entity_groups},
+                **(named or {}),
+                "resolved": {
+                    "scope_choices": scope,
+                    "entity_groups": entity_groups,
+                    **(named or {}).get("resolved", {}),
+                },
             }
         }
         if entity_groups is not None
@@ -1085,6 +1095,64 @@ async def test_a_switch_posts_the_parts_groups_as_every_resubmit_posts_them(
     (sent,) = search.posted
     (entry,) = sent["input"]["entries"]
     assert entry.get("entity_groups") == posted
+
+
+# The DAC's members as the donors of a part Search read from "DAC countries", and the
+# row its search bound: the set's published total and each member.
+_DAC_DONORS = {
+    "entities": [
+        {"role": "origin", "label": "Germany", "ref": "country/DEU"},
+        {"role": "origin", "label": "France", "ref": "country/FRA"},
+    ],
+    "entity_groups": {
+        "origin": {"label": "OECD Development Assistance Committee", "group_id": "groups/OECD.DAC"}
+    },
+}
+_DAC_ROW = {
+    "identity": "DAC countries",
+    "text": "DAC countries",
+    "refs": ["DACCountriesTotal", "country/DEU", "country/FRA"],
+}
+_DAC_COUNTRIES = Entity(name="DAC countries", role="donor", members=True)
+
+
+async def test_a_switch_on_a_group_card_keeps_the_rows_its_search_bound(
+    pg_engine: AsyncEngine, real_schemas: list[ToolSchema]
+) -> None:
+    """The card's part was read from "DAC countries", which Search bound to the
+    set's published total and its members and labels "OECD Development Assistance
+    Committee". The switch posts the identity again with no words, and Search
+    answers the same parties. The switched block the pin source and the stored
+    reading hold keeps the row, so a requirement naming "DAC countries" on the
+    switched pin names the set."""
+    scope = _hashed_scope()
+    new_pin, envelope = _switched_answer(scope)
+    envelope["parts"][0]["spec"]["resolved"].update(copy.deepcopy(_DAC_DONORS))
+    search = SearchStub(answer={scope["id"]: envelope})
+    revised = _scoped_plan(
+        new_pin,
+        envelope["parts"][0]["spec"]["resolved"]["scope_choices"],
+        schemas=real_schemas,
+        version=2,
+    )
+
+    switched = await _switch(
+        pg_engine,
+        real_schemas,
+        search,
+        {"plan": revised.model_dump(mode="json"), "summary": {}},
+        entity_groups=_DAC_DONORS["entity_groups"],
+        named={"resolved": _DAC_DONORS, "_bound_refs": [_DAC_ROW]},
+    )
+
+    state = switched.run.cursor.state
+    held = pin_sources(cast(SessionState, state))[new_pin].spec_block(new_pin)
+    stored = state[ORCHESTRATOR_SPECS_KEY][new_pin]
+    for block in (held, stored):
+        assert block is not None
+        group = resolve_group(_DAC_COUNTRIES, source_from_spec_block(block))
+        assert group is not None
+        assert group.group_id == "groups/OECD.DAC"
 
 
 async def test_a_switch_whose_parts_sets_cannot_be_read_offers_the_plan_unchanged(
@@ -2695,6 +2763,60 @@ async def test_a_unit_row_switch_reads_every_part_in_the_unit_and_states_it(
         for pin in [*pins.values(), *new.values()]
         if pin
     )
+
+
+def _dac_donors(block: Mapping[str, Any]) -> dict[str, Any]:
+    """`block` with the DAC's members as its donors in place of France (`_DAC_DONORS`)."""
+    named = copy.deepcopy(dict(block))
+    resolved = named["resolved"]
+    resolved["entities"] = [
+        *_DAC_DONORS["entities"],
+        *(entity for entity in resolved["entities"] if entity["role"] != "origin"),
+    ]
+    resolved["entity_groups"] = copy.deepcopy(_DAC_DONORS["entity_groups"])
+    return named
+
+
+class _DacUnitSearch(_UnitSearch):
+    """`_UnitSearch` answering each part with the DAC's members as its donors."""
+
+    async def call_tool(
+        self, *, tool: ToolId, arguments: Any, on_progress: ProgressCallback | None = None
+    ) -> ToolCallResult:
+        result = await super().call_tool(tool=tool, arguments=arguments, on_progress=on_progress)
+        (part,) = result.meta[SEARCH_ENVELOPE_META_KEY]["parts"]
+        part["spec"] = _dac_donors(part["spec"])
+        return result
+
+
+async def test_a_unit_row_switch_on_a_group_card_keeps_the_rows_its_search_bound() -> None:
+    """Each part the unit row covers was read from "DAC countries", which Search bound
+    to the set's published total and its members. The switch reads each in constant
+    2023 US dollars with no words, and Search answers the same parties. The block of
+    each series read, as the reading stores it and as the pin source holds it, keeps
+    the row, so a requirement naming "DAC countries" on the re-pinned series names
+    the set."""
+    plan = _unit_plan(unit=_USD)
+    state = _unit_state(plan, unit=_USD)
+    specs = state[ORCHESTRATOR_SPECS_KEY]
+    for pin in (_FK_GROSS, _OTHER):
+        specs[pin] = {**_dac_donors(specs[pin]), "_bound_refs": [_DAC_ROW]}
+
+    offered, planner = await _switch_unit(
+        state, {"choice_id": _UNIT_ROW, "option_id": "USD-constant-2023"}, _DacUnitSearch()
+    )
+
+    assert "switch_failed" not in offered, offered.get("switch_failed")
+    (revision,) = planner.revisions
+    read = [r["source_spec_id"] for r in revision["evidence_requirements"]]
+    assert len(read) == 2
+    held = pin_sources(cast(SessionState, state))
+    for spec_id in read:
+        for block in (held[spec_id].spec_block(spec_id), state[ORCHESTRATOR_SPECS_KEY][spec_id]):
+            assert block is not None
+            group = resolve_group(_DAC_COUNTRIES, source_from_spec_block(block))
+            assert group is not None
+            assert group.group_id == "groups/OECD.DAC"
 
 
 @pytest.mark.parametrize("unit_sent", [True, False], ids=["unit-picked", "option-only"])
