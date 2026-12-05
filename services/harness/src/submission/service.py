@@ -81,6 +81,7 @@ from harness.scope_choices import (
     BILATERAL_REPORTERS,
     MULTILATERAL_REPORTERS,
     PROVIDER_AXIS,
+    PROVIDER_OPTION_LABELS,
     PROVIDER_STREAMS,
     DerivedWhole,
     Option,
@@ -280,6 +281,14 @@ from translator.discovery import (
     search_part,
 )
 from translator.referral import USER_DECIDES, Referral, ReferralKind, load_referral
+from translator.stated_drop import (
+    STATED_DROP_STATUS,
+    StatedDropAnswer,
+    accepted_drops,
+    note_stated_drop,
+    offers_current_prices,
+    stated_drop_answer,
+)
 from translator.tool import authored_answer
 
 from submission.prices_choice import (
@@ -5037,7 +5046,11 @@ class SearchedPin(StrictModel):
     no one dataset, and `_aligned_bases` then refuses the plan. `status` is
     the status Search answered the part with (`definite`, `ambiguous`,
     `candidates`, `no_data`), `refused` for a refusal that cannot succeed
-    later, or `unreadable` for an answer holding no one part. `asked_roles` and `open_roles` are the parties the search named
+    later, `unreadable` for an answer holding no one part, or
+    `stated_choice_not_applied` for a definite part that left out a choice the
+    searched words state (`translator.stated_drop.stated_drop_answer`), which keeps
+    its `spec_id` and `digest` and which `_aligned_bases` refuses each time it is
+    read until the user accepts the drop. `asked_roles` and `open_roles` are the parties the search named
     and held open.
     """
 
@@ -5777,9 +5790,15 @@ def _aligned_bases(
         for requirement in searchable
         if (pin := held.get(requirement_revision(requirement))) is not None and pin.spec_id is None
     }
-    requirements = [_pinned(requirement, found) for requirement in requirements]
-    evidence_requirements = [_pinned(requirement, found) for requirement in evidence_requirements]
     try:
+        # Read on the plan's own pins, before each search's pin is taken.
+        _stated_drops_refused(
+            searchable, held, requirements=requirements, view=view, proposer=proposer
+        )
+        requirements = [_pinned(requirement, found) for requirement in requirements]
+        evidence_requirements = [
+            _pinned(requirement, found) for requirement in evidence_requirements
+        ]
         declared = _whole_parts(requirements, unsearched=unsearched)
     except _Unservable as exc:
         return exc.problem
@@ -5875,6 +5894,74 @@ def _aligned_bases(
         _with_found(evidence_requirements, requirements, found, restated=moved.keys()),
         moved,
         _provider_records(requirements, providers, counted=counted, words=words),
+    )
+
+
+def stated_drop_held(pin: SearchedPin | None, *, state: SessionState) -> StatedDropAnswer | None:
+    """The stated choices `pin`, a search held for an unpinned input, left out, read
+    off its digest's block, less those the user accepted this turn
+    (`translator.stated_drop.accepted_drops`); `None` for a pin held with none."""
+    if pin is None or pin.status != STATED_DROP_STATUS or pin.spec_id is None:
+        return None
+    block = (pin.digest or {}).get("spec_block")
+    return stated_drop_answer(
+        pin.spec_id,
+        block if isinstance(block, Mapping) else None,
+        accepted=accepted_drops(state),
+    )
+
+
+def _stated_drops_refused(
+    searchable: Sequence[DatasetRequirement],
+    held: Mapping[str, SearchedPin],
+    *,
+    requirements: Sequence[EvidenceRequirement],
+    view: SessionView,
+    proposer: Proposer,
+) -> None:
+    """Refuse the first of `searchable`, the unpinned inputs of `requirements`, whose
+    held search left out choices its words state that the user has not accepted
+    (`stated_drop_held`). The question offers the stated option in current prices
+    only where the planner can read the input so beside the calculation's other
+    inputs as `requirements` pin them (`translator.stated_drop.offers_current_prices`).
+
+    No dataset found counts the input as its words state, so the user picks a reading
+    (`translator.stated_drop`), or the planner removes the figure and declines the
+    part asking for it (`UNSUPPORTED_ASK`).
+
+    Raises:
+        _Unservable: `STATED_CHOICE_NOT_APPLIED` naming the input, every drop and the
+            readings that may serve it.
+    """
+    for requirement in searchable:
+        dropped = stated_drop_held(held.get(requirement_revision(requirement)), state=view.state)
+        if dropped is not None:
+            offered = dropped._replace(
+                current_prices=offers_current_prices(requirement.id, requirements)
+            )
+            raise _Unservable(
+                _stated_choice_refused(requirement, offered, view=view, proposer=proposer)
+            )
+
+
+def _stated_choice_refused(
+    requirement: DatasetRequirement,
+    dropped: StatedDropAnswer,
+    *,
+    view: SessionView,
+    proposer: Proposer,
+) -> dict[str, object]:
+    """The `STATED_CHOICE_NOT_APPLIED` problem for `requirement`
+    (`_stated_drops_refused`), held for the planner to put to the user
+    (`translator.stated_drop.note_stated_drop`)."""
+    view.record_optional_decline(UnsupportedOperation.UNSUPPORTED_ASK)
+    note_stated_drop(view.state, requirement, dropped)
+    return problem(
+        ProblemCode.STATED_CHOICE_NOT_APPLIED,
+        dropped.reason(requirement),
+        outcome=Outcome.INVALID_INPUT,
+        action=proposer.action(needs=("evidence_requirements",)),
+        detail=dropped.detail(requirement),
     )
 
 
@@ -7208,17 +7295,6 @@ def _aligns(step: EvidenceRequirement, axis: str) -> bool:
     return isinstance(step, _PROVIDER_ALIGNED)
 
 
-# The words the plan card's provider rows name each provider option in
-# (`_provider_line`). An option missing here is named by the label the pin's provider
-# choice gives it.
-_PROVIDER_OPTION_LABELS: Mapping[str, str] = {
-    "provider:bilateral": "bilateral aid only",
-    "provider:multilateral": "core contributions to multilateral agencies",
-    "provider:inclusive": "bilateral aid plus imputed multilateral aid",
-    "provider:contributions": "bilateral aid plus core contributions to multilateral agencies",
-}
-
-
 def _declared_claims(
     requirements: Sequence[EvidenceRequirement],
     bases: Mapping[str, _InputBasis],
@@ -7666,8 +7742,8 @@ def _worded(decision: Decision, words: _RowWords | None) -> Decision:
 
 def _option_label(basis: _InputBasis, option_id: str) -> str:
     """How the plan card names provider option `option_id` of `basis`'s choice: by
-    `_PROVIDER_OPTION_LABELS`, else by the label the choice gives it."""
-    return _PROVIDER_OPTION_LABELS.get(option_id) or basis.label(option_id)
+    `PROVIDER_OPTION_LABELS`, else by the label the choice gives it."""
+    return PROVIDER_OPTION_LABELS.get(option_id) or basis.label(option_id)
 
 
 def _switched_by_user(basis: _InputBasis) -> bool:

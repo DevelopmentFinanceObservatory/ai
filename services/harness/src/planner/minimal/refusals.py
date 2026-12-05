@@ -89,6 +89,11 @@ _DECLINE = (
     "The system cannot compute this; no change to the step makes it work. Put the ask "
     "in declined with this code as why, and plan the rest."
 )
+# A reading Search counted another way than a read's words state, which the run puts
+# to the user in code before the model reads any problem (`planner.minimal.agent`):
+_STATED_NOT_APPLIED = (
+    "Search counts a read another way than its words state. The user is asked which reading to use."
+)
 # A refusal the lowering should have prevented:
 _LOWERING = (
     "The server wrote this step's plan fields wrong. Send the program again with the "
@@ -131,6 +136,7 @@ _ADMISSION_WORDS: Mapping[ProblemCode, str] = {
         "A read's measure was not understood. Read a listed reading, or name the "
         "measure in plainer words."
     ),
+    ProblemCode.STATED_CHOICE_NOT_APPLIED: _STATED_NOT_APPLIED,
     ProblemCode.SOURCE_NOT_OFFERED: (
         "A read names a reading no search offered. Read a spec id the readings list."
     ),
