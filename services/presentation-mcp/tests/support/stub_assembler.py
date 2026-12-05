@@ -32,7 +32,7 @@ from typing import Any
 
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import best_match
-from presentation_mcp.platform.contract import Caller, Refusal, RetryMode, WriteReply
+from presentation_mcp.assembler.contract import Caller, Refusal, RetryMode, WriteReply
 
 _FIXTURES = Path(__file__).parent.parent / "fixtures"
 

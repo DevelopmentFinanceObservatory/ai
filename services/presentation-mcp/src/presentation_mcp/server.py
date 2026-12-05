@@ -65,10 +65,10 @@ from mcp.types import ToolAnnotations
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
-from presentation_mcp.platform.client import PlatformAssembler
-from presentation_mcp.platform.contract import AdmittedRelease, ChartLimits
-from presentation_mcp.platform.holder import held, restore, set_assembler
-from presentation_mcp.platform.tool_schema import (
+from presentation_mcp.assembler.client import PlatformAssembler
+from presentation_mcp.assembler.contract import AdmittedRelease, ChartLimits
+from presentation_mcp.assembler.holder import held, restore, set_assembler
+from presentation_mcp.assembler.tool_schema import (
     REBUILD_LOST_FRAMES,
     describe_component_schema,
     describe_frame_schema,

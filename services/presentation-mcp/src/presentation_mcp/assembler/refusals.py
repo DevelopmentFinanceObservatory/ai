@@ -20,9 +20,9 @@ from common.materialisation.rendering import record_bare_read, write_mint_record
 from common.mcp.echoed_text import truncate_value
 from pydantic import ValidationError
 
-from presentation_mcp.platform.contract import Refusal, RetryMode, WriteReply
-from presentation_mcp.platform.errors import PlatformError
-from presentation_mcp.platform.tool_schema import (
+from presentation_mcp.assembler.contract import Refusal, RetryMode, WriteReply
+from presentation_mcp.assembler.errors import PlatformError
+from presentation_mcp.assembler.tool_schema import (
     COMPONENT_ID_REGEX,
     CONTENT_VERSION_REGEX,
     SPEC_ID_REGEX,

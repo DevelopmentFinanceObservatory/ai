@@ -20,7 +20,7 @@ import pytest
 from common.apis.client import PRINCIPAL_HEADER, LiveApisClient
 from common.apis.errors import LiveApisError
 from common.apis.models import ComponentRead, Current, DatasetVersion, FramePair, Moved, Pending
-from presentation_mcp.platform.contract import period_members
+from presentation_mcp.assembler.contract import period_members
 
 DATASETS_PRINCIPAL = "datasets-principal-7f3a"
 LIVE_PRINCIPAL = "live-principal-91bc"
@@ -42,7 +42,7 @@ DERIVED_CARD = "cmp_" + "0" * 23 + "2"
 REPLAY_KEY = "rpk_" + "0" * 31 + "2"
 
 # The one recorded pair this client does not send: presentation-mcp posts the
-# publish (`presentation_mcp.platform.client.PlatformAssembler`).
+# publish (`presentation_mcp.assembler.client.PlatformAssembler`).
 NOT_THIS_CLIENT = {"publish.with_recipe"}
 # Recorded with no principal header, which this client cannot leave out. Every
 # other field of the request is compared.

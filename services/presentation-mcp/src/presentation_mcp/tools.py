@@ -23,8 +23,7 @@ from fastmcp.tools import ToolResult
 from fastmcp.utilities.types import Image
 from mcp.types import ClientCapabilities, ImageContent, TextContent
 
-from presentation_mcp.charts.chart_worker import ChartWorker
-from presentation_mcp.platform.contract import (
+from presentation_mcp.assembler.contract import (
     PERIOD_KEYS,
     PERIOD_META_KEY,
     RESOLVED_PAYLOAD_META_KEY,
@@ -35,7 +34,8 @@ from presentation_mcp.platform.contract import (
     WriteReply,
     period_members,
 )
-from presentation_mcp.platform.holder import get_assembler
+from presentation_mcp.assembler.holder import get_assembler
+from presentation_mcp.charts.chart_worker import ChartWorker
 from presentation_mcp.projection.projection import (
     ROWLESS_NOTICE,
     UNKNOWN_HOST_ROWLESS_NOTICE,

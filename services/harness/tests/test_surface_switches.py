@@ -51,7 +51,7 @@ from orchestrator.agent import Orchestrator, orchestrator_agent
 from orchestrator.declarations import described_paths, tool_declaration
 from orchestrator.model import orchestrator_model
 from orchestrator.run import Opening, run_orchestrator
-from presentation_mcp.platform import holder
+from presentation_mcp.assembler import holder
 
 from .chart_limits import admit
 from .orchestrator.pai_runs import DIGESTS, TODAY

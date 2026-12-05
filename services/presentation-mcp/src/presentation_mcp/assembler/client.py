@@ -38,7 +38,7 @@ from common.service.caller import WEBSITE_CALLER, current_caller, vouched_caller
 from opentelemetry import trace
 from pydantic import ValidationError
 
-from presentation_mcp.platform.contract import (
+from presentation_mcp.assembler.contract import (
     FRAME_NOTE_KEY,
     Caller,
     Ceiling,
@@ -47,9 +47,9 @@ from presentation_mcp.platform.contract import (
     WriteReply,
     period_members,
 )
-from presentation_mcp.platform.errors import PlatformError, PlatformTransportError
-from presentation_mcp.platform.holder import held_release
-from presentation_mcp.platform.refusals import (
+from presentation_mcp.assembler.errors import PlatformError, PlatformTransportError
+from presentation_mcp.assembler.holder import held_release
+from presentation_mcp.assembler.refusals import (
     _COMPUTED_AGAIN,
     _FETCHED_AGAIN,
     _RENDERED_AGAIN,

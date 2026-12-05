@@ -62,7 +62,7 @@ from prefab_ui.app import PrefabApp
 from prefab_ui.components import Component
 from prefab_ui.renderer import get_renderer_csp, get_renderer_html
 
-from presentation_mcp.platform.contract import VIEW_SHELL_META_KEY, VIEW_STATE_META_KEY
+from presentation_mcp.assembler.contract import VIEW_SHELL_META_KEY, VIEW_STATE_META_KEY
 
 _FONT_ORIGINS = ["https://fonts.googleapis.com", "https://fonts.gstatic.com"]
 

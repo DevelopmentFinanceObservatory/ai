@@ -18,7 +18,7 @@ from typing import Any
 import pytest
 from playwright.sync_api import Browser, FrameLocator, Page, Route, expect, sync_playwright
 from prefab_ui.renderer import get_renderer_html
-from presentation_mcp.platform.contract import VIEW_SHELL_META_KEY
+from presentation_mcp.assembler.contract import VIEW_SHELL_META_KEY
 from presentation_mcp.views import theme
 
 pytestmark = pytest.mark.browser

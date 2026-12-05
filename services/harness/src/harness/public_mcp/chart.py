@@ -198,8 +198,8 @@ from common.service.call_limit import CallDeadline, current_call_deadline, use_c
 from common.telemetry.mcp_middleware import WRITE_TOKEN_KEY
 from fastmcp.tools.base import Tool, ToolResult
 from mcp.types import ContentBlock, TextContent, ToolAnnotations
-from presentation_mcp.platform.contract import RESOLVED_PAYLOAD_META_KEY
-from presentation_mcp.platform.refusals import COMPONENT_ID_PATTERN, WRITE_TOKEN_PATTERN
+from presentation_mcp.assembler.contract import RESOLVED_PAYLOAD_META_KEY
+from presentation_mcp.assembler.refusals import COMPONENT_ID_PATTERN, WRITE_TOKEN_PATTERN
 from presentation_mcp.projection.card_facts import card_facts
 from presentation_mcp.projection.projection import ROWLESS_NOTICE, UNKNOWN_HOST_ROWLESS_NOTICE
 from presentation_mcp.server import app_meta
