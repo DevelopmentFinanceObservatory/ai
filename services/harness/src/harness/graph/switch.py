@@ -189,7 +189,7 @@ from harness.scope_choices import (
     switch_entries,
 )
 from harness.sentences import StopCode
-from harness.tool_contracts import HarnessCode, resolver_digest
+from harness.tool_contracts import HarnessCode, compiled_digest
 from harness.turn.node import Next, Node, NodeCtx
 from harness.turn_records import (
     CHIP_STALE_NOTE,
@@ -1015,7 +1015,9 @@ def _hold_read_sources(ctx: NodeCtx[GraphEvent], reads: Mapping[str, UnitResubmi
         reading = next((r for r in readings if r.spec_id == result.spec_id), None)
         if reading is None:
             continue
-        digest = resolver_digest({"parts": [dict(result.part)]}, named_by=pin_block(state, pin))
+        digest = compiled_digest(
+            {"parts": [dict(result.part)]}, origin=pin_block(state, pin), pin=pin
+        )
         held[result.spec_id] = _pin_source(sources.get(pin), digest, reading)
     if held:
         save_pin_sources(state, {**sources, **held})
@@ -1514,9 +1516,7 @@ def _reading_digest(item: _Switched, *, axis: str) -> dict[str, Any]:
     by the words that search named them in. With no such block it holds none,
     and a pin names a set by its label.
     """
-    if item.origin is None:
-        logger.info("plan switch carries no search rows: pin=%s spec_id=%s", item.pin, item.spec_id)
-    digest = resolver_digest(item.envelope, named_by=item.origin)
+    digest = compiled_digest(item.envelope, origin=item.origin, pin=item.pin)
     (part,) = digest.get("part_digests") or [{}]
     part["variable"] = item.reading.text
     settled = item.reading.planner_axes if item.block is None else planner_axes(item.block)

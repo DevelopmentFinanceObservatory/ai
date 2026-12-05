@@ -2076,6 +2076,40 @@ async def test_after_a_change_of_places_the_years_offered_are_the_new_places(
     assert drawn["spec_id"] == changer.redrawn[-1]
 
 
+@pytest.mark.parametrize(
+    ("change", "kept"),
+    [(_YEARS, ["France", "Kenya"]), (_UGANDA, ["France"])],
+    ids=["years", "places"],
+)
+async def test_a_changed_cards_drawn_block_keeps_the_rows_that_still_name_its_places(
+    pg_engine: AsyncEngine, change: dict[str, Any], kept: list[str]
+) -> None:
+    """The first turn's search bound "France" and "Kenya". Search answers the
+    retrieval a changed card drew for its identity with no words, and the
+    block the turn records holds the rows that still name its places: both
+    after a change of years, France's alone after the card moves to Uganda."""
+    envelope = copy.deepcopy(_ENVELOPE)
+    envelope["parts"][0]["entity_refs"] = [{"refs": ["country/FRA"]}, {"refs": ["country/KEN"]}]
+    app = _app(
+        *_first_turn(),
+        resolver=CannedSearch(envelope),
+        executor=ScriptedExecutor(_first_results()),
+        tool_surface=_Search(),  # ty: ignore[invalid-argument-type] -- the one tool a change reads
+        engine=pg_engine,
+    )
+    app.state.studio.place_options = _Places()
+    changer = _Changer()
+    async with _client(app) as client:
+        await _stream(client, "/api/studio/turn", _turn_body("France's aid to Kenya"))
+        app.state.studio.recorder._executor = changer
+        await _stream(client, "/api/studio/turn", _change_body("cmp_01unit0001", _SPEC, change))
+
+    conversation = app.state.studio.store.current(PRINCIPAL, CONVERSATION)
+    write = next(call for call in changer.calls if call["tool"] == "write_component")
+    block = conversation.turns[-1]["specs"][write["args"]["intent"]["frame_ref"]["spec_id"]]
+    assert [row["text"] for row in block.get("_bound_refs") or ()] == kept
+
+
 class _Overlap:
     """Two calls that each wait, up to a second, until the other has started:
     both finish only when they run at the same time."""

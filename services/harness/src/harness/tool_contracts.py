@@ -570,6 +570,19 @@ def resolver_digest(
     return digest
 
 
+def compiled_digest(
+    envelope: dict[str, Any], *, origin: Mapping[str, Any] | None, pin: str | None
+) -> dict[str, Any]:
+    """`resolver_digest` of `envelope`, Search's answer for `pin`'s identity with
+    no words, its blocks named by `origin`, the block `pin` was compiled from
+    (`named_by`). With no `origin` on record, or an empty one, its blocks carry
+    no search rows, so a pin names a set by its label; that is logged."""
+    if not origin:
+        logger.info("compiled block has no origin, so it carries no search rows: pin=%s", pin)
+        return resolver_digest(envelope)
+    return resolver_digest(envelope, named_by=origin)
+
+
 def _with_bound_refs(part: Mapping[str, Any], spec: Any) -> Any:
     """`spec`, a block `part` carries, with the part's `bound_refs` rows under `_bound_refs` when it has any."""
     rows = bound_refs(part)

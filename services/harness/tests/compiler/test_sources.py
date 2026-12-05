@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from compiler.evidence import named_members
 from compiler.sources import (
     Containment,
     DiscoveryStatus,
@@ -30,6 +31,7 @@ from compiler.sources import (
     wire_groups,
     with_origin_showing_keys,
 )
+from planner.plan import Entity
 from planner.records import EntityCandidate, EntityKey, Period
 from planner.workflow import BoundEntity, OpenEntityAxis, ResolvedGroup, SelectedSource
 
@@ -1299,8 +1301,10 @@ def test_a_block_carries_its_parts_bound_rows_back_into_the_source() -> None:
     assert source_from_spec_block(block).bound_refs == rows
 
 
-# "DAC countries" bound to the set's published total and its members, and "Kenya".
+# "the DAC" bound to the set's registry id alone, "DAC countries" bound to the
+# set's published total and its members, and "Kenya".
 _DAC_ROWS = [
+    BoundEntity(identity="the DAC", text="the DAC", refs=("groups/OECD.DAC",)),
     BoundEntity(
         identity="DAC countries",
         text="DAC countries",
@@ -1311,8 +1315,10 @@ _DAC_ROWS = [
 _DAC_MENTIONS = [{"text": "the CRS", "ref": "oecd/dac/crs", "polarity": "include"}]
 
 
-def _dac_block(spec_id: str, *, members: tuple[str, ...], provenance: str) -> dict[str, Any]:
-    """Aid from `members` of the DAC to Kenya, published by `provenance`."""
+def _dac_block(spec_id: str, *, members: tuple[str, ...], provenance: str | None) -> dict[str, Any]:
+    """Aid from `members` of the DAC to Kenya, published by `provenance`, or by
+    a dataset the block does not state."""
+    facets = {"provenance": {"basis": "bound", "ref": provenance, "label": provenance}}
     return _spec(
         spec_id,
         entities=[
@@ -1325,25 +1331,58 @@ def _dac_block(spec_id: str, *, members: tuple[str, ...], provenance: str) -> di
                 "group_id": "groups/OECD.DAC",
             }
         },
-        facets={"provenance": {"basis": "bound", "ref": provenance, "label": provenance}},
+        facets=facets if provenance is not None else {},
     )
 
 
+_BOTH = ("country/DEU", "country/FRA")
+
+
 @pytest.mark.parametrize(
-    ("members", "provenance", "rows", "mentions"),
+    ("before", "members", "provenance", "kept", "mentions"),
     [
-        pytest.param(("country/DEU", "country/FRA"), "oecd/dac/crs", 2, True, id="same-parties"),
-        # Germany is gone from the donor side, so the set's row no longer names what
-        # the compiled block states, and the name falls to the set's label.
-        pytest.param(("country/FRA",), "oecd/dac/crs", 1, True, id="a-member-dropped"),
-        pytest.param(("country/DEU", "country/FRA"), "oecd/dac2a", 2, False, id="other-source"),
+        pytest.param(
+            "oecd/dac/crs",
+            _BOTH,
+            "oecd/dac/crs",
+            ("the DAC", "DAC countries", "Kenya"),
+            True,
+            id="same-parties",
+        ),
+        # Germany is gone from the donor side, so neither set row names what the
+        # compiled block binds, though the block states the set's registry id the
+        # switch posted, and the set's name falls to its label.
+        pytest.param(
+            "oecd/dac/crs",
+            ("country/FRA",),
+            "oecd/dac/crs",
+            ("Kenya",),
+            True,
+            id="a-member-dropped",
+        ),
+        pytest.param(
+            "oecd/dac/crs",
+            _BOTH,
+            "oecd/dac2a",
+            ("the DAC", "DAC countries", "Kenya"),
+            False,
+            id="other-source",
+        ),
+        # Neither block states a dataset, so no source is confirmed for either.
+        pytest.param(
+            None, _BOTH, None, ("the DAC", "DAC countries", "Kenya"), False, id="no-source"
+        ),
     ],
 )
 def test_a_compiled_block_carries_the_origins_rows_that_still_name_its_parties(
-    members: tuple[str, ...], provenance: str, rows: int, mentions: bool
+    before: str | None,
+    members: tuple[str, ...],
+    provenance: str | None,
+    kept: tuple[str, ...],
+    mentions: bool,
 ) -> None:
     origin = {
-        **_dac_block(SPEC_KENYA, members=("country/DEU", "country/FRA"), provenance="oecd/dac/crs"),
+        **_dac_block(SPEC_KENYA, members=_BOTH, provenance=before),
         "_bound_refs": [row.model_dump(mode="json") for row in _DAC_ROWS],
         "_resolved_sources": _DAC_MENTIONS,
     }
@@ -1354,10 +1393,50 @@ def test_a_compiled_block_carries_the_origins_rows_that_still_name_its_parties(
         )
     )
 
-    assert carried.bound_refs == tuple(_DAC_ROWS[-rows:])
+    assert tuple(row.text for row in carried.bound_refs) == kept
     assert [m.model_dump(mode="json") for m in carried.resolved_sources] == (
         _DAC_MENTIONS if mentions else []
     )
+
+
+_G7 = tuple(f"country/{code}" for code in ("CAN", "DEU", "FRA", "GBR", "ITA", "JPN", "USA"))
+
+
+def _g7_block(spec_id: str, members: tuple[str, ...]) -> dict[str, Any]:
+    """Aid from `members` of the G7, read as its members, to Kenya."""
+    return _spec(
+        spec_id,
+        entities=[
+            *({"role": "origin", "label": ref, "ref": ref} for ref in members),
+            {"role": "destination", "label": "Kenya", "ref": "country/KEN"},
+        ],
+        entity_groups={"origin": {"label": "Group of Seven", "ref": "GroupOfSeven"}},
+    )
+
+
+@pytest.mark.parametrize(
+    ("members", "named"),
+    [
+        pytest.param(_G7, _G7, id="same-members"),
+        # Search restores the set the switch posted over the one member left, so
+        # the block states the set's ref; "G7" is not that member.
+        pytest.param(("country/DEU",), (), id="narrowed"),
+    ],
+)
+def test_a_set_named_by_its_ref_alone_names_the_compiled_block_only_over_the_same_members(
+    members: tuple[str, ...], named: tuple[str, ...]
+) -> None:
+    origin = {
+        **_g7_block(SPEC_KENYA, _G7),
+        "_bound_refs": [{"identity": "g7", "text": "g7", "refs": ["GroupOfSeven"]}],
+    }
+
+    carried = source_from_spec_block(
+        with_origin_showing_keys(_g7_block(SPEC_OTHER, members), origin=origin)
+    )
+
+    g7 = Entity(name="G7", role="donor", members=True)
+    assert tuple(one.ref for one in named_members(g7, carried)) == named
 
 
 def test_a_block_holding_bound_refs_by_text_is_not_usable() -> None:

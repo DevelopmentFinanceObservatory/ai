@@ -69,7 +69,7 @@ from harness.graph.state import (
     user_prices,
 )
 from harness.scope_choices import mark_planner_axes
-from harness.tool_contracts import resolver_digest
+from harness.tool_contracts import compiled_digest
 from harness.turn.node import Next, Node, NodeCtx, Pause, TurnKey
 from harness.turn_records import SearchReading
 from harness.unit_offer import priced_unit, served_unit, unit_phrase
@@ -606,7 +606,11 @@ async def reread_in_unit(
     if isinstance(result, UnitRefused):
         return result
     settle_unit(state, result.spec_id)
-    digest = resolver_digest({"parts": [dict(result.part)]}, named_by=block)
+    digest = compiled_digest(
+        {"parts": [dict(result.part)]},
+        origin=block,
+        pin=reading.spec_id if reading is not None else block.get("spec_id"),
+    )
     for read in digest.get("part_digests") or ():
         read["variable"] = label
     if reading is not None:
