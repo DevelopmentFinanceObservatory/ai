@@ -159,10 +159,24 @@ jobs:
       # test hangs before failing; this cap, sized to a quarter of the suite,
       # ends every other hang.
       - name: Test -- shard ${{ matrix.shard }} of 4
-        timeout-minutes: 10
+        timeout-minutes: 18
         env:
           PYTEST_SHARD: ${{ matrix.shard }}/4
-        run: uv run pytest -n auto -m "not browser" --durations=25 --durations-min=1.0
+          COVERAGE_FILE: .coverage.shard${{ matrix.shard }}
+        run: >-
+          uv run --with pytest-cov pytest -n auto -m "not browser" --durations=25 --durations-min=1.0
+          --cov=packages/common/src --cov=services/harness/src --cov=services/data-mcp/src
+          --cov=services/analysis-mcp/src --cov=services/presentation-mcp/src
+          --cov-context=test --cov-report=
+
+      - name: Upload coverage
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: coverage-shard-${{ matrix.shard }}
+          path: .coverage*
+          include-hidden-files: true
+          if-no-files-found: warn
 
   # presentation-mcp's browser tests drive the view page in headless Chromium.
   # They run in a job of their own so one Chromium install serves them all,
