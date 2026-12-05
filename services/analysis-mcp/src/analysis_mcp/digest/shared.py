@@ -485,6 +485,32 @@ def _identity_block(
     )
 
 
+def _finish_sections(
+    sections: Sequence[str],
+    *,
+    exclusions: Sequence[Exclusion] | None,
+    time_line: str | None,
+    derived: Mapping[str, object] | None,
+    op_spec_hash: str,
+    content_version: str,
+    execution_identity: ExecutionIdentity,
+) -> str:
+    """The digest of `sections` followed by the `_artifact_sections`, the `_derived_note`
+    when there is one, and the `_identity_block`, joined by blank lines."""
+    finished = [*sections, *_artifact_sections(exclusions=exclusions, time_line=time_line)]
+    derived_note = _derived_note(derived)
+    if derived_note is not None:
+        finished.append(derived_note)
+    finished.append(
+        _identity_block(
+            op_spec_hash=op_spec_hash,
+            content_version=content_version,
+            execution_identity=execution_identity,
+        )
+    )
+    return "\n\n".join(finished)
+
+
 def _rows(count: int) -> str:
     """How many input rows a line's value sums or ranks over, as "1 row" or "3 rows"."""
     return f"{count} row" if count == 1 else f"{count} rows"

@@ -10,10 +10,8 @@ from dfo_analysis_engine.unit_refs import PERCENT_UNIT, RELATIVE_CHANGE_UNIT
 
 from analysis_mcp.digest.shared import (
     _MAGNITUDE_SELECTION,
-    _artifact_sections,
-    _derived_note,
+    _finish_sections,
     _format_number,
-    _identity_block,
     _key_text,
     _per_cent_figure,
     _points_places,
@@ -158,15 +156,12 @@ def render_growth_digest(
     sections = [header, entities_block, unit_line]
     if result.warnings:
         sections.append(result_warnings_block(result.warnings))
-    sections.extend(_artifact_sections(exclusions=exclusions, time_line=_time_line(time)))
-    derived_note = _derived_note(derived)
-    if derived_note is not None:
-        sections.append(derived_note)
-    sections.append(
-        _identity_block(
-            op_spec_hash=op_spec_hash,
-            content_version=content_version,
-            execution_identity=execution_identity,
-        )
+    return _finish_sections(
+        sections,
+        exclusions=exclusions,
+        time_line=_time_line(time),
+        derived=derived,
+        op_spec_hash=op_spec_hash,
+        content_version=content_version,
+        execution_identity=execution_identity,
     )
-    return "\n\n".join(sections)

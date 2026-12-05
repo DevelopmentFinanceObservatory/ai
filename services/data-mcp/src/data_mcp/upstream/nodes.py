@@ -160,7 +160,7 @@ def definition_line(definition: VariableDefinition) -> str | None:
     `None` when the definition names no part.
     """
     subject = " of ".join(
-        _name(part)
+        node_name(part)
         for part in (definition.measured_property, definition.population_type)
         if part is not None
     )
@@ -168,9 +168,12 @@ def definition_line(definition: VariableDefinition) -> str | None:
         measure = definition.measure.label
         subject = f"{subject} as {measure}" if subject else measure
     clauses = [f"Measures {subject}"] if subject else []
-    clauses += [f"{_name(c.property)} {_name(c.value)}" for c in definition.constraints or ()]
+    clauses += [
+        f"{node_name(c.property)} {node_name(c.value)}" for c in definition.constraints or ()
+    ]
     return "; ".join(clauses) + "." if clauses else None
 
 
-def _name(ref: NodeRef) -> str:
+def node_name(ref: NodeRef) -> str:
+    """A node's label, or its ref when it has none."""
     return ref.label or ref.ref

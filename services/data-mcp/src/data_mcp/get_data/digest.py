@@ -393,15 +393,17 @@ def _coverage_window_text(window: Mapping[str, object] | None, requested_window:
     asked for. Only its `range` kind carries years to compare. Its `all` and `latest`
     kinds name no specific span, so the served window is the only fact worth stating.
     """
-    served = _window_text(window)
+    served = window_span(window)
     if isinstance(requested_window, Mapping) and requested_window.get("kind") == "range":
-        requested = _window_text(cast("Mapping[str, object]", requested_window))
+        requested = window_span(cast("Mapping[str, object]", requested_window))
         if requested and requested != served:
             return f"requested {requested}, served {served}" if served else f"requested {requested}"
     return served
 
 
-def _window_text(window: Mapping[str, object] | None) -> str:
+def window_span(window: Mapping[str, object] | None) -> str:
+    """A `{start_year, end_year}` window as "2000-2010", "since 2000" or "through 2010",
+    empty for no window or one with neither year."""
     if not window:
         return ""
     start, end = window.get("start_year"), window.get("end_year")
