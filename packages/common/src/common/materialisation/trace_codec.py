@@ -15,7 +15,7 @@ default rather than required.
 
 `encode_trace` dispatches on `type(trace)`; `decode_trace` dispatches on
 `record["kind"]`. `MaterialisationTrace` registers here, at import time,
-since `common` owns that type; `analysis_mcp.trace` registers its own
+since `common` owns that type; `analysis_mcp.frames.trace` registers its own
 `Trace` the same way, at its own import time, passing this module its own
 class object -- `common` never imports `analysis_mcp`.
 """

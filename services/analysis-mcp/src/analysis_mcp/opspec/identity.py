@@ -232,7 +232,7 @@ def build_op_spec_preimage(op_spec: OpSpecVariant) -> dict[str, Any]:
 def canonicalize_op_spec(op_spec: OpSpecVariant) -> bytes:
     """The canonical JCS bytes of `op_spec`'s `ops1` preimage.
 
-    This is exactly the byte string `analysis_mcp.trace.ExecutionRecord.content`
+    This is exactly the byte string `analysis_mcp.frames.trace.ExecutionRecord.content`
     carries -- the trace's canonical serialisation of the fully expanded
     op-spec is this function's output, so a replayer holding only the trace
     can recompute `op_spec_hash` via `recompute_op_spec_hash` without ever

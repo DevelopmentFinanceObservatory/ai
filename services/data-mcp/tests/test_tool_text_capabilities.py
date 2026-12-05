@@ -3,7 +3,7 @@
 `fixtures/graph_api_capabilities.json` is the body of apis' `GET /api/graph/capabilities`:
 `kinds` is the closed kind list, `resolve_kinds` the kinds a resolve request may name. The
 kinds `get_data` resolves are the ones a request naming none admits, since
-`data_mcp.resolution` names none: `resolve_request.kinds.default` in
+`data_mcp.upstream.resolution` names none: `resolve_request.kinds.default` in
 `fixtures/graph_api_schema.json`. Every other kind is one a scope entity never resolves to.
 
 `_KIND_WORDS` gives the words tool text uses for each kind. A claim is a sentence with the verb

@@ -5,14 +5,14 @@
 back to apis' own permanent registry on a store miss), mints it through
 apis' Datasets door, and returns a frame reference plus a digest. Entity
 names in the caller's `scope` are resolved to dcids through
-`data_mcp.resolution` before the mint call; the mint call itself and the
+`data_mcp.upstream.resolution` before the mint call; the mint call itself and the
 resulting manifest never carry a name, only dcids and, later, a spec_id.
 
 The mint posts the spec_id and its identity only. apis resolves the
 family's members from the graph on every mint, so no caller supplies them.
 
-Rendering the manifest into a digest lives in `data_mcp.get_data_digest`; the
-shared upstream client lives in `data_mcp.client_holder`.
+Rendering the manifest into a digest lives in `data_mcp.get_data.digest`; the
+shared upstream client lives in `data_mcp.upstream.holder`.
 """
 
 from __future__ import annotations
@@ -291,7 +291,7 @@ _POLL_STATUS_WORDS = {
 
 
 def _report_progress(ctx: Context) -> OnPoll:
-    """An `OnPoll` that relays each `data_mcp.operations.PollUpdate` as an MCP
+    """An `OnPoll` that relays each `data_mcp.upstream.operations.PollUpdate` as an MCP
     progress notification.
 
     `progress` is elapsed seconds: an operation's own remaining time isn't known

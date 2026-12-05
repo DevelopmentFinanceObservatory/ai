@@ -7,11 +7,11 @@ for. The door's field names are close to the tool's without matching them
 flag versus the wire's `polarity`), so `to_wire_request` translates. A success
 result puts the digest in `content`, a small model-facing answer in
 `structuredContent`, and the upstream envelope in `_meta` (see
-`data_mcp.search_result`). A caller in a conversation sends a `SearchContext`
+`data_mcp.search.result`). A caller in a conversation sends a `SearchContext`
 in the request's `_meta`, which a parsed request carries to Search when
 `Settings.search_sends_conversation_context` is on. Rendering the digest and
-the answer lives in `data_mcp.digest`; the shared upstream client lives in
-`data_mcp.client_holder`.
+the answer lives in `data_mcp.search.digest`; the shared upstream client lives in
+`data_mcp.upstream.holder`.
 """
 
 from __future__ import annotations
@@ -343,7 +343,7 @@ class SearchContext(BaseModel):
     answers included, from which Search reads intent and explicit scope.
     `carried_entries` are the scope entries the conversation settled on
     earlier parts, oldest first, each with provenance `carried`, in Search's
-    `Entry` shape (`data_mcp.scope.ScopeEntry`). Search attaches each to a
+    `Entry` shape (`data_mcp.search.scope.ScopeEntry`). Search attaches each to a
     part by axis and concept.
     """
 
@@ -588,7 +588,7 @@ async def resolve_and_register(
         # A non-JSON body would otherwise raise straight out of the tool;
         # fastmcp's own dispatch loop re-raises an unguarded exception here
         # unwrapped rather than folding it into a `ToolError`, bypassing this
-        # refusal grammar entirely, the same class of gap `get_data_tool.py`
+        # refusal grammar entirely, the same class of gap `get_data/tool.py`
         # already guards its own mint response against. `httpx2.Response.json()`
         # raises `json.JSONDecodeError` for malformed JSON and the unrelated
         # `UnicodeDecodeError` for a body that isn't valid UTF-8. The two are

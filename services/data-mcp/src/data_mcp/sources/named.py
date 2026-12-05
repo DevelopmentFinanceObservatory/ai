@@ -389,7 +389,7 @@ def _documentation_summary(ref: str, doc: _Documentation, *, today: date) -> str
     """A named dataset's summary: its heading, publisher, first description
     sentence, coverage, licence and release dates, under `NAMED_SOURCE_CAP`.
     It names no tool: the digest that shows it closes with its caller's
-    pointer to the full documentation (`data_mcp.digest.render_digest`'s
+    pointer to the full documentation (`data_mcp.search.digest.render_digest`'s
     `sources_pointer`), since the public surface reads it through `describe`."""
     details, licence, scope = doc.details, doc.license, doc.scope_and_units
     lines = [f"# {details.name_of_source or ref} [{ref}]"]

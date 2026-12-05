@@ -7,9 +7,9 @@ the request that produced it, and that trace is written inside the frame's
 insert-only object, so it can gain no field for a frame the store already holds.
 The mint record is written separately, under the same pair, on every `get_data`
 call that registers or finds the frame. Three other writers cover a frame no `get_data`
-named: `analysis_mcp.runner_tree.record_spec_reads` records the frame a Spec root read,
+named: `analysis_mcp.runner.tree.record_spec_reads` records the frame a Spec root read,
 from the stored recipe's root records, `rendering.record_bare_read` records the pair a
-bare `spec_id` resolved to, and `presentation_mcp.client._record_moved_pair` copies a lost frame's rendering to the
+bare `spec_id` resolved to, and `presentation_mcp.platform.refusals._record_moved_pair` copies a lost frame's rendering to the
 pair `frame_ref_for` derives from the version dfo-apis' frame refresh moved it to.
 That pair names no file digest, and `get_data` names every rendering by its file's
 digest, so no mint stores a frame under it: it keys the moved record alone.
@@ -31,7 +31,7 @@ A record holds:
   stored recipe root keeps the normal form it was published under. `get_data` sends
   `by` sorted, and a replay sends it as recorded. The pair is named with `by` sorted
   (`frame_ref_for`), and a mint's artifact is matched to its options under the same
-  normal form (`data_mcp.frame_materialisation.select_requested_artifact`), so the
+  normal form (`data_mcp.frames.register.select_requested_artifact`), so the
   order of `by` never decides which frame a mint reads. The digest may name an
   artifact rendered under another order of the same `by`, since the pair lists one
   artifact per order.
@@ -40,25 +40,25 @@ A record holds:
   replaces a whole member of the identity, so sending the same scope with
   `dataset.spec_id` leaves that identity as it is.
 - `stat_var_count`: how many distinct StatVars the frame's rows hold, read off
-  the frame (`data_mcp.frame_materialisation.observed_shape`). `None` on a record
+  the frame (`data_mcp.frames.register.observed_shape`). `None` on a record
   written before the count was kept, on one a `get_data` mint wrote that read no
   frame (a `"fetch"` or `"store_unchecked"` degrade), on one a bare read wrote
   (`rendering.record_bare_read`), which saw no frame, and on one a frame refresh
-  moved (`presentation_mcp.client._record_moved_pair`), which saw none of the
+  moved (`presentation_mcp.platform.refusals._record_moved_pair`), which saw none of the
   new version. A record without the count stands for good once written. No reader in
   this repository gates on the count. dfo-apis reads `stat_var_count` only on a recipe
   root copied from a mint record (`datasets_api.maintenance._is_copy` and
   `_rendering_shared`), and a recorded root holds none: the analysis runner
-  records its roots itself (`analysis_roots._root`) and `analysis_mcp.runner_tree.root_node`
+  records its roots itself (`analysis_roots._root`) and `analysis_mcp.runner.tree.root_node`
   sends a dataset pair and a rendering, not a record. So a count-less record serves
   only as the mapping from a frame reference to its dataset pair and rendering.
 - `enrichment_stamp`: the `enrichment_stamp` of the artifact the frame was read from
-  (`data_mcp.manifest.ArtifactEntry.enrichment_stamp`) when `options.columns` asks for
+  (`data_mcp.get_data.manifest.ArtifactEntry.enrichment_stamp`) when `options.columns` asks for
   a `{role}_party_kind` column, else `None`. It is also `None` on a record written
   before apis sent one and on a frame read from an artifact without one.
   `frame_ref_for` takes it back to reproduce `frame`.
 - `artifact_digest`: the digest of the file the frame was read from
-  (`data_mcp.manifest.ArtifactEntry.artifact_digest`) when `frame` names a rendering, else
+  (`data_mcp.get_data.manifest.ArtifactEntry.artifact_digest`) when `frame` names a rendering, else
   `None`. It is also `None` on a record written before `frame_ref_for` named frames by it,
   and on one a bare read, a Spec read or a frame refresh wrote, which saw no file.
   `frame_ref_for` takes it back to reproduce `frame`.

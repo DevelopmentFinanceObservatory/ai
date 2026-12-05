@@ -125,7 +125,7 @@ async def share_of(
         numerator_by: Role column(s) to key the numerator's own rows by.
         denominator_by: {numerator_by column: denominator column}, pairing by name.
         operation: `share` gives a per cent, `quotient` a composed unit
-            (`quotient_of_tool.quotient_of`).
+            (`analysis_mcp.tools.quotient_of.quotient_of`).
 
     Returns:
         A digest: the first and latest share or quotient, each matched (key,

@@ -79,7 +79,7 @@ class UpstreamSurfaceUnavailable(UpstreamError):  # noqa: N818 -- named for the 
     An unmounted surface answers `not_found`, `retryable: false` on every path
     beneath it, exactly as a genuine "no such id" refusal does, so this means
     the probe `GET <probe_path>` answered 404 as well. `probe_path` is the
-    path `data_mcp.client.GATED_PREFIXES` names for `prefix`.
+    path `data_mcp.upstream.client.GATED_PREFIXES` names for `prefix`.
 
     `code` is synthesised rather than read off the wire, so #26 excludes it
     from the upstream codes it maps. `attempts` and `elapsed_s` come from the

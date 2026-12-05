@@ -46,7 +46,7 @@ async def hold_root(
     """Hold `frame` under `ref` as `get_data` holds a fetched frame, with the mint
     record naming its dataset version (`dataset_version`) and the mint `options` it
     was fetched with: its columns, party-total cut and groupby, which a verb sends
-    as the root's rendering (`analysis_mcp.runner_tree.root_node`). The frame is held
+    as the root's rendering (`analysis_mcp.runner.tree.root_node`). The frame is held
     under that version too, which is where a recording of the runner's answers reads
     it (`runner_replay`)."""
     dataset = dataset_version(ref, frame)

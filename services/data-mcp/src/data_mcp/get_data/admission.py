@@ -10,7 +10,7 @@ on to the caller in its `fix` (`declined_in_background`). A background call
 answers once its POST has been written out (`background_result`, outcome
 `"posted"`), or with apis' answer when that comes first, or at once with
 outcome `"joined"` when a POST of the same request is already open
-(`data_mcp.get_data_tool._post_mint`). The POST itself stays
+(`data_mcp.get_data.mint._post_mint`). The POST itself stays
 open in a task of its own until apis answers, since apis runs the mint on CPU
 that Cloud Run allocates only while the request is open. It never polls and
 reads no frame. Its tool-call span carries `BACKGROUND_MINT_SPAN_ATTRIBUTE`.

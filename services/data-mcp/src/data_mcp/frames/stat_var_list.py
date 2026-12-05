@@ -3,7 +3,7 @@
 A manifest's `trace.resolved_stat_vars` holds one entry for every StatVar in
 the definition's family, about 220 bytes each, so a large family would grow
 the result past what one server-sent event can carry
-(`data_mcp.result_bound`). `without_long_stat_var_list` drops a list longer
+(`data_mcp.refusals.result_bound`). `without_long_stat_var_list` drops a list longer
 than `MAX_LISTED_STAT_VARS` from the result and records how many entries it
 held under `STAT_VARS_OMITTED_KEY`, beside the manifest. Code that reads the
 list (the harness's evidence checks and provenance) calls

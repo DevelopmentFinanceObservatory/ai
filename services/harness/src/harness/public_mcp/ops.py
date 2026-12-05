@@ -629,7 +629,7 @@ def verb_handler(verb: str) -> OpHandler:
 
 def _frame_of(op: str, result: ToolResult) -> Mapping[str, str] | None:
     """The frame an analysis verb produced: the `{spec_id, content_version}` pair its
-    `structuredContent` (`analysis_mcp.result.VerbResult`) names. `None` for every other
+    `structuredContent` (`analysis_mcp.summary.result.VerbResult`) names. `None` for every other
     tool, whose result produces no frame. The moves `_meta` only feeds the `Next:` line,
     so a result without it still names its frame."""
     if op not in IMPLEMENTATION_VERSIONS:

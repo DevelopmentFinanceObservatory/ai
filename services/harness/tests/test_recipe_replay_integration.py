@@ -62,7 +62,7 @@ _clean_env = clean_env(("DATABASE_URL", "PORT"))
 
 @pytest.fixture(autouse=True)
 async def _reset_data_mcp_client() -> AsyncIterator[None]:
-    """`data_mcp.server`'s lifespan leaves `client_holder` alone, so a client set
+    """`data_mcp.server`'s lifespan leaves `data_mcp.upstream.holder` alone, so a client set
     here would leak into later tests across the whole workspace suite."""
     yield
     client_holder.set_client(None)

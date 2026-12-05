@@ -1594,7 +1594,7 @@ def test_a_pairing_of_no_columns_member_by_member_is_refused_as_the_tool_refuses
     tool: str, on: object
 ) -> None:
     """`on` is read as the op-spec the tool builds reads it
-    (`analysis_mcp.verbs.op_spec_of`), so a column named twice, a list item or
+    (`analysis_mcp.runner.verbs.op_spec_of`), so a column named twice, a list item or
     mapping entry that is no column name, or two columns paired with one is refused,
     not collapsed into a key map or left to fail on an unhashable item."""
     slots = ("frame_ref", "right_frame_ref")

@@ -13413,7 +13413,7 @@ _EUR_2020_FOUND = "spec_" + "3a" * 16
 
 def _read_in(spec_id: str, unit: dict[str, Any]) -> dict[str, Any]:
     """The France to Kenya block as Search re-reads it in `unit` under `spec_id`,
-    its identity requesting the unit (`data_mcp.definition_writes.unit_identity`)."""
+    its identity requesting the unit (`data_mcp.definitions.writes.unit_identity`)."""
     block = copy.deepcopy(_FRANCE_KENYA)
     block["spec_id"] = block["definition"]["spec_id"] = spec_id
     block["definition"]["identity"]["facets"] = {"unit": {"request": unit}}

@@ -3,16 +3,16 @@ per-series figures.
 
 `find_statistics_artifact` picks the one matching entry off a manifest's
 `artifacts` list, by its `rendering` shape alone -- the same way
-`frame_materialisation._select_parquet_artifact` already picks the frame
+`data_mcp.frames.register.select_requested_artifact` already picks the frame
 artifact off the same list. `fetch_series_statistics` then reads it: a
-link lookup through `data_mcp.artifact_resource.artifact_link` (the same hop
-`frame_materialisation` uses), a streamed GET on that link through
+link lookup through `data_mcp.export.artifact_resource.artifact_link` (the same hop
+`data_mcp.frames.register` uses), a streamed GET on that link through
 `UpstreamClient.stream_link`, which sends the ID token to dfo-apis only and
 follows its redirect to the object store without it, and that refuses once the
 downloaded body exceeds `artifact.bytes` (the advertised size) rather than
 buffering an oversized body in full, a check of the fetched
 bytes against `artifact.artifact_digest` (the same check
-`frame_materialisation._verify_parse_and_register` runs before it trusts a
+`data_mcp.frames.register._verify_parse_and_register` runs before it trusts a
 frame's bytes), and a read that checks the file's own `dfo.schema` metadata
 and its series against the caller's own `expected_series` (the manifest's
 `series_count`), since a schema match alone does not prove the artifact
@@ -37,10 +37,10 @@ free of nulls, and every `facet` a JSON object of the shape
 that table into one `SeriesStatisticsModel` per row. A row costs about
 7.4 KiB as models and about 0.3 KiB as Arrow at 25,000 CRS-shaped series, so
 a caller that reads every series (`harness.compiler.evidence`, the harness
-process) takes the table, and `get_data_digest.py`, which renders at most
+process) takes the table, and `get_data/digest.py`, which renders at most
 `_STATISTICS_SERIES_CAP` series in full, takes the models. Both processes
-have data-mcp's `client_holder` live, since the deployed topology runs
-data-mcp in process in both today, per `client_holder.py`'s own docstring,
+have data-mcp's `data_mcp.upstream.holder` live, since the deployed topology runs
+data-mcp in process in both today, per `upstream/holder.py`'s own docstring,
 so neither parses the Parquet bytes on its own.
 
 The verified table is kept per process under `artifact.artifact_digest`, the
@@ -137,7 +137,7 @@ SERIES_STATISTICS_ARROW_SCHEMA = pa.schema(
 _FACET: TypeAdapter[Facet] = TypeAdapter(Facet)
 
 # This hop's own timeout for the artifact GET. Unlike
-# `frame_materialisation`'s fetch, this one carries no retry loop of its
+# `data_mcp.frames.register`'s fetch, this one carries no retry loop of its
 # own: a caller here (the digest, or the harness's evidence check) already
 # degrades cleanly on any failure, so a single attempt is enough -- see each
 # caller's own docstring for what "degrade" means there.
@@ -382,7 +382,7 @@ async def fetch_series_statistics_table(
             their own beside a row of the series they continue; `None` when
             nothing continues them.
         transport: Only ever set by a test, exactly like
-            `frame_materialisation.materialise_and_register`'s own `transport`
+            `data_mcp.frames.register.materialise_and_register`'s own `transport`
             -- `None` (the default) means a real network GET.
         deadline: When set, the link lookup and the GET together must finish
             before it; `None` waits on the fetch's own bound alone
@@ -412,11 +412,11 @@ async def fetch_series_statistics_table(
             the fetch ran past `_FLIGHT_TIMEOUT_S`.
     """
     # Imported here, not at module level: `data_mcp.export.artifact_resource` imports
-    # `data_mcp.get_data.tool`, which imports `frame_materialisation`, which
+    # `data_mcp.get_data.tool`, which imports `data_mcp.frames.register`, which
     # would make a module-level import of `artifact_resource` here circular
-    # the moment `get_data_tool` (or anything it imports) reaches for this
+    # the moment `data_mcp.get_data.tool` (or anything it imports) reaches for this
     # module -- the same deferred-import reasoning
-    # `frame_materialisation._fetch_artifact_bytes_uncapped` already gives
+    # `data_mcp.frames.fetch._fetch_artifact_bytes_uncapped` already gives
     # for its own `artifact_link` import.
     from data_mcp.export.artifact_resource import artifact_link  # noqa: PLC0415
 

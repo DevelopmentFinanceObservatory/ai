@@ -2,7 +2,7 @@
 
 `fastmcp.Client` is a convenience wrapper this suite otherwise drives everything
 through, but it discovers resources through `resources/list` alone -- the same
-path the harness's MCP client uses (see `artifact_resource.py`'s module docstring) -- so it
+path the harness's MCP client uses (see `export/artifact_resource.py`'s module docstring) -- so it
 cannot prove the templated URI is reachable by anything at all. This
 module drives a raw `mcp.ClientSession` over streamable HTTP instead, the way a
 client that already holds a URI (from a `get_data` result's resource link) would.

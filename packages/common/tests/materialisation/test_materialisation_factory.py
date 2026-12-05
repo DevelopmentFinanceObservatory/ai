@@ -42,7 +42,7 @@ class _FakeGcsMaterialisationStore:
 @pytest.fixture(autouse=True)
 def _reset_content_version_deriver(monkeypatch: pytest.MonkeyPatch) -> None:
     """Every test in this module sees a clean "nothing registered" state, regardless of
-    whatever the rest of this one-process suite (`analysis_mcp.frame_ref_resolution`
+    whatever the rest of this one-process suite (`analysis_mcp.frames.resolution`
     included) has registered before or after this module runs -- `monkeypatch` restores
     the module's real global once the test ends."""
     monkeypatch.setattr(content_version_module, "_deriver", None)

@@ -147,7 +147,7 @@ def _asking_jev(monkeypatch: pytest.MonkeyPatch, transport: httpx2.MockTransport
 
 class _Deadline(Middleware):
     """Runs each call under `deadline`, as the combined server's outermost middleware
-    does (`data_mcp.deadline.use_call_budget`)."""
+    does (`data_mcp.upstream.deadline.use_call_budget`)."""
 
     def __init__(self, deadline: CallDeadline) -> None:
         self.deadline = deadline

@@ -3,14 +3,14 @@
 A scope entry is an option asked for on one axis of a part, in the shape
 Search's `Entry` writes (`search.models.scope` in dfo-apis). The search
 tool carries the entries a conversation settled to Search
-(`data_mcp.search_tool.SearchContext`), and the harness reads them off a
+(`data_mcp.search.tool.SearchContext`), and the harness reads them off a
 part's `resolved.scope_choices` and posts them back
 (`harness.scope_choices`), so both read and write them through
 `ScopeEntry` and its door limits.
 
 `REASON_COPY` words each reason code Search gives an option's
 availability or a dropped entry, one clause each: the search digest names
-why an entry was dropped with it (`data_mcp.digest`), and the harness's
+why an entry was dropped with it (`data_mcp.search.digest`), and the harness's
 basis line why an option is limited.
 """
 

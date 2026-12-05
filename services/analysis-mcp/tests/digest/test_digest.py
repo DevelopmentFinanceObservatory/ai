@@ -2058,7 +2058,7 @@ def test_truncate_value_escapes_before_measuring_the_length_cap() -> None:
     """A 200-character value made entirely of control characters escapes to
     1,200 characters -- if the cap were measured before escaping, that
     whole 1,200-character string would render, blowing the digest budget
-    `tests/test_digest_budget.py` guards. Escaping first means the cap is
+    `tests/digest/test_digest_budget.py` guards. Escaping first means the cap is
     measured against (and applied to) the already-escaped string."""
     crafted = "\n" * 200
     result = truncate_value(crafted)

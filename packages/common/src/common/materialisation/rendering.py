@@ -4,7 +4,7 @@ A frame recovered at its Spec's newest version, or exported from the dataset ver
 its record names, must hold the rows the caller's frame holds. Those rows depend on
 the frame's rendering: a `groupby` sums them and `without_party_totals` cuts them.
 `get_data` records the rendering of every frame it reads, default arguments included
-(`data_mcp.frame_materialisation.materialise_and_register`), and dfo-apis names the
+(`data_mcp.frames.register.materialise_and_register`), and dfo-apis names the
 frame of every file a mint lists. A record write that ran out of deadline, or a record
 the bucket's lifecycle rule deleted, leaves the store without one, and dfo-apis' name
 stands in (`record_lookup.named_record`). A pair neither names is one whose rendering

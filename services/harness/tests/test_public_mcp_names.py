@@ -11,11 +11,11 @@ The corpus is the recorded replies the repo holds, each served as `/mcp` serves 
   `include_projection` left at `auto`, whose projection is the one a chart's write
   carries to a host that draws views: as a chart's answer;
 - data-mcp's recorded Search answers (`resolve_*.json`, and `search_climate_finance_weak.json`
-  here), as `search`'s digest on `/mcp` (`data_mcp.digest.render_digest` with
+  here), as `search`'s digest on `/mcp` (`data_mcp.search.digest.render_digest` with
   `harness.public_parent.PUBLIC_SOURCES_POINTER`, as `shape_result` renders it);
 - the recorded mint manifests (data-mcp's `mint_composite_kenya_education.json` and
   `mint_crs_health_every_party.json`, and `mint_manifest_*.json` here), as `get_data`'s
-  digest (`data_mcp.get_data_digest.render_get_data_digest`);
+  digest (`data_mcp.get_data.statistics_digest.render_get_data_digest`);
 - dfo-apis' recorded problem documents, parsed as data-mcp's client parses them: the
   datasets service's (data-mcp's `failed_operation_problems.json`) as `get_data` and
   `export_data` refuse them, and Search's (data-mcp's `resubmit_scope_switch.json` and

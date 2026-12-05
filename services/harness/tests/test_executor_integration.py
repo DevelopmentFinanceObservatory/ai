@@ -144,7 +144,7 @@ def publisher() -> ResultPublisher:
 
 @pytest.fixture(autouse=True)
 async def _reset_data_mcp_client() -> AsyncIterator[None]:
-    """`data_mcp.server`'s lifespan leaves `client_holder` alone, so a client set
+    """`data_mcp.server`'s lifespan leaves `data_mcp.upstream.holder` alone, so a client set
     here would leak into later tests across the whole workspace suite."""
     yield
     client_holder.set_client(None)
@@ -166,8 +166,8 @@ def _stub_fetch_series_statistics(
     (`_register_statistics` populates it) instead of a real signed-URL Parquet fetch. Two
     call sites reach it in this suite's real servers, called in process -- the harness's own
     `executor.run` (the evidence check) and, since `_mint_response`'s own `series_count`
-    makes `get_data`'s digest fetch it too, `data_mcp.get_data_tool` -- so both module
-    bindings are patched, the same way `frame_materialisation._fetch_artifact_bytes` already
+    makes `get_data`'s digest fetch it too, `data_mcp.get_data.tool` -- so both module
+    bindings are patched, the same way `data_mcp.frames.fetch._fetch_artifact_bytes` already
     is for the frame artifact. This suite proves the executor's evidence-check wiring across
     the real child servers, not the artifact-fetch mechanics themselves -- those are
     `test_series_statistics.py`'s.

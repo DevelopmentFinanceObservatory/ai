@@ -2,7 +2,7 @@
 names and the mint options that shape the frame.
 
 `frame_ref_for` is the one rule: data-mcp registers a minted frame under it, and
-presentation-mcp names the frame a refresh moved to (`presentation_mcp.client`). apis'
+presentation-mcp names the frame a refresh moved to (`presentation_mcp.platform.client`). apis'
 `analysis_roots.frame_ref_for` names root frames by the same preimage with apis' render
 format in place of the artifact digest, so the two name a rendering's frame apart.
 """
@@ -67,14 +67,14 @@ def frame_ref_for(
 
     A `columns` that asks for `KIND_COLUMNS` also names `enrichment_stamp`, the digest
     of the code-index facts behind the kind cells of the artifact the frame is read
-    from (`data_mcp.manifest.ArtifactEntry.enrichment_stamp`), in the preimage as an
+    from (`data_mcp.get_data.manifest.ArtifactEntry.enrichment_stamp`), in the preimage as an
     `"enrichment_stamp"` member. apis keeps one
     `content_version` across a change to a party's kind, so without it the store
     would serve the frame holding the old kinds for as long as it keeps the entry.
     With no stamp, or with columns that ask for no kinds, the ref is the unsalted one.
 
     `artifact_digest` is the digest of the bytes of the file the frame is read from
-    (`data_mcp.manifest.ArtifactEntry.artifact_digest`), named in the preimage as an
+    (`data_mcp.get_data.manifest.ArtifactEntry.artifact_digest`), named in the preimage as an
     `"artifact_digest"` member when set. apis links each rendering of a version to one
     file and links a new one when it renders that rendering's cells another way, such as
     a change to how it decodes a breakdown code, keeping the `content_version`. Naming

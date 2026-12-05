@@ -284,7 +284,7 @@ async def test_response_dcid_mismatch_refuses_upstream_response_unusable() -> No
     assert result.structured_content["retry_mode"] == "do_not_retry"
 
 
-# 11. With `node_lookup.describe_nodes` monkeypatched to a stub, the tool
+# 11. With `data_mcp.upstream.nodes.describe_nodes` monkeypatched to a stub, the tool
 # produces its full digest and issues no HTTP request -- proving the tool
 # never reaches past the node lookup client.
 
@@ -310,7 +310,7 @@ async def test_stubbed_node_lookup_produces_the_full_digest_with_no_http_request
 
 # 12. `describe` is among the registered tools -- see test_server.py.
 
-# 13. `to_tool_result(refusal, preamble=...)` -- see test_tool_errors.py.
+# 13. `to_tool_result(refusal, preamble=...)` -- see refusals/test_refusal.py.
 
 # 14. The published input schema carries the cap as `minItems`/`maxItems`,
 # not just as a runtime check.

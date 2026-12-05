@@ -872,7 +872,7 @@ def _redrawn_intent(
 
     `family` is the spec the old retrieval was served under and the spec the
     new one is. apis names a summed retrieval's series by its family ref,
-    `dcid:<spec_id>` of that spec (`data_mcp.frame_materialisation
+    `dcid:<spec_id>` of that spec (`data_mcp.frames.register
     .holds_family_ref`), so a `stat_var` entry naming the old one names the
     new one, which the new frame holds in its place.
 

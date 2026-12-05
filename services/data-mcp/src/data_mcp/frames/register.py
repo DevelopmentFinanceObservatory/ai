@@ -234,7 +234,7 @@ async def materialise_and_register(
     validated. Checks the store first: a pair already held, read back under a row claim
     and passing every check that read makes, is a no-op with no fetch, since `get_data`
     may be called again for exactly this reason (see the degraded-fetch note
-    `get_data_digest.py` renders). A held pair that fails the store's own integrity or
+    `get_data/digest.py` renders). A held pair that fails the store's own integrity or
     size check on that read is refused rather than treated as a miss: the store is
     content-addressed and insert-only, so a held-but-broken object can't be healed by
     falling through to re-register (see `frame_integrity_failed`'s and `over_ceiling`'s

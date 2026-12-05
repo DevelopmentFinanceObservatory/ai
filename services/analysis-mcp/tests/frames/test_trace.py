@@ -50,7 +50,7 @@ def test_a_malformed_identity_field_is_refused(field: str, value: object) -> Non
 
 def test_trace_round_trips_through_the_common_trace_codec() -> None:
     """`Trace` registers with `common.materialisation`'s codec registry at
-    import time (`analysis_mcp.trace`'s own registration call), so a
+    import time (`analysis_mcp.frames.trace`'s own registration call), so a
     durable store built on that registry can persist and recover a `Trace`
     without either module depending on the other's concrete type."""
     trace = _minimal_trace()

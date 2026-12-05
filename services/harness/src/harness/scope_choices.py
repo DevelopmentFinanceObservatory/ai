@@ -5,7 +5,7 @@ record dfo-apis writes for each part (`search.models.scope` there): one
 `ScopeChoice` per axis a declared rule or the request settled (sector,
 region, measure basis, provider scope), each with its options and their
 availability, the explicit and carried entries applied
-(`data_mcp.scope.ScopeEntry`), and the identity they compile to. `harness.turn_records.SearchReading.scope` stores it.
+(`data_mcp.search.scope.ScopeEntry`), and the identity they compile to. `harness.turn_records.SearchReading.scope` stores it.
 Identities stay the JSON documents Search wrote, since a later resubmit
 posts them back byte for byte.
 
@@ -25,7 +25,7 @@ the measure basis and the components. `harness.turn_records.basis_line`
 states the turn's choices in their options' labels, correcting each from
 it where the served figures hold another option. `REASON_COPY` holds that
 line's words for reason codes, the ones the search digest uses
-(`data_mcp.scope`).
+(`data_mcp.search.scope`).
 """
 
 from __future__ import annotations

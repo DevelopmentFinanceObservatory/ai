@@ -1,6 +1,6 @@
 """A frame fetched with a `breakdown` or a `stat_vars` sum is a verb input: its root
 names the dataset version apis summed and the `groupby` it was summed with
-(`runner_tree.root_node`), through each verb's shape.
+(`analysis_mcp.runner.tree.root_node`), through each verb's shape.
 
 The frames are the summed versions `get_data` holds, each under a mint record naming
 the dataset version and the groupby, and the runner's answers are replayed from

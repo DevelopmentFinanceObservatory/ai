@@ -1,6 +1,6 @@
 """The process-wide `Assembler` the tools call, and the release it was admitted with.
 
-Mirrors `data_mcp.client_holder`, with one difference: there is no lazy
+Mirrors `data_mcp.upstream.holder`, with one difference: there is no lazy
 default. The lifespan is the only writer, calling `set_assembler` once
 `release()` has proven the platform is reachable and admissible, and only
 then registering the tools that call `get_assembler`. `get_assembler`

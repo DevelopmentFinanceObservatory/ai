@@ -772,7 +772,7 @@ def _priceless(block: Mapping[str, Any] | None) -> dict[str, Any] | None:
     qualifier, which state its prices; `None` when it states none. No facets
     but the unit reads as no facets, since stating a unit by request gives an
     identity with no facets a `facets` holding the unit alone
-    (`data_mcp.definition_writes.unit_identity`)."""
+    (`data_mcp.definitions.writes.unit_identity`)."""
     identity = ((block or {}).get("definition") or {}).get("identity")
     if not isinstance(identity, Mapping):
         return None

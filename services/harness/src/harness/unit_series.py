@@ -141,7 +141,7 @@ def series_identity(
     """`identity` with `facets`, a scope's facets by axis, each `{"ref": ...}`
     or the ref itself as a string (`facet_ref`), in place of its own when
     given, and the unit stated: `unit` as a request
-    (`data_mcp.definition_writes.unit_identity`), or, given as a facet
+    (`data_mcp.definitions.writes.unit_identity`), or, given as a facet
     binding, that binding. Returns the spec_id it hashes to and the identity.
 
     Raises:

@@ -4,7 +4,7 @@ On a call with no unheld dcid, this digest is the entire model-facing
 surface. The harness reads `structuredContent` in code, so a model only
 ever sees this digest. `translator.discovery.fetch_definitions` reads a
 `describe` answer's `nodes` for one line per variable
-(`data_mcp.node_lookup.variable_text`). On a call with at least one unheld
+(`data_mcp.upstream.nodes.variable_text`). On a call with at least one unheld
 dcid, the tool renders this same digest as a preamble ahead of the refusal
 message, so what resolved still reaches the model even though the call as a
 whole is an error.
@@ -59,7 +59,7 @@ def render_describe_digest(*, dcids: Sequence[str], outcomes: Mapping[str, NodeO
         dcids: The dcids this call was asked to describe, in request order --
             duplicates included, so a dcid asked for twice renders its block
             twice, matching what the caller asked for.
-        outcomes: dcid -> `NodeOutcome`, as `node_lookup.describe_nodes` returns it.
+        outcomes: dcid -> `NodeOutcome`, as `data_mcp.upstream.nodes.describe_nodes` returns it.
 
     Returns:
         One block per dcid, shaped by its node kind, followed by a single

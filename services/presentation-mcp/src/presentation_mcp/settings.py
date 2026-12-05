@@ -85,7 +85,7 @@ class Settings(BaseServiceSettings):
     .Settings`'s own field of the same name points at, since this service
     seeds no frame. It writes two kinds of mint record: a bare read's
     (`common.materialisation.rendering.record_bare_read`) and the record of the pair a
-    frame refresh moved a frame to (`presentation_mcp.client._record_moved_pair`).
+    frame refresh moved a frame to (`presentation_mcp.platform.refusals._record_moved_pair`).
     `None` (the default)
     leaves this service relying on running alongside analysis-mcp in the
     harness's process (`harness.server`, the only deployment topology this

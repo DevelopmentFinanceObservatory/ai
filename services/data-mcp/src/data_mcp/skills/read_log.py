@@ -1,7 +1,7 @@
 """The `skill.read` log line: one INFO line per logical skill read.
 
-`get_skill_tool` (the tool), `skills_resources` (`skill://` reads) and
-`skills_extension` (`skills/get`) each call `log_skill_read` once per read.
+`data_mcp.skills.tool` (the tool), `data_mcp.skills.resources` (`skill://` reads) and
+`data_mcp.skills.extension` (`skills/get`) each call `log_skill_read` once per read.
 The fields are JSON members of the entry (`common.service.logging.JSON_FIELDS`), so
 Cloud Logging stores them under `jsonPayload`.
 """

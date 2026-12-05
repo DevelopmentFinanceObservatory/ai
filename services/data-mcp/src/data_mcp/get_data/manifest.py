@@ -4,7 +4,7 @@
 (`datasets_api.manifest_models.Manifest`). That manifest's `artifacts`
 entries carry `url`: a stable, root-relative download link that redirects to
 the underlying bytes. A model gets the link through the artifact resource
-(`artifact_resource.py`) when it needs one, so this module re-validates the
+(`export/artifact_resource.py`) when it needs one, so this module re-validates the
 raw mint payload against a model this service owns rather than reusing
 apis'. Reuse isn't an option regardless: upstream's `ArtifactEntryModel`
 requires `url` with no default and sets `extra="forbid"`, so there is no way
@@ -50,7 +50,7 @@ def artifact_resource_uri(*, subject_id: str, content_version: str, artifact_dig
 
 
 # Applied to every model in this tree instead of the house `extra="forbid"`
-# (see `search_tool.py`). `forbid` would mean any new field apis adds to
+# (see `search/tool.py`). `forbid` would mean any new field apis adds to
 # the manifest (`series_count`, for instance) breaks every retrieval until
 # this module catches up. `allow` would
 # forward a field this service has never reviewed straight to the model,
@@ -281,7 +281,7 @@ class ArtifactEntry(BaseModel):
     it exactly when the file holds party-kind cells read under the code index serving
     the call. A file with no party-kind cell carries none, and so does a listed file
     rendered under an earlier digest with no current twin (a pinned file, an older
-    layout), whose kinds may be out of date. `data_mcp.frame_materialisation.
+    layout), whose kinds may be out of date. `data_mcp.frames.register.
     frame_ref_for` salts the name of a frame read from the file with it, so a change
     to a party's kind names a new frame, and a frame read from a file without one is
     named unsalted. It stays out of a dump when absent.
@@ -344,7 +344,7 @@ class Manifest(BaseModel):
     `ArtifactEntryModel`. `series_count` is the number of distinct series.
     Per-series figures live in a `series-statistics/1` Parquet entry:
     whenever `series_count` is not `None`, `artifacts` carries one
-    (`data_mcp.series_statistics.find_statistics_artifact`) for a caller
+    (`data_mcp.frames.series_statistics.find_statistics_artifact`) for a caller
     to read.
 
     `series_count` defaults to `None` because it is optional upstream too: a

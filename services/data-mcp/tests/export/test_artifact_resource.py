@@ -40,7 +40,7 @@ def _snapshot_response(
     url: str = _LINK,
     tier: str = "working",
 ) -> dict[str, Any]:
-    """Mirrors `test_get_data_tool.py`'s `_manifest_response`, but with `url` populated --
+    """Mirrors `get_data/test_tool.py`'s `_manifest_response`, but with `url` populated --
     this is the snapshot route's shape, the same `Manifest` shape mint returns, with each
     artifact's `url` the root-relative stable link.
     """

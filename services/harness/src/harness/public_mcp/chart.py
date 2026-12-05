@@ -2075,7 +2075,7 @@ def _require_resolved(written: OpResult, arguments: Mapping[str, Any]) -> None:
 def _component_of(written: OpResult) -> dict[str, str] | None:
     """The `{component_id, write_token}` a `write_component` reply names, with the keys it
     names, `None` for a refusal or a reply naming neither. Each is read from the place
-    presentation-mcp writes it (`presentation_mcp.server._write_result`): the top level
+    presentation-mcp writes it (`presentation_mcp.tools._write_result`): the top level
     of `structuredContent` when that carries the payload; else the payload's JSON block
     for the id and the last line of the reply's last text block, the token block, for
     the token. No other text is read, since a series label can look like either."""

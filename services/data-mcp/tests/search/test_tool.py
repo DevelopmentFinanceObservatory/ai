@@ -832,7 +832,7 @@ async def test_request_invalid_problem_body_becomes_a_correct_and_retry_refusal_
     assert result.structured_content["fix"]["problems"][0].startswith("parts.0.variable_text: ")
 
 
-# Unusable search responses form the same class of gap `get_data_tool.py` guards its
+# Unusable search responses form the same class of gap `get_data/tool.py` guards its
 # own mint response against, applied here to the resolve response.
 
 

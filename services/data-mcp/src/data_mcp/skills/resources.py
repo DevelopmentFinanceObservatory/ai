@@ -1,7 +1,7 @@
 """The `skill://` resources: every skill file, in the layout FastMCP's skill provider uses.
 
 `SkillsProvider` serves three URI shapes, read from apis' Skills API
-through `data_mcp.skills_client`:
+through `data_mcp.skills.client`:
 
 - `skill://{id}/SKILL.md`: `SKILL.md` verbatim, with the front matter's
   `description` as the resource's, which FastMCP's
@@ -12,7 +12,7 @@ through `data_mcp.skills_client`:
   `digest`.
 - `skill://{id}/{path*}`: one file, through a resource template.
 
-`resources/list` names the first two for each skill `skills_client.listed_skills`
+`resources/list` names the first two for each skill `data_mcp.skills.client.listed_skills`
 returns: one whose front matter marks it for every conversation
 (`SkillSummary.advertised`) and which `skills/list` can also name. A
 model learns of every other skill when a `search` result names it. A direct

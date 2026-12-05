@@ -6,10 +6,10 @@ acknowledgement line. `describe` is the one tool that takes a dcid as input,
 because it is the one tool whose job is to explain what a dcid already
 carried by another tool's digest means. Never call it on an invented dcid.
 
-Upstream access sits entirely behind `data_mcp.node_lookup`: this module
+Upstream access sits entirely behind `data_mcp.upstream.nodes`: this module
 never builds a request or reads a wire shape itself, only the outcomes that
 module hands back. Rendering those outcomes into the digest lives in
-`data_mcp.describe_digest`.
+`data_mcp.describe.digest`.
 """
 
 from __future__ import annotations

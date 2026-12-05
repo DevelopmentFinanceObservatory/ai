@@ -1056,7 +1056,7 @@ async def test_a_frame_dfo_apis_names_no_frame_by_is_sent_as_given(
     store: InMemoryMaterialisationStore, name: httpx2.Response | Exception
 ) -> None:
     """dfo-apis refuses a pair it holds no version under, which reads as the frame not
-    held (`runner_client`), and serves a dataset version's own pair, so a pair it names
+    held (`analysis_mcp.runner.client`), and serves a dataset version's own pair, so a pair it names
     nothing by reads as it did with no lookup. So does a pair whose lookup a
     misconfigured dfo-apis refused, or whose lookup raised, which no retry mends."""
     _naming_apis(name)

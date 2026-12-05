@@ -7,12 +7,12 @@ tool per verb, each under an explicit wire name, and `resolve_anchor`, which
 finds the latest period rolling calls follow and computes no frame. Every
 registered tool (`verbs`) computes in dfo-apis' analysis runner. `filter` needs
 the explicit name because the Python function backing it cannot be called
-`filter` without shadowing the builtin (see `filter_tool.py`'s own docstring).
+`filter` without shadowing the builtin (see `tools/filter.py`'s own docstring).
 
 Refusal policy: every anticipated failure gets its own typed refusal, built
 and returned via `to_tool_result`: an op-spec that does not validate, a frame
-the runner cannot be sent (`runner_tree`), and each runner refusal
-(`runner_client`). Underneath all nine sits the
+the runner cannot be sent (`analysis_mcp.runner.tree`), and each runner refusal
+(`analysis_mcp.runner.client`). Underneath all nine sits the
 backstop: `_with_internal_error_backstop` wraps each verb at its
 registration site, so an exception the verb's own typed handling missed
 becomes an `internal_error` refusal instead of a raw traceback crossing the
@@ -145,7 +145,7 @@ async def _lifespan(_server: FastMCP) -> AsyncGenerator[None]:
     (`frame_store_bucket`), the dfo-apis client that resolves a frame the store holds no
     mint record for is installed too (`common.materialisation.records.record_lookup.install_record_lookup`),
     and released on shutdown, which closes it once no service of the process holds it. The runner client
-    (`runner_client.runner_holder`) and the Jev client (`common.moves.jev`) are closed
+    (`analysis_mcp.runner.client.runner_holder`) and the Jev client (`common.moves.jev`) are closed
     on shutdown too.
     """
     settings = Settings()
@@ -184,7 +184,7 @@ def _register(fn: Callable[..., Awaitable[ToolResult]], wire_name: str) -> None:
     """Register one verb under its wire name, behind the internal-error
     backstop, declaring its `_TITLES` and `IMPLEMENTATION_VERSIONS` entries and
     `VERB_OUTPUT_SCHEMA` -- the schema `result.VerbResult` derives and
-    `tool_pipeline.run_on_runner` builds every successful payload
+    `analysis_mcp.runner.pipeline.run_on_runner` builds every successful payload
     from. `-> ToolResult` on the wrapped function suppresses fastmcp's own
     schema derivation, so `output_schema` is passed explicitly here rather
     than left to be derived. The input schema is `common.mcp.declaration`'s.

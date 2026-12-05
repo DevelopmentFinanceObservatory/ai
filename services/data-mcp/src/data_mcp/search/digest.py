@@ -111,7 +111,7 @@ def render_digest(
 
     A catalogue answer whose scope names sources says DFO holds each one a read
     confirmed (`holding_sentence`), then gives each one's entry in `documents`,
-    keyed by ref (`data_mcp.sources_tool.named_source_documents`): a dataset's
+    keyed by ref (`data_mcp.sources.tool.named_source_documents`): a dataset's
     documentation summary or a publisher's datasets, neither naming a tool. It
     states the sources nothing could be read for as unknown, then ends with
     `sources_pointer`. `refused` holds the code of each source whose read a

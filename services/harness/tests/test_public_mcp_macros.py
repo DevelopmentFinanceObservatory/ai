@@ -1301,7 +1301,7 @@ async def test_a_spec_frame_without_its_mint_record_goes_to_apis_under_a_pair_it
 ) -> None:
     """A public `get_data` frame is held under a pair of its own: the enrichment columns
     it names give its `content_version`. Every verb sends it to apis as the dataset pair
-    its mint record names (`holder.frame_mint_record`, `runner_tree.root_node`), so without
+    its mint record names (`holder.frame_mint_record`, `analysis_mcp.runner.tree.root_node`), so without
     the record no verb can send apis a pair it holds, and `stated_facts` has no facts
     for a macro to offer."""
     rendering = frame_ref_for(
@@ -1444,7 +1444,7 @@ def test_an_unresolved_side_word_is_echoed_capped() -> None:
 class _ShareRunsTheRoot(_Recorded):
     """`_share_executor(None)`, whose `share_of` child writes a mint record of the part's
     frame mid-call, then reads the frame's root as analysis-mcp's in-process verb does
-    (`runner_tree.root_node`), keeping the pair the root names."""
+    (`analysis_mcp.runner.tree.root_node`), keeping the pair the root names."""
 
     def __init__(self, store: InMemoryMaterialisationStore, written: MintRecord) -> None:
         super().__init__(_share_executor(None).answers)

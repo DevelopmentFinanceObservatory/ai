@@ -1,4 +1,4 @@
-"""Tests for `data_mcp.series_statistics`: finding and reading the
+"""Tests for `data_mcp.frames.series_statistics`: finding and reading the
 `series-statistics/1` artifact.
 """
 

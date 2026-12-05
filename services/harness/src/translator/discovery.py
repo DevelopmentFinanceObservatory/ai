@@ -1719,9 +1719,9 @@ async def _describe_ids(
     stat vars (`fetch_definitions`'s own docstring), so one unheld dcid must
     not zero every other id's definition: `describe`'s own `node_not_held`
     refusal carries `is_error=True` for the *whole* call
-    (`data_mcp.describe_tool.describe`) but names every offending dcid in
+    (`data_mcp.describe.tool.describe`) but names every offending dcid in
     `structured_content["fix"]["dcids"]`
-    (`data_mcp.tool_errors.ToolRefusal.node_not_held`) -- read here and
+    (`data_mcp.refusals.refusal.ToolRefusal.node_not_held`) -- read here and
     retried without them, rather than left unread.
 
     Bounded by `len(ids)` attempts: each retry drops at least one id, so the
@@ -1759,7 +1759,7 @@ def _definition_of(nodes: Sequence[Mapping[str, object]], dcid: str) -> str | No
     """`dcid`'s own planner line, read out of a `describe` answer's `nodes`; `None` if `dcid` is absent.
 
     The line is the variable's description, else one composed from its definition
-    (`data_mcp.node_lookup.variable_text`). Reads by `ref`, `dcid:`-stripped, rather than by
+    (`data_mcp.upstream.nodes.variable_text`). Reads by `ref`, `dcid:`-stripped, rather than by
     position: `describe` may answer fewer ids than asked, or in a different order.
     """
     target = bare_dcid(dcid)
@@ -1906,9 +1906,9 @@ type ResolveEntities = Callable[
 async def graph_resolve(
     scope: Mapping[str, Sequence[str]],
 ) -> dict[str, dict[str, resolution.ResolutionOutcome]]:
-    """`data_mcp.resolution.resolve_entities`, the door the served translation resolves through.
+    """`data_mcp.upstream.resolution.resolve_entities`, the door the served translation resolves through.
 
-    Looked up when called, so a patch of `data_mcp.resolution` reaches it.
+    Looked up when called, so a patch of `data_mcp.upstream.resolution` reaches it.
     """
     return await resolution.resolve_entities(scope)
 
@@ -2012,9 +2012,9 @@ type DescribeNodes = Callable[[Sequence[str]], Awaitable[Mapping[str, node_looku
 
 
 async def graph_describe(dcids: Sequence[str]) -> Mapping[str, node_lookup.NodeOutcome]:
-    """`data_mcp.node_lookup.describe_nodes`, the door the served translation reads codes through.
+    """`data_mcp.upstream.nodes.describe_nodes`, the door the served translation reads codes through.
 
-    Looked up when called, so a patch of `data_mcp.node_lookup` reaches it.
+    Looked up when called, so a patch of `data_mcp.upstream.nodes` reaches it.
     """
     return await node_lookup.describe_nodes(dcids)
 
@@ -2611,7 +2611,7 @@ async def resolve_definition_at(
     dropped: its places still bind, and its name is lost.
 
     `scope_entries`, the explicit and carried entries of a part's stored
-    scope choices (`data_mcp.scope.ScopeEntry` as JSON), are posted beside
+    scope choices (`data_mcp.search.scope.ScopeEntry` as JSON), are posted beside
     a part's base identity, and Search answers with the identity they
     compile to, under that identity's own spec_id. `compile_scope` posts
     them even when there are none, so Search states the identity's scope
