@@ -1825,14 +1825,26 @@ def new_headline_change(asked: Named[Mapping[str, Any]]) -> dict[str, Any] | Non
     return dict(asked) if isinstance(asked, Mapping) else dict(HEADLINE_CHANGE)
 
 
-def frame_moves_periods(stored: Mapping[str, Any], view: Mapping[str, Any]) -> bool:
-    """Whether a chart stored as `stored`, drawn again on the frame `view` describes,
-    states a period that frame may not hold: a period its change's basis compares, an
-    end of its window, or the period its order ranks at, outside the view's coverage
-    (`harness.chart_binding.period_inside`). An end counted from the latest moves with
-    the frame and is held. A view that states no coverage holds none of them, so a
-    chart stating any is moved and never keeps a basis the new frame may lack. Studio's
-    card changes and `/mcp`'s `chart` both ask it before `revised_change`."""
+def frame_moves_periods(
+    stored: Mapping[str, Any],
+    view: Mapping[str, Any],
+    *,
+    window: Mapping[str, Any] | None,
+    new_frame: bool,
+) -> bool:
+    """Whether a chart stored as `stored`, drawn again on the frame `view` describes
+    under `window`, the window the request writes, states a period that frame may not
+    hold. On a new frame (`new_frame`) a `window` other than the stored one
+    (`window_of`) moves every period: the stored basis was worked out over the stored
+    window, so it stands only where that window stands. Otherwise a period moves when
+    it lies outside the view's coverage (`harness.chart_binding.period_inside`): a
+    period its change's basis compares, an end of its window, or the period its order
+    ranks at. An end counted from the latest moves with the frame and is held. A view
+    that states no coverage holds none of them, so a chart stating any is moved and
+    never keeps a basis the new frame may lack. Studio's card changes and `/mcp`'s
+    `chart` both ask it before `revised_change`."""
+    if new_frame and window_of(window) != window_of(stored.get("window")):
+        return True
     change = stored.get("change")
     basis = change.get("basis") if isinstance(change, Mapping) else None
     window = window_of(stored.get("window")) or {}
@@ -1866,9 +1878,10 @@ def revised_change(
     (`window_of`), so `decide` works it out again over the new window's ends. A cleared
     window (None) states no new ends, so the basis stays, unless `periods_moved` says
     the chart is drawn on a frame whose coverage may not hold the periods it states
-    (`frame_moves_periods`): then the basis drops whatever the window. None for no change, since a revise adds no change the request did not ask
-    for. Studio's Edit Card and card changes and `/mcp`'s `chart` all ask it
-    (`harness.studio_edit`, `harness.public_mcp.chart`).
+    (`frame_moves_periods`): then the basis drops whatever the window. None for no
+    change, since a revise adds no change the request did not ask for. Studio's Edit
+    Card and card changes and `/mcp`'s `chart` all ask it (`harness.studio_edit`,
+    `harness.public_mcp.chart`).
 
     A change kept over rows that were not read, as a headline moved to another member
     with its window kept, is not checked against the new member (`revise_patch` keeps

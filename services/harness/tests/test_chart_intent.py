@@ -2593,8 +2593,30 @@ def test_a_revised_change_drops_its_basis_when_the_periods_it_compares_may_go(
 def test_a_frame_moves_periods_when_its_coverage_may_not_hold_one_the_chart_states(
     stored: dict[str, Any], coverage: list[str] | None, moved: bool
 ) -> None:
-    """A chart drawn again on another frame keeps the periods it states only where the
-    frame's coverage holds each of them: its change's basis, its window's ends and the
-    period its order ranks at. A view stating no coverage holds none."""
+    """A chart drawn again on another frame under its stored window keeps the periods
+    it states only where the frame's coverage holds each of them: its change's basis,
+    its window's ends and the period its order ranks at. A view stating no coverage
+    holds none."""
     view = {"coverage": coverage} if coverage is not None else {}
-    assert frame_moves_periods(stored, view) is moved
+    window = stored.get("window")
+    assert frame_moves_periods(stored, view, window=window, new_frame=True) is moved
+
+
+@pytest.mark.parametrize(
+    ("window", "new_frame", "moved"),
+    [
+        pytest.param(None, True, True, id="new-frame-no-window"),
+        pytest.param({"start": "2021", "end": "2023"}, True, True, id="new-frame-other-window"),
+        pytest.param({"start": "2020", "end": "2023"}, True, False, id="new-frame-stored-window"),
+        pytest.param(None, False, False, id="in-place-cleared-window"),
+    ],
+)
+def test_a_new_frame_moves_periods_under_any_window_but_the_stored_one(
+    window: dict[str, str] | None, new_frame: bool, moved: bool
+) -> None:
+    """A headline's basis was worked out over its stored window, so on another frame
+    it stands only under that window, even where the frame's coverage holds every
+    period the headline states. In place, a window the revise states is
+    `revised_change`'s to judge, and a cleared one keeps the basis."""
+    view = {"coverage": ["2015", "2023"]}
+    assert frame_moves_periods(_STORED_HEADLINE, view, window=window, new_frame=new_frame) is moved

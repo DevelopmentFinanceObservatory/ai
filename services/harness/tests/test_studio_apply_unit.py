@@ -33,7 +33,7 @@ from data_mcp.search_result import SEARCH_ENVELOPE_META_KEY
 from dfo_frame_grammar import Frame
 from harness import card_unit, frame_rows, orchestrator_tools, studio_edit
 from harness.card_unit import UNIT_GONE_NOTE, ChangeMove, UnitCard
-from harness.chart_binding import FrameColumns, empty_select_refusal
+from harness.chart_binding import FrameColumns
 from harness.chart_intent import (
     ChartFacts,
     ChartIntent,
@@ -46,6 +46,7 @@ from harness.graph.state import frame_id_for, price_decision
 from harness.place_options import PLACE_OPTIONS_TTL_S, ApisPlaceOptions, PlacesNotServedError
 from harness.price_decisions import decided, part_identity
 from harness.provenance import CARD_LINEAGE_KEY, CardLineage, ProvenanceInput, ProvenanceStore
+from harness.sentences import failure_cause
 from harness.studio_edit import (
     FETCHED_KEY,
     _changed_title,
@@ -75,7 +76,7 @@ from harness.wire import (
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from .chart_limits import LIMITS
+from .chart_limits import LIMITS, admit
 from .failure_text import classed_sentence
 from .resolved_revision import resolved_revision
 from .scripted_genai import call_part, text_part
@@ -5482,20 +5483,36 @@ _BY_LABEL = {"by": "label", "direction": "ascending"}
 
 
 @pytest.mark.parametrize(
-    ("order", "start", "written_order"),
+    ("order", "window", "start", "written_order"),
     [
-        pytest.param(_BY_LABEL, 2010, _BY_LABEL, id="as-stored"),
+        pytest.param(_BY_LABEL, None, 2010, _BY_LABEL, id="as-stored"),
         pytest.param(
-            {**_BY_LABEL, "period": "2019"}, 2010, {**_BY_LABEL, "period": "2019"}, id="period-held"
+            {**_BY_LABEL, "period": "2019"},
+            None,
+            2010,
+            {**_BY_LABEL, "period": "2019"},
+            id="period-held",
         ),
-        pytest.param({**_BY_LABEL, "period": "2019"}, 2020, _BY_LABEL, id="period-not-held"),
+        pytest.param({**_BY_LABEL, "period": "2019"}, None, 2020, _BY_LABEL, id="period-not-held"),
+        pytest.param(
+            {**_BY_LABEL, "period": "2019"},
+            {"start": "2015", "end": "2020"},
+            2010,
+            _BY_LABEL,
+            id="stored-window-moved",
+        ),
     ],
 )
 async def test_a_change_keeps_an_order_by_label(
-    pg_engine: AsyncEngine, order: dict[str, str], start: int, written_order: dict[str, str]
+    pg_engine: AsyncEngine,
+    order: dict[str, str],
+    window: dict[str, str] | None,
+    start: int,
+    written_order: dict[str, str],
 ) -> None:
     """A line chart ordered by label names an order `decide` cannot state. Its change
-    of years writes the order as stored, less a period the new frame does not cover."""
+    of years writes the order as stored, less a period the new frame does not cover,
+    or one ranked under a stored window the change replaces."""
     app = _changes_app(pg_engine)
     stored = {
         "type": "line_chart",
@@ -5503,6 +5520,7 @@ async def test_a_change_keeps_an_order_by_label(
         "select": {"stat_var": "dcid:Aid", "financingRecipient": "country/KEN"},
         "order": order,
         "frame_ref": _REF,
+        **({"window": window} if window else {}),
     }
     changer = _DecidedChanger(stored, _fetched_view(["country/KEN"], start, 2024))
     change = {"kind": "window", "start_year": start, "end_year": 2024}
@@ -5606,16 +5624,54 @@ async def test_a_card_stored_with_no_type_is_left_unchanged(pg_engine: AsyncEngi
     )
 
 
-async def test_a_change_decide_refuses_reads_its_codes_sentence(pg_engine: AsyncEngine) -> None:
-    """A trend selecting every series, changed to 2010 to 2024 over a frame that lists
-    only some of its values, has no select covering them, which `decide` refuses
-    `no_covering_select`. Edit Card asks for places or measures to be named there, which
-    a change of years cannot do, so the reply reads the refusal code's sentence."""
+_EVERY_SERIES = {"type": "line_chart", "title": _TITLE, "select": {}, "frame_ref": _REF}
+_KENYA_TABLE = {
+    "type": "table",
+    "title": _TITLE,
+    "select": {"stat_var": "dcid:Aid", "financingRecipient": "country/KEN"},
+    "frame_ref": _REF,
+}
+
+
+@pytest.mark.parametrize(
+    ("stored", "listed", "sentence"),
+    [
+        pytest.param(
+            _EVERY_SERIES,
+            3,
+            failure_cause(HarnessCode.SELECT_INVALID),
+            id="no-covering-select-reads-its-cause",
+        ),
+        pytest.param(
+            _KENYA_TABLE,
+            1,
+            "This table would hold 15 rows, more than the 10 it shows, so name fewer "
+            "members or a shorter period.",
+            id="table-rows-read-a-shorter-period",
+        ),
+    ],
+)
+async def test_a_change_decide_refuses_reads_its_codes_sentence(
+    pg_engine: AsyncEngine,
+    monkeypatch: pytest.MonkeyPatch,
+    stored: dict[str, Any],
+    listed: int,
+    sentence: str,
+) -> None:
+    """A card changed to 2010 to 2024 that `decide` refuses reads the sentence a
+    change of years can act on. A trend selecting every series over a frame that lists
+    only some of its values has no select covering them (`no_covering_select`): Edit
+    Card asks for places or measures to be named there, which a change of years cannot
+    do, and pressing the control again is refused the same way, so the reply reads the
+    code's cause with no advice to ask again. A table of Kenya's aid holds 15 rows,
+    past a cap of 10 (`over_limit` at the table's rows), and Edit Card's sentence asks
+    for a shorter period, which the years control sets."""
+    admit(monkeypatch, replace(LIMITS, table_rows=10))
+    _rows_at(monkeypatch, _held_rows(["country/KEN"], 2010, 2024))
     app = _changes_app(pg_engine)
     view = _fetched_view(["country/KEN"], 2010, 2024)
     for dimension in view["dimensions"]:
-        dimension["total_count"] = 3
-    stored = {"type": "line_chart", "title": _TITLE, "select": {}, "frame_ref": _REF}
+        dimension["total_count"] = listed
     changer = _DecidedChanger(stored, view)
     async with _client(app) as client:
         await _stream(client, "/api/studio/turn", _turn_body("France's aid to Kenya"))
@@ -5625,7 +5681,4 @@ async def test_a_change_decide_refuses_reads_its_codes_sentence(pg_engine: Async
         )
 
     assert changer.written() == []
-    refusal = empty_select_refusal(type_="line_chart", view=view)
-    assert _frame(frames, "message.complete")["text"] == (
-        f"The card is unchanged. {failure_detail(refusal)}"
-    )
+    assert _frame(frames, "message.complete")["text"] == f"The card is unchanged. {sentence}"

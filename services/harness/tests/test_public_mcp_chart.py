@@ -1997,20 +1997,61 @@ async def test_a_headline_revised_to_another_frame_keeps_its_change(
 
 
 @pytest.mark.parametrize(
-    ("last", "stored_window", "basis"),
+    ("last", "stored_window", "named", "stored_basis", "window", "basis"),
     [
-        pytest.param(2020, None, ["2019", "2020"], id="coverage-lacks-the-basis"),
-        pytest.param(2022, _HEADLINE_WINDOW, ["2018", "2021"], id="coverage-holds-the-basis"),
+        pytest.param(
+            2020,
+            None,
+            None,
+            ["2021", "2022"],
+            {"start": "2019", "end": "2020"},
+            ["2019", "2020"],
+            id="coverage-lacks-the-basis",
+        ),
+        pytest.param(
+            2024,
+            None,
+            None,
+            ["2021", "2022"],
+            {"start": "2023", "end": "2024"},
+            ["2023", "2024"],
+            id="later-frame-draws-its-own-latest",
+        ),
+        pytest.param(
+            2022,
+            _HEADLINE_WINDOW,
+            None,
+            ["2018", "2021"],
+            {"start": "2021", "end": "2022"},
+            ["2021", "2022"],
+            id="stored-window-dropped",
+        ),
+        pytest.param(
+            2022,
+            _HEADLINE_WINDOW,
+            _HEADLINE_WINDOW,
+            ["2018", "2021"],
+            _HEADLINE_WINDOW,
+            ["2018", "2021"],
+            id="coverage-holds-the-basis",
+        ),
     ],
 )
 async def test_a_headline_revised_to_another_frame_keeps_a_basis_only_that_frame_holds(
-    held: Hold, last: int, stored_window: dict[str, str] | None, basis: list[str]
+    held: Hold,
+    last: int,
+    stored_window: dict[str, str] | None,
+    named: dict[str, str] | None,
+    stored_basis: list[str],
+    window: dict[str, str],
+    basis: list[str],
 ) -> None:
-    """A headline revised onto another frame, naming no window, keeps its derivation.
-    Its basis was derived on the frame it was drawn on, so on a frame whose periods end
-    before it, in 2020, the basis is derived again on the new frame, from the period
-    before the latest to the latest. On a frame covering the same years, as a constant
-    price sibling does, the stored basis stays."""
+    """A headline revised onto another frame keeps its derivation. Its basis was
+    derived over the window it was drawn under, so it stays only where the revise
+    names that window again and the new frame's coverage holds it, as on a constant
+    price sibling covering the same years. A revise naming no window draws the new
+    frame's latest period, and the basis is derived again there, from the period
+    before it."""
     await held(DEU, _pinned_late())
     other = _growing(_MEMBERS[:10], _years(2015, last))
     await held(GBR, other)
@@ -2019,12 +2060,13 @@ async def test_a_headline_revised_to_another_frame_keeps_a_basis_only_that_frame
         _view(sorted(_pinned_late()), coverage=["2015", "2022"]),
         {**created, "window": stored_window} if stored_window else created,
     )
-    assert stored["change"]["basis"] != basis or stored_window is not None
+    assert stored["change"]["basis"] == stored_basis
     executor = _Answers(
         describe_component=[_described("cmp_1", stored)],
         describe_frame=[_view(sorted(other), coverage=["2015", str(last)])],
         write_component=[_written("cmp_2", "cmw_2")],
     )
+    asked = {"window": named} if named else {}
 
     result = await run_chart(
         {
@@ -2032,6 +2074,7 @@ async def test_a_headline_revised_to_another_frame_keeps_a_basis_only_that_frame
             "write_token": "cmw_1",
             "frame_ref": GBR,
             "show": [_MEMBERS[2]],
+            **asked,
         },
         executor,
     )
@@ -2039,6 +2082,7 @@ async def test_a_headline_revised_to_another_frame_keeps_a_basis_only_that_frame
     assert result.ok, result.text
     written = _write_of(executor)["intent"]
     assert written["frame_ref"] == GBR
+    assert written.get("window") == window
     assert written["change"] == {**stored["change"], "basis": basis}
 
 
