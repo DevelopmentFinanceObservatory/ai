@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from analysis_mcp.opspec.models import Verb
+from analysis_mcp.opspec.types import Verb
 from analysis_mcp.summary.result import IMPLEMENTATION_VERSIONS, VERB_OUTPUT_SCHEMA
 
 

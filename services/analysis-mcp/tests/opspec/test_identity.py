@@ -20,11 +20,11 @@ from analysis_mcp.opspec.identity import (
 )
 from analysis_mcp.opspec.models import (
     AggregateOpSpec,
-    CategoryMatchPredicate,
     FilterOpSpec,
     QuotientOfOpSpec,
     ShareOfOpSpec,
 )
+from analysis_mcp.opspec.types import CategoryMatchPredicate
 from common.materialisation.frame_ref import FrameRef
 from dfo_analysis_engine.execution_identity import ExecutionIdentity
 from engine_identity import EXECUTION_IDENTITY

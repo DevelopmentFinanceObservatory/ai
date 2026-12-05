@@ -8,7 +8,8 @@ from typing import Annotated
 from fastmcp.tools import ToolResult
 from pydantic import Field
 
-from analysis_mcp.opspec.models import FrameRefArgument, PinnedUnit
+from analysis_mcp.opspec.models import PinnedUnit
+from analysis_mcp.opspec.types import FrameRefArgument
 
 
 async def sum_of(

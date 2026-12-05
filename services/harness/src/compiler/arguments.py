@@ -24,7 +24,7 @@ from typing import Final, cast
 
 import rfc8785
 from analysis_mcp.opspec.identity import OpSpecIdentityError, op_spec_hash_for
-from analysis_mcp.opspec.models import Verb
+from analysis_mcp.opspec.types import Verb
 from analysis_mcp.runner.verbs import (
     ArgumentsUnboundError,
     bind_arguments,

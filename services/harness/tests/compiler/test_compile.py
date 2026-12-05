@@ -31,7 +31,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from analysis_mcp.opspec.models import Predicate as RunnerPredicate
+from analysis_mcp.opspec.types import Predicate as RunnerPredicate
 from compiler.capabilities import CAPABILITIES, ToolCapability
 from compiler.compile import CompileIssueCode, CompileResult, compile_plan
 from compiler.sources import member_digest, outcome_from_envelope, source_from_spec_block
