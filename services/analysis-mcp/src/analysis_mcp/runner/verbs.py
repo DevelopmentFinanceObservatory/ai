@@ -57,7 +57,8 @@ from dfo_analysis_engine.unit_refs import PERCENT_UNIT, RELATIVE_CHANGE_UNIT
 from fastmcp.tools import ToolResult
 from pydantic import Field
 
-from analysis_mcp.errors.refusal import ToolErrorCode, ToolRefusal, to_tool_result
+from analysis_mcp.errors.codes import ToolErrorCode
+from analysis_mcp.errors.refusal import ToolRefusal, to_tool_result
 from analysis_mcp.opspec.identity import OpSpecVariant
 from analysis_mcp.opspec.models import (
     AggregateOpSpec,

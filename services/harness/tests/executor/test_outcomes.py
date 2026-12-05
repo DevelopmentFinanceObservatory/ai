@@ -7,7 +7,7 @@ from typing import Any, get_args
 
 import httpx2
 import pytest
-from analysis_mcp.errors.refusal import ToolErrorCode as AnalysisCode
+from analysis_mcp.errors.codes import ToolErrorCode as AnalysisCode
 from analysis_mcp.errors.refusal import ToolRefusal as AnalysisRefusal
 from analysis_mcp.runner.client import refusal_for
 from common.materialisation.frame_ref import FrameRef
