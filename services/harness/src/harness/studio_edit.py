@@ -44,6 +44,7 @@ from enum import Enum
 from typing import Any
 
 from common.mcp_telemetry import WRITE_TOKEN_KEY
+from compiler.sources import with_origin_showing_keys
 from compiler.surface import ToolId, ToolSurface, ToolSurfaceUnavailableError
 from pydantic import BaseModel
 from translator.discovery import (
@@ -1402,6 +1403,7 @@ async def _change_flow(  # noqa: PLR0911 -- one ending per step that can refuse 
         surface,
         spec_id=spec_id,
         identity=identity,
+        origin=move.block,
         reading=lambda: (
             move.reading
             if isinstance(move, UnitMove)
@@ -1576,6 +1578,7 @@ async def _drawn_readings(
     *,
     spec_id: str,
     identity: Mapping[str, Any],
+    origin: Mapping[str, Any],
     reading: Callable[[], SearchReading | None],
     variable: str,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]] | None:
@@ -1587,12 +1590,21 @@ async def _drawn_readings(
     naming `spec_id` and the reason, when Search refuses it, cannot answer in
     time, or answers a part that is not `definite` under `spec_id` with its
     identity (`resolved_spec`), or when anything else raises: the card has
-    landed, so no fault here fails the turn."""
+    landed, so no fault here fails the turn.
+
+    The block holds the rows and source constraints of the search that served
+    `origin`, the block of the card's own spec, where they still name the
+    parties Search answers for `identity`
+    (`compiler.sources.with_origin_showing_keys`): a change of years keeps
+    them all, and a change of places drops the rows of the side it moves."""
     try:
         async with asyncio.timeout(DRAWN_READ_DEADLINE_S):
             part = await resolve_definition(surface, spec_id=spec_id, identity=identity)
         resolved = resolved_spec(part, spec_id=spec_id)
-        return _part_readings(part, reading=reading(), variable=variable), dict(resolved)
+        return (
+            _part_readings(part, reading=reading(), variable=variable),
+            with_origin_showing_keys(resolved, origin=origin),
+        )
     except TimeoutError:
         logger.warning(
             "the retrieval %s a changed card drew was not read again within %s s; "

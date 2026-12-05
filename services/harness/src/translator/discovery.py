@@ -2719,7 +2719,10 @@ def _named_on_record(
         if shown is not None and shown.bound_refs:
             return shown
     recorded = log.recorded_source(spec_id, excluding_revision=revision)
-    return recorded if recorded is not None and recorded.bound_refs else None
+    if recorded is None or not recorded.bound_refs:
+        return None
+    logger.info("pin rows read from the discovery log: spec_id=%s", spec_id)
+    return recorded
 
 
 async def _licensed_outcome(

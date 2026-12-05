@@ -40,9 +40,11 @@ from compiler.surface import (
     ToolSchema,
     ToolSurfaceUnavailableError,
 )
+from data_mcp.definition_store.identity import canonicalize, spec_id_for
 from data_mcp.search_result import SEARCH_ENVELOPE_META_KEY
 from harness.planner_run import not_ready
 from harness.sentences import refusal_sentence
+from harness.tool_contracts import resolver_digest
 from planner.operations import Translation
 from planner.plan import (
     PLAN_STATE_KEY,
@@ -67,6 +69,7 @@ from planner.plan import (
     UnsupportedOperation,
     WholeOf,
     WindowedPin,
+    aligned_pins,
     authored,
     current_discovery_time_left,
     load_optional_declines,
@@ -91,9 +94,10 @@ from planner.records import (
     SourceNameCandidate,
 )
 from planner.shapes import pooling_remedy
+from planner.source_reads import compile_on_basis
 from planner.tool_results import Outcome, referred
 from planner.workflow import SelectedSource, ToolId
-from submission.service import save_aligned_pin
+from submission.service import Realignment, save_aligned_pin
 from translator.discovery import (
     DiscoveryRecord,
     NamedGroup,
@@ -1570,6 +1574,97 @@ async def test_translate_names_a_pinned_set_by_the_rows_its_search_bound(
         name: None if group is None else (group.ref, group.total, group.group_id)
         for name, group in groups.items()
     } == named
+
+
+_CRS = "provenance/OECDCreditorReportingSystem"
+
+
+def _net_compile(spec: dict[str, Any]) -> dict[str, Any]:
+    """`spec`, a searched spec block counting gross flows, as Search answers a resubmit
+    of its identity on net flows with no words: its identity netted, under the spec_id
+    that identity hashes to, the basis choice on `measure_basis:net`, and the parties
+    and named sets as they were."""
+    compiled = json.loads(json.dumps(spec))
+    identity = compiled["definition"]["identity"]
+    for slot in identity["slots"]:
+        if slot["property"] == "nettingBasis":
+            slot["binding"] = {"ref": "Net", "state": "value"}
+    compiled["spec_id"] = compiled["definition"]["spec_id"] = spec_id_for(canonicalize(identity))
+    for choice in compiled["resolved"]["scope_choices"]["choices"]:
+        if choice["axis"] == "measure_basis":
+            choice.update(active="measure_basis:net", provenance="explicit")
+    return compiled
+
+
+@pytest.mark.parametrize("source", [None, "the CRS"], ids=["no-source", "source-stated"])
+async def test_translate_names_a_set_on_a_pin_admission_compiled_from_a_searched_origin(
+    real_schemas: list[ToolSchema],
+    draft: DraftFactory,
+    pinning_decision: Callable[..., Any],
+    requirement: RequirementFactory,
+    derived_requirement: DerivedRequirementFactory,
+    context_holding: ContextHolding,
+    source: str | None,
+) -> None:
+    """ "The DAC countries that gave the most humanitarian aid in 2023", counted on net
+    flows. Search bound "DAC countries" to its published total and its members, and
+    labels the set "OECD Development Assistance Committee". Admission compiles the pin
+    on net flows (`planner.source_reads.compile_on_basis`), which Search answers for
+    the identity with no words. The compiled block keeps the rows the origin's search
+    bound, so the requirement naming "DAC countries" names the set, and a stated source
+    the origin's search confirmed stays confirmed: the pin is honoured with no second
+    search."""
+    searched = _NAMED_SETS["searches"]["rank-dac-humanitarian-2023"]
+    origin = resolver_digest({"parts": [searched]})["spec_block"]
+    net = _net_compile(searched["spec"])
+    if source is not None:
+        origin["_resolved_sources"] = [{"text": source, "ref": _CRS}]
+    reply = ToolCallResult(
+        is_error=False,
+        meta={SEARCH_ENVELOPE_META_KEY: {"parts": [{"status": "definite", "spec": net}]}},
+    )
+    pinned = requirement(
+        measure="humanitarian aid",
+        entities=[Entity(name="DAC countries", role="donor", members=True)],
+        period=Period(start=2023, end=2023),
+        source_spec_id=net["spec_id"],
+        source=source,
+        source_ref=_CRS if source is not None else None,
+        unit=None,
+    )
+    context = context_holding(
+        draft(
+            decisions=[pinning_decision(net["spec_id"])],
+            evidence_requirements=[pinned, derived_requirement()],
+        )
+    )
+    save_pin_sources(context.state, {origin["spec_id"]: PinSource(block=origin, settled=True)})
+    compile_surface = _CountingSurface(
+        schemas=real_schemas, responses={"resolve_definition": reply}
+    )
+    hold = await compile_on_basis(
+        compile_surface,
+        Realignment(origin["spec_id"], ("measure_basis:net",), pinned.id, "rank"),
+        state=context.state,
+    )
+    assert hold(context.state) is None
+    (compiled,) = aligned_pins(context.state)
+    assert compiled.block is not None
+    assert [group.group_id for group in source_from_spec_block(compiled.block).groups] == [
+        "groups/OECD.DAC"
+    ]
+    surface = _CountingSurface(schemas=real_schemas, responses={"resolve_definition": reply})
+
+    answer = await build_translate(surface=surface)(FakeCall(context.state))
+
+    assert surface.calls == {"resolve_definition": 1}
+    assert answer["outcome"] == Outcome.OK.value, answer
+    translated = Plan.model_validate_json(context.state[PLAN_STATE_KEY])
+    assert translated.workflow is not None
+    (read,) = [one for one in translated.workflow.sources if one.spec_id == net["spec_id"]]
+    group = resolve_group(pinned.entities[0], read)
+    assert group is not None
+    assert (group.ref, group.total, group.group_id) == (None, None, "groups/OECD.DAC")
 
 
 async def test_translate_asks_search_once_for_a_pinned_identity_it_cannot_reach(

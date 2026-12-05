@@ -1299,6 +1299,114 @@ def source_whole_side(source: SelectedSource, column: str) -> WholeSide | None:
     return WholeSide(bound=tuple(bound), group=group)
 
 
+def stated_parties(source: SelectedSource, *, opened: Party | None = None) -> set[str]:
+    """The parties `source` states, on every column outside the side `opened`:
+    each entity's ref, and each set's ref, published total and registry id."""
+    held: set[str] = {
+        entity.ref
+        for entity in source.entities
+        if opened is None or role_party(entity.role) != opened
+    }
+    for group in source.groups:
+        if opened is None or role_party(group.role) != opened:
+            held.update(key for key in (group.ref, group.total, group.group_id) if key)
+    return held
+
+
+def with_origin_showing_keys(
+    block: Mapping[str, Any], *, origin: Mapping[str, Any]
+) -> dict[str, Any]:
+    """`block`, a spec block Search answered for an identity with no words, with
+    the record of the search that served `origin`, the block it was compiled from.
+
+    A compile, scope switch or unit read posts `origin`'s identity and named sets
+    with no words, so its block states no `_bound_refs` and no `_resolved_sources`,
+    the two keys that say which refs a search's words named and which source
+    constraints it confirmed (`planner.plan.standing_block`). Without them a pin of
+    the compiled block names a set by its label alone, which need not be the
+    user's words. This copies them from `origin`:
+
+    - a row of `origin`'s `_bound_refs` is carried when the entities it names
+      that `origin` binds are the entities it names that `block` binds, and
+      there is at least one (`_still_names`). A set's ref, published total and
+      registry id count for nothing here: a switch posts `origin`'s sets back
+      to Search (`wire_groups`), so `block` states them whatever members it
+      binds. A row naming a set by those alone is carried when `block` binds,
+      on the set's role column, exactly the members `origin` binds there. A
+      switch that keeps the parties keeps every row; one that rebinds a side
+      drops that side's rows, and a set's name falls to its label.
+    - `origin`'s `_resolved_sources` are carried when `origin` states a
+      provenance and `block` states the same one, so a source confirmed for
+      one dataset is not read as confirmed for another, or for a block whose
+      dataset nobody confirmed.
+
+    A key `block` already states, or a block either side of which is not readable
+    as a source (`readable_source`), is left as it is.
+    """
+    carried = dict(block)
+    if carried.get("_bound_refs") and carried.get("_resolved_sources"):
+        return carried
+    named, compiled = readable_source(origin), readable_source(block)
+    if named is None or compiled is None:
+        return carried
+    if not carried.get("_bound_refs"):
+        rows = [row for row in named.bound_refs if _still_names(row, named, compiled)]
+        if rows:
+            carried["_bound_refs"] = [row.model_dump(mode="json") for row in rows]
+    if (
+        not carried.get("_resolved_sources")
+        and named.resolved_sources
+        and named.provenance_ref is not None
+        and named.provenance_ref == compiled.provenance_ref
+    ):
+        carried["_resolved_sources"] = [
+            mention.model_dump(mode="json") for mention in named.resolved_sources
+        ]
+    return carried
+
+
+def _still_names(row: BoundEntity, origin: SelectedSource, block: SelectedSource) -> bool:
+    """Whether `row`, a row of the search that served `origin`, names on `block`
+    what it names on `origin` (`with_origin_showing_keys`).
+
+    The entities it names are compared, `origin`'s and `block`'s own, each with
+    its role column: equal and not empty. A row naming none, only a set's ref, published total or registry
+    id, names each such set `origin` states: `block` has to state the set on the
+    same role column and bind there exactly the members `origin` binds, and
+    `origin` has to bind at least one.
+    """
+    named = _named_on_roles(origin, row)
+    if named:
+        return named == _named_on_roles(block, row)
+    groups = [
+        group
+        for group in origin.groups
+        if {group.ref, group.total, group.group_id}.intersection(row.refs)
+    ]
+    return bool(groups) and all(_same_members(group, origin, block) for group in groups)
+
+
+def _named_on_roles(source: SelectedSource, row: BoundEntity) -> set[tuple[str, str]]:
+    """The (role column, ref) pairs of `source`'s entities that `row` names."""
+    return {(entity.role, entity.ref) for entity in source.entities if entity.ref in row.refs}
+
+
+def _same_members(group: ResolvedGroup, origin: SelectedSource, block: SelectedSource) -> bool:
+    """Whether `block` states `group`, a set of `origin`, on its role column, by
+    the same ref, total or registry id, and binds there exactly the entities
+    `origin` binds, at least one."""
+    keys = {group.ref, group.total, group.group_id} - {None}
+    if not any(
+        other.role == group.role and keys.intersection((other.ref, other.total, other.group_id))
+        for other in block.groups
+    ):
+        return False
+    members = {entity.ref for entity in origin.entities if entity.role == group.role}
+    return bool(members) and members == {
+        entity.ref for entity in block.entities if entity.role == group.role
+    }
+
+
 def named_by_part(
     whole: SelectedSource, part: SelectedSource, *, opened: Party | None
 ) -> SelectedSource:
@@ -1327,14 +1435,7 @@ def named_by_part(
     Search rebinds to other parties, is not carried either, and reads on the whole's
     own source alone.
     """
-    held: set[str] = {
-        entity.ref
-        for entity in whole.entities
-        if opened is None or role_party(entity.role) != opened
-    }
-    for group in whole.groups:
-        if opened is None or role_party(group.role) != opened:
-            held.update(key for key in (group.ref, group.total, group.group_id) if key)
+    held = stated_parties(whole, opened=opened)
     bound = {key.casefold() for row in whole.bound_refs for key in (row.identity, row.text)}
     rows = [*whole.bound_refs]
     rows.extend(
