@@ -89,12 +89,9 @@ from mcp.types import ClientCapabilities, ImageContent, TextContent, ToolAnnotat
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
-from presentation_mcp import theme
-from presentation_mcp.app_view import app_shell, notice_view, plots_as_chart, view_state
-from presentation_mcp.assembler_holder import get_assembler, held, restore, set_assembler
-from presentation_mcp.chart_worker import ChartWorker
-from presentation_mcp.client import PlatformAssembler
-from presentation_mcp.platform_contract import (
+from presentation_mcp.charts.chart_worker import ChartWorker
+from presentation_mcp.platform.client import PlatformAssembler
+from presentation_mcp.platform.contract import (
     PERIOD_KEYS,
     PERIOD_META_KEY,
     RESOLVED_PAYLOAD_META_KEY,
@@ -107,25 +104,28 @@ from presentation_mcp.platform_contract import (
     WriteReply,
     period_members,
 )
-from presentation_mcp.projection import (
+from presentation_mcp.platform.holder import get_assembler, held, restore, set_assembler
+from presentation_mcp.platform.tool_schema import (
+    REBUILD_LOST_FRAMES,
+    describe_component_schema,
+    describe_frame_schema,
+    write_component_schema,
+)
+from presentation_mcp.projection.projection import (
     ROWLESS_NOTICE,
     UNKNOWN_HOST_ROWLESS_NOTICE,
     delta_projection,
     text_projection,
 )
 from presentation_mcp.settings import settings
-from presentation_mcp.theme import (
+from presentation_mcp.views import theme
+from presentation_mcp.views.app_view import app_shell, notice_view, plots_as_chart, view_state
+from presentation_mcp.views.theme import (
     THEME_CSS,
     THEME_HASH,
     renderer_csp,
     renderer_html,
     renderer_uri,
-)
-from presentation_mcp.tool_schema import (
-    REBUILD_LOST_FRAMES,
-    describe_component_schema,
-    describe_frame_schema,
-    write_component_schema,
 )
 
 logger = logging.getLogger(__name__)

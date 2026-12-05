@@ -13,14 +13,14 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from presentation_mcp.tool_schema import (
+from presentation_mcp.platform.tool_schema import (
     describe_component_schema,
     describe_frame_schema,
     write_component_schema,
 )
 
 RELEASE: dict[str, Any] = json.loads(
-    (Path(__file__).parent / "fixtures" / "release.json").read_text(encoding="utf-8")
+    (Path(__file__).parents[1] / "fixtures" / "release.json").read_text(encoding="utf-8")
 )
 
 MEMBERS = RELEASE["intent_schemas_tolerant"]

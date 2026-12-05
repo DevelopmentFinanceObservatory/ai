@@ -19,9 +19,8 @@ from typing import Any
 
 import pytest
 import resvg_py
-from presentation_mcp import chart_image
-from presentation_mcp.app_view import chart_model
-from presentation_mcp.chart_image import (
+from presentation_mcp.charts import chart_image
+from presentation_mcp.charts.chart_image import (
     _PAD,
     _PLOT_MARGIN,
     FONTS_DIR,
@@ -35,10 +34,11 @@ from presentation_mcp.chart_image import (
     chart_png,
     chart_svg,
 )
-from presentation_mcp.projection import RELATIVE_CHANGE_UNIT
-from presentation_mcp.theme import SERIES_COLOURS, SERIES_COLOURS_LIGHT
+from presentation_mcp.projection.projection import RELATIVE_CHANGE_UNIT
+from presentation_mcp.views.app_view import chart_model
+from presentation_mcp.views.theme import SERIES_COLOURS, SERIES_COLOURS_LIGHT
 
-from .stub_assembler import resolved_revision
+from ..stub_assembler import resolved_revision
 
 _SVG = "{http://www.w3.org/2000/svg}"
 _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"

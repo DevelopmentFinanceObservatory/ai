@@ -27,7 +27,7 @@ from harness.studio_translate import _RecordingSurface
 from harness.surface import ModelNameRefusedError
 from harness.wire import TURN_INDEX_HEADER
 from presentation_mcp import server as presentation_server
-from presentation_mcp.theme import THEME_CSS, THEME_HASH
+from presentation_mcp.views.theme import THEME_CSS, THEME_HASH
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from testkit.asgi import run_lifespan
@@ -139,7 +139,7 @@ def test_a_chart_worker_started_from_the_console_script_module_leaves_the_harnes
         "import sys\n"
         "\n"
         "from harness.cli import main  # noqa: F401\n"
-        "from presentation_mcp.chart_worker import ChartWorker\n"
+        "from presentation_mcp.charts.chart_worker import ChartWorker\n"
         "\n"
         "\n"
         "async def run() -> None:\n"

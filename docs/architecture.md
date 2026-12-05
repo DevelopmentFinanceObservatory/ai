@@ -256,8 +256,8 @@ A tool result has three places for information, and each has its own reader.
 The result's `_meta` carries machinery for code and views, and hosts keep it from the model.
 
 - `org.one.dfo/search_envelope` (`data_mcp.search.result.SEARCH_ENVELOPE_META_KEY`) holds the full upstream resolve envelope from `search`. The harness's `McpResolver` and translator discovery read it from the data-mcp mount. The combined server at `/mcp/` drops it, with `structuredContent`, before a result reaches an outside client. It passes an MCP App tool's result whole, found by the `_meta.ui.resourceUri` the tool declares in `tools/list`, so `chart` keeps the view `write_component` returns in `structuredContent` and `_meta`.
-- `org.one.dfo/resolved_payload` (`presentation_mcp.platform_contract.RESOLVED_PAYLOAD_META_KEY`) holds the platform's resolved revision from `write_component` and `describe_component`.
-- `org.one.dfo/view_state` (`presentation_mcp.platform_contract.VIEW_STATE_META_KEY`) holds the values the view binds. The renderer page's script merges it into the view's state.
+- `org.one.dfo/resolved_payload` (`presentation_mcp.platform.contract.RESOLVED_PAYLOAD_META_KEY`) holds the platform's resolved revision from `write_component` and `describe_component`.
+- `org.one.dfo/view_state` (`presentation_mcp.platform.contract.VIEW_STATE_META_KEY`) holds the values the view binds. The renderer page's script merges it into the view's state.
 
 A view carries what it needs in its own result and makes no follow-up call, so it draws in hosts that open a new MCP session per request and on any revisit. Hosts keep the `ui://` address they first saw, so the server answers any `ui://presentation-mcp/renderer-{version}.html` with the current page.
 

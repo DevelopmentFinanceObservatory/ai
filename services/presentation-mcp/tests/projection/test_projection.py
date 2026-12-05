@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from presentation_mcp.projection import (
+from presentation_mcp.projection.projection import (
     MAX_CELL_CHARS,
     MAX_PROJECTION_BYTES,
     MAX_ROWS,
@@ -36,7 +36,7 @@ from presentation_mcp.projection import (
     warning_texts,
 )
 
-from .stub_assembler import resolved_revision
+from ..stub_assembler import resolved_revision
 
 MEMBERS = ("line_chart", "bar_chart", "table", "stat_card", "note_narration", "source_card")
 # The catalogue's payloads whose unit is a quotient of two measures.
@@ -49,7 +49,7 @@ LINEAGE_ONLY_PAYLOADS = (
     "source_card_description",
     "note_narration_lineage",
 )
-_GOLDEN = Path(__file__).parent / "fixtures" / "projection"
+_GOLDEN = Path(__file__).parents[1] / "fixtures" / "projection"
 
 # Four bytes in UTF-8, so a clipped string is as large in bytes as it gets.
 _WIDE = "\N{GLOBE WITH MERIDIANS}"

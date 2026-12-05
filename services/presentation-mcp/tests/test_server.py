@@ -65,14 +65,11 @@ from mcp.types import (
     ImageContent,
     TextContent,
 )
-from presentation_mcp import client as client_module
 from presentation_mcp import server
-from presentation_mcp.app_view import app_data, app_shell, notice_view, view_state
-from presentation_mcp.assembler_holder import admitted_release, get_assembler
-from presentation_mcp.chart_worker import ChartWorker
-from presentation_mcp.client import PlatformAssembler
-from presentation_mcp.errors import PlatformError, PlatformTransportError
-from presentation_mcp.platform_contract import (
+from presentation_mcp.charts.chart_worker import ChartWorker
+from presentation_mcp.platform import client as client_module
+from presentation_mcp.platform.client import PlatformAssembler
+from presentation_mcp.platform.contract import (
     PERIOD_META_KEY,
     RESOLVED_PAYLOAD_META_KEY,
     VIEW_STATE_META_KEY,
@@ -84,7 +81,14 @@ from presentation_mcp.platform_contract import (
     RetryMode,
     WriteReply,
 )
-from presentation_mcp.projection import (
+from presentation_mcp.platform.errors import PlatformError, PlatformTransportError
+from presentation_mcp.platform.holder import admitted_release, get_assembler
+from presentation_mcp.platform.tool_schema import (
+    describe_component_schema,
+    describe_frame_schema,
+    write_component_schema,
+)
+from presentation_mcp.projection.projection import (
     ROWLESS_NOTICE,
     UNKNOWN_HOST_ROWLESS_NOTICE,
     delta_projection,
@@ -92,18 +96,14 @@ from presentation_mcp.projection import (
 )
 from presentation_mcp.server import ViewSupport, mcp
 from presentation_mcp.settings import Settings
-from presentation_mcp.theme import (
+from presentation_mcp.views.app_view import app_data, app_shell, notice_view, view_state
+from presentation_mcp.views.theme import (
     THEME_CSS,
     THEME_HASH,
     renderer_csp,
     renderer_html,
     renderer_uri,
     theme_url,
-)
-from presentation_mcp.tool_schema import (
-    describe_component_schema,
-    describe_frame_schema,
-    write_component_schema,
 )
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 
@@ -2912,7 +2912,8 @@ async def _sample(name: str) -> tuple[str, Refusal]:
 async def test_every_presentation_code_has_a_refusal_sample() -> None:
     """The samples cover every code this service writes itself and every code the
     release's retry table names."""
-    sources = (Path(server.__file__).parent / name for name in ("client.py", "server.py"))
+    package = Path(server.__file__).parent
+    sources = (package / "platform" / "client.py", package / "server.py")
     written = {
         code
         for source in sources

@@ -15,8 +15,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from presentation_mcp.server import describe_component, describe_frame, write_component
-from presentation_mcp.tool_schema import (
+from presentation_mcp.platform.tool_schema import (
     _COMPONENT_ID_DESCRIPTION,
     _DESCRIBE_COMPONENT_ID_DESCRIPTION,
     _DESCRIBE_INCLUDE_PROJECTION_DESCRIPTION,
@@ -26,6 +25,7 @@ from presentation_mcp.tool_schema import (
     _WRITE_TOKEN_DESCRIPTION,
     write_component_schema,
 )
+from presentation_mcp.server import describe_component, describe_frame, write_component
 
 RELEASE: dict[str, Any] = json.loads(
     (Path(__file__).parent / "fixtures" / "release.json").read_text(encoding="utf-8")
