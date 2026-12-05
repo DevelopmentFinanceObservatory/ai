@@ -41,9 +41,8 @@ from fastmcp.client.client import CallToolResult
 from mcp.types import TextContent
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 
-from ..upstream.test_client import text_of
-from .test_manifest import MOVE_FACTS
-from .test_tool import (
+from ..support.get_data_manifest import MOVE_FACTS
+from ..support.get_data_tool import (
     _BACKGROUND_META,
     _SECTOR_BREAKDOWN,
     _SECTOR_BREAKDOWN_GROUPBY,
@@ -52,6 +51,7 @@ from .test_tool import (
     _StubStore,
     mint_pair,
 )
+from ..support.upstream_client import text_of
 
 _FIXTURES = Path(__file__).parent.parent / "fixtures"
 _COMPOSITE = json.loads((_FIXTURES / "mint_composite_kenya_education.json").read_text())

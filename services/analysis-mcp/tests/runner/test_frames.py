@@ -21,8 +21,9 @@ from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.materialisation.trace import MaterialisationTrace
 from dfo_frame_grammar import Frame
 from fastmcp.tools import ToolResult
-from party_frames import OFFICIAL, provider_frame
-from runner_replay import ReplayedRunner, frame_digest
+
+from ..support.party_frames import OFFICIAL, provider_frame
+from ..support.runner_replay import ReplayedRunner, frame_digest
 
 _GDP = "dcid:Amount_EconomicActivity_GrossDomesticProduction_Nominal"
 _PLACE_TYPE = "observationAbout_type"

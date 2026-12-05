@@ -49,8 +49,9 @@ from dfo_analysis_engine.execution_identity import ExecutionIdentity
 from dfo_client_contract import rule
 from dfo_frame_grammar import Frame
 from dfo_frame_grammar.grammar import ComposedUnit, StatVarPart
-from digest_facts import facts
-from paired_frames import recorded_summary
+
+from .digest_facts import facts
+from .paired_frames import recorded_summary
 
 
 def render_full_summary_digest(

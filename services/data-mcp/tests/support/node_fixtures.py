@@ -18,7 +18,7 @@ from typing import Any
 from data_mcp.upstream.graph_wire import NodeResponse
 from data_mcp.upstream.nodes import HeldNode
 
-_FIXTURES_DIR = Path(__file__).parent / "fixtures"
+_FIXTURES_DIR = Path(__file__).parent.parent / "fixtures"
 
 NODE_FIXTURES = (
     "node_stat_var",

@@ -21,7 +21,7 @@ from mcp import MCPError
 from mcp.types import TextResourceContents
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 
-from ..skills_fixtures import (
+from ..support.skills_fixtures import (
     REFERENCES,
     SKILL_ID,
     SKILL_MD,
@@ -33,7 +33,7 @@ from ..skills_fixtures import (
     refusing,
     serving_skill,
 )
-from ..upstream.test_client import _client
+from ..support.upstream_client import _client
 
 
 @asynccontextmanager

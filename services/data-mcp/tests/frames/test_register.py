@@ -64,8 +64,8 @@ from testkit.clock import FakeClock
 from testkit.gcs import FakeBlob, FakeBucket
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 
-from ..upstream.test_client import ID_TOKEN, _client, id_token_auth
-from ..upstream.test_client import _settings as _upstream_settings
+from ..support.upstream_client import ID_TOKEN, _client, id_token_auth
+from ..support.upstream_client import _settings as _upstream_settings
 
 _SPEC_ID = "spec_" + "1" * 32
 _ARTIFACT_DIGEST = "sha256:" + "3" * 64

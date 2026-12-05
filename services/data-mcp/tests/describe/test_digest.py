@@ -14,7 +14,7 @@ from data_mcp.upstream.graph_wire import (
 )
 from data_mcp.upstream.nodes import HeldNode, NodeOutcome
 
-from ..node_fixtures import NODE_FIXTURES, node_fixture
+from ..support.node_fixtures import NODE_FIXTURES, node_fixture
 
 
 def _render(*nodes: HeldNode) -> str:

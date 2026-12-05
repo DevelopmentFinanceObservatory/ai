@@ -20,7 +20,8 @@ from analysis_mcp.opspec.models import AggregateOpSpec
 from common.materialisation.content_version import get_content_version_deriver
 from common.materialisation.frame_ref import FrameRef
 from dfo_frame_grammar import Frame
-from engine_identity import EXECUTION_IDENTITY
+
+from ..support.engine_identity import EXECUTION_IDENTITY
 
 _SNAPSHOT_REF = {"spec_id": "spec_" + "a" * 32, "content_version": "cv_" + "b" * 32}
 

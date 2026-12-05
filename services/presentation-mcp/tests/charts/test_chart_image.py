@@ -38,7 +38,7 @@ from presentation_mcp.projection.card_facts import RELATIVE_CHANGE_UNIT
 from presentation_mcp.views.app_view import chart_model
 from presentation_mcp.views.theme import SERIES_COLOURS, SERIES_COLOURS_LIGHT
 
-from ..stub_assembler import resolved_revision
+from ..support.stub_assembler import resolved_revision
 
 _SVG = "{http://www.w3.org/2000/svg}"
 _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"

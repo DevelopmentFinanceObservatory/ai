@@ -34,7 +34,8 @@ from dfo_analysis_engine.rolling import canonical_populations
 from dfo_frame_grammar import ANCHOR_RULE
 from dfo_frame_grammar.grammar import ComposedUnit, StatVarPart, UnitRequest
 from pydantic import ValidationError
-from support.op_spec_adapter import OpSpecAdapter
+
+from ..support.op_spec_adapter import OpSpecAdapter
 
 SNAPSHOT_REF = {
     "spec_id": "spec_" + "a" * 32,

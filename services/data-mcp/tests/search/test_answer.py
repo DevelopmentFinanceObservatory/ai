@@ -14,8 +14,8 @@ import pytest
 from data_mcp.search.answer import render_answer
 from data_mcp.search.digest import render_digest
 
-from ..digest_corpus import CASES
-from .test_digest import _envelope, _part, _skill, _spec, _with_skills
+from ..support.digest_corpus import CASES
+from ..support.search_digest import _envelope, _part, _skill, _spec, _with_skills
 
 _FIXTURES = Path(__file__).parent.parent / "fixtures"
 _CAPTURED = (

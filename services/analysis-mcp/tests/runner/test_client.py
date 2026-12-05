@@ -47,7 +47,12 @@ from dfo_frame_grammar import Frame
 from fastmcp.server.http import set_http_request
 from fastmcp.tools import ToolResult
 from mcp.types import TextContent
-from paired_frames import (
+from pydantic import ValidationError
+from starlette.requests import Request
+
+from ..runner_record.bounded_summaries import CASES as BOUNDED_CASES
+from ..runner_record.bounded_summaries import _root_ref
+from ..support.paired_frames import (
     AID,
     GDP,
     ON,
@@ -61,11 +66,7 @@ from paired_frames import (
     frame,
     recorded_summary,
 )
-from pydantic import ValidationError
-from runner_record.bounded_summaries import CASES as BOUNDED_CASES
-from runner_record.bounded_summaries import _root_ref
-from runner_replay import recorded_replies
-from starlette.requests import Request
+from ..support.runner_replay import recorded_replies
 
 _SPEC = "spec_" + "1" * 32
 _CV = "cv_" + "2" * 32

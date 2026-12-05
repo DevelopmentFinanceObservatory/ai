@@ -34,7 +34,7 @@ from jsonschema import Draft202012Validator
 from jsonschema.exceptions import best_match
 from presentation_mcp.platform.contract import Caller, Refusal, RetryMode, WriteReply
 
-_FIXTURES = Path(__file__).parent / "fixtures"
+_FIXTURES = Path(__file__).parent.parent / "fixtures"
 
 
 def resolved_revision(member: str) -> dict[str, Any]:

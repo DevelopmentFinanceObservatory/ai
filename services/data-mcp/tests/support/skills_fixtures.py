@@ -16,7 +16,7 @@ from data_mcp.upstream import holder as client_holder
 from fastmcp import Client
 from fastmcp.client.client import CallToolResult
 
-from .upstream.test_client import _client, _problem_body
+from .upstream_client import _client, _problem_body
 
 Handler = Callable[[httpx2.Request], httpx2.Response]
 

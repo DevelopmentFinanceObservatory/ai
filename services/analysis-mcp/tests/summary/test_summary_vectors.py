@@ -29,7 +29,8 @@ from analysis_mcp.digest.shared import FRAME_REFERENCE_PREFIX
 from analysis_mcp.summary.checks import VerbSummary
 from dfo_client_contract import rule
 from dfo_client_contract.analysis_summary import DETAIL_OMITTED_MEMBER, LIST_CAP, bound_summary
-from digest_corpus import render_full_summary_digest
+
+from ..support.digest_corpus import render_full_summary_digest
 
 
 def _days(start: str, count: int) -> list[str]:

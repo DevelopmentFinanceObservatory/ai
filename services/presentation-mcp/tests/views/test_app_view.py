@@ -28,7 +28,7 @@ from presentation_mcp.views.app_view import (
 )
 from presentation_mcp.views.theme import FONTS_URL, theme_url
 
-from ..stub_assembler import resolved_revision
+from ..support.stub_assembler import resolved_revision
 
 MEMBERS = ("line_chart", "bar_chart", "table", "stat_card", "note_narration", "source_card")
 BASE_URL = "https://example.test/mcp/presentation"

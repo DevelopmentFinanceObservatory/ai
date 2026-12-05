@@ -24,7 +24,8 @@ from common.materialisation.stores.holder import set_store
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.materialisation.trace import MaterialisationTrace
 from dfo_frame_grammar import Frame
-from runner_replay import ReplayedRunner, frame_digest
+
+from ..support.runner_replay import ReplayedRunner, frame_digest
 
 _NINE_BACK = {"anchor": "latest", "offset": -9}
 _LATEST = {"anchor": "latest", "offset": 0}

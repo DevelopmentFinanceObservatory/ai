@@ -22,8 +22,8 @@ from data_mcp.get_data.statistics_digest import render_get_data_digest
 from data_mcp.upstream.version_description import VersionDescription
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 
-from ..get_data.test_digest import _frame_ref, _manifest_payload, _series
-from ..get_data.test_tool import (
+from ..support.get_data_digest import _frame_ref, _manifest_payload, _series
+from ..support.get_data_tool import (
     Handler,
     _call_get_data,
     _manifest_response,
@@ -32,7 +32,7 @@ from ..get_data.test_tool import (
     _summed_manifest_response,
     mint_pair,
 )
-from .test_client import _problem_body, text_of
+from ..support.upstream_client import _problem_body, text_of
 
 # The root conftest.py chdirs every test into a tmp_path, so this must be absolute.
 _VECTORS = Path(__file__).resolve().parent.parent / "fixtures" / "descriptions"

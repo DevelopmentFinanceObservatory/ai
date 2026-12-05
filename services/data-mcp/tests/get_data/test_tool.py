@@ -10,8 +10,7 @@ import hashlib
 import io
 import json
 import logging
-from collections.abc import Callable, Coroutine, Iterator, Mapping
-from contextlib import contextmanager
+from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
 from typing import Any, ClassVar, override
 
@@ -19,7 +18,6 @@ import httpx2
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
-from common.apis.auth import AuthProvider
 from common.materialisation.frame_codec import (
     frame_from_verified_parquet_bytes,
     frame_to_parquet_bytes,
@@ -47,7 +45,6 @@ from data_mcp.frames.stat_var_list import (
     STAT_VARS_OMITTED_KEY,
     with_stat_var_list,
 )
-from data_mcp.get_data import admission as mint_admission
 from data_mcp.get_data import mint as get_data_mint
 from data_mcp.get_data import tool as get_data_tool
 from data_mcp.get_data.admission import (
@@ -86,23 +83,24 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 from testkit.clock import FakeClock
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 
-from ..node_fixtures import load_node_fixture
-from ..resolve_results import members_result, resolve_result, resolved_result
-from ..upstream.test_client import _client, _problem_body, _settings, id_token_auth, text_of
-
-Handler = (
-    Callable[[httpx2.Request], httpx2.Response]
-    | Callable[[httpx2.Request], Coroutine[None, None, httpx2.Response]]
+from ..support.get_data_tool import (
+    _BACKGROUND_META,
+    _SECTOR_BREAKDOWN,
+    _SECTOR_BREAKDOWN_GROUPBY,
+    _SUM_GROUPBY,
+    Handler,
+    _as_the_harness,
+    _call_get_data,
+    _identity_doc,
+    _manifest_response,
+    _stored_definition,
+    _StubStore,
+    _summed_manifest_response,
+    mint_pair,
 )
-
-
-def mint_pair(manifest: Manifest) -> FrameRef:
-    """The manifest's own pair, which a frame minted with the default columns is
-    held under. Built unvalidated, since most manifests here carry a short
-    `content_version` like `"cv_1"`."""
-    return FrameRef.model_construct(
-        spec_id=manifest.definition.spec_id, content_version=manifest.content_version
-    )
+from ..support.node_fixtures import load_node_fixture
+from ..support.resolve_results import members_result, resolve_result, resolved_result
+from ..support.upstream_client import _client, _problem_body, _settings, id_token_auth, text_of
 
 
 @pytest.fixture(autouse=True)
@@ -141,24 +139,6 @@ def _stub_description_read() -> Iterator[None]:
 
 
 # Store doubles
-
-
-class _StubStore:
-    """A store that always answers `stored` for `.get()`, whatever the id."""
-
-    def __init__(self, stored: StoredDefinition | None) -> None:
-        self._stored = stored
-        self.get_calls: list[tuple[str, int]] = []
-
-    async def put_many(self, definitions: Any) -> None:
-        raise AssertionError("no re-mint is expected in this test")
-
-    async def get(self, spec_id: str, *, schema_version: int) -> StoredDefinition | None:
-        self.get_calls.append((spec_id, schema_version))
-        return self._stored
-
-    async def aclose(self) -> None:
-        pass
 
 
 class _FailingGetStore:
@@ -248,72 +228,6 @@ class _SlowPutStore:
 # Fixtures: a real identity document that reproduces its own spec_id
 
 
-def _identity_doc(
-    *,
-    entities: dict[str, list[str]] | None = None,
-    shape_id: str = "MalariaGrantDisbursements",
-    open_roles: list[str] | None = None,
-) -> dict[str, Any]:
-    return {
-        "identity_version": "spec1",
-        "shape": {"id": shape_id, "kind": "stat_var"},
-        "entities": entities if entities is not None else {"recipient": ["country/KEN"]},
-        "facets": {"provenance": {"ref": "OECD_DAC2A", "state": "value"}},
-        "requested_window": {"kind": "all"},
-        "slots": [],
-        **({"open_roles": open_roles} if open_roles is not None else {}),
-    }
-
-
-def _stored_definition(**identity_kwargs: Any) -> StoredDefinition:
-    identity = _identity_doc(**identity_kwargs)
-    canonical_bytes = canonicalize(identity)
-    return StoredDefinition(
-        spec_id=spec_id_for(canonical_bytes), schema_version=1, canonical_bytes=canonical_bytes
-    )
-
-
-def _manifest_response(
-    *,
-    spec_id: str,
-    content_version: str = "cv_1",
-    entities: dict[str, list[str]] | None = None,
-    shape_id: str = "MalariaGrantDisbursements",
-    artifact_digest: str = "sha256:" + "1" * 64,
-) -> dict[str, Any]:
-    return {
-        "schema_version": 1,
-        "definition": {
-            "schema_version": 1,
-            "spec_id": spec_id,
-            "identity": _identity_doc(entities=entities, shape_id=shape_id),
-        },
-        "content_version": content_version,
-        "coverage": {
-            "rows": 1,
-            "dimensions": [{"count": 1, "label": "recipient"}],
-            "window": {"start_year": 2015, "end_year": 2015},
-        },
-        "citation": {
-            "text": "OECD DAC2a",
-            "sources": [{"ref": "OECD_DAC2A", "label": "OECD DAC2a"}],
-        },
-        "trace": {},
-        "warnings": [],
-        "artifacts": [
-            {
-                "artifact_digest": artifact_digest,
-                "rendering": {"bundle": False, "format": "parquet", "layout": "frame"},
-                "bytes": 100,
-                "media_type": "application/octet-stream",
-                "created_at": "2026-08-11T00:00:00+00:00",
-                "tier": "working",
-                "url": "/links/should-not-leak",
-            }
-        ],
-    }
-
-
 def _apis_rendering(options: dict[str, Any], dimensions: list[dict[str, Any]]) -> dict[str, Any]:
     """The `rendering` apis records for the mint `options` of a frame whose coverage counts
     `dimensions`: an `enrichment: "default"` request as the columns apis resolves it to
@@ -372,25 +286,6 @@ def _mint_only_handler(status: int, payload: dict[str, Any]) -> Handler:
         raise AssertionError(f"unexpected call to {request.url.path}")
 
     return handler
-
-
-async def _call_get_data(
-    handler: Handler,
-    store: Any,
-    arguments: dict[str, object],
-    *,
-    auth: AuthProvider | None = None,
-    meta: dict[str, Any] | None = None,
-) -> CallToolResult:
-    async with _client(handler, auth=auth) as upstream:
-        client_holder.set_client(upstream)
-        async with Client(mcp) as client:
-            # server.py's lifespan already built its own store on entering
-            # `Client(mcp)`; this override lands before the tool call itself
-            # runs, since `get_data` only reads the store via `get_store()`
-            # once the request is dispatched below.
-            set_store(store)
-            return await client.call_tool("get_data", arguments, raise_on_error=False, meta=meta)
 
 
 # Successful mint
@@ -626,19 +521,7 @@ async def test_202_operation_polled_to_done_returns_the_same_result_as_a_sync_mi
     assert "queued operation" in text_of(result)
 
 
-_BACKGROUND_META = {MINT_ADMISSION_META_KEY: "background"}
 _HARNESS_CALLER = conversation_caller("principal/conversation")
-
-
-@contextmanager
-def _as_the_harness(*, harness: bool = True) -> Iterator[None]:
-    """Make the in-memory client's calls read as the harness's in-process calls
-    (`common.service.supplied_call.in_process_call`) when `harness`, their `_meta` the
-    request's, or as an outside client's otherwise."""
-
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(mint_admission, "in_process_call", lambda: harness)
-        yield
 
 
 @pytest.mark.parametrize(
@@ -4631,53 +4514,6 @@ async def test_a_row_count_mismatch_degrades_the_statistics_line(
 # Summed retrieval: `stat_vars="sum"` forwards a groupby, and the summed frame keys apart
 
 
-_SUM_GROUPBY = {"by": ["time_period"], "op": "sum"}
-
-
-def _summed_manifest_response(
-    *,
-    spec_id: str,
-    content_version: str,
-    artifact_digest: str = "sha256:" + "1" * 64,
-    contributing_member_count: int | None = None,
-    stat_var_label: str | None = None,
-) -> dict[str, Any]:
-    """A summed mint's manifest: the groupby rendering, a trace listing two StatVars with
-    rows and one without, and, for a version stored before descriptions
-    (`contributing_member_count` set), apis' `stat_vars_summed` warning."""
-    response = _manifest_response(
-        spec_id=spec_id, content_version=content_version, artifact_digest=artifact_digest
-    )
-    response["trace"] = {
-        "resolved_stat_vars": [
-            {"ref": "dcid:Grants_Primary", "observation_count": 4},
-            {"ref": "dcid:Grants_Secondary", "observation_count": 3},
-            {"ref": "dcid:Grants_Tertiary", "observation_count": 0},
-        ]
-    }
-    response["artifacts"][0]["rendering"] = {
-        "bundle": False,
-        "format": "parquet",
-        "layout": "frame",
-        "groupby": _SUM_GROUPBY,
-    }
-    if contributing_member_count is not None:
-        response["warnings"] = [
-            {
-                "code": "stat_vars_summed",
-                "severity": "info",
-                "message": (
-                    "The series sums observations from more than one StatVar in the requested "
-                    f"family. {contributing_member_count} StatVars were summed into "
-                    f"dcid:{spec_id}."
-                ),
-                "contributing_member_count": contributing_member_count,
-                "stat_var_label": stat_var_label,
-            }
-        ]
-    return response
-
-
 async def test_a_summed_call_forwards_the_groupby_in_the_mint_body() -> None:
     stored = _stored_definition()
     requests: list[dict[str, Any]] = []
@@ -4865,15 +4701,6 @@ async def test_a_summed_operation_dfo_apis_refuses_returns_rollup_not_summable()
 
 
 # Breakdown rolls a code axis up to one level, gated on the capabilities document
-
-
-_SECTOR_BREAKDOWN = {"code_system": "crsPurpose", "level": 0}
-# The `options.groupby` `_SECTOR_BREAKDOWN` mints with.
-_SECTOR_BREAKDOWN_GROUPBY = {
-    "by": ["crsPurpose", "time_period"],
-    "op": "sum",
-    "levels": {"crsPurpose": 0},
-}
 
 
 def _breakdown_handler(

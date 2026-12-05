@@ -7,9 +7,7 @@ no Jev key and no verified statistics tables held, and nothing should leak
 into the next test, including a later test in another package entirely, since this
 workspace's whole suite runs in one process (`pyproject.toml`'s root `testpaths`).
 Living here once, rather than repeated per test module, keeps that reset behaviour singly
-defined; a module that needs the same name importable for its own purposes
-(`test_search_tool.py`, re-exported for `test_search_tool_definition_store.py`) imports it
-from here rather than redefining it.
+defined.
 """
 
 from __future__ import annotations

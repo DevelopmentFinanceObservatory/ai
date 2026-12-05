@@ -24,8 +24,9 @@ from common.materialisation.content_version import get_content_version_deriver
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.stores.gcs import GcsMaterialisationStore
 from dfo_frame_grammar import canonical_frame_bytes
-from support.live_trace import live_shaped_trace
 from testkit.gcs import FakeBucket
+
+from ..support.live_trace import live_shaped_trace
 
 _BUCKET = "dev-fin-observatory-frames"
 
