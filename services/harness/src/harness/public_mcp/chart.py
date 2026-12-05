@@ -41,7 +41,10 @@ headline built new, by a create or by a revise to the headline recipe, states th
 change (`harness.chart_intent.new_headline_change`) from the period before the one it
 draws, between a stated window's ends read at the frame's grain, or, on a frame that
 rolls, from the period before the latest to the latest, counted from the latest. A revise
-of a headline keeps the change stored, its basis worked out again over a new window, and
+of a headline keeps the change stored, its basis worked out again over a new window, on
+another frame drawn under any window but the stored one, or over a frame whose coverage
+may not hold a period the stored chart states
+(`harness.chart_intent.frame_moves_periods`), and
 adds none to a headline stored without one (`harness.chart_intent.revised_change`), as
 Studio's Edit Card does. A fixed basis needs a
 positive value at its first end; otherwise the headline states its value alone, and says
@@ -206,6 +209,7 @@ from harness.chart_intent import (
     Order,
     Placement,
     decide_with_reads,
+    frame_moves_periods,
     members_order,
     new_headline_change,
     revise_patch,
@@ -1083,7 +1087,9 @@ async def _drawn_of(
     to the headline recipe the default (`harness.chart_intent.new_headline_change`), and
     on any other revise, to another frame included, the stored one
     (`harness.chart_intent.revised_change`), as Studio's Edit Card asks, so a headline
-    stored with no change gains none.
+    stored with no change gains none; on another frame drawn under any window but the
+    stored one, or on a frame whose coverage may not hold its basis or window
+    (`harness.chart_intent.frame_moves_periods`), its basis is worked out again.
     `kept` marks an in-place revise, True when its list is the stored one, which its
     refusal of a list over the cap words as a revise (`_decide_refused`); None for a
     create. `window_named` says the call named a window, which a revise's request
@@ -1771,7 +1777,17 @@ async def _revise(arguments: Mapping[str, Any], run: _Run) -> OpResult:
                 window_named=edit.window is not None and edit.window is not CLEARED,
                 change=new_headline_change(None)
                 if edit.type is not None
-                else revised_change(stored.get("change"), stored=stored, window=request.window),
+                else revised_change(
+                    stored.get("change"),
+                    stored=stored,
+                    window=request.window,
+                    periods_moved=frame_moves_periods(
+                        stored,
+                        dict(view.raw),
+                        window=request.window,
+                        new_frame=edit.new_frame,
+                    ),
+                ),
             )
     if creates and drawn is not None:
         why = "frame" if edit.new_frame else "type"

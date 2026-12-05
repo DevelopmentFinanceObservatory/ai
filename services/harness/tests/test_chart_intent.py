@@ -48,8 +48,10 @@ from harness.chart_intent import (
     Placement,
     Reads,
     decide,
+    frame_moves_periods,
     latest_window,
     revise_patch,
+    revised_change,
     revised_request,
     same_select,
 )
@@ -2630,6 +2632,14 @@ _STORED_HEADLINE = {
     "window": {"start": "2020", "end": "2023"},
     "change": {"derivation": "percent_change", "basis": ["2020", "2023"]},
 }
+_WINDOWLESS_HEADLINE = {**_STORED_HEADLINE, "window": None}
+_WINDOWLESS_RELATIVE_HEADLINE = {
+    **_WINDOWLESS_HEADLINE,
+    "change": {
+        "derivation": "percent_change",
+        "basis": [{"anchor": "latest", "offset": -1}, {"anchor": "latest", "offset": 0}],
+    },
+}
 _BY_LABEL = {**_STORED_LINE, "order": {"by": "label", "direction": "ascending"}}
 
 
@@ -2699,6 +2709,24 @@ _BY_LABEL = {**_STORED_LINE, "order": {"by": "label", "direction": "ascending"}}
             {"change": None},
             id="change-not-held-drops",
         ),
+        pytest.param(
+            _STORED_HEADLINE,
+            {**_STORED_HEADLINE, "change": None},
+            {
+                "asked_change": _STORED_HEADLINE["change"],
+                "change_dropped": "unread",
+                "periods_moved": True,
+            },
+            {"change": None},
+            id="unread-change-over-moved-periods-drops",
+        ),
+        pytest.param(
+            {**_BY_LABEL, "order": {**_BY_LABEL["order"], "period": "2019"}},
+            {**_BY_LABEL, "order": None},
+            {"periods_moved": True},
+            {"order": _BY_LABEL["order"]},
+            id="unstated-order-over-moved-periods-loses-its-period",
+        ),
     ],
 )
 def test_a_revise_patch_keeps_what_the_revise_could_not_state_or_read(
@@ -2708,8 +2736,129 @@ def test_a_revise_patch_keeps_what_the_revise_could_not_state_or_read(
     except two it keeps as stored: an order an `Order` cannot state when the revise
     names no order, and a change dropped only because the rows went unread over the
     stored window and basis, whatever members the revise draws, which the platform
-    checked when it was written."""
+    checked when it was written, unless the frame's periods moved."""
     written = {key: value for key, value in intent.items() if value is not None}
     options = {"order_named": False, "asked_change": None, "change_dropped": None, **kwargs}
 
     assert revise_patch(written, stored, **options) == patch
+
+
+@pytest.mark.parametrize(
+    ("window", "periods_moved", "change"),
+    [
+        pytest.param(None, False, _STORED_HEADLINE["change"], id="cleared-window-keeps-basis"),
+        pytest.param(None, True, {"derivation": "percent_change"}, id="moved-periods-drop-basis"),
+        pytest.param(
+            _STORED_HEADLINE["window"],
+            True,
+            {"derivation": "percent_change"},
+            id="moved-periods-under-the-same-window-drop-basis",
+        ),
+    ],
+)
+def test_a_revised_change_drops_its_basis_when_the_periods_it_compares_may_go(
+    window: dict[str, str] | None, periods_moved: bool, change: dict[str, Any]
+) -> None:
+    """A revise keeps the stored change, and drops its basis for `decide` to work out
+    again over a new window, or over a frame whose periods moved, whatever its window
+    says."""
+    assert (
+        revised_change(
+            _STORED_HEADLINE["change"],
+            stored=_STORED_HEADLINE,
+            window=window,
+            periods_moved=periods_moved,
+        )
+        == change
+    )
+
+
+@pytest.mark.parametrize(
+    ("stored", "coverage", "moved"),
+    [
+        pytest.param(_STORED_HEADLINE, ["2015", "2023"], False, id="basis-and-window-held"),
+        pytest.param(_STORED_HEADLINE, ["2021", "2024"], True, id="basis-start-not-held"),
+        pytest.param(_STORED_HEADLINE, ["2020-Q1", "2023-Q4"], False, id="held-at-a-finer-grain"),
+        pytest.param(_STORED_HEADLINE, None, True, id="no-coverage-stated"),
+        pytest.param(
+            {
+                **_STORED_HEADLINE,
+                "window": None,
+                "change": {
+                    "derivation": "percent_change",
+                    "basis": [
+                        {"anchor": "latest", "offset": -1},
+                        {"anchor": "latest", "offset": 0},
+                    ],
+                },
+            },
+            ["2022", "2022"],
+            False,
+            id="basis-counted-from-the-latest",
+        ),
+        pytest.param(
+            {**_BY_LABEL, "order": {**_BY_LABEL["order"], "period": "2019"}},
+            ["2020", "2024"],
+            True,
+            id="order-period-not-held",
+        ),
+        pytest.param({"type": "line_chart", "select": {}}, None, False, id="no-period-stated"),
+    ],
+)
+def test_a_frame_moves_periods_when_its_coverage_may_not_hold_one_the_chart_states(
+    stored: dict[str, Any], coverage: list[str] | None, moved: bool
+) -> None:
+    """A chart drawn again on another frame under its stored window keeps the periods
+    it states only where the frame's coverage holds each of them: its change's basis,
+    its window's ends and the period its order ranks at. A view stating no coverage
+    holds none."""
+    view = {"coverage": coverage} if coverage is not None else {}
+    window = stored.get("window")
+    assert frame_moves_periods(stored, view, window=window, new_frame=True) is moved
+
+
+@pytest.mark.parametrize(
+    ("stored", "window", "new_frame", "moved"),
+    [
+        pytest.param(_STORED_HEADLINE, None, True, True, id="new-frame-no-window"),
+        pytest.param(
+            _STORED_HEADLINE,
+            {"start": "2021", "end": "2023"},
+            True,
+            True,
+            id="new-frame-other-window",
+        ),
+        pytest.param(
+            _STORED_HEADLINE,
+            {"start": "2020", "end": "2023"},
+            True,
+            False,
+            id="new-frame-stored-window",
+        ),
+        pytest.param(_STORED_HEADLINE, None, False, False, id="in-place-cleared-window"),
+        pytest.param(
+            _WINDOWLESS_HEADLINE, None, True, True, id="new-frame-fixed-basis-stored-no-window"
+        ),
+        pytest.param(
+            _WINDOWLESS_RELATIVE_HEADLINE,
+            None,
+            True,
+            False,
+            id="new-frame-relative-basis-stored-no-window",
+        ),
+        pytest.param(
+            _WINDOWLESS_HEADLINE, None, False, False, id="in-place-fixed-basis-stored-no-window"
+        ),
+    ],
+)
+def test_a_new_frame_moves_periods_under_any_window_but_the_stored_one(
+    stored: dict[str, Any], window: dict[str, str] | None, new_frame: bool, moved: bool
+) -> None:
+    """A headline's basis was worked out over its stored window, so on another frame
+    it stands only under that window, even where the frame's coverage holds every
+    period the headline states. A request naming no window over a card stored with
+    none moves a basis of fixed periods too, and keeps one counted from the latest.
+    In place, a window the revise states is `revised_change`'s to judge, and a
+    cleared one keeps the basis."""
+    view = {"coverage": ["2015", "2023"]}
+    assert frame_moves_periods(stored, view, window=window, new_frame=new_frame) is moved
