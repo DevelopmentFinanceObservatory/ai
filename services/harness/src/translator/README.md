@@ -127,6 +127,12 @@ workflow shows the words the source answered. An answer `search` reached by
 dropping a phrase it did not recognise (a `role_text_not_recognised` or
 `time_text_not_parsed` warning) is refused as `ask_not_understood`, pointing
 at a referral of the same kind; its record is never selectable, pinned or not.
+A `definite` answer to a requirement with no pin whose part left out scope
+choices the requirement's words state, counting other options on those axes, is
+refused as `stated_choice_not_applied` and its record blocked the same way. The
+refusal names every drop and the readings a code path reaches, and refers the
+plan back as `requirement_unmeetable`: the user picks a reading
+(`stated_drop.py`). Drops the user accepted this turn are not refused again.
 Other warnings are advisory and ride out with the answer.
 
 **A source is selected only from a definite answer, for its own requirement.**

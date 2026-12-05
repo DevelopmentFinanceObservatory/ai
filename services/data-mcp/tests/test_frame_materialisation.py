@@ -3474,3 +3474,100 @@ def test_a_frame_naming_its_reporting_organisations_reads_with_its_own_roles() -
     assert frame_materialisation.observed_shape(read) == (("observationAbout",), 1)
     reporter = read.columns.index("reporting_organisation")
     assert [row[reporter] for row in read.rows] == ["provenance/North", None]
+
+
+def _checking_gcs_store(client: _FakeGcsClient) -> GcsMaterialisationStore:
+    """A durable store that recomputes each frame's content version on read, with the
+    deriver analysis-mcp registers."""
+    return GcsMaterialisationStore(
+        bucket_name="frames",
+        client=client,
+        verify_content_version_on_read=True,
+        derive_content_version=lambda frame: mint_content_version(frame_sha256=frame_sha256(frame)),
+    )
+
+
+async def _mint_into(
+    store: GcsMaterialisationStore,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    options: dict[str, object],
+    check_on: bool = True,
+) -> FrameRef:
+    """The reference `materialise_and_register` registers `_parquet_bytes`' frame under
+    in `store`: the version's canonical frame for `_OPTIONS`, else the rendering
+    `options` names, minted with the content-version check on or off."""
+    data = _parquet_bytes()
+    digest = _digest_for(data)
+
+    async def fake_fetch(*, artifact_digest: str, **_: Any) -> bytes:
+        assert artifact_digest == digest
+        return data
+
+    def snapshot_handler(_request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(200, json=_snapshot_payload(artifact_digest=digest))
+
+    monkeypatch.setattr(frame_materialisation, "_fetch_artifact_bytes", fake_fetch)
+    set_frame_store(store)
+    async with _client(snapshot_handler) as upstream:
+        client_holder.set_client(upstream)
+        outcome = await materialise_and_register(
+            options=options,
+            manifest=_manifest(renderings={digest: options}),
+            settings=_settings(frame_store_verify_content_version=check_on),
+            writer="tester",
+        )
+    assert outcome.status == "registered"
+    assert outcome.frame_ref is not None
+    assert (outcome.frame_ref == _FRAME_REF) == (options == _OPTIONS)
+    return outcome.frame_ref
+
+
+def _tamper_value(client: _FakeGcsClient, ref: FrameRef) -> None:
+    """Rewrites the object held under `ref` with its first `value` cell changed, keeping
+    its envelope and recording the new bytes' digest, so only the content-version
+    check can find the change."""
+    (name,) = (name for name in client.objects if name.endswith(f"/{ref.content_version}.parquet"))
+    table = pq.read_table(io.BytesIO(client.objects[name]))
+    index = table.schema.get_field_index("value")
+    values = table.column(index).to_pylist()
+    values[0] += 1
+    field = table.schema.field(index)
+    table = table.set_column(index, field, pa.array(values, type=field.type))
+    sink = io.BytesIO()
+    pq.write_table(table, sink)
+    client.objects[name] = sink.getvalue()
+    client.metadata[name]["frame_sha256"] = hashlib.sha256(sink.getvalue()).hexdigest()
+
+
+@pytest.mark.parametrize("options", [_OPTIONS, _TYPED_OPTIONS], ids=["canonical", "rendering"])
+@pytest.mark.parametrize("tampered", [False, True], ids=["intact", "tampered-row"])
+async def test_a_minted_frame_reads_back_through_the_content_version_check(
+    monkeypatch: pytest.MonkeyPatch, options: dict[str, object], tampered: bool
+) -> None:
+    """A rendering's pair hashes its options and its file's digest, so the check reads the
+    frame's own content version from the trace the mint wrote, as it reads the canonical
+    frame's from its pair."""
+    client = _FakeGcsClient()
+    store = _checking_gcs_store(client)
+    ref = await _mint_into(store, monkeypatch, options=options)
+    if tampered:
+        _tamper_value(client, ref)
+        with pytest.raises(FrameIntegrityError):
+            await store.get(ref)
+    else:
+        assert await store.get(ref) is not None
+
+
+async def test_a_rendering_minted_with_the_check_off_is_read_back_unchecked(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A mint with the check off records no rendered content version, so a reader with
+    it on serves the rendering's rows unchecked and logs it."""
+    store = _checking_gcs_store(_FakeGcsClient())
+    ref = await _mint_into(store, monkeypatch, options=_TYPED_OPTIONS, check_on=False)
+
+    with caplog.at_level("WARNING", logger=gcs_store.logger.name):
+        assert await store.get(ref) is not None
+
+    assert any(ref.content_version in record.getMessage() for record in caplog.records)

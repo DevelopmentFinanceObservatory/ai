@@ -79,6 +79,7 @@ from translator.discovery import (
     resolve_definition_at,
     resolved_spec,
 )
+from translator.stated_drop import STATED_DROP_STATUS, stated_drop_answer
 
 from planner.plan import (
     FullHistory,
@@ -846,9 +847,14 @@ async def pin_by_search(surface: ToolSurface, unpinned: Unpinned) -> SourceRead:
     search was made as one settling on its spec_id
     (`planner.plan.record_spec_searched`), so the next proposal
     pins it and the planner adapter stores it as a reading of the conversation
-    (`harness.planner_adapter.store_searched_pin_readings`). Any other answer is
-    held as a search that settled on nothing, under Search's part status, or
-    `refused` for a refusal, and the next proposal is refused
+    (`harness.planner_adapter.store_searched_pin_readings`). A `definite` answer
+    whose part left out a choice the searched words state
+    (`translator.stated_drop.stated_drop_answer`) is shown and held the same way,
+    under the status `stated_choice_not_applied`, which is stored as no reading,
+    and every proposal reading the held search is refused until the user accepts
+    the drop or the requirement changes (`submission.service._aligned_bases`). Any other
+    answer is held as a search that settled on nothing, under Search's part
+    status, or `refused` for a refusal, and the next proposal is refused
     (`submission.service._aligned_bases`). The search takes the time the
     translator's own discovery gives one
     (`translator.discovery.call_within_entry`), and is made once an
@@ -906,6 +912,8 @@ async def pin_by_search(surface: ToolSurface, unpinned: Unpinned) -> SourceRead:
         return lambda into: save_searched_pin(into, searched)
     digest = resolver_digest(cast(dict[str, Any], envelope))
     mark_searched_axes(digest, spec_id=spec_id)
+    if stated_drop_answer(spec_id, cast("Mapping[str, Any]", spec)) is not None:
+        searched = searched.model_copy(update={"status": STATED_DROP_STATUS})
     shown = PinSource(
         block=digest["spec_block"],
         warnings=warning_codes(digest["warnings"]),
