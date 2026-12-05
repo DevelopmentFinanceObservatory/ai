@@ -68,8 +68,11 @@ The tool has no restore. The before-images are for inspection, and
 wrote. A faulty apply is fixed forward.
 
 Output: a start line naming the mode and the `rewrite_id`, one JSON line per
-conversation with a change or a problem, then one summary line. None holds a
-user's text.
+conversation with a change or a problem, then one summary line. A
+conversation's line lists up to 20 problems in `details`, each with its reason,
+its row, and, for `unreadable` and `model_drift`, the code and path or the hash
+and its prefixes. A path names only declared fields, with `[key]` for any
+other part, so none holds a user's text.
 
 Exit status: 0 when nothing is left over. 1 when the database refused or when a
 conversation lands in the remainder for a reason other than `busy`. Among those
@@ -97,6 +100,8 @@ import json
 import logging
 import re
 import sys
+import types
+import typing
 import uuid
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterator, Mapping, Sequence
@@ -108,7 +113,7 @@ import asyncpg
 import pydantic
 import rfc8785
 from dfo_analysis_engine.hashed_fields import revision_content
-from executor.ledger import stored_run, submission_digest
+from executor.ledger import RunRecord, stored_run, submission_digest
 from executor.run import Submission
 from planner.legacy_request_runs import legacy_graph_digest
 from planner.legacy_steps import (
@@ -517,6 +522,11 @@ def live_graph_digest(workflow: JsonValue) -> str:
 # --- the analysis of one conversation ------------------------------------------------
 
 
+# Where a problem was read: table, row key, and column (`None` when the check
+# reads more than one of the row's columns).
+type _Where = tuple[str, tuple[Any, ...], str | None]
+
+
 @dataclass
 class Analysis:
     """What one conversation stores and what a rewrite would write.
@@ -543,13 +553,133 @@ class Analysis:
     updates: dict[tuple[str, tuple[Any, ...]], dict[str, str]] = field(default_factory=dict)
     run_plans: list[tuple[str, str]] | None = None
     run_keys: list[tuple[str, str]] | None = None
+    # One entry per refusal, in the order found: its reason, where it was read,
+    # and, for `unreadable` and `model_drift`, what failed.
+    details: list[dict[str, JsonValue]] = field(default_factory=list)
 
     @property
     def changes(self) -> bool:
         return bool(self.updates) or self.run_plans is not None or self.run_keys is not None
 
-    def refuse(self, reason: Reason) -> None:
+    def refuse(self, reason: Reason, at: _Where | None = None, **detail: JsonValue) -> None:
+        """Count `reason`, and record it with the row it was read from (`at`:
+        table, row key, and column, or `None` for a check over several rows)."""
         self.problems[reason] += 1
+        entry: dict[str, JsonValue] = {"reason": reason.value}
+        if at is not None:
+            table, key, column = at
+            entry["table"] = table
+            entry["key"] = [part if isinstance(part, int | str) else str(part) for part in key]
+            if column is not None:
+                entry["column"] = column
+        self.details.append({**entry, **detail})
+
+
+# The models the analysis validates stored values with, by the title a
+# validation error names.
+_VALIDATED: Final[dict[str, type[pydantic.BaseModel]]] = {
+    model.__name__: model for model in (Plan, Workflow, Submission, RunRecord)
+}
+
+
+def _unreadable(exc: Exception) -> dict[str, JsonValue]:
+    """The code and path of a read error, holding no stored value. An
+    `UnreadablePlanError` gives its own: its path is built from declared field
+    names, `[key]` and list indexes. A validation error gives its first error's
+    type and `_field_path`. Anything else, or an error of no readable shape,
+    gives `validation.unknown` at `[?]`."""
+    if isinstance(exc, UnreadablePlanError):
+        return {"code": exc.code.value, "path": exc.path}
+    try:
+        assert isinstance(exc, pydantic.ValidationError)
+        first = exc.errors()[0]
+        return {
+            "code": f"validation.{first['type']}",
+            "path": _field_path(_VALIDATED.get(exc.title), first["loc"]),
+        }
+    except Exception:  # The path is a diagnostic, so it must not fail the read.
+        return {"code": "validation.unknown", "path": "[?]"}
+
+
+def _field_path(model: type[pydantic.BaseModel] | None, loc: Sequence[int | str]) -> str:
+    """`loc` with each part written only when it is a field `model` declares at
+    that level, list indexes as `[i]`, and every other part as `[key]`.
+
+    The walk follows each field's annotation through lists, dicts, optionals and
+    unions of models. A union's tag selects its member and adds nothing to the
+    path. Once the walk cannot tell the type, every later name is `[key]`."""
+    path = ""
+    at: Any = model
+    for part in loc:
+        at = _unwrapped(at)
+        if isinstance(part, int):
+            path += f"[{part}]"
+            args = typing.get_args(at)
+            at = args[0] if typing.get_origin(at) in (list, tuple, Sequence) and args else None
+            continue
+        if isinstance(at, type) and issubclass(at, pydantic.BaseModel):
+            declared = next(
+                (
+                    name
+                    for name, info in at.model_fields.items()
+                    if part in (name, info.alias, info.validation_alias)
+                ),
+                None,
+            )
+            if declared is None:
+                path, at = path + "[key]", None
+            else:
+                path = f"{path}.{part}" if path else part
+                at = at.model_fields[declared].annotation
+            continue
+        if typing.get_origin(at) in (dict, Mapping):
+            path, at = path + "[key]", typing.get_args(at)[1]
+            continue
+        member = _member(at, part)
+        if member is None:
+            path, at = path + "[key]", None
+        else:
+            at = member
+    return path
+
+
+def _unwrapped(annotation: Any) -> Any:
+    """`annotation` without `Annotated` and without `None` in a union."""
+    while True:
+        origin = typing.get_origin(annotation)
+        if origin is typing.Annotated:
+            annotation = typing.get_args(annotation)[0]
+        elif origin in (typing.Union, types.UnionType):
+            members = [arg for arg in typing.get_args(annotation) if arg is not type(None)]
+            if len(members) != 1:
+                return annotation
+            annotation = members[0]
+        else:
+            return annotation
+
+
+def _member(annotation: Any, tag: str) -> type[pydantic.BaseModel] | None:
+    """The model in union `annotation` that `tag` selects: by class name, or by
+    a literal value one of its fields declares."""
+    if typing.get_origin(annotation) not in (typing.Union, types.UnionType):
+        return None
+    for arg in typing.get_args(annotation):
+        model = _unwrapped(arg)
+        if not (isinstance(model, type) and issubclass(model, pydantic.BaseModel)):
+            continue
+        if model.__name__ == tag:
+            return model
+        for info in model.model_fields.values():
+            literal = _unwrapped(info.annotation)
+            if typing.get_origin(literal) is typing.Literal and tag in typing.get_args(literal):
+                return model
+    return None
+
+
+def _drift(name: str, stored: str, live: str) -> dict[str, JsonValue]:
+    """Which hash the frozen and live models disagree on, with each value's
+    prefix."""
+    return {"hash": name, "stored": stored[:_PREFIX], "live": live[:_PREFIX]}
 
 
 # The order a conversation's first reason is chosen in.
@@ -622,9 +752,9 @@ def analyse(
     return found
 
 
-def _move(found: Analysis, old: str, new: str) -> None:
+def _move(found: Analysis, old: str, new: str, at: _Where) -> None:
     if found.revisions.setdefault(old, new) != new:
-        found.refuse(Reason.COLLISION)
+        found.refuse(Reason.COLLISION, at)
 
 
 def _map_plans(found: Analysis, rows: Sequence[Row], values: _Values, targets: Targets) -> set[str]:
@@ -633,7 +763,7 @@ def _map_plans(found: Analysis, rows: Sequence[Row], values: _Values, targets: T
     row is stored under one of the two. Returns every stored revision read."""
     seen: set[str] = set()
     fingerprints: set[str] = set()
-    for (table, _, _), value in values.items():
+    for (table, key, column), value in values.items():
         if _BY_NAME[table].transcript:
             continue
         for plan in _plans(value):
@@ -647,17 +777,19 @@ def _map_plans(found: Analysis, rows: Sequence[Row], values: _Values, targets: T
                 target = targets.plan(plan)
                 new = legacy_revision(target)
                 live = plan_revision(Plan.model_validate_json(json.dumps(target)))
-            except _READ_ERRORS:
-                found.refuse(Reason.UNREADABLE)
+            except _READ_ERRORS as exc:
+                found.refuse(Reason.UNREADABLE, (table, key, column), **_unreadable(exc))
                 continue
             seen.add(old)
             approved = plan.get("approved_revision")
             if approved is not None and approved != old:
-                found.refuse(Reason.VERIFY_FAILED)
+                found.refuse(Reason.VERIFY_FAILED, (table, key, column))
             if new != live:
-                found.refuse(Reason.MODEL_DRIFT)
+                found.refuse(
+                    Reason.MODEL_DRIFT, (table, key, column), **_drift("plan_revision", new, live)
+                )
             elif new != old:
-                _move(found, old, new)
+                _move(found, old, new, (table, key, column))
     for row in rows:
         if row.table != "run_plans":
             continue
@@ -669,17 +801,21 @@ def _map_plans(found: Analysis, rows: Sequence[Row], values: _Values, targets: T
                 continue
             workflow = plan.get("workflow") if plan is not None else None
             if plan is None or workflow is None or legacy_graph_digest(workflow) != revision:
-                found.refuse(Reason.RUN_PLANS_MISMATCH)
+                found.refuse(Reason.RUN_PLANS_MISMATCH, ("run_plans", row.key, "plan"))
                 continue
             moved = targets.plan(plan).get("workflow")
             new, live = legacy_graph_digest(moved), live_graph_digest(moved)
-        except _READ_ERRORS:
-            found.refuse(Reason.UNREADABLE)
+        except _READ_ERRORS as exc:
+            found.refuse(Reason.UNREADABLE, ("run_plans", row.key, "plan"), **_unreadable(exc))
             continue
         if new != live:
-            found.refuse(Reason.MODEL_DRIFT)
+            found.refuse(
+                Reason.MODEL_DRIFT,
+                ("run_plans", row.key, "plan"),
+                **_drift("graph_digest", new, live),
+            )
         elif new != revision:
-            _move(found, revision, new)
+            _move(found, revision, new, ("run_plans", row.key, "plan"))
     return seen
 
 
@@ -757,11 +893,14 @@ def _check_after(
         stored = _map_plans(again, after, values, _AS_STORED)
         _check_runs(again, after, values, principal=principal, conversation_id=conversation_id)
         _check_specs(again, after)
-    except _READ_ERRORS:
-        found.refuse(Reason.REVISION_MISMATCH)
+    except _READ_ERRORS as exc:
+        found.refuse(
+            Reason.REVISION_MISMATCH, found_after=[{"reason": "unreadable", **_unreadable(exc)}]
+        )
         return
     if again.problems or again.revisions:
-        found.refuse(Reason.REVISION_MISMATCH)
+        # What the rewritten rows failed on, row by row.
+        found.refuse(Reason.REVISION_MISMATCH, found_after=again.details[:_DETAILS_SHOWN])
         return
     if stored != {found.revisions.get(revision, revision) for revision in seen}:
         found.refuse(Reason.REVISION_MISMATCH)
@@ -814,7 +953,8 @@ def _check_runs(
         record = values[("runs", row.key, "record")]
         submission = values[("runs", row.key, "submission")]
         if not isinstance(record, dict) or not isinstance(submission, dict | None):
-            found.refuse(Reason.VERIFY_FAILED)
+            column = "record" if not isinstance(record, dict) else "submission"
+            found.refuse(Reason.VERIFY_FAILED, ("runs", row.key, column))
             continue
         held = record.get("authorisation")
         authorisation = held if isinstance(held, dict) else {}
@@ -828,24 +968,22 @@ def _check_runs(
             try:
                 key = legacy_key(record, principal=principal, conversation_id=ledger_id)
                 stored_run(record)
-            except _READ_ERRORS:
-                found.refuse(Reason.UNREADABLE)
+            except _READ_ERRORS as exc:
+                found.refuse(Reason.UNREADABLE, ("runs", row.key, "record"), **_unreadable(exc))
                 continue
             if key != record.get("idempotency_key") or key not in keys:
-                found.refuse(Reason.VERIFY_FAILED)
+                found.refuse(Reason.VERIFY_FAILED, ("runs", row.key, "record"))
             else:
                 runs.append(_Run(row.key, record, request, submitted=False))
             continue
+        read = _read_run(found, row.key, record, submission, request=request)
+        if read is None:
+            continue
+        digest, live, graph = read
         try:
-            digest = legacy_digest(record, submission)
             key = legacy_key(record, principal=principal, conversation_id=ledger_id)
-            live = submission_digest(
-                submission=Submission.model_validate(submission),
-                source_policy=stored_run(record).authorisation.source_policy,
-            )
-            graph = legacy_graph_digest(submission.get("workflow")) if request else None
-        except _READ_ERRORS:
-            found.refuse(Reason.UNREADABLE)
+        except _READ_ERRORS as exc:
+            found.refuse(Reason.UNREADABLE, ("runs", row.key, "record"), **_unreadable(exc))
             continue
         keyed_by_its_workflow = not request or (
             graph == submission.get("revision") == authorisation.get("graph_digest")
@@ -854,14 +992,50 @@ def _check_runs(
             digest != record.get("submission_digest")
             or key != record.get("idempotency_key")
             or key not in keys
-            or not keyed_by_its_workflow
         ):
-            found.refuse(Reason.VERIFY_FAILED)
+            found.refuse(Reason.VERIFY_FAILED, ("runs", row.key, "record"))
+        elif not keyed_by_its_workflow:
+            found.refuse(Reason.VERIFY_FAILED, ("runs", row.key, "submission"))
         elif live != digest:
-            found.refuse(Reason.MODEL_DRIFT)
+            found.refuse(
+                Reason.MODEL_DRIFT,
+                ("runs", row.key, "submission"),
+                **_drift("submission_digest", digest, live),
+            )
         else:
             runs.append(_Run(row.key, record, request))
     return runs
+
+
+def _read_run(
+    found: Analysis,
+    key: tuple[Any, ...],
+    record: Json,
+    submission: Json,
+    *,
+    request: bool,
+) -> tuple[str, str, str | None] | None:
+    """A run's frozen digest, its live digest and, for a request run, its
+    workflow digest, or `None`, counted as `unreadable` against the column that
+    failed: the record, the submission, or both when the frozen digest reads
+    them together."""
+    try:
+        source_policy = stored_run(record).authorisation.source_policy
+    except _READ_ERRORS as exc:
+        found.refuse(Reason.UNREADABLE, ("runs", key, "record"), **_unreadable(exc))
+        return None
+    try:
+        held = Submission.model_validate(submission)
+        graph = legacy_graph_digest(submission.get("workflow")) if request else None
+    except _READ_ERRORS as exc:
+        found.refuse(Reason.UNREADABLE, ("runs", key, "submission"), **_unreadable(exc))
+        return None
+    try:
+        digest = legacy_digest(record, submission)
+    except _READ_ERRORS as exc:
+        found.refuse(Reason.UNREADABLE, ("runs", key, None), **_unreadable(exc))
+        return None
+    return digest, submission_digest(submission=held, source_policy=source_policy), graph
 
 
 def _check_specs(found: Analysis, rows: Sequence[Row]) -> None:
@@ -871,7 +1045,7 @@ def _check_specs(found: Analysis, rows: Sequence[Row]) -> None:
             continue
         block = row.texts["block"]
         if block is None or hashlib.sha256(block.encode()).hexdigest() != row.plain["digest"]:
-            found.refuse(Reason.VERIFY_FAILED)
+            found.refuse(Reason.VERIFY_FAILED, ("turn_specs", row.key, "block"))
 
 
 def _rewrite(
@@ -898,26 +1072,26 @@ def _rewrite(
             try:
                 shaped = _shaped(table, column, values[where], text, targets)
             except _NotRoundTripError:
-                found.refuse(Reason.NOT_ROUND_TRIP)
+                found.refuse(Reason.NOT_ROUND_TRIP, where)
                 continue
-            except _READ_ERRORS:
-                found.refuse(Reason.UNREADABLE)
+            except _READ_ERRORS as exc:
+                found.refuse(Reason.UNREADABLE, where, **_unreadable(exc))
                 continue
             texts[where] = shaped
             if not lookup:
                 continue
             before = json.loads(shaped)
             if _counted(before, arriving):
-                found.refuse(Reason.COLLISION)
+                found.refuse(Reason.COLLISION, where)
                 continue
             try:
                 written, replaced = substitute(shaped, lookup)
             except EscapedTokenError:
-                found.refuse(Reason.TOKEN_MISMATCH)
+                found.refuse(Reason.TOKEN_MISMATCH, where)
                 found.token_refused[f"{row.table}.{column}"] += 1
                 continue
             if replaced != _counted(before, lookup) or _counted(json.loads(written), lookup):
-                found.refuse(Reason.TOKEN_MISMATCH)
+                found.refuse(Reason.TOKEN_MISMATCH, where)
                 continue
             found.references[f"{row.table}.{column}"] += replaced
             texts[where] = written
@@ -1021,12 +1195,12 @@ def _rekey_runs(
         old_key = str(run.record["idempotency_key"])
         try:
             key = legacy_key(record, principal=principal, conversation_id=ledger_id)
-        except UnreadablePlanError:
-            found.refuse(Reason.UNREADABLE)
+        except UnreadablePlanError as exc:
+            found.refuse(Reason.UNREADABLE, ("runs", run.key, "record"), **_unreadable(exc))
             continue
         if key != old_key:
             if moves.setdefault(old_key, key) != key:
-                found.refuse(Reason.COLLISION)
+                found.refuse(Reason.COLLISION, ("runs", run.key, "record"))
                 continue
             found.runs_rekeyed += 1
             record["idempotency_key"] = key
@@ -1049,23 +1223,21 @@ def _redigested(
     submission_text = texts[("runs", run.key, "submission")]
     assert submission_text is not None
     submission = json.loads(submission_text)
-    try:
-        digest = legacy_digest(record, submission)
-        live = submission_digest(
-            submission=Submission.model_validate(submission),
-            source_policy=stored_run(record).authorisation.source_policy,
-        )
-        graph = legacy_graph_digest(submission["workflow"]) if run.request else None
-    except _READ_ERRORS:
-        found.refuse(Reason.UNREADABLE)
+    read = _read_run(found, run.key, record, submission, request=run.request)
+    if read is None:
         return False
+    digest, live, graph = read
     if live != digest:
-        found.refuse(Reason.MODEL_DRIFT)
+        found.refuse(
+            Reason.MODEL_DRIFT,
+            ("runs", run.key, "submission"),
+            **_drift("submission_digest", digest, live),
+        )
         return False
     if run.request and not (
         graph == submission["revision"] == record["authorisation"]["graph_digest"]
     ):
-        found.refuse(Reason.VERIFY_FAILED)
+        found.refuse(Reason.VERIFY_FAILED, ("runs", run.key, "submission"))
         return False
     if digest != record["submission_digest"]:
         found.digests_recomputed += 1
@@ -1364,12 +1536,19 @@ def _bare_line(pk: int, outcome: str, reason: Reason | None) -> dict[str, JsonVa
     }
 
 
+# How many of a conversation's problems its line lists.
+_DETAILS_SHOWN: Final = 20
+
+
 def _conversation_line(pk: int, outcome: str, found: Analysis) -> dict[str, JsonValue]:
     line = {
         **_bare_line(pk, outcome, found.reason),
         "problems": dict(sorted(found.problems.items())),
         "token_refused": dict(sorted(found.token_refused.items())),
     }
+    if found.details:
+        line["details"] = found.details[:_DETAILS_SHOWN]
+        line["details_omitted"] = max(len(found.details) - _DETAILS_SHOWN, 0)
     if found.reason is None:
         line["revisions_moving"] = len(found.revisions)
         line["runs_rekeyed"] = found.runs_rekeyed
