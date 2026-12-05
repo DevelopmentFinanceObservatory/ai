@@ -88,9 +88,10 @@ class Settings(FrameServiceSettings):
     `frame_store_verify_content_version` names the same env var
     `analysis_mcp.settings.Settings`'s own field reads, since both services'
     lifespans can install the frame store (`server.py`'s own ownership rule) and
-    must agree on whether the check runs. This service has no frame-grammar
-    dependency to derive a content_version itself: when the flag is on, the store
-    looks up the derivation function `analysis_mcp.frame_ref_resolution` registers into
+    must agree on whether the check runs. With the flag on, a rendering's mint
+    records the frame's own content_version in its trace
+    (`frame_materialisation._parse_and_register`), the value the check reads it
+    against, and the store looks up the derivation function `analysis_mcp.frame_ref_resolution` registers into
     `common.materialisation.content_version` at its own import time. A deployment
     that sets this flag without also running analysis-mcp has nothing registered
     to check against, and `server.py`'s lifespan refuses to start rather than
