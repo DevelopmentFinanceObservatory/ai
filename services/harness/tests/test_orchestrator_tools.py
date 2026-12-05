@@ -72,7 +72,7 @@ from harness import (
 )
 from harness.chart_binding import ChartLimits, empty_select_refusal
 from harness.chart_intent import ChartIntent, ChartRefusal, Reads, latest_window
-from harness.conversation import current_user_message
+from harness.conversation import current_conversation_id, current_user_message
 from harness.derived_frames import DerivedFile
 from harness.dfo_faq import CANNOT_DESCRIBE_DFO, DFO_FAQ_NOT_READ
 from harness.graph import orchestrate
@@ -127,7 +127,7 @@ from harness.studio_state import (
     remove_cards,
 )
 from harness.studio_store import keep_turn_records
-from harness.studio_translate import _RecordingExecutor
+from harness.studio_translate import _RecordingExecutor, _Translator, current_segment
 from harness.surface import (
     FLASH_SURFACE,
     HYDROGEN_SURFACE,
@@ -158,6 +158,7 @@ from harness.wire import (
     AddOp,
     CompositionActor,
     MutationOp,
+    StepStatus,
     UnitChoice,
     UnitPrices,
     component_revised,
@@ -4574,6 +4575,30 @@ async def test_a_value_card_states_no_change_where_the_plan_computed_it(
     ]
 
 
+async def test_a_value_card_drawn_with_its_change_is_read_once_the_plan_computes_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A stat card drawn with DFO's default change, asked for again in a later turn
+    once a plan registered the growth of its frame (`change_of`), is the card on the
+    canvas: it is read from there and no copy without the change is written."""
+    monkeypatch.setattr(frame_rows, "get_frame_store", lambda: RowFrames(_KENYA_YEARS))
+    executor, tools, ctx = _landing_tools(
+        WideFrameExecutor(providers=1, view=copy.deepcopy(_YEARS_VIEW))
+    )
+    await tools["fetch"](SPEC_LIFE, ctx)
+    card = _wide_chart(type="stat_card", select_json=_KENYA_SELECT)
+    (first,) = (await tools["make_charts"]([card], ctx))["charts"]
+    assert "error" not in first
+    ctx.turn_id = "turn-2"
+    value, growth = frame_id_for(WIDE_REF), frame_id_for(_GROWTH_REF)
+    register_frames(ctx.state, [(_GROWTH_REF, _GROWTH_VIEW, None)], changes={growth: value})
+
+    (again,) = (await tools["make_charts"]([card], ctx))["charts"]
+
+    assert "already_on_canvas" in again
+    assert ["change" in intent for intent in _intents(executor.executor)] == [True]
+
+
 class _ChangeRefused(WideFrameExecutor):
     """Refuses a write whose intent states a change with `refusal`, as presentation-mcp
     answers dfo-apis' refusal, and any other write as the wide platform does."""
@@ -4676,6 +4701,58 @@ async def test_a_stat_card_whose_change_the_platform_refuses_is_written_without_
         (again,) = (await tools["make_charts"]([card], ctx))["charts"]
         assert "already_on_canvas" in again
         assert len(_intents(executor.executor)) == 2
+
+
+@pytest.mark.parametrize(
+    ("refusal", "statuses"),
+    [
+        pytest.param(
+            _platform_refused("constraint_violation", "/change/basis"),
+            [StepStatus.COMPLETE],
+            id="retried",
+        ),
+        pytest.param(
+            _platform_refused("binding_invalid", "/select/financingProvider"),
+            [StepStatus.FAILED],
+            id="refused",
+        ),
+    ],
+)
+async def test_studio_shows_a_retried_stat_card_as_one_drawn_step(
+    monkeypatch: pytest.MonkeyPatch, refusal: dict[str, Any], statuses: list[StepStatus]
+) -> None:
+    """Through Studio's recording executor, a stat card written once more without
+    the change the platform refused shows in Activity as the one card drawn, with
+    no failed step for the refused write. A refusal that stands still shows as
+    failed."""
+    monkeypatch.setattr(frame_rows, "get_frame_store", lambda: RowFrames(_KENYA_YEARS))
+    current_conversation_id.set("c1")
+    segment = object()
+    current_segment.set(segment)
+    view = {**_YEARS_VIEW, "rolling": True}
+    recorder = _RecordingExecutor(
+        _ChangeRefused(refusal, providers=1, view=view), store=unconnected_store()
+    )
+    recorder.open_segment("c1", segment)
+    translator = _Translator(
+        conversation=ConversationState(conversation_id="c1"), recorder=recorder
+    )
+
+    async def held(*_: Any, **__: Any) -> str:
+        return "held"
+
+    # The card lands on no store: this test reads only the Activity steps.
+    monkeypatch.setattr(translator, "_land", held)
+    tools, ctx = _tools(executor=recorder)
+    await tools["fetch"](SPEC_LIFE, ctx)
+    await tools["make_charts"]([_wide_chart(type="stat_card", select_json=_KENYA_SELECT)], ctx)
+
+    frames = await translator._drain_recorder()
+
+    steps = [frame for frame in frames if getattr(frame, "event", None) == "activity.step"]
+    assert [(step.tool, step.status) for step in steps] == [
+        ("write_component", status) for status in statuses
+    ]
 
 
 async def test_a_change_the_platform_leaves_out_lands_once_with_its_caveat_alone(

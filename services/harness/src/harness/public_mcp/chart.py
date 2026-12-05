@@ -34,7 +34,8 @@ of a typed role ranks by the kind or type cells of the frame's rows. A dataset f
 whose rows carry none has its own retrieval minted again with them, as Studio does
 (`harness.frame_rows.member_kinds`); a read that runs out, or that `get_data` refuses
 for now, refuses `service_unavailable`, to repeat. A derived frame whose rows carry
-none is not cut by that role. A create and a revise each write once. A cut bar chart
+none is not cut by that role. A create and a revise each write once, except a headline
+create whose change the platform refuses, which writes twice. A cut bar chart
 is drawn at the period it was cut at, inside a stated window too. A window is read at each end's own
 grain, so a year holds each month or day of it (`harness.chart_binding.period_inside`). A
 headline built new, by a create or by a revise to the headline recipe, states the percent
@@ -92,7 +93,8 @@ to draw the largest.
 An answer's first line names what was drawn and, after a write, the component_id and
 the write_token, so a `run_steps` step line carries both. The `write_component` reply
 follows it. `OpResult.expansion` names the writes a chart sent, in order:
-`("write_component",)`. The
+`("write_component",)`, or `("write_component", "write_component")` for a headline
+written once more without its refused change. The
 `describe_frame`, `describe_component` and `get_data` reads that bind and place it are
 left out, and a `run_steps` step lists the analysis verbs alone
 (`harness.public_mcp.steps.account`).
