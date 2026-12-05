@@ -39,6 +39,7 @@ from planner.plan import (
     PinSource,
     current_recorded_identity,
     load_plan,
+    plan_revision,
     retrieves_period,
     save_pin_sources,
     windowed_pins,
@@ -803,4 +804,5 @@ async def test_admission_and_discovery_read_a_compiled_pins_include_alike(
             requirement=pinned,
             first_year=None,
             surface=cast(ToolSurface, _Surface()),
+            revision=plan_revision(plan),
         )
