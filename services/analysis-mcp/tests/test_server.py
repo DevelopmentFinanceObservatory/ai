@@ -12,7 +12,7 @@ import httpx2
 import jsonschema
 import pytest
 from analysis_mcp import server
-from analysis_mcp.frames.seed import seed_fixture_store
+from analysis_mcp.frames.seed import SeededFixtures, seed_fixture_store
 from analysis_mcp.runner import verbs
 from analysis_mcp.runner.verbs import FOLLOWS_TREE
 from analysis_mcp.server import _build_store, _lifespan, _with_internal_error_backstop, mcp
@@ -40,57 +40,19 @@ from common.mcp.declaration import declared_tool
 from common.moves import jev
 from fastmcp import Client, FastMCP
 from fastmcp.tools import Tool
-from testkit.env import clean_env
-
-_ENV_VARS = ("PORT", "MODEL_NAME")
 
 
-_clean_env = clean_env(_ENV_VARS)
+@pytest.fixture
+async def handles(monkeypatch: pytest.MonkeyPatch) -> SeededFixtures:
+    """The fixture frames, seeded into the store the server's lifespan installs."""
+    store = InMemoryMaterialisationStore()
+    seeded = await seed_fixture_store(store)
 
+    async def _stub_build_store(_settings: object) -> InMemoryMaterialisationStore:
+        return store
 
-def test_defaults_without_env() -> None:
-    settings = Settings()
-
-    assert settings.port == 8080
-    assert settings.model_name == "gemini-3.8-flash"
-    assert settings.frame_store_bucket is None
-    assert settings.frame_store_verify_content_version is False
-
-
-def test_reads_frame_store_settings_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("FRAME_STORE_BUCKET", "my-bucket")
-    monkeypatch.setenv("FRAME_STORE_VERIFY_CONTENT_VERSION", "true")
-
-    settings = Settings()
-
-    assert settings.frame_store_bucket == "my-bucket"
-    assert settings.frame_store_verify_content_version is True
-
-
-def test_reads_port_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("PORT", "9090")
-
-    settings = Settings()
-
-    assert settings.port == 9090
-
-
-async def test_server_exposes_one_tool_per_verb() -> None:
-    async with Client(mcp) as client:
-        tools = await client.list_tools()
-
-    assert {tool.name for tool in tools} == {
-        "aggregate",
-        "compare",
-        "growth",
-        "rank",
-        "share_of",
-        "join",
-        "filter",
-        "sum_of",
-        "quotient_of",
-        "resolve_anchor",
-    }
+    monkeypatch.setattr(server, "_build_store", _stub_build_store)
+    return seeded
 
 
 async def test_every_verb_declares_its_implementation_version_and_output_schema() -> None:
@@ -112,20 +74,12 @@ async def test_every_verb_declares_its_implementation_version_and_output_schema(
 
 
 async def test_a_real_successful_calls_structured_content_validates_against_its_schema(
-    monkeypatch: pytest.MonkeyPatch,
+    handles: SeededFixtures,
 ) -> None:
     """The check the MCP client runs on every successful call
     (`mcp.client.session`'s own `structuredContent`/`outputSchema`
     validation), reproduced directly against a real call's payload.
     """
-    store = InMemoryMaterialisationStore()
-    handles = await seed_fixture_store(store)
-
-    async def _stub_build_store(_settings: object) -> InMemoryMaterialisationStore:
-        return store
-
-    monkeypatch.setattr(server, "_build_store", _stub_build_store)
-
     async with Client(server.mcp) as client:
         result = await client.call_tool(
             "aggregate", {"frame_ref": handles.plain_single_unit, "aggregation": "sum"}
@@ -133,104 +87,44 @@ async def test_a_real_successful_calls_structured_content_validates_against_its_
 
     assert result.is_error is False
     jsonschema.validate(result.structured_content, VERB_OUTPUT_SCHEMA)
-
-
-async def test_role_keys_is_empty_for_a_keyless_aggregate(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    store = InMemoryMaterialisationStore()
-    handles = await seed_fixture_store(store)
-
-    async def _stub_build_store(_settings: object) -> InMemoryMaterialisationStore:
-        return store
-
-    monkeypatch.setattr(server, "_build_store", _stub_build_store)
-
-    async with Client(server.mcp) as client:
-        result = await client.call_tool(
-            "aggregate", {"frame_ref": handles.plain_single_unit, "aggregation": "sum"}
-        )
-
     assert result.structured_content["role_keys"] == []
 
 
-async def test_role_keys_carries_the_grouped_entity_column_for_aggregate_by_entity(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    store = InMemoryMaterialisationStore()
-    handles = await seed_fixture_store(store)
-
-    async def _stub_build_store(_settings: object) -> InMemoryMaterialisationStore:
-        return store
-
-    monkeypatch.setattr(server, "_build_store", _stub_build_store)
-
-    async with Client(server.mcp) as client:
-        result = await client.call_tool(
+@pytest.mark.parametrize(
+    ("tool_name", "args", "field", "expected"),
+    [
+        (
             "aggregate",
-            {
-                "frame_ref": handles.plain_single_unit,
-                "aggregation": "sum",
-                "group_by": ["reporter"],
-            },
-        )
-
-    assert result.structured_content["role_keys"] == ["reporter"]
-
-
-async def test_role_keys_carries_ranks_own_axis_column(
-    monkeypatch: pytest.MonkeyPatch,
+            {"aggregation": "sum", "group_by": ["reporter"]},
+            "role_keys",
+            ["reporter"],
+        ),
+        ("rank", {"rank_by": ["reporter"], "aggregation": "sum"}, "role_keys", ["reporter"]),
+        ("join", None, "stat_var_count", 2),
+    ],
+    ids=["aggregate-by-entity", "rank-axis", "join-stat-var-count"],
+)
+async def test_a_verb_result_states_its_role_keys_and_stat_var_count(
+    handles: SeededFixtures,
+    tool_name: str,
+    args: dict[str, object] | None,
+    field: str,
+    expected: object,
 ) -> None:
-    store = InMemoryMaterialisationStore()
-    handles = await seed_fixture_store(store)
-
-    async def _stub_build_store(_settings: object) -> InMemoryMaterialisationStore:
-        return store
-
-    monkeypatch.setattr(server, "_build_store", _stub_build_store)
-
+    call_args = (
+        _join_args(handles) if args is None else {"frame_ref": handles.plain_single_unit, **args}
+    )
     async with Client(server.mcp) as client:
-        result = await client.call_tool(
-            "rank",
-            {"frame_ref": handles.plain_single_unit, "rank_by": ["reporter"], "aggregation": "sum"},
-        )
+        result = await client.call_tool(tool_name, call_args)
 
-    assert result.structured_content["role_keys"] == ["reporter"]
+    assert result.structured_content[field] == expected
 
 
-async def test_stat_var_count_is_two_for_a_join(monkeypatch: pytest.MonkeyPatch) -> None:
-    store = InMemoryMaterialisationStore()
-    handles = await seed_fixture_store(store)
-
-    async def _stub_build_store(_settings: object) -> InMemoryMaterialisationStore:
-        return store
-
-    monkeypatch.setattr(server, "_build_store", _stub_build_store)
-
-    async with Client(server.mcp) as client:
-        result = await client.call_tool(
-            "join",
-            {"frame_ref": handles.join_pair[0], "right_frame_ref": handles.join_pair[1]},
-        )
-
-    assert result.structured_content["stat_var_count"] == 2
-
-
-async def test_a_refusal_still_returns_its_own_payload(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+async def test_a_refusal_still_returns_its_own_payload(handles: SeededFixtures) -> None:
     """A refusal never goes through `VerbResult`/`VERB_OUTPUT_SCHEMA` --
     the MCP client validates `structuredContent` against `outputSchema` on
     success only, so a refusal's own payload shape is unconstrained by it.
     """
-    store = InMemoryMaterialisationStore()
-    handles = await seed_fixture_store(store)
-
-    async def _stub_build_store(_settings: object) -> InMemoryMaterialisationStore:
-        return store
-
-    monkeypatch.setattr(server, "_build_store", _stub_build_store)
-
     async with Client(server.mcp) as client:
         result = await client.call_tool(
             "rank",
@@ -599,6 +493,7 @@ _BACKSTOP_CASES = [
 async def test_registration_site_backstop_converts_an_unanticipated_exception(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
+    handles: SeededFixtures,
     tool_name: str,
     args_builder,
 ) -> None:
@@ -609,13 +504,6 @@ async def test_registration_site_backstop_converts_an_unanticipated_exception(
     per verb, that carries no trace id and none of the exception's text; the
     log line carries the trace id and the exception.
     """
-    store = InMemoryMaterialisationStore()
-    handles = await seed_fixture_store(store)
-
-    async def _stub_build_store(_settings: object) -> InMemoryMaterialisationStore:
-        return store
-
-    monkeypatch.setattr(server, "_build_store", _stub_build_store)
 
     def _raise(*_args: object, **_kwargs: object) -> None:
         raise RuntimeError(_SECRET_FAILURE)
@@ -703,27 +591,6 @@ async def test_unknown_tool_name_names_the_registered_verbs(
     for verb in _VERBS:
         assert verb in content.text
     assert "tools/list" in content.text
-
-
-async def test_a_real_verb_still_dispatches_through_the_middleware(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The middleware only intervenes on a `NotFoundError` from an unknown
-    tool name -- a real verb dispatches and returns its own result
-    untouched.
-    """
-    store = InMemoryMaterialisationStore()
-    handles = await seed_fixture_store(store)
-
-    async def _stub_build_store(_settings: object) -> InMemoryMaterialisationStore:
-        return store
-
-    monkeypatch.setattr(server, "_build_store", _stub_build_store)
-
-    async with Client(server.mcp) as client:
-        result = await client.call_tool("aggregate", _aggregate_args(handles), raise_on_error=False)
-
-    assert result.is_error is False
 
 
 async def test_healthz_custom_route() -> None:

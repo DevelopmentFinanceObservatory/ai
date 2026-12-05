@@ -48,12 +48,11 @@ from analysis_mcp.summary.models import (
 )
 from common.mcp.echoed_text import escape_control_chars, truncate_value
 from dfo_analysis_engine.artifact import Exclusion, Interval
-from dfo_analysis_engine.execution_identity import ExecutionIdentity
 from dfo_client_contract.analysis_summary import LIST_CAP
 from dfo_frame_grammar import Frame
 from dfo_frame_grammar.grammar import ComposedUnit, StatVarPart
 
-from ..support.digest_corpus import quotient_of_result, share_of_result
+from ..support.digest_corpus import IDENTITY, quotient_of_result, share_of_result
 from ..support.digest_facts import computed, computed_json, facts
 from ..support.party_frames import (
     GROUP_TOTAL,
@@ -95,21 +94,13 @@ def _summary(
     )
 
 
-_EI = ExecutionIdentity(
-    engine_version="0.1.0", frame_grammar_version="1.0.0", reduction_policy_version="0.1.0"
+@pytest.mark.parametrize(
+    ("value", "text"),
+    [(-0.0, "0"), (47_805_000_000.0, "47805000000"), (0.0024, "0.0024")],
+    ids=["negative-zero", "bare-trailing-dot-zero", "fractional-precision"],
 )
-
-
-def test_format_number_normalises_negative_zero() -> None:
-    assert _format_number(-0.0) == "0"
-
-
-def test_format_number_drops_a_bare_trailing_dot_zero() -> None:
-    assert _format_number(47_805_000_000.0) == "47805000000"
-
-
-def test_format_number_keeps_fractional_precision() -> None:
-    assert _format_number(0.0024) == "0.0024"
+def test_format_number_drops_float_noise_and_keeps_precision(value: float, text: str) -> None:
+    assert _format_number(value) == text
 
 
 def test_digest_names_the_group_by_and_aggregation() -> None:
@@ -117,11 +108,11 @@ def test_digest_names_the_group_by_and_aggregation() -> None:
         group_by=("reporter",),
         aggregation="sum",
         result=_result(group_summaries=(_summary("dcid:USA", 100.0),)),
-        op_spec_hash="ops_" + "a" * 32,
-        content_version="ocv_" + "b" * 32,
-        execution_identity=_EI,
+        **IDENTITY,
     )
     assert "aggregate: sum grouped by reporter" in digest
+    group_line = next(line for line in digest.splitlines() if "dcid:USA" in line)
+    assert "(" not in group_line
 
 
 def test_digest_carries_the_frame_reference_and_identity_fields() -> None:
@@ -129,9 +120,7 @@ def test_digest_carries_the_frame_reference_and_identity_fields() -> None:
         group_by=(),
         aggregation="sum",
         result=_result(group_summaries=(_summary("dcid:USA", 100.0),)),
-        op_spec_hash="ops_" + "a" * 32,
-        content_version="ocv_" + "b" * 32,
-        execution_identity=_EI,
+        **IDENTITY,
     )
     assert "frame reference: spec_id=ops_" + "a" * 32 in digest
     assert "content_version=ocv_" + "b" * 32 in digest
@@ -149,9 +138,7 @@ def test_digest_renders_coverage_and_unit() -> None:
             expected_cell_count=12,
             skipped_cell_count=3,
         ),
-        op_spec_hash="ops_" + "a" * 32,
-        content_version="ocv_" + "b" * 32,
-        execution_identity=_EI,
+        **IDENTITY,
     )
     assert "unit: dcid:USDollar" in digest
     assert "75.0%" in digest
@@ -167,9 +154,7 @@ def test_digest_renders_warnings_when_present() -> None:
             group_summaries=(_summary("dcid:USA", 100.0),),
             warnings=("facet 'provenance' auto-selected 'x'",),
         ),
-        op_spec_hash="ops_" + "a" * 32,
-        content_version="ocv_" + "b" * 32,
-        execution_identity=_EI,
+        **IDENTITY,
     )
     assert "warnings:" in digest
     assert "facet 'provenance' auto-selected 'x'" in digest
@@ -194,9 +179,7 @@ def test_digest_caps_an_oversized_warning_key_value_and_unit() -> None:
                 f"{long_value!r} was selected.",
             ),
         ),
-        op_spec_hash="ops_" + "a" * 32,
-        content_version="ocv_" + "b" * 32,
-        execution_identity=_EI,
+        **IDENTITY,
     )
     assert long_value not in digest
     unit_line = next(line for line in digest.splitlines() if line.startswith("unit: "))
@@ -214,9 +197,7 @@ def test_digest_caps_the_number_of_rendered_groups() -> None:
         group_by=("reporter",),
         aggregation="sum",
         result=_result(group_summaries=summaries, expected_cell_count=30, present_cell_count=30),
-        op_spec_hash="ops_" + "a" * 32,
-        content_version="ocv_" + "b" * 32,
-        execution_identity=_EI,
+        **IDENTITY,
     )
     assert digest.count("dcid:0") <= 20 + 1  # 20 shown groups, plus the truncation note itself
     assert "more entries not shown" in digest
@@ -229,24 +210,9 @@ def test_group_line_names_the_period_beside_the_value_under_max_and_min() -> Non
         result=_result(
             group_summaries=(_summary("dcid:USA", 100.0, value_period="2019"),),
         ),
-        op_spec_hash="ops_" + "a" * 32,
-        content_version="ocv_" + "b" * 32,
-        execution_identity=_EI,
+        **IDENTITY,
     )
     assert "100 (2019)" in digest
-
-
-def test_group_line_carries_no_period_under_sum_and_mean() -> None:
-    digest = render_aggregate_digest(
-        group_by=("reporter",),
-        aggregation="sum",
-        result=_result(group_summaries=(_summary("dcid:USA", 100.0),)),
-        op_spec_hash="ops_" + "a" * 32,
-        content_version="ocv_" + "b" * 32,
-        execution_identity=_EI,
-    )
-    group_line = next(line for line in digest.splitlines() if "dcid:USA" in line)
-    assert "(" not in group_line
 
 
 def test_ascending_rank_digest_shows_rank_one_not_the_largest_magnitude_entries() -> None:
@@ -283,9 +249,7 @@ def test_ascending_rank_digest_shows_rank_one_not_the_largest_magnitude_entries(
     digest = render_rank_digest(
         rank_by=("reporter",),
         result=result,
-        op_spec_hash="ops_" + "a" * 32,
-        content_version="ocv_" + "b" * 32,
-        execution_identity=_EI,
+        **IDENTITY,
     )
     assert "#1 reporter=dcid:001" in digest
     assert "dcid:025" not in digest
@@ -314,29 +278,12 @@ def test_labelled_digest_shows_a_groups_window_only_when_it_covers_less() -> Non
         group_by=("reporter",),
         aggregation="sum",
         result=result,
-        op_spec_hash="ops_" + "a" * 32,
-        content_version="ocv_" + "b" * 32,
-        execution_identity=_EI,
+        **IDENTITY,
     )
     lines = {line.split(" [")[0].strip(): line for line in digest.splitlines() if " [" in line}
     assert "every row's time_period is 2018/2022" in digest
     assert "[2018..2020, 3 rows]" in lines["reporter=dcid:GBR"]
     assert "[5 rows]" in lines["reporter=dcid:USA"]
-
-
-def test_digest_never_mentions_frame_or_rows_attributes() -> None:
-    """The digest reads only `GroupSummary` values -- proof it never
-    touches `AggregateFacts.frame` at all (constructed as `None` here,
-    which would raise if any code path tried to read from it)."""
-    digest = render_aggregate_digest(
-        group_by=("reporter",),
-        aggregation="sum",
-        result=_result(group_summaries=(_summary("dcid:USA", 100.0),)),
-        op_spec_hash="ops_" + "a" * 32,
-        content_version="ocv_" + "b" * 32,
-        execution_identity=_EI,
-    )
-    assert isinstance(digest, str)
 
 
 # Identity-block presence, one per verb --------------------------------------
@@ -374,9 +321,7 @@ def test_growth_digest_carries_the_identity_block() -> None:
                 ),
             ),
         ),
-        op_spec_hash="ops_" + "a" * 32,
-        content_version="ocv_" + "b" * 32,
-        execution_identity=_EI,
+        **IDENTITY,
     )
     assert "frame reference: spec_id=ops_" + "a" * 32 in digest
     assert "content_version=ocv_" + "b" * 32 in digest
@@ -414,9 +359,7 @@ def test_absolute_growth_digest_states_the_signed_difference_and_the_unit() -> N
         window_end="2023",
         entity_by=("reporter",),
         result=_growth_result(change="absolute", resolved_unit="dcid:USDollar", growth_rate=5.0),
-        op_spec_hash="ops_" + "a" * 32,
-        content_version="ocv_" + "b" * 32,
-        execution_identity=_EI,
+        **IDENTITY,
     )
     assert "+5" in digest
     assert "absolute change" in digest
@@ -600,9 +543,7 @@ def test_growth_digest_over_a_ratio_or_rate_states_how_the_change_reads(
             growth_rate=growth_rate,
             value_end=value_end,
         ),
-        op_spec_hash="ops_" + "a" * 32,
-        content_version="ocv_" + "b" * 32,
-        execution_identity=_EI,
+        **IDENTITY,
         derived=derived,
     )
     sections = digest.split("\n\n")
@@ -620,9 +561,7 @@ def test_absolute_growth_digest_over_an_ordinal_input_states_the_move_in_places(
         window_end="2023",
         entity_by=("reporter",),
         result=_growth_result(change="absolute", resolved_unit=None, growth_rate=-7.0),
-        op_spec_hash="ops_" + "a" * 32,
-        content_version="ocv_" + "b" * 32,
-        execution_identity=_EI,
+        **IDENTITY,
         derived={"ordinal": True},
     )
     assert "7 places better" in digest
@@ -630,32 +569,21 @@ def test_absolute_growth_digest_over_an_ordinal_input_states_the_move_in_places(
     assert "-7" not in digest.split("\n\n")[1]  # the entities block never shows the bare number
 
 
-def test_absolute_growth_digest_over_an_ordinal_input_states_worse_for_a_positive_change() -> None:
+@pytest.mark.parametrize(
+    ("growth_rate", "phrase"), [(7.0, "7 places worse"), (0.0, "no change")], ids=["worse", "zero"]
+)
+def test_absolute_growth_digest_over_an_ordinal_input_states_worse_or_no_change(
+    growth_rate: float, phrase: str
+) -> None:
     digest = render_growth_digest(
         window_start="2020",
         window_end="2023",
         entity_by=("reporter",),
-        result=_growth_result(change="absolute", resolved_unit=None, growth_rate=7.0),
-        op_spec_hash="ops_" + "a" * 32,
-        content_version="ocv_" + "b" * 32,
-        execution_identity=_EI,
+        result=_growth_result(change="absolute", resolved_unit=None, growth_rate=growth_rate),
+        **IDENTITY,
         derived={"ordinal": True},
     )
-    assert "7 places worse" in digest
-
-
-def test_absolute_growth_digest_over_an_ordinal_input_states_no_change_at_zero() -> None:
-    digest = render_growth_digest(
-        window_start="2020",
-        window_end="2023",
-        entity_by=("reporter",),
-        result=_growth_result(change="absolute", resolved_unit=None, growth_rate=0.0),
-        op_spec_hash="ops_" + "a" * 32,
-        content_version="ocv_" + "b" * 32,
-        execution_identity=_EI,
-        derived={"ordinal": True},
-    )
-    assert "no change" in digest
+    assert phrase in digest
 
 
 @pytest.mark.parametrize(
@@ -796,9 +724,7 @@ def test_compare_digest_names_its_difference_and_carries_the_identity_block(
                 ),
             ),
         ),
-        op_spec_hash="ops_" + "a" * 32,
-        content_version="ocv_" + "b" * 32,
-        execution_identity=_EI,
+        **IDENTITY,
     )
     assert f"stat_var dcid:ops_{'a' * 32}: {label}\n" in digest
     assert "frame reference: spec_id=ops_" + "a" * 32 in digest
@@ -901,9 +827,7 @@ def test_a_compare_of_per_cent_kind_values_reads_its_delta_in_percentage_points(
     stored fraction a filter compares against. A gap in any other unit reads as is."""
     digest = render_compare_digest(
         result=_per_cent_compare(unit, left, right),
-        op_spec_hash="ops_" + "a" * 32,
-        content_version="ocv_" + "b" * 32,
-        execution_identity=_EI,
+        **IDENTITY,
     )
 
     assert line in digest.splitlines()
@@ -982,9 +906,7 @@ def test_a_paired_compare_of_per_cent_kind_values_reads_its_delta_in_percentage_
         result=_per_cent_paired(unit, left, right),
         verb="compare",
         on={"reporter": "reporter"},
-        op_spec_hash="ops_" + "a" * 32,
-        content_version="ocv_" + "b" * 32,
-        execution_identity=_EI,
+        **IDENTITY,
     )
 
     assert any(row.endswith(line.strip()) for row in digest.splitlines())
@@ -1016,9 +938,7 @@ def test_an_absolute_growth_of_a_growth_rate_reads_in_percentage_points() -> Non
                 ),
             ),
         ),
-        op_spec_hash="ops_" + "a" * 32,
-        content_version="ocv_" + "b" * 32,
-        execution_identity=_EI,
+        **IDENTITY,
         derived={"dimensionless": True},
     )
 
@@ -1055,9 +975,7 @@ def test_rank_digest_carries_the_identity_block() -> None:
                 ),
             ),
         ),
-        op_spec_hash="ops_" + "a" * 32,
-        content_version="ocv_" + "b" * 32,
-        execution_identity=_EI,
+        **IDENTITY,
     )
     assert "frame reference: spec_id=ops_" + "a" * 32 in digest
     assert "content_version=ocv_" + "b" * 32 in digest
@@ -1109,9 +1027,7 @@ def _partitioned_digest(partitions: int, donors: int) -> str:
         rank_by=("origin",),
         partition_by=("destination",),
         result=_partitioned_ranks(partitions, donors),
-        op_spec_hash="ops_" + "a" * 32,
-        content_version="ocv_" + "b" * 32,
-        execution_identity=_EI,
+        **IDENTITY,
     )
 
 
@@ -1184,9 +1100,7 @@ def _tagged_rank_digest(
         rank_by=rank_by,
         partition_by=partition_by,
         result=result,
-        op_spec_hash="ops_" + "a" * 32,
-        content_version="ocv_" + "b" * 32,
-        execution_identity=_EI,
+        **IDENTITY,
     )
 
 
@@ -1323,9 +1237,7 @@ def test_a_partitioned_rank_digest_tags_a_private_partition_it_leaves_out() -> N
         rank_by=("origin",),
         partition_by=("destination",),
         result=result,
-        op_spec_hash="ops_" + "a" * 32,
-        content_version="ocv_" + "b" * 32,
-        execution_identity=_EI,
+        **IDENTITY,
     )
 
     assert _private_tags(digest) == [("destination", f"country/R{LIST_CAP}")]
@@ -1343,9 +1255,7 @@ def _zero_denominator_digest(keys: int) -> str:
     )
     return render_quotient_of_digest(
         result=quotient_of_result((entry,), keys_with_zero_denominator=dropped),
-        op_spec_hash="ops_" + "a" * 32,
-        content_version="ocv_" + "b" * 32,
-        execution_identity=_EI,
+        **IDENTITY,
     )
 
 
@@ -1454,9 +1364,7 @@ def test_per_period_rank_digest_shows_one_block_per_period_in_rank_order() -> No
     digest = render_rank_digest(
         rank_by=("reporter",),
         result=_per_period_rank_result(),
-        op_spec_hash="ops_" + "a" * 32,
-        content_version="ocv_" + "b" * 32,
-        execution_identity=_EI,
+        **IDENTITY,
     )
     assert "per_period=True" in digest.splitlines()[0]
     gbr_2020 = digest.index("#1 reporter=dcid:GBR")
@@ -1472,9 +1380,7 @@ def test_a_per_period_rank_whose_limit_keeps_no_rank_renders_no_empty_section() 
     digest = render_rank_digest(
         rank_by=("reporter",),
         result=_per_period_rank_result(limit=0),
-        op_spec_hash="ops_" + "a" * 32,
-        content_version="ocv_" + "b" * 32,
-        execution_identity=_EI,
+        **IDENTITY,
     )
     assert "\n\n\n" not in digest
     assert "0 ranked entit(y/ies):" in digest
@@ -1484,9 +1390,7 @@ def test_per_period_rank_digest_time_line_states_the_periods_ranked() -> None:
     digest = render_rank_digest(
         rank_by=("reporter",),
         result=_per_period_rank_result(),
-        op_spec_hash="ops_" + "a" * 32,
-        content_version="ocv_" + "b" * 32,
-        execution_identity=_EI,
+        **IDENTITY,
         time=Interval(start="2020", end="2021"),
     )
     assert "periods ranked: 2020, 2021" in digest
@@ -1497,9 +1401,7 @@ def test_derived_note_states_ordinal_over_a_measured_quantity() -> None:
     digest = render_rank_digest(
         rank_by=("reporter",),
         result=_per_period_rank_result(),
-        op_spec_hash="ops_" + "a" * 32,
-        content_version="ocv_" + "b" * 32,
-        execution_identity=_EI,
+        **IDENTITY,
         derived={"ordinal": True},
     )
     assert "a rank position" in digest
@@ -1509,9 +1411,7 @@ def test_rank_digest_header_names_no_limit_when_none_was_set() -> None:
     digest = render_rank_digest(
         rank_by=("reporter",),
         result=_per_period_rank_result(),
-        op_spec_hash="ops_" + "a" * 32,
-        content_version="ocv_" + "b" * 32,
-        execution_identity=_EI,
+        **IDENTITY,
     )
     assert "limit" not in digest.splitlines()[0]
 
@@ -1520,9 +1420,7 @@ def test_rank_digest_header_states_the_limit_and_the_kept_count() -> None:
     digest = render_rank_digest(
         rank_by=("reporter",),
         result=_per_period_rank_result(limit=1),
-        op_spec_hash="ops_" + "a" * 32,
-        content_version="ocv_" + "b" * 32,
-        execution_identity=_EI,
+        **IDENTITY,
         # GBR leads 2020 and USA 2021, so neither is cut from every period
         # and `run_rank` names no entity.
         exclusions=[Exclusion(reason="beyond_limit", rows=2, entities={"reporter": ()})],
@@ -1537,9 +1435,7 @@ def test_rank_digest_header_states_the_limit_and_the_kept_count() -> None:
 def _share_of_digest(result: ShareOfFacts, *, derived: dict[str, object] | None = None) -> str:
     return render_share_of_digest(
         result=result,
-        op_spec_hash="ops_" + "a" * 32,
-        content_version="ocv_" + "b" * 32,
-        execution_identity=_EI,
+        **IDENTITY,
         derived=derived,
     )
 
@@ -1720,7 +1616,7 @@ def _two_sided_digest(
     return render_quotient_of_digest(
         result=quotient_of_result(quotients, warnings=warnings, **picks, **overrides),
         heading=heading,
-        **_identity(),
+        **IDENTITY,
     )
 
 
@@ -1819,9 +1715,7 @@ def test_quotient_of_digest_carries_the_identity_block_and_the_composed_unit() -
                 ),
             )
         ),
-        op_spec_hash="ops_" + "a" * 32,
-        content_version="ocv_" + "b" * 32,
-        execution_identity=_EI,
+        **IDENTITY,
     )
     assert digest.splitlines()[0] == (
         "quotient_of: 1 matched period(s), in dcid:USDollar per Count_Person"
@@ -1850,9 +1744,7 @@ def test_quotient_of_digest_names_the_keys_dropped_for_a_zero_denominator() -> N
             ),
             keys_with_zero_denominator=dropped,
         ),
-        op_spec_hash="ops_" + "a" * 32,
-        content_version="ocv_" + "b" * 32,
-        execution_identity=_EI,
+        **IDENTITY,
         exclusions=(
             Exclusion(reason="unmatched_key", rows=2, entities={}, side="numerator"),
             Exclusion(
@@ -1891,9 +1783,7 @@ def _quotient_digest(**overrides: object) -> str:
             ),
             **overrides,
         ),
-        op_spec_hash="ops_" + "a" * 32,
-        content_version="ocv_" + "b" * 32,
-        execution_identity=_EI,
+        **IDENTITY,
     )
 
 
@@ -1969,9 +1859,7 @@ def test_every_cell_a_keyed_quotient_leaves_out_is_named_by_one_left_out_line() 
     whole = computed_json("quotient_of", *frames, **arguments)
     lines = render_quotient_of_digest(
         result=result,
-        op_spec_hash="ops_" + "a" * 32,
-        content_version="ocv_" + "b" * 32,
-        execution_identity=_EI,
+        **IDENTITY,
     ).splitlines()
 
     assert (
@@ -2064,9 +1952,7 @@ def test_join_digest_names_its_keys_and_carries_the_identity_block(
             left_unmatched_entity_count=0,
             right_unmatched_entity_count=0,
         ),
-        op_spec_hash="ops_" + "a" * 32,
-        content_version="ocv_" + "b" * 32,
-        execution_identity=_EI,
+        **IDENTITY,
     )
     assert digest.startswith(header)
     assert "frame reference: spec_id=ops_" + "a" * 32 in digest
@@ -2089,9 +1975,7 @@ def test_filter_digest_carries_the_identity_block() -> None:
                 ),
             ),
         ),
-        op_spec_hash="ops_" + "a" * 32,
-        content_version="ocv_" + "b" * 32,
-        execution_identity=_EI,
+        **IDENTITY,
     )
     assert "frame reference: spec_id=ops_" + "a" * 32 in digest
     assert "content_version=ocv_" + "b" * 32 in digest
@@ -2134,9 +2018,7 @@ def test_exclusions_block_hides_entity_and_period_reasons_but_shows_others() -> 
         group_by=("reporter",),
         aggregation="sum",
         result=_result(group_summaries=(_summary("dcid:USA", 100.0),)),
-        op_spec_hash="ops_" + "a" * 32,
-        content_version="ocv_" + "b" * 32,
-        execution_identity=_EI,
+        **IDENTITY,
         exclusions=(
             Exclusion(reason="entity_not_selected", rows=2, entities={"reporter": ("dcid:GBR",)}),
             Exclusion(reason="period_unmatched", rows=1, side="left"),
@@ -2154,9 +2036,7 @@ def test_exclusions_block_is_absent_when_every_exclusion_is_hidden() -> None:
         group_by=("reporter",),
         aggregation="sum",
         result=_result(group_summaries=(_summary("dcid:USA", 100.0),)),
-        op_spec_hash="ops_" + "a" * 32,
-        content_version="ocv_" + "b" * 32,
-        execution_identity=_EI,
+        **IDENTITY,
         exclusions=(Exclusion(reason="entity_not_selected", rows=2),),
     )
     assert "exclusions:" not in digest
@@ -2204,9 +2084,7 @@ def test_control_characters_are_escaped_through_group_key_unit_warning_and_exclu
             resolved_unit=injected,
             warnings=(f"facet left unbound; selected value was {injected}",),
         ),
-        op_spec_hash="ops_" + "a" * 32,
-        content_version="ocv_" + "b" * 32,
-        execution_identity=_EI,
+        **IDENTITY,
         exclusions=(Exclusion(reason="unit_unbound", rows=1, entities={"reporter": (injected,)}),),
     )
     assert injected not in digest
@@ -2235,14 +2113,6 @@ _WHOLE_TOTALS = {
 }
 
 
-def _identity() -> dict[str, Any]:
-    return {
-        "op_spec_hash": "ops_" + "a" * 32,
-        "content_version": "ocv_" + "b" * 32,
-        "execution_identity": _EI,
-    }
-
-
 # IATI's origin party role, `financingExtender`, names its parties as `financingProvider` does.
 @pytest.mark.parametrize("role", ["financingProvider", "financingExtender"])
 def test_a_sum_over_donors_states_how_many_private_donors_it_holds_and_their_value(
@@ -2257,7 +2127,7 @@ def test_a_sum_over_donors_states_how_many_private_donors_it_holds_and_their_val
     assert [pooled.role for pooled in result.pooled_parties.shown] == [role]
 
     digest = render_aggregate_digest(
-        group_by=("time_period",), aggregation="sum", result=result, **_identity()
+        group_by=("time_period",), aggregation="sum", result=result, **IDENTITY
     )
 
     assert "This sum of 3 providers includes 1 private donor (30)." in digest
@@ -2294,7 +2164,7 @@ def test_a_sum_of_whole_totals_names_them_as_totals_with_the_private_ones(
     )
 
     digest = render_aggregate_digest(
-        group_by=("time_period",), aggregation="sum", result=result, **_identity()
+        group_by=("time_period",), aggregation="sum", result=result, **IDENTITY
     )
 
     assert line in digest.splitlines()
@@ -2321,7 +2191,7 @@ def test_a_digest_names_no_private_donors_where_the_sum_holds_none_or_cannot_tel
     )
 
     digest = render_aggregate_digest(
-        group_by=("time_period",), aggregation=aggregation, result=result, **_identity()
+        group_by=("time_period",), aggregation=aggregation, result=result, **IDENTITY
     )
 
     assert "private" not in digest
@@ -2351,7 +2221,7 @@ def test_a_sum_over_several_years_states_the_private_value_over_them(
     )
 
     digest = render_aggregate_digest(
-        group_by=group_by, aggregation="sum", result=result, **_identity()
+        group_by=group_by, aggregation="sum", result=result, **IDENTITY
     )
 
     assert line in digest.splitlines()
@@ -2368,7 +2238,7 @@ def test_a_rank_of_donors_tags_each_private_donor() -> None:
         ascending=False,
     )
 
-    lines = render_rank_digest(rank_by=(PROVIDER,), result=result, **_identity()).splitlines()
+    lines = render_rank_digest(rank_by=(PROVIDER,), result=result, **IDENTITY).splitlines()
 
     tagged = [line for line in lines if "(party_class=private)" in line]
     assert [line.split(":")[0] for line in tagged] == [
@@ -2389,7 +2259,7 @@ def _keyed_share_digest(
         numerator_by=(PROVIDER,),
     )
     return (
-        render_share_of_digest(result=result, **_identity()),
+        render_share_of_digest(result=result, **IDENTITY),
         [share.percent for share in result.period_shares.shown],
     )
 
@@ -2423,7 +2293,7 @@ def test_a_share_of_one_donor_over_the_pooled_donors_names_the_denominators_priv
         denominator_entity={},
     )
 
-    digest = render_share_of_digest(result=result, **_identity())
+    digest = render_share_of_digest(result=result, **IDENTITY)
 
     assert "The denominator sum of 3 providers includes 1 private donor (30)." in digest
     assert "listed" not in digest
@@ -2439,7 +2309,7 @@ def test_a_quotient_over_the_pooled_donors_names_the_denominators_private_donors
         denominator_entity={},
     )
 
-    digest = render_quotient_of_digest(result=result, **_identity())
+    digest = render_quotient_of_digest(result=result, **IDENTITY)
 
     assert "The denominator sum of 3 providers includes 1 private donor (30)." in digest
 
@@ -2479,9 +2349,7 @@ def test_an_aggregate_sum_counts_the_pooled_roles_it_does_not_show() -> None:
             group_by=("reporter",),
             aggregation="sum",
             result=result.model_copy(update={"pooled_parties": pooled}),
-            op_spec_hash="ops_" + "a" * 32,
-            content_version="ocv_" + "b" * 32,
-            execution_identity=_EI,
+            **IDENTITY,
         ).split("\n\n")
 
     assert "This sum pools 3 more role(s) not shown." in digest(_pools(LIST_CAP + 3))
@@ -2518,4 +2386,4 @@ def test_a_private_donor_only_in_a_period_left_out_is_not_disclosed(verb, render
         0,
         0.0,
     )
-    assert "private" not in render(result=result, **_identity())
+    assert "private" not in render(result=result, **IDENTITY)

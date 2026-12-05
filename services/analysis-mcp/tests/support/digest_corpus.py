@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from typing import TypedDict
 
 from analysis_mcp.digest.aggregate import render_aggregate_digest
 from analysis_mcp.digest.compare import render_compare_digest, render_sum_of_digest
@@ -70,6 +71,20 @@ _EI = ExecutionIdentity(
     engine_version="0.1.0", frame_grammar_version="1.0.0", reduction_policy_version="0.1.0"
 )
 
+
+# The identity block every rendered digest is given.
+class Identity(TypedDict):
+    op_spec_hash: str
+    content_version: str
+    execution_identity: ExecutionIdentity
+
+
+IDENTITY: Identity = {
+    "op_spec_hash": "ops_" + "a" * 32,
+    "content_version": "ocv_" + "b" * 32,
+    "execution_identity": _EI,
+}
+
 # The single ceiling every corpus case's digest must stay under. Generous
 # relative to the committed baseline's actual measurements -- this catches a
 # gross regression (a frame leak, an uncapped loop), not a few-character
@@ -124,9 +139,7 @@ def _digest_kwargs(
         "group_by": group_by,
         "aggregation": aggregation,
         "result": result,
-        "op_spec_hash": "ops_" + "a" * 32,
-        "content_version": "ocv_" + "b" * 32,
-        "execution_identity": _EI,
+        **IDENTITY,
     }
 
 
@@ -217,9 +230,7 @@ def _growth_digest_kwargs(result: GrowthFacts) -> dict:
         "window_end": "2023",
         "entity_by": ("reporter",),
         "result": result,
-        "op_spec_hash": "ops_" + "a" * 32,
-        "content_version": "ocv_" + "b" * 32,
-        "execution_identity": _EI,
+        **IDENTITY,
     }
 
 
@@ -281,9 +292,7 @@ def _compare_result(
 def _compare_digest_kwargs(result: CompareFacts) -> dict:
     return {
         "result": result,
-        "op_spec_hash": "ops_" + "a" * 32,
-        "content_version": "ocv_" + "b" * 32,
-        "execution_identity": _EI,
+        **IDENTITY,
     }
 
 
@@ -365,9 +374,7 @@ def _sum_of_digest_kwargs(
     )
     return {
         "result": facts(SumOfFacts, period_sums=sums, left_out=left_out, **fields),
-        "op_spec_hash": "ops_" + "a" * 32,
-        "content_version": "ocv_" + "b" * 32,
-        "execution_identity": _EI,
+        **IDENTITY,
     }
 
 
@@ -478,9 +485,7 @@ def quotient_of_result(
 def _quotient_of_digest_kwargs(result: QuotientOfFacts) -> dict:
     return {
         "result": result,
-        "op_spec_hash": "ops_" + "a" * 32,
-        "content_version": "ocv_" + "b" * 32,
-        "execution_identity": _EI,
+        **IDENTITY,
     }
 
 
@@ -591,9 +596,7 @@ def _rank_digest_kwargs(result: RankFacts) -> dict:
     return {
         "rank_by": ("reporter",),
         "result": result,
-        "op_spec_hash": "ops_" + "a" * 32,
-        "content_version": "ocv_" + "b" * 32,
-        "execution_identity": _EI,
+        **IDENTITY,
     }
 
 
@@ -665,9 +668,7 @@ def share_of_result(period_shares: tuple[PeriodShare, ...], **overrides: object)
 def _share_of_digest_kwargs(result: ShareOfFacts) -> dict:
     return {
         "result": result,
-        "op_spec_hash": "ops_" + "a" * 32,
-        "content_version": "ocv_" + "b" * 32,
-        "execution_identity": _EI,
+        **IDENTITY,
     }
 
 
@@ -722,9 +723,7 @@ def _join_result(matched_keys: tuple[MatchedKey, ...], **overrides: object) -> J
 def _join_digest_kwargs(result: JoinFacts) -> dict:
     return {
         "result": result,
-        "op_spec_hash": "ops_" + "a" * 32,
-        "content_version": "ocv_" + "b" * 32,
-        "execution_identity": _EI,
+        **IDENTITY,
     }
 
 
@@ -786,9 +785,7 @@ def _filter_digest_kwargs(result: FilterFacts) -> dict:
     return {
         "predicate_count": 1,
         "result": result,
-        "op_spec_hash": "ops_" + "a" * 32,
-        "content_version": "ocv_" + "b" * 32,
-        "execution_identity": _EI,
+        **IDENTITY,
     }
 
 
