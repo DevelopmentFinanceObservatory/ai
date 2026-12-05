@@ -5,13 +5,13 @@ driven by the real registered deriver (`analysis_mcp.frame_ref_resolution
 frame registered under a live-shaped `upstream_trace` -- not a synthetic
 lambda.
 
-`packages/common/tests/test_gcs_store.py`'s own `verify_content_version_on_read`
+`packages/common/tests/materialisation/test_gcs_store.py`'s own `verify_content_version_on_read`
 coverage injects a lambda that ignores its input entirely, so it never
 exercises the deriver a real deployment relies on. This module does, with a
 real `put`/`get` round trip.
 
 The fake `_StorageClient`/`_Bucket`/`_Blob` here duplicate
-`packages/common/tests/test_gcs_store.py`'s own fakes, since a service's
+`packages/common/tests/materialisation/test_gcs_store.py`'s own fakes, since a service's
 tests don't import another package's own test module.
 """
 

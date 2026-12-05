@@ -15,7 +15,7 @@ class Settings(FrameServiceSettings):
     for development-finance fixture data. Set `SEED_FIXTURE_FRAMES=true` for
     local development or an eval run against a live analysis-mcp instance.
 
-    `max_frame_rows` (`common.FrameServiceSettings`, shared with data-mcp and
+    `max_frame_rows` (`common.service.settings.FrameServiceSettings`, shared with data-mcp and
     presentation-mcp) is unused in analysis-mcp, since dfo-apis' analysis runner
     computes every verb.
 

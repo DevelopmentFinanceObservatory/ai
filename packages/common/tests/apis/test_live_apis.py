@@ -1,4 +1,4 @@
-"""`common.live_apis`: each route's request and its parsing of answers and refusals."""
+"""`common.apis.client`: each route's request and its parsing of answers and refusals."""
 
 from __future__ import annotations
 

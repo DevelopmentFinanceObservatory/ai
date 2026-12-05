@@ -1,4 +1,4 @@
-"""`common.apis_auth`: minting, caching and refreshing the Cloud Run ID token."""
+"""`common.apis.auth`: minting, caching and refreshing the Cloud Run ID token."""
 
 from __future__ import annotations
 

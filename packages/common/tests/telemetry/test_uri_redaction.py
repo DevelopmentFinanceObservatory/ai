@@ -1,4 +1,4 @@
-"""`common.uri_redaction`: credentials cut out of the URIs in exported spans."""
+"""`common.telemetry.uri_redaction`: credentials cut out of the URIs in exported spans."""
 
 from __future__ import annotations
 

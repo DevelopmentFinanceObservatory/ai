@@ -1,4 +1,4 @@
-"""Tests for `common.declaration`: the five rules a declared input schema follows."""
+"""Tests for `common.mcp.declaration`: the five rules a declared input schema follows."""
 
 from __future__ import annotations
 

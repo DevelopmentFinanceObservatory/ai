@@ -1,4 +1,4 @@
-"""Tests for `common.period_note`: what a one-year frame's year holds beside nearby years."""
+"""Tests for `common.reading.period_note`: what a one-year frame's year holds beside nearby years."""
 
 from __future__ import annotations
 
