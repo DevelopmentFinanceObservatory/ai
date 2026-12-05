@@ -66,6 +66,7 @@ from mcp.types import (
     TextContent,
 )
 from presentation_mcp import server
+from presentation_mcp import tools as tools_
 from presentation_mcp.charts.chart_worker import ChartWorker
 from presentation_mcp.platform import refusals
 from presentation_mcp.platform.client import PlatformAssembler
@@ -94,8 +95,9 @@ from presentation_mcp.projection.projection import (
     delta_projection,
     text_projection,
 )
-from presentation_mcp.server import ViewSupport, mcp
+from presentation_mcp.server import mcp
 from presentation_mcp.settings import Settings
+from presentation_mcp.tools import ViewSupport
 from presentation_mcp.views.app_view import app_data, app_shell, notice_view, view_state
 from presentation_mcp.views.theme import (
     THEME_CSS,
@@ -116,6 +118,7 @@ _BASE_URL = server.settings().presentation_public_url
 def _use_settings(monkeypatch: pytest.MonkeyPatch, value: Settings) -> None:
     """Have the server read `value` as its settings for the test."""
     monkeypatch.setattr(server, "settings", lambda: value)
+    monkeypatch.setattr(tools_, "settings", lambda: value)
 
 
 _KNOWN_TRACE_ID = "0af7651916cd43dd8448eb211c80319c"
@@ -1116,7 +1119,7 @@ async def test_a_write_without_an_envelope_still_succeeds_and_logs_a_warning(
     monkeypatch.setattr(server, "PlatformAssembler", _stub_platform_assembler(envelopeless))
     intent = RELEASE["minimal_intents"]["line_chart"]
 
-    with caplog.at_level(logging.WARNING, logger=server.__name__):
+    with caplog.at_level(logging.WARNING, logger=tools_.__name__):
         async with _client() as client:
             result = await _call_result(client, "write_component", {"intent": intent})
 
@@ -1176,7 +1179,7 @@ async def test_safety_net_turns_exceptions_into_internal_error_refusals(
     monkeypatch.setattr(server, "PlatformAssembler", _stub_platform_assembler(broken))
     monkeypatch.setattr(refusal_module, "current_trace_id", lambda: _KNOWN_TRACE_ID)
 
-    with caplog.at_level(logging.ERROR, logger=server.__name__):
+    with caplog.at_level(logging.ERROR, logger=tools_.__name__):
         reply = await _call(
             "describe_frame",
             {"frame_ref": {"spec_id": "spec_1", "content_version": "cv_1"}},
@@ -1188,7 +1191,7 @@ async def test_safety_net_turns_exceptions_into_internal_error_refusals(
     assert reply["message"] == internal_error_message(subject="This call")
     assert "boom" not in json.dumps(reply)
     assert _KNOWN_TRACE_ID not in json.dumps(reply)
-    [record] = [r for r in caplog.records if r.name == server.__name__]
+    [record] = [r for r in caplog.records if r.name == tools_.__name__]
     assert _KNOWN_TRACE_ID in record.getMessage()
 
 
@@ -1604,7 +1607,7 @@ def test_a_revise_of_presentation_only_fields_leads_with_the_delta(
 ) -> None:
     envelope = resolved_revision(member)
 
-    lead = server._projection(
+    lead = tools_._projection(
         envelope, changed, include_projection="auto", revise=True, views=ViewSupport.UNDECLARED
     )
 
@@ -1629,7 +1632,7 @@ def test_a_revise_of_any_other_field_leads_with_the_full_projection(
 ) -> None:
     envelope = resolved_revision(member)
 
-    lead = server._projection(
+    lead = tools_._projection(
         envelope, changed, include_projection="auto", revise=True, views=ViewSupport.UNDECLARED
     )
 
@@ -1650,7 +1653,7 @@ def test_an_apps_client_gets_the_projection_without_its_data_table_under_auto(
 ) -> None:
     envelope = resolved_revision(member)
 
-    lead = server._projection(
+    lead = tools_._projection(
         envelope, changed, include_projection="auto", revise=revise, views=views
     )
 
@@ -1673,7 +1676,7 @@ def test_an_apps_client_still_gets_the_delta_for_a_presentation_only_revise() ->
     envelope = resolved_revision("line_chart")
     changed = [{"field": "title"}]
 
-    lead = server._projection(
+    lead = tools_._projection(
         envelope, changed, include_projection="auto", revise=True, views=ViewSupport.DECLARED
     )
 
@@ -1687,7 +1690,7 @@ def test_include_projection_full_sends_the_data_table_to_any_client(
 ) -> None:
     envelope = resolved_revision("line_chart")
 
-    lead = server._projection(
+    lead = tools_._projection(
         envelope, [{"field": "title"}], include_projection="full", revise=revise, views=views
     )
 
@@ -1698,7 +1701,7 @@ def test_include_projection_full_sends_the_data_table_to_any_client(
 def test_include_projection_none_suppresses_the_projection_for_any_client(
     views: ViewSupport,
 ) -> None:
-    lead = server._projection(
+    lead = tools_._projection(
         resolved_revision("line_chart"), [], include_projection="none", revise=False, views=views
     )
 
@@ -1712,7 +1715,7 @@ def test_a_revise_of_an_unknown_member_type_leads_with_the_full_projection(
     envelope = resolved_revision("line_chart")
     envelope["component"]["type"] = "scatter_chart"
 
-    lead = server._projection(
+    lead = tools_._projection(
         envelope, changed, include_projection="auto", revise=True, views=ViewSupport.UNDECLARED
     )
 
@@ -1764,22 +1767,22 @@ async def chart_worker() -> AsyncIterator[None]:
     """The server's chart worker, running and warm, for a test that calls
     `server._component_reply` outside the lifespan. The warm-up finishes
     before the test starts, so no render's timeout counts a spawn."""
-    server._chart_worker().start()
-    if (warming := server._chart_worker()._warming) is not None:
+    tools_._chart_worker().start()
+    if (warming := tools_._chart_worker()._warming) is not None:
         await warming
     yield
-    await server._chart_worker().stop()
+    await tools_._chart_worker().stop()
 
 
 async def _reply_for(
     envelope: dict[str, Any],
     *,
     views: ViewSupport,
-    include_projection: server.IncludeProjection = "auto",
+    include_projection: tools_.IncludeProjection = "auto",
 ) -> ToolResult:
     """`server._component_reply` for a create that resolved to `envelope`."""
     reply = {"component_id": "cmp_1", "revision": 1, "resolved_payload": envelope}
-    return await server._component_reply(
+    return await tools_._component_reply(
         reply, tool="write_component", views=views, include_projection=include_projection
     )
 
@@ -1869,7 +1872,7 @@ def worker_calls(monkeypatch: pytest.MonkeyPatch) -> list[object]:
     async def _render(_: Any, *, component_id: object) -> None:
         calls.append(component_id)
 
-    monkeypatch.setattr(server._chart_worker(), "render", _render)
+    monkeypatch.setattr(tools_._chart_worker(), "render", _render)
     return calls
 
 
@@ -1912,10 +1915,10 @@ async def test_a_render_that_raises_still_succeeds_without_an_image_and_logs_an_
         raise RuntimeError("resvg failed")
 
     monkeypatch.setattr(server, "PlatformAssembler", _stub_platform_assembler(StubAssembler()))
-    monkeypatch.setattr(server._chart_worker(), "render", _raise)
+    monkeypatch.setattr(tools_._chart_worker(), "render", _raise)
     intent = RELEASE["minimal_intents"]["line_chart"]
 
-    with caplog.at_level(logging.ERROR, logger=server.__name__):
+    with caplog.at_level(logging.ERROR, logger=tools_.__name__):
         async with _client() as client:
             created = await _call_result(client, "write_component", {"intent": intent})
 
@@ -1923,7 +1926,7 @@ async def test_a_render_that_raises_still_succeeds_without_an_image_and_logs_an_
     assert _images(created) == []
     assert _write_token_line(created) == "cmw_1"
     assert _envelope(created) is not None
-    (record,) = [r for r in caplog.records if r.name == server.__name__]
+    (record,) = [r for r in caplog.records if r.name == tools_.__name__]
     assert record.levelno == logging.ERROR
     assert record.exc_info is not None
     assert "cmp_1" in record.getMessage()
@@ -1950,14 +1953,14 @@ async def test_the_chart_is_drawn_in_the_worker_process(
 
 async def test_the_lifespan_starts_the_chart_worker_and_stops_it() -> None:
     async with server._lifespan(mcp):
-        await server._chart_worker().render(resolved_revision("line_chart"), component_id="c")
-        process = server._chart_worker()._process
+        await tools_._chart_worker().render(resolved_revision("line_chart"), component_id="c")
+        process = tools_._chart_worker()._process
         assert process is not None
         pid = process.pid
         assert pid is not None
         assert pid != os.getpid()
 
-    assert server._chart_worker()._process is None
+    assert tools_._chart_worker()._process is None
     with pytest.raises(ProcessLookupError):
         os.kill(pid, 0)
 
@@ -1973,10 +1976,10 @@ async def test_a_render_failure_after_the_write_still_succeeds_with_the_envelope
         raise KeyError("series")
 
     monkeypatch.setattr(server, "PlatformAssembler", _stub_platform_assembler(StubAssembler()))
-    monkeypatch.setattr(server, failing, _raise)
+    monkeypatch.setattr(tools_, failing, _raise)
     ui = {UI_EXTENSION_ID: {"mimeTypes": [UI_MIME_TYPE]}}
 
-    with caplog.at_level(logging.ERROR, logger=server.__name__):
+    with caplog.at_level(logging.ERROR, logger=tools_.__name__):
         async with _session(extensions=ui) as session:
             created, described = await _write_and_describe(session)
 
@@ -1990,7 +1993,7 @@ async def test_a_render_failure_after_the_write_still_succeeds_with_the_envelope
     assert len(created.content) == 2
     assert _write_token_line(created) == "cmw_1"
     assert len(described.content) == 1
-    records = [r for r in caplog.records if r.name == server.__name__]
+    records = [r for r in caplog.records if r.name == tools_.__name__]
     assert len(records) == 2
     for result, record in zip((created, described), records, strict=True):
         assert re.search(r"trace_id=[0-9a-f]{32}", record.getMessage())
@@ -2849,7 +2852,7 @@ async def _safety_net_refusal() -> Refusal:
     async def boom() -> None:
         raise RuntimeError("boom")
 
-    return await server._safely(boom())
+    return await tools_._safely(boom())
 
 
 def _relayed(code: str) -> Callable[[], Awaitable[Refusal]]:
@@ -2870,7 +2873,7 @@ def _relayed(code: str) -> Callable[[], Awaitable[Refusal]]:
 _REFUSAL_SAMPLES: dict[str, tuple[str, Callable[[], Refusal | Awaitable[Refusal]]]] = {
     "component-id": ("describe_component", lambda: refusals._component_id_refusal("x y")),
     "write-token": ("write_component", lambda: refusals._write_token_refusal("x")),
-    "missing-write-token": ("write_component", lambda: server._missing_write_token("cmp_1")),
+    "missing-write-token": ("write_component", lambda: tools_._missing_write_token("cmp_1")),
     "spec-id": ("describe_frame", lambda: refusals._frame_ref_or_refusal({"spec_id": "x"})),
     "content-version": (
         "describe_frame",
@@ -2934,7 +2937,7 @@ def test_a_pointer_reaches_the_envelope_and_stays_out_of_what_a_retry_merges() -
         pointer="/select/recipient",
     )
 
-    result = server._refusal_result(refusal, tool="write_component")
+    result = tools_._refusal_result(refusal, tool="write_component")
 
     assert result.structured_content is not None
     assert result.structured_content["fix"] == {
@@ -2958,7 +2961,7 @@ def test_a_limit_name_reaches_the_meta_and_stays_out_of_what_a_retry_merges() ->
         limit_name="MAX_LINE_CHART_SERIES",
     )
 
-    result = server._refusal_result(refusal, tool="write_component")
+    result = tools_._refusal_result(refusal, tool="write_component")
 
     assert result.structured_content is not None
     assert result.structured_content["fix"] == {"pointer": "/select"}
@@ -2980,7 +2983,7 @@ async def test_a_presentation_fix_names_only_arguments_and_values_its_tool_accep
 
     async with Client(mcp) as client:
         schemas = {listed.name: listed.input_schema for listed in await client.list_tools()}
-        envelope = server._refusal_result(refusal, tool=tool).structured_content
+        envelope = tools_._refusal_result(refusal, tool=tool).structured_content
 
     assert envelope is not None
     arguments = set().union(*(schema["properties"] for schema in schemas.values()))
@@ -3068,7 +3071,7 @@ def test_refusal_result_renders_each_branch(
     structured: dict[str, Any],
     meta: dict[str, Any],
 ) -> None:
-    result = server._refusal_result(refusal, tool="write_tool", view=view)
+    result = tools_._refusal_result(refusal, tool="write_tool", view=view)
 
     assert result.is_error is True
     assert result.content[0].text == text
