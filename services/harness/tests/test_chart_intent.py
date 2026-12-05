@@ -56,7 +56,7 @@ from harness.chart_intent import (
     same_select,
     series_unit,
 )
-from harness.frame_rows import PlacementFacts, PlacementQuery
+from harness.frame_rows import HeldUnit, PlacementFacts, PlacementQuery
 from harness.graph.state import ORCHESTRATOR_FRAMES_KEY, stored_mapping
 from harness.tool_contracts import HarnessCode
 
@@ -333,13 +333,23 @@ def _unit_dimension(values: list[str], **extra: Any) -> dict[str, Any]:
             id="truncated",
         ),
         pytest.param({}, [], None, id="no-unit-dimension"),
+        pytest.param(
+            {}, [_unit_dimension(["Percent"], holds_null=True)], None, id="one-value-beside-null"
+        ),
+        pytest.param(
+            {"unit": "Percent"},
+            [_unit_dimension(["Percent"], holds_null=True)],
+            "Percent",
+            id="named-beside-null",
+        ),
     ],
 )
 def test_a_series_unit_is_read_from_the_select_else_the_views_one_unit(
     select: dict[str, Any], dimensions: list[dict[str, Any]], unit: str | None
 ) -> None:
     """A series' unit is the one its select names, else the one value of the view's
-    `unit` dimension, and unknown when the view lists several or cuts the list short."""
+    `unit` dimension, and unknown when the view lists several, cuts the list short, or
+    holds rows of no unit beside its one value, which dfo-apis counts outside it."""
     assert series_unit({"dimensions": dimensions}, select) == unit
 
 
@@ -443,6 +453,80 @@ def test_a_headline_on_a_series_in_a_percent_unit_states_a_difference(
 
     assert isinstance(decided, ChartIntent), decided
     assert decided.change == {"derivation": derivation, "basis": ["2021", "2022"]}
+
+
+@pytest.mark.parametrize(
+    ("units", "held", "values", "derivation", "dropped"),
+    [
+        pytest.param(
+            ["CurrencyUSD", "Percent"],
+            HeldUnit("Percent"),
+            {"2021": 0.33, "2022": 0.37},
+            "difference",
+            None,
+            id="share-on-a-view-of-several-units",
+        ),
+        pytest.param(
+            ["Percent"],
+            HeldUnit(None),
+            {"2021": 0.33, "2022": 0.37},
+            "percent_change",
+            None,
+            id="rows-of-no-unit-on-a-view-of-one",
+        ),
+        pytest.param(
+            ["CurrencyUSD", "Percent"],
+            HeldUnit("CurrencyUSD"),
+            {"2021": 1.0, "2022": 2.0},
+            "percent_change",
+            None,
+            id="currency-on-a-view-of-several-units",
+        ),
+        pytest.param(["Percent"], None, {}, "difference", "unread", id="unread-rows-read-the-view"),
+    ],
+)
+def test_a_headlines_change_is_stated_in_the_unit_of_the_rows_it_binds(
+    units: list[str],
+    held: HeldUnit | None,
+    values: dict[str, float],
+    derivation: str,
+    dropped: str | None,
+) -> None:
+    """The unit a headline's change is stated in is the one its read rows hold, whatever
+    units the view lists: a share bound on a frame that also holds a currency states a
+    difference, and rows holding no unit keep the percent change. Over rows that went
+    unread the view's unit decides, and the change asked for keeps that derivation
+    (`ChartIntent.asked_change`) for a revise that keeps the stored change."""
+    view = {
+        "dimensions": [
+            {"name": "financingProvider", "values": ["a", "b"], "plural": True, "total_count": 2},
+            _unit_dimension(units, plural=len(units) > 1),
+        ],
+        "coverage": ["2015", "2022"],
+    }
+    request = ChartRequest(
+        type="stat_card",
+        select=_HEADLINE_SELECT,
+        window={"start": "2021", "end": "2022"},
+        change={"derivation": "percent_change", "basis": ["2021", "2022"]},
+    )
+    key = json.dumps(_HEADLINE_SELECT, sort_keys=True)
+    read = PlacementFacts(
+        select=_HEADLINE_SELECT,
+        periods={key: "2022"},
+        values={key: values} if values else {},
+        units={key: held} if held is not None else {},
+    )
+
+    decided = decide(
+        request, view, ChartFacts(rolls=False), Placement(facts=read, read=True), limits=LIMITS
+    )
+
+    assert isinstance(decided, ChartIntent), decided
+    stated = {"derivation": derivation, "basis": ["2021", "2022"]}
+    assert decided.asked_change == stated
+    assert decided.change == (None if dropped else stated)
+    assert decided.change_dropped == dropped
 
 
 _GUARD_SELECT = {
@@ -2844,6 +2928,16 @@ _BY_LABEL = {**_STORED_LINE, "order": {"by": "label", "direction": "ascending"}}
         ),
         pytest.param(
             _STORED_HEADLINE,
+            {**_STORED_HEADLINE, "title": "Aid from France", "change": None},
+            {"asked_change": {"derivation": "difference"}, "change_dropped": "unread"},
+            {
+                "title": "Aid from France",
+                "change": {"derivation": "difference", "basis": ["2020", "2023"]},
+            },
+            id="unread-change-on-a-share-stays-as-a-difference",
+        ),
+        pytest.param(
+            _STORED_HEADLINE,
             {
                 **_STORED_HEADLINE,
                 "select": {"financingProvider": ["country/DEU"]},
@@ -2904,7 +2998,8 @@ def test_a_revise_patch_keeps_what_the_revise_could_not_state_or_read(
     except two it keeps as stored: an order an `Order` cannot state when the revise
     names no order, and a change dropped only because the rows went unread over the
     stored window and basis, whatever members the revise draws, which the platform
-    checked when it was written, unless the frame's periods moved."""
+    checked when it was written, unless the frame's periods moved. The kept change takes
+    the derivation asked for, a difference on a series in a ratio unit."""
     written = {key: value for key, value in intent.items() if value is not None}
     options = {"order_named": False, "asked_change": None, "change_dropped": None, **kwargs}
 

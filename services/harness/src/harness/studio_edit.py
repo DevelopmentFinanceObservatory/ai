@@ -112,6 +112,8 @@ from harness.chart_intent import (
     revised_change,
     revised_request,
     same_select,
+    series_unit,
+    stated_change,
     stored_order,
     window_of,
 )
@@ -1889,7 +1891,7 @@ async def _edit_flow(  # noqa: PLR0911 -- one ending per refusal of the edit
             yield frame
         return
     if recreate and not patch:
-        recreate = _retyped(recreate, stored)
+        recreate = _retyped(recreate, stored, frame_view)
     edit = _drafted_edit(stored, patch=patch, recreate=None if patch else recreate)
     if patch:
         patch = _named_patch(patch, edit)
@@ -2462,17 +2464,24 @@ def _patched[T](patch: Mapping[str, Any], key: str, value: T | None) -> Named[T]
     return value
 
 
-def _retyped(recreate: Mapping[str, Any], stored: Mapping[str, Any]) -> Mapping[str, Any]:
+def _retyped(
+    recreate: Mapping[str, Any], stored: Mapping[str, Any], view: Mapping[str, Any]
+) -> Mapping[str, Any]:
     """`recreate`, a draft rebuilding the `stored` card, with the change a stat card built
     from another type states (`harness.chart_intent.new_headline_change`), as `/mcp`'s
     headline recipe does: the one the draft names, none for a draft naming `change`
-    null, which asks for the value alone, or else the default. Every write of the
-    rebuild, decided or drafted, carries it. Any other draft is `recreate` as it is."""
+    null, which asks for the value alone, or else the default. It is stated in the unit
+    the stored frame's `view` gives the draft's select
+    (`harness.chart_intent.stated_change`, `series_unit`), so every write of the
+    rebuild, decided or drafted, carries a difference on a series in a ratio unit. Any
+    other draft is `recreate` as it is."""
     if recreate.get("type") != "stat_card" or stored.get("type") == "stat_card":
         return recreate
     asked = recreate.get("change")
     named = CLEARED if "change" in recreate and asked is None else asked
-    return {**recreate, "change": new_headline_change(named)}
+    select = recreate.get("select")
+    unit = series_unit(view, select if isinstance(select, Mapping) else {})
+    return {**recreate, "change": stated_change(new_headline_change(named), unit)}
 
 
 def _drafted_edit(
@@ -2816,7 +2825,7 @@ def _written_edit(
         intent,
         stored,
         order_named=edit.order is not None,
-        asked_change=request.change,
+        asked_change=card.asked_change,
         change_dropped=card.change_dropped,
         periods_moved=periods_moved,
         span=span,

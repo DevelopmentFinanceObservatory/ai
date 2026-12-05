@@ -201,8 +201,19 @@ _UNIT_LABELS: Mapping[str, str] = {RELATIVE_CHANGE_UNIT: "Relative change"}
 # The units whose values a difference reads in percentage points, each with the
 # places a value moves to read as per cent: a fraction two, a value in per cent none.
 # A card's unit is dfo-apis' label for the unit ref, else the ref: `Percent` has no
-# graph label, and `SDG_PERCENT` is labelled "Percentage".
-_PER_CENT_KINDS: Mapping[str, int] = {RELATIVE_CHANGE_UNIT: 2, "Percent": 0, "Percentage": 0}
+# graph label, and `SDG_PERCENT` is labelled "Percentage". Each ref the harness states
+# a difference for (`harness.chart_intent.ratio_unit`) is listed, with and without its
+# `dcid:` prefix, so a payload carrying the ref reads in points whatever the graph
+# labels.
+_PER_CENT_KINDS: Mapping[str, int] = {
+    RELATIVE_CHANGE_UNIT: 2,
+    f"dcid:{RELATIVE_CHANGE_UNIT}": 2,
+    "Percent": 0,
+    "dcid:Percent": 0,
+    "SDG_PERCENT": 0,
+    "dcid:SDG_PERCENT": 0,
+    "Percentage": 0,
+}
 # Description step ops that keep their input's values (`same_as_input`), and those
 # that compute a difference of two values in one unit.
 _VALUE_KEEPING_OPS = frozenset({"select", "filter", "aggregate", "rank"})

@@ -23,7 +23,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequenc
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, cast
+from typing import Any, Protocol, cast
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -225,8 +225,9 @@ def _written(component_id: str, token: str) -> ToolResult:
 _KIND = "financingProvider_party_kind"
 
 
-def _donor_frame(values: Mapping[str, Mapping[str, float]]) -> Frame:
-    """A frame of `ODA` from each donor `values` names, by period, each donor a party."""
+def _donor_frame(values: Mapping[str, Mapping[str, float]], *, unit: str = "USDollar") -> Frame:
+    """A frame of `ODA` from each donor `values` names, by period, each donor a party,
+    every row in `unit`."""
     return Frame.build(
         role_keys=["financingProvider", _KIND],
         rows=[
@@ -236,7 +237,7 @@ def _donor_frame(values: Mapping[str, Mapping[str, float]]) -> Frame:
                 _KIND: "party",
                 "time_period": period,
                 "value": value,
-                "unit": "USDollar",
+                "unit": unit,
             }
             for donor, by_period in values.items()
             for period, value in by_period.items()
@@ -250,7 +251,14 @@ def _growing(donors: Sequence[str], periods: Sequence[str]) -> dict[str, dict[st
     return {donor: dict.fromkeys(periods, float(n + 1)) for n, donor in enumerate(donors)}
 
 
-type Hold = Callable[[Mapping[str, str], Mapping[str, Mapping[str, float]]], Awaitable[None]]
+class Hold(Protocol):
+    async def __call__(
+        self,
+        ref: Mapping[str, str],
+        values: Mapping[str, Mapping[str, float]],
+        *,
+        unit: str = "USDollar",
+    ) -> None: ...
 
 
 @pytest.fixture
@@ -259,11 +267,16 @@ async def held() -> AsyncIterator[Hold]:
     in the store the chart reads its rows from."""
     store = InMemoryMaterialisationStore()
 
-    async def hold(ref: Mapping[str, str], values: Mapping[str, Mapping[str, float]]) -> None:
+    async def hold(
+        ref: Mapping[str, str],
+        values: Mapping[str, Mapping[str, float]],
+        *,
+        unit: str = "USDollar",
+    ) -> None:
         trace = MaterialisationTrace(
             upstream_trace={"graph_revision": "rev_test", "facets": []}, **ref
         )
-        await hold_root(store, FrameRef(**ref), frame=_donor_frame(values), trace=trace)
+        await hold_root(store, FrameRef(**ref), frame=_donor_frame(values, unit=unit), trace=trace)
 
     set_store(store)
     try:
@@ -2191,6 +2204,7 @@ async def test_studio_and_mcp_retype_a_card_to_a_headline_alike(held: Hold, chan
             **({"change": None} if change == "null" else {}),
         },
         stored,
+        json.loads(view.content[0].text),
     )
     studio = await studio_edit._decided_edit(
         _NoCalls(),  # ty: ignore[invalid-argument-type] -- an edit that makes no call
@@ -2209,6 +2223,33 @@ async def test_studio_and_mcp_retype_a_card_to_a_headline_alike(held: Hold, chan
         assert studio.written.get("change") is None
     else:
         assert studio.written == mcp_intent
+
+
+@pytest.mark.parametrize(
+    ("units", "select", "derivation"),
+    [
+        pytest.param(["Percent"], {}, "difference", id="share"),
+        pytest.param(["USD", "Percent"], {"unit": "Percent"}, "difference", id="share-named"),
+        pytest.param(["USD", "Percent"], {}, "percent_change", id="unit-unknown"),
+        pytest.param(["USD"], {}, "percent_change", id="currency"),
+    ],
+)
+def test_studios_retype_to_a_headline_states_a_shares_change_as_a_difference(
+    units: list[str], select: dict[str, Any], derivation: str
+) -> None:
+    """Studio's rebuild of a card as a headline carries its change on every write,
+    drafted ones included, so the change is stated in the unit the stored frame's view
+    gives the draft's select before any write: a difference on a share. A view of
+    several units and a select naming none leaves the unit to the rows `decide` reads."""
+    view = {"dimensions": [{"name": "unit", "values": units, "total_count": len(units)}]}
+
+    recreate = studio_edit._retyped(
+        {"type": "stat_card", "select": {"stat_var": ODA, **select}},
+        {"type": "line_chart"},
+        view,
+    )
+
+    assert recreate["change"] == {"derivation": derivation}
 
 
 _HEADLINE_WINDOW = {"start": "2018", "end": "2021"}
@@ -2627,6 +2668,49 @@ async def test_a_title_revise_keeps_a_headlines_value_and_reads_no_frame(
     assert executor.tools() == ["describe_component", "write_component"]
     [(_, write)] = [call for call in executor.calls if call[0] == "write_component"]
     assert write["intent"] == {"title": "Kenya's ODA"}
+
+
+_PERCENT_CHANGE = {"derivation": "percent_change", "basis": ["2018", "2020"]}
+
+
+@pytest.mark.parametrize(
+    ("unit", "patch"),
+    [
+        pytest.param(
+            {"unit": "Percent"},
+            {"change": {"derivation": "difference", "basis": ["2018", "2020"]}},
+            id="share",
+        ),
+        pytest.param({"unit": "USD"}, {}, id="currency"),
+        pytest.param({}, {}, id="unit-unknown"),
+    ],
+)
+async def test_a_title_revise_of_a_share_headline_states_its_change_as_a_difference(
+    unit: dict[str, Any], patch: dict[str, Any]
+) -> None:
+    """A title revise reads no frame, so it judges a stored percent change by the unit
+    the stored select names: on a share it writes the difference with the title, the
+    basis kept. A select naming no unit leaves the stored change as it is."""
+    stored = {
+        "type": "stat_card",
+        "frame_ref": DEU,
+        "select": {"financingProvider": "country/KEN", **unit},
+        "window": _YEARS,
+        "change": _PERCENT_CHANGE,
+        "title": "Kenya",
+    }
+    executor = _Answers(
+        describe_component=[_described("cmp_1", stored)],
+        write_component=[_written("cmp_1", "cmw_1")],
+    )
+
+    result = await run_chart(
+        {"component_id": "cmp_1", "write_token": "cmw_1", "title": "Kenya's ODA"}, executor
+    )
+
+    assert result.ok, result.refusal
+    assert executor.tools() == ["describe_component", "write_component"]
+    assert _write_of(executor)["intent"] == {"title": "Kenya's ODA", **patch}
 
 
 @pytest.mark.parametrize(
@@ -5013,16 +5097,17 @@ async def test_studio_and_mcp_cut_an_over_cap_compare_on_the_same_frames(
 @pytest.mark.parametrize(
     ("unit", "derivation"),
     [("Percent", "difference"), ("SDG_PERCENT", "difference"), (None, "percent_change")],
-    ids=["share", "sdg-percent", "no-unit"],
+    ids=["share", "sdg-percent", "currency"],
 )
 async def test_a_headline_on_a_share_states_its_change_in_points(
     held: Hold, unit: str | None, derivation: str
 ) -> None:
     """A headline built new on a series in a percent unit states the `difference`, which
-    reads in percentage points, where the default asks a percent change; one of no known
-    unit keeps the percent change. A revise of a share headline stored with a percent
-    change, through `decide`, writes the difference."""
-    await held(DEU, _pinned_late())
+    reads in percentage points, where the default asks a percent change; one in a
+    currency keeps the percent change. The unit is the one the rows it binds hold. A
+    revise of a share headline stored with a percent change, through `decide`, writes the
+    difference."""
+    await held(DEU, _pinned_late(), unit=unit or "USDollar")
     view = _view(sorted(_pinned_late()), coverage=["2015", "2022"], unit=unit)
     created = {"recipe": "headline", "compare": "financingProvider", "show": [_MEMBERS[2]]}
 

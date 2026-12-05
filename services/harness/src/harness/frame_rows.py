@@ -52,7 +52,7 @@ from common.row_budget import RowBudgetExhausted, RowClaim, row_budget
 from common.telemetry import work_span
 from dfo_analysis_engine.place_type import TYPED_ROLES, kind_column, type_column
 from dfo_frame_grammar import FrameError, array_kernel
-from dfo_frame_grammar.grammar import VALUE_COLUMN
+from dfo_frame_grammar.grammar import UNIT_COLUMN, VALUE_COLUMN
 from dfo_frame_grammar.rolling import RollingError
 
 from harness.card_unit import frame_arguments
@@ -430,6 +430,31 @@ def series_values(held: FrameRows, *, select: dict[str, Any]) -> dict[str, float
 
 
 @dataclass(frozen=True)
+class HeldUnit:
+    """The unit the valued rows of one series hold, read with its values: the unit
+    ref of the one `unit` cell they share, None when they hold no unit, several, or
+    a converted or composed unit no ref names."""
+
+    ref: str | None
+
+
+def series_unit_ref(held: FrameRows, *, select: dict[str, Any]) -> HeldUnit:
+    """The `HeldUnit` of the rows of a stored frame `select` names that hold a value,
+    the rows `series_values` reads."""
+    if UNIT_COLUMN not in held.frame.columns:
+        return HeldUnit(None)
+    valued = array_kernel("is_valid", held.frame.column(VALUE_COLUMN))
+    rows = array_kernel("and", held.frame.matching(select), valued)
+    positions = array_kernel("indices_nonzero", rows)
+    coded = held.frame.cells(UNIT_COLUMN)
+    codes = set(array_kernel("take", coded.codes, positions).to_pylist())
+    if len(codes) != 1:
+        return HeldUnit(None)
+    cell = coded.cells[codes.pop()]
+    return HeldUnit(cell if isinstance(cell, str) else None)
+
+
+@dataclass(frozen=True)
 class Unranked:
     """Why a select's largest members were not picked: a cut of a typed role
     whose cells hold no kind or type for a member they rank, which the frame's
@@ -680,7 +705,8 @@ class PlacementFacts:
     query's `periods` names,
     the latest period every series of it holds (`drawn_period`), and
     `values`, when the query asks, the value of its one series at each period
-    (`series_values`).
+    (`series_values`), and `units` the unit those valued rows hold
+    (`series_unit_ref`) for each select whose values were read.
     """
 
     select: dict[str, Any] | None
@@ -688,6 +714,7 @@ class PlacementFacts:
     cut: Narrowed | Unranked | None = None
     periods: Mapping[str, str | None] = field(default_factory=dict)
     values: Mapping[str, Mapping[str, float]] = field(default_factory=dict)
+    units: Mapping[str, HeldUnit] = field(default_factory=dict)
     counts: Mapping[str, SeriesCount] = field(default_factory=dict)
     observed: frozenset[str] = frozenset()
 
@@ -698,6 +725,10 @@ class PlacementFacts:
     def values_at(self, select: Mapping[str, Any]) -> Mapping[str, float]:
         """The values `values` holds for `select`, empty when it holds none."""
         return self.values.get(_select_key(select), {})
+
+    def unit_at(self, select: Mapping[str, Any]) -> HeldUnit | None:
+        """The unit `units` holds for `select`, None when its rows were not read."""
+        return self.units.get(_select_key(select))
 
     def count_at(self, select: Mapping[str, Any]) -> SeriesCount | None:
         """The count `counts` holds for `select`, None when it was not counted."""
@@ -829,6 +860,7 @@ def _placement(held: FrameRows, *, query: PlacementQuery) -> PlacementFacts:
             )
     periods: dict[str, str | None] = {}
     values: dict[str, dict[str, float]] = {}
+    units: dict[str, HeldUnit] = {}
     if query.periods:
         uncut = [select]
         if isinstance(cut, Narrowed) and cut.cut is None:
@@ -839,12 +871,14 @@ def _placement(held: FrameRows, *, query: PlacementQuery) -> PlacementFacts:
                 periods[key] = drawn_period(held, select=one, view=query.view, within=window)
                 if query.values:
                     values[key] = series_values(held, select=one)
+                    units[key] = series_unit_ref(held, select=one)
     return PlacementFacts(
         select=select,
         dimension=dimension,
         cut=cut,
         periods=periods,
         values=values,
+        units=units,
         counts=counts,
         observed=observed,
     )

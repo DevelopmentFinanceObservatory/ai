@@ -227,7 +227,10 @@ class ChartIntent:
     suffix states it), and the cut its select draws, None for none, with why
     its members are what they are (`members`). A stat card asked for a change
     and written without one states why (`change_dropped`), and a card asked for a
-    window it was written without states why (`window_dropped`)."""
+    window it was written without states why (`window_dropped`). `asked_change` is
+    the change asked for in the derivation the series' unit states it in
+    (`stated_change`), kept when the change is dropped, so a revise that keeps a
+    stored change over unread rows keeps it in that derivation (`revise_patch`)."""
 
     select: dict[str, Any]
     window: dict[str, Any] | None
@@ -236,6 +239,7 @@ class ChartIntent:
     period: str | None
     cut: TopMembers | None
     members: Members = "every"
+    asked_change: dict[str, Any] | None = None
     change_dropped: ChangeDropped | None = None
     window_dropped: WindowDropped | None = None
 
@@ -849,31 +853,42 @@ def _reads_values(basis: _Basis | None) -> bool:
     return isinstance(basis, _Labels | _Drawn)
 
 
-def _headline_change(
+def _asked_change(
     request: ChartRequest,
     basis: _Basis | None,
     view: Mapping[str, Any],
     select: Mapping[str, Any],
     read: PlacementFacts | None,
-    window: dict[str, Any] | None,
-) -> tuple[dict[str, Any] | None, dict[str, Any] | None, ChangeDropped | None]:
-    """The change a card states over its `basis` (`_basis_of`), the window it is
-    written with, and why a change asked for is dropped (`ChangeDropped`), None
-    when it is not. A series in a ratio unit (`ratio_unit`) states a `difference`,
-    in percentage points, whatever derivation was asked: a percent change of a
-    share reads as a move of the share itself. A basis of period labels, or of the
-    period drawn, is checked against the rows before the write
-    (`_basis_dropped`); a basis that fails is dropped and the card states its
-    value alone. A card drawn over the period before the one it draws is written
-    with that window."""
+) -> dict[str, Any] | None:
+    """The change a stat card asks for, stated in the unit of the series it binds
+    (`stated_change`): the unit its read rows hold (`PlacementFacts.unit_at`), else,
+    where the rows were not read, the unit the view gives for `select`
+    (`series_unit`). A card with no `basis` asks the request's change as it is."""
     asked = request.change
     if basis is None or asked is None:
-        return asked, window, None
-    unit = series_unit(view, select)
-    if ratio_unit(unit):
-        asked = {**asked, "derivation": "difference"}
-    elif unit is None:
+        return asked
+    held = None if read is None else read.unit_at(select)
+    unit = series_unit(view, select) if held is None else held.ref
+    if unit is None:
         logger.debug("headline change on a series of no known unit: %s", asked)
+    return stated_change(asked, unit)
+
+
+def _headline_change(
+    asked: dict[str, Any] | None,
+    basis: _Basis | None,
+    select: Mapping[str, Any],
+    read: PlacementFacts | None,
+    window: dict[str, Any] | None,
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None, ChangeDropped | None]:
+    """The change a card `asked` for (`_asked_change`) states over its `basis`
+    (`_basis_of`), the window it is written with, and why the change is dropped
+    (`ChangeDropped`), None when it is not. A basis of period labels, or of the
+    period drawn, is checked against the rows before the write (`_basis_dropped`); a
+    basis that fails is dropped and the card states its value alone. A card drawn
+    over the period before the one it draws is written with that window."""
+    if basis is None or asked is None:
+        return asked, window, None
     if isinstance(basis, _Dropped):
         return None, window, basis.reason
     if isinstance(basis, _Relative):
@@ -927,7 +942,8 @@ def _basis_dropped(
 def series_unit(view: Mapping[str, Any], select: Mapping[str, Any]) -> str | None:
     """The unit ref of the series `select` binds, read from the frame's `view` before
     any read: the unit `select` names, else the one value of the view's `unit`
-    dimension. None when the view lists no unit, or several, or cuts the list short.
+    dimension. None when the view lists no unit, or several, or cuts the list short,
+    or marks rows of no unit (`holds_null`), which dfo-apis counts outside `values`.
     A converted or composed unit arrives as the text the view renders it as."""
     named = select.get("unit")
     if isinstance(named, list) and len(named) == 1:
@@ -938,7 +954,7 @@ def series_unit(view: Mapping[str, Any], select: Mapping[str, Any]) -> str | Non
         if not isinstance(dim, Mapping) or dim.get("name") != "unit":
             continue
         values = dim.get("values")
-        if dim.get("truncated") or dimension_count(dim) != 1:
+        if dim.get("truncated") or dim.get("holds_null") or dimension_count(dim) != 1:
             return None
         if isinstance(values, list) and len(values) == 1 and isinstance(values[0], str):
             return values[0]
@@ -954,6 +970,18 @@ def ratio_unit(unit: str | None) -> bool:
     if unit is None:
         return False
     return isinstance(parse_unit(unit.removeprefix("dcid:")), Percent | RelativeChange)
+
+
+def stated_change(change: Mapping[str, Any] | None, unit: str | None) -> dict[str, Any] | None:
+    """`change` as a card on a series in `unit` states it: a `difference`, read in
+    percentage points, on a ratio unit (`ratio_unit`), whatever derivation it names,
+    since a percent change of a share misreads a move of the share itself; else as it
+    is. None for no change. `decide` states every change it writes so, from the unit
+    of the rows it read or the view's (`series_unit`), and Studio's Edit Card states a
+    retyped draft's change so before any write (`harness.studio_edit`)."""
+    if change is None:
+        return None
+    return {**change, "derivation": "difference"} if ratio_unit(unit) else dict(change)
 
 
 def _card_order(
@@ -1002,7 +1030,8 @@ def _intent(
         period, window = _card_period(
             request, view=view, facts=facts, select=select, cut=cut, drawn=drawn
         )
-    change, window, dropped = _headline_change(request, basis, view, select, read, window)
+    asked = _asked_change(request, basis, view, select, read)
+    change, window, dropped = _headline_change(asked, basis, select, read, window)
     return ChartIntent(
         select=select,
         window=window,
@@ -1011,6 +1040,7 @@ def _intent(
         period=period,
         cut=cut,
         members=_members(request, cut),
+        asked_change=asked,
         change_dropped=dropped,
     )
 
@@ -2086,7 +2116,7 @@ def stored_order(stored: Mapping[str, Any]) -> Order | None:
 # The change a headline built new states unless its request names one: the percent
 # change between the window's ends, or with no window from the period before the one it
 # draws (`ChartRequest.change`). `decide` states a difference instead on a series in a
-# ratio unit (`ratio_unit`).
+# ratio unit (`stated_change`).
 HEADLINE_CHANGE: Mapping[str, Any] = {"derivation": "percent_change"}
 
 
@@ -2224,7 +2254,8 @@ def revise_patch(
     change asked for (`asked_change`) names no basis or the stored one, whatever
     members it draws: an edit of the members does not touch the change, the platform
     checked that change when it was written, and a read that failed for now must not
-    delete it. A revise on a frame whose coverage may not hold the periods the stored
+    delete it. It keeps the derivation `asked_change` states, which on a series in a
+    ratio unit is a `difference` (`ChartIntent.asked_change`, `stated_change`). A revise on a frame whose coverage may not hold the periods the stored
     chart states (`periods_moved`, `frame_moves_periods`) keeps no such change, since
     the change it would keep compares periods the frame may lack, and keeps an order
     `Order` cannot state without the period it ranks at.
@@ -2298,6 +2329,13 @@ def _revise_changes(
         and asked_basis in (None, stored_basis)
     ):
         patch.pop("change", None)
+        derivation = asked_change.get("derivation")
+        if (
+            isinstance(stored_change, Mapping)
+            and derivation is not None
+            and stored_change.get("derivation") != derivation
+        ):
+            patch["change"] = {**stored_change, "derivation": derivation}
     return patch
 
 
