@@ -24,12 +24,12 @@ calls it.
 
 from __future__ import annotations
 
-import asyncio
 import logging
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, replace
 from typing import Any, Literal
 
+from common.http import default_sleep
 from common.service.call_limit import CallDeadline
 from fastmcp.tools import ToolResult
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -40,11 +40,6 @@ from data_mcp.errors import UpstreamError
 from data_mcp.tool_errors import ToolRefusal, from_upstream_error, to_tool_result
 
 logger = logging.getLogger(__name__)
-
-
-async def _default_sleep(seconds: float) -> None:
-    """Real sleep; tests inject a fake to keep this module's own budget assertions fast."""
-    await asyncio.sleep(seconds)
 
 
 # The poll route's own path template. Doubles as `client.request`'s own `route=`
@@ -297,7 +292,7 @@ async def resolve_operation_response(
     submit_payload: Mapping[str, Any],
     deadline: CallDeadline,
     poll_interval_s: float,
-    sleep: SleepFn = _default_sleep,
+    sleep: SleepFn = default_sleep,
     on_poll: OnPoll | None = None,
     raise_upstream_error: bool = False,
 ) -> ResolvedOperation | ToolResult:

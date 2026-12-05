@@ -70,7 +70,6 @@ from common.apis.models import (
     Moved,
     Pending,
     RenderDataStream,
-    _default_sleep,
 )
 from common.apis.parsers import (
     _TRANSIENT_STATUSES,
@@ -85,6 +84,7 @@ from common.apis.parsers import (
     _text,
     _versions_page,
 )
+from common.http import default_sleep
 
 if TYPE_CHECKING:
     from common.apis.models import (
@@ -151,7 +151,7 @@ class LiveApisClient:
         read_timeout_s: float = 50.0,
         max_attempts: int = 3,
         backoff_base_s: float = 1.0,
-        sleep: Callable[[float], Awaitable[None]] = _default_sleep,
+        sleep: Callable[[float], Awaitable[None]] = default_sleep,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         """Build a client for the apis service at `base_url` (`DFO_APIS_URL`).
