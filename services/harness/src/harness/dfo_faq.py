@@ -6,7 +6,7 @@ data-mcp's `get_skill`, the tool the planner reads skills through
 `read_dfo_faq` reads it once per question about DFO and holds no copy.
 
 The counts of what DFO holds come from the live search catalogue, read
-by `data_mcp.catalogue_counts.read_catalogue_counts` (`read_counts`), the reader
+by `data_mcp.upstream.catalogue_counts.read_catalogue_counts` (`read_counts`), the reader
 data-mcp's `sources` tool opens its digest with, so `explain_dfo` quotes the
 figures `describe("sources")` quotes. It calls no tool, and the source catalogue
 plays no part in it.

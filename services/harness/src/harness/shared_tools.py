@@ -10,7 +10,7 @@ orchestrator's full-surface texts stay in `harness.orchestrator_tools`.
 `ask_user`'s parameters are `AskQuestion` and `AskOption`
 (`harness.graph.state`), the models a pause stores as `PendingAsk`.
 `get_skill`'s parameters are read from data-mcp's tool
-(`data_mcp.get_skill_tool.get_skill`), the call every body ends in, so a
+(`data_mcp.skills.tool.get_skill`), the call every body ends in, so a
 parameter added, renamed, retyped or re-defaulted there reaches every
 declaration (`get_skill_fields`). Its length and offset bounds stay on
 data-mcp's side, which checks every call: a declaration carries types,

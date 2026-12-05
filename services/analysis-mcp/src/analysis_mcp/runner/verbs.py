@@ -2,15 +2,15 @@
 dfo-apis' analysis runner.
 
 Each verb tool takes the arguments, signature and docstring of its signature
-module (`aggregate_tool.aggregate` and the rest), builds the op-spec from
+module (`analysis_mcp.tools.aggregate.aggregate` and the rest), builds the op-spec from
 them (`op_spec_of`, which the harness's compiler also reads), and runs it on
-the runner (`tool_pipeline.run_on_runner`). An argument
+the runner (`analysis_mcp.runner.pipeline.run_on_runner`). An argument
 that forms no op-spec refuses `op_spec_invalid` before any call. A frame
 argument naming a `spec_` id alone is read at the Spec's newest version
-(`runner_tree.newest_ref`), and one naming any other id alone refuses
+(`analysis_mcp.runner.tree.newest_ref`), and one naming any other id alone refuses
 `frame_ref_incomplete`. `rank`, `aggregate` and `share_of` also take
 `place_level`, which no signature module has: it filters each input to one level
-of place on the runner (`runner_tree.verb_tree`). `compare`
+of place on the runner (`analysis_mcp.runner.tree.verb_tree`). `compare`
 takes `sum_of`'s form under `operation="sum"`, and `share_of` takes
 `quotient_of`'s under `operation="quotient"`. The form picks the op-spec, so each
 keeps its own runner call, result and refusals, and on the public server, which
@@ -24,14 +24,14 @@ fills it from the latest year of the call's tree. A `growth`, `rank` or
 `op_spec.with_anchor_key`. The key reaches no request. The call sends the roots
 of the anchor record it names as `anchor_roots`, and the runner checks each
 rolling literal against the latest period it finds over them
-(`runner_tree.verb_tree`). The call refuses when its `rolling.population` is not
+(`analysis_mcp.runner.tree.verb_tree`). The call refuses when its `rolling.population` is not
 the record's, or when the runner read a root the record was not resolved over
-(`runner_client.run_tree`).
+(`analysis_mcp.runner.client.run_tree`).
 
 `resolve_anchor` asks the runner's anchor route for the latest period of the
 root frames over the populations, then stores the anchor record and returns its
 `anchor_key`. Its argument checks that read no frame run here first
-(`rolling_tool._too_many`, `rolling_tool._unmatched`).
+(`analysis_mcp.tools.resolve_anchor._too_many`, `analysis_mcp.tools.resolve_anchor._unmatched`).
 """
 
 from __future__ import annotations
@@ -135,7 +135,7 @@ def frame_ref_incomplete(arguments: Arguments) -> ToolRefusal | None:
 
 
 # The argument that lets a derived input's rolling years follow the call's tree
-# (`runner_client.run_tree`). The public server forces it on
+# (`analysis_mcp.runner.client.run_tree`). The public server forces it on
 # (`server.PUBLIC_SHAPES`). The harness leaves it unset, so its requests omit
 # `rolling` and its anchor records keep their own latest years.
 FOLLOWS_TREE = "rolling_follows_tree"
@@ -171,7 +171,7 @@ def _held_newest(arguments: Arguments) -> dict[str, Any]:
 
 
 # Whether a frame the runner no longer holds is rebuilt and the call sent again
-# (`tool_pipeline.run_on_runner`). The public server forces it on
+# (`analysis_mcp.runner.pipeline.run_on_runner`). The public server forces it on
 # (`server.PUBLIC_SHAPES`). The harness leaves it unset, so a lost frame reaches it
 # as the runner's refusal, which its own replay answers.
 REBUILD_LOST_FRAMES = "rebuild_lost_frames"

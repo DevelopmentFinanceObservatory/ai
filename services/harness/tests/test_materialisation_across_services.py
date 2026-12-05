@@ -57,7 +57,7 @@ _clean_env = clean_env(("DATABASE_URL", "PORT"))
 
 @pytest.fixture(autouse=True)
 async def _reset_data_mcp_client() -> AsyncIterator[None]:
-    """Nothing in `data_mcp.server`'s own lifespan touches `client_holder` (only the
+    """Nothing in `data_mcp.server`'s own lifespan touches `data_mcp.upstream.holder` (only the
     definition store and the frame store are lifespan-managed), so a client set here
     would otherwise leak into a later test -- including one in another package
     entirely, since this workspace's whole suite runs in one process.
@@ -67,7 +67,7 @@ async def _reset_data_mcp_client() -> AsyncIterator[None]:
 
 
 def _mint_response() -> dict[str, Any]:
-    """A mint response shaped like `data-mcp`'s own `test_get_data_tool.py` fixtures,
+    """A mint response shaped like `data-mcp`'s own `get_data/test_tool.py` fixtures,
     with one difference: `content_version` here actually matches `FrameRef`'s pair
     pattern (`^cv_[0-9a-f]{32}$`) -- most of that module's own fixtures deliberately
     don't, since they stub `materialise_and_register` rather than exercising it, the
@@ -129,11 +129,11 @@ async def test_a_frame_data_mcp_registers_resolves_through_an_analysis_mcp_verb(
     composition, not two services' own unit tests asserting compatible shapes in
     isolation.
 
-    The bare signed-URL GET is the one hop nothing in `data_mcp.get_data_tool`
-    threads a test transport into (see `frame_materialisation.materialise_and_register`'s
+    The bare signed-URL GET is the one hop nothing in `data_mcp.get_data.tool`
+    threads a test transport into (see `data_mcp.frames.register.materialise_and_register`'s
     own `transport` parameter, which only `data_mcp`'s own suite exercises directly);
     patched here at `_fetch_artifact_bytes`, the same function `data-mcp`'s own
-    `test_get_data_tool.py::test_successful_get_data_call_registers_a_frame_end_to_end`
+    `get_data/test_tool.py::test_successful_get_data_call_registers_a_frame_end_to_end`
     uses to prove the tool-to-store wiring without opening a real socket.
     """
 

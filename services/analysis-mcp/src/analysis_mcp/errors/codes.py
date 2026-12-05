@@ -76,7 +76,7 @@ class ToolErrorCode(StrEnum):
 # frame_ref, a supported aggregation, a narrower group_by, a unit pin).
 # `RetryMode.REFRESH_THEN_RETRY` (the data the call read changed upstream: find
 # it again, then retry) is absent from this table. Only a runner refusal takes
-# it (`runner_client._FIXED_MODES`).
+# it (`analysis_mcp.runner.client._FIXED_MODES`).
 _RETRY_MODE_BY_CODE: dict[ToolErrorCode, RetryMode] = {
     ToolErrorCode.OP_SPEC_INVALID: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.STAT_VAR_UNRESOLVED: RetryMode.CORRECT_AND_RETRY,

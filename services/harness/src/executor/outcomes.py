@@ -93,7 +93,7 @@ class AnchorResult(StrictModel):
 
 class SummedRead(StrictModel):
     """A root an analysis call read summed over more than one StatVar, and how
-    many StatVars the sum added (`analysis_mcp.result.StatVarsSummed`).
+    many StatVars the sum added (`analysis_mcp.summary.result.StatVarsSummed`).
 
     dfo-apis names the root by the version it rendered for the sum, so
     `spec_id` is the dataset's and `content_version` that rendering's, which no
@@ -106,7 +106,7 @@ class SummedRead(StrictModel):
 
 
 class AnalysisWarning(StrictModel):
-    """A warning an analysis call's answer raised (`analysis_mcp.result
+    """A warning an analysis call's answer raised (`analysis_mcp.summary.result
     .AnalysisWarning`): its `code`, `severity` and `message`, kept as the call
     stated them, a code this harness does not name included.
     `reporters_summed` says a value adds the rows of two or more reporting
@@ -627,7 +627,7 @@ def _refused_step(*, step_id: str | None, failure: ToolFailure) -> dict[str, Any
 
     A tool's `fix` can carry its own `remedy`, one sentence written for the
     end user, where the rest of `fix` holds code/detail prose for a retrying
-    caller. `data_mcp.tool_errors` sets one for an `over_ceiling` on
+    caller. `data_mcp.refusals.refusal` sets one for an `over_ceiling` on
     `member_cardinality` and for the `member_not_resolvable` a mint apis
     refuses. `plan_done` hands it to the orchestrator under `failed_step`.
     """

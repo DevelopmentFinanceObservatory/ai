@@ -115,7 +115,7 @@ async def _held_root(ref: FrameRef, columns: list[str] | None) -> Frame | None:
     """The frame the store holds for the root `ref` read with `columns`: under the
     frame pair of a mint record naming `ref` as its dataset with those columns, as
     `get_data` holds a frame of enrichment columns, else under `ref` itself. A root
-    sends its columns as the record lists them (`runner_tree.root_node`), so both
+    sends its columns as the record lists them (`analysis_mcp.runner.tree.root_node`), so both
     are compared sorted. One dataset version read with and without columns is two frames."""
     store = get_store()
     for listing in await store.list_frames():

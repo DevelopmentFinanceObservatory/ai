@@ -52,7 +52,7 @@ record states, pinning no file, since the newest version may link another. A fra
 neither the store nor dfo-apis names refuses `frame_not_held`,
 saying the server could not rebuild it, since a Spec root of another rendering holds
 other rows, and any other verdict refuses as for a root. A call reads each pair's lookup once
-(`common.materialisation.records.record_verdict.lookups_for_call`, opened by `tool_pipeline.run_on_runner`), so
+(`common.materialisation.records.record_verdict.lookups_for_call`, opened by `analysis_mcp.runner.pipeline.run_on_runner`), so
 this rebuild reads the verdict the root read.
 
 The runner names the frame a Spec root read only in the stored recipe's root
@@ -75,14 +75,14 @@ The runner checks every rolling literal against the latest period it finds
 itself, so no tree carries `anchor_key`. The key names the anchor record
 `resolve_anchor` stored, whose `roots` are the frames the anchor route was asked
 about. A rolling call sends them as the request's `anchor_roots`
-(`runner_client.Anchor`), each the root node `root_node` gives, so the runner
+(`analysis_mcp.runner.client.Anchor`), each the root node `root_node` gives, so the runner
 takes the latest period over the roots the literals were written from, such as
 both sides of a pairing whose one side the call grows. The anchor roots stay
 apart from the frames the call passed (`Tree.refs_by_root`), so a refusal over
 one of them names the record. A key that names no readable record, a record
 naming a derived (`ops_`) root, and a call whose `rolling.population` is not
 the record's populations refuse `rolling_anchor_unresolved` before any call. The
-answer is checked to have read no root outside the record (`runner_client`).
+answer is checked to have read no root outside the record (`analysis_mcp.runner.client`).
 """
 
 from __future__ import annotations

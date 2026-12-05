@@ -5,7 +5,7 @@ down to the mint records of its root datasets. `replay_recipe` computes that tre
 again on the data apis holds now:
 
 1. Every root is minted again with its recorded `options` and `scope`
-   (`data_mcp.get_data_tool.mint_recorded_root`), which registers the current frame
+   (`data_mcp.get_data.mint.mint_recorded_root`), which registers the current frame
    of that rendering in the materialisation store. A recipe dfo-apis' recipe
    migration has not made canonical, one below `schema_version` 2
    (`common.apis.recipe.recipe_migration`), refuses `recipe_not_migrated` before any
@@ -57,7 +57,7 @@ conversation. Its dependencies arrive as arguments: the verbs through a callable
 over the tool surface the executor uses, the store, and the apis client.
 
 Two things reach the process-wide holders instead of the arguments, because
-data-mcp reads them there: the mint posts through `data_mcp.client_holder`, and
+data-mcp reads them there: the mint posts through `data_mcp.upstream.holder`, and
 writes `common.materialisation.stores.holder.get_store()`. `store` must be that store.
 
 Every expected outcome is a return value: `Replayed`, `Pending`, or `Refused`
@@ -176,7 +176,7 @@ class CallTool(Protocol):
 
 
 class MintRoot(Protocol):
-    """Mints a recorded root again. `data_mcp.get_data_tool.mint_recorded_root` is one."""
+    """Mints a recorded root again. `data_mcp.get_data.mint.mint_recorded_root` is one."""
 
     def __call__(
         self, record: MintRecord, *, deadline: CallDeadline
@@ -466,7 +466,7 @@ class _Replay:
 
         The roots are minted one after another: data-mcp admits one mint at a time
         under a budget that does not wait out apis' synchronous mint
-        (`data_mcp.mint_ledger`), and would refuse a second sent beside the first.
+        (`data_mcp.get_data.ledger`), and would refuse a second sent beside the first.
         A root that stops the replay does not stop the mints after it, so every
         queued root is submitted by the first call.
         """
@@ -888,7 +888,7 @@ async def replay_recipe(
             another `normal_form_hash`. Refused for a recipe with no rolling period.
         mint_root: Mints one recorded root again.
         mint_budget: Sizes each mint's steps inside `deadline`
-            (`data_mcp.deadline.CallBudget`); its own `deadline_s` is not read.
+            (`data_mcp.upstream.deadline.CallBudget`); its own `deadline_s` is not read.
         minted: One entry for each root, in `roots` order: the root as `mint_root`
             minted it a moment before, for this replay, so it is not minted
             twice, or `None` for a root to mint. Empty mints every root.

@@ -3,9 +3,9 @@
 `SkillsExtension` answers two methods from apis' Skills API:
 
 - `skills/list` reads `GET /api/skills` once and returns each skill
-  `skills_client.listed_skills` names, as SEP-2640 entries: advertised
+  `data_mcp.skills.client.listed_skills` names, as SEP-2640 entries: advertised
   (`SkillSummary.advertised`) and with an entry `listed_skill_entry` builds that
-  FastMCP's `MCPSkill` accepts. `skills_resources.SkillsProvider` lists the same set. A host that
+  FastMCP's `MCPSkill` accepts. `data_mcp.skills.resources.SkillsProvider` lists the same set. A host that
   keeps every listed skill in its model's context holds only these. Each
   entry's front matter is the list entry's `frontmatter_text` parsed by
   `listed_skill_entry`, which leaves out a skill FastMCP's `Client.list_skills`
@@ -43,10 +43,10 @@ On `skills/get` a malformed URI or an unknown skill fails with `-32602`, and
 every other failure, an unmounted Skills API or an index still building among
 them, with `-32603`. Every `skills/list` failure is `-32603`. Each message
 reads `<code>: <prose>`, the refusal's code and the prose
-`skills_resources.refusal_prose` writes, the form the skill resources' errors
+`data_mcp.skills.resources.refusal_prose` writes, the form the skill resources' errors
 and the registering server's own extension errors take.
 
-Each `skills/get` writes one `skill.read` line (`data_mcp.skill_read_log`).
+Each `skills/get` writes one `skill.read` line (`data_mcp.skills.read_log`).
 
 A mounted server's extensions do not reach the server that mounts it, so the
 server an outside client connects to registers this one. `guard` wraps each

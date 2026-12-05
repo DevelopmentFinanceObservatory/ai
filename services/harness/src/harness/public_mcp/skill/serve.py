@@ -2,7 +2,7 @@
 
 The skill is built from the `/mcp` catalogue and the Skills API's listing
 (`generate.build_skill`) on first use and kept for `MAX_AGE_S`. The listing is the
-one `skills/list` reads (`data_mcp.skills_client.fetch_skill_list`). When the Skills API
+one `skills/list` reads (`data_mcp.skills.client.fetch_skill_list`). When the Skills API
 cannot answer it, the read is served the skill without its source-skill index and logs
 one `SOURCE_SKILLS_UNAVAILABLE` warning, and the next read tries the listing again.
 Every way a client reads a skill answers the `dfo` id here
@@ -18,7 +18,7 @@ and passes any other id to data-mcp, which reads apis' Skills API:
 - `skills/list` and `skills/get` (`DfoSkillsExtension`): the list names `dfo` first,
   then the Skills API's advertised skills; `skills/get` answers `dfo`'s entry.
 
-Each read logs one `skill.read` line (`data_mcp.skill_read_log`), as data-mcp's do.
+Each read logs one `skill.read` line (`data_mcp.skills.read_log`), as data-mcp's do.
 """
 
 from __future__ import annotations

@@ -120,7 +120,7 @@ async def test_healthz_endpoint_is_reachable() -> None:
 
 
 # Graph node door: validates a real node response against the generated wire models,
-# distinct from the fixture round-trips in test_node_lookup.py, which replay apis'
+# distinct from the fixture round-trips in upstream/test_nodes.py, which replay apis'
 # documented examples.
 
 

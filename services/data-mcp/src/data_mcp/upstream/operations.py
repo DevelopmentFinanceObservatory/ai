@@ -1,6 +1,6 @@
 """Resolving a mint's 202 (`operation submitted`) response to a manifest.
 
-`get_data_tool.py`'s own mint POST answers 202, not 200, once apis' admission
+`get_data/tool.py`'s own mint POST answers 202, not 200, once apis' admission
 logic (`series_coverage`-keyed) finds a request over its sync budget: the body is an
 `OperationResource` (apis' own `datasets_api.schema.OperationResource`,
 mirrored here as this module's own pydantic models rather than imported, since this
@@ -11,14 +11,14 @@ have returned, or a refusal if the operation fails, disappears, or does not fini
 before the call deadline leaves only its post-mint reserve
 (`CallBudget.post_mint_reserve_s`).
 
-`resolve_operation_response` is the module's public entry point: `get_data_tool
+`resolve_operation_response` is the module's public entry point: `data_mcp.get_data.tool
 ._mint_payload_or_refusal` calls it once, immediately after a mint POST comes back
 202, and reads its `ResolvedOperation.manifest_payload` the same way a 200
-response's own parsed body is treated -- ready for `data_mcp.manifest.strip_manifest`.
+response's own parsed body is treated -- ready for `data_mcp.get_data.manifest.strip_manifest`.
 
 `operation_without_waiting` is the same entry point for a caller that must not wait:
 it returns a `QueuedOperation` at once for an operation still pending or running,
-and fetches the manifest of one already done. `get_data_tool.mint_recorded_root`
+and fetches the manifest of one already done. `data_mcp.get_data.mint.mint_recorded_root`
 calls it.
 """
 
@@ -105,9 +105,9 @@ class ResolvedOperation:
     """A 202 operation resolved all the way to its manifest.
 
     `manifest_payload` is exactly what a synchronous (200) mint's own response body
-    would have been -- the caller feeds it to `data_mcp.manifest.strip_manifest`
+    would have been -- the caller feeds it to `data_mcp.get_data.manifest.strip_manifest`
     unchanged. `poll_attempts` and `elapsed_s` are forwarded into the digest (see
-    `data_mcp.get_data_digest.OperationPollNote`) so the model is told this mint
+    `data_mcp.get_data.digest.OperationPollNote`) so the model is told this mint
     queued rather than ran inline, not left to infer it from timing alone.
     """
 
@@ -146,7 +146,7 @@ class PollUpdate:
 # change or every `_POLL_REPORT_INTERVAL_S` of waiting -- never on every poll.
 # A callback that raises is logged and ignored: reporting progress never fails
 # the call it describes. Kept as a plain callable, not a `Context` method,
-# so this module stays free of any FastMCP import; `get_data_tool` supplies
+# so this module stays free of any FastMCP import; `data_mcp.get_data.tool` supplies
 # the callback that actually calls `Context.report_progress`.
 OnPoll = Callable[[PollUpdate], Awaitable[None]]
 
@@ -323,11 +323,11 @@ async def resolve_operation_response(
             caller that can correct and retry the mint; defaults to a refusal.
 
     A poll that fails with an `UpstreamError` the client itself would retry
-    (`data_mcp.client.is_retryable`: a transport failure, or the poll door's
+    (`data_mcp.upstream.client.is_retryable`: a transport failure, or the poll door's
     backpressure 503) does not end the wait: the loop polls again at
     `poll_interval_s`, still inside the poll deadline. Any other is refused through
     `from_upstream_error`. `operation_failed` is never polled again, whatever
-    `retryable` its body carries (`data_mcp.client.NON_RETRYABLE_CODES`): the
+    `retryable` its body carries (`data_mcp.upstream.client.NON_RETRYABLE_CODES`): the
     operation has ended, and the refusal carries the code of the refusal that
     failed it.
 

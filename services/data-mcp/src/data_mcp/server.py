@@ -164,7 +164,7 @@ PUBLIC_SHAPES: Mapping[str, PublicShape] = {
 
 # A templated resource, not a tool -- it surfaces only via
 # `resources/templates/list` discovery, not `resources/list`, so the harness's
-# MCP client cannot reach it (see `artifact_resource.py`'s module docstring). A
+# MCP client cannot reach it (see `export/artifact_resource.py`'s module docstring). A
 # raw MCP client that already has the URI, from a `get_data` result's resource
 # link, can still read it.
 mcp.resource(
@@ -178,7 +178,7 @@ mcp.resource(
     ),
 )(serve_artifact)
 
-# Every skill file as a `skill://` resource (`skills_resources.py`). The
+# Every skill file as a `skill://` resource (`skills/resources.py`). The
 # Skills over MCP extension that reads through the same client is registered
 # by the combined server, since a mounted server's extensions do not reach it.
 mcp.add_provider(SkillsProvider())

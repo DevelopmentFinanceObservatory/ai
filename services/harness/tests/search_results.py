@@ -1,6 +1,6 @@
 """A successful `search` result's parts, as data-mcp returns them.
 
-`data_mcp.search_result` describes the three parts: the digest in `content`,
+`data_mcp.search.result` describes the three parts: the digest in `content`,
 the small answer in `structuredContent`, and the upstream envelope in
 `_meta`. `search_result_parts` builds the last two from an envelope, as
 keyword arguments for `fastmcp.tools.ToolResult` and

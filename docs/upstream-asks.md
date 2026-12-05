@@ -95,7 +95,7 @@ API is not mounted, the tool refuses `capability_unavailable` and the planner dr
 
 ## 8. Frames produced by analysis-mcp are invisible to the presentation surface
 
-**Resolved.** The rejection was not apis' id validator: `apis/src/presentation_api/path_params.py` passes an `ops_` spec_id and an `ocv_` content_version through its own format check and leaves the spec\_/ops\_ classification to `FrameStore.load`. The regexes that gate a `frame_ref` before it reaches the platform live in this repo, in `services/presentation-mcp/src/presentation_mcp/platform/client.py` and `tool_schema.py`, and match `^(?:spec|ops)_[a-z0-9]{1,64}$` and `^(?:cv|ocv)_[a-z0-9]{1,64}$`.
+**Resolved.** The rejection was not apis' id validator: `apis/src/presentation_api/path_params.py` passes an `ops_` spec_id and an `ocv_` content_version through its own format check and leaves the spec\_/ops\_ classification to `FrameStore.load`. The regexes that gate a `frame_ref` before it reaches the platform live in this repo, in `services/presentation-mcp/src/presentation_mcp/platform/client.py` and `platform/tool_schema.py`, and match `^(?:spec|ops)_[a-z0-9]{1,64}$` and `^(?:cv|ocv)_[a-z0-9]{1,64}$`.
 
 apis exposes `POST /api/datasets/frames/publish` (`src/datasets_api/doors/publish.py`), which takes a derived frame's role keys and rows plus its derivation trace, renders frame1 through the same `render_and_store_frame1` every definition mint uses, and records a version row and artifact location under the frame's own `ops_`/`ocv_` pair. A repeat publish of the same pair with byte-identical content succeeds again; one carrying different bytes refuses `identity_collision` (409, not retryable) instead of silently reporting success.
 

@@ -69,7 +69,7 @@ class _StoredEntry:
 class InMemoryMaterialisationStore:
     """The in-process `MaterialisationStore`: a plain dict keyed by
     `(spec_id, content_version)`, lost on process restart -- acceptable for
-    the same reason `data_mcp.definition_store.InMemoryDefinitionStore` is.
+    the same reason `data_mcp.definitions.memory.InMemoryDefinitionStore` is.
 
     Two separate things share `_entries`' `OrderedDict` but are kept apart:
     `created_at` is set once, at an entry's first `put`, and never touched again --

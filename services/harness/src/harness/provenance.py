@@ -345,7 +345,7 @@ class ProvenanceStore:
         """Write the lineage of the frame `(spec_id, content_version)` from the frames in `sources`.
 
         `stat_var_count` is the distinct StatVars the frame carries, as the
-        step that produced it declared them (`analysis_mcp.result.VerbResult
+        step that produced it declared them (`analysis_mcp.summary.result.VerbResult
         .stat_var_count`, or `get_data`'s `stat_var_count` for a retrieval's
         own frame), or `None` when it declared none. `carried` names the
         retrievals among `sources` whose StatVars the frame carries. A summed
@@ -604,7 +604,7 @@ def retrieval_frame_ref(result: Mapping[str, Any]) -> dict[str, str | None]:
 
     The manifest's own `{spec_id, content_version}` names apis' materialisation.
     A frame minted with extra columns is held under a `content_version` of its own
-    (`data_mcp.frame_materialisation.frame_ref_for`), so a retrieval's lineage is
+    (`common.materialisation.frame_name.frame_ref_for`), so a retrieval's lineage is
     keyed by `frame_ref`, the reference every later step and `ProvenanceStore.alias`
     name it by, as well as by the manifest's pair (`ProvenanceStore.put_retrieval`).
     A member the result does not state is `None`.
@@ -695,7 +695,7 @@ def merged_manifest(lineage: Lineage) -> dict[str, Any]:
 
 async def manifest_with_stat_vars(manifest: dict[str, Any]) -> dict[str, Any]:
     """`manifest`, a `get_data` result, with the `trace.resolved_stat_vars` the
-    result left out read back (`data_mcp.stat_var_list.with_stat_var_list`).
+    result left out read back (`data_mcp.frames.stat_var_list.with_stat_var_list`).
 
     A read that fails is logged and `manifest` kept as it is, since a trace
     that lists no refs leaves `_carried_stat_var_count` the count that never
@@ -842,7 +842,7 @@ def data_artifact(artifacts: list[dict[str, Any]]) -> dict[str, Any]:
     """The first entry in `artifacts` that is not the statistics artifact, or `{}`.
 
     A manifest with `series_count` not `None` carries one `rendering: {"statistics":
-    "series"}` entry (`data_mcp.series_statistics.find_statistics_artifact`'s own match)
+    "series"}` entry (`data_mcp.frames.series_statistics.find_statistics_artifact`'s own match)
     alongside its data artifact, in no wire-guaranteed order -- reading `artifacts[0]`
     blindly for a `created_at` would read the statistics artifact's own, unrelated to the
     data itself, whenever it happens to sort first. `harness.mcp_client`'s single-manifest

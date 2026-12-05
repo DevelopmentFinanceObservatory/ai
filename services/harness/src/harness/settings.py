@@ -181,7 +181,7 @@ class Settings(BaseServiceSettings):
     answer. A value above `LIVE_REFRESH_DEADLINE_MAX_S` (52, the caller's timeout
     less the grace) is refused: its hard stop would fall after the website had
     given up, so the `pending` answer would reach nobody. A root mint needs about
-    25 s of the deadline left to start (`data_mcp.deadline.EXTERNAL_CALL_BUDGET`),
+    25 s of the deadline left to start (`data_mcp.upstream.deadline.EXTERNAL_CALL_BUDGET`),
     and the reads before the replay take a few seconds, so a value under 30 never
     mints a root and is refused.
 

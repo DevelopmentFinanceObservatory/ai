@@ -1,4 +1,4 @@
-"""Tests for `data_mcp.get_data_digest`: rendering a stripped mint manifest."""
+"""Tests for `data_mcp.get_data.digest`: rendering a stripped mint manifest."""
 
 from __future__ import annotations
 
@@ -33,7 +33,7 @@ def _digest(
 ) -> str:
     """Render a digest for a manifest payload built from `overrides`.
 
-    `statistics` stands in for what `get_data_tool.py` would have already
+    `statistics` stands in for what `get_data/tool.py` would have already
     fetched off the manifest's own statistics artifact before calling
     `render_get_data_digest`: `None` means `manifest.series_count` is `None`
     too (no statistics section at all, matching an old record or a mint that
@@ -1483,7 +1483,7 @@ def test_digest_length_does_not_track_frame_breadth() -> None:
     Both fixtures sit past the entity and source caps already, so growing the
     underlying frame tenfold only changes the "and N more" remainder counts,
     not the digest's shape -- the same standard `test_digest_budget.py` holds
-    `data_mcp.digest` to.
+    `data_mcp.search.digest` to.
     """
     lean_manifest = strip_manifest(
         _manifest_payload(

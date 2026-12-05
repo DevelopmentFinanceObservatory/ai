@@ -125,7 +125,7 @@ def windowed_identity(
     whole of the scope surgery apis runs for `get_data`'s `scope.window`
     (`datasets_api.surgery.apply_scope_surgery`), and spec_ids hash the same
     RFC 8785 bytes on both sides, so the spec_id is the one that mint answers
-    under; `tests/test_definition_writes.py` pins that against recorded dev
+    under; `tests/definitions/test_writes.py` pins that against recorded dev
     answers. A served identity is already in the identity core's normal form,
     and a range window of two whole years is too, so hashing it as it stands
     is hashing what apis hashes.

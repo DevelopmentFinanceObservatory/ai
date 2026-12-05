@@ -5,7 +5,7 @@ which is built from `routing.DcidConvertor.regex` and `routing.DCID_MAX_LENGTH`:
 `/`-separated segments, each drawn from `[A-Za-z0-9_.-]`, at most 512 characters. The nodes
 route refuses a whole batch that holds one id outside it.
 
-data-mcp's `get_data_tool._DCID_PATTERN` is a different test. It decides whether a ref a
+data-mcp's `data_mcp.get_data.models._DCID_PATTERN` is a different test. It decides whether a ref a
 caller typed is a dcid for `get_data` or a name to resolve, and is narrower
 (lowercase-initial namespace). This module decides what the nodes route accepts, for data-mcp's
 node lookups and for the breakdown cell labels every service reads (`common.reading.breakdown_labels`).

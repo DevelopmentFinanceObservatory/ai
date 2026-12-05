@@ -437,7 +437,7 @@ class CategoryMatchPredicate(BaseModel):
         """NFC-normalise every value, the same normalisation `Frame.build`
         already applies to every cell it stores. `run_filter` matches a
         `category_match` verbatim against already-NFC cells, and
-        `analysis_mcp.identity` separately NFC-normalises this same field
+        `analysis_mcp.opspec.identity` separately NFC-normalises this same field
         before hashing -- normalising here, at construction, is the one
         place that feeds both, so an NFD- and an NFC-spelled predicate carry
         identical values into each.

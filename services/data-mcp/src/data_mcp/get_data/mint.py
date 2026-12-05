@@ -113,7 +113,7 @@ _SUM_STAT_VARS_GROUPBY: dict[str, Any] = {"by": ["time_period"], "op": "sum"}
 
 StatVarsReading = Literal["sum", "separate"]
 # No `UpstreamError` backs a definition-store read failure, so there is no
-# call to derive a wait from. Mirrors `search_tool.py`'s constants of the
+# call to derive a wait from. Mirrors `search/tool.py`'s constants of the
 # same name and value.
 _DEFINITION_STORE_RETRY_AFTER_S = 5.0
 _DEFINITION_STORE_SERVICE_NAME = "the definition store"
@@ -254,7 +254,7 @@ async def _persist_definition(
     this write, that later call would refuse `definition_not_held` even though apis' own
     registry now holds this id, which is exactly the case the platform contract's
     `definition_not_held` excludes ("held by neither store nor registry"). `verify_write`
-    canonicalises and hash-checks `definition.identity` the same way `search_tool.py`'s own
+    canonicalises and hash-checks `definition.identity` the same way `search/tool.py`'s own
     registration path does, so a corrupt identity is caught rather than trusted forward.
 
     The write must finish while `reserve_s` of `deadline` remains, so the work after it
@@ -402,7 +402,7 @@ async def _fetch_statistics_for_digest(
 
 async def _fetch_warning_labels(manifest: Manifest, *, deadline: CallDeadline) -> dict[str, str]:
     """ref -> name for the refs `manifest`'s warnings name (`warning_refs`), read in one
-    `node_lookup.describe_nodes` call, for `labelled_warnings`.
+    `data_mcp.upstream.nodes.describe_nodes` call, for `labelled_warnings`.
 
     The read must end with `_STATISTICS_RESERVE_S` of `deadline` still left. A failed or
     late read is logged and labels nothing, and a ref the graph does not hold or names
@@ -439,7 +439,7 @@ async def _fetch_cell_labels(
     """The labels of the cells `series_stats` name: the breakdown cells (`stat_var_<axis>`
     entities), and the place and party cells of their role columns
     (`common.reading.breakdown_labels.entity_role_columns`), read through
-    `node_lookup.describe_nodes` (`common.reading.breakdown_labels.label_cells`).
+    `data_mcp.upstream.nodes.describe_nodes` (`common.reading.breakdown_labels.label_cells`).
 
     The read waits at most `LABELS_READ_DEADLINE_S` and must end with
     `_LABELS_RENDER_FLOOR_S` of `deadline` still left. A failed or late batch is logged
@@ -574,7 +574,7 @@ async def _finish_mint_response(
     Once the manifest itself validates, it is narrowed to the requested rendering
     (`_narrowed_to_rendering`), and `materialise_and_register` registers the frame in
     the shared materialisation store under the frame reference this digest hands the
-    model (`frame_materialisation.frame_ref_for`): for a default mint the version's
+    model (`common.materialisation.frame_name.frame_ref_for`): for a default mint the version's
     canonical frame, read off the snapshot route, and otherwise the artifact whose
     rendering equals `options`. A frame minted with `options.columns` or
     `options.groupby` has a `content_version` of its own, and the manifest keeps
@@ -593,7 +593,7 @@ async def _finish_mint_response(
         options: The mint request's `options`, which name the artifact the frame is
             read from and, through `options.columns` and `options.groupby`, its frame
             reference. An `enrichment: "default"` request is read as the columns apis
-            resolved it to (`frame_materialisation.resolved_options`), and its mint
+            resolved it to (`data_mcp.frames.register.resolved_options`), and its mint
             record keeps those.
         scope: The mint request's `scope`, kept with `options` in the frame's mint
             record (`common.materialisation.records.mint_record.MintRecord`).
@@ -622,7 +622,7 @@ async def _finish_mint_response(
         stripped manifest with the frame's reference as `frame_ref`, the frame's
         `role_keys` and `stat_var_count` whenever `materialise_and_register` read or
         parsed the frame, and `summed_stat_var_count` and `summed_stat_var_label`
-        (`get_data_digest.summed_family`).
+        (`data_mcp.get_data.digest.summed_family`).
     """
     try:
         manifest = strip_manifest(payload)
@@ -801,7 +801,7 @@ def _log_next_line_failed(frame_ref: FrameRef, exc: Exception) -> None:
 
 def _narrowed_to_rendering(manifest: Manifest, *, options: Mapping[str, Any]) -> Manifest:
     """`manifest` listing only the artifact of the requested rendering
-    (`frame_materialisation.select_requested_artifact`), and the statistics artifact.
+    (`data_mcp.frames.register.select_requested_artifact`), and the statistics artifact.
 
     apis answers a mint with one data rendering, the one it resolved for the request,
     beside the statistics, so the narrowed list holds the same artifacts unless the
@@ -828,7 +828,7 @@ def _narrowed_to_rendering(manifest: Manifest, *, options: Mapping[str, Any]) ->
 
 
 # The code of the warning `get_data` adds when the file it read is one apis rendered after
-# a failed graph metadata read (`frame_materialisation.is_incomplete_rendering`).
+# a failed graph metadata read (`data_mcp.frames.register.is_incomplete_rendering`).
 INCOMPLETE_METADATA_WARNING = "metadata_incomplete"
 
 
@@ -1093,7 +1093,7 @@ async def _send_mint(
     (`UpstreamClient.request`'s `on_sent`).
 
     A `"background"` `admission` sends `MINT_ADMISSION_HEADER` on the POST
-    (`data_mcp.mint_admission`), so apis admits the mint only while it has room.
+    (`data_mcp.get_data.admission`), so apis admits the mint only while it has room.
 
     The current `CallBudget` sizes it: the POST gets `mint_timeout_s` at most and must
     end with `post_mint_reserve_s` of `deadline` left. With less than
@@ -1199,7 +1199,7 @@ async def _attempt_mint(
     mint ends on apis' answer to it, with `background_result`, with no poll and
     no frame read, or at once, outcome `"joined"`, when a POST of the same request
     is already open. A background mint apis declines refuses with the decline named in its
-    `fix` (`data_mcp.mint_admission.declined_in_background`). `on_sent` hears each
+    `fix` (`data_mcp.get_data.admission.declined_in_background`). `on_sent` hears each
     mint POST written out.
 
     `identity` is the stored definition's, sent in the `definition` sidecar, or `None` on
@@ -1214,8 +1214,8 @@ async def _attempt_mint(
     within each code at the breakdown's level.
     `place_types` sends `options.enrichment: "default"`. apis adds the enrichment the
     version's own role columns take to the default columns, and the frame is named by
-    the columns it resolved to (`frame_materialisation.resolved_options`), a
-    `content_version` of its own when there are any (`frame_materialisation.frame_ref_for`).
+    the columns it resolved to (`data_mcp.frames.register.resolved_options`), a
+    `content_version` of its own when there are any (`common.materialisation.frame_name.frame_ref_for`).
     `without_party_totals` asks for the kinds alone (`KIND_COLUMNS`) when `place_types` is
     not set, and sends `options.without_party_totals`. apis cuts the group totals of only
     the party roles the identity it serves leaves open, those whose axis it binds no entity
@@ -1227,7 +1227,7 @@ async def _attempt_mint(
     kind the totals a side keeps. On a table with no provider or recipient column apis
     serves the same rows, and the kinds and the cut in the rendering name a frame of its own. A call that sets
     either option asks for the kinds, and a frame that holds a flow party role column without
-    its kind column is refused (`frame_materialisation.materialise_and_register`), since a
+    its kind column is refused (`data_mcp.frames.register.materialise_and_register`), since a
     flow frame without kinds would let a sum count party totals beside their parties.
     """
     mint_input: dict[str, Any] = {

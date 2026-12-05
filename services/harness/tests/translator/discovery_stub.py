@@ -13,7 +13,7 @@ and label as they were sent, `ref` as `country/<code>` -- the way the real
 server resolves what it is asked about, so a plan naming Kenya gets Kenya's
 frame and one naming Kenya and Ghana gets both. Its `describe` answers
 the real tool's output for the graph's node envelope -- built from the
-generated `data_mcp.graph_wire` models and rendered by the real digest -- for
+generated `data_mcp.upstream.graph_wire` models and rendered by the real digest -- for
 the countries and stat vars this stub can ever put in an answer, and refuses any
 other the way the real server refuses a dcid its graph does not hold (a
 spec_id is no graph node, so it is refused too), so a translator cannot
@@ -364,7 +364,7 @@ def make_discovery() -> FastMCP:
             return to_tool_result(ToolRefusal.node_not_held(dcids=unknown))
         unique_ids = list(dict.fromkeys(ids))
         outcomes = {dcid: _node(dcid) for dcid in unique_ids}
-        # The shape `describe_tool.describe` returns on success: the digest for
+        # The shape `data_mcp.describe.tool.describe` returns on success: the digest for
         # the model, the dumped envelopes in structured content for code.
         return ToolResult(
             content=render_describe_digest(dcids=ids, outcomes=outcomes),

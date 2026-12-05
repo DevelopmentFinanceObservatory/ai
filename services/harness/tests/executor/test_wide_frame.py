@@ -317,7 +317,7 @@ def retrieved(
     The frame is a family frame of one StatVar for each of `providers`, by
     default the donors `source` names, unless `frame` gives another.
     `role_keys` and `stat_var_count` are read off the frame the way `get_data`
-    reads them (`data_mcp.frame_materialisation.observed_shape`), and
+    reads them (`data_mcp.frames.register.observed_shape`), and
     `dimensions` are what apis reports. `role_keys` overrides the
     reported keys. `frame_read=False` leaves both out, as `get_data` does
     when it could not read the frame. `statistics` replaces the per-series

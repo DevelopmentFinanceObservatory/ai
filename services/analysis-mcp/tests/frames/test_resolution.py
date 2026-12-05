@@ -1,9 +1,9 @@
-"""`frame_ref_resolution`: the derived-ness marker reader
+"""`analysis_mcp.frames.resolution`: the derived-ness marker reader
 (`read_derived_marker`, `DerivedMarker`).
 
 Also covers this module's own import-time side effect: registering
 `derive_frame_content_version` into `common.materialisation.content_version`'s
-shared registry, mirroring `analysis_mcp.trace`'s own `register_trace_codec`
+shared registry, mirroring `analysis_mcp.frames.trace`'s own `register_trace_codec`
 call and its own `test_trace_round_trips_through_the_common_trace_codec`.
 """
 

@@ -1,4 +1,4 @@
-"""`data_mcp.graph_wire` is generated from the committed Graph API schema snapshot.
+"""`data_mcp.upstream.graph_wire` is generated from the committed Graph API schema snapshot.
 
 `fixtures/graph_api_schema.json` is the body of apis' `GET /api/graph/json-schema`. The test
 renders the node and resolve models from it with datamodel-code-generator and fails when the

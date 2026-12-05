@@ -16,11 +16,11 @@ requested itself: `SpecNotFound`'s wire body carries that id only in
 free-text `detail`, not in any structural field, so it isn't recoverable
 generically from `UpstreamError` alone. `node_not_held` is never reached
 through `from_upstream_error` either: the node batch route answers an unheld
-dcid as a `not_held` entry, which `data_mcp.node_lookup` returns as data, so
+dcid as a `not_held` entry, which `data_mcp.upstream.nodes` returns as data, so
 this code has no
 `_UPSTREAM_CODE_MAP` entry -- it is unreachable there. `operation_still_processing`
 is never reached through `from_upstream_error` either: its one source is
-`data_mcp.operations.resolve_operation_response`, when the call deadline ends its
+`data_mcp.upstream.operations.resolve_operation_response`, when the call deadline ends its
 wait on a 202 operation without a manifest. `service_unavailable` comes from
 `from_upstream_error` (apis' own `service_unavailable` code, or a
 transport error), `mint_unanswered` (a mint POST sent that got no response),
@@ -28,12 +28,12 @@ transport error), `mint_unanswered` (a mint POST sent that got no response),
 `mint_joined_unanswered` (a joined mint POST that got none), an
 unreachable definition store (`search` and `get_data`), `get_data`'s refusals
 for work the call deadline left no time for, or for a mint the mint ledger
-(`data_mcp.mint_ledger`) has no slot for (`mint_still_running`, `mint_slots_full`),
+(`data_mcp.get_data.ledger`) has no slot for (`mint_still_running`, `mint_slots_full`),
 and `row_budget_full`, for a held pair or a fetched artifact whose rows the
 process's frame row budget (`common.service.row_budget`) has no room for.
 
 `skill_not_found` and `skill_resource_not_found` bypass `from_upstream_error`
-too. `data_mcp.skills_client` reads the Skills API's own codes of those names
+too. `data_mcp.skills.client` reads the Skills API's own codes of those names
 and builds each refusal with the id and path it asked for, since the problem
 body carries neither as a structural field.
 """
@@ -219,7 +219,7 @@ class ToolRefusal:
         # member-cardinality or candidate-window ceiling is fixed by the
         # spec_id's own five-tuple and slots, so only a row, byte or request
         # ceiling narrows with `scope.entities` and `scope.window`.
-        # `frame_materialisation.py` raises this factory for its own local
+        # `frames/register.py` raises this factory for its own local
         # row-count ceiling with no upstream code to dispatch on, which is what
         # the "rows" default is for. `None` is a ceiling of unknown kind (a body
         # that names no kind this module maps), which `fix` leaves out, so no
@@ -616,7 +616,7 @@ class ToolRefusal:
         cls, *, tool: str, spec_id: str, upstream_code: str | None, detail: str | None
     ) -> Self:
         """dfo-apis refused to register the definition of `spec_id`, which `tool` was
-        passed alone (`definition_registration`). Its message names `tool`, whose
+        passed alone (`data_mcp.definitions.registration`). Its message names `tool`, whose
         caller never asked for a registration. The same id reaches the same refusal, so
         it names no delay. It shares `upstream_error` with an upstream service's own
         failures, and `fix.kind` (`SPEC_NOT_REGISTERED`) tells it apart. Another
@@ -659,7 +659,7 @@ class ToolRefusal:
 
     @classmethod
     def frame_integrity_failed(cls, *, spec_id: str, content_version: str, reason: str) -> Self:
-        # Raised by `frame_materialisation.materialise_and_register`'s own cache check:
+        # Raised by `data_mcp.frames.register.materialise_and_register`'s own cache check:
         # the frame store already holds an object under this exact
         # `{spec_id, content_version}` pair, and reading it back failed an integrity
         # check. The store is content-addressed and insert-only (`GcsMaterialisationStore`'s
@@ -827,7 +827,7 @@ class ToolRefusal:
         trace_id: str | None = None,
         capability_version: str | None = None,
     ) -> Self:
-        # Raised by `get_data_tool._send_mint` on an `UpstreamTransportError` after the mint
+        # Raised by `data_mcp.get_data.mint._send_mint` on an `UpstreamTransportError` after the mint
         # POST's body was written out: a timeout, whether its own
         # `CallBudget.mint_timeout_s` cap or the call deadline ended it, or a connection
         # that broke before the answer. A POST that failed before its body was written
@@ -878,7 +878,7 @@ class ToolRefusal:
         trace_id: str | None = None,
         capability_version: str | None = None,
     ) -> Self:
-        # Raised by `get_data_tool._send_mint` when the mint POST failed before its body was
+        # Raised by `data_mcp.get_data.mint._send_mint` when the mint POST failed before its body was
         # written out: a refused or timed-out connection, a pool timeout, or a call
         # cancelled first. dfo-apis received nothing, so no build started, the mint
         # ledger frees the call's slot at once, and a repeat after a short wait is safe.

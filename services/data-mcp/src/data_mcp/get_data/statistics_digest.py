@@ -66,7 +66,7 @@ def render_get_data_digest(
     Args:
         manifest: The stripped mint-route manifest this call retrieved.
         frame_ref: The reference the frame is held under
-            (`frame_materialisation.frame_ref_for`).
+            (`common.materialisation.frame_name.frame_ref_for`).
         entity_labels: dcid -> name, for every entity this call's own
             resolution named. A dcid outside this map (e.g. one carried over
             unchanged from the base definition, which this call never
@@ -80,12 +80,12 @@ def render_get_data_digest(
             later `get_data` call passing that same `spec_id` may not find it
             registered.
         degraded_frame: The `"degraded"` outcome of this call's
-            `data_mcp.frame_materialisation.materialise_and_register`: the mint
+            `data_mcp.frames.register.materialise_and_register`: the mint
             succeeded and the frame reference below names its result, but the frame is not
             confirmed held. A `"fetch"` or `"store_unchecked"` outcome read no rows,
             so its note says the columns are unconfirmed. A `"store_write"` outcome
             read the frame and renders no note, as does `None` (the default).
-        series_stats: The rows `data_mcp.series_statistics.fetch_series_statistics`
+        series_stats: The rows `data_mcp.frames.series_statistics.fetch_series_statistics`
             read off `manifest`'s own statistics artifact, already fetched
             by the caller -- this function does no I/O of its own. Only
             meaningful, and only ever read, when
@@ -103,13 +103,13 @@ def render_get_data_digest(
             budget and was queued as an operation, then polled to completion
             here before returning. `None` (the default) renders no note,
             which is every call's outcome except this one -- an ordinary
-            synchronous mint never touches `data_mcp.operations` at all.
+            synchronous mint never touches `data_mcp.upstream.operations` at all.
         breakdown: Set when this call summed the family within each code of one
             code system at one hierarchy level. Renders a line after the
             coverage that names the frame's `stat_var` and
             `stat_var_<code_system>` columns.
         description: apis' description of the manifest's version
-            (`data_mcp.version_description.fetch_version_description`), the one
+            (`data_mcp.upstream.version_description.fetch_version_description`), the one
             the version's cards carry. Its citation, which names the sources, and its
             latest period replace the manifest's citation line, and its steps, caveats and gaps
             follow as one line each. `None` (the read failed, or the default)

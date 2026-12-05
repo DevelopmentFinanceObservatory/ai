@@ -1,7 +1,7 @@
 """Re-resolving a part in another unit through Search, in code.
 
 A unit is a currency, a price basis and, for constant prices, a base year.
-`resubmit_unit` states it on the part's identity (`data_mcp.definition_writes.unit_identity`)
+`resubmit_unit` states it on the part's identity (`data_mcp.definitions.writes.unit_identity`)
 and posts the edited identity through data-mcp's `resolve_definition`
 (`translator.discovery.resolve_definition`), as a scope switch posts
 (`harness.graph.switch`). Search answers with the part in that unit under its

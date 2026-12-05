@@ -20,12 +20,12 @@ line, the version description's steps, caveats and unknowns, per-series statisti
 remint-persistence, operation-poll, or degraded-frame notes, and any
 remaining manifest warnings.
 
-Deliberately independent of `data_mcp.digest`: that module parses the Search
+Deliberately independent of `data_mcp.search.digest`: that module parses the Search
 API's resolve envelope (`resolved.coverage["kind"]`/`["has_data"]`, `.get()`
 on a facet value that is always a mapping there), shapes a manifest doesn't
 have. `strip_manifest`'s `CoverageModel` carries `{rows, dimensions, window}`
 with neither `kind` nor `has_data`, and a manifest's facet values are plain
-strings, so reusing `data_mcp.digest`'s renderers here would either silently
+strings, so reusing `data_mcp.search.digest`'s renderers here would either silently
 misrender ("no data" on every frame) or raise (`AttributeError` on a bare
 string). `render_get_data_digest` is the public entry point.
 """
@@ -144,7 +144,7 @@ _GRAIN_NOUNS = {"origin": "provider", "destination": "recipient"}
 class OperationPollNote:
     """This call's own mint crossed apis' sync budget and ran as a queued
     operation, polled to completion before this call returned. Built by
-    `get_data_tool.py` from `data_mcp.operations.ResolvedOperation`, whose own
+    `get_data/tool.py` from `data_mcp.upstream.operations.ResolvedOperation`, whose own
     docstring explains why the digest reports this rather than leaving it to be
     inferred from how long the call took.
     """
@@ -157,7 +157,7 @@ class OperationPollNote:
 @dataclass(frozen=True, kw_only=True)
 class BreakdownLevel:
     """The code system and hierarchy level a `get_data(breakdown=...)` mint summed the
-    family within. Built by `get_data_tool.py` from its `Breakdown` argument."""
+    family within. Built by `get_data/tool.py` from its `Breakdown` argument."""
 
     code_system: str
     level: int
@@ -224,7 +224,7 @@ def _members_with_rows(trace: Mapping[str, object]) -> int:
 def statistics_needs_fetch(series_count: int | None) -> bool:
     """True when `render_get_data_digest` will use fetched per-series rows for `series_count`.
 
-    `get_data_tool.py` calls this before touching the network, so a call
+    `get_data/tool.py` calls this before touching the network, so a call
     whose count is `None` (an old record), `0`, or past
     `_STATISTICS_SERIES_CAP` never fetches the statistics artifact at all --
     the digest renders a count-only line, or nothing, from `series_count`

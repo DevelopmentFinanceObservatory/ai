@@ -2544,7 +2544,7 @@ async def test_remint_identity_mismatch_refuses_rather_than_serving_an_unverifie
     None
 ):
     """The mint route's own manifest carries an identity that doesn't hash to the spec_id it
-    claims -- the same corruption/spoofing check `search_tool.py` already applies on its own
+    claims -- the same corruption/spoofing check `search/tool.py` already applies on its own
     write path, applied here before this call ever persists or serves the re-minted result.
     """
     stored = _stored_definition()
@@ -2976,9 +2976,9 @@ async def test_successful_get_data_call_registers_a_frame_end_to_end(
 ) -> None:
     """The real `materialise_and_register` (not the module's own autouse stub above)
     fetches, parses, and registers a frame for a real `get_data` call. The bare
-    signed-URL GET is the one hop `get_data_tool.py` never threads a test transport
-    into (see `frame_materialisation.materialise_and_register`'s own `transport`
-    parameter, which `test_frame_materialisation.py` exercises directly); patched here
+    signed-URL GET is the one hop `get_data/tool.py` never threads a test transport
+    into (see `data_mcp.frames.register.materialise_and_register`'s own `transport`
+    parameter, which `frames/test_register.py` exercises directly); patched here
     at `_fetch_artifact_bytes` so this test proves the tool-to-store wiring without
     opening a real socket.
     """

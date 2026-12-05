@@ -34,7 +34,7 @@ def build_store(
     every installed store checks against. When `verify_content_version_on_read`
     is set, the deriver instead comes from
     `common.materialisation.content_version`'s own registry, the one
-    `analysis_mcp.frame_ref_resolution` registers into at its own import
+    `analysis_mcp.frames.resolution` registers into at its own import
     time, so every caller gets the identical deriver regardless of which
     service's lifespan builds the store. Raises `ContentVersionDeriverUnregistered`
     if the check is requested and nothing has registered a deriver: a check

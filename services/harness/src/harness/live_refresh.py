@@ -430,7 +430,7 @@ class _RootCheck:
 
 def _kinds_from_record(record: MintRecord) -> bool:
     """Whether a replay mints `record`'s root with party kinds. A replay mints it with
-    the recorded options (`data_mcp.get_data_tool.mint_recorded_root`), so its recorded
+    the recorded options (`data_mcp.get_data.mint.mint_recorded_root`), so its recorded
     columns decide, and a recorded stamp says yes: only a mint that asked for kinds
     keeps one (`recorded_stamp`)."""
     return record.enrichment_stamp is not None or requests_kinds(

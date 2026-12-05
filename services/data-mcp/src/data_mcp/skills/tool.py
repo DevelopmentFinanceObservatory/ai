@@ -1,7 +1,7 @@
 """The `get_skill` tool: one skill's `SKILL.md` and its file list, or one of its files.
 
 `search` names the skills that apply to its results, by id and description.
-`get_skill` loads one through `data_mcp.skills_client`: the first page of
+`get_skill` loads one through `data_mcp.skills.client`: the first page of
 `SKILL.md` verbatim, front matter included, then the skill's other files with
 their sizes and the call that reads one, and one `resource_link` block per
 file. Structured content is the skill's SEP-2640 entry: `uri`, `frontmatter`,
@@ -19,7 +19,7 @@ continuation whose digest is not the file's current one refuses
 continuation without a digest refuses `request_invalid` before any read, since
 nothing would tie its page to the revision the earlier pages came from.
 
-Each logical read writes one `skill.read` log line (`data_mcp.skill_read_log`):
+Each logical read writes one `skill.read` log line (`data_mcp.skills.read_log`):
 a paged read logs once, at offset 0.
 """
 

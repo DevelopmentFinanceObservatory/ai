@@ -1882,7 +1882,7 @@ def test_preamble_still_precedes_the_message_with_the_envelope_appended() -> Non
 
 
 # 13. A pin on the longest refusal text this server can produce, derived from the one
-# multiplicity cap `tool_errors.py` declares (`ENTITY_CANDIDATE_CAP`). `EntityCandidate`'s
+# multiplicity cap `refusals/refusal.py` declares (`ENTITY_CANDIDATE_CAP`). `EntityCandidate`'s
 # own fields (dcid/label/type) carry no length cap in this module, so the ceiling
 # below assumes a worst-case field length rather than deriving one from an enforced bound,
 # documented here rather than left implicit, so a future growth in either the candidate cap

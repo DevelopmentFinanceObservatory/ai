@@ -146,7 +146,7 @@ def _stub_fetch_series_statistics(
 ) -> None:
     """Stand in for `executor.run.fetch_series_statistics_table`: every test in this suite
     scripts `get_data`'s own manifest dict directly (`ScriptedSurface`), never a real
-    signed-URL round trip, so the real fetch -- which needs a live `client_holder` client
+    signed-URL round trip, so the real fetch -- which needs a live `data_mcp.upstream.holder` client
     and a real Parquet GET -- has nothing to reach here. Reads `_stats_by_manifest`, which
     the `manifest`/`manifest_for` factories populate by `(spec_id, content_version)`, the
     same pair `executor.run._fetch_series_stats` looks the artifact up under.

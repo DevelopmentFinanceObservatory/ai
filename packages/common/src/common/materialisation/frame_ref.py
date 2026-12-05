@@ -10,8 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 # resolving it reaches the ordinary `frame_not_held` refusal, not a schema
 # error. `MaterialisationStore` keys its entries by the plain tuple
 # `(ref.spec_id, ref.content_version)`, not by this object, so hashability
-# is not needed and the model stays unfrozen, like
-# `analysis_mcp.opspec.models.DatasetSnapshotRef`.
+# is not needed and the model stays unfrozen.
 class FrameRef(BaseModel):
     """Names one frame by the `{spec_id, content_version}` pair a tool reply gives.
 

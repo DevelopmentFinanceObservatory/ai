@@ -1,4 +1,4 @@
-"""Tests for `data_mcp.manifest`: URL stripping, the `extra="ignore"`
+"""Tests for `data_mcp.get_data.manifest`: URL stripping, the `extra="ignore"`
 policy, and the shapes `strip_manifest` accepts.
 
 `_DEFINITION_MANIFEST` was captured by driving apis' own offline `TestClient`
