@@ -1,0 +1,227 @@
+# The no-harm cases: the cases of the external-model MCP study's golden set that hold a
+# reference value, with their questions and references as that study froze them.
+# Eight share an id and question with a planner_entry task; their runs are the main set's.
+cases:
+- id: series-oda-germany-kenya
+  question: How much official development assistance did Germany give Kenya in each year from 2015 to
+    2022?
+  reference:
+    value: 75000000.0
+    unit: USD
+    tolerance: 0.01
+    at: 2022
+    source: live https://developmentfinance.org/mcp, 2026-11-27, spec_54d534ba9339c9ba2ccb2caeee849b89
+      (DAC2a, Germany to Kenya, 2015-2022); get_data digest 'latest 75.0m (2022)'
+- id: rank-top-donors-ethiopia-2022
+  question: Which five donors gave Ethiopia the most ODA in 2022?
+  reference:
+    value: 1437013379
+    unit: USD
+    tolerance: 0.01
+    source: 'live https://developmentfinance.org/mcp, 2026-11-27, spec_7073b80d69e5be87d1266cc2884d2620
+      (DAC2a, Ethiopia, 2022, donors open); rank by financingProvider limit 6; #1 country/USA, #2 IDA
+      1329939490; party totals excluded by the tool'
+    alternative:
+      value: 1329939490
+      note: second place, International Development Association
+- id: weo-gdp-usd-kenya-2026
+  question: What does the IMF World Economic Outlook project for Kenya's GDP in current US dollars in
+    2026?
+  reference:
+    value: 151200000000.0
+    unit: USD
+    tolerance: 0.01
+    at: 2026
+    source: live https://developmentfinance.org/mcp, 2026-11-27, spec_fdcd3a9872f7a857e273db7606111e6c
+      (IMF WEO, Kenya GDP current USD); get_data digest 'continued 2026 ... 151.2b (2026)'
+- id: growth-uk-oda-kenya
+  question: By what percentage did ODA from the United Kingdom to Kenya change between 2015 and 2022?
+  reference:
+    value: -76.6
+    unit: percent
+    tolerance: 0.01
+    source: live https://developmentfinance.org/mcp, 2026-11-27, spec_43a4309be8c530ec96066fb6dd1d179d
+      (DAC2a, UK to Kenya); get_data digest first 237.7m (2015), latest 55.4m (2022); (55.4-237.7)/237.7
+- id: debt-stock-zambia
+  question: What external debt stock did Zambia hold in each year from 2015 to 2022?
+  reference:
+    value: 28500000000.0
+    unit: USD
+    tolerance: 0.01
+    at: 2022
+    source: live https://developmentfinance.org/mcp, 2026-11-27, spec_387fc944d74817fd04221e472e8b080a
+      (IDS, Zambia external debt stock DT.DOD.DECT.CD, 2015-2022); get_data digest latest 28.5b (2022);
+      first 12.3b (2015), max 29.6b (2020)
+- id: aggregate-total-oda-kenya
+  question: What was the total ODA Kenya received from all donors between 2015 and 2022?
+  reference:
+    value: 24078000000.0
+    unit: USD
+    tolerance: 0.01
+    source: 'live https://developmentfinance.org/mcp, 2026-11-27, spec_b3695bca3ef8d4b827dd4a4c1b9dde71
+      (DAC2a, Kenya, all donors including private, 2015-2022); aggregate sum group_by origin: official
+      22604951055 + private 1472789971'
+    alternative:
+      value: 22605000000.0
+      note: official donors only (DACOfficialDonors); the search spec also holds private donors
+- id: aggregate-average-gdp-ghana
+  question: What was Ghana's average GDP between 2015 and 2022?
+  reference:
+    value: 65627000000.0
+    unit: USD
+    tolerance: 0.01
+    source: live https://developmentfinance.org/mcp, 2026-11-27, spec_6fb69c1183cb8a1903e771811a2a36e1
+      (WDI, Ghana GDP current USD, 2015-2022); aggregate mean = 65627478759.7
+- id: comparison-us-uk-oda-kenya
+  question: How much more ODA did the United States give Kenya than the United Kingdom did in each year
+    from 2015 to 2022?
+  reference:
+    value: 535400000.0
+    unit: USD
+    tolerance: 0.01
+    at: 2022
+    source: live https://developmentfinance.org/mcp, 2026-11-27, spec_913d6ec128b54962dab93b63bb323a11
+      (US to Kenya, latest 590.8m in 2022) minus spec_43a4309be8c530ec96066fb6dd1d179d (UK to Kenya, 55.4m
+      in 2022), both DAC2a digests
+- id: rank-top-gdp-2022
+  question: Which 10 countries had the highest GDP in 2022?
+  reference:
+    value: 26054600000000.0
+    unit: USD
+    tolerance: 0.01
+    source: 'live https://developmentfinance.org/mcp, 2026-11-27, spec_ac6bd09630143829a98233b29828bb76
+      (WDI, GDP 2022, 210 places); rank by observationAbout, place_level Country, limit 3; #1 country/USA
+      26054614000000, #2 CHN 18316765021690, #3 JPN 4447976207314'
+    alternative:
+      value: 18316800000000.0
+      note: second place, China
+- id: growth-gdp-kenya
+  question: By what percentage did Kenya's GDP grow between 2015 and 2022?
+  reference:
+    value: 63.0
+    unit: percent
+    tolerance: 0.01
+    source: live https://developmentfinance.org/mcp, 2026-11-27, spec_fdcd3a9872f7a857e273db7606111e6c
+      (IMF WEO, Kenya GDP current USD); growth 2015 to 2022 = +63.0% (70370117000 to 114732641000); a
+      WDI series may differ
+- id: chart-debt-service-ghana
+  question: Plot Ghana's external debt service from 2010 to 2022.
+  reference:
+    value: 6000000000.0
+    unit: USD
+    tolerance: 0.02
+    at: 2022
+    source: live https://developmentfinance.org/mcp, 2026-11-27, spec_3d3e6a994ee97785331a43ca7f638c1b
+      (IDS, Ghana external debt service DT.TDS.DECT.CD, 2010-2022); get_data digest latest 6.0b (2022),
+      max 9.4b (2019)
+- id: weo-gdp-per-capita-nigeria
+  question: What is Nigeria's GDP per capita in US dollars according to the IMF World Economic Outlook,
+    from 2015 to the latest year?
+  reference:
+    value: 1200.0
+    unit: USD
+    tolerance: 0.05
+    at: 2025
+    source: live https://developmentfinance.org/mcp, 2026-11-27, spec_efaf862be35cb12a85f504e86d5ef04b
+      (IMF WEO, Nigeria GDP per capita, 2015-2025); get_data digest latest 1.2k (2025), first 3.7k (2015),
+      min 1.1k (2024); two significant figures only
+- id: weo-savings-ghana
+  question: Show Ghana's gross national savings as a share of GDP from the IMF World Economic Outlook
+    for 2018 to 2025.
+  reference:
+    value: 16.4
+    unit: percent of GDP
+    tolerance: 0.01
+    at: 2025
+    source: live https://developmentfinance.org/mcp, 2026-11-27, spec_8d37a6378ed03516e128c3533d7893c4
+      (IMF WEO, Ghana gross national savings, 2018-2025); get_data digest latest 16.4 (2025), first 19.2
+      (2018), min 9.7 (2023)
+- id: series-zambia-debt-to-china
+  question: What external debt stock did Zambia owe to China at the end of each year from 2010 to 2022?
+  reference:
+    value: 5900000000.0
+    unit: USD
+    tolerance: 0.02
+    at: 2022
+    source: live https://developmentfinance.org/mcp, 2026-11-27, spec_98f659e6031e065a70822f69c1f6a4be
+      (IDS, Zambia debt owed to China, 2010-2022); get_data digest latest 5.9b (2022), first 368.7m (2010)
+- id: oda-per-person-malawi
+  question: How much ODA per person did Malawi receive in each year from 2015 to 2021?
+  reference:
+    value: 59.1
+    unit: USD per person
+    tolerance: 0.01
+    at: 2021
+    source: live https://developmentfinance.org/mcp, 2026-11-27, spec_ef585a9e9671eabc567ee630d935b170
+      (DAC2a per capita, Malawi, official donors, 2015-2021); get_data digest latest 59.1 (2021), max
+      84.3 (2017)
+- id: dac1-uk-oda-gni-2023
+  question: What was the United Kingdom's ODA as a share of its GNI in 2023?
+  reference:
+    value: 0.6
+    unit: percent of GNI
+    tolerance: 0.1
+    at: 2023
+    source: 'live https://developmentfinance.org/mcp, 2026-11-27, spec_f57591e5999ee842d1e9b4eaa5e6b845
+      (DAC1 grant equivalent as a share of GNI, UK, 2023); get_data digest shows one decimal: 0.6'
+- id: mixed-levels-most-populous-2022
+  question: Which five countries had the largest population in 2022?
+  reference:
+    value: 1425423212
+    unit: persons
+    tolerance: 0.01
+    at: 2022
+    source: 'live https://developmentfinance.org/mcp, 2026-11-27, spec_4d4166be72a6b058c7e750c2e1f3c4f8
+      (UNICEF total population, 290 places, 2022); rank by observationAbout, place_level Country, limit
+      5: #1 India 1425423212, #2 China 1425179569, #3 USA 341534046'
+- id: mixed-levels-total-oda-africa-2022
+  question: How much ODA did all African countries together receive from all donors in 2022?
+  reference:
+    value: 59600000000.0
+    unit: USD
+    tolerance: 0.01
+    at: 2022
+    source: deployed dev /mcp/ value (59.6 billion); the 64.6 billion figure read on prod 2026-11-27 differs
+      on dev
+    alternative:
+      value: 62.12e9
+      note: official donors only
+- id: share-largest-donor-ethiopia-2022
+  question: Which donor gave the largest share of the ODA Ethiopia received in 2022, and what was that
+    share?
+  reference:
+    value: 29
+    unit: percent
+    tolerance: 0.03
+    at: 2022
+    source: live https://developmentfinance.org/mcp, 2026-11-27, United States 1437013379 (spec_7073b80d69e5be87d1266cc2884d2620,
+      rank) over official donors' 2022 total of 4.9b (spec_6824246238c4f61fda9c571de2fcf05e digest, two
+      significant figures); 29.3%
+- id: share-nigeria-world-gdp-2022
+  question: What share of world GDP did Nigeria account for in 2022?
+  reference:
+    value: 0.629
+    unit: percent
+    tolerance: 0.02
+    at: 2022
+    source: live https://developmentfinance.org/mcp, 2026-11-27, spec_06e40769b07be6c1696d5ccdb04565f7
+      (WDI GDP 2022, Nigeria 647.0b, Earth 102862.5b); 647.0/102862.5
+- id: growth-ethiopia-oda-2012-2022
+  question: By what percentage did ODA to Ethiopia from official donors grow between 2012 and 2022?
+  reference:
+    value: 52
+    unit: percent
+    tolerance: 0.03
+    at: 2022
+    source: live https://developmentfinance.org/mcp, 2026-11-27, spec_6824246238c4f61fda9c571de2fcf05e
+      (DAC2a, Ethiopia, 2012-2022); get_data digest for DACOfficialDonors first 3.2b (2012), latest 4.9b
+      (2022), change 52%; growth needs entity_by=[financingProvider] on this two-provider frame
+- id: compare-us-uk-kenya-2022
+  question: In 2022, by how much did US ODA to Kenya exceed UK ODA to Kenya?
+  reference:
+    value: 535.4e6
+    unit: USD
+    tolerance: 0.01
+    at: 2022
+    source: live https://developmentfinance.org/mcp, 2026-11-27, spec_913d6ec128b54962dab93b63bb323a11
+      (US 590.8m) minus spec_43a4309be8c530ec96066fb6dd1d179d (UK 55.4m), DAC2a digests, 2022

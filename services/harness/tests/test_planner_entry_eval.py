@@ -1803,6 +1803,90 @@ def test_departures_admit_search_defaults_and_stated_options_only(
     assert [(d.code, d.active) for d in found] == codes
 
 
+_US_BILATERAL = json.loads(
+    (
+        Path(__file__).resolve().parents[3]
+        / "evals/planner_entry/recordings/share-us-bilateral-of-us-oda-kenya-yearly-and-cumulative.json"
+    ).read_text(encoding="utf-8")
+)["searches"][0]["envelope"]["parts"]
+
+
+def _realigned_total(option: str = "measure_basis:net", origin: str = "choice") -> dict[str, Any]:
+    """The total-ODA part as admission compiles it to count like the bilateral part:
+    its measure basis moved to `option` by an explicit entry from the choice."""
+    block = copy.deepcopy(_US_BILATERAL[1]["spec"])
+    scope = block["resolved"]["scope_choices"]
+    (choice,) = [c for c in scope["choices"] if c["axis"] == "measure_basis"]
+    choice.update(active=option, provenance="explicit")
+    scope["entries"] = [
+        {
+            "axis": "measure_basis",
+            "option_id": option,
+            "provenance": "explicit",
+            "origin": (
+                {"kind": "choice", "choice_id": choice["id"]}
+                if origin == "choice"
+                else {"kind": "text", "start": 0, "end": 3, "text": "net"}
+            ),
+        }
+    ]
+    return block
+
+
+@pytest.mark.parametrize(
+    ("numerator", "total", "codes"),
+    [
+        pytest.param("net", _realigned_total(), [], id="realigned-onto-the-numerator"),
+        pytest.param(
+            "gross",
+            _realigned_total(),
+            [("unstated", "measure_basis:net"), ("unstated", "measure_basis:gross")],
+            id="no-source-holds-the-option",
+        ),
+        pytest.param(
+            "net",
+            _realigned_total(origin="text"),
+            [("unstated", "measure_basis:net")],
+            id="words-not-a-realignment",
+        ),
+    ],
+)
+def test_a_realigned_input_follows_the_source_it_was_aligned_to(
+    numerator: str, total: dict[str, Any], codes: list[tuple[str, str]]
+) -> None:
+    bilateral = copy.deepcopy(_US_BILATERAL[0]["spec"])
+    if numerator == "gross":
+        for choice in bilateral["resolved"]["scope_choices"]["choices"]:
+            if choice["axis"] == "measure_basis":
+                choice.update(active="measure_basis:gross", provenance="explicit")
+    texts = house_policy.Texts(words=("us bilateral aid to kenya",))
+
+    found = house_policy.departures({"spec_bilateral": bilateral, "spec_total": total}, texts)
+
+    assert sorted((d.code, d.active) for d in found) == sorted(codes)
+
+
+def test_a_read_resubmitted_on_other_years_reads_the_block_it_came_from(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    searched = _US_BILATERAL[0]["spec"]
+    identity = copy.deepcopy(searched["definition"]["identity"])
+    identity["requested_window"] = {"kind": "range", "start_year": 1960, "end_year": 2025}
+    other = {**copy.deepcopy(identity), "shape": {"other": True}}
+    sources = [
+        SimpleNamespace(spec_id="spec_years", identity=identity),
+        SimpleNamespace(spec_id="spec_other", identity=other),
+    ]
+    plan = SimpleNamespace(workflow=SimpleNamespace(sources=sources))
+    monkeypatch.setattr(house_policy, "load_plan", lambda state: plan)
+    monkeypatch.setattr(house_policy, "held_sources", lambda state: {})
+    monkeypatch.setattr(house_policy, "windowed_pins", lambda state: {})
+
+    found = house_policy.plan_sources({}, ["spec_years", "spec_other"], {"spec_searched": searched})
+
+    assert found == {"spec_years": searched, "spec_other": None}
+
+
 def _requirement_kinds(annotation: Any) -> set[str]:
     fields = getattr(annotation, "model_fields", None)
     if fields is not None:
