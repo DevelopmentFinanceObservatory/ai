@@ -61,39 +61,37 @@ from common.service.caller import supplied_caller
 from common.service.logging import JSON_FIELDS, configure_logging
 from common.telemetry import tracing as telemetry
 from common.telemetry.uri_redaction import UriRedactingExporter
-from data_mcp import (
-    artifact_resource,
-    client_holder,
-    definition_registration,
-    get_data_tool,
-    skills_resources,
-)
 from data_mcp import server as data_server
-from data_mcp import tool_errors as data_tool_errors
-from data_mcp.client import UpstreamClient
-from data_mcp.deadline import (
-    DEADLINE_RETRY_AFTER_S,
-    DIRECT_CALL_BUDGET,
-    EXTERNAL_CALL_BUDGET,
-    CallBudget,
-)
-from data_mcp.definition_store import (
+from data_mcp.definitions import (
     DefinitionStoreUnavailable,
     InMemoryDefinitionStore,
     StoredDefinition,
     get_store,
     set_store,
 )
-from data_mcp.definition_store.identity import canonicalize, spec_id_for
-from data_mcp.frame_materialisation import (
+from data_mcp.definitions import registration as definition_registration
+from data_mcp.definitions.identity import canonicalize, spec_id_for
+from data_mcp.export import artifact_resource
+from data_mcp.frames.register import (
     MaterialisationOutcome,
     _read_outcome,
     frame_from_parquet_bytes,
 )
-from data_mcp.mint_ledger import MintLedger
-from data_mcp.search_result import SEARCH_ENVELOPE_META_KEY
+from data_mcp.get_data import tool as get_data_tool
+from data_mcp.get_data.ledger import MintLedger
+from data_mcp.refusals import refusal as data_tool_errors
+from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from data_mcp.settings import Settings as DataMcpSettings
-from data_mcp.skills_extension import SKILLS_EXTENSION_ID, SkillsGetParams, SkillsListParams
+from data_mcp.skills import resources as skills_resources
+from data_mcp.skills.extension import SKILLS_EXTENSION_ID, SkillsGetParams, SkillsListParams
+from data_mcp.upstream import holder as client_holder
+from data_mcp.upstream.client import UpstreamClient
+from data_mcp.upstream.deadline import (
+    DEADLINE_RETRY_AFTER_S,
+    DIRECT_CALL_BUDGET,
+    EXTERNAL_CALL_BUDGET,
+    CallBudget,
+)
 from dfo_spec_kit.registry import REGISTRY
 from fastmcp import Client, FastMCP
 from fastmcp.apps import UI_EXTENSION_ID, UI_MIME_TYPE
@@ -2056,7 +2054,7 @@ async def test_a_resource_read_that_raises_fails_with_no_trace_id_and_none_of_it
         Client(mounted_mcp_transport(app, COMBINED, token=TOKEN)) as client,
     ):
         with (
-            caplog.at_level(logging.ERROR, logger="data_mcp.artifact_resource"),
+            caplog.at_level(logging.ERROR, logger="data_mcp.export.artifact_resource"),
             pytest.raises(MCPError) as raised,
         ):
             await client.read_resource(_ARTIFACT_URI)
@@ -2067,7 +2065,7 @@ async def test_a_resource_read_that_raises_fails_with_no_trace_id_and_none_of_it
     assert message == "internal_error: " + internal_error_message(subject="Reading this resource")
     assert _KNOWN_TRACE_ID not in message
     _assert_no_secret(message)
-    _assert_logged_under(caplog, _KNOWN_TRACE_ID, logger="data_mcp.artifact_resource")
+    _assert_logged_under(caplog, _KNOWN_TRACE_ID, logger="data_mcp.export.artifact_resource")
     assert str(refused.value).startswith(
         "request_invalid: content_version 'not-a-content-version' does not look like a cv_ id"
     )
@@ -3601,7 +3599,7 @@ async def test_an_artifact_uri_reaches_no_log_record_or_failure_text(
     assert len(fastmcp_lines) == 4
     assert {r.levelno for r in fastmcp_lines} == {logging.DEBUG}
     assert all(_holds_an_artifact_path(r.getMessage()) for r in fastmcp_lines)
-    [refused, raised] = [r for r in every_record if r.name == "data_mcp.artifact_resource"]
+    [refused, raised] = [r for r in every_record if r.name == "data_mcp.export.artifact_resource"]
     assert refused.levelno == logging.WARNING
     assert refused.getMessage().startswith("artifact read refused code=snapshot_not_found ")
     assert raised.levelno == logging.ERROR

@@ -56,11 +56,11 @@ from common.telemetry import tracing as telemetry
 from common.telemetry.tracing import record_event, turn_segment
 from compiler.parent_surface import CallerTurn
 from compiler.surface import current_spec_uses
-from data_mcp.definition_store import StoredDefinition
-from data_mcp.definition_store import set_store as set_definition_store
-from data_mcp.frame_materialisation import frame_ref_for
-from data_mcp.get_data_tool import RootMint
-from data_mcp.operations import QueuedOperation
+from data_mcp.definitions import StoredDefinition
+from data_mcp.definitions import set_store as set_definition_store
+from data_mcp.frames.register import frame_ref_for
+from data_mcp.get_data.tool import RootMint
+from data_mcp.upstream.operations import QueuedOperation
 from dfo_analysis_engine.anchor import latest_period
 from dfo_analysis_engine.calls import admit
 from dfo_analysis_engine.op_spec import Populations

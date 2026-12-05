@@ -27,8 +27,8 @@ from compiler.capabilities import (
 )
 from compiler.parent_surface import ParentSurface
 from compiler.surface import ToolSchema, schema_hash
-from data_mcp.resolve_definition_tool import RESUBMIT_CALL_BUDGET_S, RESUBMIT_READ_TIMEOUT_S
-from data_mcp.search_tool import SEARCH_CALL_BUDGET_S
+from data_mcp.definitions.resolve_tool import RESUBMIT_CALL_BUDGET_S, RESUBMIT_READ_TIMEOUT_S
+from data_mcp.search.tool import SEARCH_CALL_BUDGET_S
 from data_mcp.server import mcp as data_mcp
 from data_mcp.settings import Settings as DataMcpSettings
 from harness.public_mcp.catalogue import VERBS

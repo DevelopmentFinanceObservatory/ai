@@ -40,16 +40,16 @@ import httpx2
 import pytest
 from common.materialisation.frame_ref import FrameRef
 from common.mcp.refusal import REFUSAL_META_KEY
-from data_mcp import sources_tool
-from data_mcp.client import UpstreamClient
-from data_mcp.digest import render_digest
-from data_mcp.export_data_tool import _refusal as export_refusal
-from data_mcp.get_data_digest import render_get_data_digest
-from data_mcp.manifest import strip_manifest
-from data_mcp.search_result import SEARCH_DOCUMENTS_META_KEY, SEARCH_ENVELOPE_META_KEY
+from data_mcp.export.tool import _refusal as export_refusal
+from data_mcp.get_data.digest import render_get_data_digest
+from data_mcp.get_data.manifest import strip_manifest
+from data_mcp.refusals.refusal import from_upstream_error, to_tool_result
+from data_mcp.search.digest import render_digest
+from data_mcp.search.result import SEARCH_DOCUMENTS_META_KEY, SEARCH_ENVELOPE_META_KEY
 from data_mcp.server import mcp as data_mcp
 from data_mcp.settings import Settings
-from data_mcp.tool_errors import from_upstream_error, to_tool_result
+from data_mcp.sources import tool as sources_tool
+from data_mcp.upstream.client import UpstreamClient
 from fastmcp.tools.base import ToolResult
 from harness.combined_mcp import CHILDREN
 from harness.public_mcp.catalogue import (

@@ -66,7 +66,7 @@ from compiler.surface import (
     ToolSurfaceUnavailableError,
     transient,
 )
-from data_mcp.catalogue_counts import COUNTS_UNAVAILABLE
+from data_mcp.upstream.catalogue_counts import COUNTS_UNAVAILABLE
 from executor.artifacts import declared_ranked_before_limit
 from executor.outcomes import RefusalKind
 from executor.run import RESULT_RECEIVED, current_step_id
@@ -4132,7 +4132,7 @@ def _year_span(start: int, end: int) -> str:
 # sentence, a dataset's heading, a dataset's `Coverage:` line, or a catalogue
 # line `- label [ref] (years; cadence; licence)`.
 _DOCUMENT_HEADING = re.compile(r"^# (?P<label>.+?) \[[^\]]+\]\s*$")
-# How a named publisher's summary heading opens (`data_mcp.sources_tool._publisher_summary`).
+# How a named publisher's summary heading opens (`data_mcp.sources.tool._publisher_summary`).
 _PUBLISHER_HEADING = "Datasets DFO holds from "
 # The facts run to the last `)` before the line end or the ` -- ` that opens a
 # description, so a licence holding its own parentheses stays whole.

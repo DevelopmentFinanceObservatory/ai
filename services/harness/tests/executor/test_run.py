@@ -37,14 +37,14 @@ from compiler.surface import (
     ToolSurfaceUnavailableError,
     current_spec_uses,
 )
-from data_mcp import stat_var_list
-from data_mcp.client import UpstreamClient
-from data_mcp.errors import UpstreamError
-from data_mcp.graph_wire import CodeNode, NotHeldEntry, OrganisationNode, OtherNode
-from data_mcp.manifest import strip_manifest
-from data_mcp.series_statistics import SERIES_STATISTICS_ARROW_SCHEMA
+from data_mcp.frames import stat_var_list
+from data_mcp.frames.series_statistics import SERIES_STATISTICS_ARROW_SCHEMA
+from data_mcp.frames.stat_var_list import STAT_VARS_OMITTED_KEY
+from data_mcp.get_data.manifest import strip_manifest
 from data_mcp.settings import Settings as DataMcpSettings
-from data_mcp.stat_var_list import STAT_VARS_OMITTED_KEY
+from data_mcp.upstream.client import UpstreamClient
+from data_mcp.upstream.errors import UpstreamError
+from data_mcp.upstream.graph_wire import CodeNode, NotHeldEntry, OrganisationNode, OtherNode
 from dfo_analysis_engine.refusal import Refusal as EngineRefusal
 from executor.classify import BACKOFF_SECONDS, MAX_RETRY_AFTER_SECONDS, retry_delay
 from executor.completion import FramePublished, ResultPublisher
@@ -377,7 +377,7 @@ async def test_a_transport_failure_on_get_data_is_not_retried(
     approved_plan: PlanFactory, manifest: ManifestFactory, real_schemas: list[ToolSchema]
 ) -> None:
     # `get_data`'s mint is not safely retryable
-    # (services/data-mcp/src/data_mcp/get_data_tool.py:715-733): a transport
+    # (services/data-mcp/src/data_mcp/get_data/tool.py:715-733): a transport
     # failure on it stops the run after one attempt, not
     # `MAX_ATTEMPTS_PER_STEP`.
     surface = _surface(

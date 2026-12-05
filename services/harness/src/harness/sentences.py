@@ -48,7 +48,7 @@ from typing import Any
 
 from common.mcp.refusal import MINTED_FRAME, SPEC_NOT_REGISTERED
 from compiler.compile import CompileIssueCode
-from data_mcp.tool_errors import ToolErrorCode
+from data_mcp.refusals.refusal import ToolErrorCode
 from executor.classify import ExecutorCode
 from planner.plan import MAX_PLAN_ROUNDS, UnsupportedOperation
 from planner.tool_results import ProblemCode

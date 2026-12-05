@@ -261,7 +261,7 @@ that group, even if the user picked another candidate for the other.
 A pin's identity carries the years of the search that found it.
 `propose_plan` moves each pin whose identity is on record to that identity
 over the requirement's own period (`_window_pins`,
-`data_mcp.definition_writes.windowed_identity`), so the plan retrieves the
+`data_mcp.definitions.writes.windowed_identity`), so the plan retrieves the
 years it states, and records the copy beside the original. One decision
 cannot fix a pin over two periods.
 

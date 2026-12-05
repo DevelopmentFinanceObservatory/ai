@@ -67,7 +67,7 @@ from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.mint_record import DEFAULT_MINT_OPTIONS
 from common.reading.lists import joined
 from common.reading.periods import period_year
-from data_mcp.frame_materialisation import complete_rendering
+from data_mcp.frames.register import complete_rendering
 from dfo_analysis_engine.place_type import FLOW_ROLE_COLUMNS, IDENTITY_KEY_AXES, PLACE_ROLE
 from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN
 
@@ -112,7 +112,7 @@ CARD_UNIT_KEY = "unit_card"
 logger = logging.getLogger(__name__)
 
 # The `options.groupby` `get_data` sends for `stat_vars: "sum"`
-# (`data_mcp.get_data_tool._SUM_STAT_VARS_GROUPBY`).
+# (`data_mcp.get_data.tool._SUM_STAT_VARS_GROUPBY`).
 _SUM_GROUPBY = {"by": ["time_period"], "op": "sum"}
 
 
@@ -122,7 +122,7 @@ _SUM_GROUPBY = {"by": ["time_period"], "op": "sum"}
 _AGGREGATE_PARAMETERS = frozenset({"aggregation", "group_by", "unit", "allow_sparse_breakdowns"})
 
 # The members of a root's recorded mint scope a change's `get_data` scope
-# states again (`data_mcp.get_data_tool.GetDataScope`).
+# states again (`data_mcp.get_data.tool.GetDataScope`).
 _ROOT_SCOPE_MEMBERS = frozenset({"entities", "window", "facets"})
 
 
@@ -494,7 +494,7 @@ class ScopeYears:
 
 
 # The facet axes a frame carries a column for and a `get_data` scope binds
-# (`data_mcp.get_data_tool.GetDataScope.facets`).
+# (`data_mcp.get_data.tool.GetDataScope.facets`).
 FACET_AXES = ("provenance", "measurementMethod", "unit")
 
 

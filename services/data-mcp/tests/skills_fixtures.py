@@ -10,13 +10,13 @@ from typing import Any
 
 import httpx2
 from common.apis.auth import AuthProvider
-from data_mcp import client_holder
 from data_mcp.server import mcp
-from data_mcp.skills_client import frontmatter_block
+from data_mcp.skills.client import frontmatter_block
+from data_mcp.upstream import holder as client_holder
 from fastmcp import Client
 from fastmcp.client.client import CallToolResult
 
-from .test_client import _client, _problem_body
+from .upstream.test_client import _client, _problem_body
 
 Handler = Callable[[httpx2.Request], httpx2.Response]
 

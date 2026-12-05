@@ -26,8 +26,8 @@ import pyarrow as pa
 from compiler.capabilities import CAPABILITIES, ToolCapability
 from compiler.compile import compile_plan
 from compiler.surface import ToolSchema
-from data_mcp.manifest import Manifest, SeriesStatisticsModel
-from data_mcp.series_statistics import series_statistics_table
+from data_mcp.frames.series_statistics import series_statistics_table
+from data_mcp.get_data.manifest import Manifest, SeriesStatisticsModel
 from planner.operations import AggregateOperation, RetrieveOperation, Translation
 from planner.plan import (
     MAX_QUESTION_CHARS,

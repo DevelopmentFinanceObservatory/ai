@@ -38,8 +38,11 @@ from compiler.sources import (
     source_from_spec_block,
     stat_var_reading,
 )
-from data_mcp.manifest import Manifest, SeriesStatisticsModel
-from data_mcp.series_statistics import SERIES_STATISTICS_ARROW_SCHEMA, series_statistics_table
+from data_mcp.frames.series_statistics import (
+    SERIES_STATISTICS_ARROW_SCHEMA,
+    series_statistics_table,
+)
+from data_mcp.get_data.manifest import Manifest, SeriesStatisticsModel
 from dfo_analysis_engine.place_type import IDENTITY_KEY_AXES
 from planner.plan import Coverage, DatasetRequirement, Entity, Unit, open_window, truncate
 from planner.records import (

@@ -86,8 +86,9 @@ from analysis_mcp.runner_client import runner_holder
 from common.service import auth as mcp_auth
 from common.service.caller import set_supplied_caller, set_supplied_turn
 from compiler.sources import member_digest
-from data_mcp import node_lookup, resolution
-from data_mcp.graph_wire import NotHeldEntry
+from data_mcp.upstream import nodes as node_lookup
+from data_mcp.upstream import resolution
+from data_mcp.upstream.graph_wire import NotHeldEntry
 from fastapi import FastAPI
 from fastmcp.client.transports import StreamableHttpTransport
 from harness.conversation import (

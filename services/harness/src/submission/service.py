@@ -73,7 +73,7 @@ from compiler.sources import (
     slot_codes,
     stat_var_reading_of,
 )
-from data_mcp.scope import ChoiceOrigin, ScopeAxis
+from data_mcp.search.scope import ChoiceOrigin, ScopeAxis
 from data_mcp.settings import Settings as DataMcpSettings
 from harness.graph.state import conversation_readings, units_reread, units_served
 from harness.plan_display import plan_words

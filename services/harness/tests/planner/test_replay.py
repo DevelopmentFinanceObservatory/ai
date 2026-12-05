@@ -17,7 +17,7 @@ from typing import Any
 import pytest
 from common.apis.errors import LiveApisError
 from compiler.surface import FixtureSurface, ToolCallResult
-from data_mcp.search_result import SEARCH_ENVELOPE_META_KEY
+from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from harness import switch_outcome
 from harness.planner_adapter import PlannerAdapter
 from harness.settings import Settings

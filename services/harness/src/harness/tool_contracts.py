@@ -28,7 +28,7 @@ from compiler.sources import (
     total_reading,
     warning_code,
 )
-from data_mcp.digest import (
+from data_mcp.search.digest import (
     catalogue_tail,
     holding_question,
     holding_sentence,

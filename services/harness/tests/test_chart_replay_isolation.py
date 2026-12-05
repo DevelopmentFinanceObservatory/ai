@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from data_mcp import client_holder
+from data_mcp.upstream import holder as client_holder
 
 from .chart_parity_platform import _APIS_ORIGIN, Platform, platform
 

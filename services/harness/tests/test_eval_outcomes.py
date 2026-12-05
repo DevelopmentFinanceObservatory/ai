@@ -43,7 +43,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from data_mcp.node_lookup import described_variable_text
+from data_mcp.upstream.nodes import described_variable_text
 from planner.operations import (
     AggregateOperation,
     CompareOperation,

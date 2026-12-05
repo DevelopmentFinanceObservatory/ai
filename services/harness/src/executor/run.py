@@ -240,18 +240,18 @@ from compiler.surface import (
     step_budget,
     transient,
 )
-from data_mcp.artifact_resource import ArtifactRefusalError
-from data_mcp.graph_wire import NotHeldEntry
-from data_mcp.manifest import Manifest
-from data_mcp.node_lookup import describe_nodes
-from data_mcp.series_statistics import (
+from data_mcp.export.artifact_resource import ArtifactRefusalError
+from data_mcp.frames.series_statistics import (
     SERIES_STATISTICS_ARROW_SCHEMA,
     SeriesStatisticsSchemaError,
     continuing_method,
     fetch_series_statistics_table,
     find_statistics_artifact,
 )
-from data_mcp.stat_var_list import with_stat_var_list, without_long_stat_var_list
+from data_mcp.frames.stat_var_list import with_stat_var_list, without_long_stat_var_list
+from data_mcp.get_data.manifest import Manifest
+from data_mcp.upstream.graph_wire import NotHeldEntry
+from data_mcp.upstream.nodes import describe_nodes
 from dfo_frame_grammar import shift_period
 from fastmcp.exceptions import ResourceError
 from planner.plan import DatasetRequirement, Plan, PlanStatus, plan_revision

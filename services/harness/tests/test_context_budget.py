@@ -70,7 +70,7 @@ from typing import Any
 import pytest
 import tiktoken
 from compiler.surface import FixtureSurface, ToolCallResult
-from data_mcp.skills_client import PAGE_CHARS, continuation_line, page_of, with_closing_line
+from data_mcp.skills.client import PAGE_CHARS, continuation_line, page_of, with_closing_line
 from google.genai import types
 from harness.graph.state import ORCHESTRATOR_BRIEF_KEY, ORCHESTRATOR_SEARCHES_KEY
 from harness.public_mcp.catalogue import compact_json
@@ -121,7 +121,7 @@ PREFIX_TOKEN_BOUND = 1_700
 
 # The `get_skill` answer in the planner's `contents`, bucketed as
 # `functionResponse:get_skill`: one full page of a skill file
-# (`data_mcp.skills_client.PAGE_CHARS`, 32,000 chars) plus the closing line naming the
+# (`data_mcp.skills.client.PAGE_CHARS`, 32,000 chars) plus the closing line naming the
 # next call, as the request serialises it. Measured 32,669 on a page of short Markdown
 # lines, where escaping each line break adds a char. This bounds one call. Nothing
 # caps how many skill pages one planner run reads besides

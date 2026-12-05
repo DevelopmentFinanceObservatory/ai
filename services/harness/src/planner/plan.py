@@ -58,9 +58,9 @@ from compiler.sources import (
     source_from_spec_block,
     warning_code,
 )
-from data_mcp.definition_store import IdentityMismatch
-from data_mcp.definition_writes import IdentityUnusable, caller_definition, windowed_identity
-from data_mcp.scope import ChoiceProvenance, ScopeAxis
+from data_mcp.definitions import IdentityMismatch
+from data_mcp.definitions.writes import IdentityUnusable, caller_definition, windowed_identity
+from data_mcp.search.scope import ChoiceProvenance, ScopeAxis
 from dfo_analysis_engine.hashed_fields import HASHED_WHEN_SET, revision_content
 from harness.scope_choices import PLANNER_AXES_BLOCK_KEY, WholeAxis
 from pydantic import Field, ValidationError, field_validator, model_validator

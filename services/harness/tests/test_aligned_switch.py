@@ -21,9 +21,9 @@ import pytest
 from compiler.evidence import RetrievalEvidence, check_evidence
 from compiler.sources import source_from_spec_block
 from compiler.surface import ToolCallResult, ToolSurface
-from data_mcp.definition_store import canonicalize, spec_id_for
-from data_mcp.definition_writes import windowed_identity
-from data_mcp.search_result import SEARCH_ENVELOPE_META_KEY
+from data_mcp.definitions import canonicalize, spec_id_for
+from data_mcp.definitions.writes import windowed_identity
+from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from harness.graph import switch as switch_module
 from harness.graph.state import ORCHESTRATOR_SEARCHES_KEY
 from harness.graph.switch import SwitchFailedError

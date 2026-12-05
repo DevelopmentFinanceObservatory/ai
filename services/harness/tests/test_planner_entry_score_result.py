@@ -16,7 +16,7 @@ from types import ModuleType, SimpleNamespace
 from typing import Any
 
 import pytest
-from data_mcp.get_data_digest import DEGRADED_FRAME_NOTE
+from data_mcp.get_data.digest import DEGRADED_FRAME_NOTE
 from dfo_frame_grammar import Frame
 from executor.classify import ToolFailure
 from executor.outcomes import RefusalKind, Refused

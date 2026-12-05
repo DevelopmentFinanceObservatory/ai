@@ -39,13 +39,13 @@ from common.service.row_budget import RowBudget
 from compiler.evidence import EvidenceIssueCode, check_evidence, evidence_from_source
 from compiler.sources import source_from_spec_block
 from compiler.surface import ToolCallResult, ToolSurfaceUnavailableError
-from data_mcp import client_holder
-from data_mcp.catalogue_counts import COUNTS_UNAVAILABLE
-from data_mcp.definition_store import canonicalize, spec_id_for
-from data_mcp.errors import UpstreamError
-from data_mcp.frame_materialisation import KIND_COLUMNS, frame_ref_for
-from data_mcp.search_tool import MAX_PARTS, MAX_RAW_QUERY_CHARS, SearchContext
-from data_mcp.tool_errors import ToolErrorCode
+from data_mcp.definitions import canonicalize, spec_id_for
+from data_mcp.frames.register import KIND_COLUMNS, frame_ref_for
+from data_mcp.refusals.refusal import ToolErrorCode
+from data_mcp.search.tool import MAX_PARTS, MAX_RAW_QUERY_CHARS, SearchContext
+from data_mcp.upstream import holder as client_holder
+from data_mcp.upstream.catalogue_counts import COUNTS_UNAVAILABLE
+from data_mcp.upstream.errors import UpstreamError
 from dfo_analysis_engine.place_type import (
     PARTY_ROLES,
     class_column,

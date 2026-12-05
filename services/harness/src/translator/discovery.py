@@ -147,13 +147,14 @@ from compiler.sources import (
     with_origin_showing_keys,
 )
 from compiler.surface import ToolCallResult, ToolSurface, ToolSurfaceUnavailableError
-from data_mcp import node_lookup, resolution
-from data_mcp.definition_store import IdentityMismatch
-from data_mcp.definition_writes import IdentityUnusable, caller_definition, windowed_identity
-from data_mcp.errors import UpstreamError
-from data_mcp.graph_wire import CodeNode
-from data_mcp.node_lookup import described_variable_text
-from data_mcp.search_result import SEARCH_ENVELOPE_META_KEY
+from data_mcp.definitions import IdentityMismatch
+from data_mcp.definitions.writes import IdentityUnusable, caller_definition, windowed_identity
+from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
+from data_mcp.upstream import nodes as node_lookup
+from data_mcp.upstream import resolution
+from data_mcp.upstream.errors import UpstreamError
+from data_mcp.upstream.graph_wire import CodeNode
+from data_mcp.upstream.nodes import described_variable_text
 from dfo_analysis_engine.hashed_fields import revision_content
 from harness.scope_choices import mark_searched_axes
 from planner.licence import Licence, closed_range, include_for, pin_block_held_back

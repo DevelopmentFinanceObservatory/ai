@@ -10,8 +10,8 @@ from typing import Any, get_args
 
 import pytest
 from compiler.sources import block_groups, wire_groups
-from data_mcp.digest import MAX_NAMED_SOURCES, _dropped_cause_words
-from data_mcp.search_tool import SearchContext
+from data_mcp.search.digest import MAX_NAMED_SOURCES, _dropped_cause_words
+from data_mcp.search.tool import SearchContext
 from harness.scope_choices import REASON_COPY, PartScope, ScopeEntry, ScopeReasonCode
 from harness.tool_contracts import CATALOGUE_POINTER, graph_envelope, reading_facts
 from planner.workflow import ResolvedGroup
@@ -1203,7 +1203,7 @@ def test_tool_contracts_import_stays_a_leaf() -> None:
             "-c",
             "import sys, harness.tool_contracts\n"
             "leaked = sorted(\n"
-            "    m for m in ('httpx2', 'fastmcp', 'mcp.types', 'data_mcp.client') if m in sys.modules\n"
+            "    m for m in ('httpx2', 'fastmcp', 'mcp.types', 'data_mcp.upstream.client') if m in sys.modules\n"
             ")\n"
             "print(leaked)\n",
         ],

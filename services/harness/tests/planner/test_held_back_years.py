@@ -17,7 +17,7 @@ from typing import Any, cast
 
 import pytest
 from compiler.surface import ToolSurface
-from data_mcp.definition_store import canonicalize, spec_id_for
+from data_mcp.definitions import canonicalize, spec_id_for
 from harness.conversation import current_user_message
 from harness.studio import _turn_opening
 from harness.studio_state import ConversationState

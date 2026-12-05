@@ -56,11 +56,11 @@ from common.moves.rules import MOVES_META_KEY
 from common.service.call_limit import CallDeadline, use_call_deadline
 from common.service.caller import MCP_SURFACE
 from common.service.row_budget import RowBudget
-from data_mcp import client_holder
-from data_mcp.deadline import current_call_budget
-from data_mcp.definition_store import DefinitionStoreUnavailable, StoredDefinition
-from data_mcp.definition_store import set_store as set_definition_store
-from data_mcp.definition_store.identity import IdentityMismatch
+from data_mcp.definitions import DefinitionStoreUnavailable, StoredDefinition
+from data_mcp.definitions import set_store as set_definition_store
+from data_mcp.definitions.identity import IdentityMismatch
+from data_mcp.upstream import holder as client_holder
+from data_mcp.upstream.deadline import current_call_budget
 from dfo_analysis_engine.engine.aggregate import run_aggregate
 from dfo_frame_grammar import Frame
 from fastmcp import Client

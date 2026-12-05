@@ -20,10 +20,10 @@ import pytest
 from compiler.compile import CompileIssueCode
 from compiler.sources import DiscoveryStatus
 from compiler.surface import ToolCallResult, ToolSchema
-from data_mcp.errors import UpstreamError
-from data_mcp.series_statistics import SeriesStatisticsSchemaError
-from data_mcp.tool_errors import ToolRefusal as DataRefusal
-from data_mcp.tool_errors import from_upstream_error
+from data_mcp.frames.series_statistics import SeriesStatisticsSchemaError
+from data_mcp.refusals.refusal import ToolRefusal as DataRefusal
+from data_mcp.refusals.refusal import from_upstream_error
+from data_mcp.upstream.errors import UpstreamError
 from executor.outcomes import Accepted, RefusalKind
 from executor.run import execute_approved_plan
 from harness.plan_display import step_rows

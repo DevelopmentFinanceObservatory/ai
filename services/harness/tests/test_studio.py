@@ -75,15 +75,15 @@ from compiler.surface import (
     ToolSurface,
     note_spec_use,
 )
-from data_mcp.client import UpstreamClient
-from data_mcp.definition_store import (
+from data_mcp.definitions import (
     InMemoryDefinitionStore,
     canonicalize,
     spec_id_for,
 )
-from data_mcp.definition_store import set_store as set_definition_store
+from data_mcp.definitions import set_store as set_definition_store
 from data_mcp.server import mcp as data_mcp
 from data_mcp.settings import Settings as DataMcpSettings
+from data_mcp.upstream.client import UpstreamClient
 from dfo_frame_grammar import Frame
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
