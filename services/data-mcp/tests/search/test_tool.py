@@ -31,7 +31,7 @@ from data_mcp.search.tool import (
     to_wire_request,
 )
 from data_mcp.server import mcp
-from data_mcp.sources import tool as sources_tool
+from data_mcp.sources import named
 from data_mcp.sources.render import NOT_READABLE
 from data_mcp.upstream import holder as client_holder
 from fastmcp import Client
@@ -1098,7 +1098,7 @@ async def test_a_documentation_read_that_raises_leaves_the_search_whole(
     def broken(*_args: object, **_kwargs: object) -> None:
         raise TypeError("rendering failed")
 
-    monkeypatch.setattr(sources_tool, "_documentation_summary", broken)
+    monkeypatch.setattr(named, "_documentation_summary", broken)
     handler = _graph_serving(
         _catalogue_answer(_CENSUS),
         documentation=httpx2.Response(200, json=_documentation()),
