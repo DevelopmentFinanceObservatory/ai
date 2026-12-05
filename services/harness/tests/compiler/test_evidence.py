@@ -27,6 +27,7 @@ from compiler.evidence import (
     open_axes_for,
     opens_place_axis,
     resolve_entity,
+    resolve_group,
     resolve_name,
     unlabelled_series_cells,
     with_series_labels,
@@ -34,6 +35,7 @@ from compiler.evidence import (
 from compiler.sources import (
     bound_refs,
     member_digest,
+    outcome_from_envelope,
     source_from_spec_block,
     stat_var_reading,
 )
@@ -4223,6 +4225,106 @@ def test_a_group_restated_by_its_registered_name_names_the_members_search_bound_
     # Without the bound row the name meets no label, which shows the row binds it.
     assert named_members(restated, found) == named
     assert _entity_codes(issues) == ([] if bound else ["entity_missing"])
+
+
+# Dev Search's parts for named sets, keyed by task (`searches`).
+_NAMED_SETS = json.loads(
+    (Path(__file__).parent.parent / "fixtures" / "search_named_sets.json").read_text()
+)["searches"]
+
+
+def _searched(task: str) -> SelectedSource:
+    """The source of dev Search's recorded part for `task`."""
+    return outcome_from_envelope({"parts": [_NAMED_SETS[task]]}).sources[0]
+
+
+def _whole_population(source: SelectedSource) -> SelectedSource:
+    """`source` with its sets stating no ref, total or registry id, so only their parties name them."""
+    groups = tuple(
+        group.model_copy(update={"ref": None, "total": None, "group_id": None})
+        for group in source.groups
+    )
+    return source.model_copy(update={"groups": groups})
+
+
+def _role_emptied(source: SelectedSource, role: str) -> SelectedSource:
+    """`source` binding no party on `role`, as for a side Search lists open."""
+    entities = tuple(one for one in source.entities if one.role != role)
+    return source.model_copy(update={"entities": entities})
+
+
+@pytest.mark.parametrize(
+    ("task", "view", "entity", "named"),
+    [
+        pytest.param(
+            "rank-dac-humanitarian-2019-and-2023",
+            None,
+            Entity(name="Development Assistance Committee", role="donor", members=True),
+            (None, None, "groups/OECD.DAC"),
+            id="dac-read-as-members-under-a-total-the-set-does-not-state",
+        ),
+        pytest.param(
+            "series-france-oda-africa",
+            None,
+            Entity(name="Africa", role="recipient"),
+            ("africa", "DACAfrica", None),
+            id="africa-bound-as-its-total",
+        ),
+        pytest.param(
+            "rank-bottom-five-african-oda-2021",
+            None,
+            Entity(name="Africa", role="recipient", members=True),
+            ("africa", None, None),
+            id="africa-read-as-members-at-its-node",
+        ),
+        pytest.param(
+            "share-g7-africa-of-g7-total-aid",
+            None,
+            Entity(name="G7", role="donor"),
+            ("GroupOfSeven", "GroupOfSeven", None),
+            id="g7-bound-as-its-total",
+        ),
+        pytest.param(
+            "share-g7-africa-of-g7-total-aid",
+            _whole_population,
+            Entity(name="G7", role="donor"),
+            (None, None, None),
+            id="a-whole-population-by-its-parties",
+        ),
+        pytest.param(
+            "series-france-oda-africa",
+            None,
+            Entity(name="France", role="donor"),
+            None,
+            id="a-country-beside-a-set",
+        ),
+        pytest.param(
+            "series-france-oda-africa",
+            lambda source: _role_emptied(source, "destination"),
+            Entity(name="France"),
+            None,
+            id="a-one-ref-row-beside-a-set-on-an-empty-role",
+        ),
+    ],
+)
+def test_a_named_set_is_the_one_the_rows_search_bound_are(
+    task: str,
+    view: Callable[[SelectedSource], SelectedSource] | None,
+    entity: Entity,
+    named: tuple[str | None, str | None, str | None] | None,
+) -> None:
+    # Search labels a set by one rule whatever the question said ("OECD
+    # Development Assistance Committee", "Africa (DAC)"), so the refs its row
+    # bound name the set: its ref, total or registry id, or the parties of its
+    # role, whole or after the row's head. The DAC row leads with
+    # `DACCountriesTotal`, which the set read as its members does not state.
+    found = _searched(task)
+    if view is not None:
+        found = view(found)
+
+    group = resolve_group(entity, found)
+
+    assert (None if group is None else (group.ref, group.total, group.group_id)) == named
 
 
 @pytest.mark.parametrize("exclude", [False, True])

@@ -99,10 +99,12 @@ class ResolvedGroup(StrictModel):
     so. `holds_multilaterals` says, for a donor set read
     as a published total or a whole population, whether that population holds a
     multilateral organisation; `None` where Search states nothing.
-    A requirement's `Entity` naming the label, case-folded, on the set's side
-    of the flow is met by the source under either reading
-    (`compiler.evidence.resolve_group`), except that one asking for the members
-    is not met by the total.
+    A requirement's `Entity` names the set when the refs Search bound for its
+    rows are the set (its ref, total or registry id, or exactly the parties
+    its role column binds), or, where Search bound it no row, when its name
+    is the label, case-folded. On the set's side of the flow it is met by the
+    source under either reading (`compiler.evidence.resolve_group`), except
+    that one asking for the members is not met by the total.
     """
 
     role: str = Field(min_length=1)

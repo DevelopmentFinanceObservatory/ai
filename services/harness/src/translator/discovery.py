@@ -122,6 +122,7 @@ from compiler.sources import (
     DiscoveryStatus,
     PartWarning,
     bound_codes,
+    named_by_part,
     outcome_from_envelope,
     pinned_stat_var,
     source_from_spec_block,
@@ -2613,7 +2614,10 @@ async def _recorded_source(
     is resolved through data-mcp (`resolve_definition`), which stores the
     definition for the plan's `get_data`, and the source is read from
     Search's part (`resolved_spec`), so its sentence, coverage and member
-    counts are the ones Search states for that period.
+    counts are the ones Search states for that period. An identity has no
+    words, so the source keeps the rows Search bound for the words of the
+    search that found the dataset (`_named_on_record`, `named_by_part`),
+    which name its sets.
 
     `None` when no such identity is on record, or when Search does not
     answer it with that one dataset: the caller then searches as for a pin
@@ -2626,7 +2630,8 @@ async def _recorded_source(
     copy = records.copies.get(spec_id)
     recorded = copy or definition_on_record(spec_id, held=on_record, log=records.log)
     identity = recorded.identity if recorded is not None else None
-    # The block admission's `_window_pins` read the `include` against.
+    # The block admission's `_window_pins` read the `include` against, and
+    # the rows Search bound for the words that found the dataset.
     block = include_block(spec_id, blocks=on_record, copies=records.copies)
     if (
         recorded is None
@@ -2645,6 +2650,11 @@ async def _recorded_source(
         )
         resolved_spec(part, spec_id=spec_id)
         source = outcome_from_envelope({"parts": [part]}).sources[0]
+        named = _named_on_record(
+            block, log=records.log, spec_id=copy.windowed_from if copy is not None else spec_id
+        )
+        if named is not None:
+            source = named_by_part(source, named, opened=None)
         # Resolving an immutable pin may restate the canonical source label.
         # Keep the original aliases/exclusions that produced this identity.
         return source.model_copy(
@@ -2666,6 +2676,29 @@ async def _recorded_source(
         return None
 
 
+def _named_on_record(
+    block: Mapping[str, Any] | None, *, log: DiscoveryLog, spec_id: str
+) -> SelectedSource | None:
+    """The source on record for `spec_id` that holds the rows Search bound for the
+    words that found it (`SelectedSource.bound_refs`), or `None` when none does.
+
+    That is the source of `block`, `spec_id`'s spec block on record, else the
+    source this session's discovery `log` last named it with
+    (`DiscoveryLog.recorded_source`). Search answers an identity
+    (`resolve_definition`) with no words, so its source binds no rows and a
+    named set is read by these. A block that cannot be read is passed over.
+    """
+    if block is not None:
+        try:
+            shown = source_from_spec_block(block)
+        except ValueError:
+            shown = None
+        if shown is not None and shown.bound_refs:
+            return shown
+    recorded = log.recorded_source(spec_id)
+    return recorded if recorded is not None and recorded.bound_refs else None
+
+
 async def _licensed_outcome(
     surface: ToolSurface,
     outcome: DiscoveryOutcome,
@@ -2685,7 +2718,9 @@ async def _licensed_outcome(
     the user may not have. A source whose window's `include` differs is
     resolved again over the licensed window (`resolve_definition`), so its
     retrieval serves a held-back year only where the user's words license it.
-    Any other answer is returned as it is.
+    The source and block resolved again keep the rows Search bound for the
+    requirement's words in the first answer (`named_by_part`, `_bound_refs`),
+    since an identity has no words. Any other answer is returned as it is.
 
     Raises:
         DefinitionNotResolvedError: If data-mcp's `resolve_definition` call did
@@ -2722,8 +2757,14 @@ async def _licensed_outcome(
         )
         resolved_spec(part, spec_id=spec_id)
         again = outcome_from_envelope({"parts": [part]}, entities=entities)
-        sources.append(again.sources[0])
-        blocks.append(again.blocks[0])
+        licensed_source = named_by_part(again.sources[0], source, opened=None)
+        sources.append(licensed_source)
+        blocks.append(
+            {
+                **again.blocks[0],
+                "_bound_refs": [row.model_dump(mode="json") for row in licensed_source.bound_refs],
+            }
+        )
     return outcome.model_copy(update={"sources": tuple(sources), "blocks": tuple(blocks)})
 
 

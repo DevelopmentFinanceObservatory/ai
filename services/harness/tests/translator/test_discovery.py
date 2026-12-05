@@ -87,6 +87,7 @@ from translator.discovery import (
     DiscoveryRecord,
     PartFault,
     PartNotResolvedError,
+    _licensed_outcome,
     _resolved_key,
     build_discover_source,
     compact_source,
@@ -1610,6 +1611,47 @@ async def test_an_unpinned_search_opting_into_a_year_the_user_did_not_name_is_cu
     assert result["status"] == "definite"
     assert [found["spec_id"] for found in result["sources"]] == [licensed["spec_id"]]
     assert set(load_log(context.state).sources["annual_debt_service"]) == {licensed["spec_id"]}
+
+
+async def test_a_source_resolved_again_over_its_licensed_years_keeps_the_rows_search_bound(
+    draft: DraftFactory,
+    requirement: RequirementFactory,
+    derived_requirement: DerivedRequirementFactory,
+) -> None:
+    """Search's answer for the licensed identity has no words, so it binds no rows. The
+    source and the block that replace the searched ones keep the rows the search bound
+    for the requirement's words, so a later reader of either names "Kenya" by its row."""
+    crs = {"kind": "partial", "source": "dc/oecd_crs", "start_year": 2025, "end_year": 2025}
+    years = {"kind": "range", "start_year": 2015, "end_year": 2025}
+    licensed = _over(years, crs)
+    part = {
+        "status": "definite",
+        "spec": _over({**years, "include": ["partial"]}, {**crs, "served": True}),
+        "restatement": {"entities": [{"text": "Kenya", "role_text": "by"}]},
+        "entity_refs": [{"text": "Kenya", "refs": ["country/KEN"]}],
+    }
+    searched = outcome_from_envelope({"parts": [part]})
+    assert searched.sources[0].bound_refs
+    plan = draft(
+        evidence_requirements=[
+            requirement(period=Period(start=2015, end=2025)),
+            derived_requirement(),
+        ],
+        named_years=(2015,),
+    )
+    pinless = plan.evidence_requirements[0]
+    assert isinstance(pinless, DatasetRequirement)
+    resolving = DataMcpDefinitions(InMemoryDefinitionStore(), served=[licensed])
+
+    outcome = await _licensed_outcome(
+        resolving, searched, plan=plan, requirement=pinless, entities=()
+    )
+
+    (source,) = outcome.sources
+    (block,) = outcome.blocks
+    assert source.spec_id == licensed["spec_id"]
+    assert source.bound_refs == searched.sources[0].bound_refs
+    assert source_from_spec_block(block).bound_refs == searched.sources[0].bound_refs
 
 
 @pytest.mark.parametrize("axis_open", [True, False], ids=["axis-open", "axis-closed"])
