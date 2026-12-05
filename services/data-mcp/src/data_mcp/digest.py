@@ -26,6 +26,7 @@ from common.apis.held_back import held_back_of, served_window
 from common.mcp.refusal import detail_sentence
 from common.mcp.skills import ordered_skill_ids
 from common.reading.held_note import held_fact_line, include_hint, reached_runs
+from common.reading.lists import joined
 
 from data_mcp.scope import REASON_COPY
 
@@ -434,14 +435,7 @@ def _unapplied_phrase_header(unbound_qualifiers: Sequence[Mapping[str, Any]]) ->
     """
     texts = list(dict.fromkeys(str(q["text"]) for q in unbound_qualifiers if q.get("text")))
     quoted = [f'"{text}"' for text in texts]
-    if not quoted:
-        named = "every phrase of this ask"
-    elif len(quoted) == 1:
-        named = quoted[0]
-    elif len(quoted) == 2:
-        named = f"{quoted[0]} and {quoted[1]}"
-    else:
-        named = f"{', '.join(quoted[:-1])}, and {quoted[-1]}"
+    named = joined(quoted) if quoted else "every phrase of this ask"
     return (
         f"Search found matching data but could not apply {named} to it, so this part has "
         "no answer (reason: qualifier_not_bound)."

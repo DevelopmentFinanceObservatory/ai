@@ -63,6 +63,7 @@ import typing
 from collections import Counter, defaultdict
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 
+from common.reading.lists import joined
 from compiler.evidence import open_axes_for, resolve_group, resolve_name
 from compiler.shapes import breakdown_level
 from compiler.sources import stat_var_count
@@ -698,10 +699,7 @@ def _entity_whole_concept(
 
 def _joined(names: Sequence[str]) -> str:
     """`names` as "a", "a and b" or "a, b and c", each once."""
-    unique = list(dict.fromkeys(names))
-    if len(unique) == 1:
-        return unique[0]
-    return ", ".join(unique[:-1]) + f" and {unique[-1]}"
+    return joined(list(dict.fromkeys(names)), oxford=False)
 
 
 def _sentence_case(text: str) -> str:

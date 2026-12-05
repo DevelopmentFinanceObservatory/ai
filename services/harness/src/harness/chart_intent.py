@@ -28,6 +28,7 @@ from dataclasses import dataclass, field, replace
 from enum import Enum
 from typing import Any, Literal, Protocol, get_args
 
+from common.reading.lists import joined
 from dfo_analysis_engine.place_type import TYPED_ROLES, kind_column, type_column
 from dfo_frame_grammar import FrameError, count_periods
 from dfo_frame_grammar.grammar import TimeGrain, parse_time_period
@@ -1538,21 +1539,14 @@ def _multiplying_advice(counts: Mapping[str, int], *, listed: int, kept: str | N
         if not others:
             return f"{named[kept]} is the series dimension; bind it to at most {listed} values"
         trim = f", and list at most {listed} of its values" if counts[kept] > listed else ""
-        return f"bind {_and(others)} to one value, keeping {named[kept]} as the series{trim}"
+        return f"bind {joined(others)} to one value, keeping {named[kept]} as the series{trim}"
     if len(named) == 1:
         (only,) = named.values()
         return f"{only} is the series dimension; bind it to at most {listed} values"
     return (
-        f"{_and(list(named.values()))} multiply; bind all but one of them to one value, and "
+        f"{joined(list(named.values()))} multiply; bind all but one of them to one value, and "
         f"the other to at most {listed} values"
     )
-
-
-def _and(items: list[str]) -> str:
-    """`items` as an English list: "a", "a and b", "a, b, and c"."""
-    if len(items) <= 2:
-        return " and ".join(items)
-    return f"{', '.join(items[:-1])}, and {items[-1]}"
 
 
 def _over_limit_refusal(
@@ -1852,7 +1846,7 @@ def _span_type_refusal(type_: str, *, view: dict[str, Any]) -> ChartRefusal:
         "stat_card": "a stat card",
     }
     named = [words[one] for one in types]
-    shown = f"{', '.join(named[:-1])}, or {named[-1]}" if len(named) > 2 else " or ".join(named)
+    shown = joined(named, conjunction="or")
     message = (
         f"Every row of this frame covers the one period {span}, so {drawn}. Draw it as {shown}."
     )

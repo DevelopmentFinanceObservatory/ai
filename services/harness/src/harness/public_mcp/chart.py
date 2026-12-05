@@ -193,6 +193,7 @@ from common.materialisation.records.record_verdict import (
 )
 from common.mcp.echoed_text import truncate_value
 from common.mcp.refusal import RetryMode
+from common.reading.lists import joined
 from common.service.call_limit import CallDeadline, current_call_deadline, use_call_deadline
 from common.telemetry.mcp_middleware import WRITE_TOKEN_KEY
 from fastmcp.tools.base import Tool, ToolResult
@@ -1435,7 +1436,7 @@ def _one_span_words(decided: ChartRefusal, recipe: str, view: FrameView) -> Char
     span = fix.get("span")
     recipes = [RECIPE_OF[one] for one in fix.get("types") or []]
     named = [_SPAN_RECIPES[one] for one in fix.get("types") or []]
-    shown = f"{', '.join(named[:-1])}, or {named[-1]}" if len(named) > 2 else " or ".join(named)
+    shown = joined(named, conjunction="or")
     drawn = (
         "has no run of periods to draw"
         if MEMBER[recipe] == "line_chart"
