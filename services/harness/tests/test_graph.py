@@ -2046,6 +2046,39 @@ async def test_a_share_frame_is_registered_with_the_whole_its_plan_divides_by(
     assert ctx.state[ORCHESTRATOR_FRAMES_KEY][frame_id_for(REF_A)]["whole"] == named
 
 
+# A recorded plan returning German ODA (`oda`) and its decline (`decline`), the growth
+# of `oda` over a window of years.
+_VALUE_AND_GROWTH = next(
+    PlannerPlan.model_validate(row["plan"])
+    for row in json.loads(
+        (Path(__file__).resolve().parent / "fixtures" / "legacy_compiled_plans.json").read_text()
+    )
+    if row["id"] == "growth-decline-german-oda/reference"
+)
+_REF_GROWTH = {"spec_id": "ops_" + "2" * 32, "content_version": "cv_" + "2" * 32}
+
+
+async def test_a_growth_frame_is_registered_as_the_change_of_the_value_its_plan_returns() -> None:
+    """A plan returning a value and the growth of that value registers the growth's
+    frame with `change_of` naming the value's, which `make_charts` reads so the value's
+    stat card states no change of its own; the value's frame names none."""
+    ctx = node_ctx(state={"plan": _VALUE_AND_GROWTH.model_dump_json()})
+    plan_done = plan_done_node(executor=ScriptedExecutor(), run_ledger=InMemoryRunLedger())
+    node_input = {
+        "frame_refs": [_REF_GROWTH, REF_A],
+        "frame_ref_steps": [
+            {"step_id": "decline", "tool": "growth", "is_final_step": True},
+            {"step_id": "oda", "tool": "get_data", "is_final_step": True},
+        ],
+    }
+
+    await plan_done.run(ctx, node_input)
+
+    frames = ctx.state[ORCHESTRATOR_FRAMES_KEY]
+    assert frames[frame_id_for(_REF_GROWTH)]["change_of"] == frame_id_for(REF_A)
+    assert "change_of" not in frames[frame_id_for(REF_A)]
+
+
 def test_a_report_names_an_added_sum_by_the_whole_it_sums(
     decision: Callable[..., Decision],
 ) -> None:

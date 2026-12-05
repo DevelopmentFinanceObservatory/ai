@@ -71,7 +71,7 @@ from harness import (
     reading_pins,
 )
 from harness.chart_binding import ChartLimits, empty_select_refusal
-from harness.chart_intent import ChartIntent, ChartRefusal, Reads
+from harness.chart_intent import ChartIntent, ChartRefusal, Reads, latest_window
 from harness.conversation import current_user_message
 from harness.derived_frames import DerivedFile
 from harness.dfo_faq import CANNOT_DESCRIBE_DFO, DFO_FAQ_NOT_READ
@@ -4397,12 +4397,13 @@ def _ten_select(provider: str | list[str]) -> str:
             "Aid to Kenya, 2023 to 2025",
             None,
         ),
-        # C's latest value is of 2024, though the frame covers 2025.
+        # C's latest value is of 2024, though the frame covers 2025, and its change
+        # from 2023 holds the card at both years.
         (
             {"type": "stat_card", "select_json": _ten_select("C")},
             TEN_VIEW,
             "Aid to Kenya, 2024",
-            None,
+            {"start": "2023", "end": "2024"},
         ),
         (
             {"type": "table", "latest_periods": 3},
@@ -4433,6 +4434,307 @@ async def test_make_charts_writes_the_period_a_card_shows_into_its_title(
     (intent,) = _intents(executor)
     assert (intent["title"], intent.get("window")) == (title, window)
     assert result["charts"][0]["title"] == title
+
+
+# One provider's aid to Kenya over three fixed years, and the frame described over them.
+_KENYA_YEARS = {"K": {"2020": 8.0, "2021": 10.0, "2022": 12.0}}
+_YEARS_VIEW: dict[str, Any] = {**WIDE_VIEW, "coverage": ["2020", "2022"]}
+_KENYA_SELECT = json.dumps({"financingRecipient": "country/KEN", "financingProvider": "K"})
+_LATEST_ENDS = [{"anchor": "latest", "offset": -1}, {"anchor": "latest", "offset": 0}]
+# A share of Kenya's aid, the frame's one unit `Percent`.
+_SHARE_VIEW: dict[str, Any] = {
+    **_YEARS_VIEW,
+    "dimensions": [
+        *WIDE_VIEW["dimensions"],
+        {"name": "unit", "values": ["Percent"], "plural": False, "total_count": 1},
+    ],
+}
+_UNTIL_POINTS = pytest.mark.xfail(
+    reason="a change on a percent unit is a points difference once that change merges",
+    strict=False,
+)
+
+
+@pytest.mark.parametrize(
+    ("chart", "values", "view", "change", "window"),
+    [
+        pytest.param(
+            {},
+            _KENYA_YEARS,
+            _YEARS_VIEW,
+            {"derivation": "percent_change", "basis": ["2021", "2022"]},
+            {"start": "2021", "end": "2022"},
+            id="fixed-years",
+        ),
+        pytest.param(
+            {},
+            _KENYA_YEARS,
+            {**_YEARS_VIEW, "rolling": True},
+            {"derivation": "percent_change", "basis": _LATEST_ENDS},
+            None,
+            id="rolling",
+        ),
+        pytest.param(
+            {"latest_periods": 3},
+            _KENYA_YEARS,
+            _YEARS_VIEW,
+            {"derivation": "percent_change", "basis": list(latest_window(3).values())},
+            latest_window(3),
+            id="latest-three",
+        ),
+        pytest.param(
+            {"latest_periods": 1},
+            _KENYA_YEARS,
+            _YEARS_VIEW,
+            None,
+            latest_window(1),
+            id="latest-one",
+        ),
+        pytest.param(
+            {},
+            {"K": {"2015/2022": 0.2}},
+            {**WIDE_VIEW, "coverage": ["2015/2022", "2015/2022"]},
+            None,
+            None,
+            id="one-span",
+        ),
+        pytest.param(
+            {},
+            _KENYA_YEARS,
+            _SHARE_VIEW,
+            {"derivation": "difference", "basis": ["2021", "2022"]},
+            {"start": "2021", "end": "2022"},
+            id="share",
+            marks=_UNTIL_POINTS,
+        ),
+    ],
+)
+async def test_a_stat_card_states_dfos_default_change(
+    monkeypatch: pytest.MonkeyPatch,
+    chart: dict[str, Any],
+    values: dict[str, dict[str, float]],
+    view: dict[str, Any],
+    change: dict[str, Any] | None,
+    window: dict[str, Any] | None,
+) -> None:
+    """A stat card states the change `/mcp`'s headline states: over several fixed
+    years from the year before the one drawn, held at both by its window, with the
+    title naming the year drawn; on a rolling frame from the period before the
+    latest; over `latest_periods` between the window's ends. A window of the latest
+    period alone, and a frame of one span, state none. A share states its change in
+    points."""
+    executor, _ = await _draw_wide(
+        monkeypatch,
+        RowFrames(values),
+        providers=1,
+        view=view,
+        type="stat_card",
+        select_json=_KENYA_SELECT,
+        **chart,
+    )
+
+    (intent,) = _intents(executor)
+    assert (intent.get("change"), intent.get("window")) == (change, window)
+    if chart == {} and not view.get("rolling") and change is not None:
+        assert intent["title"] == "Aid to Kenya, 2022"
+
+
+# A growth frame registered as the change of the wide frame, over one span.
+_GROWTH_REF = {"spec_id": "ops_" + "d" * 32, "content_version": "cv_" + "d" * 32}
+_GROWTH_VIEW: dict[str, Any] = {**WIDE_VIEW, "coverage": ["2015/2022", "2015/2022"]}
+
+
+@pytest.mark.parametrize("same_call", [True, False], ids=["one-call", "value-first"])
+async def test_a_value_card_states_no_change_where_the_plan_computed_it(
+    monkeypatch: pytest.MonkeyPatch, same_call: bool
+) -> None:
+    """A plan that returns a value and its growth registers the growth frame as the
+    change of the value's frame (`change_of`), so a stat card of the value states no
+    change of its own, drawn beside the growth card or in a call before it."""
+    monkeypatch.setattr(frame_rows, "get_frame_store", lambda: RowFrames(_KENYA_YEARS))
+    executor = WideFrameExecutor(providers=1, view=copy.deepcopy(_YEARS_VIEW))
+    tools, ctx = _tools(executor=executor)
+    await tools["fetch"](SPEC_LIFE, ctx)
+    value, growth = frame_id_for(WIDE_REF), frame_id_for(_GROWTH_REF)
+    register_frames(ctx.state, [(_GROWTH_REF, _GROWTH_VIEW, None)], changes={growth: value})
+    cards = [
+        _wide_chart(type="stat_card", select_json=_KENYA_SELECT),
+        _wide_chart(frame=growth, type="stat_card", select_json=_KENYA_SELECT),
+    ]
+
+    if same_call:
+        await tools["make_charts"](cards, ctx)
+    else:
+        for card in cards:
+            await tools["make_charts"]([card], ctx)
+
+    assert [(intent["frame_ref"], intent.get("change")) for intent in _intents(executor)] == [
+        (WIDE_REF, None),
+        (_GROWTH_REF, None),
+    ]
+
+
+class _ChangeRefused(WideFrameExecutor):
+    """Refuses a write whose intent states a change with `refusal`, as presentation-mcp
+    answers dfo-apis' refusal, and any other write as the wide platform does."""
+
+    def __init__(self, refusal: dict[str, Any], **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self.change_refusal = refusal
+
+    async def __call__(self, *, tool: str, args: dict[str, Any], on_progress: Any = None):
+        if tool == "write_component" and "change" in args["intent"]:
+            self.calls.append((tool, args))
+            return {"outcome": "refusal", "refusal": self.change_refusal}
+        return await super().__call__(tool=tool, args=args, on_progress=on_progress)
+
+
+def _platform_refused(error: str, pointer: str) -> dict[str, Any]:
+    """dfo-apis' refusal `error` at `pointer`, as `harness.mcp_client` reads
+    presentation-mcp's answer."""
+    refusal = Refusal(
+        error=error, retry=RetryMode.CORRECT_AND_RETRY, detail="refused", pointer=pointer
+    )
+    result = presentation_server._refusal_result(refusal, tool="write_component")
+    return _presentation_refusal_outcome(result.structured_content, result.meta, fallback_text="")[
+        "refusal"
+    ]
+
+
+_CLOSED_WINDOW = {
+    "code": "relative_period_on_closed_window",
+    "retry_mode": "correct_and_retry",
+    "message": "closed",
+}
+
+
+@pytest.mark.parametrize(
+    ("refusal", "chart", "retried"),
+    [
+        pytest.param(
+            _platform_refused("constraint_violation", "/change/basis"),
+            {},
+            True,
+            id="basis-unobserved",
+        ),
+        pytest.param(
+            _platform_refused("binding_invalid", "/change/basis"),
+            {},
+            True,
+            id="basis-outside-frame",
+        ),
+        pytest.param(
+            _platform_refused("binding_invalid", "/select/financingProvider"),
+            {},
+            False,
+            id="select",
+        ),
+        pytest.param(
+            _platform_refused("schema_invalid", "/change/derivation"),
+            {},
+            False,
+            id="schema-invalid",
+        ),
+        pytest.param(_CLOSED_WINDOW, {}, True, id="closed-window"),
+        pytest.param(
+            _CLOSED_WINDOW, {"latest_periods": 3}, False, id="closed-window-relative-window"
+        ),
+        pytest.param(
+            {"code": "stored_card_unreadable", "component_id": "cmp_lost"},
+            {},
+            False,
+            id="stored-card-unreadable",
+        ),
+    ],
+)
+async def test_a_stat_card_whose_change_the_platform_refuses_is_written_without_it(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    refusal: dict[str, Any],
+    chart: dict[str, Any],
+    retried: bool,
+) -> None:
+    """A write refused at the change, or for a relative period on a closed window
+    where the card's window counts nothing from the latest, is sent once more with
+    no change, with a warning, and lands. Any other refusal stands with no second
+    write. The retried card asked for again is read from the canvas."""
+    monkeypatch.setattr(frame_rows, "get_frame_store", lambda: RowFrames(_KENYA_YEARS))
+    view = {**_YEARS_VIEW, "rolling": True}
+    executor, tools, ctx = _landing_tools(_ChangeRefused(refusal, providers=1, view=view))
+    await tools["fetch"](SPEC_LIFE, ctx)
+    card = _wide_chart(type="stat_card", select_json=_KENYA_SELECT, **chart)
+
+    with caplog.at_level(logging.WARNING, logger="harness.orchestrator_tools"):
+        (drawn,) = (await tools["make_charts"]([card], ctx))["charts"]
+
+    intents = _intents(executor.executor)
+    assert ["change" in intent for intent in intents] == ([True, False] if retried else [True])
+    retries = [r for r in caplog.records if "refused the change" in r.getMessage()]
+    assert (len(retries), "error" in drawn) == ((1, False) if retried else (0, True))
+    if retried:
+        assert retries[0].levelno == logging.WARNING
+        (again,) = (await tools["make_charts"]([card], ctx))["charts"]
+        assert "already_on_canvas" in again
+        assert len(_intents(executor.executor)) == 2
+
+
+async def test_a_change_the_platform_leaves_out_lands_once_with_its_caveat_alone(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A rolling key number whose latest period holds no value is stored by the platform
+    without its change and with a `change_left_out` caveat. The card lands from that one
+    write, and `make_charts` adds no sentence of its own about the change."""
+    monkeypatch.setattr(frame_rows, "get_frame_store", lambda: RowFrames(_KENYA_YEARS))
+    executor = WideFrameExecutor(providers=1, view={**_YEARS_VIEW, "rolling": True})
+    caveat = {
+        "kind": "change_left_out",
+        "periods": ["2023"],
+        "reason": "basis_unobserved",
+        "text": "The change from 2022 to 2023 is left out: 2023 has no value.",
+    }
+    executor.written["payload"]["description"] = {"caveats": [caveat]}
+    tools, ctx = _tools(executor=executor)
+    await tools["fetch"](SPEC_LIFE, ctx)
+
+    with caplog.at_level(logging.WARNING, logger="harness.orchestrator_tools"):
+        result = await tools["make_charts"](
+            [_wide_chart(type="stat_card", select_json=_KENYA_SELECT)], ctx
+        )
+
+    (intent,) = _intents(executor)
+    assert "change" in intent
+    assert len(executor.landed) == 1
+    (card,) = result["charts"]
+    assert "error" not in card and "note" not in card
+    assert not [r for r in caplog.records if "refused the change" in r.getMessage()]
+
+
+async def test_a_key_number_drawn_with_no_change_is_read_from_the_canvas(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A stat card on a frame of several fixed years drawn before stat cards stated a
+    change, stored with no change and no window, is the card asked for again: it is
+    read from the canvas and no copy is written."""
+    card = _wide_chart(type="stat_card", select_json=_KENYA_SELECT)
+    drawn, _ = await _draw_wide(
+        monkeypatch, RowFrames(_KENYA_YEARS), providers=1, view=_YEARS_VIEW, **card
+    )
+    (written,) = _intents(drawn)
+    assert "change" in written
+    old = {key: value for key, value in written.items() if key not in ("change", "window")}
+    executor = WideFrameExecutor(providers=1, view=copy.deepcopy(_YEARS_VIEW))
+    held = {
+        "component_id": executor.written["component_id"],
+        "revision": executor.written["revision"],
+        "intent": old,
+    }
+    tools, ctx = _tools(executor=executor, canvas_cards=lambda: [held])
+    await tools["fetch"](SPEC_LIFE, ctx)
+
+    (again,) = (await tools["make_charts"]([card], ctx))["charts"]
+
+    assert "already_on_canvas" in again
+    assert _intents(executor) == []
 
 
 # A whole naming more donors than fit beside the subject in a title of 120 characters.
@@ -5084,7 +5386,7 @@ class Landing:
                 "resolved_payload": card["payload"],
             }
         written = await self.executor(tool=tool, args=args, on_progress=on_progress)
-        if tool != "write_component":
+        if tool != "write_component" or written.get("outcome") != "ok":
             return written
         component_id = f"cmp_{len(_intents(self.executor)):02d}"
         component = written["component"] | {"component_id": component_id}

@@ -241,6 +241,13 @@ _HEADLINE_SELECT = {"financingProvider": "a"}
             None,
             id="latest-window-written-as-asked",
         ),
+        pytest.param(
+            ["2015", "2022"],
+            latest_window(1),
+            {"2021": 1.0, "2022": 2.0},
+            "one_period",
+            id="latest-period-alone",
+        ),
     ],
 )
 def test_a_headline_states_why_its_change_is_dropped(
@@ -250,7 +257,8 @@ def test_a_headline_states_why_its_change_is_dropped(
     none: a frame of one period, a basis start the series holds no value at, or a
     first value that is not positive. One over a window counted from the latest, as
     Studio's `latest_periods` writes, states the window's ends as its basis, which
-    move with the data and are written as asked, whatever the rows hold today."""
+    move with the data and are written as asked, whatever the rows hold today; a
+    window of the latest period alone has ends of one period, and states none."""
     view = {
         "dimensions": [
             {"name": "financingProvider", "values": ["a", "b"], "plural": True, "total_count": 2}

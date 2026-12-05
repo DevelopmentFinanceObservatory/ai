@@ -752,8 +752,10 @@ class HandBack:
     `describe` describes one frame through `executor`. `listing` registers
     the described frames under ids the orchestrator charts by, each with the
     pair the materialisation store holds it under and, for a frame of
-    shares, the whole they divide by (`wholes`), and for a frame one plan
-    step gave, that step and its plan's revision (`plan_steps`), and returns
+    shares, the whole they divide by (`wholes`), for a frame holding the
+    change of another the plan returned, that frame (`change_of`), and for a
+    frame one plan step gave, that step and its plan's revision (`plan_steps`),
+    and returns
     them with the step summaries, the notes on how the figures were computed
     (`totals`, `harness.graph.answer.answer_notes`), the frames no view was
     prepared for (`frames_not_chartable`), and the asks. `read` says whether
@@ -773,6 +775,10 @@ class HandBack:
     # Frame id -> the plan step that gave it, None for a frame two steps gave
     # or one described with no step. A card drawn on it names no step.
     plan_steps: dict[str, PlanStepRef | None] = field(default_factory=dict)
+    # Step id -> the frame described for it, and frame id -> the step whose
+    # change it holds (`plan_display.change_inputs`).
+    step_frames: dict[str, str] = field(default_factory=dict)
+    change_steps: dict[str, str] = field(default_factory=dict)
 
     @property
     def read(self) -> bool:
@@ -793,6 +799,8 @@ class HandBack:
         store_ref: dict[str, Any] | None,
         whole: str | None = None,
         plan_step: PlanStepRef | None = None,
+        step_id: str | None = None,
+        change_of: str | None = None,
     ) -> dict[str, Any]:
         """Describe one final frame for listing, and return its status as
         `_ask_status` reports it: `data`, `empty` for a frame with no series,
@@ -802,7 +810,10 @@ class HandBack:
         store pair. `whole` is what the frame's shares divide by
         (`plan_display.share_wholes`), None for a frame of anything else.
         `plan_step` is the plan step whose result the frame is, None for a
-        frame of no plan step or one whose plan's revision is not known."""
+        frame of no plan step or one whose plan's revision is not known.
+        `step_id` is the id of the step the frame was described for, and
+        `change_of` the id of the step whose change the frame's values are
+        (`plan_display.change_inputs`), None for a frame of anything else."""
         view = await self.executor(tool="describe_frame", args={"frame_ref": ref})
         self.reads.append(frame_read(view))
         if view.get("outcome") == "ok":
@@ -810,6 +821,10 @@ class HandBack:
             frame_id = frame_id_for(ref)
             if whole is not None:
                 self.wholes[frame_id] = whole
+            if step_id is not None:
+                self.step_frames[step_id] = frame_id
+            if change_of is not None:
+                self.change_steps[frame_id] = change_of
             self.plan_steps[frame_id] = (
                 plan_step if self.plan_steps.get(frame_id, plan_step) == plan_step else None
             )
@@ -829,6 +844,11 @@ class HandBack:
                 state,
                 self.described,
                 wholes=self.wholes,
+                changes={
+                    frame_id: self.step_frames[step]
+                    for frame_id, step in self.change_steps.items()
+                    if step in self.step_frames
+                },
                 plan_steps={
                     frame_id: step for frame_id, step in self.plan_steps.items() if step is not None
                 },
@@ -1136,6 +1156,7 @@ def plan_done_node(*, executor: Executor, run_ledger: RunLedger) -> Node[GraphEv
             return Next("next", refused.model_dump(mode="json"))
         plan = readable_plan(ctx, ctx.state.get("plan"))
         wholes = plan_display.share_wholes(plan) if plan is not None else {}
+        changes = plan_display.change_inputs(plan) if plan is not None else {}
         # Final step id -> its output's status, as `_ask_status` reports it.
         ran: dict[str, dict[str, Any]] = {}
         steps = node_input.get("frame_ref_steps", [])
@@ -1150,6 +1171,8 @@ def plan_done_node(*, executor: Executor, run_ledger: RunLedger) -> Node[GraphEv
                     plan_step=_named_plan_step(
                         node_input.get("plan_revision"), step_id, frame_ref=ref
                     ),
+                    step_id=step_id,
+                    change_of=changes.get(step_id),
                 )
         # The run's own frames decide its delivery; an earlier run's kept
         # frames, described below, do not.

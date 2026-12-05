@@ -61,11 +61,18 @@ from executor.run import (
 )
 from harness.graph.events import StepSettled
 from harness.graph.resume import run_resumer
-from harness.graph.state import ORCHESTRATOR_FRAMES_KEY
+from harness.graph.state import ORCHESTRATOR_FRAMES_KEY, frame_id_for
 from harness.studio_state import SegmentLost
 from harness.studio_store import ConversationStale
-from planner.operations import RetrieveOperation, Translation
-from planner.plan import AnswerMode, DatasetRequirement, Decision, Plan, PlanStatus
+from planner.operations import GrowthOperation, RetrieveOperation, Translation
+from planner.plan import (
+    AnswerMode,
+    DatasetRequirement,
+    Decision,
+    GrowthRequirement,
+    Plan,
+    PlanStatus,
+)
 from planner.workflow import SelectedSource
 from pydantic import JsonValue
 
@@ -791,6 +798,103 @@ async def test_a_carried_on_run_describes_its_frames_by_the_pair_dfo_apis_serves
     (standing,) = _runs(handed_back.hand_back["text"])
     assert len(standing["frames"]) == (0 if listed else 1)
     assert ("frames_not_chartable" in standing) is listed
+
+
+def _value_and_growth_plan(
+    decision: Callable[..., Decision],
+    requirement: Callable[..., DatasetRequirement],
+    source: Callable[..., SelectedSource],
+    real_schemas: list[ToolSchema],
+) -> Plan:
+    """An approved plan returning a retrieval and its growth over the years it reads."""
+    dataset = requirement()
+    growth = GrowthRequirement(
+        id="growth",
+        decision_ids=["measure"],
+        input_id=dataset.id,
+        window_start=2015,
+        window_end=2024,
+    )
+    draft = Plan(
+        question="How much did Kenya pay to service its debt, and how did it grow?",
+        decisions=[decision()],
+        evidence_requirements=[dataset, growth],
+        status=PlanStatus.DRAFT,
+    )
+    translation = Translation(
+        operations=[
+            RetrieveOperation(id=dataset.id, requirement_id=dataset.id, spec_id=source().spec_id),
+            GrowthOperation(
+                id="growth",
+                requirement_id="growth",
+                input=dataset.id,
+                window_start=2015,
+                window_end=2024,
+            ),
+        ],
+        terminal=[dataset.id, "growth"],
+    )
+    compiled = compile_plan(
+        plan=draft,
+        translation=translation,
+        schemas={schema.name: schema for schema in real_schemas},
+        discovered={dataset.id: source()},
+    )
+    assert compiled.workflow is not None, compiled.issues
+    return draft.with_translation(translation=translation, workflow=compiled.workflow).approve(
+        at=datetime.now(UTC)
+    )
+
+
+async def test_a_carried_on_run_registers_its_growth_as_the_change_of_its_value(
+    decision: Callable[..., Decision],
+    requirement: Callable[..., DatasetRequirement],
+    source: Callable[..., SelectedSource],
+    manifest: ManifestFactory,
+    real_schemas: list[ToolSchema],
+) -> None:
+    """A carried-on run returning a value and its growth registers the growth's frame
+    with `change_of` naming the value's, as `plan_done` registers it."""
+    plan = _value_and_growth_plan(decision, requirement, source, real_schemas)
+    ledger = InMemoryRunLedger()
+    assert plan.approved_revision is not None
+    await ledger.store_plan(plan.approved_revision, plan.model_dump_json())
+    surface = ScriptedSurface(
+        schemas=real_schemas,
+        # Growth keeps its input's role column, which the plan expects of it.
+        responses={
+            "get_data": [ok(manifest())],
+            "growth": [ok({**RESULT_FRAME, "role_keys": ["destination"]})],
+        },
+    )
+    _, outcome = await execute_approved_plan(
+        plan,
+        surface=surface,
+        ledger=ledger,
+        publisher=_Publisher(FramePublished(replay_key=REPLAY_KEY)),
+    )
+    assert isinstance(outcome, Accepted), outcome
+
+    async def describes(*, tool: str, args: dict[str, Any]) -> Any:
+        return {"outcome": "ok", "view": {}}
+
+    resume = run_resumer(
+        run_ledger=ledger,
+        publisher=None,
+        executor=describes,
+        tool_surface=surface,
+        max_concurrent_steps=4,
+        fetch_series_stats=default_fetch_series_stats,
+        label_refs=default_label_refs,
+    )
+    ctx = _Context()
+    await resume(ctx)  # type: ignore[arg-type] -- reads only `state` and `emit`
+
+    frames = ctx.state[ORCHESTRATOR_FRAMES_KEY]
+    changes = {key: entry.get("change_of") for key, entry in frames.items()}
+    value = frame_id_for({"spec_id": SPEC_KENYA, "content_version": CONTENT_VERSION})
+    (growth,) = [key for key in changes if key != value]
+    assert changes == {value: None, growth: value}
 
 
 async def test_a_pending_run_past_its_age_fails_without_another_publish(

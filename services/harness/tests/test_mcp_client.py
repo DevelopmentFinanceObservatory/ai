@@ -314,7 +314,7 @@ def test_a_platform_refusal_is_stamped_as_a_service_refusal_and_keeps_its_advice
     which its envelope writes into the message. It rides along as `advice`
     beside the platform's own detail, and `fix` holds only mergeable values,
     none here, so nothing that merges mapping fixes sees a request_invalid's
-    arguments or a string."""
+    arguments or a string. A pointer the envelope states rides beside it."""
     result = _presentation_result(refusal)
 
     outcome = _presentation_refusal_outcome(
@@ -330,6 +330,8 @@ def test_a_platform_refusal_is_stamped_as_a_service_refusal_and_keeps_its_advice
             "fix": None,
             "advice": refusal.fix,
             "message": refusal.detail,
+            # A request_invalid's envelope names the problem in its fix and no pointer.
+            **({} if refusal.error == "request_invalid" else {"pointer": refusal.pointer}),
         },
     }
 

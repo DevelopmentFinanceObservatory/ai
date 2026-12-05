@@ -20,6 +20,8 @@ frame is served under:
   2022 (133 providers, 2015 to 2022);
 - `rolling`: the growth of each provider in `open` over the three periods to the
   latest, a rolling frame, and `fixed`, their growth from 2019 to 2022;
+- `share`: each provider's aid in `closed` as a per cent of the United States', in
+  `Percent`, a year at a time;
 - `commitments` and `export_credits`: commitments (57 providers) and export credits
   (30 providers) by donor, where two providers alone hold the newest period;
 - `life_expectancy`: life expectancy at 1,917 places of mixed levels (countries and
@@ -42,6 +44,7 @@ from dataclasses import dataclass, field, fields
 from typing import Any, Literal
 
 import pytest
+from harness.chart_binding import enriched_member
 
 from .chart_parity import (
     COMMITMENTS_BY_DONOR,
@@ -58,7 +61,14 @@ from .chart_parity_platform import Platform, platform
 __all__ = ["platform"]
 
 type FrameName = Literal[
-    "open", "closed", "rolling", "fixed", "commitments", "export_credits", "life_expectancy"
+    "open",
+    "closed",
+    "rolling",
+    "fixed",
+    "share",
+    "commitments",
+    "export_credits",
+    "life_expectancy",
 ]
 type Recipe = Literal["trend", "ranked_bar", "headline", "table"]
 
@@ -116,13 +126,13 @@ class Row:
 
 async def _frame(s: Surfaces, name: FrameName) -> Held:
     match name:
-        case "open":
-            return await s.fetched(KENYA_BY_DONOR, every_year=True)
-        case "closed":
-            return await s.fetched(KENYA_BY_DONOR)
+        case "open" | "closed":
+            return await s.fetched(KENYA_BY_DONOR, every_year=name == "open")
         case "rolling" | "fixed":
             root = await s.fetched(KENYA_BY_DONOR, every_year=True)
             return await s.growth(root, rolling=name == "rolling")
+        case "share":
+            return await s.share(await s.fetched(KENYA_BY_DONOR))
         case "commitments":
             return await s.fetched(COMMITMENTS_BY_DONOR)
         case "export_credits":
@@ -133,8 +143,11 @@ async def _frame(s: Surfaces, name: FrameName) -> Held:
 
 def _compared(view: Mapping[str, Any]) -> Mapping[str, Any]:
     """The view's one dimension holding several values, which every row compares, so
-    Studio's select states the compare `/mcp`'s `compare` names."""
-    [compared] = [d for d in view["dimensions"] if d["total_count"] > 1]
+    Studio's select states the compare `/mcp`'s `compare` names. An enrichment column
+    describing its members (`enriched_member`) compares nothing."""
+    [compared] = [
+        d for d in view["dimensions"] if d["total_count"] > 1 and enriched_member(d["name"]) is None
+    ]
     return compared
 
 
@@ -175,13 +188,6 @@ def _requests(row: Row, held: Held) -> tuple[dict[str, Any], dict[str, Any]]:
     return studio, mcp
 
 
-# Why a row diverges.
-_HEADLINE_CHANGE = (
-    "the requests differ: /mcp's headline asks for a change beside its value, and Studio's "
-    "Chart states none; a basis counted from the latest is written as asked."
-)
-
-
 def _diverges(reason: str, **pairs: tuple[Any, Any]) -> Divergence:
     return Divergence(reason=reason, pairs=pairs)
 
@@ -201,25 +207,8 @@ ROWS: dict[str, Row] = {
     ),
     # France's 2023 net ODA to Kenya is not positive, so neither card states a change.
     "open-headline-one": Row(frame="open", recipe="headline", show="one"),
-    "open-headline-one-relative": Row(
-        frame="open",
-        recipe="headline",
-        show="one",
-        relative=True,
-        divergence=_diverges(
-            _HEADLINE_CHANGE,
-            change=(
-                None,
-                {
-                    "derivation": "percent_change",
-                    "basis": [
-                        {"anchor": "latest", "offset": -3},
-                        {"anchor": "latest", "offset": 0},
-                    ],
-                },
-            ),
-        ),
-    ),
+    # Both cards state the change between the window's ends, counted from the latest.
+    "open-headline-one-relative": Row(frame="open", recipe="headline", show="one", relative=True),
     "open-table-listed": Row(frame="open", recipe="table"),
     "open-table-all": Row(frame="open", recipe="table", show="all"),
     "closed-trend-listed-relative": Row(
@@ -246,6 +235,8 @@ ROWS: dict[str, Row] = {
     "fixed-headline-one": Row(frame="fixed", recipe="headline", show="one"),
     # No window and, over one period, no change: the card `fixed-headline-one` writes.
     "fixed-headline-one-relative": Row(frame="fixed", recipe="headline", show="one", relative=True),
+    # A ratio in `Percent` over several years: both cards state one change.
+    "share-headline-one": Row(frame="share", recipe="headline", show="one"),
     "commitments-bar-all": Row(frame="commitments", recipe="ranked_bar", show="all"),
     "commitments-trend-all": Row(frame="commitments", recipe="trend", show="all"),
     "export_credits-bar-all": Row(frame="export_credits", recipe="ranked_bar", show="all"),

@@ -5932,6 +5932,8 @@ async def test_a_unit_change_keeps_a_headlines_change_over_the_periods_it_keeps(
         first = await _stream(client, "/api/studio/turn", _turn_body("France's aid to Kenya"))
         created = _frame(first, "component.created")
         app.state.studio.recorder._executor = changer
+        # The first turn's key number read its own rows for its change; only the edit's count.
+        pairs.clear()
         with caplog.at_level(logging.WARNING, logger="harness.studio_edit"):
             frames = await _stream(
                 client,
