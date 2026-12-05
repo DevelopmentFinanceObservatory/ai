@@ -7,8 +7,10 @@ and record. No model, no network.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import importlib
+import importlib.util
 import json
 import math
 import sys
@@ -544,6 +546,16 @@ def test_the_notes_digest_only_while_frozen(tmp_path: Path, tampered: bool) -> N
     }
 
 
+def test_stage_zero_runs_under_the_first_two_notes_and_later_stages_under_all(
+    tmp_path: Path,
+) -> None:
+    for name in notes.STAGE_ZERO_NAMES:
+        (tmp_path / name).write_text(_frozen(f"{name} body\n"))
+    assert set(notes.digests(tmp_path, notes.names_for("0"))) == set(notes.STAGE_ZERO_NAMES)
+    with pytest.raises(notes.ThawedNoteError):
+        notes.digests(tmp_path, notes.names_for("1"))
+
+
 DIGEST = "sha256:" + "7" * 64
 COMMIT = "a3c0cfe0dcbba1940ff3329756d818d93f19a6b7"
 
@@ -736,6 +748,10 @@ def test_the_gain_is_reported_by_derived_steps() -> None:
         "fewer than two derived steps": {"n": 3, "wins": 1, "losses": 0},
         "two or more derived steps": {"n": 1, "wins": 1, "losses": 0},
     }
+    expressible = {r["task"] for r in records} - {"w0"}
+    assert decision.decide_host(records, expressible=expressible).strata[
+        "expressible in the public read form"
+    ] == {"n": 3, "wins": 1, "losses": 0}
 
 
 def test_stage_zero_stops_at_the_ceiling_and_halts_on_a_lopsided_aa() -> None:
@@ -927,3 +943,65 @@ def test_clearing_a_reading_keeps_its_spec_and_drops_what_the_search_asked() -> 
     }
     assert read_form.spec_only(reading, {})["text"] is None
     assert set(read_form.reading_fields()) >= read_form.SEARCH_FIELDS
+
+
+def _driver() -> ModuleType:
+    spec = importlib.util.spec_from_file_location("x1_run", EVALS / "x1_host" / "run.py")
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.mark.parametrize(
+    ("void", "attempt", "scheduled"), [(None, 1, False), ("5xx", 1, True), ("5xx", 3, False)]
+)
+def test_a_resumed_stage_skips_a_no_harm_case_it_finished(
+    void: str | None, attempt: int, scheduled: bool
+) -> None:
+    run = _driver()
+    case = cases.Case("harm-only", "q", "no_harm", 0, no_harm=True)
+    record = {"task": "harm-only", "arm": "seven", "rep": 1, "attempt": attempt, "void": void}
+    args = SimpleNamespace(stage="0", reps="1", arm=["seven"], seed=7)
+    assert bool(run._schedule(args, [case], [{**record, "set": "no_harm"}])) is scheduled
+
+
+def test_a_stage_stopped_on_its_wall_limit_records_its_end_build(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = _driver()
+    served = build.Build(revision="r1", image_digest=DIGEST, commit=COMMIT)
+    asked: list[str] = []
+
+    async def run_case(*, case_id: str, **_: Any) -> CaseTrace:
+        asked.append(case_id)
+        return CaseTrace(
+            case_id=case_id,
+            host="claude",
+            arm="seven",
+            model="m",
+            endpoint="e",
+            question="q",
+            stop_reason="answered",
+            usage={"total_cost_usd": 0.1},
+        )
+
+    async def fetch_surface(_: str) -> Any:
+        return SimpleNamespace(summary=dict, tools=[], instructions="")
+
+    pilot = [cases.Case(f"t{i}", "q", "pilot", 0) for i in range(3)]
+    monkeypatch.setattr(run.cases, "pilot_list", lambda _: pilot)
+    monkeypatch.setattr(run.notes, "digests", lambda *_: {})
+    monkeypatch.setattr(run, "deployed_build", lambda _: served)
+    monkeypatch.setattr(run, "fetch_surface", fetch_surface)
+    host = SimpleNamespace(DEFAULT_MODEL="m", THINKING_LEVEL=None, run_case=run_case)
+    monkeypatch.setitem(run.HOSTS, "claude-deferred", host)
+    monkeypatch.setattr(run, "_clock", lambda: 60.0 if asked else 0.0)
+
+    argv = ["--host", "claude-deferred", "--stage", "pilot", "--arm", "seven"]
+    argv += ["--out", str(tmp_path), "--notes", str(tmp_path), "--max-wall", "30"]
+    assert asyncio.run(run.main(argv)) == 3
+
+    assert len(asked) == 1
+    (stage,) = json.loads((tmp_path / "manifest.json").read_text())["stages"]
+    assert stage["build_end"] == stage["build"] == _BUILD

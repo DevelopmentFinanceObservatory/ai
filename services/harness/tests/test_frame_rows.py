@@ -310,6 +310,44 @@ def test_a_series_value_beside_a_row_holding_none_at_its_period_is_read() -> Non
     }
 
 
+@pytest.mark.parametrize(
+    ("unvalued", "select", "unit", "reads_values"),
+    [
+        pytest.param(False, {_PROVIDER: "donor/01"}, "USDollar", True, id="one-unit"),
+        pytest.param(True, {_PROVIDER: "donor/01"}, "EUR", True, id="the-valued-rows-unit"),
+        pytest.param(False, {_PROVIDER: "donor/09"}, None, True, id="no-rows"),
+        pytest.param(
+            False, {_PROVIDER: "donor/01"}, "USDollar", False, id="rows-read-for-no-values"
+        ),
+    ],
+)
+def test_a_stat_cards_read_rows_carry_the_unit_they_hold(
+    unvalued: bool, select: dict[str, Any], unit: str | None, reads_values: bool
+) -> None:
+    """A placement that reads a stat card's rows reads the unit cell its valued rows
+    hold, whether or not it reads the values, so the change is judged in the unit of
+    the series it binds, not the view's list of units, a basis counted from the latest
+    included; a row of another unit holding no value is left out, as `series_values`
+    leaves it out."""
+    values = {"donor/01": {"2023": 4.0, "2024": 5.0}, "donor/02": {"2024": 1.0}}
+    held = FrameRows(
+        frame=FrameColumns(_by_period(values, unvalued=unvalued)), rank_positions=False
+    )
+
+    facts = frame_rows._placement(
+        held,
+        query=PlacementQuery(
+            type="stat_card",
+            select=select,
+            view=_VIEW,
+            periods=reads_values,
+            values=reads_values,
+        ),
+    )
+
+    assert facts.unit_at(select) == frame_rows.HeldUnit(unit)
+
+
 def test_a_fiscal_span_no_grain_reads_is_placed_in_its_window_as_text() -> None:
     """A fiscal span such as `2019/20` spells no period `period_days` reads, so it is
     compared with the window's ends as text, as apis orders labels, and kept inside a

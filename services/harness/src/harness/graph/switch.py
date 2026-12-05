@@ -118,7 +118,6 @@ from planner.plan import (
     held_sources,
     is_scope_choice,
     pin_sources,
-    plan_revision,
     repinned,
     save_pin_sources,
     windowed_pins,
@@ -169,6 +168,7 @@ from harness.graph.state import (
     units_served,
     user_prices,
 )
+from harness.plan_card import plan_card
 from harness.plan_display import (
     DECISION_CHOICE_PREFIX,
     chosen_count_decision,
@@ -309,6 +309,12 @@ class _Target:
     input alignment moved onto a compile (`planner.plan.AlignedPin`), the
     decision on an axis it moved is that requirement's alone: `moved_for` is
     its id, `scope` the compile's, and `block` the compile's spec block.
+
+    `origin` is the spec block the switch posts the named sets of (`_groups`)
+    and copies the rows of the search that served it from
+    (`compiler.sources.with_origin_showing_keys`): `block` where there is one,
+    else the block stored for `pin` or the one the planner was shown for it.
+    `None` when none is on record, as for a scope read from a reading alone.
     """
 
     pin: str
@@ -317,6 +323,7 @@ class _Target:
     choice: ScopeChoice
     moved_for: str | None = None
     block: Mapping[str, Any] | None = None
+    origin: Mapping[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -395,18 +402,17 @@ def switch_failed_offer(
         option_id,
         error.code,
     )
-    return {
-        **plan.model_dump(mode="json"),
-        "summary": error.reason,
-        "revision": plan_revision(plan),
-        "switch_failed": {
+    return plan_card(
+        plan,
+        summary=error.reason,
+        switch_failed={
             "choice_id": choice_id,
             "option_id": option_id,
             "code": error.code,
             "reason": error.reason,
             "retryable": error.retryable,
         },
-    }
+    )
 
 
 async def _unless_stopped(
@@ -556,19 +562,12 @@ async def _switched_plan(
         raise SwitchFailedError(
             f"Search does not offer {label} for this source.", code=_OPTION_UNAVAILABLE
         )
-    specs = stored_mapping(ctx.state, ORCHESTRATOR_SPECS_KEY)
     switched = await run_together(
         _resubmit(
             surface,
             target=target,
             entries=switch_entries(target.scope, choice=target.choice, option_id=option_id),
-            groups=_groups(
-                target.reading,
-                target.block
-                if target.block is not None
-                else specs.get(target.pin) or _source_block(sources.get(target.pin), target.pin),
-                pin=target.pin,
-            ),
+            groups=_groups(target.reading, target.origin, pin=target.pin),
             label=label,
         )
         for target in targets
@@ -638,17 +637,16 @@ async def _switched_plan(
         len(switched),
         revised_plan.version,
     )
-    return {
-        **revised_plan.model_dump(mode="json"),
-        "summary": revised["summary"],
-        "revision": plan_revision(revised_plan),
-        "moved": _moved_entries(
+    return plan_card(
+        revised_plan,
+        summary=revised["summary"],
+        moved=_moved_entries(
             revised_plan,
             switched,
             axis=axis,
             stated=_statement_of(revised_plan, state),
         ),
-    }
+    )
 
 
 async def _switched_count(
@@ -741,12 +739,7 @@ async def _switched_count(
         moves,
         revised_plan.version,
     )
-    return {
-        **revised_plan.model_dump(mode="json"),
-        "summary": revised["summary"],
-        "revision": plan_revision(revised_plan),
-        "moved": [],
-    }
+    return plan_card(revised_plan, summary=revised["summary"], moved=[])
 
 
 async def _switched_unit(
@@ -904,12 +897,7 @@ async def _switched_unit(
         moves,
         revised_plan.version,
     )
-    return {
-        **revised_plan.model_dump(mode="json"),
-        "summary": revised["summary"],
-        "revision": plan_revision(revised_plan),
-        "moved": [],
-    }
+    return plan_card(revised_plan, summary=revised["summary"], moved=[])
 
 
 async def _reread_pin(
@@ -1243,7 +1231,12 @@ def _target(
         if newest is not None:
             reading, choice = newest
             assert reading.scope is not None
-            return _Target(pin=pin, reading=reading, scope=reading.scope, choice=choice)
+            origin = stored_mapping(state, ORCHESTRATOR_SPECS_KEY).get(pin) or _source_block(
+                pin_sources(state).get(pin), pin
+            )
+            return _Target(
+                pin=pin, reading=reading, scope=reading.scope, choice=choice, origin=origin
+            )
         source = on_record.get(pin)
         block = source.spec_block(pin) if source is not None else None
         scope, choice = _scope_on(pin, block, axis=axis)
@@ -1253,6 +1246,7 @@ def _target(
             scope=scope,
             choice=choice,
             block=block,
+            origin=block,
         )
     if decision.caveat is not None:
         raise _choice_gone()
@@ -1282,6 +1276,7 @@ def _target(
         choice=choice,
         moved_for=moved.requirement_id,
         block=compiled.block,
+        origin=compiled.block,
     )
 
 
@@ -1421,18 +1416,24 @@ async def _resubmit(
     (`planner.source_reads.compile_on_basis`), through
     `translator.discovery.resolve_definition`: the part's entity groups
     beside it, as every resubmit posts them (`compiler.sources.wire_groups`),
-    so Search names them again (`_groups`).
+    so Search names them again (`_groups`). The answer's spec states the rows
+    and source constraints of the search that served `target.origin`, where
+    they still name its parties (`translator.discovery.resolve_definition_at`);
+    with no origin it states none, which is logged.
 
     Raises:
         SwitchFailedError: If the call does not complete, Search refuses it,
             or its answer is not one definite part with a scope.
     """
     pin, scope = target.pin, target.scope
+    if not target.origin:
+        logger.info("compiled block has no origin, so it carries no search rows: pin=%s", pin)
     try:
         part = await resolve_definition(
             surface,
             spec_id=scope.base.spec_id,
             identity=scope.base.identity,
+            named_by=target.origin,
             groups=groups,
             scope_entries=[entry.model_dump(mode="json", exclude_none=True) for entry in entries],
         )
@@ -1498,6 +1499,11 @@ def _reading_digest(item: _Switched, *, axis: str) -> dict[str, Any]:
     those its words settled on the reading (`SearchReading.planner_axes`), or,
     for a source read from its block (`_Target.block`), those the block marks,
     every axis alignment moved among them.
+
+    Each block it carries holds the rows of the search that served the block
+    the switch posted from (`_Target.origin`), as `_resubmit` read the answer,
+    so a pin names the answer's sets by the words that search named them in.
+    With no such block it holds none, and a pin names a set by its label.
     """
     digest = resolver_digest(item.envelope)
     (part,) = digest.get("part_digests") or [{}]
@@ -1628,15 +1634,14 @@ async def apply_stored_choice(
             )
         assert reading.scope is not None and reading.spec_id is not None
         pin = reading.spec_id
+        origin = stored_mapping(ctx.state, ORCHESTRATOR_SPECS_KEY).get(pin) or earlier_block(pin)
         switched = await _resubmit(
             surface,
-            target=_Target(pin=pin, reading=reading, scope=reading.scope, choice=choice),
-            entries=switch_entries(reading.scope, choice=choice, option_id=option_id),
-            groups=_groups(
-                reading,
-                stored_mapping(ctx.state, ORCHESTRATOR_SPECS_KEY).get(pin) or earlier_block(pin),
-                pin=pin,
+            target=_Target(
+                pin=pin, reading=reading, scope=reading.scope, choice=choice, origin=origin
             ),
+            entries=switch_entries(reading.scope, choice=choice, option_id=option_id),
+            groups=_groups(reading, origin, pin=pin),
             label=label,
         )
     except SwitchFailedError as exc:

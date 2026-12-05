@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from compiler.evidence import BoundEntity
 from compiler.parent_surface import ParentSurface
 from compiler.sources import (
     DiscoveryStatus,
@@ -38,9 +39,13 @@ from data_mcp.errors import UpstreamError
 from data_mcp.graph_wire import CodeNode
 from data_mcp.search_result import SEARCH_ENVELOPE_META_KEY
 from harness.scope_choices import PLANNER_AXES_BLOCK_KEY, StatedDrop
+from harness.tool_contracts import resolver_digest
 from harness.turn_records import RecordedIdentity
 from planner.plan import (
+    FOUND_BY_BLOCK_KEY,
     PLAN_STATE_KEY,
+    READ_ROWS_BLOCK_KEY,
+    SCOPE_UNREAD_BLOCK_KEY,
     AggregateRequirement,
     DatasetRequirement,
     Decision,
@@ -69,6 +74,8 @@ from planner.plan import (
     save_found_sources,
     save_pin_sources,
     save_pin_verdicts,
+    save_read_sources,
+    save_searched_sources,
     save_windowed_pins,
 )
 from planner.records import (
@@ -1704,6 +1711,7 @@ def test_a_pin_whose_block_is_unreadable_reads_its_rows_from_the_log_and_says_so
     with caplog.at_level(logging.WARNING, logger="translator.discovery"):
         named = _named_on_record(
             {**outcome.blocks[0], "_bound_refs": "not rows"},
+            found=None,
             log=log,
             spec_id=searched.spec_id,
             revision="this-draft",
@@ -1714,6 +1722,237 @@ def test_a_pin_whose_block_is_unreadable_reads_its_rows_from_the_log_and_says_so
     (logged,) = caplog.records
     assert logged.levelno == logging.WARNING
     assert logged.args == (searched.spec_id, "ValueError")
+
+
+def _kenya_search() -> tuple[SelectedSource, dict[str, Any]]:
+    """A source Search answered "debt service paid by Kenya" with, binding the Kenya row,
+    and its spec block."""
+    part = {
+        "status": "definite",
+        "spec": _over({"kind": "range", "start_year": 2015, "end_year": 2025}),
+        "restatement": {"entities": [{"text": "Kenya", "role_text": "by"}]},
+        "entity_refs": [{"text": "Kenya", "refs": ["country/KEN"]}],
+    }
+    outcome = outcome_from_envelope({"parts": [part]})
+    (searched,) = outcome.sources
+    assert searched.bound_refs
+    return searched, dict(outcome.blocks[0])
+
+
+def _of_france(source: SelectedSource) -> SelectedSource:
+    """`source` as a search in words binding France alone, whose names resolved France."""
+    france = BoundEntity(identity="France", text="France", role="from", refs=("country/FRA",))
+    return source.model_copy(
+        update={"bound_refs": (france,), "entity_refs": {"france": "country/FRA"}}
+    )
+
+
+def _search(revision: str, spec_id: str, *, key: str = "pinned") -> DiscoveryRecord:
+    return DiscoveryRecord(
+        revision=revision,
+        tool="search",
+        requirement_id="pinned",
+        requirement_key=key,
+        status=DiscoveryStatus.DEFINITE,
+        spec_ids=(spec_id,),
+    )
+
+
+@pytest.mark.parametrize(
+    ("found_by", "read"),
+    [(None, True), ("an-earlier-draft", True), ("this-draft", False)],
+    ids=["unstamped", "an-earlier-draft", "this-draft"],
+)
+def test_a_found_block_is_read_for_rows_unless_a_search_for_the_draft_wrote_them(
+    found_by: str | None, read: bool
+) -> None:
+    """A found block holds the rows of the search that wrote it, stamped with that
+    search's draft, or, with no stamp, of the search a scope read read. A search for the
+    draft being translated, in words that bind no row, names the dataset either way.
+    Only a block that search's draft wrote is passed over: whether a sibling search is
+    on record yet depends on timing, and a stamp does not."""
+    searched, block = _kenya_search()
+    if found_by is not None:
+        block[FOUND_BY_BLOCK_KEY] = found_by
+    log = DiscoveryLog().with_record(
+        _search("this-draft", searched.spec_id), (searched.model_copy(update={"bound_refs": ()}),)
+    )
+
+    named = _named_on_record(
+        None, found=block, log=log, spec_id=searched.spec_id, revision="this-draft"
+    )
+
+    assert (named.bound_refs if named is not None else None) == (
+        searched.bound_refs if read else None
+    )
+
+
+@pytest.mark.parametrize(
+    "held_by", ["a-search", "a-search-before-blocks-were-marked", "a-scope-read"]
+)
+def test_a_later_search_in_new_words_refreshes_a_found_blocks_rows(held_by: str) -> None:
+    """A found block holds the rows of a referral's search for one draft, as written
+    now or before blocks were stamped and marked. A search for the next draft in new
+    words finds the dataset again, and the block admission reads (`held_sources`)
+    holds that search's rows and stamp: the words the user last used. Rows a scope
+    read carried from the block the planner was shown are no search's, so no record
+    holds them, and they stay."""
+    searched, block = _kenya_search()
+    france = _of_france(searched).bound_refs
+    newer = {**block, "_bound_refs": [row.model_dump(mode="json") for row in france]}
+    state: dict[str, Any] = {}
+    if held_by == "a-search":
+        save_searched_sources(state, {searched.spec_id: block}, revision="draft-1")
+    elif held_by == "a-search-before-blocks-were-marked":
+        save_found_sources(state, {searched.spec_id: block})
+    else:
+        save_pin_sources(state, {searched.spec_id: PinSource(block=block, settled=True)})
+        save_read_sources(state, {searched.spec_id: block})
+        save_pin_sources(state, {})
+
+    save_searched_sources(state, {searched.spec_id: newer}, revision="draft-2")
+
+    held = held_sources(state)[searched.spec_id].block
+    assert held is not None
+    if held_by == "a-scope-read":
+        assert held["_bound_refs"] == block["_bound_refs"]
+        assert held.get(FOUND_BY_BLOCK_KEY) is None
+        return
+    assert held["_bound_refs"] == newer["_bound_refs"]
+    assert held[FOUND_BY_BLOCK_KEY] == "draft-2"
+
+
+@pytest.mark.parametrize(
+    ("on_record", "marked"),
+    [
+        ("shown", True),
+        ("none", True),
+        ("found-by-a-search", False),
+        ("found-by-a-search-other-rows", True),
+        ("found-unmarked", False),
+    ],
+)
+def test_a_scope_read_marks_only_rows_no_search_recorded(on_record: str, marked: bool) -> None:
+    """A scope read holds a block with the rows of the block it was read from. Rows
+    of a block the planner was shown, or of none on record, are no search's and are
+    marked kept. Rows of a found block a search wrote, stamped or stored before blocks
+    were marked, are a search's and are not. Rows other than the found block's, as
+    the price gate reads from this turn's own search, are no discovery search's."""
+    searched, block = _kenya_search()
+    state: dict[str, Any] = {}
+    read = dict(block)
+    if on_record == "shown":
+        save_pin_sources(state, {searched.spec_id: PinSource(block=block, settled=True)})
+    elif on_record == "found-by-a-search":
+        save_searched_sources(state, {searched.spec_id: block}, revision="draft-1")
+        read = found_sources(state)[searched.spec_id]
+    elif on_record == "found-by-a-search-other-rows":
+        save_searched_sources(state, {searched.spec_id: block}, revision="draft-1")
+        read = {**block, "_bound_refs": _rows_of(_of_france(searched))}
+    elif on_record == "found-unmarked":
+        save_found_sources(state, {searched.spec_id: block})
+
+    save_read_sources(state, {searched.spec_id: read})
+
+    assert bool(found_sources(state)[searched.spec_id].get(READ_ROWS_BLOCK_KEY)) is marked
+
+
+def _rows_of(source: SelectedSource) -> list[dict[str, Any]]:
+    return [entity.model_dump(mode="json") for entity in source.bound_refs]
+
+
+def test_a_search_block_read_over_marked_rows_holds_its_own_rows_unmarked() -> None:
+    """A block a search stamped, read over a marked block whose scope it leaves unread,
+    takes that block's scope content but keeps its own rows, which no marker holds, so
+    a later search replaces them."""
+    searched, block = _kenya_search()
+    state: dict[str, Any] = {}
+    shown = {**block, "_bound_refs": _rows_of(_of_france(searched))}
+    save_pin_sources(state, {searched.spec_id: PinSource(block=shown, settled=True)})
+    save_read_sources(state, {searched.spec_id: shown})
+    save_pin_sources(state, {})
+    assert found_sources(state)[searched.spec_id].get(READ_ROWS_BLOCK_KEY)
+
+    save_read_sources(
+        state,
+        {
+            searched.spec_id: {
+                **block,
+                FOUND_BY_BLOCK_KEY: "draft-1",
+                SCOPE_UNREAD_BLOCK_KEY: True,
+            }
+        },
+    )
+
+    held = found_sources(state)[searched.spec_id]
+    assert held["_bound_refs"] == block["_bound_refs"]
+    assert held[FOUND_BY_BLOCK_KEY] == "draft-1"
+    assert READ_ROWS_BLOCK_KEY not in held
+
+
+def test_a_record_stored_before_its_wording_reads_the_source_only_while_it_is_its_own() -> None:
+    """A record stored before records held their wording reads the source the shared
+    map holds for its requirement. Once a search for the draft being translated writes
+    that entry with other rows, the record holds none, so a pin of another requirement
+    in that draft does not read the search's rows through it."""
+    searched, _ = _kenya_search()
+    kenya = (Entity(name="Kenya", role="donor"),)
+    stored = DiscoveryLog().with_record(_search("an-earlier-draft", searched.spec_id), (searched,))
+    log = DiscoveryLog(
+        records=tuple(record.model_copy(update={"rows": None}) for record in stored.records),
+        sources=stored.sources,
+    )
+    read = log.bound_source(searched.spec_id, excluding_revision="this-draft", entities=kenya)
+    assert read is not None
+    assert read.bound_refs == searched.bound_refs
+
+    log = log.with_record(_search("this-draft", searched.spec_id), (_of_france(searched),))
+
+    assert (
+        log.bound_source(searched.spec_id, excluding_revision="this-draft", entities=kenya) is None
+    )
+
+
+def test_a_borrowed_source_holds_the_graph_refs_of_its_own_record() -> None:
+    """An earlier draft's search bound Kenya. A later one for the same requirement bound
+    France and resolved it through the graph. A pin of the dataset in that later draft
+    reads the earlier record, whose rows bind its Kenya, with that record's graph refs
+    alone."""
+    searched, _ = _kenya_search()
+    log = (
+        DiscoveryLog()
+        .with_record(_search("an-earlier-draft", searched.spec_id), (searched,))
+        .with_record(_search("this-draft", searched.spec_id), (_of_france(searched),))
+    )
+
+    named = log.bound_source(
+        searched.spec_id,
+        excluding_revision="this-draft",
+        entities=(Entity(name="Kenya", role="donor"),),
+    )
+
+    assert named is not None
+    assert named.bound_refs == searched.bound_refs
+    assert named.entity_refs == searched.entity_refs
+
+
+def test_a_requirement_back_on_earlier_words_selects_the_rows_those_words_bound() -> None:
+    """A requirement searched in its first draft's words, then in other words, then in
+    its first words again, is matched by the first words' key. Its source holds the
+    rows those words bound, which a later search in other words did not replace."""
+    searched, _ = _kenya_search()
+    log = (
+        DiscoveryLog()
+        .with_record(_search("draft-1", searched.spec_id, key="first-words"), (searched,))
+        .with_record(
+            _search("draft-2", searched.spec_id, key="other-words"), (_of_france(searched),)
+        )
+    )
+
+    selected = log.selectable(requirement_keys={"pinned": "first-words"}, pinned={})
+
+    assert selected["pinned"].bound_refs == searched.bound_refs
+    assert selected["pinned"].entity_refs == searched.entity_refs
 
 
 @pytest.mark.parametrize("axis_open", [True, False], ids=["axis-open", "axis-closed"])
@@ -1873,7 +2112,10 @@ async def test_a_resolve_that_did_not_complete_is_retryable_as_its_raise_site_ma
 ) -> None:
     with pytest.raises(DefinitionNotResolvedError) as raised:
         await resolve_definition(
-            _UnreachableDataMcp(retryable=retryable), spec_id=SPEC_KENYA, identity={"seed": "x"}
+            _UnreachableDataMcp(retryable=retryable),
+            spec_id=SPEC_KENYA,
+            identity={"seed": "x"},
+            named_by=None,
         )
 
     assert raised.value.retryable is retryable
@@ -1882,7 +2124,9 @@ async def test_a_resolve_that_did_not_complete_is_retryable_as_its_raise_site_ma
 
 async def test_a_resolve_against_a_server_that_is_down_is_retryable() -> None:
     with pytest.raises(DefinitionNotResolvedError) as raised:
-        await resolve_definition(unreachable_surface(), spec_id=SPEC_KENYA, identity={"seed": "x"})
+        await resolve_definition(
+            unreachable_surface(), spec_id=SPEC_KENYA, identity={"seed": "x"}, named_by=None
+        )
 
     assert raised.value.retryable is True
     assert raised.value.refused is False
@@ -1935,7 +2179,9 @@ async def test_a_refused_resolve_names_the_refusals_code_when_it_states_one(
     refusal: dict[str, object], code: str | None, said: str
 ) -> None:
     with pytest.raises(DefinitionNotResolvedError) as raised:
-        await resolve_definition(_Refusing(refusal), spec_id=SPEC_KENYA, identity={"seed": "x"})
+        await resolve_definition(
+            _Refusing(refusal), spec_id=SPEC_KENYA, identity={"seed": "x"}, named_by=None
+        )
 
     assert str(raised.value) == said
     assert raised.value.code == code
@@ -2774,7 +3020,9 @@ async def _cut_resolve(surface: _HeldResolve) -> None:
     token = current_discovery_time_left.set(lambda: 0.01)
     try:
         with pytest.raises(DefinitionNotResolvedError, match="did not answer"):
-            await resolve_definition(surface, spec_id=SPEC_KENYA, identity={"seed": "x"})
+            await resolve_definition(
+                surface, spec_id=SPEC_KENYA, identity={"seed": "x"}, named_by=None
+            )
     finally:
         current_discovery_time_left.reset(token)
 
@@ -2802,7 +3050,9 @@ async def test_a_resolve_cut_by_the_entry_deadline_serves_its_late_answer_to_the
             asyncio.get_running_loop().call_later(0.01, held.release.set)
         token = current_discovery_time_left.set(lambda: time_left)
         try:
-            part = await resolve_definition(held, spec_id=SPEC_KENYA, identity={"seed": "x"})
+            part = await resolve_definition(
+                held, spec_id=SPEC_KENYA, identity={"seed": "x"}, named_by=None
+            )
         finally:
             current_discovery_time_left.reset(token)
     finally:
@@ -2859,7 +3109,7 @@ async def test_a_resolve_whose_caller_is_cancelled_mid_await_is_cancelled_when_t
     time_token = current_discovery_time_left.set(lambda: 5.0)
     try:
         caller = asyncio.ensure_future(
-            resolve_definition(held, spec_id=SPEC_KENYA, identity={"seed": "x"})
+            resolve_definition(held, spec_id=SPEC_KENYA, identity={"seed": "x"}, named_by=None)
         )
         while not held.calls:
             await asyncio.sleep(0)
@@ -2949,9 +3199,13 @@ async def test_a_turn_asks_search_once_per_resolve_unless_it_can_answer_otherwis
             for _ in range(made):
                 if answer.is_error:
                     with pytest.raises(DefinitionNotResolvedError):
-                        await resolve_definition(surface, spec_id=SPEC_KENYA, identity={})
+                        await resolve_definition(
+                            surface, spec_id=SPEC_KENYA, identity={}, named_by=None
+                        )
                 else:
-                    _, at = await resolve_definition_at(surface, spec_id=SPEC_KENYA, identity={})
+                    _, at = await resolve_definition_at(
+                        surface, spec_id=SPEC_KENYA, identity={}, named_by=None
+                    )
                     times.setdefault(turn, set()).add(at)
 
     assert surface.calls == calls
@@ -2971,7 +3225,9 @@ async def test_a_retryable_refusal_is_kept_for_its_translation_alone() -> None:
             with resolving_once(keep_retryable=True):
                 for _call in range(2):
                     with pytest.raises(DefinitionNotResolvedError):
-                        await resolve_definition(surface, spec_id=SPEC_KENYA, identity={})
+                        await resolve_definition(
+                            surface, spec_id=SPEC_KENYA, identity={}, named_by=None
+                        )
 
     assert surface.calls == 2
 
@@ -2984,12 +3240,14 @@ async def test_concurrent_identical_resolves_in_one_invocation_wait_on_the_first
 
     async def inner() -> Any:
         with resolving_once(state):
-            return await resolve_definition(held, spec_id=SPEC_KENYA, identity={"seed": "x"})
+            return await resolve_definition(
+                held, spec_id=SPEC_KENYA, identity={"seed": "x"}, named_by=None
+            )
 
     with resolving_once(state):
         calls = [
             asyncio.ensure_future(
-                resolve_definition(held, spec_id=SPEC_KENYA, identity={"seed": "x"})
+                resolve_definition(held, spec_id=SPEC_KENYA, identity={"seed": "x"}, named_by=None)
             ),
             asyncio.ensure_future(inner()),
         ]
@@ -2999,6 +3257,53 @@ async def test_concurrent_identical_resolves_in_one_invocation_wait_on_the_first
 
     assert first == second
     assert held.calls == 1
+
+
+class _AnswersSpec:
+    """data-mcp's `resolve_definition`, answering every call with `spec` as one
+    definite part, as Search answers an identity with no words; `calls` counts them."""
+
+    def __init__(self, spec: dict[str, Any]) -> None:
+        self.spec = spec
+        self.calls = 0
+
+    async def list_tools(self) -> list[Any]:
+        return []
+
+    async def call_tool(
+        self, *, op: str, arguments: Any, on_progress: ProgressCallback | None = None
+    ) -> ToolCallResult:
+        del arguments, on_progress
+        assert op == "resolve_definition"
+        self.calls += 1
+        envelope = {"parts": [{"status": "definite", "spec": copy.deepcopy(self.spec)}]}
+        return ToolCallResult(is_error=False, meta={SEARCH_ENVELOPE_META_KEY: envelope})
+
+
+async def test_a_resolve_named_by_a_block_leaves_the_part_the_turn_holds_unstamped() -> None:
+    """Two identical resolves in one turn reach Search once. The first, named by
+    the searched DAC block, states that search's "DAC countries" row on its
+    answer, which a read of the answer keeps (`outcome_from_envelope`). The
+    second, named by nothing, and the part the turn holds for later callers
+    state no rows: the stamp is made on a copy."""
+    fixture = Path(__file__).parent.parent / "fixtures" / "search_named_sets.json"
+    searched = json.loads(fixture.read_text())["searches"]["rank-dac-humanitarian-2023"]
+    origin = resolver_digest({"parts": [searched]})["spec_block"]
+    surface = _AnswersSpec(searched["spec"])
+    asked = {"spec_id": origin["spec_id"], "identity": origin["definition"]["identity"]}
+    state: dict[str, Any] = {}
+
+    with resolving_once(state):
+        named = await resolve_definition(surface, **asked, named_by=origin)
+        bare = await resolve_definition(surface, **asked, named_by=None)
+
+    assert surface.calls == 1
+    rows = named["spec"]["_bound_refs"]
+    assert "DAC countries" in [row["text"] for row in rows]
+    (block,) = outcome_from_envelope({"parts": [named]}).blocks
+    assert block["_bound_refs"] == rows
+    assert "_bound_refs" not in bare["spec"]
+    assert "_bound_refs" not in state[_resolved_key(asked)]["spec"]
 
 
 async def test_keeping_a_second_task_under_a_key_cancels_the_first() -> None:
@@ -3471,6 +3776,7 @@ async def test_a_spec_over_a_sets_places_resolved_again_names_the_set_only_when_
         resolving,
         spec_id=recorded.spec_id,
         identity=recorded.identity,
+        named_by=None,
         groups=recorded.groups if posted else (),
     )
 

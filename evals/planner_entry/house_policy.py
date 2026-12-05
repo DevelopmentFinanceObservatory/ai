@@ -526,6 +526,7 @@ async def resolve_pin(  # noqa: PLR0911 -- one distinct failure per way a pin fa
             surface,
             spec_id=scope.base.spec_id,
             identity=scope.base.identity,
+            named_by=block,
             groups=groups,
             scope_entries=[e.model_dump(mode="json", exclude_none=True) for e in entries],
         )

@@ -24,6 +24,7 @@ UNSCORED_SHARE = 0.10
 NO_HARM_NET_LOSSES = 2
 CEILING = 0.92
 _STRATA = ("fewer than two derived steps", "two or more derived steps")
+_EXPRESSIBLE = "expressible in the public read form"
 
 type Record = Mapping[str, Any]
 
@@ -118,8 +119,12 @@ def _shared_refusals(records: Sequence[Record], *, one_day: bool = True) -> list
     return refusals
 
 
-def decide_host(records: Sequence[Record], *, delta: float = DELTA) -> HostVerdict:
-    """The decision on one host over its stage 1 and 2 records."""
+def decide_host(
+    records: Sequence[Record], *, delta: float = DELTA, expressible: set[str] | None = None
+) -> HostVerdict:
+    """The decision on one host over its stage 1 and 2 records. With `expressible`, the
+    tasks a draft in the public read form can state, their gain is reported beside the
+    gain on every task; it does not gate."""
     verdict = HostVerdict(refusals=_shared_refusals(records))
     # A run scored both as a main task and as a no-harm case is one attempt.
     attempts: dict[str, dict[tuple[str, int, int], bool]] = defaultdict(dict)
@@ -152,6 +157,10 @@ def decide_host(records: Sequence[Record], *, delta: float = DELTA) -> HostVerdi
         tasks = [t for t in cells if (steps[t] >= 2) == (name == _STRATA[1])]
         wins, losses = _tally(cells, tasks)
         verdict.strata[name] = {"n": len(tasks), "wins": wins, "losses": losses}
+    if expressible is not None:
+        tasks = [t for t in cells if t in expressible]
+        wins, losses = _tally(cells, tasks)
+        verdict.strata[_EXPRESSIBLE] = {"n": len(tasks), "wins": wins, "losses": losses}
 
     harm_tasks = {r["task"] for r in records if r["set"] == "no_harm"}
     harm_cells, _, harm_missing = _cells(runs, "no_harm", harm_tasks)

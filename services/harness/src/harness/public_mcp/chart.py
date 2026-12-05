@@ -34,21 +34,32 @@ of a typed role ranks by the kind or type cells of the frame's rows. A dataset f
 whose rows carry none has its own retrieval minted again with them, as Studio does
 (`harness.frame_rows.member_kinds`); a read that runs out, or that `get_data` refuses
 for now, refuses `service_unavailable`, to repeat. A derived frame whose rows carry
-none is not cut by that role. A create and a revise each write once. A cut bar chart
+none is not cut by that role. A create and a revise each write once, except a headline
+built new, by a create or by a revise to the headline recipe, whose change the
+platform refuses, which writes twice. A cut bar chart
 is drawn at the period it was cut at, inside a stated window too. A window is read at each end's own
 grain, so a year holds each month or day of it (`harness.chart_binding.period_inside`). A
 headline built new, by a create or by a revise to the headline recipe, states the percent
-change (`harness.chart_intent.new_headline_change`) from the period before the one it
-draws, between a stated window's ends read at the frame's grain, or, on a frame that
+change (`harness.chart_intent.new_headline_change`), or on a series in a percent unit
+the difference in percentage points (`harness.chart_intent.stated_change`), from the
+period before the one it draws, between a stated window's ends read at the frame's grain, or, on a frame that
 rolls, from the period before the latest to the latest, counted from the latest. A revise
 of a headline keeps the change stored, its basis worked out again over a new window, on
 another frame drawn under any window but the stored one, or over a frame whose coverage
 may not hold a period the stored chart states
 (`harness.chart_intent.frame_moves_periods`), and
 adds none to a headline stored without one (`harness.chart_intent.revised_change`), as
-Studio's Edit Card does. A fixed basis needs a
-positive value at its first end; otherwise the headline states its value alone, and says
-why only when that value is not positive. A chart with no compare that asks for every
+Studio's Edit Card does. A revise of a headline on a series in a percent unit states
+the difference in place of a stored percent change: `decide` judges the unit by the rows it
+reads, else by the frame's view (`harness.chart_intent.series_unit`), and a stored
+change kept over rows that went unread keeps that derivation
+(`harness.chart_intent.revise_patch`). A revise naming nothing the chart draws, such as
+a title alone, reads no frame, so it judges the unit by the unit the stored select
+names, else by the one series the stored chart's `fact_summary` lists, and leaves the
+change as stored when neither names one
+(`harness.chart_intent.stored_stated_change`), as Studio's Edit Card does. A fixed basis of a
+percent change needs a positive value at its first end; otherwise the headline states its
+value alone, and says why only when that value is not positive. A chart with no compare that asks for every
 series refuses `service_unavailable`, to repeat after a wait, when the frame's rows
 cannot be read, and `chart_dimension_unbound` when no dimension names every series.
 Each of `decide`'s refusals is worded by the rule that refused it (`_REFUSAL_WORDS`), and
@@ -92,7 +103,8 @@ to draw the largest.
 An answer's first line names what was drawn and, after a write, the component_id and
 the write_token, so a `run_steps` step line carries both. The `write_component` reply
 follows it. `OpResult.expansion` names the writes a chart sent, in order:
-`("write_component",)`. The
+`("write_component",)`, or `("write_component", "write_component")` for a headline
+written once more without its refused change. The
 `describe_frame`, `describe_component` and `get_data` reads that bind and place it are
 left out, and a `run_steps` step lists the analysis verbs alone
 (`harness.public_mcp.steps.account`).
@@ -208,6 +220,7 @@ from harness.chart_intent import (
     Named,
     Order,
     Placement,
+    change_refused,
     decide_with_reads,
     frame_moves_periods,
     members_order,
@@ -218,6 +231,7 @@ from harness.chart_intent import (
     same_select,
     shown_select,
     stored_compare,
+    stored_stated_change,
     window_of,
 )
 from harness.frame_rows import (
@@ -249,7 +263,13 @@ from harness.public_mcp.ops import (
     record_refusal,
     refused_op,
 )
-from harness.public_mcp.refusals import CHART_WINDOW, WINDOW_UNREAD_CODES, narrowed
+from harness.public_mcp.refusals import (
+    CHART_WINDOW,
+    WINDOW_UNREAD_CODES,
+    ChildRefusal,
+    narrowed,
+    pointer_root,
+)
 from harness.public_mcp.stated import PickRefusal, resolve
 from harness.public_mcp.steps import DEFAULT_DEADLINE_S, CatalogueSource, argument_problems
 from harness.rolling_cards import (
@@ -1033,8 +1053,25 @@ async def _held_view(frame: Mapping[str, str], run: _Run) -> FrameView:
 
 
 async def _write_new(drawn: _Drawn, *, recipe: str, run: _Run) -> OpResult:
-    """Write `drawn` as a new component and answer with its handles and note."""
-    written = await run.write({"intent": drawn.intent})
+    """Write `drawn` as a new component and answer with its handles and note. A
+    headline whose change the platform refuses (`harness.chart_intent.change_refused`)
+    is written once more without it (`_Drawn.unchanged_intent`), as Studio's
+    `make_charts` writes it."""
+    try:
+        written = await run.write({"intent": drawn.intent})
+        refusal = written.child
+    except _ChildRefusedError as refused:
+        written, refusal = None, refused.result.child
+        if not _refuses_change(drawn, refusal):
+            raise
+    if written is None or (not written.ok and _refuses_change(drawn, refusal)):
+        assert refusal is not None and drawn.unchanged_intent is not None
+        logger.warning(
+            "chart: the platform refused the change of a headline (%s at %s); writing it with none",
+            refusal.code,
+            refusal.diagnostics.get("pointer"),
+        )
+        written = await run.write({"intent": drawn.unchanged_intent})
     bound = f"compare={drawn.compare}" if drawn.compare else "one series"
     lead = f"chart: {recipe} as {MEMBER[recipe]}, {bound}; {_handles(written)}."
     return run.answer(f"{lead} {drawn.note}".strip(), written, component=_component_of(written))
@@ -1111,8 +1148,12 @@ async def _drawn_of(
     named = request.compare or stored_compare(
         {"type": request.type, "select": decided.select}, view.raw
     )
+    unchanged = dataclasses.replace(decided, change=None, window=decided.unchanged_window)
     return _Drawn(
         intent=_intent_of(request, view, decided, title=title),
+        unchanged_intent=(
+            None if decided.change is None else _intent_of(request, view, unchanged, title=title)
+        ),
         compare=request.compare,
         note=_note(
             request,
@@ -1121,7 +1162,7 @@ async def _drawn_of(
             span=frame_span(view.raw),
             window_named=window_named,
         ),
-        asked_change=request.change,
+        asked_change=decided.asked_change,
         change_dropped=decided.change_dropped,
         span=frame_span(view.raw),
     )
@@ -1130,15 +1171,35 @@ async def _drawn_of(
 @dataclass(frozen=True, kw_only=True)
 class _Drawn:
     """What a chart draws: the `write_component` `intent`, the `compare` it binds, the
-    `note` on how its values were chosen, and the change it asked for
-    (`asked_change`) with why `decide` dropped it (`change_dropped`)."""
+    `note` on how its values were chosen, and the change it asked for, in the
+    derivation the series' unit states it in (`asked_change`,
+    `harness.chart_intent.ChartIntent.asked_change`), with why `decide` dropped it
+    (`change_dropped`). A headline written with a change carries the intent of the
+    same card without it (`unchanged_intent`), which a write the platform refuses
+    that change on sends."""
 
     intent: dict[str, Any]
+    unchanged_intent: dict[str, Any] | None = None
     compare: str | None
     note: str
     asked_change: dict[str, Any] | None = None
     change_dropped: ChangeDropped | None = None
     span: str | None = None
+
+
+def _refuses_change(drawn: _Drawn, refusal: ChildRefusal | None) -> bool:
+    """Whether `refusal`, of the write of `drawn`, refuses the change `drawn` asked
+    for, so it is written once more without it (`harness.chart_intent.change_refused`)."""
+    return (
+        refusal is not None
+        and refusal.tool == _WRITE
+        and drawn.unchanged_intent is not None
+        and change_refused(
+            code=refusal.code,
+            pointer_root=pointer_root(refusal.diagnostics.get("pointer")),
+            window=drawn.intent.get("window"),
+        )
+    )
 
 
 def _intent_of(
@@ -1804,6 +1865,9 @@ async def _revise(arguments: Mapping[str, Any], run: _Run) -> OpResult:
     if drawn is None:
         # Nothing the chart draws is named, so its select and window stay as stored.
         patch = {"title": title} if title != stored.get("title") else {}
+        summary = (_stored_body(read) or {}).get("fact_summary")
+        if patch and (change := stored_stated_change(stored, summary)) is not None:
+            patch["change"] = change
     else:
         patch = revise_patch(
             drawn.intent,

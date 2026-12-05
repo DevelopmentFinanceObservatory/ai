@@ -101,6 +101,7 @@ from harness.graph.events import (
     AgentStatus,
     GraphEvent,
     PlannerStarted,
+    SeedWritten,
     StepProgress,
     StepSettled,
 )
@@ -116,6 +117,7 @@ from harness.graph.state import (
 from harness.graph.switch import APPLY_CHOICE_STEP_TOOL
 from harness.mcp_client import _manifest_summary
 from harness.orchestrator_tools import HANDED_OFF, current_chart_entry, cut_cards
+from harness.plan_card import PLAN_CARD_KEYS
 from harness.provenance import (
     CARD_FRAME_KEY,
     CARD_LINEAGE_KEY,
@@ -538,6 +540,10 @@ class _ExecutorRecord:
     # draws was registered as, None for a frame registered outside a plan's
     # hand-back or one two steps gave (`harness.graph.state.frame_plan_ref`).
     plan_step: PlanStepRef | None = None
+    # Stamped by `_RecordingExecutor.supersede_write` on a refused write that
+    # `make_charts` sent once more as another card: the second write's record
+    # stands for the card, so this one shows no step.
+    superseded: bool = False
 
 
 # The token of the segment the running task's calls belong to (`_Records.open`).
@@ -686,6 +692,19 @@ class _RecordingExecutor:
         if (record := self._record_for(component)) is not None:
             record.land = True
             record.plan_step = plan_step
+
+    def supersede_write(self, result: dict[str, Any]) -> None:
+        """The synchronous capability `make_charts` calls right after a refused
+        `write_component` returns, with no `await` in between, when it sends the
+        card once more without the change the platform refused. Stamps
+        `superseded` onto that call's own record (matched by identity: the
+        record whose result is this exact `result` object), so the drain shows
+        no step for it (`_Translator._unshown`) and the retry's record alone
+        stands for the card. A result with no matching record is a no-op."""
+        for record in reversed(self._records.items):
+            if record.result is result:
+                record.superseded = True
+                return
 
     def _record_for(self, component: dict[str, Any]) -> _ExecutorRecord | None:
         """The latest record whose result carries this exact `component`
@@ -1599,39 +1618,16 @@ def _switch_failed(payload: Mapping[str, Any]) -> PlanSwitchFailed | None:
 
 
 def _plan_from_payload(payload: dict[str, Any]) -> PlannerPlan:
-    """The planner node's payload as a `planner.plan.Plan`. The planner
-    node itself validates a model-drafted plan (`harness.graph.planning`'s `planner` node
-    raises on a draft the adapter could not validate), so this only ever sees
-    a plan already known good.
-
-    `refusal_note` is the one field a `"pending_refusal"`-routed payload,
-    or an `"ok"` draft made over a plan the node could not read, carries
-    beside a normal `"ok"` one's own `summary`/`revision` (`harness.graph.planning`'s
-    `planner` node): the payload still needs to say why the user is seeing
-    a plan again, and `Plan`'s schema has no field for that. `restarted`
-    marks an `"ok"` draft made over a plan the node could not read, whose version
-    counts from 1 again; `_interrupt_frames` reads it to start a new line of
-    plan version ids. `new_plan` marks a first draft, which starts a new line
-    of plan version ids and a new `plan.proposed` card when an earlier plan
-    card is in the turn. `moved` rides on a plan the `switch` node offers
-    (`harness.graph.switch`): the other scope choices the switch moved;
-    `switch_failed` on one it offers again after a switch that did not
-    apply (`_switch_failed`).
+    """The plan card `payload` (`harness.plan_card.plan_card`) as a
+    `planner.plan.Plan`, the keys a card adds (`PLAN_CARD_KEYS`) taken out.
+    The node that offered the card validated its plan, so this only ever
+    sees a plan already known good. `_interrupt_frames` reads the card keys
+    off the payload itself: `refusal_note` is shown before the card,
+    `restarted` and `new_plan` start a new line of plan version ids, `moved`
+    lists the other scope choices a switch moved, and `switch_failed` names a
+    switch that did not apply (`_switch_failed`).
     """
-    fields = {
-        key: value
-        for key, value in payload.items()
-        if key
-        not in (
-            "summary",
-            "revision",
-            "refusal_note",
-            "restarted",
-            "new_plan",
-            "moved",
-            "switch_failed",
-        )
-    }
+    fields = {key: value for key, value in payload.items() if key not in PLAN_CARD_KEYS}
     return PlannerPlan.model_validate(fields)
 
 
@@ -2020,7 +2016,7 @@ class _Translator:
                 # A hand-off no `ToolsAnswered` drew: the response made the
                 # hand-off call alone.
                 return await self._agent_answers(self._answered(()), records)
-            case PlannerAnswers(state=state):
+            case PlannerAnswers(state=state) | SeedWritten(state=state):
                 keep_turn_records(self._conversation, state)
         frames: list[Any] = await self._record_frames(records)
         match event:
@@ -3180,10 +3176,13 @@ class _Translator:
         ]
 
     def _unshown(self, record: _ExecutorRecord) -> bool:
-        """A successful call no plan step made, to a tool whose work an
-        agent tool call's own line already stands for: the data a fetch
-        retrieved and checked, a skill it read, or a card `make_charts` read
-        back. Failures always show."""
+        """A refused write `make_charts` sent once more
+        (`_RecordingExecutor.supersede_write`), or a successful call no plan
+        step made, to a tool whose work an agent tool call's own line already
+        stands for: the data a fetch retrieved and checked, a skill it read, or
+        a card `make_charts` read back. Every other failure shows."""
+        if record.superseded:
+            return True
         return (
             record.step_id is None
             and record.tool in _UNSHOWN_RECORDED_TOOLS

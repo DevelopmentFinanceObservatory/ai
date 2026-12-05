@@ -34,7 +34,7 @@ from planner.plan import (
     is_scope_choice,
     is_search_pin,
     pin_slot_moves,
-    save_found_sources,
+    save_read_sources,
     save_windowed_pins,
     scope_unread,
     windowed_origins,
@@ -614,7 +614,7 @@ class PricedPlan:
                 state, [copy for spec_id, copy in held_copies.items() if spec_id in pinned]
             )
         if self.found:
-            save_found_sources(state, self.found)
+            save_read_sources(state, self.found)
         for served in self.series:
             _keep_series(state, served, lambda spec_id: own_block(state, spec_id))
 
@@ -1059,7 +1059,10 @@ async def _series_source(
     translation asks once a turn (`translator.discovery.resolving_once`), so
     a later round of the planner entry reads the part it answered with no
     second call. The source is the series' own (`moved_source`), and the
-    flag says whether it is a dataset on record. `UnitNotServed` when none
+    flag says whether it is a dataset on record. A block Search answered
+    states the rows and source constraints of the search that served the
+    part's block (`_PlanRead.block`) where they still name its parties
+    (`translator.discovery.resolve_definition_at`). `UnitNotServed` when none
     serves it, naming why it is read in `unit` (`_not_served`)."""
     try:
         spec_id, identity, sibling = _series_wanted(
@@ -1077,7 +1080,11 @@ async def _series_source(
     if source is None:
         try:
             found = await resolve_definition(
-                surface, spec_id=spec_id, identity=identity, groups=read.source.groups
+                surface,
+                spec_id=spec_id,
+                identity=identity,
+                named_by=read.block,
+                groups=read.source.groups,
             )
             resolved = resolved_spec(found, spec_id=spec_id)
             source = moved_source(read.source, resolved)

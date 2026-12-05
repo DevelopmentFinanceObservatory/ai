@@ -1418,6 +1418,8 @@ def _presentation_refusal_outcome(
     when there are none. A refusal that names the limit it crossed, such as
     `resource_exhausted` with `MAX_TABLE_ROWS`, carries it as `limit_name`. A
     refusal with a ceiling (kind, cap and, when known, count) carries it as `ceiling`.
+    A refusal whose envelope points into the call's arguments carries that JSON
+    Pointer as `pointer`, beside the fix, which a retry merges into its arguments.
     The envelope in `structured` writes the advice into its message and a
     `request_invalid` fix as the arguments to correct.
     """
@@ -1437,6 +1439,9 @@ def _presentation_refusal_outcome(
         outcome["refusal"]["limit_name"] = limit_name
     if isinstance(ceiling := parts.get("ceiling"), dict):
         outcome["refusal"]["ceiling"] = ceiling
+    fix = body.get("fix")
+    if isinstance(fix, dict) and isinstance(pointer := fix.get("pointer"), str):
+        outcome["refusal"]["pointer"] = pointer
     return outcome
 
 

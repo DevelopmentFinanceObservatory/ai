@@ -112,7 +112,10 @@ from harness.chart_intent import (
     revised_change,
     revised_request,
     same_select,
+    series_unit,
+    stated_change,
     stored_order,
+    stored_stated_change,
     window_of,
 )
 from harness.conversation import current_conversation_id, current_conversation_key
@@ -1526,6 +1529,7 @@ async def _change_flow(  # noqa: PLR0911 -- one ending per step that can refuse 
         surface,
         spec_id=spec_id,
         identity=identity,
+        origin=move.block,
         reading=lambda: (
             move.reading
             if isinstance(move, UnitMove)
@@ -1765,6 +1769,7 @@ async def _drawn_readings(
     *,
     spec_id: str,
     identity: Mapping[str, Any],
+    origin: Mapping[str, Any],
     reading: Callable[[], SearchReading | None],
     variable: str,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]] | None:
@@ -1776,10 +1781,18 @@ async def _drawn_readings(
     naming `spec_id` and the reason, when Search refuses it, cannot answer in
     time, or answers a part that is not `definite` under `spec_id` with its
     identity (`resolved_spec`), or when anything else raises: the card has
-    landed, so no fault here fails the turn."""
+    landed, so no fault here fails the turn.
+
+    The block and the readings hold the rows and source constraints of the
+    search that served `origin`, the block of the card's own spec, where they
+    still name the parties Search answers for `identity`
+    (`translator.discovery.resolve_definition_at`): a change of years keeps
+    them all, and a change of places drops the rows of the side it moves."""
     try:
         async with asyncio.timeout(DRAWN_READ_DEADLINE_S):
-            part = await resolve_definition(surface, spec_id=spec_id, identity=identity)
+            part = await resolve_definition(
+                surface, spec_id=spec_id, identity=identity, named_by=origin
+            )
         resolved = resolved_spec(part, spec_id=spec_id)
         return _part_readings(part, reading=reading(), variable=variable), dict(resolved)
     except TimeoutError:
@@ -1928,6 +1941,14 @@ async def _edit_flow(  # noqa: PLR0911 -- one ending per refusal of the edit
                 for key in patch
                 if key in (*_DECIDED_KEYS, "title")
             }
+    if decided is None and patch:
+        # Written as drafted, so the patch states its change itself: one it names from
+        # the stored frame's view, and for an edit drawing nothing, such as a title
+        # alone, the stored change as `/mcp`'s `chart` states it on a title revise.
+        if edit.draws or "change" in patch:
+            patch = _stated_draft(patch, patch.get("select", stored.get("select")), frame_view)
+        elif (change := stored_stated_change(stored, body.get("fact_summary"))) is not None:
+            patch["change"] = change
     sentence = decided.sentence if decided is not None else ""
     cut = decided.cut if decided is not None else None
 
@@ -2044,7 +2065,10 @@ async def _edit_flow(  # noqa: PLR0911 -- one ending per refusal of the edit
         if decided is not None:
             intent = decided.written
         else:
-            intent = {**recreate, "frame_ref": stored.get("frame_ref")}
+            intent = {
+                **_stated_draft(recreate, recreate.get("select"), frame_view),
+                "frame_ref": stored.get("frame_ref"),
+            }
         step_label = "Rebuild the card"
         closing = _closing(text or "Done -- the card was rebuilt with your change.", sentence)
     written = await recorder(tool="write_component", args={"intent": intent})
@@ -2469,12 +2493,26 @@ def _retyped(recreate: Mapping[str, Any], stored: Mapping[str, Any]) -> Mapping[
     from another type states (`harness.chart_intent.new_headline_change`), as `/mcp`'s
     headline recipe does: the one the draft names, none for a draft naming `change`
     null, which asks for the value alone, or else the default. Every write of the
-    rebuild, decided or drafted, carries it. Any other draft is `recreate` as it is."""
+    rebuild carries it, stated in the unit of the frame that write reads: `decide`
+    states it from the rows it reads, and a draft written as drafted from its frame's
+    view (`_stated_draft`). Any other draft is `recreate` as it is."""
     if recreate.get("type") != "stat_card" or stored.get("type") == "stat_card":
         return recreate
     asked = recreate.get("change")
     named = CLEARED if "change" in recreate and asked is None else asked
     return {**recreate, "change": new_headline_change(named)}
+
+
+def _stated_draft(draft: Mapping[str, Any], select: Any, view: Mapping[str, Any]) -> dict[str, Any]:
+    """`draft`, an intent or patch written as drafted with no `decide`, with the change
+    it names stated in the unit `view`, the view of the frame it is written on, gives
+    `select` (`harness.chart_intent.stated_change`, `series_unit`); as it is when it
+    names no change."""
+    change = draft.get("change")
+    if not isinstance(change, Mapping):
+        return dict(draft)
+    unit = series_unit(view, select if isinstance(select, Mapping) else {})
+    return {**draft, "change": stated_change(change, unit)}
 
 
 def _drafted_edit(
@@ -2818,7 +2856,7 @@ def _written_edit(
         intent,
         stored,
         order_named=edit.order is not None,
-        asked_change=request.change,
+        asked_change=card.asked_change,
         change_dropped=card.change_dropped,
         periods_moved=periods_moved,
         span=span,

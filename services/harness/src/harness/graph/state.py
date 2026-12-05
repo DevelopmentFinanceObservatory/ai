@@ -1230,6 +1230,7 @@ def register_frames(
     *,
     fetch_args: dict[str, Any] | None = None,
     wholes: Mapping[str, str] | None = None,
+    changes: Mapping[str, str] | None = None,
     plan_steps: Mapping[str, PlanStepRef] | None = None,
 ) -> list[dict[str, Any]]:
     """Add each (frame ref, `describe_frame` view, store ref) to the frames in
@@ -1246,14 +1247,18 @@ def register_frames(
     store pair (`stated_store_ref`), which names no mint record to read them from.
     `wholes` maps the id of a frame holding shares to the whole they divide
     by (`harness.plan_display.share_wholes`), kept as the entry's `whole`,
-    which `make_charts` states in the card's title. `plan_steps` maps the id
+    which `make_charts` states in the card's title. `changes` maps the id of a
+    frame holding the change of another frame to that frame's id
+    (`harness.plan_display.change_inputs`), kept as the entry's `change_of`: a
+    stat card `make_charts` draws on that other frame then states no change of
+    its own. `plan_steps` maps the id
     of a frame a plan's final step returned to that step, kept as the
     entry's `FRAME_PLAN_STEP` and `FRAME_PLAN_REVISION`, which `make_charts`
     hands the card it draws on the frame (`frame_plan_ref`). The entry is
     stored with the turn's state, so a card drawn after a replan carried the
     frame forward, or after a restart, names the plan step it came from.
     Each registration writes the entry whole, so a frame a `fetch` registers
-    again carries no plan step.
+    again carries no plan step and no `change_of`.
 
     A frame id the frames did not hold clears the turn's count of calls that
     drew nothing (`make_charts_failed`), so a chart of a frame that arrived
@@ -1273,6 +1278,8 @@ def register_frames(
             frames[frame_id]["fetch_args"] = fetch_args
         if wholes and frame_id in wholes:
             frames[frame_id]["whole"] = wholes[frame_id]
+        if changes and frame_id in changes:
+            frames[frame_id]["change_of"] = changes[frame_id]
         if plan_steps and frame_id in plan_steps:
             frames[frame_id][FRAME_PLAN_STEP] = plan_steps[frame_id].step_id
             frames[frame_id][FRAME_PLAN_REVISION] = plan_steps[frame_id].revision

@@ -535,6 +535,9 @@ def resolver_digest(
     of itself: a resolution, a catalogue, or a declined question, `resolution`
     when it states none. The skills it names for `get_skill` are
     `graph_envelope`'s own `skills`. `documents` and `refused` pass to `graph_envelope`.
+    A block whose part binds no rows keeps the ones its spec states: those a
+    wordless resolve copied from the block it was compiled from
+    (`translator.discovery.resolve_definition_at`).
     """
     digest = graph_envelope(envelope, documents=documents, refused=refused)
     raw_parts = envelope.get("parts") or []

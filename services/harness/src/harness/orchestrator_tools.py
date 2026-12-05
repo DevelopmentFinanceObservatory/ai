@@ -131,8 +131,10 @@ from harness.chart_intent import (
     ChartRequest,
     Order,
     Placement,
+    change_refused,
     decide_with_reads,
     latest_window,
+    new_headline_change,
     same_select,
 )
 from harness.conversation import current_user_message
@@ -190,6 +192,7 @@ from harness.graph.state import (
 )
 from harness.model_facing_limits import LINE_CHART_SERIES, SERIES_PER_COMPONENT, TABLE_ROWS
 from harness.price_gate import serve_part, turn_time_left
+from harness.public_mcp.refusals import pointer_root
 from harness.reply_figures import (
     DrawnSeries,
     card_result,
@@ -823,22 +826,37 @@ def _title_refusal(subject: str, view: Mapping[str, Any]) -> dict[str, Any] | No
 
 def _card_identity(intent: Mapping[str, Any]) -> str:
     """What a drawn card is: the intent the platform renders and checks it
-    from (kind, frame, select, window, order, title). The figures a chart asks to be
-    stated are no part of it, so asking a drawn card for other figures reads
-    them from it. The title stays in, so a title the platform would refuse is
+    from (kind, frame, select, window, order, change, title). The figures a chart
+    asks to be stated are no part of it, so asking a drawn card for other figures
+    reads them from it. The title stays in, so a title the platform would refuse is
     checked afresh rather than answered from a card drawn under another."""
     return json.dumps(intent, sort_keys=True)
 
 
+def _unchanged_intent(intent: Mapping[str, Any], decided: ChartIntent) -> dict[str, Any]:
+    """`intent`, a stat card written with the change `decided` states, as the
+    same card with no change: drawn over the window it has without one
+    (`ChartIntent.unchanged_window`)."""
+    unchanged = {key: value for key, value in intent.items() if key not in ("change", "window")}
+    if decided.unchanged_window is not None:
+        unchanged["window"] = decided.unchanged_window
+    return unchanged
+
+
 def _chart_request(chart: Chart, select: dict[str, Any]) -> ChartRequest:
     """`chart`, whose select is `select`, as `decide` takes it. A Studio chart
-    states no window of fixed periods and no change: its `latest_periods` is the
-    window of that many periods counted from the latest (`latest_window`)."""
+    states no window of fixed periods: its `latest_periods` is the window of that
+    many periods counted from the latest (`latest_window`). A stat card asks for
+    DFO's default change (`new_headline_change`), as `/mcp`'s headline does. One on
+    a frame whose change a plan computed as a frame of its own is written without
+    it (`make_charts`' `change_drawn`)."""
+    headline = chart.type == "stat_card"
     return ChartRequest(
         type=chart.type,
         select=select,
         window=None if chart.latest_periods is None else latest_window(chart.latest_periods),
         order=Order("descending") if chart.order_by_value else None,
+        change=new_headline_change(None) if headline else None,
     )
 
 
@@ -1715,8 +1733,14 @@ async def _recorded_block(surface: ToolSurface | None, spec_id: str) -> Mapping[
         raise DefinitionNotResolvedError(
             "this server has no data-mcp surface to resolve it through", retryable=False
         )
+    # No block of `spec_id` is on record, which is why it is read: the record
+    # holds its identity alone, with no block whose search rows could name it.
     part = await resolve_definition(
-        surface, spec_id=spec_id, identity=recorded.identity, groups=recorded.groups
+        surface,
+        spec_id=spec_id,
+        identity=recorded.identity,
+        named_by=None,
+        groups=recorded.groups,
     )
     block = scope_unread(resolved_spec(part, spec_id=spec_id))
     mentions = getattr(recorded, "resolved_sources", ())
@@ -2795,6 +2819,9 @@ def build_orchestrator_tools(
         again: its figures are read from the card's head revision
         (`_stored_card`), and a card that cannot be read is refused."""
         frames = stored_mapping(call.state, ORCHESTRATOR_FRAMES_KEY)
+        # The frames whose change a plan computed as a frame of its own, which a
+        # card on that frame states (`register_frames`' `change_of`).
+        changed = {entry["change_of"] for entry in frames.values() if entry.get("change_of")}
         on_canvas = _canvas_series(call)
         held_cards = call.state.get(_DRAWN_CARDS_KEY) or {}
         held_drawn: dict[str, dict[str, Any]] = (
@@ -2843,9 +2870,15 @@ def build_orchestrator_tools(
             decided: ChartIntent,
             own: dict[str, Any],
             later: bool,
+            change_drawn: bool = False,
         ) -> tuple[dict[str, Any], bool]:
             """Title the card `decide` gave for `chart` and write it, or read the
-            card on the canvas that already draws it. A refused write of a
+            card on the canvas that already draws it, a stat card's with or without
+            its change (`_unchanged_intent`). A stat card on a frame whose change a
+            plan computed as a frame of its own (`change_drawn`) is written without
+            its change. A stat card whose change the platform refuses
+            (`harness.chart_intent.change_refused`) is written once more without
+            it. A refused write of a
             select other than the model's own (`own`), a cut or the select
             written for `{}`, carries it as `written_select`, so the model reads
             the platform's refusal against the select it judged.
@@ -2870,8 +2903,23 @@ def build_orchestrator_tools(
                 intent["order"] = decided.order
             if decided.change is not None:
                 intent["change"] = decided.change
+            # The same card with no change, which a card drawn before stat cards
+            # stated one, or written again without a change the platform refused,
+            # draws.
+            unchanged = None if decided.change is None else _unchanged_intent(intent, decided)
+            # The same card under the other choice of change, which the canvas
+            # may hold for it.
+            other = unchanged
+            if change_drawn and unchanged is not None:
+                # A card of the frame's change states it, so this card is written
+                # with none, and the card drawn with the change before the plan
+                # computed it is this card.
+                intent, other, unchanged = unchanged, intent, None
             identity = _card_identity(intent)
             held = held_drawn.get(identity) or canvas.get(identity)
+            if held is None and other is not None:
+                alias = _card_identity(other)
+                held = held_drawn.get(alias) or canvas.get(alias)
             # An earlier write of this card stored one the harness cannot read,
             # and another write would stack a second orphan.
             unreadable = held is not None and bool(held.get("unreadable"))
@@ -2921,8 +2969,35 @@ def build_orchestrator_tools(
             try:
                 written = await executor(tool="write_component", args={"intent": intent})
                 component = written.get("component") if written.get("outcome") == "ok" else None
-                if component is None:
+                refusal = written.get("refusal") or {}
+                if (
+                    component is None
+                    and unchanged is not None
+                    and change_refused(
+                        code=refusal.get("code"),
+                        pointer_root=pointer_root(refusal.get("pointer")),
+                        window=intent.get("window"),
+                    )
+                ):
+                    # The platform judged the change DFO asked for, and the card
+                    # is drawn without it, remembered as the card it then is.
+                    logger.warning(
+                        "make_charts: the platform refused the change of %r (%s at %s); "
+                        "writing it with none",
+                        title,
+                        refusal.get("code"),
+                        refusal.get("pointer"),
+                    )
+                    # The retry's write alone stands for the card, so Activity
+                    # shows no failure for this one.
+                    supersede = getattr(executor, "supersede_write", None)
+                    if supersede is not None:
+                        supersede(written)
+                    intent, identity = unchanged, _card_identity(unchanged)
+                    written = await executor(tool="write_component", args={"intent": intent})
+                    component = written.get("component") if written.get("outcome") == "ok" else None
                     refusal = written.get("refusal") or {}
+                if component is None:
                     if refusal.get("code") == HarnessCode.STORED_CARD_UNREADABLE:
                         # The platform holds this card and the canvas lacks it,
                         # so the charts after it are left undrawn.
@@ -3049,6 +3124,7 @@ def build_orchestrator_tools(
                     decided=decided,
                     own=own,
                     later=later,
+                    change_drawn=chart.frame in changed,
                 )
                 drawn.append(entry)
                 if stop:

@@ -2114,6 +2114,26 @@ def share_wholes(plan: Plan) -> dict[str, str]:
     return wholes
 
 
+def change_inputs(plan: Plan) -> dict[str, str]:
+    """The step each terminal growth step of the compiled `plan` takes the change
+    of, by the growth step's id, where that step is terminal too: the plan returns
+    a value and its change as two results. Empty before compile."""
+    if plan.translation is None or plan.workflow is None:
+        return {}
+    operations = {operation.id: operation for operation in plan.translation.operations}
+    terminal = {
+        operations[step.operation_id].requirement_id: step.id
+        for step in plan.workflow.steps
+        if step.id in plan.workflow.terminal_steps
+    }
+    inputs: dict[str, str] = {}
+    for requirement_id, step_id in terminal.items():
+        requirement = plan.requirement(requirement_id)
+        if isinstance(requirement, GrowthRequirement) and requirement.input_id in terminal:
+            inputs[step_id] = terminal[requirement.input_id]
+    return inputs
+
+
 def _keeps_shares(
     requirement: EvidenceRequirement, shapes: Mapping[str, FrameShape]
 ) -> typing.TypeGuard[FilterRequirement | RankRequirement | AggregateRequirement]:

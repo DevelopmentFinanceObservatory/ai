@@ -446,6 +446,10 @@ def create_app(
 
     app = FastAPI(
         title=SERVICE_NAME,
+        # FastAPI 0.165 opens a span per request on the global tracer provider.
+        # The turn's own spans, exported under the turn's trace id, are the
+        # only ones the service exports.
+        telemetry={"tracing": False},
         # `combine_lifespans` enters these in order. The combined server
         # starts after the three servers, so their lifespans have already run
         # and `children_start_once` can check it does not run them again.

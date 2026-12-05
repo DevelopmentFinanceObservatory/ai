@@ -5,8 +5,9 @@ brought from Search or the chip the user clicked."""
 from __future__ import annotations
 
 import asyncio
+import copy
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
 
 from compiler.surface import ToolSurface
@@ -17,7 +18,7 @@ from translator.discovery import (
     DefinitionNotResolvedError,
 )
 
-from harness.graph.events import GraphEvent
+from harness.graph.events import GraphEvent, SeedWritten
 from harness.graph.interfaces import (
     Executor,
 )
@@ -87,6 +88,23 @@ def chip_fetch(tools: list[Any]) -> Fetch | None:
     return answered
 
 
+def _emit_written(ctx: NodeCtx[GraphEvent], before: Mapping[str, Any]) -> None:
+    """Emit `SeedWritten` with a deep copy of each key of `ctx.state` whose
+    value is not the one `before`, the state as the node started, held; none
+    when the node wrote nothing. Every writer assigns a new value to a key
+    (`harness.graph.state.stored_mapping`), so identity finds each write,
+    those made through the raw state by a chip's fetch or a seed's
+    `store_search` included. The copy holds the values as the node ended,
+    whatever the turn writes after."""
+    written = {
+        key: copy.deepcopy(value)
+        for key, value in ctx.state.items()
+        if key not in before or before[key] is not value
+    }
+    if written:
+        ctx.emit(SeedWritten(state=written))
+
+
 def seed_node(
     *,
     executor: Executor,
@@ -122,13 +140,17 @@ def seed_node(
         (`harness.graph.resume.Resumed.acknowledge`, run after the commit).
 
         The node's output is that hand-back, or None when there is none of
-        these. The node runs once per turn, as its first. A rerun after a
-        crash before its boundary does it all again.
+        these. Before it ends, the node emits a copy of each state key it
+        wrote (`SeedWritten`, `_emit_written`), so the cards the agent draws
+        on a seed's or a chip's dataset read its block whatever the agent's
+        first response does. The node runs once per turn, as its first. A
+        rerun after a crash before its boundary does it all again.
 
         Raises:
             RuntimeError: If the turn applies a chip and the node has no `fetch`.
         """
         del node_input
+        before = dict(ctx.state)
         if stated_scope is not None:
             start_stated_scope_read(ctx.state, stated_scope)
         raw = TurnInput.model_validate(ctx.inputs).seeds
@@ -147,6 +169,7 @@ def seed_node(
                 fetch=fetch,
                 record_step=getattr(executor, "record_step", None),
             )
+        _emit_written(ctx, before)
         if resumed is None:
             return Next("next", _seed_hand_back(seeded) if seeded is not None else None)
         ctx.after_commit(resumed.acknowledge)

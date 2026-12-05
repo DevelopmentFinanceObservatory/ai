@@ -19,8 +19,11 @@ stage's start and end (`x1host.build`), one trace per attempt under `traces/` an
 per attempt to `records.jsonl` in `--out`, which `decide.py` reads. A void attempt
 (`x1host.voids`) runs again, twice at most. Stage 2 runs reps 2 and 3, in both
 arms, of each task whose arms disagreed on rep 1 in the same directory. A second
-invocation on a directory skips the runs it holds. `--max-cost` stops the stage once
-its runs have cost that many dollars.
+invocation on a directory skips the runs it holds, in every set. `--max-cost` stops the
+stage once its runs have cost that many dollars, and `--max-wall` once it has run that many
+seconds, each between runs and with the build at the stage's end recorded. A stage killed
+from outside records no end build, and `decide.py` refuses it, so a run cut into chunks
+sets `--max-wall` below the chunk's limit.
 """
 
 from __future__ import annotations
@@ -31,6 +34,7 @@ import hashlib
 import json
 import random
 import sys
+import time
 from collections.abc import Sequence
 from dataclasses import asdict
 from datetime import UTC, datetime
@@ -48,6 +52,7 @@ from x1host.trace import CaseTrace
 
 HOSTS = {"gemini": gemini, "claude-deferred": claude}
 ATTEMPTS = 3
+_clock = time.monotonic
 
 
 def _model_ids(host: str, usage: dict[str, Any]) -> list[str]:
@@ -68,7 +73,7 @@ def _schedule(
     done = {
         (r["task"], r["arm"], r["rep"])
         for r in records
-        if r["set"] != "no_harm" and (r["void"] is None or r["attempt"] >= ATTEMPTS)
+        if r["void"] is None or r["attempt"] >= ATTEMPTS
     }
     if args.stage == "2":
         first = {
@@ -149,6 +154,9 @@ async def main(argv: Sequence[str] | None = None) -> int:
     )
     parser.add_argument("--seed", type=int, default=7)
     parser.add_argument("--max-cost", type=float, help="stop once the runs have cost this many USD")
+    parser.add_argument(
+        "--max-wall", type=float, help="stop once the stage has run this many seconds"
+    )
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args(argv)
 
@@ -168,7 +176,7 @@ async def main(argv: Sequence[str] | None = None) -> int:
         }
         if missing := [c.id for c in run_cases if c.set == "main" and c.id not in figures]:
             raise SystemExit(f"--key-figures lacks {len(missing)} tasks: {missing[:5]}")
-    frozen_notes = notes.digests(args.notes)
+    frozen_notes = notes.digests(args.notes, notes.names_for(args.stage))
     endpoints = {arm: arm_endpoint(args.base_url, arm) for arm in args.arm}
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / "traces").mkdir(exist_ok=True)
@@ -210,6 +218,7 @@ async def main(argv: Sequence[str] | None = None) -> int:
     manifest["stages"].append(stage_entry)
     manifest_path.write_text(json.dumps(manifest, indent=1))
 
+    started = _clock()
     try:
         spent = sum(r.get("cost_usd") or 0.0 for r in records)
         with (args.out / "records.jsonl").open("a") as sink:
@@ -218,6 +227,9 @@ async def main(argv: Sequence[str] | None = None) -> int:
                 while attempt < ATTEMPTS:
                     if args.max_cost is not None and spent >= args.max_cost:
                         print(f"stopped: ${spent:.2f} spent, --max-cost {args.max_cost}")
+                        return 3
+                    if args.max_wall is not None and _clock() - started >= args.max_wall:
+                        print(f"stopped: {_clock() - started:.0f}s run, --max-wall {args.max_wall}")
                         return 3
                     attempt += 1
                     trace = await host.run_case(

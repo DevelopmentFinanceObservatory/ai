@@ -47,6 +47,13 @@ class Executor(Protocol):
     canvas. The landing itself happens at drain time (`harness.
     studio_translate`'s `_component_frames`). Its absence means no write this
     turn ever lands.
+
+    It may also define `supersede_write(self, result: dict[str, Any]) -> None`,
+    another optional, synchronous capability `make_charts` probes with
+    `getattr`. It is called right after a refused `write_component` returns,
+    with no `await` in between, when the card is written once more without
+    the change the platform refused, to mark that refused write's own record
+    as standing for nothing the user sees.
     """
 
     async def __call__(

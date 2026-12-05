@@ -94,9 +94,9 @@ from planner.plan import (
     record_optional_decline,
     record_spec_searched,
     record_unsupported,
-    save_found_sources,
     save_full_history,
     save_pin_sources,
+    save_read_sources,
     warning_codes,
 )
 from planner.records import (
@@ -157,7 +157,10 @@ async def read_full_history(
     spec_id, unwindowed = windowed_identity(identity, {"kind": "all"})
     try:
         async with asyncio.timeout(deadline_s):
-            part = await resolve_definition(surface, spec_id=spec_id, identity=unwindowed)
+            # Read for its first year alone; its block is never held.
+            part = await resolve_definition(
+                surface, spec_id=spec_id, identity=unwindowed, named_by=None
+            )
         return full_history(resolved_spec(part, spec_id=spec_id))
     except TimeoutError as exc:
         raise DefinitionNotResolvedError(
@@ -389,6 +392,7 @@ async def compile_on_basis(  # noqa: PLR0911 -- one distinct refusal per way the
                 surface,
                 spec_id=scope.base.spec_id,
                 identity=scope.base.identity,
+                named_by=block,
                 groups=wire_groups,
                 scope_entries=[e.model_dump(mode="json", exclude_none=True) for e in switched],
             )
@@ -510,7 +514,7 @@ async def read_scope(
     `held` is the blocks on record (`planner.plan.held_sources`), taken
     before any read of the refusal waits. Resolves the pin's identity once
     (`translator.discovery.read_found_scope`) and holds the definite block
-    Search answers with its scope choices (`planner.plan.save_found_sources`),
+    Search answers with its scope choices (`planner.plan.save_read_sources`),
     so the next proposal aligns the input as any other
     (`submission.service._aligned_bases`). It answers `None` once the block
     is held, or the refusal the proposal answers: `SURFACE_UNAVAILABLE` when
@@ -543,7 +547,7 @@ async def read_scope(
                 read, f"Search does not say how {read.requirement_id!r}'s dataset is counted: {exc}"
             )
         )
-    return lambda into: save_found_sources(into, found)
+    return lambda into: save_read_sources(into, found)
 
 
 def _scope_unservable(read: ScopeRead, reason: str) -> dict[str, object]:
@@ -666,10 +670,13 @@ async def compile_whole(
             f"Search's named sets for {part_pin} are not readable", GROUPS_UNREADABLE
         )
     try:
+        # A whole widens a side, so it takes its names from its part's source
+        # when it is read (`compiler.compile.sources_named_by_parts`).
         part, resolved_at = await resolve_definition_at(
             surface,
             spec_id=scope.base.spec_id if scope is not None else part_pin,
             identity=identity,
+            named_by=None,
             groups=groups,
             scope_entries=[
                 entry.model_dump(mode="json", exclude_none=True)

@@ -612,6 +612,14 @@ def resolve_group(
     return matches[0] if len(matches) == 1 else None
 
 
+def sets_on_role(
+    entity: Entity, source: SelectedSource | RetrievalEvidence
+) -> tuple[ResolvedGroup, ...]:
+    """The named sets of `source` on a role column `entity`'s role allows, the sets
+    `resolve_group` may name it by."""
+    return tuple(group for group in source.groups if _role_fits(entity.role, group.role))
+
+
 def _binds_group(
     bound: tuple[str, ...], group: ResolvedGroup, source: SelectedSource | RetrievalEvidence
 ) -> bool:

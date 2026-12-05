@@ -248,6 +248,25 @@ class Surfaces:
         ref = {"spec_id": content["spec_id"], "content_version": content["content_version"]}
         return await self.derived(ref, root=root)
 
+    async def share(self, root: Held) -> Held:
+        """Each provider's aid in `root` as a per cent of the United States', in
+        `Percent`, a year at a time, over `root` fetched again with its parties' kinds,
+        which telling a party from a group total needs."""
+        kinds = await self.studio(
+            tool="get_data", args={"spec_id": root.ref["spec_id"], "place_types": True}
+        )
+        assert kinds["outcome"] == "ok", kinds
+        [typed] = kinds["store_refs"]
+        shared = await verbs.share_of(
+            frame_ref=typed,
+            numerator_by=["financingProvider"],
+            denominator_entity={"financingProvider": "country/USA"},
+        )
+        content = shared.structured_content
+        assert not shared.is_error and content is not None, shared.content
+        ref = {"spec_id": content["spec_id"], "content_version": content["content_version"]}
+        return await self.derived(ref, root=root)
+
     def _writes(self, start: int) -> list[Exchange]:
         return [
             e

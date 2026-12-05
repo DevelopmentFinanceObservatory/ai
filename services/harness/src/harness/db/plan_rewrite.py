@@ -29,7 +29,11 @@ For each conversation:
 3. Map every plan it stores, at any depth and inside JSON strings, from its
    stored revision (`legacy_revision`) to the revision of its target form, but
    only when `legacy_revision` and the live model's `plan_revision` agree on the
-   target (`model_drift` otherwise). A map that sends two revisions to one, one
+   target (`model_drift` otherwise). A plan card the `approve` node pauses on
+   (`harness.plan_card.plan_card`) is read as the plan it offers, and its
+   `revision` must be that plan's (`verify_failed` otherwise); the rewrite
+   reshapes the plan and keeps the card's other keys, and the revision moves
+   with the plan's tokens. A map that sends two revisions to one, one
    to two, or one onto a value the conversation already holds is a `collision`.
 4. Verify before writing: each `run_plans` row is stored under its plan's
    revision (or its workflow's digest), each approved plan under its approval,
@@ -68,16 +72,18 @@ The tool has no restore. The before-images are for inspection, and
 wrote. A faulty apply is fixed forward.
 
 Output: a start line naming the mode and the `rewrite_id`, one JSON line per
-conversation with a change or a problem, then one summary line. A
-conversation's line lists up to 20 problems in `details`, each with its reason,
-its row, and, for `unreadable` and `model_drift`, the code and path or the hash
-and its prefixes. A path names only declared fields, with `[key]` for any
+conversation with a change or a problem, naming its row id (`conversation`) and
+its public id (`conversation_id`), then one summary line. A conversation's
+line lists up to 20 problems in `details`, each with its reason, its row, and,
+for `unreadable` and `model_drift`, the code and path or the
+hash and its prefixes. A path names only declared fields, with `[key]` for any
 other part, so none holds a user's text. An `extra_forbidden` error adds the
 forbidden key's name when it is a short lowercase identifier (`offending_key`,
 else `<undeclared>`), and a `value_error` the exception's class
 (`error_class`). A plan drift adds the `Plan` fields whose hashed form differs
 (`fields`). A problem in a plan found inside another value adds the containers
-it was found through (`found_at`, such as `object>text>plan`).
+it was found through (`found_at`, such as `object>text>plan`, or
+`card>plan` for a plan card's plan).
 
 Exit status: 0 when nothing is left over. 1 when the database refused or when a
 conversation lands in the remainder for a reason other than `busy`. Among those
@@ -112,7 +118,7 @@ from collections import Counter, defaultdict
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Any, Final, TextIO
+from typing import Any, Final, NamedTuple, TextIO
 
 import asyncpg
 import pydantic
@@ -137,6 +143,7 @@ from harness.conversation import ledger_conversation_id
 from harness.db.engine import build_database
 from harness.db.jsonb import to_json_param
 from harness.db.migrate import MIGRATION_CALL_TIMEOUT_S, bound_and_lock
+from harness.plan_card import PLAN_CARD_KEYS, PLAN_CARD_REQUIRED_KEYS
 from harness.settings import Settings
 from harness.studio_store import DATABASE_NOW
 
@@ -168,6 +175,9 @@ _ESCAPES: Final = {
 # The keys that mark a stored `planner.plan.Plan`; a `PlanRecord` holds no
 # `evidence_requirements`, a submission no `question`.
 _PLAN_KEYS: Final = frozenset({"question", "evidence_requirements", "decisions"})
+# The keys that mark a plan card (`harness.plan_card.plan_card`): a plan's, and
+# those every card adds to it.
+_CARD_KEYS: Final = _PLAN_KEYS | PLAN_CARD_REQUIRED_KEYS
 
 
 def _same(value: Json) -> Json:
@@ -352,13 +362,36 @@ def _is_plan(value: object) -> bool:
     return isinstance(value, dict) and value.keys() >= _PLAN_KEYS
 
 
-def _plans(value: JsonValue, route: tuple[str, ...] = ()) -> Iterator[tuple[str, Json]]:
+def _card_plan(value: JsonValue) -> Json | None:
+    """The plan a plan card `value` offers: the card less the keys a card adds
+    (`PLAN_CARD_KEYS`). `None` when `value` holds no card's keys, so a dict
+    holding a plan's keys beside any other is read whole as a plan, and
+    refused."""
+    if not isinstance(value, dict) or not value.keys() >= _CARD_KEYS:
+        return None
+    return {key: member for key, member in value.items() if key not in PLAN_CARD_KEYS}
+
+
+class _Found(NamedTuple):
+    """A stored plan, the route it was found through, and the card that offers
+    it, `None` for a plan stored on its own."""
+
+    route: str
+    plan: Json
+    card: Json | None
+
+
+def _plans(value: JsonValue, route: tuple[str, ...] = ()) -> Iterator[_Found]:
     """Every stored plan `value` holds, at any depth and inside JSON strings, each
     with its route: the kinds of container `_is_plan` matched it through
-    (`object`, `list`, `text` for a JSON string) ending in `plan`."""
-    if _is_plan(value):
+    (`object`, `list`, `text` for a JSON string, `card` for a plan card)
+    ending in `plan`."""
+    if (plan := _card_plan(value)) is not None:
         assert isinstance(value, dict)
-        yield ">".join((*route, "plan")), value
+        yield _Found(">".join((*route, "card", "plan")), plan, value)
+    elif _is_plan(value):
+        assert isinstance(value, dict)
+        yield _Found(">".join((*route, "plan")), value, None)
     elif isinstance(value, dict):
         for member in value.values():
             yield from _plans(member, (*route, "object"))
@@ -402,12 +435,23 @@ def _encoders() -> tuple[Callable[[JsonValue], str], ...]:
     )
 
 
+def _rewritten_plan(value: Json, rewrite: Rewrite) -> Json:
+    """The plan `value` rewritten by `rewrite`; a plan card's plan rewritten,
+    with the keys the card adds after it."""
+    plan = _card_plan(value)
+    if plan is None:
+        return rewrite(value)
+    card = {key: member for key, member in value.items() if key in PLAN_CARD_KEYS}
+    return {**rewrite(plan), **card}
+
+
 def _reshape(value: JsonValue, rewrite: Rewrite) -> JsonValue:
-    """`value` with every plan it holds rewritten by `rewrite`, a JSON string
-    re-encoded only where one of the writers' encoders gives back its text."""
+    """`value` with every plan it holds rewritten by `rewrite` (`_rewritten_plan`),
+    a JSON string re-encoded only where one of the writers' encoders gives back
+    its text."""
     if _is_plan(value):
         assert isinstance(value, dict)
-        return rewrite(value)
+        return _rewritten_plan(value, rewrite)
     if isinstance(value, dict):
         return {key: _reshape(member, rewrite) for key, member in value.items()}
     if isinstance(value, list):
@@ -813,15 +857,18 @@ def _map_plans(found: Analysis, rows: Sequence[Row], values: _Values, targets: T
     and each request run's workflow digest likewise, and check each `run_plans`
     row is stored under one of the two. Returns every stored revision read."""
     seen: set[str] = set()
-    fingerprints: set[str] = set()
+    # Each plan read, by its fingerprint, with its stored revision (`None` when
+    # unreadable).
+    read: dict[str, str | None] = {}
     for (table, key, column), value in values.items():
         if _BY_NAME[table].transcript:
             continue
-        for route, plan in _plans(value):
+        for route, plan, card in _plans(value):
             fingerprint = json.dumps(plan, sort_keys=True)
-            if fingerprint in fingerprints:
+            if fingerprint in read:
+                _check_card(found, card, read[fingerprint], (table, key, column), route)
                 continue
-            fingerprints.add(fingerprint)
+            read[fingerprint] = None
             found.plans_read += 1
             try:
                 old = legacy_revision(plan)
@@ -838,6 +885,8 @@ def _map_plans(found: Analysis, rows: Sequence[Row], values: _Values, targets: T
                 )
                 continue
             seen.add(old)
+            read[fingerprint] = old
+            _check_card(found, card, old, (table, key, column), route)
             approved = plan.get("approved_revision")
             if approved is not None and approved != old:
                 found.refuse(Reason.VERIFY_FAILED, (table, key, column), found_at=route)
@@ -877,6 +926,16 @@ def _map_plans(found: Analysis, rows: Sequence[Row], values: _Values, targets: T
         elif new != revision:
             _move(found, revision, new, ("run_plans", row.key, "plan"))
     return seen
+
+
+def _check_card(
+    found: Analysis, card: Json | None, revision: str | None, at: _Where, route: str
+) -> None:
+    """Refuse a plan card whose `revision` is not that of the plan it offers,
+    stored under `revision` (`None` when that plan is unreadable, already
+    refused)."""
+    if card is not None and revision is not None and card.get("revision") != revision:
+        found.refuse(Reason.VERIFY_FAILED, at, found_at=route)
 
 
 def _check_injective(found: Analysis, seen: set[str]) -> None:
@@ -1587,10 +1646,15 @@ def _report(out: TextIO, line: Mapping[str, JsonValue]) -> None:
     print(json.dumps(line), file=out, flush=True)
 
 
-def _bare_line(pk: int, outcome: str, reason: Reason | None) -> dict[str, JsonValue]:
+def _bare_line(
+    pk: int, outcome: str, reason: Reason | None, *, public_id: str | None
+) -> dict[str, JsonValue]:
+    """A conversation's line: its row id, its public id (`conversations.conversation_id`,
+    `None` for one gone) and its outcome."""
     return {
         "event": "plan_rewrite_conversation",
         "conversation": pk,
+        "conversation_id": public_id,
         "outcome": outcome,
         "reason": reason.value if reason is not None else None,
     }
@@ -1600,9 +1664,11 @@ def _bare_line(pk: int, outcome: str, reason: Reason | None) -> dict[str, JsonVa
 _DETAILS_SHOWN: Final = 20
 
 
-def _conversation_line(pk: int, outcome: str, found: Analysis) -> dict[str, JsonValue]:
+def _conversation_line(
+    pk: int, outcome: str, found: Analysis, *, public_id: str | None
+) -> dict[str, JsonValue]:
     line: dict[str, JsonValue] = {
-        **_bare_line(pk, outcome, found.reason),
+        **_bare_line(pk, outcome, found.reason, public_id=public_id),
         "problems": dict(sorted(found.problems.items())),
         "token_refused": dict(sorted(found.token_refused.items())),
     }
@@ -1632,6 +1698,8 @@ class _Pass:
     time_sql: str
     out: TextIO
     summary: Summary
+    # Each conversation's public id by its row id, read when the run starts.
+    public_ids: dict[int, str] = field(default_factory=dict)
 
 
 async def run(
@@ -1676,10 +1744,16 @@ async def run(
                         f"DROP TABLE IF EXISTS {BACKUP_TABLE}, {MAP_TABLE}, {CONVERSATIONS_TABLE}"
                     )
                 else:
-                    pks = list(dict.fromkeys(conversations)) or [
-                        record["id"]
-                        for record in await conn.fetch("SELECT id FROM conversations ORDER BY id")
-                    ]
+                    named = list(dict.fromkeys(conversations))
+                    records = await conn.fetch(
+                        "SELECT id, conversation_id FROM conversations "
+                        "WHERE cardinality($1::bigint[]) = 0 OR id = ANY($1::bigint[]) ORDER BY id",
+                        named,
+                    )
+                    shared.public_ids.update(
+                        (record["id"], record["conversation_id"]) for record in records
+                    )
+                    pks = named or [record["id"] for record in records]
                     usable = await _sweep(conn, shared, pks, targets=targets)
             finally:
                 if usable:
@@ -1749,7 +1823,7 @@ async def _sweep(conn: Any, shared: _Pass, pks: Sequence[int], *, targets: Targe
             summary.problems[reason] += 1
             summary.remainder[reason].append(pk)
             line: dict[str, JsonValue] = {
-                **_bare_line(pk, "skipped", reason),
+                **_bare_line(pk, "skipped", reason, public_id=shared.public_ids.get(pk)),
                 "error": type(cause).__name__,
             }
             if unknown:
@@ -1764,7 +1838,15 @@ async def _sweep(conn: Any, shared: _Pass, pks: Sequence[int], *, targets: Targe
             rest = list(pks[index + 1 :])
             summary.remainder[Reason.NOT_REACHED].extend(rest)
             for unreached in rest:
-                _report(shared.out, _bare_line(unreached, "skipped", Reason.NOT_REACHED))
+                _report(
+                    shared.out,
+                    _bare_line(
+                        unreached,
+                        "skipped",
+                        Reason.NOT_REACHED,
+                        public_id=shared.public_ids.get(unreached),
+                    ),
+                )
             return False
     return True
 
@@ -1789,6 +1871,7 @@ async def _one(conn: Any, shared: _Pass, pk: int, *, targets: Targets) -> None:
     under `Mode.APPLY`. An exception the analysis or a target raises leaves the
     conversation as it is, as `error`."""
     summary, mode = shared.summary, shared.mode
+    public_id = shared.public_ids.get(pk)
     summary.conversations += 1
     transaction = (
         conn.transaction(isolation="repeatable_read", readonly=True)
@@ -1808,7 +1891,7 @@ async def _one(conn: Any, shared: _Pass, pk: int, *, targets: Targets) -> None:
         row = await _locked(conn, pk, lock=mode is not Mode.COUNT, time_sql=shared.time_sql)
         if row is None:
             left = Reason.GONE
-            line = _bare_line(pk, "skipped", left)
+            line = _bare_line(pk, "skipped", left, public_id=public_id)
             return
         summary.idle += 1
         rows = await _read_rows(conn, pk)
@@ -1821,12 +1904,15 @@ async def _one(conn: Any, shared: _Pass, pk: int, *, targets: Targets) -> None:
             )
         except Exception as exc:
             left = Reason.ERROR
-            line = {**_bare_line(pk, "skipped", left), "error": type(exc).__name__}
+            line = {
+                **_bare_line(pk, "skipped", left, public_id=public_id),
+                "error": type(exc).__name__,
+            }
             return
         if found.reason is not None or not found.changes:
             counted, left = found, found.reason
             if left is not None:
-                line = _conversation_line(pk, "skipped", found)
+                line = _conversation_line(pk, "skipped", found, public_id=public_id)
             return
         if mode is not Mode.COUNT:
             assert shared.rewrite_id is not None
@@ -1841,10 +1927,12 @@ async def _one(conn: Any, shared: _Pass, pk: int, *, targets: Targets) -> None:
             )
         counted = found
         committing = mode is Mode.APPLY
-        line = _conversation_line(pk, "rewritten" if committing else "would_rewrite", found)
+        line = _conversation_line(
+            pk, "rewritten" if committing else "would_rewrite", found, public_id=public_id
+        )
     except (_BusyError, asyncpg.LockNotAvailableError):
         left = Reason.BUSY
-        line = _bare_line(pk, "skipped", left)
+        line = _bare_line(pk, "skipped", left, public_id=public_id)
     finally:
         if committing:
             try:
