@@ -79,6 +79,7 @@ from .test_studio import (
     _stream,
     _turn_body,
     _turn_endpoint,
+    _view_with,
 )
 from .turn_driver import CONVERSATION
 
@@ -2917,7 +2918,11 @@ class _Recreate:
         return {
             "text": "Made it a table.",
             "patch": None,
-            "recreate": {"type": "table", "title": "Aid to Uganda", "select": {"s": "v"}},
+            "recreate": {
+                "type": "table",
+                "title": "Aid to Uganda",
+                "select": {"stat_var": "dcid:Aid"},
+            },
         }
 
 
@@ -2949,7 +2954,7 @@ async def test_an_edit_card_rebuild_keeps_the_places_a_change_set(pg_engine: Asy
                 return _described(changed["component_id"], frame_ref, "Aid to Uganda")
             if tool == "write_component":
                 return _written("cmp_01unit0009", frame_ref, args["intent"]["title"])
-            return {"outcome": "ok", "frame_refs": []}
+            return _VIEW if tool == "describe_frame" else {"outcome": "ok", "frame_refs": []}
 
         app.state.studio.recorder._executor = edit
         body = _turn_body("make it a table")
@@ -3015,7 +3020,11 @@ async def test_an_edit_card_revise_offers_the_places_the_revised_card_draws(
                 revised["component"]["payload"]["revision"] = 2
                 revised["component"]["fact_summary"]["revision"] = 2
                 return revised
-            return {"outcome": "ok", "frame_refs": []}
+            return (
+                _view_with("financingRecipient", "country/UGA")
+                if tool == "describe_frame"
+                else {"outcome": "ok", "frame_refs": []}
+            )
 
         app.state.studio.recorder._executor = edit
         body = _turn_body("only Uganda")
@@ -3296,7 +3305,7 @@ async def test_a_card_cut_to_its_largest_members_offers_no_years_or_places(
                 written["component"]["payload"]["revision"] = 2
                 written["component"]["fact_summary"]["revision"] = 2
             return written
-        return {"outcome": "ok", "frame_refs": []}
+        return _VIEW if tool == "describe_frame" else {"outcome": "ok", "frame_refs": []}
 
     async with _client(app) as client:
         first = await _stream(client, "/api/studio/turn", _turn_body("France's aid to Kenya"))
@@ -3524,7 +3533,7 @@ async def test_a_card_rebuilt_while_the_offers_are_stopped_offers_places_once_th
                     identity=_TOGO_IDENTITY,
                     entity_labels={"country/TGO": "Togo"},
                 )
-            return {"outcome": "ok", "frame_refs": []}
+            return _VIEW if tool == "describe_frame" else {"outcome": "ok", "frame_refs": []}
 
         app.state.studio.recorder._executor = edit
         body = _turn_body("make it a table")
@@ -4678,7 +4687,7 @@ async def test_an_edit_card_rebuild_of_a_defaulted_card_names_the_part(
             return _described(args["component_id"], drawn, _TITLE)
         if tool == "write_component":
             return _written("cmp_01unit0009", drawn, "Aid to Uganda")
-        return {"outcome": "ok", "frame_refs": []}
+        return _VIEW if tool == "describe_frame" else {"outcome": "ok", "frame_refs": []}
 
     async with _client(app) as client:
         await _stream(client, "/api/studio/turn", _turn_body("France's aid to Kenya"))
