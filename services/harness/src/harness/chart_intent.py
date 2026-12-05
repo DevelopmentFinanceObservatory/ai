@@ -1805,6 +1805,110 @@ def stored_order(stored: Mapping[str, Any]) -> Order | None:
     return Order(direction, None if period is None else str(period))
 
 
+# The change a headline built new states unless its request names one: the percent
+# change between the window's ends, or with no window from the period before the one it
+# draws (`ChartRequest.change`).
+HEADLINE_CHANGE: Mapping[str, Any] = {"derivation": "percent_change"}
+
+
+def new_headline_change(asked: Named[Mapping[str, Any]]) -> dict[str, Any] | None:
+    """The change a headline built new asks `decide` for, by a create or by a revise
+    that changes a chart's type to a headline: `asked`, the change its request names;
+    none when it clears the change (`CLEARED`), asking for the value alone; else, when
+    it names none, `HEADLINE_CHANGE`. A revise of a headline, to another frame
+    included, asks `revised_change` instead, which keeps what is stored. Studio's Edit
+    Card, both its decided and its drafted writes, and `/mcp`'s `chart`, its creates
+    and revises, all ask it."""
+    if asked is CLEARED:
+        return None
+    return dict(asked) if isinstance(asked, Mapping) else dict(HEADLINE_CHANGE)
+
+
+def revised_change(
+    change: Mapping[str, Any] | None, *, stored: Mapping[str, Any], window: Any
+) -> dict[str, Any] | None:
+    """The change a revise in place of the `stored` chart asks `decide` for, keeping
+    `change` (the stored one, or one the caller restated with the stored basis): its
+    derivation and basis as stated, the basis dropped when the revise states another
+    `window` (`window_of`), so `decide` works it out again over the new window's ends.
+    A cleared window (None) states no new ends, so the basis stays. None for no change,
+    since a revise adds no change the request did not ask for. Studio's Edit Card and
+    `/mcp`'s `chart` both ask it (`harness.studio_edit`, `harness.public_mcp.chart`).
+
+    A change kept over rows that were not read, as a headline moved to another member
+    with its window kept, is not checked against the new member (`revise_patch` keeps
+    it where `decide` dropped it as `unread`): whether the new member holds a positive
+    value at the basis's first end is a fact of the rows that went unread, and a read
+    that failed for now must not delete a change the edit did not touch. The check the
+    change passed was against the member it was written for."""
+    if not isinstance(change, Mapping):
+        return None
+    if window is None or window_of(window) == window_of(stored.get("window")):
+        return dict(change)
+    return {key: value for key, value in change.items() if key != "basis"}
+
+
+def members_order(stored: Mapping[str, Any], *, type_: ChartType) -> Named[Order]:
+    """The order an edit naming other members of the `stored` chart, and naming no
+    order, gives a `type_` chart. An order that ranks at no period orders any members
+    alike (by value at the platform's own period, or by label), so it stays (None, not
+    named). One that ranks at a period ranked the old members there, and none stored
+    is none chosen; either takes the order a create of the members takes: largest
+    first on a bar chart, none on any other. Studio's Edit Card and `/mcp`'s `chart`
+    both name it (`harness.studio_edit`, `harness.public_mcp.chart`)."""
+    order = stored.get("order")
+    if isinstance(order, Mapping) and order.get("period") is None:
+        return None
+    return Order("descending") if type_ == "bar_chart" else CLEARED
+
+
+# The fields of a stored intent a revise patches by value; a select is patched when it
+# draws other series (`same_select`).
+_REVISED = ("title", "window", "order", "change")
+
+
+def revise_patch(
+    intent: Mapping[str, Any],
+    stored: Mapping[str, Any],
+    *,
+    order_named: bool,
+    asked_change: Mapping[str, Any] | None,
+    change_dropped: ChangeDropped | None,
+) -> dict[str, Any]:
+    """The patch a revise writes to move the `stored` intent to `intent`, the one
+    `decide` gave: each of `_REVISED` that differs, null for one `intent` lacks, which
+    the platform reads as clearing it, a window compared as the periods it bounds
+    (`window_of`), and the select when it draws other series (`same_select`).
+
+    Two stored fields stay when the revise could not state or read them. An order an
+    `Order` cannot state (`stored_order` None) stays unless the revise names an order
+    (`order_named`). A change `decide` dropped only because the rows went unread
+    (`change_dropped` "unread") stays when `intent` keeps the stored window and the
+    change asked for (`asked_change`) names no basis or the stored one, whatever
+    members it draws: an edit of the members does not touch the change, the platform
+    checked that change when it was written, and a read that failed for now must not
+    delete it."""
+    patch = {key: intent.get(key) for key in _REVISED if intent.get(key) != stored.get(key)}
+    if window_of(intent.get("window")) == window_of(stored.get("window")):
+        patch.pop("window", None)
+    kept_select = same_select(stored.get("select") or {}, intent.get("select") or {})
+    if not kept_select:
+        patch["select"] = intent.get("select") or {}
+    if not order_named and "order" not in intent and stored_order(stored) is None:
+        patch.pop("order", None)
+    stored_change = stored.get("change")
+    stored_basis = stored_change.get("basis") if isinstance(stored_change, Mapping) else None
+    asked_basis = None if asked_change is None else asked_change.get("basis")
+    if (
+        change_dropped == "unread"
+        and "window" not in patch
+        and asked_change is not None
+        and asked_basis in (None, stored_basis)
+    ):
+        patch.pop("change", None)
+    return patch
+
+
 def revised_request(
     stored: Mapping[str, Any], edit: Edit, view: Mapping[str, Any]
 ) -> ChartRequest | None:
@@ -1826,9 +1930,10 @@ def revised_request(
     compare and the edit: the edit's select, else its compare (or the stored one) and
     its show, and its window and order; nothing else of the stored intent.
 
-    The order's period is the stored one only when the request's select, window,
-    frame and type are the stored ones and no `compare` is named without a `show`;
-    otherwise it drops, and the platform ranks at its own period. A period the edit
+    The order's period is the stored one only when the request's select, window and
+    frame are the stored ones and no `compare` is named without a `show`; otherwise it
+    drops, and the platform ranks at its own period. A new type keeps it, since the
+    series ranked and the period labels they hold are the same. A period the edit
     names afresh stands; one equal to the stored period counts as stored.
 
     `change` is None: each surface sets a headline's change from its own recipe.
@@ -1890,7 +1995,7 @@ def revised_request(
             stored_order_ is None or edit.order.period != stored_order_.period
         )
         ranked = (
-            not creates
+            not edit.new_frame
             and window == stored_window
             and (drawn := _revised_select(type_, select, compare, show)) is not None
             and same_select(stored_select, drawn)

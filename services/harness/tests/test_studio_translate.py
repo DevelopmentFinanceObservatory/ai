@@ -166,6 +166,9 @@ from .test_turn_records import (
 from .translating import Relay, translated
 from .turn_driver import TurnDriver, scripted_models, unconnected_store
 
+# The recorders these tests drive run with no Studio work around them (`in_a_segment`).
+pytestmark = pytest.mark.usefixtures("in_a_segment")
+
 
 async def _dummy_executor(*, tool: str, args: dict[str, object]) -> dict[str, object]:
     del tool, args
@@ -2086,7 +2089,8 @@ def test_a_drain_that_empties_the_queue_keeps_the_counts_the_queued_events_hold(
 def test_the_end_of_a_segment_s_stream_owner_drops_the_conversation_s_counts() -> None:
     """Once the owner ends, no event of its segment is left to drain, so
     the recorders drop the conversation's records and counts, and keep
-    another conversation's."""
+    another conversation's. The segment has ended, so a call made under it
+    afterwards is dropped."""
     translator, surface_recorder = _progress_translator()
     recorder = translator._recorder
     for conversation in ("c1", "c2"):
@@ -2102,6 +2106,8 @@ def test_the_end_of_a_segment_s_stream_owner_drops_the_conversation_s_counts() -
     runner = cast(Any, SimpleNamespace(recorder=recorder, surface_recorder=surface_recorder))
 
     _close_work(ConversationState(conversation_id="c1"), asyncio.Event(), runner)
+    # A call the ended segment left running records nothing once it ends.
+    recorder.record_step(tool="get_data", args={}, result={"outcome": "ok"}, step_id="late")
 
     for records in (recorder._records, surface_recorder._records):
         assert (records.count("c1"), records.count("c2")) == (0, 1)
