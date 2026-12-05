@@ -81,6 +81,7 @@ from harness.graph.state import (
     readable_plan,
     stored_sequence,
 )
+from harness.plan_card import plan_card
 from harness.scope_choices import served_facts
 from harness.sentences import worded_fix
 from harness.turn.node import Next, Node, NodeCtx
@@ -455,15 +456,7 @@ def _not_run(ctx: NodeCtx[GraphEvent], plan: PlannerPlan | None) -> Next:
     if plan is None:
         return Next("replan", {"unreadable_plan": True})
     ctx.state["plan"] = plan.model_dump_json()
-    return Next(
-        "reapprove",
-        {
-            **plan.model_dump(mode="json"),
-            "summary": REAPPROVE_NOTE,
-            "revision": plan_revision(plan),
-            "refusal_note": REAPPROVE_NOTE,
-        },
-    )
+    return Next("reapprove", plan_card(plan, summary=REAPPROVE_NOTE, refusal_note=REAPPROVE_NOTE))
 
 
 def execute_node(

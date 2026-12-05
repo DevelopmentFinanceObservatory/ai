@@ -23,6 +23,7 @@ import asyncio
 import copy
 import gc
 import hashlib
+import io
 import itertools
 import json
 import logging
@@ -93,6 +94,8 @@ from harness.conversation import (
     current_conversation_id,
     current_turn_id,
 )
+from harness.db import retire_legacy_plans
+from harness.db.plan_rewrite import Mode
 from harness.early_mint import EarlyMints
 from harness.frame_rows import KindsUnread
 from harness.graph.state import (
@@ -203,6 +206,12 @@ from translator.stated_drop import SERVED_READING
 from .data_mcp_definitions import DataMcpDefinitions, SearchStub
 from .failure_text import classed_sentence, is_user_sentence
 from .graph_turns import agent_read
+from .legacy_plans import (
+    bound_refs_as_a_map,
+    rolling_past_the_data,
+    store_legacy,
+    whole_over_the_sector,
+)
 from .planner_host import served_planner
 from .resolved_revision import resolved_revision
 from .runner_frames import hold_root
@@ -12353,6 +12362,72 @@ async def test_a_rejected_plan_turn_is_recorded() -> None:
     assert record["user"] == "q with forks"
     assert "rejected" in record["assistant"].lower()
     assert "error" not in record
+
+
+class _RecordingPlanner(ScriptedPlannerModel):
+    """`ScriptedPlannerModel`, keeping the prior plan and restart flag of each call."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[dict[str, Any] | None, bool]] = []
+
+    async def __call__(self, **kwargs: Any) -> dict[str, Any]:
+        self.calls.append((kwargs.get("prior_plan"), bool(kwargs.get("restart"))))
+        return await super().__call__(**kwargs)
+
+
+@pytest.mark.parametrize(
+    ("legacy", "submission", "cause"),
+    [
+        (bound_refs_as_a_map, True, "bound_refs_map"),
+        (whole_over_the_sector, True, "sector_whole"),
+        (rolling_past_the_data, False, "rolling_past_data"),
+    ],
+    ids=["bound refs as a map", "sector whole", "rolling past the data"],
+)
+async def test_a_conversation_whose_legacy_plans_are_retired_plans_afresh_with_its_history(
+    legacy: Callable[[dict[str, Any]], dict[str, Any]], submission: bool, cause: str
+) -> None:
+    """A conversation an earlier release stored, its turn's plan run and the plan
+    in a form this release refuses, is retired
+    (`harness.db.retire_legacy_plans`) and loaded by another instance. The
+    question asked again is planned from no prior plan, and the plan runs. The
+    closed turn's record stays."""
+    app = _app(*_plan("q with forks", *_charts_the_plan()), tool_surface=ScriptedSurface())
+    async with _client(app) as client:
+        first = await _paused_plan(client)
+        ran = await _stream(
+            client, "/api/studio/interrupt", _interrupt_body(first["interrupt_id"], "approve")
+        )
+        assert _events(ran)[-1] == "done"
+    await store_legacy(_engine(), legacy, submission=submission)
+    out = io.StringIO()
+    retired = await retire_legacy_plans.run(_engine(), mode=Mode.APPLY, expect={cause: 1}, out=out)
+    summary = json.loads(out.getvalue().splitlines()[-1])
+    # The scripted executor stores no run, so the turn's state holds the plan.
+    assert (retired, summary["retired"]) == (0, {"turn_cursors.state": 1})
+    stored = await StudioStore(_engine()).load(PRINCIPAL, CONVERSATION)
+    assert stored is not None
+    history = copy.deepcopy(stored.turns)
+
+    planner = _RecordingPlanner()
+    other = _app(
+        *_plan("q with forks", *_charts_the_plan()),
+        planner=planner,
+        tool_surface=ScriptedSurface(),
+        store=StudioStore(_engine()),
+    )
+    async with _client(other) as client:
+        card = await _paused_plan(client)
+        done = await _stream(
+            client, "/api/studio/interrupt", _interrupt_body(card["interrupt_id"], "approve")
+        )
+
+    assert planner.calls == [(None, False)]
+    assert _events(done)[-1] == "done"
+    loaded = await StudioStore(_engine()).load(PRINCIPAL, CONVERSATION)
+    assert loaded is not None
+    assert loaded.turns[: len(history)] == history
+    assert [turn["user"] for turn in loaded.turns] == ["q with forks", "q with forks"]
 
 
 async def test_an_amendment_reaches_the_turn_record() -> None:

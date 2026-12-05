@@ -50,13 +50,18 @@ from harness.db.plan_rewrite import (
     Mode,
     Targets,
 )
+from harness.graph.execute import REAPPROVE_NOTE, _not_run
 from harness.graph.orchestrate import AgentHandBack, carried_record
 from harness.graph.state import ORCHESTRATOR_PLAN_RAN_STATUS, CarriedRef, TurnInput
+from harness.plan_card import PLAN_CARD_KEYS, plan_card
 from harness.run_ledger import admit_on, store_plan_on
 from harness.studio_state import _PendingInterrupt
 from harness.studio_store import SEGMENT_TTL_S, ConversationStale, SegmentLost, StudioStore
+from harness.studio_translate import _plan_from_payload
 from harness.turn import transcript
+from harness.turn.node import NodeCtx, StopScope, TurnKey
 from harness.turn.store import SPECS_KEY, TurnStore
+from harness.turn.transcript import Transcript
 from harness.turn_records import PlanRecord
 from harness.wire import PlanApproved
 from orchestrator.run import StoredHistory
@@ -714,10 +719,14 @@ async def test_a_live_lease_is_busy_and_a_lapsed_one_is_cleared_from_its_holder(
         pg_engine, "SELECT id FROM conversations WHERE conversation_id = 'conversation-2'"
     )
 
-    status, summary, _ = await _run(pg_engine, Mode.APPLY, targets=_MOVED)
+    status, summary, lines = await _run(pg_engine, Mode.APPLY, targets=_MOVED)
 
     assert (status, summary["busy"], summary["rewritten"]) == (3, 1, 1)
     assert summary["remainder"] == {"busy": [busy]}
+    assert [(line["conversation_id"], line["outcome"]) for line in lines] == [
+        (lapsed.conversation_id, "rewritten"),
+        ("conversation-2", "skipped"),
+    ]
     renewal = await lapsed.store.renew(_PRINCIPAL, lapsed.conversation_id, lapsed.segment_id)
     assert renewal.held is False
     with pytest.raises(SegmentLost):
@@ -1026,6 +1035,65 @@ async def test_a_carried_conversation_keeps_the_hash_its_turn_opens_on(
     assert reference.history_in(carried) == carried["history"]
 
 
+def _reapprove_card(plan: Plan) -> _Json:
+    """The card `execute` offers `plan` again on (`_not_run`)."""
+    ctx = NodeCtx(
+        key=TurnKey(_PRINCIPAL, "conversation-1", 0),
+        inputs={},
+        state={},
+        transcript=Transcript(),
+        emit=lambda event: None,
+        stop=StopScope(),
+    )
+    routed = _not_run(ctx, plan)
+    assert routed.label == "reapprove"
+    return routed.output
+
+
+@pytest.mark.parametrize(
+    "targets", [plan_rewrite.CURRENT_TARGETS, _MOVED], ids=["this release", "moved revision"]
+)
+async def test_a_plan_card_is_read_as_its_plan_and_moves_with_it(
+    pg_engine: AsyncEngine, clock: StoreClock, targets: Targets
+) -> None:
+    seeded = await _seed(pg_engine, clock, "conversation-1")
+    (state,) = await _one(pg_engine, "SELECT state::text FROM turn_cursors")
+    card = _reapprove_card(Plan.model_validate_json(json.loads(state)["plan"]))
+    # As `approve` pauses on the card: its input and its pause's payload.
+    async with pg_engine.begin() as conn:
+        await conn.execute(
+            text(
+                "UPDATE turn_cursors SET node = 'approve', status = 'paused', "
+                "round = round + 1, pause_kind = 'approve', interrupt_id = 'int_2', "
+                "node_input = CAST(:card AS json), pause_payload = CAST(:card AS json)"
+            ),
+            {"card": to_json_param(card)},
+        )
+    before = await _snapshot(pg_engine)
+    moving = int(targets is _MOVED)
+
+    for mode in (Mode.COUNT, Mode.DRY_RUN):
+        status, summary, lines = await _run(pg_engine, mode, targets=targets)
+        assert (status, summary["revisions_moving"], summary["remainder"]) == (0, moving, {})
+        assert [line["outcome"] for line in lines] == ["would_rewrite"] * moving
+        assert await _snapshot(pg_engine) == before
+    status, summary, lines = await _run(pg_engine, Mode.APPLY, targets=targets)
+    assert (status, summary["rewritten"], summary["remainder"]) == (0, moving, {})
+
+    (revision,) = await _one(pg_engine, "SELECT revision FROM run_plans")
+    node_input, payload = await _one(
+        pg_engine, "SELECT node_input, pause_payload FROM turn_cursors"
+    )
+    assert node_input == payload
+    assert (revision == seeded.revision, _first_spec(payload) == _SPEC) == (not moving, moving)
+    assert {key: payload[key] for key in PLAN_CARD_KEYS & payload.keys()} == {
+        "summary": REAPPROVE_NOTE,
+        "revision": revision,
+        "refusal_note": REAPPROVE_NOTE,
+    }
+    assert plan_revision(_plan_from_payload(payload)) == revision
+
+
 # --- what an apply records -------------------------------------------------------
 
 
@@ -1286,6 +1354,78 @@ def test_a_plan_problem_names_the_containers_its_plan_was_found_through(
     ]
 
 
+def _sum_of_card() -> tuple[_Json, _Json]:
+    """A corpus plan as stored, and the card `_not_run` offers it on."""
+    plan = Plan.model_validate(_entry_naming("sum_of")["plan"])
+    return plan.model_dump(mode="json"), _reapprove_card(plan)
+
+
+def test_a_plan_is_found_on_its_own_and_through_its_card() -> None:
+    plan, card = _sum_of_card()
+    found = plan_rewrite.Analysis()
+
+    assert list(plan_rewrite._plans(plan)) == [("plan", plan, None)]
+    assert list(plan_rewrite._plans({"held": card})) == [("object>card>plan", plan, card)]
+    plan_rewrite._map_plans(found, [], {("turn_cursors", (1,), "node_input"): card}, _MOVED)
+    assert (found.details, found.plans_read, len(found.revisions)) == ([], 1, 1)
+
+
+def test_a_card_adds_no_key_beside_its_plan_but_the_card_keys() -> None:
+    plan = Plan.model_validate(_entry_naming("sum_of")["plan"])
+    card = plan_card(
+        plan,
+        summary="s",
+        refusal_note="n",
+        restarted=True,
+        new_plan=True,
+        moved=[],
+        switch_failed={},
+    )
+
+    assert card.keys() - plan.model_dump(mode="json").keys() == PLAN_CARD_KEYS
+
+
+@pytest.mark.parametrize(
+    ("extra", "route", "offending"),
+    [
+        pytest.param({"Kenya_aid": 1}, "plan", "<undeclared>", id="a plan's keys"),
+        pytest.param({"summary": "s"}, "plan", "summary", id="some of a card's keys"),
+        pytest.param(
+            {"summary": "s", "revision": "r", "Kenya_aid": 1},
+            "card>plan",
+            "<undeclared>",
+            id="a card's keys",
+        ),
+    ],
+)
+def test_a_dict_holding_a_plans_keys_beside_foreign_ones_is_unreadable(
+    extra: _Json, route: str, offending: str
+) -> None:
+    plan, _ = _sum_of_card()
+    found = plan_rewrite.Analysis()
+
+    values = {("turn_cursors", (1,), "node_input"): {**plan, **extra}}
+    plan_rewrite._map_plans(found, [], values, _MOVED)
+
+    assert [(d["reason"], d["found_at"], d["offending_key"]) for d in found.details] == [
+        ("unreadable", route, offending)
+    ]
+
+
+@pytest.mark.parametrize("plan_first", [False, True], ids=["card first", "plan first"])
+def test_a_card_naming_another_revision_than_its_plans_fails_verification(
+    plan_first: bool,
+) -> None:
+    plan, card = _sum_of_card()
+    found = plan_rewrite.Analysis()
+
+    values: dict[Any, Any] = {("turn_cursors", (1,), "state"): plan} if plan_first else {}
+    values[("turn_cursors", (1,), "node_input")] = {**card, "revision": "0" * 64}
+    plan_rewrite._map_plans(found, [], values, _MOVED)
+
+    assert [(d["reason"], d["found_at"]) for d in found.details] == [("verify_failed", "card>plan")]
+
+
 def test_a_plan_drift_names_the_fields_whose_hashed_form_differs() -> None:
     accepting = copy.deepcopy(_entry_naming("compare")["plan"])
     next(r for r in accepting["evidence_requirements"] if r.get("kind") == "comparison")[
@@ -1347,7 +1487,9 @@ def test_a_conversation_line_lists_twenty_problems_and_counts_the_rest() -> None
         found.refuse(plan_rewrite.Reason.VERIFY_FAILED, ("runs", (1, f"run_{index}"), None))
     found.reason = plan_rewrite.Reason.VERIFY_FAILED
 
-    line = json.loads(json.dumps(plan_rewrite._conversation_line(1, "skipped", found)))
+    line = json.loads(
+        json.dumps(plan_rewrite._conversation_line(1, "skipped", found, public_id="c"))
+    )
 
     assert (line["problems"], line["details_omitted"]) == ({"verify_failed": 25}, 5)
     assert [detail["key"] for detail in line["details"]] == [[1, f"run_{i}"] for i in range(20)]
@@ -1356,8 +1498,9 @@ def test_a_conversation_line_lists_twenty_problems_and_counts_the_rest() -> None
 async def test_a_conversation_that_is_gone_is_reported(
     pg_engine: AsyncEngine, clock: StoreClock
 ) -> None:
-    status, summary, _ = await _run(pg_engine, Mode.COUNT, conversations=[404, 404])
+    status, summary, lines = await _run(pg_engine, Mode.COUNT, conversations=[404, 404])
     assert (status, summary["conversations"], summary["remainder"]) == (1, 1, {"gone": [404]})
+    assert [(line["conversation"], line["conversation_id"]) for line in lines] == [(404, None)]
 
 
 # --- substitution ----------------------------------------------------------------

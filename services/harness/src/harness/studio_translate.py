@@ -117,6 +117,7 @@ from harness.graph.state import (
 from harness.graph.switch import APPLY_CHOICE_STEP_TOOL
 from harness.mcp_client import _manifest_summary
 from harness.orchestrator_tools import HANDED_OFF, current_chart_entry, cut_cards
+from harness.plan_card import PLAN_CARD_KEYS
 from harness.provenance import (
     CARD_FRAME_KEY,
     CARD_LINEAGE_KEY,
@@ -1617,39 +1618,16 @@ def _switch_failed(payload: Mapping[str, Any]) -> PlanSwitchFailed | None:
 
 
 def _plan_from_payload(payload: dict[str, Any]) -> PlannerPlan:
-    """The planner node's payload as a `planner.plan.Plan`. The planner
-    node itself validates a model-drafted plan (`harness.graph.planning`'s `planner` node
-    raises on a draft the adapter could not validate), so this only ever sees
-    a plan already known good.
-
-    `refusal_note` is the one field a `"pending_refusal"`-routed payload,
-    or an `"ok"` draft made over a plan the node could not read, carries
-    beside a normal `"ok"` one's own `summary`/`revision` (`harness.graph.planning`'s
-    `planner` node): the payload still needs to say why the user is seeing
-    a plan again, and `Plan`'s schema has no field for that. `restarted`
-    marks an `"ok"` draft made over a plan the node could not read, whose version
-    counts from 1 again; `_interrupt_frames` reads it to start a new line of
-    plan version ids. `new_plan` marks a first draft, which starts a new line
-    of plan version ids and a new `plan.proposed` card when an earlier plan
-    card is in the turn. `moved` rides on a plan the `switch` node offers
-    (`harness.graph.switch`): the other scope choices the switch moved;
-    `switch_failed` on one it offers again after a switch that did not
-    apply (`_switch_failed`).
+    """The plan card `payload` (`harness.plan_card.plan_card`) as a
+    `planner.plan.Plan`, the keys a card adds (`PLAN_CARD_KEYS`) taken out.
+    The node that offered the card validated its plan, so this only ever
+    sees a plan already known good. `_interrupt_frames` reads the card keys
+    off the payload itself: `refusal_note` is shown before the card,
+    `restarted` and `new_plan` start a new line of plan version ids, `moved`
+    lists the other scope choices a switch moved, and `switch_failed` names a
+    switch that did not apply (`_switch_failed`).
     """
-    fields = {
-        key: value
-        for key, value in payload.items()
-        if key
-        not in (
-            "summary",
-            "revision",
-            "refusal_note",
-            "restarted",
-            "new_plan",
-            "moved",
-            "switch_failed",
-        )
-    }
+    fields = {key: value for key, value in payload.items() if key not in PLAN_CARD_KEYS}
     return PlannerPlan.model_validate(fields)
 
 
