@@ -9,20 +9,19 @@ from typing import Any
 
 import pytest
 from analysis_mcp.digest import shared as digest_module
+from analysis_mcp.digest.aggregate import render_aggregate_digest
+from analysis_mcp.digest.compare import render_compare_digest
+from analysis_mcp.digest.growth import render_growth_digest
+from analysis_mcp.digest.paired import render_paired_digest
+from analysis_mcp.digest.quotient_of import render_quotient_of_digest
+from analysis_mcp.digest.rank import render_rank_digest
+from analysis_mcp.digest.row_ops import render_filter_digest, render_join_digest
+from analysis_mcp.digest.share_of import render_share_of_digest
 from analysis_mcp.digest.shared import (
     LEAD_CHARS,
     _absent_clause,
     _format_number,
     _two_sided_pooled_lines,
-    render_aggregate_digest,
-    render_compare_digest,
-    render_filter_digest,
-    render_growth_digest,
-    render_join_digest,
-    render_paired_digest,
-    render_quotient_of_digest,
-    render_rank_digest,
-    render_share_of_digest,
 )
 from analysis_mcp.summary.models import (
     AggregateFacts,

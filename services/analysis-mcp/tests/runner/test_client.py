@@ -15,8 +15,8 @@ from typing import Any
 
 import httpx2
 import pytest
-from analysis_mcp.digest import shared as digest
-from analysis_mcp.digest.shared import render_summary_digest
+from analysis_mcp.digest import header
+from analysis_mcp.digest.header import render_summary_digest
 from analysis_mcp.errors.refusal import ToolRefusal, to_tool_result
 from analysis_mcp.runner import pipeline as tool_pipeline
 from analysis_mcp.runner import tree as runner_tree
@@ -1754,13 +1754,13 @@ async def test_a_digest_with_no_cell_labelled_is_rendered_once(
 def _count_renders(monkeypatch: pytest.MonkeyPatch) -> list[None]:
     """A list that grows by one each time a digest is rendered."""
     renders: list[None] = []
-    render = digest._render_summary_digest
+    render = header._render_summary_digest
 
     def counted(summary: VerbSummary, *, heading: str | None, **rest: bool) -> str:
         renders.append(None)
         return render(summary, heading=heading, **rest)
 
-    monkeypatch.setattr(digest, "_render_summary_digest", counted)
+    monkeypatch.setattr(header, "_render_summary_digest", counted)
     return renders
 
 

@@ -58,7 +58,7 @@ from common.service.call_limit import current_call_deadline
 from fastmcp.tools import ToolResult
 from pydantic import BaseModel, ValidationError
 
-from analysis_mcp.digest.shared import digest_cells, render_summary_digest
+from analysis_mcp.digest.header import digest_cells, render_summary_digest
 from analysis_mcp.errors.codes import ToolErrorCode
 from analysis_mcp.errors.refusal import ToolRefusal, to_tool_result
 from analysis_mcp.runner.client import Pair, replay_derived, run_tree
