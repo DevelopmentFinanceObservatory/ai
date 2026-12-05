@@ -1508,24 +1508,38 @@ async def test_the_entrys_time_includes_the_hand_off(monkeypatch: pytest.MonkeyP
 async def test_draft_and_translation_seconds_add_up_to_the_final_translations_end(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    def slow(then: Translating) -> Translating:
+    # The entry reads `time.perf_counter`; a fake clock that moves only inside a
+    # scripted translation makes every stage time exact, whatever the load.
+    now = 100.0
+
+    class FakeTime:
+        @staticmethod
+        def perf_counter() -> float:
+            return now
+
+    monkeypatch.setattr(minimal_entry, "time", FakeTime)
+
+    def slow(then: Translating, *, seconds: float) -> Translating:
         async def step(translate: Any, call: Any) -> dict[str, object]:
-            await asyncio.sleep(0.2)
+            nonlocal now
+            now += seconds
             return await then(translate, call)
 
         return step
 
-    seconds = _scripted_translation(monkeypatch, [slow(_refused), slow(_refused), slow(_real)])
+    taken = _scripted_translation(
+        monkeypatch,
+        [slow(_refused, seconds=0.25), slow(_refused, seconds=0.5), slow(_real, seconds=1.0)],
+    )
 
     run, _ = await _run([[("plan", MALAWI_PROGRAM)]] * 3)
 
-    assert (run.stop_reason, run.plan_calls, len(seconds)) == ("accepted", 3, 3)
+    assert (run.stop_reason, run.plan_calls, len(taken)) == ("accepted", 3, 3)
     # The last translation alone is the translate stage's; the two before it are the
-    # draft's. Each translation sleeps 0.2 s, so a stage that took in an earlier one
-    # would run at least that much longer, whatever the scheduling delay under load.
-    assert seconds[-1] <= run.translation_s < seconds[-1] + min(seconds[:-1])
-    assert run.draft_s >= seconds[0] + seconds[1]
-    assert run.draft_s + run.translation_s <= run.wall_s
+    # draft's.
+    assert run.translation_s == 1.0
+    assert run.draft_s == 0.75
+    assert run.wall_s == 1.75
 
 
 async def test_a_run_ending_on_a_failed_plan_call_holds_no_earlier_program(
