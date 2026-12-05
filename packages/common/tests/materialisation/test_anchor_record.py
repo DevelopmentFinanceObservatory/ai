@@ -6,12 +6,12 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from common.materialisation import (
+from common.materialisation.records.anchor_record import (
     AnchorRecord,
-    InMemoryMaterialisationStore,
     decode_anchor_record,
     encode_anchor_record,
 )
+from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from dfo_analysis_engine.rolling import anchor_key
 from pydantic import ValidationError
 

@@ -43,7 +43,8 @@ import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from common.materialisation import FrameRef, lookups_for_call
+from common.materialisation.frame_ref import FrameRef
+from common.materialisation.records.record_verdict import lookups_for_call
 from common.materialisation.rendering import RECORD_WRITE_TIMEOUT_S
 from common.mcp.refusal import REPOST_RECOVERS_CODES
 from common.moves.rules import moves_meta

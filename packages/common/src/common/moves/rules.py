@@ -75,7 +75,7 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from common.apis.move_facts import MoveFacts, MoveRole, StatedCall
-from common.materialisation import FrameRef
+from common.materialisation.frame_ref import FrameRef
 from common.service.call_limit import CallDeadline
 from common.service.logging import JSON_FIELDS
 

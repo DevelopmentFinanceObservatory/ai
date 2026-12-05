@@ -17,7 +17,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 
-from common.materialisation import FrameRef
+from common.materialisation.frame_ref import FrameRef
 from compiler.compile import compile_plan
 from compiler.sources import member_digest
 from compiler.surface import ToolSchema

@@ -19,8 +19,9 @@ import httpx2
 import pytest
 import tiktoken
 from analysis_mcp.server import mcp as analysis_mcp
-from common.materialisation import FrameRef, MintRecord
-from common.materialisation import get_store as get_frame_store
+from common.materialisation.frame_ref import FrameRef
+from common.materialisation.records.mint_record import MintRecord
+from common.materialisation.stores.holder import get_store as get_frame_store
 from common.moves.rules import MOVES_META_KEY, FrameMoves, Move
 from common.service import auth as mcp_auth
 from common.service.call_limit import EXTERNAL_CALL_LIMIT_S

@@ -30,12 +30,10 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 from analysis_mcp import server as analysis_server
-from common.materialisation import (
-    FrameRef,
-    InMemoryMaterialisationStore,
-    MaterialisationTrace,
-    set_store,
-)
+from common.materialisation.frame_ref import FrameRef
+from common.materialisation.stores.holder import set_store
+from common.materialisation.stores.memory import InMemoryMaterialisationStore
+from common.materialisation.trace import MaterialisationTrace
 from data_mcp.frame_materialisation import frame_from_parquet_bytes
 from dfo_analysis_engine.unit_refs import PERCENT_UNIT
 from dfo_frame_grammar import canonical_frame_bytes

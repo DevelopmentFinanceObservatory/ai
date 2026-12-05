@@ -31,19 +31,14 @@ import pytest
 from analysis_mcp import verbs
 from analysis_mcp.runner_client import DerivedUnread
 from common.apis.client import LiveApisClient
-from common.materialisation import (
-    DEFAULT_MINT_OPTIONS,
-    FrameExpired,
-    FrameRef,
-    InMemoryMaterialisationStore,
-    MintRecord,
-    RecordVerdict,
-    Verdict,
-    read_mint_record,
-    reset_record_lookup,
-    set_record_lookup,
-    set_store,
-)
+from common.materialisation.frame_ref import FrameRef
+from common.materialisation.records.mint_record import MintRecord, read_mint_record
+from common.materialisation.records.record_lookup import reset_record_lookup, set_record_lookup
+from common.materialisation.records.record_verdict import RecordVerdict, Verdict
+from common.materialisation.rendering import DEFAULT_MINT_OPTIONS
+from common.materialisation.store import FrameExpired
+from common.materialisation.stores.holder import set_store
+from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.mcp.refusal import RetryMode
 from common.service.call_limit import CallDeadline
 from common.service.caller import (

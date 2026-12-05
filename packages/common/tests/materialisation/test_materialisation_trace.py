@@ -10,8 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from common.materialisation import MaterialisationTrace
-from common.materialisation.trace import StoredFrameTrace
+from common.materialisation.trace import MaterialisationTrace, StoredFrameTrace
 
 
 def test_materialisation_trace_satisfies_the_protocol() -> None:

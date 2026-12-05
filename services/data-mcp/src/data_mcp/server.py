@@ -15,12 +15,9 @@ import os
 from collections.abc import AsyncGenerator, Callable, Mapping
 from contextlib import AsyncExitStack, asynccontextmanager
 
-from common.materialisation import (
-    aclose_record_lookup,
-    install_record_lookup,
-    install_store_if_unset,
-)
-from common.materialisation import aclose_store as aclose_frame_store
+from common.materialisation.records.record_lookup import aclose_record_lookup, install_record_lookup
+from common.materialisation.stores.factory import install_store_if_unset
+from common.materialisation.stores.holder import aclose_store as aclose_frame_store
 from common.mcp.declaration import declared_tool
 from common.mcp.public_shape import PublicShape
 from common.mcp.tool_annotations import READ_ONLY_CATALOGUE

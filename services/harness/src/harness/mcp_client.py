@@ -82,9 +82,7 @@ from typing import Any, Literal, NoReturn
 
 from analysis_mcp.runner_client import DerivedUnread
 from common.apis.held_back import held_back_of
-from common.materialisation import (
-    FrameRef,
-)
+from common.materialisation.frame_ref import FrameRef
 from common.mcp.refusal import REFUSAL_META_KEY, refusal_code
 from common.reading.held_note import (
     drawn_window,

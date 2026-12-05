@@ -37,11 +37,12 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from common.materialisation import FrameRef, MaterialisationTrace
+from common.materialisation.frame_ref import FrameRef
+from common.materialisation.trace import MaterialisationTrace
 from dfo_frame_grammar import Frame
 
 if TYPE_CHECKING:
-    from common.materialisation import MaterialisationStore
+    from common.materialisation.store import MaterialisationStore
 
 _UNIT_USD = "dcid:USDollar"
 _UNIT_PERCENT = "dcid:Percent"

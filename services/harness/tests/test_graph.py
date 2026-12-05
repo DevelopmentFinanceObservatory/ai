@@ -22,7 +22,7 @@ from typing import Any, cast
 import pyarrow as pa
 import pytest
 from analysis_mcp.server import mcp as analysis_mcp
-from common.materialisation import FrameRef
+from common.materialisation.frame_ref import FrameRef
 from compiler.evidence import check_evidence, evidence_from_source
 from compiler.parent_surface import ParentSurface
 from compiler.surface import (

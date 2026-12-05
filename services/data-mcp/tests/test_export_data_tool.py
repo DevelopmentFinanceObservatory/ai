@@ -10,13 +10,11 @@ from typing import Any
 import httpx2
 import pytest
 from common.apis.client import LiveApisClient
-from common.materialisation import (
-    FrameRef,
-    InMemoryMaterialisationStore,
-    MintRecord,
-    set_record_lookup,
-    set_store,
-)
+from common.materialisation.frame_ref import FrameRef
+from common.materialisation.records.mint_record import MintRecord
+from common.materialisation.records.record_lookup import set_record_lookup
+from common.materialisation.stores.holder import set_store
+from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.service.caller import (
     CALLER_HEADER,
     CALLER_PRINCIPAL_HEADER,

@@ -154,7 +154,7 @@ def test_a_dropped_session_leaves_the_stores_intact(monkeypatch: pytest.MonkeyPa
     session closes. `ParentSurface` opens no session of its own, so the surface keeps
     one session per server open for the whole block. Without them the stores a run reads its
     frames from would be rebuilt empty mid-run."""
-    from common.materialisation import get_store as frame_store  # noqa: PLC0415
+    from common.materialisation.stores.holder import get_store as frame_store  # noqa: PLC0415
     from data_mcp.definition_store.holder import get_store as definition_store  # noqa: PLC0415
 
     async def reachable(url: str, **_: Any) -> None:

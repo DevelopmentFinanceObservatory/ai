@@ -93,18 +93,12 @@ from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from common.materialisation import (
-    AnchorRecordIntegrityError,
-    FrameRef,
-    MintRecord,
-    RecordVerdict,
-    Verdict,
-    frame_verdict,
-    get_store,
-    read_mint_record,
-    root_rendering,
-    write_mint_record,
-)
+from common.materialisation.frame_ref import FrameRef
+from common.materialisation.records.anchor_record import AnchorRecordIntegrityError
+from common.materialisation.records.mint_record import MintRecord, read_mint_record
+from common.materialisation.records.record_verdict import RecordVerdict, Verdict, frame_verdict
+from common.materialisation.rendering import root_rendering, write_mint_record
+from common.materialisation.stores.holder import get_store
 from dfo_analysis_engine.place_type import PLACE_ROLE, TYPED_ROLES, PlaceLevel, type_column
 from pydantic import ValidationError
 

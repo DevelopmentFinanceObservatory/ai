@@ -29,19 +29,16 @@ from analysis_mcp.summary import LIST_CAP, VerbSummary
 from analysis_mcp.tool_errors import ToolRefusal, to_tool_result
 from common.apis.client import LiveApisClient
 from common.apis.move_facts import MoveFacts
-from common.materialisation import (
-    DEFAULT_MINT_OPTIONS,
-    AnchorRecord,
-    FrameIntegrityError,
-    FrameRef,
-    InMemoryMaterialisationStore,
-    MintRecord,
-    frame_ref_for,
-    record_bare_read,
-    rendering,
-    set_record_lookup,
-    set_store,
-)
+from common.materialisation import rendering
+from common.materialisation.frame_name import frame_ref_for
+from common.materialisation.frame_ref import FrameRef
+from common.materialisation.records.anchor_record import AnchorRecord
+from common.materialisation.records.mint_record import MintRecord
+from common.materialisation.records.record_lookup import set_record_lookup
+from common.materialisation.rendering import DEFAULT_MINT_OPTIONS, record_bare_read
+from common.materialisation.store import FrameIntegrityError
+from common.materialisation.stores.holder import set_store
+from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.mcp.refusal import SERVICE_FAILURE
 from common.moves.rules import (
     MOVES_META_KEY,

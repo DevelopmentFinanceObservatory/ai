@@ -15,7 +15,7 @@ from typing import Any
 
 import pytest
 from analysis_mcp.runner_client import DerivedUnread
-from common.materialisation import FrameRef
+from common.materialisation.frame_ref import FrameRef
 from executor.completion import PUBLISH_ATTEMPTS, FramePublished, PublishFault
 from executor.ledger import (
     MAX_DELIVERY_ATTEMPTS,

@@ -17,7 +17,7 @@ from typing import Any, cast
 
 import pytest
 from analysis_mcp import digest as analysis_digest
-from common.materialisation import FrameRef
+from common.materialisation.frame_ref import FrameRef
 from compiler.surface import ToolCallResult
 from data_mcp import get_data_digest
 from dfo_analysis_engine.execution_identity import ExecutionIdentity

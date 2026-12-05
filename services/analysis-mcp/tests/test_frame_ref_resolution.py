@@ -17,7 +17,8 @@ from analysis_mcp.frame_ref_resolution import (
 from analysis_mcp.identity import op_spec_hash_for
 from analysis_mcp.op_spec import AggregateOpSpec
 from analysis_mcp.trace import AppliedPolicy, ExecutionRecord, Trace
-from common.materialisation import FrameRef, get_content_version_deriver
+from common.materialisation.content_version import get_content_version_deriver
+from common.materialisation.frame_ref import FrameRef
 from dfo_frame_grammar import Frame
 from engine_identity import EXECUTION_IDENTITY
 

@@ -10,17 +10,15 @@ later call is a no-op."""
 from __future__ import annotations
 
 import pytest
-from common.materialisation import (
-    ContentVersionDeriverUnregistered,
-    InMemoryMaterialisationStore,
-    build_store,
-    get_store,
-    install_store_if_unset,
-    register_content_version_deriver,
-    set_store,
-)
 from common.materialisation import content_version as content_version_module
+from common.materialisation.content_version import (
+    ContentVersionDeriverUnregistered,
+    register_content_version_deriver,
+)
 from common.materialisation.stores import factory
+from common.materialisation.stores.factory import build_store, install_store_if_unset
+from common.materialisation.stores.holder import get_store, set_store
+from common.materialisation.stores.memory import InMemoryMaterialisationStore
 
 
 class _FakeGcsMaterialisationStore:

@@ -12,7 +12,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
 import pytest
-from common.materialisation import FrameRef
+from common.materialisation.frame_ref import FrameRef
 from dfo_analysis_engine.hashed_fields import HASHED_WHEN_SET
 from executor.classify import MAX_RETRY_AFTER_SECONDS
 from executor.completion import PUBLISH_ATTEMPTS, PublishFault, publish_results, run_hand_back

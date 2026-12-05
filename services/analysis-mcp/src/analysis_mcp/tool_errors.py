@@ -226,7 +226,7 @@ from enum import StrEnum
 from typing import Any, Self
 
 from common.apis.client import SNAPSHOT_REVOKED
-from common.materialisation import FrameRef
+from common.materialisation.frame_ref import FrameRef
 from common.mcp.echoed_text import truncate_value
 from common.mcp.refusal import SERVICE_FAILURE, RetryMode, internal_error_message
 from common.mcp.refusal_result import refusal_result

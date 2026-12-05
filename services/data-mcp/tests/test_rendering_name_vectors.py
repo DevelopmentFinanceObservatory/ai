@@ -22,18 +22,14 @@ from typing import Any
 import httpx2
 import pytest
 from common.apis.client import LiveApisClient, RenderingName
-from common.materialisation import (
-    DEFAULT_MINT_OPTIONS,
-    FrameRef,
-    InMemoryMaterialisationStore,
-    MintRecord,
-    frame_verdict,
-    requests_kinds,
-    set_record_lookup,
-    set_store,
-    unread_options,
-)
-from common.materialisation.records.record_lookup import _record_of
+from common.materialisation.frame_name import requests_kinds
+from common.materialisation.frame_ref import FrameRef
+from common.materialisation.records.mint_record import MintRecord
+from common.materialisation.records.record_lookup import _record_of, set_record_lookup
+from common.materialisation.records.record_verdict import frame_verdict
+from common.materialisation.rendering import DEFAULT_MINT_OPTIONS, unread_options
+from common.materialisation.stores.holder import set_store
+from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from data_mcp.frame_materialisation import (
     _named_stamp,
     _ref_or_refusal,

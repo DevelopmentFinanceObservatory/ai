@@ -62,8 +62,8 @@ from typing import TYPE_CHECKING, Any
 
 from analysis_mcp.identity import OP_SPEC_HASH_PREFIX
 from analysis_mcp.runner_client import DerivedUnread
-from common.materialisation import FrameRef
 from common.materialisation.frame_name import KIND_COLUMNS, WITHOUT_PARTY_TOTALS
+from common.materialisation.frame_ref import FrameRef
 from common.materialisation.rendering import DEFAULT_MINT_OPTIONS
 from data_mcp.frame_materialisation import complete_rendering
 from dfo_analysis_engine.place_type import FLOW_ROLE_COLUMNS, IDENTITY_KEY_AXES, PLACE_ROLE

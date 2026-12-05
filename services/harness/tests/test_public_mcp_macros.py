@@ -17,19 +17,13 @@ from analysis_mcp.runner_tree import root_node
 from common.apis.client import LiveApisClient
 from common.apis.derived_replay import DEFAULT_RETRY_AFTER_S
 from common.apis.move_facts import MoveFacts
-from common.materialisation import (
-    FrameNotNamed,
-    FrameRef,
-    MintRecord,
-    RecordVerdict,
-    Verdict,
-    frame_mint_record,
-    frame_ref_for,
-    set_record_lookup,
-    set_store,
-    verdict_of,
-)
-from common.materialisation import get_store as get_frame_store
+from common.materialisation.frame_name import frame_ref_for
+from common.materialisation.frame_ref import FrameRef
+from common.materialisation.records.mint_record import MintRecord
+from common.materialisation.records.record_lookup import FrameNotNamed, set_record_lookup
+from common.materialisation.records.record_verdict import RecordVerdict, Verdict, verdict_of
+from common.materialisation.stores.holder import frame_mint_record, set_store
+from common.materialisation.stores.holder import get_store as get_frame_store
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.mcp.echoed_text import MAX_LABEL_CHARS
 from common.mcp.refusal import REFUSAL_META_KEY, RetryMode

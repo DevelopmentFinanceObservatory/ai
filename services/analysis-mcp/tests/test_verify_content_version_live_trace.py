@@ -21,7 +21,9 @@ from dataclasses import replace
 
 from analysis_mcp.fixtures import live_shaped_trace, plain_single_unit_frame
 from analysis_mcp.frame_ref_resolution import derive_frame_content_version
-from common.materialisation import FrameRef, GcsMaterialisationStore, get_content_version_deriver
+from common.materialisation.content_version import get_content_version_deriver
+from common.materialisation.frame_ref import FrameRef
+from common.materialisation.stores.gcs import GcsMaterialisationStore
 from dfo_frame_grammar import canonical_frame_bytes
 from google.api_core.exceptions import NotFound, PreconditionFailed
 

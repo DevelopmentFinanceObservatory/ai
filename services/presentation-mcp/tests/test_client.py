@@ -20,17 +20,14 @@ import pytest
 from common.apis.auth import ApisAuthError
 from common.apis.client import LiveApisClient
 from common.apis.derived_replay import DEFAULT_RETRY_AFTER_S
-from common.materialisation import (
-    KIND_COLUMNS,
-    FrameIntegrityError,
-    FrameRef,
-    InMemoryMaterialisationStore,
-    MintRecord,
-    frame_ref_for,
-    frame_verdict,
-    set_record_lookup,
-    set_store,
-)
+from common.materialisation.frame_name import KIND_COLUMNS, frame_ref_for
+from common.materialisation.frame_ref import FrameRef
+from common.materialisation.records.mint_record import MintRecord
+from common.materialisation.records.record_lookup import set_record_lookup
+from common.materialisation.records.record_verdict import frame_verdict
+from common.materialisation.store import FrameIntegrityError
+from common.materialisation.stores.holder import set_store
+from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.mcp.refusal import REFUSAL_META_KEY
 from common.service.caller import (
     CALLER_HEADER,

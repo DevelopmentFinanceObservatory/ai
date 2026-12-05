@@ -19,7 +19,7 @@ from collections.abc import Callable, Iterator
 from typing import Any
 
 import pytest
-from common.materialisation import set_store as set_frame_store
+from common.materialisation.stores.holder import set_store as set_frame_store
 from common.moves.rules import jev_settings
 from common.service.logging import JSON_FIELDS
 from data_mcp import client_holder, get_data_tool

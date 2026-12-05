@@ -51,7 +51,7 @@ from typing import Any, Literal, Protocol
 from analysis_mcp.result import IMPLEMENTATION_VERSIONS
 from common.apis.derived_replay import DEFAULT_RETRY_AFTER_S
 from common.apis.move_facts import MoveFacts
-from common.materialisation import RecordVerdict, Verdict
+from common.materialisation.records.record_verdict import RecordVerdict, Verdict
 from common.mcp.refusal import REFUSAL_META_KEY, RetryMode, log_unexpected_error, refusal_meta
 from common.mcp.refusal_result import refusal_result
 from common.moves.rules import frame_moves

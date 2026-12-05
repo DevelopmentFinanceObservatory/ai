@@ -24,7 +24,7 @@ from typing import Any
 import httpx2
 import pytest
 from common.apis.client import PRINCIPAL_HEADER, LiveApisClient
-from common.materialisation import FrameRef
+from common.materialisation.frame_ref import FrameRef
 from fastmcp.client.transports import http as fastmcp_http
 from fastmcp.client.transports.http import StreamableHttpTransport
 

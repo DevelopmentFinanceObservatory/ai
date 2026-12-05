@@ -33,16 +33,11 @@ from contextlib import AsyncExitStack, asynccontextmanager
 from typing import Any
 
 import mcp.types as mt
-from common.materialisation import (
-    InMemoryMaterialisationStore,
-    MaterialisationStore,
-    aclose_record_lookup,
-    aclose_store,
-    build_store,
-    install_record_lookup,
-    set_store,
-    store_is_set,
-)
+from common.materialisation.records.record_lookup import aclose_record_lookup, install_record_lookup
+from common.materialisation.store import MaterialisationStore
+from common.materialisation.stores.factory import build_store
+from common.materialisation.stores.holder import aclose_store, set_store, store_is_set
+from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.mcp.declaration import declared_tool
 from common.mcp.public_shape import PublicShape
 from common.mcp.refusal import log_unexpected_error
