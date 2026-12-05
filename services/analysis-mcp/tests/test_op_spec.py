@@ -16,7 +16,6 @@ from analysis_mcp.op_spec import (
     FilterOpSpec,
     GrowthOpSpec,
     JoinOpSpec,
-    OpSpecAdapter,
     OrderedThresholdPredicate,
     PairingInvalidError,
     PlaceLevelPredicate,
@@ -25,8 +24,7 @@ from analysis_mcp.op_spec import (
     RollingRef,
     ShareOfOpSpec,
     Verb,
-    compare_on,
-    compare_tool_on,
+    turn_on,
     with_anchor_key,
 )
 from common.materialisation.frame_ref import FrameRef
@@ -34,6 +32,7 @@ from dfo_analysis_engine.rolling import canonical_populations
 from dfo_frame_grammar import ANCHOR_RULE
 from dfo_frame_grammar.grammar import ComposedUnit, StatVarPart, UnitRequest
 from pydantic import ValidationError
+from support.op_spec_adapter import OpSpecAdapter
 
 SNAPSHOT_REF = {
     "spec_id": "spec_" + "a" * 32,
@@ -852,21 +851,8 @@ def test_an_anchor_key_accompanies_exactly_a_rolling_op_spec() -> None:
             with_anchor_key(op_spec, anchor_key)
 
 
-@pytest.mark.parametrize(
-    ("read", "on"),
-    [
-        (compare_on, {"recipient": "place", "donor": "place"}),
-        (compare_tool_on, {"recipient": "place", "donor": "place"}),
-    ],
-    ids=[
-        "compare-on-two-to-one",
-        "compare-tool-on-two-to-one",
-    ],
-)
-def test_a_pairing_of_no_columns_member_by_member_refuses_where_it_is_read(
-    read: Callable[[object], dict[str, str]], on: object
-) -> None:
+def test_a_pairing_of_two_columns_with_one_refuses_where_it_is_turned() -> None:
     """A mapping pairing two columns with one is refused, not collapsed to one
-    pair when it is turned (`compare_on`, `compare_tool_on`)."""
+    pair when it is turned (`turn_on`)."""
     with pytest.raises(PairingInvalidError):
-        read(on)
+        turn_on({"recipient": "place", "donor": "place"})

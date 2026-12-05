@@ -16,9 +16,9 @@ from analysis_mcp.identity import (
     op_spec_hash_for,
     recompute_op_spec_hash,
 )
-from analysis_mcp.op_spec import OpSpecAdapter
 from analysis_mcp.trace import Trace
 from runner_replay import engine_pin, recorded_with, spec_kit_pins
+from support.op_spec_adapter import OpSpecAdapter
 
 _FIXTURES = Path(__file__).parent / "fixtures"
 _SERVICES = Path(__file__).resolve().parents[2]
