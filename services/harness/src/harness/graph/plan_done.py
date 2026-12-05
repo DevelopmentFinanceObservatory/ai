@@ -14,7 +14,7 @@ from collections.abc import (
 from dataclasses import dataclass, field
 from typing import Any, NamedTuple, cast
 
-from analysis_mcp.digest import shared as analysis_digest
+from analysis_mcp.digest import shared
 from data_mcp.get_data import digest as get_data_digest
 from data_mcp.refusals.codes import ToolErrorCode
 from executor.classify import ExecutorCode
@@ -96,8 +96,8 @@ _PLAN_RECORD_CHARS = 2_000
 _SUMMARY_NOISE = (
     get_data_digest.FRAME_REFERENCE_PREFIX,
     get_data_digest.OPERATION_POLL_PREFIX,
-    analysis_digest.FRAME_REFERENCE_PREFIX,
-    analysis_digest.EXECUTION_IDENTITY_PREFIX,
+    shared.FRAME_REFERENCE_PREFIX,
+    shared.EXECUTION_IDENTITY_PREFIX,
 )
 
 

@@ -21,7 +21,7 @@ import httpx2
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
-from analysis_mcp.runner import verbs as analysis_verbs
+from analysis_mcp.runner import verbs
 from analysis_mcp.runner.derived import DerivedUnread, RunnerClient, runner_holder
 from common.apis.errors import LiveApisError
 from common.materialisation.frame_name import KIND_COLUMNS, frame_ref_for
@@ -3157,7 +3157,7 @@ async def test_make_charts_names_every_series_of_a_quotient_with_a_composed_unit
     set_store(store)
     try:
         aid, population = await _held_per_capita_sides(store)
-        result = await analysis_verbs.quotient_of(
+        result = await verbs.quotient_of(
             frame_ref=aid.model_dump(), denominator_frame_ref=population.model_dump()
         )
         assert result.is_error is False, result.content[0].text
@@ -3209,7 +3209,7 @@ async def test_make_charts_reads_a_derived_frame_once_a_call(
     set_store(store)
     try:
         aid, population = await _held_per_capita_sides(store)
-        result = await analysis_verbs.quotient_of(
+        result = await verbs.quotient_of(
             frame_ref=aid.model_dump(), denominator_frame_ref=population.model_dump()
         )
         assert result.is_error is False, result.content[0].text

@@ -39,8 +39,8 @@ import httpx2
 import langfuse
 import pytest
 from analysis_mcp import server as analysis_server
-from analysis_mcp.errors import codes as codes_
-from analysis_mcp.errors import refusal as analysis_tool_errors
+from analysis_mcp.errors import codes as errors_codes
+from analysis_mcp.errors import refusal as errors_refusal
 from analysis_mcp.frames.seed import seed_fixture_store
 from analysis_mcp.runner.derived import RunnerClient, runner_holder
 from analysis_mcp.runner.verbs import FOLLOWS_TREE
@@ -2077,9 +2077,9 @@ def test_every_server_writes_the_same_refusal_text_for_the_same_fields() -> None
             code=refusals_codes.ToolErrorCode.FRAME_INTEGRITY_FAILED, message=message, fix=fix
         )
     )
-    analysis = analysis_tool_errors.to_tool_result(
-        analysis_tool_errors.ToolRefusal(
-            code=codes_.ToolErrorCode.FRAME_INTEGRITY_FAILED,
+    analysis = errors_refusal.to_tool_result(
+        errors_refusal.ToolRefusal(
+            code=errors_codes.ToolErrorCode.FRAME_INTEGRITY_FAILED,
             message=message,
             fix=fix,
         )
@@ -4607,7 +4607,7 @@ def _combined_refusal_codes() -> set[str]:
     "codes",
     [
         pytest.param({code.value for code in refusals_codes.ToolErrorCode}, id="data-mcp"),
-        pytest.param({code.value for code in codes_.ToolErrorCode}, id="analysis-mcp"),
+        pytest.param({code.value for code in errors_codes.ToolErrorCode}, id="analysis-mcp"),
         pytest.param(_presentation_refusal_codes(), id="presentation-mcp"),
         pytest.param(_combined_refusal_codes(), id="combined-mcp"),
     ],

@@ -11,23 +11,23 @@ from pathlib import Path
 import httpx2
 import jsonschema
 import pytest
-from analysis_mcp import server as server_module
+from analysis_mcp import server
 from analysis_mcp.frames.seed import seed_fixture_store
 from analysis_mcp.runner import verbs
 from analysis_mcp.runner.verbs import FOLLOWS_TREE
 from analysis_mcp.server import _build_store, _lifespan, _with_internal_error_backstop, mcp
 from analysis_mcp.settings import Settings
 from analysis_mcp.summary.result import IMPLEMENTATION_VERSIONS, VERB_OUTPUT_SCHEMA
-from analysis_mcp.tools import aggregate as aggregate_tool
-from analysis_mcp.tools import compare as compare_tool
-from analysis_mcp.tools import filter as filter_tool
-from analysis_mcp.tools import growth as growth_tool
-from analysis_mcp.tools import join as join_tool
-from analysis_mcp.tools import quotient_of as quotient_of_tool
-from analysis_mcp.tools import rank as rank_tool
-from analysis_mcp.tools import resolve_anchor as rolling_tool
-from analysis_mcp.tools import share_of as share_of_tool
-from analysis_mcp.tools import sum_of as sum_of_tool
+from analysis_mcp.tools import aggregate as tools_aggregate
+from analysis_mcp.tools import compare as tools_compare
+from analysis_mcp.tools import filter as tools_filter
+from analysis_mcp.tools import growth as tools_growth
+from analysis_mcp.tools import join as tools_join
+from analysis_mcp.tools import quotient_of as tools_quotient_of
+from analysis_mcp.tools import rank as tools_rank
+from analysis_mcp.tools import resolve_anchor as tools_resolve_anchor
+from analysis_mcp.tools import share_of as tools_share_of
+from analysis_mcp.tools import sum_of as tools_sum_of
 from analysis_mcp.tools.aggregate import aggregate
 from analysis_mcp.tools.compare import compare
 from analysis_mcp.tools.resolve_anchor import RESOLVE_ANCHOR_OUTPUT_SCHEMA, RESOLVE_ANCHOR_VERSION
@@ -124,9 +124,9 @@ async def test_a_real_successful_calls_structured_content_validates_against_its_
     async def _stub_build_store(_settings: object) -> InMemoryMaterialisationStore:
         return store
 
-    monkeypatch.setattr(server_module, "_build_store", _stub_build_store)
+    monkeypatch.setattr(server, "_build_store", _stub_build_store)
 
-    async with Client(server_module.mcp) as client:
+    async with Client(server.mcp) as client:
         result = await client.call_tool(
             "aggregate", {"frame_ref": handles.plain_single_unit, "aggregation": "sum"}
         )
@@ -144,9 +144,9 @@ async def test_role_keys_is_empty_for_a_keyless_aggregate(
     async def _stub_build_store(_settings: object) -> InMemoryMaterialisationStore:
         return store
 
-    monkeypatch.setattr(server_module, "_build_store", _stub_build_store)
+    monkeypatch.setattr(server, "_build_store", _stub_build_store)
 
-    async with Client(server_module.mcp) as client:
+    async with Client(server.mcp) as client:
         result = await client.call_tool(
             "aggregate", {"frame_ref": handles.plain_single_unit, "aggregation": "sum"}
         )
@@ -163,9 +163,9 @@ async def test_role_keys_carries_the_grouped_entity_column_for_aggregate_by_enti
     async def _stub_build_store(_settings: object) -> InMemoryMaterialisationStore:
         return store
 
-    monkeypatch.setattr(server_module, "_build_store", _stub_build_store)
+    monkeypatch.setattr(server, "_build_store", _stub_build_store)
 
-    async with Client(server_module.mcp) as client:
+    async with Client(server.mcp) as client:
         result = await client.call_tool(
             "aggregate",
             {
@@ -187,9 +187,9 @@ async def test_role_keys_carries_ranks_own_axis_column(
     async def _stub_build_store(_settings: object) -> InMemoryMaterialisationStore:
         return store
 
-    monkeypatch.setattr(server_module, "_build_store", _stub_build_store)
+    monkeypatch.setattr(server, "_build_store", _stub_build_store)
 
-    async with Client(server_module.mcp) as client:
+    async with Client(server.mcp) as client:
         result = await client.call_tool(
             "rank",
             {"frame_ref": handles.plain_single_unit, "rank_by": ["reporter"], "aggregation": "sum"},
@@ -205,9 +205,9 @@ async def test_stat_var_count_is_two_for_a_join(monkeypatch: pytest.MonkeyPatch)
     async def _stub_build_store(_settings: object) -> InMemoryMaterialisationStore:
         return store
 
-    monkeypatch.setattr(server_module, "_build_store", _stub_build_store)
+    monkeypatch.setattr(server, "_build_store", _stub_build_store)
 
-    async with Client(server_module.mcp) as client:
+    async with Client(server.mcp) as client:
         result = await client.call_tool(
             "join",
             {"frame_ref": handles.join_pair[0], "right_frame_ref": handles.join_pair[1]},
@@ -229,9 +229,9 @@ async def test_a_refusal_still_returns_its_own_payload(
     async def _stub_build_store(_settings: object) -> InMemoryMaterialisationStore:
         return store
 
-    monkeypatch.setattr(server_module, "_build_store", _stub_build_store)
+    monkeypatch.setattr(server, "_build_store", _stub_build_store)
 
-    async with Client(server_module.mcp) as client:
+    async with Client(server.mcp) as client:
         result = await client.call_tool(
             "rank",
             {"frame_ref": handles.plain_single_unit, "rank_by": ["reporter"]},
@@ -289,7 +289,7 @@ async def test_build_store_forwards_settings_to_the_factory(
         calls.append(kwargs)
         return sentinel
 
-    monkeypatch.setattr(server_module, "build_store", _fake_build_store)
+    monkeypatch.setattr(server, "build_store", _fake_build_store)
 
     store = await _build_store(
         Settings(frame_store_bucket="my-bucket", frame_store_verify_content_version=True)
@@ -314,8 +314,8 @@ async def test_build_store_never_seeds_a_store_the_factory_did_not_build_in_memo
         seed_calls.append(store)
         return {}
 
-    monkeypatch.setattr(server_module, "build_store", lambda **_kwargs: sentinel)
-    monkeypatch.setattr(server_module, "seed_fixture_store", _fake_seed)
+    monkeypatch.setattr(server, "build_store", lambda **_kwargs: sentinel)
+    monkeypatch.setattr(server, "seed_fixture_store", _fake_seed)
 
     store = await _build_store(Settings(frame_store_bucket="my-bucket", seed_fixture_frames=True))
 
@@ -331,7 +331,7 @@ async def test_lifespan_installs_a_store_when_none_is_set(
     async def _stub_build_store(_settings: object) -> InMemoryMaterialisationStore:
         return sentinel
 
-    monkeypatch.setattr(server_module, "_build_store", _stub_build_store)
+    monkeypatch.setattr(server, "_build_store", _stub_build_store)
 
     async with _lifespan(mcp):
         assert get_store() is sentinel
@@ -341,7 +341,7 @@ async def test_lifespan_closes_the_jev_client(monkeypatch: pytest.MonkeyPatch) -
     async def _stub_build_store(_settings: object) -> InMemoryMaterialisationStore:
         return InMemoryMaterialisationStore()
 
-    monkeypatch.setattr(server_module, "_build_store", _stub_build_store)
+    monkeypatch.setattr(server, "_build_store", _stub_build_store)
 
     async with _lifespan(mcp):
         client = await jev._shared_client()
@@ -363,9 +363,9 @@ async def test_lifespan_closes_the_store_when_the_jev_close_raises(
     async def _recording_store_close() -> None:
         closed.append("store")
 
-    monkeypatch.setattr(server_module, "_build_store", _stub_build_store)
-    monkeypatch.setattr(server_module, "aclose_jev_client", _failing_jev_close)
-    monkeypatch.setattr(server_module, "aclose_store", _recording_store_close)
+    monkeypatch.setattr(server, "_build_store", _stub_build_store)
+    monkeypatch.setattr(server, "aclose_jev_client", _failing_jev_close)
+    monkeypatch.setattr(server, "aclose_store", _recording_store_close)
 
     with pytest.raises(RuntimeError, match="jev"):
         async with _lifespan(mcp):
@@ -381,7 +381,7 @@ async def test_lifespan_closes_the_record_lookup_only_when_no_other_service_hold
     async def _stub_build_store(_settings: object) -> InMemoryMaterialisationStore:
         return InMemoryMaterialisationStore()
 
-    monkeypatch.setattr(server_module, "_build_store", _stub_build_store)
+    monkeypatch.setattr(server, "_build_store", _stub_build_store)
     monkeypatch.setenv("FRAME_STORE_BUCKET", "my-bucket")
     if installed_before:
         # Another service of the process holds the lookup already.
@@ -414,7 +414,7 @@ async def test_lifespan_is_a_no_op_when_a_store_is_already_installed(
         build_calls.append(settings)
         return InMemoryMaterialisationStore()
 
-    monkeypatch.setattr(server_module, "_build_store", _stub_build_store)
+    monkeypatch.setattr(server, "_build_store", _stub_build_store)
 
     async with _lifespan(mcp):
         assert get_store() is already_installed
@@ -423,16 +423,16 @@ async def test_lifespan_is_a_no_op_when_a_store_is_already_installed(
 
 
 _IN_PROCESS_TWINS = {
-    "aggregate": aggregate_tool.aggregate,
-    "compare": compare_tool.compare,
-    "growth": growth_tool.growth,
-    "rank": rank_tool.rank,
-    "share_of": share_of_tool.share_of,
-    "join": join_tool.join,
-    "filter": filter_tool.filter_verb,
-    "sum_of": sum_of_tool.sum_of,
-    "quotient_of": quotient_of_tool.quotient_of,
-    "resolve_anchor": rolling_tool.resolve_anchor,
+    "aggregate": tools_aggregate.aggregate,
+    "compare": tools_compare.compare,
+    "growth": tools_growth.growth,
+    "rank": tools_rank.rank,
+    "share_of": tools_share_of.share_of,
+    "join": tools_join.join,
+    "filter": tools_filter.filter_verb,
+    "sum_of": tools_sum_of.sum_of,
+    "quotient_of": tools_quotient_of.quotient_of,
+    "resolve_anchor": tools_resolve_anchor.resolve_anchor,
 }
 
 
@@ -615,7 +615,7 @@ async def test_registration_site_backstop_converts_an_unanticipated_exception(
     async def _stub_build_store(_settings: object) -> InMemoryMaterialisationStore:
         return store
 
-    monkeypatch.setattr(server_module, "_build_store", _stub_build_store)
+    monkeypatch.setattr(server, "_build_store", _stub_build_store)
 
     def _raise(*_args: object, **_kwargs: object) -> None:
         raise RuntimeError(_SECRET_FAILURE)
@@ -623,8 +623,8 @@ async def test_registration_site_backstop_converts_an_unanticipated_exception(
     monkeypatch.setattr(verbs, "run_on_runner", _raise)
     monkeypatch.setattr(refusal_module, "current_trace_id", lambda: _KNOWN_TRACE_ID)
 
-    with caplog.at_level(logging.ERROR, logger=server_module.__name__):
-        async with Client(server_module.mcp) as client:
+    with caplog.at_level(logging.ERROR, logger=server.__name__):
+        async with Client(server.mcp) as client:
             result = await client.call_tool(tool_name, args_builder(handles), raise_on_error=False)
 
     assert result.is_error is True
@@ -635,7 +635,7 @@ async def test_registration_site_backstop_converts_an_unanticipated_exception(
     assert _KNOWN_TRACE_ID not in replied
     assert "gs://" not in replied
     assert "iam.gserviceaccount.com" not in replied
-    [record] = [r for r in caplog.records if r.name == server_module.__name__]
+    [record] = [r for r in caplog.records if r.name == server.__name__]
     assert _KNOWN_TRACE_ID in record.getMessage()
     assert record.exc_info is not None
     assert str(record.exc_info[1]) == _SECRET_FAILURE
@@ -659,7 +659,7 @@ async def test_backstop_leaves_protocol_failures_to_report_themselves(
     intercept both of these and answer an unknown tool name with a refusal
     saying the server broke, so this fails if the wrapper is ever relocated.
     """
-    async with Client(server_module.mcp) as client:
+    async with Client(server.mcp) as client:
         result = await client.call_tool(tool_name, args, raise_on_error=False)
 
     assert result.is_error is True
@@ -694,7 +694,7 @@ async def test_unknown_tool_name_names_the_registered_verbs(
     verbs and points the caller at `tools/list`. FastMCP's own default
     response is the bare `Unknown tool: {name!r}`.
     """
-    async with Client(server_module.mcp) as client:
+    async with Client(server.mcp) as client:
         result = await client.call_tool(tool_name, args, raise_on_error=False)
 
     assert result.is_error is True
@@ -718,9 +718,9 @@ async def test_a_real_verb_still_dispatches_through_the_middleware(
     async def _stub_build_store(_settings: object) -> InMemoryMaterialisationStore:
         return store
 
-    monkeypatch.setattr(server_module, "_build_store", _stub_build_store)
+    monkeypatch.setattr(server, "_build_store", _stub_build_store)
 
-    async with Client(server_module.mcp) as client:
+    async with Client(server.mcp) as client:
         result = await client.call_tool("aggregate", _aggregate_args(handles), raise_on_error=False)
 
     assert result.is_error is False

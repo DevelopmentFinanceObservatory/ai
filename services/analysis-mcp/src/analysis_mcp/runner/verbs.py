@@ -77,16 +77,16 @@ from analysis_mcp.opspec.types import Verb
 from analysis_mcp.runner.client import Pair, Pin, find_anchor, node_pin
 from analysis_mcp.runner.pipeline import build_op_spec_or_refusal, run_on_runner
 from analysis_mcp.runner.tree import newest_ref, place_level_columns, root_node
-from analysis_mcp.tools import aggregate as aggregate_tool
-from analysis_mcp.tools import compare as compare_tool
-from analysis_mcp.tools import filter as filter_tool
-from analysis_mcp.tools import growth as growth_tool
-from analysis_mcp.tools import join as join_tool
-from analysis_mcp.tools import quotient_of as quotient_of_tool
-from analysis_mcp.tools import rank as rank_tool
-from analysis_mcp.tools import resolve_anchor as rolling_tool
-from analysis_mcp.tools import share_of as share_of_tool
-from analysis_mcp.tools import sum_of as sum_of_tool
+from analysis_mcp.tools import aggregate as tools_aggregate
+from analysis_mcp.tools import compare as tools_compare
+from analysis_mcp.tools import filter as tools_filter
+from analysis_mcp.tools import growth as tools_growth
+from analysis_mcp.tools import join as tools_join
+from analysis_mcp.tools import quotient_of as tools_quotient_of
+from analysis_mcp.tools import rank as tools_rank
+from analysis_mcp.tools import resolve_anchor as tools_resolve_anchor
+from analysis_mcp.tools import share_of as tools_share_of
+from analysis_mcp.tools import sum_of as tools_sum_of
 
 type Arguments = Mapping[str, Any]
 type Tool = Callable[..., Awaitable[ToolResult]]
@@ -560,21 +560,21 @@ def _op(
 # `bind_arguments` and `build_op_spec` read it.
 _OPS: dict[str, _Op] = {
     Verb.AGGREGATE: _op(
-        aggregate_tool.aggregate, _aggregate, place_level_description=_PLACE_LEVEL_DESCRIPTION
+        tools_aggregate.aggregate, _aggregate, place_level_description=_PLACE_LEVEL_DESCRIPTION
     ),
-    Verb.COMPARE: _op(compare_tool.compare, _compare),
-    Verb.GROWTH: _op(growth_tool.growth, _growth),
-    Verb.RANK: _op(rank_tool.rank, _rank, place_level_description=_PLACE_LEVEL_DESCRIPTION),
+    Verb.COMPARE: _op(tools_compare.compare, _compare),
+    Verb.GROWTH: _op(tools_growth.growth, _growth),
+    Verb.RANK: _op(tools_rank.rank, _rank, place_level_description=_PLACE_LEVEL_DESCRIPTION),
     Verb.SHARE_OF: _op(
-        share_of_tool.share_of,
+        tools_share_of.share_of,
         _share_of,
         refine=_quotient_for_two_units,
         place_level_description=_SHARE_PLACE_LEVEL_DESCRIPTION,
     ),
-    Verb.JOIN: _op(join_tool.join, _join),
-    Verb.FILTER: _op(filter_tool.filter_verb, _filter),
-    Verb.SUM_OF: _op(sum_of_tool.sum_of, _sum_of),
-    Verb.QUOTIENT_OF: _op(quotient_of_tool.quotient_of, _two_sided(QuotientOfOpSpec)),
+    Verb.JOIN: _op(tools_join.join, _join),
+    Verb.FILTER: _op(tools_filter.filter_verb, _filter),
+    Verb.SUM_OF: _op(tools_sum_of.sum_of, _sum_of),
+    Verb.QUOTIENT_OF: _op(tools_quotient_of.quotient_of, _two_sided(QuotientOfOpSpec)),
 }
 
 aggregate = _on_runner(Verb.AGGREGATE)
@@ -588,14 +588,17 @@ sum_of = _on_runner(Verb.SUM_OF)
 quotient_of = _on_runner(Verb.QUOTIENT_OF)
 
 
-@functools.wraps(rolling_tool.resolve_anchor)
+@functools.wraps(tools_resolve_anchor.resolve_anchor)
 async def resolve_anchor(populations: Any, roots: Any) -> ToolResult:
     request = build_op_spec_or_refusal(
-        lambda: rolling_tool._AnchorRequest(populations=populations, roots=tuple(roots))
+        lambda: tools_resolve_anchor._AnchorRequest(populations=populations, roots=tuple(roots))
     )
     if isinstance(request, ToolResult):
         return request
-    if (refusal := rolling_tool._too_many(request) or rolling_tool._unmatched(request)) is not None:
+    if (
+        refusal := tools_resolve_anchor._too_many(request)
+        or tools_resolve_anchor._unmatched(request)
+    ) is not None:
         return refusal
 
     distinct = [
@@ -632,7 +635,7 @@ async def resolve_anchor(populations: Any, roots: Any) -> ToolResult:
     await store.put_anchor_record(record)
     # The record the store keeps is the one the key names.
     kept = await store.get_anchor_record(record.anchor_key) or record
-    result = rolling_tool.ResolvedAnchor(
+    result = tools_resolve_anchor.ResolvedAnchor(
         anchor_key=record.anchor_key, period=kept.period, left_out=kept.left_out
     )
     return ToolResult(

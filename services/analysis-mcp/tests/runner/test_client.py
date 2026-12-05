@@ -18,9 +18,8 @@ import pytest
 from analysis_mcp.digest import header
 from analysis_mcp.digest.header import render_summary_digest
 from analysis_mcp.errors.refusal import ToolRefusal, to_tool_result
-from analysis_mcp.runner import pipeline as tool_pipeline
+from analysis_mcp.runner import pipeline, verbs
 from analysis_mcp.runner import tree as runner_tree
-from analysis_mcp.runner import verbs
 from analysis_mcp.runner.client import refusal_for, run_tree
 from analysis_mcp.runner.derived import RunnerClient, read_derived_manifest, runner_holder
 from analysis_mcp.summary.checks import VerbSummary
@@ -1178,8 +1177,8 @@ async def test_a_failure_building_the_moves_leaves_the_reply_and_logs_one_warnin
     def broken(*_: object) -> None:
         raise ValueError("facts")
 
-    monkeypatch.setattr(tool_pipeline, "output_shape", broken)
-    with caplog.at_level(logging.WARNING, logger=tool_pipeline.logger.name):
+    monkeypatch.setattr(pipeline, "output_shape", broken)
+    with caplog.at_level(logging.WARNING, logger=pipeline.logger.name):
         result = await verbs.aggregate(frame_ref=_FRAME, aggregation="sum")
 
     assert result.is_error is False
@@ -1200,13 +1199,13 @@ async def test_the_runner_clients_reply_carries_the_stated_complete_period(
     }
     _install(httpx2.Response(200, json=body))
     seen: list[VerbSummary] = []
-    shaped = tool_pipeline.output_shape
+    shaped = pipeline.output_shape
 
     def recording(summary: VerbSummary) -> Any:
         seen.append(summary)
         return shaped(summary)
 
-    monkeypatch.setattr(tool_pipeline, "output_shape", recording)
+    monkeypatch.setattr(pipeline, "output_shape", recording)
     await verbs.aggregate(frame_ref=_FRAME, aggregation="sum")
 
     [summary] = seen
@@ -1729,7 +1728,7 @@ async def test_a_code_label_that_answered_survives_a_place_batch_the_deadline_cu
         await asyncio.Event().wait()
         return []
 
-    monkeypatch.setattr(tool_pipeline, "read_graph_nodes", read)
+    monkeypatch.setattr(pipeline, "read_graph_nodes", read)
     with use_call_deadline(CallDeadline.after(2.0)):
         result = await verbs.rank(frame_ref=_FRAME, rank_by=["financingRecipient"])
 
@@ -3264,7 +3263,7 @@ async def test_a_second_send_that_outruns_the_deadline_answers_the_first_refusal
             await asyncio.sleep(2.0)
         return await run_tree(*args, **kwargs)
 
-    monkeypatch.setattr(tool_pipeline, "run_tree", slow_second)
+    monkeypatch.setattr(pipeline, "run_tree", slow_second)
 
     def answer(body: dict[str, Any]) -> httpx2.Response:
         if "get" in body:
@@ -3275,7 +3274,7 @@ async def test_a_second_send_that_outruns_the_deadline_answers_the_first_refusal
     started = time.monotonic()
     # The deadline's clock stands still, so the first send takes no time on it and the
     # second gets 0.2 s of real time before the work after it is due.
-    deadline = CallDeadline(expires_at=tool_pipeline._AFTER_ANSWER_S + 0.2, clock=lambda: 0.0)
+    deadline = CallDeadline(expires_at=pipeline._AFTER_ANSWER_S + 0.2, clock=lambda: 0.0)
     with use_call_deadline(deadline):
         result = await verbs.aggregate(
             frame_ref={"spec_id": _SPEC},
@@ -3308,7 +3307,7 @@ async def test_recording_a_spec_read_gives_way_to_the_deadline_and_the_answer_st
             raise
         return {}
 
-    monkeypatch.setattr(tool_pipeline, "record_spec_reads", slow_record)
+    monkeypatch.setattr(pipeline, "record_spec_reads", slow_record)
     _install(httpx2.Response(200, json=_recorded_ready("aggregate")))
     started = time.monotonic()
     deadline = CallDeadline(expires_at=LABELS_READ_DEADLINE_S + 0.2, clock=lambda: 0.0)
