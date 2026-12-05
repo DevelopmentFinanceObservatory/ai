@@ -50,18 +50,22 @@ from compiler.surface import (
     current_spec_uses,
     transient,
 )
-from data_mcp import client_holder, get_data_tool, mint_admission, search_tool, stat_var_list
-from data_mcp.client import UpstreamClient
-from data_mcp.definition_store import DefinitionStoreUnavailable
-from data_mcp.definition_store import set_store as set_definition_store
-from data_mcp.digest import render_answer
-from data_mcp.manifest import Manifest
-from data_mcp.operations import PollUpdate
-from data_mcp.search_result import SEARCH_DOCUMENTS_META_KEY, SEARCH_ENVELOPE_META_KEY
-from data_mcp.search_tool import SearchContext
+from data_mcp.definitions import DefinitionStoreUnavailable
+from data_mcp.definitions import set_store as set_definition_store
+from data_mcp.frames import stat_var_list
+from data_mcp.frames.stat_var_list import STAT_VARS_OMITTED_KEY
+from data_mcp.get_data import admission as mint_admission
+from data_mcp.get_data import tool as get_data_tool
+from data_mcp.get_data.manifest import Manifest
+from data_mcp.search import tool as search_tool
+from data_mcp.search.digest import render_answer
+from data_mcp.search.result import SEARCH_DOCUMENTS_META_KEY, SEARCH_ENVELOPE_META_KEY
+from data_mcp.search.tool import SearchContext
 from data_mcp.server import mcp as data_mcp
 from data_mcp.settings import Settings as DataMcpSettings
-from data_mcp.stat_var_list import STAT_VARS_OMITTED_KEY
+from data_mcp.upstream import holder as client_holder
+from data_mcp.upstream.client import UpstreamClient
+from data_mcp.upstream.operations import PollUpdate
 from executor.classify import MAX_ATTEMPTS_PER_STEP
 from fastmcp import FastMCP
 from fastmcp.server.dependencies import get_context

@@ -21,7 +21,7 @@ from typing import Any, cast
 
 import pytest
 from compiler.surface import FixtureSurface, ToolCallResult
-from data_mcp.search_result import SEARCH_ENVELOPE_META_KEY
+from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from google.genai import types
 from harness import plan_display, planner_adapter, switch_outcome
 from harness.conversation import ModelCall, current_model_usage

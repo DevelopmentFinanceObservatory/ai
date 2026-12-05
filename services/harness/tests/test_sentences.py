@@ -13,9 +13,9 @@ import dfo_spec_kit
 import pytest
 from analysis_mcp.tool_errors import ToolErrorCode as AnalysisCode
 from compiler.compile import CompileIssueCode
-from data_mcp.tool_errors import CeilingKind
-from data_mcp.tool_errors import ToolErrorCode as DataCode
-from data_mcp.tool_errors import ToolRefusal as DataRefusal
+from data_mcp.refusals.refusal import CeilingKind
+from data_mcp.refusals.refusal import ToolErrorCode as DataCode
+from data_mcp.refusals.refusal import ToolRefusal as DataRefusal
 from executor.classify import (
     COMPILER_PROVABLE_CODES,
     METHOD_CHOICE_CODES,

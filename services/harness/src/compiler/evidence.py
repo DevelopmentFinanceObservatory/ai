@@ -81,8 +81,8 @@ from common.apis.dcid import bare_dcid, is_dcid
 from common.reading.breakdown_labels import Cell
 from common.reading.lists import joined
 from common.reading.price_basis import price_basis_reading
-from data_mcp.manifest import Manifest
-from data_mcp.series_statistics import continuing_method, series_index
+from data_mcp.frames.series_statistics import continuing_method, series_index
+from data_mcp.get_data.manifest import Manifest
 from dfo_frame_grammar.columnar import array_kernel, scalar_kernel, unit_codes
 from dfo_frame_grammar.grammar import DEFLATION_BASES
 from planner.parties import Party, across_party, flow_side, place_qualified_party

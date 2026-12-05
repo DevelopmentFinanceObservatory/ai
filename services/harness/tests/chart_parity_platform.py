@@ -50,9 +50,10 @@ import rfc8785
 from analysis_mcp import runner_client
 from analysis_mcp.runner_client import runner_holder
 from common.materialisation.stores.holder import set_store as set_frame_store
-from data_mcp import node_lookup, resolution
-from data_mcp.definition_store import set_store as set_definition_store
-from data_mcp.series_statistics import clear_series_statistics_cache
+from data_mcp.definitions import set_store as set_definition_store
+from data_mcp.frames.series_statistics import clear_series_statistics_cache
+from data_mcp.upstream import nodes as node_lookup
+from data_mcp.upstream import resolution
 from presentation_mcp.settings import settings as presentation_settings
 
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "chart_parity_replies.json"

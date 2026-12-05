@@ -42,8 +42,8 @@ from common.reading.periods import period_year
 from common.telemetry.tracing import end_turn_segment, start_turn_segment
 from compiler.sources import alternative_definitions, source_from_spec_block
 from compiler.surface import SpecUse
-from data_mcp.definition_store.identity import IdentityMismatch
-from data_mcp.definition_writes import IdentityUnusable, caller_definition, windowed_identity
+from data_mcp.definitions.identity import IdentityMismatch
+from data_mcp.definitions.writes import IdentityUnusable, caller_definition, windowed_identity
 from executor.ledger import RunStatus
 from fastapi.responses import JSONResponse
 from planner.plan import PlanStatus, cut_user_text

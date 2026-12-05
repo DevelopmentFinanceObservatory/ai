@@ -17,7 +17,7 @@ from typing import Any
 
 import pytest
 from compiler.sources import source_from_spec_block
-from data_mcp.definition_writes import windowed_identity
+from data_mcp.definitions.writes import windowed_identity
 from harness.price_decisions import part_key
 from harness.unit_offer import alternatives, definition_unit
 from harness.unit_series import series_identity, sibling_identity

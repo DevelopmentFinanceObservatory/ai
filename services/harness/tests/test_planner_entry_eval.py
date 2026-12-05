@@ -30,7 +30,7 @@ from typing import Any, get_args
 
 import pytest
 from compiler.surface import ToolSurfaceUnavailableError
-from data_mcp.search_result import SEARCH_ENVELOPE_META_KEY
+from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from google.genai import Client, errors, types
 from harness.settings import ThinkingLevelName
 from langfuse.api import DatasetItem, NotFoundError

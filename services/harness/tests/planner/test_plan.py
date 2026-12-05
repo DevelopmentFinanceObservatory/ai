@@ -13,7 +13,7 @@ from typing import Any, get_args
 
 import pytest
 from compiler.sources import source_from_spec_block
-from data_mcp.search_tool import SearchSource
+from data_mcp.search.tool import SearchSource
 from dfo_analysis_engine.hashed_fields import revision_content
 from harness.switch_outcome import as_authored
 from planner.operations import (

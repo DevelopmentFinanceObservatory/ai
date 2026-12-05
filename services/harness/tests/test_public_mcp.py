@@ -25,17 +25,18 @@ from common.materialisation.stores.holder import get_store as get_frame_store
 from common.moves.rules import MOVES_META_KEY, FrameMoves, Move
 from common.service import auth as mcp_auth
 from common.service.call_limit import EXTERNAL_CALL_LIMIT_S
-from data_mcp import client_holder, get_data_tool
-from data_mcp.client import UpstreamClient
-from data_mcp.definition_store import InMemoryDefinitionStore, StoredDefinition, set_store
-from data_mcp.definition_store.identity import canonicalize
-from data_mcp.frame_materialisation import (
+from data_mcp.definitions import InMemoryDefinitionStore, StoredDefinition, set_store
+from data_mcp.definitions.identity import canonicalize
+from data_mcp.frames.register import (
     MaterialisationOutcome,
     _read_outcome,
     frame_from_parquet_bytes,
 )
+from data_mcp.get_data import tool as get_data_tool
 from data_mcp.server import mcp as data_mcp
 from data_mcp.settings import Settings as DataMcpSettings
+from data_mcp.upstream import holder as client_holder
+from data_mcp.upstream.client import UpstreamClient
 from fastmcp import Client, FastMCP
 from fastmcp.client.transports import StreamableHttpTransport
 from harness.combined_mcp import FACETS_DESCRIPTION, PUBLIC_TOOLS, build_combined_mcp

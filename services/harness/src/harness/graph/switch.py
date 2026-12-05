@@ -101,7 +101,7 @@ from typing import Any, TypedDict, cast
 
 from compiler.sources import readable_wire_groups, source_from_spec_block
 from compiler.surface import ToolSurface
-from data_mcp.scope import ScopeEntry
+from data_mcp.search.scope import ScopeEntry
 from orchestrator.call import OrchestratorCall
 from planner.draft import repinned_program
 from planner.plan import (

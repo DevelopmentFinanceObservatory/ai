@@ -90,7 +90,7 @@ Returns a `ToolResult` with the following items.
 
 ### get_skill
 
-The `get_skill` tool loads one skill a `search` result named, by id, or with `path` one of its files. It reads apis' Skills API (`GET /api/skills/{skill_id}`) through `data_mcp.skills_client`. With `path` it reads one file of the skill verbatim, from `GET /api/skills/{skill_id}/resources/{path}`, through `read_skill_file`. Every call a page names is a `get_skill` call.
+The `get_skill` tool loads one skill a `search` result named, by id, or with `path` one of its files. It reads apis' Skills API (`GET /api/skills/{skill_id}`) through `data_mcp.skills.client`. With `path` it reads one file of the skill verbatim, from `GET /api/skills/{skill_id}/resources/{path}`, through `read_skill_file`. Every call a page names is a `get_skill` call.
 
 #### Parameters
 
@@ -111,7 +111,7 @@ Returns a `ToolResult` with the following items.
 
 ### Skill read log line
 
-Each logical skill read writes one INFO line from the `data_mcp.skill_read_log` logger. The JSON fields are:
+Each logical skill read writes one INFO line from the `data_mcp.skills.read_log` logger. The JSON fields are:
 
 - `event`: `skill.read`.
 - `skill_id` and `path`: the skill and file the Skills API served, `SKILL.md` for a load and `_manifest` for a manifest read. Both are set when the API served the file; `skill_id` alone is set on `skill_resource_not_found` and `upstream_version_changed`, where the skill exists but the caller received no file; both are null on every other refusal, since a refused id or path is caller text the API did not confirm.
@@ -214,7 +214,7 @@ Returns a JSON document with the following fields.
 
 ### skill://{skill_id}/...
 
-`data_mcp.skills_resources.SkillsProvider` serves every skill file as a resource, in the layout FastMCP's skill client helpers read. It reads apis' Skills API through `data_mcp.skills_client` at read time.
+`data_mcp.skills.resources.SkillsProvider` serves every skill file as a resource, in the layout FastMCP's skill client helpers read. It reads apis' Skills API through `data_mcp.skills.client` at read time.
 
 #### URIs
 
@@ -222,15 +222,15 @@ Returns a JSON document with the following fields.
 - `skill://{skill_id}/_manifest`: JSON `{"skill": id, "files": [{"path", "size", "hash"}]}`, where `hash` is the Skills API's file digest.
 - `skill://{skill_id}/{path*}`: one file of the skill, a URI template listed by `resources/templates/list`.
 
-`resources/list` names the `SKILL.md` and `_manifest` resources of each skill `skills/list` names (`data_mcp.skills_client.listed_skills`): one whose front matter marks it for every conversation with `metadata: {dfo-advertised: "true"}` (`data_mcp.skills_client.SkillSummary.advertised`) and which FastMCP can parse. Hosts such as Claude keep every listed skill's name and description in the model's context, so a model learns of any other skill when a `search` result names it. A direct read, or a read through the template, serves any skill by id, advertised or not. Each read carries the media type the Skills API reports for the file.
+`resources/list` names the `SKILL.md` and `_manifest` resources of each skill `skills/list` names (`data_mcp.skills.client.listed_skills`): one whose front matter marks it for every conversation with `metadata: {dfo-advertised: "true"}` (`data_mcp.skills.client.SkillSummary.advertised`) and which FastMCP can parse. Hosts such as Claude keep every listed skill's name and description in the model's context, so a model learns of any other skill when a `search` result names it. A direct read, or a read through the template, serves any skill by id, advertised or not. Each read carries the media type the Skills API reports for the file.
 
 A failed read raises a resource error written as `<code>: <prose>`, with the codes listed under "Skill refusals". A `resources/list` whose Skills API read fails lists no skills and logs why.
 
 ## Skills over MCP extension
 
-`data_mcp.skills_extension.SkillsExtension` implements the Skills over MCP extension (SEP-2640, `io.modelcontextprotocol/skills`) with two methods.
+`data_mcp.skills.extension.SkillsExtension` implements the Skills over MCP extension (SEP-2640, `io.modelcontextprotocol/skills`) with two methods.
 
-- `skills/list`: returns each skill `data_mcp.skills_client.listed_skills` names, an advertised skill whose front matter `listed_skill_entry` accepts, as SEP-2640 entries, from one read of `GET /api/skills`. Each entry's front matter comes from the list entry's `frontmatter_text`, the `SKILL.md` front matter block verbatim. FastMCP's `Client.list_skills` refuses the whole list over one entry it cannot validate, so a skill whose `frontmatter_text` is null, does not parse, fails FastMCP's `SkillFrontmatter` rules, or names a skill other than its id is left out, and warned of once per skill id and reason in the process.
+- `skills/list`: returns each skill `data_mcp.skills.client.listed_skills` names, an advertised skill whose front matter `listed_skill_entry` accepts, as SEP-2640 entries, from one read of `GET /api/skills`. Each entry's front matter comes from the list entry's `frontmatter_text`, the `SKILL.md` front matter block verbatim. FastMCP's `Client.list_skills` refuses the whole list over one entry it cannot validate, so a skill whose `frontmatter_text` is null, does not parse, fails FastMCP's `SkillFrontmatter` rules, or names a skill other than its id is left out, and warned of once per skill id and reason in the process.
 - `skills/get`: takes `{"uri": "skill://{skill_id}/SKILL.md"}` and returns that skill's entry under `skill`, from one read of `GET /api/skills/{skill_id}`. It serves any skill by id.
 
 Each entry's `frontmatter`, on both methods and in the `get_skill` tool's structured content, is the skill's `SKILL.md` front matter parsed as FastMCP's `Client.read_skill` parses it (the whole file on `skills/get` and `get_skill`, the list door's front matter block on `skills/list`), so `version: 1.10` reads the number `1.1` and `dfo-advertised: true` the boolean `true`, where the Skills API serves the strings `"1.10"` and `"true"`. `read_skill` refuses a skill whose entry front matter differs from its own parse of the file. A `SKILL.md` whose front matter block FastMCP cannot parse (a YAML date, a description past 1,024 characters, a `name` other than the id, no block) builds no entry: `skills/get` fails for it with `-32603` and `upstream_error`, and `get_skill` returns its text and file links with no structured content. Each is warned of once per skill id and reason in the process. One leading byte order mark is ignored when the block is cut, as FastMCP decodes `SKILL.md` as `utf-8-sig`.
@@ -243,7 +243,7 @@ A mounted server's extensions do not reach the server that mounts it, so the har
 
 ## Frame materialisation
 
-When `get_data` mints a dataset, `data_mcp.frame_materialisation` downloads the parquet artifact, verifies its SHA-256 digest, checks row counts from parquet metadata against `max_frame_rows`, and parses the bytes into a `Frame` object.
+When `get_data` mints a dataset, `data_mcp.frames.register` downloads the parquet artifact, verifies its SHA-256 digest, checks row counts from parquet metadata against `max_frame_rows`, and parses the bytes into a `Frame` object.
 
 The frame and its lineage trace are stored in `common.materialisation` under a `FrameRef(spec_id, content_version)` key. Downstream analysis tools in `analysis-mcp` resolve this frame reference directly from the shared store.
 
@@ -264,12 +264,12 @@ Both backends are wrapped with `CachingDefinitionStore`, which maintains an in-m
 
 ## Call budgets
 
-`get_data` shares its deadline across the definition read, entity resolution, the mint POST, the operation poll, the frame fetch and rendering under a `CallBudget` (`data_mcp.deadline`), which the call's entry point selects through a context variable.
+`get_data` shares its deadline across the definition read, entity resolution, the mint POST, the operation poll, the frame fetch and rendering under a `CallBudget` (`data_mcp.upstream.deadline`), which the call's entry point selects through a context variable.
 
 - `DIRECT_CALL_BUDGET`, the default: a 165 s deadline (`Settings.get_data_deadline_s`) and a 125 s mint cap, which outlasts apis' 120 s synchronous mint timeout, so a synchronous mint always answers inside it.
 - `EXTERNAL_CALL_BUDGET`: the harness's combined server (`/mcp/`) sets this for every tool call. Its 42 s deadline ends 3 s before the combined server stops any call at 45 s (`EXTERNAL_CALL_LIMIT_S`, `EXTERNAL_CALL_MARGIN_S`), so `get_data`'s own refusal arrives first. Its 32 s mint cap falls short of apis' 120 s synchronous mint timeout: a mint that runs longer refuses `service_unavailable` and keeps running upstream, and a large mint that apis moves to a background operation refuses `operation_still_processing`, which a repeat call with the same arguments picks up.
 
-`data_mcp.mint_ledger.MintLedger` holds one entry per mint POST under a budget whose mint cap falls short of apis' synchronous mint timeout, from the call's admission until apis answers, or until the timeout passes from the moment the write of the POST's body began, whichever comes first. A POST that failed before that write began reached nothing in apis, so its entry is released at once and the call refuses `mint_not_sent` with a 5 s wait. While it holds `external_mint_concurrency` others, a mint waits up to 5 s for a slot (`get_data_tool._MINT_SLOT_WAIT_S`) while a slot can free in that time, because a held POST is still open or a held mint's window ends, and is refused otherwise. Waiting mints take freed slots in the order they arrived, and a mint registers its POST for other calls to join only once it has a slot, and a call waiting for a slot joins a POST of the same request that opens meanwhile. A repeat of a mint it still holds is refused at once, since a second POST would start the same work twice. `external_mint_concurrency` (default 1, set with `EXTERNAL_MINT_CONCURRENCY`) is per process, so N harness instances hold at most N x `EXTERNAL_MINT_CONCURRENCY` outside mints. Each is one of the four mint slots an apis instance has. At 1, a second mint waits up to 5 s while the held POST is open and is refused once that POST ends unanswered, since no slot can then free in time. The 5 s is one wait per call, which a POST it joined and that was never sent does not restart. At most `external_mint_waiters` calls wait at once (default 4, set with `EXTERNAL_MINT_WAITERS`), counting calls queued for a slot and calls joining an open POST of their own request, and a call behind them is refused at once, since each waiting call holds one of the combined server's 16 in-flight slots.
+`data_mcp.get_data.ledger.MintLedger` holds one entry per mint POST under a budget whose mint cap falls short of apis' synchronous mint timeout, from the call's admission until apis answers, or until the timeout passes from the moment the write of the POST's body began, whichever comes first. A POST that failed before that write began reached nothing in apis, so its entry is released at once and the call refuses `mint_not_sent` with a 5 s wait. While it holds `external_mint_concurrency` others, a mint waits up to 5 s for a slot (`get_data_tool._MINT_SLOT_WAIT_S`) while a slot can free in that time, because a held POST is still open or a held mint's window ends, and is refused otherwise. Waiting mints take freed slots in the order they arrived, and a mint registers its POST for other calls to join only once it has a slot, and a call waiting for a slot joins a POST of the same request that opens meanwhile. A repeat of a mint it still holds is refused at once, since a second POST would start the same work twice. `external_mint_concurrency` (default 1, set with `EXTERNAL_MINT_CONCURRENCY`) is per process, so N harness instances hold at most N x `EXTERNAL_MINT_CONCURRENCY` outside mints. Each is one of the four mint slots an apis instance has. At 1, a second mint waits up to 5 s while the held POST is open and is refused once that POST ends unanswered, since no slot can then free in time. The 5 s is one wait per call, which a POST it joined and that was never sent does not restart. At most `external_mint_waiters` calls wait at once (default 4, set with `EXTERNAL_MINT_WAITERS`), counting calls queued for a slot and calls joining an open POST of their own request, and a call behind them is refused at once, since each waiting call holds one of the combined server's 16 in-flight slots.
 
 ## Configuration
 

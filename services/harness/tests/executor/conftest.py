@@ -43,8 +43,8 @@ from compiler.surface import (
     ToolSchema,
     ToolSurfaceUnavailableError,
 )
-from data_mcp.manifest import SeriesStatisticsModel
-from data_mcp.series_statistics import series_statistics_table
+from data_mcp.frames.series_statistics import series_statistics_table
+from data_mcp.get_data.manifest import SeriesStatisticsModel
 from data_mcp.server import mcp as data_mcp
 from harness.public_mcp.ops import vouched_executor
 from mcp.types import TextContent

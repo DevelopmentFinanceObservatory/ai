@@ -9,9 +9,9 @@ from typing import Any, cast, get_args
 import pytest
 from analysis_mcp.runner_client import RUNNER_CODES
 from analysis_mcp.tool_errors import ToolErrorCode as AnalysisCode
-from data_mcp.errors import UpstreamError
-from data_mcp.tool_errors import CeilingKind, ToolRefusal, from_upstream_error, to_tool_result
-from data_mcp.tool_errors import ToolErrorCode as DataCode
+from data_mcp.refusals.refusal import CeilingKind, ToolRefusal, from_upstream_error, to_tool_result
+from data_mcp.refusals.refusal import ToolErrorCode as DataCode
+from data_mcp.upstream.errors import UpstreamError
 from executor.classify import (
     BACKOFF_SECONDS,
     COMPILER_PROVABLE_CODES,

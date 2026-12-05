@@ -104,18 +104,18 @@ from compiler.surface import (
     record_tool_result,
     stated_spec_id,
 )
-from data_mcp.mint_admission import (
+from data_mcp.get_data.admission import (
     BACKGROUND_ADMISSION,
     MINT_ADMISSION_META_KEY,
     background_outcome,
 )
-from data_mcp.search_result import (
+from data_mcp.search.result import (
     SEARCH_CONTEXT_META_KEY,
     SEARCH_DOCUMENTS_META_KEY,
     SEARCH_ENVELOPE_META_KEY,
     SEARCH_REFUSED_META_KEY,
 )
-from data_mcp.search_tool import SearchContext
+from data_mcp.search.tool import SearchContext
 from data_mcp.server import mcp as data_mcp
 from executor.classify import MAX_ATTEMPTS_PER_STEP, Jitter, delay_before_retry
 from executor.completion import FramePublished, PublishFault

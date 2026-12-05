@@ -18,20 +18,21 @@ from typing import Any
 import httpx2
 import pytest
 from common.service.auth import apply_gate
-from data_mcp import client_holder, get_data_tool
-from data_mcp.client import UpstreamClient
-from data_mcp.definition_store import InMemoryDefinitionStore, set_store
-from data_mcp.frame_materialisation import MaterialisationOutcome
-from data_mcp.manifest import ARTIFACT_URI_TEMPLATE, Manifest
+from data_mcp.definitions import InMemoryDefinitionStore, set_store
+from data_mcp.frames.register import MaterialisationOutcome
+from data_mcp.get_data import tool as get_data_tool
+from data_mcp.get_data.manifest import ARTIFACT_URI_TEMPLATE, Manifest
 from data_mcp.server import mcp
 from data_mcp.settings import Settings
-from data_mcp.skills_resources import SKILL_FILE_TEMPLATE
+from data_mcp.skills.resources import SKILL_FILE_TEMPLATE
+from data_mcp.upstream import holder as client_holder
+from data_mcp.upstream.client import UpstreamClient
 from mcp import ClientSession, MCPError
 from mcp.client.streamable_http import streamable_http_client
 from mcp.types import ResourceLink, TextContent
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 
-from .test_get_data_tool import _manifest_response, _stored_definition, mint_pair
+from .get_data.test_tool import _manifest_response, _stored_definition, mint_pair
 
 _SENTINEL_URL = "/links/only-on-the-raw-session-read"
 _TEST_TOKEN = "test-token"

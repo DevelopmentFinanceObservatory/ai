@@ -27,7 +27,7 @@ import pytest
 import tiktoken
 from compiler.compile import CompileIssueCode
 from compiler.surface import ToolCallResult
-from data_mcp.search_result import SEARCH_ENVELOPE_META_KEY
+from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from google.genai import types
 from harness import plan_display, planner_adapter, shared_tools
 from harness.graph.state import (

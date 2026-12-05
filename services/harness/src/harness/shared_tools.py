@@ -23,7 +23,7 @@ from __future__ import annotations
 import inspect
 from typing import Any, get_type_hints
 
-from data_mcp.get_skill_tool import get_skill as _data_mcp_get_skill
+from data_mcp.skills.tool import get_skill as _data_mcp_get_skill
 from pydantic.fields import FieldInfo
 from pydantic_core import PydanticUndefined
 

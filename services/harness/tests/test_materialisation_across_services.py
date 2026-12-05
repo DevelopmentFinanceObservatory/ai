@@ -17,9 +17,11 @@ from common.materialisation.frame_codec import frame_to_parquet_bytes
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.mint_record import MintRecord
 from common.service.call_limit import CallDeadline
-from data_mcp import client_holder, frame_materialisation, get_data_tool
-from data_mcp.deadline import EXTERNAL_CALL_BUDGET, use_call_budget
-from data_mcp.get_data_tool import RootMint, mint_recorded_root
+from data_mcp.frames import register as frame_materialisation
+from data_mcp.get_data import tool as get_data_tool
+from data_mcp.get_data.tool import RootMint, mint_recorded_root
+from data_mcp.upstream import holder as client_holder
+from data_mcp.upstream.deadline import EXTERNAL_CALL_BUDGET, use_call_budget
 from dfo_frame_grammar import Frame, frame_sha256, mint_content_version
 from harness.agents import build_studio_surface
 from harness.server import create_app

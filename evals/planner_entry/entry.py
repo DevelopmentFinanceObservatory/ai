@@ -58,12 +58,12 @@ from compiler.surface import (
     ToolSurface,
     ToolSurfaceUnavailableError,
 )
-from data_mcp import resolution
-from data_mcp.errors import UpstreamError
-from data_mcp.graph_wire import NodesResponse
-from data_mcp.node_lookup import NodeOutcome
-from data_mcp.search_tool import SearchContext
-from data_mcp.skills_client import name_get_skill_in_call_lines
+from data_mcp.search.tool import SearchContext
+from data_mcp.skills.client import name_get_skill_in_call_lines
+from data_mcp.upstream import resolution
+from data_mcp.upstream.errors import UpstreamError
+from data_mcp.upstream.graph_wire import NodesResponse
+from data_mcp.upstream.nodes import NodeOutcome
 from google.genai import Client, types
 from google.genai.client import AsyncClient
 from harness.conversation import current_user_message

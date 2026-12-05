@@ -31,9 +31,8 @@ from functools import cache
 from typing import Any, override
 
 from common.service.logging import JSON_FIELDS
-from data_mcp.get_skill_tool import get_skill as data_mcp_get_skill
-from data_mcp.skill_read_log import log_skill_read
-from data_mcp.skills_client import (
+from data_mcp.refusals.refusal import ToolErrorCode, ToolRefusal, to_tool_result
+from data_mcp.skills.client import (
     SKILL_MAIN_FILE,
     Skill,
     SkillReadRefused,
@@ -46,7 +45,7 @@ from data_mcp.skills_client import (
     skill_uri,
     with_closing_line,
 )
-from data_mcp.skills_extension import (
+from data_mcp.skills.extension import (
     SKILLS_GET_METHOD,
     SKILLS_LIST_METHOD,
     HandlerGuard,
@@ -54,8 +53,9 @@ from data_mcp.skills_extension import (
     SkillsGetParams,
     SkillsListParams,
 )
-from data_mcp.skills_resources import MANIFEST_PATH, parse_skill_uri
-from data_mcp.tool_errors import ToolErrorCode, ToolRefusal, to_tool_result
+from data_mcp.skills.read_log import log_skill_read
+from data_mcp.skills.resources import MANIFEST_PATH, parse_skill_uri
+from data_mcp.skills.tool import get_skill as data_mcp_get_skill
 from fastmcp.exceptions import ResourceError
 from fastmcp.resources.base import Resource, ResourceContent, ResourceResult
 from fastmcp.server.extensions import ExtensionRequestHandler, MethodBinding

@@ -19,7 +19,7 @@ import pytest
 from analysis_mcp import digest as analysis_digest
 from common.materialisation.frame_ref import FrameRef
 from compiler.surface import ToolCallResult
-from data_mcp import get_data_digest
+from data_mcp.get_data import digest as get_data_digest
 from dfo_analysis_engine.execution_identity import ExecutionIdentity
 from executor.completion import PublishFault
 from executor.ledger import InMemoryRunLedger

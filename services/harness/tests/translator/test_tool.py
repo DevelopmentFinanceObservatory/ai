@@ -40,9 +40,9 @@ from compiler.surface import (
     ToolSchema,
     ToolSurfaceUnavailableError,
 )
-from data_mcp import resolution
-from data_mcp.definition_store.identity import canonicalize, spec_id_for
-from data_mcp.search_result import SEARCH_ENVELOPE_META_KEY
+from data_mcp.definitions.identity import canonicalize, spec_id_for
+from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
+from data_mcp.upstream import resolution
 from harness.planner_run import not_ready
 from harness.sentences import refusal_sentence
 from harness.tool_contracts import resolver_digest

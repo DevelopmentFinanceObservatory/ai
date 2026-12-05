@@ -29,7 +29,7 @@ from compiler.compile import CompileResult, compile_plan
 from compiler.parent_surface import ParentSurface
 from compiler.sources import member_digest, pinned_stat_var
 from compiler.surface import ProgressCallback, ToolCallResult, ToolSchema
-from data_mcp.frame_materialisation import (
+from data_mcp.frames.register import (
     KIND_COLUMNS,
     WITHOUT_PARTY_TOTALS,
     observed_shape,

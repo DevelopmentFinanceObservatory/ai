@@ -37,13 +37,14 @@ from compiler.surface import (
     ToolCallResult,
     ToolSchema,
 )
-from data_mcp import client_holder, frame_materialisation
-from data_mcp.definition_store import canonicalize, spec_id_for
-from data_mcp.frame_materialisation import KIND_COLUMNS, frame_ref_for
-from data_mcp.get_data_tool import RootMint
-from data_mcp.manifest import SeriesStatisticsModel
-from data_mcp.series_statistics import series_statistics_table
+from data_mcp.definitions import canonicalize, spec_id_for
+from data_mcp.frames import register as frame_materialisation
+from data_mcp.frames.register import KIND_COLUMNS, frame_ref_for
+from data_mcp.frames.series_statistics import series_statistics_table
+from data_mcp.get_data.manifest import SeriesStatisticsModel
+from data_mcp.get_data.tool import RootMint
 from data_mcp.server import mcp as data_mcp
+from data_mcp.upstream import holder as client_holder
 from executor.completion import ResultPublisher
 from executor.outcomes import Accepted, MethodChoiceNeeded
 from executor.run import execute_approved_plan
@@ -185,7 +186,7 @@ def _stub_fetch_series_statistics(
         return series_statistics_table(_models(subject_id, content_version))
 
     monkeypatch.setattr("executor.run.fetch_series_statistics_table", _table_stub)
-    monkeypatch.setattr("data_mcp.get_data_tool.fetch_series_statistics", _stub)
+    monkeypatch.setattr("data_mcp.get_data.tool.fetch_series_statistics", _stub)
 
 
 def _register_statistics(registry: _StatsRegistry, response: dict[str, Any]) -> dict[str, Any]:

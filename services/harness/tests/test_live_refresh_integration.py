@@ -30,7 +30,8 @@ from common.service.caller import (
     TURN_HEADER,
 )
 from compiler.surface import ToolCallResult
-from data_mcp import client_holder, frame_materialisation
+from data_mcp.frames import register as frame_materialisation
+from data_mcp.upstream import holder as client_holder
 from fastapi import FastAPI
 from harness.agents import build_studio_surface
 from harness.live_refresh import LiveRefresh

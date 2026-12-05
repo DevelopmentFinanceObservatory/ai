@@ -31,10 +31,7 @@ from fastmcp.tools import Tool
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
-from data_mcp import search_tool
-from data_mcp.artifact_resource import serve_artifact
-from data_mcp.client_holder import aclose_client, build_client, set_client
-from data_mcp.definition_store import (
+from data_mcp.definitions import (
     CachingDefinitionStore,
     DefinitionStore,
     GCSDefinitionStore,
@@ -42,16 +39,19 @@ from data_mcp.definition_store import (
     aclose_store,
     set_store,
 )
-from data_mcp.describe_tool import describe
-from data_mcp.export_data_tool import export_data
-from data_mcp.get_data_tool import TYPE_COLUMNS, aclose_background_mints, get_data
-from data_mcp.get_skill_tool import get_skill
-from data_mcp.manifest import ARTIFACT_URI_TEMPLATE
-from data_mcp.resolve_definition_tool import resolve_definition
-from data_mcp.result_bound import ResultBoundMiddleware
+from data_mcp.definitions.resolve_tool import resolve_definition
+from data_mcp.describe.tool import describe
+from data_mcp.export.artifact_resource import serve_artifact
+from data_mcp.export.tool import export_data
+from data_mcp.get_data.manifest import ARTIFACT_URI_TEMPLATE
+from data_mcp.get_data.tool import TYPE_COLUMNS, aclose_background_mints, get_data
+from data_mcp.refusals.result_bound import ResultBoundMiddleware
+from data_mcp.search import tool as search_tool
 from data_mcp.settings import Settings
-from data_mcp.skills_resources import SkillsProvider
-from data_mcp.sources_tool import sources
+from data_mcp.skills.resources import SkillsProvider
+from data_mcp.skills.tool import get_skill
+from data_mcp.sources.tool import sources
+from data_mcp.upstream.holder import aclose_client, build_client, set_client
 
 logger = logging.getLogger(__name__)
 

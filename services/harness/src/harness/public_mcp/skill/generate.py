@@ -35,7 +35,7 @@ from functools import cached_property
 from importlib import resources
 from typing import Any
 
-from data_mcp.skills_client import SKILL_MAIN_FILE, Skill, SkillFile, SkillSummary
+from data_mcp.skills.client import SKILL_MAIN_FILE, Skill, SkillFile, SkillSummary
 
 from harness.public_mcp.catalogue import (
     CHART,
@@ -66,7 +66,7 @@ FRONTMATTER: dict[str, Any] = {
     "description": DESCRIPTION,
     "license": "CC-BY-4.0",
     # Marks the skill for every conversation, so the skill listings name it
-    # (`data_mcp.skills_client`'s advertised mark).
+    # (`data_mcp.skills.client`'s advertised mark).
     "metadata": {"dfo-advertised": "true"},
 }
 MEDIA_TYPE = "text/markdown"

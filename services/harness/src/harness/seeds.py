@@ -21,8 +21,8 @@ from dataclasses import dataclass
 from typing import Any, TypedDict
 
 from compiler.surface import ToolSurface
-from data_mcp.definition_store import IdentityMismatch
-from data_mcp.definition_writes import IdentityUnusable, caller_definition
+from data_mcp.definitions import IdentityMismatch
+from data_mcp.definitions.writes import IdentityUnusable, caller_definition
 from planner.workflow import ResolvedGroup
 from pydantic import ValidationError
 from translator.discovery import (
