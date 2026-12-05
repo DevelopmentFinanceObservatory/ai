@@ -571,7 +571,8 @@ def in_canonical_form(config: Any) -> types.GenerateContentConfig:
     raises `UnexpectedRequestFormError`:
 
     - the system instruction, one user `Content` of one text part, becomes
-      that text;
+      that text. Pydantic AI's notes on lookalike frames go in the contents
+      (`harness.gemini_agent.GeminiModel`);
     - one `Tool` per function declaration becomes one `Tool` of them all, in
       order;
     - a declaration whose parameters schema is the empty object

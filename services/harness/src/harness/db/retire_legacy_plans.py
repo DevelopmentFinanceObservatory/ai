@@ -633,6 +633,18 @@ class Summary:
         }
 
     def line(self) -> dict[str, JsonValue]:
+        candidates: list[JsonValue] = [*sorted(self.retiring)]
+        remainder: dict[str, JsonValue] = {
+            left: [*sorted(pks)] for left, pks in sorted(self.remainder.items())
+        }
+        left_by_pk = sorted(
+            ((pk, left) for left, pks in self.remainder.items() for pk in pks),
+            key=lambda pair: pair[0],
+        )
+        blocking: list[JsonValue] = [
+            {"conversation": pk, "reason": left, "paused": self.paused.get(pk)}
+            for pk, left in left_by_pk
+        ]
         return {
             "event": "retire_legacy_plans_summary",
             "mode": self.mode.value,
@@ -640,22 +652,15 @@ class Summary:
             "conversations": self.conversations,
             "idle": self.idle,
             "retiring": len(self.retiring),
-            "candidates": sorted(self.retiring),
+            "candidates": candidates,
             "committed": self.committed,
             "causes": dict(self.counted()),
             "retired": dict(sorted(self.columns.items())),
             "expected": dict(self.expected) if self.expected is not None else None,
             "expect_met": self.expect_met(),
             "mismatch": self.mismatch(),
-            "remainder": {left: sorted(pks) for left, pks in sorted(self.remainder.items())},
-            "blocking": sorted(
-                (
-                    {"conversation": pk, "reason": left, "paused": self.paused.get(pk)}
-                    for left, pks in self.remainder.items()
-                    for pk in pks
-                ),
-                key=lambda blocked: blocked["conversation"],
-            ),
+            "remainder": remainder,
+            "blocking": blocking,
         }
 
     def status(self) -> int:
@@ -696,7 +701,7 @@ def _line(
         line["causes"] = dict(sorted(selection.causes.items()))
         line["retired"] = dict(sorted(selection.columns.items()))
         if selection.details:
-            line["details"] = selection.details[:_DETAILS_SHOWN]
+            line["details"] = [*selection.details[:_DETAILS_SHOWN]]
             line["details_omitted"] = max(len(selection.details) - _DETAILS_SHOWN, 0)
     return line
 

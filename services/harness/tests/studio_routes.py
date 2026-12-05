@@ -217,7 +217,7 @@ def orchestrator_app(
         history=history if history is not None else HistorySettings(),
         model_name=model_name,
     )
-    app = FastAPI()
+    app = FastAPI(telemetry={"tracing": False})
     app.state.studio = studio
     app.include_router(create_studio_router(studio, settings=resolved_settings))
     return app, model

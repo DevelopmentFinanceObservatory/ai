@@ -1,7 +1,9 @@
 """What a Pydantic AI agent on Gemini needs of the harness, whichever agent it is.
 
-`GEMINI_PROFILE` is the model profile an agent's `GoogleModel` is built on,
-the one `harness.gemini_wire.in_canonical_form` expects. `declared_tool`
+`GEMINI_PROFILE` is the model profile an agent's model is built on, the one
+`harness.gemini_wire.in_canonical_form` expects, and `GeminiModel` the
+`GoogleModel` both agents run on, which sends Pydantic AI's notes on
+lookalike frames in the contents. `declared_tool`
 serves a function under its Gemini declaration. `UNLIMITED_RETRIES`,
 `NO_REQUEST_LIMIT` and `QUESTION_INSTRUCTIONS` are the run settings both
 agents share. `replayed_history` is the history processor that puts a run's
@@ -16,13 +18,15 @@ from __future__ import annotations
 
 import base64
 import sys
-from collections.abc import Awaitable, Callable, Iterable, MutableMapping, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Mapping, MutableMapping, Sequence
 from dataclasses import replace
-from typing import Any, cast
+from typing import Any, cast, override
 
 from compiler.surface import TransientFaultError
 from google.genai import types
 from pydantic_ai import Tool
+from pydantic_ai._capability_parts import LookalikeNaming
+from pydantic_ai._framing import LookalikeSource
 from pydantic_ai.exceptions import UnexpectedModelBehavior
 from pydantic_ai.messages import (
     ModelMessage,
@@ -34,11 +38,14 @@ from pydantic_ai.messages import (
     ThinkingPart,
     ToolCallPart,
     ToolReturnPart,
+    UserPromptPart,
 )
+from pydantic_ai.models import _FrameworkNote
+from pydantic_ai.models.google import GoogleModel
 from pydantic_ai.profiles.google import GoogleModelProfile
 from pydantic_ai.usage import UsageLimits
 
-from harness.gemini_wire import NO_PARAMETERS
+from harness.gemini_wire import CLIENT_CALL_ID_PREFIX, NO_PARAMETERS
 
 # The harness's changes to Gemini's profile, which `GoogleModel(profile=...)`
 # merges over the provider's own for the model. Declarations are sent as given
@@ -47,6 +54,73 @@ from harness.gemini_wire import NO_PARAMETERS
 GEMINI_PROFILE = GoogleModelProfile(
     json_schema_transformer=None, supports_inline_system_prompts=True
 )
+
+
+class GeminiModel(GoogleModel):
+    """Pydantic AI's `GoogleModel`, sending its notes on lookalike frames in
+    the contents.
+
+    When the history holds text that looks like one of Pydantic AI's frames,
+    such as a `<system>` tag in a user message or a tool result, Pydantic AI
+    adds a note on that text, and the first time an announcement of what such
+    notes mean, each as a `_FrameworkNote` system part of the request it
+    belongs to. `GoogleModel` would send them in the system instruction, which
+    the shared prefix cache is keyed on (`harness.prefix_cache.prefix_key`),
+    so a note would change the cached prefix mid-run and make it differ per
+    conversation. This model sends each as a user text part where Pydantic AI
+    placed it in its request, after the item it describes, so the system
+    instruction is the agent's instruction alone on every request
+    (`harness.gemini_wire.in_canonical_form`). Any other system part is left
+    to `GoogleModel`, and the canonical form refuses it.
+
+    A note on a tool result names the call by its id, unless the id is one the
+    harness made (`harness.gemini_wire.client_call_id`), which the wire strips
+    from the contents. Such a note names the tool alone.
+    """
+
+    @override
+    async def _map_model_request(
+        self,
+        m: ModelRequest,
+        system_parts: list[types.PartDict],
+        gemini_calls_by_id: Mapping[str, Any],
+    ) -> list[types.ContentDict]:
+        parts = [
+            UserPromptPart(content=part.content, timestamp=part.timestamp)
+            if isinstance(part, _FrameworkNote)
+            else part
+            for part in m.parts
+        ]
+        return await super()._map_model_request(
+            replace(m, parts=parts), system_parts, gemini_calls_by_id
+        )
+
+    @override
+    def _lookalike_note(
+        self,
+        request: ModelRequest,
+        source: LookalikeSource,
+        tags: list[str],
+        *,
+        preceding: bool,
+        genuine_change: bool,
+        tool_name: str | None = None,
+        tool_call_id: str | None = None,
+        naming: LookalikeNaming | None = None,
+    ) -> _FrameworkNote:
+        if tool_call_id is not None and tool_call_id.startswith(CLIENT_CALL_ID_PREFIX):
+            tool_call_id = None
+        return super()._lookalike_note(
+            request,
+            source,
+            tags,
+            preceding=preceding,
+            genuine_change=genuine_change,
+            tool_name=tool_name,
+            tool_call_id=tool_call_id,
+            naming=naming,
+        )
+
 
 # Pydantic AI charges a call to a tool the agent lacks against the tool retry
 # budget and ends the run once it is spent. Each agent answers every such call
@@ -268,6 +342,7 @@ __all__ = [
     "QUESTION_INSTRUCTIONS",
     "UNLIMITED_RETRIES",
     "EmptyResponseError",
+    "GeminiModel",
     "RecordingState",
     "as_function_response",
     "declared_tool",

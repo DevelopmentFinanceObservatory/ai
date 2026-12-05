@@ -30,6 +30,7 @@ from harness.gemini_agent import (
     tool_not_found,
     without_unsigned_thoughts,
 )
+from pydantic import TypeAdapter
 from pydantic_ai import Agent, InstrumentationSettings, Tool
 from pydantic_ai.capabilities import Instrumentation, ProcessHistory
 from pydantic_ai.exceptions import UnexpectedModelBehavior
@@ -42,6 +43,9 @@ from pydantic_ai.models import Model
 from pydantic_ai.models.google import GoogleModelSettings
 
 logger = logging.getLogger(__name__)
+
+# A `types.ThinkingConfig` as the dict `GoogleModelSettings` takes it.
+_THINKING_CONFIG: TypeAdapter[types.ThinkingConfigDict] = TypeAdapter(types.ThinkingConfigDict)
 
 
 @dataclass
@@ -124,7 +128,9 @@ def gemini_planner(
         deps_type=PlannerDeps,
         output_type=str | None,
         model_settings=GoogleModelSettings(
-            google_thinking_config=thinking.model_dump(mode="json", exclude_none=True)
+            google_thinking_config=_THINKING_CONFIG.validate_python(
+                thinking.model_dump(exclude_none=True)
+            )
         ),
         retries={"tools": UNLIMITED_RETRIES},
         capabilities=[

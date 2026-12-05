@@ -88,7 +88,7 @@ import json
 import math
 import sys
 import time
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
@@ -214,7 +214,7 @@ class IncompleteDaysError(RuntimeError):
 
 
 @contextmanager
-def _readable(shown: object) -> Iterator[None]:
+def _readable(shown: object) -> Generator[None]:
     """Turns a KeyError, TypeError or ValueError from reading a metrics answer into a
     `LangfuseError` carrying the first `ERROR_BODY_CHARS` characters of `shown`."""
     try:

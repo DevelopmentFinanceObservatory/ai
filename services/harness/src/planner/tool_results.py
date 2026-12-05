@@ -18,6 +18,7 @@ so a caller reading both learns one set of names, not two.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from enum import StrEnum
 from typing import Any, Literal
 
@@ -217,12 +218,21 @@ def problem(
         Outcome.INVALID_INPUT, Outcome.STATE_MISSING, Outcome.REFUSED, Outcome.UNSUPPORTED
     ],
     action: Action | None = None,
-    detail: dict[str, JsonValue] | None = None,
+    detail: Mapping[str, object] | None = None,
 ) -> dict[str, object]:
-    """Return the typed shape a tool answers with when it does not succeed."""
-    return ToolProblem(
-        outcome=outcome, code=code, message=message, action=action, detail=detail
-    ).model_dump(mode="json", exclude_none=True)
+    """Return the typed shape a tool answers with when it does not succeed.
+
+    Callers build `detail` from the `dict[str, object]` shapes the planner's records dump,
+    which a type checker cannot prove are JSON, so `ToolProblem` validates it as JSON here.
+    """
+    fields = {
+        "outcome": outcome,
+        "code": code,
+        "message": message,
+        "action": action,
+        "detail": detail,
+    }
+    return ToolProblem.model_validate(fields).model_dump(mode="json", exclude_none=True)
 
 
 def ok(**fields: object) -> dict[str, object]:

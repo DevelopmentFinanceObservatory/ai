@@ -306,8 +306,8 @@ def scripted_client(answer: ScriptedAnswer) -> Client:
         return _one_chunk(answer(request))
 
     # The client is this function's own, so its one streaming method is replaced
-    # outright. ty reads the assignment as one over the unbound method.
-    client.aio.models.generate_content_stream = stream  # ty: ignore[invalid-assignment]
+    # outright.
+    client.aio.models.generate_content_stream = stream
     return client
 
 

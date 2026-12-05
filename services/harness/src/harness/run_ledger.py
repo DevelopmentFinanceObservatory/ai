@@ -41,7 +41,7 @@ with `SegmentLost`.
 from __future__ import annotations
 
 import logging
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -277,7 +277,7 @@ class StudioRunLedger:
         return key[0], key[1], state.segment.id
 
     @asynccontextmanager
-    async def _fenced(self) -> AsyncIterator[tuple[AsyncConnection, int]]:
+    async def _fenced(self) -> AsyncGenerator[tuple[AsyncConnection, int]]:
         """`StudioStore.fenced` on the current segment. A `SegmentLost` has
         the conversation's stream renew its lease at once (`renew_lease_now`),
         which ends the stream, before it propagates. `executor.ledger.store_faults`

@@ -247,11 +247,15 @@ class SeriesEntityModel(BaseModel):
     ref: str
 
 
+# A series' facet, as `SeriesStatisticsModel.facet` carries it.
+Facet = dict[str, str | dict[str, object]]
+
+
 class SeriesStatisticsModel(BaseModel):
     model_config = _UNSEEN_FIELDS_ARE_DROPPED
     stat_var: str
     entities: list[SeriesEntityModel]
-    facet: dict[str, str | dict[str, object]]
+    facet: Facet
     observations: int
     first: StatPointModel
     latest: StatPointModel

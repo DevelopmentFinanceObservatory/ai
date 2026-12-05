@@ -441,7 +441,7 @@ _BEFORE_ENDINGS = {
     "budget-cut-off-mid-call": "831bef95e44d0dd9",
     "statistics-unreachable-after-the-call-answered": "b6b819c8911bbb6a",
     "budget-out-in-a-retry-delay": "831bef95e44d0dd9",
-    "a-tool-error-with-no-code": "085c6c248c4dedb1",
+    "a-tool-error-with-no-code": "4476276c1ddd314c",
     "a-tool-refusal-with-a-fix": "6772a544a64f70dd",
     "a-requirement-the-result-did-not-meet": "3ab15171e246682d",
     "an-empty-answer": "ec26898aea45db69",

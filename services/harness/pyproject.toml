@@ -23,7 +23,7 @@ dependencies = [
     "fastapi>=0.139.1",
     "fastmcp>=4.2.6,<5",
     # The planner's Pydantic AI runner.
-    "pydantic-ai-slim[google]==2.66.0",
+    "pydantic-ai-slim[google]==2.77.0",
     # harness.langfuse_export loads observation rows into BigQuery.
     "google-cloud-bigquery>=3.46",
     # executor.run, orchestrator_tools and compiler.surface classify httpx2
@@ -54,7 +54,7 @@ dependencies = [
 harness-server = "harness.cli:main"
 
 [build-system]
-requires = ["uv_build>=0.11.29,<0.12"]
+requires = ["uv_build>=0.11.29,<0.14"]
 build-backend = "uv_build"
 
 # planner (the plan record and the Planner Agent), compiler (the workflow

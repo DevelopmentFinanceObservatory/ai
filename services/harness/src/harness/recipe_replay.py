@@ -70,7 +70,7 @@ from __future__ import annotations
 import asyncio
 import copy
 import logging
-from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Generator, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any, Final, Literal, Protocol
@@ -271,7 +271,7 @@ _ENGINE_REFUSALS = (
 
 
 @contextmanager
-def refusing_walk(refuse: Callable[[Exception, bool], Exception]) -> Iterator[None]:
+def refusing_walk(refuse: Callable[[Exception, bool], Exception]) -> Generator[None]:
     """Run an engine walk over a stored tree or op-spec, raising what `refuse`
     makes of any exception out of it. `refuse(exc, fault)` is called with `fault`
     false for one of the engine's typed refusals and true for any other

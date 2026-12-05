@@ -190,7 +190,7 @@ async def get_dfo_skill(skill: DfoSkill, arguments: Mapping[str, Any]) -> ToolRe
                     type="resource_link",
                     uri=skill_uri(SKILL_ID, file.path),
                     name=file.path,
-                    mimeType=file.media_type,
+                    mime_type=file.media_type,
                     size=file.size,
                 )
                 for file in loaded.other_files

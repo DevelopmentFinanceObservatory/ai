@@ -3096,9 +3096,10 @@ def _read_step(requirement: Mapping[str, Any]) -> Step:
         raise InexpressibleError(f"{step_id}: coverage fails on a gap")
     period = requirement["period"]
     open_end = bool(requirement.get("period_end_open"))
-    years = {"from_": str(period["start"]), "to": "latest" if open_end else str(period["end"])}
+    from_ = str(period["start"])
+    to = "latest" if open_end else str(period["end"])
     if requirement.get("source_spec_id"):
-        return Step(id=step_id, op=Op.READ, spec=requirement["source_spec_id"], **years)
+        return Step(id=step_id, op=Op.READ, spec=requirement["source_spec_id"], from_=from_, to=to)
     unit = requirement.get("unit")
     across = tuple(requirement.get("across") or ())
     if _sector_breakdown(requirement):
@@ -3113,7 +3114,8 @@ def _read_step(requirement: Mapping[str, Any]) -> Step:
         unit=None if unit is None else Unit.model_validate(unit),
         code=requirement.get("source_code"),
         source=requirement.get("source"),
-        **years,
+        from_=from_,
+        to=to,
     )
 
 

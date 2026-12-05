@@ -73,7 +73,7 @@ def _resource_link(skill_id: str, file: SkillFile) -> ResourceLink:
         type="resource_link",
         uri=skill_uri(skill_id, file.path),
         name=file.path,
-        mimeType=file.media_type,
+        mime_type=file.media_type,
         size=file.size,
     )
 

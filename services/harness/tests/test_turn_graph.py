@@ -269,5 +269,5 @@ def test_a_stored_read_refuses_a_write_into_it() -> None:
     with pytest.raises(TypeError):
         stored_mapping(state, ORCHESTRATOR_SPECS_KEY)["spec_a"] = {}  # ty: ignore[invalid-assignment]
     with pytest.raises(AttributeError):
-        stored_sequence(state, ORCHESTRATOR_SEARCHES_KEY).append({})  # ty: ignore[unresolved-attribute]
+        stored_sequence(state, ORCHESTRATOR_SEARCHES_KEY).append({})  # ty: ignore[missing-attribute]
     assert state == {ORCHESTRATOR_SPECS_KEY: {}, ORCHESTRATOR_SEARCHES_KEY: []}

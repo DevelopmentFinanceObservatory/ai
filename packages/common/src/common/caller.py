@@ -41,7 +41,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import re
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from contextvars import Context, ContextVar, copy_context
 from typing import Any
@@ -419,7 +419,7 @@ def in_shared_work() -> bool:
 
 
 @contextmanager
-def supplied_caller(caller: str) -> Iterator[None]:
+def supplied_caller(caller: str) -> Generator[None]:
     """Make `current_caller` return `caller` inside the block, header or not.
 
     For a server driven through an in-memory client, which sends no

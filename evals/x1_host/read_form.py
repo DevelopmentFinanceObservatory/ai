@@ -27,7 +27,7 @@ import asyncio
 import contextlib
 import json
 import sys
-from collections.abc import Iterator, Sequence
+from collections.abc import Generator, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -35,9 +35,9 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "planner_entry"))
 sys.path.insert(0, str(HERE))
 
-import entry  # noqa: E402  # ty: ignore[unresolved-import]  # on sys.path above
-import replay_drafts  # noqa: E402  # ty: ignore[unresolved-import]  # on sys.path above
-import validate  # noqa: E402  # ty: ignore[unresolved-import]  # on sys.path above
+import entry  # noqa: E402  # ty: ignore[import-not-found]  # on sys.path above
+import replay_drafts  # noqa: E402  # ty: ignore[import-not-found]  # on sys.path above
+import validate  # noqa: E402  # ty: ignore[import-not-found]  # on sys.path above
 from harness.graph.state import ORCHESTRATOR_SPECS_KEY  # noqa: E402
 from harness.reading_pins import HeldReadings  # noqa: E402
 from harness.turn_records import SearchReading  # noqa: E402
@@ -50,7 +50,7 @@ _FROM_STATE = HeldReadings.from_state.__func__
 
 
 @contextlib.contextmanager
-def cleared_readings() -> Iterator[None]:
+def cleared_readings() -> Generator[None]:
     """Inside the block, every reader of the entry's own readings gets them with
     their search-set fields cleared."""
 
@@ -69,7 +69,7 @@ def cleared_readings() -> Iterator[None]:
     try:
         yield
     finally:
-        HeldReadings.from_state = classmethod(_FROM_STATE)  # ty: ignore[invalid-assignment]
+        HeldReadings.from_state = classmethod(_FROM_STATE)
 
 
 def differences(a: Any, b: Any, path: str = "") -> list[str]:

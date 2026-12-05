@@ -54,7 +54,7 @@ import logging
 import random
 import re
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
+from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import Any, Literal, Self, cast
@@ -665,7 +665,7 @@ class LiveApisClient:
         frame: FramePair,
         format: str | None = None,
         bundle: bool | None = None,
-    ) -> AsyncIterator[RenderDataStream]:
+    ) -> AsyncGenerator[RenderDataStream]:
         """The revision's data export drawn on `frame`, as an open byte stream.
 
         `format` and `bundle` go to apis when set, which validates them.

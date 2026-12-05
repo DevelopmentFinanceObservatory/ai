@@ -439,7 +439,7 @@ _STUDIO = {CALLER_PRINCIPAL_HEADER: "p", SURFACE_HEADER: "studio"}
     ],
 )
 def test_shared_work_names_its_surface_and_no_caller(
-    shared: str | None | bool,
+    shared: str | bool | None,
     inbound: list[tuple[str, str]],
     principal: str | None,
     caller_required: bool,

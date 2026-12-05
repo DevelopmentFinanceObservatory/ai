@@ -7,7 +7,13 @@ updates:
     cooldown:
       default-days: 7
     groups:
-      github-actions:
+      github-actions-minor-and-patch:
+        applies-to: version-updates
+        update-types: [minor, patch]
+        patterns: ['*']
+      github-actions-major:
+        applies-to: version-updates
+        update-types: [major]
         patterns: ['*']
 
   - package-ecosystem: uv
@@ -17,8 +23,21 @@ updates:
     cooldown:
       default-days: 7
     groups:
-      minor-and-patch:
+      uv-minor-and-patch:
+        applies-to: version-updates
         update-types: [minor, patch]
+        patterns: ['*']
+      uv-major:
+        applies-to: version-updates
+        update-types: [major]
+        patterns: ['*']
+      uv-security:
+        applies-to: security-updates
+        patterns: ['*']
+    # The uv_build requirement caps in each pyproject are widened by hand: each
+    # uv-build release would otherwise open one ungrouped pull request per project.
+    ignore:
+      - dependency-name: uv-build
 
   - package-ecosystem: docker
     directory: /deploy
@@ -26,6 +45,15 @@ updates:
       interval: weekly
     cooldown:
       default-days: 7
+    groups:
+      docker-minor-and-patch:
+        applies-to: version-updates
+        update-types: [minor, patch]
+        patterns: ['*']
+      docker-major:
+        applies-to: version-updates
+        update-types: [major]
+        patterns: ['*']
     # The runtime stage runs the venv the builder stage made for Python 3.13,
     # so a new Python minor moves both FROM lines by hand.
     ignore:

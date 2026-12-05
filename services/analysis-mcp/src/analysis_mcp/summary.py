@@ -243,12 +243,14 @@ class _BoundedFacts(_Facts):
 class SummaryExclusion(Exclusion):
     """An `Exclusion` as a summary states it, ignoring fields dfo-apis adds. Its
     `reason` and `side` are open: dfo-apis owns that vocabulary, so a reason or side
-    `Exclusion` does not list parses as its text, and a digest names it as written."""
+    `Exclusion` does not list parses as its text, and a digest names it as written.
+    The digests read it as an `Exclusion`, so it widens the two fields in place, which
+    a type checker refuses as an override."""
 
     model_config = ConfigDict(extra="ignore")
 
-    reason: str
-    side: str | None = None
+    reason: str  # ty: ignore[incompatible-attribute-override]
+    side: str | None = None  # ty: ignore[incompatible-attribute-override]
 
     def declared(self) -> bool:
         """Whether `Exclusion`, the tools' declared output, holds this reason and side."""

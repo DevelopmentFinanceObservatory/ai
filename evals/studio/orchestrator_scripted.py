@@ -34,7 +34,7 @@ from __future__ import annotations
 
 import copy
 import json
-from collections.abc import AsyncIterator, Mapping, Sequence
+from collections.abc import AsyncGenerator, Mapping, Sequence
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
@@ -584,7 +584,7 @@ def build_studio(scenario: Mapping[str, Any], *, log: Log, engine: AsyncEngine) 
 @asynccontextmanager
 async def orchestrator_client(
     scenario: Mapping[str, Any], *, engine: AsyncEngine
-) -> AsyncIterator[tuple[httpx2.AsyncClient, Log]]:
+) -> AsyncGenerator[tuple[httpx2.AsyncClient, Log]]:
     """An in-process client on the studio for `scenario`, and its log. The
     studio stores its conversations on `engine`, and the recorded release is
     held as the admitted one while the client is open."""

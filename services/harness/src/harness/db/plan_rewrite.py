@@ -1019,7 +1019,7 @@ def _check_after(
         return
     if again.problems or again.revisions:
         # What the rewritten rows failed on, row by row.
-        found.refuse(Reason.REVISION_MISMATCH, found_after=again.details[:_DETAILS_SHOWN])
+        found.refuse(Reason.REVISION_MISMATCH, found_after=[*again.details[:_DETAILS_SHOWN]])
         return
     if stored != {found.revisions.get(revision, revision) for revision in seen}:
         found.refuse(Reason.REVISION_MISMATCH)
@@ -1633,7 +1633,7 @@ class Summary:
             "references": dict(sorted(self.references.items())),
             "legacy_shapes": dict(sorted(self.legacy_shapes.items())),
             "token_refused": dict(sorted(self.token_refused.items())),
-            "remainder": {reason: sorted(pks) for reason, pks in sorted(self.remainder.items())},
+            "remainder": {reason: [*sorted(pks)] for reason, pks in sorted(self.remainder.items())},
         }
 
     def status(self) -> int:
@@ -1667,13 +1667,13 @@ _DETAILS_SHOWN: Final = 20
 def _conversation_line(
     pk: int, outcome: str, found: Analysis, *, public_id: str | None
 ) -> dict[str, JsonValue]:
-    line = {
+    line: dict[str, JsonValue] = {
         **_bare_line(pk, outcome, found.reason, public_id=public_id),
         "problems": dict(sorted(found.problems.items())),
         "token_refused": dict(sorted(found.token_refused.items())),
     }
     if found.details:
-        line["details"] = found.details[:_DETAILS_SHOWN]
+        line["details"] = [*found.details[:_DETAILS_SHOWN]]
         line["details_omitted"] = max(len(found.details) - _DETAILS_SHOWN, 0)
     if found.reason is None:
         line["revisions_moving"] = len(found.revisions)

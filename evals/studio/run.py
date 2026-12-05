@@ -44,7 +44,7 @@ import os
 import sys
 import time
 import uuid
-from collections.abc import AsyncIterator, Callable, Sequence
+from collections.abc import AsyncGenerator, Callable, Sequence
 from contextlib import asynccontextmanager, nullcontext
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -665,10 +665,12 @@ def _check_turn_expectations(
 
     if "step_tools" in expect:
         ran = {
-            f.get("tool")
+            tool
             for f in frames
-            if f["event"] == "activity.step" and f.get("status") == "complete"
-        } - {None}
+            if f["event"] == "activity.step"
+            and f.get("status") == "complete"
+            and (tool := f.get("tool")) is not None
+        }
         violations.extend(
             f"{label}: no activity step completed {tool!r}; the turn's steps completed {sorted(ran)}"
             for tool in expect["step_tools"]
@@ -1095,7 +1097,7 @@ async def _turn_history_arms(engine: AsyncEngine, conversation_id: str) -> list[
 
 
 @asynccontextmanager
-async def _live_client(url: str) -> AsyncIterator[httpx2.AsyncClient]:
+async def _live_client(url: str) -> AsyncGenerator[httpx2.AsyncClient]:
     # A remote server; the `eval-studio` recipe loads `.env` into the
     # environment before this runs, so the same STUDIO_API_TOKEN the server
     # enforces is here to read.
@@ -1252,7 +1254,7 @@ def _print_record(record: dict[str, Any]) -> None:
 
 
 @asynccontextmanager
-async def _scratch_database() -> AsyncIterator[AsyncEngine]:
+async def _scratch_database() -> AsyncGenerator[AsyncEngine]:
     """An engine on a fresh schema of the Postgres database
     `HARNESS_TEST_DATABASE_URL` names, with the harness tables applied. The
     schema is dropped on exit."""

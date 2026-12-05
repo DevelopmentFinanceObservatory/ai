@@ -723,9 +723,9 @@ def orchestrator_agent(
         deps_type=OrchestratorDeps,
         output_type=[str, DeferredToolRequests],
         model_settings=GoogleModelSettings(
-            google_thinking_config=types.ThinkingConfig(
+            google_thinking_config=types.ThinkingConfigDict(
                 thinking_level=types.ThinkingLevel(thinking_level), include_thoughts=True
-            ).model_dump(mode="json", exclude_none=True)
+            )
         ),
         retries={"tools": UNLIMITED_RETRIES},
         capabilities=[

@@ -326,7 +326,7 @@ def _on_runner(op: str) -> Tool:
         place_level = _place_level(place_level_description)
         listed.insert(-len(_FLAGS), place_level)
         annotations["place_level"] = place_level.annotation
-    tool.__signature__ = signature.replace(parameters=listed)  # ty: ignore[unresolved-attribute]  # inspect reads it
+    tool.__signature__ = signature.replace(parameters=listed)  # ty: ignore[missing-attribute]  # inspect reads it
     tool.__annotations__ = annotations
     return tool
 

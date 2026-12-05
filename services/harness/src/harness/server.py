@@ -7,7 +7,7 @@ import functools
 import json
 import logging
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
+from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager
 from typing import Any
 
@@ -311,7 +311,7 @@ def log_place_options(app: FastAPI) -> None:
 
 
 @asynccontextmanager
-async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
+async def _lifespan(app: FastAPI) -> AsyncGenerator[None]:
     configure_logging()
     # Runs at startup, so an instance that can't reach its database, or whose
     # tables are behind this release's migrations, fails its startup probe.
@@ -446,6 +446,10 @@ def create_app(
 
     app = FastAPI(
         title=SERVICE_NAME,
+        # FastAPI 0.165 opens a span per request on the global tracer provider.
+        # The turn's own spans, exported under the turn's trace id, are the
+        # only ones the service exports.
+        telemetry={"tracing": False},
         # `combine_lifespans` enters these in order. The combined server
         # starts after the three servers, so their lifespans have already run
         # and `children_start_once` can check it does not run them again.

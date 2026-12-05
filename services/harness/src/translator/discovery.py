@@ -100,7 +100,15 @@ import json
 import logging
 import uuid
 from collections import Counter
-from collections.abc import Awaitable, Callable, Collection, Iterable, Iterator, Mapping, Sequence
+from collections.abc import (
+    Awaitable,
+    Callable,
+    Collection,
+    Generator,
+    Iterable,
+    Mapping,
+    Sequence,
+)
 from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import UTC, datetime
@@ -1297,7 +1305,7 @@ def described_sources(sources: Sequence[SelectedSource]) -> list[dict[str, objec
     first_of: dict[bytes, dict[str, object]] = {}
     for source in sources:
         compact = compact_source(source)
-        dataset = rfc8785.dumps(
+        dataset = _canonical(
             {"identity": dataset_of(source.identity)}
             if source.identity is not None
             else {
@@ -2323,7 +2331,7 @@ async def call_within_entry(
         except TimeoutError as exc:
             raise _cut_off(op, time_left) from exc
 
-    key = rfc8785.dumps({"tool": op, "arguments": dict(arguments)})
+    key = _canonical({"tool": op, "arguments": dict(arguments)})
     task = cut_calls.take(key)
     if task is not None and task.done():
         return task.result()
@@ -2428,7 +2436,7 @@ _current_resolving: ContextVar[_Resolving | None] = ContextVar("resolving", defa
 @contextmanager
 def resolving_once(
     state: SessionState | None = None, *, keep_retryable: bool = False
-) -> Iterator[None]:
+) -> Generator[None]:
     """Ask Search each `resolve_definition` and `search` call once an invocation, inside the block.
 
     Search answers and refusals are kept for the invocation alone; only a
@@ -2461,9 +2469,16 @@ def resolving_once(
         _current_resolving.reset(token)
 
 
+def _canonical(value: Mapping[str, Any]) -> bytes:
+    """`value` as RFC 8785 canonical JSON. Tool arguments are typed `object`, which
+    `rfc8785.dumps`'s JSON type cannot admit statically; it refuses a value that is
+    not JSON when it runs."""
+    return rfc8785.dumps(dict(value))
+
+
 def _resolved_key(arguments: Mapping[str, object]) -> str:
     """The session state key the part a `resolve_definition` call with `arguments` answered is stored under."""
-    return RESOLVED_STATE_PREFIX + hashlib.sha256(rfc8785.dumps(dict(arguments))).hexdigest()
+    return RESOLVED_STATE_PREFIX + hashlib.sha256(_canonical(arguments)).hexdigest()
 
 
 def _resolved_at_key(stored_key: str) -> str:
@@ -2501,7 +2516,7 @@ async def answered_once_at(
         at = datetime.now(UTC)
         return Answered(await call(), at)
     invocation, state, retryable = resolving
-    key = (op, rfc8785.dumps(dict(arguments)))
+    key = (op, _canonical(arguments))
     stored_key = _resolved_key(arguments) if op == RESOLVE_DEFINITION else None
     async with invocation.locks.setdefault(key, asyncio.Lock()):
         kept = invocation.answers.get(key)

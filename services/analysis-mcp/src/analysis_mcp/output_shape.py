@@ -77,8 +77,11 @@ def _in_rank_order(call: StatedCall, rows: Sequence[_Row]) -> bool:
     the `rank_by` columns, and the values run in the rank's order, highest first unless
     the call states `ascending`."""
     rank_by = call.arguments.get("rank_by")
-    columns = [rank_by] if isinstance(rank_by, str) else rank_by
-    if not isinstance(columns, list) or not rows:
+    named = [rank_by] if isinstance(rank_by, str) else rank_by
+    if not isinstance(named, list) or not rows:
+        return False
+    columns = [column for column in named if isinstance(column, str)]
+    if len(columns) != len(named):
         return False
     entities: list[tuple[str, ...]] = []
     for key, _ in rows:

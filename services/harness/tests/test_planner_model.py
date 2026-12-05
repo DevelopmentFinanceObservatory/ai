@@ -27,6 +27,7 @@ from opentelemetry import trace
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from orchestrator.model import orchestrator_model
 from planner.model import planner_model
+from pydantic_ai._framing import lookalike_frame_note, lookalike_note_announcement
 from pydantic_ai.messages import (
     ModelRequest,
     ModelResponse,
@@ -555,6 +556,16 @@ def test_the_canonical_form_keeps_a_parameters_schema_that_is_not_the_empty_obje
     assert rewritten.tools == [_declared(schema)]
 
 
+def _instruction(*texts: str) -> types.Content:
+    return types.Content(role="user", parts=[types.Part(text=text) for text in texts])
+
+
+# The notes Pydantic AI adds when the history holds text that looks like one of
+# its frames. `harness.gemini_agent.GeminiModel` sends them in the contents.
+_ANNOUNCEMENT = lookalike_note_announcement(system_role=True)
+_USER_NOTE = lookalike_frame_note("user", preceding=True, tags=["system"], system_role=True)
+
+
 @pytest.mark.parametrize(
     ("field", "value"),
     [
@@ -594,6 +605,11 @@ def test_the_canonical_form_keeps_a_parameters_schema_that_is_not_the_empty_obje
             "system_instruction",
             types.Content(role="user", parts=[types.Part(text="Plan. "), types.Part(text="Then.")]),
             id="instruction-of-two-parts",
+        ),
+        pytest.param(
+            "system_instruction",
+            _instruction(_ANNOUNCEMENT, _USER_NOTE, "Plan."),
+            id="instruction-after-pydantic-ai-notes",
         ),
         pytest.param(
             "system_instruction",

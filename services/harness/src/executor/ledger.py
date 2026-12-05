@@ -57,7 +57,7 @@ from __future__ import annotations
 import hashlib
 import uuid
 from collections import defaultdict
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -453,7 +453,7 @@ class NonFiniteJsonError(ValueError):
 
 
 @asynccontextmanager
-async def store_faults(run_id: str | None) -> AsyncIterator[None]:
+async def store_faults(run_id: str | None) -> AsyncGenerator[None]:
     """Classify what a read or write of run `run_id`, `None` for an
     admission, raises: a
     `RunLedgerError` is the ledger refusing a change and propagates as it

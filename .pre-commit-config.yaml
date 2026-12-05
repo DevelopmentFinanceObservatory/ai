@@ -9,7 +9,7 @@ repos:
   # Ruff: fast linter + formatter
   # ---------------------------------------------------------------------------
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.15.21
+    rev: v0.17.6
     hooks:
       - id: ruff-check
         args: [--fix]

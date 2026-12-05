@@ -18,7 +18,7 @@ import ssl
 from collections.abc import Callable, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass
-from typing import Final, Literal, Protocol, Self
+from typing import Any, Final, Literal, Protocol, Self
 
 import aiohttp
 import anyio
@@ -165,7 +165,7 @@ def schema_matches_pin(schema: Mapping[str, object] | None, pinned: str | None) 
     return pinned in {schema_hash(schema), _canonical_hash(schema)}
 
 
-def _canonical_hash(schema: Mapping[str, object]) -> str:
+def _canonical_hash(schema: Mapping[str, Any]) -> str:
     """The SHA-256 of `schema` as canonical JSON (RFC 8785)."""
     try:
         encoded = rfc8785.dumps(dict(schema))

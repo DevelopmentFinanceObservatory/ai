@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -78,7 +78,7 @@ class StopScope:
         self.taken: str | None = None
 
     @contextlib.asynccontextmanager
-    async def open(self) -> AsyncIterator[asyncio.Event]:
+    async def open(self) -> AsyncGenerator[asyncio.Event]:
         """Hold the scope open for the block; the event is set on a Stop."""
         self._event = asyncio.Event()
         try:

@@ -9,7 +9,7 @@ import os
 import signal
 import tempfile
 import time
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
@@ -22,7 +22,7 @@ class StopRunError(Exception):
 
 
 @asynccontextmanager
-async def scratch_dir(prefix: str) -> AsyncIterator[Path]:
+async def scratch_dir(prefix: str) -> AsyncGenerator[Path]:
     """An empty working directory outside every repository, so no project
     instructions file or MCP config reaches the host."""
     with tempfile.TemporaryDirectory(prefix=prefix) as path:

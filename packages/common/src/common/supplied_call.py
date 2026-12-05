@@ -26,7 +26,7 @@ Outside `supplying_call`, and in work several requests join
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, Iterator, Mapping
+from collections.abc import Awaitable, Callable, Generator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Any
@@ -72,7 +72,7 @@ def clear_supplied_call() -> None:
 @contextmanager
 def supplying_call(
     *, meta: Mapping[str, Any] | None, on_progress: ProgressSink | None
-) -> Iterator[None]:
+) -> Generator[None]:
     """Run the block as the harness's own in-process call, carrying `meta` and
     reporting progress to `on_progress`. A nested call states its own; none of the
     three leaks past the block."""

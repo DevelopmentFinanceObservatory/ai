@@ -133,7 +133,7 @@ def window_overlay(rolling: RollingWindow) -> dict[str, JsonValue]:
 
 
 def with_population(
-    arguments: Mapping[str, JsonValue], population: Sequence[Mapping[str, Any]]
+    arguments: Mapping[str, JsonValue], population: Sequence[JsonValue]
 ) -> dict[str, JsonValue]:
     """`arguments` with `population` written on the `rolling` they hold."""
     rolling = arguments[ROLLING_PARAMETER]

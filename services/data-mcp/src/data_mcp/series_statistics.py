@@ -74,6 +74,7 @@ from pydantic import BaseModel, TypeAdapter, ValidationError
 from data_mcp.client_holder import get_client
 from data_mcp.manifest import (
     ArtifactEntry,
+    Facet,
     Manifest,
     SeriesChangeModel,
     SeriesEntityModel,
@@ -133,7 +134,7 @@ SERIES_STATISTICS_ARROW_SCHEMA = pa.schema(
 )
 
 # `SeriesStatisticsModel.facet`'s own type, checked once per distinct facet.
-_FACET = TypeAdapter(SeriesStatisticsModel.model_fields["facet"].annotation)
+_FACET: TypeAdapter[Facet] = TypeAdapter(Facet)
 
 # This hop's own timeout for the artifact GET. Unlike
 # `frame_materialisation`'s fetch, this one carries no retry loop of its

@@ -139,7 +139,7 @@ class ScriptedModel:
         self.requests: list[ModelRequest] = []
         self.client = Client(api_key="scripted")
         # The client is this object's own, so its streamed call is the script's.
-        self.client.aio.models.generate_content_stream = self.open  # ty: ignore[invalid-assignment]
+        self.client.aio.models.generate_content_stream = self.open
 
     async def open(
         self, *, model: str, contents: Any, config: Any = None

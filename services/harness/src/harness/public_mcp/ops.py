@@ -41,7 +41,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import logging
-from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -92,7 +92,7 @@ def note_write(kind: WriteKind, *, component_id: str | None = None) -> None:
 
 
 @contextmanager
-def recording_writes(sink: WriteSink) -> Iterator[None]:
+def recording_writes(sink: WriteSink) -> Generator[None]:
     """Pass each write an op notes (`note_write`) within the block to `sink`."""
     token = _WRITE_SINK.set(sink)
     try:
