@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from typing import Annotated, Literal
 
-from common.service.settings import BaseServiceSettings
+from common.service.settings import BaseServiceSettings, blank_is_unset
 from pydantic import Field, ValidationInfo, field_validator, model_validator
 from pydantic_settings import NoDecode
 
@@ -342,14 +342,11 @@ class Settings(BaseServiceSettings):
             )
         return value
 
-    @field_validator("studio_api_token", "live_refresh_principal", mode="before")
-    @classmethod
-    def _blank_token_is_unset(cls, value: object) -> object:
-        # A blank `STUDIO_API_TOKEN=` or `LIVE_REFRESH_PRINCIPAL=` in an env file
-        # leaves the setting unset.
-        if isinstance(value, str) and not value.strip():
-            return None
-        return value
+    # A blank `STUDIO_API_TOKEN=` or `LIVE_REFRESH_PRINCIPAL=` in an env file
+    # leaves the setting unset.
+    _blank_token_is_unset = field_validator(
+        "studio_api_token", "live_refresh_principal", mode="before"
+    )(blank_is_unset)
 
     @field_validator("orchestrator_thinking_level", "edit_thinking_level", mode="before")
     @classmethod
@@ -359,20 +356,15 @@ class Settings(BaseServiceSettings):
             return value.strip().upper() or cls.model_fields[info.field_name or ""].default
         return value
 
-    @field_validator(
+    # A blank `DATABASE_URL=` / `SESSION_STORE_*=` in an env file leaves
+    # the field unset, matching `_blank_token_is_unset` above.
+    _blank_session_backend_field_is_unset = field_validator(
         "database_url",
         "session_store_instance_connection_name",
         "session_store_database",
         "session_store_runtime_db_user",
         mode="before",
-    )
-    @classmethod
-    def _blank_session_backend_field_is_unset(cls, value: object) -> object:
-        # A blank `DATABASE_URL=` / `SESSION_STORE_*=` in an env file leaves
-        # the field unset, matching `_blank_token_is_unset` above.
-        if isinstance(value, str) and not value.strip():
-            return None
-        return value
+    )(blank_is_unset)
 
     @field_validator("studio_cors_origins", "lapsed_ledger_leases", mode="before")
     @classmethod
