@@ -496,6 +496,20 @@ gcloud run jobs execute "$SERVICE_AI-plan-rewrite" --region="$REGION" --project=
 
 Before each later run, point the job at the serving image with `gcloud run jobs update "$SERVICE_AI-plan-rewrite" --image="$IMAGE" --region="$REGION" --project="$PROJECT_ID"`. Each mode is an execution with its own arguments, for example `--args=-m,harness.db.plan_rewrite,--apply`. Delete the job once a release no longer carries the module.
 
+### Legacy plan retire
+
+`python -m harness.db.retire_legacy_plans` retires the plans and run submissions earlier releases stored in forms this release refuses, which the plan rewrite job leaves over. It deletes each such `run_plans` row, sets each such `runs.submission` to NULL and sets each such plan in a turn's state to null, the forms the app already reads as no plan. Turn and approval records, components, transcripts and run records stay. It retires a conversation only when every problem the rewrite finds in it is a declared cause, `bound_refs_map`, `sector_whole`, `rolling_past_data` or `drift`, and when the rows it leaves pass the rewrite's checks under the current targets and under a target that moves every plan. A conversation it cannot retire stays byte-equal and is listed in the summary's `remainder` by reason: `off_list`, `unshaped`, `in_card` (the plan also sits in a paused plan card), `left_over`, `not_round_trip`, `busy`, `gone` or `error`.
+
+- `--count` reads each conversation read-only and reports what would be retired, by cause.
+- With no mode it runs a dry run: it selects as `--count` does, then retires every selected conversation in one transaction and rolls it back.
+- `--apply` commits that transaction. It requires `--expect`.
+- `--expect CAUSE=N`, repeatable, states how many retired conversations hold each cause; a cause left out states 0. Any difference exits 1 and commits nothing.
+- `--conversation PK`, repeatable, limits the run.
+
+It shares the rewrite job's session lock and per-conversation locking, and it writes each changed or deleted row's before-image to `plan_rewrite_backup` and each retired conversation to `plan_rewrite_conversations` under the run's `rewrite_id`, with targets `retire_legacy_plans`. It prints a start line (`retire_legacy_plans_start`), one line per conversation retired or left, and a summary line (`retire_legacy_plans_summary`) holding `causes`, `retired` by column, `expected`, `expect_met`, `committed` and `remainder`. It exits 0 when every selected conversation is retired, 1 when a conversation is left for a reason other than `busy`, the counts differ or the database refused, 3 when only `busy` conversations are left, and 2 on a usage error. A selected conversation that is busy, gone or refused when the apply locks it stops the apply from committing anything.
+
+Run it on the plan rewrite job's image with its own arguments, `--count` first, then the dry run with `--expect` set from the count, then `--apply` with the same `--expect`, for example `--args=-m,harness.db.retire_legacy_plans,--apply,--expect,bound_refs_map=41,--expect,sector_whole=5`. Then run the plan rewrite job's `--count`, which must exit 0. The module is deleted once prod is retired.
+
 ## Langfuse export
 
 `python -m harness.langfuse_export` loads the Langfuse observations of one environment into the BigQuery table `observations`, day-partitioned on `start_time`. It runs as the Cloud Run job named by `JOB_LANGFUSE_EXPORT` on this image, and `build-deploy.yml` points that job at each new image in an Environment that sets the var. It reads these settings from the environment or `.env` and exits 2 naming any that is unset:

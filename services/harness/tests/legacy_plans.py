@@ -1,8 +1,8 @@
 """Stored plans and run submissions in forms earlier releases wrote, which this
 release's readers refuse.
 
-Each function takes a plan or a run submission as this release's writers store
-it, as JSON, and returns the form an earlier writer stored:
+Each form function takes a plan or a run submission as this release's writers
+store it, as JSON, and returns the form an earlier writer stored:
 
 - `bound_refs_as_a_map`: each workflow source's `bound_refs` as a map from the
   case-folded entity text to the refs Search bound for it, the form
@@ -10,14 +10,20 @@ it, as JSON, and returns the form an earlier writer stored:
   `BoundEntity` rows.
 - `whole_over_the_sector`: a dataset requirement that is the whole of the
   first one over the sector, an axis `WholeOf.axis` took until 589aac358 took
-  a share's whole from Search, which derives no sector whole.
+  a share's whole from Search, which derives no sector whole. A plan carries
+  the whole's retrieval as its own translation operation and workflow step, as
+  the compiler then emitted it, and a submission carries the step.
 - `rolling_past_the_data`: a growth over the first dataset requirement whose
   rolling end states a newest year after the dataset's last year. The rolling
   checks held that newest year to the data's last year from ca93544d3 on, and
   `Plan` refuses it with a `RollingPlanError`.
+- `accepting_provider_difference`: each calculation over a provider scope
+  stored with `accept_provider_difference`, a field b7c1b6c97 removed. The
+  live model drops it on read, so the plan reads but hashes to another
+  revision than the one it was stored under (`model_drift`).
 
-`store_legacy` writes one of these forms over every plan and run submission a
-database holds.
+`store_legacy` writes a database's conversations as the earlier writers stored
+them (`_legacy_conversation`).
 """
 
 from __future__ import annotations
@@ -27,8 +33,10 @@ import json
 from collections.abc import Callable
 from typing import Any
 
+from harness.db import plan_rewrite
 from harness.db.jsonb import to_json_param
-from planner.plan import PLAN_STATE_KEY
+from harness.db.plan_rewrite import Analysis, Row, Targets
+from planner.legacy_steps import legacy_digest, legacy_revision
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -59,13 +67,34 @@ def _requirements(value: _Json) -> list[_Json]:
 
 def whole_over_the_sector(value: _Json) -> _Json:
     """`value`, a plan or submission, with a dataset requirement added after its
-    first that is the whole of the first over every sector."""
+    first that is the whole of the first over every sector, retrieved by an
+    operation and a step of its own over the first one's spec."""
     legacy = copy.deepcopy(value)
     requirements = _requirements(legacy)
     part = next(r for r in requirements if r["kind"] == "dataset")
-    whole = {**copy.deepcopy(part), "id": f"{part['id']}_all_sectors"}
+    whole_id = f"{part['id']}_all_sectors"
+    whole = {**copy.deepcopy(part), "id": whole_id}
     whole["whole_of"] = {"part": part["id"], "axis": "sector"}
     requirements.insert(requirements.index(part) + 1, whole)
+    steps = legacy["workflow"]["steps"]
+    if translation := legacy.get("translation"):
+        operations = translation["operations"]
+        retrieve = next(
+            op
+            for op in operations
+            if op["kind"] == "retrieve" and op["requirement_id"] == part["id"]
+        )
+        operations.insert(
+            operations.index(retrieve) + 1,
+            {**retrieve, "id": whole_id, "requirement_id": whole_id},
+        )
+        step = next(s for s in steps if s["operation_id"] == retrieve["id"])
+    else:
+        step = next(s for s in steps if s["tool"]["name"] == "get_data")
+    steps.insert(
+        steps.index(step) + 1,
+        {**copy.deepcopy(step), "id": whole_id, "operation_id": whole_id},
+    )
     return legacy
 
 
@@ -119,47 +148,122 @@ def rolling_past_the_data(plan: _Json, *, past: int = 2) -> _Json:
     return legacy
 
 
+# The requirement kinds `planner.plan._ProviderAligned` drops
+# `accept_provider_difference` from.
+_PROVIDER_ALIGNED = frozenset({"comparison", "sum_of", "share_of", "quotient"})
+
+
+def accepting_provider_difference(plan: _Json) -> _Json:
+    """`plan` with each calculation over a provider scope accepting a
+    difference between its inputs' providers."""
+    legacy = copy.deepcopy(plan)
+    aligned = [r for r in legacy["evidence_requirements"] if r["kind"] in _PROVIDER_ALIGNED]
+    assert aligned
+    for requirement in aligned:
+        requirement["accept_provider_difference"] = True
+    return legacy
+
+
+def _legacy_conversation(
+    rows: list[Row],
+    legacy: Callable[[_Json], _Json],
+    *,
+    submission: bool,
+    principal: str,
+    conversation_id: str,
+) -> Analysis:
+    """The writes that leave the conversation `rows` hold as an earlier release
+    stored it: every plan, in every column and plan card, in the form `legacy`
+    gives, and each run's submission too when `submission`.
+
+    Every value that names or hashes a plan follows it, as the earlier writers
+    wrote them from the legacy plan: each revision and prefix is the legacy
+    plan's own (`legacy_revision`), each `run_plans` row is keyed by it and
+    holds compact text, and each run's digest is that of its stored submission
+    (`legacy_digest`). `harness.db.plan_rewrite` makes these writes, with
+    `legacy` as its plan target."""
+    values = {
+        (row.table, row.key, column): plan_rewrite._loaded(stored)
+        for row in rows
+        for column, stored in row.texts.items()
+    }
+    found = Analysis()
+    for (table, _, _), value in values.items():
+        if plan_rewrite._BY_NAME[table].transcript:
+            continue
+        for _, plan, _ in plan_rewrite._plans(value):
+            found.revisions[legacy_revision(plan)] = legacy_revision(legacy(plan))
+    checked = Analysis()
+    runs = plan_rewrite._check_runs(
+        checked, rows, values, principal=principal, conversation_id=conversation_id
+    )
+    assert not checked.problems, checked.details
+    plan_rewrite._rewrite(
+        found,
+        rows,
+        values,
+        runs,
+        Targets(name="legacy", plan=legacy),
+        principal=principal,
+        conversation_id=conversation_id,
+    )
+    assert not found.problems, found.details
+    if submission:
+        for row in rows:
+            held, record_text = row.texts.get("submission"), row.texts.get("record")
+            if row.table != "runs" or held is None or record_text is None:
+                continue
+            changed = found.updates.setdefault((row.table, row.key), {})
+            stored = legacy(json.loads(changed.get("submission", held)))
+            record = json.loads(changed.get("record", record_text))
+            record["submission_digest"] = legacy_digest(record, stored)
+            changed["submission"] = to_json_param(stored)
+            changed["record"] = to_json_param(record)
+    return found
+
+
 async def store_legacy(
-    engine: AsyncEngine, legacy: Callable[[_Json], _Json], *, submission: bool
+    engine: AsyncEngine,
+    legacy: Callable[[_Json], _Json],
+    *,
+    submission: bool,
+    conversation: int | None = None,
 ) -> None:
-    """Store every plan `engine`'s conversations hold, in turn states and
-    `run_plans`, and each run's submission when `submission`, in the earlier
-    writer's form `legacy` gives, each column written as its writer writes it."""
+    """Store every conversation `engine` holds, or only the row `conversation`,
+    as an earlier release stored it, each plan in the form `legacy` gives and,
+    when `submission`, each run's submission too (`_legacy_conversation`)."""
     async with engine.begin() as conn:
-        for cursor, state in (
-            await conn.execute(text("SELECT id, state::text FROM turn_cursors"))
-        ).all():
-            held = json.loads(state)
-            for key in ("plan", PLAN_STATE_KEY):
-                if isinstance(held.get(key), str):
-                    plan = legacy(json.loads(held[key]))
-                    held[key] = json.dumps(plan, separators=(",", ":"), ensure_ascii=False)
-            await conn.execute(
-                text("UPDATE turn_cursors SET state = CAST(:state AS json) WHERE id = :id"),
-                {"state": to_json_param(held), "id": cursor},
+        raw = await conn.get_raw_connection()
+        driver = raw.driver_connection
+        assert driver is not None
+        conversations = await driver.fetch(
+            "SELECT id, principal, conversation_id FROM conversations "
+            "WHERE $1::bigint IS NULL OR id = $1",
+            conversation,
+        )
+        for record in conversations:
+            rows = await plan_rewrite._read_rows(driver, record["id"])
+            found = _legacy_conversation(
+                rows,
+                legacy,
+                submission=submission,
+                principal=record["principal"],
+                conversation_id=record["conversation_id"],
             )
-        for pk, revision, plan in (
-            await conn.execute(text("SELECT conversation, revision, plan FROM run_plans"))
-        ).all():
-            await conn.execute(
-                text(
-                    "UPDATE run_plans SET plan = CAST(:plan AS jsonb) "
-                    "WHERE conversation = :pk AND revision = :revision"
-                ),
-                {
-                    "plan": json.dumps(json.dumps(legacy(json.loads(plan)))),
-                    "pk": pk,
-                    "revision": revision,
-                },
+            await plan_rewrite._write(
+                driver,
+                pk=record["id"],
+                lease_lapsed=False,
+                rows=rows,
+                found=found,
+                rewrite_id="legacy",
+                targets="legacy",
             )
-        if submission:
-            for pk, run_id, held in (
-                await conn.execute(text("SELECT conversation, run_id, submission FROM runs"))
-            ).all():
-                await conn.execute(
-                    text(
-                        "UPDATE runs SET submission = CAST(:submission AS jsonb) "
-                        "WHERE conversation = :pk AND run_id = :run_id"
-                    ),
-                    {"submission": json.dumps(legacy(held)), "pk": pk, "run_id": run_id},
-                )
+        # `_write` records what it wrote, as a rewrite does; the earlier
+        # writers recorded nothing.
+        await conn.execute(
+            text(
+                f"DROP TABLE {plan_rewrite.BACKUP_TABLE}, {plan_rewrite.MAP_TABLE}, "
+                f"{plan_rewrite.CONVERSATIONS_TABLE}"
+            )
+        )

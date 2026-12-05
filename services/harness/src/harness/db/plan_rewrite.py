@@ -61,16 +61,6 @@ A conversation that fails a check stays byte-equal and is reported in the
 remainder by reason. Transcripts (`agent_records.body`) take token substitution
 only.
 
-A stored plan the app's own reader reads as no plan (`planner.plan.stored_plan`),
-or a run submission its reader refuses (`executor.run.read_submission`), is
-`read_as_absent`: the app plans the question again, and records an unfinished
-run on such a submission failed. A conversation whose only problems are these
-stays byte-equal and is listed apart, unless a rewrite would change anything
-else it holds, which is `unreadable`. A plan the app reads but the job cannot,
-or one whose revision drifted (`model_drift`), still fails the run: the app
-reads a drifted plan, and only an answer naming its stored revision is asked
-again.
-
 Modes: `--count` reads every conversation in a read-only transaction and locks
 no row; like every mode it takes this tool's session advisory lock and, per
 conversation, the migrations' advisory lock (`bound_and_lock`), so it waits out
@@ -85,7 +75,7 @@ Output: a start line naming the mode and the `rewrite_id`, one JSON line per
 conversation with a change or a problem, naming its row id (`conversation`) and
 its public id (`conversation_id`), then one summary line. A conversation's
 line lists up to 20 problems in `details`, each with its reason, its row, and,
-for `unreadable`, `read_as_absent` and `model_drift`, the code and path or the
+for `unreadable` and `model_drift`, the code and path or the
 hash and its prefixes. A path names only declared fields, with `[key]` for any
 other part, so none holds a user's text. An `extra_forbidden` error adds the
 forbidden key's name when it is a short lowercase identifier (`offending_key`,
@@ -95,9 +85,8 @@ else `<undeclared>`), and a `value_error` the exception's class
 it was found through (`found_at`, such as `object>text>plan`, or
 `card>plan` for a plan card's plan).
 
-Exit status: 0 when nothing is left over but `read_as_absent` conversations. 1
-when the database refused or when a conversation lands in the remainder for a
-reason other than `busy` or `read_as_absent`. Among those
+Exit status: 0 when nothing is left over. 1 when the database refused or when a
+conversation lands in the remainder for a reason other than `busy`. Among those
 reasons, `error` is an exception a target or the analysis raised, or a database
 error, after which the sweep goes on. A lost connection also records `error`,
 or `commit_unknown` when the commit failed and may have landed, and it ends the
@@ -105,8 +94,8 @@ sweep, listing the conversations never reached as `not_reached`. A
 `commit_unknown` line says how to settle it: a `plan_rewrite_conversations` row
 for the run's `rewrite_id` and that conversation means the commit landed, since
 the row is written in the same transaction. Then a dry run of that conversation
-shows what is left. 3 when `busy` conversations remain beside none but
-`read_as_absent` ones, so the runbook runs it again. 2 on a usage error or with no or an invalid database
+shows what is left. 3 when only `busy` conversations remain, so
+the runbook runs it again. 2 on a usage error or with no or an invalid database
 configuration.
 
 The module connects as the harness does (`harness.settings.Settings`,
@@ -136,7 +125,7 @@ import pydantic
 import rfc8785
 from dfo_analysis_engine.hashed_fields import revision_content
 from executor.ledger import RunRecord, stored_run, submission_digest
-from executor.run import Submission, UnreadableRunError, read_submission
+from executor.run import Submission
 from planner.legacy_request_runs import legacy_graph_digest
 from planner.legacy_steps import (
     UnreadablePlanError,
@@ -145,7 +134,7 @@ from planner.legacy_steps import (
     legacy_revision,
     legacy_revision_content,
 )
-from planner.plan import Plan, plan_revision, stored_plan
+from planner.plan import Plan, plan_revision
 from planner.workflow import Workflow
 from pydantic import JsonValue
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -223,7 +212,6 @@ class Reason(StrEnum):
     BUSY = "busy"
     GONE = "gone"
     UNREADABLE = "unreadable"
-    READ_AS_ABSENT = "read_as_absent"
     RUN_PLANS_MISMATCH = "run_plans_mismatch"
     VERIFY_FAILED = "verify_failed"
     MODEL_DRIFT = "model_drift"
@@ -618,7 +606,7 @@ class Analysis:
     run_plans: list[tuple[str, str]] | None = None
     run_keys: list[tuple[str, str]] | None = None
     # One entry per refusal, in the order found: its reason, where it was read,
-    # and, for `unreadable`, `read_as_absent` and `model_drift`, what failed.
+    # and, for `unreadable` and `model_drift`, what failed.
     details: list[dict[str, JsonValue]] = field(default_factory=list)
 
     @property
@@ -671,31 +659,6 @@ def _unreadable(exc: Exception) -> dict[str, JsonValue]:
         return detail
     except Exception:  # The path is a diagnostic, so it must not fail the read.
         return {"code": "validation.unknown", "path": "[?]"}
-
-
-def _absent(plan: Json) -> dict[str, JsonValue] | None:
-    """The code and path `Plan` refuses stored `plan` with when the app's own
-    reader (`planner.plan.stored_plan`) reads it as no plan, so the question is
-    planned again; `None` when the app reads a plan."""
-    text = json.dumps(plan)
-    if stored_plan(text, state_key="plan_rewrite") is not None:
-        return None
-    try:
-        Plan.model_validate_json(text)
-    except pydantic.ValidationError as exc:
-        return _unreadable(exc)
-    return _unreadable(ValueError("read as absent"))
-
-
-def _refuse_plan(
-    found: Analysis, plan: Json, at: _Where, exc: Exception, **detail: JsonValue
-) -> None:
-    """Refuse `plan`, which the analysis could not read (`exc`): `read_as_absent`
-    when the app reads it as no plan (`_absent`), else `unreadable`."""
-    if (absent := _absent(plan)) is not None:
-        found.refuse(Reason.READ_AS_ABSENT, at, **detail, **absent)
-    else:
-        found.refuse(Reason.UNREADABLE, at, **detail, **_unreadable(exc))
 
 
 # A key a model forbids is not a declared field, so its name can hold stored
@@ -826,10 +789,7 @@ _REASON_ORDER: Final = (
     Reason.REVISION_MISMATCH,
     Reason.ERROR,
     Reason.COMMIT_UNKNOWN,
-    Reason.READ_AS_ABSENT,
 )
-# The reasons a conversation is left for that do not fail the run.
-_PASSING: Final = frozenset({Reason.BUSY, Reason.READ_AS_ABSENT})
 _READ_ERRORS: Final = (UnreadablePlanError, pydantic.ValidationError)
 
 type _Values = Mapping[tuple[str, tuple[Any, ...], str], JsonValue]
@@ -877,10 +837,6 @@ def analyse(
         _rewrite(
             found, rows, values, runs, targets, principal=principal, conversation_id=conversation_id
         )
-    elif found.problems.keys() == {Reason.READ_AS_ABSENT}:
-        _check_left_whole(
-            found, rows, values, runs, targets, principal=principal, conversation_id=conversation_id
-        )
     if not found.problems and found.changes:
         _check_after(found, rows, seen, principal=principal, conversation_id=conversation_id)
     if found.problems:
@@ -889,27 +845,6 @@ def analyse(
         found.revisions, found.references = {}, Counter()
         found.runs_rekeyed = found.digests_recomputed = found.carried_rehashed = 0
     return found
-
-
-def _check_left_whole(
-    found: Analysis,
-    rows: Sequence[Row],
-    values: _Values,
-    runs: Sequence[_Run],
-    targets: Targets,
-    *,
-    principal: str,
-    conversation_id: str,
-) -> None:
-    """Refuse (`unreadable`) a conversation whose only problems are values read
-    as absent when the rewrite would change anything else it holds: leaving it
-    byte-equal would leave those rows in a form `targets` moves on from."""
-    trial = Analysis(revisions=dict(found.revisions))
-    _rewrite(
-        trial, rows, values, runs, targets, principal=principal, conversation_id=conversation_id
-    )
-    if trial.problems or trial.changes:
-        found.refuse(Reason.UNREADABLE, beside_a_rewrite=trial.details[:_DETAILS_SHOWN])
 
 
 def _move(found: Analysis, old: str, new: str, at: _Where) -> None:
@@ -942,7 +877,12 @@ def _map_plans(found: Analysis, rows: Sequence[Row], values: _Values, targets: T
                 live_plan = Plan.model_validate_json(json.dumps(target))
                 live = plan_revision(live_plan)
             except _READ_ERRORS as exc:
-                _refuse_plan(found, plan, (table, key, column), exc, found_at=route)
+                found.refuse(
+                    Reason.UNREADABLE,
+                    (table, key, column),
+                    found_at=route,
+                    **_unreadable(exc),
+                )
                 continue
             seen.add(old)
             read[fingerprint] = old
@@ -968,11 +908,6 @@ def _map_plans(found: Analysis, rows: Sequence[Row], values: _Values, targets: T
         try:
             if plan is not None and legacy_revision(plan) == revision:
                 continue
-            if plan is not None and (absent := _absent(plan)) is not None:
-                # The app reads no plan from this row under any revision
-                # (`harness.graph.answer.stored_run_plan`).
-                found.refuse(Reason.READ_AS_ABSENT, ("run_plans", row.key, "plan"), **absent)
-                continue
             workflow = plan.get("workflow") if plan is not None else None
             if plan is None or workflow is None or legacy_graph_digest(workflow) != revision:
                 found.refuse(Reason.RUN_PLANS_MISMATCH, ("run_plans", row.key, "plan"))
@@ -980,8 +915,7 @@ def _map_plans(found: Analysis, rows: Sequence[Row], values: _Values, targets: T
             moved = targets.plan(plan).get("workflow")
             new, live = legacy_graph_digest(moved), live_graph_digest(moved)
         except _READ_ERRORS as exc:
-            assert plan is not None
-            _refuse_plan(found, plan, ("run_plans", row.key, "plan"), exc)
+            found.refuse(Reason.UNREADABLE, ("run_plans", row.key, "plan"), **_unreadable(exc))
             continue
         if new != live:
             found.refuse(
@@ -1203,21 +1137,14 @@ def _read_run(
     """A run's frozen digest, its live digest and, for a request run, its
     workflow digest, or `None`, counted as `unreadable` against the column that
     failed: the record, the submission, or both when the frozen digest reads
-    them together. A submission the app's reader refuses is `read_as_absent`."""
+    them together."""
     try:
         source_policy = stored_run(record).authorisation.source_policy
     except _READ_ERRORS as exc:
         found.refuse(Reason.UNREADABLE, ("runs", key, "record"), **_unreadable(exc))
         return None
     try:
-        held = read_submission(submission, run_id=str(key[-1]))
-    except UnreadableRunError as exc:
-        # The app's own reader (`executor.run.load_submission`) refuses it the
-        # same way, and records an unfinished run on it failed.
-        cause = exc.__cause__ if isinstance(exc.__cause__, Exception) else exc
-        found.refuse(Reason.READ_AS_ABSENT, ("runs", key, "submission"), **_unreadable(cause))
-        return None
-    try:
+        held = Submission.model_validate(submission)
         graph = legacy_graph_digest(submission.get("workflow")) if request else None
     except _READ_ERRORS as exc:
         found.refuse(Reason.UNREADABLE, ("runs", key, "submission"), **_unreadable(exc))
@@ -1710,9 +1637,9 @@ class Summary:
         }
 
     def status(self) -> int:
-        if any(reason not in _PASSING for reason in self.remainder):
+        if any(reason != Reason.BUSY for reason in self.remainder):
             return 1
-        return 3 if Reason.BUSY in self.remainder else 0
+        return 3 if self.remainder else 0
 
 
 def _report(out: TextIO, line: Mapping[str, JsonValue]) -> None:

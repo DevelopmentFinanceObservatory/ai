@@ -23,6 +23,7 @@ import asyncio
 import copy
 import gc
 import hashlib
+import io
 import itertools
 import json
 import logging
@@ -93,6 +94,8 @@ from harness.conversation import (
     current_conversation_id,
     current_turn_id,
 )
+from harness.db import retire_legacy_plans
+from harness.db.plan_rewrite import Mode
 from harness.early_mint import EarlyMints
 from harness.frame_rows import KindsUnread
 from harness.graph.state import (
@@ -100,7 +103,6 @@ from harness.graph.state import (
     ORCHESTRATOR_PRIOR_LEDGER_KEY,
     ORCHESTRATOR_SEARCHES_KEY,
     ORCHESTRATOR_SPECS_KEY,
-    UNREADABLE_PLAN_NOTE,
     frame_id_for,
 )
 from harness.mcp_client import McpExecutor
@@ -12306,55 +12308,53 @@ class _RecordingPlanner(ScriptedPlannerModel):
 
 
 @pytest.mark.parametrize(
-    "legacy",
-    [bound_refs_as_a_map, whole_over_the_sector, rolling_past_the_data],
+    ("legacy", "submission", "cause"),
+    [
+        (bound_refs_as_a_map, True, "bound_refs_map"),
+        (whole_over_the_sector, True, "sector_whole"),
+        (rolling_past_the_data, False, "rolling_past_data"),
+    ],
     ids=["bound refs as a map", "sector whole", "rolling past the data"],
 )
-async def test_a_conversation_holding_a_legacy_plan_plans_afresh_with_its_history(
-    legacy: Callable[[dict[str, Any]], dict[str, Any]],
+async def test_a_conversation_whose_legacy_plans_are_retired_plans_afresh_with_its_history(
+    legacy: Callable[[dict[str, Any]], dict[str, Any]], submission: bool, cause: str
 ) -> None:
-    """A conversation an earlier release stored, one turn run and the next
-    paused on its plan card, every plan and run submission in a form this
-    release refuses, is loaded from the database by another instance. The
-    answer to the card plans the question afresh, from no prior plan, the
-    card says why, and the new plan runs. The closed turn's record stays."""
-    app = _app(
-        *_plan("q with forks", *_charts_the_plan()),
-        *_plan("q with forks"),
-        tool_surface=ScriptedSurface(),
-    )
+    """A conversation an earlier release stored, its turn's plan run and the plan
+    in a form this release refuses, is retired
+    (`harness.db.retire_legacy_plans`) and loaded by another instance. The
+    question asked again is planned from no prior plan, and the plan runs. The
+    closed turn's record stays."""
+    app = _app(*_plan("q with forks", *_charts_the_plan()), tool_surface=ScriptedSurface())
     async with _client(app) as client:
         first = await _paused_plan(client)
         ran = await _stream(
             client, "/api/studio/interrupt", _interrupt_body(first["interrupt_id"], "approve")
         )
         assert _events(ran)[-1] == "done"
-        paused = await _paused_plan(client)
-    await store_legacy(_engine(), legacy, submission=True)
+    await store_legacy(_engine(), legacy, submission=submission)
+    out = io.StringIO()
+    retired = await retire_legacy_plans.run(_engine(), mode=Mode.APPLY, expect={cause: 1}, out=out)
+    summary = json.loads(out.getvalue().splitlines()[-1])
+    # The scripted executor stores no run, so the turn's state holds the plan.
+    assert (retired, summary["retired"]) == (0, {"turn_cursors.state": 1})
     stored = await StudioStore(_engine()).load(PRINCIPAL, CONVERSATION)
     assert stored is not None
     history = copy.deepcopy(stored.turns)
 
     planner = _RecordingPlanner()
     other = _app(
-        *_charts_the_plan(),
+        *_plan("q with forks", *_charts_the_plan()),
         planner=planner,
         tool_surface=ScriptedSurface(),
         store=StudioStore(_engine()),
     )
     async with _client(other) as client:
-        answered = await _stream(
-            client, "/api/studio/interrupt", _interrupt_body(paused["interrupt_id"], "approve")
-        )
-        card = _frame(answered, "plan.proposed")
+        card = await _paused_plan(client)
         done = await _stream(
             client, "/api/studio/interrupt", _interrupt_body(card["interrupt_id"], "approve")
         )
 
-    assert planner.calls == [(None, True)]
-    notes = [frame["text"] for frame in answered if frame["event"] == "message.complete"]
-    assert (notes, card["version"]) == ([UNREADABLE_PLAN_NOTE], 1)
-    assert card["interrupt_id"] != paused["interrupt_id"]
+    assert planner.calls == [(None, False)]
     assert _events(done)[-1] == "done"
     loaded = await StudioStore(_engine()).load(PRINCIPAL, CONVERSATION)
     assert loaded is not None

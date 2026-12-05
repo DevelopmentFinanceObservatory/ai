@@ -82,12 +82,6 @@ from pydantic_ai.usage import RequestUsage
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from ..legacy_plans import (
-    bound_refs_as_a_map,
-    rolling_past_the_data,
-    store_legacy,
-    whole_over_the_sector,
-)
 from ..store_clock import StoreClock
 
 _CORPUS = json.loads(
@@ -556,88 +550,6 @@ async def test_a_plan_the_live_model_hashes_otherwise_is_drift_and_left_whole(
         assert summary["remainder"] == {"model_drift": [seeded.pk]}
         assert lines[0]["reason"] == "model_drift"
         assert (lines[0]["details"], lines[0]["details_omitted"]) == ([drift], 0)
-    assert await _snapshot(pg_engine) == before
-
-
-# Each form an earlier release stored, whether it reaches run submissions, and
-# the code `Plan` refuses it with (`error_class` for a validator's error).
-_LEGACY: Final = [
-    pytest.param(bound_refs_as_a_map, True, "validation.tuple_type", id="bound refs as a map"),
-    pytest.param(whole_over_the_sector, True, "validation.literal_error", id="sector whole"),
-    pytest.param(rolling_past_the_data, False, "RollingPlanError", id="rolling past the data"),
-]
-
-
-@pytest.mark.parametrize(("legacy", "submission", "code"), _LEGACY)
-async def test_a_plan_the_app_reads_as_absent_is_left_whole_and_fails_nothing(
-    pg_engine: AsyncEngine,
-    clock: StoreClock,
-    legacy: Callable[[_Json], _Json],
-    submission: bool,
-    code: str,
-) -> None:
-    seeded = await _seed(pg_engine, clock, "conversation-1")
-    await store_legacy(pg_engine, legacy, submission=submission)
-    before = await _snapshot(pg_engine)
-    # The turn's state holds the plan `run_plans` holds, which is read once.
-    read = {("run_plans", "plan")} | ({("runs", "submission")} if submission else set())
-
-    for mode in (Mode.COUNT, Mode.DRY_RUN, Mode.APPLY):
-        status, summary, lines = await _run(pg_engine, mode)
-        assert (status, summary["read_as_absent"], summary["unreadable"]) == (0, 1, 0)
-        assert (summary["remainder"], summary["rewritten"]) == ({"read_as_absent": [seeded.pk]}, 0)
-        (line,) = lines
-        assert (line["conversation_id"], line["outcome"], line["reason"]) == (
-            seeded.conversation_id,
-            "skipped",
-            "read_as_absent",
-        )
-        assert {(d["reason"], d["table"], d["column"]) for d in line["details"]} == {
-            ("read_as_absent", *where) for where in read
-        }
-        assert {d.get("error_class", d["code"]) for d in line["details"]} == {code}
-    assert await _snapshot(pg_engine) == before
-
-
-async def test_a_read_as_absent_conversation_beside_a_failing_one_fails_the_run(
-    pg_engine: AsyncEngine, clock: StoreClock
-) -> None:
-    absent = await _seed(pg_engine, clock, "conversation-1")
-    await store_legacy(pg_engine, bound_refs_as_a_map, submission=True)
-    failing = await _seed(pg_engine, clock, "conversation-2")
-    async with pg_engine.begin() as conn:
-        await conn.execute(
-            text(
-                "UPDATE runs SET record = jsonb_set(record, '{submission_digest}', "
-                "to_jsonb(repeat('0', 64))) WHERE conversation = :pk"
-            ),
-            {"pk": failing.pk},
-        )
-
-    status, summary, lines = await _run(pg_engine, Mode.DRY_RUN)
-
-    assert status == 1
-    assert summary["remainder"] == {"read_as_absent": [absent.pk], "verify_failed": [failing.pk]}
-    assert [(line["conversation_id"], line["reason"]) for line in lines] == [
-        (absent.conversation_id, "read_as_absent"),
-        (failing.conversation_id, "verify_failed"),
-    ]
-
-
-async def test_a_plan_read_as_absent_beside_rows_a_rewrite_moves_is_unreadable(
-    pg_engine: AsyncEngine, clock: StoreClock
-) -> None:
-    # The target reshapes the readable submission, so leaving the conversation
-    # byte-equal would leave it in the form the target moves on from.
-    seeded = await _seed(pg_engine, clock, "conversation-1")
-    await store_legacy(pg_engine, rolling_past_the_data, submission=False)
-    before = await _snapshot(pg_engine)
-
-    status, summary, lines = await _run(pg_engine, Mode.APPLY, targets=_MOVED)
-
-    assert (status, summary["remainder"]) == (1, {"unreadable": [seeded.pk]})
-    assert [d["reason"] for d in lines[0]["details"]].count("unreadable") == 1
-    assert "beside_a_rewrite" in lines[0]["details"][-1]
     assert await _snapshot(pg_engine) == before
 
 
@@ -1438,23 +1350,8 @@ def test_a_plan_problem_names_the_containers_its_plan_was_found_through(
     plan_rewrite._map_plans(found, [], {("turn_cursors", (1,), "node_input"): nest(bad)}, _MOVED)
 
     assert [(d["reason"], d["found_at"], d["offending_key"]) for d in found.details] == [
-        ("read_as_absent", route, "<undeclared>")
+        ("unreadable", route, "<undeclared>")
     ]
-
-
-def test_a_plan_the_app_reads_but_the_job_cannot_is_unreadable(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    plan, _ = _sum_of_card()
-
-    def refused(value: _Json) -> str:
-        raise UnreadablePlanError("workflow", UnreadableCode.NOT_OBJECT, "not an object")
-
-    monkeypatch.setattr(plan_rewrite, "legacy_revision", refused)
-    found = plan_rewrite.Analysis()
-    plan_rewrite._map_plans(found, [], {("turn_cursors", (1,), "state"): plan}, _MOVED)
-
-    assert [(d["reason"], d["code"]) for d in found.details] == [("unreadable", "not_object")]
 
 
 def _sum_of_card() -> tuple[_Json, _Json]:
@@ -1501,7 +1398,7 @@ def test_a_card_adds_no_key_beside_its_plan_but_the_card_keys() -> None:
         ),
     ],
 )
-def test_a_dict_holding_a_plans_keys_beside_foreign_ones_is_read_as_absent(
+def test_a_dict_holding_a_plans_keys_beside_foreign_ones_is_unreadable(
     extra: _Json, route: str, offending: str
 ) -> None:
     plan, _ = _sum_of_card()
@@ -1511,7 +1408,7 @@ def test_a_dict_holding_a_plans_keys_beside_foreign_ones_is_read_as_absent(
     plan_rewrite._map_plans(found, [], values, _MOVED)
 
     assert [(d["reason"], d["found_at"], d["offending_key"]) for d in found.details] == [
-        ("read_as_absent", route, offending)
+        ("unreadable", route, offending)
     ]
 
 
@@ -1549,14 +1446,14 @@ def test_a_validation_error_of_no_readable_shape_is_still_unreadable() -> None:
 
 
 @pytest.mark.parametrize(
-    ("spoil", "column", "reason"),
+    ("spoil", "column"),
     [
-        pytest.param({"record": {}}, "record", "unreadable", id="record"),
-        pytest.param({"submission": {}}, "submission", "read_as_absent", id="submission"),
+        pytest.param({"record": {}}, "record", id="record"),
+        pytest.param({"submission": {}}, "submission", id="submission"),
     ],
 )
 def test_an_unreadable_run_names_the_column_it_failed_on(
-    spoil: dict[str, _Json], column: str, reason: str
+    spoil: dict[str, _Json], column: str
 ) -> None:
     approved = Plan.model_validate(_entry_naming("sum_of")["plan"]).approve(at=_APPROVED_AT)
     run, submission, _ = _run_of(approved, approved, ledger_id="ledger", request=False)
@@ -1569,7 +1466,7 @@ def test_an_unreadable_run_names_the_column_it_failed_on(
 
     assert read is None
     assert [(d["reason"], d["column"], d["code"]) for d in found.details] == [
-        (reason, column, "validation.missing")
+        ("unreadable", column, "validation.missing")
     ]
 
 
