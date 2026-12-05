@@ -146,6 +146,16 @@ async def test_a_headline_states_no_change(platform: Platform) -> None:
     assert (decided.select, decided.change, decided.order) == (select, None, None)
 
 
+def test_a_request_holds_each_listed_value_once_in_first_seen_order() -> None:
+    """Studio's select lists and `/mcp`'s `show` drop a repeated value, as the platform
+    stores a select, so its schema's item bound and the distinct-value caps agree."""
+    studio = ChartRequest(type="table", select={"donor": ["b", "a", "b"], "unit": "USD"})
+    public = ChartRequest(type="table", compare="donor", show=("b", "a", "b", "a"))
+
+    assert studio.select == {"donor": ["b", "a"], "unit": "USD"}
+    assert public.show == ("b", "a")
+
+
 def test_a_read_comes_before_any_choice_the_rows_decide() -> None:
     """An empty select is decided from its frame's rows, so `decide` asks for a
     read of them, naming the selects to try, and reads none itself."""

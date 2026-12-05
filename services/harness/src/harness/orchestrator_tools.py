@@ -133,6 +133,7 @@ from harness.chart_intent import (
     Placement,
     decide_with_reads,
     latest_window,
+    same_select,
 )
 from harness.conversation import current_user_message
 from harness.dfo_faq import (
@@ -2939,7 +2940,10 @@ def build_orchestrator_tools(
                     # accept, as `label (ref)`, for the retry's select.
                     if refusal.get("advice"):
                         failed["advice"] = refusal["advice"]
-                    if select != own:
+                    # A select equal to the model's own in the form the platform stores,
+                    # sorted, without repeats and each value as text (`same_select`),
+                    # selects what it judged.
+                    if not same_select(own, select):
                         failed["written_select"] = select
                     return failed, False
                 land = getattr(executor, "land_component", None)

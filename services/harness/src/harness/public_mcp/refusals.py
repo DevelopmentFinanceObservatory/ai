@@ -6,7 +6,9 @@ callers, so its message, its `fix` and its `_meta` can name tools `/mcp` does no
 The executor narrows a child's refusal to a `ChildRefusal` (`narrowed`), which holds a
 code, a retry mode, `retry_after_s`, `upstream_code`, the data the code's row names and
 the argument the child named, and no field for a message, a problem, a path or a
-`_meta` entry. Nothing a child wrote as text can reach a caller of `/mcp` past it.
+`_meta` entry a caller is shown. Its `diagnostics`, the pointer and detail the child
+states, are logged beside a seam gap and never shown. Nothing a child
+wrote as text can reach a caller of `/mcp` past it.
 
 The public refusal is built from that value alone (`public_envelope`):
 
@@ -27,7 +29,11 @@ The public refusal is built from that value alone (`public_envelope`):
 
 A row marked `Row.prevalidated` holds a code the public tool's own validation is meant
 to refuse before any child call. When one arrives from a child,
-`harness.public_mcp.ops.public_refusal` logs it as a public seam gap.
+`harness.public_mcp.ops.public_refusal` logs it as a public seam gap. A row whose fault
+no corrected call mends states its own retry mode (`Row.retry_mode`) in place of the
+child's. A row with a `Row.minted` answers a child pointing at a value of the payload the
+caller's arguments set with itself, naming that argument, and a child pointing anywhere
+else, at a value DFO derived or into what the platform built, with `Row.minted`.
 """
 
 from __future__ import annotations
@@ -36,7 +42,7 @@ import logging
 import math
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any, Literal
 
@@ -74,6 +80,12 @@ class Row:
         listed: The data keys of a list the child cuts, the count of all its items and
             the flag saying it was cut, when the message must say how much of the list
             fix holds (`_listed_sentence`).
+        retry_mode: The retry mode the public refusal states whatever the child's, for a
+            code whose fault no corrected call mends; `None` keeps the child's.
+        minted: The row answering instead when the child's pointer
+            (`ChildRefusal.diagnostics`) is not at a value of the payload the caller's
+            arguments set (`public_envelope`'s `sent`): a fault in a value DFO derived or
+            in what the platform built, which no corrected call mends.
     """
 
     message: str
@@ -82,6 +94,8 @@ class Row:
     capped: tuple[tuple[str, int], ...] = ()
     arguments: tuple[str, ...] = ()
     listed: tuple[str, str, str] | None = None
+    retry_mode: RetryMode | None = None
+    minted: Row | None = None
 
 
 # ----------------------------------------------------------------------------
@@ -502,9 +516,25 @@ _PRESENTATION_MESSAGES: dict[str, str | Row] = {
         "The chart would draw more values, series or points than one chart holds. "
         "Narrow show, or filter the frame first."
     ),
+    # The platform states `correct_and_retry`. A pointer into the intent `chart` sent
+    # names a value the call's arguments set, which the caller corrects. A pointer
+    # anywhere else names the payload the platform minted from that intent, such as a
+    # card's `/description/gaps`: the fault is DFO's, no corrected call mends it, and the
+    # same call meets it again, so `do_not_retry`.
     "schema_invalid": Row(
-        message="The chart service did not accept the chart {name} built from these arguments.",
+        message=(
+            "The chart service refused a value {name} drew from this call's arguments. "
+            "Correct the argument fix names, or change the call, and repeat it."
+        ),
         prevalidated=True,
+        minted=Row(
+            message=(
+                "The chart service could not store what {name} drew. The fault is on DFO's "
+                "side, not in the call's arguments, so the same call meets it again."
+            ),
+            prevalidated=True,
+            retry_mode=RetryMode.DO_NOT_RETRY,
+        ),
     ),
     "unsupported_schema_version": (
         "The chart was stored in a form this deployment does not read. Create it again."
@@ -840,6 +870,12 @@ class ChildRefusal:
         limit_name: The limit a `resource_exhausted` refusal's `_meta` names, a token
             such as `MAX_LINE_CHART_SERIES`, which `chart` reads to cut a chart the
             platform refused; `None` when it names none. It is never shown.
+        diagnostics: What the child states to diagnose the refusal, each where it states
+            it: `pointer`, its `fix.pointer`; `detail`, its `_meta` `detail`, or else its
+            `fix.detail` when that one is empty or absent. It is never shown:
+            `harness.public_mcp.ops.public_refusal` logs it beside a seam gap, each value
+            quoted and cut to `harness.public_mcp.ops._LOGGED_CHARS` (4,000 characters)
+            by `harness.public_mcp.ops._clipped`.
     """
 
     tool: str
@@ -850,13 +886,21 @@ class ChildRefusal:
     data: Mapping[str, Any]
     argument: str | None
     limit_name: str | None = None
+    # Log-only, so two refusals that differ in it alone compare equal.
+    diagnostics: Mapping[str, str] = field(default_factory=dict, compare=False)
 
 
 def narrowed(
-    tool: str, envelope: Mapping[str, Any], *, upstream_code: object, limit_name: object = None
+    tool: str,
+    envelope: Mapping[str, Any],
+    *,
+    upstream_code: object,
+    limit_name: object = None,
+    detail: object = None,
 ) -> ChildRefusal:
     """`envelope`, the refusal envelope of the child tool `tool`, as a `ChildRefusal`.
-    `upstream_code` and `limit_name` are the ones the refusal's `_meta` states."""
+    `upstream_code`, `limit_name` and `detail` are the ones the refusal's `_meta` states;
+    with no `detail` there, the envelope's `fix.detail` is read."""
     code = envelope.get("code")
     code = code if isinstance(code, str) and _TOKEN.match(code) else "internal_error"
     try:
@@ -889,6 +933,19 @@ def narrowed(
         data=MappingProxyType({key: _capped(row, key, fix[key]) for key in keys if key in fix}),
         argument=argument,
         limit_name=limit_name if isinstance(limit_name, str) and _LIMIT.match(limit_name) else None,
+        diagnostics=_diagnostics(fix, detail=detail),
+    )
+
+
+def _diagnostics(fix: Mapping[str, Any], *, detail: object) -> Mapping[str, str]:
+    """The pointer and detail a child's refusal states, each a non-empty string where it
+    states one (`ChildRefusal.diagnostics`)."""
+    stated = {
+        "pointer": fix.get("pointer"),
+        "detail": detail if isinstance(detail, str) and detail else fix.get("detail"),
+    }
+    return MappingProxyType(
+        {key: value for key, value in stated.items() if isinstance(value, str) and value}
     )
 
 
@@ -899,19 +956,42 @@ def _capped(row: Row | None, key: str, value: Any) -> Any:
 
 
 def public_envelope(
-    child: ChildRefusal, *, name: str, argument: str | None = None
+    child: ChildRefusal,
+    *,
+    name: str,
+    argument: str | None = None,
+    sent: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     """The refusal envelope `name`, a public tool or op, answers `child` with:
     `{code, retry_mode, retry_after_s?, message, fix}`, `fix` holding the row's data and
     `argument`. A caller-given `argument` wins; the child's is used only when the child
-    is the verb `name` names."""
+    is the verb `name` names.
+
+    `sent` holds the top-level keys of the payload `name` sent the child whose value the
+    caller's arguments set, each with the argument that set it; `None` when no payload is
+    known. A row with a `Row.minted` answers with it unless the child's pointer starts at
+    a key of `sent`, whose argument then stands for an `argument` not given."""
     if argument is None and child.tool == name and name in VERBS:
         argument = child.argument
-    envelope: dict[str, Any] = {"code": child.code, "retry_mode": child.retry_mode.value}
-    if child.retry_after_s is not None:
-        envelope["retry_after_s"] = child.retry_after_s
-    envelope["message"] = public_message(child.tool, child.code, name=name)
     row = row_of(child.tool, child.code, name=name)
+    if row is not None and row.minted is not None:
+        root = pointer_root(child.diagnostics.get("pointer"))
+        set_by = None if sent is None or root is None else sent.get(root)
+        if set_by is None:
+            row = row.minted
+        elif argument is None:
+            argument = set_by
+    mode = row.retry_mode if row is not None and row.retry_mode is not None else child.retry_mode
+    envelope: dict[str, Any] = {"code": child.code, "retry_mode": mode.value}
+    # A row that states a mode of its own other than waiting drops the child's wait.
+    waits = row is None or row.retry_mode in (None, RetryMode.RETRY_AFTER_DELAY)
+    if child.retry_after_s is not None and waits:
+        envelope["retry_after_s"] = child.retry_after_s
+    envelope["message"] = (
+        public_message(child.tool, child.code, name=name)
+        if row is None
+        else row.message.replace("{name}", name)
+    )
     if row is not None and row.listed is not None:
         envelope["message"] += _listed_sentence(row.listed, child.data)
     fix = {key: value for key, value in child.data.items() if row is None or key in row.data}
@@ -919,6 +999,15 @@ def public_envelope(
         fix["argument"] = argument
     envelope["fix"] = fix
     return envelope
+
+
+def pointer_root(pointer: str | None) -> str | None:
+    """The first segment of the RFC 6901 JSON Pointer `pointer`, unescaped; `None` for no
+    pointer, for `""`, which names the whole document, and for `"/"`, which names the
+    member `""` no payload's top level holds."""
+    if not pointer or not pointer.startswith("/") or pointer == "/":
+        return None
+    return pointer[1:].split("/", 1)[0].replace("~1", "/").replace("~0", "~")
 
 
 def _listed_sentence(listed: tuple[str, str, str], data: Mapping[str, Any]) -> str:

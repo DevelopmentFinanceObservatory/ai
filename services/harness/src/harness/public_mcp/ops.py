@@ -8,7 +8,8 @@ several, and a chart's sends presentation-mcp's. Every handler reaches a child o
 through the `OpExecutor` it is handed, which runs one child tool in process and
 answers with an `OpResult`. An executor never raises for a refusal: a child's refusal,
 and arguments the child rejects, come back as an `OpResult` whose `child` is the
-refusal narrowed to a `harness.public_mcp.refusals.ChildRefusal`, which holds no text.
+refusal narrowed to a `harness.public_mcp.refusals.ChildRefusal`, which holds no text
+a caller is shown.
 
 A public tool or op answers a child's refusal with one it builds from that value
 (`public_refusal`), in `/mcp`'s terms (`harness.public_mcp.refusals`). The tool's
@@ -55,6 +56,7 @@ from common.next_moves import frame_moves
 from common.refusal import REFUSAL_META_KEY, RetryMode, log_unexpected_error, refusal_meta
 from common.refusal_result import refusal_result
 from common.supplied_call import ProgressSink, supplying_call
+from common.uri_redaction import redact_uris
 from fastmcp import FastMCP
 from fastmcp.exceptions import DisabledError, FastMCPError, NotFoundError, ValidationError
 from fastmcp.server.telemetry import seam_span
@@ -366,7 +368,11 @@ def op_result(op: str, result: ToolResult) -> OpResult:
         envelope = _child_envelope(result)
         upstream_code = stated.get("upstream_code", envelope.get("upstream_code"))
         child = narrowed(
-            op, envelope, upstream_code=upstream_code, limit_name=stated.get("limit_name")
+            op,
+            envelope,
+            upstream_code=upstream_code,
+            limit_name=stated.get("limit_name"),
+            detail=stated.get("detail"),
         )
         return OpResult(op=op, content=[], child=child, expansion=(op,))
     return OpResult(
@@ -430,28 +436,79 @@ def _envelope_line(text: str) -> dict[str, Any] | None:
     return line if isinstance(line, dict) and "code" in line else None
 
 
-def public_refusal(result: OpResult, *, name: str, argument: str | None = None) -> OpResult:
+def public_refusal(
+    result: OpResult,
+    *,
+    name: str,
+    argument: str | None = None,
+    sent: Mapping[str, str] | None = None,
+) -> OpResult:
     """`result` as the public tool or op `name` answers it: a success, or a refusal
     already converted, unchanged, and a child's refusal as `name`'s own
     (`harness.public_mcp.refusals.public_envelope`), with `argument`, the caller's
-    argument it concerns, when given. A code whose row the public tool's validation was
-    meant to refuse first (`Row.prevalidated`) is logged as a public seam gap."""
+    argument it concerns, when given, and `sent`, the keys of the payload `name` sent the
+    child that the caller's arguments set, with the argument that set each, when known. A code whose row the public tool's validation was
+    meant to refuse first (`Row.prevalidated`) is logged as a public seam gap, with the
+    argument and the diagnostics (`ChildRefusal.diagnostics`) the child states."""
     child = result.child
     if child is None:
         return result
     row = PUBLIC_REFUSALS.get((child.tool, child.code))
     if row is not None and row.prevalidated:
-        logger.warning("public seam gap tool=%s code=%s caller=%s", child.tool, child.code, name)
+        logger.warning(
+            "public seam gap tool=%s code=%s caller=%s%s",
+            child.tool,
+            child.code,
+            name,
+            _gap_details(child),
+        )
     return dataclasses.replace(
         result,
         op=name,
         content=[],
-        refusal=public_envelope(child, name=name, argument=argument),
+        refusal=public_envelope(child, name=name, argument=argument, sent=sent),
         child=None,
         upstream_code=child.upstream_code,
         meta=None,
         structured_content=None,
     )
+
+
+# The most characters of each value a seam gap's log line carries, quoted. A platform's
+# structural-validation detail quotes the value it refused, then says what was wrong
+# with it, so a cut value keeps its head and its tail.
+_LOGGED_CHARS = 4_000
+
+
+def _gap_details(child: ChildRefusal) -> str:
+    """The argument and diagnostics `child` states, as the tail of a seam gap's log line,
+    each with the credentials in its URIs cut out (`common.uri_redaction.redact_uris`),
+    then quoted and cut to `_LOGGED_CHARS` (`_clipped`); empty when it states none."""
+    stated = {"argument": child.argument, **child.diagnostics}
+    return "".join(
+        f" {key}={_clipped(repr(redact_uris(value)))}"
+        for key, value in stated.items()
+        if value is not None
+    )
+
+
+def _clipped(text: str, *, limit: int = _LOGGED_CHARS) -> str:
+    """`text` within `limit` characters: whole when it fits, else its head and its tail
+    around a marker counting the characters cut, or its head alone when `limit` leaves no
+    room beside the marker."""
+    if len(text) <= limit:
+        return text
+    if limit <= len(f"...[{len(text)} chars cut]..."):
+        return text[:limit]
+    cut = len(text) - limit
+    while True:
+        marker = f"...[{cut} chars cut]..."
+        kept = limit - len(marker)
+        if len(text) - kept == cut:
+            break
+        cut = len(text) - kept
+    head = (kept + 1) // 2
+    return f"{text[:head]}{marker}{text[len(text) - (kept - head) :]}"
 
 
 def refused_op(

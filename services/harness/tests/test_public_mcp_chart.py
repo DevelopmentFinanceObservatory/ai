@@ -87,7 +87,7 @@ from harness.combined_mcp import CHILDREN, build_combined_mcp
 from harness.derived_frames import DerivedFile
 from harness.frame_rows import PlacementQuery
 from harness.mcp_client import McpExecutor
-from harness.public_mcp import chart
+from harness.public_mcp import chart, ops
 from harness.public_mcp.catalogue import (
     CHART,
     DESCRIBE_SCHEMA,
@@ -119,8 +119,8 @@ from harness.rolling_cards import RollingCards, WindowUnread, holds_relative_per
 from harness.settings import Settings
 from harness.tool_contracts import HarnessCode, harness_refusal
 from mcp.types import TextContent
-from presentation_mcp.platform_contract import RESOLVED_PAYLOAD_META_KEY
-from presentation_mcp.server import _write_result, app_meta
+from presentation_mcp.platform_contract import RESOLVED_PAYLOAD_META_KEY, Refusal
+from presentation_mcp.server import _refusal_result, _write_result, app_meta
 
 from . import drawn_cards
 from .chart_limits import LIMITS, admit
@@ -1053,6 +1053,7 @@ async def test_a_table_over_any_coverage_cuts_to_the_most_it_draws(
         pytest.param(_MEMBERS[:9], False, "show_over_cap", id="over-the-cap"),
         pytest.param(["country/ZZZ"], False, "show_not_in_frame", id="outside-the-frame"),
         pytest.param(["country/ZZZ"], True, None, id="outside-a-truncated-listing"),
+        pytest.param([], False, "show_empty", id="empty-list"),
     ],
 )
 async def test_a_chart_refuses_a_show_it_cannot_draw_before_writing(
@@ -1074,6 +1075,91 @@ async def test_a_chart_refuses_a_show_it_cannot_draw_before_writing(
         assert (result.refusal or {})["fix"] == {"argument": "show", "cap": 8}
     if code == "show_not_in_frame":
         assert (result.refusal or {})["fix"] == {"argument": "show", "values": _MEMBERS[:10]}
+    if code == "show_empty":
+        assert (result.refusal or {})["fix"] == {"argument": "show"}
+
+
+async def test_a_show_that_repeats_a_value_draws_it_once() -> None:
+    """A table's select lists at most 30 values in the platform's schema, and the cap
+    counts distinct values, so a value `show` repeats 31 times is written once."""
+    executor = _Answers(
+        describe_frame=[_view(_MEMBERS[:20], coverage=["2015", "2020"])],
+        write_component=[_WROTE],
+    )
+
+    result = await run_chart(
+        {"frame_ref": DEU, "recipe": "table", "show": [_MEMBERS[1]] * 31 + [_MEMBERS[0]]},
+        executor,
+    )
+
+    assert result.ok, result.refusal
+    select = _write_of(executor)["intent"]["select"]
+    assert select["financingProvider"] == [_MEMBERS[1], _MEMBERS[0]]
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        pytest.param({"frame_ref": DEU, "recipe": "trend", "title": ""}, id="create"),
+        pytest.param(
+            {
+                "component_id": "cmp_01M8EA9K7RHSEMB9KP4AMG1RE1",
+                "write_token": "cmw_TheTokenTheRendererGot1",
+                "title": "",
+            },
+            id="title-only-revise",
+        ),
+    ],
+)
+async def test_an_empty_title_is_refused_before_any_child_call(arguments: dict[str, Any]) -> None:
+    """No card stores an empty title, so the chart refuses it as the caller's to correct
+    and the platform never reads it as a fault of its own."""
+    executor = _Answers()
+
+    result = await run_chart(arguments, executor)
+
+    assert (result.code, (result.refusal or {})["fix"]) == ("title_empty", {"argument": "title"})
+    assert executor.tools() == []
+
+
+_LONG = "c" * 201
+
+
+@pytest.mark.parametrize(
+    ("listed", "truncated", "show", "refused"),
+    [
+        pytest.param(_MEMBERS[:20], True, ["c" * 200], False, id="200-characters-unlisted"),
+        pytest.param(_MEMBERS[:20], True, [_LONG], True, id="201-characters-unlisted"),
+        pytest.param(_MEMBERS[:20], True, [""], True, id="empty"),
+        pytest.param([*_MEMBERS[:19], _LONG], False, [_LONG], True, id="201-characters-held"),
+        pytest.param([_LONG], False, GBR, True, id="201-characters-in-a-ranked-frame"),
+    ],
+)
+async def test_a_show_value_no_select_can_name_is_refused_before_writing(
+    listed: list[str], truncated: bool, show: Any, refused: bool
+) -> None:
+    """A select names a value of 1 to 200 characters, so a `show` value outside that
+    length is the caller's to correct, listed, held by the frame or read off a ranked
+    frame, and the platform never sees it to refuse as a fault of the chart's own."""
+    views = [_view(_MEMBERS[:20], coverage=["2015", "2020"], truncated=truncated)]
+    if isinstance(show, dict):
+        views.append(_view(listed, coverage=["2015", "2020"]))
+    else:
+        views = [_view(listed, coverage=["2015", "2020"], truncated=truncated)]
+    executor = _Answers(describe_frame=views, write_component=[_WROTE])
+
+    result = await run_chart(
+        {"frame_ref": DEU, "recipe": "table", "compare": "financingProvider", "show": show},
+        executor,
+    )
+
+    assert ("write_component" in executor.tools()) is not refused
+    if refused:
+        assert result.code == "show_not_in_frame"
+        assert (result.refusal or {})["fix"] == {"argument": "show"}
+        assert _LONG not in (result.refusal or {})["message"]
+    else:
+        assert result.ok, result.refusal
 
 
 async def test_a_frame_presentation_mcp_does_not_hold_keeps_its_own_words_on_a_fixed_year_chart() -> (
@@ -1102,6 +1188,201 @@ async def test_a_frame_presentation_mcp_does_not_hold_keeps_its_own_words_on_a_f
         "A frame chart reads is not held. Call get_data again for the same data, repeat the "
         "steps that made the frame, and pass the frame that returns."
     )
+
+
+# The 128 summed-variable gaps dfo-apis listed for the joined frame's card, of the 131
+# that passed its cap of 100.
+_GAPS = [f"steps.{step}.summed.variables.{n}.label" for step in ("s1", "s3") for n in range(64)]
+
+
+@pytest.mark.parametrize("limit", [5, 25, 30, 4_000])
+def test_a_logged_value_is_cut_to_its_limit(limit: int) -> None:
+    """A cut value fits its limit, a limit too short for the count of cut characters
+    included."""
+    text = "x" * 5_000
+
+    assert len(ops._clipped(text, limit=limit)) == limit
+
+
+@pytest.mark.parametrize(
+    "detail",
+    [
+        pytest.param(
+            "resolved payload failed structural validation: [...] is too long", id="short"
+        ),
+        pytest.param(
+            f"resolved payload failed structural validation: {_GAPS!r} is too long", id="long"
+        ),
+    ],
+)
+async def test_a_write_the_platform_finds_schema_invalid_refuses_for_good_and_logs_its_pointer(
+    detail: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    """dfo-apis answered a joined frame's chart with `schema_invalid` at `/description/gaps`,
+    a payload it minted, with `correct_and_retry`. The arguments passed the chart's own
+    checks, so the caller is told not to repeat the call and sees no pointer into the
+    payload; the seam gap's log line carries the platform's pointer and detail. A detail
+    past the log's cap keeps its head and its tail, where the fault is named."""
+    pointer = "/description/gaps"
+    refused = _refusal_result(
+        Refusal(
+            error="schema_invalid",
+            retry=RetryMode.CORRECT_AND_RETRY,
+            detail=detail,
+            pointer=pointer,
+        ),
+        tool="write_component",
+    )
+    executor = _Answers(
+        describe_frame=[_view(_MEMBERS[:4], coverage=["2015", "2023"])], write_component=[refused]
+    )
+
+    with caplog.at_level(logging.WARNING, logger="harness.public_mcp.ops"):
+        result = await run_chart({"frame_ref": DEU, "recipe": "trend"}, executor)
+
+    refusal = result.refusal or {}
+    assert (refusal["code"], refusal["retry_mode"]) == ("schema_invalid", "do_not_retry")
+    assert "pointer" not in refusal["fix"]
+    [gap] = [r for r in caplog.records if "public seam gap" in r.getMessage()]
+    assert gap.levelno == logging.WARNING
+    line, _, logged = gap.getMessage().partition(" detail=")
+    for key, value in (
+        ("tool", "write_component"),
+        ("code", "schema_invalid"),
+        ("pointer", repr(pointer)),
+    ):
+        assert f" {key}={value}" in f" {line}", key
+    assert len(logged) <= ops._LOGGED_CHARS
+    assert logged.startswith(repr(detail)[:100])
+    assert logged.endswith(repr(detail)[-20:])
+    assert (logged == repr(detail)) is (len(repr(detail)) <= ops._LOGGED_CHARS)
+
+
+_SECRET = "s3cr3t-pass"
+_TREND = {"frame_ref": DEU, "recipe": "trend"}
+
+
+@pytest.mark.parametrize(
+    ("arguments", "pointer", "mode", "argument"),
+    [
+        pytest.param(
+            {**_TREND, "title": "Aid by donor"}, "/title", "correct_and_retry", "title", id="title"
+        ),
+        pytest.param(_TREND, "/title", "do_not_retry", None, id="title-not-sent"),
+        pytest.param(
+            {**_TREND, "show": _MEMBERS[:2]},
+            "/select/financingProvider/0",
+            "correct_and_retry",
+            "show",
+            id="select-of-show",
+        ),
+        pytest.param(
+            _TREND, "/select/financingProvider/0", "do_not_retry", None, id="select-dfo-picked"
+        ),
+        pytest.param(
+            {**_TREND, "window": {"start": "2015", "end": "2023"}},
+            "/window/start",
+            "correct_and_retry",
+            "window",
+            id="window",
+        ),
+        pytest.param(_TREND, "/type", "correct_and_retry", "recipe", id="type-of-recipe"),
+        pytest.param({"frame_ref": DEU}, "/type", "do_not_retry", None, id="type-by-default"),
+        pytest.param(
+            {"frame_ref": DEU, "recipe": "ranked_bar"},
+            "/order",
+            "do_not_retry",
+            None,
+            id="derived-order",
+        ),
+        pytest.param(
+            {
+                "frame_ref": DEU,
+                "recipe": "headline",
+                "compare": "financingProvider",
+                "show": _MEMBERS[:1],
+            },
+            "/change/derivation",
+            "do_not_retry",
+            None,
+            id="derived-change",
+        ),
+        # The form dfo-apis gives a fault in the component it minted once that
+        # validation's pointers are rooted at `/component`.
+        pytest.param(
+            {**_TREND, "title": "Aid by donor"},
+            "/component/title/text",
+            "do_not_retry",
+            None,
+            id="minted-component",
+        ),
+        pytest.param(_TREND, "/", "do_not_retry", None, id="member-named-empty"),
+    ],
+)
+async def test_a_schema_invalid_write_is_the_callers_only_where_its_arguments_set_the_value(
+    arguments: dict[str, Any],
+    pointer: str,
+    mode: str,
+    argument: str | None,
+    caplog: pytest.LogCaptureFixture,
+    held: Hold,
+) -> None:
+    """A pointer at a value the call's arguments set keeps the platform's mode and
+    `fix.argument` names that argument. A pointer at a value DFO derived, or into the
+    payload the platform minted, is DFO's fault, `do_not_retry`. Either way the seam gap
+    is logged, with a URL's credentials in the detail cut out."""
+    detail = f"value is too long; see https://user:{_SECRET}@store.example/x?token={_SECRET}"
+    await held(DEU, _growing(_MEMBERS[:4], [str(year) for year in range(2015, 2024)]))
+    refused = _refusal_result(
+        Refusal(
+            error="schema_invalid",
+            retry=RetryMode.CORRECT_AND_RETRY,
+            detail=detail,
+            pointer=pointer,
+        ),
+        tool="write_component",
+    )
+    executor = _Answers(
+        describe_frame=[_view(_MEMBERS[:4], coverage=["2015", "2023"])], write_component=[refused]
+    )
+
+    with caplog.at_level(logging.WARNING, logger="harness.public_mcp.ops"):
+        result = await run_chart(arguments, executor)
+
+    # Each derived value the pointer names was written, so the row tests the rule.
+    root = pointer.split("/")[1]
+    if root in ("select", "order", "change"):
+        assert root in _write_of(executor)["intent"], result.refusal
+    refusal = result.refusal or {}
+    assert (refusal["code"], refusal["retry_mode"]) == ("schema_invalid", mode)
+    assert refusal["fix"].get("argument") == argument
+    [gap] = [r for r in caplog.records if "public seam gap" in r.getMessage()]
+    assert f" pointer={pointer!r}" in gap.getMessage()
+    assert "store.example" in gap.getMessage()
+    assert _SECRET not in gap.getMessage()
+
+
+@pytest.mark.parametrize(
+    ("intent", "arguments", "sent"),
+    [
+        pytest.param({"frame_ref": DEU}, _TREND, {"frame_ref": "frame_ref"}, id="the-calls-frame"),
+        pytest.param({"frame_ref": GBR}, _TREND, {}, id="a-replay-dfo-picked"),
+        pytest.param(
+            {"title": "Stored title"},
+            {"component_id": "cmp_1", "recipe": "table"},
+            {},
+            id="a-stored-title-sent-again",
+        ),
+        pytest.param({"type": "line_chart"}, {"recipe": "table"}, {}, id="another-recipes-type"),
+    ],
+)
+def test_a_written_value_is_the_callers_only_when_its_argument_set_it(
+    intent: dict[str, Any], arguments: dict[str, Any], sent: dict[str, str]
+) -> None:
+    """A rolling card may be written on a replay of the frame the call named, a frame
+    DFO picked, and a revise that creates a new card sends the stored title again, so
+    a pointer at either names no argument."""
+    assert chart._sent(intent, arguments) == sent
 
 
 # ----------------------------------------------------------------------------
