@@ -15,6 +15,14 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from presentation_mcp.projection.card_facts import (
+    card_facts,
+    change_text,
+    number_text,
+    shared_unit,
+    unit_text,
+    value_text,
+)
 from presentation_mcp.projection.projection import (
     MAX_CELL_CHARS,
     MAX_PROJECTION_BYTES,
@@ -24,15 +32,9 @@ from presentation_mcp.projection.projection import (
     MAX_VALUE_COLUMNS,
     PROJECTION_CUT_NOTICE,
     ROWLESS_NOTICE,
-    card_facts,
-    change_text,
     delta_projection,
     describe,
-    number_text,
-    shared_unit,
     text_projection,
-    unit_text,
-    value_text,
     warning_texts,
 )
 

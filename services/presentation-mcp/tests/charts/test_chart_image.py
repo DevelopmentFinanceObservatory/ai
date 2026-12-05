@@ -34,7 +34,7 @@ from presentation_mcp.charts.chart_image import (
     chart_png,
     chart_svg,
 )
-from presentation_mcp.projection.projection import RELATIVE_CHANGE_UNIT
+from presentation_mcp.projection.card_facts import RELATIVE_CHANGE_UNIT
 from presentation_mcp.views.app_view import chart_model
 from presentation_mcp.views.theme import SERIES_COLOURS, SERIES_COLOURS_LIGHT
 

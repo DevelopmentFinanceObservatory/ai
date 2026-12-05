@@ -106,22 +106,24 @@ from prefab_ui.components import (
 from prefab_ui.components.charts import BarChart, ChartSeries, LineChart
 from prefab_ui.components.control_flow import If
 
-from presentation_mcp.projection.projection import (
-    MAX_SOURCES,
+from presentation_mcp.projection.card_facts import (
     CardFacts,
     Reading,
     Source,
     card_facts,
     change_text,
+    half_up,
+    shared_unit,
+    value_reading,
+)
+from presentation_mcp.projection.projection import (
+    MAX_SOURCES,
     citation_text,
     describe,
     freshness_text,
-    half_up,
-    shared_unit,
     source_url,
     sources_for,
     title_text,
-    value_reading,
     warning_texts,
 )
 from presentation_mcp.views.theme import SERIES_COLOURS, SERIES_COLOURS_LIGHT, themed_app
