@@ -63,7 +63,7 @@ from analysis_mcp.errors.refusal import ToolErrorCode, ToolRefusal, to_tool_resu
 from analysis_mcp.runner.client import Pair, replay_derived, run_tree
 from analysis_mcp.runner.derived import read_graph_nodes
 from analysis_mcp.runner.tree import Tree, newest_ref, record_spec_reads, spec_root, verb_tree
-from analysis_mcp.summary.models import VerbSummary
+from analysis_mcp.summary.checks import VerbSummary
 from analysis_mcp.summary.output_shape import output_shape
 
 if TYPE_CHECKING:

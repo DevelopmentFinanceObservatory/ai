@@ -16,7 +16,8 @@ import pytest
 from analysis_mcp.digest.shared import _paired_label, render_summary_digest
 from analysis_mcp.opspec.models import tool_arguments, turn_on
 from analysis_mcp.runner import verbs
-from analysis_mcp.summary.models import Bounded, PairedFacts, VerbSummary
+from analysis_mcp.summary.checks import VerbSummary
+from analysis_mcp.summary.models import Bounded, PairedFacts
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.stores.holder import set_store
 from common.materialisation.stores.memory import InMemoryMaterialisationStore

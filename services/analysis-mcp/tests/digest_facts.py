@@ -27,13 +27,13 @@ from typing import Any
 
 import pytest
 import rfc8785
+from analysis_mcp.summary.checks import result_facts
 from analysis_mcp.summary.models import (
     FACTS_BY_VERB,
     AggregateFacts,
     QuotientOfFacts,
     RankFacts,
     ShareOfFacts,
-    result_facts,
 )
 from common.materialisation.frame_codec import frame_to_parquet_bytes
 from dfo_client_contract.analysis_summary import SUMMARY_TABLE

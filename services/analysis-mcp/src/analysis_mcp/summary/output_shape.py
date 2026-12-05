@@ -21,7 +21,8 @@ from common.apis.move_facts import MoveFacts, StatedCall
 from common.materialisation.frame_ref import FrameRef
 from common.moves.rules import FrameFacts
 
-from analysis_mcp.summary.models import AggregateFacts, FilterFacts, GrowthFacts, VerbSummary
+from analysis_mcp.summary.checks import VerbSummary
+from analysis_mcp.summary.models import AggregateFacts, FilterFacts, GrowthFacts
 
 # A result row as `_rows` reads it: its key pairs and its value.
 type _Row = tuple[tuple[tuple[str, str], ...], float]

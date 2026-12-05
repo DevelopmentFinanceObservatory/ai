@@ -54,6 +54,7 @@ from dfo_client_contract.analysis_summary import LIST_CAP, NAMED_CAP
 from dfo_frame_grammar.grammar import UnitCell
 
 from analysis_mcp.opspec.units import unit_name
+from analysis_mcp.summary.checks import RecomputedInput, Rolling, VerbSummary
 from analysis_mcp.summary.models import (
     AggregateFacts,
     BlockRanks,
@@ -80,12 +81,9 @@ from analysis_mcp.summary.models import (
     QuotientOfFacts,
     RankBlock,
     RankFacts,
-    RecomputedInput,
-    Rolling,
     ShareOfFacts,
     SidedFacts,
     SumOfFacts,
-    VerbSummary,
     cell_count,
     check_rank_blocks,
     ranks_by_block,
