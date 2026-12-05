@@ -91,7 +91,7 @@ from typing import Any, cast
 import httpx2
 import pytest
 from analysis_mcp.runner_client import runner_holder
-from common.moves.rules import jev_settings
+from common.moves.jev import jev_settings
 from common.service import auth as mcp_auth
 from common.service.caller import set_supplied_caller, set_supplied_turn
 from compiler.sources import member_digest

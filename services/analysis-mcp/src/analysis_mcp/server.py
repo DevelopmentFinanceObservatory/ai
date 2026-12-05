@@ -42,7 +42,7 @@ from common.mcp.declaration import declared_tool
 from common.mcp.public_shape import PublicShape
 from common.mcp.refusal import log_unexpected_error
 from common.mcp.tool_annotations import READ_ONLY_CATALOGUE
-from common.moves.rules import aclose_jev_client
+from common.moves.jev import aclose_jev_client
 from common.service.auth import BearerTokenVerifier, apply_gate
 from common.service.logging import configure_logging
 from common.telemetry.mcp_middleware import LangfuseSessionMiddleware, LangfuseToolIoMiddleware
