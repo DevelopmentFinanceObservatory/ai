@@ -12,7 +12,7 @@ same budget (`data_mcp.deadline.current_call_budget`), when its tool body starts
 from __future__ import annotations
 
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
@@ -66,7 +66,7 @@ def current_call_deadline() -> CallDeadline | None:
 
 
 @contextmanager
-def use_call_deadline(deadline: CallDeadline | None) -> Iterator[None]:
+def use_call_deadline(deadline: CallDeadline | None) -> Generator[None]:
     """Run the block under `deadline` (`current_call_deadline`)."""
     token = _call_deadline.set(deadline)
     try:

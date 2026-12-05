@@ -30,8 +30,8 @@ def result_bytes(result: ToolResult) -> int:
     """The size of `result` as the JSON its `CallToolResult` serialises to."""
     message = mt.CallToolResult(
         content=result.content,
-        structuredContent=result.structured_content,
-        isError=bool(result.is_error),
+        structured_content=result.structured_content,
+        is_error=bool(result.is_error),
         _meta=result.meta,  # the alias of `meta`
     )
     return len(message.model_dump_json(by_alias=True, exclude_none=True).encode())

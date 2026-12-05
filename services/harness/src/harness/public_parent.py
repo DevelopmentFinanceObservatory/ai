@@ -92,10 +92,10 @@ import json
 import logging
 import re
 from collections.abc import (
-    AsyncIterator,
+    AsyncGenerator,
     Awaitable,
     Callable,
-    Iterator,
+    Generator,
     Mapping,
     Sequence,
 )
@@ -878,7 +878,7 @@ class InFlightSlots:
         )
 
     @contextmanager
-    def slot(self, slots: int = 1) -> Iterator[None]:
+    def slot(self, slots: int = 1) -> Generator[None]:
         """Count the block as `slots` calls in flight."""
         self.count += slots
         try:
@@ -1560,7 +1560,7 @@ def children_start_once[AppT](lifespan: Lifespan[AppT]) -> StatelessLifespan[App
     """
 
     @asynccontextmanager
-    async def checked(app: AppT) -> AsyncIterator[None]:
+    async def checked(app: AppT) -> AsyncGenerator[None]:
         before = _installed_stores()
         async with lifespan(app):
             replaced = [

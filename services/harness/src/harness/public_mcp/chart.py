@@ -2104,9 +2104,9 @@ class ChartTool(Tool):
             ),
             annotations=ToolAnnotations(
                 title="Chart a frame",
-                readOnlyHint=True,
-                destructiveHint=False,
-                openWorldHint=False,
+                read_only_hint=True,
+                destructive_hint=False,
+                open_world_hint=False,
             ),
             meta=app_meta(),
         )

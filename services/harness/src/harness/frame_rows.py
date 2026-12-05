@@ -29,7 +29,7 @@ import functools
 import json
 import logging
 import time
-from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
@@ -161,7 +161,7 @@ _derived_retried: ContextVar[set[tuple[str, str]] | None] = ContextVar(
 
 
 @contextmanager
-def frame_reads_once() -> Iterator[None]:
+def frame_reads_once() -> Generator[None]:
     """Inside the block, read each derived file from dfo-apis once, and each
     frame pair that fails for good once, or for a cause that may pass twice."""
     unread_token = _unread.set(set())

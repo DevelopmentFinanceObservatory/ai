@@ -36,7 +36,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 from collections import deque
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from dataclasses import dataclass
 
 from data_mcp.deadline import UPSTREAM_SYNC_MINT_TIMEOUT_S
@@ -136,7 +136,7 @@ class MintLedger:
         self._wake_all()
 
     @contextlib.contextmanager
-    def joining(self, *, max_waiting: int) -> Iterator[bool]:
+    def joining(self, *, max_waiting: int) -> Generator[bool]:
         """Count a call that waits on an open POST of its own request among the waiting
         calls while the block runs. Yields `False`, counting nothing, when `max_waiting`
         calls already wait, queued for a slot or joining, so the call refuses at once.

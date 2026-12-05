@@ -51,7 +51,7 @@ import time
 from collections.abc import Callable, Collection, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass
-from typing import Any, Literal, NamedTuple, cast, get_args
+from typing import Any, Literal, NamedTuple, TypedDict, cast, get_args
 
 from common.mcp_telemetry import WRITE_TOKEN_KEY
 from common.period_note import period_note
@@ -1796,6 +1796,13 @@ class _EventRecords:
         )
 
 
+class _PlanStepIds(TypedDict, total=False):
+    """The members of an `activity.step` line that tie it to a plan step (`_Translator._plan_step`)."""
+
+    plan_version_id: str
+    plan_step_id: str
+
+
 class _Translator:
     """One turn segment's translation of its events into wire frames.
 
@@ -2170,7 +2177,7 @@ class _Translator:
             return None
         return PlanLink(plan_version_id=approved["plan_version_id"], plan_step_id=step.step_id)
 
-    def _plan_step(self, step: str | None) -> dict[str, str]:
+    def _plan_step(self, step: str | None) -> _PlanStepIds:
         """The members of an `activity.step` line running plan step `step`:
         the card step it runs for (`_RecordingSurface.card_step`) and the
         wire id of the plan running it, the turn's latest card, since every

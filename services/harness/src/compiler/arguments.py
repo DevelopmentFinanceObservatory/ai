@@ -42,7 +42,10 @@ from compiler.frame_columns import ROLLING_PARAMETER
 # The frame a binding fills at run time, as `op_spec_errors` and
 # `compiler.rolling` read it. Any well-formed pair stands in, since no op-spec
 # check compares frames.
-BOUND_FRAME: Final = {"spec_id": "ops_" + "0" * 32, "content_version": "ocv_" + "0" * 32}
+BOUND_FRAME: Final[dict[str, JsonValue]] = {
+    "spec_id": "ops_" + "0" * 32,
+    "content_version": "ocv_" + "0" * 32,
+}
 
 # The population a rolling step is checked and read with before the populations
 # walk states its own (`compiler.rolling.group_populations`). Any well-formed

@@ -4,7 +4,7 @@ the entry point it came through."""
 from __future__ import annotations
 
 import math
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, fields
@@ -147,7 +147,7 @@ def current_call_budget() -> CallBudget:
 
 
 @contextmanager
-def use_call_budget(budget: CallBudget) -> Iterator[None]:
+def use_call_budget(budget: CallBudget) -> Generator[None]:
     """Run `get_data` calls made inside the block under `budget`, and start the call's
     deadline when `budget` states one (`common.call_limit.current_call_deadline`).
 

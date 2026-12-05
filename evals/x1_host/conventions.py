@@ -33,7 +33,7 @@ import asyncio
 import contextlib
 import json
 import sys
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Generator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -42,14 +42,14 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "planner_entry"))
 sys.path.insert(0, str(HERE))
 
-import reference  # noqa: E402  # ty: ignore[unresolved-import]  # on sys.path above
-from entry import (  # noqa: E402  # ty: ignore[unresolved-import]
+import reference  # noqa: E402  # ty: ignore[import-not-found]  # on sys.path above
+from entry import (  # noqa: E402  # ty: ignore[import-not-found]
     Task,
     load_recording,
     load_tasks,
     quiet_logs,
 )
-from house_policy import (  # noqa: E402  # ty: ignore[unresolved-import]
+from house_policy import (  # noqa: E402  # ty: ignore[import-not-found]
     Pick,
     Texts,
     plan_sources,
@@ -57,13 +57,13 @@ from house_policy import (  # noqa: E402  # ty: ignore[unresolved-import]
     resolve_pin,
     words_of,
 )
-from live_surface import (  # noqa: E402  # ty: ignore[unresolved-import]
+from live_surface import (  # noqa: E402  # ty: ignore[import-not-found]
     LiveSurface,
     apis_url,
     open_live_surface,
 )
 from planner.plan import load_plan  # noqa: E402
-from score_result import (  # noqa: E402  # ty: ignore[unresolved-import]
+from score_result import (  # noqa: E402  # ty: ignore[import-not-found]
     REFERENCE_SET_DIR,
     Reference,
     ReferenceFile,
@@ -71,7 +71,7 @@ from score_result import (  # noqa: E402  # ty: ignore[unresolved-import]
     match_result,
     now_text,
 )
-from validate import Payload  # noqa: E402  # ty: ignore[unresolved-import]
+from validate import Payload  # noqa: E402  # ty: ignore[import-not-found]
 from x1host import cases  # noqa: E402
 from x1host import conventions as rule  # noqa: E402
 
@@ -95,7 +95,7 @@ class Outcome:
 
 
 @contextlib.contextmanager
-def captured_runs() -> Iterator[list[tuple[Any, Any]]]:
+def captured_runs() -> Generator[list[tuple[Any, Any]]]:
     """Inside the block, each `validate.accepted_run` `reference_of` makes is kept,
     with the search watch it ran on, so the reads it made can be read."""
     runs: list[tuple[Any, Any]] = []

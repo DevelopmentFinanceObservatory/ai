@@ -43,7 +43,7 @@ import ipaddress
 import os
 import re
 import subprocess
-from collections.abc import AsyncIterator, Mapping, Sequence
+from collections.abc import AsyncGenerator, Mapping, Sequence
 from contextlib import asynccontextmanager, suppress
 from typing import Any
 from urllib.parse import urlsplit
@@ -407,7 +407,7 @@ class FaultWatch:
 @asynccontextmanager
 async def open_live_surface(
     *, interval_s: float = WATCH_INTERVAL_S, trust_listener: bool = False
-) -> AsyncIterator[LiveSurface]:
+) -> AsyncGenerator[LiveSurface]:
     """A `LiveSurface` over dev, its watchdog running for the block.
 
     Sets `DFO_APIS_URL` to the URL it checked, so the services it serves in process

@@ -1061,10 +1061,9 @@ class DatasetRequirement(TaggedModel):
     @model_validator(mode="after")
     def _entities_are_unique(self) -> DatasetRequirement:
         """Reject a requirement naming the same entity, role and node more than once."""
-        keys = [(entity.name, entity.role, entity.dcid) for entity in self.entities]
-        seen: set[tuple[str, str | None, str | None]] = set()
+        counts = Counter((entity.name, entity.role, entity.dcid) for entity in self.entities)
         repeated = sorted(
-            {"/".join(part for part in key if part) for key in keys if key in seen or seen.add(key)}
+            {"/".join(part for part in key if part) for key, n in counts.items() if n > 1}
         )
         if repeated:
             raise ValueError(
@@ -6525,8 +6524,7 @@ def _patched_accounts(
 
 
 def _reject_repeats(names: Iterable[str], *, what: str) -> None:
-    seen: set[str] = set()
-    repeated = sorted({name for name in names if name in seen or seen.add(name)})
+    repeated = sorted(name for name, n in Counter(names).items() if n > 1)
     if repeated:
         raise ValueError(f"every {what} must be unique; repeated: {repeated!r}")
 

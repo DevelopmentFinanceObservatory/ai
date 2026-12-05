@@ -10,7 +10,7 @@ planner's pin sources (`planner.minimal.agent`) and the draft vocabulary's readi
 from __future__ import annotations
 
 import contextlib
-from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Collection, Generator, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -65,7 +65,7 @@ class HeldReadings:
         )
 
     @contextlib.contextmanager
-    def current(self) -> Iterator[None]:
+    def current(self) -> Generator[None]:
         """Make `blocks` the current conversation's lookup
         (`planner.plan.current_earlier_blocks`) inside the block, so a read of an
         earlier turn's block that the readers given these readings make through

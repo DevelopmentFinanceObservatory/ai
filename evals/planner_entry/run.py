@@ -57,7 +57,7 @@ import json
 import subprocess
 import sys
 import traceback
-from collections.abc import AsyncIterator, Mapping, Sequence
+from collections.abc import AsyncGenerator, Mapping, Sequence
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
@@ -285,7 +285,7 @@ def check_fresh(tasks: Sequence[Task], recorded: RecordingSet, *, on: datetime.d
 
 
 @asynccontextmanager
-async def live_or_none(live: bool) -> AsyncIterator[LiveSurface | None]:
+async def live_or_none(live: bool) -> AsyncGenerator[LiveSurface | None]:
     """A surface over dev for the block when `live`, else `None`."""
     if not live:
         yield None

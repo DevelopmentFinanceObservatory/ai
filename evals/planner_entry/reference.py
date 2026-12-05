@@ -37,7 +37,7 @@ import sys
 import time
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, TypedDict
 
 from entry import (
     RECORDINGS_DIR,
@@ -93,6 +93,13 @@ def refusal(calls: Sequence[Mapping[str, Any]]) -> str:
     return f"{answer.get('outcome')}: {answer.get('code')}: {str(answer.get('message'))[:300]}"
 
 
+class _Revisions(TypedDict):
+    """The revisions a `Reference` of an accepted plan names."""
+
+    plan_revision: str
+    workflow_revision: str
+
+
 async def reference_of(  # noqa: PLR0911 -- one failure per stage a reference can fail at
     task: Task,
     payload: Payload,
@@ -135,10 +142,9 @@ async def reference_of(  # noqa: PLR0911 -- one failure per stage a reference ca
     plan = load_plan(run.state)
     if plan is None or plan.workflow is None:
         return Reference(label=payload.label, failure="the accepted plan carries no workflow")
-    revisions = {
-        "plan_revision": plan_revision(plan),
-        "workflow_revision": workflow_revision(plan.workflow),
-    }
+    revisions = _Revisions(
+        plan_revision=plan_revision(plan), workflow_revision=workflow_revision(plan.workflow)
+    )
     read = dict.fromkeys(binding.spec_id for binding in plan.workflow.evidence_bindings)
     if departed := departures(plan_sources(run.state, read, watch.blocks), texts, task.picks):
         return Reference(

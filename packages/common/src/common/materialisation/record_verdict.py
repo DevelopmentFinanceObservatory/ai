@@ -29,7 +29,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from enum import StrEnum
@@ -133,7 +133,7 @@ def verdict_of(outcome: RecordOutcome) -> RecordVerdict:
 
 
 @contextmanager
-def lookups_for_call() -> Iterator[None]:
+def lookups_for_call() -> Generator[None]:
     """Keep each pair's verdict, the store read and the dfo-apis lookup together, for
     the call running inside, so every reader in it, a rebuild after a refusal and an
     in-process child call included, reads the frame once and answers the same verdict,

@@ -214,7 +214,7 @@ logger = logging.getLogger(__name__)
 # `assembler.merge.merge_intent` refuses them.
 _CREATE_ONLY_FIELDS = ("type", "frame_ref")
 # The component types `harness.chart_intent` decides: each draws a chart of a frame.
-_CHART_TYPES = frozenset(get_args(ChartType.__value__))
+_CHART_TYPES: frozenset[ChartType] = frozenset(get_args(ChartType.__value__))
 # The component types whose intent takes an `order`.
 _ORDERED_TYPES = frozenset({"line_chart", "bar_chart", "table"})
 
@@ -391,6 +391,7 @@ async def edit_event_frames(  # noqa: PLR0911 -- one ending per kind of event
                 c.turn_specs = {**c.turn_specs, **specs}
             if not changed:
                 return []
+            assert c.composition is not None, "a changed canvas holds a composition"
             return [
                 CompositionUpdated(
                     event="composition.updated", seq=c.next_seq(), manifest=c.composition
@@ -438,6 +439,7 @@ async def _swap_frames(
         event.created.model_copy(update={"seq": c.next_seq(), "replaces": replaces}),
     ]
     if landed is SwapLanded.SWAPPED:
+        assert c.composition is not None, "a swapped card sits in a composition"
         frames.append(
             CompositionUpdated(
                 event="composition.updated", seq=c.next_seq(), manifest=c.composition

@@ -368,8 +368,7 @@ def _bound(
     """One entry of `bound_populations`."""
     assert isinstance(population, dict)
     if _PAIR in population:
-        left, right = population[_PAIR]
-        assert isinstance(left, list) and isinstance(right, list)
+        left, right = _pair_sides(population)
         keys = population["keys"]
         assert isinstance(keys, dict)
         return {
@@ -401,8 +400,17 @@ def _bound(
         entry[member] = respelled
     strict_levels = population.get("strict_levels")
     if isinstance(strict_levels, list):
-        entry["strict_levels"] = [_spelling(name, sides=sides) for name in strict_levels]
+        entry["strict_levels"] = [_spelling(str(name), sides=sides) for name in strict_levels]
     return entry
+
+
+def _pair_sides(population: Mapping[str, JsonValue]) -> tuple[list[JsonValue], list[JsonValue]]:
+    """The left and right sides a pairing `population` holds under `_PAIR`."""
+    pair = population[_PAIR]
+    assert isinstance(pair, list)
+    left, right = pair
+    assert isinstance(left, list) and isinstance(right, list)
+    return left, right
 
 
 def _frames_of(
@@ -435,8 +443,7 @@ def _key_frames(
         if _PAIR not in population:
             frames.extend(_frames_of(population, roots=roots))
             continue
-        left, right = population[_PAIR]
-        assert isinstance(left, list) and isinstance(right, list)
+        left, right = _pair_sides(population)
         keys = population["keys"]
         assert isinstance(keys, dict)
         inner = _key_frames(name, left, roots=roots)

@@ -46,6 +46,7 @@ from planner.pydantic_agent import (
 )
 from planner.settings import agent_thinking_config
 from pydantic_ai import Agent, RunContext, Tool
+from pydantic_ai._framing import lookalike_frame_note, lookalike_note_announcement
 from pydantic_ai.exceptions import UnexpectedModelBehavior
 from pydantic_ai.messages import (
     ModelRequest,
@@ -217,13 +218,14 @@ def _handed() -> Iterator[list[dict[str, Any]]]:
 async def test_the_planner_profile_hands_the_wrapper_declarations_verbatim_in_the_shapes_it_rewrites() -> (
     None
 ):
-    # A rewritten schema, a `VALIDATED` tool mode or an instruction with an added
-    # sentence about `<system>` would each make the request differ from the form
+    # A rewritten schema, a `VALIDATED` tool mode or a reworded note about the
+    # brief's `<system>` text would each make the request differ from the form
     # the planner sends. The shapes below are the ones `in_canonical_form` rewrites
     # into that form: one `Tool` per declaration, the empty object schema
     # of a declaration with no parameters, the `AUTO` mode, `TEXT` output and the
-    # instruction as one user content of one text part. A change to any of them
-    # leaves the rewrite unapplied.
+    # instruction as one user content of text parts, the announcement and the note
+    # on the brief ahead of the instruction. A change to any of them leaves the
+    # rewrite unapplied.
     with _handed() as handed:
         _, scripted = await _run([_FILTERED, _BARE], [reply(text_part("done"))], brief=_MARKED_UP)
 
@@ -236,7 +238,18 @@ async def test_the_planner_profile_hands_the_wrapper_declarations_verbatim_in_th
     assert declared[1]["parameters_json_schema"] == NO_PARAMETERS
     assert config["tool_config"] == {"function_calling_config": {"mode": "AUTO"}}
     assert config["response_modalities"] == ["TEXT"]
-    assert config["system_instruction"] == {"role": "user", "parts": [{"text": INSTRUCTION}]}
+    assert config["system_instruction"] == {
+        "role": "user",
+        "parts": [
+            {"text": lookalike_note_announcement(system_role=True)},
+            {
+                "text": lookalike_frame_note(
+                    "user", preceding=True, tags=["system"], system_role=True
+                )
+            },
+            {"text": INSTRUCTION},
+        ],
+    }
     assert contents[0]["parts"] == [{"text": _MARKED_UP}]
 
 

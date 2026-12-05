@@ -61,7 +61,7 @@ from collections.abc import (
     Awaitable,
     Callable,
     Coroutine,
-    Iterator,
+    Generator,
     Mapping,
     Sequence,
 )
@@ -391,7 +391,7 @@ def moves_taker() -> MovesTaker | None:
 
 
 @contextmanager
-def taking_moves(taker: MovesTaker) -> Iterator[None]:
+def taking_moves(taker: MovesTaker) -> Generator[None]:
     """Run the block with `taker` as the call's `moves_taker`."""
     token = _moves_taker.set(taker)
     try:

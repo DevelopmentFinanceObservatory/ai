@@ -28,7 +28,7 @@ from __future__ import annotations
 
 import functools
 import logging
-from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
+from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping
 from contextlib import AsyncExitStack, asynccontextmanager
 from typing import Any
 
@@ -135,7 +135,7 @@ async def _build_store(settings: Settings) -> MaterialisationStore:
 
 
 @asynccontextmanager
-async def _lifespan(_server: FastMCP) -> AsyncIterator[None]:
+async def _lifespan(_server: FastMCP) -> AsyncGenerator[None]:
     """Builds the materialisation store on startup, unless one is already installed;
     closes it on shutdown regardless of which side installed it.
 

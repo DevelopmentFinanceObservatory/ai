@@ -288,9 +288,9 @@ class DescribeTool(Tool):
             parameters=DESCRIBE_SCHEMA,
             annotations=ToolAnnotations(
                 title="Describe a reference",
-                readOnlyHint=True,
-                destructiveHint=False,
-                openWorldHint=False,
+                read_only_hint=True,
+                destructive_hint=False,
+                open_world_hint=False,
             ),
         )
         tool._catalogue = catalogue

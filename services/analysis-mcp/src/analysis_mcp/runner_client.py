@@ -812,7 +812,7 @@ async def _own_latest(ref: FrameRef) -> RecomputedInput | FrameRef | None:
 
 async def _rolling(
     resolved: object, *, derived: Sequence[FrameRef]
-) -> Rolling | None | ToolRefusal:
+) -> Rolling | ToolRefusal | None:
     """The latest year the answer's `resolved` periods were filled from, `None`
     when it names none, with each of the `derived` inputs whose own recipe took
     another latest year. `derived` is empty unless the request sent

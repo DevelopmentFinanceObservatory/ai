@@ -89,7 +89,7 @@ import math
 import time
 import uuid
 from collections.abc import (
-    AsyncIterator,
+    AsyncGenerator,
     Awaitable,
     Callable,
     Collection,
@@ -3863,7 +3863,7 @@ class StudioStore:
     @asynccontextmanager
     async def fenced(
         self, principal: str, conversation_id: str, segment_id: str
-    ) -> AsyncIterator[tuple[AsyncConnection, int]]:
+    ) -> AsyncGenerator[tuple[AsyncConnection, int]]:
         """A transaction that holds `segment_id`'s lease row `FOR SHARE` for
         its whole length, and the conversation's row id. A takeover's claim
         waits for it to commit. Raises `SegmentLost` when `segment_id` is not

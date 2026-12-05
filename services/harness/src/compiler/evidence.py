@@ -2464,7 +2464,7 @@ def _binding_comparison_issues(
     """
     retrieved = evidence.resolved_stat_vars
     if retrieved is None:
-        return [_membership_unverified(requirement, found=None, required=sorted(approved_set))]
+        return [_membership_unverified(requirement, found=None, required=[*sorted(approved_set)])]
     retrieved_set = {bare_dcid(v) for v in retrieved}
     if approved_set == retrieved_set:
         return []

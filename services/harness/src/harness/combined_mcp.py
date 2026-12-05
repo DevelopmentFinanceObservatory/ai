@@ -52,7 +52,7 @@ which the parent does not.
 from __future__ import annotations
 
 import logging
-from collections.abc import AsyncIterator, Callable, Sequence
+from collections.abc import AsyncGenerator, Callable, Sequence
 from contextlib import asynccontextmanager
 from typing import Any, override
 
@@ -315,7 +315,7 @@ class _ChartAtStartup:
         self.catalogue = _CatalogueOnce(lambda: self.schema)
 
     @asynccontextmanager
-    async def lifespan(self, server: FastMCP) -> AsyncIterator[None]:
+    async def lifespan(self, server: FastMCP) -> AsyncGenerator[None]:
         release = held_release()
         if release is None:
             logger.error(

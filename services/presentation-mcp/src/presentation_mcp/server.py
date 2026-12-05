@@ -47,7 +47,7 @@ import asyncio
 import functools
 import json
 import logging
-from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
+from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping, Sequence
 from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import asdict
 from enum import StrEnum
@@ -931,7 +931,7 @@ async def _mount_within_deadline(
 
 
 @asynccontextmanager
-async def _lifespan(_server: FastMCP) -> AsyncIterator[None]:
+async def _lifespan(_server: FastMCP) -> AsyncGenerator[None]:
     """Reads the settings, starts the chart worker, registers the renderer page
     (`_add_renderer`), then wires the platform (`_platform_lifespan`). Shutdown
     removes the renderer page and stops the worker last.
@@ -967,7 +967,7 @@ async def _lifespan(_server: FastMCP) -> AsyncIterator[None]:
 
 
 @asynccontextmanager
-async def _platform_lifespan() -> AsyncIterator[None]:
+async def _platform_lifespan() -> AsyncGenerator[None]:
     """Wires the platform assembler, admits its release, and mounts the tools.
 
     Startup finishes, and the server answers its first request, only once

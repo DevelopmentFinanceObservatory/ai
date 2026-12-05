@@ -12,7 +12,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
-from collections.abc import AsyncIterator, Callable, Mapping
+from collections.abc import AsyncGenerator, Callable, Mapping
 from contextlib import AsyncExitStack, asynccontextmanager
 
 from common.auth import BearerTokenVerifier, apply_gate
@@ -84,7 +84,7 @@ def _build_store(settings: Settings) -> DefinitionStore:
 
 
 @asynccontextmanager
-async def _lifespan(_server: FastMCP) -> AsyncIterator[None]:
+async def _lifespan(_server: FastMCP) -> AsyncGenerator[None]:
     """Builds the definition store on startup; closes the store, the upstream client, the
     Jev client (`common.next_moves`), and the shared frame materialisation store on
     shutdown.

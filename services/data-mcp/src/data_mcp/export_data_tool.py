@@ -352,7 +352,7 @@ async def export_data(
         type="resource_link",
         uri=url,
         name=facts.file_name,
-        mimeType=facts.media_type,
+        mime_type=facts.media_type,
         size=facts.bytes,
     )
     return ToolResult(

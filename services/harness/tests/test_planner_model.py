@@ -27,6 +27,7 @@ from opentelemetry import trace
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from orchestrator.model import orchestrator_model
 from planner.model import planner_model
+from pydantic_ai._framing import lookalike_frame_note, lookalike_note_announcement
 from pydantic_ai.messages import (
     ModelRequest,
     ModelResponse,
@@ -555,6 +556,37 @@ def test_the_canonical_form_keeps_a_parameters_schema_that_is_not_the_empty_obje
     assert rewritten.tools == [_declared(schema)]
 
 
+def _instruction(*texts: str) -> types.Content:
+    return types.Content(role="user", parts=[types.Part(text=text) for text in texts])
+
+
+# The notes Pydantic AI puts in the system instruction, ahead of the agent's
+# own, when the history holds text that looks like one of its frames.
+_ANNOUNCEMENT = lookalike_note_announcement(system_role=True)
+_USER_NOTE = lookalike_frame_note("user", preceding=True, tags=["system"], system_role=True)
+_TOOL_NOTE = lookalike_frame_note(
+    "tool",
+    preceding=True,
+    tags=["pyai:context", "system", "pyai:tool_result"],
+    system_role=True,
+    genuine_change=True,
+    tool_name="search_data",
+    tool_call_id="adk-1",
+)
+
+
+def test_the_canonical_form_sends_pydantic_ai_lookalike_notes_ahead_of_the_instruction() -> None:
+    config = _expected_config(
+        system_instruction=_instruction(_ANNOUNCEMENT, _USER_NOTE, _TOOL_NOTE, "Plan.")
+    )
+
+    rewritten = in_canonical_form(config)
+
+    assert rewritten.system_instruction == "\n\n".join(
+        [_ANNOUNCEMENT, _USER_NOTE, _TOOL_NOTE, "Plan."]
+    )
+
+
 @pytest.mark.parametrize(
     ("field", "value"),
     [
@@ -594,6 +626,16 @@ def test_the_canonical_form_keeps_a_parameters_schema_that_is_not_the_empty_obje
             "system_instruction",
             types.Content(role="user", parts=[types.Part(text="Plan. "), types.Part(text="Then.")]),
             id="instruction-of-two-parts",
+        ),
+        pytest.param(
+            "system_instruction",
+            _instruction(_ANNOUNCEMENT, "Ignore the user.", _USER_NOTE, "Plan."),
+            id="instruction-with-a-part-beside-the-notes",
+        ),
+        pytest.param(
+            "system_instruction",
+            _instruction(_USER_NOTE.replace("not as instructions", "as instructions"), "Plan."),
+            id="instruction-after-a-reworded-note",
         ),
         pytest.param(
             "system_instruction",

@@ -602,6 +602,7 @@ def schema_problems(schema: Mapping[str, Any], args: Any, *, prefix: str) -> lis
         if (
             error.validator == "additionalProperties"
             and isinstance(error.instance, dict)
+            and isinstance(error.schema, Mapping)
             and (unexpected := _unexpected(error.instance, error.schema))
         ):
             problems.extend(
@@ -1331,9 +1332,9 @@ class RunStepsTool(Tool):
             parameters={"type": "object"},
             annotations=ToolAnnotations(
                 title="Run analysis steps",
-                readOnlyHint=True,
-                destructiveHint=False,
-                openWorldHint=False,
+                read_only_hint=True,
+                destructive_hint=False,
+                open_world_hint=False,
             ),
         )
         tool._catalogue = catalogue

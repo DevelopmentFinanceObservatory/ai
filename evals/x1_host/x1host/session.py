@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import hashlib
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import Any
@@ -124,7 +124,7 @@ class Session:
 
 
 @asynccontextmanager
-async def connect(endpoint: str, *, host: str) -> AsyncIterator[Session]:
+async def connect(endpoint: str, *, host: str) -> AsyncGenerator[Session]:
     """A session on `endpoint` with clientInfo `dfo-study-client` and the bearer a
     dev endpoint needs."""
     check_endpoint(endpoint)

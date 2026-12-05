@@ -21,7 +21,7 @@ calls, which the two surfaces list under different names.
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping
+from collections.abc import Generator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -32,7 +32,7 @@ _PUBLIC_SURFACE: ContextVar[bool] = ContextVar("public_surface", default=False)
 
 
 @contextmanager
-def on_public_surface() -> Iterator[None]:
+def on_public_surface() -> Generator[None]:
     """Run the block as a request a public parent serves (`is_public_surface`)."""
     token = _PUBLIC_SURFACE.set(True)
     try:

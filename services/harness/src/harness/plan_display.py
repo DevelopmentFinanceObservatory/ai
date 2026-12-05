@@ -1457,6 +1457,15 @@ def _side_named(side: RequirementSide, name: str) -> str:
     return f"{name} for {side.entity}" if side.entity is not None else name
 
 
+# The words between the two sides `_sides` returns, by the requirement's class.
+_JOINERS: typing.Final[Mapping[type, str]] = {
+    ShareOfRequirement: "as a share of",
+    QuotientRequirement: "divided by",
+    SumOfRequirement: "plus",
+    ComparisonRequirement: "against",
+}
+
+
 def _concept_of(requirement: EvidenceRequirement, plan: Plan, concepts: Mapping[str, str]) -> str:
     """The concept a step's value is a reading of, walking a total, a change,
     a rank or a filter back to the retrieval it reads (`_concepts`); a step
@@ -1476,13 +1485,7 @@ def _concept_of(requirement: EvidenceRequirement, plan: Plan, concepts: Mapping[
             _side_named(side, _concept_of(plan.requirement(side.input_id), plan, concepts))
             for side in sides
         )
-        joiner = {
-            ShareOfRequirement: "as a share of",
-            QuotientRequirement: "divided by",
-            SumOfRequirement: "plus",
-            ComparisonRequirement: "against",
-        }[type(requirement)]
-        return f"{left} {joiner} {right}"
+        return f"{left} {_JOINERS[type(requirement)]} {right}"
     (input_id,) = inputs_of(requirement)
     return _concept_of(plan.requirement(input_id), plan, concepts)
 

@@ -65,7 +65,7 @@ import logging
 import os
 import secrets
 import threading
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import AbstractContextManager, ExitStack, contextmanager, suppress
 from dataclasses import dataclass
 from functools import cache
@@ -481,7 +481,7 @@ def turn_segment(
     session_id: str | None = None,
     user_id: str | None = None,
     tags: Sequence[str] = (),
-) -> Iterator[None]:
+) -> Generator[None]:
     """Run the block inside one `TURN_SEGMENT_NAME` span of the unit of work
     identified by `external_id` (a harness turn's wire `trace_id`, say), opened
     on entry and ended on exit. Every span opened and every `record_event` made
@@ -649,7 +649,7 @@ def record_turn_outcome(
 
 
 @contextmanager
-def root_if_span_ended(name: str) -> Iterator[bool]:
+def root_if_span_ended(name: str) -> Generator[bool]:
     """Run the block inside a short-lived root observation named `name` on the
     current turn's trace when the enclosing `turn_segment`'s span has ended,
     and yield `True`. While that span is live, run the block as it is and
@@ -883,7 +883,7 @@ def _turn_span_key() -> str:
 
 
 @contextmanager
-def _hold_turn_call_meta(call_meta: dict[str, Any]) -> Iterator[None]:
+def _hold_turn_call_meta(call_meta: dict[str, Any]) -> Generator[None]:
     """Hold `call_meta` in the current OpenTelemetry context for the block."""
     from opentelemetry import context as otel_context_api
 
@@ -919,7 +919,7 @@ def turn_call_meta() -> dict[str, Any]:
 @contextmanager
 def use_call_session(
     session_id: str | None, *, user_id: str | None = None, tags: Sequence[str] = ()
-) -> Iterator[None]:
+) -> Generator[None]:
     """Make every span opened in the block, and the current span, carry the
     Langfuse session `session_id`, `user_id`, `tags` and the trace name
     `TURN_SPAN_NAME`, for an MCP server handling a call whose client sent them
@@ -949,7 +949,7 @@ def use_call_session(
 
 
 @contextmanager
-def _use_turn_span(handle: _TurnSpan | None) -> Iterator[None]:
+def _use_turn_span(handle: _TurnSpan | None) -> Generator[None]:
     """Make the span behind `handle` current for the enclosed block, so every
     span opened and every `record_event` made while it runs, on this task or
     on any task started inside the block, is a descendant of that span in the
@@ -1074,7 +1074,7 @@ class RequestSpan:
 
 
 @contextmanager
-def use_request_span(name: str) -> Iterator[RequestSpan]:
+def use_request_span(name: str) -> Generator[RequestSpan]:
     """Make sure the block runs in a span whose trace the backend records, so
     `current_trace_id` in it names a trace an operator can open, and yield a
     `RequestSpan` that marks that span with the request's outcome.
@@ -1191,7 +1191,7 @@ def record_span(name: str, attributes: dict[str, Any]) -> None:
 @contextmanager
 def work_span(
     name: str, attributes: Mapping[str, Any]
-) -> Iterator[Callable[[Mapping[str, Any]], None]]:
+) -> Generator[Callable[[Mapping[str, Any]], None]]:
     """A child span named `name` around the block, so that its duration is the
     block's, carrying `attributes` and what the block adds through the callable
     it is given. It nests under the current span, and under the Langfuse

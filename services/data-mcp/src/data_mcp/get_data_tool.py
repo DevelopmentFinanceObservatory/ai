@@ -607,7 +607,7 @@ async def _resolve_entities_or_refuse(
 
 async def _load_identity_or_refuse(
     spec_id: str, *, deadline: CallDeadline
-) -> dict[str, Any] | None | ToolResult:
+) -> dict[str, Any] | ToolResult | None:
     """Read the store for `spec_id` and resolve what the mint call below should send.
 
     Returns the stored canonical identity document on a store hit, exactly what the mint
@@ -731,7 +731,7 @@ def _artifact_resource_links(manifest: Manifest) -> list[ResourceLink]:
                 ),
                 # The media type of the JSON document this link resolves to,
                 # not the artifact's own `media_type`.
-                mimeType="application/json",
+                mime_type="application/json",
                 # `size` would mean the resource JSON's own byte count, not
                 # the artifact's `bytes`, so it stays unset.
             )

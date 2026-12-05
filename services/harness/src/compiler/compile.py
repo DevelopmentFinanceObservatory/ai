@@ -3209,7 +3209,7 @@ class _Build:
         )
         args: dict[str, JsonValue] = {
             "aggregation": operation.reduction.value,
-            "group_by": group_by,
+            "group_by": list(group_by),
         }
         return args, {"frame_ref": _frame_from(operation.input)}
 
@@ -3220,7 +3220,7 @@ class _Build:
         args: dict[str, JsonValue] = {
             "window_start": str(operation.window_start),
             "window_end": str(operation.window_end),
-            "entity_by": columns,
+            "entity_by": list(columns),
         }
         if operation.change is not GrowthChange.RELATIVE:
             args["change"] = operation.change.value
@@ -3514,7 +3514,7 @@ class _Build:
         self, operation: FilterOperation, predicate: EntityIn
     ) -> dict[str, JsonValue] | None:
         columns: set[str] = set()
-        refs: list[str] = []
+        refs: list[JsonValue] = []
         for name in predicate.names:
             found = self._frame_entity(operation.id, operation.input, name, role=predicate.role)
             if not isinstance(found, tuple):

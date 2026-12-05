@@ -48,7 +48,7 @@ dev = [
     # Generates data-mcp's Graph API wire models from the committed schema
     # snapshot (`just graph-models`). Pinned exactly: another release renders
     # the same schema differently, which the drift test reads as drift.
-    "datamodel-code-generator==0.83.0",
+    "datamodel-code-generator==0.104.0",
     # Drives presentation-mcp's view page in headless Chromium against the
     # wheel's bundled Prefab renderer (`-m browser`). CI installs the browser
     # with `playwright install`.
@@ -79,6 +79,7 @@ select = [
 ignore = [
     "E501",     # Line length (formatter handles)
     "PLR0913",  # Too many arguments
+    "PLR0917",  # Too many positional arguments (pytest fixtures and MCP tool parameters are positional)
     "PLR0912",  # Too many branches
     "PLR0914",  # Too many locals
     "PLR0915",  # Too many statements
@@ -150,6 +151,9 @@ python_files = ["test_*.py"]
 addopts = "--import-mode=importlib"
 consider_namespace_packages = true
 asyncio_mode = "auto"
+# Each async fixture runs in the event loop of its own scope. pytest-asyncio
+# warns while this is unset, ahead of a default of "function".
+asyncio_default_fixture_loop_scope = "fixture-scope"
 # A test still running after faulthandler_timeout seconds dumps every thread's
 # stack and ends the run. The slowest test takes about 3 seconds. pytest
 # disarms the timer for the rest of a test once it has failed, so a hang in a

@@ -717,7 +717,7 @@ def _metrics(weight: int) -> _Metrics:
     font = TTFont(FONTS_DIR / "outfit" / _OUTFIT[weight])
     # fontTools sets a table's fields as it decompiles it, so its classes
     # declare none for a type checker.
-    units = font["head"].unitsPerEm  # ty: ignore[unresolved-attribute]
+    units = font["head"].unitsPerEm  # ty: ignore[missing-attribute]
     widths = font["hmtx"]
     cmap = font.getBestCmap()
     assert cmap is not None, f"{_OUTFIT[weight]} has no Unicode character map"
