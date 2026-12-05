@@ -114,10 +114,8 @@ from dataclasses import dataclass
 from typing import Annotated, Any
 
 import httpx2
-from common.apis.auth import ApisAuthError, AuthProvider, apis_auth_provider
 from common.apis.derived_replay import (
     ANALYSIS_PATH,
-    DEFAULT_RETRY_AFTER_S,
     ReplayBusy,
     ReplayFailed,
     ReplayPending,
@@ -130,25 +128,18 @@ from common.apis.derived_replay import retry_after_s as _retry_after_s
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.anchor_record import LeftOutSeries
 from common.mcp.refusal import SERVICE_FAILURE, RetryMode
-from common.reading.breakdown_labels import NODES_PATH, NODES_READ_TIMEOUT_S
-from common.service.caller import vouched_caller_headers
-from common.service.holder import Holder
 from dfo_frame_grammar import shift_period
 from dfo_spec_kit.registry import REGISTRY
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
 from analysis_mcp.errors.refusal import ToolErrorCode, ToolRefusal
-from analysis_mcp.settings import Settings
+from analysis_mcp.runner.derived import DerivedUnread, read_derived_manifest, runner_holder
 from analysis_mcp.summary.models import RecomputedInput, ResolvedPeriod, Rolling, VerbSummary
 from analysis_mcp.summary.result import AnalysisWarning, StatVarsSummed
 
 logger = logging.getLogger(__name__)
 
 ANCHOR_PATH = "/api/datasets/analysis/anchor"
-DERIVED_PATH = "/api/datasets/derived/{spec_id}/{content_version}"
-DERIVED_FILE_PATH = f"{DERIVED_PATH}/file"
-# The derived file query that answers the frame's rows as one Parquet file.
-DERIVED_FILE_QUERY: Mapping[str, str] = {"format": "parquet", "bundle": "false"}
 
 # Codes this service defines for its own failures. A runner reply that carries one
 # is `upstream_error` naming it.
@@ -263,82 +254,6 @@ class AnchorAnswer(BaseModel):
     period: str
     rule: str
     left_out: tuple[LeftOutSeries, ...] = ()
-
-
-class RunnerClient:
-    """One HTTP client for dfo-apis' analysis routes."""
-
-    def __init__(
-        self,
-        *,
-        base_url: str,
-        timeout_s: float,
-        read_timeout_s: float,
-        caller_principal: str | None,
-        auth: AuthProvider,
-        transport: httpx2.AsyncBaseTransport | None = None,
-    ) -> None:
-        self._client = httpx2.AsyncClient(base_url=base_url, timeout=timeout_s, transport=transport)
-        self._read_timeout_s = read_timeout_s
-        self._caller_principal = caller_principal
-        self._auth = auth
-
-    async def post(
-        self, path: str, body: Mapping[str, Any], *, timeout_s: float | None = None
-    ) -> httpx2.Response | ToolRefusal:
-        """POST `body` to `path`, or the retryable refusal for a call that got no answer.
-        A `timeout_s` bounds this call in place of the compute call's timeout."""
-        if timeout_s is not None:
-            return await self._send("POST", path, json=body, timeout=timeout_s)
-        return await self._send("POST", path, json=body)
-
-    async def get(
-        self, path: str, *, params: Mapping[str, str] | None = None
-    ) -> httpx2.Response | ToolRefusal:
-        """GET `path` within the read timeout, or the retryable refusal for a call
-        that got no answer."""
-        return await self._send("GET", path, params=params, timeout=self._read_timeout_s)
-
-    async def _send(self, method: str, path: str, **request: Any) -> httpx2.Response | ToolRefusal:
-        try:
-            headers = {**vouched_caller_headers(self._caller_principal), **(await self._auth())}
-            return await self._client.request(method, path, headers=headers, **request)
-        except ApisAuthError as exc:
-            detail = f"no dfo-apis credential: {exc}"
-        except httpx2.TimeoutException:
-            detail = "dfo-apis did not answer in time"
-        except httpx2.TransportError as exc:
-            detail = f"dfo-apis is unreachable: {type(exc).__name__}"
-        logger.warning("dfo-apis call to %s failed: %s", path, detail)
-        return ToolRefusal.upstream_error(
-            upstream_code=None,
-            detail=detail,
-            retry_after_s=DEFAULT_RETRY_AFTER_S,
-            service_failure=True,
-        )
-
-    async def aclose(self) -> None:
-        await self._client.aclose()
-
-
-def _default_client() -> RunnerClient:
-    settings = Settings()
-    principal = settings.dfo_caller_principal
-    return RunnerClient(
-        base_url=settings.dfo_apis_url,
-        timeout_s=settings.analysis_runner_timeout_s,
-        read_timeout_s=settings.derived_read_timeout_s,
-        caller_principal=None if principal is None else principal.get_secret_value(),
-        auth=apis_auth_provider(base_url=settings.dfo_apis_url),
-    )
-
-
-def _build() -> RunnerClient:
-    # `_default_client` is looked up on each build, so a test can replace it.
-    return _default_client()
-
-
-runner_holder: Holder[RunnerClient] = Holder(default_factory=_build)
 
 
 def _unusable(detail: str) -> ToolRefusal:
@@ -919,91 +834,3 @@ async def find_anchor(
     except ValidationError as exc:
         logger.warning("analysis runner anchor answer unreadable: %s", exc)
         return _unusable("the anchor answer does not fit this service")
-
-
-class DerivedUnread(Exception):  # noqa: N818 -- a read's outcome, as `ToolRefusal` is
-    """A derived frame dfo-apis did not serve. `code` is its problem document's code,
-    `upstream_error` for an answer outside the contract or no answer at all, and
-    `retryable` says whether the same read can succeed later."""
-
-    def __init__(self, *, code: str, retryable: bool, detail: str) -> None:
-        self.code = code
-        self.retryable = retryable
-        self.detail = detail
-        super().__init__(f"derived frame unread ({code}): {detail}")
-
-
-def _derived_unread(answer: httpx2.Response | ToolRefusal) -> DerivedUnread:
-    if isinstance(answer, ToolRefusal):
-        return DerivedUnread(
-            code=ToolErrorCode.UPSTREAM_ERROR.value, retryable=True, detail=answer.message
-        )
-    problem = _json(answer) or {}
-    code = problem.get("code")
-    return DerivedUnread(
-        code=code if isinstance(code, str) else ToolErrorCode.UPSTREAM_ERROR.value,
-        retryable=problem.get("retryable") is True
-        if isinstance(code, str)
-        else answer.status_code >= 500,
-        detail=str(problem.get("detail") or f"dfo-apis answered {answer.status_code}"),
-    )
-
-
-async def read_graph_nodes(dcids: list[str]) -> Sequence[Mapping[str, Any]]:
-    """The entries `POST /api/graph/nodes` answers for one batch of `dcids`
-    (`common.reading.breakdown_labels.ReadNodes`) within `NODES_READ_TIMEOUT_S`, or none when
-    the read failed, which is logged. A digest then names the cells by their values."""
-    answer = await runner_holder.get().post(
-        NODES_PATH, {"dcids": dcids}, timeout_s=NODES_READ_TIMEOUT_S
-    )
-    if isinstance(answer, ToolRefusal) or not answer.is_success:
-        status = "no answer" if isinstance(answer, ToolRefusal) else answer.status_code
-        logger.warning("dfo-apis graph nodes read of %d dcids failed: %s", len(dcids), status)
-        return []
-    body = _json(answer)
-    nodes = None if body is None else body.get("nodes")
-    if not isinstance(nodes, list):
-        logger.warning("dfo-apis graph nodes answer holds no nodes list")
-        return []
-    return [node for node in nodes if isinstance(node, Mapping)]
-
-
-def _derived_path(path: str, ref: FrameRef) -> str:
-    return path.format(spec_id=ref.spec_id, content_version=ref.content_version)
-
-
-async def read_derived_manifest(ref: FrameRef) -> Mapping[str, Any]:
-    """The manifest dfo-apis serves for the derived frame `ref`
-    (`GET /api/datasets/derived/{spec_id}/{content_version}`): its `recipe`, with
-    `replay_key` and `tree`, its `anchor`, its `roots` and the rest.
-
-    Raises:
-        DerivedUnread: dfo-apis holds no such frame (`snapshot_not_found`), its
-            stored frame has expired (`artifact_expired`), or the read failed.
-    """
-    answer = await runner_holder.get().get(_derived_path(DERIVED_PATH, ref))
-    if isinstance(answer, ToolRefusal) or not answer.is_success:
-        raise _derived_unread(answer)
-    body = _json(answer)
-    if body is None:
-        raise DerivedUnread(
-            code=ToolErrorCode.UPSTREAM_ERROR.value,
-            retryable=False,
-            detail="the derived manifest is no JSON object",
-        )
-    return body
-
-
-async def read_derived_file(ref: FrameRef) -> bytes:
-    """The rows of the derived frame `ref` as one Parquet file
-    (`GET /api/datasets/derived/{spec_id}/{content_version}/file`).
-
-    Raises:
-        DerivedUnread: As `read_derived_manifest`.
-    """
-    answer = await runner_holder.get().get(
-        _derived_path(DERIVED_FILE_PATH, ref), params=DERIVED_FILE_QUERY
-    )
-    if isinstance(answer, ToolRefusal) or not answer.is_success:
-        raise _derived_unread(answer)
-    return answer.content

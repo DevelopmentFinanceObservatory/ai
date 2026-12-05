@@ -38,8 +38,8 @@ from typing import Any
 import httpx2
 import pytest
 import rfc8785
-from analysis_mcp.runner import client as runner_client
-from analysis_mcp.runner.client import RunnerClient, runner_holder
+from analysis_mcp.runner import derived
+from analysis_mcp.runner.derived import RunnerClient, runner_holder
 from common.apis.derived_replay import ANALYSIS_PATH
 from common.materialisation.frame_codec import frame_to_parquet_bytes
 from common.materialisation.frame_ref import FrameRef
@@ -247,7 +247,7 @@ def replayed_runner(
             transport=httpx2.MockTransport(replayed.handle),
         )
 
-    monkeypatch.setattr(runner_client, "_default_client", client)
+    monkeypatch.setattr(derived, "_default_client", client)
     runner_holder.set(None)
     return replayed
 

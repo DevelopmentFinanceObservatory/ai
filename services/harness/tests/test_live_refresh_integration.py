@@ -20,8 +20,8 @@ from typing import Any
 
 import httpx2
 import pytest
-from analysis_mcp.runner import client as runner_client
-from analysis_mcp.runner.client import RunnerClient, runner_holder
+from analysis_mcp.runner import derived
+from analysis_mcp.runner.derived import RunnerClient, runner_holder
 from common.apis.derived_replay import ANALYSIS_PATH
 from common.materialisation.frame_ref import FrameRef
 from common.service.caller import (
@@ -278,7 +278,7 @@ async def test_a_refresh_names_the_website_on_its_root_mint_and_its_verbs(
         )
 
     client_holder.set_client(data_mcp_client(recording, caller_principal="caller-principal"))
-    monkeypatch.setattr(runner_client, "_default_client", runner_with_principal)
+    monkeypatch.setattr(derived, "_default_client", runner_with_principal)
     runner_holder.set(None)
 
     response = await harness.refresh(harness.service())

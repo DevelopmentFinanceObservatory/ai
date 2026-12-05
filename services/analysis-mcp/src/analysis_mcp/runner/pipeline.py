@@ -60,7 +60,8 @@ from pydantic import BaseModel, ValidationError
 
 from analysis_mcp.digest.shared import digest_cells, render_summary_digest
 from analysis_mcp.errors.refusal import ToolErrorCode, ToolRefusal, to_tool_result
-from analysis_mcp.runner.client import Pair, read_graph_nodes, replay_derived, run_tree
+from analysis_mcp.runner.client import Pair, replay_derived, run_tree
+from analysis_mcp.runner.derived import read_graph_nodes
 from analysis_mcp.runner.tree import Tree, newest_ref, record_spec_reads, spec_root, verb_tree
 from analysis_mcp.summary.models import VerbSummary
 from analysis_mcp.summary.output_shape import output_shape

@@ -41,7 +41,7 @@ import pytest
 from analysis_mcp import server as analysis_server
 from analysis_mcp.errors import refusal as analysis_tool_errors
 from analysis_mcp.frames.seed import seed_fixture_store
-from analysis_mcp.runner.client import RunnerClient, runner_holder
+from analysis_mcp.runner.derived import RunnerClient, runner_holder
 from analysis_mcp.runner.verbs import FOLLOWS_TREE
 from analysis_mcp.summary.models import VerbSummary
 from common.apis.move_facts import MoveFacts

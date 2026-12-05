@@ -59,7 +59,7 @@ from starlette.responses import JSONResponse
 import analysis_mcp.frames.resolution  # noqa: F401
 from analysis_mcp.errors.refusal import ToolRefusal, to_tool_result
 from analysis_mcp.frames.seed import seed_fixture_store
-from analysis_mcp.runner.client import runner_holder
+from analysis_mcp.runner.derived import runner_holder
 from analysis_mcp.runner.verbs import (
     FOLLOWS_TREE,
     REBUILD_LOST_FRAMES,
