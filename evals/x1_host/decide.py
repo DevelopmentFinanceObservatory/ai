@@ -37,7 +37,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     manifest = json.loads((args.run_dir / "manifest.json").read_text())
     stages = {"0"} if args.stage_0 else {"1", "2"}
     chosen = [r for r in records if r["stage"] in stages]
-    refusals = decision.manifest_refusals(manifest, chosen, notes.digests(args.notes))
+    frozen = notes.digests(args.notes, notes.names_for("0" if args.stage_0 else "1"))
+    refusals = decision.manifest_refusals(manifest, chosen, frozen)
     if refusals := refusals + decision.build_refusals(manifest, chosen):
         print(json.dumps({"refusals": refusals}, indent=1))
         return 2
@@ -47,7 +48,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         if verdict.refusals:
             return 2
         return 1 if verdict.ceiling_stop or verdict.halt else 0
-    result = decision.decide_host(chosen)
+    form = json.loads((Path(__file__).resolve().parent / "read_form.json").read_text())
+    expressible = {t for t, v in form["tasks"].items() if v["verdict"] != "inexpressible"}
+    result = decision.decide_host(chosen, expressible=expressible)
     print(json.dumps(dataclasses.asdict(result), indent=1))
     if result.refusals:
         return 2

@@ -546,6 +546,16 @@ def test_the_notes_digest_only_while_frozen(tmp_path: Path, tampered: bool) -> N
     }
 
 
+def test_stage_zero_runs_under_the_first_two_notes_and_later_stages_under_all(
+    tmp_path: Path,
+) -> None:
+    for name in notes.STAGE_ZERO_NAMES:
+        (tmp_path / name).write_text(_frozen(f"{name} body\n"))
+    assert set(notes.digests(tmp_path, notes.names_for("0"))) == set(notes.STAGE_ZERO_NAMES)
+    with pytest.raises(notes.ThawedNoteError):
+        notes.digests(tmp_path, notes.names_for("1"))
+
+
 DIGEST = "sha256:" + "7" * 64
 COMMIT = "a3c0cfe0dcbba1940ff3329756d818d93f19a6b7"
 
@@ -738,6 +748,10 @@ def test_the_gain_is_reported_by_derived_steps() -> None:
         "fewer than two derived steps": {"n": 3, "wins": 1, "losses": 0},
         "two or more derived steps": {"n": 1, "wins": 1, "losses": 0},
     }
+    expressible = {r["task"] for r in records} - {"w0"}
+    assert decision.decide_host(records, expressible=expressible).strata[
+        "expressible in the public read form"
+    ] == {"n": 3, "wins": 1, "losses": 0}
 
 
 def test_stage_zero_stops_at_the_ceiling_and_halts_on_a_lopsided_aa() -> None:
@@ -977,7 +991,7 @@ def test_a_stage_stopped_on_its_wall_limit_records_its_end_build(
 
     pilot = [cases.Case(f"t{i}", "q", "pilot", 0) for i in range(3)]
     monkeypatch.setattr(run.cases, "pilot_list", lambda _: pilot)
-    monkeypatch.setattr(run.notes, "digests", lambda _: {})
+    monkeypatch.setattr(run.notes, "digests", lambda *_: {})
     monkeypatch.setattr(run, "deployed_build", lambda _: served)
     monkeypatch.setattr(run, "fetch_surface", fetch_surface)
     host = SimpleNamespace(DEFAULT_MODEL="m", THINKING_LEVEL=None, run_case=run_case)
