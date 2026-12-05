@@ -176,7 +176,7 @@ async def main(argv: Sequence[str] | None = None) -> int:
         }
         if missing := [c.id for c in run_cases if c.set == "main" and c.id not in figures]:
             raise SystemExit(f"--key-figures lacks {len(missing)} tasks: {missing[:5]}")
-    frozen_notes = notes.digests(args.notes)
+    frozen_notes = notes.digests(args.notes, notes.names_for(args.stage))
     endpoints = {arm: arm_endpoint(args.base_url, arm) for arm in args.arm}
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / "traces").mkdir(exist_ok=True)
