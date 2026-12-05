@@ -7170,6 +7170,32 @@ def save_found_sources(state: SessionState, blocks: Mapping[str, Mapping[str, An
     state[FOUND_SOURCES_STATE_KEY] = with_blocks(found_sources(state), blocks)
 
 
+def save_searched_sources(
+    state: SessionState, blocks: Mapping[str, Mapping[str, Any]], *, revision: str
+) -> None:
+    """Hold `blocks`, by spec_id, the blocks a discovery search for the draft
+    `revision` found, beside the found sources' blocks already held (`with_blocks`).
+
+    Each is stamped with `revision` (`FOUND_BY_BLOCK_KEY`). A held block that
+    states rows (`_bound_refs`) keeps them, its source mentions and its stamp,
+    or their absence: rows are written once. Which search of a draft is on
+    record first depends on timing, so a later search replacing them would
+    make what a pin of the dataset reads depend on it too.
+    """
+    held = found_sources(state)
+    written: dict[str, Mapping[str, Any]] = {}
+    for spec_id, block in blocks.items():
+        prior = held.get(spec_id)
+        if prior is not None and prior.get("_bound_refs"):
+            written[spec_id] = {
+                **{key: value for key, value in block.items() if key not in _SHOWING_KEYS},
+                **{key: prior[key] for key in _SHOWING_KEYS if key in prior},
+            }
+        else:
+            written[spec_id] = {**block, FOUND_BY_BLOCK_KEY: revision}
+    save_found_sources(state, written)
+
+
 def _states_scope_choices(block: Mapping[str, Any]) -> bool:
     """Whether `block` states `resolved.scope_choices`, so it says how its series
     is counted: as a choice, or as no choice where it has none."""
@@ -7192,10 +7218,16 @@ def scope_unread(block: Mapping[str, Any]) -> dict[str, Any]:
     return {**block, SCOPE_UNREAD_BLOCK_KEY: True}
 
 
+# The key a found block carries for the `plan_revision` of the discovery search
+# that wrote its rows (`translator.discovery.discover_source`). A found block a
+# scope read answered carries none.
+FOUND_BY_BLOCK_KEY = "_found_by"
+
 # The keys a spec block carries for the search answer that served it rather
 # than for the series its spec_id names: the source constraints the part was
-# asked with and the entity rows it bound (`compiler.sources.outcome_from_envelope`).
-_SHOWING_KEYS = ("_resolved_sources", "_bound_refs")
+# asked with, the entity rows it bound (`compiler.sources.outcome_from_envelope`),
+# and the draft whose search found it (`FOUND_BY_BLOCK_KEY`).
+_SHOWING_KEYS = ("_resolved_sources", "_bound_refs", FOUND_BY_BLOCK_KEY)
 
 
 @overload

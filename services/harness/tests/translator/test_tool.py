@@ -31,7 +31,7 @@ import pytest
 import translator.discovery
 import translator.tool
 from compiler.compile import CompileIssue, CompileIssueCode, CompileResult
-from compiler.evidence import resolve_group
+from compiler.evidence import BoundEntity, resolve_group
 from compiler.sources import DiscoveryStatus, outcome_from_envelope, source_from_spec_block
 from compiler.surface import (
     FixtureSurface,
@@ -40,6 +40,7 @@ from compiler.surface import (
     ToolSchema,
     ToolSurfaceUnavailableError,
 )
+from data_mcp import resolution
 from data_mcp.definition_store.identity import canonicalize, spec_id_for
 from data_mcp.search_result import SEARCH_ENVELOPE_META_KEY
 from harness.planner_run import not_ready
@@ -79,6 +80,7 @@ from planner.plan import (
     save_alignments,
     save_found_sources,
     save_pin_sources,
+    save_searched_sources,
     save_windowed_pins,
     split_of,
 )
@@ -1414,16 +1416,6 @@ async def test_translate_resolves_a_pinned_identity_on_record_once(
     assert context.state[PLAN_STATE_KEY] == translated
 
 
-# The `held` records that leave a pin's source with no rows from another draft,
-# so a set it names by other words than Search's label is searched again.
-_SEARCHED_AGAIN = frozenset(
-    {
-        "log-of-this-draft",
-        "log-rowless-then-rebound-by-this-draft",
-        "found-then-searched-by-this-draft",
-    }
-)
-
 # Dev Search's parts for named sets: each task's search part (`searches`) and
 # its answer to `resolve_definition` for an identity it minted (`replies`).
 _NAMED_SETS = json.loads(
@@ -1432,7 +1424,7 @@ _NAMED_SETS = json.loads(
 
 
 @pytest.mark.parametrize(
-    ("case", "held", "entities", "period", "named"),
+    ("case", "held", "entities", "period", "named", "searched_again"),
     [
         pytest.param(
             "dac-members",
@@ -1440,6 +1432,7 @@ _NAMED_SETS = json.loads(
             [Entity(name="Development Assistance Committee", role="donor", members=True)],
             Period(start=2019, end=2023),
             {"Development Assistance Committee": (None, None, "groups/OECD.DAC")},
+            False,
             id="dac-read-as-members",
         ),
         pytest.param(
@@ -1448,7 +1441,8 @@ _NAMED_SETS = json.loads(
             [Entity(name="DAC countries", role="donor", members=True)],
             Period(start=2019, end=2023),
             None,
-            id="dac-by-the-label-of-a-reading-the-row-did-not-bind",
+            True,
+            id="dac-searched-again-by-the-label-of-a-reading-the-row-did-not-bind",
         ),
         pytest.param(
             "dac-members",
@@ -1456,7 +1450,8 @@ _NAMED_SETS = json.loads(
             [Entity(name="DAC", role="donor", members=True)],
             Period(start=2019, end=2023),
             None,
-            id="dac-by-words-search-never-read",
+            True,
+            id="dac-searched-again-by-words-search-never-read",
         ),
         pytest.param(
             "dac-members",
@@ -1464,6 +1459,7 @@ _NAMED_SETS = json.loads(
             [Entity(name="Development Assistance Committee", role="donor", members=True)],
             Period(start=2019, end=2023),
             {"Development Assistance Committee": (None, None, "groups/OECD.DAC")},
+            True,
             id="dac-searched-again-past-rows-a-search-for-this-draft-bound",
         ),
         pytest.param(
@@ -1472,6 +1468,7 @@ _NAMED_SETS = json.loads(
             [Entity(name="Development Assistance Committee", role="donor", members=True)],
             Period(start=2019, end=2023),
             {"Development Assistance Committee": (None, None, "groups/OECD.DAC")},
+            False,
             id="dac-by-the-rows-an-earlier-draft-bound-before-this-draft-searched-again",
         ),
         pytest.param(
@@ -1480,6 +1477,7 @@ _NAMED_SETS = json.loads(
             [Entity(name="Development Assistance Committee", role="donor", members=True)],
             Period(start=2019, end=2023),
             {"Development Assistance Committee": (None, None, "groups/OECD.DAC")},
+            True,
             id="dac-searched-again-past-no-rows-an-earlier-draft-bound",
         ),
         pytest.param(
@@ -1488,7 +1486,35 @@ _NAMED_SETS = json.loads(
             [Entity(name="Development Assistance Committee", role="donor", members=True)],
             Period(start=2019, end=2023),
             {"Development Assistance Committee": (None, None, "groups/OECD.DAC")},
+            False,
             id="dac-read-past-a-later-pin-with-no-rows",
+        ),
+        pytest.param(
+            "dac-members",
+            "log-under-a-rowless-resolve",
+            [Entity(name="Development Assistance Committee", role="donor", members=True)],
+            Period(start=2019, end=2023),
+            {"Development Assistance Committee": (None, None, "groups/OECD.DAC")},
+            True,
+            id="dac-searched-again-past-a-resolve-with-no-refs-over-rows-this-draft-bound",
+        ),
+        pytest.param(
+            "dac-members",
+            "log-of-other-parties",
+            [Entity(name="Development Assistance Committee", role="donor", members=True)],
+            Period(start=2019, end=2023),
+            {"Development Assistance Committee": (None, None, "groups/OECD.DAC")},
+            True,
+            id="dac-searched-again-past-rows-binding-other-parties",
+        ),
+        pytest.param(
+            "dac-members",
+            "log-of-the-set-then-other-parties",
+            [Entity(name="Development Assistance Committee", role="donor", members=True)],
+            Period(start=2019, end=2023),
+            {"Development Assistance Committee": (None, None, "groups/OECD.DAC")},
+            False,
+            id="dac-by-the-rows-binding-it-past-later-rows-binding-other-parties",
         ),
         pytest.param(
             "dac-members",
@@ -1496,7 +1522,17 @@ _NAMED_SETS = json.loads(
             [Entity(name="Development Assistance Committee", role="donor", members=True)],
             Period(start=2019, end=2023),
             {"Development Assistance Committee": (None, None, "groups/OECD.DAC")},
+            False,
             id="dac-by-the-block-a-wordless-read-found",
+        ),
+        pytest.param(
+            "dac-members",
+            "found-beside-a-search-for-this-draft",
+            [Entity(name="Development Assistance Committee", role="donor", members=True)],
+            Period(start=2019, end=2023),
+            {"Development Assistance Committee": (None, None, "groups/OECD.DAC")},
+            False,
+            id="dac-by-the-block-a-wordless-read-found-beside-a-search-for-this-draft",
         ),
         pytest.param(
             "dac-members",
@@ -1504,7 +1540,17 @@ _NAMED_SETS = json.loads(
             [Entity(name="Development Assistance Committee", role="donor", members=True)],
             Period(start=2019, end=2023),
             {"Development Assistance Committee": (None, None, "groups/OECD.DAC")},
-            id="dac-searched-again-past-the-block-a-search-for-this-draft-replaced",
+            False,
+            id="dac-by-the-block-a-wordless-read-found-kept-past-a-search-for-this-draft",
+        ),
+        pytest.param(
+            "dac-members",
+            "found-by-this-draft",
+            [Entity(name="Development Assistance Committee", role="donor", members=True)],
+            Period(start=2019, end=2023),
+            {"Development Assistance Committee": (None, None, "groups/OECD.DAC")},
+            True,
+            id="dac-searched-again-past-the-block-a-search-for-this-draft-found",
         ),
         pytest.param(
             "africa-node",
@@ -1512,6 +1558,7 @@ _NAMED_SETS = json.loads(
             [Entity(name="Africa", role="recipient", members=True)],
             Period(start=2021, end=2021),
             {"Africa": ("africa", None, None)},
+            False,
             id="africa-at-its-node",
         ),
         pytest.param(
@@ -1520,7 +1567,8 @@ _NAMED_SETS = json.loads(
             [Entity(name="Africa (DAC)", role="recipient", members=True)],
             Period(start=2021, end=2021),
             None,
-            id="africa-node-by-the-label-of-its-dac-total",
+            True,
+            id="africa-node-searched-again-by-the-label-of-its-dac-total",
         ),
         pytest.param(
             "africa-total-windowed",
@@ -1528,6 +1576,7 @@ _NAMED_SETS = json.loads(
             [Entity(name="France", role="donor"), Entity(name="Africa", role="recipient")],
             Period(start=2015, end=2024),
             {"France": None, "Africa": ("africa", "DACAfrica", None)},
+            False,
             id="africa-as-its-total-over-a-windowed-copy",
         ),
         pytest.param(
@@ -1536,6 +1585,7 @@ _NAMED_SETS = json.loads(
             [Entity(name="France", role="donor"), Entity(name="Africa", role="recipient")],
             Period(start=2015, end=2024),
             {"France": None, "Africa": ("africa", "DACAfrica", None)},
+            False,
             id="africa-as-its-total-over-a-windowed-copy-with-no-block",
         ),
     ],
@@ -1552,6 +1602,7 @@ async def test_translate_names_a_pinned_set_by_the_rows_its_search_bound(
     entities: list[Entity],
     period: Period,
     named: dict[str, tuple[str | None, str | None, str | None] | None] | None,
+    searched_again: bool,
 ) -> None:
     """A pin is read from Search's answer for its identity on record, which has no
     words and so binds no rows, and labels each set by Search's one rule ("OECD
@@ -1566,10 +1617,12 @@ async def test_translate_names_a_pinned_set_by_the_rows_its_search_bound(
     search for the same requirement bound, and past a later pin whose source holds
     no rows. A search for the draft being translated is passed over, since its
     requirements are discovered concurrently, and so is the block it found: a found
-    block is read only where no search names its dataset, as for one a scope read
-    answered with no words. A pin left with no rows, whose set Search's label does
-    not name, is searched again with the requirement's own words (`held` in
-    `_SEARCHED_AGAIN`), which bind the set."""
+    block is read unless a search for this draft wrote its rows, and rows a scope
+    read wrote stand past a later search. Of the records of other drafts, the rows
+    binding the requirement's own words are read. A pin whose rows bind no row of
+    a set the requirement reads as members is searched again with the
+    requirement's own words (`searched_again`); its answer names the set where it
+    binds them."""
     recorded = _NAMED_SETS["replies"][case]
     spec_id = recorded["spec_id"]
     pinned = requirement(
@@ -1598,23 +1651,31 @@ async def test_translate_names_a_pinned_set_by_the_rows_its_search_bound(
             ],
         )
     rowless = tuple(one.model_copy(update={"bound_refs": ()}) for one in searched.sources)
+    france = BoundEntity(identity="France", text="France", role="from", refs=("country/FRA",))
+    of_france = tuple(one.model_copy(update={"bound_refs": (france,)}) for one in searched.sources)
     if held == "block":
         save_pin_sources(context.state, {found: PinSource(block=searched.blocks[0], settled=True)})
     elif held.startswith("found"):
-        # A scope read answers with no words and writes no discovery record; its
-        # block carries the rows of the search it read the scope of.
-        save_found_sources(context.state, {found: searched.blocks[0]})
-        if held == "found-then-searched-by-this-draft":
-            sibling = DiscoveryRecord(
-                revision=plan_revision(plan),
-                tool="search",
-                requirement_id="sibling_search",
-                requirement_key="sibling_search",
-                status=DiscoveryStatus.DEFINITE,
-                spec_ids=(found,),
-            )
-            save_log(context.state, load_log(context.state).with_record(sibling, searched.sources))
+        sibling = DiscoveryRecord(
+            revision=plan_revision(plan),
+            tool="search",
+            requirement_id="sibling_search",
+            requirement_key="sibling_search",
+            status=DiscoveryStatus.DEFINITE,
+            spec_ids=(found,),
+        )
+        if held != "found-by-this-draft":
+            # A scope read answers with no words and writes no discovery record;
+            # its block carries the rows of the search it read the scope of.
             save_found_sources(context.state, {found: searched.blocks[0]})
+        if held != "found-by-a-wordless-read":
+            # A sibling requirement's search for this draft finds the dataset.
+            save_log(context.state, load_log(context.state).with_record(sibling, searched.sources))
+        if held in {"found-then-searched-by-this-draft", "found-by-this-draft"}:
+            # Its answer is one a referral offers, so its block is held too.
+            save_searched_sources(
+                context.state, {found: searched.blocks[0]}, revision=plan_revision(plan)
+            )
     else:
         this_draft = held in {"log-of-this-draft", "log-rowless-then-rebound-by-this-draft"}
         earlier = DiscoveryRecord(
@@ -1633,7 +1694,14 @@ async def test_translate_names_a_pinned_set_by_the_rows_its_search_bound(
                 ),
                 rowless,
             )
-        log = log.with_record(earlier, searched.sources)
+        log = log.with_record(
+            earlier,
+            of_france
+            if held == "log-of-other-parties"
+            else rowless
+            if held == "log-under-a-rowless-resolve"
+            else searched.sources,
+        )
         if held == "log-rebound-by-this-draft":
             # The same requirement finds the same dataset again for this draft, in
             # words that bind no rows.
@@ -1642,6 +1710,33 @@ async def test_translate_names_a_pinned_set_by_the_rows_its_search_bound(
                     **earlier.model_dump(exclude={"id", "revision"}), revision=plan_revision(plan)
                 ),
                 rowless,
+            )
+        if held == "log-under-a-rowless-resolve":
+            # The earlier draft's search bound no row and its resolve found no ref.
+            # A search for this draft then finds the dataset again for the same
+            # requirement, binding the set: the resolve record holds no wording, so
+            # that search's rows, which `sources` now holds, are not read through it.
+            log = log.with_record(
+                DiscoveryRecord(
+                    revision="an-earlier-draft",
+                    tool="resolve",
+                    requirement_id="earlier_search",
+                    requirement_key="earlier_search",
+                    spec_ids=(found,),
+                )
+            )
+            log = log.with_record(
+                DiscoveryRecord(
+                    **earlier.model_dump(exclude={"id", "revision"}), revision=plan_revision(plan)
+                ),
+                searched.sources,
+            )
+        if held == "log-of-the-set-then-other-parties":
+            log = log.with_record(
+                DiscoveryRecord(
+                    **earlier.model_dump(exclude={"id", "revision"}), revision="a-later-draft"
+                ),
+                of_france,
             )
         if held == "log-under-a-rowless-pin":
             pin = DiscoveryRecord(
@@ -1668,7 +1763,7 @@ async def test_translate_names_a_pinned_set_by_the_rows_its_search_bound(
 
     answer = await build_translate(surface=surface)(FakeCall(context.state))
 
-    if held in _SEARCHED_AGAIN:
+    if searched_again:
         assert surface.calls == {"resolve_definition": 1, "search": 1}
         ((part,),) = surface.searched
         assert part["entities"] == [
@@ -1827,6 +1922,18 @@ async def test_translate_names_a_set_on_a_pin_admission_compiled_from_a_searched
     assert (group.ref, group.total, group.group_id) == (None, None, "groups/OECD.DAC")
 
 
+@pytest.mark.parametrize(
+    ("entity", "searched_again"),
+    [
+        (Entity(name="DAC countries", role="donor", members=True), True),
+        (Entity(name="US", role="donor"), False),
+        (
+            Entity(name="DAC countries", role="donor", members=True, dcid="groups/OECD.DAC"),
+            False,
+        ),
+    ],
+    ids=["set-read-as-members", "country-alias", "set-with-a-dcid"],
+)
 async def test_translate_searches_again_for_a_set_a_pin_stored_without_rows_cannot_name(
     real_schemas: list[ToolSchema],
     draft: DraftFactory,
@@ -1834,13 +1941,18 @@ async def test_translate_searches_again_for_a_set_a_pin_stored_without_rows_cann
     requirement: RequirementFactory,
     derived_requirement: DerivedRequirementFactory,
     context_holding: ContextHolding,
+    monkeypatch: pytest.MonkeyPatch,
+    entity: Entity,
+    searched_again: bool,
 ) -> None:
     """ "The DAC countries that gave the most humanitarian aid in 2023", pinned to a
     block stored before blocks carried the rows Search bound. The block names its set
     by Search's label, "OECD Development Assistance Committee", alone, so "DAC
     countries" names nothing on it, nor on Search's answer for the pin's identity, which
     has no words. The pin is not honoured: discovery searches with the requirement's
-    own words, which confirm the pin and bind the set."""
+    own words, which confirm the pin and bind the set. A donor written "US" may be a
+    country the graph resolves, and an entity with a `dcid` names its node, so
+    neither spends a search."""
     searched = _NAMED_SETS["searches"]["rank-dac-humanitarian-2023"]
     stored = {
         key: value
@@ -1849,11 +1961,16 @@ async def test_translate_searches_again_for_a_set_a_pin_stored_without_rows_cann
     }
     pinned = requirement(
         measure="humanitarian aid",
-        entities=[Entity(name="DAC countries", role="donor", members=True)],
+        entities=[entity],
         period=Period(start=2023, end=2023),
         source_spec_id=stored["spec_id"],
         unit=None,
     )
+
+    async def resolve(scope: dict[str, list[str]]) -> dict[str, dict[str, object]]:
+        return {role: {} for role in scope}
+
+    monkeypatch.setattr(resolution, "resolve_entities", resolve)
     context = context_holding(
         draft(
             decisions=[pinning_decision(stored["spec_id"])],
@@ -1874,6 +1991,9 @@ async def test_translate_searches_again_for_a_set_a_pin_stored_without_rows_cann
 
     answer = await build_translate(surface=surface)(FakeCall(context.state))
 
+    if not searched_again:
+        assert "search" not in surface.calls
+        return
     assert surface.calls == {"resolve_definition": 1, "search": 1}
     ((part,),) = surface.searched
     assert part["entities"] == [{"text": "DAC countries", "role": "donor", "members": True}]

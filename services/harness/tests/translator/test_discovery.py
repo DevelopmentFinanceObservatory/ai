@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from compiler.evidence import BoundEntity
 from compiler.parent_surface import ParentSurface
 from compiler.sources import (
     DiscoveryStatus,
@@ -40,6 +41,7 @@ from data_mcp.search_result import SEARCH_ENVELOPE_META_KEY
 from harness.scope_choices import PLANNER_AXES_BLOCK_KEY, StatedDrop
 from harness.turn_records import RecordedIdentity
 from planner.plan import (
+    FOUND_BY_BLOCK_KEY,
     PLAN_STATE_KEY,
     AggregateRequirement,
     DatasetRequirement,
@@ -1717,16 +1719,9 @@ def test_a_pin_whose_block_is_unreadable_reads_its_rows_from_the_log_and_says_so
     assert logged.args == (searched.spec_id, "ValueError")
 
 
-@pytest.mark.parametrize(
-    ("tool", "read"), [("pin", True), ("search", False)], ids=["pin-record", "search-record"]
-)
-def test_a_found_block_is_passed_over_for_rows_only_where_a_search_named_its_dataset(
-    tool: str, read: bool
-) -> None:
-    """A found block a scope read answered with no words holds the rows of the search
-    it read. A `pin` record of the draft being translated copies a source on record
-    and wrote no found block, so the block's rows stand beside it. A `search` record
-    of that draft may have written the block, so its rows are passed over."""
+def _kenya_search() -> tuple[SelectedSource, dict[str, Any]]:
+    """A source Search answered "debt service paid by Kenya" with, binding the Kenya row,
+    and its spec block."""
     part = {
         "status": "definite",
         "spec": _over({"kind": "range", "start_year": 2015, "end_year": 2025}),
@@ -1735,24 +1730,98 @@ def test_a_found_block_is_passed_over_for_rows_only_where_a_search_named_its_dat
     }
     outcome = outcome_from_envelope({"parts": [part]})
     (searched,) = outcome.sources
-    record = DiscoveryRecord(
-        revision="this-draft",
-        tool=tool,
-        requirement_id="pinned",
-        requirement_key="pinned",
-        status=DiscoveryStatus.DEFINITE,
-        spec_ids=(searched.spec_id,),
+    assert searched.bound_refs
+    return searched, dict(outcome.blocks[0])
+
+
+def _of_france(source: SelectedSource) -> SelectedSource:
+    """`source` as a search in words binding France alone, whose names resolved France."""
+    france = BoundEntity(identity="France", text="France", role="from", refs=("country/FRA",))
+    return source.model_copy(
+        update={"bound_refs": (france,), "entity_refs": {"france": "country/FRA"}}
     )
-    log = DiscoveryLog().with_record(record, (searched,))
+
+
+def _search(revision: str, spec_id: str, *, key: str = "pinned") -> DiscoveryRecord:
+    return DiscoveryRecord(
+        revision=revision,
+        tool="search",
+        requirement_id="pinned",
+        requirement_key=key,
+        status=DiscoveryStatus.DEFINITE,
+        spec_ids=(spec_id,),
+    )
+
+
+@pytest.mark.parametrize(
+    ("found_by", "read"),
+    [(None, True), ("an-earlier-draft", True), ("this-draft", False)],
+    ids=["unstamped", "an-earlier-draft", "this-draft"],
+)
+def test_a_found_block_is_read_for_rows_unless_a_search_for_the_draft_wrote_them(
+    found_by: str | None, read: bool
+) -> None:
+    """A found block holds the rows of the search that wrote it, stamped with that
+    search's draft, or, with no stamp, of the search a scope read read. A search for the
+    draft being translated, in words that bind no row, names the dataset either way.
+    Only a block that search's draft wrote is passed over: whether a sibling search is
+    on record yet depends on timing, and a stamp does not."""
+    searched, block = _kenya_search()
+    if found_by is not None:
+        block[FOUND_BY_BLOCK_KEY] = found_by
+    log = DiscoveryLog().with_record(
+        _search("this-draft", searched.spec_id), (searched.model_copy(update={"bound_refs": ()}),)
+    )
 
     named = _named_on_record(
-        None, found=outcome.blocks[0], log=log, spec_id=searched.spec_id, revision="this-draft"
+        None, found=block, log=log, spec_id=searched.spec_id, revision="this-draft"
     )
 
-    assert searched.bound_refs
     assert (named.bound_refs if named is not None else None) == (
         searched.bound_refs if read else None
     )
+
+
+def test_a_borrowed_source_holds_the_graph_refs_of_its_own_record() -> None:
+    """An earlier draft's search bound Kenya. A later one for the same requirement bound
+    France and resolved it through the graph. A pin of the dataset in that later draft
+    reads the earlier record, whose rows bind its Kenya, with that record's graph refs
+    alone."""
+    searched, _ = _kenya_search()
+    log = (
+        DiscoveryLog()
+        .with_record(_search("an-earlier-draft", searched.spec_id), (searched,))
+        .with_record(_search("this-draft", searched.spec_id), (_of_france(searched),))
+    )
+
+    named = log.bound_source(
+        searched.spec_id,
+        excluding_revision="this-draft",
+        entities=(Entity(name="Kenya", role="donor"),),
+    )
+
+    assert named is not None
+    assert named.bound_refs == searched.bound_refs
+    assert named.entity_refs == searched.entity_refs
+
+
+def test_a_requirement_back_on_earlier_words_selects_the_rows_those_words_bound() -> None:
+    """A requirement searched in its first draft's words, then in other words, then in
+    its first words again, is matched by the first words' key. Its source holds the
+    rows those words bound, which a later search in other words did not replace."""
+    searched, _ = _kenya_search()
+    log = (
+        DiscoveryLog()
+        .with_record(_search("draft-1", searched.spec_id, key="first-words"), (searched,))
+        .with_record(
+            _search("draft-2", searched.spec_id, key="other-words"), (_of_france(searched),)
+        )
+    )
+
+    selected = log.selectable(requirement_keys={"pinned": "first-words"}, pinned={})
+
+    assert selected["pinned"].bound_refs == searched.bound_refs
+    assert selected["pinned"].entity_refs == searched.entity_refs
 
 
 @pytest.mark.parametrize("axis_open", [True, False], ids=["axis-open", "axis-closed"])
