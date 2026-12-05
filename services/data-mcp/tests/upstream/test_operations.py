@@ -22,7 +22,7 @@ from fastmcp.tools import ToolResult
 from testkit.clock import FakeClock
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 
-from ..support.upstream_client import _client, _problem_body, _recording_sleep, _settings
+from ..support.upstream_client import Handler, _client, _problem_body, _recording_sleep, _settings
 
 # Shaped like apis' own `op_` + sha256-hex ids (`OperationEnvelope.operation_id`'s
 # own pattern constraint) so these tests exercise the real validated shape rather than
@@ -54,6 +54,22 @@ def _poll_response(*, status: str, manifest: dict[str, object] | None = None) ->
     return httpx2.Response(200, json=body)
 
 
+async def _resolve(
+    handler: Handler, submit_payload: dict[str, object] | None = None, **kwargs: Any
+) -> ResolvedOperation | ToolResult:
+    """`resolve_operation_response` against `handler` for `submit_payload`, by default a
+    pending operation paced at 1 ms, with a 5 s poll budget and a 1 s poll interval
+    unless `kwargs` set them."""
+    kwargs.setdefault("deadline", _deadline(poll_budget_s=5.0))
+    kwargs.setdefault("poll_interval_s", 1.0)
+    async with _client(handler) as client:
+        return await resolve_operation_response(
+            client=client,
+            submit_payload=submit_payload or _submitted(status="pending", retry_after_ms=1),
+            **kwargs,
+        )
+
+
 def _real_recording_sleep() -> tuple[list[float], Callable[[float], Awaitable[None]]]:
     """Records the delay it was asked for, and actually waits it out.
 
@@ -83,14 +99,7 @@ async def test_202_then_done_returns_the_manifest() -> None:
         return _poll_response(status="done", manifest=manifest_payload)
 
     delays, sleep = _recording_sleep()
-    async with _client(handler) as client:
-        result = await resolve_operation_response(
-            client=client,
-            submit_payload=_submitted(status="pending", retry_after_ms=1500),
-            deadline=_deadline(poll_budget_s=5.0),
-            poll_interval_s=1.0,
-            sleep=sleep,
-        )
+    result = await _resolve(handler, _submitted(status="pending", retry_after_ms=1500), sleep=sleep)
 
     assert isinstance(result, ResolvedOperation)
     assert result.manifest_payload == manifest_payload
@@ -117,14 +126,9 @@ async def test_202_then_running_then_done_falls_back_to_the_poll_interval() -> N
         return responses.pop(0)
 
     delays, sleep = _recording_sleep()
-    async with _client(handler) as client:
-        result = await resolve_operation_response(
-            client=client,
-            submit_payload=_submitted(status="pending", retry_after_ms=5),
-            deadline=_deadline(poll_budget_s=5.0),
-            poll_interval_s=0.25,
-            sleep=sleep,
-        )
+    result = await _resolve(
+        handler, _submitted(status="pending", retry_after_ms=5), poll_interval_s=0.25, sleep=sleep
+    )
 
     assert isinstance(result, ResolvedOperation)
     assert result.poll_attempts == 2
@@ -144,14 +148,7 @@ async def test_202_then_failed_maps_to_a_typed_refusal() -> None:
         )
 
     _, sleep = _recording_sleep()
-    async with _client(handler) as client:
-        result = await resolve_operation_response(
-            client=client,
-            submit_payload=_submitted(status="pending", retry_after_ms=1),
-            deadline=_deadline(poll_budget_s=5.0),
-            poll_interval_s=1.0,
-            sleep=sleep,
-        )
+    result = await _resolve(handler, sleep=sleep)
 
     assert isinstance(result, ToolResult)
     assert result.structured_content is not None
@@ -179,14 +176,7 @@ async def test_failed_operation_relays_the_cause_code_after_one_poll(retryable: 
         )
 
     _, sleep = _recording_sleep()
-    async with _client(handler) as client:
-        result = await resolve_operation_response(
-            client=client,
-            submit_payload=_submitted(status="pending", retry_after_ms=1),
-            deadline=_deadline(poll_budget_s=5.0),
-            poll_interval_s=1.0,
-            sleep=sleep,
-        )
+    result = await _resolve(handler, sleep=sleep)
 
     assert polls == [_POLL_PATH]
     assert isinstance(result, ToolResult)
@@ -216,14 +206,7 @@ async def test_already_failed_retryable_operation_does_not_spend_the_call_deadli
     def unused_sleep(_seconds: float) -> Awaitable[None]:
         raise AssertionError("a failed operation is never waited on")
 
-    async with _client(handler) as client:
-        result = await resolve_operation_response(
-            client=client,
-            submit_payload=_submitted(status="failed"),
-            deadline=_deadline(poll_budget_s=5.0),
-            poll_interval_s=1.0,
-            sleep=unused_sleep,
-        )
+    result = await _resolve(handler, _submitted(status="failed"), sleep=unused_sleep)
 
     assert polls == [_POLL_PATH]
     assert isinstance(result, ToolResult)
@@ -244,14 +227,7 @@ async def _failed_operation_refusal(cause_code: str) -> dict[str, Any]:
         )
 
     _, sleep = _recording_sleep()
-    async with _client(handler) as client:
-        result = await resolve_operation_response(
-            client=client,
-            submit_payload=_submitted(status="pending", retry_after_ms=1),
-            deadline=_deadline(poll_budget_s=5.0),
-            poll_interval_s=1.0,
-            sleep=sleep,
-        )
+    result = await _resolve(handler, sleep=sleep)
 
     assert isinstance(result, ToolResult)
     assert result.structured_content is not None
@@ -293,14 +269,7 @@ async def test_failed_operation_over_a_stored_row_ceiling_names_its_kind() -> No
         )
 
     _, sleep = _recording_sleep()
-    async with _client(handler) as client:
-        result = await resolve_operation_response(
-            client=client,
-            submit_payload=_submitted(status="pending", retry_after_ms=1),
-            deadline=_deadline(poll_budget_s=5.0),
-            poll_interval_s=1.0,
-            sleep=sleep,
-        )
+    result = await _resolve(handler, sleep=sleep)
 
     assert isinstance(result, ToolResult)
     assert result.structured_content is not None
@@ -373,14 +342,7 @@ async def test_202_already_done_polls_once_more_for_the_manifest() -> None:
     def unused_sleep(_seconds: float) -> Awaitable[None]:
         raise AssertionError("an already-done submit response should not sleep at all")
 
-    async with _client(handler) as client:
-        result = await resolve_operation_response(
-            client=client,
-            submit_payload=_submitted(status="done"),
-            deadline=_deadline(poll_budget_s=5.0),
-            poll_interval_s=1.0,
-            sleep=unused_sleep,
-        )
+    result = await _resolve(handler, _submitted(status="done"), sleep=unused_sleep)
 
     assert isinstance(result, ResolvedOperation)
     assert result.manifest_payload == manifest_payload
@@ -398,14 +360,7 @@ async def test_202_already_failed_polls_once_more_and_refuses() -> None:
     def unused_sleep(_seconds: float) -> Awaitable[None]:
         raise AssertionError("an already-failed submit response should not sleep at all")
 
-    async with _client(handler) as client:
-        result = await resolve_operation_response(
-            client=client,
-            submit_payload=_submitted(status="failed"),
-            deadline=_deadline(poll_budget_s=5.0),
-            poll_interval_s=1.0,
-            sleep=unused_sleep,
-        )
+    result = await _resolve(handler, _submitted(status="failed"), sleep=unused_sleep)
 
     assert isinstance(result, ToolResult)
     assert result.structured_content is not None
@@ -417,14 +372,13 @@ async def test_budget_exhaustion_refuses_retryably_without_polling_again() -> No
         raise AssertionError("no poll should fire once the budget is already spent")
 
     _, sleep = _recording_sleep()
-    async with _client(handler) as client:
-        result = await resolve_operation_response(
-            client=client,
-            submit_payload=_submitted(status="pending", retry_after_ms=1500),
-            deadline=_deadline(poll_budget_s=0.0),
-            poll_interval_s=2.0,
-            sleep=sleep,
-        )
+    result = await _resolve(
+        handler,
+        _submitted(status="pending", retry_after_ms=1500),
+        deadline=_deadline(poll_budget_s=0.0),
+        poll_interval_s=2.0,
+        sleep=sleep,
+    )
 
     assert isinstance(result, ToolResult)
     assert result.structured_content is not None
@@ -445,14 +399,13 @@ async def test_retry_after_ms_is_clamped_to_the_remaining_budget() -> None:
         raise AssertionError("the budget should exhaust during the clamped sleep itself")
 
     delays, sleep = _real_recording_sleep()
-    async with _client(handler) as client:
-        result = await resolve_operation_response(
-            client=client,
-            submit_payload=_submitted(status="pending", retry_after_ms=1500),
-            deadline=_deadline(poll_budget_s=0.01),
-            poll_interval_s=2.0,
-            sleep=sleep,
-        )
+    result = await _resolve(
+        handler,
+        _submitted(status="pending", retry_after_ms=1500),
+        deadline=_deadline(poll_budget_s=0.01),
+        poll_interval_s=2.0,
+        sleep=sleep,
+    )
 
     assert isinstance(result, ToolResult)
     assert result.structured_content is not None
@@ -463,13 +416,9 @@ async def test_retry_after_ms_is_clamped_to_the_remaining_budget() -> None:
 
 
 async def test_a_malformed_202_body_is_a_refusal_not_a_crash() -> None:
-    async with _client(lambda request: httpx2.Response(200)) as client:
-        result = await resolve_operation_response(
-            client=client,
-            submit_payload={"operation": {"operation_id": _OPERATION_ID}},  # missing `status`
-            deadline=_deadline(poll_budget_s=5.0),
-            poll_interval_s=1.0,
-        )
+    result = await _resolve(
+        lambda request: httpx2.Response(200), {"operation": {"operation_id": _OPERATION_ID}}
+    )
 
     assert isinstance(result, ToolResult)
     assert result.structured_content is not None
@@ -491,14 +440,7 @@ async def test_202_operation_not_found_on_poll_maps_to_a_typed_refusal() -> None
         )
 
     _, sleep = _recording_sleep()
-    async with _client(handler) as client:
-        result = await resolve_operation_response(
-            client=client,
-            submit_payload=_submitted(status="pending", retry_after_ms=1),
-            deadline=_deadline(poll_budget_s=5.0),
-            poll_interval_s=1.0,
-            sleep=sleep,
-        )
+    result = await _resolve(handler, sleep=sleep)
 
     assert isinstance(result, ToolResult)
     assert result.structured_content is not None
@@ -519,16 +461,11 @@ async def test_an_absolute_poll_url_is_ignored_in_favour_of_the_local_operation_
         return _poll_response(status="done", manifest=manifest_payload)
 
     _, sleep = _recording_sleep()
-    async with _client(handler) as client:
-        result = await resolve_operation_response(
-            client=client,
-            submit_payload=_submitted(
-                status="pending", retry_after_ms=1, poll="http://attacker.example/steal"
-            ),
-            deadline=_deadline(poll_budget_s=5.0),
-            poll_interval_s=1.0,
-            sleep=sleep,
-        )
+    result = await _resolve(
+        handler,
+        _submitted(status="pending", retry_after_ms=1, poll="http://attacker.example/steal"),
+        sleep=sleep,
+    )
 
     assert isinstance(result, ResolvedOperation)
     # The attacker-controlled absolute URL never appears; the request always lands on
@@ -540,15 +477,10 @@ async def test_a_malformed_operation_id_is_refused_as_upstream_response_unusable
     """`OperationEnvelope.operation_id` is constrained to apis' own `op_` +
     sha256-hex wire format; anything else refuses rather than reaching
     `_POLL_ROUTE_TEMPLATE.format` unchecked."""
-    async with _client(lambda request: httpx2.Response(200)) as client:
-        result = await resolve_operation_response(
-            client=client,
-            submit_payload={
-                "operation": {"operation_id": "op_not-a-valid-id", "status": "pending"}
-            },
-            deadline=_deadline(poll_budget_s=5.0),
-            poll_interval_s=1.0,
-        )
+    result = await _resolve(
+        lambda request: httpx2.Response(200),
+        {"operation": {"operation_id": "op_not-a-valid-id", "status": "pending"}},
+    )
 
     assert isinstance(result, ToolResult)
     assert result.structured_content is not None
@@ -576,14 +508,9 @@ async def test_a_retryable_poll_failure_keeps_the_wait_going() -> None:
         return responses.pop(0)
 
     delays, sleep = _recording_sleep()
-    async with _client(handler) as client:
-        result = await resolve_operation_response(
-            client=client,
-            submit_payload=_submitted(status="pending", retry_after_ms=5),
-            deadline=_deadline(poll_budget_s=5.0),
-            poll_interval_s=0.25,
-            sleep=sleep,
-        )
+    result = await _resolve(
+        handler, _submitted(status="pending", retry_after_ms=5), poll_interval_s=0.25, sleep=sleep
+    )
 
     assert isinstance(result, ResolvedOperation)
     assert result.manifest_payload == manifest_payload
@@ -601,14 +528,7 @@ async def test_a_non_retryable_poll_failure_refuses_after_one_poll() -> None:
         )
 
     _, sleep = _recording_sleep()
-    async with _client(handler) as client:
-        result = await resolve_operation_response(
-            client=client,
-            submit_payload=_submitted(status="pending", retry_after_ms=1),
-            deadline=_deadline(poll_budget_s=5.0),
-            poll_interval_s=0.25,
-            sleep=sleep,
-        )
+    result = await _resolve(handler, poll_interval_s=0.25, sleep=sleep)
 
     assert isinstance(result, ToolResult)
     assert result.structured_content is not None
@@ -663,14 +583,9 @@ async def test_a_retryable_failure_fetching_an_already_done_operation_polls_agai
         return responses.pop(0)
 
     delays, sleep = _recording_sleep()
-    async with _client(handler) as client:
-        result = await resolve_operation_response(
-            client=client,
-            submit_payload=_submitted(status="done", retry_after_ms=1500),
-            deadline=_deadline(poll_budget_s=5.0),
-            poll_interval_s=0.25,
-            sleep=sleep,
-        )
+    result = await _resolve(
+        handler, _submitted(status="done", retry_after_ms=1500), poll_interval_s=0.25, sleep=sleep
+    )
 
     assert isinstance(result, ResolvedOperation)
     assert result.manifest_payload == manifest_payload
@@ -690,14 +605,7 @@ async def test_a_poll_the_client_would_not_retry_refuses_even_when_marked_retrya
         )
 
     _, sleep = _recording_sleep()
-    async with _client(handler) as client:
-        result = await resolve_operation_response(
-            client=client,
-            submit_payload=_submitted(status="pending", retry_after_ms=1),
-            deadline=_deadline(poll_budget_s=5.0),
-            poll_interval_s=0.25,
-            sleep=sleep,
-        )
+    result = await _resolve(handler, poll_interval_s=0.25, sleep=sleep)
 
     assert isinstance(result, ToolResult)
     assert result.structured_content is not None
@@ -721,14 +629,9 @@ async def test_polls_failing_until_the_reserve_report_the_status_as_unconfirmed(
     async def sleep(_seconds: float) -> None:
         pass
 
-    async with _client(handler) as client:
-        result = await resolve_operation_response(
-            client=client,
-            submit_payload=_submitted(status="pending", retry_after_ms=1),
-            deadline=CallDeadline.after(70.0, clock=clock),
-            poll_interval_s=0.0,
-            sleep=sleep,
-        )
+    result = await _resolve(
+        handler, deadline=CallDeadline.after(70.0, clock=clock), poll_interval_s=0.0, sleep=sleep
+    )
 
     assert isinstance(result, ToolResult)
     assert result.structured_content is not None
@@ -747,14 +650,7 @@ async def test_a_poll_reporting_done_without_a_manifest_is_malformed() -> None:
         return _poll_response(status="done")
 
     _, sleep = _recording_sleep()
-    async with _client(handler) as client:
-        result = await resolve_operation_response(
-            client=client,
-            submit_payload=_submitted(status="done"),
-            deadline=_deadline(poll_budget_s=5.0),
-            poll_interval_s=0.25,
-            sleep=sleep,
-        )
+    result = await _resolve(handler, _submitted(status="done"), poll_interval_s=0.25, sleep=sleep)
 
     assert isinstance(result, ToolResult)
     assert result.structured_content is not None
@@ -778,14 +674,7 @@ async def test_a_poll_naming_a_different_operation_id_is_malformed() -> None:
         )
 
     _, sleep = _recording_sleep()
-    async with _client(handler) as client:
-        result = await resolve_operation_response(
-            client=client,
-            submit_payload=_submitted(status="pending", retry_after_ms=1),
-            deadline=_deadline(poll_budget_s=5.0),
-            poll_interval_s=1.0,
-            sleep=sleep,
-        )
+    result = await _resolve(handler, sleep=sleep)
 
     assert isinstance(result, ToolResult)
     assert result.structured_content is not None
@@ -803,13 +692,9 @@ async def test_an_already_done_operation_is_fetched_against_the_whole_deadline()
         assert request.url.path == _POLL_PATH
         return _poll_response(status="done", manifest=manifest_payload)
 
-    async with _client(handler) as client:
-        result = await resolve_operation_response(
-            client=client,
-            submit_payload=_submitted(status="done"),
-            deadline=_deadline(poll_budget_s=0.0),
-            poll_interval_s=1.0,
-        )
+    result = await _resolve(
+        handler, _submitted(status="done"), deadline=_deadline(poll_budget_s=0.0)
+    )
 
     assert isinstance(result, ResolvedOperation)
     assert result.manifest_payload == manifest_payload
@@ -829,13 +714,9 @@ async def test_a_terminal_operation_whose_result_could_not_be_fetched_states_its
             503, content=_problem_body(code="service_unavailable", retryable=True)
         )
 
-    async with _client(handler) as client:
-        result = await resolve_operation_response(
-            client=client,
-            submit_payload=_submitted(status=status),
-            deadline=_deadline(poll_budget_s=0.0),
-            poll_interval_s=1.0,
-        )
+    result = await _resolve(
+        handler, _submitted(status=status), deadline=_deadline(poll_budget_s=0.0)
+    )
 
     assert isinstance(result, ToolResult)
     assert result.structured_content is not None
@@ -861,14 +742,9 @@ async def test_a_poll_cut_by_the_poll_deadline_keeps_the_last_reported_status() 
         return _poll_response(status="running")
 
     delays, sleep = _real_recording_sleep()
-    async with _client(handler) as client:
-        result = await resolve_operation_response(
-            client=client,
-            submit_payload=_submitted(status="pending", retry_after_ms=1),
-            deadline=_deadline(poll_budget_s=0.5),
-            poll_interval_s=0.25,
-            sleep=sleep,
-        )
+    result = await _resolve(
+        handler, deadline=_deadline(poll_budget_s=0.5), poll_interval_s=0.25, sleep=sleep
+    )
 
     assert isinstance(result, ToolResult)
     assert result.structured_content is not None
@@ -906,15 +782,9 @@ async def test_on_poll_reports_at_acceptance_and_on_status_change_not_every_poll
     async def on_poll(update: PollUpdate) -> None:
         reports.append(update)
 
-    async with _client(handler) as client:
-        result = await resolve_operation_response(
-            client=client,
-            submit_payload=_submitted(status="pending", retry_after_ms=1),
-            deadline=CallDeadline.after(60.0, clock=clock),
-            poll_interval_s=1.0,
-            sleep=sleep,
-            on_poll=on_poll,
-        )
+    result = await _resolve(
+        handler, deadline=CallDeadline.after(60.0, clock=clock), sleep=sleep, on_poll=on_poll
+    )
 
     assert isinstance(result, ResolvedOperation)
     assert [(r.status, r.elapsed_s, r.poll_attempts) for r in reports] == [
@@ -947,15 +817,13 @@ async def test_on_poll_repeats_every_10s_of_waiting_when_the_status_does_not_cha
     async def on_poll(update: PollUpdate) -> None:
         reports.append(update)
 
-    async with _client(handler) as client:
-        result = await resolve_operation_response(
-            client=client,
-            submit_payload=_submitted(status="running", retry_after_ms=1),
-            deadline=CallDeadline.after(60.0, clock=clock),
-            poll_interval_s=1.0,
-            sleep=sleep,
-            on_poll=on_poll,
-        )
+    result = await _resolve(
+        handler,
+        _submitted(status="running", retry_after_ms=1),
+        deadline=CallDeadline.after(60.0, clock=clock),
+        sleep=sleep,
+        on_poll=on_poll,
+    )
 
     assert isinstance(result, ResolvedOperation)
     # Accept at 0s; the 6s and 18s polls stay under the 10s-since-last-report bar and
@@ -980,15 +848,7 @@ async def test_a_raising_on_poll_is_logged_and_ignored() -> None:
         raise RuntimeError("boom")
 
     _, sleep = _recording_sleep()
-    async with _client(handler) as client:
-        result = await resolve_operation_response(
-            client=client,
-            submit_payload=_submitted(status="pending", retry_after_ms=1),
-            deadline=_deadline(poll_budget_s=5.0),
-            poll_interval_s=1.0,
-            sleep=sleep,
-            on_poll=on_poll,
-        )
+    result = await _resolve(handler, sleep=sleep, on_poll=on_poll)
 
     assert isinstance(result, ResolvedOperation)
     assert result.manifest_payload == manifest_payload

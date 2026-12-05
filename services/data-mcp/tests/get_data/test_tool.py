@@ -19,7 +19,6 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 from common.materialisation.frame_codec import (
-    frame_from_verified_parquet_bytes,
     frame_to_parquet_bytes,
 )
 from common.materialisation.frame_name import KIND_COLUMNS, frame_ref_for
@@ -73,7 +72,7 @@ from data_mcp.upstream.deadline import (
 from data_mcp.upstream.errors import UpstreamError
 from data_mcp.upstream.operations import QueuedOperation, ResolvedOperation
 from dfo_analysis_engine.place_type import PARTY_KINDS
-from dfo_frame_grammar import Frame, frame_sha256, mint_content_version
+from dfo_frame_grammar import Frame
 from fastmcp import Client
 from fastmcp.client.client import CallToolResult
 from fastmcp.exceptions import ResourceError
@@ -83,6 +82,7 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 from testkit.clock import FakeClock
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 
+from ..support.artifacts import content_version_of, digest_of
 from ..support.get_data_tool import (
     _BACKGROUND_META,
     _SECTOR_BREAKDOWN,
@@ -97,28 +97,11 @@ from ..support.get_data_tool import (
     _StubStore,
     _summed_manifest_response,
     mint_pair,
+    stub_materialise_and_register,  # noqa: F401 -- imported for its autouse fixture
 )
 from ..support.node_fixtures import load_node_fixture
 from ..support.resolve_results import members_result, resolve_result, resolved_result
 from ..support.upstream_client import _client, _problem_body, _settings, id_token_auth, text_of
-
-
-@pytest.fixture(autouse=True)
-def _stub_materialise_and_register(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Every test in this module drives the mint path only, most with a
-    manifest carrying a plain `content_version` like `"cv_1"` that doesn't
-    match `FrameRef`'s own pair pattern -- the real `materialise_and_register`
-    would refuse those outright. Stubbed to a no-op success for every test
-    here except the ones below that override it again to exercise the real
-    fetch-parse-register path end to end.
-    """
-
-    async def _stub(*, manifest: Manifest, **_: Any) -> MaterialisationOutcome:
-        return MaterialisationOutcome(
-            status="registered", attempts=0, frame_ref=mint_pair(manifest)
-        )
-
-    monkeypatch.setattr(get_data_mint, "materialise_and_register", _stub)
 
 
 @pytest.fixture(autouse=True)
@@ -279,9 +262,15 @@ def _manifest_response_with_statistics(
     return response
 
 
-def _mint_only_handler(status: int, payload: dict[str, Any]) -> Handler:
+def _mint_only_handler(
+    status: int, payload: dict[str, Any] | None = None, *, content: bytes | None = None
+) -> Handler:
+    """Answer the mint POST with `status` and the JSON `payload`, or the raw `content`."""
+
     def handler(request: httpx2.Request) -> httpx2.Response:
         if request.url.path == "/api/datasets":
+            if content is not None:
+                return httpx2.Response(status, content=content)
             return httpx2.Response(status, json=payload)
         raise AssertionError(f"unexpected call to {request.url.path}")
 
@@ -482,41 +471,50 @@ _OPERATION_ID = "op_" + hashlib.sha256(b"test-operation").hexdigest()
 _OPERATION_POLL_PATH = f"/api/datasets/operations/{_OPERATION_ID}"
 
 
-async def test_202_operation_polled_to_done_returns_the_same_result_as_a_sync_mint() -> None:
-    stored = _stored_definition()
-    manifest = _manifest_response(spec_id=stored.spec_id)
-    calls: list[str] = []
+def _queued_handler(poll: httpx2.Response, requests: list[httpx2.Request] | None = None) -> Handler:
+    """Answer the mint POST with a pending operation and its poll with `poll`, recording
+    each request in `requests` when given."""
 
     def handler(request: httpx2.Request) -> httpx2.Response:
-        calls.append(request.url.path)
+        if requests is not None:
+            requests.append(request)
         if request.url.path == "/api/datasets":
-            return httpx2.Response(
-                202,
-                json={
-                    "operation": {
-                        "operation_id": _OPERATION_ID,
-                        "status": "pending",
-                        "poll": _OPERATION_POLL_PATH,
-                        "retry_after_ms": 1,
-                    }
-                },
-            )
+            operation = {
+                "operation_id": _OPERATION_ID,
+                "status": "pending",
+                "poll": _OPERATION_POLL_PATH,
+                "retry_after_ms": 1,
+            }
+            return httpx2.Response(202, json={"operation": operation})
         if request.url.path == _OPERATION_POLL_PATH:
-            return httpx2.Response(
-                200,
-                json={
-                    "operation": {"operation_id": _OPERATION_ID, "status": "done"},
-                    "manifest": manifest,
-                },
-            )
+            return httpx2.Response(poll.status_code, headers=poll.headers, content=poll.content)
         raise AssertionError(f"unexpected call to {request.url.path}")
+
+    return handler
+
+
+def _operation_done(manifest: dict[str, Any]) -> httpx2.Response:
+    """The poll answer of an operation that finished with `manifest`."""
+    return httpx2.Response(
+        200,
+        json={
+            "operation": {"operation_id": _OPERATION_ID, "status": "done"},
+            "manifest": manifest,
+        },
+    )
+
+
+async def test_202_operation_polled_to_done_returns_the_same_result_as_a_sync_mint() -> None:
+    stored = _stored_definition()
+    calls: list[httpx2.Request] = []
+    handler = _queued_handler(_operation_done(_manifest_response(spec_id=stored.spec_id)), calls)
 
     result = await _call_get_data(handler, _StubStore(stored), {"spec_id": stored.spec_id})
 
     assert result.is_error is False
     assert stored.spec_id in text_of(result)
     assert "cv_1" in text_of(result)
-    assert calls == ["/api/datasets", _OPERATION_POLL_PATH]
+    assert [request.url.path for request in calls] == ["/api/datasets", _OPERATION_POLL_PATH]
     assert _OPERATION_ID in text_of(result)
     assert "queued operation" in text_of(result)
 
@@ -546,28 +544,8 @@ async def test_a_background_call_marks_its_mint_post_and_ends_once_it_is_answere
     other call, an outside client's asking the same included, sends the header
     nowhere and polls the operation to its frame."""
     stored = _stored_definition()
-    manifest = _manifest_response(spec_id=stored.spec_id)
-    sent: list[str | None] = []
-
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        sent.append(request.headers.get(MINT_ADMISSION_HEADER))
-        if request.url.path == "/api/datasets":
-            operation = {
-                "operation_id": _OPERATION_ID,
-                "status": "pending",
-                "poll": _OPERATION_POLL_PATH,
-                "retry_after_ms": 1,
-            }
-            return httpx2.Response(202, json={"operation": operation})
-        if request.url.path == _OPERATION_POLL_PATH:
-            return httpx2.Response(
-                200,
-                json={
-                    "operation": {"operation_id": _OPERATION_ID, "status": "done"},
-                    "manifest": manifest,
-                },
-            )
-        raise AssertionError(f"unexpected call to {request.url.path}")
+    seen: list[httpx2.Request] = []
+    handler = _queued_handler(_operation_done(_manifest_response(spec_id=stored.spec_id)), seen)
 
     with _as_the_harness(harness=harness):
         result = await _call_get_data(
@@ -575,7 +553,7 @@ async def test_a_background_call_marks_its_mint_post_and_ends_once_it_is_answere
         )
 
     assert result.is_error is False
-    assert sent == admissions
+    assert [request.headers.get(MINT_ADMISSION_HEADER) for request in seen] == admissions
     assert (result.structured_content or {}).get(BACKGROUND_OUTCOME_KEY) == background
     marked = [
         span
@@ -1170,30 +1148,7 @@ async def test_get_data_reports_progress_during_a_polled_mint(supplied: bool) ->
     `resolve_operation_response`'s own `on_poll` fires. The harness's in-process call
     hears the same reports through the sink it supplies (`common.service.supplied_call`)."""
     stored = _stored_definition()
-    manifest = _manifest_response(spec_id=stored.spec_id)
-
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        if request.url.path == "/api/datasets":
-            return httpx2.Response(
-                202,
-                json={
-                    "operation": {
-                        "operation_id": _OPERATION_ID,
-                        "status": "pending",
-                        "poll": _OPERATION_POLL_PATH,
-                        "retry_after_ms": 1,
-                    }
-                },
-            )
-        if request.url.path == _OPERATION_POLL_PATH:
-            return httpx2.Response(
-                200,
-                json={
-                    "operation": {"operation_id": _OPERATION_ID, "status": "done"},
-                    "manifest": manifest,
-                },
-            )
-        raise AssertionError(f"unexpected call to {request.url.path}")
+    handler = _queued_handler(_operation_done(_manifest_response(spec_id=stored.spec_id)))
 
     progress_reports: list[tuple[float, float | None, str | None]] = []
 
@@ -1226,74 +1181,31 @@ async def test_get_data_reports_progress_during_a_polled_mint(supplied: bool) ->
     )
 
 
-async def test_202_operation_that_fails_refuses_with_the_upstream_code() -> None:
+@pytest.mark.parametrize(
+    ("status", "upstream_code", "detail"),
+    [
+        (500, "operation_failed", "operation did not complete"),
+        # The id this call itself computed and just submitted comes back unknown to the
+        # poll route: the operation store has no record of it at all.
+        (404, "operation_not_found", "no such operation"),
+    ],
+)
+async def test_202_operation_that_fails_refuses_with_the_upstream_code(
+    status: int, upstream_code: str, detail: str
+) -> None:
     stored = _stored_definition()
+    poll = httpx2.Response(
+        status, content=_problem_body(code=upstream_code, retryable=False, detail=detail)
+    )
 
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        if request.url.path == "/api/datasets":
-            return httpx2.Response(
-                202,
-                json={
-                    "operation": {
-                        "operation_id": _OPERATION_ID,
-                        "status": "pending",
-                        "poll": _OPERATION_POLL_PATH,
-                        "retry_after_ms": 1,
-                    }
-                },
-            )
-        if request.url.path == _OPERATION_POLL_PATH:
-            return httpx2.Response(
-                500,
-                content=_problem_body(
-                    code="operation_failed", retryable=False, detail="operation did not complete"
-                ),
-            )
-        raise AssertionError(f"unexpected call to {request.url.path}")
-
-    result = await _call_get_data(handler, _StubStore(stored), {"spec_id": stored.spec_id})
+    result = await _call_get_data(
+        _queued_handler(poll), _StubStore(stored), {"spec_id": stored.spec_id}
+    )
 
     assert result.is_error is True
     assert result.structured_content is not None
     assert result.structured_content["code"] == "upstream_error"
-    assert result.structured_content["upstream_code"] == "operation_failed"
-
-
-async def test_202_operation_not_found_on_poll_refuses_with_the_upstream_code() -> None:
-    """The id this call itself computed and just submitted comes back unknown to the
-    poll route -- distinct from `operation_failed` (the operation ran and did not
-    complete): the operation store itself has no record of it at all.
-    """
-    stored = _stored_definition()
-
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        if request.url.path == "/api/datasets":
-            return httpx2.Response(
-                202,
-                json={
-                    "operation": {
-                        "operation_id": _OPERATION_ID,
-                        "status": "pending",
-                        "poll": _OPERATION_POLL_PATH,
-                        "retry_after_ms": 1,
-                    }
-                },
-            )
-        if request.url.path == _OPERATION_POLL_PATH:
-            return httpx2.Response(
-                404,
-                content=_problem_body(
-                    code="operation_not_found", retryable=False, detail="no such operation"
-                ),
-            )
-        raise AssertionError(f"unexpected call to {request.url.path}")
-
-    result = await _call_get_data(handler, _StubStore(stored), {"spec_id": stored.spec_id})
-
-    assert result.is_error is True
-    assert result.structured_content is not None
-    assert result.structured_content["code"] == "upstream_error"
-    assert result.structured_content["upstream_code"] == "operation_not_found"
+    assert result.structured_content["upstream_code"] == upstream_code
 
 
 async def test_202_operation_still_running_at_the_poll_reserve_refuses_retryably(
@@ -1384,12 +1296,7 @@ async def test_store_miss_refuses_definition_not_held() -> None:
     """
     spec_id = "spec_" + "a" * 32
 
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        if request.url.path == "/api/datasets":
-            return httpx2.Response(
-                404, content=_problem_body(code="spec_not_found", retryable=False)
-            )
-        raise AssertionError(f"unexpected call to {request.url.path}")
+    handler = _mint_only_handler(404, content=_problem_body(code="spec_not_found", retryable=False))
 
     result = await _call_get_data(handler, _StubStore(None), {"spec_id": spec_id})
 
@@ -1449,28 +1356,6 @@ async def test_registry_fallback_serves_a_definition_store_never_held() -> None:
     # from its own registry rather than raising `spec_not_found` for a request it can't
     # trust to reconstruct the identity itself.
     assert "definition" not in requests[0]["input"]
-
-
-async def test_registry_fallback_miss_still_refuses_definition_not_held() -> None:
-    """A store miss followed by a registry miss (`spec_not_found`) is the case the
-    platform contract's `definition_not_held` actually names -- not `upstream_error`,
-    which is where every other upstream failure on this call still routes.
-    """
-    spec_id = "spec_" + "d" * 32
-
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        if request.url.path == "/api/datasets":
-            return httpx2.Response(
-                404, content=_problem_body(code="spec_not_found", retryable=False)
-            )
-        raise AssertionError(f"unexpected call to {request.url.path}")
-
-    result = await _call_get_data(handler, _StubStore(None), {"spec_id": spec_id})
-
-    assert result.is_error is True
-    assert result.structured_content is not None
-    assert result.structured_content["code"] == "definition_not_held"
-    assert result.structured_content["code"] != "upstream_error"
 
 
 async def test_registry_fallback_reports_no_dropped_roles() -> None:
@@ -1548,23 +1433,20 @@ async def test_upstream_invalid_role_ref_pointer_matches_the_local_entities_conv
     """
     stored = _stored_definition()
 
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        if request.url.path == "/api/datasets":
-            return httpx2.Response(
-                422,
-                content=_problem_body(
-                    code="invalid_role_ref",
-                    retryable=False,
-                    issues=[
-                        {
-                            "pointer": "/input/scope/entities/recipient",
-                            "member": "recipient",
-                            "axis": "recipient",
-                        }
-                    ],
-                ),
-            )
-        raise AssertionError(f"unexpected call to {request.url.path}")
+    handler = _mint_only_handler(
+        422,
+        content=_problem_body(
+            code="invalid_role_ref",
+            retryable=False,
+            issues=[
+                {
+                    "pointer": "/input/scope/entities/recipient",
+                    "member": "recipient",
+                    "axis": "recipient",
+                }
+            ],
+        ),
+    )
 
     result = await _call_get_data(handler, _StubStore(stored), {"spec_id": stored.spec_id})
 
@@ -1602,33 +1484,18 @@ async def test_a_refused_mint_names_the_spec_and_places_it_was_minting(path: str
     holds when the mint ran as a 202 operation and its poll reports the refusal."""
     stored = _stored_definition(entities={"observationAbout": ["africa"]})
 
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        if request.url.path == "/api/datasets" and path == "sync":
-            return httpx2.Response(
-                422, content=_problem_body(code="default_facet_undefined", **_FACET_REFUSAL)
-            )
-        if request.url.path == "/api/datasets":
-            return httpx2.Response(
-                202,
-                json={
-                    "operation": {
-                        "operation_id": _OPERATION_ID,
-                        "status": "pending",
-                        "poll": _OPERATION_POLL_PATH,
-                        "retry_after_ms": 1,
-                    }
-                },
-            )
-        if request.url.path == _OPERATION_POLL_PATH:
-            return httpx2.Response(
-                500,
-                content=_problem_body(
-                    code="operation_failed",
-                    cause={"code": "default_facet_undefined"},
-                    **_FACET_REFUSAL,
-                ),
-            )
-        raise AssertionError(f"unexpected call to {request.url.path}")
+    if path == "sync":
+        handler = _mint_only_handler(
+            422, content=_problem_body(code="default_facet_undefined", **_FACET_REFUSAL)
+        )
+    else:
+        poll = httpx2.Response(
+            500,
+            content=_problem_body(
+                code="operation_failed", cause={"code": "default_facet_undefined"}, **_FACET_REFUSAL
+            ),
+        )
+        handler = _queued_handler(poll)
 
     result = await _call_get_data(handler, _StubStore(stored), {"spec_id": stored.spec_id})
 
@@ -2279,15 +2146,9 @@ async def test_an_open_role_the_scope_leaves_out_is_not_named_dropped() -> None:
     # The open origin stays open under a scope that binds only the destination.
     stored = _stored_definition(entities={"destination": ["country/NGA"]}, open_roles=["origin"])
 
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        if request.url.path == "/api/datasets":
-            return httpx2.Response(
-                200,
-                json=_manifest_response(
-                    spec_id=stored.spec_id, entities={"destination": ["country/GHA"]}
-                ),
-            )
-        raise AssertionError(f"unexpected call to {request.url.path}")
+    handler = _mint_only_handler(
+        200, _manifest_response(spec_id=stored.spec_id, entities={"destination": ["country/GHA"]})
+    )
 
     result = await _call_get_data(
         handler,
@@ -2330,15 +2191,9 @@ async def test_remint_returns_the_manifests_own_spec_id_never_the_argument() -> 
     new_identity = _identity_doc(entities={"recipient": ["country/UGA"]})
     new_spec_id = spec_id_for(canonicalize(new_identity))
 
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        if request.url.path == "/api/datasets":
-            return httpx2.Response(
-                200,
-                json=_manifest_response(
-                    spec_id=new_spec_id, entities={"recipient": ["country/UGA"]}
-                ),
-            )
-        raise AssertionError(f"unexpected call to {request.url.path}")
+    handler = _mint_only_handler(
+        200, _manifest_response(spec_id=new_spec_id, entities={"recipient": ["country/UGA"]})
+    )
 
     result = await _call_get_data(handler, _RecordingStore(stored), {"spec_id": stored.spec_id})
 
@@ -2433,15 +2288,9 @@ async def test_remint_persist_failure_still_returns_the_result_with_a_warning() 
     new_identity = _identity_doc(entities={"recipient": ["country/UGA"]})
     new_spec_id = spec_id_for(canonicalize(new_identity))
 
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        if request.url.path == "/api/datasets":
-            return httpx2.Response(
-                200,
-                json=_manifest_response(
-                    spec_id=new_spec_id, entities={"recipient": ["country/UGA"]}
-                ),
-            )
-        raise AssertionError(f"unexpected call to {request.url.path}")
+    handler = _mint_only_handler(
+        200, _manifest_response(spec_id=new_spec_id, entities={"recipient": ["country/UGA"]})
+    )
 
     result = await _call_get_data(handler, _PutFailsStore(stored), {"spec_id": stored.spec_id})
 
@@ -2499,10 +2348,7 @@ async def test_an_unconfirmed_frame_store_write_returns_the_digest_without_a_not
 ) -> None:
     stored = _stored_definition()
 
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        if request.url.path == "/api/datasets":
-            return httpx2.Response(200, json=_manifest_response(spec_id=stored.spec_id))
-        raise AssertionError(f"unexpected call to {request.url.path}")
+    handler = _mint_only_handler(200, _manifest_response(spec_id=stored.spec_id))
 
     async def materialise(*, manifest: Manifest, **_: Any) -> MaterialisationOutcome:
         return MaterialisationOutcome(
@@ -2573,10 +2419,7 @@ async def test_the_result_states_no_frame_shape_when_the_frame_was_not_read(
 ) -> None:
     stored = _stored_definition()
 
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        if request.url.path == "/api/datasets":
-            return httpx2.Response(200, json=_manifest_response(spec_id=stored.spec_id))
-        raise AssertionError(f"unexpected call to {request.url.path}")
+    handler = _mint_only_handler(200, _manifest_response(spec_id=stored.spec_id))
 
     async def materialise(*, manifest: Manifest, **_: Any) -> MaterialisationOutcome:
         return MaterialisationOutcome(
@@ -2707,15 +2550,9 @@ async def test_remint_identity_mismatch_refuses_rather_than_serving_an_unverifie
     stored = _stored_definition()
     tampered_spec_id = "spec_" + "7" * 32
 
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        if request.url.path == "/api/datasets":
-            return httpx2.Response(
-                200,
-                json=_manifest_response(
-                    spec_id=tampered_spec_id, entities={"recipient": ["country/UGA"]}
-                ),
-            )
-        raise AssertionError(f"unexpected call to {request.url.path}")
+    handler = _mint_only_handler(
+        200, _manifest_response(spec_id=tampered_spec_id, entities={"recipient": ["country/UGA"]})
+    )
 
     result = await _call_get_data(handler, _RecordingStore(stored), {"spec_id": stored.spec_id})
 
@@ -2834,36 +2671,23 @@ async def test_no_artifact_url_leaks_anywhere_in_the_result() -> None:
 # Unusable mint responses
 
 
-async def test_non_json_mint_response_refuses_rather_than_raising() -> None:
+@pytest.mark.parametrize(
+    "content",
+    [
+        b"not json",
+        # `httpx2.Response.json()` raises `UnicodeDecodeError` on invalid UTF-8, a
+        # `ValueError` sibling of `json.JSONDecodeError` and not a subclass, so a bare
+        # `except json.JSONDecodeError` lets this escape uncaught.
+        b"\xff\xfe\x00invalid utf8 \xff",
+    ],
+    ids=["non-json", "invalid-utf8"],
+)
+async def test_an_unreadable_mint_response_refuses_rather_than_raising(content: bytes) -> None:
     stored = _stored_definition()
 
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        if request.url.path == "/api/datasets":
-            return httpx2.Response(200, content=b"not json")
-        raise AssertionError(f"unexpected call to {request.url.path}")
-
-    result = await _call_get_data(handler, _StubStore(stored), {"spec_id": stored.spec_id})
-
-    assert result.is_error is True
-    assert result.structured_content is not None
-    assert result.structured_content["code"] == "upstream_error"
-    assert result.structured_content["retry_mode"] == "do_not_retry"
-    assert "upstream_code" not in result.structured_content
-
-
-async def test_invalid_utf8_mint_response_refuses_rather_than_raising() -> None:
-    """`httpx2.Response.json()` raises `UnicodeDecodeError` on invalid UTF-8, a `ValueError`
-    sibling of `json.JSONDecodeError` -- not a subclass -- so a bare `except
-    json.JSONDecodeError` lets this escape uncaught.
-    """
-    stored = _stored_definition()
-
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        if request.url.path == "/api/datasets":
-            return httpx2.Response(200, content=b"\xff\xfe\x00invalid utf8 \xff")
-        raise AssertionError(f"unexpected call to {request.url.path}")
-
-    result = await _call_get_data(handler, _StubStore(stored), {"spec_id": stored.spec_id})
+    result = await _call_get_data(
+        _mint_only_handler(200, content=content), _StubStore(stored), {"spec_id": stored.spec_id}
+    )
 
     assert result.is_error is True
     assert result.structured_content is not None
@@ -2979,18 +2803,10 @@ async def test_empty_entity_name_is_rejected_locally() -> None:
     assert result.is_error is True
 
 
-async def test_malformed_spec_id_is_rejected_locally() -> None:
+@pytest.mark.parametrize("spec_id", ["not-a-spec-id", "spec_short"])
+async def test_a_malformed_spec_id_is_rejected_locally(spec_id: str) -> None:
     async with Client(mcp) as client:
-        result = await client.call_tool(
-            "get_data", {"spec_id": "not-a-spec-id"}, raise_on_error=False
-        )
-
-    assert result.is_error is True
-
-
-async def test_short_spec_id_is_rejected_locally() -> None:
-    async with Client(mcp) as client:
-        result = await client.call_tool("get_data", {"spec_id": "spec_short"}, raise_on_error=False)
+        result = await client.call_tool("get_data", {"spec_id": spec_id}, raise_on_error=False)
 
     assert result.is_error is True
 
@@ -3142,15 +2958,6 @@ def _parquet_bytes() -> bytes:
     return _frame_parquet(["dcid:Test"])
 
 
-def _content_version_of(data: bytes) -> str:
-    """The `content_version` apis mints for the canonical frame `data` holds."""
-    return mint_content_version(frame_sha256=frame_sha256(frame_from_verified_parquet_bytes(data)))
-
-
-def _digest(data: bytes) -> str:
-    return f"sha256:{hashlib.sha256(data).hexdigest()}"
-
-
 def _serve_canonical_frames(
     monkeypatch: pytest.MonkeyPatch, bytes_by_cv: Mapping[str, bytes]
 ) -> None:
@@ -3158,7 +2965,8 @@ def _serve_canonical_frames(
     as the snapshot route would list those bytes."""
 
     async def locate(ref: FrameRef, **_: Any) -> tuple[str, str]:
-        return _digest(bytes_by_cv[ref.content_version]), f"https://apis.test/{ref.content_version}"
+        data = bytes_by_cv[ref.content_version]
+        return digest_of(data), f"https://apis.test/{ref.content_version}"
 
     monkeypatch.setattr("data_mcp.frames.register._locate_canonical_frame", locate)
 
@@ -3177,7 +2985,7 @@ async def test_successful_get_data_call_registers_a_frame_end_to_end(
     monkeypatch.undo()  # remove this module's own autouse stub for this one test
     stored = _stored_definition()
     data = _parquet_bytes()
-    content_version = _content_version_of(data)
+    content_version = content_version_of(data)
     rendering_digest = "sha256:" + "4" * 64
     fetched: list[tuple[str, str | None]] = []
 
@@ -3194,7 +3002,7 @@ async def test_successful_get_data_call_registers_a_frame_end_to_end(
     snapshot["artifacts"].append(
         snapshot["artifacts"][0]
         | {
-            "artifact_digest": _digest(data),
+            "artifact_digest": digest_of(data),
             "rendering": dict(CANONICAL_FRAME_RENDERING),
             "url": f"/api/datasets/{stored.spec_id}/{content_version}/files/canonical",
         }
@@ -3225,7 +3033,7 @@ async def test_successful_get_data_call_registers_a_frame_end_to_end(
     frame, _trace = stored_frame
     assert len(frame.rows) == 1
     assert [(digest, link and link.rsplit("/", 1)[-1]) for digest, link in fetched] == [
-        (_digest(data), "canonical")
+        (digest_of(data), "canonical")
     ]
 
 
@@ -3238,7 +3046,7 @@ async def test_a_frame_request_reads_the_frame_artifact_past_a_long_layout_one_l
     monkeypatch.undo()  # remove this module's own autouse stub for this one test
     stored = _stored_definition()
     data = _parquet_bytes()
-    content_version = _content_version_of(data)
+    content_version = content_version_of(data)
     frame_digest = "sha256:" + "5" * 64
     _serve_canonical_frames(monkeypatch, {content_version: data})
     manifest = _manifest_response(
@@ -3273,7 +3081,7 @@ async def test_a_frame_request_reads_the_frame_artifact_past_a_long_layout_one_l
     assert [body["options"] for body in posted] == [
         {"format": "parquet", "bundle": False, "layout": "frame"}
     ]
-    assert fetched_digests == [_digest(data)]
+    assert fetched_digests == [digest_of(data)]
     resource_links = [b for b in result.content if isinstance(b, ResourceLink)]
     assert [str(link.uri) for link in resource_links] == [
         f"dfo://artifact/{stored.spec_id}/{content_version}/{frame_digest}"
@@ -4660,35 +4468,19 @@ async def test_a_summed_call_dfo_apis_refuses_returns_rollup_not_summable() -> N
 
 async def test_a_summed_operation_dfo_apis_refuses_returns_rollup_not_summable() -> None:
     stored = _stored_definition()
-
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        if request.url.path == "/api/datasets":
-            return httpx2.Response(
-                202,
-                json={
-                    "operation": {
-                        "operation_id": _OPERATION_ID,
-                        "status": "pending",
-                        "poll": _OPERATION_POLL_PATH,
-                        "retry_after_ms": 1,
-                    }
-                },
-            )
-        if request.url.path == _OPERATION_POLL_PATH:
-            return httpx2.Response(
-                500,
-                content=_problem_body(
-                    code="operation_failed",
-                    retryable=False,
-                    detail=f"operation {_OPERATION_ID!r} did not complete successfully: "
-                    "rollup_not_summable",
-                    cause={"code": "rollup_not_summable"},
-                ),
-            )
-        raise AssertionError(f"unexpected call to {request.url.path}")
+    poll = httpx2.Response(
+        500,
+        content=_problem_body(
+            code="operation_failed",
+            retryable=False,
+            detail=f"operation {_OPERATION_ID!r} did not complete successfully: "
+            "rollup_not_summable",
+            cause={"code": "rollup_not_summable"},
+        ),
+    )
 
     result = await _call_get_data(
-        handler, _StubStore(stored), {"spec_id": stored.spec_id, "stat_vars": "sum"}
+        _queued_handler(poll), _StubStore(stored), {"spec_id": stored.spec_id, "stat_vars": "sum"}
     )
 
     assert result.is_error is True
@@ -4850,8 +4642,8 @@ class _RawAndSummedMint:
         )
         raw_bytes = _frame_parquet(raw)
         summed_bytes = _frame_parquet([f"dcid:{spec_id}"])
-        self.raw_cv = _content_version_of(raw_bytes)
-        self.summed_cv = _content_version_of(summed_bytes)
+        self.raw_cv = content_version_of(raw_bytes)
+        self.summed_cv = content_version_of(summed_bytes)
         self.bytes_by_cv = {self.raw_cv: raw_bytes, self.summed_cv: summed_bytes}
         self.fetched: list[str] = []
 
@@ -5055,14 +4847,14 @@ async def test_a_breakdown_apis_renders_again_is_a_new_frame_the_publisher_reads
         response = _manifest_response(
             spec_id=stored.spec_id,
             content_version=breakdown_cv,
-            artifact_digest=_digest(next(served)),
+            artifact_digest=digest_of(next(served)),
         )
         response["artifacts"][0]["rendering"] = json.loads(request.content)["options"]
         return httpx2.Response(200, json=response)
 
     async def fetch(*, artifact_digest: str, **_: Any) -> bytes:
         fetched.append(artifact_digest)
-        return next(data for data in rendered if _digest(data) == artifact_digest)
+        return next(data for data in rendered if digest_of(data) == artifact_digest)
 
     monkeypatch.setattr("data_mcp.frames.register._fetch_artifact_bytes", fetch)
     frame_store = InMemoryMaterialisationStore()
@@ -5086,11 +4878,11 @@ async def test_a_breakdown_apis_renders_again_is_a_new_frame_the_publisher_reads
             spec_id=stored.spec_id,
             content_version=breakdown_cv,
             groupby=_SECTOR_BREAKDOWN_GROUPBY,
-            artifact_digest=_digest(data),
+            artifact_digest=digest_of(data),
         )
         for data in rendered
     ]
-    assert fetched == [_digest(data) for data in rendered]
+    assert fetched == [digest_of(data) for data in rendered]
     cells = []
     for ref in refs:
         held = await frame_store.open(ref)
@@ -5123,7 +4915,7 @@ async def test_a_file_apis_lists_only_as_incomplete_is_read_under_its_own_digest
             return httpx2.Response(200, json={"groupby_level_axes": ["crsPurpose"]})
         data, metadata_incomplete = next(served)
         response = _manifest_response(
-            spec_id=stored.spec_id, content_version=breakdown_cv, artifact_digest=_digest(data)
+            spec_id=stored.spec_id, content_version=breakdown_cv, artifact_digest=digest_of(data)
         )
         rendering = json.loads(request.content)["options"]
         if metadata_incomplete:
@@ -5132,7 +4924,7 @@ async def test_a_file_apis_lists_only_as_incomplete_is_read_under_its_own_digest
         return httpx2.Response(200, json=response)
 
     async def fetch(*, artifact_digest: str, **_: Any) -> bytes:
-        return next(data for data in rendered if _digest(data) == artifact_digest)
+        return next(data for data in rendered if digest_of(data) == artifact_digest)
 
     monkeypatch.setattr("data_mcp.frames.register._fetch_artifact_bytes", fetch)
     frame_store = InMemoryMaterialisationStore()
@@ -5152,7 +4944,7 @@ async def test_a_file_apis_lists_only_as_incomplete_is_read_under_its_own_digest
             spec_id=stored.spec_id,
             content_version=breakdown_cv,
             groupby=_SECTOR_BREAKDOWN_GROUPBY,
-            artifact_digest=_digest(data),
+            artifact_digest=digest_of(data),
         )
         for data in rendered
     ]
@@ -5606,8 +5398,8 @@ class _PlainAndTypedMint:
                 ],
             )
         )
-        self.bytes_by_digest[_digest(self.canonical)] = self.canonical
-        self.content_version = _content_version_of(self.canonical)
+        self.bytes_by_digest[digest_of(self.canonical)] = self.canonical
+        self.content_version = content_version_of(self.canonical)
         self.fetched: list[tuple[str, str]] = []
 
     def handler(self, request: httpx2.Request) -> httpx2.Response:
@@ -6077,7 +5869,7 @@ async def test_a_typed_and_a_plain_read_of_one_mint_are_two_frames(
     assert content[True]["role_keys"] == ["observationAbout", "observationAbout_type"]
     assert sorted(upstream.fetched) == sorted(
         [
-            (upstream.content_version, _digest(upstream.canonical)),
+            (upstream.content_version, digest_of(upstream.canonical)),
             (upstream.content_version, upstream.digest_by_rendering[True]),
         ]
     )
@@ -6212,7 +6004,7 @@ class _FlowMint:
 
     def __init__(self, *, spec_id: str) -> None:
         self.spec_id = spec_id
-        self.content_version = _content_version_of(_parquet_bytes())
+        self.content_version = content_version_of(_parquet_bytes())
         self.artifacts = {cut: self._artifact(cut=cut) for cut in (False, True)}
         self.fetched: list[str] = []
 
@@ -6260,14 +6052,14 @@ class _FlowMint:
                 ]
             }
         response["artifacts"][0] |= {
-            "artifact_digest": _digest(self.artifacts[cut]),
+            "artifact_digest": digest_of(self.artifacts[cut]),
             "rendering": _apis_rendering(options, response["coverage"]["dimensions"]),
         }
         return httpx2.Response(200, json=response)
 
     async def fetch(self, *, artifact_digest: str, **_: Any) -> bytes:
         self.fetched.append(artifact_digest)
-        return next(data for data in self.artifacts.values() if _digest(data) == artifact_digest)
+        return next(data for data in self.artifacts.values() if digest_of(data) == artifact_digest)
 
 
 async def test_a_frame_without_party_totals_is_dfo_apis_cut_version_held_and_served_again(
@@ -6304,14 +6096,14 @@ async def test_a_frame_without_party_totals_is_dfo_apis_cut_version_held_and_ser
         content_version=_FlowMint.CUT_VERSION,
         columns=KIND_COLUMNS,
         without_party_totals=True,
-        artifact_digest=_digest(upstream.artifacts[True]),
+        artifact_digest=digest_of(upstream.artifacts[True]),
     )
     assert cut_ref != kept_ref
     # The repeat is a store hit: it fetches nothing and names the same frame.
     assert left_out_again.structured_content["frame_ref"] == cut_ref.model_dump()
     assert upstream.fetched == [
-        _digest(upstream.artifacts[False]),
-        _digest(upstream.artifacts[True]),
+        digest_of(upstream.artifacts[False]),
+        digest_of(upstream.artifacts[True]),
     ]
     kept_held = await frame_store.get(kept_ref)
     cut_held = await frame_store.get(cut_ref)
@@ -6375,7 +6167,7 @@ async def test_a_typed_flow_frame_is_named_by_the_enrichment_of_its_own_roles(
         spec_id=stored.spec_id,
         content_version=upstream.content_version,
         columns=tuple(listed),
-        artifact_digest=_digest(upstream.artifacts[False]),
+        artifact_digest=digest_of(upstream.artifacts[False]),
     )
     record = await frame_store.get_mint_record(named)
     assert record is not None
@@ -6474,7 +6266,7 @@ class _RegistryFlowMint:
                 ]
             }
         response["artifacts"][0] |= {
-            "artifact_digest": _digest(self.artifacts[cut]),
+            "artifact_digest": digest_of(self.artifacts[cut]),
             "rendering": _apis_rendering(body["options"], response["coverage"]["dimensions"]),
         }
         if self.coverage_without_roles:
@@ -6486,7 +6278,7 @@ class _RegistryFlowMint:
 
     async def fetch(self, *, artifact_digest: str, **_: Any) -> bytes:
         self.fetched.append(artifact_digest)
-        return next(data for data in self.artifacts.values() if _digest(data) == artifact_digest)
+        return next(data for data in self.artifacts.values() if digest_of(data) == artifact_digest)
 
 
 @pytest.mark.parametrize(
@@ -6598,7 +6390,9 @@ async def test_a_held_flow_frame_without_a_sides_kinds_is_refused(
     ref = FrameRef.model_validate(minted.structured_content["frame_ref"])
     probed = await probe.get(ref)
     assert probed is not None
-    served = next(data for data in upstream.artifacts.values() if _digest(data) in upstream.fetched)
+    served = next(
+        data for data in upstream.artifacts.values() if digest_of(data) in upstream.fetched
+    )
     frame_store = _RecordsKept()
     await frame_store.put(
         ref,
@@ -6683,7 +6477,7 @@ async def test_a_replayed_kinds_root_whose_frame_lacks_a_sides_kinds_is_refused(
     artifact = buf.getvalue()
 
     async def fetch(*, artifact_digest: str, **_: Any) -> bytes:
-        assert artifact_digest == _digest(artifact)
+        assert artifact_digest == digest_of(artifact)
         return artifact
 
     monkeypatch.setattr("data_mcp.frames.register._fetch_artifact_bytes", fetch)
@@ -6695,7 +6489,7 @@ async def test_a_replayed_kinds_root_whose_frame_lacks_a_sides_kinds_is_refused(
         options = json.loads(request.content)["options"]
         sent.append(options)
         response = _recorded_every_party_mint(options)
-        response["artifacts"][0]["artifact_digest"] = _digest(artifact)
+        response["artifacts"][0]["artifact_digest"] = digest_of(artifact)
         return httpx2.Response(200, json=response)
 
     pair = FrameRef(spec_id=stored.spec_id, content_version=manifest["content_version"])
@@ -6813,7 +6607,7 @@ async def test_a_spec_binding_no_flow_side_is_minted_with_the_kinds_its_frame_ne
         artifact = _without_column(artifact, column)
 
     async def fetch(*, artifact_digest: str, **_: Any) -> bytes:
-        assert artifact_digest == _digest(artifact)
+        assert artifact_digest == digest_of(artifact)
         return artifact
 
     monkeypatch.setattr("data_mcp.frames.register._fetch_artifact_bytes", fetch)
@@ -6835,7 +6629,7 @@ async def test_a_spec_binding_no_flow_side_is_minted_with_the_kinds_its_frame_ne
             if not kinds_served:
                 rendering = {key: value for key, value in rendering.items() if key != "columns"}
             response["artifacts"][0]["rendering"] = rendering
-        response["artifacts"][0]["artifact_digest"] = _digest(artifact)
+        response["artifacts"][0]["artifact_digest"] = digest_of(artifact)
         return httpx2.Response(200, json=response)
 
     result = await _call_get_data(

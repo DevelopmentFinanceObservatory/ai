@@ -12,11 +12,15 @@ fails the tests that load it.
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+import httpx2
 from data_mcp.upstream.graph_wire import NodeResponse
 from data_mcp.upstream.nodes import HeldNode
+
+from .upstream_client import SyncHandler
 
 _FIXTURES_DIR = Path(__file__).parent.parent / "fixtures"
 
@@ -39,3 +43,23 @@ def load_node_fixture(name: str) -> dict[str, Any]:
 def node_fixture(name: str, **overrides: Any) -> HeldNode:
     """The validated envelope of fixture `name`, with `overrides` replacing its members."""
     return NodeResponse.model_validate({**load_node_fixture(name), **overrides}).root
+
+
+def country_node(dcid: str) -> dict[str, Any]:
+    """The `node_country` envelope relabelled as `dcid`."""
+    return {**load_node_fixture("node_country"), "ref": dcid, "label": dcid}
+
+
+def nodes_handler(
+    entry_for: Callable[[str], dict[str, Any]], requests: list[list[str]] | None = None
+) -> SyncHandler:
+    """Answer each node batch request with `entry_for(dcid)` per requested dcid, in order,
+    recording each batch's dcids in `requests` when given."""
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        dcids = json.loads(request.content)["dcids"]
+        if requests is not None:
+            requests.append(dcids)
+        return httpx2.Response(200, json={"nodes": [entry_for(dcid) for dcid in dcids]})
+
+    return handler

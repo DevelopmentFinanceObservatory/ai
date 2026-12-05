@@ -31,9 +31,7 @@ from fastmcp.client.client import CallToolResult
 from mcp.types import ResourceLink
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 
-from ..support.upstream_client import _client, _problem_body, _settings, text_of
-
-Handler = Callable[[httpx2.Request], httpx2.Response]
+from ..support.upstream_client import SyncHandler, _client, _problem_body, _settings, text_of
 
 SITE = "https://developmentfinance.org"
 EXPORT_ID = "exp_" + "a" * 32
@@ -84,7 +82,7 @@ def _facts(body: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _door(requests: list[httpx2.Request]) -> Handler:
+def _door(requests: list[httpx2.Request]) -> SyncHandler:
     """The exports door: the prepare answers its facts, and the link answers 302 to a
     signed URL, which the tool must never request."""
 
@@ -98,7 +96,7 @@ def _door(requests: list[httpx2.Request]) -> Handler:
     return handler
 
 
-def _refusing(status: int, code: str, **extra: object) -> Handler:
+def _refusing(status: int, code: str, **extra: object) -> SyncHandler:
     headers = extra.pop("headers", {})
     assert isinstance(headers, dict)
 
@@ -131,7 +129,9 @@ async def _fetched_frame_recorded() -> AsyncIterator[None]:
     set_store(None)
 
 
-async def _call(handler: Handler, arguments: dict[str, Any], **settings: object) -> CallToolResult:
+async def _call(
+    handler: SyncHandler, arguments: dict[str, Any], **settings: object
+) -> CallToolResult:
     async with _client(handler, settings=_settings(dfo_site_origin=SITE, **settings)) as upstream:
         client_holder.set_client(upstream)
         async with Client(mcp) as client:
@@ -373,7 +373,7 @@ async def test_the_prepare_names_its_caller_beside_the_principal(
     ],
 )
 async def test_a_refused_prepare_maps_to_the_envelope(
-    handler: Handler,
+    handler: SyncHandler,
     code: str,
     retry_mode: str,
     fix: dict[str, Any] | None,

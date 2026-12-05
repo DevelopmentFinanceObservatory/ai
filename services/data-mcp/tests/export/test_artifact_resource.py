@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Coroutine
 from typing import Any
 
 import httpx2
@@ -14,12 +13,7 @@ from fastmcp import Client
 from mcp import MCPError
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 
-from ..support.upstream_client import _client, _problem_body, _settings
-
-Handler = (
-    Callable[[httpx2.Request], httpx2.Response]
-    | Callable[[httpx2.Request], Coroutine[None, None, httpx2.Response]]
-)
+from ..support.upstream_client import Handler, _client, _problem_body, _settings
 
 _SUBJECT_ID = "spec_" + "1" * 32
 _CONTENT_VERSION = "cv_1"

@@ -2,15 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Coroutine
 from typing import Any
 
 import httpx2
 
-Handler = (
-    Callable[[httpx2.Request], httpx2.Response]
-    | Callable[[httpx2.Request], Coroutine[None, None, httpx2.Response]]
-)
+from .upstream_client import Handler
 
 
 def _json_handler(status: int, payload: dict[str, Any]) -> Handler:

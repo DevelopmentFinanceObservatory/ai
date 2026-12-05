@@ -21,8 +21,8 @@ from fastmcp import Client
 from fastmcp.client.client import CallToolResult
 
 from ..support.search_digest import _envelope, _spec
-from ..support.search_tool import Handler, _json_handler
-from ..support.upstream_client import _client, text_of
+from ..support.search_tool import _json_handler
+from ..support.upstream_client import Handler, _client, text_of
 
 _FIXTURES = Path(__file__).parent.parent / "fixtures"
 

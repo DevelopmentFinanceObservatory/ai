@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Callable
 from typing import Any
 
 import httpx2
@@ -16,9 +15,7 @@ from data_mcp.upstream import holder as client_holder
 from fastmcp import Client
 from fastmcp.client.client import CallToolResult
 
-from .upstream_client import _client, _problem_body
-
-Handler = Callable[[httpx2.Request], httpx2.Response]
+from .upstream_client import SyncHandler, _client, _problem_body
 
 SKILL_ID = "oda-concepts"
 SKILL_MD = (
@@ -146,7 +143,7 @@ def serving_skill(
     references: dict[str, str] | None = None,
     requests: list[httpx2.Request] | None = None,
     catalogue: list[dict[str, Any]] | None = None,
-) -> Handler:
+) -> SyncHandler:
     """A Skills API holding one skill, answering the list, skill and resources doors.
 
     The list door answers `catalogue`, by default the one skill's entry, each entry's
@@ -193,12 +190,12 @@ def refusal(status: int, code: str) -> httpx2.Response:
     return httpx2.Response(status, content=_problem_body(code=code, retryable=False))
 
 
-def refusing(status: int, code: str) -> Handler:
+def refusing(status: int, code: str) -> SyncHandler:
     return lambda _request: refusal(status, code)
 
 
 async def call_tool(
-    handler: Handler, tool: str, arguments: dict[str, Any], *, auth: AuthProvider | None = None
+    handler: SyncHandler, tool: str, arguments: dict[str, Any], *, auth: AuthProvider | None = None
 ) -> CallToolResult:
     async with _client(handler, auth=auth) as upstream:
         client_holder.set_client(upstream)
