@@ -78,7 +78,7 @@ from typing import Any, Final, Literal, Protocol
 import rfc8785
 from analysis_mcp.op_spec import Verb, tool_arguments
 from common.apis.client import LiveApisClient
-from common.apis.models import LiveApisError
+from common.apis.errors import LiveApisError
 from common.apis.recipe import (
     RECIPE_SCHEMA_VERSION,
     RECIPE_UNMIGRATED_SCHEMA_VERSION,

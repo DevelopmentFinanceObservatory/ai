@@ -54,7 +54,8 @@ from typing import Any, NamedTuple, Protocol
 
 from common.apis.auth import apis_auth_provider
 from common.apis.client import LiveApisClient
-from common.apis.models import LiveApisError, StatedScopeReading
+from common.apis.errors import LiveApisError
+from common.apis.models import StatedScopeReading
 from harness.conversation import current_user_message
 from harness.scope_choices import PROVIDER_AXIS
 

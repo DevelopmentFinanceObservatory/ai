@@ -16,7 +16,6 @@ import httpx2
 import pytest
 from common.apis.auth import ApisAuthError, IdTokenProvider
 from common.apis.client import LiveApisClient
-from common.apis.recipe import replay_key, root_identity
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.mint_record import MintRecord
 from common.service.call_limit import CallDeadline
@@ -30,6 +29,7 @@ from data_mcp.definition_store import set_store as set_definition_store
 from data_mcp.frame_materialisation import KIND_COLUMNS, frame_ref_for
 from data_mcp.get_data_tool import RootMint
 from dfo_analysis_engine.execution_identity import ExecutionIdentity
+from dfo_analysis_engine.recipe import replay_key, root_identity
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 from fastmcp import FastMCP
@@ -712,7 +712,7 @@ def kind_recipe(
 ) -> dict[str, Any]:
     """A recipe of `frame` whose root records the kind columns and `stamp`, the stamp of
     the kind file its mint read. `keyed` gives it the replay key the runner stores a
-    replay under (`common.apis.recipe.replay_key`), for a recipe a replay gives."""
+    replay under (`dfo_analysis_engine.recipe.replay_key`), for a recipe a replay gives."""
     recipe = recipe_of(frame)
     recipe["roots"][0] |= {
         "frame": frame_ref_for(
@@ -895,7 +895,7 @@ def replayed_under(stamp: str, *, content_version: str = FIRST) -> dict[str, Any
     """The recipe a replay of `recipe_of(STORED)` gives when its flow root mints
     `content_version` with party kinds under `stamp`: the root states its recorded
     options and the stamp its mint record holds, and the key names the stamp
-    (`common.apis.recipe.replay_key`)."""
+    (`dfo_analysis_engine.recipe.replay_key`)."""
     root = MintRecord(
         frame=frame_ref_for(
             spec_id=SPEC,

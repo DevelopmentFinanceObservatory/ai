@@ -24,7 +24,7 @@ from typing import Any
 
 import httpx2
 import pytest
-from common.apis.models import LiveApisError
+from common.apis.errors import LiveApisError
 from common.telemetry.mcp_middleware import WRITE_TOKEN_KEY
 from compiler.surface import ProgressCallback, ToolCallResult, ToolSurfaceUnavailableError
 from data_mcp.definition_store import InMemoryDefinitionStore, canonicalize, spec_id_for

@@ -7,8 +7,8 @@ dependencies = [
     # The frame grammar `common.materialisation` stores and names frames by
     # (`Frame`, `frame_sha256`, `mint_content_version`).
     "dfo-spec-kit-frame-grammar",
-    # dfo-apis' analysis engine: `common` imports its `rolling`,
-    # `place_type` and `recipe` (`replay_key`, `root_identity`).
+    # dfo-apis' analysis engine: `common` imports its `rolling` and
+    # `place_type`.
     # Its spec-kit sources pin the services' spec-kit rev, or `uv lock` refuses
     # the two URLs.
     "dfo-analysis-engine",

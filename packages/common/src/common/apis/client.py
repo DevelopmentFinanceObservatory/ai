@@ -60,29 +60,25 @@ from typing import TYPE_CHECKING, Any, Self
 import httpx2
 
 from common.apis.auth import ApisAuthError, AuthProvider
-from common.apis.models import (
-    ComponentRead,
-    Current,
+from common.apis.errors import (
     LiveApisError,
     LiveApisNotConfigured,
     LiveApisTransportError,
     LiveApisUnreadableAnswerError,
-    Moved,
-    Pending,
-    RenderDataStream,
 )
+from common.apis.models import ComponentRead, Current, Moved, Pending, RenderDataStream
 from common.apis.parsers import (
-    _TRANSIENT_STATUSES,
-    _error_from,
-    _frame_pair,
-    _invalid,
-    _json_object,
-    _rendering_name,
-    _required_frame,
-    _segment,
-    _stated_scope_reading,
-    _text,
-    _versions_page,
+    TRANSIENT_STATUSES,
+    error_from,
+    frame_pair,
+    invalid,
+    json_object,
+    rendering_name,
+    required_frame,
+    segment,
+    stated_scope_reading,
+    text,
+    versions_page,
 )
 from common.http import default_sleep
 
@@ -209,7 +205,7 @@ class LiveApisClient:
             response = await self._send(
                 "GET",
                 _RECIPE_PATH.format(
-                    spec_id=_segment(spec_id), content_version=_segment(content_version)
+                    spec_id=segment(spec_id), content_version=segment(content_version)
                 ),
                 headers=self._datasets_headers(),
             )
@@ -217,21 +213,21 @@ class LiveApisClient:
             if exc.code == RECIPE_NOT_FOUND:
                 return None
             raise
-        return _json_object(response, "recipe")
+        return json_object(response, "recipe")
 
     async def find_replay(self, *, replay_key: str) -> FramePair | None:
         """The frame stored under `replay_key`, or `None` on `recipe_not_found`."""
         try:
             response = await self._send(
                 "GET",
-                _REPLAY_PATH.format(replay_key=_segment(replay_key)),
+                _REPLAY_PATH.format(replay_key=segment(replay_key)),
                 headers=self._datasets_headers(),
             )
         except LiveApisError as exc:
             if exc.code == RECIPE_NOT_FOUND:
                 return None
             raise
-        return _required_frame(response, _json_object(response, "replay answer"), "replay answer")
+        return required_frame(response, json_object(response, "replay answer"), "replay answer")
 
     # Refresh and render routes, called with the live-refresh principal.
 
@@ -250,19 +246,19 @@ class LiveApisClient:
             headers=self._live_headers(),
             json={"spec_id": spec_id, "content_version": content_version},
         )
-        body = _json_object(response, "refresh answer")
+        body = json_object(response, "refresh answer")
         match body.get("status"):
             case "current":
-                return Current(_required_frame(response, body.get("frame"), "refresh answer"))
+                return Current(required_frame(response, body.get("frame"), "refresh answer"))
             case "moved":
-                return Moved(_required_frame(response, body.get("frame"), "refresh answer"))
+                return Moved(required_frame(response, body.get("frame"), "refresh answer"))
             case "pending":
-                operation_id = _text(body.get("operation_id"))
+                operation_id = text(body.get("operation_id"))
                 retry_after = _number(body.get("retry_after_s"))
                 if operation_id is None or retry_after is None:
-                    raise _invalid(response, "refresh answer")
+                    raise invalid(response, "refresh answer")
                 return Pending(operation_id=operation_id, retry_after_s=retry_after)
-        raise _invalid(response, "refresh answer")
+        raise invalid(response, "refresh answer")
 
     async def render(self, *, component_id: str, revision: int, frame: FramePair) -> dict[str, Any]:
         """The component revision drawn on `frame`, as apis answers it.
@@ -274,11 +270,11 @@ class LiveApisClient:
         """
         response = await self._send(
             "POST",
-            _RENDER_PATH.format(component_id=_segment(component_id), revision=revision),
+            _RENDER_PATH.format(component_id=segment(component_id), revision=revision),
             headers=self._live_headers(),
             json={"frame": frame.as_json()},
         )
-        return _json_object(response, "render answer")
+        return json_object(response, "render answer")
 
     @asynccontextmanager
     async def stream_render_data(
@@ -305,12 +301,12 @@ class LiveApisClient:
             params["format"] = format
         if bundle is not None:
             params["bundle"] = "true" if bundle else "false"
-        path = _RENDER_DATA_PATH.format(component_id=_segment(component_id), revision=revision)
+        path = _RENDER_DATA_PATH.format(component_id=segment(component_id), revision=revision)
         try:
             async with self._client.stream("GET", path, params=params, headers=headers) as response:
                 if not response.is_success:
                     await response.aread()
-                    raise _error_from(response)
+                    raise error_from(response)
                 length = response.headers.get("content-length", "")
                 yield RenderDataStream(
                     content_type=response.headers.get("content-type"),
@@ -341,12 +337,12 @@ class LiveApisClient:
                 included, or answered a body outside the contract (`response_invalid`).
         """
         path = _VERSION_DEFINITION_PATH.format(
-            spec_id=_segment(spec_id), content_version=_segment(content_version)
+            spec_id=segment(spec_id), content_version=segment(content_version)
         )
         response = await self._send("GET", path)
-        definition = _json_object(response, "version definition").get("definition")
+        definition = json_object(response, "version definition").get("definition")
         if not isinstance(definition, dict) or not isinstance(definition.get("identity"), dict):
-            raise _invalid(response, "version definition")
+            raise invalid(response, "version definition")
         return definition
 
     async def list_versions(self, *, spec_id: str) -> tuple[DatasetVersion, ...]:
@@ -362,22 +358,22 @@ class LiveApisClient:
                 (`response_invalid`): a page that is not complete and names no new
                 cursor, or a walk that would read past `VERSIONS_MAX_PAGES` pages.
         """
-        path = _VERSIONS_PATH.format(spec_id=_segment(spec_id))
+        path = _VERSIONS_PATH.format(spec_id=segment(spec_id))
         try:
             response = await self._send("GET", path)
         except LiveApisError as exc:
             if exc.code == SPEC_NOT_FOUND:
                 return ()
             raise
-        versions, cursor = _versions_page(response)
+        versions, cursor = versions_page(response)
         # `followed` holds one cursor per page read but the first.
         followed: set[str] = set()
         while cursor is not None:
             if cursor in followed or len(followed) + 1 >= VERSIONS_MAX_PAGES:
-                raise _invalid(response, "versions answer")
+                raise invalid(response, "versions answer")
             followed.add(cursor)
             response = await self._send("GET", path, params={"cursor": cursor})
-            page, cursor = _versions_page(response)
+            page, cursor = versions_page(response)
             versions.extend(page)
         return tuple(versions)
 
@@ -394,7 +390,7 @@ class LiveApisClient:
                 (`response_invalid`).
         """
         path = _RENDERING_NAME_PATH.format(
-            spec_id=_segment(spec_id), frame_version=_segment(frame_version)
+            spec_id=segment(spec_id), frame_version=segment(frame_version)
         )
         try:
             response = await self._send("GET", path)
@@ -402,9 +398,9 @@ class LiveApisClient:
             if exc.code == SNAPSHOT_NOT_FOUND:
                 return None
             raise
-        name = _rendering_name(_json_object(response, "rendering name"))
+        name = rendering_name(json_object(response, "rendering name"))
         if name is None:
-            raise _invalid(response, "rendering name")
+            raise invalid(response, "rendering name")
         return name
 
     async def read_component(
@@ -417,12 +413,12 @@ class LiveApisClient:
         """
         response = await self._send(
             "GET",
-            _COMPONENT_PATH.format(component_id=_segment(component_id)),
+            _COMPONENT_PATH.format(component_id=segment(component_id)),
             params={"revision": revision} if revision is not None else None,
         )
-        body = _json_object(response, "component read")
+        body = json_object(response, "component read")
         intent = body.get("stored_intent")
-        frame_ref = _frame_pair(intent.get("frame_ref")) if isinstance(intent, dict) else None
+        frame_ref = frame_pair(intent.get("frame_ref")) if isinstance(intent, dict) else None
         return ComponentRead(frame_ref=frame_ref, body=body)
 
     async def analysis_execution_identity(self) -> dict[str, str] | None:
@@ -440,7 +436,7 @@ class LiveApisClient:
                 return self._execution_identity
             try:
                 response = await self._send("GET", _CAPABILITIES_PATH)
-                document = _json_object(response, "capabilities document")
+                document = json_object(response, "capabilities document")
             except LiveApisError:
                 return None
             identity = document.get(_EXECUTION_IDENTITY_FIELD)
@@ -463,11 +459,11 @@ class LiveApisClient:
                 is no list of named doors (`response_invalid`).
         """
         response = await self._send("GET", _SEARCH_CAPABILITIES_PATH)
-        doors = _json_object(response, "search capabilities document").get("doors")
+        doors = json_object(response, "search capabilities document").get("doors")
         if not isinstance(doors, list) or not all(
             isinstance(door, dict) and isinstance(door.get("name"), str) for door in doors
         ):
-            raise _invalid(response, "search capabilities document")
+            raise invalid(response, "search capabilities document")
         return frozenset(door["name"] for door in doors if door.get("live") is True)
 
     async def read_stated_scopes(self, *, texts: Sequence[str]) -> tuple[StatedScopeReading, ...]:
@@ -483,12 +479,12 @@ class LiveApisClient:
                 (`response_invalid`).
         """
         response = await self._send("POST", _STATED_SCOPE_PATH, json={"texts": list(texts)})
-        readings = _json_object(response, "stated scope answer").get("readings")
+        readings = json_object(response, "stated scope answer").get("readings")
         if not isinstance(readings, list) or len(readings) != len(texts):
-            raise _invalid(response, "stated scope answer")
-        read = [_stated_scope_reading(reading) for reading in readings]
+            raise invalid(response, "stated scope answer")
+        read = [stated_scope_reading(reading) for reading in readings]
         if any(reading is None for reading in read):
-            raise _invalid(response, "stated scope answer")
+            raise invalid(response, "stated scope answer")
         return tuple(reading for reading in read if reading is not None)
 
     async def read_entity_options(
@@ -526,10 +522,10 @@ class LiveApisClient:
                 "include_coverage": ranged,
             },
         )
-        options = _json_object(response, "options answer").get("options")
+        options = json_object(response, "options answer").get("options")
         items = options.get("items") if isinstance(options, dict) else None
         if not isinstance(items, list):
-            raise _invalid(response, "options answer")
+            raise invalid(response, "options answer")
         listed = []
         for index, item in enumerate(items):
             value = item.get("value") if isinstance(item, dict) else None
@@ -570,7 +566,7 @@ class LiveApisClient:
         params: Mapping[str, Any] | None = None,
     ) -> httpx2.Response:
         """Issue one call, retrying a transport failure, a `retryable` 5xx, or a
-        `retryable` 408, 425 or 429 (`_TRANSIENT_STATUSES`), each after a jittered
+        `retryable` 408, 425 or 429 (`TRANSIENT_STATUSES`), each after a jittered
         backoff.
 
         Returns the 2xx response.
@@ -585,7 +581,7 @@ class LiveApisClient:
             transient = isinstance(error, LiveApisTransportError) or (
                 error.retryable
                 and error.status is not None
-                and (error.status >= 500 or error.status in _TRANSIENT_STATUSES)
+                and (error.status >= 500 or error.status in TRANSIENT_STATUSES)
             )
             if not transient or attempt >= self._max_attempts:
                 raise error
@@ -622,7 +618,7 @@ class LiveApisClient:
             return LiveApisTransportError(detail=type(exc).__name__)
         except (httpx2.DecodingError, httpx2.TooManyRedirects) as exc:
             return LiveApisUnreadableAnswerError(detail=type(exc).__name__)
-        return response if response.is_success else _error_from(response)
+        return response if response.is_success else error_from(response)
 
 
 def _principal_headers(principal: str | None, setting: str) -> dict[str, str]:

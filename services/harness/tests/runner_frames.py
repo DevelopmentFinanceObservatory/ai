@@ -20,10 +20,9 @@ from typing import Any
 
 import pyarrow as pa
 from common.materialisation.frame_ref import FrameRef
-from common.materialisation.records.mint_record import MintRecord
+from common.materialisation.records.mint_record import DEFAULT_MINT_OPTIONS, MintRecord
 from common.materialisation.store import MaterialisationStore
 from common.materialisation.trace import StoredFrameTrace
-from data_mcp.frame_materialisation import DEFAULT_MINT_OPTIONS
 from dfo_frame_grammar import Frame, canonical_frame_bytes
 from harness.derived_frames import derived_file
 
