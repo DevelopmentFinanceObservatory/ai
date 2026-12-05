@@ -102,7 +102,7 @@ async def test_a_studio_run_left_pending_is_carried_on_from_the_conversation_led
         assert (body["run"]["status"], body["frames"]) == ("pending", [])
 
         publisher.fixed = True
-        await stream(client, "/api/studio/turn", turn_body("Is it ready?"))
+        carried = await stream(client, "/api/studio/turn", turn_body("Is it ready?"))
 
     next_turn = agent_read(model.requests[-1])
     runs = json.loads(next(line for line in next_turn.split("\n") if line.startswith('{"runs"')))
@@ -110,6 +110,8 @@ async def test_a_studio_run_left_pending_is_carried_on_from_the_conversation_led
     assert (resumed["run_id"], resumed["status"]) == (body["run"]["run_id"], "completed")
     assert [frame["frame"] for frame in resumed["frames"]]
     assert resumed["totals"] == [total]
+    # Publishing what the run computed calls no step, so no step's line opens.
+    assert _closed_plan_steps(carried) == []
     token = current_conversation_key.set((PRINCIPAL, CONVERSATION))
     try:
         run = await ledger.get(resumed["run_id"])
@@ -331,8 +333,65 @@ async def test_a_run_a_client_left_is_carried_on_to_its_charts_by_the_next_reque
     events = [frame["event"] for frame in frames]
     assert "component.created" in events
     assert events[-1] == "done"
+    # Each step of the run carried on closes its line once, on its verdict.
+    assert _closed_plan_steps(frames) == [("get_data", "complete"), ("aggregate", "complete")]
     (run,) = await _runs(pg_engine, ledger)
     assert (run.run_id, run.status) == (left.run_id, RunStatus.COMPLETED)
+    assert surface.calls.count("aggregate") == 2
+
+
+def _closed_plan_steps(frames: list[dict[str, Any]]) -> list[tuple[str, str]]:
+    """Each closing frame of a plan step's line in `frames`, by tool and status."""
+    return [
+        (frame["tool"], frame["status"])
+        for frame in frames
+        if frame["event"] == "activity.step"
+        and frame.get("tool") in ("get_data", "aggregate")
+        and frame["status"] != "running"
+    ]
+
+
+class _EmptyOnResume(_HeldAggregate):
+    """`_HeldAggregate`, whose second `aggregate` call, made for the run
+    carried on, answers with no rows, which no aggregate's answer may hold."""
+
+    async def call_tool(
+        self,
+        *,
+        op: str,
+        arguments: Mapping[str, Any],
+        on_progress: ProgressCallback | None = None,
+    ) -> ToolCallResult:
+        result = await super().call_tool(op=op, arguments=arguments, on_progress=on_progress)
+        if op == "aggregate" and self.calls.count("aggregate") == 2:
+            assert result.structured_content is not None
+            empty = {**result.structured_content, "rows": 0, "stat_var_count": 0}
+            return result.model_copy(update={"structured_content": empty})
+        return result
+
+
+async def test_a_carried_on_step_the_runs_check_refuses_closes_its_line_as_failed(
+    pg_engine: AsyncEngine,
+) -> None:
+    """The run a client left is carried on by the next turn's `seed`, and its
+    answering step's call answers, then the run refuses its empty result. The
+    step's line closes failed, once, and the retrieval's complete."""
+    store = StudioStore(pg_engine)
+    ledger = StudioRunLedger(store)
+    surface = _EmptyOnResume()
+    app, _model = orchestrator_app(
+        plan_call("Kenya's debt service since 2015"),
+        types.Part.from_text(text="It found nothing to chart."),
+        tool_surface=surface,
+        store=store,
+        run_ledger=ledger,
+    )
+    async with studio_client(app) as client:
+        await _left_mid_run(app, client, surface)
+        frames = await stream(client, "/api/studio/turn", turn_body("Is it ready?"))
+
+    assert frames[-1]["event"] == "done"
+    assert _closed_plan_steps(frames) == [("get_data", "complete"), ("aggregate", "failed")]
     assert surface.calls.count("aggregate") == 2
 
 

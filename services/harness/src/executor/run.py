@@ -180,11 +180,13 @@ import hashlib
 import json
 import logging
 import random
+import time
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from functools import partial
+from typing import Any
 
 import httpx2
 import pyarrow as pa
@@ -334,9 +336,13 @@ from executor.outcomes import (
     RefusalKind,
     Refused,
     RunOutcome,
+    StepEnding,
     StepRecord,
+    answer_checks,
+    answer_refusal,
     outcome_from_json,
     step_warnings,
+    stop_terms,
     summed_reads,
     with_step_warnings,
     with_summed_reads,
@@ -427,11 +433,14 @@ def step_budget_s(call_timeout_s: float, *, evidence: bool) -> float:
     return MAX_ATTEMPTS_PER_STEP * call_timeout_s + delays + allowance
 
 
-# The id of the step whose tool call is in flight, for the duration of that
-# step's own `_run_step` (retries included). This module has no notion of
-# "recording" or "conversation" -- a caller-side recorder for a served turn
-# (`harness.studio_translate._RecordingSurface`) reads it to tag its own
-# per-call records, the same way it reads `harness.conversation.
+# The id of the plan step whose tool call is in flight: set around the step's
+# own `_call` in `_run_step` (retries included), and around the
+# `resolve_anchor` call a group of rolling steps makes under its first step
+# (`_resolve_anchor`). This module has no notion of "recording" or
+# "conversation" -- a caller-side recorder for a served turn
+# (`harness.studio_translate._RecordingSurface`) reads it to leave a plan
+# step's calls out of its own records, since the step's ending reports them
+# (`StepEndedCallback`), the same way it reads `harness.conversation.
 # current_conversation_id`, without this module importing anything from the
 # harness layer.
 current_step_id: ContextVar[str | None] = ContextVar("executor_current_step_id", default=None)
@@ -514,6 +523,14 @@ def _is_transient(exc: Exception) -> bool:
 # retries through the same binding. It runs on the event loop, so it must
 # return promptly.
 type StepProgressCallback = Callable[[str, ProgressReport], None]
+
+# What a run hands each step's ending to as the step ends (`_Run._end`): its
+# call answered and its result stood, its tool or a check refused it, or its
+# budget cut its call off (`executor.outcomes.StepEnding`). A step ends at
+# most once in a run. A run that then stops or raises has still ended these
+# steps, and a caller with no outcome to read learns of them only here. It
+# runs on the event loop, so it must return promptly.
+type StepEndedCallback = Callable[[StepEnding], None]
 
 # Read when a run's computation is cancelled: whether the cancellation ends
 # the run, which is then recorded failed (`cancelled`). `False` leaves the run
@@ -684,6 +701,28 @@ class _Stopped(Exception):  # noqa: N818 -- a control-flow signal carrying an ou
 
 
 @dataclass(frozen=True, slots=True)
+class _CallEnd:
+    """A step's call that returned, or that the transport failed: the tool
+    `called`, how long the call took, and its `result`, or for a transport
+    failure the `terms` its user's sentence reads (`StepEnding`)."""
+
+    called: str
+    duration_ms: int
+    result: ToolCallResult | None = None
+    terms: Mapping[str, Any] | None = None
+
+    @property
+    def refused(self) -> bool:
+        """Whether the tool refused the call or the transport failed it."""
+        return self.result is None or self.result.is_error
+
+
+def _ms_since(started: float) -> int:
+    """The whole milliseconds since `started`, a `time.monotonic()` reading."""
+    return int((time.monotonic() - started) * 1000)
+
+
+@dataclass(frozen=True, slots=True)
 class _Anchored:
     """The newest period of one group of rolling steps, as the run resolved it.
 
@@ -770,6 +809,7 @@ class _Runtime:
     fetch_series_stats: FetchSeriesStats
     label_refs: LabelRefs
     on_progress: StepProgressCallback | None
+    on_step_ended: StepEndedCallback | None
     publisher: ResultPublisher | None
     cancel_ends_run: CancelEndsRun
 
@@ -789,6 +829,7 @@ async def execute_authorised(
     fetch_series_stats: FetchSeriesStats = default_fetch_series_stats,
     label_refs: LabelRefs = default_label_refs,
     on_progress: StepProgressCallback | None = None,
+    on_step_ended: StepEndedCallback | None = None,
     cancel_ends_run: CancelEndsRun = every_cancel_ends_run,
 ) -> RunOutcome:
     """Run `submission` under `authorisation`, a plan's approval, as one run of `ledger`.
@@ -809,7 +850,7 @@ async def execute_authorised(
     (`executor.completion.publish_results`); a stopped one is recorded failed.
 
     `sleep`, `jitter`, `max_concurrent_steps`, `fetch_series_stats`,
-    `label_refs`, `on_progress` and `cancel_ends_run` are
+    `label_refs`, `on_progress`, `on_step_ended` and `cancel_ends_run` are
     `execute_approved_plan`'s own. With no `publisher`, a run with a derived
     result stays `publishing`.
 
@@ -841,6 +882,7 @@ async def execute_authorised(
         fetch_series_stats=fetch_series_stats,
         label_refs=label_refs,
         on_progress=on_progress,
+        on_step_ended=on_step_ended,
         publisher=publisher,
         cancel_ends_run=cancel_ends_run,
     )
@@ -933,13 +975,15 @@ async def resume_run(
     max_concurrent_steps: int = 4,
     fetch_series_stats: FetchSeriesStats = default_fetch_series_stats,
     label_refs: LabelRefs = default_label_refs,
+    on_step_ended: StepEndedCallback | None = None,
     cancel_ends_run: CancelEndsRun = every_cancel_ends_run,
 ) -> RunOutcome:
     """Carry an unfinished `run` of `ledger` on from `submission`, the one
     stored with it (`load_submission`), as `execute_authorised` carries on a
     run its key already names. A later turn's carry-on: it counts a resume
     for any unfinished run, an `admitted` one included, so a run whose start
-    keeps failing meets `MAX_PUBLICATION_RESUMES`. Raises as
+    keeps failing meets `MAX_PUBLICATION_RESUMES`. `on_step_ended` is
+    `execute_approved_plan`'s; no progress is reported. Raises as
     `execute_authorised` does."""
     runtime = _Runtime(
         surface=surface,
@@ -950,6 +994,7 @@ async def resume_run(
         fetch_series_stats=fetch_series_stats,
         label_refs=label_refs,
         on_progress=None,
+        on_step_ended=on_step_ended,
         publisher=publisher,
         cancel_ends_run=cancel_ends_run,
     )
@@ -1347,6 +1392,7 @@ async def execute_approved_plan(
     fetch_series_stats: FetchSeriesStats = default_fetch_series_stats,
     label_refs: LabelRefs = default_label_refs,
     on_progress: StepProgressCallback | None = None,
+    on_step_ended: StepEndedCallback | None = None,
     cancel_ends_run: CancelEndsRun = every_cancel_ends_run,
 ) -> tuple[Plan, RunOutcome]:
     """Run an approved plan through `execute_authorised` and record the run in its status.
@@ -1387,6 +1433,9 @@ async def execute_approved_plan(
     `on_progress` hears a report with no message as each step starts, every
     progress report a step's tool call sends, and a report naming the next
     attempt each time a step is retried, tagged with the step's id.
+    `on_step_ended` hears how each step ended, as it ends
+    (`StepEndedCallback`); a terminal step finishes only once its frame
+    stands as an answer.
     `cancel_ends_run` is read when the run's computation is cancelled: a
     cancellation it says ends the run records the run failed (`cancelled`),
     and any other leaves the run unfinished, for executing the revision again
@@ -1419,6 +1468,7 @@ async def execute_approved_plan(
         fetch_series_stats=fetch_series_stats,
         label_refs=label_refs,
         on_progress=on_progress,
+        on_step_ended=on_step_ended,
         cancel_ends_run=cancel_ends_run,
     )
     run = None
@@ -1452,6 +1502,7 @@ async def _run_workflow(
     try:
         return await run.execute()
     except _Stopped as stopped:
+        run.end_stopped(stopped)
         return _stop_outcome(stopped)
 
 
@@ -1570,6 +1621,7 @@ async def read_anchors(
         fetch_series_stats=fetch_series_stats,
         label_refs=no_label_refs,
         on_progress=None,
+        on_step_ended=None,
         publisher=None,
         cancel_ends_run=every_cancel_ends_run,
     )
@@ -1608,6 +1660,19 @@ class _Run:
         self.fetch_series_stats = runtime.fetch_series_stats
         self.label_refs = runtime.label_refs
         self.on_progress = runtime.on_progress
+        self.on_step_ended = runtime.on_step_ended
+        # Each step's ending so far, by step id (`_end`).
+        self.endings: dict[str, StepEnding] = {}
+        # The monotonic start of each step's call that has not returned, by
+        # step id. A call its budget cuts off leaves its entry (`_call`).
+        self.calling: dict[str, float] = {}
+        # Each step's last call of its own tool that returned or failed on
+        # the transport, by step id (`_call`).
+        self.last_calls: dict[str, _CallEnd] = {}
+        # The `resolve_anchor` call each group's first step made before its
+        # own, by that step's id (`_resolve_anchor`), kept apart from the
+        # step's own calls (`_stopped_ending`).
+        self.anchor_calls: dict[str, _CallEnd] = {}
         # Bounds how many steps of one wave may have their tool call in
         # flight at once, acquired in `_attempt` around `_run_step`; a wave
         # wider than the bound queues at the point of call rather than
@@ -1615,6 +1680,9 @@ class _Run:
         self.concurrency = asyncio.Semaphore(runtime.max_concurrent_steps)
         self.revision = submission.revision
         self.capabilities = {c.tool: c for c in runtime.capabilities}
+        # What decides whether each terminal step's frame stands as an answer
+        # (`_answer_refusal`), as `executor.outcomes.step_endings` reads it back.
+        self.answer_checks = answer_checks(workflow, runtime.capabilities)
         self.requirements = {r.id: r for r in submission.requirements}
         self.sources = {s.spec_id: s for s in workflow.sources}
         self.evidence_bindings: dict[str, EvidenceBinding] = {
@@ -1945,13 +2013,113 @@ class _Run:
         Lets `execute` gather a whole wave to completion before any one
         step's stop ends the run, so a wave's successes are recorded even
         when a sibling in the same wave refuses. Holds `self.concurrency`
-        for the step's own run.
+        for the step's own run. Ends the step (`_end`): refused or cut off by
+        its stop, refused by the answer check for a terminal step whose frame
+        does not stand (`_answer_refusal`), which the run raises only once its
+        last wave is over (`_answers`), and finished otherwise.
         """
         async with self.concurrency:
             try:
-                return await self._run_step(step, schema)
+                finished = await self._run_step(step, schema)
             except _Stopped as stopped:
+                self._end(self._stopped_ending(step.id, stopped.outcome))
                 return stopped
+            except LedgerUnavailableError:
+                # The run raises with no outcome, so a step its tool refused
+                # before the ledger failed ends on that refusal here.
+                last = self.last_calls.get(step.id)
+                if last is not None and last.refused:
+                    self._end(self._refused_call_ending(step.id, last))
+                raise
+        refusal = (
+            self._answer_refusal(step.id, finished[0])
+            if step.id in self.workflow.terminal_steps
+            else None
+        )
+        if refusal is not None:
+            self._end(self._stopped_ending(step.id, refusal.outcome))
+        else:
+            self._end(self._finished_ending(step.id))
+        return finished
+
+    def end_stopped(self, stopped: _Stopped) -> None:
+        """End each step a stop of `stopped`, its outcome and each sibling,
+        names and that has no ending yet: a stop raised outside the step's own
+        run (`_attempt`), before the step ran, as `_surface_as_compiled`,
+        `_check_anchor_held` and `_check_left_out_narrowings` raise. A step the
+        run already ended keeps its ending, as a terminal step the answer
+        check refused (`_answers`) does."""
+        for outcome in (stopped.outcome, *stopped.siblings):
+            step_id = outcome.step_id
+            if step_id is not None and step_id not in self.endings:
+                self._end(self._stopped_ending(step_id, outcome))
+
+    def _end(self, ending: StepEnding) -> None:
+        """Record `ending` as its step's, and hand it to `on_step_ended`."""
+        self.endings[ending.step_id] = ending
+        if self.on_step_ended is not None:
+            self.on_step_ended(ending)
+
+    def _finished_ending(self, step_id: str) -> StepEnding:
+        """Step `step_id`'s ending once its call answered and its result stood."""
+        last = self.last_calls.get(step_id)
+        if last is None:
+            return StepEnding(step_id, "finished")
+        return StepEnding(
+            step_id,
+            "finished",
+            duration_ms=last.duration_ms,
+            called=last.called,
+            result=last.result,
+        )
+
+    def _stopped_ending(
+        self, step_id: str, stop: MethodChoiceNeeded | Refused | RediscoveryNeeded
+    ) -> StepEnding:
+        """Step `step_id`'s ending on `stop`, read off its own calls.
+
+        A call the budget cut before it returned is `cut_off`, timed from
+        its start to now, and told by the stop. A step whose last call the
+        tool refused, or the transport failed, is told by that call: the stop
+        is that refusal, or the budget running out in the delay before the
+        next attempt. A stop the ledger raised as the next attempt was
+        recorded drops that call (`_call`). Any other step is told by the
+        stop (`stop_terms`): its last call answered and a check on it, or on
+        the run, refused it, or it made no call, and then the ending has no
+        duration. So is any step whose stop states an internal error of the
+        run's own, a transport no attempt gets past or a refusal of the
+        run's own newest period, whatever its call returned.
+
+        The `resolve_anchor` call a group's first step made before its own
+        tells the step only when the transport failed it. A refusal of it is
+        told by the stop, which carries it worded for the user
+        (`_stopped_by_anchor_refusal`), and an answer of it times nothing.
+        """
+        terms = stop_terms(stop)
+        started = self.calling.get(step_id)
+        if started is not None:
+            return StepEnding(step_id, "cut_off", duration_ms=_ms_since(started), terms=terms)
+        last = self.last_calls.get(step_id)
+        if last is None and (anchor := self.anchor_calls.get(step_id)) is not None:
+            last = anchor if anchor.result is None else None
+        if last is None:
+            return StepEnding(step_id, "refused", terms=terms)
+        if last.refused and terms["code"] != ExecutorCode.INTERNAL_ERROR:
+            return self._refused_call_ending(step_id, last)
+        return StepEnding(step_id, "refused", duration_ms=last.duration_ms, terms=terms)
+
+    @staticmethod
+    def _refused_call_ending(step_id: str, last: _CallEnd) -> StepEnding:
+        """Step `step_id`'s ending told by `last`, its call the tool refused
+        or the transport failed."""
+        return StepEnding(
+            step_id,
+            "refused",
+            duration_ms=last.duration_ms,
+            called=last.called,
+            result=last.result,
+            terms=last.terms,
+        )
 
     def _completed_so_far(self) -> tuple[StepRecord, ...]:
         """Every step that has finished, in the plan's own step order.
@@ -2001,44 +2169,39 @@ class _Run:
         answers: dict[str, FrameRef] = {}
         refused: _Stopped | None = None
         for step_id in step_ids:
-            refusal = self._answer_refusal(step_id)
+            refusal = self._answer_refusal(step_id, self.records.get(step_id))
             if refusal is None:
                 answers[step_id] = self.frames[step_id]
             elif refused is None:
                 refused = refusal
         return answers, refused
 
-    def _answer_refusal(self, step_id: str) -> _Stopped | None:
-        """Why a terminal step's frame does not stand as an answer: it
-        produced none, its own declared row count is missing where its output
-        schema promises one, or that count is zero from a tool whose empty
-        result is not an answer. `None` when the frame stands.
+    def _answer_refusal(self, step_id: str, record: StepRecord | None) -> _Stopped | None:
+        """Why terminal step `step_id`'s frame does not stand as an answer: it
+        produced none (no `record`), or its `record` fails its answer check
+        (`executor.outcomes.answer_refusal`). `None` when the frame stands.
         """
-        if step_id not in self.frames:
+        if record is None:
             return self._refused(
                 RefusalKind.STEP_RESULT_UNUSABLE,
                 f"terminal step {step_id!r} produced no frame to answer with",
                 step_id=step_id,
             )
-        step = self.steps_by_id[step_id]
-        row_count = self.row_counts.get(step_id)
-        if step.output_schema_hash is not None and row_count is None:
-            return self._refused(
-                RefusalKind.STEP_RESULT_UNUSABLE,
-                f"{step.tool.name!r} declares an output schema promising a row count, but "
-                f"terminal step {step_id!r}'s result carried none",
-                step_id=step_id,
+        kind = answer_refusal(record, self.answer_checks[step_id])
+        if kind is None:
+            return None
+        tool = self.steps_by_id[step_id].tool.name
+        if kind is RefusalKind.STEP_RESULT_UNUSABLE:
+            detail = (
+                f"{tool!r} declares an output schema promising a row count, but "
+                f"terminal step {step_id!r}'s result carried none"
             )
-        if row_count == 0:
-            capability = self.capabilities.get(step.tool)
-            if capability is None or not capability.empty_is_an_answer:
-                return self._refused(
-                    RefusalKind.EMPTY_ANSWER,
-                    f"terminal step {step_id!r} matched no rows, and {step.tool.name!r} is not "
-                    "one whose empty result is itself an answer",
-                    step_id=step_id,
-                )
-        return None
+        else:
+            detail = (
+                f"terminal step {step_id!r} matched no rows, and {tool!r} is not "
+                "one whose empty result is itself an answer"
+            )
+        return self._refused(kind, detail, step_id=step_id)
 
     # -- before the first call ------------------------------------------------------
 
@@ -2541,9 +2704,10 @@ class _Run:
     ) -> None:
         """Compare a result's own declared shape against the shape `step` must
         produce, refusing `SHAPE_MISMATCH` on a difference, and record the
-        declared row count, role keys and StatVar count for `_answer_refusal`,
-        the steps reading this one and the step's `StepRecord`, with the keys
-        the result declares it left out (`declared_dropped_key_counts`).
+        declared row count, role keys and StatVar count for the steps reading
+        this one and the step's `StepRecord`, which `_answer_refusal` reads,
+        with the keys the result declares it left out
+        (`declared_dropped_key_counts`).
 
         `expected_role_keys` is `None` for a retrieval: the role keys and
         StatVar count its result declares are the frame's own, and stand as
@@ -2772,15 +2936,37 @@ class _Run:
         once, within the same attempt limit.
         """
         on_progress = partial(self.on_progress, step_id) if self.on_progress is not None else None
+        # The step's own calls are timed while in flight, for a budget cut;
+        # `resolve_anchor`, which runs outside any budget, is kept apart.
+        own = tool != _RESOLVE_ANCHOR
+        calls = self.last_calls if own else self.anchor_calls
         reposted = False
         for attempt in range(MAX_ATTEMPTS_PER_STEP):
             last = attempt + 1 == MAX_ATTEMPTS_PER_STEP
-            await self._record_attempt(step_id, tool)
+            try:
+                await self._record_attempt(step_id, tool)
+            except _Stopped:
+                # The stop is the ledger's, not the last attempt's refusal.
+                calls.pop(step_id, None)
+                raise
+            started = time.monotonic()
+            if own:
+                self.calling[step_id] = started
             try:
                 result = await self.surface.call_tool(
                     op=tool.name, arguments=arguments, on_progress=on_progress
                 )
             except ToolSurfaceUnavailableError as exc:
+                self.calling.pop(step_id, None)
+                calls[step_id] = _CallEnd(
+                    tool.name,
+                    _ms_since(started),
+                    terms={
+                        "code": RefusalKind.TRANSPORT_FAILED.value,
+                        "retry_mode": "retry_after_delay" if exc.retryable else "do_not_retry",
+                        "fix": None,
+                    },
+                )
                 capability = self.capabilities.get(tool)
                 final = (
                     last
@@ -2798,6 +2984,8 @@ class _Run:
                     jittered_retry_delay({}, attempt, jitter=self.jitter), attempt, on_progress
                 )
                 continue
+            self.calling.pop(step_id, None)
+            calls[step_id] = _CallEnd(tool.name, _ms_since(started), result=result)
             if on_progress is not None:
                 deliver_progress(
                     on_progress,

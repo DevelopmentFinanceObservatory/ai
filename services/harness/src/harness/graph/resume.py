@@ -39,6 +39,12 @@ that cancels the turn while a run is carried on ends the run, recorded
 failed; a client that left leaves it unfinished for the turn after
 (`harness.turn.node.StopScope.turn_stopped`). The `seed` node calls this, as
 the turn's first node.
+
+Each run carried on shows its steps on the Activity feed as a run in its own
+turn does: once it returns or raises, each step's ending (`StepSettled`), the
+one the executor recorded as the step ended, else, for a run that returned,
+the one its outcome states. A carried-on run reports no progress, so no line
+opens before then.
 """
 
 from __future__ import annotations
@@ -49,6 +55,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
 
+from compiler.capabilities import CAPABILITIES
 from compiler.surface import ToolSurface
 from executor.completion import ResultPublisher, run_hand_back
 from executor.ledger import (
@@ -61,7 +68,7 @@ from executor.ledger import (
     record_change,
     store_faults,
 )
-from executor.outcomes import Accepted
+from executor.outcomes import Accepted, StepEnding, answer_checks, step_endings
 from executor.run import (
     FetchSeriesStats,
     LabelRefs,
@@ -75,6 +82,7 @@ from harness.graph.answer import (
     answer_notes,
     link_accepted_run,
     presentable_steps,
+    settled_steps,
     stored_run_plan,
 )
 from harness.graph.delivery import Delivery, deliver
@@ -184,17 +192,48 @@ def run_resumer(
                 run_ledger, run.run_id, Fail(HarnessCode.RUN_RECORD_UNREADABLE.value, str(exc))
             )
             return run_hand_back(failed), None
-        outcome = await resume_run(
-            run,
-            submission,
-            ledger=run_ledger,
-            surface=surface,
-            publisher=publisher,
-            max_concurrent_steps=max_concurrent_steps,
-            fetch_series_stats=fetch_series_stats,
-            label_refs=label_refs,
-            cancel_ends_run=lambda: ctx.stop.turn_stopped,
-        )
+        endings: dict[str, StepEnding] = {}
+
+        def on_step_ended(ending: StepEnding) -> None:
+            endings[ending.step_id] = ending
+
+        try:
+            outcome = await resume_run(
+                run,
+                submission,
+                ledger=run_ledger,
+                surface=surface,
+                publisher=publisher,
+                max_concurrent_steps=max_concurrent_steps,
+                fetch_series_stats=fetch_series_stats,
+                label_refs=label_refs,
+                on_step_ended=on_step_ended,
+                cancel_ends_run=lambda: ctx.stop.turn_stopped,
+            )
+        except Exception:
+            # A fault emitting the endings is logged, so the run's own
+            # exception is the one raised.
+            try:
+                for settled in settled_steps(
+                    submission.workflow, step_endings(endings, None), run_id=run.run_id
+                ):
+                    ctx.emit(settled)
+            except Exception:
+                logger.exception("resume: no step endings for the run that raised")
+            raise
+        # The endings only close the step lines, so a fault emitting them is
+        # logged and the run's result stands.
+        try:
+            for settled in settled_steps(
+                submission.workflow,
+                step_endings(
+                    endings, outcome, checks=answer_checks(submission.workflow, CAPABILITIES)
+                ),
+                run_id=run.run_id,
+            ):
+                ctx.emit(settled)
+        except Exception:
+            logger.exception("resume: no step endings for run %s", run.run_id)
         async with store_faults(run.run_id):
             finished = await run_ledger.get(run.run_id)
         assert finished is not None

@@ -38,12 +38,11 @@ from data_mcp.client import UpstreamClient
 from data_mcp.frame_materialisation import frame_ref_for
 from data_mcp.settings import Settings as DataMcpSettings
 from data_mcp.stat_var_list import STAT_VARS_OMITTED_KEY
-from executor.outcomes import Accepted, RefusalKind, Refused
+from executor.outcomes import Accepted, Refused
 from executor.run import execute_approved_plan
 from harness.conversation import current_conversation_id
 from harness.graph import answer as answer_module
 from harness.graph.answer import answer_frames, link_evidence_to_terminal_frames
-from harness.graph.execute import _failed_step, _mark_masked_step_failed
 from harness.mcp_client import McpExecutor, _envelope_partial_period, _wire_provenance
 from harness.provenance import ProvenanceInput, ProvenanceStore, merged_manifest
 from harness.scripted import SCRIPTED_SPEC
@@ -1388,62 +1387,6 @@ async def test_a_calls_progress_reaches_the_callback_through_the_recording_surfa
     )
 
     assert reports == [report]
-
-
-async def test_a_step_refused_after_its_own_call_succeeded_is_amended_to_failed(
-    approved_plan: PlanFactory,
-    manifest: ManifestFactory,
-    real_schemas: list[ToolSchema],
-) -> None:
-    """`_check_evidence` (`executor.run._Run`) refuses `REQUIREMENT_UNMET`
-    after the retrieval's own call already succeeded -- the same source
-    drift `executor/test_run.py::
-    test_a_retrieval_reminted_under_another_id_is_still_checked_against_its_source`
-    drives at the outcome level, checked here at the Activity feed's own
-    record: `_RecordingSurface` alone leaves it "complete" forever
-    (`call_tool` records the moment the call returns, before that check
-    runs); `harness.graph`'s `execute` node is what corrects it, once it
-    has read the run's real outcome (`_mark_masked_step_failed`)."""
-    drifted = manifest()
-    drifted["definition"]["spec_id"] = "spec_" + "e" * 32
-    drifted["definition"]["identity"] = {"stat_var": "SomethingElse"}
-    scripted = ScriptedSurface(
-        schemas=real_schemas, responses={"get_data": [ok(drifted)], "aggregate": [ok(RESULT_FRAME)]}
-    )
-    surface = _RecordingSurface(scripted)
-
-    _finished, outcome = await execute_approved_plan(approved_plan(), surface=surface)
-
-    assert isinstance(outcome, Refused), outcome
-    assert outcome.refusal is RefusalKind.REQUIREMENT_UNMET
-    # `check_evidence` reports the drift as its own `EvidenceIssue`, not
-    # just the generic `outcome.detail` -- the amended record below has to
-    # carry that specific code, not a fixed one.
-    assert outcome.issues, "check_evidence should have reported the spec_id drift"
-    # The bad retrieval stops the run before `aggregate` ever runs.
-    assert [name for name, _ in scripted.calls] == ["get_data"]
-
-    # Before the amendment: the raw call succeeded, and that is all
-    # `_RecordingSurface` knows -- the exact defect.
-    assert [record.result["outcome"] for record in surface._records.items] == ["ok"]
-
-    _mark_masked_step_failed(surface, outcome, tools={"debt": "get_data"})
-
-    records = surface.drain(current_conversation_id.get())
-    assert len(records) == 1
-    assert records[0].result["outcome"] == "refusal"
-    failed = _failed_step(outcome)
-    assert records[0].result["refusal"] == {
-        "code": failed["code"],
-        "retry_mode": "do_not_retry",
-        "fix": None,
-        "message": failed["message"],
-    }
-    # The amended detail names the drifted spec_id, not the generic
-    # "requirement X is not met by what Y returned" `outcome.detail` alone
-    # would have shown before this fix.
-    assert failed["code"] == "source_drift"
-    assert "spec_" + "e" * 32 in failed["message"]
 
 
 @pytest.mark.parametrize(

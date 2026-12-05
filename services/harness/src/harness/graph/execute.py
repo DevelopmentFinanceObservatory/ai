@@ -7,12 +7,14 @@ from __future__ import annotations
 import logging
 from collections.abc import (
     Collection,
+    Iterable,
     Mapping,
 )
 from dataclasses import dataclass
 from typing import Any, cast
 
 from compiler.arguments import step_verbs
+from compiler.capabilities import CAPABILITIES
 from compiler.evidence import EvidenceIssue, EvidenceIssueCode, errors
 from compiler.surface import ProgressReport, ToolSurface
 from executor.classify import (
@@ -35,10 +37,12 @@ from executor.outcomes import (
     RefusalKind,
     Refused,
     Remedy,
+    StepEnding,
+    answer_checks,
     failed_step,
     permanent_transport_stop,
     remedy,
-    stop_step,
+    step_endings,
 )
 from executor.outcomes import RunOutcome as ExecutionOutcome
 from executor.run import (
@@ -63,6 +67,7 @@ from harness.graph.answer import (
     link_accepted_run,
     link_evidence_to_terminal_frames,
     presentable_steps,
+    settled_steps,
     store_run_plan,
 )
 from harness.graph.events import GraphEvent, StepProgress
@@ -326,49 +331,19 @@ def _step_progress(
     )
 
 
-def _mark_masked_step_failed(
-    tool_surface: ToolSurface | None,
-    outcome: MethodChoiceNeeded | RediscoveryNeeded | Refused,
+def _emit_settled(
+    ctx: NodeCtx[GraphEvent],
+    plan: PlannerPlan,
+    endings: Iterable[StepEnding],
     *,
-    tools: Mapping[str, str],
+    run_id: str | None,
 ) -> None:
-    """Correct the activity record of every step a wave's stop touches --
-    the primary outcome and each sibling in `outcome.also_stopped` -- when
-    its raw call succeeded but the executor's own post-call validation
-    (shape, evidence, frame) refused it afterward, and record one for a
-    step whose budget ran out before its call returned. `tools` names each
-    plan step's tool, by step id, for that record.
-
-    `harness.studio_translate._RecordingSurface.call_tool` records a step's
-    call the moment it returns, before `executor.run._Run` can run those
-    checks on it, so a masked failure would otherwise read "complete" on the
-    Activity feed forever, and a call cut off mid-flight would leave its
-    running line open. A wave can surface more than one post-call
-    refusal at once (`executor.run._Run.execute`), and each sibling in
-    `also_stopped` carries its own `step_id` and gets its own record
-    corrected. `mark_step_failed` is looked up via `getattr` (`tool_surface`
-    is a bare `ToolSurface` in tests with no recorder around it, and a step
-    whose own call already failed is a no-op there). Each stop's own
-    `executor.outcomes.stop_step` supplies the `code`/`message` the step's
-    record keeps for the trace, whatever stop decides the wave,
-    naming the actual check that fired (e.g. `source_pin_mismatch`).
-    """
-    mark = getattr(tool_surface, "mark_step_failed", None)
-    if mark is None:
+    """Emit a `StepSettled` for each of `endings` on `plan`'s steps of run
+    `run_id` (`settled_steps`)."""
+    if plan.workflow is None:
         return
-    for stopped in (outcome, *outcome.also_stopped):
-        if stopped.step_id is None:
-            continue
-        failed = stop_step(stopped)
-        # The step's record is the run's record of the stop, so a stop the
-        # orchestrator is told of by its kind alone keeps its own detail there.
-        by_kind = isinstance(stopped, Refused) and stopped.payload is None and not stopped.issues
-        mark(
-            step_id=stopped.step_id,
-            tool=tools.get(stopped.step_id, ""),
-            code=failed["code"],
-            detail=stopped.detail if by_kind else failed["message"],
-        )
+    for settled in settled_steps(plan.workflow, endings, run_id=run_id):
+        ctx.emit(settled)
 
 
 def _computed_asks(plan: PlannerPlan, answers: Collection[str]) -> list[int]:
@@ -572,13 +547,17 @@ def execute_node(
         the identical failing call.
         `Refused(NOT_APPROVED)` and `Refused(STALE_REVISION)` mean the workflow's own `approve` node let
         through a plan it should not have -- a replan here would loop on the
-        same defect, so those raise instead. Any other outcome also corrects
-        that step's own activity record, and every sibling's in
-        `outcome.also_stopped`, in case a raw call had already succeeded
-        before a post-call check refused it (`_mark_masked_step_failed`).
+        same defect, so those raise instead.
 
         Each step's progress report is emitted as it arrives
-        (`StepProgress`). A Stop that cancels the node ends the run with
+        (`StepProgress`). Once the run returns, each step's ending is emitted
+        (`StepSettled`): the one the executor recorded as the step ended, else
+        the one its outcome states (`executor.outcomes.step_endings`), before
+        anything else is read. A run that raises instead, the ledger's fault
+        or a defect, has no outcome: each ending the executor recorded is
+        emitted, and Studio closes every other step's open line failed, with
+        the ledger fault's hand-back or the turn's error. A Stop that cancels
+        the node ends the run with
         it, recorded failed (`StopScope.turn_stopped`). A client that left,
         or a lost lease, cancels the node and leaves the run unfinished:
         the conversation's next turn carries it on (`harness.graph.resume`),
@@ -627,7 +606,12 @@ def execute_node(
             places = {}
         approved_run = ctx.state.get(APPROVED_RUN_KEY)
         revision = plan_revision(plan)
+        # Each step's ending, by step id, as the executor recorded it.
+        endings: dict[str, StepEnding] = {}
         await store_run_plan(run_ledger, revision=revision, plan=plan)
+
+        def on_step_ended(ending: StepEnding) -> None:
+            endings[ending.step_id] = ending
 
         def on_progress(step_id: str, report: ProgressReport) -> None:
             ctx.emit(
@@ -652,9 +636,26 @@ def execute_node(
                 fetch_series_stats=fetch_series_stats,
                 label_refs=label_refs,
                 on_progress=on_progress,
+                on_step_ended=on_step_ended,
                 cancel_ends_run=lambda: ctx.stop.turn_stopped,
             )
-        except LedgerUnavailableError as exc:
+        except Exception as exc:
+            # Each line still open closes failed with the turn's error
+            # (`harness.studio_translate._Translator`), or with the ledger
+            # fault's hand-back below. A fault emitting the endings is logged,
+            # so the run's own exception is the one raised.
+            try:
+                _emit_settled(
+                    ctx,
+                    plan,
+                    step_endings(endings, None),
+                    run_id=getattr(exc, "run_id", None)
+                    or (approved_run if isinstance(approved_run, str) else None),
+                )
+            except Exception:
+                logger.exception("execute: no step endings for the run that raised")
+            if not isinstance(exc, LedgerUnavailableError):
+                raise
             # A run the approval admitted is held whatever this admission
             # met, for the next turn to carry on.
             held = exc.run_id or (approved_run if isinstance(approved_run, str) else None)
@@ -662,10 +663,21 @@ def execute_node(
                 # The run is admitted and unfinished: the plan is executing.
                 ctx.state["plan"] = plan.start_execution().model_dump_json()
             return Next("ok", _without_figures(plan.version, run=unrecorded_hand_back(held)))
-        ctx.state["plan"] = finished.model_dump_json()
-        record_served_scopes(ctx.state, tool_surface, outcome)
         workflow = plan.workflow
         assert workflow is not None, "an approved plan always carries a workflow"
+        # The endings only close the step lines, so a fault emitting them is
+        # logged and the run's result stands.
+        try:
+            _emit_settled(
+                ctx,
+                plan,
+                step_endings(endings, outcome, checks=answer_checks(workflow, CAPABILITIES)),
+                run_id=outcome.run_id,
+            )
+        except Exception:
+            logger.exception("execute: no step endings for run %s", outcome.run_id)
+        ctx.state["plan"] = finished.model_dump_json()
+        record_served_scopes(ctx.state, tool_surface, outcome)
         run: RunRecord | None = None
         try:
             if outcome.run_id is not None:
@@ -721,7 +733,6 @@ def execute_node(
                     **({"run": run_hand_back(run)} if run is not None else {}),
                 },
             )
-        _mark_masked_step_failed(tool_surface, outcome, tools=tools)
         if isinstance(outcome, Refused) and outcome.refusal in (
             RefusalKind.NOT_APPROVED,
             RefusalKind.STALE_REVISION,

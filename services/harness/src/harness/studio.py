@@ -3704,16 +3704,14 @@ def create_studio_router(studio: StudioRunner, *, settings: Settings) -> APIRout
             conversation = studio.store.current(principal, body.conversation_id)
             assert conversation is not None
             pending = conversation.pending[body.interrupt_id]
-            # A workflow's own steps run as concurrent waves, whose recording
-            # order `_RecordingSurface` needs the plan's own step order to
-            # undo (`_PendingInterrupt.step_order`'s docstring). It and the
-            # spec-use sink are set before anything below can run the graph
-            # or close the turn.
+            # The plan's step labels name its steps' Activity lines
+            # (`_PendingInterrupt.step_labels`). They and the spec-use sink
+            # are set before anything below can run the graph or close the
+            # turn.
             _set_turn_sinks(studio.store, principal, body.conversation_id, conversation)
             if studio.surface_recorder is not None:
-                studio.surface_recorder.set_step_order(
+                studio.surface_recorder.set_step_labels(
                     ledger_conversation_id(principal, body.conversation_id),
-                    pending.step_order,
                     pending.step_labels,
                     pending.card_steps,
                 )
@@ -4083,9 +4081,8 @@ def create_studio_router(studio: StudioRunner, *, settings: Settings) -> APIRout
             )
             _set_turn_sinks(studio.store, principal, conversation_id, conversation)
             if answered is not None and studio.surface_recorder is not None:
-                studio.surface_recorder.set_step_order(
+                studio.surface_recorder.set_step_labels(
                     ledger_conversation_id(principal, conversation_id),
-                    answered.step_order,
                     answered.step_labels,
                     answered.card_steps,
                 )

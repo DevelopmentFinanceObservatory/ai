@@ -35,7 +35,7 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta, tzinfo
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, get_args
 
 import compiler.surface as surface_module
 import harness.graph.approve as approve_module
@@ -86,7 +86,7 @@ from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from google.genai import types
 from harness import frame_rows, studio_edit
-from harness.chart_intent import ChartRefusal
+from harness.chart_intent import ChangeDropped, ChartRefusal, RefusalRule
 from harness.conversation import (
     NO_CONVERSATION,
     current_caller_turn,
@@ -1263,6 +1263,12 @@ async def test_plan_proposed_pauses_and_approve_resumes_on_a_new_stream() -> Non
     assert [step["id"] for step in approved["steps"]] == step_ids
     ran = [f for f in second if f["event"] == "activity.step" and "plan_step_id" in f]
     assert {f["plan_step_id"] for f in ran} == set(step_ids)
+    # Each step's ending closes its line once, on the one wire id the line
+    # kept, and no call of a step makes a frame of its own.
+    assert [(f["plan_step_id"], f["status"]) for f in ran if f["status"] != "running"] == [
+        (step_id, "complete") for step_id in step_ids
+    ]
+    assert len({f["step_id"] for f in ran}) == len(step_ids)
     # The plan's own two steps ran through `tool_surface`, invisibly to this
     # `executor`: it saw the hand-back describe the plan's frame, then the chart.
     assert [c["tool"] for c in executor.calls] == ["describe_frame", "write_component"]
@@ -7726,6 +7732,37 @@ def test_an_edit_refused_as_a_create_is_tells_the_user_what_to_change(
     assert set(re.findall(r"\d+", sentence)) == named
 
 
+# Rules `decide` refuses by that read no sentence of an edit's own: a fault the platform
+# answers, a read the turn had no time for, and rows unread (written as drafted).
+_RULES_WITHOUT_A_SENTENCE = {
+    "placement_fault",
+    "placement_transient",
+    "turn_time_spent",
+    "rows_unread",
+    "reads_exhausted",
+}
+
+
+@pytest.mark.parametrize("rule", get_args(RefusalRule.__value__))
+def test_every_rule_an_edit_is_refused_by_reads_a_sentence_or_is_listed_without_one(
+    rule: str,
+) -> None:
+    """A rule added to `RefusalRule` fails here until `_refusal_sentence` words it or
+    this test lists it as one an edit reads no sentence of."""
+    fix = {"argument": "window", "span": "a", "types": ["table"], "dimensions": ["d"]}
+    refused = ChartRefusal(refusal={"code": "c", "message": "m", "fix": fix}, rule=rule)
+
+    sentence = studio_edit._refusal_sentence(refused, type_="stat_card")
+
+    assert (sentence is None) == (rule in _RULES_WITHOUT_A_SENTENCE)
+
+
+@pytest.mark.parametrize("dropped", get_args(ChangeDropped.__value__))
+def test_every_dropped_change_an_edit_can_receive_is_worded(dropped: str) -> None:
+    """A value added to `ChangeDropped` fails here until Studio's edit words it."""
+    assert studio_edit._CHANGE_DROPPED[dropped]
+
+
 async def test_an_edit_patch_listing_more_members_than_the_chart_draws_is_refused(
     held_rows: Any,
 ) -> None:
@@ -12838,8 +12875,8 @@ async def test_first_write_ok_then_second_write_raises_still_announces_what_actu
 async def test_a_plan_paused_on_one_instance_is_approved_and_continued_on_another() -> None:
     """A pauses on the plan. B, a separate `StudioRunner` and `StudioStore`
     that never built this plan, answers `/interrupt` and completes the
-    turn, restoring the plan's step order into its own `_RecordingSurface`
-    from the ledger's `_PendingInterrupt.step_order` before resuming. A
+    turn, restoring the plan's step labels into its own `_RecordingSurface`
+    from the ledger's `_PendingInterrupt.step_labels` before resuming. A
     stale approve on B first gets back the card A sent, read from the
     ledger. A second `/turn` on B then continues the same conversation: the turn
     index advances past what A claimed, and the digest carries A's turn."""
@@ -12855,7 +12892,7 @@ async def test_a_plan_paused_on_one_instance_is_approved_and_continued_on_anothe
     async with _client(app_a) as client_a, _client(app_b) as client_b:
         first = await _stream(client_a, "/api/studio/turn", _turn_body("q with forks"))
         plan = _frame(first, "plan.proposed")
-        assert app_b.state.studio.surface_recorder.step_order(f"{PRINCIPAL}/{CONVERSATION}") == []
+        assert app_b.state.studio.surface_recorder.step_labels(f"{PRINCIPAL}/{CONVERSATION}") == {}
         stale = await client_b.post(
             "/api/studio/interrupt",
             json={**_interrupt_body(plan["interrupt_id"], "approve"), "plan_revision": "0" * 64},
@@ -12868,9 +12905,6 @@ async def test_a_plan_paused_on_one_instance_is_approved_and_continued_on_anothe
             client_b, "/api/studio/interrupt", _interrupt_body(plan["interrupt_id"], "approve")
         )
         assert _events(resumed)[-1] == "done"
-        assert app_b.state.studio.surface_recorder.step_order(f"{PRINCIPAL}/{CONVERSATION}") == [
-            step["id"] for step in plan["steps"]
-        ]
         # B names the plan steps' Activity lines with the plan card's labels.
         assert app_b.state.studio.surface_recorder.step_labels(f"{PRINCIPAL}/{CONVERSATION}") == {
             step["id"]: step["label"] for step in plan["steps"]

@@ -688,6 +688,170 @@ async def test_a_headline_with_no_period_before_it_in_the_frame_is_drawn_alone(
     assert "with no change" not in result.text
 
 
+_SPAN = "2015/2022"
+
+
+@pytest.mark.parametrize(
+    ("arguments", "argument"),
+    [
+        pytest.param({"recipe": "trend"}, "recipe", id="trend"),
+        pytest.param(
+            {"recipe": "ranked_bar", "window": {"start": "2021", "end": "2022"}},
+            "window",
+            id="window-inside-the-span",
+        ),
+    ],
+)
+async def test_a_chart_a_frame_of_one_span_cannot_draw_is_refused_before_the_write(
+    arguments: dict[str, Any], argument: str
+) -> None:
+    """Every row of the frame covers 2015/2022, its one period. A trend has no run of
+    periods to draw, and a window holding part of the span none of it, so each is
+    refused `frame_holds_one_span` naming the argument to change, before any write."""
+    executor = _Answers(describe_frame=[_view(_MEMBERS[:3], coverage=[_SPAN, _SPAN])])
+
+    result = await run_chart(
+        {"frame_ref": DEU, "compare": "financingProvider", **arguments}, executor
+    )
+
+    assert result.code == HarnessCode.FRAME_HOLDS_ONE_SPAN
+    assert (result.refusal or {})["fix"]["argument"] == argument
+    assert executor.tools() == ["describe_frame"]
+
+
+async def test_a_window_a_frame_of_one_span_holds_whole_is_left_out_and_said(
+    held: Hold,
+) -> None:
+    """A ranked bar of the latest four periods of a frame whose rows all cover 2015/2022
+    draws that span: the window is left out, and the answer states the period drawn and
+    that the window was left out for it."""
+    await held(DEU, _growing(_MEMBERS[:3], [_SPAN]))
+    executor = _Answers(
+        describe_frame=[_view(_MEMBERS[:3], coverage=[_SPAN, _SPAN])],
+        write_component=[_WROTE],
+    )
+
+    result = await run_chart(
+        {
+            "frame_ref": DEU,
+            "recipe": "ranked_bar",
+            "compare": "financingProvider",
+            "window": {"start": {**LATEST, "offset": -3}, "end": LATEST},
+        },
+        executor,
+    )
+
+    assert result.ok, result.text
+    assert "window" not in _write_of(executor)["intent"]
+    assert "at 2015 to 2022." in result.text
+    assert f"one period {_SPAN}" in result.text
+
+
+@pytest.mark.parametrize(
+    ("arguments", "stored_extra"),
+    [
+        pytest.param(
+            {"recipe": "ranked_bar"},
+            {"window": {"start": "2015", "end": "2022"}},
+            id="stored-window-covering-the-span",
+        ),
+        pytest.param(
+            {"recipe": "table"},
+            {"order": {"by": "value", "direction": "descending", "period": _SPAN}},
+            id="stored-order-at-the-span",
+        ),
+    ],
+)
+async def test_a_revise_of_a_card_stored_beside_its_span_changes_nothing_it_did_not_send(
+    held: Hold, arguments: dict[str, Any], stored_extra: dict[str, Any]
+) -> None:
+    """A card stored on a frame of the one period 2015/2022 with a window covering it, or
+    an order ranked at it, which dfo-apis accepts, is written by `/mcp` with neither. A
+    revise sending only its members restated is no change, and says nothing of a window
+    the call did not send."""
+    await held(DEU, _growing(_MEMBERS[:3], [_SPAN]))
+    view = _view(_MEMBERS[:3], coverage=[_SPAN, _SPAN])
+    stored = {
+        **await _created(view, {**arguments, "compare": "financingProvider"}),
+        **stored_extra,
+    }
+    executor = _Answers(
+        describe_component=[_described("cmp_1", stored), _stored_chart("cmp_1", stored)],
+        describe_frame=[view],
+        write_component=[_written("cmp_1", "cmw_1")],
+    )
+
+    result = await run_chart(
+        {"component_id": "cmp_1", "write_token": "cmw_1", "show": _MEMBERS[:3]}, executor
+    )
+
+    assert result.ok, result.text
+    assert "write_component" not in executor.tools()
+    assert result.text.startswith("chart: no change to cmp_1")
+
+
+async def test_a_revise_that_drops_a_stored_window_does_not_say_the_call_sent_it(
+    held: Hold,
+) -> None:
+    """The window a stored card holds over its frame's one span is written as none when
+    the revise changes something else, and the answer does not say a window was left
+    out, which the call never sent."""
+    await held(DEU, _growing(_MEMBERS[:3], [_SPAN]))
+    view = _view(_MEMBERS[:3], coverage=[_SPAN, _SPAN])
+    stored = {
+        **await _created(view, {"recipe": "ranked_bar", "compare": "financingProvider"}),
+        "window": {"start": "2015", "end": "2022"},
+    }
+    executor = _Answers(
+        describe_component=[_described("cmp_1", stored)],
+        describe_frame=[view],
+        write_component=[_written("cmp_1", "cmw_1")],
+    )
+
+    result = await run_chart(
+        {"component_id": "cmp_1", "write_token": "cmw_1", "show": _MEMBERS[:2]}, executor
+    )
+
+    assert result.ok, result.text
+    assert _write_of(executor)["intent"]["window"] is None
+    assert "left out" not in result.text
+
+
+@pytest.mark.parametrize(
+    "window",
+    [
+        pytest.param({"start": _SPAN, "end": _SPAN}, id="names-the-span"),
+        pytest.param({"start": LATEST, "end": LATEST}, id="the-latest-period"),
+    ],
+)
+async def test_a_window_naming_the_span_or_its_latest_period_is_not_called_left_out(
+    held: Hold, window: dict[str, Any]
+) -> None:
+    """A window naming the one period a frame holds, or its latest period, asks for what
+    is drawn: the answer states the period drawn and does not say the window was left
+    out."""
+    await held(DEU, _growing(_MEMBERS[:3], [_SPAN]))
+    executor = _Answers(
+        describe_frame=[_view(_MEMBERS[:3], coverage=[_SPAN, _SPAN])],
+        write_component=[_WROTE],
+    )
+
+    result = await run_chart(
+        {
+            "frame_ref": DEU,
+            "recipe": "ranked_bar",
+            "compare": "financingProvider",
+            "window": window,
+        },
+        executor,
+    )
+
+    assert result.ok, result.text
+    assert "window" not in _write_of(executor)["intent"]
+    assert "at 2015 to 2022." in result.text
+    assert "left out" not in result.text
+
+
 async def test_a_headline_on_a_daily_frame_states_no_period_and_no_change(held: Hold) -> None:
     """`previous_period` steps back a year, quarter or month only, and a daily coverage
     counts no periods, so a headline on a daily frame is written as Studio writes its stat
@@ -830,8 +994,15 @@ def _serve_derived(
     monkeypatch.setattr(frame_rows, "derived_file", derived)
 
 
-def _view(values: list[str], *, coverage: list[str] | None, truncated: bool = False) -> ToolResult:
-    """`describe_frame`'s view of a frame of one StatVar over `values` donors."""
+def _view(
+    values: list[str],
+    *,
+    coverage: list[str] | None,
+    truncated: bool = False,
+    plural: bool = False,
+) -> ToolResult:
+    """`describe_frame`'s view of a frame of one StatVar over `values` donors, the
+    donors marked `plural` when asked."""
     view = {
         "dimensions": [
             {
@@ -839,6 +1010,7 @@ def _view(values: list[str], *, coverage: list[str] | None, truncated: bool = Fa
                 "values": values,
                 "total_count": len(values) + (10 if truncated else 0),
                 "truncated": truncated,
+                **({"plural": True} if plural else {}),
             },
             {"name": "stat_var", "values": [ODA], "total_count": 1},
         ],
@@ -1840,6 +2012,143 @@ async def test_studio_and_mcp_revise_a_card_alike(
 
     assert isinstance(studio, studio_edit._EditDecided), studio
     assert studio.patch == mcp_patch
+
+
+@pytest.mark.parametrize(
+    ("members", "changed"),
+    [
+        pytest.param(_MEMBERS[:3], False, id="members-restated"),
+        pytest.param(_MEMBERS[:2], True, id="other-members"),
+    ],
+)
+async def test_studios_edit_of_a_card_stored_beside_its_span_patches_the_window_only_beside_a_change(
+    held: Hold, members: list[str], changed: bool
+) -> None:
+    """A card stored on a frame of the one period 2015/2022 with a window covering it is
+    drawn by `decide` with none. Studio's edit restating its members writes no patch, and
+    one changing them patches the window null beside the new select, as `/mcp` does."""
+    await held(DEU, _growing(_MEMBERS[:3], [_SPAN]))
+    view = _view(_MEMBERS[:3], coverage=[_SPAN, _SPAN])
+    stored = {
+        **await _created(
+            view,
+            {"recipe": "ranked_bar", "compare": "financingProvider", "show": _MEMBERS[:3]},
+        ),
+        "window": {"start": "2015", "end": "2022"},
+    }
+    patch = {"select": {**stored["select"], "financingProvider": members}}
+
+    studio = await studio_edit._decided_edit(
+        _NoCalls(),  # ty: ignore[invalid-argument-type] -- an edit that makes no call
+        component_id="cmp_1",
+        stored=stored,
+        edit=studio_edit._drafted_edit(stored, patch=patch, recreate=None),
+        drafted=patch,
+        recreate=False,
+        viewed={"outcome": "ok", "view": json.loads(view.content[0].text)},
+        write_deadline_s=60.0,
+    )
+
+    assert isinstance(studio, studio_edit._EditDecided), studio
+    assert studio.patch == ({"select": patch["select"], "window": None} if changed else {})
+
+
+async def _studio_edit_on_span(
+    held: Hold,
+    patch: dict[str, Any],
+    *,
+    plural: bool = False,
+    stored_window: dict[str, Any] | None = None,
+) -> Any:
+    """Studio's decision of `patch` over a ranked bar of three members stored on a frame
+    whose rows all cover the one period `_SPAN`, with the window `stored_window` when
+    given, over a view marking its donors `plural` when asked."""
+    await held(DEU, _growing(_MEMBERS[:3], [_SPAN]))
+    view = _view(_MEMBERS[:3], coverage=[_SPAN, _SPAN], plural=plural)
+    stored = await _created(
+        view, {"recipe": "ranked_bar", "compare": "financingProvider", "show": _MEMBERS[:3]}
+    )
+    if stored_window is not None:
+        stored = {**stored, "window": stored_window}
+    return await studio_edit._decided_edit(
+        _NoCalls(),  # ty: ignore[invalid-argument-type] -- an edit that makes no call
+        component_id="cmp_1",
+        stored=stored,
+        edit=studio_edit._drafted_edit(stored, patch=patch, recreate=None),
+        drafted=patch,
+        recreate=False,
+        viewed={"outcome": "ok", "view": json.loads(view.content[0].text)},
+        write_deadline_s=60.0,
+    )
+
+
+@pytest.mark.parametrize("plural", [False, True])
+async def test_studios_edit_of_a_card_to_one_series_on_a_span_frame_names_the_types_to_change_to(
+    held: Hold, plural: bool
+) -> None:
+    """A ranked bar narrowed to one member, named bare, on a frame of one span draws one bar, so the
+    edit is refused before any write with a sentence naming the card types that draw it,
+    never the bar chart refused, whether or not the frame holds a dimension to compare."""
+    studio = await _studio_edit_on_span(
+        held,
+        {"select": {"stat_var": "dcid:Aid", "financingProvider": _MEMBERS[0]}},
+        plural=plural,
+    )
+
+    assert isinstance(studio, dict), studio
+    assert studio["refusal"]["code"] == HarnessCode.FRAME_HOLDS_ONE_SPAN
+    assert studio["sentence"] == (
+        "This bar chart's data covers one span, so change the card type to a table or a stat card."
+    )
+
+
+async def test_studios_edit_of_a_window_inside_a_span_asks_for_years_that_hold_it_all(
+    held: Hold,
+) -> None:
+    """A window holding part of the one span a frame's rows cover is refused with a
+    sentence naming the span and asking for years that hold all of it."""
+    studio = await _studio_edit_on_span(held, {"window": {"start": "2021", "end": "2022"}})
+
+    assert isinstance(studio, dict), studio
+    assert studio["refusal"]["fix"]["argument"] == "window"
+    assert studio["sentence"] == (
+        f"The card's data covers one span, {_SPAN}, so choose years that hold all of it."
+    )
+
+
+async def test_studios_edit_of_members_alone_says_nothing_of_a_stored_window_written_as_none(
+    held: Hold,
+) -> None:
+    """A card stored with a window covering its frame's one span is written with none when
+    its members change, though the edit asked for no years, so the reply says nothing
+    of them."""
+    studio = await _studio_edit_on_span(
+        held,
+        {"select": {"stat_var": "dcid:Aid", "financingProvider": _MEMBERS[:2]}},
+        stored_window={"start": "2014", "end": "2023"},
+    )
+
+    assert isinstance(studio, studio_edit._EditDecided), studio
+    assert studio.patch["window"] is None
+    assert studio.sentence == ""
+
+
+async def test_studios_edit_of_a_window_a_span_frame_holds_whole_says_it_was_left_out(
+    held: Hold,
+) -> None:
+    """The latest four periods of a frame of one span hold the span whole, so the card
+    shows the span and the edit's reply says the years asked for were left out."""
+    window = {
+        "start": {"anchor": "latest", "offset": -3},
+        "end": {"anchor": "latest", "offset": 0},
+    }
+
+    studio = await _studio_edit_on_span(held, {"window": window})
+
+    assert isinstance(studio, studio_edit._EditDecided), studio
+    assert studio.sentence == (
+        "The card shows the whole span its data covers, so the years asked for were left out."
+    )
 
 
 @pytest.mark.parametrize("change", ["unnamed", "null"])

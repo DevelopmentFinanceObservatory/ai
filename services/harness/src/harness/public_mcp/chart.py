@@ -192,6 +192,7 @@ from presentation_mcp.server import app_meta
 from pydantic import PrivateAttr
 
 from harness import model_facing_limits
+from harness.chart_binding import frame_span
 from harness.chart_intent import (
     CLEARED,
     DERIVED_SUFFIXES,
@@ -431,15 +432,6 @@ class FrameView:
         if not self.series_count:
             return []
         return [d.name for d in self.plural_dims() if d.total_count == self.series_count]
-
-    @property
-    def multi_period(self) -> bool:
-        return self.coverage is not None and self.coverage[0] != self.coverage[1]
-
-    @property
-    def single_span(self) -> bool:
-        """Every row covers one span period, such as 2015/2022."""
-        return self.coverage is not None and not self.multi_period and "/" in self.coverage[0]
 
 
 async def frame_view(
@@ -1088,6 +1080,7 @@ async def _drawn_of(
     run: _Run,
     change: Mapping[str, Any] | None,
     kept: bool | None = None,
+    window_named: bool = True,
 ) -> _Drawn:
     """The intent `request` draws of the frame `view` describes, decided from the
     frame's rows (`_decided`), a headline asking for `change`: on a create or a revise
@@ -1099,7 +1092,8 @@ async def _drawn_of(
     (`harness.chart_intent.frame_moves_periods`), its basis is worked out again.
     `kept` marks an in-place revise, True when its list is the stored one, which its
     refusal of a list over the cap words as a revise (`_decide_refused`); None for a
-    create."""
+    create. `window_named` says the call named a window, which a revise's request
+    carries from the stored chart otherwise (`_note`)."""
     _check_window(request.window)
     if recipe == "headline":
         request = dataclasses.replace(request, change=None if change is None else dict(change))
@@ -1120,9 +1114,16 @@ async def _drawn_of(
     return _Drawn(
         intent=_intent_of(request, view, decided, title=title),
         compare=request.compare,
-        note=_note(request, decided, compare=named),
+        note=_note(
+            request,
+            decided,
+            compare=named,
+            span=frame_span(view.raw),
+            window_named=window_named,
+        ),
         asked_change=request.change,
         change_dropped=decided.change_dropped,
+        span=frame_span(view.raw),
     )
 
 
@@ -1137,6 +1138,7 @@ class _Drawn:
     note: str
     asked_change: dict[str, Any] | None = None
     change_dropped: ChangeDropped | None = None
+    span: str | None = None
 
 
 def _intent_of(
@@ -1185,31 +1187,47 @@ async def _placed_or_fault(
         return ChartRefusal(refusal=refusal, rule="placement_fault")
 
 
-def _note(request: ChartRequest, decided: ChartIntent, *, compare: str | None) -> str:
+def _note(
+    request: ChartRequest,
+    decided: ChartIntent,
+    *,
+    compare: str | None,
+    span: str | None,
+    window_named: bool,
+) -> str:
     """How a chart's values were chosen, when that is not every value it was asked for:
     a cut names how many of how many it drew and the period it ranked them at, a bar
     the period it is drawn at, and a headline whose change was dropped for a value that is
-    not positive says so."""
+    not positive says so; any other dropped change is DFO's own default left out, as
+    the caller asked for none. A window left out on a frame of the one `span`
+    (`ChartIntent.window_dropped`) is said after it, only when the call named that window
+    (`window_named`; a revise's stored one is no call's), and the bar's period is stated
+    whenever the card is written with none."""
+    dropped = decided.window_dropped is not None and window_named
+    lead = ""
     if decided.cut is not None:
         cut = decided.cut
-        return (
+        lead = (
             f"Drew the {len(cut.members)} largest of the {cut.holding} {compare} with a "
             f"value in {cut.period}."
         )
-    if decided.change_dropped == "not_positive":
-        return (
+    elif decided.change_dropped == "not_positive":
+        lead = (
             "Drew the value with no change: the frame holds no positive value at the "
             "period it would be compared against."
         )
-    if (
+    elif (
         decided.members == "every"
         and request.type == "bar_chart"
         and compare
         and decided.period
-        and request.window is None
+        and (request.window is None or decided.window is None)
     ):
-        return f"Drew every {compare} at {decided.period}."
-    return ""
+        lead = f"Drew every {compare} at {decided.period}."
+    if not dropped:
+        return lead
+    left_out = f"This frame holds the one period {span}, so the window was left out."
+    return f"{lead} {left_out}".strip()
 
 
 async def _shown(view: FrameView, compare: str, *, show: Any, run: _Run) -> list[str] | None:
@@ -1337,6 +1355,39 @@ def _decide_refused(
     )
 
 
+# The recipe drawing each type a frame of one span draws, in `decide`'s order.
+_SPAN_RECIPES = {
+    "bar_chart": "ranked_bar with a compare",
+    "table": "table",
+    "stat_card": "headline",
+}
+
+
+def _one_span_words(decided: ChartRefusal, recipe: str, view: FrameView) -> ChartRefusalError:
+    """A chart a frame of one span cannot draw, in the chart's arguments: a type
+    refusal names `recipe` and the recipes that draw the frame; a window refusal
+    keeps decide's own words, which name `window`."""
+    refusal = decided.refusal
+    fix = dict(refusal.get("fix") or {})
+    if fix.get("argument") != "type":
+        return ChartRefusalError(str(refusal.get("code")), str(refusal.get("message")), fix)
+    span = fix.get("span")
+    recipes = [RECIPE_OF[one] for one in fix.get("types") or []]
+    named = [_SPAN_RECIPES[one] for one in fix.get("types") or []]
+    shown = f"{', '.join(named[:-1])}, or {named[-1]}" if len(named) > 2 else " or ".join(named)
+    drawn = (
+        "has no run of periods to draw"
+        if MEMBER[recipe] == "line_chart"
+        else "of one series draws one bar"
+    )
+    return ChartRefusalError(
+        str(refusal.get("code")),
+        f"Every row of this frame covers the one period {span}, so a {recipe} chart "
+        f"{drawn}. Chart it as {shown}.",
+        {"argument": "recipe", "span": span, "recipes": recipes},
+    )
+
+
 def _listed_words(
     decided: ChartRefusal, recipe: str, view: FrameView, *, kept: bool | None = None
 ) -> ChartRefusalError:
@@ -1437,8 +1488,10 @@ def _exhausted_words(decided: ChartRefusal, recipe: str, view: FrameView) -> Cha
 # names every series of as `chart_dimension_unbound`, with `fix.dimensions` mapping each
 # plural dimension to its first values as `bind` gives it; an empty select whose rows
 # could not be read as `service_unavailable`, to repeat after `_READS_RETRY_S`; a decision
-# past its reads as `chart_not_drawn`, not to repeat. A shape the platform refuses
-# (`select_shape`) keeps decide's own words.
+# past its reads as `chart_not_drawn`, not to repeat; a type a frame of one span cannot
+# draw as `frame_holds_one_span`, naming `recipe` and the recipes that draw it. A shape
+# the platform refuses (`select_shape`) keeps decide's own words, as does a window a
+# frame of one span holds nothing of, which names `window`.
 _REFUSAL_WORDS: dict[str, Callable[[ChartRefusal, str, FrameView], ChartRefusalError]] = {
     "headline_unshown": _unshown_words,
     "compare_unbindable": _unbindable_words,
@@ -1449,6 +1502,7 @@ _REFUSAL_WORDS: dict[str, Callable[[ChartRefusal, str, FrameView], ChartRefusalE
     "moving_over_cap": _moving_words,
     "no_covering_select": _uncovered_words,
     "rows_unread": _unread_words,
+    "one_span": _one_span_words,
 }
 
 
@@ -1720,6 +1774,7 @@ async def _revise(arguments: Mapping[str, Any], run: _Run) -> OpResult:
                 title=title,
                 run=run,
                 kept=kept,
+                window_named=edit.window is not None and edit.window is not CLEARED,
                 change=new_headline_change(None)
                 if edit.type is not None
                 else revised_change(
@@ -1756,6 +1811,7 @@ async def _revise(arguments: Mapping[str, Any], run: _Run) -> OpResult:
             order_named=edit.order is not None,
             asked_change=drawn.asked_change,
             change_dropped=drawn.change_dropped,
+            span=drawn.span,
         )
     if not patch:
         # The stored chart read as a write answers: its table under the projection a write
