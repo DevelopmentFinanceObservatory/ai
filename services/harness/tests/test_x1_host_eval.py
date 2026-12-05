@@ -7,8 +7,10 @@ and record. No model, no network.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import importlib
+import importlib.util
 import json
 import math
 import sys
@@ -927,3 +929,64 @@ def test_clearing_a_reading_keeps_its_spec_and_drops_what_the_search_asked() -> 
     }
     assert read_form.spec_only(reading, {})["text"] is None
     assert set(read_form.reading_fields()) >= read_form.SEARCH_FIELDS
+
+
+def _driver() -> ModuleType:
+    spec = importlib.util.spec_from_file_location("x1_run", EVALS / "x1_host" / "run.py")
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.mark.parametrize(("void", "attempt", "scheduled"), [(None, 1, False), ("5xx", 1, True)])
+def test_a_resumed_stage_skips_a_no_harm_case_it_finished(
+    void: str | None, attempt: int, scheduled: bool
+) -> None:
+    run = _driver()
+    case = cases.Case("harm-only", "q", "no_harm", 0, no_harm=True)
+    record = {"task": "harm-only", "arm": "seven", "rep": 1, "attempt": attempt, "void": void}
+    args = SimpleNamespace(stage="0", reps="1", arm=["seven"], seed=7)
+    assert bool(run._schedule(args, [case], [{**record, "set": "no_harm"}])) is scheduled
+
+
+def test_a_stage_stopped_on_its_wall_limit_records_its_end_build(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = _driver()
+    served = build.Build(revision="r1", image_digest=DIGEST, commit=COMMIT)
+    asked: list[str] = []
+
+    async def run_case(*, case_id: str, **_: Any) -> CaseTrace:
+        asked.append(case_id)
+        return CaseTrace(
+            case_id=case_id,
+            host="claude",
+            arm="seven",
+            model="m",
+            endpoint="e",
+            question="q",
+            stop_reason="answered",
+            usage={"total_cost_usd": 0.1},
+        )
+
+    async def fetch_surface(_: str) -> Any:
+        return SimpleNamespace(summary=dict, tools=[], instructions="")
+
+    pilot = [cases.Case(f"t{i}", "q", "pilot", 0) for i in range(3)]
+    monkeypatch.setattr(run.cases, "pilot_list", lambda _: pilot)
+    monkeypatch.setattr(run.notes, "digests", lambda _: {})
+    monkeypatch.setattr(run, "deployed_build", lambda _: served)
+    monkeypatch.setattr(run, "fetch_surface", fetch_surface)
+    host = SimpleNamespace(DEFAULT_MODEL="m", THINKING_LEVEL=None, run_case=run_case)
+    monkeypatch.setitem(run.HOSTS, "claude-deferred", host)
+    clock = iter([0.0, 0.0, 60.0, 60.0])
+    monkeypatch.setattr(run, "_clock", lambda: next(clock))
+
+    argv = ["--host", "claude-deferred", "--stage", "pilot", "--arm", "seven"]
+    argv += ["--out", str(tmp_path), "--notes", str(tmp_path), "--max-wall", "30"]
+    assert asyncio.run(run.main(argv)) == 3
+
+    assert len(asked) == 1
+    (stage,) = json.loads((tmp_path / "manifest.json").read_text())["stages"]
+    assert stage["build_end"] == stage["build"] == _BUILD
