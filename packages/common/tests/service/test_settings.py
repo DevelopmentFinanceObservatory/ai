@@ -18,6 +18,33 @@ _BASE_FIELDS = (
 _clean_env = clean_env(_BASE_FIELDS)
 
 
+@pytest.mark.parametrize(
+    ("env", "field", "expected"),
+    [
+        ({}, "mcp_auth_disabled", False),
+        ({"MCP_AUTH_DISABLED": "true"}, "mcp_auth_disabled", True),
+        ({}, "frame_rows_in_flight_max", 1_100_000),
+    ],
+    ids=["auth-on-by-default", "auth-disabled-from-env", "in-flight-rows-default"],
+)
+def test_a_base_setting_reads_its_default_or_env(
+    monkeypatch: pytest.MonkeyPatch, env: dict[str, str], field: str, expected: object
+) -> None:
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+
+    assert getattr(BaseServiceSettings(), field) == expected
+
+
+def test_an_in_flight_row_budget_below_one_row_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("FRAME_ROWS_IN_FLIGHT_MAX", "0")
+
+    with pytest.raises(ValueError, match="frame_rows_in_flight_max"):
+        BaseServiceSettings()
+
+
 def test_a_blank_mcp_api_token_is_unset(monkeypatch) -> None:
     monkeypatch.setenv("MCP_API_TOKEN", "")
     assert BaseServiceSettings().mcp_api_token is None

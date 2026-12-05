@@ -463,17 +463,73 @@ async def test_list_versions_raises_a_dataset_gone_after_its_first_page() -> Non
     assert (raised.value.status, raised.value.code) == (404, SPEC_NOT_FOUND)
 
 
+def _list_versions(client: LiveApisClient) -> Awaitable[object]:
+    return client.list_versions(spec_id=SPEC)
+
+
 @pytest.mark.parametrize(
-    ("status", "code"), [(409, "identity_quarantined"), (400, "request_invalid")]
+    ("call", "answer", "status", "code", "retryable"),
+    [
+        (_list_versions, problem(409, "identity_quarantined"), 409, "identity_quarantined", False),
+        (_list_versions, problem(400, "request_invalid"), 400, "request_invalid", False),
+        (_list_versions, httpx2.Response(502, content=b"bad gateway"), 502, None, True),
+        (
+            lambda client: client.refresh_frame(spec_id=SPEC, content_version=CV),
+            problem(403, "refresh_not_permitted"),
+            403,
+            "refresh_not_permitted",
+            False,
+        ),
+        (
+            lambda client: client.render(component_id="cmp_1", revision=3, frame=FRAME),
+            problem(409, "render_target_mismatch"),
+            409,
+            "render_target_mismatch",
+            False,
+        ),
+        (
+            lambda client: client.read_stated_scopes(texts=["x" * 2001]),
+            problem(400, "request_invalid"),
+            400,
+            "request_invalid",
+            False,
+        ),
+        (
+            lambda client: client.read_component(component_id="cmp_1", revision=9),
+            problem(404, "not_found"),
+            404,
+            "not_found",
+            False,
+        ),
+    ],
+    ids=[
+        "list_versions-409",
+        "list_versions-400",
+        "list_versions-502-unparsed",
+        "refresh_frame-403",
+        "render-409",
+        "read_stated_scopes-400",
+        "read_component-404",
+    ],
 )
-async def test_list_versions_raises_every_other_refusal(status: int, code: str) -> None:
-    calls = Calls(problem(status, code))
+async def test_each_route_raises_the_refusal_apis_answers(
+    call: Callable[[LiveApisClient], Awaitable[object]],
+    answer: httpx2.Response,
+    status: int,
+    code: str | None,
+    retryable: bool,
+) -> None:
+    calls = Calls(answer)
 
     async with make_client(calls) as client:
         with pytest.raises(LiveApisError) as raised:
-            await client.list_versions(spec_id=SPEC)
+            await call(client)
 
-    assert (raised.value.status, raised.value.code) == (status, code)
+    assert (raised.value.status, raised.value.code, raised.value.retryable) == (
+        status,
+        code,
+        retryable,
+    )
 
 
 @pytest.mark.parametrize(
