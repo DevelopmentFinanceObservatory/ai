@@ -21,7 +21,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from analysis_mcp import verbs
+from analysis_mcp.runner import verbs
 from common.materialisation.frame_name import WITHOUT_PARTY_TOTALS, frame_ref_for
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.mint_record import MintRecord, normal_groupby

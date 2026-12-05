@@ -12,8 +12,8 @@ from typing import Any, cast
 
 import httpx2
 import pytest
-from analysis_mcp.fixtures import seed_fixture_store
-from analysis_mcp.runner_tree import root_node
+from analysis_mcp.frames.seed import seed_fixture_store
+from analysis_mcp.runner.tree import root_node
 from common.apis.client import LiveApisClient
 from common.apis.derived_replay import DEFAULT_RETRY_AFTER_S
 from common.apis.move_facts import MoveFacts

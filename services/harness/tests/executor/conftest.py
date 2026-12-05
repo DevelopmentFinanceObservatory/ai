@@ -31,9 +31,9 @@ from typing import Any
 import httpx2
 import pytest
 import rfc8785
-from analysis_mcp.runner_client import refusal_for
+from analysis_mcp.errors.refusal import to_tool_result
+from analysis_mcp.runner.client import refusal_for
 from analysis_mcp.server import mcp as analysis_mcp
-from analysis_mcp.tool_errors import to_tool_result
 from compiler.compile import compile_plan
 from compiler.parent_surface import ParentSurface
 from compiler.sources import member_digest

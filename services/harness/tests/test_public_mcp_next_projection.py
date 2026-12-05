@@ -12,7 +12,7 @@ from collections.abc import Mapping
 from typing import Any
 
 import pytest
-from analysis_mcp.output_shape import output_shape
+from analysis_mcp.summary.output_shape import output_shape
 from common.apis.move_facts import MoveFacts
 from common.materialisation.frame_ref import FrameRef
 from common.moves.jev import start_next_line

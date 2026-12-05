@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 
-from analysis_mcp.digest import (
+from analysis_mcp.digest.shared import (
     _cell_label,
     _render_verb_digest,
     render_aggregate_digest,
@@ -24,7 +24,7 @@ from analysis_mcp.digest import (
     render_share_of_digest,
     render_sum_of_digest,
 )
-from analysis_mcp.summary import (
+from analysis_mcp.summary.models import (
     AggregateFacts,
     CompareFacts,
     EntityGrowth,
@@ -159,7 +159,7 @@ CASES: tuple[CorpusCase, ...] = (
         ),
     ),
     # `offset=100`: every candidate value in both cases stays a 3-digit
-    # number, whichever 20 `_capped` (`analysis_mcp.digest`) actually picks
+    # number, whichever 20 `_capped` (`analysis_mcp.digest.shared`) actually picks
     # by magnitude -- keeps the two cases' digest sizes comparable purely by
     # entry *count*, not by which digit-widths the magnitude selection
     # happened to keep (see `test_content_past_the_group_cap_costs_at_most_

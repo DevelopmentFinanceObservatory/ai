@@ -21,8 +21,8 @@ import httpx2
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
-from analysis_mcp import verbs as analysis_verbs
-from analysis_mcp.runner_client import DerivedUnread, RunnerClient, runner_holder
+from analysis_mcp.runner import verbs as analysis_verbs
+from analysis_mcp.runner.client import DerivedUnread, RunnerClient, runner_holder
 from common.apis.errors import LiveApisError
 from common.materialisation.frame_name import KIND_COLUMNS, frame_ref_for
 from common.materialisation.frame_ref import FrameRef

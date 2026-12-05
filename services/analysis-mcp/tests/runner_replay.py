@@ -38,8 +38,9 @@ from typing import Any
 import httpx2
 import pytest
 import rfc8785
-from analysis_mcp import runner_client
-from analysis_mcp.runner_client import RunnerClient, runner_holder
+from analysis_mcp.runner import client as runner_client
+from analysis_mcp.runner.client import RunnerClient, runner_holder
+from common.apis.derived_replay import ANALYSIS_PATH
 from common.materialisation.frame_codec import frame_to_parquet_bytes
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.stores.holder import get_store
@@ -212,7 +213,7 @@ class ReplayedRunner:
                 409, json={"code": "unrecorded", "retryable": False, "detail": key}
             )
         headers = {"retry-after": reply["retry_after"]} if reply.get("retry_after") else {}
-        if path == runner_client.ANALYSIS_PATH and reply["status"] == httpx2.codes.OK:
+        if path == ANALYSIS_PATH and reply["status"] == httpx2.codes.OK:
             for member in reply["body"]["ref"]["members"]:
                 pair = (member["spec"]["spec_id"], member["content_version"])
                 self.stored[member["spec"]["recipe"]["replay_key"]] = pair

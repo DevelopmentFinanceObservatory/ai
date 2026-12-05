@@ -35,7 +35,7 @@ from dataclasses import dataclass
 from typing import Any
 
 import httpx2
-from analysis_mcp import verbs
+from analysis_mcp.runner import verbs
 from data_mcp.definitions.holder import get_store as get_definition_store
 from data_mcp.definitions.identity import verify_write
 from data_mcp.definitions.protocol import StoredDefinition

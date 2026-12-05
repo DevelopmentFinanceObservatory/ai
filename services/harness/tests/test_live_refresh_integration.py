@@ -20,8 +20,9 @@ from typing import Any
 
 import httpx2
 import pytest
-from analysis_mcp import runner_client
-from analysis_mcp.runner_client import RunnerClient, runner_holder
+from analysis_mcp.runner import client as runner_client
+from analysis_mcp.runner.client import RunnerClient, runner_holder
+from common.apis.derived_replay import ANALYSIS_PATH
 from common.materialisation.frame_ref import FrameRef
 from common.service.caller import (
     CALLER_HEADER,
@@ -287,7 +288,7 @@ async def test_a_refresh_names_the_website_on_its_root_mint_and_its_verbs(
     computes = [
         request
         for request in runner_seen
-        if request.method == "POST" and request.url.path == runner_client.ANALYSIS_PATH
+        if request.method == "POST" and request.url.path == ANALYSIS_PATH
     ]
     assert mints
     assert computes

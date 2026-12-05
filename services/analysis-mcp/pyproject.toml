@@ -7,7 +7,7 @@ dependencies = [
     "common",
     "dfo-analysis-engine",
     "dfo-spec-kit",
-    # `analysis_mcp.summary` bounds a full verb summary with the shared rule,
+    # `analysis_mcp.summary.models` bounds a full verb summary with the shared rule,
     # `dfo_client_contract.analysis_summary.bound_summary`.
     "dfo-spec-kit-client-contract",
     "dfo-spec-kit-frame-grammar",

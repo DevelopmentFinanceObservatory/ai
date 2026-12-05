@@ -22,7 +22,7 @@ from typing import Any
 import compiler.surface as surface_module
 import httpx2
 import pytest
-from analysis_mcp.runner_client import RunnerClient, runner_holder
+from analysis_mcp.runner.client import RunnerClient, runner_holder
 from common.service.caller import (
     CALLER_HEADER,
     CALLER_PRINCIPAL_HEADER,

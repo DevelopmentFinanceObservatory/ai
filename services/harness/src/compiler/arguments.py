@@ -23,9 +23,9 @@ from collections.abc import Collection, Mapping
 from typing import Final, cast
 
 import rfc8785
-from analysis_mcp.identity import OpSpecIdentityError, op_spec_hash_for
-from analysis_mcp.op_spec import Verb
-from analysis_mcp.verbs import (
+from analysis_mcp.opspec.identity import OpSpecIdentityError, op_spec_hash_for
+from analysis_mcp.opspec.models import Verb
+from analysis_mcp.runner.verbs import (
     ArgumentsUnboundError,
     bind_arguments,
     build_op_spec,
