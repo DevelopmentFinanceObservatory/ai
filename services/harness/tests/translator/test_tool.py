@@ -67,6 +67,7 @@ from planner.plan import (
     UnsupportedOperation,
     WholeOf,
     WindowedPin,
+    authored,
     current_discovery_time_left,
     load_optional_declines,
     load_unsupported,
@@ -1431,8 +1432,8 @@ _NAMED_SETS = json.loads(
             "log",
             [Entity(name="DAC countries", role="donor", members=True)],
             Period(start=2019, end=2023),
-            {"DAC countries": (None, None, "groups/OECD.DAC")},
-            id="dac-by-a-label-search-read-in-the-rows-words",
+            None,
+            id="dac-by-the-label-of-a-reading-the-row-did-not-bind",
         ),
         pytest.param(
             "dac-members",
@@ -1457,6 +1458,14 @@ _NAMED_SETS = json.loads(
             Period(start=2021, end=2021),
             {"Africa": ("africa", None, None)},
             id="africa-at-its-node",
+        ),
+        pytest.param(
+            "africa-node",
+            "log",
+            [Entity(name="Africa (DAC)", role="recipient", members=True)],
+            Period(start=2021, end=2021),
+            None,
+            id="africa-node-by-the-label-of-its-dac-total",
         ),
         pytest.param(
             "africa-total-windowed",
@@ -1492,9 +1501,11 @@ async def test_translate_names_a_pinned_set_by_the_rows_its_search_bound(
     """A pin is read from Search's answer for its identity on record, which has no
     words and so binds no rows, and labels each set by Search's one rule ("OECD
     Development Assistance Committee", "Africa (DAC)"). The source keeps the rows
-    the search that found the dataset bound, and the labels it read in their words,
-    which name the sets the requirement asks for; a name Search read for no row
-    names none (`named` `None`). A windowed copy takes them from the record of the
+    the search that found the dataset bound, which name the sets the requirement
+    asks for. A name that is no row's identity or text names none (`named`
+    `None`), even a label Search mapped to a row's words: "DAC countries" and
+    "Africa (DAC)" label each set's published total, a reading these rows did not
+    bind. A windowed copy takes them from the record of the
     pin it was copied from: its block, else (`held` "log") this session's discovery
     log for an earlier draft. A search for the draft being translated is passed
     over, since its requirements are discovered concurrently."""
@@ -2030,6 +2041,7 @@ SPEC_AFRICA_HISTORY = "spec_fb3cc27e" + "1" * 24
 
 
 async def test_a_group_a_pin_holds_is_named_on_a_dataset_and_its_whole_history_copy(
+    monkeypatch: pytest.MonkeyPatch,
     real_schemas: list[ToolSchema],
     draft: DraftFactory,
     pinning_decision: Callable[..., Any],
@@ -2042,6 +2054,8 @@ async def test_a_group_a_pin_holds_is_named_on_a_dataset_and_its_whole_history_c
     The growth reads the dataset from its first year (2000) through copies
     of the dataset and the totals. Africa is named on the dataset and on its
     copy, and the copy keeps its own pin, the dataset over its whole history.
+    The pin is read for the revision of the draft as stored, which discovery's
+    records carry, not that of the plan as the model wrote it.
     """
     france = Entity(name="France", role="donor")
     africa = Entity(name="Africa", role="recipient", dcid="africa")
@@ -2088,9 +2102,19 @@ async def test_a_group_a_pin_holds_is_named_on_a_dataset_and_its_whole_history_c
     )
     context = context_holding(recorded)
     save_pin_sources(context.state, {SPEC_AFRICA: PinSource(block=_AFRICA_BLOCK, settled=True)})
+    pin_source = translator.discovery._pin_source
+    revisions: list[str] = []
+
+    async def reading(*args: Any, revision: str, **kwargs: Any) -> Any:
+        revisions.append(revision)
+        return await pin_source(*args, revision=revision, **kwargs)
+
+    monkeypatch.setattr(translator.discovery, "_pin_source", reading)
 
     named = await name_pinned_groups(context.state, surface=FixtureSurface(schemas=real_schemas))
 
+    assert plan_revision(recorded) != plan_revision(authored(recorded))
+    assert revisions == [plan_revision(recorded)]
     assert named == (NamedGroup("oda", africa, "recipient"),)
     stored = _stored(context)
     assert stored.rolling_copies == recorded.rolling_copies

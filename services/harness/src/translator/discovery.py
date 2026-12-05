@@ -2604,6 +2604,7 @@ async def _recorded_source(
     records: _PinRecords,
     *,
     plan: Plan,
+    revision: str,
     requirement: DatasetRequirement,
     first_year: int | None,
     surface: ToolSurface,
@@ -2624,7 +2625,8 @@ async def _recorded_source(
     counts are the ones Search states for that period. An identity has no
     words, so the source keeps the rows Search bound for the words of the
     search that found the dataset (`_named_on_record`, `named_by_part`),
-    which name its sets.
+    which name its sets. `revision` is the `plan_revision` of the draft being
+    translated, whose own searches `_named_on_record` passes over.
 
     `None` when no such identity is on record, or when Search does not
     answer it with that one dataset: the caller then searches as for a pin
@@ -2661,7 +2663,7 @@ async def _recorded_source(
             block,
             log=records.log,
             spec_id=copy.windowed_from if copy is not None else spec_id,
-            revision=plan_revision(plan),
+            revision=revision,
         )
         if named is not None:
             source = named_by_part(source, named, opened=None)
@@ -3070,6 +3072,7 @@ async def _source_from_resolve_pin(
     read = await _pin_source(
         state,
         plan=plan,
+        revision=plan_revision(plan),
         requirement=requirement,
         first_year=split_of(plan).whole_history.get(requirement.id),
         surface=surface,
@@ -3259,6 +3262,7 @@ async def _pin_source(
     state: SessionState,
     *,
     plan: Plan,
+    revision: str,
     requirement: DatasetRequirement,
     first_year: int | None,
     surface: ToolSurface,
@@ -3267,6 +3271,9 @@ async def _pin_source(
 
     `first_year` is the year `plan`'s split reads `requirement` from
     (`HistorySplit.whole_history`), `None` when it reads the stated period.
+    `revision` is the `plan_revision` of the draft being translated, which
+    discovery's records carry; `plan` may be that draft as the model wrote it
+    (`authored`), whose revision differs.
     The source is stamped with the requirement's `measure` as `searched_as`.
     Honoured means the block or identity reader holds it over the
     requirement's period. Neither reader is asked for a pin that answers a
@@ -3288,6 +3295,7 @@ async def _pin_source(
             source = await _recorded_source(
                 records,
                 plan=plan,
+                revision=revision,
                 requirement=requirement,
                 first_year=first_year,
                 surface=surface,
@@ -3418,6 +3426,7 @@ async def name_pinned_groups(
         found = await _groups_named(
             state,
             plan=written,
+            revision=plan_revision(plan),
             requirement=requirement,
             first_year=whole_history.get(requirement.id),
             surface=surface,
@@ -3655,14 +3664,15 @@ async def _groups_named(
     state: SessionState,
     *,
     plan: Plan,
+    revision: str,
     requirement: DatasetRequirement,
     first_year: int | None,
     surface: ToolSurface,
 ) -> tuple[tuple[NamedGroup, ...], SelectedSource | None] | None:
     """The group `requirement`'s pin holds each `across` side to, and the pin's source when it is honoured.
 
-    `plan` is the plan as the model wrote it, and `first_year` as
-    `_pin_source` takes it.
+    `plan` is the plan as the model wrote it, and `revision` and `first_year`
+    as `_pin_source` takes them.
 
     One group per `across` word whose side the pin's source holds to one
     group (`_group_named`). A plan whose every reader ranks the requirement
@@ -3687,7 +3697,12 @@ async def _groups_named(
     if not roles:
         return None
     read = await _pin_source(
-        state, plan=plan, requirement=requirement, first_year=first_year, surface=surface
+        state,
+        plan=plan,
+        revision=revision,
+        requirement=requirement,
+        first_year=first_year,
+        surface=surface,
     )
     if read is None or isinstance(read, dict):
         return None

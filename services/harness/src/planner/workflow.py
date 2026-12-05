@@ -153,10 +153,7 @@ class BoundEntity(StrictModel):
     none. `refs` are the part's `entity_refs` entry at the row's position:
     a place's node, a set's own node or published total, or a set's ref
     followed by its members. Two rows written alike, "Congo" pinned to
-    `country/COD` and to `country/COG`, are two entities. A label Search
-    read in a row's words ("DAC countries" for "DAC donors") is one more
-    row, the label as its identity and text, binding that row's refs
-    (`compiler.sources.bound_refs`).
+    `country/COD` and to `country/COG`, are two entities.
     """
 
     identity: str = Field(min_length=1)

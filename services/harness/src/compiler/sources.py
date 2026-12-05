@@ -189,14 +189,6 @@ def bound_refs(part: Mapping[str, object]) -> tuple[BoundEntity, ...]:
     hold one entry per row, as a Search that predates the field or states
     one entry per text answers. Such a name is matched by label or through
     the graph's resolve door.
-
-    Search also states the words it read as each set's label
-    (`asked.question.entity_words`, a label such as "DAC countries" to a
-    row's words such as "DAC donors"). Each such label is kept after the
-    rows as one more row, the label as its identity and text, binding the
-    refs of the rows written in those words, so a requirement naming the
-    set by any label Search mapped names the refs its row bound. A label
-    some row's identity or text already is adds none.
     """
     rows = _sequence(_mapping(part.get("restatement")).get("entities"))
     entries = _sequence(part.get("entity_refs"))
@@ -216,28 +208,7 @@ def bound_refs(part: Mapping[str, object]) -> tuple[BoundEntity, ...]:
                 refs=tuple(dict.fromkeys(refs)),
             )
         )
-    return (*bound, *_labelled_rows(part, bound))
-
-
-def _labelled_rows(
-    part: Mapping[str, object], bound: Sequence[BoundEntity]
-) -> tuple[BoundEntity, ...]:
-    """One row per label `part`'s question maps to the words of rows in `bound`
-    (`asked.question.entity_words`), binding those rows' refs (`bound_refs`)."""
-    words = _mapping(_mapping(_mapping(part.get("asked")).get("question")).get("entity_words"))
-    named = {key.casefold() for row in bound for key in (row.identity, row.text)}
-    labelled: list[BoundEntity] = []
-    for raw_label, raw_text in words.items():
-        label, text = _text(raw_label), _text(raw_text)
-        if label is None or text is None or label.casefold() in named:
-            continue
-        labelled.extend(
-            BoundEntity(identity=label, text=label, role=row.role, refs=row.refs)
-            for row in bound
-            if row.text.casefold() == text.casefold()
-        )
-        named.add(label.casefold())
-    return tuple(labelled)
+    return tuple(bound)
 
 
 def outcome_from_envelope(
