@@ -18,18 +18,14 @@ from contextlib import AsyncExitStack, asynccontextmanager
 from common.materialisation.records.record_lookup import aclose_record_lookup, install_record_lookup
 from common.materialisation.stores.factory import install_store_if_unset
 from common.materialisation.stores.holder import aclose_store as aclose_frame_store
+from common.mcp.bootstrap import add_healthz, install_middleware, serve, start_process
 from common.mcp.declaration import declared_tool
 from common.mcp.public_shape import PublicShape
 from common.mcp.tool_annotations import READ_ONLY_CATALOGUE
 from common.moves.jev import aclose_jev_client
-from common.service.auth import BearerTokenVerifier, apply_gate
-from common.service.logging import configure_logging
-from common.telemetry.mcp_middleware import LangfuseSessionMiddleware, LangfuseToolIoMiddleware
-from common.telemetry.tracing import init_telemetry
+from common.service.auth import BearerTokenVerifier
 from fastmcp import FastMCP
 from fastmcp.tools import Tool
-from starlette.requests import Request
-from starlette.responses import JSONResponse
 
 from data_mcp.definitions.caching import CachingDefinitionStore
 from data_mcp.definitions.gcs import GCSDefinitionStore
@@ -129,14 +125,9 @@ async def _lifespan(_server: FastMCP) -> AsyncGenerator[None]:
 
 
 mcp = FastMCP(name="data-mcp", lifespan=_lifespan, auth=BearerTokenVerifier())
-mcp.add_middleware(LangfuseSessionMiddleware())
-mcp.add_middleware(LangfuseToolIoMiddleware())
+install_middleware(mcp)
 mcp.add_middleware(ResultBoundMiddleware())
-
-
-@mcp.custom_route("/healthz", methods=["GET"])
-async def healthz(_request: Request) -> JSONResponse:
-    return JSONResponse({"status": "ok"})
+healthz = add_healthz(mcp)
 
 
 def _add_declared(fn: Callable[..., object], *, title: str) -> None:
@@ -196,12 +187,9 @@ mcp.add_provider(SkillsProvider())
 def main() -> None:
     """Console-script entry point: run data-mcp over streamable HTTP."""
     settings = Settings()
-    configure_logging()
-    init_telemetry(service_name="data-mcp")
+    start_process(service_name="data-mcp")
     set_client(build_client(settings))
-    apply_gate(mcp, token=settings.mcp_api_token, disabled=settings.mcp_auth_disabled)
-    logger.info("Starting data-mcp on port %d", settings.port)
-    mcp.run(transport="streamable-http", host="0.0.0.0", port=settings.port)
+    serve(mcp, settings=settings, logger=logger, start_message="Starting data-mcp on port %d")
 
 
 if __name__ == "__main__":

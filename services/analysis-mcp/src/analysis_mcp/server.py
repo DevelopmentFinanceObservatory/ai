@@ -38,21 +38,17 @@ from common.materialisation.store import MaterialisationStore
 from common.materialisation.stores.factory import build_store
 from common.materialisation.stores.holder import aclose_store, set_store, store_is_set
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
+from common.mcp.bootstrap import add_healthz, install_middleware, serve, start_process
 from common.mcp.declaration import declared_tool
 from common.mcp.public_shape import PublicShape
 from common.mcp.refusal import log_unexpected_error
 from common.mcp.tool_annotations import READ_ONLY_CATALOGUE
 from common.moves.jev import aclose_jev_client
-from common.service.auth import BearerTokenVerifier, apply_gate
-from common.service.logging import configure_logging
-from common.telemetry.mcp_middleware import LangfuseSessionMiddleware, LangfuseToolIoMiddleware
-from common.telemetry.tracing import init_telemetry
+from common.service.auth import BearerTokenVerifier
 from fastmcp import FastMCP
 from fastmcp.exceptions import NotFoundError, ToolError
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
 from fastmcp.tools import Tool, ToolResult
-from starlette.requests import Request
-from starlette.responses import JSONResponse
 
 # Imported for its registration of the frame store's content_version deriver, which
 # `_build_store` needs when `frame_store_verify_content_version` is set.
@@ -276,24 +272,16 @@ class _NameUnknownVerbsMiddleware(Middleware):
             ) from exc
 
 
-mcp.add_middleware(LangfuseSessionMiddleware())
-mcp.add_middleware(LangfuseToolIoMiddleware())
+install_middleware(mcp)
 mcp.add_middleware(_NameUnknownVerbsMiddleware())
-
-
-@mcp.custom_route("/healthz", methods=["GET"])
-async def healthz(_request: Request) -> JSONResponse:
-    return JSONResponse({"status": "ok"})
+healthz = add_healthz(mcp)
 
 
 def main() -> None:
     """Console-script entry point: run analysis-mcp over streamable HTTP."""
     settings = Settings()
-    configure_logging()
-    init_telemetry(service_name="analysis-mcp")
-    apply_gate(mcp, token=settings.mcp_api_token, disabled=settings.mcp_auth_disabled)
-    logger.info("Starting analysis-mcp on port %d", settings.port)
-    mcp.run(transport="streamable-http", host="0.0.0.0", port=settings.port)
+    start_process(service_name="analysis-mcp")
+    serve(mcp, settings=settings, logger=logger, start_message="Starting analysis-mcp on port %d")
 
 
 if __name__ == "__main__":
