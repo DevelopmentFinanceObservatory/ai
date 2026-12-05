@@ -21,7 +21,7 @@ dependencies = [
 data-mcp = "data_mcp.server:main"
 
 [build-system]
-requires = ["uv_build>=0.11.29,<0.12"]
+requires = ["uv_build>=0.11.29,<0.14"]
 build-backend = "uv_build"
 
 [tool.coverage.run]
