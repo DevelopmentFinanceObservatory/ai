@@ -10,9 +10,11 @@ import httpx2
 import pytest
 from common.service.call_limit import CallDeadline, use_call_deadline
 from data_mcp.server import mcp
+from data_mcp.sources import catalogue as catalogue_
+from data_mcp.sources import named
 from data_mcp.sources import tool as sources_tool
+from data_mcp.sources.named import RESULT_CAP_CHARS
 from data_mcp.sources.render import NOT_READABLE
-from data_mcp.sources.tool import RESULT_CAP_CHARS
 from data_mcp.upstream import holder as client_holder
 from data_mcp.upstream.catalogue_counts import COUNTS_UNAVAILABLE
 from fastmcp import Client
@@ -595,7 +597,7 @@ async def test_a_catalogue_still_over_the_cap_is_cut_with_a_count() -> None:
 
     text = text_of(result)
     assert len(text) <= RESULT_CAP_CHARS
-    assert text.endswith(f"more lines of datasets left out.]\n{sources_tool.CUT_CATALOGUE_NOTE}")
+    assert text.endswith(f"more lines of datasets left out.]\n{catalogue_.CUT_CATALOGUE_NOTE}")
     assert "- Dataset 0 [provenance/Dataset0]" in text
     assert "- Dataset 599 " not in text
     assert result.structured_content is not None
@@ -608,7 +610,7 @@ async def test_a_catalogue_under_the_cap_keeps_its_descriptions() -> None:
     assert result.structured_content is not None
     assert "descriptions_left_out" not in result.structured_content
     assert "cut" not in result.structured_content
-    assert sources_tool.CUT_CATALOGUE_NOTE not in text_of(result)
+    assert catalogue_.CUT_CATALOGUE_NOTE not in text_of(result)
 
 
 # Named sources a catalogue answer carries
@@ -618,7 +620,7 @@ def _publisher(ref: str, label: str) -> dict[str, str]:
     return {"ref": ref, "label": label, "kind": "source"}
 
 
-async def _named_reads(handler: Handler, *sources: dict[str, str]) -> sources_tool.NamedSourceReads:
+async def _named_reads(handler: Handler, *sources: dict[str, str]) -> named.NamedSourceReads:
     envelope = {"kind": "catalogue", "scope": {"sources": list(sources)}}
     async with _client(handler) as upstream:
         client_holder.set_client(upstream)
@@ -784,7 +786,7 @@ async def test_a_named_publisher_lists_its_first_datasets_without_descriptions()
     documents = await _named_documents(_serving(body), _publisher(ref, "Wide"))
 
     summary = documents[ref]
-    assert len(summary) <= sources_tool.NAMED_SOURCE_CAP
+    assert len(summary) <= named.NAMED_SOURCE_CAP
     assert " -- " not in summary
     assert "- Dataset 19 [provenance/Dataset19]" in summary
     assert "- Dataset 20 " not in summary
@@ -833,7 +835,7 @@ async def test_a_publisher_with_only_superseded_entries_says_dfo_serves_it_throu
 def test_a_result_with_no_line_break_under_the_cap_is_cut_at_the_cap() -> None:
     content = "x" * 5_000
 
-    bounded = sources_tool._bounded(content, what="datasets", cap=1_000)
+    bounded = named._bounded(content, what="datasets", cap=1_000)
 
     assert bounded.startswith("x" * 800 + "\n[Cut to fit one result: 1 more lines of datasets")
 

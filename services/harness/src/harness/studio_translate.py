@@ -4132,7 +4132,7 @@ def _year_span(start: int, end: int) -> str:
 # sentence, a dataset's heading, a dataset's `Coverage:` line, or a catalogue
 # line `- label [ref] (years; cadence; licence)`.
 _DOCUMENT_HEADING = re.compile(r"^# (?P<label>.+?) \[[^\]]+\]\s*$")
-# How a named publisher's summary heading opens (`data_mcp.sources.tool._publisher_summary`).
+# How a named publisher's summary heading opens (`data_mcp.sources.named._publisher_summary`).
 _PUBLISHER_HEADING = "Datasets DFO holds from "
 # The facts run to the last `)` before the line end or the ` -- ` that opens a
 # description, so a licence holding its own parentheses stays whole.
