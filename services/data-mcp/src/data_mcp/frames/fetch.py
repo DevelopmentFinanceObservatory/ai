@@ -1,3 +1,5 @@
+"""Fetching a frame's parquet artifact from apis and checking its footer before it is read."""
+
 from __future__ import annotations
 
 import asyncio

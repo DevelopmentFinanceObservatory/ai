@@ -1,3 +1,5 @@
+"""Rendering the source catalogue and its documentation lines."""
+
 from __future__ import annotations
 
 from datetime import date

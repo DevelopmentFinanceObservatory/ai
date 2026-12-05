@@ -1,3 +1,5 @@
+"""The search answer: `render_answer` and the source and scope readings it is built from."""
+
 from __future__ import annotations
 
 from collections.abc import Mapping

@@ -1,3 +1,5 @@
+"""Reading parquet bytes into a `Frame`, and checking a frame's shape and family reference."""
+
 from __future__ import annotations
 
 import io
