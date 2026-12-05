@@ -34,6 +34,7 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from datetime import UTC, date, datetime
 from typing import Annotated, Any, NamedTuple
 
+from common.apis.dcid import DCID_MAX_LENGTH, has_dot_segment, is_dcid
 from common.mcp.refusal import RetryMode
 from common.service.call_limit import CallDeadline
 from fastmcp.tools import ToolResult
@@ -41,7 +42,6 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from data_mcp.catalogue_counts import COUNTS_UNAVAILABLE, counts_sentence, read_catalogue_counts
 from data_mcp.client_holder import get_client
-from data_mcp.dcid import DCID_MAX_LENGTH, has_dot_segment, is_dcid
 from data_mcp.deadline import within_current_call
 from data_mcp.digest import (
     DOCUMENTED_SOURCE_KINDS,

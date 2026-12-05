@@ -117,6 +117,7 @@ from typing import Any, Literal, NamedTuple, cast
 from weakref import WeakValueDictionary
 
 import rfc8785
+from common.apis.dcid import bare_dcid
 from common.canonical import canonical_digest
 from compiler.evidence import (
     BoundEntity,
@@ -147,7 +148,6 @@ from compiler.sources import (
 )
 from compiler.surface import ToolCallResult, ToolSurface, ToolSurfaceUnavailableError
 from data_mcp import node_lookup, resolution
-from data_mcp.dcid import bare_dcid
 from data_mcp.definition_store import IdentityMismatch
 from data_mcp.definition_writes import IdentityUnusable, caller_definition, windowed_identity
 from data_mcp.errors import UpstreamError

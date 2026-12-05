@@ -11,9 +11,9 @@ from typing import Any
 
 import httpx2
 import pytest
+from common.apis.dcid import bare_dcid
 from data_mcp import client_holder, node_lookup
 from data_mcp.client import UpstreamClient
-from data_mcp.dcid import bare_dcid
 from data_mcp.errors import UpstreamError
 from data_mcp.graph_wire import (
     Constraint,

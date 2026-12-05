@@ -7,7 +7,6 @@ definition permanently).
 from __future__ import annotations
 
 from data_mcp.definition_store.caching import CachingDefinitionStore
-from data_mcp.definition_store.errors import DefinitionStoreUnavailable
 from data_mcp.definition_store.gcs import GCSDefinitionStore
 from data_mcp.definition_store.holder import aclose_store, get_store, set_store
 from data_mcp.definition_store.identity import (
@@ -18,7 +17,12 @@ from data_mcp.definition_store.identity import (
     verify_write,
 )
 from data_mcp.definition_store.memory import InMemoryDefinitionStore
-from data_mcp.definition_store.protocol import SCHEMA_VERSION, DefinitionStore, StoredDefinition
+from data_mcp.definition_store.protocol import (
+    SCHEMA_VERSION,
+    DefinitionStore,
+    DefinitionStoreUnavailable,
+    StoredDefinition,
+)
 
 __all__ = [
     "SCHEMA_VERSION",
