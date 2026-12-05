@@ -10,8 +10,9 @@ from typing import Any, get_args
 
 import pytest
 from compiler.sources import block_groups, wire_groups
-from data_mcp.search.digest import MAX_NAMED_SOURCES, _dropped_cause_words
+from data_mcp.search.answer import _dropped_cause_words
 from data_mcp.search.tool import SearchContext
+from data_mcp.sources.render import MAX_NAMED_SOURCES
 from harness.scope_choices import REASON_COPY, PartScope, ScopeEntry, ScopeReasonCode
 from harness.tool_contracts import CATALOGUE_POINTER, graph_envelope, reading_facts
 from planner.workflow import ResolvedGroup

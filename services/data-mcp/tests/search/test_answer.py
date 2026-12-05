@@ -11,7 +11,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from data_mcp.search.digest import render_answer, render_digest
+from data_mcp.search.answer import render_answer
+from data_mcp.search.digest import render_digest
 
 from ..digest_corpus import CASES
 from .test_digest import _envelope, _part, _skill, _spec, _with_skills

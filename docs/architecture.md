@@ -251,7 +251,7 @@ Every studio stream calls `common.telemetry.tracing.flush_telemetry` after its s
 
 A tool result has three places for information, and each has its own reader.
 
-`content` is the text a model reads. `structuredContent` is a small structured answer a model can use, because some hosts, ChatGPT among them, put it in model context. data-mcp's `search` returns `data_mcp.search.digest.render_answer` there: the envelope's status and, per part, a label, a status, the `spec_id`s a model can pass to `get_data`, and warnings, beside the ids of the skills the digest lists. presentation-mcp's app tools return the view's layout and words there, with no data value.
+`content` is the text a model reads. `structuredContent` is a small structured answer a model can use, because some hosts, ChatGPT among them, put it in model context. data-mcp's `search` returns `data_mcp.search.answer.render_answer` there: the envelope's status and, per part, a label, a status, the `spec_id`s a model can pass to `get_data`, and warnings, beside the ids of the skills the digest lists. presentation-mcp's app tools return the view's layout and words there, with no data value.
 
 The result's `_meta` carries machinery for code and views, and hosts keep it from the model.
 

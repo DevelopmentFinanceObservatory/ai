@@ -41,12 +41,12 @@ from fastmcp.tools import ToolResult
 from pydantic import BaseModel, ConfigDict, Field
 
 from data_mcp.refusals.refusal import ToolRefusal, from_upstream_error, to_tool_result
-from data_mcp.search.digest import (
+from data_mcp.search.answer import scope_sources
+from data_mcp.sources.render import (
     DOCUMENTED_SOURCE_KINDS,
     MAX_NAMED_SOURCES,
     NOT_READABLE,
     PUBLISHER_SOURCE_KIND,
-    scope_sources,
 )
 from data_mcp.upstream.catalogue_counts import (
     COUNTS_UNAVAILABLE,

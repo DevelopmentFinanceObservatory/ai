@@ -58,7 +58,7 @@ from data_mcp.get_data import admission as mint_admission
 from data_mcp.get_data import tool as get_data_tool
 from data_mcp.get_data.manifest import Manifest
 from data_mcp.search import tool as search_tool
-from data_mcp.search.digest import render_answer
+from data_mcp.search.answer import render_answer
 from data_mcp.search.result import SEARCH_DOCUMENTS_META_KEY, SEARCH_ENVELOPE_META_KEY
 from data_mcp.search.tool import SearchContext
 from data_mcp.server import mcp as data_mcp
