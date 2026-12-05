@@ -1,7 +1,7 @@
 """`GcsMaterialisationStore.get` with `verify_content_version_on_read=True`,
 driven by the real registered deriver (`analysis_mcp.frame_ref_resolution
 .derive_frame_content_version`, read back through `common.materialisation
-.get_content_version_deriver` exactly as `build_store` sources it) over a
+.content_version.get_content_version_deriver` exactly as `build_store` sources it) over a
 frame registered under a live-shaped `upstream_trace` -- not a synthetic
 lambda.
 
@@ -10,9 +10,8 @@ coverage injects a lambda that ignores its input entirely, so it never
 exercises the deriver a real deployment relies on. This module does, with a
 real `put`/`get` round trip.
 
-The fake `_StorageClient`/`_Bucket`/`_Blob` here duplicate
-`packages/common/tests/materialisation/test_gcs_store.py`'s own fakes, since a service's
-tests don't import another package's own test module.
+The bucket is `testkit.gcs.FakeBucket`, reached through `_FakeStorageClient`, which
+holds the bucket's objects and metadata.
 """
 
 from __future__ import annotations
