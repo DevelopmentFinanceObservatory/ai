@@ -95,6 +95,7 @@ repos:
             .*\.feather|
             .*/tests/fixtures/.*\.jsonl?|
             .*/tests/wire_fixtures/.*\.json|
+            evals/x1_host/aliases\.json|
             evals/planner_entry/recordings/.*\.json
           )$
 
