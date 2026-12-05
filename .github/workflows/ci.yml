@@ -1,11 +1,14 @@
 name: CI
 
+# Runs on every ready pull request, with no path filter, and deploy-dev.yml
+# and deploy-prod.yml call it on every push to dev and main and deploy only
+# when it passes. main moves through a pull request from dev whose own run
+# tested the merge, so this workflow has no push trigger of its own.
+#
+# The jobs run in parallel, each on its own checkout and install. The `test`
+# job waits for all of them and is the check the dev ruleset requires, beside
+# `lint` and `docker`.
 on:
-  # One run on the merged tree after each merge into dev. main moves through a
-  # pull request from dev whose own run tested the merge, so main has no push
-  # trigger.
-  push:
-    branches: [dev]
   pull_request:
     branches: [dev, main, "toolkit/**"]
     # `edited` catches a stacked PR's base retargeting, which emits only that
@@ -13,16 +16,24 @@ on:
     # `ready_for_review` starts the run when a draft is marked ready; the jobs
     # skip while the pull request is a draft.
     types: [opened, synchronize, reopened, edited, ready_for_review]
+  workflow_call: {}
 
+# A called workflow gets no more than its caller grants, and both deploy
+# workflows grant contents: read at the top.
 permissions:
   contents: read
 
+# A new push to a pull request cancels its running checks. A deploy
+# workflow's call runs in full under the caller's run id. The prefix is a
+# literal: inside workflow_call, github.workflow names the caller, so a group
+# built from it could collide with a group the caller defines.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-# `just check` covers the lint and test jobs below, not docker -- keep the two
-# in sync if either changes.
+# `just check` runs lint, typecheck, fixture-copies, workflow-lint and test
+# one after another. Only CI builds the image (`just docker-build` runs it
+# locally).
 jobs:
   lint:
     # `edited` fires on closed PRs too; closed PRs need no checks.
@@ -33,10 +44,13 @@ jobs:
     env:
       UV_FROZEN: "1"
     steps:
-      - uses: actions/checkout@v6
+      # No job here pushes, so none keeps the token in .git/config.
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v8.1.0
+        uses: astral-sh/setup-uv@11f9893b081a58869d3b5fccaea48c9e9e46f990 # v8.3.2
         with:
           enable-cache: true
           cache-dependency-glob: uv.lock
@@ -76,15 +90,22 @@ jobs:
         timeout-minutes: 2
         run: uv run python .github/scripts/check_apis_copies.py
 
-  test:
+  # The suite less the browser tests, in four shards. PYTEST_SHARD=i/4 keeps
+  # every fourth test from the i-th, in collection order, after -m has
+  # deselected (the root conftest.py), so the four shards together run each
+  # test once and every shard takes a slice of every file.
+  pytest:
     if: >-
       github.event.pull_request.draft != true &&
       (github.event_name != 'pull_request' || github.event.pull_request.state == 'open')
     runs-on: ubuntu-latest
-    # Each slow step carries its own cap, so a slow apt mirror during the
-    # Chromium install cannot use up the time the tests need. This cap ends
-    # a hang in any other step.
-    timeout-minutes: 60
+    # The test step carries its own cap. This one ends a hang in any other
+    # step.
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     env:
       UV_FROZEN: "1"
       # The Postgres-backed fixtures in services/harness/tests/conftest.py.
@@ -102,10 +123,12 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v8.1.0
+        uses: astral-sh/setup-uv@11f9893b081a58869d3b5fccaea48c9e9e46f990 # v8.3.2
         with:
           enable-cache: true
           cache-dependency-glob: uv.lock
@@ -116,19 +139,13 @@ jobs:
       - name: Install workspace
         run: uv sync --frozen --all-packages
 
-      # presentation-mcp's browser tests (`-m browser`) drive the view page in
-      # headless Chromium, and fail without it. `--with-deps` fetches about
-      # 35 MB of system packages from the runner's apt mirror, which usually
-      # takes under a minute and has taken 14.
-      - name: Install Chromium
-        timeout-minutes: 25
-        run: uv run playwright install --with-deps --only-shell chromium
-
       # The test database is thrown away with the runner, so durability buys
       # nothing; these cut the time of every CREATE DATABASE and commit.
       - name: Turn off Postgres durability
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
         run: >-
-          docker exec ${{ job.services.postgres.id }} psql -U postgres
+          docker exec "$POSTGRES_CONTAINER" psql -U postgres
           -c "ALTER SYSTEM SET fsync = off"
           -c "ALTER SYSTEM SET synchronous_commit = off"
           -c "ALTER SYSTEM SET full_page_writes = off"
@@ -138,13 +155,55 @@ jobs:
       # starts four workers. It lives here rather than in addopts so a targeted
       # local run stays in one process, where output reads in order and pdb
       # works. `--durations` lists the slowest tests, the ones to look at when
-      # the job grows. The suite takes about 12 minutes here in one process
-      # and about 8 on four workers. faulthandler_timeout in pyproject.toml
-      # ends a run whose test hangs before failing; this cap ends every other
-      # hang.
-      - name: Test -- all packages
-        timeout-minutes: 20
-        run: uv run pytest -n auto --durations=25 --durations-min=1.0
+      # the job grows. faulthandler_timeout in pyproject.toml ends a run whose
+      # test hangs before failing; this cap, sized to a quarter of the suite,
+      # ends every other hang.
+      - name: Test -- shard ${{ matrix.shard }} of 4
+        timeout-minutes: 10
+        env:
+          PYTEST_SHARD: ${{ matrix.shard }}/4
+        run: uv run pytest -n auto -m "not browser" --durations=25 --durations-min=1.0
+
+  # presentation-mcp's browser tests drive the view page in headless Chromium.
+  # They run in a job of their own so one Chromium install serves them all,
+  # and need no Postgres.
+  browser:
+    if: >-
+      github.event.pull_request.draft != true &&
+      (github.event_name != 'pull_request' || github.event.pull_request.state == 'open')
+    runs-on: ubuntu-latest
+    # Each slow step carries its own cap, so a slow apt mirror during the
+    # Chromium install cannot use up the time the tests need. This cap ends
+    # a hang in any other step.
+    timeout-minutes: 40
+    env:
+      UV_FROZEN: "1"
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@11f9893b081a58869d3b5fccaea48c9e9e46f990 # v8.3.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Set up Python 3.13
+        run: uv python install 3.13
+
+      - name: Install workspace
+        run: uv sync --frozen --all-packages
+
+      # `--with-deps` fetches about 35 MB of system packages from the runner's
+      # apt mirror, which usually takes under a minute and has taken 14.
+      - name: Install Chromium
+        timeout-minutes: 25
+        run: uv run playwright install --with-deps --only-shell chromium
+
+      - name: Test -- browser
+        timeout-minutes: 10
+        run: uv run pytest -m browser --durations=25 --durations-min=1.0
 
   docker:
     # Catches a broken Dockerfile.ai before merge.
@@ -153,17 +212,64 @@ jobs:
       (github.event_name != 'pull_request' || github.event.pull_request.state == 'open')
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
 
       - name: Set up Buildx
-        uses: docker/setup-buildx-action@v4
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
+      # The `dfo-ai` scope is the one build-deploy.yml reads, so a dev push
+      # whose CI built the image deploys from a warm cache.
       - name: Build image
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: deploy/Dockerfile.ai
           push: false
-          cache-from: type=gha
+          cache-from: type=gha,scope=dfo-ai
           # The cache is an optimization; export failures should warn, not fail the build.
-          cache-to: type=gha,mode=max,ignore-error=true
+          cache-to: type=gha,mode=max,scope=dfo-ai,ignore-error=true
+
+  # actionlint (with shellcheck over every run block) and zizmor read the
+  # files under .github only. The actionlint image is pinned by digest and
+  # zizmor by release. zizmor runs offline, so the gate depends on no outside
+  # data and gives the same answer as `just workflow-lint`.
+  workflow-lint:
+    if: >-
+      github.event.pull_request.draft != true &&
+      (github.event_name != 'pull_request' || github.event.pull_request.state == 'open')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: actionlint
+        run: >-
+          docker run --rm --volume "$PWD:/repo" --workdir /repo
+          rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
+          -color
+
+      - name: zizmor
+        run: pipx run --spec zizmor==1.33.1 zizmor --offline .github
+
+  # The check the dev ruleset requires under the name `test`, which the
+  # unsharded test job held before. A skipped required check counts as
+  # passed, so this job carries no condition beyond the draft and closed
+  # ones, and it fails when any job it needs failed, was cancelled or was
+  # skipped. needs.pytest.result covers every shard.
+  test:
+    if: >-
+      always() &&
+      github.event.pull_request.draft != true &&
+      (github.event_name != 'pull_request' || github.event.pull_request.state == 'open')
+    needs: [lint, pytest, browser, docker, workflow-lint]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every job passed
+        env:
+          RESULTS: ${{ toJSON(needs.*.result) }}
+        run: |
+          echo "$RESULTS"
+          jq -e 'all(. == "success")' <<< "$RESULTS"

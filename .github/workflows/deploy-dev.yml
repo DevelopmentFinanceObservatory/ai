@@ -1,9 +1,11 @@
 name: Deploy dev
 
-# Auto-deploys on every push to dev that touches the ai image's inputs --
-# packages/, services/, deploy/Dockerfile.ai, deploy/recipe-reader-version,
-# this workflow file, build-deploy.yml, or .github/scripts/recipe_gate.sh --
-# and on every manual dispatch.
+# Runs ci.yml on every push to dev and on every manual dispatch, then calls
+# build-deploy.yml once it passes. build-deploy.yml deploys when the commit
+# the service serves lacks a change this commit carries to a file the image
+# or the deploy steps use, and skips otherwise; a manual dispatch always
+# deploys. .github/scripts/deploy_needed.sh holds the decision and the list
+# of paths that never reach the image.
 # The workspace services (harness, data-mcp, analysis-mcp,
 # presentation-mcp) build and deploy as one Cloud Run service.
 #
@@ -33,36 +35,30 @@ on:
         type: string
         default: ""
 
+# Runs queue in push order, one at a time, and a newer push replaces a run
+# still waiting, so the newest push always deploys last. The newer run
+# compares its commit with the serving one, so it deploys the replaced run's
+# changes too. The CI of a push
+# waits for the run ahead of it. A job-level group would fill in the order
+# CI finishes, so a late older push could replace the newest one's deploy.
 concurrency:
   group: deploy-dev-${{ github.ref }}
   cancel-in-progress: false
 
-jobs:
-  changes:
-    runs-on: ubuntu-latest
-    outputs:
-      ai: ${{ steps.filter.outputs.ai }}
-    steps:
-      - uses: actions/checkout@v6
+permissions:
+  contents: read
 
-      - uses: dorny/paths-filter@v4
-        id: filter
-        with:
-          filters: |
-            ai:
-              - 'packages/**'
-              - 'services/**'
-              - 'deploy/Dockerfile.ai'
-              - '.github/workflows/deploy-dev.yml'
-              - '.github/workflows/build-deploy.yml'
-              - '.github/scripts/recipe_gate.sh'
-              - 'deploy/recipe-reader-version'
+jobs:
+  # ci.yml runs with the contents: read grant above and needs no secrets.
+  ci:
+    uses: ./.github/workflows/ci.yml # zizmor: ignore[self-repository] a ./ call runs the workflow at the caller's own commit
 
   deploy:
-    needs: changes
-    # A dispatch always deploys, whatever the path filter finds, so a run
-    # carrying recipe_gate_override reaches the deploy.
-    if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.ai == 'true'
+    # A failed ci stops the deploy. build-deploy.yml compares this commit
+    # with the serving one, so a run that replaced a pending run still
+    # deploys that run's image change, and a re-run of an older run cannot
+    # roll dev back.
+    needs: ci
     permissions:
       contents: read
       id-token: write
@@ -70,8 +66,8 @@ jobs:
       fail-fast: false
       matrix:
         environment: [dev]
-    uses: ./.github/workflows/build-deploy.yml
+    uses: ./.github/workflows/build-deploy.yml # zizmor: ignore[self-repository] a ./ call runs the workflow at the caller's own commit
     with:
       environment: ${{ matrix.environment }}
       recipe_gate_override: ${{ inputs.recipe_gate_override || '' }}
-    secrets: inherit
+    secrets: inherit # zizmor: ignore[secrets-inherit] the environment's secrets reach the called workflow only this way
