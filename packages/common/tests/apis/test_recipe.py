@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 
-from common.apis.recipe import replay_key, root_identity
+from dfo_analysis_engine.recipe import replay_key, root_identity
 
 _IDENTITY = "0.3.0|1.0.0|0.2.0"
 _NORMAL_FORM = "rnf_" + "c" * 32

@@ -36,7 +36,6 @@ from typing import Annotated, Any
 
 import rfc8785
 from dfo_analysis_engine.rolling import (
-    ANCHOR_KEY_PATTERN,
     anchor_key,
     canonical_populations,
     canonical_roots,
@@ -185,7 +184,6 @@ def decode_anchor_record(data: bytes) -> AnchorRecord:
 
 
 __all__ = [
-    "ANCHOR_KEY_PATTERN",
     "AnchorEntry",
     "AnchorPairing",
     "AnchorPopulation",

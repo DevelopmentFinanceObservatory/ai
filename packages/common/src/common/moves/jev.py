@@ -1,3 +1,15 @@
+"""Jev's order for the moves of the `Next:` line (`common.moves.rules`).
+
+`next_line(moves, goal=..., body=...)` asks Jev to reorder the moves for the user's
+`goal` first, within `JEV_TIMEOUT_S` or what the call's deadline leaves if less, and
+falls back to the tier-one order when the goal is blank, no key is set
+(`DFO_JEV_API_KEY`), the deadline leaves under `JEV_MIN_WAIT_S`, or Jev errors, answers
+malformed, or runs out of time. Either way the set of moves is the same and only their
+order differs. The goal text is sent to Jev and written nowhere else, logs included.
+The logs name the two orders tier one (the fixed order) and tier two (Jev's order). Jev
+scores each move as a noul, its probability that the move answers the goal.
+"""
+
 from __future__ import annotations
 
 import asyncio
@@ -14,7 +26,7 @@ import httpx2
 from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from common.moves.rules import _CHART, NEXT_LINE_LOG, normalise_goal, tier_one_line
+from common.moves.rules import CHART, NEXT_LINE_LOG, normalise_goal, tier_one_line
 from common.service.call_limit import CallDeadline
 from common.service.logging import JSON_FIELDS
 from common.service.settings import blank_is_unset
@@ -58,9 +70,7 @@ _DESCRIPTIONS = {
     "share_of": "express each entity as a share of a whole",
     "growth": "change or growth rate between two periods for each entity",
     "compare": "set two entities or two periods side by side with their differences",
-    _CHART: (
-        "draw this frame as a chart or table (trend line, ranked bar, table, headline figure)"
-    ),
+    CHART: ("draw this frame as a chart or table (trend line, ranked bar, table, headline figure)"),
 }
 
 

@@ -33,9 +33,9 @@ from common.materialisation import rendering
 from common.materialisation.frame_name import frame_ref_for
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.anchor_record import AnchorRecord
-from common.materialisation.records.mint_record import MintRecord
+from common.materialisation.records.mint_record import DEFAULT_MINT_OPTIONS, MintRecord
 from common.materialisation.records.record_lookup import set_record_lookup
-from common.materialisation.rendering import DEFAULT_MINT_OPTIONS, record_bare_read
+from common.materialisation.rendering import record_bare_read
 from common.materialisation.store import FrameIntegrityError
 from common.materialisation.stores.holder import set_store
 from common.materialisation.stores.memory import InMemoryMaterialisationStore

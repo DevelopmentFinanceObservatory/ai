@@ -64,7 +64,7 @@ from analysis_mcp.identity import OP_SPEC_HASH_PREFIX
 from analysis_mcp.runner_client import DerivedUnread
 from common.materialisation.frame_name import KIND_COLUMNS, WITHOUT_PARTY_TOTALS
 from common.materialisation.frame_ref import FrameRef
-from common.materialisation.rendering import DEFAULT_MINT_OPTIONS
+from common.materialisation.records.mint_record import DEFAULT_MINT_OPTIONS
 from common.reading.lists import joined
 from common.reading.periods import period_year
 from data_mcp.frame_materialisation import complete_rendering

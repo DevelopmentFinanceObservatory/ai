@@ -17,7 +17,7 @@ from common.apis.client import LiveApisClient
 from common.materialisation.frame_name import frame_ref_for
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records import record_lookup
-from common.materialisation.records.mint_record import MintRecord
+from common.materialisation.records.mint_record import DEFAULT_MINT_OPTIONS, MintRecord
 from common.materialisation.records.record_lookup import (
     MIN_LOOKUP_S,
     FrameGone,
@@ -38,7 +38,6 @@ from common.materialisation.records.record_verdict import (
     frame_verdict,
     lookups_for_call,
 )
-from common.materialisation.rendering import DEFAULT_MINT_OPTIONS
 from common.materialisation.store import FrameIntegrityError
 from common.materialisation.stores.holder import RecordUndecodable, frame_mint_record, set_store
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
