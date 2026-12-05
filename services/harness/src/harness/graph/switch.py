@@ -189,7 +189,7 @@ from harness.scope_choices import (
     switch_entries,
 )
 from harness.sentences import StopCode
-from harness.tool_contracts import HarnessCode, compiled_digest
+from harness.tool_contracts import HarnessCode, resolver_digest
 from harness.turn.node import Next, Node, NodeCtx
 from harness.turn_records import (
     CHIP_STALE_NOTE,
@@ -332,8 +332,7 @@ class _Switched:
     the answer Search gave, and the spec_id and scope that answer states.
     `moved_for` names the one requirement it moves, `None` when it moves every
     requirement stating `pin`, and `block` is the spec block the switch read
-    the scope from when no reading held it, `origin` the block it names the
-    answer's sets by (`_Target`)."""
+    the scope from when no reading held it (`_Target`)."""
 
     pin: str
     reading: SearchReading
@@ -343,7 +342,6 @@ class _Switched:
     after: PartScope
     moved_for: str | None = None
     block: Mapping[str, Any] | None = None
-    origin: Mapping[str, Any] | None = None
 
 
 def switch_node(*, planner: PlannerModel, definition_surface: ToolSurface) -> Node[GraphEvent]:
@@ -1003,9 +1001,7 @@ def _hold_read_sources(ctx: NodeCtx[GraphEvent], reads: Mapping[str, UnitResubmi
         reading = next((r for r in readings if r.spec_id == result.spec_id), None)
         if reading is None:
             continue
-        digest = compiled_digest(
-            {"parts": [dict(result.part)]}, origin=pin_block(state, pin), pin=pin
-        )
+        digest = resolver_digest({"parts": [dict(result.part)]})
         held[result.spec_id] = _pin_source(sources.get(pin), digest, reading)
     if held:
         save_pin_sources(state, {**sources, **held})
@@ -1420,18 +1416,24 @@ async def _resubmit(
     (`planner.source_reads.compile_on_basis`), through
     `translator.discovery.resolve_definition`: the part's entity groups
     beside it, as every resubmit posts them (`compiler.sources.wire_groups`),
-    so Search names them again (`_groups`).
+    so Search names them again (`_groups`). The answer's spec states the rows
+    and source constraints of the search that served `target.origin`, where
+    they still name its parties (`translator.discovery.resolve_definition_at`);
+    with no origin it states none, which is logged.
 
     Raises:
         SwitchFailedError: If the call does not complete, Search refuses it,
             or its answer is not one definite part with a scope.
     """
     pin, scope = target.pin, target.scope
+    if not target.origin:
+        logger.info("compiled block has no origin, so it carries no search rows: pin=%s", pin)
     try:
         part = await resolve_definition(
             surface,
             spec_id=scope.base.spec_id,
             identity=scope.base.identity,
+            named_by=target.origin,
             groups=groups,
             scope_entries=[entry.model_dump(mode="json", exclude_none=True) for entry in entries],
         )
@@ -1467,7 +1469,6 @@ async def _resubmit(
         after=after,
         moved_for=target.moved_for,
         block=target.block,
-        origin=target.origin,
     )
 
 
@@ -1500,11 +1501,11 @@ def _reading_digest(item: _Switched, *, axis: str) -> dict[str, Any]:
     every axis alignment moved among them.
 
     Each block it carries holds the rows of the search that served the block
-    the switch posted from (`_Target.origin`), so a pin names the answer's sets
-    by the words that search named them in. With no such block it holds none,
-    and a pin names a set by its label.
+    the switch posted from (`_Target.origin`), as `_resubmit` read the answer,
+    so a pin names the answer's sets by the words that search named them in.
+    With no such block it holds none, and a pin names a set by its label.
     """
-    digest = compiled_digest(item.envelope, origin=item.origin, pin=item.pin)
+    digest = resolver_digest(item.envelope)
     (part,) = digest.get("part_digests") or [{}]
     part["variable"] = item.reading.text
     settled = item.reading.planner_axes if item.block is None else planner_axes(item.block)

@@ -157,7 +157,10 @@ async def read_full_history(
     spec_id, unwindowed = windowed_identity(identity, {"kind": "all"})
     try:
         async with asyncio.timeout(deadline_s):
-            part = await resolve_definition(surface, spec_id=spec_id, identity=unwindowed)
+            # Read for its first year alone; its block is never held.
+            part = await resolve_definition(
+                surface, spec_id=spec_id, identity=unwindowed, named_by=None
+            )
         return full_history(resolved_spec(part, spec_id=spec_id))
     except TimeoutError as exc:
         raise DefinitionNotResolvedError(
@@ -389,6 +392,7 @@ async def compile_on_basis(  # noqa: PLR0911 -- one distinct refusal per way the
                 surface,
                 spec_id=scope.base.spec_id,
                 identity=scope.base.identity,
+                named_by=block,
                 groups=wire_groups,
                 scope_entries=[e.model_dump(mode="json", exclude_none=True) for e in switched],
             )
@@ -482,7 +486,7 @@ async def compile_on_basis(  # noqa: PLR0911 -- one distinct refusal per way the
 
         return holding_refused
     part, spec_id, resolved_at = compiled.part, compiled.spec_id, compiled.resolved_at
-    digest = resolver_digest({"parts": [dict(part)]}, named_by=block)
+    digest = resolver_digest({"parts": [dict(part)]})
     mark_planner_axes(digest, planner_axes(block) | set(axes))
 
     def hold(into: SessionState) -> None:
@@ -666,10 +670,13 @@ async def compile_whole(
             f"Search's named sets for {part_pin} are not readable", GROUPS_UNREADABLE
         )
     try:
+        # A whole widens a side, so it takes its names from its part's source
+        # when it is read (`compiler.compile.sources_named_by_parts`).
         part, resolved_at = await resolve_definition_at(
             surface,
             spec_id=scope.base.spec_id if scope is not None else part_pin,
             identity=identity,
+            named_by=None,
             groups=groups,
             scope_entries=[
                 entry.model_dump(mode="json", exclude_none=True)

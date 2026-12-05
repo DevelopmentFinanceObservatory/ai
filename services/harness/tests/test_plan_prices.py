@@ -13,14 +13,18 @@ not decided and not paired, is retrieved as searched.
 
 from __future__ import annotations
 
+import copy
 import json
 from collections.abc import Awaitable, Callable, Mapping, Sequence
+from pathlib import Path
 from typing import Any, cast
 
 import pytest
 from analysis_mcp.server import mcp as analysis_mcp
 from compiler.compile import CompileIssueCode, compile_plan
+from compiler.evidence import resolve_group
 from compiler.parent_surface import ParentSurface
+from compiler.sources import source_from_spec_block
 from compiler.surface import ToolCallResult, ToolSchema
 from data_mcp.definition_store import canonicalize, spec_id_for
 from data_mcp.definition_writes import windowed_identity
@@ -32,11 +36,20 @@ from harness.graph.state import (
     ORCHESTRATOR_SPECS_KEY,
     price_decision,
 )
-from harness.price_decisions import PRICES_BEFORE_DECISIONS, decided, part_identity
-from harness.price_gate import PRICE_SERIES_KEY, UnitNotServed
+from harness.price_decisions import PRICES_BEFORE_DECISIONS, Part, decided, part_identity
+from harness.price_gate import (
+    PRICE_SERIES_KEY,
+    PartUnit,
+    UnitNotServed,
+    Unread,
+    _PlanRead,
+    _series_source,
+    _Why,
+)
 from harness.public_mcp.ops import vouched_executor
 from harness.studio_state import ConversationState
-from harness.unit_series import series_identity
+from harness.tool_contracts import resolver_digest
+from harness.unit_series import Served, resolve_series, series_identity
 from harness.wire import UnitChoice
 from orchestrator.call import OrchestratorCall
 from planner.operations import RetrieveOperation, Translation
@@ -1125,6 +1138,117 @@ async def test_a_resolved_series_is_kept_as_a_fetch_keeps_it() -> None:
     held = conversation.state[PRICE_SERIES_KEY][_US_TOTAL["spec_id"]]
     assert retrieved in [entry["spec_id"] for entry in held.values() if entry]
     assert conversation.state[ORCHESTRATOR_SPECS_KEY][retrieved][SCOPE_UNREAD_BLOCK_KEY] is True
+
+
+_NAMED_SETS = json.loads(
+    (Path(__file__).parent / "fixtures" / "search_named_sets.json").read_text()
+)
+
+
+def _dac_origin() -> dict[str, Any]:
+    """The block of "the DAC countries that gave the most humanitarian aid in
+    2023", as its search's digest holds it: Search bound "DAC countries" to the
+    published total and each member, and labels the set "OECD Development
+    Assistance Committee"."""
+    return resolver_digest({"parts": [_NAMED_SETS["searches"]["rank-dac-humanitarian-2023"]]})[
+        "spec_block"
+    ]
+
+
+def _dac_group(block: Mapping[str, Any] | None) -> str | None:
+    """The registry id of the set "DAC countries" names on `block`, `None` when it names none."""
+    assert block is not None
+    donors = Entity(name="DAC countries", role="donor", members=True)
+    group = resolve_group(donors, source_from_spec_block(block))
+    return group.group_id if group is not None else None
+
+
+class _SeriesEcho:
+    """data-mcp's `resolve_definition`, answering each identity posted with
+    `origin`'s spec under the posted spec_id and identity, as Search answers
+    an identity with no words: no rows bound."""
+
+    def __init__(self, origin: Mapping[str, Any]) -> None:
+        self.spec = {key: value for key, value in origin.items() if not key.startswith("_")}
+        self.posted: list[dict[str, Any]] = []
+
+    async def list_tools(self) -> list[Any]:
+        return []
+
+    async def call_tool(self, *, op, arguments, on_progress=None) -> ToolCallResult:
+        del op, on_progress
+        self.posted.append(dict(arguments))
+        spec = copy.deepcopy(self.spec)
+        spec["spec_id"] = arguments["spec_id"]
+        spec["definition"] = {
+            **spec["definition"],
+            "spec_id": arguments["spec_id"],
+            "identity": arguments["identity"],
+        }
+        part = {"status": "definite", "spec": spec}
+        return ToolCallResult(
+            is_error=False, **search_result_parts({"status": "resolved", "parts": [part]})
+        )
+
+
+_CONSTANT_USD = UnitChoice.model_validate(_CONSTANT_2024)
+
+
+async def test_a_series_serving_a_group_part_by_default_names_the_set_its_search_named() -> None:
+    """The series serving the DAC part in constant 2024 US dollars, which a
+    fetch takes by default (`harness.unit_series.resolve_series`), is Search's
+    answer for an identity with no words. Its block keeps the rows the part's
+    search bound, so "DAC countries" names the set on it."""
+    origin = _dac_origin()
+    assert _dac_group(origin) == "groups/OECD.DAC"
+    surface = _SeriesEcho(origin)
+
+    served = await resolve_series(
+        surface,  # ty: ignore[invalid-argument-type] -- the one tool a series read calls
+        part=origin["spec_id"],
+        part_block=origin,
+        unit=_CONSTANT_USD,
+        scope=None,
+    )
+
+    assert isinstance(served, Served)
+    assert [posted["spec_id"] for posted in surface.posted] == [served.spec_id]
+    assert served.spec_id != origin["spec_id"]
+    assert _dac_group(served.block) == "groups/OECD.DAC"
+
+
+async def test_a_plan_read_moved_to_a_series_keeps_its_parts_rows_on_the_block_it_holds() -> None:
+    """A plan reads the DAC part in constant 2024 US dollars, so its read moves
+    to the series serving it (`harness.price_gate._series_source`), resolved
+    for an identity with no words. The block held for the series, which a
+    later pin of it reads, keeps the rows the part's search bound, so "DAC
+    countries" names the set on it."""
+    origin = _dac_origin()
+    assert _dac_group(origin) == "groups/OECD.DAC"
+    source = source_from_spec_block(origin)
+    part = Part(key=origin["spec_id"], spec_id=origin["spec_id"], block=origin)
+    read = _PlanRead(
+        requirement=_dataset(pin=origin["spec_id"], measure="humanitarian aid"),
+        source=source,
+        unit=PartUnit(part=part, decision=None, held_under=None, verdict=Unread(), wanted=None),
+        stated=None,
+    )
+
+    moved = await _series_source(
+        {},
+        read,
+        _CONSTANT_USD,
+        _SeriesEcho(origin),  # ty: ignore[invalid-argument-type] -- the one tool a series read calls
+        because=_Why(),
+        decision=None,
+        by_request=True,
+    )
+
+    assert not isinstance(moved, UnitNotServed)
+    _, served, on_record = moved
+    assert not on_record
+    assert served.spec_id != origin["spec_id"]
+    assert _dac_group(served.block) == "groups/OECD.DAC"
 
 
 async def test_a_moved_pin_replaces_the_copy_it_held() -> None:

@@ -308,10 +308,13 @@ def take_seeds(raw: object, *, record_step: Callable[..., None] | None) -> list[
 async def resolve_seed(surface: ToolSurface, taken: TakenSeed) -> Mapping[str, Any]:
     """The part Search resolves `taken`'s identity to now (`translator.discovery.resolve_definition`)."""
     spec = taken.seed.spec
+    # A seed is handed over by its definition alone: no search of this
+    # conversation served it, so no rows name its sets.
     return await resolve_definition(
         surface,
         spec_id=spec.spec_id,
         identity=spec.definition.identity,
+        named_by=None,
         groups=tuple(
             ResolvedGroup(
                 role=role,
