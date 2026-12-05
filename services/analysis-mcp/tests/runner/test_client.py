@@ -23,7 +23,7 @@ from analysis_mcp.runner import tree as runner_tree
 from analysis_mcp.runner import verbs
 from analysis_mcp.runner.client import refusal_for, run_tree
 from analysis_mcp.runner.derived import RunnerClient, read_derived_manifest, runner_holder
-from analysis_mcp.summary.models import VerbSummary
+from analysis_mcp.summary.checks import VerbSummary
 from common.apis.client import LiveApisClient
 from common.apis.derived_replay import DEFAULT_RETRY_AFTER_S
 from common.apis.move_facts import MoveFacts

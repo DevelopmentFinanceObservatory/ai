@@ -17,7 +17,7 @@ from analysis_mcp.frames.trace import AppliedPolicy, ExecutionRecord, Trace
 from analysis_mcp.opspec.identity import op_spec_hash_for
 from analysis_mcp.opspec.models import AggregateOpSpec
 from analysis_mcp.opspec.units import unit_name
-from analysis_mcp.summary.models import VerbSummary
+from analysis_mcp.summary.checks import VerbSummary
 from common.apis.derived_replay import ANALYSIS_PATH
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.stores.memory import InMemoryMaterialisationStore

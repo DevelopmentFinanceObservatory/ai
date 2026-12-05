@@ -26,7 +26,7 @@ from analysis_mcp.digest.shared import (
     render_header_digest,
     render_summary_digest,
 )
-from analysis_mcp.summary.models import VerbSummary
+from analysis_mcp.summary.checks import VerbSummary
 from dfo_client_contract import rule
 from dfo_client_contract.analysis_summary import DETAIL_OMITTED_MEMBER, LIST_CAP, bound_summary
 from digest_corpus import render_full_summary_digest
