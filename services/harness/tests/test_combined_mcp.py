@@ -351,11 +351,11 @@ _CHART_LISTING = json.loads(
 )
 _RECIPE_TODAY = (
     "trend: over time, up to 8 series; ranked_bar: entities at one period, up to 24; "
-    "headline: one value, and its change when created (a revise keeps the stored one); table: detail, up to 24 series and 2000 rows."
+    "headline: one value and its change; table: detail, up to 24 series and 2000 rows."
 )
 _RECIPE_LOWERED = (
     "trend: over time, up to 3 series; ranked_bar: entities at one period, up to 5; "
-    "headline: one value, and its change when created (a revise keeps the stored one); table: detail, up to 5 series and 40 rows."
+    "headline: one value and its change; table: detail, up to 5 series and 40 rows."
 )
 
 

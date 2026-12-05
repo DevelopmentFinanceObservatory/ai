@@ -351,9 +351,9 @@ def _recipe_description(limits: ChartLimits) -> str:
     caps = recipe_caps(limits)
     return (
         f"trend: over time, up to {caps['trend']} series; ranked_bar: entities at "
-        f"one period, up to {caps['ranked_bar']}; headline: one value, and its "
-        "change when created (a revise keeps the stored one); table: detail, up to "
-        f"{caps['table']} series and {limits.table_rows} rows."
+        f"one period, up to {caps['ranked_bar']}; headline: one value and its "
+        f"change; table: detail, up to {caps['table']} series and "
+        f"{limits.table_rows} rows."
     )
 
 
@@ -403,9 +403,9 @@ class ChartArgs(BaseModel):
     component_id: str | None = Field(
         default=None,
         description=(
-            "Revise: unsent compare, show, window keep the stored ones; compare alone "
+            "Revise: unsent compare, show, window stay stored; compare alone "
             "redraws members. A new recipe or frame_ref creates from the call, keeping "
-            "compare and title, and on a new frame_ref a headline's change."
+            "compare and title. A headline keeps its change."
         ),
     )
     write_token: str | None = Field(
