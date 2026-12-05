@@ -118,7 +118,6 @@ from planner.plan import (
     held_sources,
     is_scope_choice,
     pin_sources,
-    plan_revision,
     repinned,
     save_pin_sources,
     windowed_pins,
@@ -169,6 +168,7 @@ from harness.graph.state import (
     units_served,
     user_prices,
 )
+from harness.plan_card import plan_card
 from harness.plan_display import (
     DECISION_CHOICE_PREFIX,
     chosen_count_decision,
@@ -395,18 +395,17 @@ def switch_failed_offer(
         option_id,
         error.code,
     )
-    return {
-        **plan.model_dump(mode="json"),
-        "summary": error.reason,
-        "revision": plan_revision(plan),
-        "switch_failed": {
+    return plan_card(
+        plan,
+        summary=error.reason,
+        switch_failed={
             "choice_id": choice_id,
             "option_id": option_id,
             "code": error.code,
             "reason": error.reason,
             "retryable": error.retryable,
         },
-    }
+    )
 
 
 async def _unless_stopped(
@@ -638,17 +637,16 @@ async def _switched_plan(
         len(switched),
         revised_plan.version,
     )
-    return {
-        **revised_plan.model_dump(mode="json"),
-        "summary": revised["summary"],
-        "revision": plan_revision(revised_plan),
-        "moved": _moved_entries(
+    return plan_card(
+        revised_plan,
+        summary=revised["summary"],
+        moved=_moved_entries(
             revised_plan,
             switched,
             axis=axis,
             stated=_statement_of(revised_plan, state),
         ),
-    }
+    )
 
 
 async def _switched_count(
@@ -741,12 +739,7 @@ async def _switched_count(
         moves,
         revised_plan.version,
     )
-    return {
-        **revised_plan.model_dump(mode="json"),
-        "summary": revised["summary"],
-        "revision": plan_revision(revised_plan),
-        "moved": [],
-    }
+    return plan_card(revised_plan, summary=revised["summary"], moved=[])
 
 
 async def _switched_unit(
@@ -904,12 +897,7 @@ async def _switched_unit(
         moves,
         revised_plan.version,
     )
-    return {
-        **revised_plan.model_dump(mode="json"),
-        "summary": revised["summary"],
-        "revision": plan_revision(revised_plan),
-        "moved": [],
-    }
+    return plan_card(revised_plan, summary=revised["summary"], moved=[])
 
 
 async def _reread_pin(

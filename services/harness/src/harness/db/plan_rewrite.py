@@ -29,7 +29,11 @@ For each conversation:
 3. Map every plan it stores, at any depth and inside JSON strings, from its
    stored revision (`legacy_revision`) to the revision of its target form, but
    only when `legacy_revision` and the live model's `plan_revision` agree on the
-   target (`model_drift` otherwise). A map that sends two revisions to one, one
+   target (`model_drift` otherwise). A plan card the `approve` node pauses on
+   (`harness.plan_card.plan_card`) is read as the plan it offers, and its
+   `revision` must be that plan's (`verify_failed` otherwise); the rewrite
+   reshapes the plan and keeps the card's other keys, and the revision moves
+   with the plan's tokens. A map that sends two revisions to one, one
    to two, or one onto a value the conversation already holds is a `collision`.
 4. Verify before writing: each `run_plans` row is stored under its plan's
    revision (or its workflow's digest), each approved plan under its approval,
@@ -77,7 +81,8 @@ forbidden key's name when it is a short lowercase identifier (`offending_key`,
 else `<undeclared>`), and a `value_error` the exception's class
 (`error_class`). A plan drift adds the `Plan` fields whose hashed form differs
 (`fields`). A problem in a plan found inside another value adds the containers
-it was found through (`found_at`, such as `object>text>plan`).
+it was found through (`found_at`, such as `object>text>plan`, or
+`card>plan` for a plan card's plan).
 
 Exit status: 0 when nothing is left over. 1 when the database refused or when a
 conversation lands in the remainder for a reason other than `busy`. Among those
@@ -112,7 +117,7 @@ from collections import Counter, defaultdict
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Any, Final, TextIO
+from typing import Any, Final, NamedTuple, TextIO
 
 import asyncpg
 import pydantic
@@ -137,6 +142,7 @@ from harness.conversation import ledger_conversation_id
 from harness.db.engine import build_database
 from harness.db.jsonb import to_json_param
 from harness.db.migrate import MIGRATION_CALL_TIMEOUT_S, bound_and_lock
+from harness.plan_card import PLAN_CARD_KEYS, PLAN_CARD_REQUIRED_KEYS
 from harness.settings import Settings
 from harness.studio_store import DATABASE_NOW
 
@@ -168,6 +174,9 @@ _ESCAPES: Final = {
 # The keys that mark a stored `planner.plan.Plan`; a `PlanRecord` holds no
 # `evidence_requirements`, a submission no `question`.
 _PLAN_KEYS: Final = frozenset({"question", "evidence_requirements", "decisions"})
+# The keys that mark a plan card (`harness.plan_card.plan_card`): a plan's, and
+# those every card adds to it.
+_CARD_KEYS: Final = _PLAN_KEYS | PLAN_CARD_REQUIRED_KEYS
 
 
 def _same(value: Json) -> Json:
@@ -352,13 +361,36 @@ def _is_plan(value: object) -> bool:
     return isinstance(value, dict) and value.keys() >= _PLAN_KEYS
 
 
-def _plans(value: JsonValue, route: tuple[str, ...] = ()) -> Iterator[tuple[str, Json]]:
+def _card_plan(value: JsonValue) -> Json | None:
+    """The plan a plan card `value` offers: the card less the keys a card adds
+    (`PLAN_CARD_KEYS`). `None` when `value` holds no card's keys, so a dict
+    holding a plan's keys beside any other is read whole as a plan, and
+    refused."""
+    if not isinstance(value, dict) or not value.keys() >= _CARD_KEYS:
+        return None
+    return {key: member for key, member in value.items() if key not in PLAN_CARD_KEYS}
+
+
+class _Found(NamedTuple):
+    """A stored plan, the route it was found through, and the card that offers
+    it, `None` for a plan stored on its own."""
+
+    route: str
+    plan: Json
+    card: Json | None
+
+
+def _plans(value: JsonValue, route: tuple[str, ...] = ()) -> Iterator[_Found]:
     """Every stored plan `value` holds, at any depth and inside JSON strings, each
     with its route: the kinds of container `_is_plan` matched it through
-    (`object`, `list`, `text` for a JSON string) ending in `plan`."""
-    if _is_plan(value):
+    (`object`, `list`, `text` for a JSON string, `card` for a plan card)
+    ending in `plan`."""
+    if (plan := _card_plan(value)) is not None:
         assert isinstance(value, dict)
-        yield ">".join((*route, "plan")), value
+        yield _Found(">".join((*route, "card", "plan")), plan, value)
+    elif _is_plan(value):
+        assert isinstance(value, dict)
+        yield _Found(">".join((*route, "plan")), value, None)
     elif isinstance(value, dict):
         for member in value.values():
             yield from _plans(member, (*route, "object"))
@@ -402,12 +434,23 @@ def _encoders() -> tuple[Callable[[JsonValue], str], ...]:
     )
 
 
+def _rewritten_plan(value: Json, rewrite: Rewrite) -> Json:
+    """The plan `value` rewritten by `rewrite`; a plan card's plan rewritten,
+    with the keys the card adds after it."""
+    plan = _card_plan(value)
+    if plan is None:
+        return rewrite(value)
+    card = {key: member for key, member in value.items() if key in PLAN_CARD_KEYS}
+    return {**rewrite(plan), **card}
+
+
 def _reshape(value: JsonValue, rewrite: Rewrite) -> JsonValue:
-    """`value` with every plan it holds rewritten by `rewrite`, a JSON string
-    re-encoded only where one of the writers' encoders gives back its text."""
+    """`value` with every plan it holds rewritten by `rewrite` (`_rewritten_plan`),
+    a JSON string re-encoded only where one of the writers' encoders gives back
+    its text."""
     if _is_plan(value):
         assert isinstance(value, dict)
-        return rewrite(value)
+        return _rewritten_plan(value, rewrite)
     if isinstance(value, dict):
         return {key: _reshape(member, rewrite) for key, member in value.items()}
     if isinstance(value, list):
@@ -813,15 +856,18 @@ def _map_plans(found: Analysis, rows: Sequence[Row], values: _Values, targets: T
     and each request run's workflow digest likewise, and check each `run_plans`
     row is stored under one of the two. Returns every stored revision read."""
     seen: set[str] = set()
-    fingerprints: set[str] = set()
+    # Each plan read, by its fingerprint, with its stored revision (`None` when
+    # unreadable).
+    read: dict[str, str | None] = {}
     for (table, key, column), value in values.items():
         if _BY_NAME[table].transcript:
             continue
-        for route, plan in _plans(value):
+        for route, plan, card in _plans(value):
             fingerprint = json.dumps(plan, sort_keys=True)
-            if fingerprint in fingerprints:
+            if fingerprint in read:
+                _check_card(found, card, read[fingerprint], (table, key, column), route)
                 continue
-            fingerprints.add(fingerprint)
+            read[fingerprint] = None
             found.plans_read += 1
             try:
                 old = legacy_revision(plan)
@@ -838,6 +884,8 @@ def _map_plans(found: Analysis, rows: Sequence[Row], values: _Values, targets: T
                 )
                 continue
             seen.add(old)
+            read[fingerprint] = old
+            _check_card(found, card, old, (table, key, column), route)
             approved = plan.get("approved_revision")
             if approved is not None and approved != old:
                 found.refuse(Reason.VERIFY_FAILED, (table, key, column), found_at=route)
@@ -877,6 +925,16 @@ def _map_plans(found: Analysis, rows: Sequence[Row], values: _Values, targets: T
         elif new != revision:
             _move(found, revision, new, ("run_plans", row.key, "plan"))
     return seen
+
+
+def _check_card(
+    found: Analysis, card: Json | None, revision: str | None, at: _Where, route: str
+) -> None:
+    """Refuse a plan card whose `revision` is not that of the plan it offers,
+    stored under `revision` (`None` when that plan is unreadable, already
+    refused)."""
+    if card is not None and revision is not None and card.get("revision") != revision:
+        found.refuse(Reason.VERIFY_FAILED, at, found_at=route)
 
 
 def _check_injective(found: Analysis, seen: set[str]) -> None:

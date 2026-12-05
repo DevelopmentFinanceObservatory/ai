@@ -20,7 +20,6 @@ from planner.plan import (
     UnreadablePickError,
     cut_user_text,
     pick_of,
-    plan_revision,
     save_decision_pick,
 )
 from planner.plan import Plan as PlannerPlan
@@ -48,6 +47,7 @@ from harness.graph.state import (
     resume_answers,
 )
 from harness.graph.switch import SwitchFailedError
+from harness.plan_card import plan_card
 from harness.sentences import StopCode
 from harness.turn.node import Next, Node, NodeCtx, Pause
 
@@ -297,19 +297,18 @@ async def _draft(
         ctx.state[ORCHESTRATOR_RETRY_NOTE_KEY] = None
     return Next(
         "ok",
-        {
-            **planner_plan.model_dump(mode="json"),
-            "summary": drafted["summary"],
-            "revision": plan_revision(planner_plan),
-            **({"refusal_note": " ".join(notes)} if notes else {}),
+        plan_card(
+            planner_plan,
+            summary=drafted["summary"],
+            refusal_note=" ".join(notes),
             # The draft's version counts from 1 again, on a line of its
             # own: no earlier card of the turn is a version of this plan.
-            **({"restarted": True} if unreadable else {}),
+            restarted=unreadable,
             # A first draft starts a new plan card lineage, as a second
             # `plan` call in a turn does. A re-offer of the plan on
             # record (`"pending_refusal"`) keeps the lineage it has.
-            **({"new_plan": True} if is_first_draft and not unreadable else {}),
-        },
+            new_plan=is_first_draft and not unreadable,
+        ),
     )
 
 
@@ -353,15 +352,7 @@ def _refused_entry(
             f"{text} Version {existing.version} is still there to "
             "approve; anything past that needs a new question."
         )
-        return Next(
-            "pending_refusal",
-            {
-                **existing.model_dump(mode="json"),
-                "summary": note,
-                "revision": plan_revision(existing),
-                "refusal_note": note,
-            },
-        )
+        return Next("pending_refusal", plan_card(existing, summary=note, refusal_note=note))
     if unreadable:
         lead = STALE_WHOLE_UNPLANNED_NOTE if stale_whole else UNREADABLE_PLAN_UNPLANNED_NOTE
         text = f"{lead} {text}".rstrip()
