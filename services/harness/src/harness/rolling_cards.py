@@ -28,7 +28,7 @@ A create (an intent with a `frame_ref` and no `component_id`):
    recipe names, its stored `anchor_roots` included, and a refresh takes it over
    them again. Otherwise `dfo_analysis_engine.rolling.anchor_populations` builds the card's
    populations from the recipe's tree, that selection, and the column names of
-   each root frame the tree reads (`common.rolling.read_roots`). A root is read
+   each root frame the tree reads (`common.recipe.read_roots`). A root is read
    from the store under the pair the recipe names it by, which is the pair
    dfo-apis' analysis runner gave it. data-mcp registers a frame under a pair of
    its own, which agrees with the runner's for the default rendering alone, so a
@@ -172,9 +172,8 @@ from common.materialisation import (
     read_mint_record,
     record_lookup_client,
 )
-from common.recipe import recipe_migration
+from common.recipe import read_roots, recipe_migration
 from common.refusal import RetryMode
-from common.rolling import read_roots
 from common.row_budget import RowBudgetExhausted, row_budget
 from compiler.surface import ToolSurfaceUnavailableError
 from data_mcp.deadline import EXTERNAL_CALL_BUDGET, use_call_budget
@@ -1759,7 +1758,7 @@ class RollingCards:
         self, frame: RollingFrame, *, deadline: CallDeadline
     ) -> tuple[list[frozenset[str]], list[RootMint | None]]:
         """Read the column names of the roots `frame`'s recipe tree reads
-        (`common.rolling.read_roots`), with the mint of each root that was minted
+        (`common.recipe.read_roots`), with the mint of each root that was minted
         to read them. Both lists hold one entry for each root of the recipe, in
         its `roots` order: no columns and no mint for a root the tree does not
         read, such as one only its `anchor_roots` name, which `anchor_populations`

@@ -92,9 +92,9 @@ from common.materialisation import (
 from common.recipe import (
     RECIPE_SCHEMA_VERSION,
     RECIPE_UNMIGRATED_SCHEMA_VERSION,
+    read_roots,
     recipe_migration,
 )
-from common.rolling import read_roots
 from data_mcp.deadline import EXTERNAL_CALL_BUDGET, CallBudget, use_call_budget
 from data_mcp.get_data_tool import RootMint, mint_recorded_root
 from data_mcp.operations import QueuedOperation
