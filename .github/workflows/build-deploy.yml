@@ -31,7 +31,11 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - uses: actions/checkout@v6
+      # The job pushes nothing to git, so the checkout keeps no token in
+      # .git/config.
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
 
       # Cloud Run service name is infra's to define; this repo only
       # knows about it through vars.SERVICE_AI. See deploy/README.md.
@@ -67,35 +71,88 @@ jobs:
           echo "recipe_level=$level" >> "$GITHUB_OUTPUT"
 
       - id: auth
-        uses: google-github-actions/auth@v3
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
         with:
           workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
           service_account: ${{ secrets.WIF_SA }}
           token_format: access_token
 
-      - uses: google-github-actions/setup-gcloud@v3
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
 
-      - uses: docker/setup-buildx-action@v4
+      # Each push waits on its own CI run before it reaches this job, so a
+      # push whose CI ran slow can arrive after a later one has deployed. The
+      # image tag is the commit it was built from, and this step skips the
+      # rest of the job when the serving image's commit comes after this one,
+      # so a slow run cannot roll the service back. A commit the comparison
+      # cannot find fails the job; a manual dispatch skips the check and
+      # always deploys.
+      - name: Check the serving image is not newer
+        id: order
+        env:
+          EVENT: ${{ github.event_name }}
+          GH_TOKEN: ${{ github.token }}
+          REGION: ${{ vars.REGION }}
+          PROJECT_ID: ${{ vars.PROJECT_ID }}
+          SERVICE_AI: ${{ vars.SERVICE_AI }}
+        run: |
+          if [ "$EVENT" = workflow_dispatch ]; then
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          serving="$(gcloud run services describe "$SERVICE_AI" \
+            --region="$REGION" \
+            --project="$PROJECT_ID" \
+            --format='value(spec.template.spec.containers[0].image)')"
+          commit="${serving##*:}"
+          if ! [[ "$commit" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::notice::The service runs $serving, whose tag names no commit, so this run deploys."
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # `ahead` means the serving commit descends from this one.
+          if ! status="$(gh api "repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...$commit" --jq .status)"; then
+            echo "::error::Cannot compare $GITHUB_SHA with the serving commit $commit. Dispatch this workflow to deploy anyway."
+            exit 1
+          fi
+          if [ "$status" = ahead ]; then
+            echo "::notice::The service already runs $commit, which comes after $GITHUB_SHA, so this run does not deploy."
+            echo "deploy=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+          fi
 
-      - uses: docker/login-action@v4
+      - if: steps.order.outputs.deploy == 'true'
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - if: steps.order.outputs.deploy == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ${{ vars.REGION }}-docker.pkg.dev
           username: oauth2accesstoken
           password: ${{ steps.auth.outputs.access_token }}
 
-      - uses: docker/build-push-action@v7
+      # Layers cache in the GitHub Actions cache under the `dfo-ai` scope,
+      # which ci.yml's docker job writes too, so a dev push deploys from the
+      # cache its own CI run left. mode=max keeps the builder stage's layers,
+      # so a source-only change reuses the dependency install.
+      - if: steps.order.outputs.deploy == 'true'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: deploy/Dockerfile.ai
           push: true
           tags: ${{ steps.target.outputs.image }}
           labels: org.developmentfinance.ai.recipe-reader-version=${{ steps.target.outputs.recipe_level }}
+          cache-from: type=gha,scope=dfo-ai
+          # The cache is an optimization; export failures should warn, not fail the build.
+          cache-to: type=gha,mode=max,scope=dfo-ai,ignore-error=true
 
       # Refuses to move the service onto an image that replays recipe version
       # 2 alone while any serving revision runs one that does not, until
       # dfo-apis' reference gate job exits 0 for this environment. See
       # .github/scripts/recipe_gate.sh and deploy/README.md.
       - name: Recipe gate
+        if: steps.order.outputs.deploy == 'true'
         timeout-minutes: 75
         env:
           ENVIRONMENT: ${{ inputs.environment }}
@@ -112,6 +169,7 @@ jobs:
       # manifest and would fight infra for ownership of scaling, secrets,
       # and service-account config.
       - name: Point Cloud Run at the new image
+        if: steps.order.outputs.deploy == 'true'
         env:
           IMAGE: ${{ steps.target.outputs.image }}
           REGION: ${{ vars.REGION }}
@@ -129,7 +187,7 @@ jobs:
       # vars.JOB_LANGFUSE_EXPORT there, so an Environment without the var skips
       # this step.
       - name: Point the Langfuse export job at the new image
-        if: vars.JOB_LANGFUSE_EXPORT != ''
+        if: steps.order.outputs.deploy == 'true' && vars.JOB_LANGFUSE_EXPORT != ''
         env:
           IMAGE: ${{ steps.target.outputs.image }}
           REGION: ${{ vars.REGION }}

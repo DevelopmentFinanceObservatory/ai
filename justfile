@@ -456,12 +456,23 @@ typecheck:
 #
 # Run every workspace member's test suite in one invocation from the root
 test: pg-up
-    uv run pytest
+    uv run pytest -n auto
 
-# CI's third job builds the image. `docker-build` runs it locally.
+# Confirm the root .github/ fixtures match their copies in dfo-apis
+fixture-copies:
+    uv run python .github/scripts/check_apis_copies.py
+
+# Lint the workflow files with the actionlint image and zizmor version CI pins
+workflow-lint:
+    docker run --rm --volume "$PWD:/repo" --workdir /repo rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 -color
+    uvx zizmor==1.33.1 --offline .github
+
+# CI runs one more job than `check`: the image build. `docker-build` runs it
+# locally.
 #
-# Everything CI's lint and test jobs run, in CI's order. Green predicts green
-check: lint typecheck test
+# The lint, test and workflow-lint jobs CI runs, one after another. Green
+# predicts green
+check: lint typecheck fixture-copies workflow-lint test
 
 # Build context is the repo root, so the Dockerfile's paths resolve from there.
 #

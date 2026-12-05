@@ -1,9 +1,10 @@
 name: Deploy dev
 
-# Auto-deploys on every push to dev that touches the ai image's inputs --
-# packages/, services/, deploy/Dockerfile.ai, deploy/recipe-reader-version,
-# this workflow file, build-deploy.yml, or .github/scripts/recipe_gate.sh --
-# and on every manual dispatch.
+# Runs ci.yml on every push to dev and on every manual dispatch, then deploys
+# once it passes. A push deploys when it changes any file outside the
+# `changes` job's excluded paths, which list the files that never reach the
+# image or the deploy steps; a manual dispatch always deploys. A path added to
+# the repository deploys until it is excluded there.
 # The workspace services (harness, data-mcp, analysis-mcp,
 # presentation-mcp) build and deploy as one Cloud Run service.
 #
@@ -33,36 +34,75 @@ on:
         type: string
         default: ""
 
-concurrency:
-  group: deploy-dev-${{ github.ref }}
-  cancel-in-progress: false
+permissions:
+  contents: read
 
 jobs:
+  # ci.yml runs with the contents: read grant above and needs no secrets.
+  ci:
+    uses: ./.github/workflows/ci.yml # zizmor: ignore[self-repository] a ./ call runs the workflow at the caller's own commit
+
   changes:
     runs-on: ubuntu-latest
     outputs:
       ai: ${{ steps.filter.outputs.ai }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
 
-      - uses: dorny/paths-filter@v4
+      # `every` makes a file count only when it matches all the patterns, so
+      # `ai` is true when the push changes any file outside the excluded
+      # paths. With the default `some`, '**' alone would match. Each excluded
+      # path stays out of deploy/Dockerfile.ai's COPY lines; the image takes
+      # pyproject.toml, uv.lock and each member's pyproject.toml and src/, and
+      # .dockerignore shapes the build context, so all of those deploy.
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: filter
         with:
+          predicate-quantifier: every
           filters: |
             ai:
-              - 'packages/**'
-              - 'services/**'
-              - 'deploy/Dockerfile.ai'
-              - '.github/workflows/deploy-dev.yml'
-              - '.github/workflows/build-deploy.yml'
-              - '.github/scripts/recipe_gate.sh'
-              - 'deploy/recipe-reader-version'
+              - '**'
+              - '!docs/**'
+              - '!mkdocs.yml'
+              - '!*.md'
+              - '!evals/**'
+              - '!scripts/**'
+              - '!packages/*/tests/**'
+              - '!services/*/tests/**'
+              - '!packages/*/README.md'
+              - '!services/*/README.md'
+              - '!conftest.py'
+              - '!justfile'
+              - '!CODEOWNERS'
+              - '!LICENSE'
+              - '!.pre-commit-config.yaml'
+              - '!.gitignore'
+              - '!.gitattributes'
+              - '!.env.example'
+              - '!.python-version'
+              - '!deploy/README.md'
+              - '!.github/workflows/ci.yml'
+              - '!.github/workflows/deploy-prod.yml'
+              - '!.github/dependabot.yml'
+              - '!.github/scripts/check_apis_copies.py'
+              - '!.github/pull_request_template.md'
 
   deploy:
-    needs: changes
+    needs: [ci, changes]
     # A dispatch always deploys, whatever the path filter finds, so a run
-    # carrying recipe_gate_override reaches the deploy.
+    # carrying recipe_gate_override reaches the deploy. The condition holds no
+    # status function, so its implicit success() keeps a failed ci from
+    # deploying.
     if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.ai == 'true'
+    # One dev deploy runs at a time, and a newer push replaces a deploy still
+    # waiting. The concurrency sits on this job so CI runs for every push
+    # without waiting on a deploy. build-deploy.yml skips a commit older than
+    # the one the service already runs.
+    concurrency:
+      group: deploy-dev-${{ github.ref }}
+      cancel-in-progress: false
     permissions:
       contents: read
       id-token: write
@@ -70,8 +110,8 @@ jobs:
       fail-fast: false
       matrix:
         environment: [dev]
-    uses: ./.github/workflows/build-deploy.yml
+    uses: ./.github/workflows/build-deploy.yml # zizmor: ignore[self-repository] a ./ call runs the workflow at the caller's own commit
     with:
       environment: ${{ matrix.environment }}
       recipe_gate_override: ${{ inputs.recipe_gate_override || '' }}
-    secrets: inherit
+    secrets: inherit # zizmor: ignore[secrets-inherit] the environment's secrets reach the called workflow only this way

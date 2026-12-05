@@ -32,7 +32,7 @@ Without cloud access you need [`just`](https://github.com/casey/just) and [`uv`]
 ```bash
 uv sync --all-packages
 uv run playwright install --only-shell chromium   # headless Chromium for the browser tests
-just check        # lint, type check, and the full test suite
+just check        # lint, type check, workflow lint, and the full test suite
 ```
 
 With access, authenticate and start the harness on `localhost:8080`, with the three MCP servers running in its process:

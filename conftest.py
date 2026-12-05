@@ -2,12 +2,19 @@
 
 Lives at the workspace root so it applies to every member's suite, whether
 run together (`just test`) or one at a time (`just test-harness`).
+
+`PYTEST_SHARD=i/n` (1 <= i <= n) runs one slice of the collected tests: the
+item at 0-based position k in collection order stays when `k % n == i - 1`.
+The slice is taken after `-m`, `-k` and `--deselect`, so the n shards of one
+selection are disjoint and together cover it. CI sets it on the pytest matrix
+jobs; unset, nothing changes. Any other value is a usage error.
 """
 
 from __future__ import annotations
 
 import asyncio
 import os
+from collections.abc import Generator
 from pathlib import Path
 from typing import Any
 
@@ -48,6 +55,42 @@ _SPAN_EXPORTER = InMemorySpanExporter()
 _SPAN_PROVIDER = TracerProvider()
 _SPAN_PROVIDER.add_span_processor(SimpleSpanProcessor(_SPAN_EXPORTER))
 trace.set_tracer_provider(_SPAN_PROVIDER)
+
+
+_SHARD_KEY: pytest.StashKey[tuple[int, int]] = pytest.StashKey()
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    """Parse `PYTEST_SHARD` on the xdist controller and on every worker."""
+    raw = os.environ.get("PYTEST_SHARD")
+    if raw is None:
+        return
+    index, sep, count = raw.partition("/")
+    if not (
+        sep and index.isascii() and index.isdecimal() and count.isascii() and count.isdecimal()
+    ):
+        raise pytest.UsageError(f"PYTEST_SHARD={raw!r}: expected i/n with integers")
+    i, n = int(index), int(count)
+    if not 1 <= i <= n:
+        raise pytest.UsageError(f"PYTEST_SHARD={raw!r}: need 1 <= i <= n")
+    config.stash[_SHARD_KEY] = (i, n)
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_collection_modifyitems(
+    config: pytest.Config, items: list[pytest.Item]
+) -> Generator[None]:
+    """Keep this shard's round-robin slice, after `-m`, `-k` and `--deselect` ran."""
+    result = yield
+    shard = config.stash.get(_SHARD_KEY, None)
+    if shard is not None:
+        i, n = shard
+        kept = [item for k, item in enumerate(items) if k % n == i - 1]
+        dropped = [item for k, item in enumerate(items) if k % n != i - 1]
+        if dropped:
+            config.hook.pytest_deselected(items=dropped)
+        items[:] = kept
+    return result
 
 
 @pytest.fixture

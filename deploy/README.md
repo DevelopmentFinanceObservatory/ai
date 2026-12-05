@@ -4,8 +4,11 @@ GitHub Actions in this repo builds the `ai` image (the harness plus the
 data-mcp, analysis-mcp, and presentation-mcp FastMCP servers it runs
 in process) and swaps it
 onto an existing Cloud Run service. It never creates or reconfigures a
-service. Dev deploys automatically on every push to `dev` that touches the
-image's inputs. Production deploys on every push to `main`, and on manual
+service. Both deploys call `ci.yml` first and deploy only once it passes.
+Dev deploys on every push to `dev` that changes a file outside the
+`changes` job's excluded paths in `deploy-dev.yml` (docs, tests, evals,
+scripts and other files that never reach the image), and on manual
+dispatch. Production deploys on every push to `main`, and on manual
 dispatch. Both run the same steps from `build-deploy.yml`. The sibling
 `infra` repo owns the Cloud Run service definition (service account,
 scaling, secrets, env vars) that these workflows target.
@@ -24,10 +27,12 @@ ${REGION}-docker.pkg.dev/${PROJECT_ID}/${AR_REPO}/dfo-ai:<tag>
 ```
 
 `<tag>` is the git SHA the image was built from. Dev builds one image per
-commit to `dev` that touched packages/, services/, deploy/Dockerfile.ai,
-deploy/recipe-reader-version, .github/scripts/recipe_gate.sh, or either
-deploy workflow, and one per manual dispatch. Production builds one per push
-to `main`, into prod's own registry. Cloud Run records the image a revision
+push to `dev` that changes a file outside the excluded paths, and one per
+manual dispatch. Production builds one per push to `main`, into prod's own
+registry. A push whose commit comes before the commit the serving image was
+built from skips its deploy ("Check the serving image is not newer" in
+`build-deploy.yml`), so a slow CI run cannot roll the service back; a manual
+dispatch always deploys. Cloud Run records the image a revision
 runs by digest, and each image carries the label
 `org.developmentfinance.ai.recipe-reader-version` (see "Live references apis
 cannot refresh").
