@@ -186,6 +186,7 @@ from harness.studio_translate import (
     _stream_fatal,
     _Translator,
     closed_on_reply,
+    current_segment,
     held_labels,
     keep_turn_records,
     plan_approved,
@@ -1275,6 +1276,7 @@ class _SegmentWork:
         orchestrator closes on (`_Translator`), so one an earlier turn left
         in process is dropped."""
         self._conversation.renew_now = self._renew_now
+        _open_recorders(self._runner)
         self._conversation.turn_carried = None
         keep_turn_records(self._conversation, self._cursor.state)
         for approved in self._restored:
@@ -1460,8 +1462,10 @@ class _EditWork:
         self._renew_now = asyncio.Event()
 
     def begin(self) -> None:
-        """Make the heartbeat's `renew_now` the conversation's."""
+        """Make the heartbeat's `renew_now` the conversation's, and start the
+        recorders' segment."""
         self._conversation.renew_now = self._renew_now
+        _open_recorders(self._runner)
 
     async def drive(self, emit: Emit[EditEvent]) -> Outcome:
         """Run the edit's calls, emitting each event, beside the heartbeat,
@@ -1523,6 +1527,20 @@ class _EditWork:
     def close(self) -> None:
         """Let go of `renew_now` and empty the recorders."""
         _close_work(self._conversation, self._renew_now, self._runner)
+
+
+def _open_recorders(runner: StudioRunner) -> None:
+    """Start the conversation's segment on the recorders, under a token of its own
+    that the task running the work carries (`harness.studio_translate.current_segment`)
+    and every task it spawns copies, so a call is recorded only while its segment runs
+    (`harness.studio_translate._Records`). Called in the work's `begin`, before the
+    owner starts the drive's task."""
+    segment = object()
+    current_segment.set(segment)
+    conversation = current_conversation_id.get()
+    runner.recorder.open_segment(conversation, segment)
+    if runner.surface_recorder is not None:
+        runner.surface_recorder.open_segment(conversation, segment)
 
 
 def _close_work(
@@ -3092,6 +3110,7 @@ def create_studio_router(studio: StudioRunner, *, settings: Settings) -> APIRout
                             component_id=body.component_ref.component_id,
                             message=body.message,
                             places=places_offered(studio.place_options),
+                            write_deadline_s=settings.mcp_call_timeout_s,
                         ),
                     ),
                     owners=studio.owners,

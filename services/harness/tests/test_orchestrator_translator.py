@@ -65,6 +65,9 @@ from .failure_text import classed_sentence, is_user_sentence
 from .translating import translated
 from .turn_driver import unconnected_store
 
+# The recorders these tests drive run with no Studio work around them (`in_a_segment`).
+pytestmark = pytest.mark.usefixtures("in_a_segment")
+
 
 def _studio_eval_checks() -> Any:
     """The Studio eval's checks (`evals/studio/checks.py`), loaded as the eval loads them."""

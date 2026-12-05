@@ -958,6 +958,7 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
             HarnessCode.SELECT_INVALID,
             HarnessCode.SHOW_OVER_CAP,
             HarnessCode.CHART_OVER_LIMIT,
+            HarnessCode.FRAME_HOLDS_ONE_SPAN,
             HarnessCode.CHART_NOT_DRAWN,
             HarnessCode.TITLE_NAMES_PERIOD,
             HarnessCode.FIELD_CREATE_ONLY,
@@ -1129,6 +1130,7 @@ CODE_SENTENCES: Mapping[str, FailureText] = {
     HarnessCode.SELECT_INVALID: _MODEL_MAY_CORRECT,
     HarnessCode.SHOW_OVER_CAP: _MODEL_MAY_CORRECT,
     HarnessCode.CHART_OVER_LIMIT: _MODEL_MAY_CORRECT,
+    HarnessCode.FRAME_HOLDS_ONE_SPAN: _MODEL_MAY_CORRECT,
     HarnessCode.TITLE_NAMES_PERIOD: _MODEL_MAY_CORRECT,
     HarnessCode.TITLE_QUOTES_ROLLING_PERIOD: FailureText(
         "The title names a period this card will move past as newer data arrives",

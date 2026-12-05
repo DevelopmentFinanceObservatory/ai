@@ -121,6 +121,7 @@ from harness.chart_binding import (
     MAX_CHARTS_PER_CALL,
     TopMembers,
     enriched_member,
+    frame_span,
 )
 from harness.chart_intent import (
     PLACEMENT_FAULT,
@@ -946,6 +947,16 @@ def _whole_note(whole: str) -> str:
     return (
         f"This card's values are shares of the total {whole}, which its title leaves out "
         "for length. Say in the reply what they are shares of."
+    )
+
+
+def _window_note(frame: Mapping[str, Any]) -> str:
+    """Why a card asked for `latest_periods` was drawn without them, for the model:
+    every row of its `frame` covers one span (`ChartIntent.window_dropped`)."""
+    return (
+        f"Every row of this frame covers the one period {frame_span(frame['view'])}, so "
+        "latest_periods was left out and the card shows that period. Say so in the reply "
+        "if the user asked for recent years."
     )
 
 
@@ -2752,10 +2763,12 @@ def build_orchestrator_tools(
         on_canvas: list[str],
         cut: TopMembers | None,
         whole: str | None,
+        window_dropped: bool,
     ) -> dict[str, Any]:
         """What `make_charts` returns of a card on the canvas: its title,
-        `_card_result` and a note of the `whole` its title leaves out and, on
-        a cut card, of what the cut leaves out."""
+        `_card_result` and a note of the `whole` its title leaves out, on
+        a cut card of what the cut leaves out, and on a card whose
+        `latest_periods` were left out (`window_dropped`) why."""
         try:
             held = await _card_result(
                 chart, component, frame=frame, select=select, on_canvas=on_canvas, cut=cut
@@ -2769,6 +2782,7 @@ def build_orchestrator_tools(
         notes = [
             *([] if whole is None else [_whole_note(whole)]),
             *([] if cut is None else [_cut_note(cut)]),
+            *([_window_note(frame)] if window_dropped else []),
         ]
         if notes:
             entry["note"] = " ".join(notes)
@@ -2890,6 +2904,7 @@ def build_orchestrator_tools(
                     on_canvas=on_canvas,
                     cut=cut,
                     whole=untitled,
+                    window_dropped=decided.window_dropped is not None,
                 )
                 return (
                     entry
@@ -2959,6 +2974,7 @@ def build_orchestrator_tools(
                 on_canvas=on_canvas,
                 cut=cut,
                 whole=untitled,
+                window_dropped=decided.window_dropped is not None,
             )
             _remember_drawn(
                 identity,

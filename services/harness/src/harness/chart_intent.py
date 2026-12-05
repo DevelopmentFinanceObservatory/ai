@@ -29,7 +29,8 @@ from enum import Enum
 from typing import Any, Literal, Protocol, get_args
 
 from dfo_analysis_engine.place_type import TYPED_ROLES, kind_column, type_column
-from dfo_frame_grammar.grammar import TimeGrain
+from dfo_frame_grammar import FrameError, count_periods
+from dfo_frame_grammar.grammar import TimeGrain, parse_time_period
 
 from harness.chart_binding import (
     ChartLimits,
@@ -37,11 +38,13 @@ from harness.chart_binding import (
     SeriesCount,
     TopMembers,
     chart_draws,
+    compares_members,
     cut_dimension_of,
     dimension_count,
     distinct_count,
     empty_select_refusal,
     every_series_selects,
+    frame_span,
     held_period,
     is_facet,
     over_limits,
@@ -221,7 +224,8 @@ class ChartIntent:
     names them, the period its title states (None when none can, or a cut's
     suffix states it), and the cut its select draws, None for none, with why
     its members are what they are (`members`). A stat card asked for a change
-    and written without one states why (`change_dropped`)."""
+    and written without one states why (`change_dropped`), and a card asked for a
+    window it was written without states why (`window_dropped`)."""
 
     select: dict[str, Any]
     window: dict[str, Any] | None
@@ -231,6 +235,7 @@ class ChartIntent:
     cut: TopMembers | None
     members: Members = "every"
     change_dropped: ChangeDropped | None = None
+    window_dropped: WindowDropped | None = None
 
 
 # Why a card draws the members it draws: every member of its dimension, the
@@ -248,6 +253,11 @@ type Members = Literal["every", "listed", "cut"]
 type ChangeDropped = Literal[
     "no_earlier_period", "one_period", "unread", "not_held", "not_positive"
 ]
+
+
+# Why a card asked for a window is written with none: every row of its frame covers
+# one span, which the window holds whole (`_held_window`), so the card draws that span.
+type WindowDropped = Literal["one_span"]
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -276,8 +286,9 @@ class ChartRefusal:
 # a decision that asked for more reads than its caller runs; and a fault
 # raised while placing the chart, which its caller refuses by
 # (`placement_fault`), or one a later attempt may not meet, such as memory
-# running short (`placement_transient`); and a read the turn had no time left for,
-# which a repeat in the same turn meets again (`turn_time_spent`).
+# running short (`placement_transient`); a read the turn had no time left for,
+# which a repeat in the same turn meets again (`turn_time_spent`); and a chart a
+# frame of one span cannot draw, by its type or its window (`one_span`).
 type RefusalRule = Literal[
     "placement_fault",
     "placement_transient",
@@ -294,6 +305,7 @@ type RefusalRule = Literal[
     "no_covering_select",
     "rows_unread",
     "reads_exhausted",
+    "one_span",
 ]
 
 
@@ -575,8 +587,22 @@ def _asked(
     bound = _bound(request, view, limits=limits)
     if isinstance(bound, ChartRefusal):
         return bound
+    if (settled := _bar_settled_refusal(bound, view)) is not None:
+        return settled
     refused = _refused_as_asked(bound, view, facts=facts, limits=limits, check_lists=check_lists)
     return refused or bound
+
+
+def _bar_settled_refusal(bound: ChartRequest, view: dict[str, Any]) -> ChartRefusal | None:
+    """The refusal of a `bound` request (`_bound`) for a bar chart of one series on a
+    frame of one span, when the view's bound on its series settles it with no rows read
+    (`_one_span_bar`)."""
+    if (
+        _one_span_bar(bound, bound.select, view)
+        and series_bound(select=bound.select, view=view) == 1
+    ):
+        return _span_type_refusal(bound.type, view=view)
+    return None
 
 
 def _deferred_list_check(request: ChartRequest, view: Mapping[str, Any]) -> bool:
@@ -622,7 +648,7 @@ def _covered_range(view: Mapping[str, Any], *, rolls: bool) -> tuple[str, bool] 
     if rolls or len(coverage) != 2:
         return None
     first, last = coverage
-    if first == last or "/" in first:
+    if first == last:
         return _period_text(first), False
     return f"{first} to {last}", True
 
@@ -790,9 +816,13 @@ def _basis_of(request: ChartRequest, view: Mapping[str, Any], facts: _Known) -> 
     period before the latest and the latest, else the period the card draws and
     the one before it. A basis counted from the latest is written as asked; one
     of period labels, or of the period drawn, is checked against the series'
-    values, and dropped outright on a frame covering one period."""
+    values, and dropped outright on a frame covering one period. On a frame of
+    one span (`frame_span`) any basis is dropped before whether the frame rolls
+    is read: nothing counts from the span and no period comes before it."""
     if request.type != "stat_card" or request.change is None:
         return None
+    if frame_span(view) is not None:
+        return _Dropped(reason="one_period")
     ends = request.change.get("basis")
     if ends is None and request.window is not None:
         ends = [
@@ -878,7 +908,9 @@ def _basis_dropped(labels: list[str], values: Mapping[str, float]) -> ChangeDrop
     return None if values[first] > 0 else "not_positive"
 
 
-def _card_order(request: ChartRequest, cut: TopMembers | None) -> dict[str, str] | None:
+def _card_order(
+    request: ChartRequest, cut: TopMembers | None, view: Mapping[str, Any]
+) -> dict[str, str] | None:
     """The `order` a card's intent names: None on a stat card, which draws one value.
     A chart cut to its largest members is ranked largest first, whatever the request
     asks; a cut line chart or table ranks at the period the cut ranked at, the one its
@@ -886,7 +918,9 @@ def _card_order(request: ChartRequest, cut: TopMembers | None) -> dict[str, str]
     another. Any other chart is ranked as `request.order` asks, at its period on a line
     chart or table; None names no order. A bar chart takes no period: a cut or pinned
     one is held at its period by its window. Without a period the platform ranks at
-    the period where the most drawn series hold a value, the later on a tie."""
+    the period where the most drawn series hold a value, the later on a tie; on a
+    frame of one span (`frame_span`) that is the span, so an order's period is
+    dropped there, since any other refuses."""
     if request.type == "stat_card":
         return None
     at_period = request.type in {"line_chart", "table"}
@@ -898,7 +932,7 @@ def _card_order(request: ChartRequest, cut: TopMembers | None) -> dict[str, str]
     if request.order is None:
         return None
     order = {"by": "value", "direction": request.order.direction}
-    if at_period and request.order.period is not None:
+    if at_period and request.order.period is not None and frame_span(view) is None:
         order["period"] = request.order.period
     return order
 
@@ -924,7 +958,7 @@ def _intent(
     return ChartIntent(
         select=select,
         window=window,
-        order=_card_order(request, cut),
+        order=_card_order(request, cut, view),
         change=change,
         period=period,
         cut=cut,
@@ -1145,12 +1179,28 @@ def decide(
     against the cap those periods give (`_deferred_list_check`), and a window
     refused unread states the least it can draw.
 
+    A frame whose rows all cover one span (`frame_span`) holds one period, and every
+    rule reads it so: a line chart, and a bar chart listing no dimension that draws
+    one series, are refused (`one_span`), the latter from its rows' count unless the
+    view's bound settles it; a window holding the whole span is written as none and
+    marked dropped (`_held_window`), and one holding only part of it, or none, is refused; a
+    headline's change is dropped (`one_period`); and an order states no period.
+
     Whether the frame rolls is read only when a rule needs it: `ChartFacts.rolls`,
     else `placement.rolls`, which a `ReadsRolls` read answers. Whether its members'
     kinds can be read likewise: `ChartFacts.reads_kinds`, else
     `placement.reads_kinds`, which a `ReadsKinds` read answers; a cut that needs the
     kinds before that is known asks for them, and the read finds out.
     """
+    held = _held_window(request, view)
+    if isinstance(held, ChartRefusal):
+        # A bar chart its view's bound settles as one series is refused for its type
+        # before its window, so one retry mends both.
+        bound = _bound(request, view, limits=limits)
+        if isinstance(bound, ChartRefusal):
+            return bound
+        return _bar_settled_refusal(bound, view) or held
+    request, window_dropped = held
     known = _Known(
         known_reads_kinds=(
             facts.reads_kinds if facts.reads_kinds is not None else placement.reads_kinds
@@ -1158,12 +1208,15 @@ def decide(
         known_rolls=facts.rolls if facts.rolls is not None else placement.rolls,
     )
     try:
-        return _decide(request, view, known, placement, limits=limits)
+        decided = _decide(request, view, known, placement, limits=limits)
     except _RollsUnread as unread:
         return ReadsRolls(fallback=unread.fallback)
     except _KindsUnknown as unknown:
         assert unknown.fallback is not None  # raised only through a cut offer, which carries it
         return ReadsKinds(fallback=unknown.fallback)
+    if isinstance(decided, ChartIntent) and window_dropped is not None:
+        return replace(decided, window_dropped=window_dropped)
+    return decided
 
 
 def _decide(
@@ -1182,6 +1235,9 @@ def _decide(
         return asked
     request = asked
     own = request.select
+    # A bar chart listing no dimension on a span frame whose view's bound leaves it
+    # more than one series is refused only once its rows count one (`_first_write`).
+    span_bar = _one_span_bar(request, own, view)
     candidates = None
     if own == {} and view.get("dimensions"):
         # `every_series_selects` keeps only selects whose shape passes
@@ -1210,6 +1266,7 @@ def _decide(
     # bounds sends to a count.
     counts = (
         points_unsure
+        or span_bar
         or _bound_passes(
             request, candidates or (own,), view, limits=limits, table_periods=bound_periods
         )
@@ -1272,8 +1329,8 @@ def _first_write(
     read = placement.facts
     select, cut = base, None
     count = None if read is None else read.count_at(base)
-    if count is not None and count.series == 0 and base:
-        return _matches_no_row(view)
+    if (refused := _count_refused(request, view, base=base, count=count)) is not None:
+        return refused
     if (over := _over_limits(request.type, count, limits)) is not None:
         narrowed = _cut_of(placement, facts, query)
         if isinstance(narrowed, Reads):
@@ -1532,6 +1589,179 @@ def _matches_no_row(view: Mapping[str, Any]) -> ChartRefusal:
             code=HarnessCode.SELECT_INVALID, message=message, fix={"dimensions": dimensions}
         ),
         rule="matches_no_row",
+    )
+
+
+def _count_refused(
+    request: ChartRequest,
+    view: dict[str, Any],
+    *,
+    base: dict[str, Any],
+    count: SeriesCount | None,
+) -> ChartRefusal | None:
+    """The refusal of `request`, whose select before any cut is `base`, by its rows'
+    `count`, which dfo-apis refuses too: a select no row holds (`_matches_no_row`), and
+    a bar chart listing no dimension that draws one series on a frame of one span
+    (`_one_span_bar`). None for any other, and for an uncounted select."""
+    if count is None:
+        return None
+    if count.series == 0 and base:
+        return _matches_no_row(view)
+    if count.series == 1 and _one_span_bar(request, base, view):
+        return _span_type_refusal(request.type, view=view)
+    return None
+
+
+def _one_span_bar(
+    request: ChartRequest, select: Mapping[str, Any], view: Mapping[str, Any]
+) -> bool:
+    """Whether `request` is a bar chart listing no dimension of `select` on a frame of
+    one span (`frame_span`), which dfo-apis draws one bar a period when the select
+    resolves to one series and so refuses there (`_check_period_bar_chart` in
+    dfo-data-tools' `assembler/pipeline/candidate.py`). Several series draw one bar
+    each."""
+    return (
+        request.type == "bar_chart"
+        and frame_span(view) is not None
+        and not drawn_at_one(request.type, select)
+    )
+
+
+def _held_window(
+    request: ChartRequest, view: dict[str, Any]
+) -> tuple[ChartRequest, WindowDropped | None] | ChartRefusal:
+    """`request` with the window a frame with `view` holds, and why a window it asks
+    for is dropped, or the refusal of a window that frame holds nothing of.
+
+    A frame of points holds any window, kept as asked. A frame of one span
+    (`frame_span`) holds one period, so a window holds the whole span or none of it.
+    An end counted from the latest reaches the span, its latest period, when a start
+    counts back from it or an end forward (an offset of 0 or below, of 0 or above),
+    an end left out reaches it, and a labelled end is judged by dfo-apis' own rule
+    (`count_periods`), which takes a window covering the span at its grain and
+    refuses any other. A window every end of which reaches the span is written as
+    none, so the card draws the span, states it in its title and, on a frame that
+    rolls, moves with it; it is dropped as `one_span` unless its ends name the span
+    or its latest period alone. Any other window is refused (`_span_window_refusal`), and a line chart, with
+    no run of periods to draw, is refused before its window is read
+    (`_span_type_refusal`)."""
+    span = frame_span(view)
+    if span is None:
+        return request, None
+    if request.type == "line_chart":
+        return _span_type_refusal(request.type, view=view)
+    window = window_of(request.window)
+    if window is None:
+        return replace(request, window=None), None
+    if (refused := _span_window_refusal_of(window, span)) is not None:
+        return refused
+    named_span = all(_names_span(end, span) for end in window.values())
+    return replace(request, window=None), None if named_span else "one_span"
+
+
+def _span_window_refusal_of(window: Mapping[str, Any], span: str) -> ChartRefusal | None:
+    """The refusal of a `window` that does not hold the whole of the one `span` of its
+    frame, None for one that does (`_held_window`)."""
+    labels: dict[str, str] = {}
+    for side in ("start", "end"):
+        end = window.get(side, span)
+        if isinstance(end, Mapping):
+            if not _reaches_latest(end, start=side == "start"):
+                return _span_window_refusal(span)
+            end = span
+        labels[side] = str(end)
+    try:
+        count_periods(
+            start=labels["start"],
+            end=labels["end"],
+            grain=parse_time_period(span).grain,
+            span=span,
+        )
+    except (ValueError, FrameError):
+        return _span_window_refusal(span)
+    return None
+
+
+def window_held_whole(window: Mapping[str, Any] | None, span: str) -> bool:
+    """Whether a stored `window` holds the whole of the one `span` of its frame, so
+    `decide` writes the card with none (`_held_window`)."""
+    ends = window_of(window)
+    return ends is not None and _span_window_refusal_of(ends, span) is None
+
+
+def _names_span(end: Any, span: str) -> bool:
+    """Whether a window `end` names the one `span` of a frame: its label, or the latest
+    period (an offset of 0), which on that frame is the span."""
+    if isinstance(end, Mapping):
+        return end.get("anchor") == "latest" and end.get("offset", 0) == 0
+    return end == span
+
+
+def _reaches_latest(end: Mapping[str, Any], *, start: bool) -> bool:
+    """Whether `end`, a window end counted from the latest, reaches the latest
+    period: a start counting back from it or an end counting forward."""
+    offset = end.get("offset", 0)
+    if end.get("anchor") != "latest" or not isinstance(offset, int) or isinstance(offset, bool):
+        return False
+    return offset <= 0 if start else offset >= 0
+
+
+def _span_type_refusal(type_: str, *, view: dict[str, Any]) -> ChartRefusal:
+    """The refusal of a `type_` chart a frame of one span (`frame_span`) cannot draw,
+    before the write, as dfo-apis refuses it (`_refuse_span_frame` in dfo-data-tools'
+    `assembler/pipeline/candidate.py`): a line chart, with no run of periods to draw,
+    and a bar chart of one series, which draws one bar. `fix.types` names the types
+    that draw the frame, never `type_` itself: a bar chart only when the view holds a
+    dimension of several members to compare (`compares_members`), then a table and a
+    stat card."""
+    span = frame_span(view)
+    assert span is not None  # refused only on a span frame
+    drawn = (
+        "a line chart has no run of periods to draw"
+        if type_ == "line_chart"
+        else "a bar chart of one series draws one bar"
+    )
+    types = [
+        one
+        for one in (*(["bar_chart"] if compares_members(view) else []), "table", "stat_card")
+        if one != type_
+    ]
+    words = {
+        "bar_chart": "a bar chart listing the members to compare in select",
+        "table": "a table",
+        "stat_card": "a stat card",
+    }
+    named = [words[one] for one in types]
+    shown = f"{', '.join(named[:-1])}, or {named[-1]}" if len(named) > 2 else " or ".join(named)
+    message = (
+        f"Every row of this frame covers the one period {span}, so {drawn}. Draw it as {shown}."
+    )
+    return ChartRefusal(
+        refusal=harness_refusal(
+            code=HarnessCode.FRAME_HOLDS_ONE_SPAN,
+            message=message,
+            fix={"argument": "type", "span": span, "types": types},
+        ),
+        rule="one_span",
+    )
+
+
+def _span_window_refusal(span: str) -> ChartRefusal:
+    """The refusal of a window holding none of the one `span` its frame's rows cover,
+    or only part of it, before the write: dfo-apis refuses it `binding_invalid`."""
+    first, _, last = span.partition("/")
+    message = (
+        f"Every row of this frame covers the one period {span}, so a window must hold "
+        f"all of it. Leave the window out, or state one starting in {first} or earlier "
+        f"and ending in {last} or later."
+    )
+    return ChartRefusal(
+        refusal=harness_refusal(
+            code=HarnessCode.FRAME_HOLDS_ONE_SPAN,
+            message=message,
+            fix={"argument": "window", "span": span},
+        ),
+        rule="one_span",
     )
 
 
@@ -1805,6 +2035,156 @@ def stored_order(stored: Mapping[str, Any]) -> Order | None:
     return Order(direction, None if period is None else str(period))
 
 
+# The change a headline built new states unless its request names one: the percent
+# change between the window's ends, or with no window from the period before the one it
+# draws (`ChartRequest.change`).
+HEADLINE_CHANGE: Mapping[str, Any] = {"derivation": "percent_change"}
+
+
+def new_headline_change(asked: Named[Mapping[str, Any]]) -> dict[str, Any] | None:
+    """The change a headline built new asks `decide` for, by a create or by a revise
+    that changes a chart's type to a headline: `asked`, the change its request names;
+    none when it clears the change (`CLEARED`), asking for the value alone; else, when
+    it names none, `HEADLINE_CHANGE`. A revise of a headline, to another frame
+    included, asks `revised_change` instead, which keeps what is stored. Studio's Edit
+    Card, both its decided and its drafted writes, and `/mcp`'s `chart`, its creates
+    and revises, all ask it."""
+    if asked is CLEARED:
+        return None
+    return dict(asked) if isinstance(asked, Mapping) else dict(HEADLINE_CHANGE)
+
+
+def revised_change(
+    change: Mapping[str, Any] | None, *, stored: Mapping[str, Any], window: Any
+) -> dict[str, Any] | None:
+    """The change a revise in place of the `stored` chart asks `decide` for, keeping
+    `change` (the stored one, or one the caller restated with the stored basis): its
+    derivation and basis as stated, the basis dropped when the revise states another
+    `window` (`window_of`), so `decide` works it out again over the new window's ends.
+    A cleared window (None) states no new ends, so the basis stays. None for no change,
+    since a revise adds no change the request did not ask for. Studio's Edit Card and
+    `/mcp`'s `chart` both ask it (`harness.studio_edit`, `harness.public_mcp.chart`).
+
+    A change kept over rows that were not read, as a headline moved to another member
+    with its window kept, is not checked against the new member (`revise_patch` keeps
+    it where `decide` dropped it as `unread`): whether the new member holds a positive
+    value at the basis's first end is a fact of the rows that went unread, and a read
+    that failed for now must not delete a change the edit did not touch. The check the
+    change passed was against the member it was written for."""
+    if not isinstance(change, Mapping):
+        return None
+    if window is None or window_of(window) == window_of(stored.get("window")):
+        return dict(change)
+    return {key: value for key, value in change.items() if key != "basis"}
+
+
+def members_order(stored: Mapping[str, Any], *, type_: ChartType) -> Named[Order]:
+    """The order an edit naming other members of the `stored` chart, and naming no
+    order, gives a `type_` chart. An order that ranks at no period orders any members
+    alike (by value at the platform's own period, or by label), so it stays (None, not
+    named). One that ranks at a period ranked the old members there, and none stored
+    is none chosen; either takes the order a create of the members takes: largest
+    first on a bar chart, none on any other. Studio's Edit Card and `/mcp`'s `chart`
+    both name it (`harness.studio_edit`, `harness.public_mcp.chart`)."""
+    order = stored.get("order")
+    if isinstance(order, Mapping) and order.get("period") is None:
+        return None
+    return Order("descending") if type_ == "bar_chart" else CLEARED
+
+
+# The fields of a stored intent a revise patches by value; a select is patched when it
+# draws other series (`same_select`).
+_REVISED = ("title", "window", "order", "change")
+
+
+def revise_patch(
+    intent: Mapping[str, Any],
+    stored: Mapping[str, Any],
+    *,
+    order_named: bool,
+    asked_change: Mapping[str, Any] | None,
+    change_dropped: ChangeDropped | None,
+    span: str | None = None,
+) -> dict[str, Any]:
+    """The patch a revise writes to move the `stored` intent to `intent`, the one
+    `decide` gave: each of `_REVISED` that differs, null for one `intent` lacks, which
+    the platform reads as clearing it, a window compared as the periods it bounds
+    (`window_of`), and the select when it draws other series (`same_select`).
+
+    Two stored fields stay when the revise could not state or read them. An order an
+    `Order` cannot state (`stored_order` None) stays unless the revise names an order
+    (`order_named`). A change `decide` dropped only because the rows went unread
+    (`change_dropped` "unread") stays when `intent` keeps the stored window and the
+    change asked for (`asked_change`) names no basis or the stored one, whatever
+    members it draws: an edit of the members does not touch the change, the platform
+    checked that change when it was written, and a read that failed for now must not
+    delete it.
+
+    On a frame of the one `span` (`frame_span`), a stored window holding the whole span
+    and a stored order period equal to it are what `decide` leaves out
+    (`_held_window`, `_card_order`), so they make no revision alone: with nothing else
+    to patch the patch is empty, and beside another change they are patched null."""
+    changes = _revise_changes(
+        intent,
+        stored,
+        order_named=order_named,
+        asked_change=asked_change,
+        change_dropped=change_dropped,
+    )
+    if span is not None and not _revise_changes(
+        intent,
+        _as_decided_on_span(stored, span),
+        order_named=order_named,
+        asked_change=asked_change,
+        change_dropped=change_dropped,
+    ):
+        return {}
+    return changes
+
+
+def _as_decided_on_span(stored: Mapping[str, Any], span: str) -> dict[str, Any]:
+    """The `stored` intent as `decide` writes it on a frame of the one `span`: a window
+    holding the whole span is none, and an order's period equal to the span is none,
+    since the platform ranks there anyway."""
+    held = dict(stored)
+    if window_held_whole(stored.get("window"), span):
+        held["window"] = None
+    order = stored.get("order")
+    if isinstance(order, Mapping) and str(order.get("period")) == span:
+        held["order"] = {key: value for key, value in order.items() if key != "period"}
+    return held
+
+
+def _revise_changes(
+    intent: Mapping[str, Any],
+    stored: Mapping[str, Any],
+    *,
+    order_named: bool,
+    asked_change: Mapping[str, Any] | None,
+    change_dropped: ChangeDropped | None,
+) -> dict[str, Any]:
+    """The fields `revise_patch` patches between `stored` and `intent`."""
+    patch = {key: intent.get(key) for key in _REVISED if intent.get(key) != stored.get(key)}
+    if window_of(intent.get("window")) == window_of(stored.get("window")):
+        patch.pop("window", None)
+    kept_select = same_select(stored.get("select") or {}, intent.get("select") or {})
+    if not kept_select:
+        patch["select"] = intent.get("select") or {}
+    if not order_named and "order" not in intent and stored_order(stored) is None:
+        patch.pop("order", None)
+    stored_change = stored.get("change")
+    stored_basis = stored_change.get("basis") if isinstance(stored_change, Mapping) else None
+    asked_basis = None if asked_change is None else asked_change.get("basis")
+    if (
+        change_dropped == "unread"
+        and "window" not in patch
+        and asked_change is not None
+        and asked_basis in (None, stored_basis)
+    ):
+        patch.pop("change", None)
+    return patch
+
+
 def revised_request(
     stored: Mapping[str, Any], edit: Edit, view: Mapping[str, Any]
 ) -> ChartRequest | None:
@@ -1826,9 +2206,10 @@ def revised_request(
     compare and the edit: the edit's select, else its compare (or the stored one) and
     its show, and its window and order; nothing else of the stored intent.
 
-    The order's period is the stored one only when the request's select, window,
-    frame and type are the stored ones and no `compare` is named without a `show`;
-    otherwise it drops, and the platform ranks at its own period. A period the edit
+    The order's period is the stored one only when the request's select, window and
+    frame are the stored ones and no `compare` is named without a `show`; otherwise it
+    drops, and the platform ranks at its own period. A new type keeps it, since the
+    series ranked and the period labels they hold are the same. A period the edit
     names afresh stands; one equal to the stored period counts as stored.
 
     `change` is None: each surface sets a headline's change from its own recipe.
@@ -1890,7 +2271,7 @@ def revised_request(
             stored_order_ is None or edit.order.period != stored_order_.period
         )
         ranked = (
-            not creates
+            not edit.new_frame
             and window == stored_window
             and (drawn := _revised_select(type_, select, compare, show)) is not None
             and same_select(stored_select, drawn)

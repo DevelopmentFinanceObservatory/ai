@@ -77,6 +77,9 @@ from .conftest import (
     refusal,
 )
 
+# The recorders these tests drive run with no Studio work around them (`in_a_segment`).
+pytestmark = pytest.mark.usefixtures("in_a_segment")
+
 ManifestFactory = Callable[..., dict[str, Any]]
 PlanFactory = Callable[..., Plan]
 

@@ -65,7 +65,14 @@ from dfo_analysis_engine.engine.aggregate import run_aggregate
 from dfo_frame_grammar import Frame
 from fastmcp import Client
 from fastmcp.tools.base import ToolResult
-from harness import chart_intent, combined_mcp, frame_rows, orchestrator_tools, rolling_cards
+from harness import (
+    chart_intent,
+    combined_mcp,
+    frame_rows,
+    orchestrator_tools,
+    rolling_cards,
+    studio_edit,
+)
 from harness.chart_binding import (
     ChartLimits,
     FrameColumns,
@@ -681,6 +688,170 @@ async def test_a_headline_with_no_period_before_it_in_the_frame_is_drawn_alone(
     assert "with no change" not in result.text
 
 
+_SPAN = "2015/2022"
+
+
+@pytest.mark.parametrize(
+    ("arguments", "argument"),
+    [
+        pytest.param({"recipe": "trend"}, "recipe", id="trend"),
+        pytest.param(
+            {"recipe": "ranked_bar", "window": {"start": "2021", "end": "2022"}},
+            "window",
+            id="window-inside-the-span",
+        ),
+    ],
+)
+async def test_a_chart_a_frame_of_one_span_cannot_draw_is_refused_before_the_write(
+    arguments: dict[str, Any], argument: str
+) -> None:
+    """Every row of the frame covers 2015/2022, its one period. A trend has no run of
+    periods to draw, and a window holding part of the span none of it, so each is
+    refused `frame_holds_one_span` naming the argument to change, before any write."""
+    executor = _Answers(describe_frame=[_view(_MEMBERS[:3], coverage=[_SPAN, _SPAN])])
+
+    result = await run_chart(
+        {"frame_ref": DEU, "compare": "financingProvider", **arguments}, executor
+    )
+
+    assert result.code == HarnessCode.FRAME_HOLDS_ONE_SPAN
+    assert (result.refusal or {})["fix"]["argument"] == argument
+    assert executor.tools() == ["describe_frame"]
+
+
+async def test_a_window_a_frame_of_one_span_holds_whole_is_left_out_and_said(
+    held: Hold,
+) -> None:
+    """A ranked bar of the latest four periods of a frame whose rows all cover 2015/2022
+    draws that span: the window is left out, and the answer states the period drawn and
+    that the window was left out for it."""
+    await held(DEU, _growing(_MEMBERS[:3], [_SPAN]))
+    executor = _Answers(
+        describe_frame=[_view(_MEMBERS[:3], coverage=[_SPAN, _SPAN])],
+        write_component=[_WROTE],
+    )
+
+    result = await run_chart(
+        {
+            "frame_ref": DEU,
+            "recipe": "ranked_bar",
+            "compare": "financingProvider",
+            "window": {"start": {**LATEST, "offset": -3}, "end": LATEST},
+        },
+        executor,
+    )
+
+    assert result.ok, result.text
+    assert "window" not in _write_of(executor)["intent"]
+    assert "at 2015 to 2022." in result.text
+    assert f"one period {_SPAN}" in result.text
+
+
+@pytest.mark.parametrize(
+    ("arguments", "stored_extra"),
+    [
+        pytest.param(
+            {"recipe": "ranked_bar"},
+            {"window": {"start": "2015", "end": "2022"}},
+            id="stored-window-covering-the-span",
+        ),
+        pytest.param(
+            {"recipe": "table"},
+            {"order": {"by": "value", "direction": "descending", "period": _SPAN}},
+            id="stored-order-at-the-span",
+        ),
+    ],
+)
+async def test_a_revise_of_a_card_stored_beside_its_span_changes_nothing_it_did_not_send(
+    held: Hold, arguments: dict[str, Any], stored_extra: dict[str, Any]
+) -> None:
+    """A card stored on a frame of the one period 2015/2022 with a window covering it, or
+    an order ranked at it, which dfo-apis accepts, is written by `/mcp` with neither. A
+    revise sending only its members restated is no change, and says nothing of a window
+    the call did not send."""
+    await held(DEU, _growing(_MEMBERS[:3], [_SPAN]))
+    view = _view(_MEMBERS[:3], coverage=[_SPAN, _SPAN])
+    stored = {
+        **await _created(view, {**arguments, "compare": "financingProvider"}),
+        **stored_extra,
+    }
+    executor = _Answers(
+        describe_component=[_described("cmp_1", stored), _stored_chart("cmp_1", stored)],
+        describe_frame=[view],
+        write_component=[_written("cmp_1", "cmw_1")],
+    )
+
+    result = await run_chart(
+        {"component_id": "cmp_1", "write_token": "cmw_1", "show": _MEMBERS[:3]}, executor
+    )
+
+    assert result.ok, result.text
+    assert "write_component" not in executor.tools()
+    assert result.text.startswith("chart: no change to cmp_1")
+
+
+async def test_a_revise_that_drops_a_stored_window_does_not_say_the_call_sent_it(
+    held: Hold,
+) -> None:
+    """The window a stored card holds over its frame's one span is written as none when
+    the revise changes something else, and the answer does not say a window was left
+    out, which the call never sent."""
+    await held(DEU, _growing(_MEMBERS[:3], [_SPAN]))
+    view = _view(_MEMBERS[:3], coverage=[_SPAN, _SPAN])
+    stored = {
+        **await _created(view, {"recipe": "ranked_bar", "compare": "financingProvider"}),
+        "window": {"start": "2015", "end": "2022"},
+    }
+    executor = _Answers(
+        describe_component=[_described("cmp_1", stored)],
+        describe_frame=[view],
+        write_component=[_written("cmp_1", "cmw_1")],
+    )
+
+    result = await run_chart(
+        {"component_id": "cmp_1", "write_token": "cmw_1", "show": _MEMBERS[:2]}, executor
+    )
+
+    assert result.ok, result.text
+    assert _write_of(executor)["intent"]["window"] is None
+    assert "left out" not in result.text
+
+
+@pytest.mark.parametrize(
+    "window",
+    [
+        pytest.param({"start": _SPAN, "end": _SPAN}, id="names-the-span"),
+        pytest.param({"start": LATEST, "end": LATEST}, id="the-latest-period"),
+    ],
+)
+async def test_a_window_naming_the_span_or_its_latest_period_is_not_called_left_out(
+    held: Hold, window: dict[str, Any]
+) -> None:
+    """A window naming the one period a frame holds, or its latest period, asks for what
+    is drawn: the answer states the period drawn and does not say the window was left
+    out."""
+    await held(DEU, _growing(_MEMBERS[:3], [_SPAN]))
+    executor = _Answers(
+        describe_frame=[_view(_MEMBERS[:3], coverage=[_SPAN, _SPAN])],
+        write_component=[_WROTE],
+    )
+
+    result = await run_chart(
+        {
+            "frame_ref": DEU,
+            "recipe": "ranked_bar",
+            "compare": "financingProvider",
+            "window": window,
+        },
+        executor,
+    )
+
+    assert result.ok, result.text
+    assert "window" not in _write_of(executor)["intent"]
+    assert "at 2015 to 2022." in result.text
+    assert "left out" not in result.text
+
+
 async def test_a_headline_on_a_daily_frame_states_no_period_and_no_change(held: Hold) -> None:
     """`previous_period` steps back a year, quarter or month only, and a daily coverage
     counts no periods, so a headline on a daily frame is written as Studio writes its stat
@@ -823,8 +994,15 @@ def _serve_derived(
     monkeypatch.setattr(frame_rows, "derived_file", derived)
 
 
-def _view(values: list[str], *, coverage: list[str] | None, truncated: bool = False) -> ToolResult:
-    """`describe_frame`'s view of a frame of one StatVar over `values` donors."""
+def _view(
+    values: list[str],
+    *,
+    coverage: list[str] | None,
+    truncated: bool = False,
+    plural: bool = False,
+) -> ToolResult:
+    """`describe_frame`'s view of a frame of one StatVar over `values` donors, the
+    donors marked `plural` when asked."""
     view = {
         "dimensions": [
             {
@@ -832,6 +1010,7 @@ def _view(values: list[str], *, coverage: list[str] | None, truncated: bool = Fa
                 "values": values,
                 "total_count": len(values) + (10 if truncated else 0),
                 "truncated": truncated,
+                **({"plural": True} if plural else {}),
             },
             {"name": "stat_var", "values": [ODA], "total_count": 1},
         ],
@@ -1709,6 +1888,423 @@ async def test_a_members_revise_keeps_a_pinned_bars_window(held: Hold, late: boo
     assert _write_of(executor)["intent"] == {"select": {"financingProvider": sorted(show)}}
 
 
+class _NoCalls:
+    """A Studio recorder for an edit whose frame holds its kinds and names no rolling
+    frame, so the edit decides with no call of its own."""
+
+    async def __call__(self, *, tool: str, args: dict[str, Any]) -> dict[str, Any]:
+        raise AssertionError(f"the edit called {tool}({args})")
+
+
+def _pinned_late() -> dict[str, dict[str, float]]:
+    """Ten donors over 2015 to 2022, and an eleventh with no value after 2020."""
+    values = _growing(_MEMBERS[:10], _years(2015, 2022))
+    values[_MEMBERS[10]] = dict.fromkeys(_years(2015, 2020), 1.0)
+    return values
+
+
+_PARITY_ROWS = [
+    pytest.param(
+        _rising_then_reversed,
+        {"recipe": "trend", "compare": "financingProvider"},
+        {"show": _MEMBERS[:3]},
+        id="cut-trend-other-members",
+    ),
+    pytest.param(
+        _rising_then_reversed,
+        {"recipe": "trend", "compare": "financingProvider"},
+        {"window": {"start": "2015", "end": "2022"}},
+        id="cut-trend-window",
+    ),
+    pytest.param(
+        _pinned_late,
+        {"recipe": "ranked_bar", "compare": "financingProvider", "show": _MEMBERS[:5]},
+        {"show": [*_MEMBERS[5:9], _MEMBERS[10]]},
+        id="pinned-bar-member-without-the-pin",
+    ),
+    pytest.param(
+        _pinned_late,
+        {"recipe": "ranked_bar", "compare": "financingProvider", "show": _MEMBERS[:5]},
+        {"window": {"start": "2019", "end": "2019"}},
+        id="pinned-bar-window",
+    ),
+    pytest.param(
+        _pinned_late,
+        {"recipe": "headline", "compare": "financingProvider", "show": [_MEMBERS[2]]},
+        {"window": {"start": "2018", "end": "2021"}},
+        id="headline-window",
+    ),
+    pytest.param(
+        _pinned_late,
+        {"recipe": "headline", "compare": "financingProvider", "show": [_MEMBERS[2]]},
+        {"window": {"start": "2018", "end": "2021"}, "stored_change": "none"},
+        id="headline-stored-without-change-window",
+    ),
+    pytest.param(
+        _pinned_late,
+        {"recipe": "headline", "compare": "financingProvider", "show": [_MEMBERS[2]]},
+        {"show": [_MEMBERS[3]], "stored_change": "difference"},
+        id="headline-stored-difference-other-member",
+    ),
+    pytest.param(
+        _pinned_late,
+        {"recipe": "headline", "compare": "financingProvider", "show": [_MEMBERS[2]]},
+        {"window": {"start": "2018", "end": "2021"}, "stored_change": "difference"},
+        id="headline-stored-difference-window",
+    ),
+]
+
+
+@pytest.mark.parametrize(("values", "created", "sent"), _PARITY_ROWS)
+async def test_studio_and_mcp_revise_a_card_alike(
+    held: Hold,
+    values: Callable[[], dict[str, dict[str, float]]],
+    created: dict[str, Any],
+    sent: dict[str, Any],
+) -> None:
+    """A card `/mcp` drew is revised by `/mcp`'s `chart` and by Studio's Edit Card, each
+    naming the same members (`show` on `/mcp`; the `select` holding them in Studio, as
+    its edit model drafts it, with no order) or the same window, over the frame's rows. Both decide through
+    `harness.chart_intent`, so both write the same patch: a cut line's members and
+    order, a pinned bar's window kept beside a member holding no value at the pin, and
+    a headline's change worked out again over its new window. A headline stored with no
+    change, as Studio can store one, gains none from a revise in place on either, and
+    one stored with a change of its own derivation and basis keeps them, its basis
+    worked out again over a new window (`harness.chart_intent.revised_change`)."""
+    sent = dict(sent)
+    stored_change = sent.pop("stored_change", None)
+    await held(DEU, values())
+    donors = sorted(values())
+    view = _view(donors, coverage=["2015", "2023" if "2023" in values()[donors[0]] else "2022"])
+    stored = await _created(view, created)
+    if stored_change == "none":
+        stored = {key: value for key, value in stored.items() if key != "change"}
+    elif stored_change == "difference":
+        stored = {**stored, "change": {**stored["change"], "derivation": "difference"}}
+    executor = _Answers(
+        describe_component=[_described("cmp_1", stored), _stored_chart("cmp_1", stored)],
+        describe_frame=[view],
+        write_component=[_written("cmp_1", "cmw_1")],
+    )
+    result = await run_chart({"component_id": "cmp_1", "write_token": "cmw_1", **sent}, executor)
+    assert result.ok, result.text
+    mcp_patch = _write_of(executor)["intent"]
+
+    patch: dict[str, Any] = {}
+    if "show" in sent:
+        # A stat card binds its one member as a value, as Studio's edit model drafts it.
+        members = sent["show"][0] if created["recipe"] == "headline" else list(sent["show"])
+        patch["select"] = {**stored["select"], "financingProvider": members}
+    if "window" in sent:
+        patch["window"] = sent["window"]
+    edit = studio_edit._drafted_edit(stored, patch=patch, recreate=None)
+    described = {"outcome": "ok", "view": json.loads(view.content[0].text)}
+    studio = await studio_edit._decided_edit(
+        _NoCalls(),  # ty: ignore[invalid-argument-type] -- an edit that makes no call
+        component_id="cmp_1",
+        stored=stored,
+        edit=edit,
+        drafted=patch,
+        recreate=False,
+        viewed=described,
+        write_deadline_s=60.0,
+    )
+
+    assert isinstance(studio, studio_edit._EditDecided), studio
+    assert studio.patch == mcp_patch
+
+
+@pytest.mark.parametrize(
+    ("members", "changed"),
+    [
+        pytest.param(_MEMBERS[:3], False, id="members-restated"),
+        pytest.param(_MEMBERS[:2], True, id="other-members"),
+    ],
+)
+async def test_studios_edit_of_a_card_stored_beside_its_span_patches_the_window_only_beside_a_change(
+    held: Hold, members: list[str], changed: bool
+) -> None:
+    """A card stored on a frame of the one period 2015/2022 with a window covering it is
+    drawn by `decide` with none. Studio's edit restating its members writes no patch, and
+    one changing them patches the window null beside the new select, as `/mcp` does."""
+    await held(DEU, _growing(_MEMBERS[:3], [_SPAN]))
+    view = _view(_MEMBERS[:3], coverage=[_SPAN, _SPAN])
+    stored = {
+        **await _created(
+            view,
+            {"recipe": "ranked_bar", "compare": "financingProvider", "show": _MEMBERS[:3]},
+        ),
+        "window": {"start": "2015", "end": "2022"},
+    }
+    patch = {"select": {**stored["select"], "financingProvider": members}}
+
+    studio = await studio_edit._decided_edit(
+        _NoCalls(),  # ty: ignore[invalid-argument-type] -- an edit that makes no call
+        component_id="cmp_1",
+        stored=stored,
+        edit=studio_edit._drafted_edit(stored, patch=patch, recreate=None),
+        drafted=patch,
+        recreate=False,
+        viewed={"outcome": "ok", "view": json.loads(view.content[0].text)},
+        write_deadline_s=60.0,
+    )
+
+    assert isinstance(studio, studio_edit._EditDecided), studio
+    assert studio.patch == ({"select": patch["select"], "window": None} if changed else {})
+
+
+async def _studio_edit_on_span(
+    held: Hold,
+    patch: dict[str, Any],
+    *,
+    plural: bool = False,
+    stored_window: dict[str, Any] | None = None,
+) -> Any:
+    """Studio's decision of `patch` over a ranked bar of three members stored on a frame
+    whose rows all cover the one period `_SPAN`, with the window `stored_window` when
+    given, over a view marking its donors `plural` when asked."""
+    await held(DEU, _growing(_MEMBERS[:3], [_SPAN]))
+    view = _view(_MEMBERS[:3], coverage=[_SPAN, _SPAN], plural=plural)
+    stored = await _created(
+        view, {"recipe": "ranked_bar", "compare": "financingProvider", "show": _MEMBERS[:3]}
+    )
+    if stored_window is not None:
+        stored = {**stored, "window": stored_window}
+    return await studio_edit._decided_edit(
+        _NoCalls(),  # ty: ignore[invalid-argument-type] -- an edit that makes no call
+        component_id="cmp_1",
+        stored=stored,
+        edit=studio_edit._drafted_edit(stored, patch=patch, recreate=None),
+        drafted=patch,
+        recreate=False,
+        viewed={"outcome": "ok", "view": json.loads(view.content[0].text)},
+        write_deadline_s=60.0,
+    )
+
+
+@pytest.mark.parametrize("plural", [False, True])
+async def test_studios_edit_of_a_card_to_one_series_on_a_span_frame_names_the_types_to_change_to(
+    held: Hold, plural: bool
+) -> None:
+    """A ranked bar narrowed to one member, named bare, on a frame of one span draws one bar, so the
+    edit is refused before any write with a sentence naming the card types that draw it,
+    never the bar chart refused, whether or not the frame holds a dimension to compare."""
+    studio = await _studio_edit_on_span(
+        held,
+        {"select": {"stat_var": "dcid:Aid", "financingProvider": _MEMBERS[0]}},
+        plural=plural,
+    )
+
+    assert isinstance(studio, dict), studio
+    assert studio["refusal"]["code"] == HarnessCode.FRAME_HOLDS_ONE_SPAN
+    assert studio["sentence"] == (
+        "This bar chart's data covers one span, so change the card type to a table or a stat card."
+    )
+
+
+async def test_studios_edit_of_a_window_inside_a_span_asks_for_years_that_hold_it_all(
+    held: Hold,
+) -> None:
+    """A window holding part of the one span a frame's rows cover is refused with a
+    sentence naming the span and asking for years that hold all of it."""
+    studio = await _studio_edit_on_span(held, {"window": {"start": "2021", "end": "2022"}})
+
+    assert isinstance(studio, dict), studio
+    assert studio["refusal"]["fix"]["argument"] == "window"
+    assert studio["sentence"] == (
+        f"The card's data covers one span, {_SPAN}, so choose years that hold all of it."
+    )
+
+
+async def test_studios_edit_of_members_alone_says_nothing_of_a_stored_window_written_as_none(
+    held: Hold,
+) -> None:
+    """A card stored with a window covering its frame's one span is written with none when
+    its members change, though the edit asked for no years, so the reply says nothing
+    of them."""
+    studio = await _studio_edit_on_span(
+        held,
+        {"select": {"stat_var": "dcid:Aid", "financingProvider": _MEMBERS[:2]}},
+        stored_window={"start": "2014", "end": "2023"},
+    )
+
+    assert isinstance(studio, studio_edit._EditDecided), studio
+    assert studio.patch["window"] is None
+    assert studio.sentence == ""
+
+
+async def test_studios_edit_of_a_window_a_span_frame_holds_whole_says_it_was_left_out(
+    held: Hold,
+) -> None:
+    """The latest four periods of a frame of one span hold the span whole, so the card
+    shows the span and the edit's reply says the years asked for were left out."""
+    window = {
+        "start": {"anchor": "latest", "offset": -3},
+        "end": {"anchor": "latest", "offset": 0},
+    }
+
+    studio = await _studio_edit_on_span(held, {"window": window})
+
+    assert isinstance(studio, studio_edit._EditDecided), studio
+    assert studio.sentence == (
+        "The card shows the whole span its data covers, so the years asked for were left out."
+    )
+
+
+@pytest.mark.parametrize("change", ["unnamed", "null"])
+async def test_studio_and_mcp_retype_a_card_to_a_headline_alike(held: Hold, change: str) -> None:
+    """A trend `/mcp` drew is made a headline of one of its donors, by `/mcp`'s `chart`
+    with the headline recipe and by Studio's Edit Card with a stat card recreate naming
+    no change. Each builds the headline new, so each states the default change over
+    the same window (`harness.chart_intent.new_headline_change`), and both write the
+    same intent. A Studio recreate naming `change` null asks for the value alone, which
+    `/mcp` cannot ask, and states none."""
+    await held(DEU, _pinned_late())
+    view = _view(sorted(_pinned_late()), coverage=["2015", "2022"])
+    stored = await _created(
+        view, {"recipe": "trend", "compare": "financingProvider", "show": _MEMBERS[:3]}
+    )
+    executor = _Answers(
+        describe_component=[_described("cmp_1", stored)],
+        describe_frame=[view],
+        write_component=[_written("cmp_2", "cmw_2")],
+    )
+    result = await run_chart(
+        {
+            "component_id": "cmp_1",
+            "write_token": "cmw_1",
+            "recipe": "headline",
+            "show": [_MEMBERS[2]],
+        },
+        executor,
+    )
+    assert result.ok, result.text
+    mcp_intent = _write_of(executor)["intent"]
+
+    # Studio's route gives a rebuild its change before deciding it (`_retyped`).
+    recreate = studio_edit._retyped(
+        {
+            "type": "stat_card",
+            "select": {**stored["select"], "financingProvider": _MEMBERS[2]},
+            **({"change": None} if change == "null" else {}),
+        },
+        stored,
+    )
+    studio = await studio_edit._decided_edit(
+        _NoCalls(),  # ty: ignore[invalid-argument-type] -- an edit that makes no call
+        component_id="cmp_1",
+        stored=stored,
+        edit=studio_edit._drafted_edit(stored, patch=None, recreate=recreate),
+        drafted=recreate,
+        recreate=True,
+        viewed={"outcome": "ok", "view": json.loads(view.content[0].text)},
+        write_deadline_s=60.0,
+    )
+
+    assert isinstance(studio, studio_edit._EditDecided), studio
+    assert mcp_intent["change"]["derivation"] == "percent_change"
+    if change == "null":
+        assert studio.written.get("change") is None
+    else:
+        assert studio.written == mcp_intent
+
+
+_HEADLINE_WINDOW = {"start": "2018", "end": "2021"}
+
+
+@pytest.mark.parametrize(
+    ("stored_change", "stored_window", "window", "change"),
+    [
+        pytest.param(False, None, _HEADLINE_WINDOW, None, id="stored-without-a-change-gains-none"),
+        pytest.param(
+            True,
+            None,
+            _HEADLINE_WINDOW,
+            {"derivation": "percent_change", "basis": ["2018", "2021"]},
+            id="stored-change-moves-with-the-window",
+        ),
+        pytest.param(
+            True,
+            _HEADLINE_WINDOW,
+            {},
+            {"derivation": "percent_change", "basis": ["2018", "2021"]},
+            id="cleared-window-keeps-the-stored-basis",
+        ),
+    ],
+)
+async def test_a_headline_revise_adds_no_change_the_card_was_stored_without(
+    held: Hold,
+    stored_change: bool,
+    stored_window: dict[str, str] | None,
+    window: dict[str, str],
+    change: dict[str, Any] | None,
+) -> None:
+    """A revise in place adds no change the request did not ask for: a headline stored
+    with no change, revised to another window, is written with none, as Studio's Edit
+    Card writes it. One stored with a change has it worked out again over the new
+    window, and keeps its basis when the revise clears the window, which states no
+    new ends (`harness.chart_intent.revised_change`)."""
+    await held(DEU, _pinned_late())
+    view = _view(sorted(_pinned_late()), coverage=["2015", "2022"])
+    created = {"recipe": "headline", "compare": "financingProvider", "show": [_MEMBERS[2]]}
+    stored = await _created(
+        view, {**created, "window": stored_window} if stored_window else created
+    )
+    if not stored_change:
+        stored = {key: value for key, value in stored.items() if key != "change"}
+    executor = _Answers(
+        describe_component=[_described("cmp_1", stored)],
+        describe_frame=[view],
+        write_component=[_written("cmp_1", "cmw_1")],
+    )
+
+    result = await run_chart(
+        {"component_id": "cmp_1", "write_token": "cmw_1", "window": window}, executor
+    )
+
+    assert result.ok, result.text
+    patch = _write_of(executor)["intent"]
+    assert patch["window"] == (window or None)
+    assert {**stored, **patch}.get("change") == change
+
+
+@pytest.mark.parametrize("stored_change", [False, True], ids=["without-a-change", "with-one"])
+async def test_a_headline_revised_to_another_frame_keeps_its_change(
+    held: Hold, stored_change: bool
+) -> None:
+    """A headline revised to another frame is a new component, but a revise all the
+    same: it keeps the change stored, and gains none it was stored without, as the
+    recipe's description says (`harness.chart_intent.revised_change`)."""
+    await held(DEU, _pinned_late())
+    await held(GBR, _pinned_late())
+    view = _view(sorted(_pinned_late()), coverage=["2015", "2022"])
+    stored = await _created(
+        view, {"recipe": "headline", "compare": "financingProvider", "show": [_MEMBERS[2]]}
+    )
+    if not stored_change:
+        stored = {key: value for key, value in stored.items() if key != "change"}
+    executor = _Answers(
+        describe_component=[_described("cmp_1", stored)],
+        describe_frame=[view],
+        write_component=[_written("cmp_2", "cmw_2")],
+    )
+
+    result = await run_chart(
+        {
+            "component_id": "cmp_1",
+            "write_token": "cmw_1",
+            "frame_ref": GBR,
+            "show": [_MEMBERS[2]],
+        },
+        executor,
+    )
+
+    assert result.ok, result.text
+    written = _write_of(executor)["intent"]
+    assert written["frame_ref"] == GBR
+    assert written.get("change") == stored.get("change")
+
+
 _LOWERED = ChartLimits(
     line_chart_series=3, series_per_component=5, table_rows=40, points_per_series=7
 )
@@ -2034,6 +2630,39 @@ async def test_a_headline_revise_of_show_alone_keeps_its_compare(held: Hold) -> 
 
     assert result.ok, result.text
     assert _write_of(executor)["intent"] == {"select": {"financingProvider": _MEMBERS[1]}}
+
+
+async def test_a_headline_revise_over_unread_rows_keeps_its_stored_change() -> None:
+    """A headline revise that keeps its member and window, over a frame whose rows
+    cannot be read just now, cannot check the change again. The change stays as
+    stored, since the platform checked it when it was written: the patch leaves it out
+    in place of clearing it."""
+    stored = {
+        "type": "stat_card",
+        "frame_ref": DEU,
+        "select": {"financingProvider": _MEMBERS[0]},
+        "window": {"start": "2021", "end": "2022"},
+        "change": {"basis": ["2021", "2022"], "derivation": "percent_change"},
+        "title": "Aid",
+    }
+    executor = _Answers(
+        describe_component=[_described("cmp_1", stored)],
+        describe_frame=[_view(_MEMBERS[:5], coverage=["2015", "2022"])],
+        write_component=[_written("cmp_1", "cmw_1")],
+    )
+
+    result = await run_chart(
+        {
+            "component_id": "cmp_1",
+            "write_token": "cmw_1",
+            "title": "Aid from one donor",
+            "window": {"start": "2021", "end": "2022"},
+        },
+        executor,
+    )
+
+    assert result.ok, result.text
+    assert _write_of(executor)["intent"] == {"title": "Aid from one donor"}
 
 
 @pytest.mark.parametrize("offset", ["x", None, 1.5, True])

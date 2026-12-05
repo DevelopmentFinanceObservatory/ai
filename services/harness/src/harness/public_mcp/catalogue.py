@@ -393,7 +393,7 @@ class ChartArgs(BaseModel):
         default=None,
         description=(
             "Values of compare, or a ranked frame's members; omitted, all or past the cap "
-            "the largest; on a revise without compare, the stored ones."
+            "the largest."
         ),
     )
     window: ChartWindow | None = None
@@ -403,9 +403,9 @@ class ChartArgs(BaseModel):
     component_id: str | None = Field(
         default=None,
         description=(
-            "Revise: unsent compare, show, window keep the stored ones; compare alone "
-            "redraws members. A new recipe or frame_ref creates from the call, keeping only "
-            "compare and title."
+            "Revise: unsent compare, show, window stay stored; compare alone "
+            "redraws members. A new recipe or frame_ref creates from the call, keeping "
+            "compare and title. A headline keeps its change."
         ),
     )
     write_token: str | None = Field(
