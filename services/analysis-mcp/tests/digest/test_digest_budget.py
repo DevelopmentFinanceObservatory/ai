@@ -17,13 +17,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from analysis_mcp.digest import shared as digest
-from analysis_mcp.digest.shared import (
-    DIGEST_MAX_CHARS,
-    digest_cells,
-    render_summary_digest,
-    result_warnings,
-)
+from analysis_mcp.digest import header
+from analysis_mcp.digest.header import DIGEST_MAX_CHARS, digest_cells, render_summary_digest
+from analysis_mcp.digest.shared import result_warnings
 from common.mcp.echoed_text import truncate_value
 from digest_corpus import (
     CASES,
@@ -152,7 +148,7 @@ def test_a_digest_of_many_cut_labels_never_passes_the_ceiling(
     [case] = [case for case in VECTOR_CASES if case.id == "vector_filter"]
     summary = case.kwargs["summary"]
     labelled = render_summary_digest(summary, labels=LONGEST_LABELS, decided=True)
-    monkeypatch.setattr(digest, "DIGEST_MAX_CHARS", len(labelled) - 1)
+    monkeypatch.setattr(header, "DIGEST_MAX_CHARS", len(labelled) - 1)
 
     if checked == "by-digest-cells":
         # digest_cells itself decides on the header, naming no cell to label.

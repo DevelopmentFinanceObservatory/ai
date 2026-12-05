@@ -13,7 +13,8 @@ from collections.abc import Awaitable, Callable, Iterator
 from typing import Any
 
 import pytest
-from analysis_mcp.digest.shared import _paired_label, render_summary_digest
+from analysis_mcp.digest.header import render_summary_digest
+from analysis_mcp.digest.paired import _paired_label
 from analysis_mcp.opspec.models import tool_arguments, turn_on
 from analysis_mcp.runner import verbs
 from analysis_mcp.summary.checks import VerbSummary
