@@ -1,4 +1,4 @@
-"""Tests for `data_mcp.operations`: resolving a mint's 202 response to a manifest."""
+"""Tests for `data_mcp.upstream.operations`: resolving a mint's 202 response to a manifest."""
 
 from __future__ import annotations
 
@@ -485,7 +485,7 @@ async def test_a_malformed_operation_id_is_refused_as_upstream_response_unusable
     assert isinstance(result, ToolResult)
     assert result.structured_content is not None
     # `upstream_response_unusable` shares `upstream_error`'s own code (see its own
-    # docstring in `tool_errors.py`) -- the same refusal a malformed 202 body itself
+    # docstring in `refusals/refusal.py`) -- the same refusal a malformed 202 body itself
     # takes, since a malformed `operation_id` is a schema-drifted response too.
     assert result.structured_content["code"] == "upstream_error"
 

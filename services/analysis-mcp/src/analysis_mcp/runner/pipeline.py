@@ -4,7 +4,7 @@ and computing it on dfo-apis' analysis runner (`run_on_runner`).
 
 The registered tools (`verbs`) compute in dfo-apis' analysis runner.
 `run_on_runner` sends a validated op-spec as a one-node tree
-(`runner_tree.verb_tree`) and turns the runner's summary into the reply, its
+(`analysis_mcp.runner.tree.verb_tree`) and turns the runner's summary into the reply, its
 `VerbResult` and its digest (`digest.render_summary_digest`), whose breakdown
 cells, and place and party cells of the frame's role columns, read as their labels
 (`common.reading.breakdown_labels`), read from the graph nodes of the cells the digest names
@@ -18,8 +18,8 @@ ends before the call's deadline, which the combined server starts for an outside
 time left, answers the call as the runner wrote it (`_sent_again_once`). A frame the runner
 no longer holds (`ToolRefusal.lost_frames`) is rebuilt and the call sent again: a `spec_`
 frame as the Spec root that fetches it at its newest version in its recorded rendering
-(`runner_tree.spec_root`), an `ops_` frame as the pair the runner computes from its
-stored recipe on current data (`runner_client.replay_derived`). The runner names one
+(`analysis_mcp.runner.tree.spec_root`), an `ops_` frame as the pair the runner computes from its
+stored recipe on current data (`analysis_mcp.runner.client.replay_derived`). The runner names one
 lost dataset per refusal, so a call over two lost datasets is sent again once per side,
 at most once per distinct frame argument. A `spec_` frame whose rendering cannot be
 established refuses as `spec_root` says. A replay the runner cannot run
@@ -28,7 +28,7 @@ the lost-frame refusal and the sentence that says so (`ToolRefusal.not_rebuilt`)
 call sent again keeps its own refusal, and gains that sentence only when it names a
 frame still lost.
 The frame each bare `spec_id` and each fetched-again `spec_` frame was read as is
-recorded as its mint record (`runner_tree.record_spec_reads`), and the digest
+recorded as its mint record (`analysis_mcp.runner.tree.record_spec_reads`), and the digest
 opens with a sentence naming that frame's pair, and one naming the pair each rebuilt
 frame was read as when it moved, since a replay can mint a new `ops_` id. A fetched-again
 `spec_` frame whose read went unrecorded, as when the call's deadline cuts the record step
@@ -129,7 +129,7 @@ def _transient(refusal: ToolRefusal) -> bool:
 
 
 # What a call does once the runner answers it: store the mint records of the Spec frames
-# it read (`runner_tree.record_spec_reads`) and read the labels of its cells
+# it read (`analysis_mcp.runner.tree.record_spec_reads`) and read the labels of its cells
 # (`common.reading.breakdown_labels.label_cells`), each under its own bound. Both run inside the
 # call's deadline too (`_by_deadline`), so this is all the time they take.
 _AFTER_ANSWER_S = RECORD_WRITE_TIMEOUT_S + LABELS_READ_DEADLINE_S
@@ -308,11 +308,11 @@ async def _run_on_runner(
 ) -> ToolResult:
     """The reply every registered verb returns for `op_spec`, computed by the runner.
     A rolling call's `anchor_key` sends the roots of its anchor record beside the
-    tree (`runner_tree.verb_tree`), and its answer is checked against them
-    (`runner_client.run_tree`). `place_level` filters each input to that level
+    tree (`analysis_mcp.runner.tree.verb_tree`), and its answer is checked against them
+    (`analysis_mcp.runner.client.run_tree`). `place_level` filters each input to that level
     first. `follows_tree` lets a derived input's rolling years follow the call's
     tree (`run_tree`). `newest` are the Specs passed as bare `spec_id`s, held in
-    `op_spec` under `runner_tree.newest_ref` and read at their newest version. With
+    `op_spec` under `analysis_mcp.runner.tree.newest_ref` and read at their newest version. With
     `rebuild_lost_frames`, the public server's, a lost frame is rebuilt and a call the
     upstream refreshed under is sent once more (see the module docstring). Without it,
     the runner's refusal is returned: the harness's executor sends again a step bound
@@ -326,7 +326,7 @@ async def _run_on_runner(
     the moves of the result's frame (`_moves_meta`), which `run_steps` renders as a
     returned step's `Next:` line. A frame
     the tree cannot name, and every runner refusal, comes back as its refusal
-    (`runner_client`).
+    (`analysis_mcp.runner.client`).
     """
     replaced: dict[Pair, dict[str, Any]] = {
         (spec_id, newest_ref(spec_id).content_version): {"spec_id": spec_id} for spec_id in newest

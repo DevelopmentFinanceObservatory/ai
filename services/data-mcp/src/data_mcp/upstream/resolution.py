@@ -3,12 +3,12 @@
 `get_data`'s scope block carries entities as spoken text ("France", "Sub-Saharan Africa")
 keyed by role. `resolve_entities` posts them to `POST /api/graph/resolve` with the group and
 region members inline (`expand: ["members"]`), validates the answer through the generated
-`data_mcp.graph_wire` models, and turns each of the four wire statuses (`resolved`,
+`data_mcp.upstream.graph_wire` models, and turns each of the four wire statuses (`resolved`,
 `ambiguous`, `not_found`, `not_held`) or a local validation failure into a structured
 outcome. Organisations, aggregates, places below a country and membership groups resolve
 alongside countries, continents and subregions.
 
-The calling tool owns the translation into refusals (`data_mcp.tool_errors`), which keeps
+The calling tool owns the translation into refusals (`data_mcp.refusals.refusal`), which keeps
 that module the sole owner of the refusal grammar; this module returns plain data, never
 imports it, and never catches `UpstreamError`.
 """
@@ -207,7 +207,7 @@ async def resolve_entities(
     Raises:
         UpstreamError: apis' graph door failed, timed out, or is unmounted. Left to
             propagate uncaught -- the caller already owns a refusal grammar for
-            `UpstreamError` (`data_mcp.tool_errors.from_upstream_error`) and re-wrapping it
+            `UpstreamError` (`data_mcp.refusals.refusal.from_upstream_error`) and re-wrapping it
             here would just shadow that.
     """
     unique_stripped: dict[str, None] = {}

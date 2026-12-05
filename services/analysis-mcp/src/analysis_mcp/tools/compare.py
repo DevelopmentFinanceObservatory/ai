@@ -73,7 +73,7 @@ async def compare(
         left_unit: Pins the left side's unit.
         right_unit: Pins the right side's unit.
         on: Pairs the sides member by member.
-        operation: `difference` subtracts, `sum` adds (`sum_of_tool.sum_of`).
+        operation: `difference` subtracts, `sum` adds (`analysis_mcp.tools.sum_of.sum_of`).
 
     Returns:
         A digest: each intersected period's two values and the delta or sum,

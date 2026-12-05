@@ -14,10 +14,10 @@ call's `summary` (`GroupSummary`, `EntityGrowth`, `PeriodComparison`,
 `render_summary_digest` renders a runner summary (`summary.VerbSummary`) with
 its verb's renderer.
 
-Every list is capped at `LIST_CAP` entries, following `data_mcp.digest`'s
+Every list is capped at `LIST_CAP` entries, following `data_mcp.search.digest`'s
 own discipline of bounding the model-facing text while the full result stays
 reachable, here by resolving the same `{spec_id, content_version}` pair as a
-downstream verb's `frame_ref`. `tests/test_digest_budget.py` catches a leak
+downstream verb's `frame_ref`. `tests/digest/test_digest_budget.py` catches a leak
 of that bound. The facts hold only the entries the bounded summary shows,
 each list a `summary.Bounded` beside the count of the whole list, and a
 renderer reads those and states the counts. A rank digest shows the head of
@@ -284,7 +284,7 @@ def _truncation_note(shown: Sequence[object], total: int, *, selection: str) -> 
     """A fixed-shape truncation note, at constant cost regardless of the
     true count. A larger candidate pool still changes *which* entries a
     magnitude-selecting renderer keeps, and a wider-magnitude entry costs
-    more to render; `tests/test_digest_budget.py`'s truncation-cost gate
+    more to render; `tests/digest/test_digest_budget.py`'s truncation-cost gate
     measures that growth and holds it bounded.
 
     `selection` names which rule picked `shown` for this renderer; each
@@ -450,7 +450,7 @@ def _derived_note(derived: Mapping[str, object] | None) -> str | None:
     unreliable.
 
     `derived` is `applied_policy.detail["derived"]` (see
-    `frame_ref_resolution.DerivedMarker`), written to the trace by every
+    `analysis_mcp.frames.resolution.DerivedMarker`), written to the trace by every
     producer verb. Every flag that's set folds into one `"; "`-joined
     sentence rather than a line per flag. `dimensionless` names no field,
     since a share states its unit (per cent) and a relative growth rate

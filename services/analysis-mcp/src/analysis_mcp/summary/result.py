@@ -6,9 +6,9 @@ declared JSON Schema, and each verb's declared implementation version.
 verb's registration site. `-> ToolResult` stays the return annotation --
 `fastmcp` suppresses schema derivation for it on purpose -- so the schema
 is declared here, explicitly, from `VerbResult` itself, and
-`tool_pipeline.run_on_runner` builds the returned `structured_content` from a
+`analysis_mcp.runner.pipeline.run_on_runner` builds the returned `structured_content` from a
 real `VerbResult` (`summary.VerbSummary.verb_result`) via
-`model_dump(mode="json")`, so the two can never drift apart. A refusal builds its own payload (`tool_errors.to_tool_result`)
+`model_dump(mode="json")`, so the two can never drift apart. A refusal builds its own payload (`data_mcp.refusals.refusal.to_tool_result`)
 and never goes through `VerbResult` -- the MCP client validates
 `structuredContent` against `outputSchema` on success only, so an output
 schema is declared safely for refusals too.

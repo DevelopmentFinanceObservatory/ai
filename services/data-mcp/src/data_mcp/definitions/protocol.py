@@ -31,7 +31,7 @@ class StoredDefinition:
     """One canonical definition, keyed by `spec_id` and `schema_version`.
 
     `canonical_bytes` is the RFC 8785 canonical JSON of the spec1 identity
-    core document (see `data_mcp.definition_store.identity`). The wire
+    core document (see `data_mcp.definitions.identity`). The wire
     sidecar `{schema_version, spec_id, identity}` a caller hands back is
     reconstructed from these three fields. The store holds the identity and
     nothing else: `spec_id` is its hash, so every write of one key carries

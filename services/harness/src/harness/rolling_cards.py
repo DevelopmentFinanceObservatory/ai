@@ -34,7 +34,7 @@ A create (an intent with a `frame_ref` and no `component_id`):
    its own, which agrees with the runner's for the default rendering alone, so a
    root the store holds nothing for under the runner's pair, such as a summed
    root or one with columns, is minted again from its record
-   (`data_mcp.get_data_tool.mint_recorded_root`) and read under the pair the mint
+   (`data_mcp.get_data.mint.mint_recorded_root`) and read under the pair the mint
    names. A replay that follows takes that mint in place of its own mint of the
    root. A card whose populations cannot be built is refused
    `rolling_replay_refused`.
@@ -1796,7 +1796,7 @@ class RollingCards:
         names the version of its dataset its record names.
 
         Roots are minted one after another, since data-mcp admits one mint at a
-        time (`data_mcp.mint_ledger`). A root that ends pending leaves the read
+        time (`data_mcp.get_data.ledger`). A root that ends pending leaves the read
         going, so one read sends the mint of every root it lacks, and the read is
         pending once all are sent. A recipe the replay refuses before any mint
         (`harness.recipe_replay.recipe_refusal`) mints no root: the first root the
@@ -1850,7 +1850,7 @@ class RollingCards:
         runner's for the default rendering alone. A root the store holds no live
         frame for under that pair, such as a summed root, one with columns, or
         one past the store's retention, is read as a mint record, minted again
-        from it (`data_mcp.get_data_tool.mint_recorded_root`), and read under
+        from it (`data_mcp.get_data.mint.mint_recorded_root`), and read under
         the pair the mint names. Only such a root has to be a mint record, and
         it is minted only when the replay would mint it: `refused`, the
         replay's own refusal of `frame`'s recipe before any mint, withholds the

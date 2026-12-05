@@ -7844,7 +7844,7 @@ _SEARCH_CATALOGUE_BODY = {
 
 
 class _CatalogueClient:
-    """The upstream client `data_mcp.catalogue_counts` reads, answering the search
+    """The upstream client `data_mcp.upstream.catalogue_counts` reads, answering the search
     catalogue route with `body`, or raising `error`."""
 
     def __init__(self, body: object = None, error: Exception | None = None) -> None:

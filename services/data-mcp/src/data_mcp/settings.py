@@ -66,19 +66,19 @@ class Settings(FrameServiceSettings):
     unset-means-in-memory default. Set it to back the store with GCS instead.
     `definition_store_cache_max_entries` bounds the read cache `server.py`
     wraps either store in; the class default matches
-    `definition_store.caching.DEFAULT_MAX_ENTRIES`.
+    `data_mcp.definitions.caching.DEFAULT_MAX_ENTRIES`.
 
     `max_frame_rows` comes from `common.service.settings.FrameServiceSettings`, shared with
     analysis-mcp and presentation-mcp: this service bounds a fetched artifact's parse
     with it, from Parquet metadata alone, before any row is materialised, and the
     store read of a pair already held. `artifact_fetch_budget_s` caps the whole post-mint fetch step in
-    `frame_materialisation.py` (the link lookup and every GET against the link); the
+    `frames/register.py` (the link lookup and every GET against the link); the
     call deadline below can cut it shorter.
 
     `frame_store_bucket` names the same GCS bucket `analysis_mcp.settings.Settings`'s
     own field of the same name points at, since this service never seeds fixtures
     into the frame store and only reads and writes through `server.py`'s lifespan
-    and `frame_materialisation.py`. `None` (the default) leaves this service
+    and `frames/register.py`. `None` (the default) leaves this service
     relying on running alongside analysis-mcp, or on the frame-store holder's
     own lazy in-memory default when it is not. Do not set this on a deployment
     before the bucket's own lifecycle rule exists: that rule bounds retention, is
@@ -90,8 +90,8 @@ class Settings(FrameServiceSettings):
     lifespans can install the frame store (`server.py`'s own ownership rule) and
     must agree on whether the check runs. With the flag on, a rendering's mint
     records the frame's own content_version in its trace
-    (`frame_materialisation._parse_and_register`), the value the check reads it
-    against, and the store looks up the derivation function `analysis_mcp.frame_ref_resolution` registers into
+    (`data_mcp.frames.register._parse_and_register`), the value the check reads it
+    against, and the store looks up the derivation function `analysis_mcp.frames.resolution` registers into
     `common.materialisation.content_version` at its own import time. A deployment
     that sets this flag without also running analysis-mcp has nothing registered
     to check against, and `server.py`'s lifespan refuses to start rather than
@@ -99,7 +99,7 @@ class Settings(FrameServiceSettings):
 
     `get_data_deadline_s` is the wall-clock deadline for one whole `get_data` call
     the harness makes in process, started at entry. How a call's deadline is shared
-    out comes from the `data_mcp.deadline.CallBudget` its entry point set:
+    out comes from the `data_mcp.upstream.deadline.CallBudget` its entry point set:
     `DIRECT_CALL_BUDGET` for the harness's in-process calls, which takes its deadline from
     this field, and `EXTERNAL_CALL_BUDGET` through the combined server, whose own 42s
     deadline and reserves are derived and explained in that module's own comment.
@@ -134,11 +134,11 @@ class Settings(FrameServiceSettings):
 
     `external_mint_concurrency` caps the upstream mints this process holds for
     `get_data` calls under `EXTERNAL_CALL_BUDGET`, the budget the combined server sets
-    for outside callers (`data_mcp.mint_ledger`). A mint is held from its admission
+    for outside callers (`data_mcp.get_data.ledger`). A mint is held from its admission
     until apis answers it, or for apis' 120s synchronous mint timeout when the POST was
     sent and the call stopped waiting first, since apis keeps running the mint after
     the client leaves. A call that finds every slot held waits up to 5 s for one
-    (`get_data_tool._MINT_SLOT_WAIT_S`), taking freed slots in arrival order, and
+    (`data_mcp.get_data.mint._MINT_SLOT_WAIT_S`), taking freed slots in arrival order, and
     otherwise refuses `service_unavailable`. The cap is per process, so a deployment of
     N harness instances holds at most N times it in outside mints, each one of the four
     mint slots an apis instance has. At the default of 1 a second mint waits up to that

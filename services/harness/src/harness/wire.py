@@ -553,7 +553,7 @@ class SeedDefinition(_WireModel):
         `harness.tool_contracts` reads `requested_window` and lists the
         `entities` roles and the `shape` kind. The identity as a whole is
         bounded where it is stored
-        (`data_mcp.definition_writes.MAX_IDENTITY_BYTES`).
+        (`data_mcp.definitions.writes.MAX_IDENTITY_BYTES`).
         """
         window = _seed_mapping(self.identity.get("requested_window"))
         _seed_text("definition.identity.requested_window.kind", window.get("kind"))

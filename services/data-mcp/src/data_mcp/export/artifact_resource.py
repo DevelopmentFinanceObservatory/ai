@@ -11,7 +11,7 @@ and signs nothing. It resolves the link against the public origin,
 metadata. This service's own fetches take the root-relative link
 (`artifact_link`, `artifact_link_by_rendering`) and GET it on the apis
 origin through `UpstreamClient.stream_link`.
-`get_data_tool.py` strips the link from the manifest it returns; each
+`get_data/tool.py` strips the link from the manifest it returns; each
 artifact's `resource_uri` (`manifest.py`) points here, so a caller pulls a link
 only when it needs one.
 
@@ -19,7 +19,7 @@ The `dfo://artifact` URI is a bearer credential. Any session holding it can
 read it and get the link, no matter which session's call built it.
 
 A resource-read failure is a JSON-RPC code and message, thinner than the tool
-path's typed refusal grammar (`tool_errors.py`): the code fastmcp assigns is
+path's typed refusal grammar (`refusals/refusal.py`): the code fastmcp assigns is
 always `0` and carries no meaning, and `fix`/`retry_mode`/`retry_after_s` have
 nowhere to live on that wire. So this module never reaches for
 `ToolErrorCode`/`RetryMode` -- the four retry modes stay on the tool path --
@@ -67,7 +67,7 @@ logger = logging.getLogger(__name__)
 
 # The snapshot route's path *template*, passed as `route=` to
 # `UpstreamClient.request` so span cardinality stays bounded the same way
-# `get_data_tool.py` bounds it for the mint route.
+# `get_data/tool.py` bounds it for the mint route.
 _SNAPSHOT_ROUTE = "/api/datasets/{id}/{content_version}"
 
 # The marker vocabulary -- see the module docstring for the mirrored-vs-owned
@@ -306,7 +306,7 @@ async def artifact_link_by_rendering(
     """The digest and root-relative stable link of the first artifact the snapshot
     lists under `rendering`, or `None` when it lists none.
 
-    `frame_materialisation` reads a version's canonical frame this way: dfo-apis
+    `data_mcp.frames.register` reads a version's canonical frame this way: dfo-apis
     links it on the version record, so the snapshot lists it and a mint's own
     response does not. The digest comes from the snapshot, so the caller checks the
     bytes against it.

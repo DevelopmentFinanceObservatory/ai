@@ -1,5 +1,5 @@
 """dfo-apis' four chart limits as the release presentation-mcp admitted at
-startup states them (`presentation_mcp.assembler_holder.admitted_release`):
+startup states them (`presentation_mcp.platform.holder.admitted_release`):
 the series a line chart draws, the series one component draws, the rows a
 table draws, and the periods one series draws.
 

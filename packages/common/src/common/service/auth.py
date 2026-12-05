@@ -65,7 +65,7 @@ _CLIENT_ID = "mcp-mount"
 class _Policy:
     """Process-wide holder for the resolved auth policy, in the instance shape the
     module-level singletons in this workspace use (`common.service.holder.Holder`,
-    held by `data_mcp.client_holder`). A plain instance rather than module
+    held by `data_mcp.upstream.holder`). A plain instance rather than module
     globals, so `_resolve`/`reset` mutate state through `self` instead of a
     `global` statement.
     """

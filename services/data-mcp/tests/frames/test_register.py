@@ -1,4 +1,4 @@
-"""Tests for `data_mcp.frame_materialisation`: fetch, parse, and register."""
+"""Tests for `data_mcp.frames.register`: fetch, parse, and register."""
 
 from __future__ import annotations
 
@@ -219,7 +219,7 @@ def _snapshot_payload(
 
 
 class _RecordingMaterialisationStore:
-    """A hand-written fake mirroring `test_get_data_tool.py`'s own `_RecordingStore`
+    """A hand-written fake mirroring `get_data/test_tool.py`'s own `_RecordingStore`
     pattern, but for `common.materialisation.store.MaterialisationStore`: pre-seedable, and
     recording every `open`, `HeldFrame.read`, `put` and `put_mint_record` call so a
     test can assert on the already-held no-op path.
@@ -308,7 +308,7 @@ class _SlowMaterialisationStore:
 class _RowCeilingMaterialisationStore:
     """A fake `MaterialisationStore` with its own row ceiling, independent
     of `settings.max_frame_rows` -- standing in for `GcsMaterialisationStore`'s
-    own `_max_frame_rows`, which `frame_materialisation.py`'s admission
+    own `_max_frame_rows`, which `frames/register.py`'s admission
     check above never sees or coordinates with (see `common.materialisation.stores.gcs`'s own
     module docstring for why the two constants are never coupled).
     """

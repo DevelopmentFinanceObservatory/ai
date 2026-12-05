@@ -1,7 +1,7 @@
 """The client of dfo-apis' analysis runner, where every verb and `resolve_anchor`
 computes.
 
-`run_tree` posts a request tree (`runner_tree`), with a rolling call's anchor
+`run_tree` posts a request tree (`analysis_mcp.runner.tree`), with a rolling call's anchor
 roots, to `POST /api/datasets/analysis`, and `find_anchor` posts roots and
 populations to `POST /api/datasets/analysis/anchor`. Each returns the runner's
 answer, or the `ToolRefusal` its reply maps to:
@@ -32,7 +32,7 @@ answer, or the `ToolRefusal` its reply maps to:
   runner computes again from its stored recipe, so that input is
   `derived_input_unrecoverable`. The refusal names only the derived inputs
   whose manifest lists the root, and every one when a manifest cannot be read.
-  A root node that pins its file (`runner_tree.root_node`) refuses with a `fix`
+  A root node that pins its file (`analysis_mcp.runner.tree.root_node`) refuses with a `fix`
   naming `call: "fetch"`, which names the request's pinned nodes
   (`_pinned_refusal`, `_named_pins`): the node of the file and version it names,
   the nodes of the version it names, or, naming its dataset alone, every pinned
@@ -73,7 +73,7 @@ periods, so a cut root is covered only by its own pair.
 recipe with `latest: true`, which reads its roots at their datasets' current
 versions, and returns the pair it computed (`common.apis.derived_replay`, which
 presentation-mcp shares). A call whose derived input lost a
-root sends the replayed pair in its place (`tool_pipeline.run_on_runner`). Every
+root sends the replayed pair in its place (`analysis_mcp.runner.pipeline.run_on_runner`). Every
 other call sends `latest: false`, reading each root at the version it names.
 
 A call with relative years states no anchor record: the runner fills them from
@@ -222,7 +222,7 @@ type RefsByPin = Mapping[Pin, tuple[FrameRef, ...]]
 
 
 def node_pin(node: Mapping[str, Any]) -> Pin | None:
-    """The pin of the root node `node` (`runner_tree.root_node`), `None` for one that
+    """The pin of the root node `node` (`analysis_mcp.runner.tree.root_node`), `None` for one that
     pins no file."""
     digest = node.get("artifact_digest")
     if not isinstance(digest, str):

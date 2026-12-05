@@ -549,9 +549,9 @@ async def default_fetch_series_stats(manifest: Manifest) -> pa.Table | None:
     """The table `evidence_from_manifest` keeps as `RetrievalEvidence.series`.
 
     Fetched off `manifest`'s own statistics artifact through
-    `data_mcp.series_statistics` -- the same package `get_data` (data-mcp)
+    `data_mcp.frames.series_statistics` -- the same package `get_data` (data-mcp)
     itself uses, live in this process since the deployed topology runs
-    data-mcp in process with the harness today (`data_mcp.client_holder`'s
+    data-mcp in process with the harness today (`data_mcp.upstream.holder`'s
     own docstring). `execute_approved_plan`'s default `fetch_series_stats`;
     a caller whose tool surface allows no real upstream call passes its own.
 
@@ -632,7 +632,7 @@ async def default_fetch_series_stats(manifest: Manifest) -> pa.Table | None:
 
 
 async def default_label_refs(cells: Sequence[Cell]) -> Mapping[Cell, str]:
-    """The names the graph gives `cells`, through `data_mcp.node_lookup.describe_nodes`:
+    """The names the graph gives `cells`, through `data_mcp.upstream.nodes.describe_nodes`:
     `execute_approved_plan`'s default `label_refs`. A breakdown cell takes the label of a
     code of its own axis, as the figures name it (`common.reading.breakdown_labels.code_label`), and
     any other cell its node's label."""

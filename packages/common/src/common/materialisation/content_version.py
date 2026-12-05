@@ -26,7 +26,7 @@ _deriver: ContentVersionDeriver | None = None
 
 class ContentVersionDeriverUnregistered(Exception):  # noqa: N818 -- named for the situation it names, not a generic "Error"
     """`verify_content_version_on_read` was requested but nothing in this process has
-    registered a content_version deriver. Only `analysis_mcp.frame_ref_resolution`
+    registered a content_version deriver. Only `analysis_mcp.frames.resolution`
     registers one, at its own import time -- a process that never imports
     `analysis_mcp` (a standalone data-mcp deployment, for instance) has nothing to
     check against, so the check is refused rather than silently skipped."""

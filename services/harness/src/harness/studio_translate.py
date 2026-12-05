@@ -1059,7 +1059,7 @@ class _RecordingSurface:
         """Write `frame_ref`'s lineage from the retrieval frames in `evidence_frame_refs`.
 
         A terminal frame is usually a transform's (`aggregate`, `join`, ...),
-        which mints its own `ops_` frame identity (`analysis_mcp.tool_pipeline`),
+        which mints its own `ops_` frame identity (`analysis_mcp.runner.pipeline`),
         distinct from the `spec_` one `_remember_manifest` wrote each
         retrieval's manifest under. Without this, `provenance.get` on the
         terminal frame's own key would find nothing. `evidence_frame_refs`
@@ -4150,7 +4150,7 @@ class _DocumentFacts(NamedTuple):
 
 
 def _document_facts(text: object) -> _DocumentFacts:
-    """The facts a `sources` digest (`data_mcp.sources_tool`) states for a
+    """The facts a `sources` digest (`data_mcp.sources.tool`) states for a
     reply to quote: its counts sentence, each dataset's label, and its
     years and other parenthesised facts or `Coverage:` line. Descriptions,
     methodology and notes stay out, so the grounding check reads the figures

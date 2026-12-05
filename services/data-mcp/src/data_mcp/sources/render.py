@@ -28,7 +28,7 @@ def named_sources(
 
     A `dataset` or `provenance` with an entry carries it as `documentation`, a
     publisher (`source`) as `datasets`, the catalogue's lines for it
-    (`data_mcp.sources_tool.named_source_documents`). Any other source carries
+    (`data_mcp.sources.tool.named_source_documents`). Any other source carries
     `unread: True`: its read failed or ran out of search's time. One whose ref
     has a code in `refused` carries it as `refused`: a refusal a retry would not
     change, or `NOT_READABLE` for a source never read. A publisher whose document

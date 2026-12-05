@@ -1,5 +1,5 @@
 """Tests for the process-wide definition store holder: lazy default, explicit
-wiring, and rebuild-after-close -- mirrors `test_client_holder.py`.
+wiring, and rebuild-after-close -- mirrors `upstream/test_holder.py`.
 """
 
 from __future__ import annotations

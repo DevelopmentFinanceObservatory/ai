@@ -3,12 +3,12 @@ its arguments that read no frame.
 
 A rolling call states a period relative to the latest period of the data and
 carries the literal period that stood for. `resolve_anchor` finds that latest
-period once, over the populations of a question (`analysis_mcp.op_spec.Populations`)
+period once, over the populations of a question (`analysis_mcp.opspec.types.Populations`)
 and its root frames, and stores it as an anchor record
 (`common.materialisation.records.anchor_record.AnchorRecord`) under `dfo_analysis_engine.rolling.anchor_key`.
 `verbs.resolve_anchor` registers the signature and docstring here, runs
 `_too_many` and `_unmatched`, and asks dfo-apis' analysis runner for the period
-(`runner_client.find_anchor`).
+(`analysis_mcp.runner.client.find_anchor`).
 
 An expression of more than `MAX_DISTINCT_POPULATIONS` distinct populations, flat
 and pairing, refuses `populations_too_many` before any call. A flat population

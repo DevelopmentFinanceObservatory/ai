@@ -108,7 +108,7 @@ DIRECT_CALL_BUDGET = CallBudget(
 #
 # - The last 10s (`post_mint_reserve_s`) hold the frame-store read and write, the
 #   frame fetch and rendering. The statistics fetch runs only with 8s left and ends
-#   with 3s unspent (`get_data_tool._STATISTICS_FLOOR_S` and
+#   with 3s unspent (`data_mcp.get_data.mint._STATISTICS_FLOOR_S` and
 #   `_STATISTICS_RESERVE_S`), so it fits inside them.
 # - The mint POST and the operation poll therefore stop at 32s, and a poll still
 #   waiting then refuses `operation_still_processing` with 10s in hand.

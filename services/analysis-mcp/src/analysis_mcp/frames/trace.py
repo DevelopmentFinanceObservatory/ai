@@ -5,19 +5,19 @@ mapping -- `upstream_trace` carries it verbatim, with no `dfo-data-tools`
 import and no redefinition of any field `ManifestTrace` already owns (graph
 revision, source revisions, resolved stat vars, facets, frame grammar
 version, materialiser build, capability version all stay exactly as
-`materialise` produced them). `data_mcp.frame_materialisation` populates
+`materialise` produced them). `data_mcp.frames.register` populates
 this field from a real `ManifestTrace.to_dict()` on every `get_data` mint;
-`analysis_mcp.fixtures` populates it with a fixture shaped the same way.
+`analysis_mcp.frames.seed` populates it with a fixture shaped the same way.
 
 Everything past `upstream_trace` is what only the toolkit knows:
 
 - `frame_content_version`: the stored output frame's own frame-grammar `cv_`,
   derived once when this result is written
-  (`frame_ref_resolution.derive_frame_content_version`).
+  (`analysis_mcp.frames.resolution.derive_frame_content_version`).
 - `op_spec_hash`: which op-spec produced this result.
 - `execution_record`: the replay witness. `kind="op_spec_canonical"` and
   `content` is the canonical JCS serialisation of the fully expanded
-  op-spec -- `analysis_mcp.identity.canonicalize_op_spec`'s own output,
+  op-spec -- `analysis_mcp.opspec.identity.canonicalize_op_spec`'s own output,
   byte for byte. The pure-Python engine renders no SQL, so the field that
   makes a result replayable carries the canonical op-spec instead,
   kind-tagged so a future SQL-rendering engine could populate the same
@@ -92,7 +92,7 @@ class AppliedPolicy(BaseModel):
     coverage, not null coverage: frame-grammar cannot represent an
     in-frame null observation (`Frame.build` refuses a non-finite `value`
     and `status` is reserved, always `None` "at this grammar version" --
-    see `analysis_mcp.fixtures`'s module docstring), so "skip nulls" can
+    see `analysis_mcp.frames.seed`'s module docstring), so "skip nulls" can
     only mean "skip absent grain cells" until `status` populates. The two
     fields name cells present versus cells expected for the grouped grain,
     and the expected-but-absent count, not a per-cell null count. If
@@ -114,7 +114,7 @@ class AppliedPolicy(BaseModel):
     `growth`'s per-entity coverage breakdown and window bounds, `rank`'s
     coverage of each entity it keeps and the entity count and coverage range
     of its whole ranked population, and every one of the nine verbs' own
-    `detail["derived"]` marker (see `frame_ref_resolution.DerivedMarker`).
+    `detail["derived"]` marker (see `analysis_mcp.frames.resolution.DerivedMarker`).
     Every verb documents its own `detail` shape in its own tool module
     rather than this schema growing a field per verb.
     """

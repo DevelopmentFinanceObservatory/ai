@@ -1578,7 +1578,7 @@ class FilterRequirement(TaggedModel):
         """Reject a predicate stated twice, which analysis-mcp's filter op spec refuses.
 
         analysis-mcp compares predicates by their canonical form
-        (`analysis_mcp.identity._sorted_unique_predicates`), which sorts an
+        (`analysis_mcp.opspec.identity._sorted_unique_predicates`), which sorts an
         entity list, and two predicates equal here compile to one form
         (`compiler.compile._filter_arguments`). So do two whose names
         resolve to one entity, which only the sources show, and the
@@ -6695,7 +6695,7 @@ class WindowedPin(StrictModel):
     """A pinned dataset whose identity is on record, copied over a requirement's window.
 
     `spec_id` and `identity` are the recorded identity of `windowed_from`
-    over that window (`data_mcp.definition_writes.windowed_identity`), the
+    over that window (`data_mcp.definitions.writes.windowed_identity`), the
     ones `get_data`'s `scope.window` would mint (`windowed_pin`). The window
     is the requirement's period, or a range with no end year for a
     requirement stating `period_end_open`. `groups` are the sets its places

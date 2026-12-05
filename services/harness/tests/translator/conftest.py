@@ -174,7 +174,7 @@ def data_server(search_calls: list[dict[str, Any]]) -> FastMCP:
     async def describe(ids: list[str]) -> ToolResult:
         """Describe graph identifiers; refuses every id "refuse" among them, naming it in `fix`.
 
-        Mirrors `data_mcp.describe_tool.describe`'s own shape for a mixed
+        Mirrors `data_mcp.describe.tool.describe`'s own shape for a mixed
         batch: any "refuse" id in the call makes the whole `ToolResult`
         `is_error=True`, with `fix.dcids` naming every such id -- not only
         the ones actually held are described in a retry-usable form.

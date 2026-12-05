@@ -3,7 +3,7 @@
 A call that decodes, computes over or encodes a frame allocates in proportion to the
 frame's rows, so rows are what the budget counts. data-mcp claims rows at the point a
 call knows its row count and has not yet made its large allocation, and releases them
-when that work ends: in `frame_materialisation`, after the store opens a held pair and
+when that work ends: in `data_mcp.frames.register`, after the store opens a held pair and
 before it reads it, for the read that confirms a cache hit; and after the artifact
 footer gives the row count, for the parse and the store write.
 

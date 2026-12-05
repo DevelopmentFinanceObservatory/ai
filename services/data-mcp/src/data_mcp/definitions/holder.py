@@ -1,6 +1,6 @@
 """The process-wide definition store shared by every data-mcp tool.
 
-Built lazily on first use, mirroring `data_mcp.client_holder`: the deployed
+Built lazily on first use, mirroring `data_mcp.upstream.holder`: the deployed
 topology runs data-mcp's FastMCP server in the harness's process and never calls
 `data_mcp.server.main()`, so nothing would otherwise wire a store. A real
 deployment's `server.py` lifespan calls `set_store()` with a store built from

@@ -263,7 +263,7 @@ class VerbSummary(BaseModel):
     `role_keys`, `exclusions` and `time` are `None` when the summary does not state
     them, as a minimal header does not (`MINIMAL_HEADER_MEMBERS`): the frame's role
     keys, its exclusions and its time are then unknown, and `verb_result` states them
-    as unknown. `derived` is the derived marker's detail (`frame_ref_resolution.DerivedMarker`), `None` when
+    as unknown. `derived` is the derived marker's detail (`analysis_mcp.frames.resolution.DerivedMarker`), `None` when
     the result carries none. `rolling` is the latest year the call's relative periods
     were filled from, which the answer states beside the summary, `None` for a call
     with none. `stat_vars_summed` is each dataset version the call read summed over

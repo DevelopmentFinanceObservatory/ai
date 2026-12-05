@@ -1,4 +1,4 @@
-"""Tests for `data_mcp.version_description` and the description lines of the `get_data` digest.
+"""Tests for `data_mcp.upstream.version_description` and the description lines of the `get_data` digest.
 
 The description bodies are dfo-spec-kit's accepting description vectors, copied
 verbatim into `fixtures/descriptions/`.

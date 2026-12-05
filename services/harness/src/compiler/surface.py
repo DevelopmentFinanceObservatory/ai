@@ -223,7 +223,7 @@ class ToolCallResult(BaseModel):
     `structured_content` is the machine-readable result. `text` is the digest
     the tool renders for a model. `meta` is the result's `_meta`, where a tool
     puts what code reads and a model does not (`search`'s envelope, under
-    `data_mcp.search_result.SEARCH_ENVELOPE_META_KEY`). A refusal arrives with
+    `data_mcp.search.result.SEARCH_ENVELOPE_META_KEY`). A refusal arrives with
     `is_error` set and its typed detail in `structured_content`.
     """
 

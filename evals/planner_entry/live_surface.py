@@ -306,7 +306,7 @@ class LiveSurface:
 
         Raises:
             LookupError: The process's store holds no frame under `ref`.
-            analysis_mcp.runner_client.DerivedUnread: dfo-apis serves no such
+            analysis_mcp.runner.client.DerivedUnread: dfo-apis serves no such
                 derived frame.
         """
         self.watchdog.raise_if_down()

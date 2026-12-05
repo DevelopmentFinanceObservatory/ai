@@ -10,7 +10,7 @@ request it sent with `context_probe.compose`, and holds the parts to ceilings:
 
 - the static prefix, in o200k tokens, to `PREFIX_TOKEN_BOUND`, the one bound on it;
 - one `get_skill` page to `SKILL_PAGE_CEILING`, which data-mcp's page size
-  (`data_mcp.skills_client.PAGE_CHARS`) sets;
+  (`data_mcp.skills.client.PAGE_CHARS`) sets;
 - the recorded brief and the rest of the run's history to ceilings measured from a
   recorded scenario, 25% above the measurement;
 - the user's own words in the brief, at the largest the wire and the orchestrator
@@ -33,7 +33,7 @@ context-baseline` because a deliberate change means re-measuring as well as rais
 number. The diff of `context_baseline.json` is the review artifact, and it shows which
 bucket moved and by how much.
 
-Three gates, following `services/data-mcp/tests/test_digest_budget.py`'s shape,
+Three gates, following `services/data-mcp/tests/search/test_digest_budget.py`'s shape,
 because a checked-in baseline on its own rots: the pairing gate (every scenario has a
 row and every row has a scenario), the ceilings as named constants in this file that
 regeneration cannot move, and mechanism assertions that state a property, not a
@@ -173,7 +173,7 @@ def _skill_page() -> ToolCallResult:
     """A `get_skill` answer as long as data-mcp serves: one full page and its closing line.
 
     The skill text is short Markdown lines, longer than one page, so
-    `data_mcp.skills_client.page_of` cuts a full page and the answer ends on the line
+    `data_mcp.skills.client.page_of` cuts a full page and the answer ends on the line
     naming the next call.
     """
     line = "- A caveat the answer has to state, with the definition it rests on.\n"

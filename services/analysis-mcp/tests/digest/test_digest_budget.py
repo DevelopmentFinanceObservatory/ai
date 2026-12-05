@@ -1,5 +1,5 @@
 """The digest budget: a committed baseline, a size ceiling, and two named
-size-regression checks -- scaled down from `data_mcp.tests.test_digest_budget`'s
+size-regression checks -- scaled down from `services/data-mcp/tests/search/test_digest_budget.py`'s
 own three-gate shape to what `render_aggregate_digest`'s single, undiscriminated
 digest shape needs (no status/candidate-sweep machinery, since `aggregate` has
 neither).
@@ -145,7 +145,7 @@ def test_a_digest_of_many_cut_labels_never_passes_the_ceiling(
     """A label cut to fit its cell gains `...(truncated)`, so a digest naming 60 cells,
     each labelled past `MAX_LABEL_CHARS`, falls back to its header when the labelled
     render would pass the ceiling, whether `digest_cells` decides it or the final
-    render `tool_pipeline` sends."""
+    render `analysis_mcp.runner.pipeline` sends."""
     [case] = [case for case in VECTOR_CASES if case.id == "vector_filter"]
     summary = case.kwargs["summary"]
     labelled = render_summary_digest(summary, labels=LONGEST_LABELS, decided=True)

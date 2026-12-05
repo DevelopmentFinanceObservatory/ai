@@ -2315,7 +2315,7 @@ def _copied_sources(
     """The spec_ids of `candidates` that one of `sources` copies over another window.
 
     A copy's identity is its source's with `requested_window` replaced
-    (`data_mcp.definition_writes.windowed_identity`), so a candidate whose
+    (`data_mcp.definitions.writes.windowed_identity`), so a candidate whose
     identity over the copy's window hashes to the copy's spec_id is the one
     it copies.
     """

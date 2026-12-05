@@ -1,6 +1,6 @@
 """Async HTTP `Assembler` implementation over apis' presentation surface.
 
-Copies `data_mcp.client.UpstreamClient`'s shape: one `httpx2.AsyncClient`
+Copies `data_mcp.upstream.client.UpstreamClient`'s shape: one `httpx2.AsyncClient`
 behind a retry loop bounded by wall-clock, problem-body parsing that keeps a
 refusal's `code` intact, a span per call, injectable transport and sleep, and
 `route` kept separate from the interpolated path for span cardinality. No
@@ -712,7 +712,7 @@ class PlatformAssembler:
 
         The wire's `affordance` is the REST door's line naming its `PATCH`
         and `GET` routes. This service omits it too. The equivalent
-        guidance lives in `tool_schema.py`'s parameter descriptions, which
+        guidance lives in `platform/tool_schema.py`'s parameter descriptions, which
         reach a model through `tools/list`.
         """
         if not stored:
@@ -820,7 +820,7 @@ class PlatformAssembler:
         holds -- `create_component`'s own hook -- with what was sent for it, `None` when nothing was looked up, or the
         refusal of a frame_ref no pair can be sent for (`_platform_pair`). Unlike
         `get_frame_view`'s own `frame_ref` argument, the one under `body` is
-        never locally validated at all (`platform_contract.py`'s own
+        never locally validated at all (`platform/contract.py`'s own
         docstring: intents and patches stay opaque to this client, `frame_ref`
         being the one exception `get_frame_view` reads). Reads only the two
         fields it needs to decide whether to act -- `body` itself for anything

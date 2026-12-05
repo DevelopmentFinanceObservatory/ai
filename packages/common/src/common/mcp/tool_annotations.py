@@ -4,12 +4,12 @@ Every tool that reads DFO's own, bounded catalogue shares this value.
 These tools store content they derive, each keyed by a hash of that content:
 
 - `search` writes the definitions it resolves to into the definition store
-  (`data_mcp.definition_writes`).
+  (`data_mcp.definitions.writes`).
 - `get_data` asks apis to mint a frame, which registers its definition
   there, and a mint can keep running after the caller's call has ended
-  (`data_mcp.mint_ledger`). It stores the frame in the frame store.
+  (`data_mcp.get_data.ledger`). It stores the frame in the frame store.
 - The analysis tools store the mint record of each Spec root they read
-  (`analysis_mcp.runner_tree.record_spec_reads`), and `resolve_anchor` stores
+  (`analysis_mcp.runner.tree.record_spec_reads`), and `resolve_anchor` stores
   the anchor record it resolves.
 - `export_data` stores the file it renders, keyed by the file's content.
 

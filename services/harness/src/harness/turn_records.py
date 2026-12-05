@@ -2014,7 +2014,7 @@ def _served_name(block: Mapping[str, Any] | None) -> str | None:
     """Search's name for what `block` counts: `resolved.concept_label`, which
     states no basis, since the basis line states the measure as a clause, else
     `resolved.shape.label`, the `measure` the search digest shows the model
-    (`data_mcp.digest`), as Search composed it. `None` when the block states
+    (`data_mcp.search.digest`), as Search composed it. `None` when the block states
     neither.
     """
     concept = block_concept_label(block)

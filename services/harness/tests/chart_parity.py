@@ -151,7 +151,7 @@ def outcome(writes: list[Exchange], view: Mapping[str, Any], refused: str | None
 
 async def _searched(spec_id: str) -> None:
     """Put the definition dfo-apis' registry holds for `spec_id` in data-mcp's definition
-    store, as `search` registers each spec it returns (`data_mcp.search_tool`), so
+    store, as `search` registers each spec it returns (`data_mcp.search.tool`), so
     `/mcp` reads a frame's window from it as it does after a search."""
     async with httpx2.AsyncClient(base_url=DataMcpSettings().dfo_apis_url) as apis:
         answer = await apis.get(f"/api/datasets/{spec_id}")

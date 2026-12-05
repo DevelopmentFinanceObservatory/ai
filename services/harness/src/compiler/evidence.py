@@ -186,12 +186,12 @@ class RetrievalEvidence(StrictModel):
     fields does and as one that cannot state the whole family does.
 
     `series` is the manifest's statistics artifact itself, in
-    `data_mcp.series_statistics.SERIES_STATISTICS_ARROW_SCHEMA` plus a
+    `data_mcp.frames.series_statistics.SERIES_STATISTICS_ARROW_SCHEMA` plus a
     `series` column, kept as Arrow: a retrieval can carry tens of thousands
     of series, and the checks read them column by column. A row is one series
     under one method, so a series the mint's estimates continue holds two
     rows; `series` names each row's series by its head row's position
-    (`data_mcp.series_statistics.series_index`).
+    (`data_mcp.frames.series_statistics.series_index`).
 
     `open_entity_axes` are the axes the source states it left open, discovery's
     alone: a manifest names the entities it returned, and the approved
@@ -318,7 +318,7 @@ def evidence_from_manifest(
     """The evidence a `get_data` manifest gives about what was retrieved.
 
     `series_stats` is the manifest's own statistics artifact, already fetched
-    by the caller (`executor.run`, through `data_mcp.series_statistics
+    by the caller (`executor.run`, through `data_mcp.frames.series_statistics
     .fetch_series_statistics_table`) -- per-series figures live in a Parquet
     artifact rather than on the manifest, so this function does no I/O of
     its own and reads whatever the caller resolved. Entities and the unit come

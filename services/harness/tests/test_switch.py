@@ -2493,7 +2493,7 @@ _WINDOWS = {_FK_GROSS: (2018, 2022), _OTHER: (2010, 2014)}
 def _read_in(spec_id: str, unit: Mapping[str, Any], start: int, end: int) -> dict[str, Any]:
     """The France to Kenya block as Search reads it in `unit` under
     `spec_id`, over `start` to `end`, its identity requesting the unit
-    (`data_mcp.definition_writes.unit_identity`)."""
+    (`data_mcp.definitions.writes.unit_identity`)."""
     block = copy.deepcopy(_FRANCE_KENYA)
     block["spec_id"] = block["definition"]["spec_id"] = spec_id
     identity = block["definition"]["identity"]

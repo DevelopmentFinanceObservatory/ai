@@ -4188,7 +4188,7 @@ def _window_pins(
     the pinned spec_id as it is (`compiler.compile`'s
     `_retrieve_arguments`). So a dataset requirement whose pin's identity is
     over another period is pinned instead to that identity over its own
-    (`data_mcp.definition_writes.windowed_identity`, the spec_id `get_data`'s
+    (`data_mcp.definitions.writes.windowed_identity`, the spec_id `get_data`'s
     `scope.window` would mint), and so is the decision that fixes the pin.
 
     The identity on record is the one a search in the conversation recorded

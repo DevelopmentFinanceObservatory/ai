@@ -10,7 +10,7 @@ as a digest a model can quote from without inventing a dataset's name:
   publisher, each with the datasets DFO holds from it, one line per dataset
   with its years, cadence, licence and the first sentence of its
   description, opened by the counts of what DFO holds from the search
-  catalogue (`data_mcp.catalogue_counts`), or a line saying they are
+  catalogue (`data_mcp.upstream.catalogue_counts`), or a line saying they are
   unavailable;
 - with a `ref`, one dataset's documentation (`GET /api/graph/documentation/
   {dcid}`): what it is, who publishes it, its licence and cadence, its
@@ -300,7 +300,7 @@ async def named_source_documents(
     the digest states each as unknown, since the refusal says nothing about a
     publisher.
 
-    Only the first `MAX_NAMED_SOURCES` (`data_mcp.digest.named_sources`) are
+    Only the first `MAX_NAMED_SOURCES` (`data_mcp.sources.render.named_sources`) are
     read. `deadline` bounds every read; one still running when it passes fails.
     A read that fails or raises is left out with a WARNING, and the digest names
     that source as unread. Any other answer reads nothing. The reads run together.

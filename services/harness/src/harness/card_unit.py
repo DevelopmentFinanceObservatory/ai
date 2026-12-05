@@ -920,7 +920,7 @@ def frame_arguments(rendering: Mapping[str, Any]) -> dict[str, Any] | None:
 
 def _breakdown(groupby: Any) -> dict[str, Any] | None:
     """The `breakdown` argument whose `options.groupby` is `groupby`
-    (`data_mcp.get_data_tool.Breakdown.groupby`), or `None`."""
+    (`data_mcp.get_data.tool.Breakdown.groupby`), or `None`."""
     if not isinstance(groupby, Mapping) or set(groupby) != {"by", "op", "levels"}:
         return None
     levels = groupby["levels"]

@@ -1,4 +1,4 @@
-"""Tests for `definition_store.identity`: canonicalisation and hash verification.
+"""Tests for `data_mcp.definitions.identity`: canonicalisation and hash verification.
 
 `test_a_real_captured_envelope_round_trips_byte_exactly` is the one test in
 this file that isn't self-contained synthetic data -- see its own docstring
@@ -89,7 +89,7 @@ def test_a_real_captured_envelope_round_trips_byte_exactly() -> None:
     This test is the one that would have caught a canonicalisation mismatch
     a synthetic fixture cannot: it verifies `rfc8785.dumps` plus
     `hashlib.sha256` over apis' actual wire bytes reproduces the actual
-    `spec_id` apis minted, which is exactly the guarantee `search_tool`'s
+    `spec_id` apis minted, which is exactly the guarantee `data_mcp.search.tool`'s
     write path leans on.
     """
     captured = json.loads((_FIXTURES / "captured_definition.json").read_text())

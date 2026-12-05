@@ -5380,7 +5380,7 @@ def test_every_issue_is_reported_in_one_pass(
 def _frame_role_columns(role_keys: Sequence[str]) -> tuple[str, ...]:
     """The role columns `Frame.build(role_keys=role_keys, rows=())` would carry, in its own order.
 
-    The same technique `data_mcp.frame_materialisation.observed_shape` uses on a
+    The same technique `data_mcp.frames.register.observed_shape` uses on a
     real frame, over an empty one built for its columns alone. `expected_role_keys`
     is checked against it, as a hand-written literal could drift from
     `grammar.normalize_role_keys`' own rules.

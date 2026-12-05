@@ -634,7 +634,7 @@ class TranslationCalls:
 
     async def describe_nodes(self, dcids: Sequence[str]) -> dict[str, NodeOutcome]:
         """The graph's node door over the recorded envelopes, as
-        `data_mcp.node_lookup.describe_nodes` answers them."""
+        `data_mcp.upstream.nodes.describe_nodes` answers them."""
         asked = list(dict.fromkeys(dcids))
         missing = [dcid for dcid in asked if dcid not in self._nodes]
         if missing and self._live is None:
@@ -697,7 +697,7 @@ class TaskStateError(RuntimeError):
 def search_context_meta(context: SearchContext | None) -> dict[str, Any] | None:
     """The `_meta` a search carries for `context`, as `harness.mcp_client.McpResolver`
     sends it, or `None` when `context` states nothing Search reads
-    (`data_mcp.search_tool.to_wire_request`): no user message and no carried
+    (`data_mcp.search.tool.to_wire_request`): no user message and no carried
     entries send the same request as no context."""
     if context is None or (context.user_message is None and not context.carried_entries):
         return None

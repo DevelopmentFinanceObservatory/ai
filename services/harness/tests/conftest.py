@@ -238,7 +238,7 @@ def _no_graph_resolve(monkeypatch: pytest.MonkeyPatch) -> None:
     The translator resolves names that match no label in process
     (`translator.discovery.resolve_entity_refs`), which would otherwise reach
     whatever upstream the process holds. A test that wants outcomes patches
-    `data_mcp.resolution.resolve_entities` itself.
+    `data_mcp.upstream.resolution.resolve_entities` itself.
     """
 
     async def resolve_nothing(
@@ -277,7 +277,7 @@ def _no_graph_nodes(monkeypatch: pytest.MonkeyPatch) -> None:
     the node door in process (`translator.discovery.fetch_code_paths`), which
     would otherwise reach whatever upstream the process holds. Every dcid reads
     as not held; a test that wants nodes passes `describe_nodes` or patches
-    `data_mcp.node_lookup.describe_nodes` itself.
+    `data_mcp.upstream.nodes.describe_nodes` itself.
     """
 
     async def hold_nothing(dcids: Sequence[str]) -> dict[str, node_lookup.NodeOutcome]:

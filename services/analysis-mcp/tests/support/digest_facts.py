@@ -1,8 +1,8 @@
 """The facts a digest renderer reads, as the digest tests build them.
 
-`facts` builds a summary facts model (`analysis_mcp.summary.AggregateFacts` and the
+`facts` builds a summary facts model (`analysis_mcp.summary.models.AggregateFacts` and the
 rest) from the full result a test names, read through its JSON form and bounded as a
-runner summary's full `result` is (`analysis_mcp.summary.result_facts`). A field the
+runner summary's full `result` is (`analysis_mcp.summary.checks.result_facts`). A field the
 model does not hold, such as a frame, is left out.
 
 `computed` is the facts dfo-apis' engine computes for one verb over a test's

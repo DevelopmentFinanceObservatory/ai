@@ -28,8 +28,8 @@ Each frame argument (`frame_ref`, `right_frame_ref`, `denominator_frame_ref`) is
 
 Every analytical request runs through one pipeline.
 
-1. The tool parses incoming arguments into a typed `OpSpec` model with strict field validation (`tool_pipeline.build_op_spec_or_refusal`).
-1. The tool sends the op-spec to the analysis runner as a one-node tree over its frame arguments (`runner_tree.verb_tree`, `runner_client.run_tree`).
+1. The tool parses incoming arguments into a typed `OpSpec` model with strict field validation (`analysis_mcp.runner.pipeline.build_op_spec_or_refusal`).
+1. The tool sends the op-spec to the analysis runner as a one-node tree over its frame arguments (`analysis_mcp.runner.tree.verb_tree`, `analysis_mcp.runner.client.run_tree`).
 1. The runner normalises the op-spec, computes the result, mints its `ops_`/`ocv_` pair, and stores the frame with its trace in dfo-apis.
 1. The tool renders the runner's summary as the digest (`digest.render_summary_digest`) and returns it with the structured result (`result.VerbResult`).
 

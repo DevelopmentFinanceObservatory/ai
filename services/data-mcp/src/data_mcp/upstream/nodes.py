@@ -2,7 +2,7 @@
 
 `describe_nodes` reads every dcid it is given through the node batch route, up to
 `_MAX_DCIDS_PER_REQUEST` per request, and validates each entry through the generated
-`data_mcp.graph_wire` models. An entry is one envelope per kind (`ref`, `label`, `kind`,
+`data_mcp.upstream.graph_wire` models. An entry is one envelope per kind (`ref`, `label`, `kind`,
 `types`, `description`, `links`, `gaps`, `built_from` and the kind's block), or a
 `NotHeldEntry` for a dcid this deployment's graph does not hold. A failed request fails the
 whole call. A ref that is not a dcid (`common.apis.dcid.is_dcid`) is never sent, since the
@@ -12,7 +12,7 @@ route refuses the whole batch for it; it is answered as a `NotHeldEntry`.
 else a line composed from its card's `definition`.
 
 Like `resolution.py`, this module returns plain data and never imports
-`data_mcp.tool_errors`; the calling tool owns the refusal grammar, and every exception is
+`data_mcp.refusals.refusal`; the calling tool owns the refusal grammar, and every exception is
 left to propagate.
 """
 

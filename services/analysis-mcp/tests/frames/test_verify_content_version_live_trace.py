@@ -1,5 +1,5 @@
 """`GcsMaterialisationStore.get` with `verify_content_version_on_read=True`,
-driven by the real registered deriver (`analysis_mcp.frame_ref_resolution
+driven by the real registered deriver (`analysis_mcp.frames.resolution
 .derive_frame_content_version`, read back through `common.materialisation
 .content_version.get_content_version_deriver` exactly as `build_store` sources it) over a
 frame registered under a live-shaped `upstream_trace` -- not a synthetic
@@ -49,7 +49,7 @@ class _FakeStorageClient:
 
 
 async def test_get_verifies_a_live_shaped_trace_through_the_real_deriver() -> None:
-    """Importing `analysis_mcp.frame_ref_resolution` (above) already
+    """Importing `analysis_mcp.frames.resolution` (above) already
     registered the real deriver at module import time; `get_content_version_deriver`
     reads back that same callable, exactly as `common.materialisation.stores.factory
     .build_store` sources the check it wires into a durable store.

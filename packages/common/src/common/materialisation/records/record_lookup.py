@@ -90,7 +90,7 @@ _MAX_ATTEMPTS = 2
 _BACKOFF_BASE_S = 0.25
 
 # The rendering member apis marks a file whose graph metadata read failed with
-# (`frame_materialisation.complete_rendering`).
+# (`data_mcp.frames.register.complete_rendering`).
 _METADATA_KEY = "metadata"
 # The refusals the route documents for a pair no frame is named by: no row and no stored
 # version's own pair, a row naming a version that is not stored, or an unregistered id.
@@ -402,5 +402,5 @@ def _record_of(ref: FrameRef, name: RenderingName) -> MintRecord | None:
 
 def _complete(rendering: Mapping[str, Any]) -> dict[str, Any]:
     """`rendering` without the member marking a failed graph metadata read, the
-    rendering a request for the file sends (`frame_materialisation.complete_rendering`)."""
+    rendering a request for the file sends (`data_mcp.frames.register.complete_rendering`)."""
     return {key: value for key, value in rendering.items() if key != _METADATA_KEY}

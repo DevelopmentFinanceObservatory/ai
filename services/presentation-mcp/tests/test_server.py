@@ -1679,7 +1679,7 @@ def _images(result: CallToolResult | ToolResult) -> list[ImageContent]:
 @pytest.fixture
 async def chart_worker() -> AsyncIterator[None]:
     """The server's chart worker, running and warm, for a test that calls
-    `server._component_reply` outside the lifespan. The warm-up finishes
+    `tools._component_reply` outside the lifespan. The warm-up finishes
     before the test starts, so no render's timeout counts a spawn."""
     presentation_mcp_tools._chart_worker().start()
     if (warming := presentation_mcp_tools._chart_worker()._warming) is not None:
@@ -1694,7 +1694,7 @@ async def _reply_for(
     views: ViewSupport,
     include_projection: presentation_mcp_tools.IncludeProjection = "auto",
 ) -> ToolResult:
-    """`server._component_reply` for a create that resolved to `envelope`."""
+    """`tools._component_reply` for a create that resolved to `envelope`."""
     reply = {"component_id": "cmp_1", "revision": 1, "resolved_payload": envelope}
     return await presentation_mcp_tools._component_reply(
         reply, tool="write_component", views=views, include_projection=include_projection

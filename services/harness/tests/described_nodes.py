@@ -1,5 +1,5 @@
 """Builder for the `nodes` a `describe` answer carries: apis' Graph node envelopes, as
-data-mcp's `describe` tool dumps them from `data_mcp.graph_wire`."""
+data-mcp's `describe` tool dumps them from `data_mcp.upstream.graph_wire`."""
 
 from __future__ import annotations
 

@@ -215,7 +215,7 @@ def _without_entity_lines(summary: StepSummary, *, whole_ranking: bool = True) -
     a limit, keeps no more rows than a card draws and its one block lists
     every one (`_lists_kept_rows`), all rows are handed back if
     `whole_ranking`. Otherwise the block is cut to its first and last rows. A
-    digest prints at most `analysis_mcp.digest._LIST_CAP` rows, so a frame that
+    digest prints at most `dfo_client_contract.analysis_summary.LIST_CAP` rows, so a frame that
     keeps more rows than the block holds keeps the first row and the count, and
     the marker says the last row is not listed. A limited rank digest with a
     block for each period has its blocks replaced by one marker, since its
