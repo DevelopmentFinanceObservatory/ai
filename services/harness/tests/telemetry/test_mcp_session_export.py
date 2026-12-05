@@ -19,7 +19,7 @@ from typing import Any, cast
 import httpx2
 import pytest
 from common.telemetry.mcp_middleware import OBSERVATION_INPUT, OBSERVATION_OUTPUT
-from common.telemetry.turns import (
+from common.telemetry.tracing import (
     SESSION_META_KEY,
     flush_telemetry,
     turn_segment,

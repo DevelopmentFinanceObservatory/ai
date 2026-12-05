@@ -24,7 +24,7 @@ from common.telemetry.mcp_middleware import (
     LangfuseSessionMiddleware,
     LangfuseToolIoMiddleware,
 )
-from common.telemetry.turns import SESSION_META_KEY, TAGS_META_KEY, USER_META_KEY
+from common.telemetry.tracing import SESSION_META_KEY, TAGS_META_KEY, USER_META_KEY
 from fastmcp.exceptions import ToolError
 from fastmcp.server.dependencies import fastmcp_request_ctx
 from fastmcp.tools import ToolResult

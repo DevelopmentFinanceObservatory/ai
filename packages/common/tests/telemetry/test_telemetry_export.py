@@ -22,8 +22,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import mcp.shared._otel as mcp_otel
 import pytest
-from common.telemetry import turns as telemetry
-from common.telemetry.turns import (
+from common.telemetry import tracing as telemetry
+from common.telemetry.tracing import (
     SESSION_META_KEY,
     TAGS_META_KEY,
     USER_META_KEY,

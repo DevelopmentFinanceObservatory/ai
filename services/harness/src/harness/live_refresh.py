@@ -81,7 +81,7 @@ from common.materialisation.records.mint_record import MintRecord, read_mint_rec
 from common.materialisation.stores.holder import get_store
 from common.service.call_limit import CallDeadline
 from common.service.caller import WEBSITE_SURFACE, shared_work_context
-from common.telemetry.turns import EventLevel, use_request_span
+from common.telemetry.tracing import EventLevel, use_request_span
 from compiler.surface import ToolSurface, ToolSurfaceUnavailableError
 from data_mcp.frame_materialisation import requests_kinds
 from data_mcp.get_data_tool import RootMint

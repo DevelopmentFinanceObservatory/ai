@@ -18,7 +18,7 @@ from typing import Any
 
 import pytest
 from common.materialisation.stores.holder import set_store
-from common.telemetry import turns as telemetry
+from common.telemetry import tracing as telemetry
 from langfuse._client.resource_manager import LangfuseResourceManager
 from opentelemetry import trace
 from opentelemetry.util._once import Once

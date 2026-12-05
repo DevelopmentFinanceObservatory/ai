@@ -36,7 +36,12 @@ from fastmcp.tools import ToolResult
 from opentelemetry import trace
 
 from common.service.supplied_call import in_process_call, supplied_call_meta
-from common.telemetry.turns import SESSION_META_KEY, TAGS_META_KEY, USER_META_KEY, use_call_session
+from common.telemetry.tracing import (
+    SESSION_META_KEY,
+    TAGS_META_KEY,
+    USER_META_KEY,
+    use_call_session,
+)
 from common.telemetry.uri_redaction import redact_uris
 
 logger = logging.getLogger(__name__)

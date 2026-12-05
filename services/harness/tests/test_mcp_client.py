@@ -38,7 +38,7 @@ from common.service.caller import (
     current_turn,
 )
 from common.service.supplied_call import HARNESS_MCP_CLIENT, supplied_progress
-from common.telemetry import turns as telemetry
+from common.telemetry import tracing as telemetry
 from common.telemetry.mcp_middleware import (
     WRITE_TOKEN_KEY,
     _harness_call_attributes,

@@ -105,7 +105,7 @@ from enum import StrEnum
 from typing import Any, Literal, NamedTuple
 
 from common.service.logging import JSON_FIELDS
-from common.telemetry.turns import deploy_release, record_turn_outcome, start_telemetry_flush
+from common.telemetry.tracing import deploy_release, record_turn_outcome, start_telemetry_flush
 from compiler.surface import transient
 from executor.ledger import RunStatus
 from fastapi.responses import JSONResponse

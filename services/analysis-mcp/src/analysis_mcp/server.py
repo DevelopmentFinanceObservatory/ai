@@ -46,7 +46,7 @@ from common.moves.rules import aclose_jev_client
 from common.service.auth import BearerTokenVerifier, apply_gate
 from common.service.logging import configure_logging
 from common.telemetry.mcp_middleware import LangfuseSessionMiddleware, LangfuseToolIoMiddleware
-from common.telemetry.turns import init_telemetry
+from common.telemetry.tracing import init_telemetry
 from fastmcp import FastMCP
 from fastmcp.exceptions import NotFoundError, ToolError
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext

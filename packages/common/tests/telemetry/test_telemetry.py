@@ -9,8 +9,8 @@ from unittest.mock import MagicMock, call
 
 import langfuse
 import pytest
-from common.telemetry import turns as telemetry
-from common.telemetry.turns import (
+from common.telemetry import tracing as telemetry
+from common.telemetry.tracing import (
     backend,
     current_trace_id,
     end_turn_segment,

@@ -50,7 +50,7 @@ from common.mcp.refusal import (
     log_unexpected_error,
     render_validation_errors_without_input,
 )
-from common.telemetry.turns import current_trace_id
+from common.telemetry.tracing import current_trace_id
 from fastmcp.exceptions import ResourceError
 from pydantic import ValidationError
 
