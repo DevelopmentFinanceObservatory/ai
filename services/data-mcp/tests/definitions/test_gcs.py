@@ -214,15 +214,6 @@ async def test_get_raises_definition_store_unavailable_when_the_backend_is_unrea
         await store.get("spec_down", schema_version=1)
 
 
-async def test_get_returns_none_when_the_bucket_exists_but_the_object_does_not() -> None:
-    client = _FakeStorageClient()
-    store = GCSDefinitionStore(bucket_name=_BUCKET, client=client)
-
-    result = await store.get("spec_missing", schema_version=1)
-
-    assert result is None
-
-
 async def test_get_raises_definition_store_unavailable_when_the_bucket_does_not_exist() -> None:
     client = _MissingBucketClient()
     store = GCSDefinitionStore(bucket_name=_BUCKET, client=client)

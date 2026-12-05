@@ -383,9 +383,10 @@ def test_a_coverage_dimension_from_a_dfo_apis_without_axes_still_parses() -> Non
 # a manifest without a definition does not validate
 
 
-def test_a_manifest_without_a_definition_refuses() -> None:
+@pytest.mark.parametrize("field", ["definition", "content_version"])
+def test_a_manifest_missing_a_required_field_refuses(field: str) -> None:
     payload = copy.deepcopy(_DEFINITION_MANIFEST)
-    del payload["definition"]
+    del payload[field]
 
     with pytest.raises(ValidationError):
         strip_manifest(payload)
@@ -413,14 +414,6 @@ def test_an_unrecognised_artifact_field_is_dropped_not_forwarded_and_not_fatal()
 
 
 # a payload that doesn't validate raises a clear error
-
-
-def test_a_missing_required_field_raises_validation_error() -> None:
-    payload = copy.deepcopy(_DEFINITION_MANIFEST)
-    del payload["content_version"]
-
-    with pytest.raises(ValidationError):
-        strip_manifest(payload)
 
 
 def test_strip_manifest_returns_a_manifest_instance() -> None:

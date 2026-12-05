@@ -744,40 +744,27 @@ def test_statistics_reads_the_manifests_own_entries_not_frame_dimensions() -> No
 # Unit readings
 
 
-def test_sdg_current_price_unit_reads_currency_and_magnitude() -> None:
-    digest = _digest(statistics=[_series(facet={"unit": "SDG_CU_USD_M"})])
+@pytest.mark.parametrize(
+    ("unit", "reading"),
+    [
+        ("SDG_CU_USD_M", "unit SDG_CU_USD_M (current prices, US dollars, millions)"),
+        ("SDG_CU_USD", "unit SDG_CU_USD (current prices, US dollars)"),
+        (
+            "SDG_CON_2015_EUR_K",
+            "unit SDG_CON_2015_EUR_K (constant 2015 prices, euros, thousands)",
+        ),
+        ("SDG_CON_GBP_B", "unit SDG_CON_GBP_B (constant prices, pounds sterling, billions)"),
+        # The deployment's own refs read as the code plus its reading.
+        ("USD", "unit USD (current prices, US dollars)"),
+        ("ConstantEUR_2023", "unit ConstantEUR_2023 (constant 2023 prices, euros)"),
+    ],
+)
+def test_a_price_basis_unit_code_reads_its_prices_currency_and_magnitude(
+    unit: str, reading: str
+) -> None:
+    digest = _digest(statistics=[_series(facet={"unit": unit})])
 
-    assert "unit SDG_CU_USD_M (current prices, US dollars, millions)" in digest
-
-
-def test_sdg_current_price_unit_without_a_magnitude_suffix() -> None:
-    digest = _digest(statistics=[_series(facet={"unit": "SDG_CU_USD"})])
-
-    assert "unit SDG_CU_USD (current prices, US dollars)" in digest
-
-
-def test_sdg_constant_price_unit_reads_the_base_year() -> None:
-    digest = _digest(statistics=[_series(facet={"unit": "SDG_CON_2015_EUR_K"})])
-
-    assert "unit SDG_CON_2015_EUR_K (constant 2015 prices, euros, thousands)" in digest
-
-
-def test_sdg_constant_price_unit_without_a_base_year() -> None:
-    digest = _digest(statistics=[_series(facet={"unit": "SDG_CON_GBP_B"})])
-
-    assert "unit SDG_CON_GBP_B (constant prices, pounds sterling, billions)" in digest
-
-
-def test_deployments_own_current_price_ref_reads_unchanged_code_plus_reading() -> None:
-    digest = _digest(statistics=[_series(facet={"unit": "USD"})])
-
-    assert "unit USD (current prices, US dollars)" in digest
-
-
-def test_deployments_own_constant_price_ref_reads_the_base_year() -> None:
-    digest = _digest(statistics=[_series(facet={"unit": "ConstantEUR_2023"})])
-
-    assert "unit ConstantEUR_2023 (constant 2023 prices, euros)" in digest
+    assert reading in digest
 
 
 @pytest.mark.parametrize(
@@ -818,28 +805,20 @@ def test_a_unit_object_outside_the_frame_grammar_adds_no_unit_line() -> None:
     assert " · unit " not in digest
 
 
-def test_an_unrecognised_unit_code_renders_unchanged_with_no_reading() -> None:
-    digest = _digest(statistics=[_series(facet={"unit": "SDG_PER_1000_POP"})])
+@pytest.mark.parametrize(
+    "unit",
+    [
+        "SDG_PER_1000_POP",
+        # Holds the `CON` token but fails the anchored price-basis form.
+        "SDG_KG_PER_CON_USD",
+        "dcid:USDollar",
+    ],
+)
+def test_a_unit_code_with_no_price_basis_renders_unchanged(unit: str) -> None:
+    digest = _digest(statistics=[_series(facet={"unit": unit})])
 
-    assert "unit SDG_PER_1000_POP" in digest
-    assert "SDG_PER_1000_POP (" not in digest
-
-
-def test_a_family_lookalike_that_fails_the_strict_regex_renders_unchanged() -> None:
-    """`SDG_KG_PER_CON_USD` contains the `CON` token but doesn't match the anchored
-    price-basis form, so it must not be misread as a price-basis unit.
-    """
-    digest = _digest(statistics=[_series(facet={"unit": "SDG_KG_PER_CON_USD"})])
-
-    assert "unit SDG_KG_PER_CON_USD" in digest
-    assert "SDG_KG_PER_CON_USD (" not in digest
-
-
-def test_dcid_qualified_unit_renders_unchanged_with_no_reading() -> None:
-    digest = _digest(statistics=[_series(facet={"unit": "dcid:USDollar"})])
-
-    assert "unit dcid:USDollar" in digest
-    assert "dcid:USDollar (" not in digest
+    assert f"unit {unit}" in digest
+    assert f"{unit} (" not in digest
 
 
 # Statistics block discipline: what varies with the frame, what doesn't
