@@ -149,7 +149,7 @@ def _request_headers(name: str) -> list[str] | None:
     if _shared_work.get():
         return None
     # Imported here so that `import common` stays free of fastmcp: the
-    # package's value modules, such as `common.place_type`, are imported
+    # package's value modules, such as `common.price_basis`, are imported
     # by code that serves no MCP request.
     from fastmcp.server.dependencies import get_http_request  # noqa: PLC0415
 

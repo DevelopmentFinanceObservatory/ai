@@ -26,10 +26,10 @@ import httpx2
 import pytest
 from common.live_apis import LiveApisError
 from common.mcp_telemetry import WRITE_TOKEN_KEY
-from common.place_type import IDENTITY_KEY_AXES
 from compiler.surface import ProgressCallback, ToolCallResult, ToolSurfaceUnavailableError
 from data_mcp.definition_store import InMemoryDefinitionStore, canonicalize, spec_id_for
 from data_mcp.search_result import SEARCH_ENVELOPE_META_KEY
+from dfo_analysis_engine.place_type import IDENTITY_KEY_AXES
 from dfo_frame_grammar import Frame
 from harness import card_unit, frame_rows, orchestrator_tools, studio_edit
 from harness.card_unit import UNIT_GONE_NOTE, ChangeMove, UnitCard
