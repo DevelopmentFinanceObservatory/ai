@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-_SCRIPT = Path(__file__).resolve().parents[3] / ".github" / "scripts" / "deploy_needed.sh"
+_SCRIPT = Path(__file__).resolve().parents[1] / ".github" / "scripts" / "deploy_needed.sh"
 
 # Each call is logged one argv per line. `run services describe` prints the file in $STUB_DIR
 # named for the field its `--format` asks for (`latest_ready` or `template_image`), and
@@ -167,6 +167,7 @@ def test_a_serving_commit_that_contains_this_one_skips(
         pytest.param("packages/testkit/src/testkit/net.py", "false", id="testkit"),
         pytest.param("services/harness/tests/test_app.py", "false", id="service-tests"),
         pytest.param("services/harness/README.md", "false", id="member-readme"),
+        pytest.param("tests/test_x.py", "false", id="root-tests"),
         pytest.param(".github/dependabot.yml", "false", id="github-dot-dir"),
         pytest.param(".github/workflows/deploy-prod.yml", "false", id="prod-workflow"),
         pytest.param("packages/common/src/common/core.py", "true", id="member-src"),
@@ -180,8 +181,9 @@ def test_an_older_serving_commit_deploys_only_for_an_image_or_deploy_change(
     repo: Path, tmp_path: Path, path: str, deploy: str
 ):
     """The excluded pathspecs match with `glob`: `*.md` names root Markdown alone, so Markdown
-    under src/ deploys; `packages/*/tests/**` names every member's tests; `packages/testkit/**`
-    names the test kit; and dot paths under `.github/` match."""
+    under src/ deploys; `packages/*/tests/**` names every member's tests and `tests/**` the
+    workspace's own; `packages/testkit/**` names the test kit; and dot paths under `.github/`
+    match."""
     serving = _git(repo, "rev-parse", "HEAD")
     this = _commit(repo, path)
     _serve(tmp_path / "stub", f"{_REGISTRY}:{serving}")
