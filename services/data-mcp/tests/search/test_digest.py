@@ -332,12 +332,15 @@ def test_definite_digest_omits_axis_tail_when_three_or_fewer_axes() -> None:
     assert "more axes with options" not in digest
 
 
-def test_definite_digest_omits_facet_options_line_when_absent() -> None:
+def test_a_plain_definite_spec_renders_no_options_part_label_or_scope_choices() -> None:
     envelope = _envelope("definite", spec=_spec())
 
     digest = render_digest(envelope)
 
     assert "options:" not in digest
+    assert "Part 1" not in digest
+    assert "Scope choice" not in digest
+    assert "scope_choices" not in render_answer(envelope)["parts"][0]["specs"][0]
 
 
 def test_candidates_digest_never_renders_facet_options() -> None:
@@ -385,14 +388,6 @@ def test_multi_part_envelope_labels_each_block_by_its_variable_text() -> None:
 
     assert digest.index('"health spending"') < digest.index("spec_1")
     assert digest.index('"malaria grants"') < digest.index("spec_2")
-
-
-def test_single_part_envelope_renders_with_no_part_label() -> None:
-    envelope = _envelope("definite", spec=_spec())
-
-    digest = render_digest(envelope)
-
-    assert "Part 1" not in digest
 
 
 _COVERAGE = [
@@ -827,13 +822,6 @@ def test_no_dropped_entry_adds_no_line_and_no_answer_field() -> None:
     assert "dropped_scope_entries" not in render_answer(envelope)["parts"][0]["specs"][0]
 
 
-def test_a_spec_without_scope_choices_renders_no_scope_line_and_no_answer_field() -> None:
-    envelope = _envelope("definite", spec=_spec())
-
-    assert "Scope choice" not in render_digest(envelope)
-    assert "scope_choices" not in render_answer(envelope)["parts"][0]["specs"][0]
-
-
 def test_a_spec_with_no_elected_stat_vars_renders_no_measure_line() -> None:
     assert "StatVar" not in render_digest(_envelope("definite", spec=_spec()))
 
@@ -1050,12 +1038,13 @@ def test_a_nearest_real_spec_counts_its_stat_vars_naming_none() -> None:
     assert "Count_Person" not in digest
 
 
-def test_no_data_without_nearest_real_omits_the_section() -> None:
+def test_no_data_without_nearest_real_or_elected_count_omits_both_lines() -> None:
     envelope = _envelope("no_data", no_data={"reason": "no_observations", "category": "absent"})
 
     digest = render_digest(envelope)
 
     assert "Nearby" not in digest
+    assert "Checked" not in digest
 
 
 @pytest.mark.parametrize(
@@ -1072,14 +1061,6 @@ def test_no_data_counts_the_stat_vars_it_checked_naming_none(checked: int, line:
     )
 
     assert line in render_digest(envelope)
-
-
-def test_no_data_without_elected_count_omits_the_line() -> None:
-    envelope = _envelope("no_data", no_data={"reason": "no_observations", "category": "absent"})
-
-    digest = render_digest(envelope)
-
-    assert "Checked" not in digest
 
 
 def test_no_data_flagged_match_with_gate_renders_the_gate_sentence() -> None:
@@ -1283,15 +1264,20 @@ def test_unsupported_pointer_with_a_trailing_slash_names_no_field() -> None:
     assert digest == "Not supported: No axis was given."
 
 
-def test_unsupported_with_no_pointer_omits_the_field_sentence() -> None:
+@pytest.mark.parametrize(
+    ("detail", "expected"),
+    [
+        ("no pointer was given", "Not supported: No pointer was given."),
+        # Normalising the detail does not double a trailing stop.
+        ("already a full sentence.", "Not supported: Already a full sentence."),
+    ],
+)
+def test_unsupported_with_no_pointer_omits_the_field_sentence(detail: str, expected: str) -> None:
     envelope = _envelope(
-        "unsupported",
-        unsupported={"code": "unit_request_unsupported", "detail": "no pointer was given"},
+        "unsupported", unsupported={"code": "unit_request_unsupported", "detail": detail}
     )
 
-    digest = render_digest(envelope)
-
-    assert digest == "Not supported: No pointer was given."
+    assert render_digest(envelope) == expected
 
 
 def test_unsupported_detail_is_normalised_into_a_sentence_with_a_field() -> None:
@@ -1307,17 +1293,6 @@ def test_unsupported_detail_is_normalised_into_a_sentence_with_a_field() -> None
     digest = render_digest(envelope)
 
     assert "The requested unit's currency is not carried." in digest
-
-
-def test_unsupported_detail_normalisation_does_not_double_a_trailing_stop() -> None:
-    envelope = _envelope(
-        "unsupported",
-        unsupported={"code": "unit_request_unsupported", "detail": "already a full sentence."},
-    )
-
-    digest = render_digest(envelope)
-
-    assert digest == "Not supported: Already a full sentence."
 
 
 def test_unsupported_part_renders_only_caller_input_warnings() -> None:
