@@ -6,7 +6,7 @@ from collections.abc import Callable
 from typing import Any
 
 import pytest
-from analysis_mcp.summary.models import VerbSummary
+from analysis_mcp.summary.checks import VerbSummary
 from compiler.capabilities import Extract
 from dfo_client_contract import rule
 from executor.artifacts import (

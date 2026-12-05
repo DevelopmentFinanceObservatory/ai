@@ -43,7 +43,7 @@ from analysis_mcp.errors import refusal as analysis_tool_errors
 from analysis_mcp.frames.seed import seed_fixture_store
 from analysis_mcp.runner.derived import RunnerClient, runner_holder
 from analysis_mcp.runner.verbs import FOLLOWS_TREE
-from analysis_mcp.summary.models import VerbSummary
+from analysis_mcp.summary.checks import VerbSummary
 from common.apis.move_facts import MoveFacts
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.mint_record import MintRecord

@@ -24,6 +24,7 @@ from analysis_mcp.digest.shared import (
     render_share_of_digest,
     render_sum_of_digest,
 )
+from analysis_mcp.summary.checks import VerbSummary
 from analysis_mcp.summary.models import (
     AggregateFacts,
     CompareFacts,
@@ -44,7 +45,6 @@ from analysis_mcp.summary.models import (
     RankFacts,
     ShareOfFacts,
     SumOfFacts,
-    VerbSummary,
 )
 from common.mcp.echoed_text import MAX_LABEL_CHARS
 from common.reading.breakdown_labels import NO_LABELS, CellLabels

@@ -8,7 +8,7 @@ import logging
 from typing import Any
 
 import pytest
-from analysis_mcp.summary.models import VerbSummary
+from analysis_mcp.summary.checks import VerbSummary
 from analysis_mcp.summary.output_shape import output_shape
 from common.apis.move_facts import MOVE_FACTS_VERSION, MoveFacts
 from common.moves.rules import tier_one_line, valid_moves

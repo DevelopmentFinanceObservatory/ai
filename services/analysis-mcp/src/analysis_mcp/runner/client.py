@@ -134,7 +134,7 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
 from analysis_mcp.errors.refusal import ToolErrorCode, ToolRefusal
 from analysis_mcp.runner.derived import DerivedUnread, read_derived_manifest, runner_holder
-from analysis_mcp.summary.models import RecomputedInput, ResolvedPeriod, Rolling, VerbSummary
+from analysis_mcp.summary.checks import RecomputedInput, ResolvedPeriod, Rolling, VerbSummary
 from analysis_mcp.summary.result import AnalysisWarning, StatVarsSummed
 
 logger = logging.getLogger(__name__)
