@@ -59,8 +59,8 @@ from dfo_frame_grammar import (
     mint_content_version,
     unit_cell_array,
 )
-from google.api_core.exceptions import NotFound
 from testkit.clock import FakeClock
+from testkit.gcs import FakeBlob, FakeBucket
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 
 from .test_client import ID_TOKEN, _client, id_token_auth
@@ -546,48 +546,16 @@ async def test_cache_check_too_large_failure_refuses_without_refetching() -> Non
     assert store.put_calls == []
 
 
-class _FakeGcsBlob:
-    """`GcsMaterialisationStore`'s narrow blob interface over plain dicts. Duplicates
-    `packages/common/tests/materialisation/test_gcs_store.py`'s own fake, since a service's tests don't
-    import another package's own test module."""
-
-    def __init__(
-        self, objects: dict[str, bytes], metadata: dict[str, dict[str, str]], name: str
-    ) -> None:
-        self._objects = objects
-        self._metadata = metadata
-        self._name = name
-        self.metadata: dict[str, str] | None = None
-        self.size: int | None = None
-
-    def upload_from_string(
-        self, data: bytes, *, content_type: str, if_generation_match: int
-    ) -> None:
-        assert if_generation_match == 0
-        self._objects[self._name] = data
-        self._metadata[self._name] = dict(self.metadata or {})
-
-    def download_as_bytes(self) -> bytes:
-        return self._objects[self._name]
-
-    def reload(self) -> None:
-        if self._name not in self._objects:
-            raise NotFound(f"no such object: {self._name}")
-        self.metadata = dict(self._metadata[self._name])
-        self.size = len(self._objects[self._name])
-
-
 class _FakeGcsClient:
+    """`GcsMaterialisationStore`'s narrow client interface over one in-memory bucket."""
+
     def __init__(self) -> None:
         self.objects: dict[str, bytes] = {}
         self.metadata: dict[str, dict[str, str]] = {}
 
-    def bucket(self, name: str) -> _FakeGcsClient:
+    def bucket(self, name: str) -> FakeBucket:
         del name
-        return self
-
-    def blob(self, name: str) -> _FakeGcsBlob:
-        return _FakeGcsBlob(self.objects, self.metadata, name)
+        return FakeBucket(self.objects, self.metadata)
 
     def close(self) -> None:
         pass
@@ -719,10 +687,10 @@ async def test_a_cache_hit_with_a_recorded_row_count_over_the_ceiling_refuses_be
 ) -> None:
     set_frame_store(await _gcs_store_holding(_LOWERED_MAX_FRAME_ROWS + 1, record_rows=True))
 
-    def _fail_if_called(self: _FakeGcsBlob) -> bytes:
+    def _fail_if_called(self: FakeBlob) -> bytes:
         raise AssertionError("nothing is downloaded past the recorded row count")
 
-    monkeypatch.setattr(_FakeGcsBlob, "download_as_bytes", _fail_if_called)
+    monkeypatch.setattr(FakeBlob, "download_as_bytes", _fail_if_called)
 
     outcome = await _materialise_held()
 
