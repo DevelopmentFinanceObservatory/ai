@@ -55,7 +55,7 @@ import re
 import time
 from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping, Sequence
 from contextlib import asynccontextmanager
-from typing import TYPE_CHECKING, Any, Self
+from typing import Any, Self
 
 import httpx2
 
@@ -66,7 +66,18 @@ from common.apis.errors import (
     LiveApisTransportError,
     LiveApisUnreadableAnswerError,
 )
-from common.apis.models import ComponentRead, Current, Moved, Pending, RenderDataStream
+from common.apis.models import (
+    ComponentRead,
+    Current,
+    DatasetVersion,
+    FramePair,
+    Moved,
+    Pending,
+    RefreshResult,
+    RenderDataStream,
+    RenderingName,
+    StatedScopeReading,
+)
 from common.apis.parsers import (
     TRANSIENT_STATUSES,
     error_from,
@@ -81,15 +92,6 @@ from common.apis.parsers import (
     versions_page,
 )
 from common.http import default_sleep
-
-if TYPE_CHECKING:
-    from common.apis.models import (
-        DatasetVersion,
-        FramePair,
-        RefreshResult,
-        RenderingName,
-        StatedScopeReading,
-    )
 
 logger = logging.getLogger(__name__)
 
