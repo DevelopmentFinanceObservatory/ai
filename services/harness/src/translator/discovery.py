@@ -23,7 +23,11 @@ the words the source answered.
 and answer the narrower ask, saying so only in a warning. An answer carrying
 one of those warnings is refused as `ask_not_understood` and its record is
 never selectable, pinned or not: the source found is a source for a different
-question.
+question. So is a `definite` answer to a requirement with no pin whose part left
+out a scope choice the requirement's words state and counts another option in its
+place (`stated_drop_answer`): it is refused as `stated_choice_not_applied`, its
+record blocked the same way and its block held so the readings it names can be
+pinned.
 
 Every `search` call is counted against `DISCOVERY_CALL_BUDGET` for the plan
 *revision* it serves, and a second, narrower ceiling,
@@ -139,7 +143,13 @@ from data_mcp.graph_wire import CodeNode
 from data_mcp.node_lookup import described_variable_text
 from data_mcp.search_result import SEARCH_ENVELOPE_META_KEY
 from dfo_analysis_engine.hashed_fields import revision_content
-from harness.scope_choices import mark_searched_axes
+from harness.scope_choices import (
+    PROVIDER_AXIS,
+    StatedDrop,
+    mark_searched_axes,
+    measure_changing_drops,
+    part_scope,
+)
 from planner.licence import Licence, closed_range, include_for, pin_block_held_back
 from planner.parties import FlowSide, across_party, flow_side, party_role
 from planner.plan import (
@@ -3761,6 +3771,166 @@ def _ask_not_understood(
     )
 
 
+# The status a search held for an unpinned input states when its definite part left
+# out a choice the searched words state (`submission.service.SearchedPin`).
+STATED_DROP_STATUS = "stated_choice_not_applied"
+
+
+class StatedDropAnswer(NamedTuple):
+    """A definite answer to a search in the planner's words whose part `spec_id`
+    left out a choice those words state (`drop`, the first such drop)."""
+
+    spec_id: str
+    drop: StatedDrop
+
+    @property
+    def repairable(self) -> bool:
+        """Whether the planner can count the stated option on this answer itself: the
+        part offers it, and it is a provider option, the axis a requirement declares
+        (`DatasetRequirement.scope_options`)."""
+        return self.drop.available and self.drop.axis == PROVIDER_AXIS
+
+    def readings(self) -> list[dict[str, JsonValue]]:
+        """The readings that may serve the requirement, each with the option it counts,
+        the dataset it pins (`None` for one no search has found yet), the change to the
+        requirement that reaches it, and whether Search's answer shows it is served.
+
+        The served option is this answer's own. The stated option on this part is
+        confirmed by its availability, and reached by pinning the part and declaring
+        it. The stated option in current prices is a possibility only: Search names
+        constant prices as the first reason it holds the option back, and other
+        reasons may follow once the unit is current.
+        """
+        drop = self.drop
+        readings: list[dict[str, JsonValue]] = []
+        if drop.served is not None:
+            readings.append(
+                {
+                    "option_id": drop.served,
+                    "spec_id": self.spec_id,
+                    "change": f"pin {self.spec_id}, counted as {drop.served}",
+                    "confirmed": True,
+                }
+            )
+        if self.repairable:
+            readings.append(
+                {
+                    "option_id": drop.requested,
+                    "spec_id": self.spec_id,
+                    "change": f"pin {self.spec_id} and declare {drop.requested} in scope_options",
+                    "confirmed": True,
+                }
+            )
+        if drop.why == "constant_prices":
+            readings.append(
+                {
+                    "option_id": drop.requested,
+                    "spec_id": None,
+                    "change": "state the unit in current prices",
+                    "confirmed": False,
+                }
+            )
+        return readings
+
+    def reason(self, requirement_id: str) -> str:
+        """Why the answer is refused, and the readings that may serve, in the planner's terms."""
+        drop = self.drop
+        if drop.why == "constant_prices":
+            held = "which Search does not publish in constant prices"
+        elif drop.available:
+            held = f"which Search did not apply ({drop.cause})"
+        else:
+            held = f"which this dataset cannot count ({drop.cause})"
+        served = (
+            f"counts {drop.served}" if drop.served is not None else f"has no choice on {drop.axis}"
+        )
+        asked = (
+            f"The words of {requirement_id!r} state {drop.requested}, {held}; Search's "
+            f"answer {self.spec_id} {served}, so it is not selectable."
+        )
+        if self.repairable:
+            return (
+                f"{asked} Pin {self.spec_id} and declare {drop.requested} in scope_options "
+                "to count it as stated."
+            )
+        possible = [
+            f"{reading['option_id']}: {reading['change']}"
+            if reading["confirmed"]
+            else f"{reading['option_id']} may be published in current prices: "
+            f"{reading['change']}, and the next search checks it"
+            for reading in self.readings()
+        ]
+        return (
+            f"{asked} Ask the user which reading to use. Readings that may serve: "
+            f"{'; '.join(possible)}."
+            if possible
+            else f"{asked} No reading counts it as stated; ask the user how to proceed."
+        )
+
+    def detail(self, requirement_id: str) -> dict[str, JsonValue]:
+        """The refusal's `detail`: the drop and the readings, as data."""
+        drop = self.drop
+        return {
+            "requirement_id": requirement_id,
+            "spec_id": self.spec_id,
+            "axis": drop.axis,
+            "requested": drop.requested,
+            "served": drop.served,
+            "cause": drop.cause,
+            "why": drop.why,
+            "readings": cast("list[JsonValue]", self.readings()),
+        }
+
+
+def stated_drop_answer(spec_id: str, block: Mapping[str, Any] | None) -> StatedDropAnswer | None:
+    """The first stated choice `block`, the definite spec block of `spec_id` a search in
+    the planner's words answered, left out in a way that changes what it counts
+    (`harness.scope_choices.measure_changing_drops`); `None` where it left none out.
+
+    The words are the requirement's own: neither discovery nor
+    `planner.source_reads.pin_by_search` sends the conversation's context, so each
+    stated entry is stated by the search's own words. A block whose scope choices
+    this release cannot read states none.
+    """
+    scope = part_scope(spec_id, block)
+    drops = measure_changing_drops(scope) if scope is not None else ()
+    return StatedDropAnswer(spec_id=spec_id, drop=drops[0]) if drops else None
+
+
+def _stated_choice_dropped(
+    requirement: DatasetRequirement, dropped: StatedDropAnswer, *, budget_remaining: int
+) -> dict[str, object]:
+    """The refusal for a definite answer that left out a choice the requirement's
+    words state (`stated_drop_answer`).
+
+    A stated provider option the answered part offers is the planner's to count:
+    it pins the part and declares the option, and admission compiles the part on
+    it (`submission.service._declared_claims`). Any other drop has no dataset
+    found that counts the request as its words state, so the user picks a reading
+    (`requirement_unmeetable`, which `planner.tools.declare_ready` holds the plan
+    over until the user answers).
+    """
+    reason = dropped.reason(requirement.id)
+    arguments: dict[str, JsonValue] = {
+        "kind": (
+            ReferralKind.STATED_CHOICE_NOT_APPLIED.value
+            if dropped.repairable
+            else ReferralKind.REQUIREMENT_UNMEETABLE.value
+        ),
+        "requirement_id": requirement.id,
+        "reason": reason,
+    }
+    if not dropped.repairable:
+        arguments["stop_code"] = ProblemCode.STATED_CHOICE_NOT_APPLIED.value
+    return problem(
+        ProblemCode.STATED_CHOICE_NOT_APPLIED,
+        reason,
+        outcome=Outcome.REFUSED,
+        action=Action(call="return_to_planner", arguments=arguments),
+        detail={**dropped.detail(requirement.id), "budget_remaining": budget_remaining},
+    )
+
+
 def found_blocks(outcome: DiscoveryOutcome) -> dict[str, dict[str, Any]]:
     """The block of each source `outcome`, an answer to discovery's search, names,
     by spec_id, held so a pin of one a referral offers reads its block as a
@@ -3830,7 +4000,7 @@ async def read_found_scope(
 def build_discover_source(*, surface: ToolSurface) -> Callable[..., Awaitable[dict[str, object]]]:
     """Build `discover_source`, closing over `surface` for the call."""
 
-    async def discover_source(
+    async def discover_source(  # noqa: PLR0911 -- one return per way an answer is refused
         requirement_id: str,
         state: SessionState,
     ) -> dict[str, object]:
@@ -3954,6 +4124,7 @@ def build_discover_source(*, surface: ToolSurface) -> Callable[..., Awaitable[di
             EntityKey(name=entity.name, role=entity.role) for entity in requirement.entities
         ]
         read: DiscoveryOutcome | None = None
+        dropped: StatedDropAnswer | None = None
         try:
             envelope = (answer.meta or {}).get(SEARCH_ENVELOPE_META_KEY)
             if not isinstance(envelope, dict):
@@ -3961,6 +4132,16 @@ def build_discover_source(*, surface: ToolSurface) -> Callable[..., Awaitable[di
                     f"the search result carries no envelope under _meta[{SEARCH_ENVELOPE_META_KEY!r}]"
                 )
             read = outcome_from_envelope(cast("Mapping[str, object]", envelope), entities=entities)
+            # Read off the search's own blocks: a block resolved again over the
+            # licensed window answers a resubmit, which reads no words, so it states
+            # no drop of what the words asked for.
+            dropped = (
+                stated_drop_answer(read.sources[0].spec_id, read.blocks[0])
+                if read.status is DiscoveryStatus.DEFINITE
+                and requirement.source_spec_id is None
+                and len(read.blocks) == 1
+                else None
+            )
             outcome = await _licensed_outcome(
                 surface, read, plan=plan, requirement=requirement, entities=entities
             )
@@ -3992,8 +4173,15 @@ def build_discover_source(*, surface: ToolSurface) -> Callable[..., Awaitable[di
         sources = tuple(
             source.model_copy(update={"searched_as": variable}) for source in outcome.sources
         )
-        blocked_by = tuple(
+        narrowed_by = tuple(
             dict.fromkeys(w.code for w in outcome.warnings if w.code in BLOCKING_WARNING_CODES)
+        )
+        # An answer counting another option than the words state is never a source
+        # for the requirement as its words stand, so its record is blocked too.
+        blocked_by = (
+            narrowed_by
+            if dropped is None
+            else (*narrowed_by, ProblemCode.STATED_CHOICE_NOT_APPLIED.value)
         )
         log = await _finish(
             record.model_copy(
@@ -4013,12 +4201,22 @@ def build_discover_source(*, surface: ToolSurface) -> Callable[..., Awaitable[di
         warnings = [w.model_dump(mode="json", exclude_none=True) for w in outcome.warnings]
         budget_remaining = DISCOVERY_CALL_BUDGET - log.calls(revision)
 
-        if blocked_by:
+        if narrowed_by:
             return _ask_not_understood(
                 requirement,
                 part,
-                blocked_by=blocked_by,
+                blocked_by=narrowed_by,
                 warnings=warnings,
+                budget_remaining=budget_remaining,
+            )
+        if dropped is not None:
+            # Held so a pin of the dataset reads its block as a shown one's, which
+            # the readings the refusal names need (`planner.plan.held_sources`).
+            save_found_sources(state, found_blocks(outcome))
+            (source,) = sources
+            return _stated_choice_dropped(
+                requirement,
+                dropped._replace(spec_id=source.spec_id),
                 budget_remaining=budget_remaining,
             )
 

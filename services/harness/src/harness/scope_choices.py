@@ -349,11 +349,67 @@ AXIS_ABSENT = "axis_absent"
 
 
 def dropped_changed_nothing(cause: str, option_id: str, active: str | None) -> bool:
-    """Whether a carried entry Search dropped (`DroppedEntry.cause`) changed
-    nothing: the part has no choice on its axis (`axis_absent`), or the option
-    that axis holds (`active`, `None` where it has no choice) is the entry's own
-    (`option_id`)."""
+    """Whether an entry Search dropped (`DroppedEntry.cause`) changed nothing: the
+    part has no choice on its axis (`axis_absent`), or the option that axis holds
+    (`active`, `None` where it has no choice) is the entry's own (`option_id`)."""
     return cause == AXIS_ABSENT or active == option_id
+
+
+class StatedDrop(NamedTuple):
+    """An entry the words of a search state that Search left out of a part which
+    counts another option on its axis (`measure_changing_drops`).
+
+    `requested` is the option the words state, `served` the option the axis holds
+    (`None` where the part has no choice on it), `cause` Search's cause for the drop,
+    `why` the reason the stated option's availability names (`constant_prices` for an
+    inclusive provider asked in constant prices), and `available` whether the part
+    offers the stated option other than unavailable, so a compile of the part on it
+    can count it.
+    """
+
+    axis: str
+    requested: str
+    served: str | None
+    cause: str
+    why: str | None
+    available: bool
+
+
+def measure_changing_drops(scope: PartScope) -> tuple[StatedDrop, ...]:
+    """The stated entries Search dropped from `scope` that change what the part counts.
+
+    A stated entry (`stated_choice_not_applied`) changes nothing where the part has
+    no choice on its axis or the axis holds the stated option
+    (`dropped_changed_nothing`). Every other stated drop leaves the part counting
+    another option than the words ask for. A carried entry is the conversation's
+    context, not the words of the search, so it is left out.
+    """
+    choices = {choice.axis: choice for choice in scope.choices}
+    drops: list[StatedDrop] = []
+    for dropped in scope.dropped_entries:
+        if dropped.code != "stated_choice_not_applied":
+            continue
+        entry = dropped.entry
+        choice = choices.get(entry.axis)
+        served = choice.active if choice is not None else None
+        if dropped_changed_nothing(dropped.cause, entry.option_id, served):
+            continue
+        option = next(
+            (o for o in (choice.options if choice else ()) if o.option_id == entry.option_id),
+            None,
+        )
+        availability = option.availability if option is not None else None
+        drops.append(
+            StatedDrop(
+                axis=entry.axis,
+                requested=entry.option_id,
+                served=served,
+                cause=dropped.cause,
+                why=availability.detail.get("why") if availability is not None else None,
+                available=availability is not None and availability.status != "unavailable",
+            )
+        )
+    return tuple(drops)
 
 
 class ScopeDefinition(StrictModel):

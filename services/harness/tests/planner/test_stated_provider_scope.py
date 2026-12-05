@@ -92,7 +92,9 @@ from submission.service import (
     _ALIGNED_REASONS,
     _scope_words,
     save_aligned_pin,
+    searched_pins,
 )
+from translator.discovery import build_discover_source, load_log, requirement_revision
 
 from ..basis_alignment import (
     HEALTH,
@@ -2997,3 +2999,317 @@ async def test_a_whole_search_answers_for_no_whole_of_the_pinned_part_is_refused
     assert not [pin for pin in aligned_pins(ctx.state) if pin.whole_axis == "provider"]
     # The harness's reading of Search's answer, not Search's refusal: no decline.
     assert UnsupportedOperation.UNSUPPORTED_ASK not in load_optional_declines(ctx.state)
+
+
+# --- a stated choice Search drops -------------------------------------------------
+
+# dev Search's answer to G7 aid to Africa as "net ODA including imputed multilateral
+# aid" in constant 2024 USD: the bilateral series, with the stated provider:inclusive
+# dropped (`provider_not_offered`, why `constant_prices`).
+_CONSTANT_ENVELOPE: dict[str, Any] = json.loads(
+    (_FIXTURES / "g7_africa_constant_stated_drop.json").read_text()
+)["envelope"]
+_CONSTANT_BLOCK: dict[str, Any] = _CONSTANT_ENVELOPE["parts"][0]["spec"]
+_INCLUSIVE_WORDS = "net ODA including imputed multilateral aid"
+_STATED_DROP = ProblemCode.STATED_CHOICE_NOT_APPLIED.value
+
+
+def _dropped_in_constant_prices(block: Mapping[str, Any]) -> dict[str, Any]:
+    """A recorded DAC2a bilateral part as Search answers it asked in constant prices
+    in words stating provider:inclusive: inclusive unavailable (`provider_not_offered`,
+    why `constant_prices`, as the live answer holds it) and the stated entry dropped,
+    copied from the live answer."""
+    probe = copy.deepcopy(dict(block))
+    scope = probe["resolved"]["scope_choices"]
+    (provider,) = [choice for choice in scope["choices"] if choice["axis"] == "provider"]
+    for option in provider["options"]:
+        if option["option_id"] == _INCLUSIVE:
+            option["availability"] = {
+                "status": "unavailable",
+                "code": "provider_not_offered",
+                "detail": {"why": "constant_prices"},
+            }
+    scope["dropped_entries"] = copy.deepcopy(
+        _CONSTANT_BLOCK["resolved"]["scope_choices"]["dropped_entries"]
+    )
+    return probe
+
+
+class _Searching(_Search):
+    """`_Search` that answers `search` too, with the block `answer` gives for the
+    posted part, as one definite part, and a resolve posting no scope entries with the
+    block of `blocks` it names; each part posted is kept in `searched`."""
+
+    def __init__(
+        self, answer: Callable[[Mapping[str, Any]], Mapping[str, Any]], *blocks: Mapping[str, Any]
+    ) -> None:
+        super().__init__(*blocks)
+        self.answer = answer
+        self.searched: list[Mapping[str, Any]] = []
+
+    async def call_tool(
+        self, *, op: str, arguments: Mapping[str, Any], on_progress: Any = None
+    ) -> ToolCallResult:
+        if op != "search" and "scope_entries" in arguments:
+            return await super().call_tool(op=op, arguments=arguments, on_progress=on_progress)
+        if op != "search":
+            (block,) = [b for b in self.blocks if b["spec_id"] == arguments["spec_id"]]
+            envelope = {"parts": [{"status": "definite", "spec": dict(block)}]}
+            return ToolCallResult(is_error=False, meta={SEARCH_ENVELOPE_META_KEY: envelope})
+        (part,) = arguments["parts"]
+        self.searched.append(part)
+        envelope = {"parts": [{"status": "definite", "spec": dict(self.answer(part))}]}
+        return ToolCallResult(is_error=False, meta={SEARCH_ENVELOPE_META_KEY: envelope})
+
+
+def _unpinned(requirement_id: str, recipient: str, **fields: Any) -> dict[str, Any]:
+    """G7 aid to `recipient` in the words stating provider:inclusive, pinning no dataset."""
+    requirement = _dataset(
+        requirement_id, "", _INCLUSIVE_WORDS, recipient=recipient, period=(1975, 2024), **fields
+    )
+    del requirement["source_spec_id"]
+    return requirement
+
+
+@pytest.mark.parametrize("dropped", [False, True], ids=["applied", "dropped"])
+async def test_a_share_whose_searched_input_dropped_the_stated_scope_is_refused_each_time(
+    dropped: bool,
+) -> None:
+    """G7 aid to Africa in constant prices over G7 aid to developing countries, the
+    denominator pinning no dataset. Search answers it with the bilateral series, the
+    words' provider:inclusive dropped as the numerator's is, so alignment would see
+    two bilateral inputs and admit them. The held search is refused for the drop on
+    every proposal, with the readings that may serve. With nothing dropped, the same
+    share is admitted on that search's pin."""
+    ctx = _Context()
+    _show(ctx, _CONSTANT_BLOCK)
+    developing = _block("g7_bilateral")
+    answered = _dropped_in_constant_prices(developing) if dropped else developing
+    surface = _Searching(lambda _: answered, _CONSTANT_BLOCK, answered)
+    requirements = [
+        _dataset(
+            "africa",
+            _CONSTANT_BLOCK["spec_id"],
+            _INCLUSIVE_WORDS,
+            recipient="Africa",
+            period=(1975, 2024),
+        ),
+        _unpinned("developing", "developing countries"),
+        _share("africa", "developing"),
+    ]
+
+    first = await _propose(ctx, requirements, words=None, surface=surface, answer_mode="computed")
+
+    assert len(surface.searched) == 1
+    if not dropped:
+        assert first["outcome"] == Outcome.OK.value, first
+        assert _pins(ctx) == {
+            "africa": _CONSTANT_BLOCK["spec_id"],
+            "developing": developing["spec_id"],
+        }
+        return
+    assert first["code"] == _STATED_DROP, first
+    assert first["detail"]["requirement_id"] == "developing"
+    assert first["detail"]["readings"] == [
+        {
+            "option_id": _BILATERAL,
+            "spec_id": developing["spec_id"],
+            "change": f"pin {developing['spec_id']}, counted as {_BILATERAL}",
+            "confirmed": True,
+        },
+        {
+            "option_id": _INCLUSIVE,
+            "spec_id": None,
+            "change": "state the unit in current prices",
+            "confirmed": False,
+        },
+    ]
+    assert load_plan(ctx.state) is None
+    assert UnsupportedOperation.UNSUPPORTED_ASK in load_optional_declines(ctx.state)
+    (held,) = searched_pins(ctx.state)
+    assert (held.status, held.spec_id) == (_STATED_DROP, developing["spec_id"])
+
+    again = await _propose(ctx, requirements, words=None, surface=surface, answer_mode="computed")
+
+    assert len(surface.searched) == 1
+    assert again["code"] == _STATED_DROP, again
+    assert again["detail"] == first["detail"]
+
+
+async def test_a_searched_input_declaring_the_dropped_option_it_offers_takes_the_pin() -> None:
+    """G7 aid to developing countries searched in words stating provider:inclusive,
+    which Search dropped although the part offers it. Declaring the option takes the
+    held search's pin and counts it there, as the refusal names."""
+    ctx = _Context()
+    africa, developing = _block("africa_bilateral"), _block("g7_bilateral")
+    answered = copy.deepcopy(developing)
+    answered["resolved"]["scope_choices"]["dropped_entries"] = [
+        {**entry, "cause": "not_served"}
+        for entry in _CONSTANT_BLOCK["resolved"]["scope_choices"]["dropped_entries"]
+    ]
+    _show(ctx, africa)
+    surface = _Searching(lambda _: answered, africa, answered)
+    africa_read = _dataset(
+        "africa", africa["spec_id"], "net ODA", recipient="Africa", declares=_INCLUSIVE
+    )
+
+    refused = await _propose(
+        ctx,
+        [
+            africa_read,
+            _unpinned("developing", "developing countries"),
+            _share("africa", "developing"),
+        ],
+        words=None,
+        surface=surface,
+        answer_mode="computed",
+    )
+    declared = await _propose(
+        ctx,
+        [
+            africa_read,
+            _unpinned("developing", "developing countries", scope_options=[_INCLUSIVE]),
+            _share("africa", "developing"),
+        ],
+        words=None,
+        surface=surface,
+        answer_mode="computed",
+    )
+
+    assert refused["code"] == _STATED_DROP, refused
+    assert f"declare {_INCLUSIVE} in scope_options" in refused["message"]
+    assert declared["outcome"] == Outcome.OK.value, declared
+    assert _pins(ctx) == {
+        "africa": _spec("africa_inclusive"),
+        "developing": _spec("g7_inclusive"),
+    }
+
+
+def _g7_africa_read(**fields: Any) -> dict[str, Any]:
+    """G7 aid to Africa in the words stating provider:inclusive, in constant 2024 USD
+    unless `fields` state another unit, pinning what `fields` pin."""
+    requirement = {
+        **_unpinned("aid", "Africa"),
+        "unit": {"currency": "USD", "prices": "constant", "base_year": 2024},
+    }
+    return {**requirement, **fields}
+
+
+def _g7_total_read(**fields: Any) -> dict[str, Any]:
+    """G7 total ODA in words stating provider:bilateral, pinning what `fields` pin."""
+    requirement = _dataset("aid", "", "bilateral ODA", period=(1970, 2024))
+    del requirement["source_spec_id"]
+    return {**requirement, **fields}
+
+
+def _by_prices(part: Mapping[str, Any]) -> Mapping[str, Any]:
+    """Search's answer by the unit a part asks for: the live constant-price answer, or,
+    in current prices, the recorded answer applying the stated provider:inclusive."""
+    if str(part.get("unit", "")).startswith("constant"):
+        return _CONSTANT_BLOCK
+    return _block("africa_inclusive_stated")
+
+
+def _bilateral_not_served(_: Mapping[str, Any]) -> Mapping[str, Any]:
+    """The recorded DAC1 total, its stated drop one of provider:bilateral, which the
+    part offers and Search reports `not_served`."""
+    block = _block("dac1")
+    (dropped,) = block["resolved"]["scope_choices"]["dropped_entries"]
+    dropped["entry"]["option_id"] = _BILATERAL
+    dropped["cause"] = "not_served"
+    return block
+
+
+class _Compiled(_Searching):
+    """`_Searching` that keeps each compile it answers, so a resolve of a compiled pin
+    reads it back."""
+
+    async def call_tool(
+        self, *, op: str, arguments: Mapping[str, Any], on_progress: Any = None
+    ) -> ToolCallResult:
+        answer = await super().call_tool(op=op, arguments=arguments, on_progress=on_progress)
+        if op == "resolve_definition" and "scope_entries" in arguments:
+            (part,) = (answer.meta or {})[SEARCH_ENVELOPE_META_KEY]["parts"]
+            self.blocks = (*self.blocks, part["spec"])
+        return answer
+
+
+async def _discovered(ctx: _Context, surface: _Searching) -> dict[str, Any]:
+    """Discovery's answer for `aid` of the plan `ctx` holds, and the source a
+    retrieval of it may name (`selectable`), its spec_id or `None`."""
+    result = await build_discover_source(surface=surface)(requirement_id="aid", state=ctx.state)
+    plan = load_plan(ctx.state)
+    assert plan is not None
+    requirement = plan.requirement("aid")
+    assert isinstance(requirement, DatasetRequirement)
+    pinned = {"aid": requirement.source_spec_id} if requirement.source_spec_id else {}
+    found = load_log(ctx.state).selectable(
+        requirement_keys={"aid": requirement_revision(requirement)}, pinned=pinned
+    )
+    return {**result, "selected": found["aid"].spec_id if "aid" in found else None}
+
+
+def _changed(reading: Mapping[str, Any]) -> dict[str, Any]:
+    """The requirement's fields a reading's `change` names."""
+    change = str(reading["change"])
+    if reading["spec_id"] is None:
+        assert change == "state the unit in current prices"
+        return {"unit": {"currency": "USD", "prices": "current"}}
+    if "scope_options" in change:
+        return {"source_spec_id": reading["spec_id"], "scope_options": [reading["option_id"]]}
+    return {"source_spec_id": reading["spec_id"]}
+
+
+@pytest.mark.parametrize(
+    ("read", "answer", "found"),
+    [
+        # The live answer in constant prices: the bilateral series pinned, or the
+        # inclusive count in current prices, which the recorded current-price search
+        # applies.
+        pytest.param(
+            _g7_africa_read,
+            _by_prices,
+            [_CONSTANT_BLOCK["spec_id"], _spec("africa_inclusive_stated")],
+            id="constant-prices",
+        ),
+        # A stated option the part offers: its total pinned, or the part pinned and
+        # compiled on the stated option.
+        pytest.param(
+            _g7_total_read,
+            _bilateral_not_served,
+            [DAC1, None],
+            id="offered-not-served",
+        ),
+    ],
+)
+async def test_each_reading_a_stated_drop_lists_is_admitted_and_found(
+    read: Callable[..., dict[str, Any]],
+    answer: Callable[[Mapping[str, Any]], Mapping[str, Any]],
+    found: list[str | None],
+) -> None:
+    """The words read as written are admitted, and discovery refuses the answer that
+    dropped the option they state. Each reading the refusal lists, written into the
+    requirement as its `change` says, is admitted and discovery finds a source for it:
+    the one `found` names, or, for a pin compiled on the stated option, that compile."""
+    ctx = _Context()
+    surface = _Compiled(answer, _CONSTANT_BLOCK, _block("dac1"))
+    stated = await _propose(ctx, [read()], words=None, surface=surface)
+    assert stated["outcome"] == Outcome.OK.value, stated
+    refused = await _discovered(ctx, surface)
+    assert refused["code"] == _STATED_DROP, refused
+    assert refused["selected"] is None
+    readings = refused["detail"]["readings"]
+    assert len(readings) == len(found)
+
+    for reading, expected in zip(readings, found, strict=True):
+        version = load_plan(ctx.state).version  # type: ignore[union-attr]
+        admitted = await _propose(
+            ctx, [read(**_changed(reading))], words=None, surface=surface, amends_version=version
+        )
+        assert admitted["outcome"] == Outcome.OK.value, (reading, admitted)
+        discovered = await _discovered(ctx, surface)
+        assert discovered["outcome"] == Outcome.OK.value, (reading, discovered)
+        pin = _pins(ctx)["aid"]
+        if expected is None:
+            assert pin == _held(ctx, DAC1, reading["option_id"]), reading
+        assert discovered["selected"] == (expected or pin), reading

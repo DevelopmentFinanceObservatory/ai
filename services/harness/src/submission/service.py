@@ -272,12 +272,15 @@ from planner.workflow import OpenEntityAxis, SelectedSource
 from pydantic import BaseModel, Field, JsonValue, TypeAdapter, ValidationError, model_validator
 from pydantic_core import to_jsonable_python
 from translator.discovery import (
+    STATED_DROP_STATUS,
+    StatedDropAnswer,
     load_log,
     narrowed_pin,
     requirement_open_roles,
     requirement_parties,
     requirement_revision,
     search_part,
+    stated_drop_answer,
 )
 from translator.referral import USER_DECIDES, Referral, ReferralKind, load_referral
 from translator.tool import authored_answer
@@ -5037,7 +5040,11 @@ class SearchedPin(StrictModel):
     no one dataset, and `_aligned_bases` then refuses the plan. `status` is
     the status Search answered the part with (`definite`, `ambiguous`,
     `candidates`, `no_data`), `refused` for a refusal that cannot succeed
-    later, or `unreadable` for an answer holding no one part. `asked_roles` and `open_roles` are the parties the search named
+    later, `unreadable` for an answer holding no one part, or
+    `stated_choice_not_applied` for a definite part that left out a choice the
+    searched words state (`translator.discovery.stated_drop_answer`), which keeps
+    its `spec_id` and `digest` and which `_aligned_bases` refuses each time it is
+    read. `asked_roles` and `open_roles` are the parties the search named
     and held open.
     """
 
@@ -5780,6 +5787,7 @@ def _aligned_bases(
     requirements = [_pinned(requirement, found) for requirement in requirements]
     evidence_requirements = [_pinned(requirement, found) for requirement in evidence_requirements]
     try:
+        _stated_drops_refused(searchable, held, view=view, proposer=proposer)
         declared = _whole_parts(requirements, unsearched=unsearched)
     except _Unservable as exc:
         return exc.problem
@@ -5875,6 +5883,67 @@ def _aligned_bases(
         _with_found(evidence_requirements, requirements, found, restated=moved.keys()),
         moved,
         _provider_records(requirements, providers, counted=counted, words=words),
+    )
+
+
+def _stated_drop_held(pin: SearchedPin | None) -> StatedDropAnswer | None:
+    """The stated choice `pin`, a search held for an unpinned input, left out, read off
+    its digest's block; `None` for a pin held with no such drop."""
+    if pin is None or pin.status != STATED_DROP_STATUS or pin.spec_id is None:
+        return None
+    block = (pin.digest or {}).get("spec_block")
+    return stated_drop_answer(pin.spec_id, block if isinstance(block, Mapping) else None)
+
+
+def _stated_drops_refused(
+    searchable: Sequence[DatasetRequirement],
+    held: Mapping[str, SearchedPin],
+    *,
+    view: SessionView,
+    proposer: Proposer,
+) -> None:
+    """Refuse the first of `searchable`, the unpinned inputs, whose held search left out
+    a choice its words state (`_stated_drop_held`).
+
+    A stated provider option the part offers is counted once the requirement
+    declares it (`DatasetRequirement.scope_options`), which takes the held pin.
+    Any other drop has no dataset found that counts the input as its words state,
+    so the planner asks the user which reading to use, or removes the figure and
+    declines the part asking for it (`UNSUPPORTED_ASK`).
+
+    Raises:
+        _Unservable: `STATED_CHOICE_NOT_APPLIED` naming the input, the drop and the
+            readings that may serve it.
+    """
+    for requirement in searchable:
+        dropped = _stated_drop_held(held.get(requirement_revision(requirement)))
+        if dropped is None or (
+            dropped.repairable and requirement.provider_option == dropped.drop.requested
+        ):
+            continue
+        raise _Unservable(
+            _stated_choice_refused(requirement.id, dropped, view=view, proposer=proposer)
+        )
+
+
+def _stated_choice_refused(
+    requirement_id: str, dropped: StatedDropAnswer, *, view: SessionView, proposer: Proposer
+) -> dict[str, object]:
+    """The `STATED_CHOICE_NOT_APPLIED` problem for `requirement_id` (`_stated_drops_refused`)."""
+    if not dropped.repairable:
+        view.record_optional_decline(UnsupportedOperation.UNSUPPORTED_ASK)
+    reason = dropped.reason(requirement_id)
+    if dropped.repairable:
+        reason = (
+            f"{reason} Declaring {dropped.drop.requested} in scope_options alone also "
+            "takes the dataset."
+        )
+    return problem(
+        ProblemCode.STATED_CHOICE_NOT_APPLIED,
+        reason,
+        outcome=Outcome.INVALID_INPUT,
+        action=proposer.action(needs=("evidence_requirements",)),
+        detail=dropped.detail(requirement_id),
     )
 
 

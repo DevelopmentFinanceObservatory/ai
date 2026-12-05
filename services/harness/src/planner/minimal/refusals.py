@@ -89,6 +89,11 @@ _DECLINE = (
     "The system cannot compute this; no change to the step makes it work. Put the ask "
     "in declined with this code as why, and plan the rest."
 )
+# A reading Search counted another way than a read's words state:
+_STATED_NOT_APPLIED = (
+    "Search counts a read another way than its words state. Read a reading the reason "
+    "lists, or ask the user which one."
+)
 # A refusal the lowering should have prevented:
 _LOWERING = (
     "The server wrote this step's plan fields wrong. Send the program again with the "
@@ -131,6 +136,7 @@ _ADMISSION_WORDS: Mapping[ProblemCode, str] = {
         "A read's measure was not understood. Read a listed reading, or name the "
         "measure in plainer words."
     ),
+    ProblemCode.STATED_CHOICE_NOT_APPLIED: _STATED_NOT_APPLIED,
     ProblemCode.SOURCE_NOT_OFFERED: (
         "A read names a reading no search offered. Read a spec id the readings list."
     ),
@@ -260,6 +266,7 @@ _REFERRAL_WORDS: Mapping[ReferralKind, str] = {
         "A read's measure was not understood. Read a listed reading, or name the "
         "measure in plainer words."
     ),
+    ReferralKind.STATED_CHOICE_NOT_APPLIED: _STATED_NOT_APPLIED,
     ReferralKind.DISCOVERY_UNAVAILABLE: _TRY_AGAIN,
     ReferralKind.SURFACE_UNAVAILABLE: _TRY_AGAIN,
     ReferralKind.INTERNAL_FAILURE: _SERVER_SIDE,

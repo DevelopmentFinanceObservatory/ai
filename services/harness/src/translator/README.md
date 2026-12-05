@@ -127,6 +127,13 @@ workflow shows the words the source answered. An answer `search` reached by
 dropping a phrase it did not recognise (a `role_text_not_recognised` or
 `time_text_not_parsed` warning) is refused as `ask_not_understood`, pointing
 at a referral of the same kind; its record is never selectable, pinned or not.
+A `definite` answer to a requirement with no pin whose part left out a scope
+choice the requirement's words state, counting another option on that axis, is
+refused as `stated_choice_not_applied` and its record blocked the same way. The
+refusal lists the readings that may serve. Where the part offers the stated
+provider option, the referral is `stated_choice_not_applied` and the planner pins
+the part and declares the option; otherwise it is `requirement_unmeetable`, and the
+user picks a reading.
 Other warnings are advisory and ride out with the answer.
 
 **A source is selected only from a definite answer, for its own requirement.**

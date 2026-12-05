@@ -119,6 +119,9 @@ REFERRAL_REASONS: Mapping[ReferralKind, str] = {
     ),
     ReferralKind.PINNED_SOURCE_NOT_FOUND: "the dataset the plan named could not be found again",
     ReferralKind.ASK_NOT_UNDERSTOOD: "part of the request could not be matched to data",
+    ReferralKind.STATED_CHOICE_NOT_APPLIED: (
+        "the data found is counted another way than the request states"
+    ),
     ReferralKind.DISCOVERY_UNAVAILABLE: "the data service did not answer in time",
     ReferralKind.REQUIREMENT_NEEDS_REPAIR: (
         "the plan asked for its data in a form the calculation cannot use"
@@ -380,6 +383,9 @@ STOP_SENTENCES: Mapping[StopCode | ProblemCode, str] = {
     ProblemCode.ASK_NOT_UNDERSTOOD: (
         "Part of the request could not be matched to data{at}, so nothing was recorded."
     ),
+    ProblemCode.STATED_CHOICE_NOT_APPLIED: (
+        "The data cannot be counted the way the request states{at}, so nothing was recorded."
+    ),
     ProblemCode.SEARCH_REFUSED: "Search refused to look up the data{at}, so nothing was recorded.",
     ProblemCode.SURFACE_UNAVAILABLE: (
         "A service the plan needs could not be reached{at}, so nothing was recorded. Try "
@@ -454,6 +460,9 @@ STOP_REASONS: Mapping[StopCode | ProblemCode, str] = {
         "{lead}the plan says whose spending some figures of one calculation count and not others"
     ),
     ProblemCode.ASK_NOT_UNDERSTOOD: "{lead}part of the request could not be matched to data",
+    ProblemCode.STATED_CHOICE_NOT_APPLIED: (
+        "{lead}the data cannot be counted the way the request states"
+    ),
     ProblemCode.SEARCH_REFUSED: "Search refused to look up the data{at}",
     ProblemCode.SURFACE_UNAVAILABLE: "a service the plan needs could not be reached",
     ProblemCode.RUN_WOULD_STOP: "the newest year the plan counts from could not be read{at}",
@@ -836,6 +845,7 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
             HarnessCode.RELATIVE_PERIOD_ON_CLOSED_WINDOW,
             ProblemCode.RUN_WOULD_STOP,
             ProblemCode.PRICES_UNSERVED,
+            ProblemCode.STATED_CHOICE_NOT_APPLIED,
         }
     ),
     FailureClass.UNITS: frozenset(
@@ -1090,6 +1100,9 @@ CODE_SENTENCES: Mapping[str, FailureText] = {
     "facet_not_available": FailureText(
         "The data is not broken down the way that was asked",
         "so ask for a breakdown it holds",
+    ),
+    ProblemCode.STATED_CHOICE_NOT_APPLIED: FailureText(
+        "The data cannot be counted the way the request states"
     ),
     "member_not_resolvable": FailureText(
         "The data holds indicators the system cannot confirm", "so ask for it from another source"
