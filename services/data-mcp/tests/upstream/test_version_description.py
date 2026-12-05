@@ -15,7 +15,7 @@ import httpx2
 import pytest
 from common.materialisation.frame_ref import FrameRef
 from data_mcp.frames.register import MaterialisationOutcome
-from data_mcp.get_data import mint as mint_
+from data_mcp.get_data import mint
 from data_mcp.get_data.digest import summed_family
 from data_mcp.get_data.manifest import Manifest, SeriesStatisticsModel, strip_manifest
 from data_mcp.get_data.statistics_digest import render_get_data_digest
@@ -187,7 +187,7 @@ def _stub_materialise_and_register(monkeypatch: pytest.MonkeyPatch) -> None:
             status="registered", attempts=0, frame_ref=mint_pair(manifest)
         )
 
-    monkeypatch.setattr(mint_, "materialise_and_register", _stub)
+    monkeypatch.setattr(mint, "materialise_and_register", _stub)
 
 
 def _mint_and_description_handler(
@@ -280,7 +280,7 @@ async def test_the_read_is_keyed_by_dfo_apis_pair_not_the_frames(
         )
         return MaterialisationOutcome(status="registered", attempts=0, frame_ref=frame_ref)
 
-    monkeypatch.setattr(mint_, "materialise_and_register", materialise)
+    monkeypatch.setattr(mint, "materialise_and_register", materialise)
     paths: list[str] = []
     handler, spec_id = _mint_and_description_handler(
         httpx2.Response(200, json=_vector("description-worked-example")), paths
@@ -364,7 +364,7 @@ async def test_a_summed_result_reports_the_family_its_frame_summed(
             family_summed=frame_summed,
         )
 
-    monkeypatch.setattr(mint_, "materialise_and_register", materialise)
+    monkeypatch.setattr(mint, "materialise_and_register", materialise)
 
     def handler(request: httpx2.Request) -> httpx2.Response:
         if request.url.path == "/api/datasets":

@@ -71,13 +71,13 @@ from common.apis.client import LiveApisClient
 from common.apis.errors import LiveApisError, LiveApisNotConfigured, LiveApisTransportError
 from common.apis.models import DatasetVersion, FramePair, RefreshResult
 from common.apis.recipe import recipe_migration
+from common.materialisation.frame_name import requests_kinds
 from common.materialisation.records.mint_record import MintRecord, read_mint_record
 from common.materialisation.stores.holder import get_store
 from common.service.call_limit import CallDeadline
 from common.service.caller import WEBSITE_SURFACE, shared_work_context
 from common.telemetry.tracing import EventLevel, use_request_span
 from compiler.surface import ToolSurface, ToolSurfaceUnavailableError
-from data_mcp.frames.register import requests_kinds
 from data_mcp.get_data.mint import RootMint
 from dfo_analysis_engine.recipe import replay_key, root_identity
 from fastapi import APIRouter, Header, Request
