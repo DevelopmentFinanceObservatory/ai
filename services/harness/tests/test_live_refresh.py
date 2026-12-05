@@ -25,7 +25,7 @@ from data_mcp.definitions.holder import set_store as set_definition_store
 from data_mcp.definitions.memory import InMemoryDefinitionStore
 from data_mcp.definitions.protocol import StoredDefinition
 from data_mcp.frames.register import KIND_COLUMNS, frame_ref_for
-from data_mcp.get_data.tool import RootMint
+from data_mcp.get_data.mint import RootMint
 from dfo_analysis_engine.execution_identity import ExecutionIdentity
 from dfo_analysis_engine.recipe import replay_key, root_identity
 from fastapi import FastAPI, HTTPException

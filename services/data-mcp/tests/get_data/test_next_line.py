@@ -31,7 +31,7 @@ from data_mcp.definitions.identity import canonicalize, spec_id_for
 from data_mcp.definitions.protocol import StoredDefinition
 from data_mcp.frames.parse import frame_from_parquet_bytes
 from data_mcp.frames.register import MaterialisationOutcome, _read_outcome, frame_ref_for
-from data_mcp.get_data import tool as get_data_tool
+from data_mcp.get_data import mint
 from data_mcp.get_data.admission import BACKGROUND_OUTCOME_KEY
 from data_mcp.get_data.manifest import Manifest
 from dfo_analysis_engine import calls as engine_calls
@@ -127,7 +127,7 @@ def _materialising(frame_bytes: bytes | None = None, *, degraded: bool = False) 
 
 @pytest.fixture(autouse=True)
 def _stub_materialise_and_register(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(get_data_tool, "materialise_and_register", _materialising())
+    monkeypatch.setattr(mint, "materialise_and_register", _materialising())
 
 
 async def _get_data(manifest: Mapping[str, Any], **arguments: object) -> CallToolResult:
@@ -310,7 +310,7 @@ async def test_recipients_mixing_countries_and_regions_pool_by_their_party_kind(
 ) -> None:
     # The recorded frame's 43 recipients are countries and DAC regional residuals, each
     # with a kind, so the verb layer pools them and the line offers share_of.
-    monkeypatch.setattr(get_data_tool, "materialise_and_register", _materialising(_KINDS_FRAME))
+    monkeypatch.setattr(mint, "materialise_and_register", _materialising(_KINDS_FRAME))
 
     text = text_of(await _get_data(_stating(_EVERY_PARTY["kinds"]["manifest"], _KINDS_FRAME)))
 
@@ -322,7 +322,7 @@ async def test_a_recipient_with_no_kind_blocks_the_calls_that_pool_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     frame = _with_recipient_kind(UNTYPED)
-    monkeypatch.setattr(get_data_tool, "materialise_and_register", _materialising(frame))
+    monkeypatch.setattr(mint, "materialise_and_register", _materialising(frame))
 
     text = text_of(await _get_data(_stating(_EVERY_PARTY["kinds"]["manifest"], frame)))
 
@@ -388,7 +388,7 @@ def _every_party_over(
 async def _line_of(
     monkeypatch: pytest.MonkeyPatch, manifest: Mapping[str, Any], frame: bytes
 ) -> str:
-    monkeypatch.setattr(get_data_tool, "materialise_and_register", _materialising(frame))
+    monkeypatch.setattr(mint, "materialise_and_register", _materialising(frame))
     text = text_of(await _get_data(manifest))
     return text.rsplit("\n\n", 1)[1]
 
@@ -433,7 +433,7 @@ async def test_a_percent_frame_offers_no_sum_or_share_of_it(
     # share of shares means nothing.
     manifest, frame = _every_party_over([2025], unit=unit, provider="country/AUT")
 
-    monkeypatch.setattr(get_data_tool, "materialise_and_register", _materialising(frame))
+    monkeypatch.setattr(mint, "materialise_and_register", _materialising(frame))
     result = await _get_data(manifest)
 
     assert result.structured_content is not None
@@ -576,7 +576,7 @@ async def test_the_period_count_is_the_frames_distinct_periods(
 
 async def test_a_degraded_frame_gets_no_next_line(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        get_data_tool, "materialise_and_register", _materialising(_KINDS_FRAME, degraded=True)
+        mint, "materialise_and_register", _materialising(_KINDS_FRAME, degraded=True)
     )
 
     text = text_of(await _get_data(_EVERY_PARTY["kinds"]["manifest"]))
@@ -593,14 +593,14 @@ async def test_a_fault_building_the_line_leaves_the_call_answering_without_it(
     def broken(_facts: object) -> None:
         raise TypeError("facts")
 
-    monkeypatch.setattr(get_data_tool, "moves_meta", broken)
-    with caplog.at_level(logging.WARNING, logger=get_data_tool.logger.name):
+    monkeypatch.setattr(mint, "moves_meta", broken)
+    with caplog.at_level(logging.WARNING, logger=mint.logger.name):
         faulted = await _get_data(manifest)
 
     assert text_of(faulted) == text_of(plain).rsplit("\n\n", 1)[0]
     assert faulted.structured_content == plain.structured_content
     assert MOVES_META_KEY not in (faulted.meta or {})
-    warnings = [r for r in caplog.records if r.getMessage() == get_data_tool.NEXT_LINE_FAILED]
+    warnings = [r for r in caplog.records if r.getMessage() == mint.NEXT_LINE_FAILED]
     assert len(warnings) == 1 and warnings[0].levelno == logging.WARNING
 
 
@@ -623,13 +623,13 @@ async def test_a_digest_that_cannot_render_carries_no_moves_and_logs_no_failure(
             return httpx2.Response(200, json=copy.deepcopy(dict(manifest)))
         return httpx2.Response(404, json={})
 
-    monkeypatch.setattr(get_data_tool, "render_get_data_digest", unusable)
-    with caplog.at_level(logging.WARNING, logger=get_data_tool.logger.name):
+    monkeypatch.setattr(mint, "render_get_data_digest", unusable)
+    with caplog.at_level(logging.WARNING, logger=mint.logger.name):
         result = await _call_get_data(handler, _StubStore(stored), {"spec_id": stored.spec_id})
 
     assert result.is_error
     assert MOVES_META_KEY not in (result.meta or {})
-    assert not [r for r in caplog.records if r.getMessage() == get_data_tool.NEXT_LINE_FAILED]
+    assert not [r for r in caplog.records if r.getMessage() == mint.NEXT_LINE_FAILED]
 
 
 async def test_a_frame_of_two_provenances_offers_no_sum_rank_or_growth(
@@ -666,7 +666,7 @@ async def test_a_breakdown_line_calls_the_breakdown_frame_with_its_stated_facts(
     async def materialise(*, manifest: Manifest, **_: Any) -> MaterialisationOutcome:
         return replace(_outcome_for(manifest, _KINDS_FRAME), frame_ref=derived)
 
-    monkeypatch.setattr(get_data_tool, "materialise_and_register", materialise)
+    monkeypatch.setattr(mint, "materialise_and_register", materialise)
     stored = StoredDefinition(
         spec_id=spec_id,
         schema_version=1,
@@ -770,15 +770,15 @@ async def _facts_of(
 ) -> list[Any]:
     """The `FrameFacts` `get_data` builds for `manifest` read with `frame`."""
     built: list[Any] = []
-    moves = get_data_tool.moves_meta
+    moves = mint.moves_meta
 
     def capture(facts: Any, **kwargs: Any) -> Any:
         built.append(facts)
         return moves(facts, **kwargs)
 
-    monkeypatch.setattr(get_data_tool, "moves_meta", capture)
+    monkeypatch.setattr(mint, "moves_meta", capture)
     if frame is not None:
-        monkeypatch.setattr(get_data_tool, "materialise_and_register", _materialising(frame))
+        monkeypatch.setattr(mint, "materialise_and_register", _materialising(frame))
     await _get_data(manifest)
     return built
 

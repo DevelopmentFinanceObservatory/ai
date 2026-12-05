@@ -68,7 +68,7 @@ from compiler.sources import (
     source_from_spec_block,
 )
 from compiler.surface import ToolSurface, ToolSurfaceUnavailableError
-from data_mcp.get_data.tool import Breakdown, GetDataScope
+from data_mcp.get_data.models import Breakdown, GetDataScope
 from data_mcp.refusals.refusal import ToolErrorCode
 from data_mcp.search.tool import MAX_RAW_QUERY_CHARS, SearchContext, SearchPart
 from mcp import MCPError

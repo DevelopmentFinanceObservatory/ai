@@ -70,6 +70,7 @@ from data_mcp.definitions.protocol import DefinitionStoreUnavailable, StoredDefi
 from data_mcp.export import artifact_resource
 from data_mcp.frames.parse import frame_from_parquet_bytes
 from data_mcp.frames.register import MaterialisationOutcome, _read_outcome
+from data_mcp.get_data import mint
 from data_mcp.get_data import tool as get_data_tool
 from data_mcp.get_data.ledger import MintLedger
 from data_mcp.refusals import refusal as data_tool_errors
@@ -2239,7 +2240,7 @@ def stalled_upstream() -> Iterator[_StalledUpstream]:
 def empty_mint_ledger(monkeypatch: pytest.MonkeyPatch) -> MintLedger:
     """A fresh mint ledger, so a mint one test holds is not held in the next."""
     ledger = MintLedger()
-    monkeypatch.setattr(get_data_tool, "_mint_ledger", ledger)
+    monkeypatch.setattr(mint, "_mint_ledger", ledger)
     return ledger
 
 
@@ -4827,7 +4828,7 @@ async def _get_data_served(
             return httpx2.Response(200, json=manifest)
         return httpx2.Response(404, json={})
 
-    monkeypatch.setattr(get_data_tool, "materialise_and_register", materialise)
+    monkeypatch.setattr(mint, "materialise_and_register", materialise)
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
     arguments: dict[str, Any] = {"spec_id": spec_id}
     if goal is not None:
@@ -4878,7 +4879,7 @@ async def test_jev_reads_the_label_free_get_data_digest_during_the_label_read(
         reading.clear()
         return CellLabels({("stat_var_sector", "sector/x"): "Sector"})
 
-    real_render = get_data_tool.render_get_data_digest
+    real_render = mint.render_get_data_digest
 
     def render(**kwargs: Any) -> str:
         digest = real_render(**kwargs)
@@ -4901,8 +4902,8 @@ async def test_jev_reads_the_label_free_get_data_digest_during_the_label_read(
 
     monkeypatch.setattr(jev_, "_shared_client", shared)
     monkeypatch.setattr(jev_, "jev_settings", lambda: JevSettings(dfo_jev_api_key="k"))
-    monkeypatch.setattr(get_data_tool, "_fetch_cell_labels", labels)
-    monkeypatch.setattr(get_data_tool, "render_get_data_digest", render)
+    monkeypatch.setattr(mint, "_fetch_cell_labels", labels)
+    monkeypatch.setattr(mint, "render_get_data_digest", render)
     result = await _get_data_served(
         monkeypatch,
         running_lifespan,
