@@ -1,3 +1,5 @@
+"""`ToolErrorCode` and the retry mode each code carries."""
+
 from __future__ import annotations
 
 from collections.abc import Mapping

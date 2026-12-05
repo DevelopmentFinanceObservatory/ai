@@ -1,3 +1,5 @@
+"""Mapping apis errors to refusal codes and facet issues."""
+
 from __future__ import annotations
 
 from collections.abc import Mapping

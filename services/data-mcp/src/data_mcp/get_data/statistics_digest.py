@@ -1,3 +1,5 @@
+"""The get_data digest, with its statistics block: `render_get_data_digest`."""
+
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence

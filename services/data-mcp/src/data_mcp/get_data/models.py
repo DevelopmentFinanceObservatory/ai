@@ -1,3 +1,5 @@
+"""The get_data tool's request models, `GetDataScope` and `Breakdown`."""
+
 from __future__ import annotations
 
 import re

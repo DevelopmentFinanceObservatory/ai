@@ -1,3 +1,5 @@
+"""Reads of the sources a caller names, gathered as `NamedSourceReads`."""
+
 from __future__ import annotations
 
 import logging
