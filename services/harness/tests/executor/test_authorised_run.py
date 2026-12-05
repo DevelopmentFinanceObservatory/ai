@@ -984,6 +984,44 @@ async def test_a_carried_on_run_whose_endings_cannot_be_emitted_keeps_its_ledger
     assert logged.exc_info is not None and logged.exc_info[0] is ValueError
 
 
+async def test_a_carried_on_run_that_completes_keeps_its_result_when_its_endings_cannot_be_emitted(
+    approved_plan: PlanFactory,
+    manifest: ManifestFactory,
+    real_schemas: list[ToolSchema],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A carried-on run comes to its outcome and emitting its endings fails.
+    The fault is logged, and the run still completes and is handed back."""
+
+    def fails(*args: object, **kwargs: object) -> None:
+        raise ValueError("no endings")
+
+    monkeypatch.setattr("harness.graph.resume.settled_steps", fails)
+    alive = InMemoryRunLedger()
+    left = await _left_running(alive, approved_plan(), _surface(real_schemas, manifest()))
+    resume = run_resumer(
+        run_ledger=alive,
+        publisher=_Publisher(FramePublished(replay_key=REPLAY_KEY)),
+        executor=_describes,
+        tool_surface=_surface(real_schemas, manifest()),
+        max_concurrent_steps=4,
+        fetch_series_stats=default_fetch_series_stats,
+        label_refs=default_label_refs,
+    )
+
+    with caplog.at_level("ERROR", logger="harness.graph.resume"):
+        handed_back = await resume(_Context())  # type: ignore[arg-type] -- reads only `state` and `emit`
+
+    assert handed_back is not None
+    finished = await alive.get(left.run_id)
+    assert finished is not None and finished.status is RunStatus.COMPLETED
+    (logged,) = [
+        r for r in caplog.records if r.name == "harness.graph.resume" and r.levelname == "ERROR"
+    ]
+    assert logged.exc_info is not None and logged.exc_info[0] is ValueError
+
+
 async def test_carrying_runs_on_records_each_that_cannot_be_and_never_raises(
     approved_plan: PlanFactory, manifest: ManifestFactory, real_schemas: list[ToolSchema]
 ) -> None:

@@ -592,6 +592,11 @@ def _finished(*step_ids: str) -> tuple[StepRecord, ...]:
     )
 
 
+def _empty(*step_ids: str) -> tuple[StepRecord, ...]:
+    """A record of each of `step_ids` finishing with zero rows."""
+    return tuple(record.model_copy(update={"row_count": 0}) for record in _finished(*step_ids))
+
+
 _ANCHOR_FAULT = ToolFailure(
     code="internal_error",
     message="m",
@@ -608,6 +613,7 @@ _R = "r" * 64
 _CHECKS = {
     "totals": AnswerCheck(output_schema_declared=False, empty_is_an_answer=False),
     "pop_totals": AnswerCheck(output_schema_declared=True, empty_is_an_answer=False),
+    "empty_ok": AnswerCheck(output_schema_declared=False, empty_is_an_answer=True),
 }
 
 
@@ -755,6 +761,24 @@ _EMPTY_TOTALS = StepEnding(
                 ("debt", "finished", None),
             ],
             id="a-recorded-ending-decides-its-step",
+        ),
+        pytest.param(
+            Refused(
+                revision=_R,
+                refusal=RefusalKind.SURFACE_CHANGED,
+                detail="changed",
+                completed=_empty("totals", "empty_ok"),
+            ),
+            {},
+            [
+                (
+                    "totals",
+                    "refused",
+                    {"code": "empty_answer", "retry_mode": "do_not_retry", "fix": None},
+                ),
+                ("empty_ok", "finished", None),
+            ],
+            id="a-zero-row-terminal-step-is-an-answer-only-where-its-tool-says-so",
         ),
         pytest.param(
             None,
