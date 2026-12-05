@@ -8,22 +8,12 @@ from typing import Annotated
 from fastmcp.tools import ToolResult
 from pydantic import Field
 
-from analysis_mcp.opspec.models import PinnedUnit
 from analysis_mcp.opspec.types import FrameRefArgument
+from analysis_mcp.tools.params import LeftFrameRef, LeftUnit, RightUnit
 
 
 async def join(
-    frame_ref: Annotated[
-        FrameRefArgument,
-        Field(
-            description=(
-                "The left side's {spec_id, content_version} pair, naming a materialised "
-                "frame or a prior verb result. Obtained from get_data's or a prior verb's "
-                "own digest -- never invented. "
-                "A bare spec_id also works: the server fetches the data itself."
-            )
-        ),
-    ],
+    frame_ref: LeftFrameRef,
     right_frame_ref: Annotated[
         FrameRefArgument,
         Field(
@@ -56,28 +46,8 @@ async def join(
             ),
         ),
     ] = None,
-    left_unit: Annotated[
-        PinnedUnit | None,
-        Field(
-            default=None,
-            description=(
-                "Pins the left side's unit: one of a unit_heterogeneous refusal's fix.units values, a "
-                "unit ref, a converted unit's {currency, prices, base_year, deflation_basis} object, or a composed "
-                "unit's {numerator, denominator} object."
-            ),
-        ),
-    ] = None,
-    right_unit: Annotated[
-        PinnedUnit | None,
-        Field(
-            default=None,
-            description=(
-                "Pins the right side's unit: one of a unit_heterogeneous refusal's fix.units values, a "
-                "unit ref, a converted unit's {currency, prices, base_year, deflation_basis} object, or a composed "
-                "unit's {numerator, denominator} object."
-            ),
-        ),
-    ] = None,
+    left_unit: LeftUnit = None,
+    right_unit: RightUnit = None,
 ) -> ToolResult:
     """Inner-join `frame_ref` and `right_frame_ref` on `join_keys` (or every
     shared role column, auto-detected) plus `time_period`.

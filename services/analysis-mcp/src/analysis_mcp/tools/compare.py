@@ -8,22 +8,19 @@ from typing import Annotated, Literal
 from fastmcp.tools import ToolResult
 from pydantic import Field
 
-from analysis_mcp.opspec.models import PinnedUnit
 from analysis_mcp.opspec.types import FrameRefArgument
+from analysis_mcp.tools.params import (
+    LeftEntity,
+    LeftFrameRef,
+    LeftUnit,
+    PairOn,
+    RightEntity,
+    RightUnit,
+)
 
 
 async def compare(
-    frame_ref: Annotated[
-        FrameRefArgument,
-        Field(
-            description=(
-                "The left side's {spec_id, content_version} pair, naming a materialised "
-                "frame or a prior verb result. Obtained from get_data's or a prior verb's "
-                "own digest -- never invented. "
-                "A bare spec_id also works: the server fetches the data itself."
-            )
-        ),
-    ],
+    frame_ref: LeftFrameRef,
     right_frame_ref: Annotated[
         FrameRefArgument | None,
         Field(
@@ -35,56 +32,11 @@ async def compare(
             ),
         ),
     ] = None,
-    left_entity: Annotated[
-        dict[str, str] | None,
-        Field(
-            default=None,
-            description=(
-                "{role_column: value} narrowing the left side's rows: to one entity's own "
-                "time series, or with on to the members to pair. Empty when frame_ref "
-                "needs no narrowing. Role columns only -- stat_var and time_period are not "
-                "accepted selectors."
-            ),
-        ),
-    ] = None,
-    right_entity: Annotated[
-        dict[str, str] | None,
-        Field(default=None, description="Same as left_entity, for the right side."),
-    ] = None,
-    left_unit: Annotated[
-        PinnedUnit | None,
-        Field(
-            default=None,
-            description=(
-                "Pins the left side's unit: one of a unit_heterogeneous refusal's fix.units values, a "
-                "unit ref, a converted unit's {currency, prices, base_year, deflation_basis} object, or a composed "
-                "unit's {numerator, denominator} object."
-            ),
-        ),
-    ] = None,
-    right_unit: Annotated[
-        PinnedUnit | None,
-        Field(
-            default=None,
-            description=(
-                "Pins the right side's unit: one of a unit_heterogeneous refusal's fix.units values, a "
-                "unit ref, a converted unit's {currency, prices, base_year, deflation_basis} object, or a composed "
-                "unit's {numerator, denominator} object."
-            ),
-        ),
-    ] = None,
-    on: Annotated[
-        dict[str, str] | list[str] | None,
-        Field(
-            default=None,
-            description=(
-                "Pairs the sides member by member: maps each left-side column to the "
-                "right-side column holding the same entities, as "
-                '{"destination": "observationAbout"}, or lists columns both sides '
-                "name alike. Omit for one series a side."
-            ),
-        ),
-    ] = None,
+    left_entity: LeftEntity = None,
+    right_entity: RightEntity = None,
+    left_unit: LeftUnit = None,
+    right_unit: RightUnit = None,
+    on: PairOn = None,
     operation: Annotated[
         Literal["difference", "sum"],
         Field(
