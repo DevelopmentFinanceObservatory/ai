@@ -26,7 +26,7 @@ from harness.studio_stream import SHUTDOWN_WAIT_S
 from harness.studio_translate import _RecordingSurface
 from harness.surface import ModelNameRefusedError
 from harness.wire import TURN_INDEX_HEADER
-from presentation_mcp import server as presentation_server
+from presentation_mcp import tools
 from presentation_mcp.views.theme import THEME_CSS, THEME_HASH
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
@@ -98,7 +98,7 @@ async def test_the_app_starts_presentation_mcps_chart_worker_once_and_stops_it(
 ) -> None:
     """presentation-mcp's lifespan runs for the app and for the combined server,
     and that lifespan, which owns the chart worker, starts it once for both."""
-    worker = presentation_server._chart_worker()
+    worker = tools._chart_worker()
     monkeypatch.setattr(worker, "_warm", True)
     app = create_app(settings=Settings(database_url=pg_database_url))
 

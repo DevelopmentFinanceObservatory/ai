@@ -25,7 +25,7 @@ from presentation_mcp.platform.tool_schema import (
     _WRITE_TOKEN_DESCRIPTION,
     write_component_schema,
 )
-from presentation_mcp.server import describe_component, describe_frame, write_component
+from presentation_mcp.tools import describe_component, describe_frame, write_component
 
 RELEASE: dict[str, Any] = json.loads(
     (Path(__file__).parent / "fixtures" / "release.json").read_text(encoding="utf-8")

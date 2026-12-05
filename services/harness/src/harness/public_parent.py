@@ -160,7 +160,7 @@ from mcp_types import INTERNAL_ERROR
 from presentation_mcp.server import PUBLIC_SHAPES as PRESENTATION_PUBLIC_SHAPES
 from presentation_mcp.server import healthz as presentation_healthz
 from presentation_mcp.server import mcp as presentation_mcp
-from presentation_mcp.server import view_support
+from presentation_mcp.tools import view_support
 from pydantic import ValidationError as PydanticValidationError
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response

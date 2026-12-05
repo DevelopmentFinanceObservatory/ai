@@ -107,6 +107,7 @@ from mcp import MCPError
 from mcp.types import INTERNAL_ERROR, INVALID_PARAMS, REQUEST_TIMEOUT, ErrorData
 from opentelemetry import context as otel_context
 from presentation_mcp import server as presentation_server
+from presentation_mcp import tools
 from presentation_mcp.platform.contract import (
     PERIOD_META_KEY,
     RESOLVED_PAYLOAD_META_KEY,
@@ -287,7 +288,7 @@ async def test_the_executor_refuses_an_analysis_tool_as_unknown(
 def _presentation_result(refusal: Refusal, *, tool: str = "write_component") -> SimpleNamespace:
     """`refusal` as presentation-mcp's server answers it, in the shape the
     executor's client reads."""
-    result = presentation_server._refusal_result(refusal, tool=tool)
+    result = tools._refusal_result(refusal, tool=tool)
     return SimpleNamespace(
         is_error=True,
         structured_content=result.structured_content,
@@ -3187,8 +3188,8 @@ class _ChildSees(Middleware):
             "session": _harness_call_attributes(),
             "search_context": search_tool._request_context(),
             "admission": mint_admission.requested_admission(),
-            "writer": presentation_server._transport_caller(),
-            "views": presentation_server._view_support(ctx),
+            "writer": tools._transport_caller(),
+            "views": tools._view_support(ctx),
         }
         self.seen.append(seen)
         if name == "get_data" and seen["admission"] is None:
