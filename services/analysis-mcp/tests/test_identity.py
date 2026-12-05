@@ -22,7 +22,6 @@ from analysis_mcp.op_spec import (
     AggregateOpSpec,
     CategoryMatchPredicate,
     FilterOpSpec,
-    OpSpecAdapter,
     QuotientOfOpSpec,
     ShareOfOpSpec,
 )
@@ -30,6 +29,7 @@ from common.materialisation.frame_ref import FrameRef
 from dfo_analysis_engine.execution_identity import ExecutionIdentity
 from engine_identity import EXECUTION_IDENTITY
 from pydantic import ValidationError
+from support.op_spec_adapter import OpSpecAdapter
 
 _FIXTURES = Path(__file__).parent / "fixtures"
 
