@@ -1,3 +1,5 @@
+"""The refusals and request-header constants the platform client builds, with the frame-record helpers that write them."""
+
 from __future__ import annotations
 
 import logging

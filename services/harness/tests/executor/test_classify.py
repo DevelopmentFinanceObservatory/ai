@@ -36,7 +36,7 @@ from executor.classify import (
 )
 from harness.mcp_client import _presentation_refusal_outcome
 from presentation_mcp.platform.contract import Ceiling, Refusal, RetryMode
-from presentation_mcp.server import _refusal_result
+from presentation_mcp.tools import _refusal_result
 
 from .conftest import runner_refused
 

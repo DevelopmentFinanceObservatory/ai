@@ -40,7 +40,7 @@ from common.service.caller import (
     supplied_caller,
 )
 from fastmcp.server.http import set_http_request
-from presentation_mcp import server
+from presentation_mcp import tools
 from presentation_mcp.platform import client as client_module
 from presentation_mcp.platform import refusals
 from presentation_mcp.platform.client import PlatformAssembler
@@ -684,7 +684,7 @@ async def test_an_over_ceiling_result_keeps_the_advice_and_no_retry_merges_the_c
             assembler._to_platform_error(httpx2.Response(422, json=problem))
         )
 
-    result = server._refusal_result(refused, tool="describe_frame")
+    result = tools._refusal_result(refused, tool="describe_frame")
     assert result.structured_content is not None
     assert result.meta is not None
     meta = result.meta[REFUSAL_META_KEY]
