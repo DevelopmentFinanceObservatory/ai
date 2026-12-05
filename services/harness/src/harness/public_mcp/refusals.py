@@ -46,7 +46,7 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any, Literal
 
-from common.refusal import RetryMode
+from common.mcp.refusal import RetryMode
 
 from harness.public_mcp.catalogue import (
     DATA_TOOLS,

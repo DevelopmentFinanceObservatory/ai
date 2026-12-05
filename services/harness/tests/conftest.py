@@ -91,9 +91,9 @@ from typing import Any, cast
 import httpx2
 import pytest
 from analysis_mcp.runner_client import runner_holder
-from common import auth as mcp_auth
-from common.caller import set_supplied_caller, set_supplied_turn
-from common.next_moves import jev_settings
+from common.moves.rules import jev_settings
+from common.service import auth as mcp_auth
+from common.service.caller import set_supplied_caller, set_supplied_turn
 from compiler.sources import member_digest
 from data_mcp import node_lookup, resolution
 from data_mcp.graph_wire import NotHeldEntry

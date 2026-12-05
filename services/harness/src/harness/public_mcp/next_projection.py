@@ -52,8 +52,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, override
 
-from common.move_facts import MoveFacts
-from common.next_moves import FrameMoves, Move
+from common.apis.move_facts import MoveFacts
+from common.moves.rules import FrameMoves, Move
 
 from harness.next_line import Offer, Projecting, offered_line
 from harness.public_mcp.catalogue import CHART, Catalogue, TopN

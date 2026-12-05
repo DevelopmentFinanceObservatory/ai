@@ -20,9 +20,9 @@ from typing import Any
 import pytest
 import rfc8785
 from analysis_mcp.server import mcp as analysis_mcp
-from common.call_limit import CallDeadline
-from common.derived_replay import ANALYSIS_PATH
+from common.apis.derived_replay import ANALYSIS_PATH
 from common.materialisation import FrameRef, get_store
+from common.service.call_limit import CallDeadline
 from compiler.parent_surface import ParentSurface
 from compiler.surface import ToolCallResult
 from data_mcp import client_holder, frame_materialisation

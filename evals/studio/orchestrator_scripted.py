@@ -41,7 +41,7 @@ from typing import Any
 
 import httpx2
 from analysis_mcp.server import mcp as analysis_mcp
-from common.live_apis import StatedScopeEntry, StatedScopeReading
+from common.apis.client import StatedScopeEntry, StatedScopeReading
 from compiler.parent_surface import list_tool_schemas
 from compiler.surface import ToolCallResult, ToolSchema, ToolSurfaceUnavailableError
 from data_mcp.digest import render_answer

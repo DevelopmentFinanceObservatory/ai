@@ -46,8 +46,8 @@ from analysis_mcp.summary import (
     SumOfFacts,
     VerbSummary,
 )
-from common.breakdown_labels import NO_LABELS, CellLabels
-from common.echoed_text import MAX_LABEL_CHARS
+from common.mcp.echoed_text import MAX_LABEL_CHARS
+from common.reading.breakdown_labels import NO_LABELS, CellLabels
 from dfo_analysis_engine.artifact import Exclusion
 from dfo_analysis_engine.execution_identity import ExecutionIdentity
 from dfo_client_contract import rule

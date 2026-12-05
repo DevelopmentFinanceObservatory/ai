@@ -17,19 +17,9 @@ from typing import Any
 
 import httpx2
 import pytest
-from common.apis_auth import ApisAuthError
-from common.caller import (
-    CALLER_HEADER,
-    CALLER_PRINCIPAL_HEADER,
-    MCP_CLIENT_HEADER,
-    MCP_SURFACE,
-    SURFACE_HEADER,
-    TURN_HEADER,
-    USER_AGENT_HEADER,
-    supplied_caller,
-)
-from common.derived_replay import DEFAULT_RETRY_AFTER_S
-from common.live_apis import LiveApisClient
+from common.apis.auth import ApisAuthError
+from common.apis.client import LiveApisClient
+from common.apis.derived_replay import DEFAULT_RETRY_AFTER_S
 from common.materialisation import (
     KIND_COLUMNS,
     FrameIntegrityError,
@@ -41,7 +31,17 @@ from common.materialisation import (
     set_record_lookup,
     set_store,
 )
-from common.refusal import REFUSAL_META_KEY
+from common.mcp.refusal import REFUSAL_META_KEY
+from common.service.caller import (
+    CALLER_HEADER,
+    CALLER_PRINCIPAL_HEADER,
+    MCP_CLIENT_HEADER,
+    MCP_SURFACE,
+    SURFACE_HEADER,
+    TURN_HEADER,
+    USER_AGENT_HEADER,
+    supplied_caller,
+)
 from fastmcp.server.http import set_http_request
 from presentation_mcp import client as client_module
 from presentation_mcp import server

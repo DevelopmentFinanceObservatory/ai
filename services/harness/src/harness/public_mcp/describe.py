@@ -42,8 +42,8 @@ import re
 from collections.abc import Awaitable, Callable, Mapping
 from typing import Any, override
 
-from common.echoed_text import truncate_value
-from common.refusal import RetryMode
+from common.mcp.echoed_text import truncate_value
+from common.mcp.refusal import RetryMode
 from fastmcp.tools.base import Tool, ToolResult
 from mcp.types import TextContent, ToolAnnotations
 from presentation_mcp.client import COMPONENT_ID_PATTERN

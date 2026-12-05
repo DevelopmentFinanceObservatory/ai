@@ -128,7 +128,7 @@ Presentation MCP, data-mcp, and analysis-mcp all set `isError: true` for refusal
 - Expected validation errors return an `error` code such as `request_invalid` or `not_found`, with `detail` naming the problem and `fix` and `pointer` naming a correction where one exists.
 - A revise with a missing or wrong write token returns `request_invalid` or `write_refused`, as described under [write_component](#write_component).
 - Unhandled upstream failures return a `transient_unavailable` refusal.
-- A publish whose frame rows this process's frame row budget (`common.row_budget`) has no room for returns `service_unavailable` with `retry_after_delay`, `retry_after_s`, and a `fix` naming the rows requested and the rows free.
+- A publish whose frame rows this process's frame row budget (`common.service.row_budget`) has no room for returns `service_unavailable` with `retry_after_delay`, `retry_after_s`, and a `fix` naming the rows requested and the rows free.
 
 ## Configuration
 

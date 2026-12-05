@@ -16,8 +16,8 @@ from collections.abc import Mapping
 from enum import StrEnum
 from typing import Any
 
-from common.held_note import held_fact_line, reached_runs
-from common.skills import ordered_skill_ids
+from common.mcp.skills import ordered_skill_ids
+from common.reading.held_note import held_fact_line, reached_runs
 from compiler.sources import (
     DESCRIBED_SHAPE_KIND,
     bound_refs,

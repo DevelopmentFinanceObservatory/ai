@@ -2,7 +2,7 @@ import dataclasses
 import math
 
 import pytest
-from common.call_limit import EXTERNAL_CALL_LIMIT_S, EXTERNAL_CALL_MARGIN_S, CallDeadline
+from common.service.call_limit import EXTERNAL_CALL_LIMIT_S, EXTERNAL_CALL_MARGIN_S, CallDeadline
 from data_mcp.deadline import (
     DIRECT_CALL_BUDGET,
     EXTERNAL_CALL_BUDGET,

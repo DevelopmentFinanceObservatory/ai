@@ -48,7 +48,7 @@ from analysis_mcp.summary import (
     RankFacts,
     ShareOfFacts,
 )
-from common.echoed_text import escape_control_chars, truncate_value
+from common.mcp.echoed_text import escape_control_chars, truncate_value
 from dfo_analysis_engine.artifact import Exclusion, Interval
 from dfo_analysis_engine.execution_identity import ExecutionIdentity
 from dfo_frame_grammar import Frame

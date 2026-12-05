@@ -19,11 +19,11 @@ dependencies = [
     # read from whole Parquet-file bytes, the same library data-mcp already
     # depends on for its own artifact parsing.
     "pyarrow>=18.0",
-    # `common.materialisation.gcs_store`'s durable, bucket-backed
+    # `common.materialisation.stores.gcs`'s durable, bucket-backed
     # `MaterialisationStore` -- the same version floor data-mcp's own
     # `definition_store/gcs.py` depends on.
     "google-cloud-storage>=2.18",
-    # Imported lazily by common.telemetry, and only when the LANGFUSE_* trio is
+    # Imported lazily by common.telemetry.turns, and only when the LANGFUSE_* trio is
     # set. It is a hard dependency anyway because `just env` fills those keys
     # from Secret Manager by default, so the import path is the normal one.
     # Capped at the major actually verified here: langfuse has broken its public
@@ -34,12 +34,12 @@ dependencies = [
     # broken tracing in deployment rather than a failing test. 5.2 is the
     # version verified here.
     "langfuse>=5.2,<6.0",
-    # `common.live_apis`'s client on apis, the same floor data-mcp uses.
+    # `common.apis.client`'s client on apis, the same floor data-mcp uses.
     "httpx2>=2.13.0",
-    # Canonical JSON for `common.recipe` and `common.materialisation.mint_record`,
+    # Canonical JSON for `common.apis.recipe` and `common.materialisation.records.mint_record`,
     # the same floor data-mcp and the harness use.
     "rfc8785>=0.1.4",
-    # `common.next_moves.project` checks each `Next:` call against its operation's
+    # `common.moves.rules.project` checks each `Next:` call against its operation's
     # input schema, the same floor the harness uses.
     "jsonschema>=4.26.0",
 ]

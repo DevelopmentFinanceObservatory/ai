@@ -53,30 +53,30 @@ from dataclasses import asdict
 from enum import StrEnum
 from typing import Any, Literal
 
-from common.apis_auth import apis_auth_provider
-from common.auth import BearerTokenVerifier, apply_gate
-from common.declaration import declared_schema
-from common.logging import configure_logging
+from common.apis.auth import apis_auth_provider
 from common.materialisation import (
     aclose_record_lookup,
     install_record_lookup,
     install_store_if_unset,
 )
-from common.mcp_telemetry import (
+from common.mcp.declaration import declared_schema
+from common.mcp.public_shape import PublicShape, is_public_surface
+from common.mcp.refusal import (
+    detail_sentence,
+    internal_error_message,
+    log_unexpected_error,
+)
+from common.mcp.refusal_result import refusal_result
+from common.mcp.tool_annotations import READ_ONLY_CATALOGUE
+from common.service.auth import BearerTokenVerifier, apply_gate
+from common.service.logging import configure_logging
+from common.telemetry.mcp_middleware import (
     WRITE_TOKEN_KEY,
     LangfuseSessionMiddleware,
     LangfuseToolIoMiddleware,
     from_harness,
 )
-from common.public_shape import PublicShape, is_public_surface
-from common.refusal import (
-    detail_sentence,
-    internal_error_message,
-    log_unexpected_error,
-)
-from common.refusal_result import refusal_result
-from common.telemetry import init_telemetry
-from common.tool_annotations import READ_ONLY_CATALOGUE
+from common.telemetry.turns import init_telemetry
 from fastmcp import Context, FastMCP
 from fastmcp.apps import (
     UI_EXTENSION_ID,
@@ -199,7 +199,7 @@ _PRESENTATION_ONLY_FIELDS: dict[str, frozenset[str]] = {
 type IncludeProjection = Literal["auto", "full", "none"]
 
 # The public form of each tool `/mcp`'s `chart` calls, where it differs from this
-# server's own (`common.public_shape`). A public describe_frame or create builds a frame
+# server's own (`common.mcp.public_shape`). A public describe_frame or create builds a frame
 # the platform no longer holds again. The harness keeps `frame_unavailable` and
 # replays the frame itself.
 _PUBLIC_FRAME_TOOL = PublicShape(

@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from common.apis_auth import IdTokenProvider
+from common.apis.auth import IdTokenProvider
 from data_mcp import client_holder
 from data_mcp.client import UpstreamClient
 

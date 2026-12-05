@@ -18,6 +18,7 @@ import httpx2
 import pytest
 from analysis_mcp import runner_tree
 from analysis_mcp.tool_errors import ToolRefusal as AnalysisRefusal
+from common.apis.move_facts import MoveFacts
 from common.materialisation import (
     DEFAULT_MINT_OPTIONS,
     FrameGone,
@@ -30,9 +31,8 @@ from common.materialisation import (
     RecordOutcome,
     RecordUndecodable,
     StoreUnread,
-    record_verdict,
 )
-from common.move_facts import MoveFacts
+from common.materialisation.records import record_verdict
 from data_mcp import client_holder, export_data_tool
 from data_mcp.client import UpstreamClient
 from data_mcp.definition_store import StoredDefinition
@@ -505,10 +505,10 @@ def test_every_reader_of_a_verdict_is_in_the_table() -> None:
         "services/harness/src/harness/public_mcp/chart.py",
         "services/harness/src/harness/rolling_cards.py",
         "services/harness/src/harness/frame_rows.py",
-        "packages/common/src/common/materialisation/record_verdict.py",
+        "packages/common/src/common/materialisation/records/record_verdict.py",
     }
     assert outcome_readers == {
-        "packages/common/src/common/materialisation/holder.py",
-        "packages/common/src/common/materialisation/record_lookup.py",
-        "packages/common/src/common/materialisation/record_verdict.py",
+        "packages/common/src/common/materialisation/stores/holder.py",
+        "packages/common/src/common/materialisation/records/record_lookup.py",
+        "packages/common/src/common/materialisation/records/record_verdict.py",
     }

@@ -41,7 +41,7 @@ from typing import Any
 import asyncpg
 import harness.turn.store as turn_store_module
 import pytest
-from common.logging import JSON_FIELDS
+from common.service.logging import JSON_FIELDS
 from compiler.sources import source_from_spec_block
 from fastapi.responses import JSONResponse
 from harness import studio_state, studio_store

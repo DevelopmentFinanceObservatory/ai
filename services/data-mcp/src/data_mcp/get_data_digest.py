@@ -38,13 +38,13 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, NamedTuple, cast
 
-from common.breakdown_labels import NO_LABELS, CellLabels
-from common.composite import ManifestComponent, manifest_components, year_spans, years_of
-from common.held_back import reached_held_back, served_window
-from common.held_note import held_lines, include_hint
+from common.apis.composite import ManifestComponent, manifest_components, year_spans, years_of
+from common.apis.held_back import reached_held_back, served_window
 from common.materialisation import FrameRef
-from common.period_note import period_note
-from common.price_basis import price_basis_reading
+from common.reading.breakdown_labels import NO_LABELS, CellLabels
+from common.reading.held_note import held_lines, include_hint
+from common.reading.period_note import period_note
+from common.reading.price_basis import price_basis_reading
 from dfo_analysis_engine.place_type import WHOLE_SIDE_POPULATIONS
 from dfo_frame_grammar import FrameError
 from dfo_frame_grammar.grammar import unit_request_from_json

@@ -9,7 +9,7 @@ called from `server.py`'s lifespan on shutdown.
 
 from __future__ import annotations
 
-from common.apis_auth import apis_auth_provider
+from common.apis.auth import apis_auth_provider
 
 from data_mcp.client import UpstreamClient
 from data_mcp.settings import Settings

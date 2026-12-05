@@ -30,7 +30,7 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from functools import cache
 from typing import Any, override
 
-from common.logging import JSON_FIELDS
+from common.service.logging import JSON_FIELDS
 from data_mcp.get_skill_tool import get_skill as data_mcp_get_skill
 from data_mcp.skill_read_log import log_skill_read
 from data_mcp.skills_client import (

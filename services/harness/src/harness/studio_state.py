@@ -31,7 +31,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 
-from common.held_note import (
+from common.reading.held_note import (
     drawn_window,
     held_period,
     held_runs,
@@ -39,7 +39,7 @@ from common.held_note import (
     period_year,
     reaches,
 )
-from common.telemetry import end_turn_segment, start_turn_segment
+from common.telemetry.turns import end_turn_segment, start_turn_segment
 from compiler.sources import alternative_definitions, source_from_spec_block
 from compiler.surface import SpecUse
 from data_mcp.definition_store.identity import IdentityMismatch
@@ -704,7 +704,7 @@ class ConversationState:
     # Feeds the models' canvas context and the composition "add" op.
     components: dict[str, dict[str, Any]] = field(default_factory=dict)
     # The write token each component this conversation created was issued,
-    # keyed by component_id (`common.mcp_telemetry.WRITE_TOKEN_KEY`). A
+    # keyed by component_id (`common.telemetry.mcp_middleware.WRITE_TOKEN_KEY`). A
     # bearer secret: kept apart from `components`, which feeds the digests,
     # recall and telemetry, and out of repr so a logged state never shows
     # one. A component with no entry here was not created by this

@@ -9,7 +9,7 @@ from collections.abc import Callable
 from typing import Any
 
 import httpx2
-from common.apis_auth import AuthProvider
+from common.apis.auth import AuthProvider
 from data_mcp import client_holder
 from data_mcp.server import mcp
 from data_mcp.skills_client import frontmatter_block

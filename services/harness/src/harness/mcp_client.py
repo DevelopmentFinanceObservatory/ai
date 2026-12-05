@@ -81,21 +81,21 @@ from functools import partial
 from typing import Any, Literal, NoReturn
 
 from analysis_mcp.runner_client import DerivedUnread
-from common.held_back import held_back_of
-from common.held_note import (
+from common.apis.held_back import held_back_of
+from common.materialisation import (
+    FrameRef,
+)
+from common.mcp.refusal import REFUSAL_META_KEY, refusal_code
+from common.reading.held_note import (
     drawn_window,
     held_period,
     held_runs,
     period_year,
     reaches,
 )
-from common.materialisation import (
-    FrameRef,
-)
-from common.mcp_telemetry import WRITE_TOKEN_KEY
-from common.period_note import period_note
-from common.refusal import REFUSAL_META_KEY, refusal_code
-from common.telemetry import root_if_span_ended, start_telemetry_flush, turn_call_meta
+from common.reading.period_note import period_note
+from common.telemetry.mcp_middleware import WRITE_TOKEN_KEY
+from common.telemetry.turns import root_if_span_ended, start_telemetry_flush, turn_call_meta
 from compiler.parent_surface import CallDeadlines, ChildCaller, ChildCallError, call_child
 from compiler.surface import (
     ProgressCallback,

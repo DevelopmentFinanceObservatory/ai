@@ -33,8 +33,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
 import pytest
-from common import telemetry
-from common.logging import JSON_FIELDS
+from common.service.logging import JSON_FIELDS
+from common.telemetry import turns as telemetry
 from harness.studio_store import StudioStore
 from langfuse._client.resource_manager import LangfuseResourceManager
 from opentelemetry import trace

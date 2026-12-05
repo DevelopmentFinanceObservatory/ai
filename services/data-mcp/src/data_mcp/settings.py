@@ -6,7 +6,7 @@ import os
 from typing import Self
 from urllib.parse import urlsplit
 
-from common.settings import FrameServiceSettings
+from common.service.settings import FrameServiceSettings
 from pydantic import Field, SecretStr, field_validator, model_validator
 
 from data_mcp.deadline import DIRECT_CALL_BUDGET

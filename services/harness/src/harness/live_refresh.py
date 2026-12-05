@@ -65,11 +65,9 @@ from collections.abc import Awaitable, Callable, Coroutine, Iterable, Mapping, S
 from dataclasses import dataclass
 from typing import Any, Final
 
-from common import live_apis
-from common.apis_auth import apis_auth_provider
-from common.call_limit import CallDeadline
-from common.caller import WEBSITE_SURFACE, shared_work_context
-from common.live_apis import (
+from common.apis import client as live_apis
+from common.apis.auth import apis_auth_provider
+from common.apis.client import (
     DatasetVersion,
     FramePair,
     LiveApisClient,
@@ -78,13 +76,15 @@ from common.live_apis import (
     LiveApisTransportError,
     RefreshResult,
 )
+from common.apis.recipe import recipe_migration, replay_key, root_identity
 from common.materialisation import (
     MintRecord,
     get_store,
     read_mint_record,
 )
-from common.recipe import recipe_migration, replay_key, root_identity
-from common.telemetry import EventLevel, use_request_span
+from common.service.call_limit import CallDeadline
+from common.service.caller import WEBSITE_SURFACE, shared_work_context
+from common.telemetry.turns import EventLevel, use_request_span
 from compiler.surface import ToolSurface, ToolSurfaceUnavailableError
 from data_mcp.frame_materialisation import requests_kinds
 from data_mcp.get_data_tool import RootMint

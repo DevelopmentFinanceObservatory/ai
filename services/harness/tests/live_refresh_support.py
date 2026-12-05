@@ -23,7 +23,7 @@ from typing import Any
 
 import httpx2
 import pytest
-from common.live_apis import PRINCIPAL_HEADER, LiveApisClient
+from common.apis.client import PRINCIPAL_HEADER, LiveApisClient
 from common.materialisation import FrameRef
 from fastmcp.client.transports import http as fastmcp_http
 from fastmcp.client.transports.http import StreamableHttpTransport

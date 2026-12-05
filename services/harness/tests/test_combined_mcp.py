@@ -44,25 +44,26 @@ from analysis_mcp.fixtures import seed_fixture_store
 from analysis_mcp.runner_client import RunnerClient, runner_holder
 from analysis_mcp.summary import VerbSummary
 from analysis_mcp.verbs import FOLLOWS_TREE
-from common import auth as mcp_auth
-from common import next_moves, telemetry
-from common import refusal as refusal_module
-from common.breakdown_labels import CellLabels
-from common.call_limit import EXTERNAL_CALL_LIMIT_S
-from common.caller import supplied_caller
-from common.logging import JSON_FIELDS, configure_logging
+from common.apis.move_facts import MoveFacts
 from common.materialisation import FrameRef, MintRecord
 from common.materialisation import get_store as get_frame_store
-from common.move_facts import MoveFacts
-from common.next_moves import (
+from common.mcp import refusal as refusal_module
+from common.mcp.refusal import internal_error_message, refusal_meta
+from common.moves import rules as next_moves
+from common.moves.rules import (
     MOVES_META_KEY,
     FrameFacts,
     FrameMoves,
     JevSettings,
     jev_settings,
 )
-from common.refusal import internal_error_message, refusal_meta
-from common.uri_redaction import UriRedactingExporter
+from common.reading.breakdown_labels import CellLabels
+from common.service import auth as mcp_auth
+from common.service.call_limit import EXTERNAL_CALL_LIMIT_S
+from common.service.caller import supplied_caller
+from common.service.logging import JSON_FIELDS, configure_logging
+from common.telemetry import turns as telemetry
+from common.telemetry.uri_redaction import UriRedactingExporter
 from data_mcp import (
     artifact_resource,
     client_holder,

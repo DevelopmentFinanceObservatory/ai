@@ -46,15 +46,15 @@ from dataclasses import asdict, dataclass
 from enum import StrEnum
 from typing import Any, Literal, Self, cast
 
-from common.echoed_text import truncate_value
-from common.refusal import (
+from common.mcp.echoed_text import truncate_value
+from common.mcp.refusal import (
     MINTED_FRAME,
     SERVICE_FAILURE,
     SPEC_NOT_REGISTERED,
     RetryMode,
 )
-from common.refusal_result import refusal_result
-from common.row_budget import ROW_BUDGET_RETRY_AFTER_S
+from common.mcp.refusal_result import refusal_result
+from common.service.row_budget import ROW_BUDGET_RETRY_AFTER_S
 from fastmcp.tools import ToolResult
 
 from data_mcp.dcid import ENTITY_DCID_MARKER
@@ -1131,7 +1131,7 @@ class ToolRefusal:
 
     @classmethod
     def row_budget_full(cls, *, requested: int, free: int, max_rows: int) -> Self:
-        # Raised when `common.row_budget` has no room for the rows of a held pair's
+        # Raised when `common.service.row_budget` has no room for the rows of a held pair's
         # read or of a fetched artifact.
         return cls(
             code=ToolErrorCode.SERVICE_UNAVAILABLE,

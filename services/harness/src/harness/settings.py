@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from typing import Annotated, Literal
 
-from common.settings import BaseServiceSettings
+from common.service.settings import BaseServiceSettings
 from pydantic import Field, ValidationInfo, field_validator, model_validator
 from pydantic_settings import NoDecode
 
@@ -238,7 +238,7 @@ class Settings(BaseServiceSettings):
     """
 
     # The model the orchestrator and the Edit Card call run on. It overrides
-    # `common.settings.BaseServiceSettings.model_name`, which the MCP services
+    # `common.service.settings.BaseServiceSettings.model_name`, which the MCP services
     # carry unused.
     model_name: str = "gemini-4-hydrogen"
     database_url: str | None = None

@@ -22,10 +22,10 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
-from common.held_back import held_back_of, served_window
-from common.held_note import held_fact_line, include_hint, reached_runs
-from common.refusal import detail_sentence
-from common.skills import ordered_skill_ids
+from common.apis.held_back import held_back_of, served_window
+from common.mcp.refusal import detail_sentence
+from common.mcp.skills import ordered_skill_ids
+from common.reading.held_note import held_fact_line, include_hint, reached_runs
 
 from data_mcp.scope import REASON_COPY
 

@@ -6,7 +6,7 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from common.breakdown_labels import CellLabels
+from common.reading.breakdown_labels import CellLabels
 from dfo_frame_grammar import Frame
 from harness.chart_binding import FrameColumns, TopMembers
 from harness.reply_figures import (

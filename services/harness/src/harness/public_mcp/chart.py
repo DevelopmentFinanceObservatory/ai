@@ -185,16 +185,16 @@ from dataclasses import dataclass
 from typing import Any, override
 
 import pyarrow as pa
-from common.call_limit import CallDeadline, current_call_deadline, use_call_deadline
-from common.echoed_text import truncate_value
 from common.materialisation import (
     RecordVerdict,
     Verdict,
     frame_verdict,
     lookups_for_call,
 )
-from common.mcp_telemetry import WRITE_TOKEN_KEY
-from common.refusal import RetryMode
+from common.mcp.echoed_text import truncate_value
+from common.mcp.refusal import RetryMode
+from common.service.call_limit import CallDeadline, current_call_deadline, use_call_deadline
+from common.telemetry.mcp_middleware import WRITE_TOKEN_KEY
 from fastmcp.tools.base import Tool, ToolResult
 from mcp.types import ContentBlock, TextContent, ToolAnnotations
 from presentation_mcp.client import COMPONENT_ID_PATTERN, WRITE_TOKEN_PATTERN

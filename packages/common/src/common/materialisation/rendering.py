@@ -32,8 +32,12 @@ from typing import Any
 from pydantic import ValidationError
 
 from common.materialisation.frame_ref import FrameRef
-from common.materialisation.holder import get_store
-from common.materialisation.mint_record import DEFAULT_MINT_OPTIONS, MintRecord, normal_groupby
+from common.materialisation.records.mint_record import (
+    DEFAULT_MINT_OPTIONS,
+    MintRecord,
+    normal_groupby,
+)
+from common.materialisation.stores.holder import get_store
 
 # The mint options a root is read with: the frame-layout Parquet, its enrichment
 # columns, the party-total cut and the groupby of a breakdown or a sum (dfo-apis

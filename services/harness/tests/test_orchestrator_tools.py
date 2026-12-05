@@ -23,8 +23,7 @@ import pyarrow.parquet as pq
 import pytest
 from analysis_mcp import verbs as analysis_verbs
 from analysis_mcp.runner_client import DerivedUnread, RunnerClient, runner_holder
-from common import breakdown_labels
-from common.live_apis import LiveApisError
+from common.apis.client import LiveApisError
 from common.materialisation import (
     DEFAULT_MINT_OPTIONS,
     FrameExpired,
@@ -36,12 +35,13 @@ from common.materialisation import (
     MaterialisationTrace,
     MintRecord,
     StoreUnread,
-    record_verdict,
     set_store,
     verdict_of,
 )
 from common.materialisation import frame_verdict as real_frame_verdict
-from common.row_budget import RowBudget
+from common.materialisation.records import record_verdict
+from common.reading import breakdown_labels
+from common.service.row_budget import RowBudget
 from compiler.evidence import EvidenceIssueCode, check_evidence, evidence_from_source
 from compiler.sources import source_from_spec_block
 from compiler.surface import ToolCallResult, ToolSurfaceUnavailableError

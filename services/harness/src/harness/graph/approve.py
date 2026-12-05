@@ -14,7 +14,7 @@ from collections.abc import Mapping
 from datetime import datetime
 from typing import Any, cast
 
-from common.telemetry import record_span
+from common.telemetry.turns import record_span
 from planner.plan import (
     Plan,
     PlanStatus,

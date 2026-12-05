@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from common.settings import FrameServiceSettings
+from common.service.settings import FrameServiceSettings
 from pydantic import SecretStr, field_validator
 
 

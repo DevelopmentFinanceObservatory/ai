@@ -18,9 +18,9 @@ import httpx2
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
-from common.apis_auth import TOKEN_HEADER
-from common.call_limit import CallDeadline
-from common.caller import (
+from common.apis.auth import TOKEN_HEADER
+from common.service.call_limit import CallDeadline
+from common.service.caller import (
     CALLER_HEADER,
     CALLER_PRINCIPAL_HEADER,
     SURFACE_HEADER,

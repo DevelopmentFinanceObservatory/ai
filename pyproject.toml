@@ -141,6 +141,7 @@ python-version = "3.13"
 # "services.presentation-mcp.tests.test_server").
 [tool.pytest.ini_options]
 testpaths = [
+    "tests",
     "packages/common/tests",
     "services/harness/tests",
     "services/data-mcp/tests",

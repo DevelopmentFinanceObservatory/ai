@@ -15,20 +15,20 @@ import os
 from collections.abc import AsyncGenerator, Callable, Mapping
 from contextlib import AsyncExitStack, asynccontextmanager
 
-from common.auth import BearerTokenVerifier, apply_gate
-from common.declaration import declared_tool
-from common.logging import configure_logging
 from common.materialisation import (
     aclose_record_lookup,
     install_record_lookup,
     install_store_if_unset,
 )
 from common.materialisation import aclose_store as aclose_frame_store
-from common.mcp_telemetry import LangfuseSessionMiddleware, LangfuseToolIoMiddleware
-from common.next_moves import aclose_jev_client
-from common.public_shape import PublicShape
-from common.telemetry import init_telemetry
-from common.tool_annotations import READ_ONLY_CATALOGUE
+from common.mcp.declaration import declared_tool
+from common.mcp.public_shape import PublicShape
+from common.mcp.tool_annotations import READ_ONLY_CATALOGUE
+from common.moves.rules import aclose_jev_client
+from common.service.auth import BearerTokenVerifier, apply_gate
+from common.service.logging import configure_logging
+from common.telemetry.mcp_middleware import LangfuseSessionMiddleware, LangfuseToolIoMiddleware
+from common.telemetry.turns import init_telemetry
 from fastmcp import FastMCP
 from fastmcp.tools import Tool
 from starlette.requests import Request
@@ -166,7 +166,7 @@ _add_declared(export_data, title="Export data as a file")
 mcp.tool(resolve_definition, version="1")
 
 # The public form of each tool the combined server lists differently from this
-# server's own (`common.public_shape`). Every public `get_data` frame carries the type
+# server's own (`common.mcp.public_shape`). Every public `get_data` frame carries the type
 # columns, and the harness asks for them per call.
 PUBLIC_SHAPES: Mapping[str, PublicShape] = {
     "get_data": PublicShape(

@@ -30,17 +30,7 @@ import httpx2
 import pytest
 from analysis_mcp import verbs
 from analysis_mcp.runner_client import DerivedUnread
-from common import telemetry
-from common.call_limit import CallDeadline
-from common.caller import (
-    MCP_SURFACE,
-    conversation_caller,
-    current_caller,
-    current_turn,
-    set_supplied_caller,
-    set_supplied_turn,
-)
-from common.live_apis import LiveApisClient
+from common.apis.client import LiveApisClient
 from common.materialisation import (
     DEFAULT_MINT_OPTIONS,
     FrameExpired,
@@ -54,8 +44,18 @@ from common.materialisation import (
     set_record_lookup,
     set_store,
 )
-from common.refusal import RetryMode
-from common.telemetry import record_event, turn_segment
+from common.mcp.refusal import RetryMode
+from common.service.call_limit import CallDeadline
+from common.service.caller import (
+    MCP_SURFACE,
+    conversation_caller,
+    current_caller,
+    current_turn,
+    set_supplied_caller,
+    set_supplied_turn,
+)
+from common.telemetry import turns as telemetry
+from common.telemetry.turns import record_event, turn_segment
 from compiler.parent_surface import CallerTurn
 from compiler.surface import current_spec_uses
 from data_mcp.definition_store import StoredDefinition

@@ -107,23 +107,23 @@ from typing import Any, override
 from analysis_mcp.server import PUBLIC_SHAPES as ANALYSIS_PUBLIC_SHAPES
 from analysis_mcp.server import healthz as analysis_healthz
 from analysis_mcp.server import mcp as analysis_mcp
-from common.auth import BearerTokenVerifier
-from common.call_limit import EXTERNAL_CALL_MARGIN_S
-from common.caller import MCP_CLIENT_NAME_LIMIT, current_caller, current_user_agent
-from common.echoed_text import truncate_value
-from common.logging import JSON_FIELDS
 from common.materialisation import get_store as get_frame_store
 from common.materialisation import lookups_for_call
-from common.public_shape import PublicShape, on_public_surface
-from common.refusal import (
+from common.mcp.echoed_text import truncate_value
+from common.mcp.public_shape import PublicShape, on_public_surface
+from common.mcp.refusal import (
     REFUSAL_META_KEY,
     RetryMode,
     internal_error_message,
     log_unexpected_error,
 )
-from common.refusal_result import refusal_result
-from common.telemetry import EventLevel, RequestSpan, current_trace_id, use_request_span
-from common.uri_redaction import loggable_uri
+from common.mcp.refusal_result import refusal_result
+from common.service.auth import BearerTokenVerifier
+from common.service.call_limit import EXTERNAL_CALL_MARGIN_S
+from common.service.caller import MCP_CLIENT_NAME_LIMIT, current_caller, current_user_agent
+from common.service.logging import JSON_FIELDS
+from common.telemetry.turns import EventLevel, RequestSpan, current_trace_id, use_request_span
+from common.telemetry.uri_redaction import loggable_uri
 from data_mcp.deadline import (
     DEADLINE_RETRY_AFTER_S,
     EXTERNAL_CALL_BUDGET,
@@ -637,7 +637,7 @@ class _RequestLog(Middleware):
 # platform's `release_mismatch` is a catalogue release this deployment does not
 # serve, or a stored payload awaiting migration (503), and `capability_unavailable`
 # a surface or format this deployment does not mount (501).
-# `service_unavailable` includes a call the frame row budget (`common.row_budget`)
+# `service_unavailable` includes a call the frame row budget (`common.service.row_budget`)
 # had no room for, which marks an instance sized below its load, as data-mcp's
 # `mint_slots_full` does for apis mint slots. `run_steps` answers `steps_not_run` when
 # the call's deadline cut a step of a plan none of whose steps refused.

@@ -4,7 +4,7 @@ and `scripts/bench_frames.py` are derived from this one figure."""
 
 from __future__ import annotations
 
-from common.materialisation import gcs_store
+from common.materialisation.stores import gcs as gcs_store
 from data_mcp.settings import Settings as DataMcpSettings
 
 

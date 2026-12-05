@@ -27,8 +27,8 @@ from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, S
 from datetime import datetime
 from typing import Any, Literal, NamedTuple, cast
 
-from common.held_back import HeldBack
-from common.held_note import (
+from common.apis.held_back import HeldBack
+from common.reading.held_note import (
     NO_PROJECTIONS_NOTE,
     held_fact_line,
     held_period_facts,

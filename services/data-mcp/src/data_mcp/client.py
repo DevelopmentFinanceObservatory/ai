@@ -20,10 +20,10 @@ from contextlib import asynccontextmanager, suppress
 from typing import Any, Self
 
 import httpx2
-from common.apis_auth import ApisAuthError, AuthProvider
-from common.call_limit import CallDeadline
-from common.caller import vouched_caller_headers
-from common.logging import JSON_FIELDS
+from common.apis.auth import ApisAuthError, AuthProvider
+from common.service.call_limit import CallDeadline
+from common.service.caller import vouched_caller_headers
+from common.service.logging import JSON_FIELDS
 from opentelemetry import trace
 
 from data_mcp.errors import (

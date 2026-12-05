@@ -15,7 +15,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from common.live_apis import LiveApisError
+from common.apis.client import LiveApisError
 from compiler.surface import FixtureSurface, ToolCallResult
 from data_mcp.search_result import SEARCH_ENVELOPE_META_KEY
 from harness import switch_outcome

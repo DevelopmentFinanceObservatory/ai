@@ -29,16 +29,21 @@ import httpx2
 import mcp.types as mt
 import pytest
 from analysis_mcp.runner_client import DerivedUnread
-from common import telemetry
-from common.caller import conversation_caller, current_caller, current_mcp_client, current_turn
 from common.materialisation import FrameRef
-from common.mcp_telemetry import (
+from common.reading.period_note import period_note
+from common.service.caller import (
+    conversation_caller,
+    current_caller,
+    current_mcp_client,
+    current_turn,
+)
+from common.service.supplied_call import HARNESS_MCP_CLIENT, supplied_progress
+from common.telemetry import turns as telemetry
+from common.telemetry.mcp_middleware import (
     WRITE_TOKEN_KEY,
     _harness_call_attributes,
     from_harness,
 )
-from common.period_note import period_note
-from common.supplied_call import HARNESS_MCP_CLIENT, supplied_progress
 from compiler.parent_surface import CallDeadlines, CallerTurn
 from compiler.surface import (
     ProgressReport,
