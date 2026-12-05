@@ -75,12 +75,9 @@ from compiler.surface import (
     ToolSurface,
     note_spec_use,
 )
-from data_mcp.definitions import (
-    InMemoryDefinitionStore,
-    canonicalize,
-    spec_id_for,
-)
-from data_mcp.definitions import set_store as set_definition_store
+from data_mcp.definitions.holder import set_store as set_definition_store
+from data_mcp.definitions.identity import canonicalize, spec_id_for
+from data_mcp.definitions.memory import InMemoryDefinitionStore
 from data_mcp.server import mcp as data_mcp
 from data_mcp.settings import Settings as DataMcpSettings
 from data_mcp.upstream.client import UpstreamClient

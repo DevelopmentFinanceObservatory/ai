@@ -15,12 +15,9 @@ from typing import Any
 
 import httpx2
 import pytest
-from data_mcp.definitions import (
-    InMemoryDefinitionStore,
-    canonicalize,
-    set_store,
-    spec_id_for,
-)
+from data_mcp.definitions.holder import set_store
+from data_mcp.definitions.identity import canonicalize, spec_id_for
+from data_mcp.definitions.memory import InMemoryDefinitionStore
 from data_mcp.frames.register import MaterialisationOutcome
 from data_mcp.get_data import tool as get_data_tool
 from data_mcp.get_data.manifest import Manifest

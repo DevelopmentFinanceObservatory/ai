@@ -56,8 +56,8 @@ from common.telemetry import tracing as telemetry
 from common.telemetry.tracing import record_event, turn_segment
 from compiler.parent_surface import CallerTurn
 from compiler.surface import current_spec_uses
-from data_mcp.definitions import StoredDefinition
-from data_mcp.definitions import set_store as set_definition_store
+from data_mcp.definitions.holder import set_store as set_definition_store
+from data_mcp.definitions.protocol import StoredDefinition
 from data_mcp.frames.register import frame_ref_for
 from data_mcp.get_data.tool import RootMint
 from data_mcp.upstream.operations import QueuedOperation

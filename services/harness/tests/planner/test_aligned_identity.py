@@ -26,7 +26,7 @@ from analysis_mcp.server import mcp as analysis_mcp
 from compiler.compile import compile_plan
 from compiler.parent_surface import ParentSurface
 from compiler.surface import ToolCallResult, ToolSurface
-from data_mcp.definitions import canonicalize, spec_id_for
+from data_mcp.definitions.identity import canonicalize, spec_id_for
 from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from data_mcp.server import mcp as data_mcp
 from harness.plan_display import choice_id, shown_decisions

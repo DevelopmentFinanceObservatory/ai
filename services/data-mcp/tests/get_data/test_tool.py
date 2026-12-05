@@ -33,14 +33,9 @@ from common.moves.rules import MOVES_META_KEY
 from common.service.call_limit import CallDeadline
 from common.service.caller import conversation_caller, supplied_caller
 from common.service.supplied_call import supplying_call
-from data_mcp.definitions import (
-    DefinitionStoreUnavailable,
-    IdentityMismatch,
-    StoredDefinition,
-    canonicalize,
-    set_store,
-    spec_id_for,
-)
+from data_mcp.definitions.holder import set_store
+from data_mcp.definitions.identity import IdentityMismatch, canonicalize, spec_id_for
+from data_mcp.definitions.protocol import DefinitionStoreUnavailable, StoredDefinition
 from data_mcp.frames.register import (
     CANONICAL_FRAME_RENDERING,
     FLOW_PARTY_ROLE_COLUMNS,

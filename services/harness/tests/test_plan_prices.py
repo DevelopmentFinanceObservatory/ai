@@ -26,7 +26,7 @@ from compiler.evidence import resolve_group
 from compiler.parent_surface import ParentSurface
 from compiler.sources import source_from_spec_block
 from compiler.surface import ToolCallResult, ToolSchema
-from data_mcp.definitions import canonicalize, spec_id_for
+from data_mcp.definitions.identity import canonicalize, spec_id_for
 from data_mcp.definitions.writes import windowed_identity
 from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from data_mcp.server import mcp as data_mcp

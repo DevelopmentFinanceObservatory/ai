@@ -52,13 +52,12 @@ from mcp.types import ResourceLink, TextContent
 from opentelemetry import trace
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
-from data_mcp.definitions import (
+from data_mcp.definitions.holder import get_store
+from data_mcp.definitions.identity import IdentityMismatch, verify_write
+from data_mcp.definitions.protocol import (
     SCHEMA_VERSION,
     DefinitionStoreUnavailable,
-    IdentityMismatch,
     StoredDefinition,
-    get_store,
-    verify_write,
 )
 from data_mcp.frames.register import (
     DEFAULT_ENRICHMENT,

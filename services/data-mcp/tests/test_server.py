@@ -22,7 +22,8 @@ from common.materialisation.stores.holder import store_is_set as frame_store_is_
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.moves import jev
 from data_mcp import server
-from data_mcp.definitions import CachingDefinitionStore, InMemoryDefinitionStore
+from data_mcp.definitions.caching import CachingDefinitionStore
+from data_mcp.definitions.memory import InMemoryDefinitionStore
 from data_mcp.get_data.manifest import ARTIFACT_URI_TEMPLATE
 from data_mcp.server import mcp
 from data_mcp.settings import Settings

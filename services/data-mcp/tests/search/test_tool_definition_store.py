@@ -8,13 +8,12 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from data_mcp.definitions import (
+from data_mcp.definitions.holder import set_store
+from data_mcp.definitions.identity import canonicalize, spec_id_for
+from data_mcp.definitions.protocol import (
     DefinitionStore,
     DefinitionStoreUnavailable,
     StoredDefinition,
-    canonicalize,
-    set_store,
-    spec_id_for,
 )
 from data_mcp.server import mcp
 from data_mcp.upstream import holder as client_holder

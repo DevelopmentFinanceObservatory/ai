@@ -18,7 +18,8 @@ from typing import Any
 import httpx2
 import pytest
 from common.service.auth import apply_gate
-from data_mcp.definitions import InMemoryDefinitionStore, set_store
+from data_mcp.definitions.holder import set_store
+from data_mcp.definitions.memory import InMemoryDefinitionStore
 from data_mcp.frames.register import MaterialisationOutcome
 from data_mcp.get_data import tool as get_data_tool
 from data_mcp.get_data.manifest import ARTIFACT_URI_TEMPLATE, Manifest

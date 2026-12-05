@@ -20,8 +20,9 @@ from typing import Any
 
 import httpx2
 from compiler.surface import ProgressCallback, ToolCallResult, ToolSchema
-from data_mcp.definitions import DefinitionStore, get_store, set_store
+from data_mcp.definitions.holder import get_store, set_store
 from data_mcp.definitions.identity import canonicalize, spec_id_for
+from data_mcp.definitions.protocol import DefinitionStore
 from data_mcp.server import mcp as data_mcp
 from data_mcp.settings import Settings as DataMcpSettings
 from data_mcp.upstream import holder as client_holder

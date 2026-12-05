@@ -21,7 +21,7 @@ from typing import Any
 import pytest
 from common.materialisation.stores.holder import set_store as set_frame_store
 from common.service.logging import JSON_FIELDS
-from data_mcp.definitions import set_store
+from data_mcp.definitions.holder import set_store
 from data_mcp.frames.series_statistics import clear_series_statistics_cache
 from data_mcp.get_data import tool as get_data_tool
 from data_mcp.get_data.ledger import MintLedger

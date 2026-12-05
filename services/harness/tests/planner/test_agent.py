@@ -59,7 +59,8 @@ from compiler.surface import (
     ToolSurface,
     ToolSurfaceUnavailableError,
 )
-from data_mcp.definitions import InMemoryDefinitionStore, canonicalize, spec_id_for
+from data_mcp.definitions.identity import canonicalize, spec_id_for
+from data_mcp.definitions.memory import InMemoryDefinitionStore
 from data_mcp.definitions.writes import MAX_IDENTITY_BYTES, windowed_identity
 from data_mcp.refusals.refusal import ToolRefusal, to_tool_result
 from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY

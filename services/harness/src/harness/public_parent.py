@@ -124,7 +124,7 @@ from common.service.caller import MCP_CLIENT_NAME_LIMIT, current_caller, current
 from common.service.logging import JSON_FIELDS
 from common.telemetry.tracing import EventLevel, RequestSpan, current_trace_id, use_request_span
 from common.telemetry.uri_redaction import loggable_uri
-from data_mcp.definitions import get_store as get_definition_store
+from data_mcp.definitions.holder import get_store as get_definition_store
 from data_mcp.definitions.registration import register_held_definition
 from data_mcp.definitions.writes import SPEC_ID_PATTERN
 from data_mcp.search.digest import render_digest

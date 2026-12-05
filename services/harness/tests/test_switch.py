@@ -39,8 +39,8 @@ from compiler.surface import (
     ToolCallResult,
     ToolSchema,
 )
-from data_mcp.definitions import InMemoryDefinitionStore
 from data_mcp.definitions.identity import canonicalize, spec_id_for
+from data_mcp.definitions.memory import InMemoryDefinitionStore
 from data_mcp.definitions.writes import unit_identity, windowed_identity
 from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from data_mcp.server import mcp as data_mcp

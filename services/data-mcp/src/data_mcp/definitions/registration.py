@@ -20,12 +20,9 @@ import logging
 from common.service.call_limit import CallDeadline
 from fastmcp.tools import ToolResult
 
-from data_mcp.definitions import (
-    SCHEMA_VERSION,
-    DefinitionStoreUnavailable,
-    IdentityMismatch,
-    get_store,
-)
+from data_mcp.definitions.holder import get_store
+from data_mcp.definitions.identity import IdentityMismatch
+from data_mcp.definitions.protocol import SCHEMA_VERSION, DefinitionStoreUnavailable
 from data_mcp.refusals.refusal import ToolRefusal, to_tool_result
 from data_mcp.upstream.errors import UpstreamError
 from data_mcp.upstream.holder import get_client

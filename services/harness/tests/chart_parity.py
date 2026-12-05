@@ -36,9 +36,9 @@ from typing import Any
 
 import httpx2
 from analysis_mcp import verbs
-from data_mcp.definitions import StoredDefinition
-from data_mcp.definitions import get_store as get_definition_store
+from data_mcp.definitions.holder import get_store as get_definition_store
 from data_mcp.definitions.identity import verify_write
+from data_mcp.definitions.protocol import StoredDefinition
 from data_mcp.settings import Settings as DataMcpSettings
 from fastmcp import Client
 from harness.combined_mcp import build_combined_mcp

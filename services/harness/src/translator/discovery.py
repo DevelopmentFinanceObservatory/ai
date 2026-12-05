@@ -147,7 +147,7 @@ from compiler.sources import (
     with_origin_showing_keys,
 )
 from compiler.surface import ToolCallResult, ToolSurface, ToolSurfaceUnavailableError
-from data_mcp.definitions import IdentityMismatch
+from data_mcp.definitions.identity import IdentityMismatch
 from data_mcp.definitions.writes import IdentityUnusable, caller_definition, windowed_identity
 from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from data_mcp.upstream import nodes as node_lookup

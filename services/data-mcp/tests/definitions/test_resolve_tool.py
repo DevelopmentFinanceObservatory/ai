@@ -9,11 +9,9 @@ from typing import Any
 
 import httpx2
 import pytest
-from data_mcp.definitions import (
-    DefinitionStore,
-    InMemoryDefinitionStore,
-    set_store,
-)
+from data_mcp.definitions.holder import set_store
+from data_mcp.definitions.memory import InMemoryDefinitionStore
+from data_mcp.definitions.protocol import DefinitionStore
 from data_mcp.definitions.resolve_tool import RESUBMIT_READ_TIMEOUT_S
 from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from data_mcp.server import mcp
