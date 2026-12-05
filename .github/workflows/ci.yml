@@ -23,17 +23,17 @@ on:
 permissions:
   contents: read
 
-# A new push to a pull request cancels its running checks. Each dev and main
-# commit runs in full under its own SHA. The prefix is a literal: inside
-# workflow_call, github.workflow names the caller, and group names compare
-# case-insensitively, so a prefix built from github.workflow would match the
-# caller's own `deploy-` groups.
+# A new push to a pull request cancels its running checks. A deploy
+# workflow's call runs in full under the caller's run id. The prefix is a
+# literal: inside workflow_call, github.workflow names the caller, so a group
+# built from it could collide with a group the caller defines.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.sha }}
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # `just check` runs lint, typecheck, fixture-copies, workflow-lint and test
-# one after another; the image build runs here only (`just docker-build`).
+# one after another. Only CI builds the image (`just docker-build` runs it
+# locally).
 jobs:
   lint:
     # `edited` fires on closed PRs too; closed PRs need no checks.

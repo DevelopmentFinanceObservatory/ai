@@ -26,7 +26,7 @@ just docker-build   # the Cloud Run image, as CI's docker job builds it
 
 CI runs `lint`, `pytest` (four shards), `browser`, `docker`, and `workflow-lint` on every ready pull request, and an aggregate `test` job that passes only when all of them do. `just check` covers every job but `docker`. Run `just docker-build` when you change `deploy/Dockerfile.ai` or a dependency that lands in the image. Each workspace member has a shortcut, such as `just test-harness` and `just test-data-mcp`. CI skips draft pull requests.
 
-Dependencies resolve with a release-age gate: `exclude-newer` in `pyproject.toml` holds back releases less than 3 days old. A fresh security fix needs a per-package entry; the comment above `exclude-newer` in `pyproject.toml` gives the steps.
+Dependencies resolve with a release-age gate. `exclude-newer` in `pyproject.toml` holds back releases less than 3 days old. A fresh security fix needs a per-package entry, and the comment above `exclude-newer` in `pyproject.toml` gives the steps.
 
 Pre-commit runs ruff, `ty`, codespell, actionlint, and mdformat. Ruff and `ty` settings are in the root `pyproject.toml`.
 

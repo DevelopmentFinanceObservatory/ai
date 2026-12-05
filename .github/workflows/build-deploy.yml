@@ -79,13 +79,12 @@ jobs:
 
       - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
 
-      # Each push waits on its own CI run before it reaches this job, so a
-      # push whose CI ran slow can arrive after a later one has deployed. The
-      # image tag is the commit it was built from, and this step skips the
-      # rest of the job when the serving image's commit comes after this one,
-      # so a slow run cannot roll the service back. A commit the comparison
-      # cannot find fails the job; a manual dispatch skips the check and
-      # always deploys.
+      # The image tag is the commit it was built from. This step reads the
+      # image of the service's latest revision and skips the rest of the job
+      # when that image's commit descends from this one, so a re-run of an
+      # older run cannot roll the service back. A diverged or older commit
+      # deploys. A commit the comparison cannot find fails the job. A manual
+      # dispatch skips the check and always deploys.
       - name: Check the serving image is not newer
         id: order
         env:
@@ -144,7 +143,7 @@ jobs:
           tags: ${{ steps.target.outputs.image }}
           labels: org.developmentfinance.ai.recipe-reader-version=${{ steps.target.outputs.recipe_level }}
           cache-from: type=gha,scope=dfo-ai
-          # The cache is an optimization; export failures should warn, not fail the build.
+          # The cache is an optimisation, so an export failure warns and the build continues.
           cache-to: type=gha,mode=max,scope=dfo-ai,ignore-error=true
 
       # Refuses to move the service onto an image that replays recipe version

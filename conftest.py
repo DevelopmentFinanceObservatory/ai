@@ -3,11 +3,11 @@
 Lives at the workspace root so it applies to every member's suite, whether
 run together (`just test`) or one at a time (`just test-harness`).
 
-`PYTEST_SHARD=i/n` (1 <= i <= n) runs one slice of the collected tests: the
-item at 0-based position k in collection order stays when `k % n == i - 1`.
+`PYTEST_SHARD=i/n` (1 <= i <= n) runs one slice of the collected tests.
+The item at 0-based position k in collection order stays when `k % n == i - 1`.
 The slice is taken after `-m`, `-k` and `--deselect`, so the n shards of one
 selection are disjoint and together cover it. CI sets it on the pytest matrix
-jobs; unset, nothing changes. Any other value is a usage error.
+jobs. Unset, it changes nothing. Any other value is a usage error.
 """
 
 from __future__ import annotations

@@ -458,7 +458,7 @@ typecheck:
 test: pg-up
     uv run pytest -n auto
 
-# Confirm the root .github/ fixtures match their copies in dfo-apis
+# Confirm the fixtures copied from dfo-apis match dfo-apis at the pinned rev
 fixture-copies:
     uv run python .github/scripts/check_apis_copies.py
 
@@ -467,8 +467,8 @@ workflow-lint:
     docker run --rm --volume "$PWD:/repo" --workdir /repo rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 -color
     uvx zizmor==1.33.1 --offline .github
 
-# CI runs one more job than `check`: the image build. `docker-build` runs it
-# locally.
+# CI runs one more job than `check`, the image build, which `docker-build`
+# runs locally.
 #
 # The lint, test and workflow-lint jobs CI runs, one after another. Green
 # predicts green

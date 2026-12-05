@@ -34,6 +34,14 @@ on:
         type: string
         default: ""
 
+# Runs queue in push order, one at a time, and a newer push replaces a run
+# still waiting, so the newest push always deploys last. The CI of a push
+# waits for the run ahead of it. A job-level group would fill in the order
+# CI finishes, so a late older push could replace the newest one's deploy.
+concurrency:
+  group: deploy-dev-${{ github.ref }}
+  cancel-in-progress: false
+
 permissions:
   contents: read
 
@@ -54,7 +62,7 @@ jobs:
       # `every` makes a file count only when it matches all the patterns, so
       # `ai` is true when the push changes any file outside the excluded
       # paths. With the default `some`, '**' alone would match. Each excluded
-      # path stays out of deploy/Dockerfile.ai's COPY lines; the image takes
+      # path stays out of deploy/Dockerfile.ai's COPY lines. The image takes
       # pyproject.toml, uv.lock and each member's pyproject.toml and src/, and
       # .dockerignore shapes the build context, so all of those deploy.
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
@@ -96,13 +104,8 @@ jobs:
     # status function, so its implicit success() keeps a failed ci from
     # deploying.
     if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.ai == 'true'
-    # One dev deploy runs at a time, and a newer push replaces a deploy still
-    # waiting. The concurrency sits on this job so CI runs for every push
-    # without waiting on a deploy. build-deploy.yml skips a commit older than
-    # the one the service already runs.
-    concurrency:
-      group: deploy-dev-${{ github.ref }}
-      cancel-in-progress: false
+    # build-deploy.yml skips a commit that the latest revision's image
+    # already contains, so a re-run of an older run cannot roll dev back.
     permissions:
       contents: read
       id-token: write

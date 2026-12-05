@@ -29,10 +29,11 @@ ${REGION}-docker.pkg.dev/${PROJECT_ID}/${AR_REPO}/dfo-ai:<tag>
 `<tag>` is the git SHA the image was built from. Dev builds one image per
 push to `dev` that changes a file outside the excluded paths, and one per
 manual dispatch. Production builds one per push to `main`, into prod's own
-registry. A push whose commit comes before the commit the serving image was
-built from skips its deploy ("Check the serving image is not newer" in
-`build-deploy.yml`), so a slow CI run cannot roll the service back; a manual
-dispatch always deploys. Cloud Run records the image a revision
+registry. Deploys run one at a time in push order. A push whose commit is
+an ancestor of the commit the latest revision's image was built from skips
+its deploy ("Check the serving image is not newer" in `build-deploy.yml`),
+so a re-run of an older run cannot roll the service back. A manual dispatch
+always deploys. Cloud Run records the image a revision
 runs by digest, and each image carries the label
 `org.developmentfinance.ai.recipe-reader-version` (see "Live references apis
 cannot refresh").

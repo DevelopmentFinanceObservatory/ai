@@ -24,6 +24,11 @@ on:
         type: string
         default: ""
 
+# One run at a time, in push order, as deploy-dev.yml explains.
+concurrency:
+  group: deploy-production-ai
+  cancel-in-progress: false
+
 permissions:
   contents: read
 
@@ -34,13 +39,9 @@ jobs:
 
   deploy:
     needs: ci
-    # One production deploy runs at a time. The concurrency sits on this job
-    # so CI runs for every push without waiting on a deploy.
-    # build-deploy.yml skips a commit older than the one the service already
-    # runs.
-    concurrency:
-      group: deploy-production-ai
-      cancel-in-progress: false
+    # build-deploy.yml skips a commit that the latest revision's image
+    # already contains, so a re-run of an older run cannot roll production
+    # back.
     permissions:
       contents: read
       id-token: write

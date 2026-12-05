@@ -26,3 +26,8 @@ updates:
       interval: weekly
     cooldown:
       default-days: 7
+    # The runtime stage runs the venv the builder stage made for Python 3.13,
+    # so a new Python minor moves both FROM lines by hand.
+    ignore:
+      - dependency-name: python
+        update-types: [version-update:semver-minor, version-update:semver-major]
