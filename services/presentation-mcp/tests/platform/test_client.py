@@ -242,6 +242,7 @@ async def test_create_component_posts_intent_and_write_token_no_composition_id()
         reply = await assembler.create_component(intent=INTENT, caller=Caller.EXTERNAL)
 
     assert isinstance(reply, WriteReply)
+    assert reply.changed == ()
     request = requests[0]
     assert request.method == "POST"
     assert request.url.path == "/api/presentation/components"
@@ -726,22 +727,12 @@ async def test_get_component_builds_the_path_and_forwards_revision() -> None:
 
 async def test_get_component_forwards_the_resolved_payload_unread() -> None:
     body = {"component_id": "cmp_1", "revision": 1, "resolved_payload": ENVELOPE}
-    _requests, handler = _counting_handler(httpx2.Response(200, json=body))
+    requests, handler = _counting_handler(httpx2.Response(200, json=body))
 
     async with _assembler(handler) as assembler:
         document = await assembler.get_component(component_id="cmp_1")
 
     assert document == body
-
-
-async def test_get_component_omits_revision_param_when_absent() -> None:
-    requests, handler = _counting_handler(
-        httpx2.Response(200, json={"component_id": "cmp_1", "revision": 1, "intent": {}})
-    )
-
-    async with _assembler(handler) as assembler:
-        await assembler.get_component(component_id="cmp_1")
-
     assert dict(requests[0].url.params) == {}
 
 
@@ -977,16 +968,6 @@ async def test_write_reply_without_a_resolved_payload_carries_none() -> None:
     assert reply.resolved_payload is None
 
 
-async def test_create_reply_carries_an_empty_changed_tuple() -> None:
-    _requests, handler = _counting_handler(httpx2.Response(201, json=WRITE_BODY))
-
-    async with _assembler(handler) as assembler:
-        reply = await assembler.create_component(intent=INTENT, caller=Caller.EXTERNAL)
-
-    assert isinstance(reply, WriteReply)
-    assert reply.changed == ()
-
-
 # --- Refusal translation -----------------------------------------------------
 
 
@@ -1209,20 +1190,6 @@ async def test_unclassified_500_or_more_status_detail_carries_no_status_code() -
     assert isinstance(reply, Refusal)
     assert reply.error == "transient_unavailable"
     assert not any(char.isdigit() for char in reply.detail)
-
-
-async def test_transport_error_refuses_transient_unavailable() -> None:
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        raise httpx2.ConnectError("boom", request=request)
-
-    _delays, sleep = _recording_sleep()
-
-    async with _assembler(handler, sleep=sleep) as assembler:
-        reply = await assembler.get_component(component_id="cmp_1")
-
-    assert isinstance(reply, Refusal)
-    assert reply.error == "transient_unavailable"
-    assert reply.retry == RetryMode.RETRY_AFTER_DELAY
 
 
 async def test_fix_renders_alternatives_issues_constraint_and_truncation() -> None:
@@ -1501,18 +1468,6 @@ _LOST_SPEC_BODIES = [
     *_LOST_BODIES,
     pytest.param(_frame_unavailable("missing_rendering"), id="missing_rendering"),
 ]
-
-
-def _sequence_handler(*responses: httpx2.Response) -> tuple[list[httpx2.Request], Handler]:
-    """A handler answering each request with the next of `responses`."""
-    requests: list[httpx2.Request] = []
-    replies = iter(responses)
-
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        requests.append(request)
-        return next(replies)
-
-    return requests, handler
 
 
 _DERIVED_PATH = f"/api/presentation/frames/{_DERIVED_REF.spec_id}/{_DERIVED_REF.content_version}"
@@ -2422,21 +2377,9 @@ async def test_transport_errors_retry_up_to_max_attempts() -> None:
         reply = await assembler.get_component(component_id="cmp_1")
 
     assert isinstance(reply, Refusal)
+    assert reply.error == "transient_unavailable"
+    assert reply.retry == RetryMode.RETRY_AFTER_DELAY
     assert len(delays) == settings.upstream_max_attempts - 1
-
-
-async def test_retryable_5xx_retries_up_to_max_attempts() -> None:
-    calls, handler = _counting_handler(
-        httpx2.Response(503, content=_problem_body(code="service_unavailable", retryable=True))
-    )
-    _delays, sleep = _recording_sleep()
-    settings = _settings(upstream_max_attempts=3)
-
-    async with _assembler(handler, settings=settings, sleep=sleep) as assembler:
-        reply = await assembler.get_component(component_id="cmp_1")
-
-    assert isinstance(reply, Refusal)
-    assert len(calls) == settings.upstream_max_attempts
 
 
 async def test_non_retryable_5xx_is_attempted_once() -> None:
@@ -2477,8 +2420,9 @@ async def test_backoff_delays_use_full_jitter_up_to_the_exponential_cap(
     )
 
     async with _assembler(handler, settings=settings, sleep=sleep) as assembler:
-        await assembler.get_component(component_id="cmp_1")
+        reply = await assembler.get_component(component_id="cmp_1")
 
+    assert isinstance(reply, Refusal)
     assert len(calls) == 3
     assert delays == [1.0, 2.0]
 

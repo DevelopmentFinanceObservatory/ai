@@ -710,6 +710,11 @@ def test_every_vendored_font_sits_beside_its_licence() -> None:
         (3e9, "3B"),
         (1e12, "1T"),
         (-1500, "-1.5K"),
+        # Exact at any magnitude.
+        (1e40, "10000000000000000000000000000T"),
+        (-2.5e39, "-2500000000000000000000000000T"),
+        (5e-324, f"0.{'0' * 323}5"),
+        (1e15, "1000T"),
     ],
 )
 def test_ticks_read_as_intl_compact_writes_them(value: float, text: str) -> None:
@@ -795,6 +800,9 @@ def test_a_chart_mixing_relative_change_with_another_unit_draws_the_scaled_serie
     assert [label for label, _ in _value_ticks_drawn(svg)] == ["0", "8", "16", "24", "32"]
 
 
+_LARGEST = sys.float_info.max
+
+
 @pytest.mark.parametrize(
     ("values", "ticks"),
     [
@@ -803,18 +811,7 @@ def test_a_chart_mixing_relative_change_with_another_unit_draws_the_scaled_serie
         ([-50, 100], [-50, 0, 50, 100, 150]),
         ([-441.9], [-600, -450, -300, -150, 0]),
         ([], [0, 0.25, 0.5, 0.75, 1]),
-    ],
-)
-def test_value_ticks_follow_recharts(values: list[float], ticks: list[float]) -> None:
-    assert _value_ticks(values) == ticks
-
-
-_LARGEST = sys.float_info.max
-
-
-@pytest.mark.parametrize(
-    ("values", "ticks"),
-    [
+        # Across the float range.
         ([1e40], [0, 2.5e39, 5e39, 7.5e39, 1e40]),
         ([-1e40], [-1e40, -7.5e39, -5e39, -2.5e39, 0]),
         ([1e-323], [0, 5e-324, 5e-324, 1e-323, 1e-323]),
@@ -825,7 +822,7 @@ _LARGEST = sys.float_info.max
         ([0, 0], [0, 0.25, 0.5, 0.75, 1]),
     ],
 )
-def test_value_ticks_cover_the_float_range(values: list[float], ticks: list[float]) -> None:
+def test_value_ticks_follow_recharts(values: list[float], ticks: list[float]) -> None:
     assert _value_ticks(values) == ticks
 
 
@@ -847,17 +844,7 @@ _VALUES = [412.3, 455.1, 398.2]
         ([0.2, 0.9], 0, 1, [0, 0.25, 0.5, 0.75, 1]),
         ([], 5, 5, [5, 5]),
         ([], 9, 5, [9, 5]),
-    ],
-)
-def test_value_ticks_end_at_an_authored_bound_with_round_ticks_between(
-    values: list[float], lower: float | None, upper: float | None, ticks: list[float]
-) -> None:
-    assert _value_ticks(values, lower=lower, upper=upper) == ticks
-
-
-@pytest.mark.parametrize(
-    ("values", "lower", "upper", "ticks"),
-    [
+        # Across the float range.
         ([_LARGEST], -_LARGEST, _LARGEST, [-_LARGEST, -9e307, 0, 9e307, _LARGEST]),
         ([1e308], -1e308, 1e308, [-1e308, -5e307, 0, 5e307, 1e308]),
         ([_LARGEST], 0, None, [0, 4.5e307, 9e307, 1.35e308, math.inf]),
@@ -869,7 +856,7 @@ def test_value_ticks_end_at_an_authored_bound_with_round_ticks_between(
         ([1.0], None, math.inf, [0, math.inf]),
     ],
 )
-def test_bounded_value_ticks_cover_the_float_range(
+def test_value_ticks_end_at_an_authored_bound_with_round_ticks_between(
     values: list[float], lower: float | None, upper: float | None, ticks: list[float]
 ) -> None:
     assert _value_ticks(values, lower=lower, upper=upper) == ticks
@@ -964,19 +951,6 @@ def test_a_range_too_narrow_to_scale_has_no_image(member: str, bounds: dict[str,
 
     assert chart_svg(envelope) is None
     assert chart_png(envelope) is None
-
-
-@pytest.mark.parametrize(
-    ("value", "text"),
-    [
-        (1e40, "10000000000000000000000000000T"),
-        (-2.5e39, "-2500000000000000000000000000T"),
-        (5e-324, f"0.{'0' * 323}5"),
-        (1e15, "1000T"),
-    ],
-)
-def test_tick_text_is_exact_at_any_magnitude(value: float, text: str) -> None:
-    assert _tick_text(value) == text
 
 
 def _with_values(member: str, values: list[float]) -> dict[str, Any]:

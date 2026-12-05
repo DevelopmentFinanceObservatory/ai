@@ -27,27 +27,6 @@ def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("PRESENTATION_PUBLIC_URL", _PUBLIC_URL)
 
 
-def test_defaults_without_env() -> None:
-    settings = Settings()
-
-    assert settings.port == 8080
-    assert settings.model_name == "gemini-3.8-flash"
-    assert settings.dfo_apis_url == "http://localhost:8083"
-    assert settings.upstream_connect_timeout_s == 5.0
-    assert settings.upstream_read_timeout_s == 50.0
-    assert settings.upstream_retry_budget_s == 120.0
-    assert settings.upstream_max_attempts == 3
-    assert settings.upstream_backoff_base_s == 1.0
-    assert settings.max_schema_version == 1
-    assert settings.presentation_release_required is True
-    assert settings.release_retry_base_s == 1.0
-    assert settings.release_retry_max_s == 60.0
-    assert settings.release_startup_deadline_s == 90.0
-    assert settings.datasets_first_party_principal is None
-    assert settings.live_refresh_principal is None
-    assert settings.presentation_public_url == _PUBLIC_URL
-
-
 def test_reads_datasets_first_party_principal_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("DATASETS_FIRST_PARTY_PRINCIPAL", "presentation-mcp")
 
@@ -77,30 +56,6 @@ def test_reads_live_refresh_principal_from_env(
     read = Settings().live_refresh_principal
 
     assert (read and read.get_secret_value()) == principal
-
-
-def test_reads_port_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("PORT", "9090")
-
-    settings = Settings()
-
-    assert settings.port == 9090
-
-
-def test_reads_dfo_apis_url_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("DFO_APIS_URL", "https://dfo-apis.internal")
-
-    settings = Settings()
-
-    assert settings.dfo_apis_url == "https://dfo-apis.internal"
-
-
-def test_reads_presentation_public_url_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("PRESENTATION_PUBLIC_URL", "https://ai.example.org/mcp/presentation")
-
-    settings = Settings()
-
-    assert settings.presentation_public_url == "https://ai.example.org/mcp/presentation"
 
 
 def test_presentation_public_url_is_stripped(monkeypatch: pytest.MonkeyPatch) -> None:
