@@ -69,10 +69,10 @@ from analysis_mcp.opspec.models import (
     RankOpSpec,
     ShareOfOpSpec,
     SumOfOpSpec,
-    Verb,
     compare_op_spec,
     with_anchor_key,
 )
+from analysis_mcp.opspec.types import Verb
 from analysis_mcp.runner.client import Pair, Pin, find_anchor, node_pin
 from analysis_mcp.runner.pipeline import build_op_spec_or_refusal, run_on_runner
 from analysis_mcp.runner.tree import newest_ref, place_level_columns, root_node

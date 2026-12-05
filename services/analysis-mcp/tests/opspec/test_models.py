@@ -9,23 +9,25 @@ from typing import get_args
 import pytest
 from analysis_mcp.opspec.identity import build_op_spec_preimage, op_spec_hash_for
 from analysis_mcp.opspec.models import (
-    MIN_ROLLING_OFFSET,
     AggregateOpSpec,
-    CategoryMatchPredicate,
     CompareOpSpec,
     FilterOpSpec,
     GrowthOpSpec,
     JoinOpSpec,
-    OrderedThresholdPredicate,
     PairingInvalidError,
-    PlaceLevelPredicate,
     QuotientOfOpSpec,
     RankOpSpec,
-    RollingRef,
     ShareOfOpSpec,
-    Verb,
     turn_on,
     with_anchor_key,
+)
+from analysis_mcp.opspec.types import (
+    MIN_ROLLING_OFFSET,
+    CategoryMatchPredicate,
+    OrderedThresholdPredicate,
+    PlaceLevelPredicate,
+    RollingRef,
+    Verb,
 )
 from common.materialisation.frame_ref import FrameRef
 from dfo_analysis_engine.rolling import canonical_populations
