@@ -93,7 +93,6 @@ from data_mcp.get_data.digest import (
     OperationPollNote,
     labelled_warnings,
     render_dcids,
-    render_get_data_digest,
     statistics_needs_fetch,
     summed_family,
     warning_refs,
@@ -107,6 +106,7 @@ from data_mcp.get_data.manifest import (
     WarningModel,
     strip_manifest,
 )
+from data_mcp.get_data.statistics_digest import render_get_data_digest
 from data_mcp.refusals.refusal import (
     ENTITY_DCID_MARKER,
     EntityCandidate,
