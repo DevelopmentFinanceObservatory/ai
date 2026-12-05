@@ -65,12 +65,12 @@ from collections.abc import Awaitable, Callable, Coroutine, Iterable, Mapping, S
 from dataclasses import dataclass
 from typing import Any, Final
 
-from common.apis import client as live_apis
+from common.apis import models
 from common.apis.auth import apis_auth_provider
-from common.apis.client import (
+from common.apis.client import LiveApisClient
+from common.apis.models import (
     DatasetVersion,
     FramePair,
-    LiveApisClient,
     LiveApisError,
     LiveApisNotConfigured,
     LiveApisTransportError,
@@ -429,7 +429,7 @@ class _RootCheck:
     def identity(self) -> dict[str, str]:
         """The root's identity on the dataset pair the refresh answered
         (`common.recipe.root_identity`). Not for a `Pending` answer."""
-        assert not isinstance(self.result, live_apis.Pending)
+        assert not isinstance(self.result, models.Pending)
         return root_identity(self.result.frame.as_json(), enrichment_stamp=self.stamp)
 
 
@@ -459,7 +459,7 @@ def _listed_stamp(
 
     Not for a `Pending` answer.
     """
-    assert not isinstance(result, live_apis.Pending)
+    assert not isinstance(result, models.Pending)
     version = next((v for v in versions if v.content_version == result.frame.content_version), None)
     stamp = None if version is None else version.enrichment_stamp
     if stamp is None and record.enrichment_stamp is not None:
@@ -616,7 +616,7 @@ class LiveRefresh:
         waits = [
             check.result.retry_after_s
             for check in checks
-            if isinstance(check.result, live_apis.Pending)
+            if isinstance(check.result, models.Pending)
         ]
         if waits:
             return _pending(max(waits), reason="root_rebuilding")
@@ -637,7 +637,7 @@ class LiveRefresh:
             root_identity(record.dataset.model_dump(), enrichment_stamp=record.enrichment_stamp)
             for record in records
         ]
-        if all(isinstance(check.result, live_apis.Current) for check in checks) and (
+        if all(isinstance(check.result, models.Current) for check in checks) and (
             [check.identity() for check in checks] == recorded
         ):
             return _CURRENT

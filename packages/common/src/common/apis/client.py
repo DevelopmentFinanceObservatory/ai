@@ -49,20 +49,51 @@ so a new apis deployment's identity is read within that long of its first answer
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 import random
 import re
 import time
-from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Mapping, Sequence
+from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping, Sequence
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
-from typing import Any, Literal, Self, cast
-from urllib.parse import quote
+from typing import TYPE_CHECKING, Any, Self
 
 import httpx2
 
 from common.apis.auth import ApisAuthError, AuthProvider
+from common.apis.models import (
+    ComponentRead,
+    Current,
+    LiveApisError,
+    LiveApisNotConfigured,
+    LiveApisTransportError,
+    LiveApisUnreadableAnswerError,
+    Moved,
+    Pending,
+    RenderDataStream,
+    _default_sleep,
+)
+from common.apis.parsers import (
+    _TRANSIENT_STATUSES,
+    _error_from,
+    _frame_pair,
+    _invalid,
+    _json_object,
+    _rendering_name,
+    _required_frame,
+    _segment,
+    _stated_scope_reading,
+    _text,
+    _versions_page,
+)
+
+if TYPE_CHECKING:
+    from common.apis.models import (
+        DatasetVersion,
+        FramePair,
+        RefreshResult,
+        RenderingName,
+        StatedScopeReading,
+    )
 
 logger = logging.getLogger(__name__)
 
@@ -95,418 +126,11 @@ SNAPSHOT_NOT_FOUND = "snapshot_not_found"
 SNAPSHOT_REVOKED = "snapshot_revoked"
 ARTIFACT_EXPIRED = "artifact_expired"
 
-# The one code this module mints itself, for a 2xx answer outside the contract.
-RESPONSE_INVALID = "response_invalid"
-
 # The most pages `list_versions` reads for one dataset: 100,000 versions at apis'
 # default page of 100. A walk past it is a server fault, refused as outside the contract.
 VERSIONS_MAX_PAGES = 1_000
 
 type RecipeBody = Mapping[str, Any]
-
-
-class LiveApisNotConfigured(RuntimeError):  # noqa: N818 -- a configuration state, not a failed call
-    """A principal this call needs is unset or blank. No request was made."""
-
-
-class LiveApisError(Exception):
-    """An apis service call failed.
-
-    `status` is the HTTP status and `code` the problem body's machine-readable
-    code, `None` when the body is not a problem document. `constraint_id` names the
-    cause of a 409. `detail` is apis' own text.
-    """
-
-    def __init__(
-        self,
-        *,
-        status: int | None,
-        code: str | None,
-        retryable: bool,
-        constraint_id: str | None = None,
-        detail: str | None = None,
-    ) -> None:
-        self.status = status
-        self.code = code
-        self.retryable = retryable
-        self.constraint_id = constraint_id
-        self.detail = detail
-        super().__init__(f"dfo-apis call failed: status={status} code={code}")
-
-
-class LiveApisTransportError(LiveApisError):
-    """No response arrived, from a connection failure or a timeout."""
-
-    def __init__(self, *, detail: str) -> None:
-        super().__init__(status=None, code=None, retryable=True, detail=detail)
-
-
-class LiveApisUnreadableAnswerError(LiveApisError):
-    """An answer arrived that cannot be read: a body that does not decode, or redirects
-    that loop. Its code is `response_invalid` and no retry mends it. httpx raises these
-    with no status, so `status` is `None`: tell one from a transport failure by its type
-    (`LiveApisTransportError`), not by its status."""
-
-    def __init__(self, *, detail: str) -> None:
-        super().__init__(status=None, code=RESPONSE_INVALID, retryable=False, detail=detail)
-
-
-@dataclass(frozen=True)
-class FramePair:
-    """A stored frame, named by a dataset (`spec_`) or derived (`ops_`) id and its version."""
-
-    spec_id: str
-    content_version: str
-
-    def as_json(self) -> dict[str, str]:
-        return {"spec_id": self.spec_id, "content_version": self.content_version}
-
-
-# How a stored version was rendered: `plain` for a raw version, `groupby` for a
-# collapse whose `groupby` apis recorded, `without_party_totals` for a frame cut of
-# the group totals of its open party roles and not summed, `not_recorded` for a derived
-# version whose options apis recorded none of.
-VersionRendering = Literal["plain", "groupby", "without_party_totals", "not_recorded"]
-
-
-@dataclass(frozen=True)
-class DatasetVersion:
-    """One stored version of a dataset. `base_content_version` names the raw
-    version a derived version (a groupby collapse, a party-totals cut, or both) was
-    built from, else `None`. `groupby` is the mint request's `options.groupby` that
-    made the collapse, set exactly when `rendering` is `groupby`.
-    `without_party_totals` is true when the version's frame leaves out the group totals
-    of its open party roles: on every `without_party_totals` rendering, and on a
-    `groupby` one that summed such a frame.
-
-    `enrichment_stamp` is the stamp a file of this version holding party-kind cells
-    carries: the answering code index's digest when the version's frame holds a party
-    role, and `None` when it holds none, or when apis lists no stamp on its versions."""
-
-    content_version: str
-    base_content_version: str | None
-    rendering: VersionRendering
-    groupby: Mapping[str, Any] | None
-    without_party_totals: bool = False
-    enrichment_stamp: str | None = None
-
-
-@dataclass(frozen=True)
-class RenderingName:
-    """The row dfo-apis keeps naming a frame pair `{spec_id, frame_version}`, written when
-    a mint listed the file the frame is read from (`read_rendering_name`), answered only
-    while that file is still the servable file its dataset version links.
-
-    `content_version` is the dataset version the file is linked under. `rendering` holds
-    the members the name was computed from: `columns`, `groupby` and a true
-    `without_party_totals`, each absent when unset. `artifact_digest` and
-    `enrichment_stamp` are the ones the name holds. `artifact_rendering` is the whole
-    rendering the version store records for the link of that file, an incomplete
-    rendering's `metadata` marker included. A version's own pair names no file, so its
-    `rendering` is empty and the other three are `None`."""
-
-    spec_id: str
-    frame_version: str
-    content_version: str
-    rendering: Mapping[str, Any]
-    artifact_digest: str | None
-    enrichment_stamp: str | None
-    artifact_rendering: Mapping[str, Any] | None
-
-
-@dataclass(frozen=True)
-class Current:
-    """The head stands and `frame` is the named frame's rendering of it."""
-
-    frame: FramePair
-
-
-@dataclass(frozen=True)
-class Moved:
-    """The named frame is stale, and `frame` is the current frame of the same rendering."""
-
-    frame: FramePair
-
-
-@dataclass(frozen=True)
-class Pending:
-    """A rebuild over the inline budget is queued as `operation_id`."""
-
-    operation_id: str
-    retry_after_s: float
-
-
-type RefreshResult = Current | Moved | Pending
-
-
-@dataclass(frozen=True)
-class ComponentRead:
-    """A component revision as apis stores it. `frame_ref` is the stored
-    intent's frame, `None` for a revision with no frame. `body` is the answer
-    untouched."""
-
-    frame_ref: FramePair | None
-    body: dict[str, Any]
-
-
-@dataclass(frozen=True)
-class StatedScopeEntry:
-    """One scope option a text states (`StatedScopeReading.entries`): its axis, its
-    option and the words of the text it was read from."""
-
-    axis: str
-    option_id: str
-    words: str
-
-
-@dataclass(frozen=True)
-class StatedScopeReading:
-    """What one text states of its scope, as Search's reader reads it
-    (`read_stated_scopes`).
-
-    `entries` hold one option per axis the text states one option on. `total` says the
-    text asks for a total. `sums_providers` says its provider entry sums the bilateral
-    and multilateral lines naming no imputed share ("bilateral plus multilateral"),
-    which a dataset reads as its own summing option (`provider:contributions` on DAC1).
-    `mentions` are the provider options the text names, in order of first mention,
-    both options of a text naming two, which therefore has no provider entry,
-    included. `named_years` are the calendar years the text names, ascending.
-    `projection` says the text asks about the future or about projections. A
-    reading from an apis that predates both fields has `()` and `False`."""
-
-    entries: tuple[StatedScopeEntry, ...]
-    total: bool
-    sums_providers: bool
-    mentions: tuple[str, ...]
-    named_years: tuple[int, ...] = ()
-    projection: bool = False
-
-
-@dataclass
-class RenderDataStream:
-    """An open render data response. `chunks` is single use and ends with the
-    `stream_render_data` block."""
-
-    content_type: str | None
-    content_disposition: str | None
-    content_length: int | None
-    chunks: AsyncIterator[bytes]
-
-
-async def _default_sleep(seconds: float) -> None:
-    await asyncio.sleep(seconds)
-
-
-def _segment(value: str) -> str:
-    """`value` as one URL path segment, so an id cannot alter the route."""
-    return quote(value, safe="")
-
-
-def _problem(body: bytes) -> dict[str, Any] | None:
-    """The body as an apis service problem document, else `None`.
-
-    A document counts only with a bool `retryable`, which separates a
-    apis refusal from a proxy's own error body on the same status.
-    """
-    try:
-        parsed = json.loads(body) if body else None
-    except (json.JSONDecodeError, UnicodeDecodeError):
-        return None
-    if not isinstance(parsed, dict) or not isinstance(parsed.get("retryable"), bool):
-        return None
-    return parsed
-
-
-def _text(value: object) -> str | None:
-    return value if isinstance(value, str) and value else None
-
-
-# The statuses below 500 a proxy or load balancer answers, with no problem document,
-# for a call that can pass later: a request timeout, too early, and rate limited.
-_TRANSIENT_STATUSES = frozenset({408, 425, 429})
-
-
-def _error_from(response: httpx2.Response) -> LiveApisError:
-    problem = _problem(response.content)
-    if problem is None:
-        status = response.status_code
-        return LiveApisError(
-            status=status,
-            code=None,
-            retryable=status >= 500 or status in _TRANSIENT_STATUSES,
-        )
-    return LiveApisError(
-        status=response.status_code,
-        code=_text(problem.get("code")),
-        retryable=problem["retryable"],
-        constraint_id=_text(problem.get("constraint_id")),
-        detail=_text(problem.get("detail")),
-    )
-
-
-def _invalid(response: httpx2.Response, what: str) -> LiveApisError:
-    return LiveApisError(
-        status=response.status_code,
-        code=RESPONSE_INVALID,
-        retryable=False,
-        detail=f"{what} is outside the contract",
-    )
-
-
-def _json_object(response: httpx2.Response, what: str) -> dict[str, Any]:
-    try:
-        parsed = response.json()
-    except ValueError:
-        parsed = None
-    if not isinstance(parsed, dict):
-        raise _invalid(response, what)
-    return parsed
-
-
-def _frame_pair(value: object) -> FramePair | None:
-    if not isinstance(value, Mapping):
-        return None
-    spec_id, content_version = _text(value.get("spec_id")), _text(value.get("content_version"))
-    if spec_id is None or content_version is None:
-        return None
-    return FramePair(spec_id=spec_id, content_version=content_version)
-
-
-def _dataset_version(item: dict[str, Any]) -> DatasetVersion | None:
-    """One entry of the versions answer, or `None` when it is outside the contract:
-    no `content_version`, a `rendering` that is none of the four, a `groupby` present on
-    anything but a `groupby` rendering, or a `without_party_totals` that is not a
-    boolean. apis leaves a false `without_party_totals` out, and a
-    `without_party_totals` rendering implies it. apis also leaves out the
-    `enrichment_stamp` of a version that has none."""
-    content_version = _text(item.get("content_version"))
-    base_content_version = _text(item.get("base_content_version"))
-    groupby = item.get("groupby")
-    without_party_totals = item.get("without_party_totals", False)
-    stamp = _text(item.get("enrichment_stamp"))
-    if content_version is None or not isinstance(without_party_totals, bool):
-        return None
-    match item.get("rendering"):
-        case "groupby" if isinstance(groupby, dict):
-            return DatasetVersion(
-                content_version,
-                base_content_version,
-                "groupby",
-                groupby,
-                without_party_totals,
-                enrichment_stamp=stamp,
-            )
-        case "without_party_totals" if groupby is None:
-            return DatasetVersion(
-                content_version,
-                base_content_version,
-                "without_party_totals",
-                None,
-                True,
-                enrichment_stamp=stamp,
-            )
-        case ("plain" | "not_recorded") as rendering if groupby is None:
-            return DatasetVersion(
-                content_version, base_content_version, rendering, None, enrichment_stamp=stamp
-            )
-    return None
-
-
-def _versions_page(response: httpx2.Response) -> tuple[list[DatasetVersion], str | None]:
-    """One page of the versions answer and the cursor that continues it, `None` on
-    the complete page. A page that is not complete must list a version and name a
-    cursor."""
-    body = _json_object(response, "versions answer")
-    items, complete, cursor = body.get("versions"), body.get("complete"), body.get("next_cursor")
-    if not isinstance(items, list) or not isinstance(complete, bool):
-        raise _invalid(response, "versions answer")
-    if complete != (cursor is None) or (not complete and (_text(cursor) is None or not items)):
-        raise _invalid(response, "versions answer")
-    page: list[DatasetVersion] = []
-    for item in items:
-        version = _dataset_version(item) if isinstance(item, dict) else None
-        if version is None:
-            raise _invalid(response, "versions answer")
-        page.append(version)
-    return page, _text(cursor)
-
-
-def _stated_scope_reading(value: object) -> StatedScopeReading | None:
-    """One reading of the stated scope answer, or `None` when it is outside the
-    contract: entries each naming an axis, an option and the words of a text origin, a
-    bool `total` and `sums_providers`, and mentions that are option ids."""
-    if not isinstance(value, dict):
-        return None
-    entries, total, mentions = value.get("entries"), value.get("total"), value.get("mentions")
-    sums_providers = value.get("sums_providers")
-    years, projection = value.get("named_years", []), value.get("projection", False)
-    if (
-        not isinstance(entries, list)
-        or not isinstance(total, bool)
-        or not isinstance(sums_providers, bool)
-        or not isinstance(projection, bool)
-        or not isinstance(years, list)
-    ):
-        return None
-    named_years = [year for year in years if type(year) is int]
-    if len(named_years) != len(years):
-        return None
-    named = [_text(mention) for mention in mentions] if isinstance(mentions, list) else None
-    if named is None or None in named:
-        return None
-    read: list[StatedScopeEntry] = []
-    for entry in entries:
-        origin = entry.get("origin") if isinstance(entry, dict) else None
-        axis = _text(entry.get("axis")) if isinstance(entry, dict) else None
-        option_id = _text(entry.get("option_id")) if isinstance(entry, dict) else None
-        words = _text(origin.get("text")) if isinstance(origin, dict) else None
-        if axis is None or option_id is None or words is None:
-            return None
-        read.append(StatedScopeEntry(axis=axis, option_id=option_id, words=words))
-    return StatedScopeReading(
-        entries=tuple(read),
-        total=total,
-        sums_providers=sums_providers,
-        mentions=tuple(m for m in named if m is not None),
-        named_years=tuple(named_years),
-        projection=projection,
-    )
-
-
-def _rendering_name(body: Mapping[str, Any]) -> RenderingName | None:
-    """The rendering name answer, or `None` when it is outside the contract, which a
-    name whose file dfo-apis does not state as `current` is."""
-    spec_id, frame_version = _text(body.get("spec_id")), _text(body.get("frame_version"))
-    content_version, rendering = _text(body.get("content_version")), body.get("rendering")
-    digest, stamp = body.get("artifact_digest"), body.get("enrichment_stamp")
-    artifact_rendering = body.get("artifact_rendering")
-    if (
-        spec_id is None
-        or frame_version is None
-        or content_version is None
-        or not isinstance(rendering, dict)
-        or not isinstance(digest, str | None)
-        or not isinstance(stamp, str | None)
-        or not isinstance(artifact_rendering, dict | None)
-        or body.get("current") is not True
-    ):
-        return None
-    return RenderingName(
-        spec_id,
-        frame_version,
-        content_version,
-        rendering,
-        digest,
-        stamp,
-        None if artifact_rendering is None else cast("dict[str, Any]", artifact_rendering),
-    )
-
-
-def _required_frame(response: httpx2.Response, value: object, what: str) -> FramePair:
-    frame = _frame_pair(value)
-    if frame is None:
-        raise _invalid(response, what)
-    return frame
 
 
 class LiveApisClient:

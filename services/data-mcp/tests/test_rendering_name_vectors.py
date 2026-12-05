@@ -21,7 +21,8 @@ from typing import Any
 
 import httpx2
 import pytest
-from common.apis.client import LiveApisClient, RenderingName
+from common.apis.client import LiveApisClient
+from common.apis.models import RenderingName
 from common.materialisation.frame_name import requests_kinds
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.mint_record import MintRecord

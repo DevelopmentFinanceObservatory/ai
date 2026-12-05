@@ -23,7 +23,7 @@ import pyarrow.parquet as pq
 import pytest
 from analysis_mcp import verbs as analysis_verbs
 from analysis_mcp.runner_client import DerivedUnread, RunnerClient, runner_holder
-from common.apis.client import LiveApisError
+from common.apis.models import LiveApisError
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records import record_verdict
 from common.materialisation.records.mint_record import MintRecord

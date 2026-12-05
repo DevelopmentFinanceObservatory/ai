@@ -17,13 +17,12 @@ from typing import Any
 
 import httpx2
 import pytest
-from common.apis.client import (
-    PRINCIPAL_HEADER,
+from common.apis.client import PRINCIPAL_HEADER, LiveApisClient
+from common.apis.models import (
     ComponentRead,
     Current,
     DatasetVersion,
     FramePair,
-    LiveApisClient,
     LiveApisError,
     Moved,
     Pending,

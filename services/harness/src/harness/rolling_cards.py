@@ -157,7 +157,7 @@ from typing import Any, Final, Literal, Protocol
 
 import rfc8785
 from analysis_mcp.runner_client import DerivedUnread
-from common.apis.client import LiveApisError, LiveApisNotConfigured, LiveApisTransportError
+from common.apis.models import LiveApisError, LiveApisNotConfigured, LiveApisTransportError
 from common.apis.recipe import read_roots, recipe_migration
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.mint_record import MintRecord, read_mint_record
