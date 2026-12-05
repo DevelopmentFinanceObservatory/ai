@@ -310,6 +310,33 @@ async def test_put_is_idempotent_on_a_412() -> None:
     assert result is not None
 
 
+async def test_a_second_store_instance_over_the_same_bucket_reads_what_the_first_wrote() -> None:
+    """Stands in for a process restart: a fresh `GcsMaterialisationStore`,
+    constructed over a fresh fake client sharing the first client's own
+    backing dicts, reads the pair back with no knowledge of the first
+    store instance."""
+    objects: dict[str, bytes] = {}
+    metadata: dict[str, dict[str, str]] = {}
+    ref = _ref()
+    frame = _frame()
+    trace = _trace(ref)
+
+    first_store = GcsMaterialisationStore(
+        bucket_name=_BUCKET, client=_FakeStorageClient(objects, metadata)
+    )
+    await first_store.put(ref, frame=frame, trace=trace, writer="writer-1")
+
+    second_store = GcsMaterialisationStore(
+        bucket_name=_BUCKET, client=_FakeStorageClient(objects, metadata)
+    )
+    result = await second_store.get(ref)
+
+    assert result is not None
+    round_tripped_frame, round_tripped_trace = result
+    assert canonical_frame_bytes(round_tripped_frame) == canonical_frame_bytes(frame)
+    assert round_tripped_trace == trace
+
+
 async def test_get_returns_none_for_a_pair_never_registered() -> None:
     client = _FakeStorageClient()
     store = GcsMaterialisationStore(bucket_name=_BUCKET, client=client)
