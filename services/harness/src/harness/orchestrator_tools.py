@@ -1733,8 +1733,14 @@ async def _recorded_block(surface: ToolSurface | None, spec_id: str) -> Mapping[
         raise DefinitionNotResolvedError(
             "this server has no data-mcp surface to resolve it through", retryable=False
         )
+    # No block of `spec_id` is on record, which is why it is read: the record
+    # holds its identity alone, with no block whose search rows could name it.
     part = await resolve_definition(
-        surface, spec_id=spec_id, identity=recorded.identity, groups=recorded.groups
+        surface,
+        spec_id=spec_id,
+        identity=recorded.identity,
+        named_by=None,
+        groups=recorded.groups,
     )
     block = scope_unread(resolved_spec(part, spec_id=spec_id))
     mentions = getattr(recorded, "resolved_sources", ())

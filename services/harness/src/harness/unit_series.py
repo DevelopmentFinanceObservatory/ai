@@ -187,7 +187,10 @@ async def resolve_series(
     own and the unit stated (`series_identity`): `unit` as a request, or the
     sibling's own unit binding. The part's named sets are posted beside it,
     and no scope entries. The block is Search's own part's, marked
-    `scope_unread` as any block a resolve posting no entries is.
+    `scope_unread` as any block a resolve posting no entries is, with the
+    rows and source constraints of the search that served `part_block`
+    where they still name its parties
+    (`translator.discovery.resolve_definition_at`).
 
     Returns:
         `Served` when Search answers that identity under the spec_id it
@@ -211,7 +214,7 @@ async def resolve_series(
         return Refused(f"That unit is not one Search states: {exc}.", retryable=False)
     try:
         resolved = await resolve_definition(
-            surface, spec_id=spec_id, identity=posted, groups=groups
+            surface, spec_id=spec_id, identity=posted, named_by=part_block, groups=groups
         )
         block = scope_unread(resolved_spec(resolved, spec_id=spec_id))
     except DefinitionNotResolvedError as exc:

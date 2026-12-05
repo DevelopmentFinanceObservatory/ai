@@ -46,7 +46,6 @@ from typing import Any, get_args
 from common.materialisation import lookups_for_call
 from common.mcp_telemetry import WRITE_TOKEN_KEY
 from common.refusal import internal_error_message
-from compiler.sources import with_origin_showing_keys
 from compiler.surface import ToolSurface, ToolSurfaceUnavailableError, transient
 from mcp import MCPError
 from pydantic import BaseModel
@@ -1782,19 +1781,18 @@ async def _drawn_readings(
     identity (`resolved_spec`), or when anything else raises: the card has
     landed, so no fault here fails the turn.
 
-    The block holds the rows and source constraints of the search that served
-    `origin`, the block of the card's own spec, where they still name the
-    parties Search answers for `identity`
-    (`compiler.sources.with_origin_showing_keys`): a change of years keeps
+    The block and the readings hold the rows and source constraints of the
+    search that served `origin`, the block of the card's own spec, where they
+    still name the parties Search answers for `identity`
+    (`translator.discovery.resolve_definition_at`): a change of years keeps
     them all, and a change of places drops the rows of the side it moves."""
     try:
         async with asyncio.timeout(DRAWN_READ_DEADLINE_S):
-            part = await resolve_definition(surface, spec_id=spec_id, identity=identity)
+            part = await resolve_definition(
+                surface, spec_id=spec_id, identity=identity, named_by=origin
+            )
         resolved = resolved_spec(part, spec_id=spec_id)
-        return (
-            _part_readings(part, reading=reading(), variable=variable),
-            with_origin_showing_keys(resolved, origin=origin),
-        )
+        return _part_readings(part, reading=reading(), variable=variable), dict(resolved)
     except TimeoutError:
         logger.warning(
             "the retrieval %s a changed card drew was not read again within %s s; "

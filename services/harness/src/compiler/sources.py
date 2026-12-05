@@ -245,8 +245,17 @@ def outcome_from_envelope(
     }
 
     def constrained(specs: Sequence[Mapping[str, object]]) -> tuple[dict[str, Any], ...]:
-        """`specs`, each with the part's bound refs and source mentions."""
-        return tuple({**spec, **constraints} for spec in specs)
+        """`specs`, each with the part's bound refs and source mentions. A spec
+        that states either key where the part states none keeps its own: the
+        record a wordless resolve copied from the block it was compiled from
+        (`translator.discovery.resolve_definition_at`)."""
+        return tuple(
+            {
+                **spec,
+                **{key: rows for key, rows in constraints.items() if rows or not spec.get(key)},
+            }
+            for spec in specs
+        )
 
     if status is DiscoveryStatus.DEFINITE:
         spec = _mapping(part.get("spec"))

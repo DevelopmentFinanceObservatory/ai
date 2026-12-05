@@ -93,7 +93,11 @@ async def resubmit_unit(
     `unit` is `{"currency": "EUR", "prices": "constant", "base_year": 2024}`
     (`unit_identity`). The part is posted with its named sets, so Search names
     them again. The new spec_id is the one Search's answer states, since an
-    answer compiled from scope entries is minted under its own.
+    answer compiled from scope entries is minted under its own. Its spec
+    states the rows and source constraints of the search that served `block`
+    where they still name its parties
+    (`translator.discovery.resolve_definition_at`); an empty `block` gives
+    none, which is logged.
 
     Returns:
         `UnitResubmitted` for a definite part, else `UnitRefused`.
@@ -119,10 +123,13 @@ async def resubmit_unit(
             code=None, reason=f"That unit is not one Search states: {exc}.", retryable=False
         )
     try:
+        if not block:
+            logger.info("unit read has no origin block, so it carries no search rows: %s", label)
         part = await resolve_definition(
             surface,
             spec_id=spec_id,
             identity=identity,
+            named_by=block,
             groups=groups,
             scope_entries=[entry.model_dump(mode="json", exclude_none=True) for entry in entries],
         )
@@ -167,8 +174,9 @@ async def scope_years(
     when Search refuses, or states no years."""
     scoped = dict(identity)
     try:
+        # Read for its years alone; its block is never held.
         part = await resolve_definition(
-            surface, spec_id=spec_id_for(canonicalize(scoped)), identity=scoped
+            surface, spec_id=spec_id_for(canonicalize(scoped)), identity=scoped, named_by=None
         )
     except DefinitionNotResolvedError as exc:
         logger.info("years over the card's places not read: code=%s: %s", exc.code, exc)

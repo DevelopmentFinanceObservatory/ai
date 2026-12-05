@@ -135,6 +135,7 @@ from compiler.sources import (
     stat_var_count,
     stat_var_count_is_floor,
     wire_groups,
+    with_origin_showing_keys,
 )
 from compiler.surface import ToolCallResult, ToolSurface, ToolSurfaceUnavailableError
 from data_mcp import node_lookup, resolution
@@ -2552,12 +2553,18 @@ async def resolve_definition(
     *,
     spec_id: str,
     identity: Mapping[str, Any],
+    named_by: Mapping[str, Any] | None,
     groups: Sequence[ResolvedGroup] = (),
     scope_entries: Sequence[Mapping[str, Any]] = (),
 ) -> Mapping[str, Any]:
     """The part the Search API resolves `identity` to now (`resolve_definition_at`)."""
     part, _ = await resolve_definition_at(
-        surface, spec_id=spec_id, identity=identity, groups=groups, scope_entries=scope_entries
+        surface,
+        spec_id=spec_id,
+        identity=identity,
+        named_by=named_by,
+        groups=groups,
+        scope_entries=scope_entries,
     )
     return part
 
@@ -2567,6 +2574,7 @@ async def resolve_definition_at(
     *,
     spec_id: str,
     identity: Mapping[str, Any],
+    named_by: Mapping[str, Any] | None,
     groups: Sequence[ResolvedGroup] = (),
     scope_entries: Sequence[Mapping[str, Any]] = (),
     compile_scope: bool = False,
@@ -2595,11 +2603,21 @@ async def resolve_definition_at(
     are posted. `whole`, `{axis, option_id?}`, asks Search for the whole of
     the part those entries compile to, and the part answered is that whole.
 
+    `named_by` is the spec block the identity was taken from, `None` where no
+    such block is on record or its rows must not name the answer. Search
+    answers an identity with no words, so its part binds no rows. The part
+    returned states, on its spec, the `_bound_refs` and `_resolved_sources` of
+    the search that served `named_by` where they still name the answer's
+    parties (`compiler.sources.with_origin_showing_keys`), so a pin of the
+    answer names a set by the user's words and not by its label alone. The
+    stamp is made on a copy: the part the turn holds, served to every later
+    caller, is Search's own.
+
     data-mcp stores the definition the part carries, on the service `surface`
     reaches, which is the one whose `get_data` retrieves it. The part is
-    Search's own, and `resolved_spec` judges whether it is the dataset
-    `spec_id` names. A part the turn holds keeps the time its call was made
-    (`answered_once_at`).
+    Search's own but for that stamp, and `resolved_spec` judges whether it is
+    the dataset `spec_id` names. A part the turn holds keeps the time its call
+    was made (`answered_once_at`).
 
     Raises:
         DefinitionNotResolvedError: If the call did not complete, data-mcp
@@ -2651,7 +2669,17 @@ async def resolve_definition_at(
         raise DefinitionNotResolvedError(
             "Search returns nothing for it", retryable=False, no_part=True
         )
-    return part, at
+    return _named_part(part, named_by), at
+
+
+def _named_part(part: Mapping[str, Any], named_by: Mapping[str, Any] | None) -> Mapping[str, Any]:
+    """`part`, with its spec stating the rows and source constraints of the
+    search that served `named_by` (`resolve_definition_at`), as a new mapping;
+    `part` itself when there is no `named_by` or no spec."""
+    spec = part.get("spec")
+    if not named_by or not isinstance(spec, Mapping):
+        return part
+    return {**part, "spec": with_origin_showing_keys(spec, origin=named_by)}
 
 
 def _offered(raw: object) -> tuple[tuple[str, str], ...]:
@@ -2787,8 +2815,11 @@ async def _recorded_source(
     ):
         return None
     try:
+        # The rows are read after the resolve, from the record of the search that
+        # found the pin, which may be the discovery log, and carried with its
+        # entity refs (`_named_on_record`, `named_by_part`).
         part = await resolve_definition(
-            surface, spec_id=spec_id, identity=identity, groups=recorded.groups
+            surface, spec_id=spec_id, identity=identity, named_by=None, groups=recorded.groups
         )
         resolved_spec(part, spec_id=spec_id)
         source = outcome_from_envelope({"parts": [part]}).sources[0]
@@ -2954,8 +2985,10 @@ async def _licensed_outcome(
             blocks.append(block)
             continue
         spec_id, windowed = windowed_identity(identity, licensed)
+        # The source's rows and entity refs are carried after the resolve
+        # (`named_by_part`), which `with_origin_showing_keys` does not carry.
         part = await resolve_definition(
-            surface, spec_id=spec_id, identity=windowed, groups=source.groups
+            surface, spec_id=spec_id, identity=windowed, named_by=None, groups=source.groups
         )
         resolved_spec(part, spec_id=spec_id)
         again = outcome_from_envelope({"parts": [part]}, entities=entities)
@@ -4150,6 +4183,7 @@ async def read_found_scope(
         surface,
         spec_id=spec_id,
         identity=recorded.identity,
+        named_by=block,
         groups=recorded.groups,
         compile_scope=True,
     )

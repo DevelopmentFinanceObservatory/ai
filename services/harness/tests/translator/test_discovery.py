@@ -39,6 +39,7 @@ from data_mcp.errors import UpstreamError
 from data_mcp.graph_wire import CodeNode
 from data_mcp.search_result import SEARCH_ENVELOPE_META_KEY
 from harness.scope_choices import PLANNER_AXES_BLOCK_KEY, StatedDrop
+from harness.tool_contracts import resolver_digest
 from harness.turn_records import RecordedIdentity
 from planner.plan import (
     FOUND_BY_BLOCK_KEY,
@@ -2111,7 +2112,10 @@ async def test_a_resolve_that_did_not_complete_is_retryable_as_its_raise_site_ma
 ) -> None:
     with pytest.raises(DefinitionNotResolvedError) as raised:
         await resolve_definition(
-            _UnreachableDataMcp(retryable=retryable), spec_id=SPEC_KENYA, identity={"seed": "x"}
+            _UnreachableDataMcp(retryable=retryable),
+            spec_id=SPEC_KENYA,
+            identity={"seed": "x"},
+            named_by=None,
         )
 
     assert raised.value.retryable is retryable
@@ -2120,7 +2124,9 @@ async def test_a_resolve_that_did_not_complete_is_retryable_as_its_raise_site_ma
 
 async def test_a_resolve_against_a_server_that_is_down_is_retryable() -> None:
     with pytest.raises(DefinitionNotResolvedError) as raised:
-        await resolve_definition(unreachable_surface(), spec_id=SPEC_KENYA, identity={"seed": "x"})
+        await resolve_definition(
+            unreachable_surface(), spec_id=SPEC_KENYA, identity={"seed": "x"}, named_by=None
+        )
 
     assert raised.value.retryable is True
     assert raised.value.refused is False
@@ -2173,7 +2179,9 @@ async def test_a_refused_resolve_names_the_refusals_code_when_it_states_one(
     refusal: dict[str, object], code: str | None, said: str
 ) -> None:
     with pytest.raises(DefinitionNotResolvedError) as raised:
-        await resolve_definition(_Refusing(refusal), spec_id=SPEC_KENYA, identity={"seed": "x"})
+        await resolve_definition(
+            _Refusing(refusal), spec_id=SPEC_KENYA, identity={"seed": "x"}, named_by=None
+        )
 
     assert str(raised.value) == said
     assert raised.value.code == code
@@ -3012,7 +3020,9 @@ async def _cut_resolve(surface: _HeldResolve) -> None:
     token = current_discovery_time_left.set(lambda: 0.01)
     try:
         with pytest.raises(DefinitionNotResolvedError, match="did not answer"):
-            await resolve_definition(surface, spec_id=SPEC_KENYA, identity={"seed": "x"})
+            await resolve_definition(
+                surface, spec_id=SPEC_KENYA, identity={"seed": "x"}, named_by=None
+            )
     finally:
         current_discovery_time_left.reset(token)
 
@@ -3040,7 +3050,9 @@ async def test_a_resolve_cut_by_the_entry_deadline_serves_its_late_answer_to_the
             asyncio.get_running_loop().call_later(0.01, held.release.set)
         token = current_discovery_time_left.set(lambda: time_left)
         try:
-            part = await resolve_definition(held, spec_id=SPEC_KENYA, identity={"seed": "x"})
+            part = await resolve_definition(
+                held, spec_id=SPEC_KENYA, identity={"seed": "x"}, named_by=None
+            )
         finally:
             current_discovery_time_left.reset(token)
     finally:
@@ -3097,7 +3109,7 @@ async def test_a_resolve_whose_caller_is_cancelled_mid_await_is_cancelled_when_t
     time_token = current_discovery_time_left.set(lambda: 5.0)
     try:
         caller = asyncio.ensure_future(
-            resolve_definition(held, spec_id=SPEC_KENYA, identity={"seed": "x"})
+            resolve_definition(held, spec_id=SPEC_KENYA, identity={"seed": "x"}, named_by=None)
         )
         while not held.calls:
             await asyncio.sleep(0)
@@ -3187,9 +3199,13 @@ async def test_a_turn_asks_search_once_per_resolve_unless_it_can_answer_otherwis
             for _ in range(made):
                 if answer.is_error:
                     with pytest.raises(DefinitionNotResolvedError):
-                        await resolve_definition(surface, spec_id=SPEC_KENYA, identity={})
+                        await resolve_definition(
+                            surface, spec_id=SPEC_KENYA, identity={}, named_by=None
+                        )
                 else:
-                    _, at = await resolve_definition_at(surface, spec_id=SPEC_KENYA, identity={})
+                    _, at = await resolve_definition_at(
+                        surface, spec_id=SPEC_KENYA, identity={}, named_by=None
+                    )
                     times.setdefault(turn, set()).add(at)
 
     assert surface.calls == calls
@@ -3209,7 +3225,9 @@ async def test_a_retryable_refusal_is_kept_for_its_translation_alone() -> None:
             with resolving_once(keep_retryable=True):
                 for _call in range(2):
                     with pytest.raises(DefinitionNotResolvedError):
-                        await resolve_definition(surface, spec_id=SPEC_KENYA, identity={})
+                        await resolve_definition(
+                            surface, spec_id=SPEC_KENYA, identity={}, named_by=None
+                        )
 
     assert surface.calls == 2
 
@@ -3222,12 +3240,14 @@ async def test_concurrent_identical_resolves_in_one_invocation_wait_on_the_first
 
     async def inner() -> Any:
         with resolving_once(state):
-            return await resolve_definition(held, spec_id=SPEC_KENYA, identity={"seed": "x"})
+            return await resolve_definition(
+                held, spec_id=SPEC_KENYA, identity={"seed": "x"}, named_by=None
+            )
 
     with resolving_once(state):
         calls = [
             asyncio.ensure_future(
-                resolve_definition(held, spec_id=SPEC_KENYA, identity={"seed": "x"})
+                resolve_definition(held, spec_id=SPEC_KENYA, identity={"seed": "x"}, named_by=None)
             ),
             asyncio.ensure_future(inner()),
         ]
@@ -3237,6 +3257,53 @@ async def test_concurrent_identical_resolves_in_one_invocation_wait_on_the_first
 
     assert first == second
     assert held.calls == 1
+
+
+class _AnswersSpec:
+    """data-mcp's `resolve_definition`, answering every call with `spec` as one
+    definite part, as Search answers an identity with no words; `calls` counts them."""
+
+    def __init__(self, spec: dict[str, Any]) -> None:
+        self.spec = spec
+        self.calls = 0
+
+    async def list_tools(self) -> list[Any]:
+        return []
+
+    async def call_tool(
+        self, *, op: str, arguments: Any, on_progress: ProgressCallback | None = None
+    ) -> ToolCallResult:
+        del arguments, on_progress
+        assert op == "resolve_definition"
+        self.calls += 1
+        envelope = {"parts": [{"status": "definite", "spec": copy.deepcopy(self.spec)}]}
+        return ToolCallResult(is_error=False, meta={SEARCH_ENVELOPE_META_KEY: envelope})
+
+
+async def test_a_resolve_named_by_a_block_leaves_the_part_the_turn_holds_unstamped() -> None:
+    """Two identical resolves in one turn reach Search once. The first, named by
+    the searched DAC block, states that search's "DAC countries" row on its
+    answer, which a read of the answer keeps (`outcome_from_envelope`). The
+    second, named by nothing, and the part the turn holds for later callers
+    state no rows: the stamp is made on a copy."""
+    fixture = Path(__file__).parent.parent / "fixtures" / "search_named_sets.json"
+    searched = json.loads(fixture.read_text())["searches"]["rank-dac-humanitarian-2023"]
+    origin = resolver_digest({"parts": [searched]})["spec_block"]
+    surface = _AnswersSpec(searched["spec"])
+    asked = {"spec_id": origin["spec_id"], "identity": origin["definition"]["identity"]}
+    state: dict[str, Any] = {}
+
+    with resolving_once(state):
+        named = await resolve_definition(surface, **asked, named_by=origin)
+        bare = await resolve_definition(surface, **asked, named_by=None)
+
+    assert surface.calls == 1
+    rows = named["spec"]["_bound_refs"]
+    assert "DAC countries" in [row["text"] for row in rows]
+    (block,) = outcome_from_envelope({"parts": [named]}).blocks
+    assert block["_bound_refs"] == rows
+    assert "_bound_refs" not in bare["spec"]
+    assert "_bound_refs" not in state[_resolved_key(asked)]["spec"]
 
 
 async def test_keeping_a_second_task_under_a_key_cancels_the_first() -> None:
@@ -3709,6 +3776,7 @@ async def test_a_spec_over_a_sets_places_resolved_again_names_the_set_only_when_
         resolving,
         spec_id=recorded.spec_id,
         identity=recorded.identity,
+        named_by=None,
         groups=recorded.groups if posted else (),
     )
 
