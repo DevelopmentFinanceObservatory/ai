@@ -465,6 +465,33 @@ def test_a_refusal_drawn_as_a_view_is_read_from_its_envelope() -> None:
     assert read.content == []
 
 
+@pytest.mark.parametrize(
+    ("code", "mode", "retry_after_s"),
+    [
+        pytest.param("schema_invalid", "do_not_retry", None, id="row-states-another-mode"),
+        pytest.param("edit_conflict", "retry_after_delay", 5.0, id="no-row-mode"),
+    ],
+)
+def test_a_childs_wait_crosses_unless_the_row_states_another_mode(
+    code: str, mode: str, retry_after_s: float | None
+) -> None:
+    """A child's `retry_after_s` reaches the caller beside the child's own mode, and is
+    dropped when the row overrides that mode with one that is not a wait."""
+    child = ChildRefusal(
+        tool="write_component",
+        code=code,
+        retry_mode=RetryMode.RETRY_AFTER_DELAY,
+        retry_after_s=5.0,
+        upstream_code=None,
+        data={},
+        argument=None,
+    )
+
+    envelope = public_envelope(child, name="chart")
+
+    assert (envelope["retry_mode"], envelope.get("retry_after_s")) == (mode, retry_after_s)
+
+
 def test_a_childs_fix_crosses_as_its_rows_data_alone() -> None:
     """The keys the row names travel whole, a label with spaces in it included; every
     other key of the child's `fix` stays behind."""
