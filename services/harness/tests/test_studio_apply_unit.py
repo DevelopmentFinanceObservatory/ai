@@ -28,7 +28,7 @@ from common.live_apis import LiveApisError
 from common.mcp_telemetry import WRITE_TOKEN_KEY
 from common.place_type import IDENTITY_KEY_AXES
 from compiler.surface import ProgressCallback, ToolCallResult, ToolSurfaceUnavailableError
-from data_mcp.definition_store import canonicalize, spec_id_for
+from data_mcp.definition_store import InMemoryDefinitionStore, canonicalize, spec_id_for
 from data_mcp.search_result import SEARCH_ENVELOPE_META_KEY
 from dfo_frame_grammar import Frame
 from harness import card_unit, frame_rows, orchestrator_tools, studio_edit
@@ -77,17 +77,21 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from .chart_limits import LIMITS, admit
+from .data_mcp_definitions import DataMcpDefinitions, SearchStub
 from .failure_text import classed_sentence
 from .resolved_revision import resolved_revision
+from .scope_scenarios import _hashed_scope, _switched_answer
 from .scripted_genai import call_part, text_part
 from .scripted_tools import CannedSearch, chart, fetch_call, make_charts_call, search_call
 from .studio_routes import AUTH
+from .test_orchestrator_tools import FRANCE_KENYA_NET, _net_family_envelope
 from .test_studio import (
     _VIEW,
     COMPONENT,
     PRINCIPAL,
     ScriptedExecutor,
     _app,
+    _chip_body,
     _client,
     _frame,
     _france_kenya_converted,
@@ -95,6 +99,7 @@ from .test_studio import (
     _leave,
     _mutation_body,
     _post_stop,
+    _scoped_envelope,
     _stream,
     _turn_body,
     _turn_endpoint,
@@ -6348,3 +6353,131 @@ async def test_a_change_decide_refuses_reads_its_codes_sentence(
 
     assert changer.written() == []
     assert _frame(frames, "message.complete")["text"] == f"The card is unchanged. {sentence}"
+
+
+def _net_converted() -> dict[str, Any]:
+    """Search's answer for the net count of aid from France to Kenya
+    (`_net_family_envelope`), converted into US dollars as the gross count is."""
+    envelope = _net_family_envelope()
+    gross = _ENVELOPE["parts"][0]["spec"]["resolved"]
+    envelope["parts"][0]["spec"]["resolved"].update(
+        price_bases=gross["price_bases"], unit_conversion=gross["unit_conversion"]
+    )
+    return envelope
+
+
+def _converted_block(envelope: Mapping[str, Any]) -> dict[str, Any]:
+    """`envelope`, a one-part Search answer, its block converted into US
+    dollars and served in current US dollars as `_ENVELOPE`'s is."""
+    converted = copy.deepcopy(dict(envelope))
+    gross = _ENVELOPE["parts"][0]["spec"]["resolved"]
+    converted["parts"][0]["spec"]["resolved"].update(
+        price_bases=gross["price_bases"],
+        unit_conversion=gross["unit_conversion"],
+        facets={"unit": gross["facets"]["unit"]},
+    )
+    return converted
+
+
+def _card_on(ref: Mapping[str, str], component_id: str) -> list[dict[str, Any]]:
+    """The executor's answers to a fetch of frame `ref` and a card drawn on it."""
+    return [
+        {"outcome": "ok", "frame_refs": [dict(ref)], "summary": "fetched"},
+        _VIEW,
+        _written(component_id, ref, "Aid"),
+    ]
+
+
+def _chart_on(ref: Mapping[str, str]) -> Any:
+    """The agent's `make_charts` call drawing one card on frame `ref`."""
+    return make_charts_call(chart(frame_id_for(dict(ref)), type_=_TYPE, title="Aid"))
+
+
+async def _count_chip(pg_engine: AsyncEngine) -> tuple[list[dict[str, Any]], str]:
+    """A France to Kenya answer whose count chip switches it to net
+    disbursements; the frames of the chip's turn and the net spec_id."""
+    net_ref = {"spec_id": FRANCE_KENYA_NET, "content_version": "cv_" + "5" * 32}
+    search = SearchStub(answer={FRANCE_KENYA_NET: _net_converted(), _SPEC: _ENVELOPE})
+    app = _app(
+        *_first_turn(),
+        _chart_on(net_ref),
+        text_part("Net, it was less."),
+        resolver=CannedSearch(_ENVELOPE),
+        executor=ScriptedExecutor([*_first_results(), *_card_on(net_ref, "cmp_01unit0002")]),
+        definition_surface=DataMcpDefinitions(InMemoryDefinitionStore(), search=search),
+        engine=pg_engine,
+    )
+    async with _client(app) as client:
+        first = await _stream(client, "/api/studio/turn", _turn_body("France's aid to Kenya"))
+        (chip,) = _frame(first, "suggestions")["items"]
+        applied = await _stream(client, "/api/studio/turn", _chip_body(chip))
+    assert chip["option_id"] == FRANCE_KENYA_NET
+    assert _frame(first, "component.created")["unit_change"]["spec_id"] == _SPEC
+    return applied, FRANCE_KENYA_NET
+
+
+async def _scope_chip(pg_engine: AsyncEngine) -> tuple[list[dict[str, Any]], str]:
+    """A US health aid to Africa answer whose sector chip resubmits it with
+    CRS 120 and 130; the frames of the chip's turn and the switched spec_id."""
+    scope = _hashed_scope()
+    pin = scope["compiled"]["spec_id"]
+    switched_id, switched = _switched_answer(scope)
+    first_ref = {"spec_id": pin, "content_version": "cv_" + "6" * 32}
+    switched_ref = {"spec_id": switched_id, "content_version": "cv_" + "7" * 32}
+    search = SearchStub(answer={scope["id"]: _converted_block(switched)})
+    app = _app(
+        search_call("health aid"),
+        fetch_call(pin, stat_vars="sum"),
+        _chart_on(first_ref),
+        text_part("Health aid to Africa was this much."),
+        _chart_on(switched_ref),
+        text_part("Now with population."),
+        resolver=CannedSearch(_converted_block(_scoped_envelope(scope))),
+        executor=ScriptedExecutor(
+            [*_card_on(first_ref, "cmp_01chip0001"), *_card_on(switched_ref, "cmp_01chip0002")]
+        ),
+        definition_surface=DataMcpDefinitions(InMemoryDefinitionStore(), search=search),
+        engine=pg_engine,
+    )
+    async with _client(app) as client:
+        first = await _stream(client, "/api/studio/turn", _turn_body("health aid to Africa"))
+        (chip,) = [
+            c for c in _frame(first, "suggestions")["items"] if c["option_id"] == "sector:120+130"
+        ]
+        applied = await _stream(client, "/api/studio/turn", _chip_body(chip))
+    assert _frame(first, "component.created")["unit_change"]["spec_id"] == pin
+    return applied, switched_id
+
+
+async def _search_seed(pg_engine: AsyncEngine) -> tuple[list[dict[str, Any]], str]:
+    """A turn opening on France's aid to Kenya, brought from Search; its
+    frames and the seed's spec_id."""
+    block = _ENVELOPE["parts"][0]["spec"]
+    app = _app(
+        fetch_call(_SPEC, stat_vars="sum"),
+        _chart_on(_REF),
+        text_part("Here is the card."),
+        executor=ScriptedExecutor(_card_on(_REF, "cmp_01seed0001")),
+        served=[block],
+        engine=pg_engine,
+    )
+    body = {**_turn_body("France's aid to Kenya"), "seed_spec": [{"spec": block, "operations": []}]}
+    async with _client(app) as client:
+        frames = await _stream(client, "/api/studio/turn", body)
+    return frames, _SPEC
+
+
+@pytest.mark.parametrize("opening", [_count_chip, _scope_chip, _search_seed])
+async def test_a_card_drawn_on_a_chips_or_seeds_dataset_offers_its_units(
+    pg_engine: AsyncEngine, opening: Any
+) -> None:
+    """A dataset the `seed` node stores, a chip's switched reading or a seed
+    brought from Search, which Search converts into US dollars: the card the
+    agent draws on its frame offers its units, starting on current US
+    dollars, as a card on a dataset the agent searched does."""
+    frames, spec_id = await opening(pg_engine)
+
+    created = _frame(frames, "component.created")
+    assert created["provenance"]["inputs"][0]["spec_id"] == spec_id
+    assert created["unit_change"]["spec_id"] == spec_id
+    assert created["unit_change"]["offer"]["start"] == _CURRENT

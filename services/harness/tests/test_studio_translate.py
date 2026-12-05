@@ -42,9 +42,14 @@ from harness import studio_store
 from harness import studio_translate as studio_translate_module
 from harness.conversation import current_conversation_id, current_conversation_key
 from harness.decision_pick import decision_pick
-from harness.graph.events import PlannerStarted, StepProgress, StepSettled
+from harness.graph.events import PlannerStarted, SeedWritten, StepProgress, StepSettled
 from harness.graph.planning import planner_ask_pause
-from harness.graph.state import ORCHESTRATOR_PRIOR_LEDGER_KEY, PlanStepRef, save_card_unit_offers
+from harness.graph.state import (
+    ORCHESTRATOR_PRIOR_LEDGER_KEY,
+    ORCHESTRATOR_SPECS_KEY,
+    PlanStepRef,
+    save_card_unit_offers,
+)
 from harness.mcp_client import _held_periods
 from harness.orchestrator_tools import _search_context
 from harness.plan_display import decision_choice_id, decision_option_id
@@ -5292,3 +5297,19 @@ def test_a_plan_step_that_holds_no_decision_adds_no_choice_members() -> None:
     plan = scripted_plan("kenya life expectancy", spec_id=None)
 
     assert _choice_members(None, plan, str, {}) == {}
+
+
+async def test_the_seed_nodes_writes_reach_the_turn_before_any_tool_answers() -> None:
+    """The blocks the `seed` node wrote reach the turn's records from its own
+    event, so a turn whose agent hands off to the planner with its first
+    response, which answers no call, still reads the seeded block."""
+    block = {"spec_id": "spec_seeded", "resolved": {}}
+    translator = _translator()
+
+    frames = await translated(
+        translator, SeedWritten(state={ORCHESTRATOR_SPECS_KEY: {"spec_seeded": block}})
+    )
+    frames += await translated(translator, NodeDone("orchestrate", "plan", {}))
+
+    assert frames == []
+    assert translator._conversation.turn_specs == {"spec_seeded": block}

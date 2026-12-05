@@ -34,11 +34,21 @@ from data_mcp.settings import Settings as DataMcpSettings
 from dfo_analysis_engine.hashed_fields import revision_content
 from executor.ledger import InMemoryRunLedger
 from fastmcp import Client
-from harness.graph.state import ORCHESTRATOR_SEARCHES_KEY, ORCHESTRATOR_SPECS_KEY
+from harness.graph import seed
+from harness.graph.events import SeedWritten
+from harness.graph.state import (
+    APPLY_CHOICE_STATE_KEY,
+    ORCHESTRATOR_APPLIED_KEY,
+    ORCHESTRATOR_SEARCHES_KEY,
+    ORCHESTRATOR_SPECS_KEY,
+)
 from harness.mcp_client import _refusal_outcome
 from harness.scripted import ScriptedSurface
 from harness.seeds import SEED_STEP_TOOL, resolve_seed, take_seeds
 from harness.turn.loop import Outcome
+from harness.turn.node import NodeCtx, StopScope, TurnKey
+from harness.turn.transcript import Transcript
+from orchestrator.call import OrchestratorCall
 from sqlalchemy.ext.asyncio import AsyncEngine
 from translator.discovery import resolved_spec
 
@@ -862,3 +872,68 @@ async def test_a_seeded_turn_takes_its_seeds_once_across_a_plan_approval(
         assert _SEEDED in texts[texts.index(_QUESTION) + 1]
     assert resumed.outcome is Outcome.DONE
     assert len(model.requests) == len(model.replies)
+
+
+async def _chip_seed_written(monkeypatch: pytest.MonkeyPatch) -> tuple[dict[str, Any], list[Any]]:
+    """Run the `seed` node on a chip whose application reassigns the spec
+    blocks, sets the applied chip, writes one key back unchanged, and fetches
+    through a `fetch` that writes the raw turn state, as the orchestrator's
+    `fetch` tool does. Returns the node's state and the events it emitted."""
+    kept = {_KENYA["spec_id"]: _KENYA}
+    state: dict[str, Any] = {
+        "surface": "studio",
+        APPLY_CHOICE_STATE_KEY: {"choice_id": "c", "option_id": "o", "spec_id": "s"},
+        ORCHESTRATOR_SPECS_KEY: kept,
+        "untouched": {"held": True},
+    }
+
+    async def fetch(*, call: OrchestratorCall, **args: Any) -> dict[str, Any]:
+        del args
+        call.state["fetched"] = {"frames": [{"n": 1}]}
+        return {"outcome": "ok"}
+
+    async def apply(ctx: NodeCtx[Any], *, fetch: Any, **_: Any) -> dict[str, str]:
+        water = _block("water")
+        ctx.state[ORCHESTRATOR_SPECS_KEY] = {**kept, water["spec_id"]: water}
+        ctx.state[ORCHESTRATOR_APPLIED_KEY] = {"spec_id": water["spec_id"]}
+        ctx.state["untouched"] = ctx.state["untouched"]
+        await fetch(spec_id=water["spec_id"], call=OrchestratorCall(state=ctx.state, turn_id="t"))
+        return {"status": "Counting water", "text": "counted"}
+
+    monkeypatch.setattr(seed, "apply_stored_choice", apply)
+    events: list[Any] = []
+    ctx = NodeCtx(
+        key=TurnKey("user-1", "conv", 1),
+        inputs={"message": _QUESTION},
+        state=state,
+        transcript=Transcript(),
+        emit=events.append,
+        stop=StopScope(),
+    )
+    node = seed.seed_node(executor=_Steps(), definition_surface=ScriptedSurface(), fetch=fetch)
+    await node.run(ctx, None)
+    return state, events
+
+
+async def test_the_seed_node_emits_each_key_it_wrote(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The `seed` node emits each key whose value it replaced, the fetch's
+    write through the raw state included, and no key it left or wrote back
+    unchanged."""
+    state, events = await _chip_seed_written(monkeypatch)
+
+    (written,) = [event for event in events if isinstance(event, SeedWritten)]
+    assert set(written.state) == {ORCHESTRATOR_SPECS_KEY, ORCHESTRATOR_APPLIED_KEY, "fetched"}
+    assert written.state == {key: state[key] for key in written.state}
+
+
+async def test_the_seed_nodes_written_keys_are_copies(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A write to the turn state after the `seed` node emitted its keys,
+    nested values included, leaves the event as it was."""
+    state, events = await _chip_seed_written(monkeypatch)
+    (written,) = [event for event in events if isinstance(event, SeedWritten)]
+
+    water = _block("water")["spec_id"]
+    state["fetched"]["frames"].append({"n": 2})
+    state[ORCHESTRATOR_SPECS_KEY][water]["resolved"]["rendered_sentence"] = "moved"
+    assert written.state["fetched"] == {"frames": [{"n": 1}]}
+    assert written.state[ORCHESTRATOR_SPECS_KEY][water] == _block("water")
