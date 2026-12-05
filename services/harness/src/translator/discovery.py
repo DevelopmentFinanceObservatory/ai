@@ -709,9 +709,16 @@ class DiscoveryLog(StrictModel):
         held = self.set_aside_pin(requirement_revision(requirement), requirement.id)
         return None if held is None or _holds_closed(requirement, held) else held
 
-    def recorded_source(self, spec_id: str) -> SelectedSource | None:
-        """The source a record of this log last named `spec_id` with, or `None` when none did."""
+    def recorded_source(
+        self, spec_id: str, *, excluding_revision: str | None = None
+    ) -> SelectedSource | None:
+        """The source a record of this log last named `spec_id` with, or `None` when none did.
+
+        Records serving `excluding_revision`, a `plan_revision`, are passed over.
+        """
         for record in reversed(self.records):
+            if record.revision == excluding_revision:
+                continue
             if record.requirement_id is not None and spec_id in record.spec_ids:
                 found = self.sources.get(record.requirement_id, {}).get(spec_id)
                 if found is not None:
@@ -2651,7 +2658,10 @@ async def _recorded_source(
         resolved_spec(part, spec_id=spec_id)
         source = outcome_from_envelope({"parts": [part]}).sources[0]
         named = _named_on_record(
-            block, log=records.log, spec_id=copy.windowed_from if copy is not None else spec_id
+            block,
+            log=records.log,
+            spec_id=copy.windowed_from if copy is not None else spec_id,
+            revision=plan_revision(plan),
         )
         if named is not None:
             source = named_by_part(source, named, opened=None)
@@ -2677,25 +2687,35 @@ async def _recorded_source(
 
 
 def _named_on_record(
-    block: Mapping[str, Any] | None, *, log: DiscoveryLog, spec_id: str
+    block: Mapping[str, Any] | None, *, log: DiscoveryLog, spec_id: str, revision: str
 ) -> SelectedSource | None:
     """The source on record for `spec_id` that holds the rows Search bound for the
     words that found it (`SelectedSource.bound_refs`), or `None` when none does.
 
     That is the source of `block`, `spec_id`'s spec block on record, else the
-    source this session's discovery `log` last named it with
-    (`DiscoveryLog.recorded_source`). Search answers an identity
-    (`resolve_definition`) with no words, so its source binds no rows and a
-    named set is read by these. A block that cannot be read is passed over.
+    source this session's discovery `log` last named it with for a draft other
+    than `revision`, the one being translated (`DiscoveryLog.recorded_source`).
+    Search answers an identity (`resolve_definition`) with no words, so its
+    source binds no rows and a named set is read by these. The draft's own
+    records are passed over: its requirements are discovered concurrently, so
+    whether a sibling's search is on record yet depends on timing, and two
+    translations of one draft would read different rows. A block that cannot be
+    read is logged and passed over.
     """
     if block is not None:
         try:
             shown = source_from_spec_block(block)
-        except ValueError:
+        except ValueError as exc:
+            logger.warning(
+                "the spec block on record for %s is unreadable (%s); its rows are read "
+                "from the discovery log",
+                spec_id,
+                type(exc).__name__,
+            )
             shown = None
         if shown is not None and shown.bound_refs:
             return shown
-    recorded = log.recorded_source(spec_id)
+    recorded = log.recorded_source(spec_id, excluding_revision=revision)
     return recorded if recorded is not None and recorded.bound_refs else None
 
 
@@ -2720,7 +2740,9 @@ async def _licensed_outcome(
     retrieval serves a held-back year only where the user's words license it.
     The source and block resolved again keep the rows Search bound for the
     requirement's words in the first answer (`named_by_part`, `_bound_refs`),
-    since an identity has no words. Any other answer is returned as it is.
+    and the source mentions it confirmed (`resolved_sources`,
+    `_resolved_sources`), since an identity has no words. Any other answer is
+    returned as it is.
 
     Raises:
         DefinitionNotResolvedError: If data-mcp's `resolve_definition` call did
@@ -2758,11 +2780,17 @@ async def _licensed_outcome(
         resolved_spec(part, spec_id=spec_id)
         again = outcome_from_envelope({"parts": [part]}, entities=entities)
         licensed_source = named_by_part(again.sources[0], source, opened=None)
+        licensed_source = licensed_source.model_copy(
+            update={"resolved_sources": licensed_source.resolved_sources + source.resolved_sources}
+        )
         sources.append(licensed_source)
         blocks.append(
             {
                 **again.blocks[0],
                 "_bound_refs": [row.model_dump(mode="json") for row in licensed_source.bound_refs],
+                "_resolved_sources": [
+                    mention.model_dump(mode="json") for mention in licensed_source.resolved_sources
+                ],
             }
         )
     return outcome.model_copy(update={"sources": tuple(sources), "blocks": tuple(blocks)})

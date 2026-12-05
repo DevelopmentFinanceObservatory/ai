@@ -1416,17 +1416,43 @@ _NAMED_SETS = json.loads(
 
 
 @pytest.mark.parametrize(
-    ("case", "entities", "period", "named"),
+    ("case", "held", "entities", "period", "named"),
     [
         pytest.param(
             "dac-members",
+            "log",
             [Entity(name="Development Assistance Committee", role="donor", members=True)],
             Period(start=2019, end=2023),
             {"Development Assistance Committee": (None, None, "groups/OECD.DAC")},
             id="dac-read-as-members",
         ),
         pytest.param(
+            "dac-members",
+            "log",
+            [Entity(name="DAC countries", role="donor", members=True)],
+            Period(start=2019, end=2023),
+            {"DAC countries": (None, None, "groups/OECD.DAC")},
+            id="dac-by-a-label-search-read-in-the-rows-words",
+        ),
+        pytest.param(
+            "dac-members",
+            "log",
+            [Entity(name="DAC", role="donor", members=True)],
+            Period(start=2019, end=2023),
+            None,
+            id="dac-by-words-search-never-read",
+        ),
+        pytest.param(
+            "dac-members",
+            "log-of-this-draft",
+            [Entity(name="Development Assistance Committee", role="donor", members=True)],
+            Period(start=2019, end=2023),
+            None,
+            id="dac-by-rows-a-search-for-this-draft-bound",
+        ),
+        pytest.param(
             "africa-node",
+            "log",
             [Entity(name="Africa", role="recipient", members=True)],
             Period(start=2021, end=2021),
             {"Africa": ("africa", None, None)},
@@ -1434,10 +1460,19 @@ _NAMED_SETS = json.loads(
         ),
         pytest.param(
             "africa-total-windowed",
+            "block",
             [Entity(name="France", role="donor"), Entity(name="Africa", role="recipient")],
             Period(start=2015, end=2024),
             {"France": None, "Africa": ("africa", "DACAfrica", None)},
             id="africa-as-its-total-over-a-windowed-copy",
+        ),
+        pytest.param(
+            "africa-total-windowed",
+            "log",
+            [Entity(name="France", role="donor"), Entity(name="Africa", role="recipient")],
+            Period(start=2015, end=2024),
+            {"France": None, "Africa": ("africa", "DACAfrica", None)},
+            id="africa-as-its-total-over-a-windowed-copy-with-no-block",
         ),
     ],
 )
@@ -1449,16 +1484,20 @@ async def test_translate_names_a_pinned_set_by_the_rows_its_search_bound(
     derived_requirement: DerivedRequirementFactory,
     context_holding: ContextHolding,
     case: str,
+    held: str,
     entities: list[Entity],
     period: Period,
-    named: dict[str, tuple[str | None, str | None, str | None] | None],
+    named: dict[str, tuple[str | None, str | None, str | None] | None] | None,
 ) -> None:
     """A pin is read from Search's answer for its identity on record, which has no
     words and so binds no rows, and labels each set by Search's one rule ("OECD
     Development Assistance Committee", "Africa (DAC)"). The source keeps the rows
-    the search that found the dataset bound, which name the sets the requirement
-    asks for. A windowed copy takes them from the block of the pin it was copied
-    from; a pin with no block on record, from this session's discovery log."""
+    the search that found the dataset bound, and the labels it read in their words,
+    which name the sets the requirement asks for; a name Search read for no row
+    names none (`named` `None`). A windowed copy takes them from the record of the
+    pin it was copied from: its block, else (`held` "log") this session's discovery
+    log for an earlier draft. A search for the draft being translated is passed
+    over, since its requirements are discovered concurrently."""
     recorded = _NAMED_SETS["replies"][case]
     spec_id = recorded["spec_id"]
     pinned = requirement(
@@ -1474,6 +1513,7 @@ async def test_translate_names_a_pinned_set_by_the_rows_its_search_bound(
     )
     context = context_holding(plan)
     searched = outcome_from_envelope({"parts": [_NAMED_SETS["searches"][recorded["task"]]]})
+    found = recorded["windowed_from"] or spec_id
     if recorded["windowed_from"] is not None:
         save_windowed_pins(
             context.state,
@@ -1485,18 +1525,16 @@ async def test_translate_names_a_pinned_set_by_the_rows_its_search_bound(
                 )
             ],
         )
-        save_pin_sources(
-            context.state,
-            {recorded["windowed_from"]: PinSource(block=searched.blocks[0], settled=True)},
-        )
+    if held == "block":
+        save_pin_sources(context.state, {found: PinSource(block=searched.blocks[0], settled=True)})
     else:
         earlier = DiscoveryRecord(
-            revision=plan_revision(plan),
+            revision=plan_revision(plan) if held == "log-of-this-draft" else "an-earlier-draft",
             tool="search",
             requirement_id="earlier_search",
             requirement_key="earlier_search",
             status=DiscoveryStatus.DEFINITE,
-            spec_ids=(spec_id,),
+            spec_ids=(found,),
         )
         save_log(context.state, load_log(context.state).with_record(earlier, searched.sources))
     reply = ToolCallResult(
@@ -1508,6 +1546,10 @@ async def test_translate_names_a_pinned_set_by_the_rows_its_search_bound(
     answer = await build_translate(surface=surface)(FakeCall(context.state))
 
     assert surface.calls == {"resolve_definition": 1}
+    if named is None:
+        assert answer["outcome"] == Outcome.INVALID_INPUT.value, answer
+        assert answer["kind"] == "requirement_unmeetable", answer
+        return
     assert answer["outcome"] == Outcome.OK.value, answer
     translated = Plan.model_validate_json(context.state[PLAN_STATE_KEY])
     assert translated.workflow is not None

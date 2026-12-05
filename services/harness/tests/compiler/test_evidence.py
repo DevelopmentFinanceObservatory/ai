@@ -4247,6 +4247,13 @@ def _whole_population(source: SelectedSource) -> SelectedSource:
     return source.model_copy(update={"groups": groups})
 
 
+def _beside_kenya(source: SelectedSource) -> SelectedSource:
+    """`source` also binding Kenya as a recipient, so its recipients are more than a set's
+    parties and only a set's own ref, total or registry id names it."""
+    kenya = ResolvedEntity(role="destination", ref="country/KEN", label="Kenya")
+    return source.model_copy(update={"entities": (*source.entities, kenya)})
+
+
 def _role_emptied(source: SelectedSource, role: str) -> SelectedSource:
     """`source` binding no party on `role`, as for a side Search lists open."""
     entities = tuple(one for one in source.entities if one.role != role)
@@ -4269,6 +4276,13 @@ def _role_emptied(source: SelectedSource, role: str) -> SelectedSource:
             Entity(name="Africa", role="recipient"),
             ("africa", "DACAfrica", None),
             id="africa-bound-as-its-total",
+        ),
+        pytest.param(
+            "series-france-oda-africa",
+            _beside_kenya,
+            Entity(name="Africa", role="recipient"),
+            ("africa", "DACAfrica", None),
+            id="africa-bound-as-its-total-beside-another-recipient",
         ),
         pytest.param(
             "rank-bottom-five-african-oda-2021",

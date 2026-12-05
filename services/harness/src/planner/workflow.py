@@ -153,7 +153,10 @@ class BoundEntity(StrictModel):
     none. `refs` are the part's `entity_refs` entry at the row's position:
     a place's node, a set's own node or published total, or a set's ref
     followed by its members. Two rows written alike, "Congo" pinned to
-    `country/COD` and to `country/COG`, are two entities.
+    `country/COD` and to `country/COG`, are two entities. A label Search
+    read in a row's words ("DAC countries" for "DAC donors") is one more
+    row, the label as its identity and text, binding that row's refs
+    (`compiler.sources.bound_refs`).
     """
 
     identity: str = Field(min_length=1)
@@ -372,11 +375,13 @@ class SelectedSource(StrictModel):
     Search labels "Group of Seven" by its ref `GroupOfSeven`, and two rows
     written "Congo" each name the Congo they pin
     (`compiler.evidence.named_members`). Empty for a part stating no
-    `entity_refs`, and for a source read from a block no search part
-    carried: a pin copied over another window
-    (`translator.discovery._recorded_source`) is resolved again by its
-    definition, which restates no entity, so its names match by label and
-    the graph's resolve door alone.
+    `entity_refs`. A source Search answered for an identity, which
+    restates no entity, holds the rows of the search that found the
+    dataset: a pin resolved again over its period
+    (`translator.discovery._recorded_source`) or over its licensed years
+    (`translator.discovery._licensed_outcome`). Empty for one no such search
+    is on record for, whose names match by label and the graph's resolve
+    door alone.
 
     `code_paths` maps each code the identity binds on a breakdown's code
     system (`compiler.sources.bound_codes`) to its path through the code
