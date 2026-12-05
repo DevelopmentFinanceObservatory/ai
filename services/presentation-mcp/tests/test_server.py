@@ -67,7 +67,7 @@ from mcp.types import (
 )
 from presentation_mcp import server
 from presentation_mcp.charts.chart_worker import ChartWorker
-from presentation_mcp.platform import client as client_module
+from presentation_mcp.platform import refusals
 from presentation_mcp.platform.client import PlatformAssembler
 from presentation_mcp.platform.contract import (
     PERIOD_META_KEY,
@@ -2868,21 +2868,21 @@ def _relayed(code: str) -> Callable[[], Awaitable[Refusal]]:
 # Every refusal presentation-mcp writes itself, by the tool that answers it, and
 # one relayed from the platform for each code the release's retry table names.
 _REFUSAL_SAMPLES: dict[str, tuple[str, Callable[[], Refusal | Awaitable[Refusal]]]] = {
-    "component-id": ("describe_component", lambda: client_module._component_id_refusal("x y")),
-    "write-token": ("write_component", lambda: client_module._write_token_refusal("x")),
+    "component-id": ("describe_component", lambda: refusals._component_id_refusal("x y")),
+    "write-token": ("write_component", lambda: refusals._write_token_refusal("x")),
     "missing-write-token": ("write_component", lambda: server._missing_write_token("cmp_1")),
-    "spec-id": ("describe_frame", lambda: client_module._frame_ref_or_refusal({"spec_id": "x"})),
+    "spec-id": ("describe_frame", lambda: refusals._frame_ref_or_refusal({"spec_id": "x"})),
     "content-version": (
         "describe_frame",
-        lambda: client_module._frame_ref_or_refusal({"spec_id": "spec_1", "content_version": "x"}),
+        lambda: refusals._frame_ref_or_refusal({"spec_id": "spec_1", "content_version": "x"}),
     ),
     "frame-ref-incomplete": (
         "describe_frame",
-        lambda: client_module._frame_ref_incomplete("ops_1"),
+        lambda: refusals._frame_ref_incomplete("ops_1"),
     ),
     "rendering-not-recorded": (
         "describe_frame",
-        lambda: client_module._rendering_not_recorded("spec_1", "cv_1"),
+        lambda: refusals._rendering_not_recorded("spec_1", "cv_1"),
     ),
     "safety-net": ("describe_frame", _safety_net_refusal),
     "transport": (
