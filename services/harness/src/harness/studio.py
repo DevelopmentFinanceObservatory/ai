@@ -3080,6 +3080,7 @@ def create_studio_router(studio: StudioRunner, *, settings: Settings) -> APIRout
                             move=moved,
                             places=places_offered(studio.place_options),
                             provenance=studio.provenance,
+                            write_deadline_s=settings.mcp_call_timeout_s,
                         ),
                     ),
                     owners=studio.owners,

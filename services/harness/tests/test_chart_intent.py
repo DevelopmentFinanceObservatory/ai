@@ -50,6 +50,7 @@ from harness.chart_intent import (
     decide,
     latest_window,
     revise_patch,
+    revised_change,
     revised_request,
     same_select,
 )
@@ -2492,6 +2493,17 @@ _BY_LABEL = {**_STORED_LINE, "order": {"by": "label", "direction": "ascending"}}
             {"change": None},
             id="change-not-held-drops",
         ),
+        pytest.param(
+            _STORED_HEADLINE,
+            {**_STORED_HEADLINE, "change": None},
+            {
+                "asked_change": _STORED_HEADLINE["change"],
+                "change_dropped": "unread",
+                "periods_moved": True,
+            },
+            {"change": None},
+            id="unread-change-over-moved-periods-drops",
+        ),
     ],
 )
 def test_a_revise_patch_keeps_what_the_revise_could_not_state_or_read(
@@ -2501,8 +2513,38 @@ def test_a_revise_patch_keeps_what_the_revise_could_not_state_or_read(
     except two it keeps as stored: an order an `Order` cannot state when the revise
     names no order, and a change dropped only because the rows went unread over the
     stored window and basis, whatever members the revise draws, which the platform
-    checked when it was written."""
+    checked when it was written, unless the frame's periods moved."""
     written = {key: value for key, value in intent.items() if value is not None}
     options = {"order_named": False, "asked_change": None, "change_dropped": None, **kwargs}
 
     assert revise_patch(written, stored, **options) == patch
+
+
+@pytest.mark.parametrize(
+    ("window", "periods_moved", "change"),
+    [
+        pytest.param(None, False, _STORED_HEADLINE["change"], id="cleared-window-keeps-basis"),
+        pytest.param(None, True, {"derivation": "percent_change"}, id="moved-periods-drop-basis"),
+        pytest.param(
+            _STORED_HEADLINE["window"],
+            True,
+            {"derivation": "percent_change"},
+            id="moved-periods-under-the-same-window-drop-basis",
+        ),
+    ],
+)
+def test_a_revised_change_drops_its_basis_when_the_periods_it_compares_may_go(
+    window: dict[str, str] | None, periods_moved: bool, change: dict[str, Any]
+) -> None:
+    """A revise keeps the stored change, and drops its basis for `decide` to work out
+    again over a new window, or over a frame whose periods moved, whatever its window
+    says."""
+    assert (
+        revised_change(
+            _STORED_HEADLINE["change"],
+            stored=_STORED_HEADLINE,
+            window=window,
+            periods_moved=periods_moved,
+        )
+        == change
+    )

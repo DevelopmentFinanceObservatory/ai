@@ -22,6 +22,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
+import httpx2
 import pytest
 from common.live_apis import LiveApisError
 from common.mcp_telemetry import WRITE_TOKEN_KEY
@@ -29,14 +30,30 @@ from common.place_type import IDENTITY_KEY_AXES
 from compiler.surface import ProgressCallback, ToolCallResult, ToolSurfaceUnavailableError
 from data_mcp.definition_store import canonicalize, spec_id_for
 from data_mcp.search_result import SEARCH_ENVELOPE_META_KEY
-from harness import card_unit, studio_edit
+from dfo_frame_grammar import Frame
+from harness import card_unit, frame_rows, orchestrator_tools, studio_edit
 from harness.card_unit import UNIT_GONE_NOTE, ChangeMove, UnitCard
+from harness.chart_binding import FrameColumns
+from harness.chart_intent import (
+    ChartFacts,
+    ChartIntent,
+    Placement,
+    decide_with_reads,
+    revised_request,
+)
 from harness.conversation import current_conversation_id
 from harness.graph.state import frame_id_for, price_decision
 from harness.place_options import PLACE_OPTIONS_TTL_S, ApisPlaceOptions, PlacesNotServedError
 from harness.price_decisions import decided, part_identity
 from harness.provenance import CARD_LINEAGE_KEY, CardLineage, ProvenanceInput, ProvenanceStore
-from harness.studio_edit import FETCHED_KEY, _changed_title, _composed_title, _redrawn_intent
+from harness.studio_edit import (
+    FETCHED_KEY,
+    _changed_title,
+    _composed_title,
+    _redrawn,
+    _redrawn_edit,
+    _redrawn_intent,
+)
 from harness.studio_state import PLAN_LINK_KEY, ConversationState, DatabaseUnavailable
 from harness.studio_store import StudioStore
 from harness.studio_translate import failure_detail
@@ -59,6 +76,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from .chart_limits import LIMITS
+from .failure_text import classed_sentence
 from .resolved_revision import resolved_revision
 from .scripted_genai import call_part, text_part
 from .scripted_tools import CannedSearch, chart, fetch_call, make_charts_call, search_call
@@ -316,6 +334,8 @@ async def test_a_unit_change_redraws_the_card_in_its_slot_and_records_the_new_sp
             executor.calls.append({"tool": tool, "args": args})
             if tool == "describe_component":
                 return _described("cmp_01unit0001", _REF, _TITLE)
+            if tool == "describe_frame":
+                return _VIEW
             if tool == "get_data":
                 new_spec = args["spec_id"]
                 return {"outcome": "ok", "frame_refs": [_new_ref(new_spec)], "summary": "fetched"}
@@ -338,12 +358,13 @@ async def test_a_unit_change_redraws_the_card_in_its_slot_and_records_the_new_sp
     assert [call["tool"] for call in calls] == [
         "describe_component",
         "get_data",
+        "describe_frame",
         "write_component",
     ]
     # The frame is fetched as the card's was, its StatVars summed.
     assert calls[1]["args"] == {"spec_id": new_spec, "stat_vars": "sum"}
-    assert calls[2]["args"]["intent"]["frame_ref"] == _new_ref(new_spec)
-    assert calls[2]["args"]["intent"]["title"] == "France's aid to Kenya, constant 2023 US dollars"
+    assert calls[3]["args"]["intent"]["frame_ref"] == _new_ref(new_spec)
+    assert calls[3]["args"]["intent"]["title"] == "France's aid to Kenya, constant 2023 US dollars"
     assert search.posted[0]["identity"]["facets"]["unit"] == {
         "state": "value",
         "request": _CONSTANT_2023,
@@ -456,6 +477,8 @@ async def test_a_second_unit_change_works_on_a_reopened_conversation(
         if tool == "describe_component":
             ref = _new_ref(specs[-1]) if specs else _REF
             return _described(args["component_id"], ref, "France's aid to Kenya")
+        if tool == "describe_frame":
+            return _VIEW
         if tool == "get_data":
             specs.append(args["spec_id"])
             return {"outcome": "ok", "frame_refs": [_new_ref(args["spec_id"])], "summary": "ok"}
@@ -682,6 +705,8 @@ def _redraw(
             calls.append(tool)
         if tool == "describe_component":
             return _described("cmp_01unit0001", _REF, _EDITED_TITLE)
+        if tool == "describe_frame":
+            return _VIEW
         if tool == "get_data":
             if before_fetch is not None:
                 await before_fetch()
@@ -1013,6 +1038,8 @@ class _Changer:
         self.calls.append({"tool": tool, "args": args})
         if tool == "describe_component":
             return _described(args["component_id"], _REF, self.title, self.type)
+        if tool == "describe_frame":
+            return _VIEW
         if tool == "get_data" and args["spec_id"] in self.stale:
             self.stale.discard(args["spec_id"])
             return {
@@ -3760,6 +3787,7 @@ class _SummedChanger(_Changer):
         # The view of a frame by its spec_id, else `view`.
         self.views = dict(views or {})
         self.stored_only = {_STORED["content_version"]}
+        self.served_family: str | None = None
 
     async def __call__(self, *, tool: str, args: dict[str, Any], **kw: Any) -> dict[str, Any]:
         if tool == "describe_frame":
@@ -3767,10 +3795,15 @@ class _SummedChanger(_Changer):
             if args["frame_ref"]["content_version"] in self.stored_only:
                 return {"outcome": "error", "error": {"code": "not_found"}}
             dimensions = self.views.get(args["frame_ref"]["spec_id"], self.view)
+            if args["frame_ref"]["spec_id"].startswith("ops_") and self.served_family is not None:
+                # A sum's series carry the family ref of the spec its retrieval is served under.
+                family = {"name": "stat_var", "values": [self.served_family], "plural": False}
+                dimensions = [*dimensions, family]
             return {"outcome": "ok", "frame_refs": [], "view": {"dimensions": list(dimensions)}}
         answer = await super().__call__(tool=tool, args=args, **kw)
         if tool == "get_data":
             (ref,) = answer["frame_refs"]
+            self.served_family = f"dcid:{ref['spec_id']}"
             stored = {"spec_id": ref["spec_id"], "content_version": "cv_" + "9" * 32}
             self.stored_only.add(stored["content_version"])
             self.conversation = current_conversation_id.get()
@@ -4266,6 +4299,106 @@ def test_a_recorded_sums_redraw_selects_only_what_its_new_frame_holds(
     for column, value in intent["select"].items():
         assert set(value if isinstance(value, list) else [value]) <= set(held[column])
     assert intent["frame_ref"] == frame_ref
+
+
+class _UnreadRows:
+    """A `RowReader` whose rows and kinds go unread."""
+
+    async def rows(self, query: Any) -> None:
+        del query
+
+    async def kinds(self) -> None:
+        return None
+
+
+@pytest.mark.parametrize(
+    ("name", "change"),
+    [
+        ("years", WindowChange(kind="window", start_year=2012, end_year=2018)),
+        ("places", PlacesChange(kind="places", role="destination", entities=["country/UGA"])),
+    ],
+    ids=["years", "places"],
+)
+async def test_a_recorded_sums_redraw_decides_the_family_its_new_frame_holds(
+    name: str, change: Any
+) -> None:
+    """The recorded sum of health aid to Kenya, changed to 2012 to 2018 and to
+    Uganda, decided over each new sum frame's recorded view as the change decides
+    it: the card selects the family ref of the spec its new retrieval is served
+    under, the one value of `stat_var` that view holds."""
+    recorded = _REDRAWS["changes"][name]
+    stored = _REDRAWS["stored_intent"]
+    old = _REDRAWS["old_served"]
+    manifest = recorded["derived_manifest"]
+    move = _move(stored["title"], change)
+    total = card_unit.SummedFrame(
+        frame=(stored["frame_ref"]["spec_id"], stored["frame_ref"]["content_version"]),
+        root=(old["spec_id"], old["content_version"]),
+        served=(old["spec_id"], old["content_version"]),
+        parameters=manifest["recipe"]["tree"]["op_spec"]["parameters"],
+    )
+    move = replace(move, card=replace(move.card, total=total))
+    frame_ref = {"spec_id": manifest["spec_id"], "content_version": manifest["content_version"]}
+    draft, _ = _redrawn_intent(
+        stored, frame_ref, move, family=(old["spec_id"], recorded["served"]["spec_id"])
+    )
+    view = recorded["view"]
+
+    request = revised_request(stored, _redrawn_edit(stored, draft, move), view)
+    assert request is not None
+    card, _ = await decide_with_reads(
+        request,
+        view,
+        ChartFacts(rolls=False, reads_kinds=False),
+        Placement(),
+        reader=_UnreadRows(),
+        frame_ref=frame_ref,
+        limits=LIMITS,
+    )
+
+    assert isinstance(card, ChartIntent), card
+    family = f"dcid:{recorded['served']['spec_id']}"
+    assert card.select["stat_var"] == family
+    (held,) = [dim["values"] for dim in view["dimensions"] if dim["name"] == "stat_var"]
+    assert held == [family]
+
+
+async def test_a_years_change_written_over_unread_rows_drops_its_change(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A key number selecting every series needs its frame's rows to find the select
+    that covers them. Changed to 2020 with its rows unread, it is written as drafted,
+    with no window, and without the stored change, whose basis compares years of the
+    old frame; the reply says why."""
+    _rows_at(monkeypatch, None)
+    stored = {**_HEADLINE, "select": {}}
+    move = _move(stored["title"], WindowChange(kind="window", start_year=2020, end_year=2020))
+    frame_ref = {"spec_id": "spec_" + "2" * 32, "content_version": "cv_" + "2" * 32}
+    draft, _ = _redrawn_intent(stored, frame_ref, move)
+
+    async def recorder(*, tool: str, args: dict[str, Any], **_: Any) -> dict[str, Any]:
+        assert tool == "describe_frame", tool
+        view = _fetched_view(["country/KEN"], 2020, 2020)
+        return {"outcome": "ok", "frame_refs": [], "view": view}
+
+    decided = await _redrawn(
+        recorder,  # ty: ignore[invalid-argument-type] -- the one tool the redraw calls
+        stored=stored,
+        draft=draft,
+        move=move,
+        frame_ref=frame_ref,
+        pair=frame_ref,
+        write_deadline_s=30.0,
+    )
+
+    assert isinstance(decided, studio_edit._EditDecided), decided
+    assert "change" not in decided.written
+    assert "window" not in decided.written
+    assert decided.written["select"] == {}
+    assert decided.written["frame_ref"] == frame_ref
+    assert decided.sentence == (
+        "The card shows its value with no change: the data could not be read just now to check it."
+    )
 
 
 def _ending(frames: list[dict[str, Any]]) -> list[tuple[str, ...]]:
@@ -4978,3 +5111,433 @@ async def test_a_place_change_of_a_card_on_a_constant_sibling_fetches_it_with_no
     assert fetched["spec_id"] == sibling
     assert fetched["scope"]["entities"]["destination"] == ["dcid:country/UGA"]
     assert "facets" not in fetched["scope"]
+
+
+# A key number for 2022 of France's aid to Kenya, stored as `decide` stores a headline
+# with a change: the change's basis, and the window over it.
+_HEADLINE = {
+    "type": "stat_card",
+    "title": "Aid to Kenya, 2022",
+    "select": {"stat_var": "dcid:Aid", "financingRecipient": "country/KEN"},
+    "window": {"start": "2021", "end": "2022"},
+    "change": {"derivation": "difference", "basis": ["2021", "2022"]},
+    "frame_ref": _REF,
+}
+
+
+def _fetched_view(recipients: list[str], start: int, end: int) -> dict[str, Any]:
+    """The view of a France to `recipients` frame a change fetched over `start` to
+    `end`: its coverage of those years, and the recipients' dimension declared with
+    their kind."""
+    return {
+        "dimensions": [
+            {"name": "stat_var", "values": ["dcid:Aid"], "total_count": 1, "plural": False},
+            {
+                "name": "financingRecipient",
+                "values": list(recipients),
+                "total_count": len(recipients),
+                "plural": len(recipients) > 1,
+            },
+            {
+                "name": "financingRecipient_party_kind",
+                "values": ["party"],
+                "total_count": 1,
+                "plural": False,
+            },
+        ],
+        "period_grain": "year",
+        "coverage": [str(start), str(end)],
+        "series_count": len(recipients),
+    }
+
+
+def _held_rows(recipients: list[str], start: int, end: int) -> frame_rows.FrameRows:
+    """The rows of that frame, each recipient's positive aid at each year."""
+    frame = Frame.build(
+        role_keys=["financingRecipient", "financingRecipient_party_kind"],
+        rows=[
+            {
+                "stat_var": "dcid:Aid",
+                "financingRecipient": recipient,
+                "financingRecipient_party_kind": "party",
+                "time_period": str(year),
+                "value": float(10 * (i + 1) + year - start),
+                "unit": "USDollar",
+            }
+            for i, recipient in enumerate(recipients)
+            for year in range(start, end + 1)
+        ],
+    )
+    return frame_rows.FrameRows(frame=FrameColumns(frame), rank_positions=False)
+
+
+def _rows_at(
+    monkeypatch: pytest.MonkeyPatch, held: frame_rows.FrameRows | None
+) -> list[dict[str, Any]]:
+    """Answer the row reads of `make_charts` and of an edit from `held`, or leave them
+    unread when it is None; the pairs read, in order."""
+    read: list[dict[str, Any]] = []
+
+    async def rows(ref: Any, query: Any) -> Any:
+        read.append(dict(ref))
+        if held is None:
+            return frame_rows.FrameUnread(reason="failed")
+        return frame_rows._placement(held, query=query)
+
+    monkeypatch.setattr(studio_edit, "placement_facts", rows)
+    monkeypatch.setattr(orchestrator_tools, "placement_facts", rows)
+    return read
+
+
+# The pair the store holds each retrieval a `_DecidedChanger` serves under.
+_STORE_CV = "cv_" + "8" * 32
+
+
+class _DecidedChanger(_Changer):
+    """`_Changer` over a card stored as `stored`, each new frame described by
+    `described` (a view, a whole reply, or an exception to raise) and stored under a
+    pair of its own, as a frame minted with extra columns is."""
+
+    def __init__(self, stored: Mapping[str, Any], described: Any, *, rows: int = 12) -> None:
+        super().__init__(rows=rows)
+        self.stored = dict(stored)
+        self.described = described
+        self.title = stored["title"]
+        self.type = stored["type"]
+
+    async def __call__(self, *, tool: str, args: dict[str, Any], **kw: Any) -> dict[str, Any]:
+        if tool == "describe_frame":
+            self.calls.append({"tool": tool, "args": args})
+            if isinstance(self.described, Exception):
+                raise self.described
+            if "outcome" in self.described:
+                return copy.deepcopy(self.described)
+            return {"outcome": "ok", "frame_refs": [], "view": copy.deepcopy(self.described)}
+        answer = await super().__call__(tool=tool, args=args, **kw)
+        if tool == "describe_component":
+            answer["component_body"]["stored_intent"] = copy.deepcopy(self.stored)
+        if tool == "get_data" and answer.get("outcome") == "ok":
+            (ref,) = answer["frame_refs"]
+            answer["store_refs"] = [{"spec_id": ref["spec_id"], "content_version": _STORE_CV}]
+        return answer
+
+    def written(self) -> list[dict[str, Any]]:
+        return [call["args"]["intent"] for call in self.calls if call["tool"] == "write_component"]
+
+
+_ONE_PERIOD = "The card shows its value with no change: the data covers one period."
+
+
+@pytest.mark.parametrize(
+    ("change", "view", "shown", "window"),
+    [
+        (
+            _UGANDA,
+            _fetched_view(["country/UGA"], 2022, 2022),
+            "Uganda",
+            {"start": "2021", "end": "2022"},
+        ),
+        (
+            {"kind": "window", "start_year": 2020, "end_year": 2020},
+            _fetched_view(["country/KEN"], 2020, 2020),
+            "2020 to 2020",
+            None,
+        ),
+    ],
+    ids=["places", "years"],
+)
+async def test_a_headline_moved_to_one_period_lands_with_its_value_alone(
+    pg_engine: AsyncEngine,
+    change: dict[str, Any],
+    view: dict[str, Any],
+    shown: str,
+    window: dict[str, str] | None,
+) -> None:
+    """A key number shows one year, so a change of its places fetches that year alone
+    and a change of its years fetches the one year asked. Its stored change compares
+    2021 with 2022, which the new frame does not hold, so the card lands with its value
+    alone and says why, as a create on that frame would. A change of places keeps the
+    window and names the new place; a change of years clears the window."""
+    app = _one_year_app(pg_engine, 2022)
+    app.state.studio.place_options = _Places()
+    changer = _DecidedChanger(_HEADLINE, view)
+    async with _client(app) as client:
+        await _stream(client, "/api/studio/turn", _turn_body("France's aid to Kenya"))
+        app.state.studio.recorder._executor = changer
+        frames = await _stream(
+            client, "/api/studio/turn", _change_body("cmp_01unit0001", _SPEC, change)
+        )
+
+    (written,) = changer.written()
+    assert "change" not in written
+    assert written.get("window") == window
+    recipient = "country/UGA" if change is _UGANDA else "country/KEN"
+    assert written["select"] == {"stat_var": "dcid:Aid", "financingRecipient": recipient}
+    assert "component.created" in [f["event"] for f in frames]
+    record = app.state.studio.store.current(PRINCIPAL, CONVERSATION).turns[-1]
+    assert record["assistant"] == f"The card now shows {shown}. {_ONE_PERIOD}"
+
+
+@pytest.mark.parametrize("read", [True, False], ids=["rows-read", "rows-unread"])
+async def test_a_unit_change_keeps_a_headlines_change_over_the_periods_it_keeps(
+    pg_engine: AsyncEngine,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    read: bool,
+) -> None:
+    """A unit change fetches the key number's spec in the new unit over the years it
+    had, so its change compares periods the new frame holds. The values that check its
+    basis are read where the store holds the retrieval, and the change is written as
+    stored with no sentence. Rows that went unread keep the change too, with a
+    WARNING, since the change was checked when it was written."""
+    app = _one_year_app(pg_engine, 2022)
+    changer = _DecidedChanger(_HEADLINE, _fetched_view(["country/KEN"], 2015, 2022))
+    pairs = _rows_at(monkeypatch, _held_rows(["country/KEN"], 2015, 2022) if read else None)
+    async with _client(app) as client:
+        first = await _stream(client, "/api/studio/turn", _turn_body("France's aid to Kenya"))
+        created = _frame(first, "component.created")
+        app.state.studio.recorder._executor = changer
+        with caplog.at_level(logging.WARNING, logger="harness.studio_edit"):
+            frames = await _stream(
+                client,
+                "/api/studio/turn",
+                _apply_body("cmp_01unit0001", created["unit_change"]["spec_id"], _CONSTANT_2023),
+            )
+
+    (written,) = changer.written()
+    assert written["change"] == _HEADLINE["change"]
+    assert written["window"] == _HEADLINE["window"]
+    assert "component.created" in [f["event"] for f in frames]
+    record = app.state.studio.store.current(PRINCIPAL, CONVERSATION).turns[-1]
+    assert record["assistant"] == "The card now shows constant 2023 US dollars."
+    (fetched,) = changer.fetched()
+    drawn = written["frame_ref"]
+    assert pairs and {(p["spec_id"], p["content_version"]) for p in pairs} == {
+        (drawn["spec_id"], _STORE_CV)
+    }
+    assert fetched["spec_id"] != _SPEC
+    unread = [r for r in caplog.records if "were unread" in r.getMessage()]
+    assert bool(unread) is not read
+
+
+# A bar of France's aid to Kenya and Uganda in 2022, ranked at 2022 as `decide` ranks
+# one at a period.
+_LISTED_BAR = {
+    "type": "bar_chart",
+    "title": "Aid to Kenya and Uganda, 2022",
+    "select": {"stat_var": "dcid:Aid", "financingRecipient": ["country/KEN", "country/UGA"]},
+    "window": {"start": "2022", "end": "2022"},
+    "order": {"by": "value", "direction": "descending", "period": "2022"},
+    "frame_ref": _REF,
+}
+
+
+def _listed_bar_app(pg_engine: AsyncEngine) -> Any:
+    """A first turn drawing `_LISTED_BAR`: a bar of two recipients at 2022."""
+    view = {
+        "outcome": "ok",
+        "frame_refs": [],
+        "view": _fetched_view(["country/KEN", "country/UGA"], 2022, 2022),
+    }
+    return _app(
+        search_call("aid from France to Kenya"),
+        fetch_call(_SPEC, stat_vars="sum"),
+        make_charts_call(
+            chart(
+                frame_id_for(_REF),
+                type_="bar_chart",
+                title=_TITLE,
+                select=_LISTED_BAR["select"],
+            )
+        ),
+        text_part("Here is the card."),
+        resolver=CannedSearch(_ENVELOPE),
+        executor=ScriptedExecutor(
+            [
+                {"outcome": "ok", "frame_refs": [_REF], "summary": "fetched"},
+                view,
+                _written("cmp_01unit0001", _REF, _LISTED_BAR["title"], (2022, 2022)),
+            ]
+        ),
+        tool_surface=_Search(),  # ty: ignore[invalid-argument-type] -- the one tool a change reads
+        engine=pg_engine,
+    )
+
+
+@pytest.mark.parametrize(
+    ("direction", "change", "view", "window", "order"),
+    [
+        pytest.param(
+            "ascending",
+            _UGANDA,
+            _fetched_view(["country/UGA"], 2022, 2022),
+            _LISTED_BAR["window"],
+            {"by": "value", "direction": "descending"},
+            id="places-ascending",
+        ),
+        pytest.param(
+            "descending",
+            _UGANDA,
+            _fetched_view(["country/UGA"], 2022, 2022),
+            _LISTED_BAR["window"],
+            {"by": "value", "direction": "descending"},
+            id="places-descending",
+        ),
+        pytest.param(
+            "ascending",
+            {"kind": "window", "start_year": 2020, "end_year": 2020},
+            _fetched_view(["country/KEN", "country/UGA"], 2020, 2020),
+            None,
+            {"by": "value", "direction": "ascending"},
+            id="years",
+        ),
+    ],
+)
+async def test_a_listed_bar_changed_orders_as_a_create_of_its_members(
+    pg_engine: AsyncEngine,
+    monkeypatch: pytest.MonkeyPatch,
+    direction: str,
+    change: dict[str, Any],
+    view: dict[str, Any],
+    window: dict[str, str] | None,
+    order: dict[str, str],
+) -> None:
+    """A bar of two recipients ranked at 2022. A change of places names other
+    members, so it orders as an Edit Card naming them does: largest first, at the
+    platform's own period, an ascending bar included, and keeps its window. A change
+    of years draws one year, with no window, in the bar's own direction, at the
+    platform's own period."""
+    app = _listed_bar_app(pg_engine)
+    app.state.studio.place_options = _Places()
+    stored = {**_LISTED_BAR, "order": {**_LISTED_BAR["order"], "direction": direction}}
+    changer = _DecidedChanger(stored, view)
+    _rows_at(monkeypatch, _held_rows(["country/KEN", "country/UGA"], 2020, 2022))
+    async with _client(app) as client:
+        first = await _stream(client, "/api/studio/turn", _turn_body("France's aid to Kenya"))
+        app.state.studio.recorder._executor = changer
+        frames = await _stream(
+            client, "/api/studio/turn", _change_body("cmp_01unit0001", _SPEC, change)
+        )
+
+    assert _frame(first, "component.created")["card_changes"]["window"]["single"] is True
+    assert "component.created" in [f["event"] for f in frames]
+    (written,) = changer.written()
+    assert written["order"] == order
+    assert written.get("window") == window
+
+
+_DESCRIBE_REFUSED = {
+    "outcome": "refusal",
+    "refusal": {
+        "code": "frame_unknown",
+        "origin": "harness",
+        "retry_mode": "do_not_retry",
+        "message": "no such frame",
+    },
+}
+
+
+@pytest.mark.parametrize(
+    ("described", "sentence"),
+    [
+        pytest.param(
+            _DESCRIBE_REFUSED, classed_sentence("frame_unknown", "do_not_retry"), id="refused"
+        ),
+        pytest.param(
+            httpx2.ConnectError("the description's call failed in transport"),
+            classed_sentence("transient_unavailable", "retry_after_delay"),
+            id="transient",
+        ),
+        pytest.param({"outcome": "ok", "frame_refs": []}, failure_detail({}), id="empty"),
+    ],
+)
+async def test_a_change_whose_new_frame_cannot_be_described_leaves_the_card(
+    pg_engine: AsyncEngine, caplog: pytest.LogCaptureFixture, described: Any, sentence: str
+) -> None:
+    """A change decides what the card draws from its new frame's view. A frame whose
+    description is refused, fails in transport or comes back empty ends the change at
+    the redraw, logged with the card, and nothing is written."""
+    app = _one_year_app(pg_engine, 2022)
+    app.state.studio.place_options = _Places()
+    changer = _DecidedChanger(_HEADLINE, described)
+    async with _client(app) as client:
+        await _stream(client, "/api/studio/turn", _turn_body("France's aid to Kenya"))
+        app.state.studio.recorder._executor = changer
+        with caplog.at_level(logging.WARNING, logger="harness.studio_edit"):
+            frames = await _stream(
+                client, "/api/studio/turn", _change_body("cmp_01unit0001", _SPEC, _UGANDA)
+            )
+
+    assert changer.written() == []
+    steps = [f for f in frames if f["event"] == "activity.step"]
+    assert (steps[-1]["step_id"], steps[-1]["status"]) == ("u3", "failed")
+    assert _frame(frames, "message.complete")["text"] == f"The card is unchanged. {sentence}"
+    assert any(
+        "has no view" in r.getMessage() and "cmp_01unit0001" in r.getMessage()
+        for r in caplog.records
+    )
+
+
+async def test_a_change_keeps_an_order_by_label(pg_engine: AsyncEngine) -> None:
+    """A line chart ordered by label names an order `decide` cannot state. Its change
+    of years writes the order as stored."""
+    app = _changes_app(pg_engine)
+    stored = {
+        "type": "line_chart",
+        "title": _TITLE,
+        "select": {"stat_var": "dcid:Aid", "financingRecipient": "country/KEN"},
+        "order": {"by": "label", "direction": "ascending"},
+        "frame_ref": _REF,
+    }
+    changer = _DecidedChanger(stored, _fetched_view(["country/KEN"], 2010, 2024))
+    async with _client(app) as client:
+        await _stream(client, "/api/studio/turn", _turn_body("France's aid to Kenya"))
+        app.state.studio.recorder._executor = changer
+        await _stream(client, "/api/studio/turn", _change_body("cmp_01unit0001", _SPEC, _YEARS))
+
+    (written,) = changer.written()
+    assert written["order"] == stored["order"]
+
+
+class _SummedHeadlineChanger(_SummedChanger):
+    """`_SummedChanger` over a key number on the sum, stored with a change and
+    selecting the family ref its sum's series carry, each sum's view covering 2010 to
+    2024."""
+
+    async def __call__(self, *, tool: str, args: dict[str, Any], **kw: Any) -> dict[str, Any]:
+        answer = await super().__call__(tool=tool, args=args, **kw)
+        if tool == "describe_component":
+            answer["component_body"]["stored_intent"] |= {
+                "type": "stat_card",
+                "select": {"stat_var": f"dcid:{_SPEC}"},
+                "change": {"derivation": "difference", "basis": ["2022", "2023"]},
+            }
+        if tool == "describe_frame" and args["frame_ref"]["spec_id"].startswith("ops_"):
+            answer["view"] |= {"period_grain": "year", "coverage": ["2010", "2024"]}
+        return answer
+
+
+async def test_a_changed_sum_reads_its_rows_at_the_sums_own_pair(
+    pg_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A key number on a sum changed to 2010 to 2024 works its change out again over
+    the new sum, whose rows are read at the pair `aggregate` answered, the sum's own,
+    and never at its retrieval's."""
+    surface = _SummingSearch()
+    app, provenance = _summed_app(pg_engine, monkeypatch, surface)
+    changer = _SummedHeadlineChanger(provenance)
+    async with _client(app) as client:
+        await _stream(client, "/api/studio/turn", _turn_body("France's aid to Kenya"))
+        app.state.studio.recorder._executor = changer
+        pairs = _rows_at(monkeypatch, None)
+        await _stream(client, "/api/studio/turn", _change_body("cmp_01unit0001", _SPEC, _YEARS))
+
+    (write,) = [
+        call["args"]["intent"] for call in changer.calls if call["tool"] == "write_component"
+    ]
+    drawn = write["frame_ref"]
+    assert drawn["spec_id"].startswith("ops_")
+    assert pairs
+    assert {(p["spec_id"], p["content_version"]) for p in pairs} == {
+        (drawn["spec_id"], drawn["content_version"])
+    }

@@ -41,7 +41,8 @@ headline built new, by a create or by a revise to the headline recipe, states th
 change (`harness.chart_intent.new_headline_change`) from the period before the one it
 draws, between a stated window's ends read at the frame's grain, or, on a frame that
 rolls, from the period before the latest to the latest, counted from the latest. A revise
-of a headline keeps the change stored, its basis worked out again over a new window, and
+of a headline keeps the change stored, its basis worked out again over a new window or
+a new frame, and
 adds none to a headline stored without one (`harness.chart_intent.revised_change`), as
 Studio's Edit Card does. A fixed basis needs a
 positive value at its first end; otherwise the headline states its value alone, and says
@@ -1090,7 +1091,7 @@ async def _drawn_of(
     to the headline recipe the default (`harness.chart_intent.new_headline_change`), and
     on any other revise, to another frame included, the stored one
     (`harness.chart_intent.revised_change`), as Studio's Edit Card asks, so a headline
-    stored with no change gains none.
+    stored with no change gains none; on another frame its basis is worked out again.
     `kept` marks an in-place revise, True when its list is the stored one, which its
     refusal of a list over the cap words as a revise (`_decide_refused`); None for a
     create."""
@@ -1716,7 +1717,12 @@ async def _revise(arguments: Mapping[str, Any], run: _Run) -> OpResult:
                 kept=kept,
                 change=new_headline_change(None)
                 if edit.type is not None
-                else revised_change(stored.get("change"), stored=stored, window=request.window),
+                else revised_change(
+                    stored.get("change"),
+                    stored=stored,
+                    window=request.window,
+                    periods_moved=edit.new_frame,
+                ),
             )
     if creates and drawn is not None:
         why = "frame" if edit.new_frame else "type"

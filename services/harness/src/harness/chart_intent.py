@@ -1825,15 +1825,22 @@ def new_headline_change(asked: Named[Mapping[str, Any]]) -> dict[str, Any] | Non
 
 
 def revised_change(
-    change: Mapping[str, Any] | None, *, stored: Mapping[str, Any], window: Any
+    change: Mapping[str, Any] | None,
+    *,
+    stored: Mapping[str, Any],
+    window: Any,
+    periods_moved: bool = False,
 ) -> dict[str, Any] | None:
-    """The change a revise in place of the `stored` chart asks `decide` for, keeping
-    `change` (the stored one, or one the caller restated with the stored basis): its
-    derivation and basis as stated, the basis dropped when the revise states another
-    `window` (`window_of`), so `decide` works it out again over the new window's ends.
-    A cleared window (None) states no new ends, so the basis stays. None for no change,
-    since a revise adds no change the request did not ask for. Studio's Edit Card and
-    `/mcp`'s `chart` both ask it (`harness.studio_edit`, `harness.public_mcp.chart`).
+    """The change a revise of the `stored` chart asks `decide` for, keeping `change`
+    (the stored one, or one the caller restated with the stored basis): its derivation
+    and basis as stated, the basis dropped when the revise states another `window`
+    (`window_of`), so `decide` works it out again over the new window's ends. A cleared
+    window (None) states no new ends, so the basis stays, unless `periods_moved` says
+    the chart is drawn on a frame over other periods than the stored one, whose basis
+    names periods the new frame may not hold: then the basis drops whatever the
+    window. None for no change, since a revise adds no change the request did not ask
+    for. Studio's Edit Card and card changes and `/mcp`'s `chart` all ask it
+    (`harness.studio_edit`, `harness.public_mcp.chart`).
 
     A change kept over rows that were not read, as a headline moved to another member
     with its window kept, is not checked against the new member (`revise_patch` keeps
@@ -1843,7 +1850,9 @@ def revised_change(
     change passed was against the member it was written for."""
     if not isinstance(change, Mapping):
         return None
-    if window is None or window_of(window) == window_of(stored.get("window")):
+    if not periods_moved and (
+        window is None or window_of(window) == window_of(stored.get("window"))
+    ):
         return dict(change)
     return {key: value for key, value in change.items() if key != "basis"}
 
@@ -1874,6 +1883,7 @@ def revise_patch(
     order_named: bool,
     asked_change: Mapping[str, Any] | None,
     change_dropped: ChangeDropped | None,
+    periods_moved: bool = False,
 ) -> dict[str, Any]:
     """The patch a revise writes to move the `stored` intent to `intent`, the one
     `decide` gave: each of `_REVISED` that differs, null for one `intent` lacks, which
@@ -1887,7 +1897,9 @@ def revise_patch(
     change asked for (`asked_change`) names no basis or the stored one, whatever
     members it draws: an edit of the members does not touch the change, the platform
     checked that change when it was written, and a read that failed for now must not
-    delete it."""
+    delete it. A revise whose frame holds other periods than the stored one
+    (`periods_moved`) keeps no such change, since the change it would keep compares
+    periods of the old frame."""
     patch = {key: intent.get(key) for key in _REVISED if intent.get(key) != stored.get(key)}
     if window_of(intent.get("window")) == window_of(stored.get("window")):
         patch.pop("window", None)
@@ -1901,6 +1913,7 @@ def revise_patch(
     asked_basis = None if asked_change is None else asked_change.get("basis")
     if (
         change_dropped == "unread"
+        and not periods_moved
         and "window" not in patch
         and asked_change is not None
         and asked_basis in (None, stored_basis)

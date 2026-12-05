@@ -105,6 +105,8 @@ from harness.chart_intent import (
     revised_change,
     revised_request,
     same_select,
+    stored_order,
+    window_of,
 )
 from harness.conversation import current_conversation_id, current_conversation_key
 from harness.db.best_effort import bounded_read
@@ -475,6 +477,7 @@ async def change_events(
     move: UnitMove | ChangeMove,
     places: bool = False,
     provenance: ProvenanceStore | None = None,
+    write_deadline_s: float,
 ) -> AsyncGenerator[EditEvent]:
     """The events of a card's change in code with no model call: its unit
     (`TurnRequest.apply_unit`, a `UnitMove`), or its years or places
@@ -487,7 +490,12 @@ async def change_events(
     Either way `get_data` fetches the spec with the arguments that shaped the
     card's frame (`harness.card_unit.UnitCard.args`) and the scope the card
     carries, and the card is written again from its stored intent on the new
-    frame and takes its own slot, as an Edit Card recreate does. A unit
+    frame and takes its own slot, as an Edit Card recreate does. Its select,
+    window, order and change are decided as a create of the same request on
+    the new frame is, over the frame's view and rows (`_redrawn`), each read
+    bounded so the write still fits within `write_deadline_s`
+    (`Settings.mcp_call_timeout_s`); a frame that cannot be described, or a
+    request `decide` refuses, ends the change with the card unchanged. A unit
     change names the new unit in its title and meta where they named the old
     (`harness.card_unit.retitled`). A change of years or places builds its
     title again from its parts and drops the meta words that may name the
@@ -544,6 +552,7 @@ async def change_events(
             move=move,
             places=places,
             provenance=provenance,
+            write_deadline_s=write_deadline_s,
         ):
             yield event
     except Exception as exc:
@@ -851,19 +860,16 @@ def _redrawn_intent(
     .holds_family_ref`), so a `stat_var` entry naming the old one names the
     new one, which the new frame holds in its place.
 
-    Every change drops the `order`'s period, since the new frame can hold
-    values at other periods. A unit change names the new unit in the title
-    and the meta where they named the old (`harness.card_unit.retitled`,
-    built from the unit offer's own words). A change of years or places
-    builds the title again from its parts (`_changed_title`) and drops the
-    model's meta words that may name the old years or places
-    (`_changed_meta`). A change of years drops the intent's `window`, a
-    period pinned on the old frame or a count of latest periods that would
-    override the new years. A change of places keeps it, since the years do
-    not change, and names the new places in the role's own `select` entry
-    where it named the role's old ones (`_reselected`); an entry of another
-    role keeps its places, even one naming the same place, since the new
-    frame keeps that role's places."""
+    A unit change names the new unit in the title and the meta where they
+    named the old (`harness.card_unit.retitled`, built from the unit offer's
+    own words). A change of years or places builds the title again from its
+    parts (`_changed_title`) and drops the model's meta words that may name
+    the old years or places (`_changed_meta`). A change of places names the
+    new places in the role's own `select` entry where it named the role's old
+    ones (`_reselected`); an entry of another role keeps its places, even one
+    naming the same place, since the new frame keeps that role's places. The
+    window, order and change are the stored ones: `decide` works them out on
+    the new frame (`_redrawn_edit`)."""
     intent = {**stored, "frame_ref": frame_ref}
     select = intent.get("select")
     old_spec, new_spec = family or (None, None)
@@ -886,7 +892,6 @@ def _redrawn_intent(
                 return retitle(text)
 
         case ChangeMove(change=WindowChange()):
-            intent.pop("window", None)
             intent["title"] = _changed_title(title, move)
             rewrite = functools.partial(
                 _changed_meta,
@@ -913,9 +918,6 @@ def _redrawn_intent(
                 unit=_unit_said(move),
                 summed=move.card.total is not None,
             )
-    held = intent.get("order")
-    if isinstance(held, dict) and "period" in held:
-        intent["order"] = _without_period(held)
     return intent, rewrite
 
 
@@ -1198,6 +1200,7 @@ async def _change_flow(  # noqa: PLR0911 -- one ending per step that can refuse 
     move: UnitMove | ChangeMove,
     places: bool,
     provenance: ProvenanceStore | None,
+    write_deadline_s: float,
 ) -> AsyncGenerator[EditEvent]:
     """`change_events`' steps, their frames numbered by `edit_event_frames`."""
     if surface is None:
@@ -1325,7 +1328,29 @@ async def _change_flow(  # noqa: PLR0911 -- one ending per step that can refuse 
             yield event
         return
 
-    intent, retitle = _redrawn_intent(stored, frame_ref, move, family=family)
+    draft, retitle = _redrawn_intent(stored, frame_ref, move, family=family)
+    # A retrieval's rows are read at the pair the store holds them under, as
+    # `make_charts` reads a fetched frame's; a sum's at its own pair.
+    store_refs = fetched.get("store_refs") or [None]
+    pair = (
+        frame_store_ref({"ref": frame_ref, "store_ref": store_refs[0]})
+        if card.total is None
+        else dict(frame_ref)
+    )
+    decided = await _redrawn(
+        recorder,
+        stored=stored,
+        draft=draft,
+        move=move,
+        frame_ref=frame_ref,
+        pair=pair,
+        write_deadline_s=write_deadline_s,
+    )
+    if not isinstance(decided, _EditDecided):
+        for event in _refused("u3", "Redraw the card", _UNIT_UNCHANGED, decided):
+            yield event
+        return
+    intent = decided.written
     written = await recorder(tool="write_component", args={"intent": intent})
     if written.get("outcome") != "ok" or not written.get("component"):
         for event in _refused("u3", "Redraw the card", _UNIT_UNCHANGED, written):
@@ -1417,7 +1442,11 @@ async def _change_flow(  # noqa: PLR0911 -- one ending per step that can refuse 
 
     # The card shows the change. The record keeps the sentence and the
     # spec_id for the next turn's model, and a state read shows neither.
-    closed = EditClosed(f"The card now shows {shown}.", shown=False, user_display=display_line)
+    closed = EditClosed(
+        _closing(f"The card now shows {shown}.", decided.sentence),
+        shown=False,
+        user_display=display_line,
+    )
     landed: asyncio.Future[SwapLanded] | None = (
         asyncio.get_running_loop().create_future() if held else None
     )
@@ -1442,6 +1471,7 @@ async def _change_flow(  # noqa: PLR0911 -- one ending per step that can refuse 
         landed=landed,
         fetched=fetched_with,
         unit_served=unit_served,
+        cut=decided.cut,
     )
     yield swap
     if landed is None or served is None:
@@ -2218,11 +2248,6 @@ def _refused_lead(result: dict[str, Any], *, unreadable: str) -> str:
     return unreadable if code == HarnessCode.STORED_CARD_UNREADABLE else _EDIT_REFUSED
 
 
-def _without_period(order: dict[str, Any]) -> dict[str, Any]:
-    """`order` ranking at the platform's own period."""
-    return {key: value for key, value in order.items() if key != "period"}
-
-
 def _merge_patch(stored: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]:
     """`patch` applied to `stored` as apis `assembler.merge.merge_intent`
     applies a revise patch (RFC 7386 as the platform names it), at the top
@@ -2247,7 +2272,10 @@ _DECIDED_KEYS = ("select", "window", "order", "change")
 # 900 s request timeout; the website's Studio proxy sets none. A read is cut shorter so
 # that the edit's writes still fit inside the wall bound: the revise, then the rebuild
 # that follows a revise refused for another frame (`_EDIT_WRITES`), each bounded by
-# `Settings.mcp_call_timeout_s` (`write_component` names no deadline of its own).
+# `Settings.mcp_call_timeout_s` (`write_component` names no deadline of its own). A
+# card's change of unit, years or places (`change_events`) reads under the same bound:
+# it makes one write, then reads its retrieval again within `DRAWN_READ_DEADLINE_S`,
+# which the second write's reserve covers.
 _EDIT_READ_S = 20.0
 _EDIT_WRITES = 2
 
@@ -2380,6 +2408,37 @@ def _drafted_edit(
         select=dict(select) if isinstance(select, Mapping) and select else CLEARED,
         window=dict(window) if isinstance(window, Mapping) and window else CLEARED,
         order=recreated,
+    )
+
+
+def _redrawn_edit(
+    stored: Mapping[str, Any], draft: Mapping[str, Any], move: UnitMove | ChangeMove
+) -> Edit:
+    """The `harness.chart_intent.Edit` a card's change `move` names of the `stored`
+    intent, redrawn from `draft` (`_redrawn_intent`) on a new frame, which
+    `revised_request` reads as a create: it names every field. The select is the
+    draft's, `{}` read as every series. The window is the stored one, cleared by a
+    change of years, whose new years the fetch bounds. The order is the stored one,
+    unnamed when an `Order` cannot state it, so it stays as stored; a change of places
+    that selects other members orders as an Edit Card naming them does
+    (`harness.chart_intent.members_order`)."""
+    select = draft.get("select")
+    window = window_of(stored.get("window"))
+    order: Named[Order] = stored_order(stored)
+    if (
+        isinstance(move, ChangeMove)
+        and isinstance(move.change, PlacesChange)
+        and isinstance(select, Mapping)
+        and not same_select(stored.get("select") or {}, select)
+        and (named := members_order(stored, type_=stored["type"])) is not None
+    ):
+        order = named
+    years = isinstance(move, ChangeMove) and isinstance(move.change, WindowChange)
+    return Edit(
+        select=dict(select) if isinstance(select, Mapping) and select else CLEARED,
+        window=window if window is not None and not years else CLEARED,
+        order=order,
+        new_frame=True,
     )
 
 
@@ -2607,13 +2666,15 @@ def _written_edit(
     edit: Edit,
     request: ChartRequest,
     frame_ref: Mapping[str, Any],
+    periods_moved: bool = False,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """The revise patch and the written intent of `card`, the card `decide` gave for
     `drafted`, an edit of the `stored` intent, on `frame_ref`.
 
     The patch is `harness.chart_intent.revise_patch` of the decided intent
     (`_decided_intent`): it keeps a change `decide` could not check over unread rows
-    and an order `Order` cannot state, as stored. A patch draft adds its keys `decide`
+    and an order `Order` cannot state, as stored, the change only while the frame's
+    periods have not moved (`periods_moved`). A patch draft adds its keys `decide`
     does not work out (a `scale`, and a create-only `type` or `frame_ref`, which the
     platform or the rebuild refuses). A recreate is a full intent, so the patch also
     sets or clears every other key that differs from the stored one. The written
@@ -2628,6 +2689,7 @@ def _written_edit(
         order_named=edit.order is not None,
         asked_change=request.change,
         change_dropped=card.change_dropped,
+        periods_moved=periods_moved,
     )
     if recreate:
         others = (set(intent) | set(stored)) - {"select", "frame_ref", *_DECIDED_KEYS, "title"}
@@ -2727,7 +2789,7 @@ def _edit_refused(refusal: Mapping[str, Any], *, sentence: str | None = None) ->
     return {"refusal": dict(refusal), **({"sentence": sentence} if sentence else {})}
 
 
-async def _decided_edit(  # noqa: PLR0911 -- one ending per read or rule that stops the edit
+async def _decided_edit(
     recorder: _RecordingExecutor,
     *,
     component_id: str,
@@ -2797,7 +2859,6 @@ async def _decided_edit(  # noqa: PLR0911 -- one ending per read or rule that st
             )
             refused = viewed.get("refusal")
             return _edit_refused(refused) if isinstance(refused, Mapping) else {}
-    pair = _row_pair(frame_ref, lineage)
     request = revised_request(stored, edit, view)
     assert request is not None, "an edit that draws gives a request"
     stored_change = stored.get("change")
@@ -2810,6 +2871,43 @@ async def _decided_edit(  # noqa: PLR0911 -- one ending per read or rule that st
     if restated:
         kept = revised_change(kept, stored=stored, window=request.window)
     request = replace(request, change=dict(kept) if isinstance(kept, Mapping) else None)
+    return await _decided_on(
+        recorder,
+        component_id=component_id,
+        stored=stored,
+        edit=edit,
+        request=request,
+        drafted=drafted,
+        recreate=recreate,
+        frame_ref=frame_ref,
+        pair=_row_pair(frame_ref, lineage),
+        view=view,
+        write_deadline_s=write_deadline_s,
+    )
+
+
+async def _decided_on(
+    recorder: _RecordingExecutor,
+    *,
+    component_id: str,
+    stored: Mapping[str, Any],
+    edit: Edit,
+    request: ChartRequest,
+    drafted: Mapping[str, Any],
+    recreate: bool,
+    frame_ref: Mapping[str, Any],
+    pair: Mapping[str, Any],
+    view: dict[str, Any],
+    write_deadline_s: float,
+    periods_moved: bool = False,
+) -> _EditDecided | dict[str, Any] | None:
+    """The card `request` draws, `edit` of the `stored` intent drafted as `drafted`,
+    decided by `decide_with_reads` over `frame_ref`, which `view` describes and whose
+    rows the store holds under `pair` (`_EditReader`); the result whose refusal stops
+    the edit before any write; or None when the select needs rows that went unread
+    (`rows_unread`), for the caller to write as drafted. `periods_moved` says the frame
+    holds other periods than the stored one (`_written_edit`). Studio's Edit Card
+    (`_decided_edit`) and a card's change (`_redrawn`) both decide here."""
     reader = _EditReader(
         component_id=component_id,
         frame_ref=frame_ref,
@@ -2862,6 +2960,7 @@ async def _decided_edit(  # noqa: PLR0911 -- one ending per read or rule that st
         edit=edit,
         request=request,
         frame_ref=frame_ref,
+        periods_moved=periods_moved,
     )
     sentences = []
     if card.cut is not None:
@@ -2897,6 +2996,85 @@ async def _decided_edit(  # noqa: PLR0911 -- one ending per read or rule that st
     else:
         mark = None
     return _EditDecided(patch=patch, written=written, cut=mark, sentence=" ".join(sentences))
+
+
+async def _redrawn(
+    recorder: _RecordingExecutor,
+    *,
+    stored: Mapping[str, Any],
+    draft: Mapping[str, Any],
+    move: UnitMove | ChangeMove,
+    frame_ref: Mapping[str, Any],
+    pair: Mapping[str, Any],
+    write_deadline_s: float,
+) -> _EditDecided | dict[str, Any]:
+    """The card a change `move` redraws of the `stored` intent on `frame_ref`, the new
+    frame, decided as a create of the same request is: `draft` (`_redrawn_intent`) as
+    `_redrawn_edit` names it, over the frame's view and its rows, which the store holds
+    under `pair` (`_decided_on`); or the result whose refusal ends the change before
+    any write, as a frame that cannot be described does.
+
+    The change kept is the stored one (`harness.chart_intent.revised_change`). A
+    change of years moves the frame's periods, so its basis drops and `decide` works
+    the change out again, or drops it with a sentence; a change of unit or places
+    keeps the basis. A select that needs rows that went unread is written as drafted,
+    with the window and order the request names, and a change of years drops the
+    change, since its basis compares periods of the old frame, ending on the
+    sentence for unread rows."""
+    viewed = await _described(recorder, frame_ref)
+    view = _view_of(viewed)
+    if view is None:
+        logger.warning(
+            "card change: %s's new frame %s has no view to decide over (%s)",
+            move.component_id,
+            dict(frame_ref),
+            viewed.get("outcome"),
+        )
+        refused = viewed.get("refusal")
+        return _edit_refused(refused) if isinstance(refused, Mapping) else {}
+    years = isinstance(move, ChangeMove) and isinstance(move.change, WindowChange)
+    edit = _redrawn_edit(stored, draft, move)
+    request = revised_request(stored, edit, view)
+    assert request is not None, "a redraw on a new frame gives a request"
+    kept = revised_change(
+        stored.get("change"), stored=stored, window=request.window, periods_moved=years
+    )
+    request = replace(request, change=kept)
+    decided = await _decided_on(
+        recorder,
+        component_id=move.component_id,
+        stored=stored,
+        edit=edit,
+        request=request,
+        drafted={key: draft[key] for key in ("title", "select") if key in draft},
+        recreate=False,
+        frame_ref=frame_ref,
+        pair=pair,
+        view=view,
+        write_deadline_s=write_deadline_s,
+        periods_moved=years,
+    )
+    if decided is not None:
+        return decided
+    written = {
+        key: value
+        for key, value in draft.items()
+        if key != "window" and not (years and key == "change")
+    }
+    if request.window is not None:
+        written["window"] = dict(request.window)
+    if request.order is not None:
+        order = {"by": "value", "direction": request.order.direction}
+        written["order"] = order | (
+            {"period": request.order.period} if request.order.period is not None else {}
+        )
+    elif stored_order(stored) is not None:
+        written.pop("order", None)
+    dropped = years and isinstance(draft.get("change"), Mapping)
+    sentence = (
+        f"The card shows its value with no change: {_CHANGE_DROPPED['unread']}." if dropped else ""
+    )
+    return _EditDecided(patch={}, written=written, cut=None, sentence=sentence)
 
 
 async def _described(recorder: _RecordingExecutor, frame_ref: Mapping[str, Any]) -> dict[str, Any]:

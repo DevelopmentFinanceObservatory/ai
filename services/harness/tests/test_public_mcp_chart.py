@@ -1996,6 +1996,43 @@ async def test_a_headline_revised_to_another_frame_keeps_its_change(
     assert written.get("change") == stored.get("change")
 
 
+async def test_a_headline_revised_to_another_frame_works_its_basis_out_on_that_frame(
+    held: Hold,
+) -> None:
+    """A headline's basis was derived on the frame it was drawn on, 2021 to 2022.
+    Revised onto a frame whose periods end in 2020, naming no window, it keeps its
+    derivation and has its basis derived again on the new frame, from the period
+    before the latest to the latest that frame holds."""
+    await held(DEU, _pinned_late())
+    gbr = _growing(_MEMBERS[:10], _years(2015, 2020))
+    await held(GBR, gbr)
+    stored = await _created(
+        _view(sorted(_pinned_late()), coverage=["2015", "2022"]),
+        {"recipe": "headline", "compare": "financingProvider", "show": [_MEMBERS[2]]},
+    )
+    assert stored["change"]["basis"] == ["2021", "2022"]
+    executor = _Answers(
+        describe_component=[_described("cmp_1", stored)],
+        describe_frame=[_view(sorted(gbr), coverage=["2015", "2020"])],
+        write_component=[_written("cmp_2", "cmw_2")],
+    )
+
+    result = await run_chart(
+        {
+            "component_id": "cmp_1",
+            "write_token": "cmw_1",
+            "frame_ref": GBR,
+            "show": [_MEMBERS[2]],
+        },
+        executor,
+    )
+
+    assert result.ok, result.text
+    written = _write_of(executor)["intent"]
+    assert written["frame_ref"] == GBR
+    assert written["change"] == {**stored["change"], "basis": ["2019", "2020"]}
+
+
 _LOWERED = ChartLimits(
     line_chart_series=3, series_per_component=5, table_rows=40, points_per_series=7
 )
