@@ -2396,9 +2396,9 @@ async def test_a_line_the_ledger_fault_leaves_open_states_its_own_calls_refusal(
 
 async def test_two_runs_a_seed_carries_on_with_a_shared_step_id_keep_their_own_lines() -> None:
     """`seed` carries on two runs whose plans both name `step_1` and
-    `step_2`. The first run's `step_2` raised and has no ending. The second
-    run's `step_2`, complete with no call this drive, sends nothing, and its
-    `step_1` opens a line of its own stating its own answer."""
+    `step_2`. The first run's `step_1` closes a line on its answer. The
+    second run's `step_2`, complete with no call this drive, sends nothing,
+    and its `step_1` opens a line of its own stating its own answer."""
     translator, _ = _progress_translator()
     (first,) = await translated(
         translator, replace(_settled("step_1", result=_step_answer("a")), run_id="run_1")

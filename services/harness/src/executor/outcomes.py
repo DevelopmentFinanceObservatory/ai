@@ -10,7 +10,7 @@ check said.
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from enum import StrEnum
 from typing import Annotated, Any, Literal, NamedTuple
 
@@ -651,8 +651,9 @@ class StepEnding(NamedTuple):
     every check passed, a terminal step only once its frame stands as an
     answer; `cut_off` for a step whose call its budget cut before it
     returned; `refused` for any other step that stopped. `duration_ms` is the
-    step's last call's, from its start to its answer or its cut, 0 for a step
-    stopped before any call, and `None` for an ending only the outcome states.
+    step's last call's, from its start to its answer or its cut, and `None`
+    for a step that made no call of its own and for an ending only the
+    outcome states.
 
     A finished step carries its last call's answer as `result`, the answer of
     the tool `called`. A step that did not finish carries the terms its
@@ -670,9 +671,16 @@ class StepEnding(NamedTuple):
     terms: Mapping[str, Any] | None = None
 
 
+# The stops the answer check raises (`executor.run._Run._answer_refusal`),
+# each naming only the first terminal step whose frame does not stand.
+_ANSWER_CHECK_STOPS = frozenset({RefusalKind.EMPTY_ANSWER, RefusalKind.STEP_RESULT_UNUSABLE})
+
+
 def step_endings(
     recorded: Mapping[str, StepEnding],
     outcome: Accepted | MethodChoiceNeeded | Refused | RediscoveryNeeded | None,
+    *,
+    terminal_steps: Collection[str] = (),
 ) -> tuple[StepEnding, ...]:
     """Each step's ending: the one the run recorded (`recorded`, by step id),
     else the one `outcome` states.
@@ -680,10 +688,13 @@ def step_endings(
     A run read back from the ledger, or one another caller drove, records
     none here, so its outcome states them: each stop of the run, the outcome
     itself and each of `also_stopped`, refuses the step it names with its
-    own terms (`stop_terms`), the first stop naming a step deciding, and each
-    step the run finished (`Accepted.steps`, or a stop's `completed`) is
-    finished. A step neither names has no ending. With no `outcome`, as when
-    the run raised, only the recorded endings stand.
+    own terms (`stop_terms`), the first stop naming a step deciding. A stop
+    the answer check raised (`_ANSWER_CHECK_STOPS`) also refuses, with its
+    own terms, each other of `terminal_steps` (the plan's) that the run
+    finished and that the stop's `answers` leaves out. Each other step the
+    run finished (`Accepted.steps`, or a stop's `completed`) is finished. A
+    step none of these names has no ending. With no `outcome`, as when the
+    run raised, only the recorded endings stand.
     """
     endings = dict(recorded)
     if outcome is None:
@@ -695,6 +706,13 @@ def step_endings(
         for stop in (outcome, *outcome.also_stopped):
             if stop.step_id is not None and stop.step_id not in endings:
                 endings[stop.step_id] = StepEnding(stop.step_id, "refused", terms=stop_terms(stop))
+        if isinstance(outcome, Refused) and outcome.refusal in _ANSWER_CHECK_STOPS:
+            for record in finished:
+                if record.step_id in terminal_steps and record.step_id not in outcome.answers:
+                    endings.setdefault(
+                        record.step_id,
+                        StepEnding(record.step_id, "refused", terms=stop_terms(outcome)),
+                    )
     for record in finished:
         endings.setdefault(record.step_id, StepEnding(record.step_id, "finished"))
     return tuple(endings.values())

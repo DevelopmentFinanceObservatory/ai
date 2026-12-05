@@ -11,8 +11,11 @@ The line states the sentence the step's own stop calls for.
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import json
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -20,7 +23,15 @@ from analysis_mcp.tool_errors import ToolRefusal
 from compiler.capabilities import CAPABILITIES
 from compiler.sources import member_digest
 from compiler.surface import ProgressReport, ToolCallResult, ToolSchema, ToolSurfaceUnavailableError
-from executor.outcomes import StepEnding, step_endings
+from executor.ledger import (
+    Attempt,
+    AuthorisationExpiredError,
+    InMemoryRunLedger,
+    LedgerUnavailableError,
+    RunChange,
+    RunRecord,
+)
+from executor.outcomes import Accepted, Refused, StepEnding, failed_step, step_endings
 from executor.run import StatisticsUnreachableError, execute_approved_plan
 from harness.conversation import current_conversation_id
 from harness.graph.answer import settled_steps
@@ -66,6 +77,29 @@ class _HangsAfter(ScriptedSurface):
                 await asyncio.Event().wait()
             self._answered -= 1
         return await super().call_tool(op=op, **rest)
+
+
+class _FaultsOnAttempt(InMemoryRunLedger):
+    """`InMemoryRunLedger`, whose record of the run's `at`th attempt raises
+    `fault()`, as a ledger does when the authorisation expires or the store
+    fails between two attempts."""
+
+    def __init__(self, *, at: int, fault: Callable[[str], Exception]) -> None:
+        super().__init__()
+        self._left = at
+        self._fault = fault
+
+    async def record(self, run_id: str, change: RunChange) -> RunRecord:
+        if isinstance(change, Attempt):
+            self._left -= 1
+            if self._left == 0:
+                raise self._fault(run_id)
+        return await super().record(run_id, change)
+
+
+def _expired(run_id: str) -> Exception:
+    del run_id
+    return AuthorisationExpiredError(datetime(2026, 1, 1, tzinfo=UTC))
 
 
 async def _never(seconds: float) -> None:
@@ -200,6 +234,25 @@ def _rolling(request: pytest.FixtureRequest, **overrides: Any) -> _Scenario:
         schemas=request.getfixturevalue("real_schemas"), responses=responses | overrides
     )
     return _Scenario(plan, surface, {"sleep": _no_wait, "jitter": lambda low, high: low})
+
+
+def _anchor_refused(request: pytest.FixtureRequest) -> _Scenario:
+    """`resolve_anchor` refuses a pairing whose sides share no key, a fact
+    of the data."""
+    served = ToolRefusal.rolling_anchor_unresolved(
+        detail="pairing_shares_no_key", reason="the two sides of the pairing share no key"
+    )
+    return _rolling(request, resolve_anchor=[_served(served)])
+
+
+def _expired_before_a_retry(request: pytest.FixtureRequest) -> _Scenario:
+    """`get_data` is refused for a retry, and the authorisation expires as
+    the second attempt is recorded."""
+    return _one_step(
+        request,
+        get_data=[refusal("upstream_timeout", "retry_after_delay")],
+        ledger=_FaultsOnAttempt(at=2, fault=_expired),
+    )
 
 
 def _anchor_fault(request: pytest.FixtureRequest) -> _Scenario:
@@ -360,7 +413,45 @@ _ROWS = [
         failure_sentence("empty_answer", "do_not_retry"),
         id="a-terminal-step-left-standing-by-another-steps-stop",
     ),
+    pytest.param(
+        _anchor_refused,
+        "change",
+        failure_sentence("rolling_anchor_unresolved", "correct_and_retry"),
+        id="a-resolve-anchor-refusal-of-the-data",
+    ),
+    pytest.param(
+        _expired_before_a_retry,
+        "debt",
+        failure_sentence("authorisation_expired", "do_not_retry"),
+        id="an-authorisation-expired-before-a-retry",
+    ),
 ]
+
+# Each row's outcome and `failed_step`, as 9b1151d21 ran it before steps
+# recorded their endings: the first 16 hex digits of the SHA-256 of
+# `_outcome_and_replan`. Recording endings changes neither.
+_BEFORE_ENDINGS = {
+    "budget-cut-off-mid-call": "831bef95e44d0dd9",
+    "statistics-unreachable-after-the-call-answered": "b6b819c8911bbb6a",
+    "budget-out-in-a-retry-delay": "831bef95e44d0dd9",
+    "a-tool-error-with-no-code": "085c6c248c4dedb1",
+    "a-tool-refusal-with-a-fix": "6772a544a64f70dd",
+    "a-requirement-the-result-did-not-meet": "3ab15171e246682d",
+    "an-empty-answer": "ec26898aea45db69",
+    "a-family-not-summed": "c5409627b20e92bd",
+    "budget-cut-off-mid-call-after-a-refused-attempt": "831bef95e44d0dd9",
+    "a-resolve-anchor-transport-failure": "9d68880a174e665b",
+    "a-retryable-transport-failure-out-in-its-retry-delay": "fa2d4fd801f1195b",
+    "a-stop-raised-before-the-steps-call": "400abbd3e35af8b7",
+    "a-resolve-anchor-transport-failure-no-attempt-gets-past": "82bacd30444a2845",
+    "a-transport-stop-no-attempt-gets-past": "9e211eb790069fa3",
+    "rolling-anchor-behind-plan": "a14ef8610e86fd25",
+    "an-anchor-fault": "eba19e8fff2159af",
+    "a-second-terminal-step-the-answer-check-refused": "6a42c286557dd001",
+    "a-terminal-step-left-standing-by-another-steps-stop": "bb2562bd527f87a6",
+    "a-resolve-anchor-refusal-of-the-data": "6b63460afab613aa",
+    "an-authorisation-expired-before-a-retry": "f88612962262555f",
+}
 
 
 def _translator(surface: _RecordingSurface, plan: Plan) -> _Translator:
@@ -434,6 +525,7 @@ async def test_each_kind_of_stop_closes_its_steps_line_with_its_sentence(
     ]
 
     assert set(started) <= set(recorded)
+    assert _digest(outcome) == _BEFORE_ENDINGS[request.node.callspec.id]
     assert surface.drain("c1") == []
     (line,) = [frame for frame in lines if frame.plan_step_id == stopped]
     assert (line.status, line.detail) == (StepStatus.FAILED, sentence)
@@ -458,4 +550,107 @@ def _started(step_id: str, *, tool: str) -> StepProgress:
         count=None,
         description=None,
         gives_answer=None,
+    )
+
+
+def _outcome_and_replan(outcome: Any) -> dict[str, Any]:
+    """`outcome` and, for a stop, its `failed_step`, as JSON without run ids."""
+
+    def scrub(value: Any) -> Any:
+        if isinstance(value, dict):
+            return {k: scrub(v) for k, v in value.items() if k != "run_id"}
+        if isinstance(value, list):
+            return [scrub(v) for v in value]
+        return value
+
+    replan = None if isinstance(outcome, Accepted) else failed_step(outcome)
+    return scrub({"outcome": outcome.model_dump(mode="json"), "replan": replan})
+
+
+def _digest(outcome: Any) -> str:
+    """`_BEFORE_ENDINGS`'s digest of `outcome`."""
+    text = json.dumps(_outcome_and_replan(outcome), sort_keys=True, default=str)
+    return hashlib.sha256(text.encode()).hexdigest()[:16]
+
+
+@pytest.mark.parametrize(
+    ("scenario", "ended"),
+    [
+        pytest.param(_anchor_refused, None, id="its-refusal-states-the-stops-words"),
+        pytest.param(
+            lambda request: _rolling(request, resolve_anchor=[_anchor("2023")]),
+            None,
+            id="its-answer-times-nothing",
+        ),
+        pytest.param(
+            lambda request: _rolling(
+                request,
+                resolve_anchor=[ToolSurfaceUnavailableError("connection reset", retryable=True)],
+            ),
+            "resolve_anchor",
+            id="its-transport-failure-states-the-call",
+        ),
+    ],
+)
+async def test_a_groups_first_step_owns_its_resolve_anchor_call_only_when_the_transport_failed(
+    request: pytest.FixtureRequest,
+    real_schemas: list[ToolSchema],
+    scenario: Callable[[pytest.FixtureRequest], _Scenario],
+    ended: str | None,
+) -> None:
+    """`change`, the rolling group's first step, stops before its own call.
+    A refusal of the `resolve_anchor` call made under its id is told by the
+    stop, whose message and remedy are worded for the user, and an answer
+    of it lends the step no duration. Only a transport failure of it states
+    the call and its time."""
+    del real_schemas
+    ran = scenario(request)
+    recorded: dict[str, StepEnding] = {}
+
+    _, outcome = await execute_approved_plan(
+        ran.plan,
+        surface=ran.surface,
+        on_step_ended=lambda ending: recorded.update({ending.step_id: ending}),
+        **ran.run,
+    )
+
+    change = recorded["change"]
+    assert (change.status, change.called, change.result) == ("refused", ended, None)
+    assert (change.duration_ms is None) is (ended is None)
+    if ended is None:
+        assert isinstance(outcome, Refused) and outcome.payload is not None
+        assert change.terms is not None
+        assert change.terms["code"] == outcome.payload.code
+        assert change.terms["fix"] == dict(outcome.payload.fix)
+
+
+async def test_a_ledger_fault_after_a_refused_attempt_ends_the_step_on_its_refusal(
+    request: pytest.FixtureRequest, real_schemas: list[ToolSchema]
+) -> None:
+    """`get_data` is refused for a retry, and the ledger fails as the second
+    attempt is recorded. The run raises with no outcome, and `debt` has
+    still ended, refused by its tool's own refusal, for its line to state."""
+    del real_schemas
+    refused = refusal("upstream_timeout", "retry_after_delay")
+    ran = _one_step(
+        request,
+        get_data=[refused],
+        ledger=_FaultsOnAttempt(at=2, fault=LedgerUnavailableError),
+    )
+    recorded: dict[str, StepEnding] = {}
+
+    with pytest.raises(LedgerUnavailableError):
+        await execute_approved_plan(
+            ran.plan,
+            surface=ran.surface,
+            on_step_ended=lambda ending: recorded.update({ending.step_id: ending}),
+            **ran.run,
+        )
+
+    (debt,) = step_endings(recorded, None)
+    assert (debt.step_id, debt.status, debt.called, debt.result) == (
+        "debt",
+        "refused",
+        "get_data",
+        refused,
     )

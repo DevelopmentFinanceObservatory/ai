@@ -640,14 +640,18 @@ def execute_node(
         except Exception as exc:
             # Each line still open closes failed with the turn's error
             # (`harness.studio_translate._Translator`), or with the ledger
-            # fault's hand-back below.
-            _emit_settled(
-                ctx,
-                plan,
-                step_endings(endings, None),
-                run_id=getattr(exc, "run_id", None)
-                or (approved_run if isinstance(approved_run, str) else None),
-            )
+            # fault's hand-back below. A fault emitting the endings is logged,
+            # so the run's own exception is the one raised.
+            try:
+                _emit_settled(
+                    ctx,
+                    plan,
+                    step_endings(endings, None),
+                    run_id=getattr(exc, "run_id", None)
+                    or (approved_run if isinstance(approved_run, str) else None),
+                )
+            except Exception:
+                logger.exception("execute: no step endings for the run that raised")
             if not isinstance(exc, LedgerUnavailableError):
                 raise
             # A run the approval admitted is held whatever this admission
@@ -657,11 +661,16 @@ def execute_node(
                 # The run is admitted and unfinished: the plan is executing.
                 ctx.state["plan"] = plan.start_execution().model_dump_json()
             return Next("ok", _without_figures(plan.version, run=unrecorded_hand_back(held)))
-        _emit_settled(ctx, plan, step_endings(endings, outcome), run_id=outcome.run_id)
-        ctx.state["plan"] = finished.model_dump_json()
-        record_served_scopes(ctx.state, tool_surface, outcome)
         workflow = plan.workflow
         assert workflow is not None, "an approved plan always carries a workflow"
+        _emit_settled(
+            ctx,
+            plan,
+            step_endings(endings, outcome, terminal_steps=workflow.terminal_steps),
+            run_id=outcome.run_id,
+        )
+        ctx.state["plan"] = finished.model_dump_json()
+        record_served_scopes(ctx.state, tool_surface, outcome)
         run: RunRecord | None = None
         try:
             if outcome.run_id is not None:

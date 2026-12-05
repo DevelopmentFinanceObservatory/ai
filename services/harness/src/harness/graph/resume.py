@@ -210,13 +210,20 @@ def run_resumer(
                 cancel_ends_run=lambda: ctx.stop.turn_stopped,
             )
         except Exception:
-            for settled in settled_steps(
-                submission.workflow, step_endings(endings, None), run_id=run.run_id
-            ):
-                ctx.emit(settled)
+            # A fault emitting the endings is logged, so the run's own
+            # exception is the one raised.
+            try:
+                for settled in settled_steps(
+                    submission.workflow, step_endings(endings, None), run_id=run.run_id
+                ):
+                    ctx.emit(settled)
+            except Exception:
+                logger.exception("resume: no step endings for the run that raised")
             raise
         for settled in settled_steps(
-            submission.workflow, step_endings(endings, outcome), run_id=run.run_id
+            submission.workflow,
+            step_endings(endings, outcome, terminal_steps=submission.workflow.terminal_steps),
+            run_id=run.run_id,
         ):
             ctx.emit(settled)
         async with store_faults(run.run_id):

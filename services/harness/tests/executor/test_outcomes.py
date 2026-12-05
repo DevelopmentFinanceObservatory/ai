@@ -671,8 +671,12 @@ _EMPTY_TOTALS = StepEnding(
                     "refused",
                     {"code": "transport_failed", "retry_mode": "do_not_retry", "fix": None},
                 ),
+                (
+                    "pop_totals",
+                    "refused",
+                    {"code": "empty_answer", "retry_mode": "do_not_retry", "fix": None},
+                ),
                 ("debt", "finished", None),
-                ("pop_totals", "finished", None),
             ],
             id="each-stop-refuses-its-own-step",
         ),
@@ -746,9 +750,11 @@ def test_each_step_ends_as_the_run_recorded_it_else_as_its_outcome_states(
     """A step's recorded ending decides it. A step with none ends as the
     outcome states: each stop naming a step refuses it, the first deciding,
     with the terms of the refusal or payload it carries, else its own code
-    read as `do_not_retry`; each other step the run finished is finished.
-    With no outcome, only the recorded endings stand."""
+    read as `do_not_retry`. A stop of the answer check also refuses, with
+    its own terms, each terminal step the run finished that its `answers`
+    leaves out. Each other step the run finished is finished. With no
+    outcome, only the recorded endings stand."""
     assert [
         (ending.step_id, ending.status, None if ending.terms is None else dict(ending.terms))
-        for ending in step_endings(recorded, outcome)
+        for ending in step_endings(recorded, outcome, terminal_steps=("totals", "pop_totals"))
     ] == endings

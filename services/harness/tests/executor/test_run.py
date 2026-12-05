@@ -2288,7 +2288,9 @@ async def test_each_refused_terminal_step_fails_its_line_and_the_run_stops_on_th
 ) -> None:
     """Both terminal steps finish with zero rows, which no aggregate's answer
     may hold. The run stops on the first alone, so the planner's replan
-    reads one stop, and each step ends refused with the answer check's code."""
+    reads one stop, and each step ends refused with the answer check's code,
+    also as the outcome alone states it, for a run read back from the ledger
+    or another caller's drive, which records no endings here."""
     empty = ok({**RESULT_FRAME, "rows": 0, "stat_var_count": 0})
     surface = ScriptedSurface(
         schemas=real_schemas,
@@ -2316,14 +2318,17 @@ async def test_each_refused_terminal_step_fails_its_line_and_the_run_stops_on_th
     )
     replan = _replan_refusal(outcome, origins={})
     assert (replan["step_id"], replan["also_stopped"]) == ("totals", [])
-    assert {
-        e.step_id: (e.status, e.terms and e.terms["code"]) for e in step_endings(recorded, outcome)
-    } == {
-        "debt": ("finished", None),
-        "pop": ("finished", None),
-        "totals": ("refused", "empty_answer"),
-        "population_totals_op": ("refused", "empty_answer"),
-    }
+    assert plan.workflow is not None
+    for endings in (recorded, {}):
+        assert {
+            e.step_id: (e.status, e.terms and e.terms["code"])
+            for e in step_endings(endings, outcome, terminal_steps=plan.workflow.terminal_steps)
+        } == {
+            "debt": ("finished", None),
+            "pop": ("finished", None),
+            "totals": ("refused", "empty_answer"),
+            "population_totals_op": ("refused", "empty_answer"),
+        }
 
 
 @pytest.mark.parametrize(

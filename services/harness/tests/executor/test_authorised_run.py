@@ -939,6 +939,51 @@ async def test_a_carried_on_run_that_raises_after_a_refusal_settles_the_refused_
     assert (run.status, run.outcome) == (RunStatus.RUNNING, None)
 
 
+async def test_a_carried_on_run_whose_endings_cannot_be_emitted_keeps_its_ledger_fault(
+    approved_plan: PlanFactory,
+    manifest: ManifestFactory,
+    real_schemas: list[ToolSchema],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A carried-on run whose ledger fails to record its stop raises, and
+    emitting its endings fails too. The emit's fault is logged, and the
+    run's own ledger fault decides: the run stays unfinished for a later
+    turn, where the emit's fault would have had it recorded failed."""
+
+    def fails(*args: object, **kwargs: object) -> None:
+        raise ValueError("no endings")
+
+    monkeypatch.setattr("harness.graph.resume.settled_steps", fails)
+    alive = InMemoryRunLedger()
+    await _left_running(alive, approved_plan(), _surface(real_schemas, manifest()))
+    resume = run_resumer(
+        run_ledger=_Flaky(alive, ConversationStale("another writer landed first"), at=Fail),  # type: ignore[arg-type] -- the ledger's protocol, structurally
+        publisher=None,
+        executor=_describes,
+        tool_surface=ScriptedSurface(
+            schemas=real_schemas,
+            responses={
+                "get_data": [ok(manifest())],
+                "aggregate": [refusal("over_ceiling", "correct_and_retry")],
+            },
+        ),
+        max_concurrent_steps=4,
+        fetch_series_stats=default_fetch_series_stats,
+        label_refs=default_label_refs,
+    )
+
+    with caplog.at_level("ERROR", logger="harness.graph.resume"):
+        await resume(_Context())  # type: ignore[arg-type] -- reads only `state` and `emit`
+
+    (run,) = await alive.unfinished()
+    assert (run.status, run.outcome) == (RunStatus.RUNNING, None)
+    (logged,) = [
+        r for r in caplog.records if r.name == "harness.graph.resume" and r.levelname == "ERROR"
+    ]
+    assert logged.exc_info is not None and logged.exc_info[0] is ValueError
+
+
 async def test_carrying_runs_on_records_each_that_cannot_be_and_never_raises(
     approved_plan: PlanFactory, manifest: ManifestFactory, real_schemas: list[ToolSchema]
 ) -> None:
