@@ -14,12 +14,8 @@ from collections.abc import Iterator, Mapping
 from typing import Any
 
 import pytest
-from presentation_mcp.projection.projection import (
-    RELATIVE_CHANGE_UNIT,
-    describe,
-    number_text,
-    signed_text,
-)
+from presentation_mcp.projection.card_facts import RELATIVE_CHANGE_UNIT, number_text, signed_text
+from presentation_mcp.projection.projection import describe
 from presentation_mcp.views.app_view import (
     _NO_DATA,
     _compact,
