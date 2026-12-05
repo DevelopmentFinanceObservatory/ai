@@ -10,7 +10,8 @@ from typing import Any
 import jsonschema
 import pytest
 from analysis_mcp import server
-from analysis_mcp.errors.refusal import ToolErrorCode, ToolRefusal, to_tool_result
+from analysis_mcp.errors.codes import ToolErrorCode
+from analysis_mcp.errors.refusal import ToolRefusal, to_tool_result
 from analysis_mcp.runner.client import RUNNER_CODES
 from common.mcp.refusal import REFUSAL_META_KEY, RetryMode, internal_error_message
 
