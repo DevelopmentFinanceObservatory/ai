@@ -21,7 +21,7 @@ dependencies = [
     "fastapi>=0.139.1",
     "fastmcp>=4.2.6,<5",
     # The planner's Pydantic AI runner.
-    "pydantic-ai-slim[google]==2.66.0",
+    "pydantic-ai-slim[google]==2.77.0",
     # harness.langfuse_export loads observation rows into BigQuery.
     "google-cloud-bigquery>=3.46",
     # executor.run, orchestrator_tools and compiler.surface classify httpx2
