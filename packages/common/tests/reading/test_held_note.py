@@ -1,4 +1,4 @@
-"""Tests for `common.held_note`."""
+"""Tests for `common.reading.held_note`."""
 
 from __future__ import annotations
 

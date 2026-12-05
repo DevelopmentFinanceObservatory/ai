@@ -111,7 +111,7 @@ async def read_texts(texts: Sequence[str], *, base_url: str) -> Texts:
     """`texts` as Search's stated-scope reader at `base_url` reads them.
 
     Raises:
-        common.apis.client.LiveApisError: The reader refused the call or answered
+        common.apis.errors.LiveApisError: The reader refused the call or answered
             outside its contract.
     """
     async with LiveApisClient(base_url=base_url) as client:

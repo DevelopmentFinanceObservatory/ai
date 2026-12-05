@@ -1,4 +1,4 @@
-"""`common.derived_replay`: the replay request and what each runner answer maps to."""
+"""`common.apis.derived_replay`: the replay request and what each runner answer maps to."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""`common.breakdown_labels`: which breakdown cells are read as codes, what label each
+"""`common.reading.breakdown_labels`: which breakdown cells are read as codes, what label each
 gets, and how many node reads one call makes."""
 
 from __future__ import annotations

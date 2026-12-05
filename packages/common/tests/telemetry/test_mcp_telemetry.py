@@ -77,7 +77,7 @@ async def _call(middleware: LangfuseSessionMiddleware) -> list[str]:
 
 
 def _harness_call(meta: Any) -> AbstractContextManager[None]:
-    """The harness's in-process call supplying `meta` (`common.supplied_call`)."""
+    """The harness's in-process call supplying `meta` (`common.service.supplied_call`)."""
     return supplying_call(meta=meta, on_progress=None)
 
 
@@ -85,7 +85,7 @@ async def test_an_in_process_call_runs_inside_the_session_it_supplies(
     entered: list[str | None],
 ) -> None:
     """The harness's in-process call has no HTTP request; its mark and its supplied
-    `_meta` (`common.supplied_call`) carry the session, user and tags."""
+    `_meta` (`common.service.supplied_call`) carry the session, user and tags."""
     meta = {SESSION_META_KEY: "conv-1", USER_META_KEY: "u-1", TAGS_META_KEY: ["studio"]}
     with _harness_call(meta):
         assert await _call(LangfuseSessionMiddleware()) == ["tool"]
@@ -201,7 +201,7 @@ async def test_a_harness_call_records_its_arguments_and_its_result_or_refusal(
     outcome: ToolResult | Exception, output: dict[str, Any]
 ) -> None:
     """The harness's in-process call, with no HTTP request, is the harness's own
-    (`common.mcp_telemetry.from_harness`)."""
+    (`common.telemetry.mcp_middleware.from_harness`)."""
     attributes = await _call_io(arguments={"ids": ["dc/1"]}, outcome=outcome)
 
     assert json.loads(attributes[OBSERVATION_INPUT]) == {"ids": ["dc/1"]}

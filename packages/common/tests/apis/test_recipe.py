@@ -1,4 +1,4 @@
-"""Tests for `common.recipe`: the replay key and the root identities it is built from."""
+"""Tests for `common.apis.recipe`: the replay key and the root identities it is built from."""
 
 from __future__ import annotations
 

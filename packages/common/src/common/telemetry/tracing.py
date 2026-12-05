@@ -72,6 +72,8 @@ from functools import cache
 from typing import Any, Literal
 
 logger = logging.getLogger(__name__)
+# The instrumentation scope of the spans this module opens on a non-Langfuse backend.
+_TRACER_NAME = "common.telemetry"
 
 _LANGFUSE_ENV_VARS = ("LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY", "LANGFUSE_BASE_URL")
 
@@ -830,7 +832,7 @@ def _enter_turn_scope(
 
     from opentelemetry import trace
 
-    scope = trace.get_tracer(__name__).start_as_current_span(
+    scope = trace.get_tracer(_TRACER_NAME).start_as_current_span(
         name, context=_seeded_trace_context(trace_id), attributes=attributes
     )
     scope.__enter__()
@@ -1182,7 +1184,7 @@ def record_span(name: str, attributes: dict[str, Any]) -> None:
 
         from opentelemetry import trace
 
-        with trace.get_tracer(__name__).start_as_current_span(name, attributes=attributes):
+        with trace.get_tracer(_TRACER_NAME).start_as_current_span(name, attributes=attributes):
             pass
     except Exception:
         logger.debug("failed to record span %s -- continuing", name, exc_info=True)
@@ -1218,7 +1220,7 @@ def work_span(
         else:
             from opentelemetry import trace
 
-            manager = trace.get_tracer(__name__).start_as_current_span(
+            manager = trace.get_tracer(_TRACER_NAME).start_as_current_span(
                 name, attributes=dict(attributes)
             )
             add = manager.__enter__().set_attributes
