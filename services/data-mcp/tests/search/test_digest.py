@@ -7,7 +7,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from data_mcp.search.digest import MAX_NAMED_SOURCES, NOT_READABLE, render_answer, render_digest
+from data_mcp.search.answer import render_answer
+from data_mcp.search.digest import render_digest
+from data_mcp.sources.render import MAX_NAMED_SOURCES, NOT_READABLE
 
 _FIXTURES = Path(__file__).resolve().parent.parent / "fixtures"
 

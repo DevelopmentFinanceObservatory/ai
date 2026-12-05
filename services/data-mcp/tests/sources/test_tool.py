@@ -9,9 +9,9 @@ from typing import Any
 import httpx2
 import pytest
 from common.service.call_limit import CallDeadline, use_call_deadline
-from data_mcp.search.digest import NOT_READABLE
 from data_mcp.server import mcp
 from data_mcp.sources import tool as sources_tool
+from data_mcp.sources.render import NOT_READABLE
 from data_mcp.sources.tool import RESULT_CAP_CHARS
 from data_mcp.upstream import holder as client_holder
 from data_mcp.upstream.catalogue_counts import COUNTS_UNAVAILABLE

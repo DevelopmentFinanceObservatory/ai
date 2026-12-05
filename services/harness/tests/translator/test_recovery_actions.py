@@ -26,7 +26,7 @@ from compiler.compile import compile_plan
 from compiler.parent_surface import ParentSurface
 from compiler.sources import DiscoveryStatus, source_from_spec_block
 from compiler.surface import FixtureSurface, ToolSchema
-from data_mcp.search.digest import render_answer
+from data_mcp.search.answer import render_answer
 from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from data_mcp.upstream.errors import UpstreamError
 from data_mcp.upstream.graph_wire import CodeNode

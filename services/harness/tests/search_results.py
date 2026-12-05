@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from data_mcp.search.digest import render_answer
+from data_mcp.search.answer import render_answer
 from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 
 

@@ -44,7 +44,7 @@ from analysis_mcp.server import mcp as analysis_mcp
 from common.apis.models import StatedScopeEntry, StatedScopeReading
 from compiler.parent_surface import list_tool_schemas
 from compiler.surface import ToolCallResult, ToolSchema, ToolSurfaceUnavailableError
-from data_mcp.search.digest import render_answer
+from data_mcp.search.answer import render_answer
 from data_mcp.search.result import (
     SEARCH_DOCUMENTS_META_KEY,
     SEARCH_ENVELOPE_META_KEY,
