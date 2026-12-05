@@ -55,7 +55,7 @@ from harness.mcp_client import McpExecutor
 from harness.public_mcp.ops import vouched_executor
 from harness.server import create_app
 from harness.settings import Settings
-from presentation_mcp import server as presentation_server
+from presentation_mcp import server
 from presentation_mcp.platform.client import PlatformAssembler
 from presentation_mcp.platform.refusals import WRITE_TOKEN_HEADER
 
@@ -312,7 +312,7 @@ async def test_each_turn_reaches_dfo_apis_under_its_own_id_through_every_child(
     apis = _Apis()
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=_TOKEN))
     monkeypatch.setattr(
-        presentation_server,
+        server,
         "PlatformAssembler",
         lambda *, settings, auth=None: PlatformAssembler(
             settings=settings, auth=auth, transport=apis.transport("presentation")

@@ -83,7 +83,7 @@ from orchestrator.model import orchestrator_model
 from planner.call import PlannerCall
 from planner.settings import AgentSettings
 from planner.stated_scope import StatedScopeReader, TextReading
-from presentation_mcp.platform import holder as assembler_holder
+from presentation_mcp.platform import holder
 from presentation_mcp.platform.contract import AdmittedRelease, ChartLimits
 from sqlalchemy.ext.asyncio import AsyncEngine
 from translator.tool import Translate, build_translate
@@ -589,8 +589,8 @@ async def orchestrator_client(
     # The scripted studio writes through `scripted_publish_result`, so it holds
     # the release with no assembler, as presentation-mcp's lifespan would hold
     # it with one, and puts back what was held before.
-    before = assembler_holder.held()
-    assembler_holder.restore((None, _recorded_release()))
+    before = holder.held()
+    holder.restore((None, _recorded_release()))
     try:
         app = build_studio(scenario, log=log, engine=engine)
         token = app.state.settings.studio_api_token or _TOKEN
@@ -606,7 +606,7 @@ async def orchestrator_client(
             finally:
                 await app.state.stated_scope.aclose()
     finally:
-        assembler_holder.restore(before)
+        holder.restore(before)
 
 
 __all__ = ["CannedStatedScope", "Log", "build_studio", "orchestrator_client", "search_envelope"]
