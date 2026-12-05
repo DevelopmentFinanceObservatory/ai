@@ -116,6 +116,23 @@ forbidden_modules = [
 ]
 
 [[tool.importlinter.contracts]]
+name = "testkit imports no service"
+type = "forbidden"
+source_modules = ["testkit"]
+forbidden_modules = [
+    "data_mcp",
+    "analysis_mcp",
+    "presentation_mcp",
+    "harness",
+    "planner",
+    "compiler",
+    "translator",
+    "executor",
+    "submission",
+    "orchestrator",
+]
+
+[[tool.importlinter.contracts]]
 name = "harness imports no test kit"
 type = "forbidden"
 source_modules = ["harness", "planner", "compiler", "translator", "executor", "submission", "orchestrator"]
