@@ -22,7 +22,7 @@ code with its system after it (`... (CRS Purpose)`). The label drops that suffix
 cell reads as the label cell dfo-apis writes from the code index.
 
 A label comes from the graph, so `cell_text` escapes and caps it with the cell value
-(`common.echoed_text`) before any text a model reads shows it.
+(`common.mcp.echoed_text`) before any text a model reads shows it.
 
 Each service passes its own `ReadNodes`, its client's post of one batch. At most
 `MAX_LABELLED_CELLS` distinct dcids are read per call, breakdown codes before entity cells,
@@ -118,7 +118,7 @@ def entity_role_columns(columns: Iterable[str]) -> tuple[str, ...]:
 
 def cell_text(label: str | None, value: str) -> str:
     """The text of a cell holding `value`: its `label` with the value after it, else the
-    value, each escaped and capped (`common.echoed_text`). A label and its value share the
+    value, each escaped and capped (`common.mcp.echoed_text`). A label and its value share the
     `MAX_LABEL_CHARS` cap, the value first, so a long label is cut and the value a selection
     binds is shown whole."""
     shown = truncate_value(value)

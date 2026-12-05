@@ -195,7 +195,7 @@ def result_warnings(digest: str) -> tuple[str, ...]:
 def _cell(column: str, value: str) -> str:
     """The text of the cell `value` of `column`: a cell's label with its value after it
     where one was read (`_cell_label`), else the value, escaped and capped
-    (`common.breakdown_labels.cell_text`)."""
+    (`common.reading.breakdown_labels.cell_text`)."""
     return cell_text(_cell_label.get()(column, value), value)
 
 
@@ -2237,7 +2237,7 @@ def _answer_warnings_section(warnings: Sequence[AnalysisWarning]) -> str:
 def digest_cells(summary: VerbSummary, *, heading: str | None = None) -> tuple[str, list[Cell]]:
     """`render_summary_digest` of `summary` with no labels, and the `(column, value)`
     cells it names, in the order it names them: the cells whose labels the digest can
-    show (`common.breakdown_labels.label_cells`), and no cell the list caps leave out.
+    show (`common.reading.breakdown_labels.label_cells`), and no cell the list caps leave out.
     A caller that reads no label for any of them shows this digest as it is."""
     named: list[Cell] = []
 

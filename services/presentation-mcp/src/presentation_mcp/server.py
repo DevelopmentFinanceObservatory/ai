@@ -34,10 +34,10 @@ tool-less instead.
 Refusals leave as MCP error results (`isError: true`) in the envelope
 data-mcp and analysis-mcp answer with: `structuredContent` is `{code,
 retry_mode, message, fix}`, with `retry_after_s` when the refusal names a
-wait, and `content` is `common.refusal.refusal_text` of it. write_component
+wait, and `content` is `common.mcp.refusal.refusal_text` of it. write_component
 and describe_component send a client `_view_support` answers as an MCP Apps
 host a one-line Prefab notice view in `structuredContent` instead. Every
-refusal also carries its code in `_meta` (`common.refusal.refusal_meta`),
+refusal also carries its code in `_meta` (`common.mcp.refusal.refusal_meta`),
 where the harness's combined server reads it.
 """
 
@@ -134,8 +134,8 @@ logger = logging.getLogger(__name__)
 def _transport_caller() -> Caller:
     """Who is writing, read from the transport the request arrived on.
 
-    `FIRST_PARTY` for the harness's own call (`common.mcp_telemetry.from_harness`),
-    one Studio makes in process (`common.supplied_call`). `EXTERNAL` for every
+    `FIRST_PARTY` for the harness's own call (`common.telemetry.mcp_middleware.from_harness`),
+    one Studio makes in process (`common.service.supplied_call`). `EXTERNAL` for every
     other call: one through the harness's combined server, a standalone
     deployment of this server, or one with no HTTP request behind it that the
     harness did not mark as its own.
@@ -245,7 +245,7 @@ def _refusal_result(
 
     `structuredContent` is the envelope, `{code, retry_mode, message, fix}`
     and `retry_after_s` when set, or `view` when given. `content` is
-    `common.refusal.refusal_text` of it. The message is `refusal.detail`,
+    `common.mcp.refusal.refusal_text` of it. The message is `refusal.detail`,
     followed by `refusal.fix` when that is display text. `fix` holds only
     what a corrected call can use. For `request_invalid` that is `tool`, one
     `field: problem` line and the arguments `tool` accepts, as the combined
@@ -735,7 +735,7 @@ def _register_tools(
 
     FastMCP keeps parsing incoming arguments against the function signatures,
     which stay permissive on purpose. Only what is advertised changes. Each
-    advertised schema is `common.declaration.declared_schema` of the
+    advertised schema is `common.mcp.declaration.declared_schema` of the
     assembled one, against the tool's own description.
 
     write_component and describe_component are Prefab app tools. Their
@@ -995,7 +995,7 @@ async def _platform_lifespan() -> AsyncGenerator[None]:
     is enough for the mint record a bare read writes, and whichever of the other two
     services' lifespans installed a real store also owns closing it. The dfo-apis client
     that resolves a frame the store holds no mint record for
-    (`common.materialisation.install_record_lookup`) is held with the same bucket, under
+    (`common.materialisation.records.record_lookup.install_record_lookup`) is held with the same bucket, under
     its own startup failure, and released on shutdown after the platform client closes,
     even when building or closing that client raises; the services of one process share
     it, and the last to exit closes it.
@@ -1076,7 +1076,7 @@ def _renderer_result() -> ResourceResult:
     """The current renderer page, as `text/html;profile=mcp-app` with the CSP
     `renderer_csp` declares in the content's `_meta.ui.csp`. The page's script
     and stylesheet, and the payload's stylesheets, load from those origins. Read
-    through a public parent (`common.public_shape.is_public_surface`), the page's
+    through a public parent (`common.mcp.public_shape.is_public_surface`), the page's
     re-read calls the parent's `describe`."""
     csp = ResourceCSP.model_validate(renderer_csp(settings().presentation_public_url))
     return ResourceResult(

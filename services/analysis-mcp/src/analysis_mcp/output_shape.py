@@ -1,8 +1,8 @@
-"""What a verb's result frame holds, as `common.next_moves.FrameFacts`.
+"""What a verb's result frame holds, as `common.moves.rules.FrameFacts`.
 
 `output_shape(summary)` reads a call's `VerbSummary`: the result frame's reference, its
 row count and the move facts dfo-apis states over it (`VerbSummary.move_facts`), so
-`common.next_moves.valid_moves` names the moves that frame admits. The engine reads
+`common.moves.rules.valid_moves` names the moves that frame admits. The engine reads
 those facts over the result as the next call reads it, so a summary that states none,
 for a result past the engine's facts cap or budget, admits only the moves its rows
 allow.

@@ -307,7 +307,7 @@ def _init_langfuse(*, service_name: str) -> None:
 
 def _langfuse_exporter() -> Any:
     """The OTLP exporter the Langfuse SDK builds by default, behind
-    `common.uri_redaction.UriRedactingExporter` so no span carries a whole
+    `common.telemetry.uri_redaction.UriRedactingExporter` so no span carries a whole
     credential URI.
 
     The SDK wires no endpoint, credentials or timeout into an exporter it is
@@ -400,7 +400,7 @@ def _check_langfuse_auth(client: Any, service_name: str) -> None:
 
 def _init_otel(*, service_name: str) -> None:
     """Wire up a generic OTLP/HTTP span exporter, behind
-    `common.uri_redaction.UriRedactingExporter` so no span carries a whole
+    `common.telemetry.uri_redaction.UriRedactingExporter` so no span carries a whole
     credential URI."""
     from opentelemetry import trace
     from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
@@ -1095,7 +1095,7 @@ def use_request_span(name: str) -> Generator[RequestSpan]:
     message is the exception's class name. The SDK also records the exception
     itself on the span, text included, as an exception event and the span's
     OpenTelemetry status description, and the export cuts the credentials out
-    of any URI in that text by the rule in `common.uri_redaction`.
+    of any URI in that text by the rule in `common.telemetry.uri_redaction`.
     """
     from opentelemetry import trace
 

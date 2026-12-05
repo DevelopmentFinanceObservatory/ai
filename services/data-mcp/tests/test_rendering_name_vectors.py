@@ -5,7 +5,7 @@
 asserts its `frame_name.link_name` against. Each vector lists a manifest's artifacts, the
 options `get_data` minted with, the artifact it reads and the frame pair it names. Here
 `get_data`'s naming (`frame_materialisation._ref_or_refusal`, `frame_ref_for`) must give
-every pair, and so must the check `common.materialisation.named_record` makes of the
+every pair, and so must the check `common.materialisation.records.record_lookup.named_record` makes of the
 answer dfo-apis names the frame by, so a drift on either side fails one repository's
 tests.
 """

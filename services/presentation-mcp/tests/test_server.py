@@ -2738,7 +2738,7 @@ async def test_a_component_id_alone_revises_and_describes_on_the_sessionless_rev
 async def test_a_write_reads_its_caller_from_the_in_process_mark(
     monkeypatch: pytest.MonkeyPatch, harness: bool, scope: dict[str, Any], expected: Caller
 ) -> None:
-    """Only the harness's in-process call (`common.supplied_call`) writes as first
+    """Only the harness's in-process call (`common.service.supplied_call`) writes as first
     party, so only Studio's cards go out under the publish principal. A request
     over HTTP is external whatever its ASGI scope carries."""
     seen: list[Caller] = []

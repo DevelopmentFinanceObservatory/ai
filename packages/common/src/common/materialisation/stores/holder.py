@@ -1,5 +1,5 @@
 """The process-wide materialisation store shared by every analysis-mcp and
-data-mcp tool. Built on `common.holder.Holder`, giving every consumer the
+data-mcp tool. Built on `common.service.holder.Holder`, giving every consumer the
 same `get_store`/`set_store`/`aclose_store` module-function surface.
 `frame_mint_record` reads a frame's mint record from that store, or from dfo-apis when the
 store holds none (`record_lookup.named_record`). Closing the store (`aclose_store`) clears the

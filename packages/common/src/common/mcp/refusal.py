@@ -16,7 +16,7 @@ with a view there. MCP hosts keep `_meta` out of the model's context.
 
 `RetryMode` is the closed set of ways a caller reacts to a refusal. This module
 imports no MCP library, so `harness.wire` and `harness.tool_contracts` stay leaves;
-`common.refusal_result.refusal_result` builds the tool result of a refusal for the
+`common.mcp.refusal_result.refusal_result` builds the tool result of a refusal for the
 three servers and the combined server.
 `render_validation_errors_without_input` renders a pydantic `ValidationError` for a
 refusal's detail.
@@ -364,7 +364,7 @@ def refusal_code(structured: Mapping[str, Any] | None) -> str | None:
 
 def log_unexpected_error(log: logging.Logger, what: str) -> None:
     """Log the exception being handled at ERROR, with its traceback and the
-    trace id (`common.telemetry.current_trace_id`).
+    trace id (`common.telemetry.tracing.current_trace_id`).
 
     Call it inside the `except` block, so the record carries the exception.
     `what` says what failed, such as the tool's name.

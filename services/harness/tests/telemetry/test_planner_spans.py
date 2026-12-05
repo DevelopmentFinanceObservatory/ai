@@ -85,7 +85,7 @@ _FOLDED_KEYS = {"input_tokens", "output_tokens", "reasoning.output_tokens", *_CA
 
 @pytest.fixture(autouse=True)
 def _span_content(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Message content on the spans, as `common.telemetry` sets it when a backend comes up."""
+    """Message content on the spans, as `common.telemetry.tracing` sets it when a backend comes up."""
     monkeypatch.setenv("OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT", "SPAN_ONLY")
 
 

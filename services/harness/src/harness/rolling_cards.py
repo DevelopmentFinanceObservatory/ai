@@ -28,7 +28,7 @@ A create (an intent with a `frame_ref` and no `component_id`):
    recipe names, its stored `anchor_roots` included, and a refresh takes it over
    them again. Otherwise `dfo_analysis_engine.rolling.anchor_populations` builds the card's
    populations from the recipe's tree, that selection, and the column names of
-   each root frame the tree reads (`common.recipe.read_roots`). A root is read
+   each root frame the tree reads (`common.apis.recipe.read_roots`). A root is read
    from the store under the pair the recipe names it by, which is the pair
    dfo-apis' analysis runner gave it. data-mcp registers a frame under a pair of
    its own, which agrees with the runner's for the default rendering alone, so a
@@ -104,7 +104,7 @@ tried again by the next card.
 
 Whether a frame rolls is read from its recipe alone (`RollingCards.frame`). The
 recipe is the one dfo-apis' analysis runner stored with the frame. A recipe at
-`common.recipe.RECIPE_SCHEMA_VERSION` keeps its form under its pair, so what is
+`common.apis.recipe.RECIPE_SCHEMA_VERSION` keeps its form under its pair, so what is
 read from it is kept. Any other may be rewritten under the same pair by dfo-apis'
 recipe migration, so it is read again on each write and nothing read from it is
 kept: a card withheld as `recipe_not_migrated` replays the migrated recipe once
@@ -123,7 +123,7 @@ is the `requested_window` of the definition that retrieval names, else of the
 definition under the frame's own `spec_id` when it has no record. The definition is
 read from the definition store. On a miss, a record's definition is read from
 dfo-apis' definition route for the dataset version the record names
-(`common.live_apis.LiveApisClient.read_version_definition`), a read that rebuilds
+(`common.apis.client.LiveApisClient.read_version_definition`), a read that rebuilds
 nothing there. A record whose definition neither holds, or whose version dfo-apis could
 not be read for, states the window in its own `scope.window`. A frame resting on
 several retrievals has no window, so a card stating a relative period on it is
@@ -767,7 +767,7 @@ async def _recipe_of(frame: FrameRef) -> dict[str, Any]:
 
 def _settled(recipe: Mapping[str, Any]) -> bool:
     """Whether `recipe` is in the form dfo-apis' recipe migration makes canonical
-    (`common.recipe.recipe_migration`), which no later migration run rewrites. A
+    (`common.apis.recipe.recipe_migration`), which no later migration run rewrites. A
     recipe in any other form, `frozen` included, may be rewritten under its pair."""
     return recipe_migration(recipe) == "migrated"
 
@@ -805,10 +805,10 @@ _SERVER_ERROR = 500
 async def _apis_definition(dataset: FrameRef) -> Mapping[str, Any] | str | None:
     """The identity of the definition the dataset version `dataset` was minted under, as
     dfo-apis' manifest of the version states it, read through the process's dfo-apis
-    client (`common.materialisation.record_lookup_client`). `None` when the process holds
+    client (`common.materialisation.records.record_lookup.record_lookup_client`). `None` when the process holds
     no client. A failed read answers the code a card refuses with when no other stored
     object states the window, classed as the record lookup classes a failed dfo-apis read
-    (`common.materialisation.record_lookup`): dfo-apis' own code for a version it does
+    (`common.materialisation.records.record_lookup`): dfo-apis' own code for a version it does
     not hold (`_VERSION_UNHELD`); `service_unavailable` for a read a repeat may mend, a
     transport failure, an answer marked retryable, a 5xx or a refused token; and
     `frame_unavailable` for any other refusal, logged as an error."""
@@ -892,7 +892,7 @@ class RollingCards:
             clock: Times those deadlines, and how long a replay that gave no
                 frame is remembered.
             surface: The delivery surface a replay, and the work it joins, is run
-                for: Studio's, or `/mcp`'s (`common.caller.MCP_SURFACE`).
+                for: Studio's, or `/mcp`'s (`common.service.caller.MCP_SURFACE`).
             max_replays: The most replays running at once, `None` for no bound. A
                 card that would start another is withheld as pending for
                 `REPLAYS_BUSY_RETRY_S`.
@@ -1087,7 +1087,7 @@ class RollingCards:
     async def retrievals(self, ref: Mapping[str, Any]) -> Retrievals:
         """The retrievals the frame `ref` rests on. A dataset frame rests on its own mint
         record, the store's, else the one dfo-apis names
-        (`common.materialisation.frame_verdict`), and on none when neither names it. A
+        (`common.materialisation.records.record_verdict.frame_verdict`), and on none when neither names it. A
         derived frame rests on its recipe's roots, read from the recipe `frame` keeps, so a
         card reads the recipe once.
 
@@ -1752,7 +1752,7 @@ class RollingCards:
         self, frame: RollingFrame, *, deadline: CallDeadline
     ) -> tuple[list[frozenset[str]], list[RootMint | None]]:
         """Read the column names of the roots `frame`'s recipe tree reads
-        (`common.recipe.read_roots`), with the mint of each root that was minted
+        (`common.apis.recipe.read_roots`), with the mint of each root that was minted
         to read them. Both lists hold one entry for each root of the recipe, in
         its `roots` order: no columns and no mint for a root the tree does not
         read, such as one only its `anchor_roots` name, which `anchor_populations`

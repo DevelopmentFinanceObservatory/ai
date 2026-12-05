@@ -619,7 +619,7 @@ def _period_notes(
     plan: PlannerPlan,
     terminals: Collection[str] | None = None,
 ) -> list[str]:
-    """The period note (`common.period_note.period_note`) of each retrieval
+    """The period note (`common.reading.period_note.period_note`) of each retrieval
     under an answer frame (`_answer_manifests`), each stated once."""
     sentences: list[str] = []
     for manifest in _answer_manifests(tool_surface, outcome, plan=plan, terminals=terminals):
@@ -638,7 +638,7 @@ def _held_lines(
 ) -> list[str]:
     """One data line per partial or projected run of years the retrievals
     under an answer frame (`_answer_manifests`) hold or left out, each run
-    once across them (`common.held_note.held_lines`), so a run one retrieval
+    once across them (`common.reading.held_note.held_lines`), so a run one retrieval
     drew and another left out is said as drawn. The reply's closing line
     states the run as a sentence (`harness.turn_records.held_back_line`), so
     the model reads a line it cannot lift whole. With no recorded

@@ -239,7 +239,7 @@ class UpstreamClient:
                 the `upstream_*` timeout/retry knobs.
             auth: Async credential provider, called once per call rather than
                 per attempt. The surface probe sends its headers too. The
-                deployed client gets `common.apis_auth.apis_auth_provider`'s
+                deployed client gets `common.apis.auth.apis_auth_provider`'s
                 Cloud Run ID token. Injects nothing by default.
             sleep: Backoff sleep, which tests replace to avoid waiting.
             transport: `httpx2` transport override, `httpx2.MockTransport` in
@@ -295,7 +295,7 @@ class UpstreamClient:
         """The headers that name the current request's caller to dfo-apis, sent on
         every `request` and on `stream_link`'s first hop.
 
-        `common.caller.vouched_caller_headers` of `Settings.dfo_caller_principal`.
+        `common.service.caller.vouched_caller_headers` of `Settings.dfo_caller_principal`.
         For an `ip:` or `user:` caller the website named, they are `x-dfo-caller-principal`,
         `x-dfo-caller`, `x-dfo-surface: mcp`, `x-dfo-user-agent`, the whole
         User-Agent clipped to 256 characters, and `x-dfo-mcp-client`, the name

@@ -112,7 +112,7 @@ async def _build_store(settings: Settings) -> MaterialisationStore:
     """Build the materialisation store this process serves: a
     `GcsMaterialisationStore` when `settings.frame_store_bucket` names a
     bucket, an in-process `InMemoryMaterialisationStore` otherwise (see
-    `common.materialisation.build_store`).
+    `common.materialisation.stores.factory.build_store`).
 
     Fixture seeding (`settings.seed_fixture_frames`, default off) only ever
     targets the in-memory store: development-finance fixtures are for local
@@ -139,7 +139,7 @@ async def _lifespan(_server: FastMCP) -> AsyncGenerator[None]:
     calls `main()`. `combine_lifespans` runs every service's own lifespan
     before the composed app starts serving, and data-mcp's lifespan may run first and
     already have installed a durable store over the same bucket (see
-    `common.materialisation.factory.install_store_if_unset`'s own docstring for the
+    `common.materialisation.stores.factory.install_store_if_unset`'s own docstring for the
     ownership rule) -- `store_is_set()` is this lifespan's side of that same rule: skip
     building (and, with it, fixture seeding) entirely rather than replace what's
     already there.
@@ -147,9 +147,9 @@ async def _lifespan(_server: FastMCP) -> AsyncGenerator[None]:
     The store serves `get_data`'s mint records, which name each root the
     runner reads, and `resolve_anchor`'s anchor records. With a durable store
     (`frame_store_bucket`), the dfo-apis client that resolves a frame the store holds no
-    mint record for is installed too (`common.materialisation.install_record_lookup`),
+    mint record for is installed too (`common.materialisation.records.record_lookup.install_record_lookup`),
     and released on shutdown, which closes it once no service of the process holds it. The runner client
-    (`runner_client.runner_holder`) and the Jev client (`common.next_moves`) are closed
+    (`runner_client.runner_holder`) and the Jev client (`common.moves.jev`) are closed
     on shutdown too.
     """
     settings = Settings()
@@ -191,7 +191,7 @@ def _register(fn: Callable[..., Awaitable[ToolResult]], wire_name: str) -> None:
     `tool_pipeline.run_on_runner` builds every successful payload
     from. `-> ToolResult` on the wrapped function suppresses fastmcp's own
     schema derivation, so `output_schema` is passed explicitly here rather
-    than left to be derived. The input schema is `common.declaration`'s.
+    than left to be derived. The input schema is `common.mcp.declaration`'s.
     """
     tool = Tool.from_function(
         _with_internal_error_backstop(fn, wire_name),

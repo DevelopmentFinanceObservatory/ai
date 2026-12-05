@@ -57,7 +57,7 @@ or that the footer contradicts, and every failure in steps 2 and 4, raise
 the identical wrong object.
 
 `open` runs step 1 alone and returns a `HeldFrame` whose `num_rows` is the
-recorded row count, so a caller claims the rows (`common.row_budget`)
+recorded row count, so a caller claims the rows (`common.service.row_budget`)
 before any byte is downloaded. An object stored without a recorded count
 has `num_rows` `None`, and its caller claims its own row ceiling instead.
 The `HeldFrame`'s `read(max_rows=...)` downloads the object, runs steps 2
@@ -135,7 +135,7 @@ comes from `HeldFrame.read`, for an object deleted after `open` found it.
 from the footer's envelope. It decodes no column, so it claims no rows. The
 encoded-bytes ceiling bounds what it holds.
 
-A root frame's mint record (`common.materialisation.mint_record`) is one more
+A root frame's mint record (`common.materialisation.records.mint_record`) is one more
 object per reference, `mints/v5/{spec_id}/{content_version}.json`, holding
 `encode_mint_record`'s bytes. It is uploaded with `if_generation_match=0` like a
 frame, and a 412 means a record is already held, which stands. It is written
@@ -144,7 +144,7 @@ its next mint. A stored record that does not decode, or whose `frame` is not the
 reference it was read under, raises `FrameIntegrityError`. The bucket's lifecycle
 rule deletes it on the schedule it deletes any object.
 
-An anchor record (`common.materialisation.anchor_record`) is one object per
+An anchor record (`common.materialisation.records.anchor_record`) is one object per
 `anchor_key`, `anchors/v5/{anchor_key}.json`, holding `encode_anchor_record`'s
 bytes. It is uploaded with `if_generation_match=0`, and a 412 means a record is
 already held, which stands. A stored record that does not decode, or whose

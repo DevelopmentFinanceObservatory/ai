@@ -565,7 +565,7 @@ def _period_note_entry(held: Mapping[str, Any]) -> dict[str, str]:
 def _held_entry(surface: ToolSurface | None, data: Mapping[str, Any]) -> dict[str, list[str]]:
     """The `held` lines of a `get_data` outcome as the entry a `fetch` result
     carries: one data line per partial or projected run the manifests of its
-    frames state that their windows reach (`common.held_note.held_lines`), the
+    frames state that their windows reach (`common.reading.held_note.held_lines`), the
     lines data-mcp's get_data digest shows, read from the manifests `surface`
     recorded (`retrieval_manifest`). The line naming the `include` that serves
     a run left out is not among them, since `fetch` sets `include` from the
@@ -615,7 +615,7 @@ async def _licensed_window(
     fetch result carries, `None` for none.
 
     `include` serves a source's partly reported or projected years
-    (`common.held_back`). Whatever the model or Search wrote, it is replaced by
+    (`common.apis.held_back`). Whatever the model or Search wrote, it is replaced by
     the one a plan's retrieval of the same years would carry
     (`planner.licence.include_for`, over the runs `block`, the spec block, states
     and the licence `_turn_licence` reads). Only a range with both ends carries
@@ -878,7 +878,7 @@ async def _decided(
 ) -> ChartIntent | ChartRefusal | None:
     """`decide` of `request` on `frame`, its reads run by the shared driver
     (`harness.chart_intent.decide_with_reads`) through `_FrameReader`, the frame's
-    mint record read once (`common.materialisation.lookups_for_call`). A kinds read
+    mint record read once (`common.materialisation.records.record_verdict.lookups_for_call`). A kinds read
     that failed for now refuses the chart as one to call again (`_kinds_unread`), and
     one that ran out of the turn's time as one the turn has no time left for
     (`_turn_time_spent`)."""
@@ -2721,10 +2721,10 @@ def build_orchestrator_tools(
         while some state no coordinates: the platform's summary lists the
         coordinates of twelve. The breakdown cells, and the place and party cells of
         the role columns, the series are labelled and named by read as their labels
-        with their values after them (`common.breakdown_labels`), read from their
+        with their values after them (`common.reading.breakdown_labels`), read from their
         graph nodes before that match, and again only for the cells the frame's
         coordinates add. A read that fails or runs late leaves the values
-        (`common.breakdown_labels.label_cells`)."""
+        (`common.reading.breakdown_labels.label_cells`)."""
         payload = component.get("payload") or {}
         series = drawn_series(payload.get("component") or {}, component.get("fact_summary") or {})
         cells = series_cells(series)

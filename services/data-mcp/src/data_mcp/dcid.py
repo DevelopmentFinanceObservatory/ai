@@ -1,5 +1,5 @@
-"""The dcid syntax the graph's node routes accept, held in `common.dcid`, which
-`common.breakdown_labels` shares with every service."""
+"""The dcid syntax the graph's node routes accept, held in `common.apis.dcid`, which
+`common.reading.breakdown_labels` shares with every service."""
 
 from common.apis.dcid import (
     DCID_MAX_LENGTH,

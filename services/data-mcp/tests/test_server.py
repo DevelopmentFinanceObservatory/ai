@@ -215,7 +215,7 @@ def test_build_store_uses_gcs_when_a_bucket_is_configured(
 
 class _FakeGcsMaterialisationStore:
     """Stands in for `GcsMaterialisationStore`, monkeypatched over the name
-    `common.materialisation.factory.build_store` looks up, so the frame store's own
+    `common.materialisation.stores.factory.build_store` looks up, so the frame store's own
     GCS branch can be exercised without real credentials or network."""
 
     def __init__(

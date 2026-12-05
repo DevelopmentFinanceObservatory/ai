@@ -843,7 +843,7 @@ def served_facts(manifest: Mapping[str, Any]) -> dict[str, Any] | None:
     Read from the minted definition's identity (`definition.identity`): the
     refs bound on each entity role, the shape's measured property and the
     `nettingBasis` slot's bound value. A composite frame's components are its
-    trace's (`common.composite.manifest_components`), each role with the
+    trace's (`common.apis.composite.manifest_components`), each role with the
     years it serves; any other frame is one `whole` component over the
     manifest's covered window (`coverage.window`). JSON only, so a `get_data`
     result can carry it. `None` for a manifest naming no definition.

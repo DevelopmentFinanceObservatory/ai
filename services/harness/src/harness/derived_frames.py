@@ -62,14 +62,14 @@ class DerivedFile:
 
 async def derived_recipe(ref: FrameRef) -> dict[str, Any] | None:
     """The recipe the runner stored for `ref`, in the form apis' publish door
-    stores a recipe (`common.recipe`), which is its manifest's `recipe` with the
+    stores a recipe (`common.apis.recipe`), which is its manifest's `recipe` with the
     manifest's `anchor` and `left_out`. `None` for a frame stored without a recipe.
     Its `schema_version` is the one the manifest's recipe states, and none when it
     states none: only dfo-apis marks a recipe canonical
-    (`common.recipe.recipe_migration`).
+    (`common.apis.recipe.recipe_migration`).
 
     A derived node of the tree is `{frame, op_spec, inputs}` and a root node
-    `{frame, root}`, with `root` an index into `roots` (`common.recipe`).
+    `{frame, root}`, with `root` an index into `roots` (`common.apis.recipe`).
     """
     manifest = await read_derived_manifest(ref)
     recipe = manifest.get("recipe")

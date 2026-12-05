@@ -93,7 +93,7 @@ stored recipe the migration has not reached may also hold a request apis' mint
 refuses or reads without party kinds: the `kind` column token, which the mint's
 columns do not name, or a flow request without the party kind, class and whole
 columns. The migration rewrites both to the request `get_data` sends and marks the
-recipe canonical by its `schema_version` (`common.recipe.recipe_migration`).
+recipe canonical by its `schema_version` (`common.apis.recipe.recipe_migration`).
 
 `holder.frame_mint_record` reads a frame's record, whose `dataset` is the pair apis
 holds, and `record_verdict.frame_verdict` what every reader does with the read, a

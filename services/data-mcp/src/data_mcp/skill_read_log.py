@@ -2,7 +2,7 @@
 
 `get_skill_tool` (the tool), `skills_resources` (`skill://` reads) and
 `skills_extension` (`skills/get`) each call `log_skill_read` once per read.
-The fields are JSON members of the entry (`common.logging.JSON_FIELDS`), so
+The fields are JSON members of the entry (`common.service.logging.JSON_FIELDS`), so
 Cloud Logging stores them under `jsonPayload`.
 """
 
@@ -50,7 +50,7 @@ def log_skill_read(
 
     `skill_id` and `path` are the values the Skills API confirmed, or `None`.
     `surface` is `studio` on the harness's own call, made in process
-    (`common.mcp_telemetry.from_harness`), and `external` otherwise;
+    (`common.telemetry.mcp_middleware.from_harness`), and `external` otherwise;
     `turn` is logged on the harness's calls only, where it sets it. `outcome` is `ok` or the refusal code.
     """
     harness = from_harness()

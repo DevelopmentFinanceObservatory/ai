@@ -83,13 +83,13 @@ def _build_store(settings: Settings) -> DefinitionStore:
 @asynccontextmanager
 async def _lifespan(_server: FastMCP) -> AsyncGenerator[None]:
     """Builds the definition store on startup; closes the store, the upstream client, the
-    Jev client (`common.next_moves`), and the shared frame materialisation store on
+    Jev client (`common.moves.jev`), and the shared frame materialisation store on
     shutdown.
 
     This lifespan, not `main()`, is what actually runs in production: the
     harness runs this app's lifespan via `combine_lifespans` and never
     calls `main()`. This service never seeds the frame store itself -- `get_data`
-    resolves it at request time via `common.materialisation.get_store()`.
+    resolves it at request time via `common.materialisation.stores.holder.get_store()`.
 
     `settings.frame_store_bucket` unset leaves the frame-store holder untouched: a
     standalone deploy falls through to the holder's own lazy in-memory default, and
@@ -100,7 +100,7 @@ async def _lifespan(_server: FastMCP) -> AsyncGenerator[None]:
     unconditionally on that call, so the installed store is configured identically
     regardless of which service's lifespan wins the install race. With the bucket set it
     also installs the dfo-apis client that resolves a frame reference the store holds no
-    mint record for (`common.materialisation.install_record_lookup`), and releases it on
+    mint record for (`common.materialisation.records.record_lookup.install_record_lookup`), and releases it on
     shutdown, which closes it once no service of the process holds it.
     """
     settings = Settings()

@@ -2,7 +2,7 @@
 persists a `StoredFrameTrace` through.
 
 A durable record outlives the deploy that wrote it -- the bucket's own
-30-day lifecycle rule is its only expiry (`gcs_store.py`'s own docstring),
+30-day lifecycle rule is its only expiry (`common.materialisation.stores.gcs`'s own docstring),
 so a newer deploy must read last month's records and an older instance
 must read what a newer one wrote during a rollout. Two things make that
 possible: `kind` names which registered codec a record decodes through,

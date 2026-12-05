@@ -63,7 +63,7 @@ until the lease's deadline (`StudioStore.lease_deadline`), then raise
 
 Each write that commits a turn's close writes the turn's `studio.turn` log
 line (`harness.studio_state.TURN_LOG_EVENT`) and its `turn` outcome
-observation (`common.telemetry.record_turn_outcome`), in the task that
+observation (`common.telemetry.tracing.record_turn_outcome`), in the task that
 commits it, once the commit returns (`_committed_lines`): `close_segment`'s
 closing write, a `/turn` claim save that closes the turn left open as
 `abandoned`, a `/cancel` save that closes a paused turn `cancelled`, and
@@ -1254,9 +1254,9 @@ def _write_turn_lines(conversation_id: str, lines: Sequence[_TurnLine]) -> bool:
     identity, number, status, when it began, the deployed revision, its error
     code, the specs it fetched and drew, and its history fields
     (`harness.studio_state.TurnUsage`), as JSON fields
-    (`common.logging.JSON_FIELDS`) and in the message, then its outcome
+    (`common.service.logging.JSON_FIELDS`) and in the message, then its outcome
     observation, a `turn` for a close and a `turn.pause` for a pause
-    (`common.telemetry.record_turn_outcome`). Then start their export
+    (`common.telemetry.tracing.record_turn_outcome`). Then start their export
     without waiting for it (`start_telemetry_flush`), so a write outside any
     stream, whose last flush would carry them, still sends them. Returns
     whether there were lines. Never raises: a line that fails is logged and
@@ -1354,7 +1354,7 @@ def write_model_call_line(
     `cached_tokens` were read from a cache, `output_tokens` the answer and
     tool-call tokens, and `thinking_tokens` the thought tokens, which
     `output_tokens` leaves out. The process that made the call writes it once,
-    as JSON fields (`common.logging.JSON_FIELDS`) and in the message, so a
+    as JSON fields (`common.service.logging.JSON_FIELDS`) and in the message, so a
     turn's cost is the sum of its lines by `trace_id`."""
     usage = call.usage
     input_tokens = (usage.prompt_token_count or 0) + (usage.tool_use_prompt_token_count or 0)

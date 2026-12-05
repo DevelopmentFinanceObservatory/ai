@@ -3,8 +3,8 @@ server's spans.
 
 The harness calls its own MCP servers in process, and each call's spans start in
 the server's own context, so they carry none of the turn's attributes.
-`common.telemetry.turn_call_meta` sends the session, user and tags in the call's
-supplied `_meta` (`common.supplied_call`), and `LangfuseSessionMiddleware`
+`common.telemetry.tracing.turn_call_meta` sends the session, user and tags in the call's
+supplied `_meta` (`common.service.supplied_call`), and `LangfuseSessionMiddleware`
 honours them only on the harness's own call (`from_harness`, the in-process
 mark). A call through the public combined `/mcp/` server never has the mark, so
 an outside client cannot stamp a session on spans.
@@ -15,10 +15,10 @@ boundary: a public caller's arguments are not exported. The exported values
 carry no component write token: `WRITE_TOKEN_KEY` is dropped at any depth of
 the arguments and structured content, and the line naming the token is cut
 from text. The exported arguments carry no `goal` either: it only orders a
-digest's `Next:` line, and `common.next_moves` sends it to Jev and writes it
+digest's `Next:` line, and `common.moves.jev` sends it to Jev and writes it
 nowhere.
 
-This module imports fastmcp. `import common` and `common.telemetry` do not.
+This module imports fastmcp. `import common` and `common.telemetry.tracing` do not.
 """
 
 from __future__ import annotations
@@ -67,14 +67,14 @@ _WRITE_TOKEN_LINE = re.compile(rf"\n?^{WRITE_TOKEN_KEY}: \S+[ \t]*$", re.MULTILI
 
 def from_harness() -> bool:
     """Whether the call running now is the harness's own, one it makes in process
-    (`common.supplied_call.in_process_call`). `False` for any call that arrived
+    (`common.service.supplied_call.in_process_call`). `False` for any call that arrived
     over HTTP."""
     return in_process_call()
 
 
 def call_meta() -> Mapping[str, Any] | None:
     """The `_meta` of the tool call running now: an in-process call's supplied
-    `_meta` (`common.supplied_call`), else the MCP request's. `None` when the call
+    `_meta` (`common.service.supplied_call`), else the MCP request's. `None` when the call
     carries none, or outside both."""
     if in_process_call():
         return supplied_call_meta()
@@ -84,7 +84,7 @@ def call_meta() -> Mapping[str, Any] | None:
 
 def _harness_call_attributes() -> dict[str, Any]:
     """The `use_call_session` arguments the harness's call carries in its supplied
-    `_meta` (`common.supplied_call`): `session_id` (a string under
+    `_meta` (`common.service.supplied_call`): `session_id` (a string under
     `SESSION_META_KEY`), `user_id` (a string under `USER_META_KEY`) and `tags` (a
     list of strings under `TAGS_META_KEY`), each present only when well formed.
     `{}` for a call not the harness's own (`from_harness`), whatever `_meta` its
@@ -118,7 +118,7 @@ class LangfuseSessionMiddleware(Middleware):
     tags the harness sent in `_meta` (`from_harness`), so the call's SERVER span and
     everything it opens carry `session.id`, `user.id` and the trace tags.
 
-    The session is read from the call's supplied `_meta` (`common.supplied_call`).
+    The session is read from the call's supplied `_meta` (`common.service.supplied_call`).
     Add it before any middleware that can refuse a call, so a refused call's
     span carries the session too. A call with no session proceeds untouched.
     """

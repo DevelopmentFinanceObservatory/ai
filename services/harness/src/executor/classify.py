@@ -608,7 +608,7 @@ def delay_before_retry(
 def repost_recovers(payload: Mapping[str, object]) -> bool:
     """Whether calling again at once with the same arguments can get past the
     refusal `payload` carries: a `REDISCOVER` refusal in
-    `common.refusal.REPOST_RECOVERS_CODES`.
+    `common.mcp.refusal.REPOST_RECOVERS_CODES`.
 
     The executor's step loop makes that call once, for a step bound to no
     evidence, which has nothing to rediscover.

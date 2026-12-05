@@ -20,13 +20,13 @@ One refresh (`LiveRefresh._refresh`):
    (`_listed_stamp`), which is the stamp of the replay's kind file and of the mint
    record the replay keeps. The route is read once per dataset in a refresh
    (`LiveRefresh._listed_stamps`). The card is `current` when every root's dataset
-   pair stands and each root's identity (`common.recipe.root_identity`: the pair,
+   pair stands and each root's identity (`common.apis.recipe.root_identity`: the pair,
    and the stamp a kind root is named under) is the one its mint record holds. A
    replay mints each root with its recorded options, so a root recorded without
    kinds mints none.
 4. Computes the replay key of the recipe on the roots' current identities and the
    execution identity apis' capabilities document names for its analysis runner
-   (`common.recipe.replay_key`, `harness.recipe_replay.runner_execution_identity`)
+   (`common.apis.recipe.replay_key`, `harness.recipe_replay.runner_execution_identity`)
    and asks apis for the frame stored under it. An apis that names no identity
    gets no lookup, and the card is replayed. A hit is rendered without replaying, so a card
    replays once for each change of a root's pair or stamp: the runner stores the
@@ -36,7 +36,7 @@ One refresh (`LiveRefresh._refresh`):
    the frame with its recipe.
    The replay serves the website, where the share is viewed, so its dfo-apis
    calls name the `website` surface with no caller: each run is shared work
-   (`common.caller.shared_work_context`), joined by every request for the card.
+   (`common.service.caller.shared_work_context`), joined by every request for the card.
 6. Has apis render the stored revision on the frame, and answers the render
    as apis gave it.
 
@@ -348,7 +348,7 @@ def _normal_form_and_roots(recipe: Mapping[str, Any]) -> tuple[str, list[MintRec
 
     Raises:
         _Refusal: `recipe_not_migrated`, checked first, for a recipe dfo-apis' recipe
-            migration has not made canonical (`common.recipe.recipe_migration`). Its
+            migration has not made canonical (`common.apis.recipe.recipe_migration`). Its
             roots may hold a request that does not say the party kinds it reads, such
             as a flow root recorded with no columns, so neither `current` nor a stored
             replay can vouch for the card until the migration has run.
@@ -428,7 +428,7 @@ class _RootCheck:
 
     def identity(self) -> dict[str, str]:
         """The root's identity on the dataset pair the refresh answered
-        (`common.recipe.root_identity`). Not for a `Pending` answer."""
+        (`common.apis.recipe.root_identity`). Not for a `Pending` answer."""
         assert not isinstance(self.result, models.Pending)
         return root_identity(self.result.frame.as_json(), enrichment_stamp=self.stamp)
 

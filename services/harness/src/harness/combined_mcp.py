@@ -221,7 +221,7 @@ def build_combined_mcp(
     every `chart` write, and a `run_steps` chart step's, passes the rules for a card whose
     period follows the latest data, and without it such a card refuses
     `rolling_replay_not_configured`. Call
-    `common.auth.apply_gate` on the result before building its app.
+    `common.service.auth.apply_gate` on the result before building its app.
     """
     executor = ChildExecutor(servers=CHILDREN)
     # Always built, so a deployment with no replay refuses `rolling_replay_not_configured`
