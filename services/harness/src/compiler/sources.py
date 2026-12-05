@@ -1302,8 +1302,14 @@ def source_whole_side(source: SelectedSource, column: str) -> WholeSide | None:
 def named_by_part(
     whole: SelectedSource, part: SelectedSource, *, opened: Party | None
 ) -> SelectedSource:
-    """`whole`, a derived whole's source, viewed with the name facts of `part`, its
-    part's source, on the parties the whole keeps; a view stored nowhere.
+    """`whole`, a source Search answered with no words, viewed with the name facts of
+    `part`, a source of the same parties Search answered in words, on the parties
+    `whole` keeps.
+
+    `whole` is a derived whole's source, viewed with its part's for each reader
+    (`compiler.compile.sources_named_by_parts`), or a pin's source resolved again by
+    its identity and stored with the rows of the search that found it
+    (`translator.discovery._recorded_source`, `translator.discovery._licensed_outcome`).
 
     A source holds two kinds of fact: the parties its dataset binds (`entities`,
     `groups`), which belong to its spec_id, and which ref a request's words mean

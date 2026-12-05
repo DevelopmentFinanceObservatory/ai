@@ -24,13 +24,15 @@ from __future__ import annotations
 import json
 import logging
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any, cast
 
 import pytest
 import translator.discovery
 import translator.tool
 from compiler.compile import CompileIssue, CompileIssueCode, CompileResult
-from compiler.sources import DiscoveryStatus, source_from_spec_block
+from compiler.evidence import resolve_group
+from compiler.sources import DiscoveryStatus, outcome_from_envelope, source_from_spec_block
 from compiler.surface import (
     FixtureSurface,
     ProgressCallback,
@@ -65,6 +67,7 @@ from planner.plan import (
     UnsupportedOperation,
     WholeOf,
     WindowedPin,
+    authored,
     current_discovery_time_left,
     load_optional_declines,
     load_unsupported,
@@ -1406,6 +1409,169 @@ async def test_translate_resolves_a_pinned_identity_on_record_once(
     assert context.state[PLAN_STATE_KEY] == translated
 
 
+# Dev Search's parts for named sets: each task's search part (`searches`) and
+# its answer to `resolve_definition` for an identity it minted (`replies`).
+_NAMED_SETS = json.loads(
+    (Path(__file__).parent.parent / "fixtures" / "search_named_sets.json").read_text()
+)
+
+
+@pytest.mark.parametrize(
+    ("case", "held", "entities", "period", "named"),
+    [
+        pytest.param(
+            "dac-members",
+            "log",
+            [Entity(name="Development Assistance Committee", role="donor", members=True)],
+            Period(start=2019, end=2023),
+            {"Development Assistance Committee": (None, None, "groups/OECD.DAC")},
+            id="dac-read-as-members",
+        ),
+        pytest.param(
+            "dac-members",
+            "log",
+            [Entity(name="DAC countries", role="donor", members=True)],
+            Period(start=2019, end=2023),
+            None,
+            id="dac-by-the-label-of-a-reading-the-row-did-not-bind",
+        ),
+        pytest.param(
+            "dac-members",
+            "log",
+            [Entity(name="DAC", role="donor", members=True)],
+            Period(start=2019, end=2023),
+            None,
+            id="dac-by-words-search-never-read",
+        ),
+        pytest.param(
+            "dac-members",
+            "log-of-this-draft",
+            [Entity(name="Development Assistance Committee", role="donor", members=True)],
+            Period(start=2019, end=2023),
+            None,
+            id="dac-by-rows-a-search-for-this-draft-bound",
+        ),
+        pytest.param(
+            "africa-node",
+            "log",
+            [Entity(name="Africa", role="recipient", members=True)],
+            Period(start=2021, end=2021),
+            {"Africa": ("africa", None, None)},
+            id="africa-at-its-node",
+        ),
+        pytest.param(
+            "africa-node",
+            "log",
+            [Entity(name="Africa (DAC)", role="recipient", members=True)],
+            Period(start=2021, end=2021),
+            None,
+            id="africa-node-by-the-label-of-its-dac-total",
+        ),
+        pytest.param(
+            "africa-total-windowed",
+            "block",
+            [Entity(name="France", role="donor"), Entity(name="Africa", role="recipient")],
+            Period(start=2015, end=2024),
+            {"France": None, "Africa": ("africa", "DACAfrica", None)},
+            id="africa-as-its-total-over-a-windowed-copy",
+        ),
+        pytest.param(
+            "africa-total-windowed",
+            "log",
+            [Entity(name="France", role="donor"), Entity(name="Africa", role="recipient")],
+            Period(start=2015, end=2024),
+            {"France": None, "Africa": ("africa", "DACAfrica", None)},
+            id="africa-as-its-total-over-a-windowed-copy-with-no-block",
+        ),
+    ],
+)
+async def test_translate_names_a_pinned_set_by_the_rows_its_search_bound(
+    real_schemas: list[ToolSchema],
+    draft: DraftFactory,
+    pinning_decision: Callable[..., Any],
+    requirement: RequirementFactory,
+    derived_requirement: DerivedRequirementFactory,
+    context_holding: ContextHolding,
+    case: str,
+    held: str,
+    entities: list[Entity],
+    period: Period,
+    named: dict[str, tuple[str | None, str | None, str | None] | None] | None,
+) -> None:
+    """A pin is read from Search's answer for its identity on record, which has no
+    words and so binds no rows, and labels each set by Search's one rule ("OECD
+    Development Assistance Committee", "Africa (DAC)"). The source keeps the rows
+    the search that found the dataset bound, which name the sets the requirement
+    asks for. A name that is no row's identity or text names none (`named`
+    `None`), even a label Search mapped to a row's words: "DAC countries" and
+    "Africa (DAC)" label each set's published total, a reading these rows did not
+    bind. A windowed copy takes them from the record of the
+    pin it was copied from: its block, else (`held` "log") this session's discovery
+    log for an earlier draft. A search for the draft being translated is passed
+    over, since its requirements are discovered concurrently."""
+    recorded = _NAMED_SETS["replies"][case]
+    spec_id = recorded["spec_id"]
+    pinned = requirement(
+        measure="official development assistance",
+        entities=entities,
+        period=period,
+        source_spec_id=spec_id,
+        unit=None,
+    )
+    plan = draft(
+        decisions=[pinning_decision(spec_id)],
+        evidence_requirements=[pinned, derived_requirement()],
+    )
+    context = context_holding(plan)
+    searched = outcome_from_envelope({"parts": [_NAMED_SETS["searches"][recorded["task"]]]})
+    found = recorded["windowed_from"] or spec_id
+    if recorded["windowed_from"] is not None:
+        save_windowed_pins(
+            context.state,
+            [
+                WindowedPin(
+                    spec_id=spec_id,
+                    identity=recorded["identity"],
+                    windowed_from=recorded["windowed_from"],
+                )
+            ],
+        )
+    if held == "block":
+        save_pin_sources(context.state, {found: PinSource(block=searched.blocks[0], settled=True)})
+    else:
+        earlier = DiscoveryRecord(
+            revision=plan_revision(plan) if held == "log-of-this-draft" else "an-earlier-draft",
+            tool="search",
+            requirement_id="earlier_search",
+            requirement_key="earlier_search",
+            status=DiscoveryStatus.DEFINITE,
+            spec_ids=(found,),
+        )
+        save_log(context.state, load_log(context.state).with_record(earlier, searched.sources))
+    reply = ToolCallResult(
+        is_error=False,
+        meta={SEARCH_ENVELOPE_META_KEY: {"parts": [recorded["reply"]]}},
+    )
+    surface = _CountingSurface(schemas=real_schemas, responses={"resolve_definition": reply})
+
+    answer = await build_translate(surface=surface)(FakeCall(context.state))
+
+    assert surface.calls == {"resolve_definition": 1}
+    if named is None:
+        assert answer["outcome"] == Outcome.INVALID_INPUT.value, answer
+        assert answer["kind"] == "requirement_unmeetable", answer
+        return
+    assert answer["outcome"] == Outcome.OK.value, answer
+    translated = Plan.model_validate_json(context.state[PLAN_STATE_KEY])
+    assert translated.workflow is not None
+    (source,) = [one for one in translated.workflow.sources if one.spec_id == spec_id]
+    groups = {entity.name: resolve_group(entity, source) for entity in pinned.entities}
+    assert {
+        name: None if group is None else (group.ref, group.total, group.group_id)
+        for name, group in groups.items()
+    } == named
+
+
 async def test_translate_asks_search_once_for_a_pinned_identity_it_cannot_reach(
     real_schemas: list[ToolSchema],
     draft: DraftFactory,
@@ -1875,6 +2041,7 @@ SPEC_AFRICA_HISTORY = "spec_fb3cc27e" + "1" * 24
 
 
 async def test_a_group_a_pin_holds_is_named_on_a_dataset_and_its_whole_history_copy(
+    monkeypatch: pytest.MonkeyPatch,
     real_schemas: list[ToolSchema],
     draft: DraftFactory,
     pinning_decision: Callable[..., Any],
@@ -1887,6 +2054,8 @@ async def test_a_group_a_pin_holds_is_named_on_a_dataset_and_its_whole_history_c
     The growth reads the dataset from its first year (2000) through copies
     of the dataset and the totals. Africa is named on the dataset and on its
     copy, and the copy keeps its own pin, the dataset over its whole history.
+    The pin is read for the revision of the draft as stored, which discovery's
+    records carry, not that of the plan as the model wrote it.
     """
     france = Entity(name="France", role="donor")
     africa = Entity(name="Africa", role="recipient", dcid="africa")
@@ -1933,9 +2102,19 @@ async def test_a_group_a_pin_holds_is_named_on_a_dataset_and_its_whole_history_c
     )
     context = context_holding(recorded)
     save_pin_sources(context.state, {SPEC_AFRICA: PinSource(block=_AFRICA_BLOCK, settled=True)})
+    pin_source = translator.discovery._pin_source
+    revisions: list[str] = []
+
+    async def reading(*args: Any, revision: str, **kwargs: Any) -> Any:
+        revisions.append(revision)
+        return await pin_source(*args, revision=revision, **kwargs)
+
+    monkeypatch.setattr(translator.discovery, "_pin_source", reading)
 
     named = await name_pinned_groups(context.state, surface=FixtureSurface(schemas=real_schemas))
 
+    assert plan_revision(recorded) != plan_revision(authored(recorded))
+    assert revisions == [plan_revision(recorded)]
     assert named == (NamedGroup("oda", africa, "recipient"),)
     stored = _stored(context)
     assert stored.rolling_copies == recorded.rolling_copies

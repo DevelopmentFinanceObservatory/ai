@@ -6870,6 +6870,28 @@ _DAC_HUMANITARIAN_BLOCK = (
 )
 
 
+def _dac_humanitarian_searched() -> SelectedSource:
+    """Dev `search`'s source for "humanitarian aid by DAC donor in 2019 and 2023",
+    labelling the set "OECD Development Assistance Committee", with the row it
+    bound for "Development Assistance Committee": `DACCountriesTotal`, then the
+    32 members."""
+    part = json.loads(_NAMED_SETS.read_text())["searches"]["rank-dac-humanitarian-2019-and-2023"]
+    return outcome_from_envelope({"parts": [part]}).sources[0]
+
+
+_NAMED_SETS = Path(__file__).parent.parent / "fixtures" / "search_named_sets.json"
+
+
+@pytest.mark.parametrize(
+    "read_dac",
+    [
+        pytest.param(
+            lambda: source_from_spec_block(json.loads(_DAC_HUMANITARIAN_BLOCK.read_text())["spec"]),
+            id="stored-without-rows",
+        ),
+        pytest.param(_dac_humanitarian_searched, id="searched-with-rows"),
+    ],
+)
 @pytest.mark.parametrize(
     ("reduction", "codes"),
     [(None, [Code.RANK_REDUCTION_REQUIRED]), (Reduction.SUM, [])],
@@ -6878,15 +6900,16 @@ _DAC_HUMANITARIAN_BLOCK = (
 def test_humanitarian_aid_by_dac_donor_ranks_only_with_a_reduction(
     build: Callable[..., CompileResult],
     decision: DecisionFactory,
+    read_dac: Callable[[], SelectedSource],
     reduction: Reduction | None,
     codes: list[Code],
 ) -> None:
     # The plan the Studio recorded for "humanitarian aid by DAC donor in 2019 and
     # 2023", over dev `search`'s own block. The DAC group binds `origin` and the
     # 163 recipients stay open on `destination`, so each donor holds one row per
-    # recipient a year until the rank sums them.
-    block = json.loads(_DAC_HUMANITARIAN_BLOCK.read_text())["spec"]
-    dac = source_from_spec_block(block)
+    # recipient a year until the rank sums them. A block stored without rows
+    # names the set by its label; Search's answer names it by the row it bound.
+    dac = read_dac()
     aid = DatasetRequirement(
         id="aid",
         decision_ids=["measure"],

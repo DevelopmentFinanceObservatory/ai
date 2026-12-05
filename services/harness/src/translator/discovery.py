@@ -122,6 +122,7 @@ from compiler.sources import (
     DiscoveryStatus,
     PartWarning,
     bound_codes,
+    named_by_part,
     outcome_from_envelope,
     pinned_stat_var,
     source_from_spec_block,
@@ -708,9 +709,16 @@ class DiscoveryLog(StrictModel):
         held = self.set_aside_pin(requirement_revision(requirement), requirement.id)
         return None if held is None or _holds_closed(requirement, held) else held
 
-    def recorded_source(self, spec_id: str) -> SelectedSource | None:
-        """The source a record of this log last named `spec_id` with, or `None` when none did."""
+    def recorded_source(
+        self, spec_id: str, *, excluding_revision: str | None = None
+    ) -> SelectedSource | None:
+        """The source a record of this log last named `spec_id` with, or `None` when none did.
+
+        Records serving `excluding_revision`, a `plan_revision`, are passed over.
+        """
         for record in reversed(self.records):
+            if record.revision == excluding_revision:
+                continue
             if record.requirement_id is not None and spec_id in record.spec_ids:
                 found = self.sources.get(record.requirement_id, {}).get(spec_id)
                 if found is not None:
@@ -2596,6 +2604,7 @@ async def _recorded_source(
     records: _PinRecords,
     *,
     plan: Plan,
+    revision: str,
     requirement: DatasetRequirement,
     first_year: int | None,
     surface: ToolSurface,
@@ -2613,7 +2622,11 @@ async def _recorded_source(
     is resolved through data-mcp (`resolve_definition`), which stores the
     definition for the plan's `get_data`, and the source is read from
     Search's part (`resolved_spec`), so its sentence, coverage and member
-    counts are the ones Search states for that period.
+    counts are the ones Search states for that period. An identity has no
+    words, so the source keeps the rows Search bound for the words of the
+    search that found the dataset (`_named_on_record`, `named_by_part`),
+    which name its sets. `revision` is the `plan_revision` of the draft being
+    translated, whose own searches `_named_on_record` passes over.
 
     `None` when no such identity is on record, or when Search does not
     answer it with that one dataset: the caller then searches as for a pin
@@ -2626,7 +2639,8 @@ async def _recorded_source(
     copy = records.copies.get(spec_id)
     recorded = copy or definition_on_record(spec_id, held=on_record, log=records.log)
     identity = recorded.identity if recorded is not None else None
-    # The block admission's `_window_pins` read the `include` against.
+    # The block admission's `_window_pins` read the `include` against, and
+    # the rows Search bound for the words that found the dataset.
     block = include_block(spec_id, blocks=on_record, copies=records.copies)
     if (
         recorded is None
@@ -2645,6 +2659,14 @@ async def _recorded_source(
         )
         resolved_spec(part, spec_id=spec_id)
         source = outcome_from_envelope({"parts": [part]}).sources[0]
+        named = _named_on_record(
+            block,
+            log=records.log,
+            spec_id=copy.windowed_from if copy is not None else spec_id,
+            revision=revision,
+        )
+        if named is not None:
+            source = named_by_part(source, named, opened=None)
         # Resolving an immutable pin may restate the canonical source label.
         # Keep the original aliases/exclusions that produced this identity.
         return source.model_copy(
@@ -2666,6 +2688,39 @@ async def _recorded_source(
         return None
 
 
+def _named_on_record(
+    block: Mapping[str, Any] | None, *, log: DiscoveryLog, spec_id: str, revision: str
+) -> SelectedSource | None:
+    """The source on record for `spec_id` that holds the rows Search bound for the
+    words that found it (`SelectedSource.bound_refs`), or `None` when none does.
+
+    That is the source of `block`, `spec_id`'s spec block on record, else the
+    source this session's discovery `log` last named it with for a draft other
+    than `revision`, the one being translated (`DiscoveryLog.recorded_source`).
+    Search answers an identity (`resolve_definition`) with no words, so its
+    source binds no rows and a named set is read by these. The draft's own
+    records are passed over: its requirements are discovered concurrently, so
+    whether a sibling's search is on record yet depends on timing, and two
+    translations of one draft would read different rows. A block that cannot be
+    read is logged and passed over.
+    """
+    if block is not None:
+        try:
+            shown = source_from_spec_block(block)
+        except ValueError as exc:
+            logger.warning(
+                "the spec block on record for %s is unreadable (%s); its rows are read "
+                "from the discovery log",
+                spec_id,
+                type(exc).__name__,
+            )
+            shown = None
+        if shown is not None and shown.bound_refs:
+            return shown
+    recorded = log.recorded_source(spec_id, excluding_revision=revision)
+    return recorded if recorded is not None and recorded.bound_refs else None
+
+
 async def _licensed_outcome(
     surface: ToolSurface,
     outcome: DiscoveryOutcome,
@@ -2685,7 +2740,11 @@ async def _licensed_outcome(
     the user may not have. A source whose window's `include` differs is
     resolved again over the licensed window (`resolve_definition`), so its
     retrieval serves a held-back year only where the user's words license it.
-    Any other answer is returned as it is.
+    The source and block resolved again keep the rows Search bound for the
+    requirement's words in the first answer (`named_by_part`, `_bound_refs`),
+    and the source mentions it confirmed (`resolved_sources`,
+    `_resolved_sources`), since an identity has no words. Any other answer is
+    returned as it is.
 
     Raises:
         DefinitionNotResolvedError: If data-mcp's `resolve_definition` call did
@@ -2722,8 +2781,20 @@ async def _licensed_outcome(
         )
         resolved_spec(part, spec_id=spec_id)
         again = outcome_from_envelope({"parts": [part]}, entities=entities)
-        sources.append(again.sources[0])
-        blocks.append(again.blocks[0])
+        licensed_source = named_by_part(again.sources[0], source, opened=None)
+        licensed_source = licensed_source.model_copy(
+            update={"resolved_sources": licensed_source.resolved_sources + source.resolved_sources}
+        )
+        sources.append(licensed_source)
+        blocks.append(
+            {
+                **again.blocks[0],
+                "_bound_refs": [row.model_dump(mode="json") for row in licensed_source.bound_refs],
+                "_resolved_sources": [
+                    mention.model_dump(mode="json") for mention in licensed_source.resolved_sources
+                ],
+            }
+        )
     return outcome.model_copy(update={"sources": tuple(sources), "blocks": tuple(blocks)})
 
 
@@ -3001,6 +3072,7 @@ async def _source_from_resolve_pin(
     read = await _pin_source(
         state,
         plan=plan,
+        revision=plan_revision(plan),
         requirement=requirement,
         first_year=split_of(plan).whole_history.get(requirement.id),
         surface=surface,
@@ -3190,6 +3262,7 @@ async def _pin_source(
     state: SessionState,
     *,
     plan: Plan,
+    revision: str,
     requirement: DatasetRequirement,
     first_year: int | None,
     surface: ToolSurface,
@@ -3198,6 +3271,9 @@ async def _pin_source(
 
     `first_year` is the year `plan`'s split reads `requirement` from
     (`HistorySplit.whole_history`), `None` when it reads the stated period.
+    `revision` is the `plan_revision` of the draft being translated, which
+    discovery's records carry; `plan` may be that draft as the model wrote it
+    (`authored`), whose revision differs.
     The source is stamped with the requirement's `measure` as `searched_as`.
     Honoured means the block or identity reader holds it over the
     requirement's period. Neither reader is asked for a pin that answers a
@@ -3219,6 +3295,7 @@ async def _pin_source(
             source = await _recorded_source(
                 records,
                 plan=plan,
+                revision=revision,
                 requirement=requirement,
                 first_year=first_year,
                 surface=surface,
@@ -3349,6 +3426,7 @@ async def name_pinned_groups(
         found = await _groups_named(
             state,
             plan=written,
+            revision=plan_revision(plan),
             requirement=requirement,
             first_year=whole_history.get(requirement.id),
             surface=surface,
@@ -3586,14 +3664,15 @@ async def _groups_named(
     state: SessionState,
     *,
     plan: Plan,
+    revision: str,
     requirement: DatasetRequirement,
     first_year: int | None,
     surface: ToolSurface,
 ) -> tuple[tuple[NamedGroup, ...], SelectedSource | None] | None:
     """The group `requirement`'s pin holds each `across` side to, and the pin's source when it is honoured.
 
-    `plan` is the plan as the model wrote it, and `first_year` as
-    `_pin_source` takes it.
+    `plan` is the plan as the model wrote it, and `revision` and `first_year`
+    as `_pin_source` takes them.
 
     One group per `across` word whose side the pin's source holds to one
     group (`_group_named`). A plan whose every reader ranks the requirement
@@ -3618,7 +3697,12 @@ async def _groups_named(
     if not roles:
         return None
     read = await _pin_source(
-        state, plan=plan, requirement=requirement, first_year=first_year, surface=surface
+        state,
+        plan=plan,
+        revision=revision,
+        requirement=requirement,
+        first_year=first_year,
+        surface=surface,
     )
     if read is None or isinstance(read, dict):
         return None
