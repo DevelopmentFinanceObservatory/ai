@@ -31,7 +31,7 @@ from compiler.sources import readable_wire_groups
 from compiler.surface import ToolSurface
 from data_mcp.definitions.identity import canonicalize, spec_id_for
 from data_mcp.definitions.writes import unit_identity
-from data_mcp.refusals.refusal import ToolErrorCode
+from data_mcp.refusals.codes import ToolErrorCode
 from planner.plan import scope_unread
 from translator.discovery import (
     DefinitionNotResolvedError,

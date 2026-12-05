@@ -9,7 +9,7 @@ from typing import Any
 
 import httpx2
 import pytest
-from data_mcp.refusals.refusal import ToolErrorCode
+from data_mcp.refusals.codes import ToolErrorCode
 from data_mcp.skills import client as skills_client
 from data_mcp.skills.extension import (
     SKILLS_EXTENSION_ID,

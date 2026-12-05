@@ -31,7 +31,8 @@ from functools import cache
 from typing import Any, override
 
 from common.service.logging import JSON_FIELDS
-from data_mcp.refusals.refusal import ToolErrorCode, ToolRefusal, to_tool_result
+from data_mcp.refusals.codes import ToolErrorCode
+from data_mcp.refusals.refusal import ToolRefusal, to_tool_result
 from data_mcp.skills.client import (
     SKILL_MAIN_FILE,
     Skill,
