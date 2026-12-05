@@ -18,7 +18,7 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 import pytest
-from analysis_mcp.digest import header as header_
+from analysis_mcp.digest import header as digest_header
 from analysis_mcp.digest.header import (
     DETAIL_OMITTED_LINE,
     digest_cells,
@@ -191,7 +191,7 @@ def test_a_header_past_the_total_budget_states_the_results_warnings_and_counts(
     bounded = dict(_BY_NAME["sum-of"]["bounded"])
     bounded["bounded"] = {**bounded["bounded"], "warnings": warnings}
     summary = VerbSummary.parse(bounded)
-    monkeypatch.setattr(header_, "DIGEST_MAX_CHARS", 1)
+    monkeypatch.setattr(digest_header, "DIGEST_MAX_CHARS", 1)
 
     digest = render_summary_digest(summary, heading="sum_of_custom")
 
@@ -258,7 +258,7 @@ def test_a_digest_past_the_total_budget_renders_its_header_and_logs_an_error(
     summary = VerbSummary.parse(_BY_NAME["share-of-keyed"]["bounded"])
     full = render_full_summary_digest(summary)
     full_cells = digest_cells(summary)[1]
-    monkeypatch.setattr(header_, "DIGEST_MAX_CHARS", len(full) - 1)
+    monkeypatch.setattr(digest_header, "DIGEST_MAX_CHARS", len(full) - 1)
 
     with caplog.at_level(logging.ERROR, logger="analysis_mcp.digest.header"):
         text, cells = digest_cells(summary)
@@ -279,12 +279,12 @@ def test_a_digest_that_fits_unlabelled_but_not_labelled_renders_its_header_once(
     cell at `MAX_LABEL_CHARS`: the digest and its cells agree, with one error logged."""
     summary = VerbSummary.parse(_BY_NAME["share-of-keyed"]["bounded"])
     full = render_full_summary_digest(summary)
-    monkeypatch.setattr(header_, "DIGEST_MAX_CHARS", len(full) + 1)
+    monkeypatch.setattr(digest_header, "DIGEST_MAX_CHARS", len(full) + 1)
 
     with caplog.at_level(logging.ERROR, logger="analysis_mcp.digest.header"):
         text, cells = digest_cells(summary)
 
-    assert len(full) <= header_.DIGEST_MAX_CHARS
+    assert len(full) <= digest_header.DIGEST_MAX_CHARS
     assert text == render_header_digest(summary)
     assert all(value in text for _, value in cells)
     assert [record.levelno for record in caplog.records] == [logging.ERROR]

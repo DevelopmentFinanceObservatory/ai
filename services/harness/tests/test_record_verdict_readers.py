@@ -17,7 +17,7 @@ from typing import Any, get_args
 import httpx2
 import pytest
 from analysis_mcp.errors.refusal import ToolRefusal as AnalysisRefusal
-from analysis_mcp.runner import tree as runner_tree
+from analysis_mcp.runner import tree
 from common.apis.move_facts import MoveFacts
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records import record_verdict
@@ -273,11 +273,11 @@ def _analysis(answer: object) -> Answer:
 
 
 async def _analysis_root() -> Answer:
-    return _analysis(await runner_tree.root_node(_REF))
+    return _analysis(await tree.root_node(_REF))
 
 
 async def _analysis_rebuild() -> Answer:
-    return _analysis(await runner_tree.spec_root(_REF))
+    return _analysis(await tree.spec_root(_REF))
 
 
 async def _export() -> Answer:
