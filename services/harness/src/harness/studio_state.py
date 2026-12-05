@@ -36,9 +36,9 @@ from common.reading.held_note import (
     held_period,
     held_runs,
     holds_projections,
-    period_year,
     reaches,
 )
+from common.reading.periods import period_year
 from common.telemetry.tracing import end_turn_segment, start_turn_segment
 from compiler.sources import alternative_definitions, source_from_spec_block
 from compiler.surface import SpecUse

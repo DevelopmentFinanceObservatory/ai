@@ -23,9 +23,10 @@ from functools import partial
 from typing import Any, NamedTuple
 
 from common.materialisation.frame_ref import FrameRef
-from common.reading.held_note import held_lines, period_year
+from common.reading.held_note import held_lines
 from common.reading.lists import joined
 from common.reading.period_note import period_note
+from common.reading.periods import period_year
 from compiler.arguments import step_verbs
 from compiler.evidence import series_rank
 from compiler.frame_columns import FRAME_PARAMETER
@@ -1044,7 +1045,7 @@ def _short_series_sentences(
 def _partial_years(manifest: Mapping[str, Any] | None) -> Callable[[str | None], set[int]]:
     """The partly reported years a recorded `get_data` `manifest` serves, by
     StatVar: the year each `partial` entry of its `incomplete_after` marks
-    from (`common.held_note.period_year`), over its `stat_vars`, or over every StatVar
+    from (`common.reading.periods.period_year`), over its `stat_vars`, or over every StatVar
     where it lists none. `dcid:` prefixes are ignored on both sides."""
     entries = [
         (frozenset(_bare(one) for one in entry.get("stat_vars") or ()), year)

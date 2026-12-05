@@ -27,6 +27,7 @@ from common.apis.held_back import (
     reached_held_back,
     reaches_left_out,
 )
+from common.reading.periods import period_year
 
 # What a sentence calls a source whose display name is not stated.
 _UNNAMED_SOURCE = "the source"
@@ -407,14 +408,3 @@ def _capitalised(name: str) -> str:
 
 def _projections_of(name: str | None) -> str:
     return f"{name} projections" if name else f"{_UNNAMED_SOURCE}'s projections"
-
-
-def period_year(label: object) -> int | None:
-    """The year a period label falls in: `2025` for `2025`, `"2025"` or a
-    finer-grained `"2025-06"`; `None` for a label naming no year. A partial
-    mark at its source's own grain and a run of whole years are compared on
-    this year."""
-    if isinstance(label, int):
-        return label
-    text = str(label) if label is not None else ""
-    return int(text[:4]) if len(text) >= 4 and text[:4].isdigit() else None

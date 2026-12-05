@@ -88,10 +88,10 @@ from common.reading.held_note import (
     drawn_window,
     held_period,
     held_runs,
-    period_year,
     reaches,
 )
 from common.reading.period_note import period_note
+from common.reading.periods import period_year
 from common.telemetry.mcp_middleware import WRITE_TOKEN_KEY
 from common.telemetry.tracing import root_if_span_ended, start_telemetry_flush, turn_call_meta
 from compiler.parent_surface import CallDeadlines, ChildCaller, ChildCallError, call_child
