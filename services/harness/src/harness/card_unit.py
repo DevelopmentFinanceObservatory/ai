@@ -112,7 +112,7 @@ CARD_UNIT_KEY = "unit_card"
 logger = logging.getLogger(__name__)
 
 # The `options.groupby` `get_data` sends for `stat_vars: "sum"`
-# (`data_mcp.get_data.tool._SUM_STAT_VARS_GROUPBY`).
+# (`data_mcp.get_data.mint._SUM_STAT_VARS_GROUPBY`).
 _SUM_GROUPBY = {"by": ["time_period"], "op": "sum"}
 
 
@@ -122,7 +122,7 @@ _SUM_GROUPBY = {"by": ["time_period"], "op": "sum"}
 _AGGREGATE_PARAMETERS = frozenset({"aggregation", "group_by", "unit", "allow_sparse_breakdowns"})
 
 # The members of a root's recorded mint scope a change's `get_data` scope
-# states again (`data_mcp.get_data.tool.GetDataScope`).
+# states again (`data_mcp.get_data.models.GetDataScope`).
 _ROOT_SCOPE_MEMBERS = frozenset({"entities", "window", "facets"})
 
 
@@ -494,7 +494,7 @@ class ScopeYears:
 
 
 # The facet axes a frame carries a column for and a `get_data` scope binds
-# (`data_mcp.get_data.tool.GetDataScope.facets`).
+# (`data_mcp.get_data.models.GetDataScope.facets`).
 FACET_AXES = ("provenance", "measurementMethod", "unit")
 
 

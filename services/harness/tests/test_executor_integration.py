@@ -42,7 +42,7 @@ from data_mcp.frames import register
 from data_mcp.frames.register import KIND_COLUMNS, frame_ref_for
 from data_mcp.frames.series_statistics import series_statistics_table
 from data_mcp.get_data.manifest import SeriesStatisticsModel
-from data_mcp.get_data.tool import RootMint
+from data_mcp.get_data.mint import RootMint
 from data_mcp.server import mcp as data_mcp
 from data_mcp.upstream import holder as client_holder
 from executor.completion import ResultPublisher
@@ -186,7 +186,7 @@ def _stub_fetch_series_statistics(
         return series_statistics_table(_models(subject_id, content_version))
 
     monkeypatch.setattr("executor.run.fetch_series_statistics_table", _table_stub)
-    monkeypatch.setattr("data_mcp.get_data.tool.fetch_series_statistics", _stub)
+    monkeypatch.setattr("data_mcp.get_data.mint.fetch_series_statistics", _stub)
 
 
 def _register_statistics(registry: _StatsRegistry, response: dict[str, Any]) -> dict[str, Any]:

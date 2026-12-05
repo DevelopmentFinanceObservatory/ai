@@ -41,7 +41,8 @@ from data_mcp.describe.tool import describe
 from data_mcp.export.artifact_resource import serve_artifact
 from data_mcp.export.tool import export_data
 from data_mcp.get_data.manifest import ARTIFACT_URI_TEMPLATE
-from data_mcp.get_data.tool import TYPE_COLUMNS, aclose_background_mints, get_data
+from data_mcp.get_data.mint import aclose_background_mints
+from data_mcp.get_data.tool import TYPE_COLUMNS, get_data
 from data_mcp.refusals.result_bound import ResultBoundMiddleware
 from data_mcp.search import tool as search_tool
 from data_mcp.settings import Settings

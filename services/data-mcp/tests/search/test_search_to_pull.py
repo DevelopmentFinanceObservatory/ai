@@ -19,7 +19,7 @@ from data_mcp.definitions.holder import set_store
 from data_mcp.definitions.identity import canonicalize, spec_id_for
 from data_mcp.definitions.memory import InMemoryDefinitionStore
 from data_mcp.frames.register import MaterialisationOutcome
-from data_mcp.get_data import tool as get_data_tool
+from data_mcp.get_data import mint as mint_
 from data_mcp.get_data.manifest import Manifest
 from data_mcp.server import mcp
 from data_mcp.upstream import holder as client_holder
@@ -47,7 +47,7 @@ def _stub_materialise_and_register(monkeypatch: pytest.MonkeyPatch) -> None:
             status="registered", attempts=0, frame_ref=mint_pair(manifest)
         )
 
-    monkeypatch.setattr(get_data_tool, "materialise_and_register", _stub)
+    monkeypatch.setattr(mint_, "materialise_and_register", _stub)
 
 
 # `search`'s own write path (`_register_definitions`) hash-checks a spec

@@ -18,8 +18,8 @@ from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.mint_record import MintRecord
 from common.service.call_limit import CallDeadline
 from data_mcp.frames import register
-from data_mcp.get_data import tool as get_data_tool
-from data_mcp.get_data.tool import RootMint, mint_recorded_root
+from data_mcp.get_data import mint as get_data_mint
+from data_mcp.get_data.mint import RootMint, mint_recorded_root
 from data_mcp.upstream import holder as client_holder
 from data_mcp.upstream.deadline import EXTERNAL_CALL_BUDGET, use_call_budget
 from dfo_frame_grammar import Frame, frame_sha256, mint_content_version
@@ -233,7 +233,7 @@ async def test_a_kinds_frame_pins_the_bytes_its_analysis_root_reads(
     Studio surface the composed app builds, then sends the frame's root to the replayed runner, which keeps the request it cannot
     answer, and the file that root reads is picked by dfo-apis' rule (`_file_a_root_reads`).
     """
-    monkeypatch.setattr(get_data_tool, "KIND_COLUMNS", _KINDS_UNSORTED)
+    monkeypatch.setattr(get_data_mint, "KIND_COLUMNS", _KINDS_UNSORTED)
     # The version's file for each order of the kinds, which a root of either order reads.
     version_files: list[dict[str, Any]] = []
     file_bytes: dict[str, bytes] = {}

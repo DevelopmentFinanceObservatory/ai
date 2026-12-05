@@ -31,7 +31,7 @@ from data_mcp.definitions.memory import InMemoryDefinitionStore
 from data_mcp.definitions.protocol import StoredDefinition
 from data_mcp.frames.parse import frame_from_parquet_bytes
 from data_mcp.frames.register import MaterialisationOutcome, _read_outcome
-from data_mcp.get_data import tool as get_data_tool
+from data_mcp.get_data import mint as mint_
 from data_mcp.server import mcp as data_mcp
 from data_mcp.settings import Settings as DataMcpSettings
 from data_mcp.upstream import holder as client_holder
@@ -255,7 +255,7 @@ async def _minting_app(
             return httpx2.Response(200, json={"artifacts": [entry]})
         return httpx2.Response(404, json={})
 
-    monkeypatch.setattr(get_data_tool, "materialise_and_register", materialise)
+    monkeypatch.setattr(mint_, "materialise_and_register", materialise)
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
 
     async with running_lifespan(app):
