@@ -22,6 +22,7 @@ from typing import Any
 
 import pytest
 from analysis_mcp import verbs
+from common.materialisation.frame_name import WITHOUT_PARTY_TOTALS, frame_ref_for
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.mint_record import MintRecord, normal_groupby
 from common.materialisation.stores.holder import set_store
@@ -39,10 +40,6 @@ from common.service.caller import (
     vouched_caller_headers,
 )
 from compiler.parent_surface import CallerTurn
-from data_mcp.frames.register import (
-    WITHOUT_PARTY_TOTALS,
-    frame_ref_for,
-)
 from data_mcp.get_data.mint import RootMint
 from data_mcp.upstream.operations import QueuedOperation
 from dfo_frame_grammar import Frame, frame_sha256, mint_content_version

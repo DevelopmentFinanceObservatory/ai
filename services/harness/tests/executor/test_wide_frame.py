@@ -21,6 +21,7 @@ from typing import Any
 
 import pytest
 from analysis_mcp import server as analysis_server
+from common.materialisation.frame_name import KIND_COLUMNS, WITHOUT_PARTY_TOTALS
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.mint_record import DEFAULT_MINT_OPTIONS
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
@@ -30,7 +31,6 @@ from compiler.parent_surface import ParentSurface
 from compiler.sources import member_digest, pinned_stat_var
 from compiler.surface import ProgressCallback, ToolCallResult, ToolSchema
 from data_mcp.frames.parse import observed_shape
-from data_mcp.frames.register import KIND_COLUMNS, WITHOUT_PARTY_TOTALS
 from dfo_frame_grammar import Frame
 from executor.outcomes import (
     Accepted,

@@ -25,6 +25,7 @@ import pyarrow.parquet as pq
 import pytest
 from analysis_mcp.server import mcp as analysis_mcp
 from common.apis.client import LiveApisClient
+from common.materialisation.frame_name import KIND_COLUMNS, frame_ref_for
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.record_lookup import reset_record_lookup, set_record_lookup
 from common.materialisation.stores.holder import get_store as get_frame_store
@@ -39,7 +40,6 @@ from compiler.surface import (
 )
 from data_mcp.definitions.identity import canonicalize, spec_id_for
 from data_mcp.frames import register
-from data_mcp.frames.register import KIND_COLUMNS, frame_ref_for
 from data_mcp.frames.series_statistics import series_statistics_table
 from data_mcp.get_data.manifest import SeriesStatisticsModel
 from data_mcp.get_data.mint import RootMint

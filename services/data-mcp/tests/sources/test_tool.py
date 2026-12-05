@@ -10,7 +10,7 @@ import httpx2
 import pytest
 from common.service.call_limit import CallDeadline, use_call_deadline
 from data_mcp.server import mcp
-from data_mcp.sources import catalogue as catalogue_
+from data_mcp.sources import catalogue as sources_catalogue
 from data_mcp.sources import named
 from data_mcp.sources import tool as sources_tool
 from data_mcp.sources.named import RESULT_CAP_CHARS
@@ -597,7 +597,9 @@ async def test_a_catalogue_still_over_the_cap_is_cut_with_a_count() -> None:
 
     text = text_of(result)
     assert len(text) <= RESULT_CAP_CHARS
-    assert text.endswith(f"more lines of datasets left out.]\n{catalogue_.CUT_CATALOGUE_NOTE}")
+    assert text.endswith(
+        f"more lines of datasets left out.]\n{sources_catalogue.CUT_CATALOGUE_NOTE}"
+    )
     assert "- Dataset 0 [provenance/Dataset0]" in text
     assert "- Dataset 599 " not in text
     assert result.structured_content is not None
@@ -610,7 +612,7 @@ async def test_a_catalogue_under_the_cap_keeps_its_descriptions() -> None:
     assert result.structured_content is not None
     assert "descriptions_left_out" not in result.structured_content
     assert "cut" not in result.structured_content
-    assert catalogue_.CUT_CATALOGUE_NOTE not in text_of(result)
+    assert sources_catalogue.CUT_CATALOGUE_NOTE not in text_of(result)
 
 
 # Named sources a catalogue answer carries

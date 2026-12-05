@@ -3,9 +3,8 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from common.apis.dcid import ENTITY_DCID_MARKER
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-
-from data_mcp.refusals.refusal import ENTITY_DCID_MARKER
 
 # The mixer behind a mint request supports at most 3 entity-role slots per
 # observation (`SdmxRoleCeilingError`, apis' `datasets_api/doors/mint.py`

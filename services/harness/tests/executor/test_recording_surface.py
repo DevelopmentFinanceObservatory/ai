@@ -25,6 +25,7 @@ from typing import Any
 
 import httpx2
 import pytest
+from common.materialisation.frame_name import frame_ref_for
 from compiler.compile import compile_plan
 from compiler.sources import member_digest
 from compiler.surface import (
@@ -34,7 +35,6 @@ from compiler.surface import (
     ToolSurfaceUnavailableError,
 )
 from data_mcp.frames import stat_var_list
-from data_mcp.frames.register import frame_ref_for
 from data_mcp.frames.stat_var_list import STAT_VARS_OMITTED_KEY
 from data_mcp.settings import Settings as DataMcpSettings
 from data_mcp.upstream.client import UpstreamClient

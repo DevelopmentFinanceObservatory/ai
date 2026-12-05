@@ -73,8 +73,8 @@ from data_mcp.frames.register import MaterialisationOutcome, _read_outcome
 from data_mcp.get_data import mint
 from data_mcp.get_data import tool as get_data_tool
 from data_mcp.get_data.ledger import MintLedger
-from data_mcp.refusals import codes as codes_
-from data_mcp.refusals import refusal as data_tool_errors
+from data_mcp.refusals import codes as refusals_codes
+from data_mcp.refusals import refusal as refusals_refusal
 from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from data_mcp.settings import Settings as DataMcpSettings
 from data_mcp.skills import resources as skills_resources
@@ -2071,9 +2071,9 @@ def test_every_server_writes_the_same_refusal_text_for_the_same_fields() -> None
     through one helper, so one set of fields gives one text."""
     message = "The frame failed its integrity check."
     fix = {"frame_ref": UNHELD_FRAME}
-    data = data_tool_errors.to_tool_result(
-        data_tool_errors.ToolRefusal(
-            code=codes_.ToolErrorCode.FRAME_INTEGRITY_FAILED, message=message, fix=fix
+    data = refusals_refusal.to_tool_result(
+        refusals_refusal.ToolRefusal(
+            code=refusals_codes.ToolErrorCode.FRAME_INTEGRITY_FAILED, message=message, fix=fix
         )
     )
     analysis = analysis_tool_errors.to_tool_result(
@@ -2733,17 +2733,17 @@ def times_out() -> str:
     raise TimeoutError("the upstream read timed out")
 
 
-def _data_refusal(code: codes_.ToolErrorCode, **fields: Any) -> ToolResult:
+def _data_refusal(code: refusals_codes.ToolErrorCode, **fields: Any) -> ToolResult:
     """A refusal as data-mcp's `to_tool_result` writes it."""
-    return data_tool_errors.to_tool_result(
-        data_tool_errors.ToolRefusal(code=code, message=code.value, fix={}, **fields)
+    return refusals_refusal.to_tool_result(
+        refusals_refusal.ToolRefusal(code=code, message=code.value, fix={}, **fields)
     )
 
 
 @_PROBE.tool
 def refuses_upstream() -> ToolResult:
     """Refuses as data-mcp does when apis fails the call."""
-    return _data_refusal(codes_.ToolErrorCode.UPSTREAM_ERROR, upstream_code="bad_shape")
+    return _data_refusal(refusals_codes.ToolErrorCode.UPSTREAM_ERROR, upstream_code="bad_shape")
 
 
 @_PROBE.tool
@@ -2757,13 +2757,13 @@ def refuses_release_mismatch() -> ToolResult:
 @_PROBE.tool
 def refuses_caller() -> ToolResult:
     """Refuses as data-mcp does for a definition this deployment does not hold."""
-    return _data_refusal(codes_.ToolErrorCode.DEFINITION_NOT_HELD)
+    return _data_refusal(refusals_codes.ToolErrorCode.DEFINITION_NOT_HELD)
 
 
 @_PROBE.tool
 def still_processing() -> ToolResult:
     """Refuses as `get_data` does when its deadline passes with the mint still running."""
-    return _data_refusal(codes_.ToolErrorCode.OPERATION_STILL_PROCESSING)
+    return _data_refusal(refusals_codes.ToolErrorCode.OPERATION_STILL_PROCESSING)
 
 
 @pytest.fixture(autouse=True)
@@ -4605,7 +4605,7 @@ def _combined_refusal_codes() -> set[str]:
 @pytest.mark.parametrize(
     "codes",
     [
-        pytest.param({code.value for code in codes_.ToolErrorCode}, id="data-mcp"),
+        pytest.param({code.value for code in refusals_codes.ToolErrorCode}, id="data-mcp"),
         pytest.param(
             {code.value for code in analysis_tool_errors.ToolErrorCode}, id="analysis-mcp"
         ),

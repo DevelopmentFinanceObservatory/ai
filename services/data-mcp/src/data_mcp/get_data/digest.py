@@ -39,6 +39,7 @@ from dataclasses import dataclass
 from typing import Any, NamedTuple, cast
 
 from common.apis.composite import ManifestComponent, year_spans, years_of
+from common.apis.dcid import ENTITY_DCID_MARKER
 from common.apis.held_back import reached_held_back, served_window
 from common.materialisation.frame_ref import FrameRef
 from common.reading.held_note import held_lines, include_hint
@@ -54,7 +55,6 @@ from data_mcp.get_data.manifest import (
     SeriesStatisticsModel,
     WarningModel,
 )
-from data_mcp.refusals.refusal import ENTITY_DCID_MARKER
 from data_mcp.upstream.version_description import VersionDescription
 
 # How the digest's frame reference line and operation poll note begin. Both
