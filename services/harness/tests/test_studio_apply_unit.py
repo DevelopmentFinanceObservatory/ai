@@ -33,7 +33,7 @@ from data_mcp.search_result import SEARCH_ENVELOPE_META_KEY
 from dfo_frame_grammar import Frame
 from harness import card_unit, frame_rows, orchestrator_tools, studio_edit
 from harness.card_unit import UNIT_GONE_NOTE, ChangeMove, UnitCard
-from harness.chart_binding import FrameColumns
+from harness.chart_binding import FrameColumns, empty_select_refusal
 from harness.chart_intent import (
     ChartFacts,
     ChartIntent,
@@ -5478,40 +5478,51 @@ async def test_a_change_whose_new_frame_cannot_be_described_leaves_the_card(
     )
 
 
-async def test_a_change_keeps_an_order_by_label(pg_engine: AsyncEngine) -> None:
+_BY_LABEL = {"by": "label", "direction": "ascending"}
+
+
+@pytest.mark.parametrize(
+    ("order", "start", "written_order"),
+    [
+        pytest.param(_BY_LABEL, 2010, _BY_LABEL, id="as-stored"),
+        pytest.param(
+            {**_BY_LABEL, "period": "2019"}, 2010, {**_BY_LABEL, "period": "2019"}, id="period-held"
+        ),
+        pytest.param({**_BY_LABEL, "period": "2019"}, 2020, _BY_LABEL, id="period-not-held"),
+    ],
+)
+async def test_a_change_keeps_an_order_by_label(
+    pg_engine: AsyncEngine, order: dict[str, str], start: int, written_order: dict[str, str]
+) -> None:
     """A line chart ordered by label names an order `decide` cannot state. Its change
-    of years writes the order as stored."""
+    of years writes the order as stored, less a period the new frame does not cover."""
     app = _changes_app(pg_engine)
     stored = {
         "type": "line_chart",
         "title": _TITLE,
         "select": {"stat_var": "dcid:Aid", "financingRecipient": "country/KEN"},
-        "order": {"by": "label", "direction": "ascending"},
+        "order": order,
         "frame_ref": _REF,
     }
-    changer = _DecidedChanger(stored, _fetched_view(["country/KEN"], 2010, 2024))
+    changer = _DecidedChanger(stored, _fetched_view(["country/KEN"], start, 2024))
+    change = {"kind": "window", "start_year": start, "end_year": 2024}
     async with _client(app) as client:
         await _stream(client, "/api/studio/turn", _turn_body("France's aid to Kenya"))
         app.state.studio.recorder._executor = changer
-        await _stream(client, "/api/studio/turn", _change_body("cmp_01unit0001", _SPEC, _YEARS))
+        await _stream(client, "/api/studio/turn", _change_body("cmp_01unit0001", _SPEC, change))
 
     (written,) = changer.written()
-    assert written["order"] == stored["order"]
+    assert written["order"] == written_order
 
 
-class _SummedHeadlineChanger(_SummedChanger):
-    """`_SummedChanger` over a key number on the sum, stored with a change and
-    selecting the family ref its sum's series carry, each sum's view covering 2010 to
-    2024."""
+class _EverySeriesSumChanger(_SummedChanger):
+    """`_SummedChanger` over a trend on the sum that selects every series, each sum's
+    view covering 2010 to 2024."""
 
     async def __call__(self, *, tool: str, args: dict[str, Any], **kw: Any) -> dict[str, Any]:
         answer = await super().__call__(tool=tool, args=args, **kw)
         if tool == "describe_component":
-            answer["component_body"]["stored_intent"] |= {
-                "type": "stat_card",
-                "select": {"stat_var": f"dcid:{_SPEC}"},
-                "change": {"derivation": "difference", "basis": ["2022", "2023"]},
-            }
+            answer["component_body"]["stored_intent"]["select"] = {}
         if tool == "describe_frame" and args["frame_ref"]["spec_id"].startswith("ops_"):
             answer["view"] |= {"period_grain": "year", "coverage": ["2010", "2024"]}
         return answer
@@ -5520,12 +5531,14 @@ class _SummedHeadlineChanger(_SummedChanger):
 async def test_a_changed_sum_reads_its_rows_at_the_sums_own_pair(
     pg_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A key number on a sum changed to 2010 to 2024 works its change out again over
-    the new sum, whose rows are read at the pair `aggregate` answered, the sum's own,
-    and never at its retrieval's."""
+    """A trend on a sum that selects every series needs its new frame's rows to find
+    the select that covers them. Changed to 2010 to 2024, those rows are read at the
+    pair `aggregate` answered, the sum's own, and never at its retrieval's. A card on a
+    sum offers no unit, and a single card's years or places draw one period, which
+    reads no rows, so this is the change that reads a sum's rows."""
     surface = _SummingSearch()
     app, provenance = _summed_app(pg_engine, monkeypatch, surface)
-    changer = _SummedHeadlineChanger(provenance)
+    changer = _EverySeriesSumChanger(provenance)
     async with _client(app) as client:
         await _stream(client, "/api/studio/turn", _turn_body("France's aid to Kenya"))
         app.state.studio.recorder._executor = changer
@@ -5541,3 +5554,78 @@ async def test_a_changed_sum_reads_its_rows_at_the_sums_own_pair(
     assert {(p["spec_id"], p["content_version"]) for p in pairs} == {
         (drawn["spec_id"], drawn["content_version"])
     }
+
+
+async def test_a_places_change_over_other_years_drops_a_change_its_rows_cannot_check(
+    pg_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A key number compares 2021 with 2022. A change of places fetches a frame
+    covering 2022 to 2023, which may not hold 2021, so the stored basis is not kept:
+    `decide` works the change out again over the card's window, and with the rows
+    unread it cannot check it. The card is written without its change, and the reply
+    says why."""
+    app = _one_year_app(pg_engine, 2022)
+    app.state.studio.place_options = _Places()
+    changer = _DecidedChanger(_HEADLINE, _fetched_view(["country/UGA"], 2022, 2023))
+    _rows_at(monkeypatch, None)
+    async with _client(app) as client:
+        await _stream(client, "/api/studio/turn", _turn_body("France's aid to Kenya"))
+        app.state.studio.recorder._executor = changer
+        await _stream(client, "/api/studio/turn", _change_body("cmp_01unit0001", _SPEC, _UGANDA))
+
+    (written,) = changer.written()
+    assert "change" not in written
+    record = app.state.studio.store.current(PRINCIPAL, CONVERSATION).turns[-1]
+    assert record["assistant"] == (
+        "The card now shows Uganda. The card shows its value with no change: the data "
+        "could not be read just now to check it."
+    )
+
+
+async def test_a_card_stored_with_no_type_is_left_unchanged(pg_engine: AsyncEngine) -> None:
+    """A card is redrawn as a create of its stored chart, which names its type. A
+    stored chart naming none ends the change at the card's read, with nothing fetched
+    or written."""
+    app = _one_year_app(pg_engine, 2022)
+    app.state.studio.place_options = _Places()
+    changer = _DecidedChanger(_HEADLINE, _fetched_view(["country/UGA"], 2022, 2022))
+    changer.stored.pop("type")
+    async with _client(app) as client:
+        await _stream(client, "/api/studio/turn", _turn_body("France's aid to Kenya"))
+        app.state.studio.recorder._executor = changer
+        frames = await _stream(
+            client, "/api/studio/turn", _change_body("cmp_01unit0001", _SPEC, _UGANDA)
+        )
+
+    assert changer.fetched() == []
+    assert changer.written() == []
+    steps = [f for f in frames if f["event"] == "activity.step"]
+    assert (steps[-1]["step_id"], steps[-1]["status"]) == ("u1", "failed")
+    assert _frame(frames, "message.complete")["text"] == (
+        "The card is unchanged. The card's stored chart names no type it can be drawn again as."
+    )
+
+
+async def test_a_change_decide_refuses_reads_its_codes_sentence(pg_engine: AsyncEngine) -> None:
+    """A trend selecting every series, changed to 2010 to 2024 over a frame that lists
+    only some of its values, has no select covering them, which `decide` refuses
+    `no_covering_select`. Edit Card asks for places or measures to be named there, which
+    a change of years cannot do, so the reply reads the refusal code's sentence."""
+    app = _changes_app(pg_engine)
+    view = _fetched_view(["country/KEN"], 2010, 2024)
+    for dimension in view["dimensions"]:
+        dimension["total_count"] = 3
+    stored = {"type": "line_chart", "title": _TITLE, "select": {}, "frame_ref": _REF}
+    changer = _DecidedChanger(stored, view)
+    async with _client(app) as client:
+        await _stream(client, "/api/studio/turn", _turn_body("France's aid to Kenya"))
+        app.state.studio.recorder._executor = changer
+        frames = await _stream(
+            client, "/api/studio/turn", _change_body("cmp_01unit0001", _SPEC, _YEARS)
+        )
+
+    assert changer.written() == []
+    refusal = empty_select_refusal(type_="line_chart", view=view)
+    assert _frame(frames, "message.complete")["text"] == (
+        f"The card is unchanged. {failure_detail(refusal)}"
+    )

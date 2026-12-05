@@ -98,7 +98,9 @@ from harness.chart_intent import (
     Named,
     Order,
     Placement,
+    RefusalRule,
     decide_with_reads,
+    frame_moves_periods,
     members_order,
     new_headline_change,
     revise_patch,
@@ -591,6 +593,9 @@ _MIXED_BASIS = "The data for that choice is counted more than one way, so it can
 # over the new data: analysis-mcp unreachable, or its answer or the
 # retrieval's lineage unread.
 _SUM_UNREAD = "The total for that choice could not be worked out."
+# The step and closing sentence of a card whose stored chart names no chart type,
+# which its redraw is decided as.
+_UNTYPED_CARD = "The card's stored chart names no type it can be drawn again as."
 
 # The analysis-mcp tool a card on a sum is summed again by.
 _AGGREGATE = "aggregate"
@@ -1213,6 +1218,15 @@ async def _change_flow(  # noqa: PLR0911 -- one ending per step that can refuse 
             yield event
         return
     stored = (described.get("component_body") or {}).get("stored_intent") or {}
+    if stored.get("type") not in _CHART_TYPES:
+        # The card is redrawn as a create of its stored chart, which names its type.
+        logger.warning(
+            "card change: %s stores no chart type (%r)", move.component_id, stored.get("type")
+        )
+        yield _step("u1", "Read the card", failed=_UNTYPED_CARD)
+        for event in _close(f"{_UNIT_UNCHANGED} {_UNTYPED_CARD}"):
+            yield event
+        return
     yield _step("u1", "Read the card")
 
     read = await _read_change(surface, move, conversation)
@@ -2284,6 +2298,12 @@ _EDIT_WRITES = 2
 # sent ends.
 _ABANDONED_READS: set[asyncio.Task[Any]] = set()
 
+# The rules `decide` refuses a card change by whose `_refusal_sentence` the change's own
+# controls can meet: a shorter span of years. Every other rule asks for an edit of the
+# places or measures named, which a change of unit, years or places cannot make, so it
+# reads its code's sentence (`failure_detail`).
+_CHANGE_SENTENCES: frozenset[RefusalRule] = frozenset({"points_over_limit"})
+
 # Why a headline's change was dropped (`harness.chart_intent.ChangeDropped`), in the
 # words the edit's reply ends on.
 _CHANGE_DROPPED: dict[ChangeDropped, str] = {
@@ -2900,13 +2920,16 @@ async def _decided_on(
     view: dict[str, Any],
     write_deadline_s: float,
     periods_moved: bool = False,
+    worded: frozenset[RefusalRule] | None = None,
 ) -> _EditDecided | dict[str, Any] | None:
     """The card `request` draws, `edit` of the `stored` intent drafted as `drafted`,
     decided by `decide_with_reads` over `frame_ref`, which `view` describes and whose
     rows the store holds under `pair` (`_EditReader`); the result whose refusal stops
     the edit before any write; or None when the select needs rows that went unread
     (`rows_unread`), for the caller to write as drafted. `periods_moved` says the frame
-    holds other periods than the stored one (`_written_edit`). Studio's Edit Card
+    may not hold the periods the stored card states (`_written_edit`). A refused rule
+    reads `_refusal_sentence`'s words when `worded` holds it, or for any rule when
+    `worded` is None, and its code's sentence otherwise. Studio's Edit Card
     (`_decided_edit`) and a card's change (`_redrawn`) both decide here."""
     reader = _EditReader(
         component_id=component_id,
@@ -2950,7 +2973,9 @@ async def _decided_on(
         logger.info(
             "card edit: %s on frame %s refused (%s)", component_id, dict(frame_ref), card.rule
         )
-        return _edit_refused(card.refusal, sentence=_refusal_sentence(card, type_=request.type))
+        own = worded is None or card.rule in worded
+        sentence = _refusal_sentence(card, type_=request.type) if own else None
+        return _edit_refused(card.refusal, sentence=sentence)
     assert card is not None, "decide gives every request a card or a refusal"
     patch, written = _written_edit(
         card,
@@ -2991,6 +3016,8 @@ async def _decided_on(
         )
     if card.cut is not None:
         mark: bool | None = True
+    # A card change reaches this only uncut: `card_changes` offers a cut card no years or
+    # places, and `card_unit_change` offers a summed card, whose select it renames, no unit.
     elif not same_select(stored.get("select") or {}, written.get("select") or {}):
         mark = False
     else:
@@ -3014,13 +3041,17 @@ async def _redrawn(
     under `pair` (`_decided_on`); or the result whose refusal ends the change before
     any write, as a frame that cannot be described does.
 
-    The change kept is the stored one (`harness.chart_intent.revised_change`). A
-    change of years moves the frame's periods, so its basis drops and `decide` works
-    the change out again, or drops it with a sentence; a change of unit or places
-    keeps the basis. A select that needs rows that went unread is written as drafted,
-    with the window and order the request names, and a change of years drops the
-    change, since its basis compares periods of the old frame, ending on the
-    sentence for unread rows."""
+    The change kept is the stored one (`harness.chart_intent.revised_change`). Where
+    the new frame's coverage may not hold a period the stored card states, its
+    change's basis, window or order's period (`frame_moves_periods`), the basis
+    drops and `decide` works the change out again, or drops it with a sentence, and
+    an order `Order` cannot state loses its period; otherwise the basis stays. A
+    select that needs rows that went unread is written as drafted, with the window and
+    order the request names; on such a frame it is written without its change, ending
+    on the sentence for unread rows, and an order `Order` cannot state without its
+    period. A rule `decide` refuses by ends the change on the sentence for its code,
+    or on `_refusal_sentence`'s where the change's own controls can meet it
+    (`_CHANGE_SENTENCES`)."""
     viewed = await _described(recorder, frame_ref)
     view = _view_of(viewed)
     if view is None:
@@ -3032,12 +3063,12 @@ async def _redrawn(
         )
         refused = viewed.get("refusal")
         return _edit_refused(refused) if isinstance(refused, Mapping) else {}
-    years = isinstance(move, ChangeMove) and isinstance(move.change, WindowChange)
+    moved = frame_moves_periods(stored, view)
     edit = _redrawn_edit(stored, draft, move)
     request = revised_request(stored, edit, view)
     assert request is not None, "a redraw on a new frame gives a request"
     kept = revised_change(
-        stored.get("change"), stored=stored, window=request.window, periods_moved=years
+        stored.get("change"), stored=stored, window=request.window, periods_moved=moved
     )
     request = replace(request, change=kept)
     decided = await _decided_on(
@@ -3052,14 +3083,15 @@ async def _redrawn(
         pair=pair,
         view=view,
         write_deadline_s=write_deadline_s,
-        periods_moved=years,
+        periods_moved=moved,
+        worded=_CHANGE_SENTENCES,
     )
     if decided is not None:
         return decided
     written = {
         key: value
         for key, value in draft.items()
-        if key != "window" and not (years and key == "change")
+        if key != "window" and not (moved and key == "change")
     }
     if request.window is not None:
         written["window"] = dict(request.window)
@@ -3070,7 +3102,9 @@ async def _redrawn(
         )
     elif stored_order(stored) is not None:
         written.pop("order", None)
-    dropped = years and isinstance(draft.get("change"), Mapping)
+    elif moved and isinstance(held := written.get("order"), Mapping) and "period" in held:
+        written["order"] = {key: value for key, value in held.items() if key != "period"}
+    dropped = moved and isinstance(draft.get("change"), Mapping)
     sentence = (
         f"The card shows its value with no change: {_CHANGE_DROPPED['unread']}." if dropped else ""
     )

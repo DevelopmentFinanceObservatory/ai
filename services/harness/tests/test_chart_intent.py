@@ -48,6 +48,7 @@ from harness.chart_intent import (
     Placement,
     Reads,
     decide,
+    frame_moves_periods,
     latest_window,
     revise_patch,
     revised_change,
@@ -2504,6 +2505,13 @@ _BY_LABEL = {**_STORED_LINE, "order": {"by": "label", "direction": "ascending"}}
             {"change": None},
             id="unread-change-over-moved-periods-drops",
         ),
+        pytest.param(
+            {**_BY_LABEL, "order": {**_BY_LABEL["order"], "period": "2019"}},
+            {**_BY_LABEL, "order": None},
+            {"periods_moved": True},
+            {"order": _BY_LABEL["order"]},
+            id="unstated-order-over-moved-periods-loses-its-period",
+        ),
     ],
 )
 def test_a_revise_patch_keeps_what_the_revise_could_not_state_or_read(
@@ -2548,3 +2556,45 @@ def test_a_revised_change_drops_its_basis_when_the_periods_it_compares_may_go(
         )
         == change
     )
+
+
+@pytest.mark.parametrize(
+    ("stored", "coverage", "moved"),
+    [
+        pytest.param(_STORED_HEADLINE, ["2015", "2023"], False, id="basis-and-window-held"),
+        pytest.param(_STORED_HEADLINE, ["2021", "2024"], True, id="basis-start-not-held"),
+        pytest.param(_STORED_HEADLINE, ["2020-Q1", "2023-Q4"], False, id="held-at-a-finer-grain"),
+        pytest.param(_STORED_HEADLINE, None, True, id="no-coverage-stated"),
+        pytest.param(
+            {
+                **_STORED_HEADLINE,
+                "window": None,
+                "change": {
+                    "derivation": "percent_change",
+                    "basis": [
+                        {"anchor": "latest", "offset": -1},
+                        {"anchor": "latest", "offset": 0},
+                    ],
+                },
+            },
+            ["2022", "2022"],
+            False,
+            id="basis-counted-from-the-latest",
+        ),
+        pytest.param(
+            {**_BY_LABEL, "order": {**_BY_LABEL["order"], "period": "2019"}},
+            ["2020", "2024"],
+            True,
+            id="order-period-not-held",
+        ),
+        pytest.param({"type": "line_chart", "select": {}}, None, False, id="no-period-stated"),
+    ],
+)
+def test_a_frame_moves_periods_when_its_coverage_may_not_hold_one_the_chart_states(
+    stored: dict[str, Any], coverage: list[str] | None, moved: bool
+) -> None:
+    """A chart drawn again on another frame keeps the periods it states only where the
+    frame's coverage holds each of them: its change's basis, its window's ends and the
+    period its order ranks at. A view stating no coverage holds none."""
+    view = {"coverage": coverage} if coverage is not None else {}
+    assert frame_moves_periods(stored, view) is moved

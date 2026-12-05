@@ -1996,24 +1996,33 @@ async def test_a_headline_revised_to_another_frame_keeps_its_change(
     assert written.get("change") == stored.get("change")
 
 
-async def test_a_headline_revised_to_another_frame_works_its_basis_out_on_that_frame(
-    held: Hold,
+@pytest.mark.parametrize(
+    ("last", "stored_window", "basis"),
+    [
+        pytest.param(2020, None, ["2019", "2020"], id="coverage-lacks-the-basis"),
+        pytest.param(2022, _HEADLINE_WINDOW, ["2018", "2021"], id="coverage-holds-the-basis"),
+    ],
+)
+async def test_a_headline_revised_to_another_frame_keeps_a_basis_only_that_frame_holds(
+    held: Hold, last: int, stored_window: dict[str, str] | None, basis: list[str]
 ) -> None:
-    """A headline's basis was derived on the frame it was drawn on, 2021 to 2022.
-    Revised onto a frame whose periods end in 2020, naming no window, it keeps its
-    derivation and has its basis derived again on the new frame, from the period
-    before the latest to the latest that frame holds."""
+    """A headline revised onto another frame, naming no window, keeps its derivation.
+    Its basis was derived on the frame it was drawn on, so on a frame whose periods end
+    before it, in 2020, the basis is derived again on the new frame, from the period
+    before the latest to the latest. On a frame covering the same years, as a constant
+    price sibling does, the stored basis stays."""
     await held(DEU, _pinned_late())
-    gbr = _growing(_MEMBERS[:10], _years(2015, 2020))
-    await held(GBR, gbr)
+    other = _growing(_MEMBERS[:10], _years(2015, last))
+    await held(GBR, other)
+    created = {"recipe": "headline", "compare": "financingProvider", "show": [_MEMBERS[2]]}
     stored = await _created(
         _view(sorted(_pinned_late()), coverage=["2015", "2022"]),
-        {"recipe": "headline", "compare": "financingProvider", "show": [_MEMBERS[2]]},
+        {**created, "window": stored_window} if stored_window else created,
     )
-    assert stored["change"]["basis"] == ["2021", "2022"]
+    assert stored["change"]["basis"] != basis or stored_window is not None
     executor = _Answers(
         describe_component=[_described("cmp_1", stored)],
-        describe_frame=[_view(sorted(gbr), coverage=["2015", "2020"])],
+        describe_frame=[_view(sorted(other), coverage=["2015", str(last)])],
         write_component=[_written("cmp_2", "cmw_2")],
     )
 
@@ -2030,7 +2039,7 @@ async def test_a_headline_revised_to_another_frame_works_its_basis_out_on_that_f
     assert result.ok, result.text
     written = _write_of(executor)["intent"]
     assert written["frame_ref"] == GBR
-    assert written["change"] == {**stored["change"], "basis": ["2019", "2020"]}
+    assert written["change"] == {**stored["change"], "basis": basis}
 
 
 _LOWERED = ChartLimits(

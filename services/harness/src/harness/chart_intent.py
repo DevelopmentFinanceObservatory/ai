@@ -45,6 +45,7 @@ from harness.chart_binding import (
     held_period,
     is_facet,
     over_limits,
+    period_inside,
     pick_is_unfollowed,
     select_binding_ok,
     series_bound,
@@ -1824,6 +1825,34 @@ def new_headline_change(asked: Named[Mapping[str, Any]]) -> dict[str, Any] | Non
     return dict(asked) if isinstance(asked, Mapping) else dict(HEADLINE_CHANGE)
 
 
+def frame_moves_periods(stored: Mapping[str, Any], view: Mapping[str, Any]) -> bool:
+    """Whether a chart stored as `stored`, drawn again on the frame `view` describes,
+    states a period that frame may not hold: a period its change's basis compares, an
+    end of its window, or the period its order ranks at, outside the view's coverage
+    (`harness.chart_binding.period_inside`). An end counted from the latest moves with
+    the frame and is held. A view that states no coverage holds none of them, so a
+    chart stating any is moved and never keeps a basis the new frame may lack. Studio's
+    card changes and `/mcp`'s `chart` both ask it before `revised_change`."""
+    change = stored.get("change")
+    basis = change.get("basis") if isinstance(change, Mapping) else None
+    window = window_of(stored.get("window")) or {}
+    order = stored.get("order")
+    stated = [
+        *(basis if isinstance(basis, list) else []),
+        window.get("start"),
+        window.get("end"),
+        order.get("period") if isinstance(order, Mapping) else None,
+    ]
+    labels = [str(period) for period in stated if isinstance(period, str | int)]
+    if not labels:
+        return False
+    coverage = [str(label) for label in view.get("coverage") or []]
+    if len(coverage) != 2:
+        return True
+    first, last = coverage
+    return not all(period_inside(label, (first, last)) for label in labels)
+
+
 def revised_change(
     change: Mapping[str, Any] | None,
     *,
@@ -1836,9 +1865,8 @@ def revised_change(
     and basis as stated, the basis dropped when the revise states another `window`
     (`window_of`), so `decide` works it out again over the new window's ends. A cleared
     window (None) states no new ends, so the basis stays, unless `periods_moved` says
-    the chart is drawn on a frame over other periods than the stored one, whose basis
-    names periods the new frame may not hold: then the basis drops whatever the
-    window. None for no change, since a revise adds no change the request did not ask
+    the chart is drawn on a frame whose coverage may not hold the periods it states
+    (`frame_moves_periods`): then the basis drops whatever the window. None for no change, since a revise adds no change the request did not ask
     for. Studio's Edit Card and card changes and `/mcp`'s `chart` all ask it
     (`harness.studio_edit`, `harness.public_mcp.chart`).
 
@@ -1897,9 +1925,10 @@ def revise_patch(
     change asked for (`asked_change`) names no basis or the stored one, whatever
     members it draws: an edit of the members does not touch the change, the platform
     checked that change when it was written, and a read that failed for now must not
-    delete it. A revise whose frame holds other periods than the stored one
-    (`periods_moved`) keeps no such change, since the change it would keep compares
-    periods of the old frame."""
+    delete it. A revise on a frame whose coverage may not hold the periods the stored
+    chart states (`periods_moved`, `frame_moves_periods`) keeps no such change, since
+    the change it would keep compares periods the frame may lack, and keeps an order
+    `Order` cannot state without the period it ranks at."""
     patch = {key: intent.get(key) for key in _REVISED if intent.get(key) != stored.get(key)}
     if window_of(intent.get("window")) == window_of(stored.get("window")):
         patch.pop("window", None)
@@ -1908,6 +1937,9 @@ def revise_patch(
         patch["select"] = intent.get("select") or {}
     if not order_named and "order" not in intent and stored_order(stored) is None:
         patch.pop("order", None)
+        held = stored.get("order")
+        if periods_moved and isinstance(held, Mapping) and "period" in held:
+            patch["order"] = {key: value for key, value in held.items() if key != "period"}
     stored_change = stored.get("change")
     stored_basis = stored_change.get("basis") if isinstance(stored_change, Mapping) else None
     asked_basis = None if asked_change is None else asked_change.get("basis")
