@@ -46,9 +46,10 @@ from analysis_mcp.tool_errors import to_tool_result as analysis_result
 from common.mcp.refusal import REFUSAL_META_KEY, RetryMode
 from common.mcp.refusal_result import refusal_result
 from common.service.call_limit import CallDeadline, use_call_deadline
-from data_mcp.refusals.refusal import EntityCandidate, ToolRefusal
-from data_mcp.refusals.refusal import ToolErrorCode as DataCode
+from data_mcp.refusals.codes import ToolErrorCode as DataCode
+from data_mcp.refusals.refusal import ToolRefusal
 from data_mcp.refusals.refusal import to_tool_result as data_result
+from data_mcp.refusals.upstream_map import EntityCandidate
 from dfo_spec_kit.registry import REGISTRY
 from fastmcp import Client, FastMCP
 from fastmcp.tools.base import ToolResult

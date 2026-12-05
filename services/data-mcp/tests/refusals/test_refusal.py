@@ -12,21 +12,20 @@ import jsonschema
 import pytest
 from common.mcp.refusal import REFUSAL_META_KEY, SERVICE_FAILURE
 from data_mcp import server
-from data_mcp.refusals.refusal import (
-    _FAILED_OPERATION_CAUSES_RETRIED_IN_PLACE,
+from data_mcp.refusals.codes import (
     _RETRY_MODE_BY_CODE,
-    _UPSTREAM_CEILING_KINDS,
-    _UPSTREAM_CODE_MAP,
     ENTITY_CANDIDATE_CAP,
     TOOL_ARGUMENTS,
+    ToolErrorCode,
+)
+from data_mcp.refusals.refusal import RetryMode, ToolRefusal, from_upstream_error, to_tool_result
+from data_mcp.refusals.upstream_map import (
+    _FAILED_OPERATION_CAUSES_RETRIED_IN_PLACE,
+    _UPSTREAM_CEILING_KINDS,
+    _UPSTREAM_CODE_MAP,
     EntityCandidate,
     FacetAlternative,
     FacetIssue,
-    RetryMode,
-    ToolErrorCode,
-    ToolRefusal,
-    from_upstream_error,
-    to_tool_result,
 )
 from data_mcp.upstream.errors import (
     UpstreamError,

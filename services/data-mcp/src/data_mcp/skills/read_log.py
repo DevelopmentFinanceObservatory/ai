@@ -15,7 +15,7 @@ from common.service.caller import current_caller, current_mcp_client, current_tu
 from common.service.logging import JSON_FIELDS
 from common.telemetry.mcp_middleware import from_harness
 
-from data_mcp.refusals.refusal import ToolErrorCode
+from data_mcp.refusals.codes import ToolErrorCode
 
 logger = logging.getLogger("data_mcp.skill_read_log")
 

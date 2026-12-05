@@ -85,14 +85,14 @@ from data_mcp.get_data.manifest import (
 )
 from data_mcp.get_data.models import Breakdown
 from data_mcp.get_data.statistics_digest import render_get_data_digest
+from data_mcp.refusals.codes import ToolErrorCode
 from data_mcp.refusals.refusal import (
     ENTITY_DCID_MARKER,
-    ToolErrorCode,
     ToolRefusal,
-    facet_issues_from,
     from_upstream_error,
     to_tool_result,
 )
+from data_mcp.refusals.upstream_map import facet_issues_from
 from data_mcp.settings import Settings
 from data_mcp.upstream import nodes as node_lookup
 from data_mcp.upstream.client import UpstreamClient

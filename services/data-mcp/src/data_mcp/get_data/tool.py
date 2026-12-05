@@ -40,12 +40,8 @@ from data_mcp.get_data.mint import (
     _pre_mint_deadline_refusal,
 )
 from data_mcp.get_data.models import Breakdown, GetDataScope, _entity_dcid
-from data_mcp.refusals.refusal import (
-    EntityCandidate,
-    ToolRefusal,
-    from_upstream_error,
-    to_tool_result,
-)
+from data_mcp.refusals.refusal import ToolRefusal, from_upstream_error, to_tool_result
+from data_mcp.refusals.upstream_map import EntityCandidate
 from data_mcp.settings import Settings
 from data_mcp.upstream.client import UpstreamClient
 from data_mcp.upstream.deadline import current_call_budget
