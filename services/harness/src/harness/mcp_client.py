@@ -93,7 +93,7 @@ from common.reading.held_note import (
 )
 from common.reading.period_note import period_note
 from common.telemetry.mcp_middleware import WRITE_TOKEN_KEY
-from common.telemetry.turns import root_if_span_ended, start_telemetry_flush, turn_call_meta
+from common.telemetry.tracing import root_if_span_ended, start_telemetry_flush, turn_call_meta
 from compiler.parent_surface import CallDeadlines, ChildCaller, ChildCallError, call_child
 from compiler.surface import (
     ProgressCallback,

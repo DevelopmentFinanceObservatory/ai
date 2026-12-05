@@ -63,7 +63,7 @@ from common.service import auth as mcp_auth
 from common.service.call_limit import EXTERNAL_CALL_LIMIT_S
 from common.service.caller import supplied_caller
 from common.service.logging import JSON_FIELDS, configure_logging
-from common.telemetry import turns as telemetry
+from common.telemetry import tracing as telemetry
 from common.telemetry.uri_redaction import UriRedactingExporter
 from data_mcp import (
     artifact_resource,

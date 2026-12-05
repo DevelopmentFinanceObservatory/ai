@@ -13,7 +13,7 @@ from typing import Any, cast
 import asyncpg
 import httpx2
 import pytest
-from common.telemetry import turns as telemetry
+from common.telemetry import tracing as telemetry
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from harness import __version__

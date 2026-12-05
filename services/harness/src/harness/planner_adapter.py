@@ -99,7 +99,7 @@ from datetime import UTC, datetime
 from functools import cached_property
 from typing import Any, Literal, NamedTuple, cast
 
-from common.telemetry.turns import current_trace_id
+from common.telemetry.tracing import current_trace_id
 from compiler.arguments import step_verbs
 from compiler.surface import ToolSurface
 from executor.classify import RECOVERABLE_SPEC_CODES
@@ -1219,7 +1219,7 @@ def _picks_in_words(plan: Plan, step_ids: Sequence[str]) -> list[str]:
 
 
 # The OpenTelemetry GenAI variable that says where message content goes,
-# which `common.telemetry.turns` sets when a backend comes up.
+# which `common.telemetry.tracing` sets when a backend comes up.
 _CONTENT_CAPTURE = "OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT"
 
 

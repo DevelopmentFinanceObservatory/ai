@@ -194,7 +194,7 @@ from common.materialisation.frame_ref import FrameRef
 from common.mcp.refusal import internal_error_message
 from common.reading.breakdown_labels import Cell, breakdown_axis, code_label
 from common.service.call_limit import CallDeadline
-from common.telemetry.turns import current_trace_id
+from common.telemetry.tracing import current_trace_id
 from compiler.arguments import literal_argument_errors
 from compiler.capabilities import CAPABILITIES, Extract, ToolCapability
 from compiler.compile import sources_named_by_parts, wholes_on_their_sources

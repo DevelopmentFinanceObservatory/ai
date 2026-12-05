@@ -9,7 +9,7 @@ from typing import Any
 from urllib.parse import quote
 
 import pytest
-from common.telemetry import turns as telemetry
+from common.telemetry import tracing as telemetry
 from common.telemetry.uri_redaction import UriRedactingExporter, loggable_uri, redact_uris
 from opentelemetry import trace
 from opentelemetry.exporter.otlp.proto.http import trace_exporter

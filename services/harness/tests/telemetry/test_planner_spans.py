@@ -20,7 +20,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 import pytest
-from common.telemetry.turns import (
+from common.telemetry.tracing import (
     TURN_SPAN_NAME,
     flush_telemetry,
     init_telemetry,

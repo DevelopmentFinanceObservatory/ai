@@ -42,7 +42,7 @@ from pydantic import AliasChoices, AliasPath, BaseModel, RootModel, TypeAdapter,
 from pydantic.errors import PydanticUserError
 from pydantic.fields import FieldInfo
 
-from common.telemetry.turns import current_trace_id
+from common.telemetry.tracing import current_trace_id
 
 
 class RetryMode(StrEnum):

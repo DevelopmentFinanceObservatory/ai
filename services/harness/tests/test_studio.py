@@ -64,8 +64,8 @@ from common.service.caller import (
     conversation_caller,
 )
 from common.service.logging import JSON_FIELDS
-from common.telemetry import turns as telemetry
-from common.telemetry.turns import record_event
+from common.telemetry import tracing as telemetry
+from common.telemetry.tracing import record_event
 from compiler.parent_surface import CallerTurn, ParentSurface
 from compiler.surface import (
     FixtureSurface,
