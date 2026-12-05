@@ -22,8 +22,13 @@ import httpx2
 import pytest
 from analysis_mcp import runner_client
 from analysis_mcp.runner_client import RunnerClient, runner_holder
-from common.caller import CALLER_HEADER, CALLER_PRINCIPAL_HEADER, SURFACE_HEADER, TURN_HEADER
 from common.materialisation import FrameRef
+from common.service.caller import (
+    CALLER_HEADER,
+    CALLER_PRINCIPAL_HEADER,
+    SURFACE_HEADER,
+    TURN_HEADER,
+)
 from compiler.surface import ToolCallResult
 from data_mcp import client_holder, frame_materialisation
 from fastapi import FastAPI

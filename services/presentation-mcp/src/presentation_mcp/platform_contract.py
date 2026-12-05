@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any, Literal, Protocol
 
-from common.refusal import RetryMode
+from common.mcp.refusal import RetryMode
 
 # The tool result `_meta` key under which write_component and
 # describe_component carry the platform's resolved revision to clients. MCP

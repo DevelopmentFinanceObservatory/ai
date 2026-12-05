@@ -21,17 +21,21 @@ import mcp.types as mt
 import pytest
 from analysis_mcp import server as analysis_server
 from analysis_mcp.fixtures import seed_fixture_store
-from common.caller import (
+from common.materialisation import get_store as get_frame_store
+from common.mcp.refusal import REFUSAL_META_KEY
+from common.service.caller import (
     conversation_caller,
     current_caller,
     current_mcp_client,
     current_shared_surface,
     current_turn,
 )
-from common.materialisation import get_store as get_frame_store
-from common.mcp_telemetry import OBSERVATION_INPUT, OBSERVATION_OUTPUT, LangfuseToolIoMiddleware
-from common.refusal import REFUSAL_META_KEY
-from common.supplied_call import HARNESS_MCP_CLIENT
+from common.service.supplied_call import HARNESS_MCP_CLIENT
+from common.telemetry.mcp_middleware import (
+    OBSERVATION_INPUT,
+    OBSERVATION_OUTPUT,
+    LangfuseToolIoMiddleware,
+)
 from compiler.capabilities import call_timeouts
 from compiler.parent_surface import CallDeadlines, CallerTurn, ParentSurface
 from compiler.surface import ToolCallResult, ToolSchema, ToolSurfaceUnavailableError, transient

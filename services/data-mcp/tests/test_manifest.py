@@ -20,7 +20,7 @@ import logging
 from typing import Any
 
 import pytest
-from common.refusal import render_validation_errors_without_input
+from common.mcp.refusal import render_validation_errors_without_input
 from data_mcp.manifest import (
     ARTIFACT_URI_TEMPLATE,
     Manifest,
@@ -298,7 +298,7 @@ def test_an_entry_outside_the_contract_is_dropped_and_the_manifest_still_reads(
         {"provenance": "dfo/ids", "status": "projected", "partial_period": "2026"},
     ]
 
-    with caplog.at_level(logging.WARNING, logger="common.held_back"):
+    with caplog.at_level(logging.WARNING, logger="common.apis.held_back"):
         manifest = strip_manifest(payload)
 
     assert [run.kind for run in manifest.coverage.held_back] == ["projected"]
@@ -387,7 +387,7 @@ def test_move_facts_read_their_complete_period_and_stay_out_of_the_dump(
     warnings: int,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    with caplog.at_level(logging.WARNING, logger="common.move_facts"):
+    with caplog.at_level(logging.WARNING, logger="common.apis.move_facts"):
         manifest = strip_manifest({**_DEFINITION_MANIFEST, "move_facts": move_facts})
 
     read = manifest.move_facts

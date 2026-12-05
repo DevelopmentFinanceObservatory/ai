@@ -10,7 +10,7 @@ from typing import Any
 
 import httpx2
 import pytest
-from common.call_limit import CallDeadline, use_call_deadline
+from common.service.call_limit import CallDeadline, use_call_deadline
 from data_mcp import client_holder, search_tool, sources_tool
 from data_mcp.digest import NOT_READABLE, render_answer, render_digest
 from data_mcp.search_result import (

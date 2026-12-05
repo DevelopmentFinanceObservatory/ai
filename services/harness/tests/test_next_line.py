@@ -11,10 +11,8 @@ from typing import Any, override
 
 import httpx2
 import pytest
-from common import next_moves
-from common.call_limit import CallDeadline, use_call_deadline
-from common.logging import JSON_FIELDS
-from common.next_moves import (
+from common.moves import rules as next_moves
+from common.moves.rules import (
     MOVES_META_KEY,
     NEXT_LINE_LOG,
     FrameMoves,
@@ -22,6 +20,8 @@ from common.next_moves import (
     Move,
     moves_taker,
 )
+from common.service.call_limit import CallDeadline, use_call_deadline
+from common.service.logging import JSON_FIELDS
 from fastmcp import Client, FastMCP
 from fastmcp.client.client import CallToolResult
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
@@ -36,7 +36,7 @@ FRAME = {
 }
 FRAME_JSON = json.dumps(FRAME, separators=(",", ":"))
 RANK = {"frame_ref": FRAME, "rank_by": ["financingProvider"], "limit": 10}
-# The `_meta` entry a child writes (`common.next_moves.moves_meta`): one complete rank and
+# The `_meta` entry a child writes (`common.moves.rules.moves_meta`): one complete rank and
 # two moves by name.
 MOVES = {
     "frame_ref": FRAME,

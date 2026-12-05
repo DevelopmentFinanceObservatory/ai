@@ -14,7 +14,7 @@ from contextlib import asynccontextmanager
 from typing import Any
 
 import pytest
-from common.logging import JSON_FIELDS
+from common.service.logging import JSON_FIELDS
 from google.genai import types
 from harness.conversation import current_model_usage, shared_work_context
 from harness.generative import GeminiEdit

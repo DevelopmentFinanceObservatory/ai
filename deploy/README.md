@@ -97,7 +97,7 @@ refresh settings (`LIVE_REFRESH_REQUESTS_PER_S`, `LIVE_REFRESH_BURST`,
 sized for one instance and are described in `services/harness/README.md`.
 
 `MCP_API_TOKEN` is the bearer the combined server at `/mcp/` requires
-(`common.auth`). Left unset, the harness mints a token at startup that
+(`common.service.auth`). Left unset, the harness mints a token at startup that
 nothing outside the process holds. Studio calls data-mcp, analysis-mcp and
 presentation-mcp in process and needs no token.
 

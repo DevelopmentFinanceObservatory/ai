@@ -8,8 +8,8 @@ from typing import Any
 
 import httpx2
 import pytest
-from common.apis_auth import ApisAuthError
-from common.supplied_call import HARNESS_MCP_CLIENT, supplying_call
+from common.apis.auth import ApisAuthError
+from common.service.supplied_call import HARNESS_MCP_CLIENT, supplying_call
 from data_mcp import skill_read_log, skills_client
 from data_mcp.server import mcp
 from data_mcp.skills_client import PAGE_CHARS

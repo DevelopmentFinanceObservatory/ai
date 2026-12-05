@@ -114,10 +114,8 @@ from dataclasses import dataclass
 from typing import Annotated, Any
 
 import httpx2
-from common.apis_auth import ApisAuthError, AuthProvider, apis_auth_provider
-from common.breakdown_labels import NODES_PATH, NODES_READ_TIMEOUT_S
-from common.caller import vouched_caller_headers
-from common.derived_replay import (
+from common.apis.auth import ApisAuthError, AuthProvider, apis_auth_provider
+from common.apis.derived_replay import (
     ANALYSIS_PATH,
     DEFAULT_RETRY_AFTER_S,
     ReplayBusy,
@@ -126,12 +124,14 @@ from common.derived_replay import (
     busy,
     pending,
 )
-from common.derived_replay import problem_json as _json
-from common.derived_replay import replay_derived as _replay
-from common.derived_replay import retry_after_s as _retry_after_s
-from common.holder import Holder
+from common.apis.derived_replay import problem_json as _json
+from common.apis.derived_replay import replay_derived as _replay
+from common.apis.derived_replay import retry_after_s as _retry_after_s
 from common.materialisation import FrameRef, LeftOutSeries
-from common.refusal import SERVICE_FAILURE
+from common.mcp.refusal import SERVICE_FAILURE
+from common.reading.breakdown_labels import NODES_PATH, NODES_READ_TIMEOUT_S
+from common.service.caller import vouched_caller_headers
+from common.service.holder import Holder
 from dfo_frame_grammar import shift_period
 from dfo_spec_kit.registry import REGISTRY
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError

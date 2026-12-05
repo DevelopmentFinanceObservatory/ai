@@ -48,8 +48,8 @@ from common.materialisation import (
     frame_verdict,
 )
 from common.materialisation import get_store as get_frame_store
-from common.row_budget import RowBudgetExhausted, RowClaim, row_budget
-from common.telemetry import work_span
+from common.service.row_budget import RowBudgetExhausted, RowClaim, row_budget
+from common.telemetry.turns import work_span
 from dfo_analysis_engine.place_type import TYPED_ROLES, kind_column, type_column
 from dfo_frame_grammar import FrameError, array_kernel
 from dfo_frame_grammar.grammar import UNIT_COLUMN, VALUE_COLUMN

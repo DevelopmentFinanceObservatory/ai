@@ -9,7 +9,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, fields
 
-from common.call_limit import (
+from common.service.call_limit import (
     EXTERNAL_CALL_LIMIT_S,
     EXTERNAL_CALL_MARGIN_S,
     CallDeadline,
@@ -36,7 +36,7 @@ def within_current_call(own: CallDeadline) -> CallDeadline:
 
 
 # An outside `get_data` call's own deadline ends `EXTERNAL_CALL_MARGIN_S` before the
-# combined server's `EXTERNAL_CALL_LIMIT_S` (`common.call_limit`), so its refusal at that
+# combined server's `EXTERNAL_CALL_LIMIT_S` (`common.service.call_limit`), so its refusal at that
 # deadline (`operation_still_processing`, `mint_unanswered`) reaches the caller first.
 
 

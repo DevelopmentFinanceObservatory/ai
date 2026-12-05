@@ -129,7 +129,7 @@ from collections.abc import Callable, Mapping
 from enum import StrEnum
 from typing import cast
 
-from common.refusal import MINTED_FRAME, REPOST_RECOVERS_CODES, SERVICE_FAILURE
+from common.mcp.refusal import MINTED_FRAME, REPOST_RECOVERS_CODES, SERVICE_FAILURE
 from planner.records import StrictModel
 from pydantic import Field, JsonValue, ValidationError
 
@@ -181,7 +181,7 @@ TRANSIENT_CODES = frozenset(
         # (`ToolRefusal.mint_unanswered`): apis may still be running it, and a
         # repeat call either rejoins the operation apis recorded for it or runs
         # the request again. data-mcp, analysis-mcp and presentation-mcp answer it
-        # when the process's frame row budget (`common.row_budget`) has no room for
+        # when the process's frame row budget (`common.service.row_budget`) has no room for
         # a call's rows, which the same call finds once other calls release theirs.
         "service_unavailable",
         # data-mcp: `get_data`'s poll reserve of the call deadline ran out before a
@@ -420,7 +420,7 @@ HARNESS_FAULT_CODES = COMPILER_PROVABLE_CODES | {
     ExecutorCode.INTERNAL_ERROR,
 }
 
-# The code whose `fix.kind` says whose failure it is (`common.refusal`).
+# The code whose `fix.kind` says whose failure it is (`common.mcp.refusal`).
 FRAME_INTEGRITY_FAILED = "frame_integrity_failed"
 
 

@@ -37,8 +37,8 @@ from collections.abc import Callable
 from contextvars import Context, ContextVar
 from typing import TYPE_CHECKING, Literal, NamedTuple
 
-from common import caller as common_caller
-from common.caller import conversation_caller
+from common.service import caller as common_caller
+from common.service.caller import conversation_caller
 from compiler.parent_surface import CallerTurn
 from compiler.surface import current_spec_uses
 from google.genai import types

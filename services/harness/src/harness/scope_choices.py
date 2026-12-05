@@ -34,7 +34,7 @@ import logging
 from collections.abc import Collection, Iterable, Mapping
 from typing import Annotated, Any, Literal, NamedTuple, get_args
 
-from common.composite import manifest_components, year_spans, years_of
+from common.apis.composite import manifest_components, year_spans, years_of
 from data_mcp.scope import (
     REASON_COPY,
     ChoiceOrigin,

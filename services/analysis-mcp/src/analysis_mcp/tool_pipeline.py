@@ -43,17 +43,17 @@ import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from common.breakdown_labels import (
+from common.materialisation import FrameRef, lookups_for_call
+from common.materialisation.rendering import RECORD_WRITE_TIMEOUT_S
+from common.mcp.refusal import REPOST_RECOVERS_CODES
+from common.moves.rules import moves_meta
+from common.reading.breakdown_labels import (
     LABELS_READ_DEADLINE_S,
     NO_LABELS,
     entity_role_columns,
     label_cells,
 )
-from common.call_limit import current_call_deadline
-from common.materialisation import FrameRef, lookups_for_call
-from common.materialisation.rendering import RECORD_WRITE_TIMEOUT_S
-from common.next_moves import moves_meta
-from common.refusal import REPOST_RECOVERS_CODES
+from common.service.call_limit import current_call_deadline
 from fastmcp.tools import ToolResult
 from pydantic import BaseModel, ValidationError
 
@@ -127,7 +127,7 @@ def _transient(refusal: ToolRefusal) -> bool:
 
 # What a call does once the runner answers it: store the mint records of the Spec frames
 # it read (`runner_tree.record_spec_reads`) and read the labels of its cells
-# (`common.breakdown_labels.label_cells`), each under its own bound. Both run inside the
+# (`common.reading.breakdown_labels.label_cells`), each under its own bound. Both run inside the
 # call's deadline too (`_by_deadline`), so this is all the time they take.
 _AFTER_ANSWER_S = RECORD_WRITE_TIMEOUT_S + LABELS_READ_DEADLINE_S
 

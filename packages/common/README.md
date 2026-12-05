@@ -6,15 +6,15 @@
 
 The package exports shared utilities across seven areas.
 
-| Area            | Module                   | Purpose                                                                     |
-| --------------- | ------------------------ | --------------------------------------------------------------------------- |
-| Logging         | `common.logging`         | Environment-aware log formatting for local development and Cloud Run        |
-| Telemetry       | `common.telemetry`       | OpenTelemetry and Langfuse trace initialization                             |
-| Settings        | `common.settings`        | Base pydantic settings class reading environment variables and `.env` files |
-| Generic holder  | `common.holder`          | Process-wide lazy singleton holder with asynchronous cleanup                |
-| Materialisation | `common.materialisation` | Content-addressed storage protocol and in-memory store for data frames      |
-| Caller identity | `common.caller`          | The caller of the current MCP request, from the `x-dfo-caller` header       |
-| Refusal text    | `common.refusal`         | The text of an MCP tool refusal, ending in its JSON envelope                |
+| Area            | Module                    | Purpose                                                                     |
+| --------------- | ------------------------- | --------------------------------------------------------------------------- |
+| Logging         | `common.service.logging`  | Environment-aware log formatting for local development and Cloud Run        |
+| Telemetry       | `common.telemetry.turns`  | OpenTelemetry and Langfuse trace initialization                             |
+| Settings        | `common.service.settings` | Base pydantic settings class reading environment variables and `.env` files |
+| Generic holder  | `common.service.holder`   | Process-wide lazy singleton holder with asynchronous cleanup                |
+| Materialisation | `common.materialisation`  | Content-addressed storage protocol and in-memory store for data frames      |
+| Caller identity | `common.service.caller`   | The caller of the current MCP request, from the `x-dfo-caller` header       |
+| Refusal text    | `common.mcp.refusal`      | The text of an MCP tool refusal, ending in its JSON envelope                |
 
 ## Logging
 
@@ -97,7 +97,7 @@ The store enforces a 30-day retention window (`FRAME_TTL`) and a default capacit
 
 ### Store holder
 
-`common.materialisation.holder` manages the process-wide store instance through three module functions.
+`common.materialisation.stores.holder` manages the process-wide store instance through three module functions.
 
 - `get_store()`: Returns the process-wide store and instantiates `InMemoryMaterialisationStore` lazily on first access.
 - `set_store(store)`: Replaces the current store instance.

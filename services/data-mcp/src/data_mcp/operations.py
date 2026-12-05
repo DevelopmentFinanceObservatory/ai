@@ -30,7 +30,7 @@ from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, replace
 from typing import Any, Literal
 
-from common.call_limit import CallDeadline
+from common.service.call_limit import CallDeadline
 from fastmcp.tools import ToolResult
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 

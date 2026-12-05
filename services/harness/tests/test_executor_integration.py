@@ -24,10 +24,10 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 from analysis_mcp.server import mcp as analysis_mcp
-from common.call_limit import CallDeadline
-from common.live_apis import LiveApisClient
+from common.apis.client import LiveApisClient
 from common.materialisation import FrameRef, reset_record_lookup, set_record_lookup
 from common.materialisation import get_store as get_frame_store
+from common.service.call_limit import CallDeadline
 from compiler.compile import compile_plan
 from compiler.parent_surface import ParentSurface
 from compiler.sources import member_digest

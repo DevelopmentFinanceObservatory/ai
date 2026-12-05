@@ -59,8 +59,8 @@ from contextlib import (
 from datetime import UTC, datetime
 from typing import Any, ClassVar, Literal
 
-from common.caller import ADDRESS_CALLER, set_supplied_caller, set_supplied_turn
-from common.telemetry import flush_telemetry
+from common.service.caller import ADDRESS_CALLER, set_supplied_caller, set_supplied_turn
+from common.telemetry.turns import flush_telemetry
 from compiler.surface import SpecUse, ToolSurface, current_spec_uses
 from executor.ledger import UNFINISHED_STATUSES, submission_content
 from executor.run import UnrunnablePlan, approved_work, run_candidate

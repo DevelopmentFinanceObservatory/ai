@@ -15,8 +15,7 @@ import httpx2
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
-from common.apis_auth import TOKEN_HEADER
-from common.call_limit import CallDeadline
+from common.apis.auth import TOKEN_HEADER
 from common.materialisation import (
     FrameIntegrityError,
     FrameRef,
@@ -28,13 +27,19 @@ from common.materialisation import (
     MintRecord,
     frame_from_verified_parquet_bytes,
     frame_to_parquet_bytes,
-    gcs_store,
 )
 from common.materialisation import get_store as get_frame_store
 from common.materialisation import set_store as set_frame_store
-from common.materialisation.memory_store import FRAME_TTL
-from common.materialisation.mint_record import encode_mint_record
-from common.row_budget import ROW_BUDGET_RETRY_AFTER_S, RowBudget, row_budget, set_row_budget
+from common.materialisation.records.mint_record import encode_mint_record
+from common.materialisation.stores import gcs as gcs_store
+from common.materialisation.stores.memory import FRAME_TTL
+from common.service.call_limit import CallDeadline
+from common.service.row_budget import (
+    ROW_BUDGET_RETRY_AFTER_S,
+    RowBudget,
+    row_budget,
+    set_row_budget,
+)
 from data_mcp import client_holder, frame_materialisation
 from data_mcp.frame_materialisation import (
     _ARTIFACT_GET_ATTEMPTS,

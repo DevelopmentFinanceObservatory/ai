@@ -19,9 +19,7 @@ import httpx2
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
-from common.apis_auth import AuthProvider
-from common.call_limit import CallDeadline
-from common.caller import conversation_caller, supplied_caller
+from common.apis.auth import AuthProvider
 from common.materialisation import (
     DEFAULT_MINT_OPTIONS,
     FrameRef,
@@ -32,8 +30,10 @@ from common.materialisation import (
     record_bare_read,
 )
 from common.materialisation import set_store as set_frame_store
-from common.next_moves import MOVES_META_KEY
-from common.supplied_call import supplying_call
+from common.moves.rules import MOVES_META_KEY
+from common.service.call_limit import CallDeadline
+from common.service.caller import conversation_caller, supplied_caller
+from common.service.supplied_call import supplying_call
 from data_mcp import client_holder, get_data_tool, mint_admission
 from data_mcp.client import UpstreamClient
 from data_mcp.deadline import (
@@ -3560,7 +3560,7 @@ async def test_a_label_read_fault_is_a_warning_only_when_the_answer_was_invalid(
         }
     )
 
-    with caplog.at_level(logging.WARNING, logger="common.breakdown_labels"):
+    with caplog.at_level(logging.WARNING, logger="common.reading.breakdown_labels"):
         labels = await get_data_tool._fetch_cell_labels([series], deadline=CallDeadline.after(10.0))
 
     assert labels.labels == {}

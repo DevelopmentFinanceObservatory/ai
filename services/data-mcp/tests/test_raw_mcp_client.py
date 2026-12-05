@@ -17,7 +17,7 @@ from typing import Any
 
 import httpx2
 import pytest
-from common.auth import apply_gate
+from common.service.auth import apply_gate
 from data_mcp import client_holder, get_data_tool
 from data_mcp.client import UpstreamClient
 from data_mcp.definition_store import InMemoryDefinitionStore, set_store
@@ -75,7 +75,7 @@ async def _raw_session() -> AsyncIterator[ClientSession]:
     app's `StreamableHTTPSessionManager` only starts inside its own lifespan, the same
     contract `harness/server.py` documents for `combine_lifespans`.
     """
-    # `mcp` carries a `BearerTokenVerifier` set at import time (`common.auth`),
+    # `mcp` carries a `BearerTokenVerifier` set at import time (`common.service.auth`),
     # not resolved to an actual token until something calls `apply_gate`.
     # `data_mcp.server.main()` and `harness.server.create_app` both do that.
     # This raw session builds `.http_app()` directly, so it has to as well,

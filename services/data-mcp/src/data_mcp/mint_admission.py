@@ -34,9 +34,9 @@ import dataclasses
 from collections.abc import Mapping
 from typing import Any, Final, Literal
 
-from common.mcp_telemetry import call_meta
-from common.refusal import refusal_code
-from common.supplied_call import in_process_call
+from common.mcp.refusal import refusal_code
+from common.service.supplied_call import in_process_call
+from common.telemetry.mcp_middleware import call_meta
 from fastmcp.tools import ToolResult
 
 from data_mcp.errors import UpstreamError

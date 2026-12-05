@@ -44,8 +44,8 @@ from enum import Enum
 from typing import Any, get_args
 
 from common.materialisation import lookups_for_call
-from common.mcp_telemetry import WRITE_TOKEN_KEY
-from common.refusal import internal_error_message
+from common.mcp.refusal import internal_error_message
+from common.telemetry.mcp_middleware import WRITE_TOKEN_KEY
 from compiler.surface import ToolSurface, ToolSurfaceUnavailableError, transient
 from mcp import MCPError
 from pydantic import BaseModel

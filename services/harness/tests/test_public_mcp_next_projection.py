@@ -13,10 +13,9 @@ from typing import Any
 
 import pytest
 from analysis_mcp.output_shape import output_shape
-from common.logging import JSON_FIELDS
+from common.apis.move_facts import MoveFacts
 from common.materialisation import FrameRef
-from common.move_facts import MoveFacts
-from common.next_moves import (
+from common.moves.rules import (
     MOVES_META_KEY,
     NEXT_LINE_LOG,
     NEXT_LINE_PREFIX,
@@ -27,6 +26,7 @@ from common.next_moves import (
     start_next_line,
     tier_one_line,
 )
+from common.service.logging import JSON_FIELDS
 from fastmcp import Client
 from harness.combined_mcp import CHILDREN, build_combined_mcp
 from harness.public_mcp import next_projection

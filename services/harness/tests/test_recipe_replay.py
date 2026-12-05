@@ -22,8 +22,16 @@ from typing import Any
 
 import pytest
 from analysis_mcp import verbs
-from common.call_limit import CallDeadline
-from common.caller import (
+from common.materialisation import (
+    FrameRef,
+    InMemoryMaterialisationStore,
+    MaterialisationTrace,
+    MintRecord,
+    normal_groupby,
+    set_store,
+)
+from common.service.call_limit import CallDeadline
+from common.service.caller import (
     CALLER_PRINCIPAL_HEADER,
     SURFACE_HEADER,
     conversation_caller,
@@ -32,14 +40,6 @@ from common.caller import (
     set_supplied_caller,
     set_supplied_turn,
     vouched_caller_headers,
-)
-from common.materialisation import (
-    FrameRef,
-    InMemoryMaterialisationStore,
-    MaterialisationTrace,
-    MintRecord,
-    normal_groupby,
-    set_store,
 )
 from compiler.parent_surface import CallerTurn
 from data_mcp.frame_materialisation import (

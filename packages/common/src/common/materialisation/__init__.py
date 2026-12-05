@@ -4,20 +4,11 @@ calls a frame reference."""
 
 from __future__ import annotations
 
-from common.materialisation.anchor_record import (
-    AnchorPopulation,
-    AnchorRecord,
-    AnchorRecordIntegrityError,
-    LeftOutSeries,
-    decode_anchor_record,
-    encode_anchor_record,
-)
 from common.materialisation.content_version import (
     ContentVersionDeriverUnregistered,
     get_content_version_deriver,
     register_content_version_deriver,
 )
-from common.materialisation.factory import build_store, install_store_if_unset
 from common.materialisation.frame_codec import (
     frame_from_verified_parquet_bytes,
     frame_to_parquet_bytes,
@@ -30,18 +21,15 @@ from common.materialisation.frame_name import (
     requests_kinds,
 )
 from common.materialisation.frame_ref import FrameRef
-from common.materialisation.gcs_store import GcsMaterialisationStore
-from common.materialisation.holder import (
-    RecordUndecodable,
-    StoreUnread,
-    aclose_store,
-    frame_mint_record,
-    get_store,
-    set_store,
-    store_is_set,
+from common.materialisation.records.anchor_record import (
+    AnchorPopulation,
+    AnchorRecord,
+    AnchorRecordIntegrityError,
+    LeftOutSeries,
+    decode_anchor_record,
+    encode_anchor_record,
 )
-from common.materialisation.memory_store import InMemoryMaterialisationStore
-from common.materialisation.mint_record import (
+from common.materialisation.records.mint_record import (
     MintRecord,
     decode_mint_record,
     encode_mint_record,
@@ -49,7 +37,7 @@ from common.materialisation.mint_record import (
     normal_groupby,
     read_mint_record,
 )
-from common.materialisation.record_lookup import (
+from common.materialisation.records.record_lookup import (
     FrameGone,
     FrameNotNamed,
     FrameRevoked,
@@ -64,7 +52,7 @@ from common.materialisation.record_lookup import (
     reset_record_lookup,
     set_record_lookup,
 )
-from common.materialisation.record_verdict import (
+from common.materialisation.records.record_verdict import (
     RecordOutcome,
     RecordVerdict,
     Verdict,
@@ -89,6 +77,18 @@ from common.materialisation.store import (
     HeldFrame,
     MaterialisationStore,
 )
+from common.materialisation.stores.factory import build_store, install_store_if_unset
+from common.materialisation.stores.gcs import GcsMaterialisationStore
+from common.materialisation.stores.holder import (
+    RecordUndecodable,
+    StoreUnread,
+    aclose_store,
+    frame_mint_record,
+    get_store,
+    set_store,
+    store_is_set,
+)
+from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.materialisation.trace import MaterialisationTrace, StoredFrameTrace
 from common.materialisation.trace_codec import (
     TraceCodecUnknown,

@@ -50,8 +50,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-from common.echoed_text import truncate_value
-from common.move_facts import UNREAD_CODE, MoveFacts
+from common.apis.move_facts import UNREAD_CODE, MoveFacts
+from common.mcp.echoed_text import truncate_value
 from pydantic import JsonValue
 
 from harness.public_mcp.roles import ROLE_WORDS

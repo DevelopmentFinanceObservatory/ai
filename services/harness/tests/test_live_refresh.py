@@ -14,11 +14,11 @@ from typing import Any
 import compiler.parent_surface as parent_surface_module
 import httpx2
 import pytest
-from common.apis_auth import ApisAuthError, IdTokenProvider
-from common.call_limit import CallDeadline
-from common.live_apis import LiveApisClient
+from common.apis.auth import ApisAuthError, IdTokenProvider
+from common.apis.client import LiveApisClient
+from common.apis.recipe import replay_key, root_identity
 from common.materialisation import FrameRef, MintRecord
-from common.recipe import replay_key, root_identity
+from common.service.call_limit import CallDeadline
 from compiler.parent_surface import ParentSurface
 from compiler.surface import ToolSurfaceUnavailableError
 from data_mcp.definition_store import (

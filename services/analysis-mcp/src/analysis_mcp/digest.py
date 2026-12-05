@@ -42,8 +42,8 @@ from contextvars import ContextVar
 from decimal import ROUND_HALF_UP, Context, Decimal
 from typing import Any, Literal
 
-from common.breakdown_labels import NO_LABELS, Cell, CellLabels, cell_text, widest_cell_text
-from common.echoed_text import escape_control_chars, truncate_value
+from common.mcp.echoed_text import escape_control_chars, truncate_value
+from common.reading.breakdown_labels import NO_LABELS, Cell, CellLabels, cell_text, widest_cell_text
 from dfo_analysis_engine.artifact import Exclusion, Interval, Time
 from dfo_analysis_engine.execution_identity import ExecutionIdentity
 from dfo_analysis_engine.place_type import party_roles_on

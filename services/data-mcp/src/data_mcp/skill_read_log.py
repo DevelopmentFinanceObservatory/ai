@@ -11,9 +11,9 @@ from __future__ import annotations
 import logging
 from typing import Literal
 
-from common.caller import current_caller, current_mcp_client, current_turn
-from common.logging import JSON_FIELDS
-from common.mcp_telemetry import from_harness
+from common.service.caller import current_caller, current_mcp_client, current_turn
+from common.service.logging import JSON_FIELDS
+from common.telemetry.mcp_middleware import from_harness
 
 from data_mcp.tool_errors import ToolErrorCode
 

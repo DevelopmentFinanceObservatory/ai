@@ -66,9 +66,9 @@ from typing import Any
 import pyarrow as pa
 import pyarrow.parquet as pq
 from common.materialisation import FrameRef, MaterialisationTrace
-from common.materialisation.gcs_store import GcsMaterialisationStore
-from common.row_budget import RowBudget, row_budget, set_row_budget
-from common.settings import BaseServiceSettings
+from common.materialisation.stores.gcs import GcsMaterialisationStore
+from common.service.row_budget import RowBudget, row_budget, set_row_budget
+from common.service.settings import BaseServiceSettings
 from data_mcp.frame_materialisation import (
     _verify_parse_and_register,
     frame_from_parquet_bytes,

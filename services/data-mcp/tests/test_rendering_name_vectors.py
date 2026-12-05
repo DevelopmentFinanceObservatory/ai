@@ -21,7 +21,7 @@ from typing import Any
 
 import httpx2
 import pytest
-from common.live_apis import LiveApisClient, RenderingName
+from common.apis.client import LiveApisClient, RenderingName
 from common.materialisation import (
     DEFAULT_MINT_OPTIONS,
     FrameRef,
@@ -33,7 +33,7 @@ from common.materialisation import (
     set_store,
     unread_options,
 )
-from common.materialisation.record_lookup import _record_of
+from common.materialisation.records.record_lookup import _record_of
 from data_mcp.frame_materialisation import (
     _named_stamp,
     _ref_or_refusal,

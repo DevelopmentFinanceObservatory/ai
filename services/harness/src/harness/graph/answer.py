@@ -22,9 +22,9 @@ from collections.abc import (
 from functools import partial
 from typing import Any, NamedTuple
 
-from common.held_note import held_lines, period_year
 from common.materialisation import FrameRef
-from common.period_note import period_note
+from common.reading.held_note import held_lines, period_year
+from common.reading.period_note import period_note
 from compiler.arguments import step_verbs
 from compiler.evidence import series_rank
 from compiler.frame_columns import FRAME_PARAMETER

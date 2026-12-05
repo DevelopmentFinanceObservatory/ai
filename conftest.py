@@ -19,9 +19,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from common import auth as mcp_auth
 from common.materialisation import record_lookup_held, reset_record_lookup
-from common.row_budget import set_row_budget
+from common.service import auth as mcp_auth
+from common.service.row_budget import set_row_budget
 from opentelemetry import trace
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor

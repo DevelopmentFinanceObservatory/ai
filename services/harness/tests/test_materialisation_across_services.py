@@ -21,8 +21,8 @@ from typing import Any
 
 import httpx2
 import pytest
-from common.call_limit import CallDeadline
 from common.materialisation import FrameRef, MintRecord, frame_to_parquet_bytes
+from common.service.call_limit import CallDeadline
 from data_mcp import client_holder, frame_materialisation, get_data_tool
 from data_mcp.deadline import EXTERNAL_CALL_BUDGET, use_call_budget
 from data_mcp.get_data_tool import RootMint, mint_recorded_root

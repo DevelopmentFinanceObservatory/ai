@@ -22,7 +22,7 @@ import compiler.surface as surface_module
 import httpx2
 import pytest
 from analysis_mcp.server import mcp as analysis_mcp
-from common.supplied_call import supplied_progress
+from common.service.supplied_call import supplied_progress
 from compiler.parent_surface import ParentSurface
 from compiler.surface import (
     DuplicateToolNameError,

@@ -40,7 +40,7 @@ from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from common.live_apis import LiveApisClient
+from common.apis.client import LiveApisClient
 from compiler.sources import readable_wire_groups
 from compiler.surface import ToolCallResult, ToolSchema
 from data_mcp.node_lookup import NodeOutcome

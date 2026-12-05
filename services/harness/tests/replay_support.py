@@ -18,7 +18,7 @@ from typing import Any
 import httpx2
 import pyarrow as pa
 import pyarrow.parquet as pq
-from common.live_apis import PRINCIPAL_HEADER, LiveApisClient
+from common.apis.client import PRINCIPAL_HEADER, LiveApisClient
 from common.materialisation import FrameRef, frame_to_parquet_bytes
 from data_mcp.client import DATASETS_PREFIX, GATED_PREFIXES, UpstreamClient
 from data_mcp.settings import Settings as DataMcpSettings

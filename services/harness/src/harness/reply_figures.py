@@ -26,7 +26,7 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 import pyarrow as pa
-from common.breakdown_labels import NO_LABELS, Cell, CellLabels
+from common.reading.breakdown_labels import NO_LABELS, Cell, CellLabels
 from dfo_frame_grammar import array_kernel
 from dfo_frame_grammar.grammar import (
     FACET_IDENTITY_COLUMNS,
