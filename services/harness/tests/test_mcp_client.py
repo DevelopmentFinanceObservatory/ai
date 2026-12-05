@@ -28,7 +28,7 @@ import harness.mcp_client as mcp_client_module
 import httpx2
 import mcp.types as mt
 import pytest
-from analysis_mcp.runner.client import DerivedUnread
+from analysis_mcp.runner.derived import DerivedUnread
 from common.materialisation.frame_ref import FrameRef
 from common.reading.period_note import period_note
 from common.service.caller import (

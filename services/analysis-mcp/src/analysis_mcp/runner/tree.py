@@ -107,15 +107,8 @@ from analysis_mcp.errors.refusal import ToolRefusal
 from analysis_mcp.opspec.identity import OpSpecVariant
 from analysis_mcp.opspec.models import AggregateOpSpec, FilterOpSpec, RankOpSpec
 from analysis_mcp.opspec.types import PlaceLevelPredicate, Populations, Verb
-from analysis_mcp.runner.client import (
-    Anchor,
-    DerivedUnread,
-    Pair,
-    Pin,
-    RefsByPin,
-    node_pin,
-    read_derived_manifest,
-)
+from analysis_mcp.runner.client import Anchor, Pair, Pin, RefsByPin, node_pin
+from analysis_mcp.runner.derived import DerivedUnread, read_derived_manifest
 
 logger = logging.getLogger(__name__)
 

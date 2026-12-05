@@ -1,3 +1,5 @@
+"""The op-spec vocabulary: verb names, limits, relative-year and population types, predicates and filter and window rolling."""
+
 from __future__ import annotations
 
 import math
