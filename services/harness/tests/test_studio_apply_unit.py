@@ -5346,6 +5346,14 @@ _NOT_HELD = (
     "periods it compares."
 )
 _SINCE_2015_NO_WINDOW = {key: value for key, value in _SINCE_2015.items() if key != "window"}
+_WIDE_WINDOW = {**_SINCE_2015, "window": {"start": "2010", "end": "2022"}}
+_MIXED_BASIS = {
+    **_SINCE_2015_NO_WINDOW,
+    "change": {
+        "derivation": "difference",
+        "basis": ["2015", {"anchor": "latest", "offset": 0}],
+    },
+}
 _LATEST_TWO = [{"anchor": "latest", "offset": -1}, {"anchor": "latest", "offset": 0}]
 _FROM_THE_LATEST = {
     **{key: value for key, value in _HEADLINE.items() if key != "window"},
@@ -5540,6 +5548,24 @@ async def test_a_headline_moved_fetches_the_periods_its_change_compares(
             False,
             f"The card now shows Uganda. {_NOT_HELD}",
             id="places-since-2015-start-missing",
+        ),
+        pytest.param(
+            _WIDE_WINDOW,
+            _UGANDA,
+            (2010, 2022),
+            (2012, 2022),
+            True,
+            "The card now shows Uganda.",
+            id="places-wide-window",
+        ),
+        pytest.param(
+            _MIXED_BASIS,
+            _UGANDA,
+            (2015, 2022),
+            (2016, 2022),
+            False,
+            f"The card now shows Uganda. {_NOT_HELD}",
+            id="places-mixed-basis-start-missing",
         ),
     ],
 )

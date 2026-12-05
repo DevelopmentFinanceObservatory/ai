@@ -3204,8 +3204,8 @@ async def _redrawn(
     against the frame's coverage alone, over rows read or unread: the basis is kept
     where the coverage holds each of them, and the change is dropped, ending on the
     sentence for a period the data does not hold, or for data covering one period,
-    where it misses one. The card's
-    other periods are judged by `frame_moves_periods` as on any change."""
+    where it misses one. The card's other periods are judged by `frame_moves_periods`
+    as on any change."""
     viewed = await _described(recorder, frame_ref)
     view = _view_of(viewed)
     if view is None:
@@ -3242,6 +3242,9 @@ async def _redrawn(
         window=request.window,
         new_frame=edit.new_frame,
     )
+    # Whether the change is lost with the periods it states: a decided basis stands
+    # or falls on its coverage, and the window alone does not drop it.
+    change_moved = moved if basis_held is None else not basis_held
     stored_change = stored.get("change")
     if basis_held is None:
         kept = revised_change(
@@ -3271,7 +3274,7 @@ async def _redrawn(
         pair=pair,
         view=view,
         write_deadline_s=write_deadline_s,
-        periods_moved=moved,
+        periods_moved=change_moved,
         worded=_change_sentence,
     )
     if isinstance(decided, _EditDecided) and unheld:
@@ -3281,7 +3284,7 @@ async def _redrawn(
     written = {
         key: value
         for key, value in draft.items()
-        if key != "window" and not ((moved or basis_held is False) and key == "change")
+        if key != "window" and not (change_moved and key == "change")
     }
     if request.window is not None:
         written["window"] = dict(request.window)
@@ -3294,7 +3297,7 @@ async def _redrawn(
         written.pop("order", None)
     elif moved and isinstance(held := written.get("order"), Mapping) and "period" in held:
         written["order"] = {key: value for key, value in held.items() if key != "period"}
-    dropped = moved and isinstance(draft.get("change"), Mapping)
+    dropped = change_moved and isinstance(draft.get("change"), Mapping)
     sentence = unheld or (
         f"The card shows its value with no change: {_CHANGE_DROPPED['unread']}." if dropped else ""
     )
