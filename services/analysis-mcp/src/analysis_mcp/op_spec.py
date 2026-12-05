@@ -83,7 +83,6 @@ from pydantic import (
     PlainValidator,
     SerializerFunctionWrapHandler,
     Tag,
-    TypeAdapter,
     WithJsonSchema,
     field_validator,
     model_serializer,
@@ -1147,33 +1146,19 @@ OpSpec = Annotated[
     Field(discriminator="verb"),
 ]
 
-# One shared adapter for parsing an op-spec from wire JSON -- refuses an
-# unrecognised `verb` (outside the closed `Literal` set on every branch) the
-# same way it refuses any other schema violation.
-OpSpecAdapter: TypeAdapter[OpSpec] = TypeAdapter(OpSpec)
 
+def turn_on(on: Mapping[str, str]) -> dict[str, str]:
+    """`on` with each column paired to its partner the other way round.
 
-def compare_on(tool_on: Mapping[str, str]) -> dict[str, str]:
-    """A `compare` tool call's `on`, each left-side column to its right-side partner,
-    as `CompareOpSpec.on` holds it: each right-side (`data`) column to its left-side
-    partner. `compare_tool_on` is its inverse.
+    `CompareOpSpec.on` holds each right-side (`data`) column against its left-side
+    partner; the `compare` tool's `on` runs left side first. The turn is its own
+    inverse, so one function reads both directions.
 
     Raises:
-        PairingInvalidError: `tool_on` pairs two left-side columns with one
-            right-side column, which a turned mapping cannot hold.
+        PairingInvalidError: `on` pairs two columns with one column, which a turned
+            mapping cannot hold.
     """
-    return {right: left for left, right in _one_partner_each(tool_on).items()}
-
-
-def compare_tool_on(on: Mapping[str, str]) -> dict[str, str]:
-    """`CompareOpSpec.on` as the `compare` tool takes it, left side first: the
-    inverse of `compare_on`.
-
-    Raises:
-        PairingInvalidError: `on` pairs two right-side columns with one
-            left-side column, which a turned mapping cannot hold.
-    """
-    return {left: right for right, left in _one_partner_each(on).items()}
+    return {right: left for left, right in _one_partner_each(on).items()}
 
 
 def compare_op_spec(arguments: Mapping[str, Any]) -> CompareOpSpec | SumOfOpSpec:
@@ -1182,7 +1167,7 @@ def compare_op_spec(arguments: Mapping[str, Any]) -> CompareOpSpec | SumOfOpSpec
 
     The tool's `on` runs from the left side to the right under either operation,
     as `sum_of`'s does, so the sum is validated first and a bad `on` refuses as the
-    tool's sides name it. A difference takes that `on` turned (`compare_on`).
+    tool's sides name it. A difference takes that `on` turned (`turn_on`).
 
     Raises:
         pydantic.ValidationError: `arguments` state no valid op-spec.
@@ -1191,14 +1176,14 @@ def compare_op_spec(arguments: Mapping[str, Any]) -> CompareOpSpec | SumOfOpSpec
     summed = SumOfOpSpec.model_validate(fields)
     if arguments.get("operation", "difference") == "sum":
         return summed
-    return CompareOpSpec.model_validate({**fields, "on": compare_on(summed.on)})
+    return CompareOpSpec.model_validate({**fields, "on": turn_on(summed.on)})
 
 
 def tool_arguments(verb: str, parameters: Mapping[str, Any]) -> dict[str, Any]:
     """A stored op-spec's `parameters` as the arguments `verb`'s tool takes: a
-    `compare`'s `on` turned back to the tool's direction (`compare_tool_on`), every
+    `compare`'s `on` turned back to the tool's direction (`turn_on`), every
     other parameter as stored. A stored `sum_of` came from either tool's sum and
     replays through the `sum_of` tool, whose `on` is its op-spec's."""
     if verb == Verb.COMPARE and (on := parameters.get("on")):
-        return {**parameters, "on": compare_tool_on(on)}
+        return {**parameters, "on": turn_on(on)}
     return dict(parameters)

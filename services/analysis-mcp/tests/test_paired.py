@@ -15,7 +15,7 @@ from typing import Any
 import pytest
 from analysis_mcp import verbs
 from analysis_mcp.digest import _paired_label, render_summary_digest
-from analysis_mcp.op_spec import compare_on, tool_arguments
+from analysis_mcp.op_spec import tool_arguments, turn_on
 from analysis_mcp.summary import LIST_CAP, Bounded, PairedFacts, VerbSummary
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.stores.holder import set_store
@@ -646,7 +646,7 @@ async def test_a_stored_pairing_replayed_through_its_tool_sends_the_same_tree(
 
     first, again = runner.requests
     # Each tool's `on` runs left to right; compare's op-spec holds it turned.
-    assert first["tree"]["arguments"]["on"] == (compare_on(on) if verb == "compare" else on)
+    assert first["tree"]["arguments"]["on"] == (turn_on(on) if verb == "compare" else on)
     assert again == first
 
 
