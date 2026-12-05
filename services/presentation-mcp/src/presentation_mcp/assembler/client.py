@@ -34,6 +34,7 @@ from common.http import default_sleep, parse_problem_json
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.record_verdict import frame_verdict
 from common.materialisation.rendering import record_bare_read
+from common.mcp.refusal import RetryMode
 from common.service.caller import WEBSITE_CALLER, current_caller, vouched_caller_headers
 from opentelemetry import trace
 from pydantic import ValidationError
@@ -43,7 +44,6 @@ from presentation_mcp.assembler.contract import (
     Caller,
     Ceiling,
     Refusal,
-    RetryMode,
     WriteReply,
     period_members,
 )
@@ -82,7 +82,7 @@ from presentation_mcp.assembler.refusals import (
 from presentation_mcp.settings import Settings
 
 logger = logging.getLogger(__name__)
-tracer = trace.get_tracer(__name__)
+tracer = trace.get_tracer("presentation_mcp.client")
 
 _COMPONENTS_ROUTE = "/api/presentation/components"
 _COMPONENT_ROUTE = "/api/presentation/components/{component_id}"
