@@ -11,12 +11,12 @@ import pytest
 from common.apis.derived_replay import (
     ANALYSIS_PATH,
     DEFAULT_RETRY_AFTER_S,
-    RESPONSE_INVALID,
     ReplayBusy,
     ReplayFailed,
     ReplayPending,
     replay_derived,
 )
+from common.apis.errors import RESPONSE_INVALID
 from common.materialisation.frame_ref import FrameRef
 
 _LOST = FrameRef(spec_id="ops_" + "1" * 32, content_version="ocv_" + "1" * 32)
