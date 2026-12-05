@@ -56,7 +56,8 @@ from harness.public_mcp.ops import vouched_executor
 from harness.server import create_app
 from harness.settings import Settings
 from presentation_mcp import server as presentation_server
-from presentation_mcp.platform.client import WRITE_TOKEN_HEADER, PlatformAssembler
+from presentation_mcp.platform.client import PlatformAssembler
+from presentation_mcp.platform.refusals import WRITE_TOKEN_HEADER
 
 from .resolved_revision import resolved_revision
 

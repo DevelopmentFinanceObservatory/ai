@@ -42,11 +42,8 @@ from common.service.caller import (
 from fastmcp.server.http import set_http_request
 from presentation_mcp import server
 from presentation_mcp.platform import client as client_module
-from presentation_mcp.platform.client import (
-    PRINCIPAL_HEADER,
-    WRITE_TOKEN_HEADER,
-    PlatformAssembler,
-)
+from presentation_mcp.platform import refusals
+from presentation_mcp.platform.client import PlatformAssembler
 from presentation_mcp.platform.contract import (
     FRAME_NOTE_KEY,
     AdmittedRelease,
@@ -58,6 +55,7 @@ from presentation_mcp.platform.contract import (
 )
 from presentation_mcp.platform.errors import PlatformError, PlatformTransportError
 from presentation_mcp.platform.holder import set_assembler
+from presentation_mcp.platform.refusals import PRINCIPAL_HEADER, WRITE_TOKEN_HEADER
 from presentation_mcp.settings import Settings
 from starlette.requests import Request
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
@@ -1372,7 +1370,7 @@ async def test_a_bare_ops_id_refuses_frame_ref_incomplete_without_a_call() -> No
 
 
 def test_a_bare_ops_id_is_echoed_capped() -> None:
-    detail = client_module._frame_ref_incomplete("ops_" + "x" * 5000).detail
+    detail = refusals._frame_ref_incomplete("ops_" + "x" * 5000).detail
 
     assert "...(truncated)" in detail
     assert len(detail) < 500
