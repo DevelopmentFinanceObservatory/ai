@@ -20,9 +20,7 @@ import pytest
 from common.service.auth import apply_gate
 from data_mcp.definitions.holder import set_store
 from data_mcp.definitions.memory import InMemoryDefinitionStore
-from data_mcp.frames.register import MaterialisationOutcome
-from data_mcp.get_data import mint
-from data_mcp.get_data.manifest import ARTIFACT_URI_TEMPLATE, Manifest
+from data_mcp.get_data.manifest import ARTIFACT_URI_TEMPLATE
 from data_mcp.server import mcp
 from data_mcp.settings import Settings
 from data_mcp.skills.resources import SKILL_FILE_TEMPLATE
@@ -33,27 +31,14 @@ from mcp.client.streamable_http import streamable_http_client
 from mcp.types import ResourceLink, TextContent
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 
-from .support.get_data_tool import _manifest_response, _stored_definition, mint_pair
+from .support.get_data_tool import (
+    _manifest_response,
+    _stored_definition,
+    stub_materialise_and_register,  # noqa: F401 -- imported for its autouse fixture
+)
 
 _SENTINEL_URL = "/links/only-on-the-raw-session-read"
 _TEST_TOKEN = "test-token"
-
-
-@pytest.fixture(autouse=True)
-def _stub_materialise_and_register(monkeypatch: pytest.MonkeyPatch) -> None:
-    """This module's own concern is the raw MCP session reaching the templated artifact
-    resource, not frame materialisation -- `_manifest_response`'s default `content_version`
-    (`"cv_1"`) predates `FrameRef`'s pair pattern. Stubbed to a no-op success so the real
-    `materialise_and_register` (exercised directly in `test_frame_materialisation.py`)
-    doesn't refuse this sequence on an unrelated shape mismatch.
-    """
-
-    async def _stub(*, manifest: Manifest, **_: Any) -> MaterialisationOutcome:
-        return MaterialisationOutcome(
-            status="registered", attempts=0, frame_ref=mint_pair(manifest)
-        )
-
-    monkeypatch.setattr(mint, "materialise_and_register", _stub)
 
 
 def _routing_handler(*, mint_payload: dict[str, Any], snapshot_payload: dict[str, Any]) -> Any:

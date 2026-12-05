@@ -25,7 +25,6 @@ from ..support.skills_fixtures import (
     REFERENCES,
     SKILL_ID,
     SKILL_MD,
-    Handler,
     digest_of,
     file_body,
     list_entry,
@@ -33,25 +32,25 @@ from ..support.skills_fixtures import (
     refusing,
     serving_skill,
 )
-from ..support.upstream_client import _client
+from ..support.upstream_client import SyncHandler, _client
 
 
 @asynccontextmanager
-async def _connected(handler: Handler) -> AsyncIterator[Client]:
+async def _connected(handler: SyncHandler) -> AsyncIterator[Client]:
     async with _client(handler) as upstream:
         client_holder.set_client(upstream)
         async with Client(mcp) as client:
             yield client
 
 
-async def _read(handler: Handler, uri: str) -> TextResourceContents:
+async def _read(handler: SyncHandler, uri: str) -> TextResourceContents:
     async with _connected(handler) as client:
         [content] = await client.read_resource(uri)
     assert isinstance(content, TextResourceContents)
     return content
 
 
-async def _refused(handler: Handler, uri: str) -> str:
+async def _refused(handler: SyncHandler, uri: str) -> str:
     async with _connected(handler) as client:
         with pytest.raises(MCPError) as raised:
             await client.read_resource(uri)
@@ -324,7 +323,7 @@ def _unmounted(request: httpx2.Request) -> httpx2.Response:
     ids=["unknown-skill", "unknown-skill-manifest", "unknown-file", "unmounted", "building"],
 )
 async def test_each_skills_api_refusal_fails_the_read_as_written(
-    handler: Handler, uri: str, message: str
+    handler: SyncHandler, uri: str, message: str
 ) -> None:
     assert await _refused(handler, uri) == message
 

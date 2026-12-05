@@ -31,6 +31,7 @@ from ..support.get_data_tool import (
     _StubStore,
     _summed_manifest_response,
     mint_pair,
+    stub_materialise_and_register,  # noqa: F401 -- imported for its autouse fixture
 )
 from ..support.upstream_client import _problem_body, text_of
 
@@ -175,19 +176,6 @@ def test_a_summed_versions_family_is_named_by_its_descriptions_title() -> None:
 
 
 # The read, through `get_data`
-
-
-@pytest.fixture(autouse=True)
-def _stub_materialise_and_register(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The manifests here carry `content_version="cv_1"`, which the real
-    `materialise_and_register` refuses, so a no-op success stands in for it."""
-
-    async def _stub(*, manifest: Manifest, **_: Any) -> MaterialisationOutcome:
-        return MaterialisationOutcome(
-            status="registered", attempts=0, frame_ref=mint_pair(manifest)
-        )
-
-    monkeypatch.setattr(mint, "materialise_and_register", _stub)
 
 
 def _mint_and_description_handler(

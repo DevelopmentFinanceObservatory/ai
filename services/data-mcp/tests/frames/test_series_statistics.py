@@ -6,12 +6,11 @@ from __future__ import annotations
 
 import asyncio
 import gc
-import hashlib
 import io
 import json
 import logging
 import random
-from collections.abc import AsyncIterator, Mapping, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from typing import Any
 
 import httpx2
@@ -52,7 +51,8 @@ from fastmcp.server.http import set_http_request
 from starlette.requests import Request
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 
-from ..support.upstream_client import ID_TOKEN, _client, _settings, id_token_auth
+from ..support.artifacts import digest_of
+from ..support.upstream_client import ID_TOKEN, Handler, _client, _settings, id_token_auth
 
 _SPEC_ID = "spec_" + "1" * 32
 _MEMBER_SPEC_ID = "spec_" + "4" * 32
@@ -154,15 +154,42 @@ class _ExplodingStream(httpx2.AsyncByteStream):
         yield b""  # pragma: no cover -- unreachable; keeps this an async generator
 
 
-def _digest_for(data: bytes) -> str:
-    """The `sha256:`-prefixed digest `fetch_series_statistics` computes over `data`.
+async def _fetch(
+    data: bytes,
+    *,
+    expected_series: int | None,
+    continuing: str | None = None,
+    artifact_digest: str | None = None,
+    bytes_advertised: int = 10_000,
+    get_handler: Handler | None = None,
+    read: Callable[..., Awaitable[Any]] = fetch_series_statistics,
+) -> Any:
+    """`read` of the statistics artifact, its link answered under `artifact_digest` (the
+    digest of `data` by default) and its GET by `get_handler`, which serves `data` by
+    default."""
+    digest = artifact_digest if artifact_digest is not None else digest_of(data)
+    artifact = _manifest(
+        rendering={"statistics": "series"},
+        artifact_digest=digest,
+        bytes_advertised=bytes_advertised,
+    ).artifacts[0]
 
-    Tests that expect a fetch to reach past the digest check pass this
-    (rather than the fixed `_ARTIFACT_DIGEST`) as both the manifest's and
-    the snapshot payload's `artifact_digest`, matching what a real mint
-    would advertise for these exact bytes.
-    """
-    return f"sha256:{hashlib.sha256(data).hexdigest()}"
+    def snapshot_handler(_request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(200, json=_snapshot_payload(artifact_digest=digest))
+
+    def serve(_request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(200, content=data)
+
+    async with _client(snapshot_handler) as upstream:
+        client_holder.set_client(upstream)
+        return await read(
+            subject_id=_SPEC_ID,
+            content_version=_CONTENT_VERSION,
+            artifact=artifact,
+            expected_series=expected_series,
+            continuing=continuing,
+            transport=httpx2.MockTransport(get_handler or serve),
+        )
 
 
 def _manifest(
@@ -267,27 +294,8 @@ async def test_fetch_series_statistics_decodes_every_row() -> None:
             change=None,
         ),
     ]
-    data = _parquet_bytes(rows)
-    digest = _digest_for(data)
-    manifest = _manifest(rendering={"statistics": "series"}, artifact_digest=digest)
-    artifact = manifest.artifacts[0]
 
-    def snapshot_handler(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(200, json=_snapshot_payload(artifact_digest=digest))
-
-    def get_handler(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(200, content=data)
-
-    async with _client(snapshot_handler) as upstream:
-        client_holder.set_client(upstream)
-        result = await fetch_series_statistics(
-            subject_id=_SPEC_ID,
-            content_version=_CONTENT_VERSION,
-            artifact=artifact,
-            expected_series=2,
-            continuing=None,
-            transport=httpx2.MockTransport(get_handler),
-        )
+    result = await _fetch(_parquet_bytes(rows), expected_series=2)
 
     assert [series.stat_var for series in result] == ["dcid:VarA", "dcid:VarB"]
     assert result[0].entities[0].ref == "country/AAA"
@@ -300,7 +308,7 @@ async def test_fetch_series_statistics_decodes_every_row() -> None:
 
 async def test_fetch_series_statistics_follows_the_links_redirect_without_credentials() -> None:
     data = _parquet_bytes([])
-    digest = _digest_for(data)
+    digest = digest_of(data)
     manifest = _manifest(rendering={"statistics": "series"}, artifact_digest=digest)
     artifact = manifest.artifacts[0]
     seen: list[httpx2.Request] = []
@@ -369,56 +377,12 @@ async def test_fetch_series_statistics_fails_as_a_transport_error_when_no_id_tok
     assert seen == []
 
 
-async def test_fetch_series_statistics_zero_rows() -> None:
-    data = _parquet_bytes([])
-    digest = _digest_for(data)
-    manifest = _manifest(rendering={"statistics": "series"}, artifact_digest=digest)
-    artifact = manifest.artifacts[0]
-
-    def snapshot_handler(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(200, json=_snapshot_payload(artifact_digest=digest))
-
-    def get_handler(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(200, content=data)
-
-    async with _client(snapshot_handler) as upstream:
-        client_holder.set_client(upstream)
-        result = await fetch_series_statistics(
-            subject_id=_SPEC_ID,
-            content_version=_CONTENT_VERSION,
-            artifact=artifact,
-            expected_series=0,
-            continuing=None,
-            transport=httpx2.MockTransport(get_handler),
-        )
-
-    assert result == []
-
-
 async def test_fetch_series_statistics_with_no_expected_series_skips_the_count_check() -> None:
     """A manifest that carries the artifact but no `series_count` has no count to
     promise; the digest and schema checks still run."""
     data = _parquet_bytes([_row(stat_var="dcid:VarA"), _row(stat_var="dcid:VarB")])
-    digest = _digest_for(data)
-    manifest = _manifest(rendering={"statistics": "series"}, artifact_digest=digest)
-    artifact = manifest.artifacts[0]
 
-    def snapshot_handler(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(200, json=_snapshot_payload(artifact_digest=digest))
-
-    def get_handler(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(200, content=data)
-
-    async with _client(snapshot_handler) as upstream:
-        client_holder.set_client(upstream)
-        result = await fetch_series_statistics(
-            subject_id=_SPEC_ID,
-            content_version=_CONTENT_VERSION,
-            artifact=artifact,
-            expected_series=None,
-            continuing=None,
-            transport=httpx2.MockTransport(get_handler),
-        )
+    result = await _fetch(data, expected_series=None)
 
     assert [series.stat_var for series in result] == ["dcid:VarA", "dcid:VarB"]
 
@@ -428,31 +392,9 @@ async def test_fetch_series_statistics_with_no_expected_series_skips_the_count_c
 
 async def test_fetch_series_statistics_refuses_a_body_over_the_advertised_size() -> None:
     data = _parquet_bytes([_row(), _row(stat_var="dcid:VarB")])
-    digest = _digest_for(data)
-    manifest = _manifest(
-        rendering={"statistics": "series"},
-        artifact_digest=digest,
-        bytes_advertised=len(data) - 1,
-    )
-    artifact = manifest.artifacts[0]
 
-    def snapshot_handler(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(200, json=_snapshot_payload(artifact_digest=digest))
-
-    def get_handler(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(200, content=data)
-
-    async with _client(snapshot_handler) as upstream:
-        client_holder.set_client(upstream)
-        with pytest.raises(SeriesStatisticsSchemaError, match="advertised size"):
-            await fetch_series_statistics(
-                subject_id=_SPEC_ID,
-                content_version=_CONTENT_VERSION,
-                artifact=artifact,
-                expected_series=2,
-                continuing=None,
-                transport=httpx2.MockTransport(get_handler),
-            )
+    with pytest.raises(SeriesStatisticsSchemaError, match="advertised size"):
+        await _fetch(data, expected_series=2, bytes_advertised=len(data) - 1)
 
 
 async def test_fetch_series_statistics_sends_accept_encoding_identity() -> None:
@@ -462,28 +404,13 @@ async def test_fetch_series_statistics_sends_accept_encoding_identity() -> None:
     that came off the wire for it.
     """
     data = _parquet_bytes([_row()])
-    digest = _digest_for(data)
-    manifest = _manifest(rendering={"statistics": "series"}, artifact_digest=digest)
-    artifact = manifest.artifacts[0]
     requests: list[httpx2.Request] = []
-
-    def snapshot_handler(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(200, json=_snapshot_payload(artifact_digest=digest))
 
     def get_handler(request: httpx2.Request) -> httpx2.Response:
         requests.append(request)
         return httpx2.Response(200, content=data)
 
-    async with _client(snapshot_handler) as upstream:
-        client_holder.set_client(upstream)
-        await fetch_series_statistics(
-            subject_id=_SPEC_ID,
-            content_version=_CONTENT_VERSION,
-            artifact=artifact,
-            expected_series=1,
-            continuing=None,
-            transport=httpx2.MockTransport(get_handler),
-        )
+    await _fetch(data, expected_series=1, get_handler=get_handler)
 
     assert requests[0].headers.get("accept-encoding") == "identity"
 
@@ -493,28 +420,20 @@ async def test_fetch_series_statistics_refuses_on_content_length_before_reading_
     read: `_ExplodingStream` raises if anything ever iterates it, proving the check runs
     first rather than after the stream starts.
     """
-    manifest = _manifest(rendering={"statistics": "series"}, bytes_advertised=100)
-    artifact = manifest.artifacts[0]
-
-    def snapshot_handler(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(200, json=_snapshot_payload())
 
     def get_handler(_request: httpx2.Request) -> httpx2.Response:
         return httpx2.Response(
             200, stream=_ExplodingStream(), headers={"Content-Length": "1000000"}
         )
 
-    async with _client(snapshot_handler) as upstream:
-        client_holder.set_client(upstream)
-        with pytest.raises(SeriesStatisticsSchemaError, match="Content-Length"):
-            await fetch_series_statistics(
-                subject_id=_SPEC_ID,
-                content_version=_CONTENT_VERSION,
-                artifact=artifact,
-                expected_series=1,
-                continuing=None,
-                transport=httpx2.MockTransport(get_handler),
-            )
+    with pytest.raises(SeriesStatisticsSchemaError, match="Content-Length"):
+        await _fetch(
+            b"",
+            expected_series=1,
+            artifact_digest=_ARTIFACT_DIGEST,
+            bytes_advertised=100,
+            get_handler=get_handler,
+        )
 
 
 # _read_bounded -- the running total is checked before a chunk is appended, not after
@@ -562,26 +481,9 @@ async def test_fetch_series_statistics_refuses_a_digest_mismatch(
     expected_series: int | None,
 ) -> None:
     data = _parquet_bytes([_row()])
-    manifest = _manifest(rendering={"statistics": "series"}, artifact_digest=_ARTIFACT_DIGEST)
-    artifact = manifest.artifacts[0]
 
-    def snapshot_handler(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(200, json=_snapshot_payload(artifact_digest=_ARTIFACT_DIGEST))
-
-    def get_handler(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(200, content=data)
-
-    async with _client(snapshot_handler) as upstream:
-        client_holder.set_client(upstream)
-        with pytest.raises(SeriesStatisticsSchemaError, match="artifact_digest"):
-            await fetch_series_statistics(
-                subject_id=_SPEC_ID,
-                content_version=_CONTENT_VERSION,
-                artifact=artifact,
-                expected_series=expected_series,
-                continuing=None,
-                transport=httpx2.MockTransport(get_handler),
-            )
+    with pytest.raises(SeriesStatisticsSchemaError, match="artifact_digest"):
+        await _fetch(data, expected_series=expected_series, artifact_digest=_ARTIFACT_DIGEST)
 
 
 # fetch_series_statistics -- schema-metadata mismatch refuses
@@ -589,52 +491,16 @@ async def test_fetch_series_statistics_refuses_a_digest_mismatch(
 
 async def test_fetch_series_statistics_refuses_a_wrong_schema_tag() -> None:
     data = _parquet_bytes([_row()], schema_name="series-statistics/2")
-    digest = _digest_for(data)
-    manifest = _manifest(rendering={"statistics": "series"}, artifact_digest=digest)
-    artifact = manifest.artifacts[0]
 
-    def snapshot_handler(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(200, json=_snapshot_payload(artifact_digest=digest))
-
-    def get_handler(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(200, content=data)
-
-    async with _client(snapshot_handler) as upstream:
-        client_holder.set_client(upstream)
-        with pytest.raises(SeriesStatisticsSchemaError, match="series-statistics/2"):
-            await fetch_series_statistics(
-                subject_id=_SPEC_ID,
-                content_version=_CONTENT_VERSION,
-                artifact=artifact,
-                expected_series=1,
-                continuing=None,
-                transport=httpx2.MockTransport(get_handler),
-            )
+    with pytest.raises(SeriesStatisticsSchemaError, match="series-statistics/2"):
+        await _fetch(data, expected_series=1)
 
 
 async def test_fetch_series_statistics_refuses_a_missing_schema_tag() -> None:
     data = _parquet_bytes([_row()], schema_name=None)
-    digest = _digest_for(data)
-    manifest = _manifest(rendering={"statistics": "series"}, artifact_digest=digest)
-    artifact = manifest.artifacts[0]
 
-    def snapshot_handler(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(200, json=_snapshot_payload(artifact_digest=digest))
-
-    def get_handler(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(200, content=data)
-
-    async with _client(snapshot_handler) as upstream:
-        client_holder.set_client(upstream)
-        with pytest.raises(SeriesStatisticsSchemaError):
-            await fetch_series_statistics(
-                subject_id=_SPEC_ID,
-                content_version=_CONTENT_VERSION,
-                artifact=artifact,
-                expected_series=1,
-                continuing=None,
-                transport=httpx2.MockTransport(get_handler),
-            )
+    with pytest.raises(SeriesStatisticsSchemaError):
+        await _fetch(data, expected_series=1)
 
 
 # fetch_series_statistics -- row decode failure refuses
@@ -643,56 +509,12 @@ async def test_fetch_series_statistics_refuses_a_missing_schema_tag() -> None:
 async def test_fetch_series_statistics_refuses_a_malformed_facet_cell() -> None:
     rows = [_row(), _row(stat_var="dcid:VarB")]
     rows[1]["facet"] = "{not valid json"
-    data = _parquet_bytes(rows)
-    digest = _digest_for(data)
-    manifest = _manifest(rendering={"statistics": "series"}, artifact_digest=digest)
-    artifact = manifest.artifacts[0]
 
-    def snapshot_handler(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(200, json=_snapshot_payload(artifact_digest=digest))
-
-    def get_handler(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(200, content=data)
-
-    async with _client(snapshot_handler) as upstream:
-        client_holder.set_client(upstream)
-        with pytest.raises(SeriesStatisticsSchemaError, match="does not fit its schema"):
-            await fetch_series_statistics(
-                subject_id=_SPEC_ID,
-                content_version=_CONTENT_VERSION,
-                artifact=artifact,
-                expected_series=2,
-                continuing=None,
-                transport=httpx2.MockTransport(get_handler),
-            )
+    with pytest.raises(SeriesStatisticsSchemaError, match="does not fit its schema"):
+        await _fetch(_parquet_bytes(rows), expected_series=2)
 
 
 # fetch_series_statistics -- row-count mismatch refuses
-
-
-async def test_fetch_series_statistics_refuses_a_row_count_mismatch() -> None:
-    data = _parquet_bytes([_row(), _row(stat_var="dcid:VarB")])
-    digest = _digest_for(data)
-    manifest = _manifest(rendering={"statistics": "series"}, artifact_digest=digest)
-    artifact = manifest.artifacts[0]
-
-    def snapshot_handler(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(200, json=_snapshot_payload(artifact_digest=digest))
-
-    def get_handler(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(200, content=data)
-
-    async with _client(snapshot_handler) as upstream:
-        client_holder.set_client(upstream)
-        with pytest.raises(SeriesStatisticsSchemaError, match="carries 2 row"):
-            await fetch_series_statistics(
-                subject_id=_SPEC_ID,
-                content_version=_CONTENT_VERSION,
-                artifact=artifact,
-                expected_series=3,
-                continuing=None,
-                transport=httpx2.MockTransport(get_handler),
-            )
 
 
 async def test_fetch_series_statistics_checks_row_count_before_converting_rows() -> None:
@@ -704,28 +526,9 @@ async def test_fetch_series_statistics_checks_row_count_before_converting_rows()
     """
     rows = [_row(), _row(stat_var="dcid:VarB")]
     rows[1]["facet"] = "{not valid json"
-    data = _parquet_bytes(rows)
-    digest = _digest_for(data)
-    manifest = _manifest(rendering={"statistics": "series"}, artifact_digest=digest)
-    artifact = manifest.artifacts[0]
 
-    def snapshot_handler(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(200, json=_snapshot_payload(artifact_digest=digest))
-
-    def get_handler(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(200, content=data)
-
-    async with _client(snapshot_handler) as upstream:
-        client_holder.set_client(upstream)
-        with pytest.raises(SeriesStatisticsSchemaError, match="carries 2 row"):
-            await fetch_series_statistics(
-                subject_id=_SPEC_ID,
-                content_version=_CONTENT_VERSION,
-                artifact=artifact,
-                expected_series=3,
-                continuing=None,
-                transport=httpx2.MockTransport(get_handler),
-            )
+    with pytest.raises(SeriesStatisticsSchemaError, match="carries 2 row"):
+        await _fetch(_parquet_bytes(rows), expected_series=3)
 
 
 async def test_fetch_series_statistics_never_decodes_columns_on_a_row_count_mismatch(
@@ -738,83 +541,32 @@ async def test_fetch_series_statistics_never_decodes_columns_on_a_row_count_mism
     hundreds of thousands.
     """
     data = _parquet_bytes([_row(), _row(stat_var="dcid:VarB")])
-    digest = _digest_for(data)
-    manifest = _manifest(rendering={"statistics": "series"}, artifact_digest=digest)
-    artifact = manifest.artifacts[0]
 
     def explode(self: pq.ParquetFile) -> pa.Table:
         raise AssertionError("a row-count mismatch must refuse before any column is decoded")
 
     monkeypatch.setattr(pq.ParquetFile, "read", explode)
 
-    def snapshot_handler(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(200, json=_snapshot_payload(artifact_digest=digest))
-
-    def get_handler(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(200, content=data)
-
-    async with _client(snapshot_handler) as upstream:
-        client_holder.set_client(upstream)
-        with pytest.raises(SeriesStatisticsSchemaError, match="carries 2 row"):
-            await fetch_series_statistics(
-                subject_id=_SPEC_ID,
-                content_version=_CONTENT_VERSION,
-                artifact=artifact,
-                expected_series=3,
-                continuing=None,
-                transport=httpx2.MockTransport(get_handler),
-            )
+    with pytest.raises(SeriesStatisticsSchemaError, match="carries 2 row"):
+        await _fetch(data, expected_series=3)
 
 
 # fetch_series_statistics -- fetch failure
 
 
 async def test_fetch_series_statistics_raises_on_a_get_failure() -> None:
-    manifest = _manifest(rendering={"statistics": "series"})
-    artifact = manifest.artifacts[0]
-
-    def snapshot_handler(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(200, json=_snapshot_payload())
-
     def get_handler(_request: httpx2.Request) -> httpx2.Response:
         return httpx2.Response(500, text="server error")
 
-    async with _client(snapshot_handler) as upstream:
-        client_holder.set_client(upstream)
-        with pytest.raises(httpx2.HTTPStatusError):
-            await fetch_series_statistics(
-                subject_id=_SPEC_ID,
-                content_version=_CONTENT_VERSION,
-                artifact=artifact,
-                expected_series=1,
-                continuing=None,
-                transport=httpx2.MockTransport(get_handler),
-            )
+    with pytest.raises(httpx2.HTTPStatusError):
+        await _fetch(
+            b"", expected_series=1, artifact_digest=_ARTIFACT_DIGEST, get_handler=get_handler
+        )
 
 
 async def test_fetch_series_statistics_raises_on_malformed_bytes() -> None:
-    data = b"not a parquet file"
-    digest = _digest_for(data)
-    manifest = _manifest(rendering={"statistics": "series"}, artifact_digest=digest)
-    artifact = manifest.artifacts[0]
-
-    def snapshot_handler(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(200, json=_snapshot_payload(artifact_digest=digest))
-
-    def get_handler(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(200, content=data)
-
-    async with _client(snapshot_handler) as upstream:
-        client_holder.set_client(upstream)
-        with pytest.raises(pa.ArrowException):
-            await fetch_series_statistics(
-                subject_id=_SPEC_ID,
-                content_version=_CONTENT_VERSION,
-                artifact=artifact,
-                expected_series=1,
-                continuing=None,
-                transport=httpx2.MockTransport(get_handler),
-            )
+    with pytest.raises(pa.ArrowException):
+        await _fetch(b"not a parquet file", expected_series=1)
 
 
 # fetch_series_statistics -- deadline
@@ -900,26 +652,12 @@ async def _fetch_table(
     data: bytes, *, expected_series: int, continuing: str | None = None
 ) -> pa.Table:
     """`fetch_series_statistics_table` over `data`, served as the artifact's bytes."""
-    digest = _digest_for(data)
-    manifest = _manifest(rendering={"statistics": "series"}, artifact_digest=digest)
-    artifact = manifest.artifacts[0]
-
-    def snapshot_handler(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(200, json=_snapshot_payload(artifact_digest=digest))
-
-    def get_handler(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(200, content=data)
-
-    async with _client(snapshot_handler) as upstream:
-        client_holder.set_client(upstream)
-        return await fetch_series_statistics_table(
-            subject_id=_SPEC_ID,
-            content_version=_CONTENT_VERSION,
-            artifact=artifact,
-            expected_series=expected_series,
-            continuing=continuing,
-            transport=httpx2.MockTransport(get_handler),
-        )
+    return await _fetch(
+        data,
+        expected_series=expected_series,
+        continuing=continuing,
+        read=fetch_series_statistics_table,
+    )
 
 
 async def _read_twice(
@@ -929,7 +667,7 @@ async def _read_twice(
     the executor's evidence check does (`fetch_series_statistics_table`), with the GET
     answering `statuses` in turn. Returns each read's table (the digest's models rebuilt
     as one) or error, and every request the link route and the GET received."""
-    digest = _digest_for(data)
+    digest = digest_of(data)
     artifact = _manifest(rendering={"statistics": "series"}, artifact_digest=digest).artifacts[0]
     requests: list[str] = []
     answers = iter(statuses)
@@ -997,7 +735,7 @@ async def test_concurrent_reads_of_one_artifact_fetch_it_once() -> None:
     """Three reads of one artifact that all miss the cache at once reach the
     link route and the GET once. The others wait for the first's table."""
     data = _parquet_bytes([_row(stat_var="dcid:VarA")])
-    digest = _digest_for(data)
+    digest = digest_of(data)
     artifact = _manifest(rendering={"statistics": "series"}, artifact_digest=digest).artifacts[0]
     requests: list[str] = []
 
@@ -1036,7 +774,7 @@ async def test_concurrent_reads_of_one_artifact_share_a_failed_fetch() -> None:
     """Three reads of one artifact that all miss the cache at once share the one
     fetch's failure. None of them fetches again on its own."""
     data = _parquet_bytes([_row(stat_var="dcid:VarA")])
-    digest = _digest_for(data)
+    digest = digest_of(data)
     artifact = _manifest(rendering={"statistics": "series"}, artifact_digest=digest).artifacts[0]
     requests: list[str] = []
     statuses = iter((503, 200, 200))
@@ -1077,7 +815,7 @@ async def test_concurrent_reads_of_one_artifact_through_other_links_fetch_on_the
     """Two reads of one artifact under different content versions miss the cache at
     once. The one whose link lookup fails does not fail the other."""
     data = _parquet_bytes([_row(stat_var="dcid:VarA")])
-    digest = _digest_for(data)
+    digest = digest_of(data)
     artifact = _manifest(rendering={"statistics": "series"}, artifact_digest=digest).artifacts[0]
     expired = "cv_" + "5" * 32
 
@@ -1116,27 +854,15 @@ async def test_a_fetch_that_runs_past_its_own_bound_fails_a_read_with_no_deadlin
     caller with no deadline of its own is not left waiting on it."""
     monkeypatch.setattr(series_statistics, "_FLIGHT_TIMEOUT_S", 0.05)
     data = _parquet_bytes([_row(stat_var="dcid:VarA")])
-    digest = _digest_for(data)
-    artifact = _manifest(rendering={"statistics": "series"}, artifact_digest=digest).artifacts[0]
-
-    def snapshot_handler(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(200, json=_snapshot_payload(artifact_digest=digest))
 
     async def get_handler(_request: httpx2.Request) -> httpx2.Response:
         await asyncio.sleep(1.0)
         return httpx2.Response(200, content=data)
 
-    async with _client(snapshot_handler) as upstream:
-        client_holder.set_client(upstream)
-        with pytest.raises(TimeoutError):
-            await fetch_series_statistics_table(
-                subject_id=_SPEC_ID,
-                content_version=_CONTENT_VERSION,
-                artifact=artifact,
-                expected_series=1,
-                continuing=None,
-                transport=httpx2.MockTransport(get_handler),
-            )
+    with pytest.raises(TimeoutError):
+        await _fetch(
+            data, expected_series=1, get_handler=get_handler, read=fetch_series_statistics_table
+        )
 
 
 async def test_a_fetch_failing_after_its_caller_gave_up_is_logged_and_retrieved(
@@ -1146,7 +872,7 @@ async def test_a_fetch_failing_after_its_caller_gave_up_is_logged_and_retrieved(
     fails. The failure is logged, and the loop reports no task exception left
     unretrieved."""
     data = _parquet_bytes([_row(stat_var="dcid:VarA")])
-    digest = _digest_for(data)
+    digest = digest_of(data)
     artifact = _manifest(rendering={"statistics": "series"}, artifact_digest=digest).artifacts[0]
     unretrieved: list[dict[str, Any]] = []
     loop = asyncio.get_running_loop()
@@ -1189,7 +915,7 @@ async def test_clearing_the_cache_cancels_the_fetch_in_flight() -> None:
     """A read after `clear_series_statistics_cache` fetches again rather than join the
     fetch that was in flight when the cache was cleared, which ends cancelled."""
     data = _parquet_bytes([_row(stat_var="dcid:VarA")])
-    digest = _digest_for(data)
+    digest = digest_of(data)
     artifact = _manifest(rendering={"statistics": "series"}, artifact_digest=digest).artifacts[0]
     requests: list[str] = []
     stalls = iter((True, False))
@@ -1308,25 +1034,8 @@ async def test_the_table_refuses_a_missing_column() -> None:
 async def test_a_table_built_from_models_reads_back_as_the_same_models() -> None:
     data = _parquet_bytes([_row(stat_var="dcid:VarA"), _row(stat_var="dcid:VarB", change=None)])
     table = await _fetch_table(data, expected_series=2)
-    digest = _digest_for(data)
-    artifact = _manifest(rendering={"statistics": "series"}, artifact_digest=digest).artifacts[0]
 
-    def snapshot_handler(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(200, json=_snapshot_payload(artifact_digest=digest))
-
-    def get_handler(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(200, content=data)
-
-    async with _client(snapshot_handler) as upstream:
-        client_holder.set_client(upstream)
-        models = await fetch_series_statistics(
-            subject_id=_SPEC_ID,
-            content_version=_CONTENT_VERSION,
-            artifact=artifact,
-            expected_series=2,
-            continuing=None,
-            transport=httpx2.MockTransport(get_handler),
-        )
+    models = await _fetch(data, expected_series=2)
 
     assert series_statistics_table(models).equals(table)
 
@@ -1458,7 +1167,7 @@ async def test_a_shared_fetch_names_neither_the_caller_nor_the_turn_that_started
     request makes itself names its caller."""
     clear_series_statistics_cache()
     data = _parquet_bytes([_row(stat_var="dcid:VarA")])
-    digest = _digest_for(data)
+    digest = digest_of(data)
     artifact = _manifest(rendering={"statistics": "series"}, artifact_digest=digest).artifacts[0]
     seen: list[httpx2.Request] = []
 
@@ -1518,7 +1227,7 @@ async def test_reads_of_two_surfaces_never_join_one_fetch() -> None:
     under the other's surface."""
     clear_series_statistics_cache()
     data = _parquet_bytes([_row(stat_var="dcid:VarA")])
-    digest = _digest_for(data)
+    digest = digest_of(data)
     artifact = _manifest(rendering={"statistics": "series"}, artifact_digest=digest).artifacts[0]
     gets: list[httpx2.Request] = []
     release = asyncio.Event()

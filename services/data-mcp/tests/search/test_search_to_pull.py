@@ -10,45 +10,24 @@ reach is the one minted at resource-read time.
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
 from typing import Any
 
 import httpx2
-import pytest
 from data_mcp.definitions.holder import set_store
 from data_mcp.definitions.identity import canonicalize, spec_id_for
 from data_mcp.definitions.memory import InMemoryDefinitionStore
-from data_mcp.frames.register import MaterialisationOutcome
-from data_mcp.get_data import mint
-from data_mcp.get_data.manifest import Manifest
 from data_mcp.server import mcp
 from data_mcp.upstream import holder as client_holder
 from fastmcp import Client
 from mcp.types import ResourceLink
 from testkit.net import no_network  # noqa: F401 (imported for its autouse fixture)
 
-from ..support.get_data_tool import _identity_doc, _manifest_response, mint_pair
-from ..support.upstream_client import _client
-
-Handler = Callable[[httpx2.Request], httpx2.Response]
-
-
-@pytest.fixture(autouse=True)
-def _stub_materialise_and_register(monkeypatch: pytest.MonkeyPatch) -> None:
-    """This module's own concern is signed-URL leakage through the digest/resource-link
-    pipeline. `_CONTENT_VERSION` here (`"cv_1"`) predates `FrameRef`'s pair pattern,
-    so this stubs `materialise_and_register` to a no-op success; the real function
-    (exercised directly in `test_frame_materialisation.py`) would otherwise refuse
-    this sequence on an unrelated shape mismatch.
-    """
-
-    async def _stub(*, manifest: Manifest, **_: Any) -> MaterialisationOutcome:
-        return MaterialisationOutcome(
-            status="registered", attempts=0, frame_ref=mint_pair(manifest)
-        )
-
-    monkeypatch.setattr(mint, "materialise_and_register", _stub)
-
+from ..support.get_data_tool import (
+    _identity_doc,
+    _manifest_response,
+    stub_materialise_and_register,  # noqa: F401 -- imported for its autouse fixture
+)
+from ..support.upstream_client import SyncHandler, _client
 
 # `search`'s own write path (`_register_definitions`) hash-checks a spec
 # node's identity against the outer spec_id it claims (`verify_write`), so
@@ -96,7 +75,7 @@ def _search_envelope() -> dict[str, Any]:
     }
 
 
-def _routing_handler() -> Handler:
+def _routing_handler() -> SyncHandler:
     mint_payload = _manifest_response(spec_id=_SPEC_ID, content_version=_CONTENT_VERSION)
     mint_payload["artifacts"][0]["url"] = _MINT_SENTINEL
 

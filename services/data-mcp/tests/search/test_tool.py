@@ -40,9 +40,9 @@ from pydantic import TypeAdapter, ValidationError
 from testkit.clock import FakeClock
 
 from ..support.search_digest import _envelope, _spec
-from ..support.search_tool import Handler, _json_handler
+from ..support.search_tool import _json_handler
 from ..support.sources_tool import _catalogue, _documentation
-from ..support.upstream_client import _client, _problem_body, text_of
+from ..support.upstream_client import Handler, _client, _problem_body, text_of
 
 
 async def _call_search(

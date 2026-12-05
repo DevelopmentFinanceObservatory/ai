@@ -2,18 +2,19 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Coroutine, Iterator
+from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Any
 
-import httpx2
 import pytest
 from common.apis.auth import AuthProvider
 from common.materialisation.frame_ref import FrameRef
 from data_mcp.definitions.holder import set_store
 from data_mcp.definitions.identity import canonicalize, spec_id_for
 from data_mcp.definitions.protocol import StoredDefinition
+from data_mcp.frames.register import MaterialisationOutcome
 from data_mcp.get_data import admission as mint_admission
+from data_mcp.get_data import mint
 from data_mcp.get_data.admission import (
     MINT_ADMISSION_META_KEY,
 )
@@ -23,12 +24,7 @@ from data_mcp.upstream import holder as client_holder
 from fastmcp import Client
 from fastmcp.client.client import CallToolResult
 
-from .upstream_client import _client
-
-Handler = (
-    Callable[[httpx2.Request], httpx2.Response]
-    | Callable[[httpx2.Request], Coroutine[None, None, httpx2.Response]]
-)
+from .upstream_client import Handler, _client
 
 
 def mint_pair(manifest: Manifest) -> FrameRef:
@@ -38,6 +34,21 @@ def mint_pair(manifest: Manifest) -> FrameRef:
     return FrameRef.model_construct(
         spec_id=manifest.definition.spec_id, content_version=manifest.content_version
     )
+
+
+@pytest.fixture(autouse=True)
+def stub_materialise_and_register(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Stub `materialise_and_register` to a registered outcome under the manifest's own
+    pair. A module imports this for its autouse effect when its manifests carry a
+    `content_version` like `"cv_1"`, which the real function refuses; a test drives the
+    real fetch-parse-register path by calling `monkeypatch.undo()` first."""
+
+    async def _stub(*, manifest: Manifest, **_: Any) -> MaterialisationOutcome:
+        return MaterialisationOutcome(
+            status="registered", attempts=0, frame_ref=mint_pair(manifest)
+        )
+
+    monkeypatch.setattr(mint, "materialise_and_register", _stub)
 
 
 class _StubStore:
