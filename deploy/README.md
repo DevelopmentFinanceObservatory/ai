@@ -513,7 +513,15 @@ The retire transaction holds each selected conversation's row lock and the migra
 
 It shares the rewrite job's session lock and per-conversation locking, and it writes each changed or deleted row's before-image to `plan_rewrite_backup` and each retired conversation to `plan_rewrite_conversations` under the run's `rewrite_id`, with targets `retire_legacy_plans`. It prints a start line (`retire_legacy_plans_start`), one line per conversation retired or left, and a summary line (`retire_legacy_plans_summary`) holding `causes`, `retired` by column, `expected`, `expect_met`, `mismatch`, `committed` and `remainder`. It exits 0 when every selected conversation is retired or would be, 3 when only `busy` conversations are left, and 2 on a usage error. It exits 1 when a conversation is left for any other reason, the counts differ or the database refused. A commit the server refused is `error`, and one whose outcome is unknown is `commit_unknown`: a `plan_rewrite_conversations` row for the run's `rewrite_id` means it landed. A failed unlock after the run is logged and keeps the run's status.
 
-Run it on the plan rewrite job's image with its own arguments. Run `--count` first. When it exits 0, run the dry run with `--expect` set from the count, then `--apply` with the same `--expect`, for example `--args=-m,harness.db.retire_legacy_plans,--apply,--expect,bound_refs_map=41,--expect,sector_whole=5`. Rerun a step that exits 3. Then run the plan rewrite job's `--count`, which must exit 0. The module is deleted once prod is retired.
+Run it on the plan rewrite job's image with its own arguments. Run `--count` first. When it exits 0, run the dry run with `--expect` set from the count, then `--apply` with the same `--expect`. `gcloud` refuses a flag repeated inside `--args` ("cannot be specified multiple times"), so pass a run's arguments through Python, keeping them in a shell variable:
+
+```bash
+ARGS="--apply --expect bound_refs_map=41 --expect sector_whole=5 --conversation 32 --conversation 109"
+gcloud run jobs execute "$SERVICE_AI-plan-rewrite" --region="$REGION" --project="$PROJECT_ID" --wait \
+  "--args=^|||^-c|||import sys,runpy;sys.argv=['retire_legacy_plans']+'$ARGS'.split();runpy.run_module('harness.db.retire_legacy_plans',run_name='__main__')"
+```
+
+The job's command is `python`, so `-c` runs the module with those arguments. Rerun a step that exits 3. Then run the plan rewrite job's `--count`, which must exit 0. The module is deleted once prod is retired.
 
 When `--count` exits 1, read its summary's `blocking`. A conversation `in_card` with `paused` true waits on its user: its turn holds the card until the user answers or starts a new turn, which closes it. Run the dry run and `--apply` with one `--conversation` for each of the count's `candidates`, and `--expect` set from the count, and leave the paused conversation for a later run once its turn has closed. Until that run, the plan rewrite job's `--count` lists that conversation and exits 1; it must name no other. Stop on any other entry in `blocking`, `in_card` with `paused` false included (a running turn whose lease lapsed, which waits on recovery), and read that conversation's line first. Stop when `blocking` names `error`, when stderr has a `refused` line, or when `mismatch` is not empty.
 
