@@ -994,8 +994,15 @@ def _serve_derived(
     monkeypatch.setattr(frame_rows, "derived_file", derived)
 
 
-def _view(values: list[str], *, coverage: list[str] | None, truncated: bool = False) -> ToolResult:
-    """`describe_frame`'s view of a frame of one StatVar over `values` donors."""
+def _view(
+    values: list[str],
+    *,
+    coverage: list[str] | None,
+    truncated: bool = False,
+    plural: bool = False,
+) -> ToolResult:
+    """`describe_frame`'s view of a frame of one StatVar over `values` donors, the
+    donors marked `plural` when asked."""
     view = {
         "dimensions": [
             {
@@ -1003,6 +1010,7 @@ def _view(values: list[str], *, coverage: list[str] | None, truncated: bool = Fa
                 "values": values,
                 "total_count": len(values) + (10 if truncated else 0),
                 "truncated": truncated,
+                **({"plural": True} if plural else {}),
             },
             {"name": "stat_var", "values": [ODA], "total_count": 1},
         ],
@@ -2043,6 +2051,104 @@ async def test_studios_edit_of_a_card_stored_beside_its_span_patches_the_window_
 
     assert isinstance(studio, studio_edit._EditDecided), studio
     assert studio.patch == ({"select": patch["select"], "window": None} if changed else {})
+
+
+async def _studio_edit_on_span(
+    held: Hold,
+    patch: dict[str, Any],
+    *,
+    plural: bool = False,
+    stored_window: dict[str, Any] | None = None,
+) -> Any:
+    """Studio's decision of `patch` over a ranked bar of three members stored on a frame
+    whose rows all cover the one period `_SPAN`, with the window `stored_window` when
+    given, over a view marking its donors `plural` when asked."""
+    await held(DEU, _growing(_MEMBERS[:3], [_SPAN]))
+    view = _view(_MEMBERS[:3], coverage=[_SPAN, _SPAN], plural=plural)
+    stored = await _created(
+        view, {"recipe": "ranked_bar", "compare": "financingProvider", "show": _MEMBERS[:3]}
+    )
+    if stored_window is not None:
+        stored = {**stored, "window": stored_window}
+    return await studio_edit._decided_edit(
+        _NoCalls(),  # ty: ignore[invalid-argument-type] -- an edit that makes no call
+        component_id="cmp_1",
+        stored=stored,
+        edit=studio_edit._drafted_edit(stored, patch=patch, recreate=None),
+        drafted=patch,
+        recreate=False,
+        viewed={"outcome": "ok", "view": json.loads(view.content[0].text)},
+        write_deadline_s=60.0,
+    )
+
+
+@pytest.mark.parametrize("plural", [False, True])
+async def test_studios_edit_of_a_card_to_one_series_on_a_span_frame_names_the_types_to_change_to(
+    held: Hold, plural: bool
+) -> None:
+    """A ranked bar narrowed to one member, named bare, on a frame of one span draws one bar, so the
+    edit is refused before any write with a sentence naming the card types that draw it,
+    never the bar chart refused, whether or not the frame holds a dimension to compare."""
+    studio = await _studio_edit_on_span(
+        held,
+        {"select": {"stat_var": "dcid:Aid", "financingProvider": _MEMBERS[0]}},
+        plural=plural,
+    )
+
+    assert isinstance(studio, dict), studio
+    assert studio["refusal"]["code"] == HarnessCode.FRAME_HOLDS_ONE_SPAN
+    assert studio["sentence"] == (
+        "This bar chart's data covers one span, so change the card type to a table or a stat card."
+    )
+
+
+async def test_studios_edit_of_a_window_inside_a_span_asks_for_years_that_hold_it_all(
+    held: Hold,
+) -> None:
+    """A window holding part of the one span a frame's rows cover is refused with a
+    sentence naming the span and asking for years that hold all of it."""
+    studio = await _studio_edit_on_span(held, {"window": {"start": "2021", "end": "2022"}})
+
+    assert isinstance(studio, dict), studio
+    assert studio["refusal"]["fix"]["argument"] == "window"
+    assert studio["sentence"] == (
+        f"The card's data covers one span, {_SPAN}, so choose years that hold all of it."
+    )
+
+
+async def test_studios_edit_of_members_alone_says_nothing_of_a_stored_window_written_as_none(
+    held: Hold,
+) -> None:
+    """A card stored with a window covering its frame's one span is written with none when
+    its members change, though the edit asked for no years, so the reply says nothing
+    of them."""
+    studio = await _studio_edit_on_span(
+        held,
+        {"select": {"stat_var": "dcid:Aid", "financingProvider": _MEMBERS[:2]}},
+        stored_window={"start": "2014", "end": "2023"},
+    )
+
+    assert isinstance(studio, studio_edit._EditDecided), studio
+    assert studio.patch["window"] is None
+    assert studio.sentence == ""
+
+
+async def test_studios_edit_of_a_window_a_span_frame_holds_whole_says_it_was_left_out(
+    held: Hold,
+) -> None:
+    """The latest four periods of a frame of one span hold the span whole, so the card
+    shows the span and the edit's reply says the years asked for were left out."""
+    window = {
+        "start": {"anchor": "latest", "offset": -3},
+        "end": {"anchor": "latest", "offset": 0},
+    }
+
+    studio = await _studio_edit_on_span(held, {"window": window})
+
+    assert isinstance(studio, studio_edit._EditDecided), studio
+    assert studio.sentence == (
+        "The card shows the whole span its data covers, so the years asked for were left out."
+    )
 
 
 @pytest.mark.parametrize("change", ["unnamed", "null"])

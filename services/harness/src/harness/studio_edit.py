@@ -2267,6 +2267,12 @@ _CHANGE_DROPPED: dict[ChangeDropped, str] = {
     "not_positive": "the data holds no positive value at the period it would compare against",
 }
 
+# Why a window the edit asked for was left out (`ChartIntent.window_dropped`): the
+# card's data covers one span, which the card shows whole.
+_WINDOW_DROPPED = (
+    "The card shows the whole span its data covers, so the years asked for were left out."
+)
+
 
 def _read_bound(write_deadline_s: float) -> float:
     """How long one read of an edited card's lineage or rows may take
@@ -2648,6 +2654,11 @@ def _members(count: Any) -> str:
     return "one member" if count == 1 else f"{count} members"
 
 
+# The card types a frame of one span draws, as an edit names them
+# (`chart_intent._span_type_refusal`).
+_SPAN_TYPES = {"bar_chart": "a bar chart", "table": "a table", "stat_card": "a stat card"}
+
+
 # The rules `decide` refuses an edit by whose words the user can act on, in the words
 # of an edit (the turn's sentences are written for a model that corrects its call). It
 # returns once a rule, hence PLR0911.
@@ -2721,6 +2732,17 @@ def _refusal_sentence(refused: ChartRefusal, *, type_: str) -> str | None:  # no
                 f"This {kind} cannot show every series of its data at once, so name the "
                 "places or measures to show."
             )
+        case "one_span" if fix.get("argument") == "window":
+            return (
+                f"The card's data covers one span, {fix.get('span')}, so choose years "
+                "that hold all of it."
+            )
+        case "one_span":
+            named = [_SPAN_TYPES[one] for one in fix.get("types") or []]
+            shown = (
+                f"{', '.join(named[:-1])}, or {named[-1]}" if len(named) > 2 else " or ".join(named)
+            )
+            return f"This {kind}'s data covers one span, so change the card type to {shown}."
     return None
 
 
@@ -2886,6 +2908,10 @@ async def _decided_edit(  # noqa: PLR0911 -- one ending per read or rule that st
     if dropped_now:
         assert dropped is not None
         sentences.append(f"The card shows its value with no change: {_CHANGE_DROPPED[dropped]}.")
+    if card.window_dropped is not None and isinstance(edit.window, Mapping):
+        # A window only the stored card holds is written as none without a word: the
+        # edit asked for no years.
+        sentences.append(_WINDOW_DROPPED)
     if reader.unread:
         logger.warning(
             "card edit: %s over the unread rows of %s writes %s%s",
