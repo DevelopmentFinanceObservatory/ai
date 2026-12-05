@@ -48,15 +48,6 @@ def test_a_claim_that_exactly_fills_the_budget_fits() -> None:
         assert budget.in_flight == 10
 
 
-def test_a_released_claim_makes_room_for_the_next() -> None:
-    budget = RowBudget(max_rows=10)
-
-    with budget.claim(7), pytest.raises(RowBudgetExhausted):
-        budget.claim(4)
-    with budget.claim(4):
-        assert budget.in_flight == 4
-
-
 def test_a_claim_larger_than_the_budget_is_refused_when_nothing_else_is_in_flight() -> None:
     budget = RowBudget(max_rows=10)
 

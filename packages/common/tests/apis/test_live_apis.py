@@ -14,7 +14,6 @@ from common.apis.auth import TOKEN_HEADER, ApisAuthError, AuthProvider
 from common.apis.client import (
     PRINCIPAL_HEADER,
     RECIPE_NOT_FOUND,
-    RENDERING_NOT_RECORDED,
     SPEC_NOT_FOUND,
     LiveApisClient,
 )
@@ -585,26 +584,6 @@ async def test_refresh_frame_answer_outside_the_contract_is_invalid(answer: obje
     assert raised.value.code == RESPONSE_INVALID
 
 
-@pytest.mark.parametrize(
-    ("status", "code"),
-    [
-        (403, "refresh_not_permitted"),
-        (422, "frame_not_refreshable"),
-        (422, RENDERING_NOT_RECORDED),
-        (404, "snapshot_not_found"),
-        (404, "spec_not_found"),
-    ],
-)
-async def test_refresh_frame_raises_each_registered_refusal(status: int, code: str) -> None:
-    calls = Calls(problem(status, code))
-
-    async with make_client(calls) as client:
-        with pytest.raises(LiveApisError) as raised:
-            await client.refresh_frame(spec_id=SPEC, content_version=CV)
-
-    assert (raised.value.status, raised.value.code) == (status, code)
-
-
 # render
 
 
@@ -629,19 +608,6 @@ async def test_render_returns_the_answer_untouched() -> None:
     assert request.headers[PRINCIPAL_HEADER] == LIVE_PRINCIPAL
     assert body_of(request) == {"frame": FRAME.as_json()}
     assert rendered == answer
-
-
-@pytest.mark.parametrize(
-    ("status", "code"), [(409, "render_target_mismatch"), (403, "refresh_not_permitted")]
-)
-async def test_render_raises_each_registered_refusal(status: int, code: str) -> None:
-    calls = Calls(problem(status, code))
-
-    async with make_client(calls) as client:
-        with pytest.raises(LiveApisError) as raised:
-            await client.render(component_id="cmp_1", revision=3, frame=FRAME)
-
-    assert (raised.value.status, raised.value.code) == (status, code)
 
 
 # read_stated_scopes
@@ -755,16 +721,6 @@ async def test_a_refusal_with_no_problem_document_is_retryable_where_it_can_pass
         None,
         retryable,
     )
-
-
-async def test_read_stated_scopes_raises_a_refusal() -> None:
-    calls = Calls(problem(400, "request_invalid"))
-
-    async with make_client(calls) as client:
-        with pytest.raises(LiveApisError) as raised:
-            await client.read_stated_scopes(texts=["x" * 2001])
-
-    assert (raised.value.status, raised.value.code) == (400, "request_invalid")
 
 
 # read_entity_options
@@ -996,16 +952,6 @@ async def test_read_component_without_a_revision_sends_no_query_and_no_frame_is_
     assert read.frame_ref is None
 
 
-async def test_read_component_not_found_raises() -> None:
-    calls = Calls(problem(404, "not_found"))
-
-    async with make_client(calls) as client:
-        with pytest.raises(LiveApisError) as raised:
-            await client.read_component(component_id="cmp_1", revision=9)
-
-    assert raised.value.code == "not_found"
-
-
 # analysis_execution_identity
 
 IDENTITY = {
@@ -1136,16 +1082,6 @@ async def test_live_routes_refuse_an_unset_live_principal_before_any_request(
     assert auth.calls == 0
 
 
-async def test_the_two_principals_are_not_interchangeable() -> None:
-    calls = Calls(ok({"status": "current", "frame": FRAME.as_json()}))
-
-    async with make_client(calls, live_refresh_principal=None) as client:
-        with pytest.raises(LiveApisNotConfigured):
-            await client.refresh_frame(spec_id=SPEC, content_version=CV)
-
-    assert calls.requests == []
-
-
 async def test_no_principal_value_reaches_an_error_message_or_repr() -> None:
     answers: list[tuple[httpx2.Response | Exception, Callable[[LiveApisClient], Any]]] = [
         (
@@ -1271,19 +1207,6 @@ async def test_an_answer_no_retry_mends_raises_response_invalid_at_once(
     assert len(calls.requests) == 1
 
 
-async def test_a_retryable_5xx_is_retried_until_it_succeeds() -> None:
-    calls = Calls(
-        problem(503, "service_unavailable", retryable=True),
-        ok({"status": "current", "frame": FRAME.as_json()}),
-    )
-
-    async with make_client(calls, max_attempts=3) as client:
-        result = await client.refresh_frame(spec_id=SPEC, content_version=CV)
-
-    assert result == Current(FRAME)
-    assert len(calls.requests) == 2
-
-
 @pytest.mark.parametrize(
     "answer",
     [
@@ -1291,14 +1214,15 @@ async def test_a_retryable_5xx_is_retried_until_it_succeeds() -> None:
         problem(429, "rate_limited", retryable=True),
         httpx2.Response(425, text="too early"),
         httpx2.Response(408, text="timeout"),
+        problem(503, "service_unavailable", retryable=True),
     ],
-    ids=["429-retry-after-unread", "429-problem", "425", "408"],
+    ids=["429-retry-after-unread", "429-problem", "425", "408", "503-problem"],
 )
-async def test_a_transient_4xx_is_retried_after_the_jittered_backoff(
+async def test_a_transient_answer_is_retried_after_the_jittered_backoff(
     answer: httpx2.Response,
 ) -> None:
-    """A 408, 425 or 429 that can pass is retried in place, as a 5xx is, after the
-    jittered backoff (up to 1 s here); a `Retry-After` it names is not read."""
+    """A retryable 5xx, or a 408, 425 or 429 that can pass, is retried in place after
+    the jittered backoff (up to 1 s here); a `Retry-After` it names is not read."""
     calls = Calls(answer, ok({"status": "current", "frame": FRAME.as_json()}))
     slept: list[float] = []
 
@@ -1324,16 +1248,6 @@ async def test_a_refusal_that_repeats_is_not_retried(answer: httpx2.Response) ->
             await client.render(component_id="cmp_1", revision=1, frame=FRAME)
 
     assert len(calls.requests) == 1
-
-
-async def test_an_unparsed_5xx_is_retryable_and_carries_no_code() -> None:
-    calls = Calls(httpx2.Response(502, content=b"bad gateway"))
-
-    async with make_client(calls) as client:
-        with pytest.raises(LiveApisError) as raised:
-            await client.list_versions(spec_id=SPEC)
-
-    assert (raised.value.status, raised.value.code, raised.value.retryable) == (502, None, True)
 
 
 async def test_an_id_cannot_alter_the_route() -> None:

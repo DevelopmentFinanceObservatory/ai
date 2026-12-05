@@ -567,15 +567,6 @@ def test_tier_one_line_names_write_component_after_the_calls() -> None:
     assert parts[2:] == ["also: aggregate, compare, share_of, filter, write_component"]
 
 
-def test_tier_one_line_renders_at_most_three_calls() -> None:
-    moves = [Move(verb, {"frame_ref": SPEC.model_dump()}) for verb in ("a", "b", "c", "d")]
-
-    assert tier_one_line([*moves, Move("e")]) == (
-        f"Next: a(frame_ref={SPEC_JSON}) · b(frame_ref={SPEC_JSON}) · "
-        f"c(frame_ref={SPEC_JSON}) · also: d, e"
-    )
-
-
 @pytest.mark.parametrize(
     ("order", "line"),
     [
@@ -595,6 +586,12 @@ def test_tier_one_line_renders_at_most_three_calls() -> None:
             f"Next: e · a(frame_ref={SPEC_JSON}) · b(frame_ref={SPEC_JSON}) · "
             f"c(frame_ref={SPEC_JSON}) · also: d",
             id="calls-past-the-third-follow-also",
+        ),
+        pytest.param(
+            ["a", "b", "c", "d", "e"],
+            f"Next: a(frame_ref={SPEC_JSON}) · b(frame_ref={SPEC_JSON}) · "
+            f"c(frame_ref={SPEC_JSON}) · also: d, e",
+            id="at-most-three-calls",
         ),
     ],
 )

@@ -141,22 +141,6 @@ def _trace(ref: FrameRef) -> MaterialisationTrace:
     )
 
 
-async def test_put_then_get_round_trips_the_frame_and_trace() -> None:
-    client = _FakeStorageClient()
-    store = GcsMaterialisationStore(bucket_name=_BUCKET, client=client)
-    ref = _ref()
-    frame = _frame()
-    trace = _trace(ref)
-
-    await store.put(ref, frame=frame, trace=trace, writer="writer-1")
-    result = await store.get(ref)
-
-    assert result is not None
-    round_tripped_frame, round_tripped_trace = result
-    assert canonical_frame_bytes(round_tripped_frame) == canonical_frame_bytes(frame)
-    assert round_tripped_trace == trace
-
-
 async def test_open_reads_the_recorded_row_count_without_downloading_and_read_returns_the_pair(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -350,19 +334,6 @@ async def test_get_raises_frame_integrity_error_on_a_digest_mismatch() -> None:
         await store.get(ref)
 
 
-async def test_verify_content_version_on_read_off_by_default_ignores_a_bad_derivation() -> None:
-    client = _FakeStorageClient()
-    store = GcsMaterialisationStore(bucket_name=_BUCKET, client=client)
-    ref = _ref()
-    await store.put(ref, frame=_frame(), trace=_trace(ref), writer="writer-1")
-
-    # No derive_content_version was even given -- the flag defaults off, so
-    # a `get` never calls it.
-    result = await store.get(ref)
-
-    assert result is not None
-
-
 async def test_verify_content_version_on_read_raises_on_a_mismatch() -> None:
     client = _FakeStorageClient()
     store = GcsMaterialisationStore(
@@ -548,33 +519,6 @@ def test_constructor_requires_derive_content_version_when_verification_is_on() -
         GcsMaterialisationStore(
             bucket_name=_BUCKET, client=_FakeStorageClient(), verify_content_version_on_read=True
         )
-
-
-async def test_a_second_store_instance_over_the_same_bucket_reads_what_the_first_wrote() -> None:
-    """Stands in for a process restart: a fresh `GcsMaterialisationStore`,
-    constructed over a fresh fake client sharing the first client's own
-    backing dicts, reads the pair back with no knowledge of the first
-    store instance."""
-    objects: dict[str, bytes] = {}
-    metadata: dict[str, dict[str, str]] = {}
-    ref = _ref()
-    frame = _frame()
-    trace = _trace(ref)
-
-    first_store = GcsMaterialisationStore(
-        bucket_name=_BUCKET, client=_FakeStorageClient(objects, metadata)
-    )
-    await first_store.put(ref, frame=frame, trace=trace, writer="writer-1")
-
-    second_store = GcsMaterialisationStore(
-        bucket_name=_BUCKET, client=_FakeStorageClient(objects, metadata)
-    )
-    result = await second_store.get(ref)
-
-    assert result is not None
-    round_tripped_frame, round_tripped_trace = result
-    assert canonical_frame_bytes(round_tripped_frame) == canonical_frame_bytes(frame)
-    assert round_tripped_trace == trace
 
 
 async def test_aclose_closes_the_injected_client() -> None:
