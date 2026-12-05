@@ -111,10 +111,13 @@ from weakref import WeakValueDictionary
 
 import rfc8785
 from compiler.evidence import (
+    BoundEntity,
+    bound_refs_of,
     named_members,
     named_on_open_axes,
     named_refs,
     open_axes_for,
+    sets_on_role,
     source_requirement_matches,
 )
 from compiler.shapes import BREAKDOWN_CODE_SYSTEMS
@@ -147,6 +150,7 @@ from harness.scope_choices import mark_searched_axes
 from planner.licence import Licence, closed_range, include_for, pin_block_held_back
 from planner.parties import FlowSide, across_party, flow_side, party_role
 from planner.plan import (
+    FOUND_BY_BLOCK_KEY,
     AggregateRequirement,
     AlignedInput,
     AlignedPin,
@@ -183,8 +187,8 @@ from planner.plan import (
     pin_verdicts,
     plan_revision,
     retrieves_period,
-    save_found_sources,
     save_plan,
+    save_searched_sources,
     scope_unread,
     side_entities,
     split_of,
@@ -299,6 +303,23 @@ _HINT_KIND: dict[DiscoveryStatus, ReferralKind] = {
 }
 
 
+# The tools whose records hold the wording of the sources they record
+# (`DiscoveryRecord.rows`): a `describe` or `code_paths` record adds a fact of
+# the dataset to a source another record holds the wording of.
+_ROW_TOOLS = frozenset({"search", "pin", "resolve"})
+
+
+class RecordedRows(StrictModel):
+    """What one discovery call recorded of a source's wording: the entity rows
+    Search bound for the call's words (`SelectedSource.bound_refs`), the source
+    mentions it confirmed (`SelectedSource.resolved_sources`), and the graph refs
+    the names it resolved map to (`SelectedSource.entity_refs`)."""
+
+    bound_refs: tuple[BoundEntity, ...] = ()
+    resolved_sources: tuple[ResolvedSourceMention, ...] = ()
+    entity_refs: dict[str, str] = Field(default_factory=dict)
+
+
 class DiscoveryRecord(StrictModel):
     """One discovery call: what it asked about and what came back.
 
@@ -359,6 +380,15 @@ class DiscoveryRecord(StrictModel):
     system (`fetch_code_paths`), which spends no budget either; the paths
     found are on that source's `code_paths`, and a failed read is
     `transport_failed` with the error as its `detail`.
+
+    `rows` holds, by spec_id, the wording of each source this call recorded
+    (`RecordedRows`, `DiscoveryLog.with_record`): a `search` record's answer,
+    the source a `pin` record honoured, or a `resolve` record's refs beside the
+    rows of the source it resolved names for. `DiscoveryLog.sources` holds one
+    source per requirement and spec_id, which the latest record to name the
+    pair wrote, so these are what an earlier record's words bound. A record of
+    any other tool, or one recording no source, holds an empty mapping, and
+    one stored before the field holds `None`.
     """
 
     id: str = Field(default_factory=lambda: uuid.uuid4().hex)
@@ -379,6 +409,9 @@ class DiscoveryRecord(StrictModel):
     )
     blocked_by: tuple[str, ...] = ()
     transport_failed: bool = False
+    rows: dict[SpecId, RecordedRows] | None = Field(
+        default=None, exclude_if=lambda rows: rows is None
+    )
 
     @property
     def blocked(self) -> bool:
@@ -532,6 +565,10 @@ class DiscoveryLog(StrictModel):
         with part of the ask dropped (`blocked`) is passed over in both
         cases: a pin cannot resurrect it.
 
+        Each source holds the wording (`DiscoveryRecord.rows`) of the latest
+        record for its requirement's key that holds one (`_keyed`): the words a
+        later search in other words bound do not replace it.
+
         `across` names the requirement ids that state `across`. Such a
         requirement reads its source's open entity axes, so a source
         recorded without them (`SelectedSource.open_entity_axes` of `None`)
@@ -555,10 +592,10 @@ class DiscoveryLog(StrictModel):
             if record is None:
                 continue
             if pinned_spec_id is not None:
-                source = self.sources[requirement_id][pinned_spec_id]
+                spec_id = pinned_spec_id
             else:
                 (spec_id,) = record.spec_ids
-                source = self.sources[requirement_id][spec_id]
+            source = self._keyed(requirement_id, record.requirement_key, spec_id)
             if requirement_id in across and source.open_entity_axes is None:
                 continue
             result[requirement_id] = source
@@ -721,21 +758,89 @@ class DiscoveryLog(StrictModel):
         held = self.set_aside_pin(requirement_revision(requirement), requirement.id)
         return None if held is None or _holds_closed(requirement, held) else held
 
-    def recorded_source(
-        self, spec_id: str, *, excluding_revision: str | None = None
-    ) -> SelectedSource | None:
-        """The source a record of this log last named `spec_id` with, or `None` when none did.
+    def recorded_source(self, spec_id: str) -> SelectedSource | None:
+        """The source a record of this log last named `spec_id` with, holding that
+        record's own wording (`DiscoveryRecord.rows`), or `None` when none did."""
+        for record in reversed(self.records):
+            if (found := self._recorded(record, spec_id)) is not None:
+                return found
+        return None
 
-        Records serving `excluding_revision`, a `plan_revision`, are passed over.
+    def bound_source(
+        self, spec_id: str, *, excluding_revision: str, entities: Sequence[Entity] = ()
+    ) -> SelectedSource | None:
+        """The source a record of this log names `spec_id` with whose own rows bind
+        most of `entities` (`compiler.evidence.bound_refs_of`), the latest on a tie,
+        passing over the records serving `excluding_revision`, a `plan_revision`;
+        `None` when no record holds a source with rows.
+
+        A record whose rows bind none of `entities` still serves when no record's
+        rows bind one, and a record naming `spec_id` with no rows, such as a pin
+        whose source Search read from an identity, never does: it states no words.
         """
+        best: SelectedSource | None = None
+        best_bound = -1
         for record in reversed(self.records):
             if record.revision == excluding_revision:
                 continue
-            if record.requirement_id is not None and spec_id in record.spec_ids:
-                found = self.sources.get(record.requirement_id, {}).get(spec_id)
-                if found is not None:
-                    return found
-        return None
+            found = self._recorded(record, spec_id)
+            if found is None or not found.bound_refs:
+                continue
+            bound = sum(1 for entity in entities if bound_refs_of(entity, found))
+            if bound > best_bound:
+                best, best_bound = found, bound
+        return best
+
+    def _recorded(self, record: DiscoveryRecord, spec_id: str) -> SelectedSource | None:
+        """The source `record` names `spec_id` with, holding `record`'s own wording,
+        or `None` when `record` holds no wording of it.
+
+        `sources` holds the source the latest record naming the requirement and
+        spec_id wrote, so its wording is replaced by `record`'s own
+        (`DiscoveryRecord.rows`). A record holding none of `spec_id`'s, as a
+        `describe` record or a resolve that found no ref, gives `None`. One stored
+        before records held their wording reads the source as `sources` holds it
+        while that is its own: a later record for the requirement that holds
+        `spec_id`'s wording wrote the entry since, and the earlier record then gives
+        `None`.
+        """
+        if record.requirement_id is None or spec_id not in record.spec_ids:
+            return None
+        found = self.sources.get(record.requirement_id, {}).get(spec_id)
+        if found is None:
+            return None
+        if record.rows is None:
+            rewritten = any(
+                later.sequence > record.sequence
+                and later.requirement_id == record.requirement_id
+                and later.rows is not None
+                and spec_id in later.rows
+                for later in self.records
+            )
+            return None if rewritten else found
+        rows = record.rows.get(spec_id)
+        if rows is None:
+            return None
+        return found.model_copy(
+            update={
+                "bound_refs": rows.bound_refs,
+                "resolved_sources": rows.resolved_sources,
+                "entity_refs": rows.entity_refs,
+            }
+        )
+
+    def _keyed(
+        self, requirement_id: str, requirement_key: str | None, spec_id: str
+    ) -> SelectedSource:
+        """The source `requirement_id` holds for `spec_id`, with the wording of the latest
+        record for `requirement_key` that holds one (`_recorded`), as `sources` holds it
+        when none does."""
+        for record in reversed(self.records):
+            if record.requirement_id != requirement_id or record.requirement_key != requirement_key:
+                continue
+            if (found := self._recorded(record, spec_id)) is not None:
+                return found
+        return self.sources[requirement_id][spec_id]
 
     def recorded_definition(self, spec_id: str) -> _RecordedSourceDefinition | None:
         """The verified definition of `spec_id` a source this log holds states, or `None`.
@@ -857,6 +962,10 @@ class DiscoveryLog(StrictModel):
     ) -> DiscoveryLog:
         """Return a new log carrying `record` and `sources`; `self` is unchanged.
 
+        A `search`, `pin` or `resolve` record holds the wording of each of
+        `sources` (`DiscoveryRecord.rows`); any other record, and one recording
+        no source, holds none.
+
         Assigns `record.sequence` from this log's own high-water mark,
         whatever the caller built `record` with, so append order survives
         the persisted log's own union of several calls' snapshots (see
@@ -867,17 +976,30 @@ class DiscoveryLog(StrictModel):
                 a source is recorded against the requirement that found it.
         """
         next_sequence = max((r.sequence for r in self.records), default=-1) + 1
-        record = record.model_copy(update={"sequence": next_sequence})
+        rows = (
+            {
+                source.spec_id: RecordedRows(
+                    bound_refs=source.bound_refs,
+                    resolved_sources=source.resolved_sources,
+                    entity_refs=source.entity_refs,
+                )
+                for source in sources
+            }
+            if record.tool in _ROW_TOOLS
+            else {}
+        )
+        record = record.model_copy(update={"sequence": next_sequence, "rows": rows})
         if not sources:
             return DiscoveryLog(records=(*self.records, record), sources=self.sources)
-        if record.requirement_id is None:
+        requirement_id = record.requirement_id
+        if requirement_id is None:
             raise ValueError("sources are recorded against the requirement that found them")
-        own = self.sources.get(record.requirement_id, {})
+        own = self.sources.get(requirement_id, {})
         return DiscoveryLog(
             records=(*self.records, record),
             sources={
                 **self.sources,
-                record.requirement_id: {**own, **{source.spec_id: source for source in sources}},
+                requirement_id: {**own, **{source.spec_id: source for source in sources}},
             },
         )
 
@@ -2651,8 +2773,7 @@ async def _recorded_source(
     copy = records.copies.get(spec_id)
     recorded = copy or definition_on_record(spec_id, held=on_record, log=records.log)
     identity = recorded.identity if recorded is not None else None
-    # The block admission's `_window_pins` read the `include` against, and
-    # the rows Search bound for the words that found the dataset.
+    # The block admission's `_window_pins` read the `include` against.
     block = include_block(spec_id, blocks=on_record, copies=records.copies)
     if (
         recorded is None
@@ -2671,11 +2792,14 @@ async def _recorded_source(
         )
         resolved_spec(part, spec_id=spec_id)
         source = outcome_from_envelope({"parts": [part]}).sources[0]
+        origin = copy.windowed_from if copy is not None else spec_id
         named = _named_on_record(
-            block,
+            _shown_block(records, spec_id),
+            found=records.found.get(origin),
             log=records.log,
-            spec_id=copy.windowed_from if copy is not None else spec_id,
+            spec_id=origin,
             revision=revision,
+            entities=requirement.entities,
         )
         if named is not None:
             source = named_by_part(source, named, opened=None)
@@ -2701,39 +2825,78 @@ async def _recorded_source(
 
 
 def _named_on_record(
-    block: Mapping[str, Any] | None, *, log: DiscoveryLog, spec_id: str, revision: str
+    block: Mapping[str, Any] | None,
+    *,
+    found: Mapping[str, Any] | None,
+    log: DiscoveryLog,
+    spec_id: str,
+    revision: str,
+    entities: Sequence[Entity] = (),
 ) -> SelectedSource | None:
     """The source on record for `spec_id` that holds the rows Search bound for the
     words that found it (`SelectedSource.bound_refs`), or `None` when none does.
 
-    That is the source of `block`, `spec_id`'s spec block on record, else the
-    source this session's discovery `log` last named it with for a draft other
-    than `revision`, the one being translated (`DiscoveryLog.recorded_source`).
     Search answers an identity (`resolve_definition`) with no words, so its
-    source binds no rows and a named set is read by these. The draft's own
-    records are passed over: its requirements are discovered concurrently, so
-    whether a sibling's search is on record yet depends on timing, and two
-    translations of one draft would read different rows. A block that cannot be
-    read is logged and passed over.
+    source binds no rows and a named set is read by these. The sources read,
+    in this order, are:
+
+    - `block`, `spec_id`'s block as the planner was shown it or a compile
+      aligned it (`_shown_block`);
+    - the source this session's discovery `log` holds with rows a record for a
+      draft other than `revision`, the one being translated, bound
+      (`DiscoveryLog.bound_source`);
+    - `found`, `spec_id`'s found block (`planner.plan.found_sources`), unless
+      a search for `revision` wrote its rows (`FOUND_BY_BLOCK_KEY`).
+
+    Of those with rows, the one whose rows bind most of `entities`, the
+    requirement's own (`compiler.evidence.bound_refs_of`), is read, the first
+    on a tie. The draft's own searches are passed over: its requirements are
+    discovered concurrently, so whether a sibling's search is on record yet
+    depends on timing, and two translations of one draft would read different
+    rows. A block that cannot be read is logged and passed over.
     """
-    if block is not None:
-        try:
-            shown = source_from_spec_block(block)
-        except ValueError as exc:
-            logger.warning(
-                "the spec block on record for %s is unreadable (%s); its rows are read "
-                "from the discovery log",
-                spec_id,
-                type(exc).__name__,
-            )
-            shown = None
-        if shown is not None and shown.bound_refs:
-            return shown
-    recorded = log.recorded_source(spec_id, excluding_revision=revision)
-    if recorded is None or not recorded.bound_refs:
+    if found is not None and found.get(FOUND_BY_BLOCK_KEY) == revision:
+        found = None
+    best: SelectedSource | None = None
+    best_bound = -1
+    for candidate in (
+        _block_rows(block, spec_id),
+        log.bound_source(spec_id, excluding_revision=revision, entities=entities),
+        _block_rows(found, spec_id),
+    ):
+        if candidate is None:
+            continue
+        bound = sum(1 for entity in entities if bound_refs_of(entity, candidate))
+        if bound > best_bound:
+            best, best_bound = candidate, bound
+    return best
+
+
+def _shown_block(records: _PinRecords, spec_id: str) -> Mapping[str, Any] | None:
+    """The block of the pin `spec_id` as the planner was shown it or a compile
+    aligned it: for a windowed copy, the block of the pin it was copied from
+    (`planner.plan.include_block`). `None` when neither holds one."""
+    return include_block(
+        spec_id, blocks=held_blocks(records.shown, records.compiled, {}), copies=records.copies
+    )
+
+
+def _block_rows(block: Mapping[str, Any] | None, spec_id: str) -> SelectedSource | None:
+    """The source of `block`, `spec_id`'s spec block, when it binds rows
+    (`SelectedSource.bound_refs`); `None` when it binds none or is `None`. A
+    block that cannot be read is logged and read as binding none."""
+    if block is None:
         return None
-    logger.info("pin rows read from the discovery log: spec_id=%s", spec_id)
-    return recorded
+    try:
+        source = source_from_spec_block(block)
+    except ValueError as exc:
+        logger.warning(
+            "the spec block on record for %s is unreadable (%s); its rows are passed over",
+            spec_id,
+            type(exc).__name__,
+        )
+        return None
+    return source if source.bound_refs else None
 
 
 async def _licensed_outcome(
@@ -3299,8 +3462,15 @@ async def _pin_source(
     check alone. A source that does not confirm the `source` or the
     `source_code` the requirement states
     (`compiler.evidence.source_requirement_matches`) is not honoured either,
-    so the caller searches again with them. `None` when no reader holds a
-    source; a problem a reader met is returned as it is.
+    so the caller searches again with them. Nor is a pin whose source leaves
+    a set the requirement reads as members unbound (`_unbound_sets`): with no
+    row for its words a set is named by Search's label alone, so "DAC countries"
+    names nothing on a block stored before blocks carried rows, on a pin
+    whose only rows a search for this draft bound (`_named_on_record`), or
+    on rows another search bound for other words. The caller searches with
+    the requirement's own words, whose answer binds them.
+    `None` when no reader holds a source; a problem a reader met is returned
+    as it is.
     """
     records = _PinRecords(state)
     source: SelectedSource | dict[str, object] | None = None
@@ -3331,7 +3501,32 @@ async def _pin_source(
         # retaining the pin's scope, so a replacement cannot silently widen a
         # closed group.
         honoured = False
+    elif honoured and _unbound_sets(requirement, source):
+        honoured = False
     return source.model_copy(update={"searched_as": requirement.measure}), honoured
+
+
+def _unbound_sets(requirement: DatasetRequirement, source: SelectedSource) -> tuple[Entity, ...]:
+    """The sets `requirement` names by their members that `source` leaves unbound:
+    each entity read as a set's members (`Entity.members`) with no `dcid`, on a role
+    column holding a named set (`compiler.evidence.sets_on_role`), that no row of
+    `source` binds (`compiler.evidence.bound_refs_of`) and that names neither a set
+    nor an entity (`compiler.evidence.named_members`).
+
+    A name a row binds is Search's reading of it, and one with a `dcid` names its
+    node. An entity not read as members may be a country written other than its
+    label, as "US" beside "United States of America", which is resolved through
+    the graph (`resolve_entity_refs`).
+    """
+    return tuple(
+        entity
+        for entity in requirement.entities
+        if entity.members
+        and entity.dcid is None
+        and sets_on_role(entity, source)
+        and not bound_refs_of(entity, source)
+        and not named_members(entity, source)
+    )
 
 
 def _holds_closed(requirement: DatasetRequirement, source: SelectedSource) -> bool:
@@ -4295,7 +4490,9 @@ def build_discover_source(*, surface: ToolSurface) -> Callable[..., Awaitable[di
         )
         if honoured and (referable or requirement.source is not None):
             blocks = found_blocks(outcome)
-            save_found_sources(state, {s.spec_id: blocks[s.spec_id] for s in sources})
+            save_searched_sources(
+                state, {s.spec_id: blocks[s.spec_id] for s in sources}, revision=revision
+            )
 
         fields: dict[str, object] = {
             "requirement_id": requirement_id,
