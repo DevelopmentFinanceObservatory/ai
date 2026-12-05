@@ -2425,6 +2425,14 @@ _STORED_HEADLINE = {
     "window": {"start": "2020", "end": "2023"},
     "change": {"derivation": "percent_change", "basis": ["2020", "2023"]},
 }
+_WINDOWLESS_HEADLINE = {**_STORED_HEADLINE, "window": None}
+_WINDOWLESS_RELATIVE_HEADLINE = {
+    **_WINDOWLESS_HEADLINE,
+    "change": {
+        "derivation": "percent_change",
+        "basis": [{"anchor": "latest", "offset": -1}, {"anchor": "latest", "offset": 0}],
+    },
+}
 _BY_LABEL = {**_STORED_LINE, "order": {"by": "label", "direction": "ascending"}}
 
 
@@ -2603,20 +2611,47 @@ def test_a_frame_moves_periods_when_its_coverage_may_not_hold_one_the_chart_stat
 
 
 @pytest.mark.parametrize(
-    ("window", "new_frame", "moved"),
+    ("stored", "window", "new_frame", "moved"),
     [
-        pytest.param(None, True, True, id="new-frame-no-window"),
-        pytest.param({"start": "2021", "end": "2023"}, True, True, id="new-frame-other-window"),
-        pytest.param({"start": "2020", "end": "2023"}, True, False, id="new-frame-stored-window"),
-        pytest.param(None, False, False, id="in-place-cleared-window"),
+        pytest.param(_STORED_HEADLINE, None, True, True, id="new-frame-no-window"),
+        pytest.param(
+            _STORED_HEADLINE,
+            {"start": "2021", "end": "2023"},
+            True,
+            True,
+            id="new-frame-other-window",
+        ),
+        pytest.param(
+            _STORED_HEADLINE,
+            {"start": "2020", "end": "2023"},
+            True,
+            False,
+            id="new-frame-stored-window",
+        ),
+        pytest.param(_STORED_HEADLINE, None, False, False, id="in-place-cleared-window"),
+        pytest.param(
+            _WINDOWLESS_HEADLINE, None, True, True, id="new-frame-fixed-basis-stored-no-window"
+        ),
+        pytest.param(
+            _WINDOWLESS_RELATIVE_HEADLINE,
+            None,
+            True,
+            False,
+            id="new-frame-relative-basis-stored-no-window",
+        ),
+        pytest.param(
+            _WINDOWLESS_HEADLINE, None, False, False, id="in-place-fixed-basis-stored-no-window"
+        ),
     ],
 )
 def test_a_new_frame_moves_periods_under_any_window_but_the_stored_one(
-    window: dict[str, str] | None, new_frame: bool, moved: bool
+    stored: dict[str, Any], window: dict[str, str] | None, new_frame: bool, moved: bool
 ) -> None:
     """A headline's basis was worked out over its stored window, so on another frame
     it stands only under that window, even where the frame's coverage holds every
-    period the headline states. In place, a window the revise states is
-    `revised_change`'s to judge, and a cleared one keeps the basis."""
+    period the headline states. A request naming no window over a card stored with
+    none moves a basis of fixed periods too, and keeps one counted from the latest.
+    In place, a window the revise states is `revised_change`'s to judge, and a
+    cleared one keeps the basis."""
     view = {"coverage": ["2015", "2023"]}
-    assert frame_moves_periods(_STORED_HEADLINE, view, window=window, new_frame=new_frame) is moved
+    assert frame_moves_periods(stored, view, window=window, new_frame=new_frame) is moved

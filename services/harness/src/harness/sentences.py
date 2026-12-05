@@ -1274,6 +1274,12 @@ def failure_sentence(
     return text.cause + tail
 
 
+def advises_asking_again(code: object) -> bool:
+    """Whether the sentence for `code` ends in advice written for a model that can
+    correct its call ("asking for it again may work")."""
+    return CODE_SENTENCES.get(str(code)) is _MODEL_MAY_CORRECT
+
+
 def failure_cause(code: object, fix: Mapping[str, object] | None = None) -> str:
     """What happened for a failure `code`, as one sentence without advice.
 

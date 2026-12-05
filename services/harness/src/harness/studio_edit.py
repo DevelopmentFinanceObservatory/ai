@@ -145,7 +145,7 @@ from harness.provenance import (
     retrieval_frame_ref,
 )
 from harness.scope_choices import mark_planner_axes
-from harness.sentences import failure_cause
+from harness.sentences import advises_asking_again, failure_cause
 from harness.studio_state import (
     PLAN_LINK_KEY,
     REPLACED_CARD_KEY,
@@ -2298,13 +2298,6 @@ _EDIT_WRITES = 2
 # sent ends.
 _ABANDONED_READS: set[asyncio.Task[Any]] = set()
 
-# The codes whose sentence advises asking again, advice written for a model that can
-# correct its call. A card change is a control press that `decide` refuses the same way
-# every time, so it reads the cause alone (`failure_cause`).
-_CAUSE_ALONE: frozenset[str] = frozenset(
-    {HarnessCode.SELECT_INVALID, HarnessCode.SHOW_OVER_CAP, HarnessCode.CHART_OVER_LIMIT}
-)
-
 
 def _change_sentence(refused: ChartRefusal) -> bool:
     """Whether a card change `decide` refused as `refused` reads `_refusal_sentence`:
@@ -2944,7 +2937,8 @@ async def _decided_on(
     may not hold the periods the stored card states (`_written_edit`). A refused rule
     reads `_refusal_sentence`'s words when `worded` holds for it, or for any rule when
     `worded` is None. Otherwise, on a card change, it reads its code's sentence, the
-    cause alone for a code whose sentence advises asking again (`_CAUSE_ALONE`).
+    cause alone for a code whose sentence advises asking again
+    (`advises_asking_again`).
     Studio's Edit Card (`_decided_edit`) and a card's change (`_redrawn`) both decide
     here."""
     reader = _EditReader(
@@ -2992,7 +2986,7 @@ async def _decided_on(
         code = card.refusal.get("code")
         if worded is None or worded(card):
             sentence = _refusal_sentence(card, type_=request.type)
-        elif code in _CAUSE_ALONE:
+        elif advises_asking_again(code):
             sentence = failure_cause(code, card.refusal.get("fix"))
         else:
             sentence = None

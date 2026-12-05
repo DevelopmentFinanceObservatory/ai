@@ -1836,17 +1836,24 @@ def frame_moves_periods(
     under `window`, the window the request writes, states a period that frame may not
     hold. On a new frame (`new_frame`) a `window` other than the stored one
     (`window_of`) moves every period: the stored basis was worked out over the stored
-    window, so it stands only where that window stands. Otherwise a period moves when
+    window, so it stands only where that window stands. A request naming no window
+    moves a basis of fixed periods too, since the new frame draws its own latest
+    period; a basis counted from the latest stays. Otherwise a period moves when
     it lies outside the view's coverage (`harness.chart_binding.period_inside`): a
     period its change's basis compares, an end of its window, or the period its order
     ranks at. An end counted from the latest moves with the frame and is held. A view
     that states no coverage holds none of them, so a chart stating any is moved and
     never keeps a basis the new frame may lack. Studio's card changes and `/mcp`'s
     `chart` both ask it before `revised_change`."""
-    if new_frame and window_of(window) != window_of(stored.get("window")):
-        return True
     change = stored.get("change")
     basis = change.get("basis") if isinstance(change, Mapping) else None
+    if new_frame:
+        asked = window_of(window)
+        if asked != window_of(stored.get("window")):
+            return True
+        fixed = isinstance(basis, list) and any(isinstance(end, str | int) for end in basis)
+        if asked is None and fixed:
+            return True
     window = window_of(stored.get("window")) or {}
     order = stored.get("order")
     stated = [
