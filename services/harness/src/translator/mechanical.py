@@ -43,12 +43,12 @@ planner learns the plan did not change where it failed.
 from __future__ import annotations
 
 import asyncio
-import hashlib
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, cast
 
 import rfc8785
+from common.canonical import canonical_digest
 from compiler.surface import ToolSchema, ToolSurfaceUnavailableError
 from planner.operations import (
     AggregateOperation,
@@ -583,7 +583,7 @@ def _failure_fingerprint(translation: Translation, result: Mapping[str, object])
     }
     if isinstance(detail, dict) and (refusal := detail.get("refusal")) is not None:
         content["refusal"] = refusal
-    return hashlib.sha256(rfc8785.dumps(content)).hexdigest()
+    return canonical_digest(content)
 
 
 def clear_compile_failures(state: Any) -> None:

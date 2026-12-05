@@ -31,7 +31,6 @@ requirements, or `InexpressibleError` naming what the draft vocabulary cannot sa
 from __future__ import annotations
 
 import dataclasses
-import hashlib
 import logging
 import math
 import re
@@ -40,7 +39,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any, Literal, cast
 
-import rfc8785
+from common.canonical import canonical_digest
 from compiler.evidence import named_members
 from compiler.sources import readable_source
 from harness.card_unit import joined_words
@@ -2445,7 +2444,7 @@ def program_key(plan: Plan) -> str:
         "declined": [d.model_dump(mode="json") for d in written.declined],
         "dropped_asks": list(written.dropped_asks),
     }
-    return hashlib.sha256(rfc8785.dumps(content)).hexdigest()
+    return canonical_digest(content)
 
 
 def store_program(state: dict[str, Any], plan: Plan, draft: Draft) -> None:
