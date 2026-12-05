@@ -8,8 +8,8 @@ from typing import Any
 
 import httpx2
 import pytest
+from common.apis.dcid import DCID_MAX_LENGTH
 from data_mcp import client_holder, node_lookup
-from data_mcp.dcid import DCID_MAX_LENGTH
 from data_mcp.describe_tool import (
     DESCRIBE_ID_CAP,
     _cap_and_grammar_refusal,

@@ -77,10 +77,10 @@ from typing import Literal, NamedTuple, cast
 
 import pyarrow as pa
 import pyarrow.compute as pc
+from common.apis.dcid import bare_dcid, is_dcid
 from common.reading.breakdown_labels import Cell
 from common.reading.lists import joined
 from common.reading.price_basis import price_basis_reading
-from data_mcp.dcid import bare_dcid, is_dcid
 from data_mcp.manifest import Manifest
 from data_mcp.series_statistics import continuing_method, series_index
 from dfo_frame_grammar.columnar import array_kernel, scalar_kernel, unit_codes

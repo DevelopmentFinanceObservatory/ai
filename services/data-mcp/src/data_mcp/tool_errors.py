@@ -46,6 +46,7 @@ from dataclasses import asdict, dataclass
 from enum import StrEnum
 from typing import Any, Literal, Self, cast
 
+from common.apis.dcid import ENTITY_DCID_MARKER
 from common.mcp.echoed_text import truncate_value
 from common.mcp.refusal import (
     MINTED_FRAME,
@@ -57,7 +58,6 @@ from common.mcp.refusal_result import refusal_result
 from common.service.row_budget import ROW_BUDGET_RETRY_AFTER_S
 from fastmcp.tools import ToolResult
 
-from data_mcp.dcid import ENTITY_DCID_MARKER
 from data_mcp.errors import UpstreamError, UpstreamSurfaceUnavailable, UpstreamTransportError
 
 logger = logging.getLogger(__name__)
