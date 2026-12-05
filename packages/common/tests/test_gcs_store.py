@@ -459,6 +459,69 @@ async def test_verify_content_version_on_read_refuses_rows_no_frame_holds(
     assert raised.value.__cause__.category == "row_key_not_increasing"
 
 
+def _derive(frame: Frame) -> str:
+    return mint_content_version(frame_sha256=frame_sha256(frame))
+
+
+_TYPED = {"format": "parquet", "columns": ["reporter_type"]}
+
+
+@pytest.mark.parametrize(
+    "dataset_content_version",
+    ["cv_" + "b" * 32, "cv_" + "c" * 32],
+    ids=["the-root-pair-itself", "another-pair"],
+)
+async def test_verify_content_version_on_read_refuses_rendering_inputs_naming_another_ref(
+    dataset_content_version: str,
+) -> None:
+    """A trace whose options, stamp and digest do not name the reference from the apis
+    pair it records refuses, so a root frame's trace cannot claim a rendering's rows."""
+    client = _FakeStorageClient()
+    ref = _ref()
+    store = GcsMaterialisationStore(
+        bucket_name=_BUCKET,
+        client=client,
+        verify_content_version_on_read=True,
+        derive_content_version=_derive,
+    )
+    trace = MaterialisationTrace(
+        upstream_trace={},
+        spec_id=ref.spec_id,
+        content_version=ref.content_version,
+        options=_TYPED,
+        dataset_content_version=dataset_content_version,
+        rendered_content_version=_derive(_frame()),
+    )
+    await store.put(ref, frame=_frame(), trace=trace, writer="writer-1")
+
+    with pytest.raises(FrameIntegrityError):
+        await store.get(ref)
+
+
+async def test_verify_content_version_on_read_serves_a_rendering_whose_trace_records_no_pair(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A rendering stored before its trace recorded the apis pair has nothing its rows can
+    be checked against, so it is served and logged."""
+    client = _FakeStorageClient()
+    ref = _ref()
+    store = GcsMaterialisationStore(
+        bucket_name=_BUCKET,
+        client=client,
+        verify_content_version_on_read=True,
+        derive_content_version=_derive,
+    )
+    trace = MaterialisationTrace(
+        upstream_trace={}, spec_id=ref.spec_id, content_version=ref.content_version, options=_TYPED
+    )
+    await store.put(ref, frame=_frame(), trace=trace, writer="writer-1")
+
+    with caplog.at_level("WARNING", logger=gcs_store.logger.name):
+        assert await store.get(ref) is not None
+
+    assert any(ref.content_version in record.getMessage() for record in caplog.records)
+
+
 def test_constructor_requires_derive_content_version_when_verification_is_on() -> None:
     with pytest.raises(ValueError, match="derive_content_version"):
         GcsMaterialisationStore(

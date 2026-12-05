@@ -104,13 +104,20 @@ tool that made it.
 `verify_content_version_on_read` (off by default, since it costs a full
 recompute on every read) additionally re-derives the frame's own
 frame-grammar content_version via the injected `derive_content_version`
-callable. For a root reference (`ref.content_version` starts with `cv_`),
-that value *is* the frame's own content version, so the recompute is
-checked against `ref` itself -- the one comparison a bucket-side tamperer
-cannot forge, since `ref` is the caller's own request, never a stored
-field. A toolkit result's own `ocv_` reference hashes the op spec and its
-inputs, never the frame's bytes, so no such comparison is available for it;
-the recompute is checked against the stored trace's own claim instead.
+callable (`_expected_content_version`). For a version's canonical frame, held
+under the apis pair, that value *is* the reference's `content_version`, so the
+recompute is checked against `ref` itself -- a comparison no stored field can
+satisfy in its place, since `ref` is the caller's own request. A rendering's
+`cv_` reference hashes the apis pair, the mint options and the artifact's digest
+(`frame_ref_for`), never the frame's rows, and a toolkit result's `ocv_`
+reference hashes the op spec and its inputs. For those the recompute is checked
+against the trace's own claim (`frame_content_version`). A trace that records
+the apis pair (`MaterialisationTrace.dataset_content_version`) must name `ref`
+from it, so its options cannot pass a canonical frame off as a rendering. A
+rendering whose trace records no rendered content version, or no apis pair, was
+written before the trace kept them or with the check off; it is logged and
+served with its rows unchecked, and a trace in that older form holding a
+rendering's options is taken at its word.
 
 Recorded digests and the envelope itself live in GCS custom metadata and
 the object's own Parquet footer -- both are patchable, even on a
@@ -159,10 +166,11 @@ import contextlib
 import hashlib
 import io
 import json
+import logging
 import re
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from datetime import datetime
-from typing import TYPE_CHECKING, Protocol, cast
+from typing import TYPE_CHECKING, Any, Protocol, cast
 
 import pyarrow.parquet as pq
 from dfo_analysis_engine.place_type import PARTY_ROLES, kind_column
@@ -181,6 +189,7 @@ from common.materialisation.frame_codec import (
     frame_from_verified_parquet_bytes,
     frame_to_parquet_bytes,
 )
+from common.materialisation.frame_name import frame_ref_for_options
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.mint_record import MintRecord, decode_mint_record, encode_mint_record
 from common.materialisation.store import (
@@ -190,10 +199,13 @@ from common.materialisation.store import (
     FrameTooLarge,
     HeldFrame,
 )
+from common.materialisation.trace import MaterialisationTrace
 from common.materialisation.trace_codec import decode_trace, encode_trace
 
 if TYPE_CHECKING:
     from common.materialisation.trace import StoredFrameTrace
+
+logger = logging.getLogger(__name__)
 
 _PARQUET_CONTENT_TYPE = "application/octet-stream"
 _RECORD_CONTENT_TYPE = "application/json"
@@ -588,15 +600,8 @@ class GcsMaterialisationStore:
                 ref, reason=f"stored object does not decode to a frame: {exc}"
             ) from exc
         if self._verify_content_version_on_read:
-            # For a root reference, `ref.content_version` IS the frame's own content
-            # version, so the recompute is checked against `ref`. An `ocv_` reference
-            # has no such comparison available -- see this module's own docstring.
-            expected = (
-                ref.content_version
-                if ref.content_version.startswith("cv_")
-                else trace.frame_content_version
-            )
-            if recomputed != expected:
+            expected = _expected_content_version(ref, trace)
+            if expected is not None and recomputed != expected:
                 raise FrameIntegrityError(
                     ref, reason="recomputed content_version does not match the expected value"
                 )
@@ -716,3 +721,78 @@ class GcsMaterialisationStore:
 
     async def aclose(self) -> None:
         await asyncio.to_thread(self._client.close)
+
+
+def _expected_content_version(ref: FrameRef, trace: StoredFrameTrace) -> str | None:
+    """The frame-grammar `cv_` the frame stored under `ref` with `trace` must recompute
+    to, or `None` for a rendering whose trace records none, which is logged and served.
+
+    - An `ocv_` reference: the trace's `frame_content_version`.
+    - A `cv_` reference whose trace records the apis pair it was minted under: the trace's
+      options, stamp and digest must name `ref` from that pair (`frame_ref_for_options`),
+      else `FrameIntegrityError`. When they name the pair itself, the frame is the
+      version's canonical frame and `ref.content_version` is expected. Otherwise it is a
+      rendering, and its `rendered_content_version` is expected.
+    - A `cv_` reference whose trace records no apis pair: a rendering's options mean a
+      rendering stored before the trace recorded one, whose rows and name nothing here
+      can check. Any other trace expects `ref.content_version`.
+
+    Raises:
+        FrameIntegrityError: When the trace's rendering inputs do not name `ref`.
+    """
+    if not ref.content_version.startswith("cv_"):
+        return trace.frame_content_version
+    if not isinstance(trace, MaterialisationTrace):
+        return ref.content_version
+    options = trace.options or {}
+    if trace.dataset_content_version is None:
+        if _names_a_rendering(ref, options):
+            logger.warning(
+                "frame store: %s/%s is a rendering whose trace records no apis pair or "
+                "rendered content_version, so its rows are served unchecked",
+                ref.spec_id,
+                ref.content_version,
+            )
+            return None
+        return ref.content_version
+    try:
+        dataset = FrameRef(spec_id=trace.spec_id, content_version=trace.dataset_content_version)
+        named = frame_ref_for_options(
+            spec_id=dataset.spec_id,
+            content_version=dataset.content_version,
+            options=options,
+            enrichment_stamp=trace.enrichment_stamp,
+            artifact_digest=trace.artifact_digest,
+        )
+    except ValueError as exc:
+        raise FrameIntegrityError(
+            ref, reason=f"stored trace's rendering inputs name no reference: {exc}"
+        ) from exc
+    if named != ref:
+        raise FrameIntegrityError(
+            ref, reason="stored trace's rendering inputs name a different reference"
+        )
+    if named == dataset:
+        return ref.content_version
+    if trace.rendered_content_version is None:
+        logger.warning(
+            "frame store: %s/%s is a rendering whose trace records no rendered "
+            "content_version, so its rows are served unchecked",
+            ref.spec_id,
+            ref.content_version,
+        )
+    return trace.rendered_content_version
+
+
+def _names_a_rendering(ref: FrameRef, options: Mapping[str, Any]) -> bool:
+    """Whether a mint sent with `options` reads a rendering, a frame `frame_ref_for`
+    names apart from the apis pair. Options it cannot name a frame by name no pair."""
+    try:
+        return (
+            frame_ref_for_options(
+                spec_id=ref.spec_id, content_version=ref.content_version, options=options
+            )
+            != ref
+        )
+    except ValueError:
+        return True
