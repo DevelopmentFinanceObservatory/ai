@@ -45,8 +45,8 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from analysis_mcp.op_spec import PairingInvalidError
-from analysis_mcp.verbs import ArgumentsUnboundError, op_spec_of
+from analysis_mcp.opspec.models import PairingInvalidError
+from analysis_mcp.runner.verbs import ArgumentsUnboundError, op_spec_of
 from dfo_analysis_engine.rolling import anchor_populations, canonical_populations
 from dfo_frame_grammar import ANCHOR_RULE, shift_period
 from planner.plan import anchored_over, reached, rolling_groups

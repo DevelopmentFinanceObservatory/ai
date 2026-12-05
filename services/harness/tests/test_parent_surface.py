@@ -20,7 +20,7 @@ import compiler.surface as surface_module
 import mcp.types as mt
 import pytest
 from analysis_mcp import server as analysis_server
-from analysis_mcp.fixtures import seed_fixture_store
+from analysis_mcp.frames.seed import seed_fixture_store
 from common.materialisation.stores.holder import get_store as get_frame_store
 from common.mcp.refusal import REFUSAL_META_KEY
 from common.service.caller import (

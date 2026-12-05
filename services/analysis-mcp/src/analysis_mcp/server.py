@@ -56,14 +56,11 @@ from starlette.responses import JSONResponse
 
 # Imported for its registration of the frame store's content_version deriver, which
 # `_build_store` needs when `frame_store_verify_content_version` is set.
-import analysis_mcp.frame_ref_resolution  # noqa: F401
-from analysis_mcp.fixtures import seed_fixture_store
-from analysis_mcp.result import IMPLEMENTATION_VERSIONS, VERB_OUTPUT_SCHEMA
-from analysis_mcp.rolling_tool import RESOLVE_ANCHOR_OUTPUT_SCHEMA, RESOLVE_ANCHOR_VERSION
-from analysis_mcp.runner_client import runner_holder
-from analysis_mcp.settings import Settings
-from analysis_mcp.tool_errors import ToolRefusal, to_tool_result
-from analysis_mcp.verbs import (
+import analysis_mcp.frames.resolution  # noqa: F401
+from analysis_mcp.errors.refusal import ToolRefusal, to_tool_result
+from analysis_mcp.frames.seed import seed_fixture_store
+from analysis_mcp.runner.client import runner_holder
+from analysis_mcp.runner.verbs import (
     FOLLOWS_TREE,
     REBUILD_LOST_FRAMES,
     aggregate,
@@ -77,6 +74,9 @@ from analysis_mcp.verbs import (
     share_of,
     sum_of,
 )
+from analysis_mcp.settings import Settings
+from analysis_mcp.summary.result import IMPLEMENTATION_VERSIONS, VERB_OUTPUT_SCHEMA
+from analysis_mcp.tools.resolve_anchor import RESOLVE_ANCHOR_OUTPUT_SCHEMA, RESOLVE_ANCHOR_VERSION
 
 logger = logging.getLogger(__name__)
 

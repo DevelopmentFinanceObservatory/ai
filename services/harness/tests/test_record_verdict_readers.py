@@ -16,8 +16,8 @@ from typing import Any, get_args
 
 import httpx2
 import pytest
-from analysis_mcp import runner_tree
-from analysis_mcp.tool_errors import ToolRefusal as AnalysisRefusal
+from analysis_mcp.errors.refusal import ToolRefusal as AnalysisRefusal
+from analysis_mcp.runner import tree as runner_tree
 from common.apis.move_facts import MoveFacts
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records import record_verdict
@@ -497,7 +497,7 @@ def test_every_reader_of_a_verdict_is_in_the_table() -> None:
             outcome_readers.add(name)
 
     assert readers == {
-        "services/analysis-mcp/src/analysis_mcp/runner_tree.py",
+        "services/analysis-mcp/src/analysis_mcp/runner/tree.py",
         "services/data-mcp/src/data_mcp/export/tool.py",
         "services/presentation-mcp/src/presentation_mcp/client.py",
         "services/harness/src/harness/public_mcp/macros.py",

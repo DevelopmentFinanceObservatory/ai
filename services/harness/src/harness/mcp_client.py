@@ -80,7 +80,7 @@ from datetime import UTC, datetime
 from functools import partial
 from typing import Any, Literal, NoReturn
 
-from analysis_mcp.runner_client import DerivedUnread
+from analysis_mcp.runner.client import DerivedUnread
 from common.apis.held_back import held_back_of
 from common.materialisation.frame_ref import FrameRef
 from common.mcp.refusal import REFUSAL_META_KEY, refusal_code

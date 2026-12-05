@@ -27,7 +27,7 @@ from typing import Any
 
 import pytest
 import rfc8785
-from analysis_mcp.summary import (
+from analysis_mcp.summary.models import (
     FACTS_BY_VERB,
     AggregateFacts,
     QuotientOfFacts,

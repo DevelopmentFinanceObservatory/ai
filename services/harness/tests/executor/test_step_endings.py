@@ -19,7 +19,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 import pytest
-from analysis_mcp.tool_errors import ToolRefusal
+from analysis_mcp.errors.refusal import ToolRefusal
 from compiler.capabilities import CAPABILITIES
 from compiler.sources import member_digest
 from compiler.surface import ProgressReport, ToolCallResult, ToolSchema, ToolSurfaceUnavailableError

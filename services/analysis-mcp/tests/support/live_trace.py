@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-from analysis_mcp.fixtures import _STAT_VAR_ODA_DISBURSED, _UNIT_USD, _fixture_ref
+from analysis_mcp.frames.seed import _STAT_VAR_ODA_DISBURSED, _UNIT_USD, _fixture_ref
 from common.materialisation.trace import MaterialisationTrace
 from dfo_frame_grammar import Frame
 

@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from analysis_mcp.op_spec import (
+from analysis_mcp.opspec.models import (
     FilterOpSpec,
     GrowthOpSpec,
     PairingInvalidError,

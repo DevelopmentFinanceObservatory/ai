@@ -36,9 +36,9 @@ from dataclasses import dataclass, field, replace
 from typing import Any, Literal
 
 import pyarrow as pa
-from analysis_mcp.frame_ref_resolution import read_derived_marker
-from analysis_mcp.identity import OP_SPEC_HASH_PREFIX
-from analysis_mcp.runner_client import DerivedUnread
+from analysis_mcp.frames.resolution import read_derived_marker
+from analysis_mcp.opspec.identity import OP_SPEC_HASH_PREFIX
+from analysis_mcp.runner.client import DerivedUnread
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.mint_record import MintRecord
 from common.materialisation.records.record_verdict import Verdict, frame_verdict

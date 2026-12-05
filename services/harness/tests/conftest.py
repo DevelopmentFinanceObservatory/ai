@@ -82,7 +82,7 @@ from typing import Any, cast
 
 import httpx2
 import pytest
-from analysis_mcp.runner_client import runner_holder
+from analysis_mcp.runner.client import runner_holder
 from common.service import auth as mcp_auth
 from common.service.caller import set_supplied_caller, set_supplied_turn
 from compiler.sources import member_digest

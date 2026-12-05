@@ -14,7 +14,7 @@ from collections.abc import (
 from dataclasses import dataclass, field
 from typing import Any, NamedTuple, cast
 
-from analysis_mcp import digest as analysis_digest
+from analysis_mcp.digest import shared as analysis_digest
 from data_mcp.get_data import digest as get_data_digest
 from data_mcp.refusals.codes import ToolErrorCode
 from executor.classify import ExecutorCode
@@ -151,7 +151,7 @@ class StepSummary(NamedTuple):
         )
 
 
-# The analysis tools whose digest (`analysis_mcp.digest`) prints one line per
+# The analysis tools whose digest (`analysis_mcp.digest.shared`) prints one line per
 # entity. A rank block keeps its first and last row, and the others keep the
 # count.
 _RANKING_TOOL = "rank"

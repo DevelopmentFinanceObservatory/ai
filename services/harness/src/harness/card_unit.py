@@ -60,8 +60,8 @@ from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
-from analysis_mcp.identity import OP_SPEC_HASH_PREFIX
-from analysis_mcp.runner_client import DerivedUnread
+from analysis_mcp.opspec.identity import OP_SPEC_HASH_PREFIX
+from analysis_mcp.runner.client import DerivedUnread
 from common.materialisation.frame_name import KIND_COLUMNS, WITHOUT_PARTY_TOTALS
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.mint_record import DEFAULT_MINT_OPTIONS
@@ -117,7 +117,7 @@ _SUM_GROUPBY = {"by": ["time_period"], "op": "sum"}
 
 
 # The parameters `aggregate` takes besides its frame
-# (`analysis_mcp.op_spec.AggregateOpSpec`). A recorded step naming another is
+# (`analysis_mcp.opspec.models.AggregateOpSpec`). A recorded step naming another is
 # one this module cannot call again as recorded.
 _AGGREGATE_PARAMETERS = frozenset({"aggregation", "group_by", "unit", "allow_sparse_breakdowns"})
 
