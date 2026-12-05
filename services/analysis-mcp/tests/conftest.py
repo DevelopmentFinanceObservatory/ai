@@ -33,7 +33,7 @@ from typing import Any
 
 import pytest
 from common.materialisation.stores.holder import set_store
-from common.moves.jev import jev_settings
+from testkit.env import no_jev_key  # noqa: F401 -- a fixture, found by name
 
 sys.path.insert(0, str(Path(__file__).parent))
 
@@ -47,16 +47,6 @@ def runner(monkeypatch: pytest.MonkeyPatch) -> Iterator[ReplayedRunner]:
     (`runner_replay`), so no test reaches a network."""
     yield replayed_runner(monkeypatch)
     runner_holder.set(None)
-
-
-@pytest.fixture(autouse=True)
-def _no_jev_key(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    """No test reaches Jev. A blank `DFO_JEV_API_KEY` reads as unset
-    (`common.next_moves.JevSettings`) and outranks a `.env` file's key."""
-    monkeypatch.setenv("DFO_JEV_API_KEY", "")
-    jev_settings.cache_clear()
-    yield
-    jev_settings.cache_clear()
 
 
 @pytest.fixture(autouse=True)

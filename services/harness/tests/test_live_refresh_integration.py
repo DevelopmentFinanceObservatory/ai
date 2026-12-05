@@ -37,6 +37,7 @@ from harness.live_refresh import LiveRefresh
 from harness.recipe_replay import Pending, Refused, Replayed, replay_recipe
 from harness.server import create_app
 from harness.settings import Settings
+from testkit.env import clean_env
 
 from .live_refresh_support import (
     CARD,
@@ -58,10 +59,7 @@ async def _no_token() -> Mapping[str, str]:
     return {}
 
 
-@pytest.fixture(autouse=True)
-def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    for var in ("DATABASE_URL", "PORT"):
-        monkeypatch.delenv(var, raising=False)
+_clean_env = clean_env(("DATABASE_URL", "PORT"))
 
 
 @pytest.fixture(autouse=True)

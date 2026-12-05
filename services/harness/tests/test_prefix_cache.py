@@ -25,6 +25,7 @@ from harness.prefix_cache import (
     REFRESH_MARGIN_S,
     PrefixCache,
 )
+from testkit.clock import FakeClock
 
 MODEL = "gemini-3.8-flash"
 TOOL = types.Tool(
@@ -129,14 +130,6 @@ class _FakeClient(Client):
 
     def close(self) -> None:
         pass
-
-
-class _Clock:
-    def __init__(self) -> None:
-        self.now = 1000.0
-
-    def __call__(self) -> float:
-        return self.now
 
 
 def _stream(cache: PrefixCache, client: _FakeClient) -> GeminiStream:
@@ -272,7 +265,7 @@ async def test_a_prefix_the_api_refuses_to_cache_is_sent_whole_from_then_on() ->
 async def test_a_transient_create_failure_goes_uncached_until_the_cooldown_ends(
     failure: Exception,
 ) -> None:
-    clock = _Clock()
+    clock = FakeClock(1000.0)
     client = _FakeClient(create_failures=[failure])
     model = _stream(PrefixCache(clock=clock), client)
 
@@ -384,7 +377,7 @@ async def test_a_changed_instruction_gets_its_own_cache() -> None:
 
 
 async def test_a_cache_near_its_expiry_is_replaced_before_use() -> None:
-    clock = _Clock()
+    clock = FakeClock(1000.0)
     client = _FakeClient()
     model = _stream(PrefixCache(clock=clock), client)
 

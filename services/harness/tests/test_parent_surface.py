@@ -53,6 +53,7 @@ from mcp.types import INTERNAL_ERROR
 from opentelemetry import trace
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from opentelemetry.trace import SpanKind
+from testkit.clock import until
 
 _TOKEN = "test-token"
 _TURN = "tr_" + "3" * 16
@@ -190,7 +191,7 @@ async def test_a_get_data_past_its_deadline_is_cancelled() -> None:
         await surface.call_tool(op="get_data", arguments={})
     assert raised.value.retryable
     assert loop.time() - began < 5.0
-    await _until(lambda: bool(ended))
+    await until(lambda: bool(ended), timeout=1.0)
     released.set()
     await asyncio.sleep(0.05)
 
@@ -716,13 +717,6 @@ async def test_a_public_executor_makes_no_harness_call() -> None:
     executor built for outside callers refuses it before any child runs."""
     with pytest.raises(ValueError):
         await ChildExecutor(servers=(data_server.mcp,)).raw_call("get_data", {})
-
-
-async def _until(condition: Callable[[], bool]) -> None:
-    """Wait, a tick at a time for at most a second, until `condition` holds."""
-    async with asyncio.timeout(1.0):
-        while not condition():
-            await asyncio.sleep(0.01)
 
 
 async def test_an_in_process_call_records_its_io_on_its_own_span(

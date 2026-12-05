@@ -112,10 +112,10 @@ from presentation_mcp.platform_contract import (
     RetryMode,
 )
 from pydantic import TypeAdapter, ValidationError
+from testkit.clock import FakeClock, until
 
 from .resolved_revision import resolved_revision
 from .stand_in_child import serve_children
-from .test_parent_surface import _until
 from .test_rolling_cards import WindowDefinitions
 from .test_turn_records import _manifest, _served_identity
 
@@ -1398,7 +1398,7 @@ async def test_the_resolved_frames_read_runs_outside_the_write_retrys_deadline(
     lineages.delay_s = 0.3
     store = ProvenanceStore()
     store.put(conversation=conversation, manifest={}, **_FRAME_G)
-    clock = _Clock()
+    clock = FakeClock()
     deadline_s = studio_deadlines(settings=Settings()).call_timeout_s("write_component")
 
     async def wait(seconds: float) -> None:
@@ -1789,7 +1789,7 @@ async def test_a_get_data_call_with_no_result_still_leaves_one_tool_result(
     with pytest.raises(raises) as raised_info:
         if hangs:
             step = asyncio.create_task(call({"spec_id": "spec_" + "1" * 32}))
-            await _until(lambda: bool(client.calls))
+            await until(lambda: bool(client.calls), timeout=1.0)
             step.cancel()
             await step
         else:
@@ -2842,21 +2842,11 @@ async def test_the_executor_retries_no_other_retry_mode(
     assert sleeps.delays == []
 
 
-class _Clock:
-    """A clock that reads `start` until a test moves it on."""
-
-    def __init__(self, start: float = 0.0) -> None:
-        self.now = start
-
-    def __call__(self) -> float:
-        return self.now
-
-
 class _SlowRefusalClient(_ScriptedMcpClient):
     """`_ScriptedMcpClient`, whose every call moves `clock` on by `seconds`
     before it answers."""
 
-    def __init__(self, script: list[Any], *, clock: _Clock, seconds: float) -> None:
+    def __init__(self, script: list[Any], *, clock: FakeClock, seconds: float) -> None:
         super().__init__(script)
         self._clock = clock
         self._seconds = seconds
@@ -2894,7 +2884,7 @@ class _SlowRefusalClient(_ScriptedMcpClient):
 async def test_the_executor_retries_only_within_the_tools_own_call_deadline(
     monkeypatch: pytest.MonkeyPatch, call_seconds: float, calls: int
 ) -> None:
-    clock = _Clock()
+    clock = FakeClock()
     manifest = {"definition": {"spec_id": "spec_" + "1" * 32}, "content_version": "cv_1"}
     client = _SlowRefusalClient(
         [_data_refusal("retry_after_delay"), _tool_result(manifest)],
@@ -2950,7 +2940,7 @@ async def test_a_retry_still_running_at_the_call_deadline_is_cut_off(
         "record_event",
         lambda name, *, level, metadata: events.append((name, dict(metadata))),
     )
-    clock = _Clock()
+    clock = FakeClock()
     client = _HangingRetryClient([_data_refusal("retry_after_delay")])
     _answer_with(monkeypatch, client)
 
@@ -2991,7 +2981,7 @@ async def test_a_retry_cut_off_after_its_result_is_recorded_adds_no_timeout(
         await asyncio.Event().wait()
 
     monkeypatch.setattr(mcp_client_module, "manifest_with_stat_vars", hang)
-    clock = _Clock()
+    clock = FakeClock()
     spec_id = "spec_" + "1" * 32
     ok = SimpleNamespace(
         is_error=False, structured_content={"spec_id": spec_id}, content=[], meta=None
@@ -3024,7 +3014,7 @@ async def test_a_write_retry_cut_off_at_the_call_deadline_raises_the_timeout_not
 ) -> None:
     """The cut-off retry was sent, so the platform may have stored the write: the
     call ends as a first attempt's timeout does, never with the earlier busy refusal."""
-    clock = _Clock()
+    clock = FakeClock()
     client = _HangingRetryClient(
         [_presentation_refusal("retry_after_delay", fix={"rows_requested": 250_000})]
     )
@@ -3157,7 +3147,7 @@ async def test_a_call_past_its_deadline_raises_the_timeout_and_cancels_the_child
             raised.value.error, tool="describe_frame", arguments={"frame_ref": frame_ref}
         ).timeout_key
     )
-    await _until(lambda: bool(ended))
+    await until(lambda: bool(ended), timeout=1.0)
     assert ended == ["cancelled"]
 
 
@@ -3494,7 +3484,7 @@ async def _classified_call(
                 call = partial(executor, tool="describe_frame", args={"frame_ref": _PARITY_FRAME})
             classified = (*await _classified(call), tuple(events))
             if held:
-                await _until(lambda: hangs.cancelled > 0)
+                await until(lambda: hangs.cancelled > 0, timeout=1.0)
         finally:
             if kind == "tool-raises" and child == "presentation":
                 presentation_server.mcp.local_provider.remove_tool("describe_frame")

@@ -27,8 +27,8 @@ from data_mcp.manifest import Manifest
 from data_mcp.server import mcp
 from fastmcp import Client
 from mcp.types import ResourceLink
+from testkit.net import no_network  # noqa: F401 (imported for its autouse fixture)
 
-from .net_guard import no_network  # noqa: F401 (imported for its autouse fixture)
 from .test_client import _client
 from .test_get_data_tool import _identity_doc, _manifest_response, mint_pair
 

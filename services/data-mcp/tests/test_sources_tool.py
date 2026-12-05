@@ -16,9 +16,10 @@ from data_mcp.server import mcp
 from data_mcp.sources_tool import RESULT_CAP_CHARS
 from fastmcp import Client
 from fastmcp.client.client import CallToolResult
+from testkit.clock import FakeClock
+from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 
-from .net_guard import no_network  # noqa: F401 -- imported for its autouse fixture
-from .test_client import _client, _FakeClock, _problem_body, text_of
+from .test_client import _client, _problem_body, text_of
 
 Handler = Callable[[httpx2.Request], httpx2.Response]
 
@@ -841,7 +842,7 @@ async def test_a_sources_call_runs_under_a_deadline_below_the_harness_timeout(
 ) -> None:
     """With no `ref` the reads are bounded too: a read that overruns the call budget
     ends the call in a refusal instead of outliving the harness's timeout."""
-    clock = _FakeClock()
+    clock = FakeClock()
     budgets: list[float] = []
 
     def deadline(budget_s: float) -> CallDeadline:
@@ -868,7 +869,7 @@ async def test_a_sources_call_runs_under_a_deadline_below_the_harness_timeout(
 async def test_a_sources_call_ends_at_the_combined_servers_call_deadline() -> None:
     """The combined server's call deadline ends before `sources`' own budget, so it
     bounds the reads: none starts once it has passed."""
-    clock = _FakeClock()
+    clock = FakeClock()
     requests: list[str] = []
 
     def handler(request: httpx2.Request) -> httpx2.Response:

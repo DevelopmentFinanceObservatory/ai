@@ -25,6 +25,7 @@ members = [
     "dfo-ai-workspace",
     "harness",
     "presentation-mcp",
+    "testkit",
 ]
 
 [[package]]
@@ -199,6 +200,11 @@ dependencies = [
     { name = "pydantic-settings" },
 ]
 
+[package.dev-dependencies]
+dev = [
+    { name = "testkit" },
+]
+
 [package.metadata]
 requires-dist = [
     { name = "common", editable = "packages/common" },
@@ -211,6 +217,9 @@ requires-dist = [
     { name = "pyarrow", specifier = ">=25.0.1" },
     { name = "pydantic-settings", specifier = ">=2.14.2" },
 ]
+
+[package.metadata.requires-dev]
+dev = [{ name = "testkit", editable = "packages/testkit" }]
 
 [[package]]
 name = "annotated-doc"
@@ -625,6 +634,11 @@ dependencies = [
     { name = "rfc8785" },
 ]
 
+[package.dev-dependencies]
+dev = [
+    { name = "testkit" },
+]
+
 [package.metadata]
 requires-dist = [
     { name = "dfo-analysis-engine", git = "https://github.com/DevelopmentFinanceObservatory/apis.git?subdirectory=packages%2Fdfo-analysis-engine&rev=7b845e86370b24f8adc86dbf6a38a462f1aa2e11" },
@@ -638,6 +652,9 @@ requires-dist = [
     { name = "pydantic-settings", specifier = ">=2.0" },
     { name = "rfc8785", specifier = ">=0.1.4" },
 ]
+
+[package.metadata.requires-dev]
+dev = [{ name = "testkit", editable = "packages/testkit" }]
 
 [[package]]
 name = "coverage"
@@ -776,6 +793,11 @@ dependencies = [
     { name = "rfc8785" },
 ]
 
+[package.dev-dependencies]
+dev = [
+    { name = "testkit" },
+]
+
 [package.metadata]
 requires-dist = [
     { name = "common", editable = "packages/common" },
@@ -790,6 +812,9 @@ requires-dist = [
     { name = "pydantic-settings", specifier = ">=2.14.2" },
     { name = "rfc8785", specifier = ">=0.1.4" },
 ]
+
+[package.metadata.requires-dev]
+dev = [{ name = "testkit", editable = "packages/testkit" }]
 
 [[package]]
 name = "datamodel-code-generator"
@@ -829,6 +854,7 @@ dev = [
     { name = "pytest-cov" },
     { name = "pytest-xdist" },
     { name = "ruff" },
+    { name = "testkit" },
     { name = "ty" },
 ]
 
@@ -847,6 +873,7 @@ dev = [
     { name = "pytest-cov", specifier = ">=7.1.0" },
     { name = "pytest-xdist", specifier = ">=3.8.0" },
     { name = "ruff", specifier = ">=0.15.0" },
+    { name = "testkit", editable = "packages/testkit" },
     { name = "ty", specifier = ">=0.0.59" },
 ]
 
@@ -1519,6 +1546,7 @@ dependencies = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "testkit" },
     { name = "tiktoken" },
 ]
 
@@ -1550,7 +1578,10 @@ requires-dist = [
 ]
 
 [package.metadata.requires-dev]
-dev = [{ name = "tiktoken", specifier = ">=0.14.0" }]
+dev = [
+    { name = "testkit", editable = "packages/testkit" },
+    { name = "tiktoken", specifier = ">=0.14.0" },
+]
 
 [[package]]
 name = "httpcore"
@@ -2261,6 +2292,11 @@ dependencies = [
     { name = "resvg-py" },
 ]
 
+[package.dev-dependencies]
+dev = [
+    { name = "testkit" },
+]
+
 [package.metadata]
 requires-dist = [
     { name = "common", editable = "packages/common" },
@@ -2273,6 +2309,9 @@ requires-dist = [
     { name = "pydantic-settings", specifier = ">=2.14.2" },
     { name = "resvg-py", specifier = ">=0.5.0,<0.6" },
 ]
+
+[package.metadata.requires-dev]
+dev = [{ name = "testkit", editable = "packages/testkit" }]
 
 [[package]]
 name = "propcache"
@@ -3262,6 +3301,27 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/47/c6/ee486fd809e357697ee8a44d3d69222b344920433d3b6666ccd9b374630c/tenacity-9.1.4.tar.gz", hash = "sha256:adb31d4c263f2bd041081ab33b498309a57c77f9acf2db65aadf0898179cf93a", size = 49413, upload-time = "2026-02-07T10:45:33.841Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/d7/c1/eb8f9debc45d3b7918a32ab756658a0904732f75e555402972246b0b8e71/tenacity-9.1.4-py3-none-any.whl", hash = "sha256:6095a360c919085f28c6527de529e76a06ad89b23659fa881ae0649b867a9d55", size = 28926, upload-time = "2026-02-07T10:45:32.24Z" },
+]
+
+[[package]]
+name = "testkit"
+version = "0.1.0"
+source = { editable = "packages/testkit" }
+dependencies = [
+    { name = "asyncpg" },
+    { name = "common" },
+    { name = "dfo-spec-kit-frame-grammar" },
+    { name = "pytest" },
+    { name = "sqlalchemy", extra = ["asyncio"] },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "asyncpg", specifier = ">=0.30" },
+    { name = "common", editable = "packages/common" },
+    { name = "dfo-spec-kit-frame-grammar", git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git?subdirectory=python%2Fframe-grammar&rev=536168b82328b623111ab0975000dbc7997dc924" },
+    { name = "pytest", specifier = ">=9.1.0" },
+    { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2" },
 ]
 
 [[package]]

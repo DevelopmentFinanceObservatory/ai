@@ -20,17 +20,13 @@ from harness.planner_adapter import PlannerAdapter
 from harness.settings import Settings
 from harness.wiring import build_planner
 from planner.settings import AgentSettings
+from testkit.env import clean_env
 from translator import discovery
 
 from .planner_host import PlannerHarness
 from .scripted_genai import Request, ScriptedGenai, call_part, reply, text_part
 
-
-@pytest.fixture(autouse=True)
-def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Isolate these tests from agent models and deadlines set in the ambient environment."""
-    for var in ("PLANNER_MODEL_NAME", "MCP_CALL_TIMEOUT_S", "MCP_LIST_TIMEOUT_S"):
-        monkeypatch.delenv(var, raising=False)
+_clean_env = clean_env(("PLANNER_MODEL_NAME", "MCP_CALL_TIMEOUT_S", "MCP_LIST_TIMEOUT_S"))
 
 
 def _adapter(

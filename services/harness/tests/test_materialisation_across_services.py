@@ -2,21 +2,13 @@
 registers is resolvable by an `analysis_mcp` verb, inside the real composed app
 the harness runs Studio's calls in -- not two services' own unit tests asserting
 compatible shapes in isolation.
-
-`_running_lifespan` mirrors `test_server.py`'s own helper rather than importing
-it: `services/harness/tests` carries no `__init__.py` and this package's
-`pyproject.toml` sets `--import-mode=importlib`, so a sibling test module has no
-stable name to import from (confirmed by attempting both a bare and a relative
-import here first; both raise `ModuleNotFoundError`).
 """
 
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import json
-from collections.abc import AsyncIterator, Mapping, MutableMapping, Sequence
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator, Mapping, Sequence
 from typing import Any
 
 import httpx2
@@ -29,10 +21,11 @@ from data_mcp import client_holder, frame_materialisation, get_data_tool
 from data_mcp.deadline import EXTERNAL_CALL_BUDGET, use_call_budget
 from data_mcp.get_data_tool import RootMint, mint_recorded_root
 from dfo_frame_grammar import Frame, frame_sha256, mint_content_version
-from fastapi import FastAPI
 from harness.agents import build_studio_surface
 from harness.server import create_app
 from harness.settings import Settings
+from testkit.asgi import run_lifespan
+from testkit.env import clean_env
 
 from .replay_support import data_mcp_client
 
@@ -57,11 +50,7 @@ def _frame() -> Frame:
 _CONTENT_VERSION = mint_content_version(frame_sha256=frame_sha256(_frame()))
 
 
-@pytest.fixture(autouse=True)
-def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Isolate this module from any of these vars set in the ambient environment."""
-    for var in ("DATABASE_URL", "PORT"):
-        monkeypatch.delenv(var, raising=False)
+_clean_env = clean_env(("DATABASE_URL", "PORT"))
 
 
 @pytest.fixture(autouse=True)
@@ -73,47 +62,6 @@ async def _reset_data_mcp_client() -> AsyncIterator[None]:
     """
     yield
     client_holder.set_client(None)
-
-
-@asynccontextmanager
-async def _running_lifespan(app: FastAPI) -> AsyncIterator[None]:
-    """Drive `app`'s ASGI lifespan by hand for an in-process MCP handshake.
-
-    See `test_server.py`'s own copy of this helper for the full rationale
-    (`httpx2.ASGITransport` never forwards lifespan events, but a mounted
-    FastMCP app's session manager only starts inside its own lifespan).
-    """
-    receive_queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
-    startup_complete = asyncio.Event()
-    shutdown_complete = asyncio.Event()
-
-    async def receive() -> MutableMapping[str, Any]:
-        return await receive_queue.get()
-
-    async def send(message: MutableMapping[str, Any]) -> None:
-        if message["type"] == "lifespan.startup.complete":
-            startup_complete.set()
-        elif message["type"] == "lifespan.shutdown.complete":
-            shutdown_complete.set()
-
-    task = asyncio.create_task(app({"type": "lifespan", "state": {}}, receive, send))
-    await receive_queue.put({"type": "lifespan.startup"})
-    await asyncio.wait(
-        {task, asyncio.ensure_future(startup_complete.wait())},
-        return_when=asyncio.FIRST_COMPLETED,
-    )
-    if task.done():
-        task.result()  # surface a startup failure instead of hanging forever
-    try:
-        yield
-    finally:
-        await receive_queue.put({"type": "lifespan.shutdown"})
-        await asyncio.wait(
-            {task, asyncio.ensure_future(shutdown_complete.wait())},
-            return_when=asyncio.FIRST_COMPLETED,
-        )
-        if not task.done():
-            await task
 
 
 def _mint_response() -> dict[str, Any]:
@@ -209,7 +157,7 @@ async def test_a_frame_data_mcp_registers_resolves_through_an_analysis_mcp_verb(
 
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token="test-token"))
 
-    async with _running_lifespan(app):
+    async with run_lifespan(app):
         surface = build_studio_surface(settings=app.state.settings)
         get_data_result = await surface.call_tool(op="get_data", arguments={"spec_id": _SPEC_ID})
 
@@ -314,7 +262,7 @@ async def test_a_kinds_frame_pins_the_bytes_its_analysis_root_reads(
     client_holder.set_client(data_mcp_client(mint_handler))
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token="test-token"))
 
-    async with _running_lifespan(app):
+    async with run_lifespan(app):
         surface = build_studio_surface(settings=app.state.settings)
         if mint == "get_data":
             minted = await surface.call_tool(

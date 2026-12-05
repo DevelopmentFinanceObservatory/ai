@@ -22,7 +22,6 @@ itself.
 from __future__ import annotations
 
 import json
-import os
 import re
 from itertools import pairwise
 from pathlib import Path
@@ -30,6 +29,8 @@ from typing import Any
 
 import pytest
 from data_mcp.digest import render_digest
+from testkit.digest_budget import assert_ids_match, regenerate_baseline_if_requested
+from testkit.net import no_network  # noqa: F401 - autouse effect
 
 from .digest_corpus import (
     BUDGETS,
@@ -41,7 +42,6 @@ from .digest_corpus import (
     FramePair,
     SentencePair,
 )
-from .net_guard import no_network  # noqa: F401 - autouse effect
 
 # The root conftest.py chdirs every test into a tmp_path, so this must be absolute.
 _BASELINE_PATH = Path(__file__).resolve().parent / "digest_baseline.json"
@@ -97,13 +97,6 @@ def _measure(case: CorpusCase) -> dict[str, Any]:
     }
 
 
-def _write_baseline(measurements: dict[str, dict[str, Any]]) -> None:
-    payload = {"cases": sorted(measurements.values(), key=lambda case: case["id"])}
-    # `indent=2` plus a trailing newline matches the `pretty-format-json` pre-commit
-    # hook's own formatting (`--indent=2 --no-sort-keys`), so it leaves this file alone.
-    _BASELINE_PATH.write_text(json.dumps(payload, indent=2) + "\n")
-
-
 @pytest.fixture(scope="module")
 def measurements() -> dict[str, dict[str, Any]]:
     return {case.id: _measure(case) for case in CASES}
@@ -118,8 +111,7 @@ def _regenerate_baseline_if_requested(measurements: dict[str, dict[str, Any]]) -
     before `baseline` below reads the file, so gate 1 still exercises the
     freshly-written ids rather than silently trusting them.
     """
-    if os.environ.get("DIGEST_BASELINE_UPDATE") == "1":
-        _write_baseline(measurements)
+    regenerate_baseline_if_requested(_BASELINE_PATH, measurements)
 
 
 @pytest.fixture(scope="module")
@@ -138,18 +130,7 @@ def baseline_by_id(baseline: dict[str, Any]) -> dict[str, dict[str, Any]]:
 def test_corpus_and_baseline_ids_match_exactly(
     measurements: dict[str, dict[str, Any]], baseline_by_id: dict[str, dict[str, Any]]
 ) -> None:
-    corpus_ids = set(measurements)
-    baseline_ids = set(baseline_by_id)
-    missing_from_baseline = sorted(corpus_ids - baseline_ids)
-    missing_from_corpus = sorted(baseline_ids - corpus_ids)
-    assert not missing_from_baseline, (
-        f"corpus cases with no baseline row: {missing_from_baseline}. "
-        f"Regenerate the baseline: {_REGENERATE}"
-    )
-    assert not missing_from_corpus, (
-        f"baseline rows with no corresponding corpus case: {missing_from_corpus}. "
-        f"Regenerate the baseline: {_REGENERATE}"
-    )
+    assert_ids_match(measurements, baseline_by_id, regenerate=_REGENERATE)
 
 
 # Gate 2: status ceilings and marginal-per-block budgets --------------------------

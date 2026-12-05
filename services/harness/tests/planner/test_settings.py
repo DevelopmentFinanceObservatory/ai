@@ -7,15 +7,12 @@ from planner.settings import (
     AgentSettings,
     agent_thinking_config,
 )
+from testkit.env import clean_env
 
 _FIELDS = ("PLANNER_MODEL_NAME", "PLANNER_THINKING_LEVEL")
 
 
-@pytest.fixture(autouse=True)
-def _clean_env(monkeypatch):
-    """Isolate tests from any of these vars set in the ambient environment."""
-    for var in _FIELDS:
-        monkeypatch.delenv(var, raising=False)
+_clean_env = clean_env(_FIELDS)
 
 
 def test_defaults_pin_the_planner_to_one_concrete_model() -> None:

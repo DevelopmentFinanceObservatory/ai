@@ -164,6 +164,7 @@ def test_a_serving_commit_that_contains_this_one_skips(
         pytest.param("docs/guide.md", "false", id="docs"),
         pytest.param("README.md", "false", id="root-markdown"),
         pytest.param("packages/common/tests/test_core.py", "false", id="member-tests"),
+        pytest.param("packages/testkit/src/testkit/net.py", "false", id="testkit"),
         pytest.param("services/harness/tests/test_app.py", "false", id="service-tests"),
         pytest.param("services/harness/README.md", "false", id="member-readme"),
         pytest.param(".github/dependabot.yml", "false", id="github-dot-dir"),
@@ -179,8 +180,8 @@ def test_an_older_serving_commit_deploys_only_for_an_image_or_deploy_change(
     repo: Path, tmp_path: Path, path: str, deploy: str
 ):
     """The excluded pathspecs match with `glob`: `*.md` names root Markdown alone, so Markdown
-    under src/ deploys; `packages/*/tests/**` names every member's tests; and dot paths under
-    `.github/` match."""
+    under src/ deploys; `packages/*/tests/**` names every member's tests; `packages/testkit/**`
+    names the test kit; and dot paths under `.github/` match."""
     serving = _git(repo, "rev-parse", "HEAD")
     this = _commit(repo, path)
     _serve(tmp_path / "stub", f"{_REGISTRY}:{serving}")

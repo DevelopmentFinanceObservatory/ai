@@ -18,8 +18,8 @@ from fastmcp.exceptions import FastMCPDeprecationWarning
 from fastmcp.utilities.skills import download_skill, list_skills
 from mcp import MCPError
 from mcp.types import TextResourceContents
+from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 
-from .net_guard import no_network  # noqa: F401 -- imported for its autouse fixture
 from .skills_fixtures import (
     REFERENCES,
     SKILL_ID,

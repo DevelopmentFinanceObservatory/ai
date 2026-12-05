@@ -444,6 +444,7 @@ fix:
 # services/harness/pyproject.toml's tool.uv.build-backend.module-name)
 typecheck:
     uv run ty check packages/common/src
+    uv run ty check packages/testkit/src
     uv run ty check services/harness/src
     uv run ty check services/data-mcp/src
     uv run ty check services/analysis-mcp/src

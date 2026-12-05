@@ -34,9 +34,12 @@ RUN apt-get update \
 
 # Workspace metadata first: the root manifest/lockfile plus every member
 # pyproject.toml the harness image needs -- itself, packages/common, and
-# the MCP packages it runs (data_mcp, analysis_mcp, presentation_mcp).
+# the MCP packages it runs (data_mcp, analysis_mcp, presentation_mcp) -- plus
+# packages/testkit, a dev-only workspace member that uv.lock lists and the
+# image never installs.
 COPY pyproject.toml uv.lock ./
 COPY packages/common/pyproject.toml packages/common/pyproject.toml
+COPY packages/testkit/pyproject.toml packages/testkit/pyproject.toml
 COPY services/harness/pyproject.toml services/harness/pyproject.toml
 COPY services/data-mcp/pyproject.toml services/data-mcp/pyproject.toml
 COPY services/analysis-mcp/pyproject.toml services/analysis-mcp/pyproject.toml

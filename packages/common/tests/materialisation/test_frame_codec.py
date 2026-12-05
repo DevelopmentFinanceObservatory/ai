@@ -16,6 +16,7 @@ from common.materialisation.frame_codec import (
     frame_to_parquet_bytes,
 )
 from dfo_frame_grammar import Frame, FrameError, canonical_frame_bytes
+from testkit.frames import mixed_unit_frame
 
 
 def _parquet(table: pa.Table) -> bytes:
@@ -24,46 +25,8 @@ def _parquet(table: pa.Table) -> bytes:
     return sink.getvalue()
 
 
-def _mixed_unit_frame() -> Frame:
-    """Three rows over two role columns (`reporter`, `recipient`), one
-    with `unit=None`, one with a bare unit ref, one with a converted
-    `UnitRequest` unit -- every shape `frame_codec`'s own unit column has
-    to tell apart."""
-    return Frame.build(
-        role_keys=["reporter", "recipient"],
-        rows=[
-            {
-                "stat_var": "dcid:OdaDisbursedAmount",
-                "reporter": "dcid:USA",
-                "recipient": "dcid:BGD",
-                "time_period": "2020",
-                "value": 100.5,
-                "unit": None,
-            },
-            {
-                "stat_var": "dcid:OdaDisbursedAmount",
-                "reporter": "dcid:GBR",
-                "recipient": "dcid:HTI",
-                "time_period": "2020",
-                "value": 200.25,
-                "unit": "dcid:USDollar",
-            },
-            {
-                "stat_var": "dcid:OdaDisbursedAmount",
-                "reporter": "dcid:FRA",
-                "recipient": "dcid:BGD",
-                "time_period": "2021",
-                "value": 300.75,
-                "unit": {"currency": "USD", "prices": "constant", "base_year": 2015},
-                "measurementMethod": "dcid:M1",
-                "provenance": "dcid:P1",
-            },
-        ],
-    )
-
-
 def test_frame_round_trips_through_parquet_bytes_with_mixed_units() -> None:
-    frame = _mixed_unit_frame()
+    frame = mixed_unit_frame(with_provenance=True)
 
     round_tripped = frame_from_verified_parquet_bytes(frame_to_parquet_bytes(frame))
 
@@ -91,7 +54,7 @@ def test_frame_round_trips_at_fifty_thousand_rows() -> None:
 
 
 def test_verified_decoder_returns_the_written_frame() -> None:
-    frame = _mixed_unit_frame()
+    frame = mixed_unit_frame(with_provenance=True)
 
     decoded = frame_from_verified_parquet_bytes(frame_to_parquet_bytes(frame, metadata={"k": b"v"}))
 

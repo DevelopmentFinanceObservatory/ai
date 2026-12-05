@@ -15,8 +15,8 @@ from data_mcp.server import mcp
 from data_mcp.skills_client import PAGE_CHARS
 from fastmcp.client.client import CallToolResult
 from mcp.types import ResourceLink
+from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 
-from .net_guard import no_network  # noqa: F401 -- imported for its autouse fixture
 from .skills_fixtures import (
     REFERENCES,
     SKILL_ID,
