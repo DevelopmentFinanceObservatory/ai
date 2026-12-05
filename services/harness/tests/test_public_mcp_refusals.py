@@ -39,7 +39,7 @@ from typing import Any, override
 import httpx2
 import presentation_mcp
 import pytest
-from analysis_mcp.errors.refusal import ToolErrorCode as AnalysisCode
+from analysis_mcp.errors.codes import ToolErrorCode as AnalysisCode
 from analysis_mcp.errors.refusal import ToolRefusal as AnalysisRefusal
 from analysis_mcp.errors.refusal import to_tool_result as analysis_result
 from analysis_mcp.runner.client import RUNNER_CODES, refusal_for
