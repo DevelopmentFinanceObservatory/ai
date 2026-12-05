@@ -21,8 +21,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from presentation_mcp.assembler_holder import admitted_release, held_release
-from presentation_mcp.platform_contract import ChartLimits
+from presentation_mcp.platform.contract import ChartLimits
+from presentation_mcp.platform.holder import admitted_release, held_release
 
 if TYPE_CHECKING:
     from google.genai import types

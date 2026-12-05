@@ -106,7 +106,7 @@ from prefab_ui.components import (
 from prefab_ui.components.charts import BarChart, ChartSeries, LineChart
 from prefab_ui.components.control_flow import If
 
-from presentation_mcp.projection import (
+from presentation_mcp.projection.projection import (
     MAX_SOURCES,
     CardFacts,
     Reading,
@@ -124,7 +124,7 @@ from presentation_mcp.projection import (
     value_reading,
     warning_texts,
 )
-from presentation_mcp.theme import SERIES_COLOURS, SERIES_COLOURS_LIGHT, themed_app
+from presentation_mcp.views.theme import SERIES_COLOURS, SERIES_COLOURS_LIGHT, themed_app
 
 # A bar chart with more bars than this, or any category label longer than
 # `_LONG_LABEL`, lays out horizontally so its labels stay readable.

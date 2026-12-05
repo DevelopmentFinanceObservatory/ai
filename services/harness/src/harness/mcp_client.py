@@ -122,7 +122,7 @@ from executor.completion import FramePublished, PublishFault
 from fastmcp import FastMCP
 from mcp import MCPError
 from mcp.types import REQUEST_TIMEOUT, ErrorData
-from presentation_mcp.platform_contract import (
+from presentation_mcp.platform.contract import (
     PERIOD_META_KEY,
     RESOLVED_PAYLOAD_META_KEY,
     period_members,

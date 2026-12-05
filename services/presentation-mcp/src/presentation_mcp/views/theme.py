@@ -62,7 +62,7 @@ from prefab_ui.app import PrefabApp
 from prefab_ui.components import Component
 from prefab_ui.renderer import get_renderer_csp, get_renderer_html
 
-from presentation_mcp.platform_contract import VIEW_SHELL_META_KEY, VIEW_STATE_META_KEY
+from presentation_mcp.platform.contract import VIEW_SHELL_META_KEY, VIEW_STATE_META_KEY
 
 _FONT_ORIGINS = ["https://fonts.googleapis.com", "https://fonts.gstatic.com"]
 
@@ -391,7 +391,9 @@ _HYDRATION_NOTICE = "This view could not load here."
 
 def _hydration_source() -> str:
     """`view_hydration.js`, checked to hold one config placeholder and no `</script`."""
-    source = files("presentation_mcp").joinpath("view_hydration.js").read_text(encoding="utf-8")
+    source = (
+        files("presentation_mcp").joinpath("views", "view_hydration.js").read_text(encoding="utf-8")
+    )
     if source.count(_CONFIG_PLACEHOLDER) != 1 or "</script" in source.lower():
         raise ValueError("view_hydration.js must hold one config placeholder and no </script")
     return source
@@ -405,7 +407,9 @@ def _hydration_config(base_url: str, *, public: bool = False) -> dict[str, Any]:
     (`PUBLIC_REREAD`) when `public` is set, else this server's own (`OWN_REREAD`). Its
     notice shell names the stylesheet under `base_url`."""
     # `app_view` imports this module for `themed_app`.
-    from presentation_mcp.app_view import notice_view  # noqa: PLC0415 -- breaks an import cycle
+    from presentation_mcp.views.app_view import (  # noqa: PLC0415 -- breaks an import cycle
+        notice_view,
+    )
 
     return {
         "viewStateKey": VIEW_STATE_META_KEY,

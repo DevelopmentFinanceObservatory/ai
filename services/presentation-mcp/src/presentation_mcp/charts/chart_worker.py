@@ -45,7 +45,7 @@ from multiprocessing.process import BaseProcess
 from pathlib import Path
 from typing import Any
 
-from presentation_mcp import chart_image
+from presentation_mcp.charts import chart_image
 
 logger = logging.getLogger(__name__)
 

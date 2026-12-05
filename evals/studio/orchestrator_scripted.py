@@ -83,8 +83,8 @@ from orchestrator.model import orchestrator_model
 from planner.call import PlannerCall
 from planner.settings import AgentSettings
 from planner.stated_scope import StatedScopeReader, TextReading
-from presentation_mcp import assembler_holder
-from presentation_mcp.platform_contract import AdmittedRelease, ChartLimits
+from presentation_mcp.platform import holder as assembler_holder
+from presentation_mcp.platform.contract import AdmittedRelease, ChartLimits
 from sqlalchemy.ext.asyncio import AsyncEngine
 from translator.tool import Translate, build_translate
 

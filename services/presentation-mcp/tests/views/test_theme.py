@@ -16,10 +16,10 @@ import pytest
 from fastmcp.apps import AppConfig, ResourceCSP, app_config_to_meta_dict
 from prefab_ui.components import Text
 from prefab_ui.renderer import get_renderer_csp, get_renderer_html
-from presentation_mcp import theme
-from presentation_mcp.app_view import app_shell
+from presentation_mcp.views import theme
+from presentation_mcp.views.app_view import app_shell
 
-from .stub_assembler import resolved_revision
+from ..stub_assembler import resolved_revision
 
 BASE_URL = "https://example.test:8443/mcp/presentation"
 SERIES_PALETTE = ["#6467de", "#f6935a", "#f46f58", "#bb6fdc", "#662d6e", "#463138"]
@@ -91,7 +91,9 @@ def test_the_hydration_script_sits_in_the_head_ahead_of_prefabs_module_script() 
 
 
 def test_the_hydration_script_ships_as_package_data() -> None:
-    source = files("presentation_mcp").joinpath("view_hydration.js").read_text(encoding="utf-8")
+    source = (
+        files("presentation_mcp").joinpath("views", "view_hydration.js").read_text(encoding="utf-8")
+    )
     page = theme.renderer_html(BASE_URL)
 
     head, tail = source.split("__DFO_CONFIG__")

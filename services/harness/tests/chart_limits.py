@@ -10,8 +10,8 @@ holds it with `admit`."""
 from __future__ import annotations
 
 import pytest
-from presentation_mcp import assembler_holder
-from presentation_mcp.platform_contract import AdmittedRelease, ChartLimits
+from presentation_mcp.platform import holder as assembler_holder
+from presentation_mcp.platform.contract import AdmittedRelease, ChartLimits
 
 LIMITS = ChartLimits(
     line_chart_series=8,

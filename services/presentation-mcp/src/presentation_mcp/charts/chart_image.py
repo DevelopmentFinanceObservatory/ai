@@ -73,9 +73,9 @@ from xml.sax.saxutils import escape
 import resvg_py
 from fontTools.ttLib import TTFont
 
-from presentation_mcp.app_view import ChartModel, PlottedSeries, chart_model, plots_as_chart
-from presentation_mcp.projection import per_cent_text
-from presentation_mcp.theme import DFO_LOGO
+from presentation_mcp.projection.projection import per_cent_text
+from presentation_mcp.views.app_view import ChartModel, PlottedSeries, chart_model, plots_as_chart
+from presentation_mcp.views.theme import DFO_LOGO
 
 FONTS_DIR = Path(__file__).with_name("fonts")
 _OUTFIT = {300: "Outfit-Light.ttf", 400: "Outfit-Regular.ttf", 700: "Outfit-Bold.ttf"}

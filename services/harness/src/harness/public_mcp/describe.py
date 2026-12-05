@@ -46,8 +46,8 @@ from common.mcp.echoed_text import truncate_value
 from common.mcp.refusal import RetryMode
 from fastmcp.tools.base import Tool, ToolResult
 from mcp.types import TextContent, ToolAnnotations
-from presentation_mcp.client import COMPONENT_ID_PATTERN
-from presentation_mcp.platform_contract import VIEW_SHELL_META_KEY
+from presentation_mcp.platform.client import COMPONENT_ID_PATTERN
+from presentation_mcp.platform.contract import VIEW_SHELL_META_KEY
 from pydantic import PrivateAttr
 
 from harness.public_mcp.catalogue import (
