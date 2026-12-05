@@ -285,7 +285,7 @@ def studio_identity(
 ) -> tuple[str | None, str | None]:
     """The account and visitor a Studio request names: `account` when it is
     an account digest, `caller` when it is an address caller
-    (`common.caller.ADDRESS_CALLER`), `None` for each otherwise. Call it only
+    (`common.service.caller.ADDRESS_CALLER`), `None` for each otherwise. Call it only
     once `principal_for` admitted the request, since the proxy that holds the
     bearer token vouches for both headers. With no
     `settings.studio_api_token` the route is open, nothing vouches, and both

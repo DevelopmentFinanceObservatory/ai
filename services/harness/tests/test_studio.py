@@ -1391,7 +1391,7 @@ async def test_a_plan_pause_whose_turn_cannot_be_read_back_ends_transient_and_cl
 
 @pytest.fixture
 def otlp_spans(monkeypatch: pytest.MonkeyPatch) -> InMemorySpanExporter:
-    """The OTLP backend of `common.telemetry`, exporting to memory: an
+    """The OTLP backend of `common.telemetry.tracing`, exporting to memory: an
     in-memory provider installed as the process's tracer provider for the
     test, and restored after it."""
     exporter = InMemorySpanExporter()

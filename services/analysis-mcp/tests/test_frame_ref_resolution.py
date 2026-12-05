@@ -97,7 +97,7 @@ def _frame_with_periods(*periods: str) -> Frame:
 def test_derive_frame_content_version_is_registered_as_the_stores_deriver() -> None:
     """Importing this module (transitively, as every verb tool already does) registers
     `derive_frame_content_version` into `common.materialisation.content_version`'s
-    registry -- `common.materialisation.build_store` resolves this same registered
+    registry -- `common.materialisation.stores.factory.build_store` resolves this same registered
     deriver when a service asks for `verify_content_version_on_read`, regardless of
     which service's own lifespan builds the store."""
     registered = get_content_version_deriver()

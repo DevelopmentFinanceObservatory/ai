@@ -2448,15 +2448,15 @@ def _turn_component_entry(
 def card_runs(component: Mapping[str, Any], lineage: CardLineage | None) -> dict[str, Any]:
     """The keys a turn card entry records for the partial and projected runs
     of `component`, a card drawn from the frame of `lineage`: every run its
-    manifests state (`TURN_CARD_RUNS`, `common.held_note.held_runs`), with
+    manifests state (`TURN_CARD_RUNS`, `common.reading.held_note.held_runs`), with
     its `source` and marked `reached` where the card's window, or its
-    manifests' where it states none, reaches it (`common.held_note.reaches`,
+    manifests' where it states none, reaches it (`common.reading.held_note.reaches`,
     `drawn_window`). A run keeps its first year, which names the latest
     reported year before it. A drawn (`served`) run ends at the card's drawn
     end where that falls inside it (`_drawn_end`), as the card's label does
     (`harness.mcp_client._held_periods`), and a run left out keeps its whole
     span. The keys also record whether a manifest states a projected run at
-    all (`TURN_CARD_PROJECTED`, `common.held_note.holds_projections`) and the
+    all (`TURN_CARD_PROJECTED`, `common.reading.held_note.holds_projections`) and the
     spec_ids the card reads (`TURN_CARD_SPECS`). The reply's closing line and
     projection chip read them (`harness.turn_records.held_back_line`,
     `projection_chip`).

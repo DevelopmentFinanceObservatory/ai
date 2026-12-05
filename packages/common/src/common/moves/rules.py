@@ -5,7 +5,7 @@ two results disagree about which moves a frame admits or how each one is written
 
 `valid_moves(facts)` takes what a service knows about the frame it just produced
 (`FrameFacts`: its reference, its row count and the move facts dfo-apis states over it,
-`common.move_facts.MoveFacts`) and returns the moves the verb layer would run on it, in
+`common.apis.move_facts.MoveFacts`) and returns the moves the verb layer would run on it, in
 the tier-one order: the complete calls, which are the `rank` and `growth` calls the
 engine checked and states with every argument, then the verbs offered by name in
 catalogue order (`aggregate`, `compare`, `share_of`, `filter`, with `rank` named only

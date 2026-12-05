@@ -1,6 +1,6 @@
 """The `Next:` line of the moves `get_data` puts in its result's `_meta`, over recorded
 manifests, rendered from the moves as the result carries them, each under the verb that
-names it (`common.next_moves.start_next_line`, in `_served`). The `/mcp` parent offers
+names it (`common.moves.jev.start_next_line`, in `_served`). The `/mcp` parent offers
 the same moves as `run_steps` operations (`harness.public_mcp.next_projection`). A test
 that needs stated move facts takes them from the pinned engine over the frame it serves
 (`_engine_facts`)."""

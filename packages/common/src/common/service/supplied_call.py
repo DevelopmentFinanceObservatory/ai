@@ -10,17 +10,17 @@ call_child` calls under the vouched profile for `compiler.parent_surface.ParentS
 and for `harness.mcp_client`'s `McpResolver` and `McpExecutor`.
 
 - `in_process_call`: the call is the harness's own. Only code in this process can
-  set it, so it is trusted, and `common.mcp_telemetry.from_harness` reads it.
+  set it, so it is trusted, and `common.telemetry.mcp_middleware.from_harness` reads it.
 - `supplied_call_meta`: the `_meta` an MCP request would carry. Every in-process
   call sends the turn's Langfuse session, user and tags, which
-  `common.mcp_telemetry.LangfuseSessionMiddleware` reads. `McpResolver`
+  `common.telemetry.mcp_middleware.LangfuseSessionMiddleware` reads. `McpResolver`
   adds the search context and `McpExecutor` an early mint's admission, which
-  data-mcp reads through `common.mcp_telemetry.call_meta`.
+  data-mcp reads through `common.telemetry.mcp_middleware.call_meta`.
 - `supplied_progress`: where the call's progress goes. `get_data` reports to it in
   place of `Context.report_progress`, which has no progress token to send on.
 
 Outside `supplying_call`, and in work several requests join
-(`common.caller.shared_work_context`), the mark is off and the other two are
+(`common.service.caller.shared_work_context`), the mark is off and the other two are
 `None`, so every reader falls back to the MCP request.
 """
 
@@ -63,7 +63,7 @@ def supplied_progress() -> ProgressSink | None:
 def clear_supplied_call() -> None:
     """End any in-process call for the rest of the current context: the mark off,
     no `_meta` and no progress sink. For work several requests join
-    (`common.caller.shared_work_context`), which belongs to no one call."""
+    (`common.service.caller.shared_work_context`), which belongs to no one call."""
     _in_process.set(False)
     _call_meta.set(None)
     _progress.set(None)

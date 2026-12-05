@@ -1,5 +1,5 @@
 """Seeded move facts payloads, as dfo-apis might state them over a frame, for property
-tests over every reader of `common.move_facts.MoveFacts`.
+tests over every reader of `common.apis.move_facts.MoveFacts`.
 
 `move_facts_cases(seed=..., count=...)` draws `count` payloads with `random.Random(seed)`,
 each a raw dict as it arrives on the wire, so a test parses it through

@@ -2531,7 +2531,7 @@ def unlabelled_series_cells(findings: Iterable[EvidenceIssue], *, limit: int) ->
     A ref is looked up only if the nodes route accepts it once its `dcid:`
     marker is stripped. A breakdown cell (`stat_var_crsPurpose`) holds the
     code's dcid (dfo-apis `datasets_api.decode`), and its role says which
-    axis's code it names (`common.breakdown_labels.code_label`).
+    axis's code it names (`common.reading.breakdown_labels.code_label`).
 
     An answer names the largest series that fall short
     (`harness.graph.answer`), so a lookup bounded this way still labels the

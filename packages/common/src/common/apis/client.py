@@ -21,7 +21,7 @@ request is made. Neither value appears in an exception message, an attribute or 
 `repr`.
 
 Every call also carries the headers of the `auth` hook, once per call: the Cloud
-Run ID token from `common.apis_auth.apis_auth_provider`, which Cloud Run IAM in
+Run ID token from `common.apis.auth.apis_auth_provider`, which Cloud Run IAM in
 front of dfo-apis checks. A hook that raises `ApisAuthError` fails the call
 with `LiveApisTransportError` before any request is made, as an unreachable
 dfo-apis does.

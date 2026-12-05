@@ -610,8 +610,8 @@ def _spec_block(spec: Mapping[str, Any]) -> str:
 
 def _held_back_lines(coverage: Mapping[str, Any]) -> list[str]:
     """One data line per partial or projected run the part's coverage states
-    that its window reaches (`common.held_note.reached_runs`), served or
-    left out (`common.held_note.held_fact_line`), then the line naming the
+    that its window reaches (`common.reading.held_note.reached_runs`), served or
+    left out (`common.reading.held_note.held_fact_line`), then the line naming the
     window member get_data serves the runs left out under (`include_hint`)."""
     runs = reached_runs(coverage)
     hint = include_hint(runs)
@@ -1027,7 +1027,7 @@ def _coverage_line(coverage: Mapping[str, Any]) -> str:
 def _coverage_exact_line(coverage: Mapping[str, Any], data_word: str) -> str:
     """The observation count and window of an exact coverage, the window ending
     at the newest complete year where runs left out hold its last years
-    (`common.held_back.served_window`)."""
+    (`common.apis.held_back.served_window`)."""
     count = coverage.get("observation_count")
     window = coverage.get("window")
     if isinstance(window, Mapping):
@@ -1119,7 +1119,7 @@ def _unbound_qualifier_lines(unbound_qualifiers: Sequence[Mapping[str, Any]]) ->
 def _skills_section(envelope: Mapping[str, Any]) -> str | None:
     """The skills the envelope attaches to its specs: one line each, up to `_SKILL_CAP`.
 
-    Ordered by `common.skills.ordered_skill_ids`, so the most specific skill
+    Ordered by `common.mcp.skills.ordered_skill_ids`, so the most specific skill
     of the first result leads. A `None` or empty map renders nothing.
     """
     skills = envelope.get("skills") or {}

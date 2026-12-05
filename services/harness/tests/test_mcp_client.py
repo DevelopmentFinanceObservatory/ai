@@ -2370,7 +2370,7 @@ async def test_each_series_states_the_periods_of_its_first_and_last_values() -> 
 def _reporting_data_mcp() -> FastMCP:
     """A data-mcp stand-in whose `get_data` reports twice before it answers, to the
     in-process call's sink, as data-mcp's `get_data` does
-    (`common.supplied_call.supplied_progress`)."""
+    (`common.service.supplied_call.supplied_progress`)."""
     server = FastMCP(name="data-mcp")
 
     @server.tool(name="get_data")
@@ -3222,7 +3222,7 @@ def _parity_answer(tool: str, seen: Mapping[str, Any]) -> ToolResult:
 @contextmanager
 def _turn_session() -> Iterator[None]:
     """Run the block as a turn whose Langfuse session, user and tags ride each MCP
-    call's `_meta` (`common.telemetry.turn_call_meta`), as a turn segment on the
+    call's `_meta` (`common.telemetry.tracing.turn_call_meta`), as a turn segment on the
     Langfuse backend holds them."""
     meta = {
         telemetry.SESSION_META_KEY: "sess-1",

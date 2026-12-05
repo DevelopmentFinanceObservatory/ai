@@ -39,8 +39,6 @@ dependencies = [
     # Canonical JSON for `common.apis.recipe` and `common.materialisation.records.mint_record`,
     # the same floor data-mcp and the harness use.
     "rfc8785>=0.1.4",
-    # `common.moves.rules.project` checks each `Next:` call against its operation's
-    # input schema, the same floor the harness uses.
     "jsonschema>=4.26.0",
 ]
 

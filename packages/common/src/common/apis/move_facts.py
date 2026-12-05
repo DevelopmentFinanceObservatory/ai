@@ -7,7 +7,7 @@ argument but its frame and the refusal code that exact call gives, `None` when i
 Every stated call's window ends at `periods.complete_through`, and the engine states none
 when that is no calendar year. The other facts describe the frame's measure, periods and
 roles, with the refusal code of each `aggregate` sum (`sum_all`, `MoveRole.sum_over`).
-`common.next_moves.valid_moves` copies the stated calls and names the other verbs from
+`common.moves.rules.valid_moves` copies the stated calls and names the other verbs from
 the rest. On `/mcp`, `harness.public_mcp.stated` reads them for the `run_steps` macros
 (`harness.public_mcp.macros`) and `chart` (`harness.public_mcp.chart`).
 

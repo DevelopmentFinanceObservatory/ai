@@ -3,7 +3,7 @@
 The turn's `studio.turn` line and outcome observation, which a Studio write
 writes once it commits a close and the turn's cursor write once it commits a
 pause (`harness.studio_store.write_pause_line`), are pinned against Postgres
-near the bottom of the file, with `common.telemetry.record_turn_outcome`
+near the bottom of the file, with `common.telemetry.tracing.record_turn_outcome`
 faked to prove the wiring; its own backend handling is covered by
 `packages/common/tests/test_telemetry.py`.
 

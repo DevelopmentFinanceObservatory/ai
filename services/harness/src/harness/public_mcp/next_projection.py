@@ -1,7 +1,7 @@
 """The `Next:` line on `/mcp`: a frame's moves offered as `run_steps` operations.
 
-A child's result carries the moves its frame admits under `common.next_moves.MOVES_META_KEY`,
-keyed by analysis verb (`common.next_moves.valid_moves`). `offered_moves` offers each, over
+A child's result carries the moves its frame admits under `common.moves.rules.MOVES_META_KEY`,
+keyed by analysis verb (`common.moves.rules.valid_moves`). `offered_moves` offers each, over
 the frame's move facts, as the operation that runs it: `rank`, `growth` and `aggregate` as their macros,
 `top_n`, `change_over` and `total_by`, where the macro sends the call, otherwise under
 their own verb; `write_component` as `chart`; and `compare`, `share_of` and `filter`

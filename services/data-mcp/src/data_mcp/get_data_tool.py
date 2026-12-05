@@ -844,8 +844,8 @@ async def _fetch_cell_labels(
 ) -> CellLabels:
     """The labels of the cells `series_stats` name: the breakdown cells (`stat_var_<axis>`
     entities), and the place and party cells of their role columns
-    (`common.breakdown_labels.entity_role_columns`), read through
-    `node_lookup.describe_nodes` (`common.breakdown_labels.label_cells`).
+    (`common.reading.breakdown_labels.entity_role_columns`), read through
+    `node_lookup.describe_nodes` (`common.reading.breakdown_labels.label_cells`).
 
     The read waits at most `LABELS_READ_DEADLINE_S` and must end with
     `_LABELS_RENDER_FLOOR_S` of `deadline` still left. A failed or late batch is logged
@@ -1002,7 +1002,7 @@ async def _finish_mint_response(
             resolved it to (`frame_materialisation.resolved_options`), and its mint
             record keeps those.
         scope: The mint request's `scope`, kept with `options` in the frame's mint
-            record (`common.materialisation.MintRecord`).
+            record (`common.materialisation.records.mint_record.MintRecord`).
         entity_labels: dcid -> name, forwarded to the digest renderer.
         dropped_roles: Roles silently left unbound, forwarded to the digest
             renderer.
@@ -1168,7 +1168,7 @@ def _moves_meta(
     manifest: Manifest, frame_ref: FrameRef, *, digest: str | None
 ) -> dict[str, Any] | None:
     """The `_meta` entry naming the moves of the registered frame held under `frame_ref`
-    (`common.next_moves.moves_meta`), which the combined server renders as the digest's
+    (`common.moves.rules.moves_meta`), which the combined server renders as the digest's
     `Next:` line, with `digest`, the label-free digest Jev reads, or `None`. The moves
     come from the manifest's row count and the move facts dfo-apis states over the
     frame (`Manifest.move_facts`). apis states the facts of each file it links, and a
@@ -1937,7 +1937,7 @@ def _report_progress(ctx: Context) -> OnPoll:
     `progress` is elapsed seconds: an operation's own remaining time isn't known
     upstream, so there's nothing to report as `total`. The message is shown to a
     Studio user as it stands, so it names no service and no raw status. An
-    in-process call's supplied sink (`common.supplied_call.supplied_progress`) hears
+    in-process call's supplied sink (`common.service.supplied_call.supplied_progress`) hears
     it in place of `Context.report_progress`, which is a no-op when this call
     carried no progress token, and `resolve_operation_response`'s own `on_poll` wrapper already logs
     and swallows anything this raises -- a Studio user who can't see progress

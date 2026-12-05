@@ -766,7 +766,7 @@ class SearchReading(StrictModel):
     refuses. It is stored and not rendered, as is `observed_at`. `held_back`
     is each run of partial or projected years the part's read reached
     (`resolved.coverage.held_back`), rendered as the data line a get_data
-    digest gives it (`common.held_note.held_fact_line`), such as
+    digest gives it (`common.reading.held_note.held_fact_line`), such as
     "held: 2026-2030 projected (World Bank IDS), left out".
     """
 
@@ -1633,8 +1633,8 @@ TURN_CARD_SPECS = "specs"
 def held_back_line(cards: Sequence[Mapping[str, Any]], *, projection_asked: bool) -> str | None:
     """The sentences saying the turn's cards drew, or stopped short of,
     partial or projected years: each run a card reaches (`_said_runs`) said
-    once across the cards, in the words `common.held_note` gives it, the
-    runs a card drew first (`common.held_note.held_period_notes`). A run is
+    once across the cards, in the words `common.reading.held_note` gives it, the
+    runs a card drew first (`common.reading.held_note.held_period_notes`). A run is
     worded from its own first year, so a card drawing part of a projected
     run names the latest reported year before it, and a drawn run ends where
     the card's window ends. Where the turn's own words asked about
@@ -1671,7 +1671,7 @@ def projection_chip(
     spec_ids of the first card leaving the run out, `TURN_CARD_SPECS`, whose
     block `block_of` finds and names), or sending the label where none does.
     The first such run gives it, its years merged across the cards as the
-    closing line merges them (`common.held_note.held_period_facts`); `None`
+    closing line merges them (`common.reading.held_note.held_period_facts`); `None`
     when there is none.
 
     Args:

@@ -640,7 +640,7 @@ _HARNESS_CALLER = conversation_caller("principal/conversation")
 @contextmanager
 def _as_the_harness(*, harness: bool = True) -> Iterator[None]:
     """Make the in-memory client's calls read as the harness's in-process calls
-    (`common.supplied_call.in_process_call`) when `harness`, their `_meta` the
+    (`common.service.supplied_call.in_process_call`) when `harness`, their `_meta` the
     request's, or as an outside client's otherwise."""
 
     with pytest.MonkeyPatch.context() as patch:
@@ -1292,7 +1292,7 @@ async def test_get_data_reports_progress_during_a_polled_mint(supplied: bool) ->
     one progress notification while `get_data` polls a queued operation to done --
     proof the callback reaches `Context.report_progress` end to end, not just that
     `resolve_operation_response`'s own `on_poll` fires. The harness's in-process call
-    hears the same reports through the sink it supplies (`common.supplied_call`)."""
+    hears the same reports through the sink it supplies (`common.service.supplied_call`)."""
     stored = _stored_definition()
     manifest = _manifest_response(spec_id=stored.spec_id)
 

@@ -1,6 +1,6 @@
 """The rule that decides which partly reported and projected years the user's words license.
 
-A source holds back two kinds of year (`common.held_back.HeldBack`): a partly
+A source holds back two kinds of year (`common.apis.held_back.HeldBack`): a partly
 reported one, such as OECD CRS's newest year, and a projected one, such as the
 World Bank IDS years after the newest actual one. A read serves them only when its
 window opts in with `include` (`"partial"`, `"projected"`), and it may opt in only

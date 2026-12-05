@@ -3731,7 +3731,7 @@ def _sum_recipe(
 ) -> dict[str, Any]:
     """The recipe dfo-apis' runner stores for the sum by year and recipient
     of the retrieval the store holds as `stored` and the data API serves as
-    `served`, each node naming its frame (`common.recipe`)."""
+    `served`, each node naming its frame (`common.apis.recipe`)."""
     return {
         "schema_version": 1,
         "tree": {

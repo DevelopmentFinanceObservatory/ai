@@ -223,7 +223,7 @@ def current_mcp_client() -> str | None:
     value is always a valid header value, and `MCP_CLIENT_INVALID` when it does not.
     `None` for a blank name, outside an MCP request and inside `shared_work_context`,
     which belongs to no client, an in-process call it makes included. Any other
-    in-process call of the harness's (`common.supplied_call.in_process_call`) has no
+    in-process call of the harness's (`common.service.supplied_call.in_process_call`) has no
     MCP session and names `HARNESS_MCP_CLIENT`, fastmcp's default client name.
     """
     if _shared_work.get():
@@ -371,7 +371,7 @@ def set_supplied_turn(turn: str | None) -> None:
 
 
 # The verdict of each frame pair read in the call running now, `None` outside one
-# (`common.materialisation.lookups_for_call`). It lives here so that work several requests
+# (`common.materialisation.records.record_verdict.lookups_for_call`). It lives here so that work several requests
 # join, which belongs to no one call, can start with none (`shared_work_context`).
 call_verdicts: ContextVar[dict[tuple[str, str], asyncio.Task[Any]] | None] = ContextVar(
     "record_verdicts_for_call", default=None
@@ -387,7 +387,7 @@ def shared_work_context(*, surface: str | None) -> Context:
     (`asyncio.create_task(..., context=...)`) so the dfo-apis calls it makes name
     neither the caller nor the turn that happened to start it. The supplied
     caller and turn are cleared, as are an in-process call's mark, `_meta` and
-    progress sink (`common.supplied_call`) and the call's record verdicts
+    progress sink (`common.service.supplied_call`) and the call's record verdicts
     (`call_verdicts`), and `current_caller`, `current_turn` and
     `current_user_agent` read no header of the MCP request in flight
     (`in_shared_work`), and `current_mcp_client` names no client. Its dfo-apis calls name `surface`

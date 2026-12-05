@@ -118,8 +118,8 @@ class Settings(BaseServiceSettings):
     these five `session_store_*` fields, and `database_url` itself,
     collapses a blank value to unset, like `studio_api_token` below.
 
-    `mcp_api_token` and `mcp_auth_disabled` (`common.settings.BaseServiceSettings`)
-    gate the combined server at `/mcp/` (`common.auth`).
+    `mcp_api_token` and `mcp_auth_disabled` (`common.service.settings.BaseServiceSettings`)
+    gate the combined server at `/mcp/` (`common.service.auth`).
 
     `mcp_call_timeout_s` and `mcp_list_timeout_s` feed
     `harness.agents.studio_deadlines`, which turns them (plus
@@ -163,7 +163,7 @@ class Settings(BaseServiceSettings):
     `combined_mcp_max_in_flight` caps the tool calls and resource reads the
     combined server runs at once, per instance. The token bucket limits how
     often calls start, and each call can run for up to 45 s
-    (`common.call_limit.EXTERNAL_CALL_LIMIT_S`), so without this cap a burst
+    (`common.service.call_limit.EXTERNAL_CALL_LIMIT_S`), so without this cap a burst
     of slow calls piles up on one instance, each holding an upstream
     connection. A call over the cap refuses `rate_limited` at
     once rather than queueing, since a queued call would spend its own 45 s

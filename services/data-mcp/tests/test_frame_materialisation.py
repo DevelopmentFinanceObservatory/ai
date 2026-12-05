@@ -198,7 +198,7 @@ def _snapshot_payload(
 
 class _RecordingMaterialisationStore:
     """A hand-written fake mirroring `test_get_data_tool.py`'s own `_RecordingStore`
-    pattern, but for `common.materialisation.MaterialisationStore`: pre-seedable, and
+    pattern, but for `common.materialisation.store.MaterialisationStore`: pre-seedable, and
     recording every `open`, `HeldFrame.read`, `put` and `put_mint_record` call so a
     test can assert on the already-held no-op path.
     """
@@ -287,7 +287,7 @@ class _RowCeilingMaterialisationStore:
     """A fake `MaterialisationStore` with its own row ceiling, independent
     of `settings.max_frame_rows` -- standing in for `GcsMaterialisationStore`'s
     own `_max_frame_rows`, which `frame_materialisation.py`'s admission
-    check above never sees or coordinates with (see `gcs_store.py`'s own
+    check above never sees or coordinates with (see `common.materialisation.stores.gcs`'s own
     module docstring for why the two constants are never coupled).
     """
 
