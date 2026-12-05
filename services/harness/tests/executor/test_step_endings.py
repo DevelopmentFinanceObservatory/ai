@@ -31,7 +31,14 @@ from executor.ledger import (
     RunChange,
     RunRecord,
 )
-from executor.outcomes import Accepted, Refused, StepEnding, failed_step, step_endings
+from executor.outcomes import (
+    Accepted,
+    Refused,
+    StepEnding,
+    answer_checks,
+    failed_step,
+    step_endings,
+)
 from executor.run import StatisticsUnreachableError, execute_approved_plan
 from harness.conversation import current_conversation_id
 from harness.graph.answer import settled_steps
@@ -427,9 +434,9 @@ _ROWS = [
     ),
 ]
 
-# Each row's outcome and `failed_step`, as 9b1151d21 ran it before steps
-# recorded their endings: the first 16 hex digits of the SHA-256 of
-# `_outcome_and_replan`. Recording endings changes neither.
+# Each row's outcome and `failed_step`, without run ids
+# (`_outcome_and_replan`), pinned as the first 16 hex digits of their
+# SHA-256. A change to either, to a code or to the prose, moves the digest.
 _BEFORE_ENDINGS = {
     "budget-cut-off-mid-call": "831bef95e44d0dd9",
     "statistics-unreachable-after-the-call-answered": "b6b819c8911bbb6a",
@@ -485,7 +492,9 @@ async def test_each_kind_of_stop_closes_its_steps_line_with_its_sentence(
     with `sentence`, once, on the wire id its first report opened. Every step
     that reported its start has an ending, so no line is left for the
     execute node's fallback, and the recorder holds no record of a plan
-    step's call for the translator to read. `real_schemas`, read by each
+    step's call for the translator to read. The outcome alone, read back
+    with no recorded endings, ends each step as the run did, save a call
+    the budget cut or one whose own refusal tells its step. `real_schemas`, read by each
     scenario, is asked for here, since an async fixture cannot be asked for
     by name from a running test."""
     del real_schemas
@@ -515,10 +524,11 @@ async def test_each_kind_of_stop_closes_its_steps_line_with_its_sentence(
     tools = {step.id: step.tool.name for step in ran.plan.workflow.steps}
     for step_id in started:
         opening.extend(await translated(translator, _started(step_id, tool=tools[step_id])))
+    checks = answer_checks(ran.plan.workflow, ran.run.get("capabilities", CAPABILITIES))
     lines = [
         frame
         for settled in settled_steps(
-            ran.plan.workflow, step_endings(recorded, outcome), run_id=outcome.run_id
+            ran.plan.workflow, step_endings(recorded, outcome, checks=checks), run_id=outcome.run_id
         )
         for frame in await translated(translator, settled)
         if isinstance(frame, ActivityStep) and frame.tool is not None
@@ -526,6 +536,19 @@ async def test_each_kind_of_stop_closes_its_steps_line_with_its_sentence(
 
     assert set(started) <= set(recorded)
     assert _digest(outcome) == _BEFORE_ENDINGS[request.node.callspec.id]
+    # Read back from the outcome alone, as for a run another caller drove,
+    # each step ends as the run recorded it, save what only the run saw: a
+    # call the budget cut, and a call whose own refusal tells its step.
+    told_by_the_outcome = {
+        e.step_id: (e.status, e.terms and e.terms["code"])
+        for e in recorded.values()
+        if e.status == "finished" or (e.status == "refused" and e.result is None)
+    }
+    read_back = {
+        e.step_id: (e.status, e.terms and e.terms["code"])
+        for e in step_endings({}, outcome, checks=checks)
+    }
+    assert {k: read_back.get(k) for k in told_by_the_outcome} == told_by_the_outcome
     assert surface.drain("c1") == []
     (line,) = [frame for frame in lines if frame.plan_step_id == stopped]
     assert (line.status, line.detail) == (StepStatus.FAILED, sentence)

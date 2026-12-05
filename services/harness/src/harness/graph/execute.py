@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from typing import Any, cast
 
 from compiler.arguments import step_verbs
+from compiler.capabilities import CAPABILITIES
 from compiler.evidence import EvidenceIssue, EvidenceIssueCode, errors
 from compiler.surface import ProgressReport, ToolSurface
 from executor.classify import (
@@ -37,6 +38,7 @@ from executor.outcomes import (
     Refused,
     Remedy,
     StepEnding,
+    answer_checks,
     failed_step,
     permanent_transport_stop,
     remedy,
@@ -663,12 +665,17 @@ def execute_node(
             return Next("ok", _without_figures(plan.version, run=unrecorded_hand_back(held)))
         workflow = plan.workflow
         assert workflow is not None, "an approved plan always carries a workflow"
-        _emit_settled(
-            ctx,
-            plan,
-            step_endings(endings, outcome, terminal_steps=workflow.terminal_steps),
-            run_id=outcome.run_id,
-        )
+        # The endings only close the step lines, so a fault emitting them is
+        # logged and the run's result stands.
+        try:
+            _emit_settled(
+                ctx,
+                plan,
+                step_endings(endings, outcome, checks=answer_checks(workflow, CAPABILITIES)),
+                run_id=outcome.run_id,
+            )
+        except Exception:
+            logger.exception("execute: no step endings for run %s", outcome.run_id)
         ctx.state["plan"] = finished.model_dump_json()
         record_served_scopes(ctx.state, tool_surface, outcome)
         run: RunRecord | None = None

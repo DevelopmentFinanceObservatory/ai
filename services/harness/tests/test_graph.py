@@ -602,6 +602,27 @@ async def test_a_fault_emitting_the_endings_of_a_run_that_raised_leaves_the_runs
     assert logged.exc_info is not None and logged.exc_info[0] is ValueError
 
 
+async def test_a_fault_emitting_the_endings_of_a_finished_run_leaves_its_result(
+    pg_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Emitting the endings of a run that came to its outcome fails: the
+    fault is logged and the turn goes on to `plan_done` with the run's
+    result."""
+
+    def fails(*args: object, **kwargs: object) -> None:
+        raise ValueError("no endings")
+
+    monkeypatch.setattr("harness.graph.execute._emit_settled", fails)
+
+    with caplog.at_level("ERROR", logger="harness.graph.execute"):
+        async with asyncio.timeout(10):
+            seen = await _approved_run(pg_engine, ScriptedSurface(), observe=lambda event: None)
+
+    assert "plan_done" in visited(seen)
+    (logged,) = [r for r in caplog.records if r.name == "harness.graph.execute"]
+    assert logged.exc_info is not None and logged.exc_info[0] is ValueError
+
+
 def _emitted_by(events: list[TurnEvent], event: object) -> str:
     """The node that emitted `event`: the next node to finish after it."""
     after = events[events.index(event) :]

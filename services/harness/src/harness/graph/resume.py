@@ -55,6 +55,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
 
+from compiler.capabilities import CAPABILITIES
 from compiler.surface import ToolSurface
 from executor.completion import ResultPublisher, run_hand_back
 from executor.ledger import (
@@ -67,7 +68,7 @@ from executor.ledger import (
     record_change,
     store_faults,
 )
-from executor.outcomes import Accepted, StepEnding, step_endings
+from executor.outcomes import Accepted, StepEnding, answer_checks, step_endings
 from executor.run import (
     FetchSeriesStats,
     LabelRefs,
@@ -220,12 +221,19 @@ def run_resumer(
             except Exception:
                 logger.exception("resume: no step endings for the run that raised")
             raise
-        for settled in settled_steps(
-            submission.workflow,
-            step_endings(endings, outcome, terminal_steps=submission.workflow.terminal_steps),
-            run_id=run.run_id,
-        ):
-            ctx.emit(settled)
+        # The endings only close the step lines, so a fault emitting them is
+        # logged and the run's result stands.
+        try:
+            for settled in settled_steps(
+                submission.workflow,
+                step_endings(
+                    endings, outcome, checks=answer_checks(submission.workflow, CAPABILITIES)
+                ),
+                run_id=run.run_id,
+            ):
+                ctx.emit(settled)
+        except Exception:
+            logger.exception("resume: no step endings for run %s", run.run_id)
         async with store_faults(run.run_id):
             finished = await run_ledger.get(run.run_id)
         assert finished is not None

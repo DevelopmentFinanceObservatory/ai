@@ -10,15 +10,16 @@ check said.
 from __future__ import annotations
 
 import logging
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from enum import StrEnum
-from typing import Annotated, Any, Literal, NamedTuple
+from typing import Annotated, Any, Literal, NamedTuple, overload
 
 from common.materialisation import FrameRef
+from compiler.capabilities import ToolCapability
 from compiler.evidence import EvidenceIssue, EvidenceIssueCode, errors
 from compiler.surface import ToolCallResult
 from planner.records import Identifier, Period, SpecId, StrictModel
-from planner.workflow import ToolId
+from planner.workflow import ToolId, Workflow
 from pydantic import Field, JsonValue, TypeAdapter
 
 from executor.classify import (
@@ -671,16 +672,80 @@ class StepEnding(NamedTuple):
     terms: Mapping[str, Any] | None = None
 
 
-# The stops the answer check raises (`executor.run._Run._answer_refusal`),
-# each naming only the first terminal step whose frame does not stand.
-_ANSWER_CHECK_STOPS = frozenset({RefusalKind.EMPTY_ANSWER, RefusalKind.STEP_RESULT_UNUSABLE})
+class AnswerCheck(NamedTuple):
+    """What decides whether a terminal step's frame stands as an answer
+    (`answer_refusal`): whether its tool declares an output schema, which
+    promises a row count, and whether its capability counts an empty result
+    as an answer (`ToolCapability.empty_is_an_answer`, `True` on `filter`
+    alone)."""
+
+    output_schema_declared: bool
+    empty_is_an_answer: bool
+
+
+def answer_checks(
+    workflow: Workflow, capabilities: Sequence[ToolCapability]
+) -> dict[str, AnswerCheck]:
+    """Each terminal step of `workflow`'s `AnswerCheck`, by step id, under
+    `capabilities`, the run's capability table. A tool with no row there has
+    no empty result that is an answer."""
+    empty_answers = {
+        capability.tool for capability in capabilities if capability.empty_is_an_answer
+    }
+    return {
+        step.id: AnswerCheck(
+            output_schema_declared=step.output_schema_hash is not None,
+            empty_is_an_answer=step.tool in empty_answers,
+        )
+        for step in workflow.steps
+        if step.id in workflow.terminal_steps
+    }
+
+
+def answer_refusal(record: StepRecord, check: AnswerCheck) -> RefusalKind | None:
+    """Why finished terminal step `record`'s frame does not stand as an
+    answer under `check`: `STEP_RESULT_UNUSABLE` when its call declared no
+    row count where its tool's output schema promises one, `EMPTY_ANSWER`
+    when it declared zero rows from a tool whose empty result is not an
+    answer. `None` when the frame stands. The run refuses by it as each
+    terminal step finishes (`executor.run._Run._answer_refusal`), and
+    `step_endings` reads it back from the outcome, so both end the step
+    alike."""
+    if check.output_schema_declared and record.row_count is None:
+        return RefusalKind.STEP_RESULT_UNUSABLE
+    if record.row_count == 0 and not check.empty_is_an_answer:
+        return RefusalKind.EMPTY_ANSWER
+    return None
+
+
+def _code_terms(code: str) -> dict[str, Any]:
+    """The terms of a stop told by its `code` alone, read as `do_not_retry`."""
+    return {"code": code, "retry_mode": "do_not_retry", "fix": None}
+
+
+@overload
+def step_endings(
+    recorded: Mapping[str, StepEnding],
+    outcome: None,
+    *,
+    checks: Mapping[str, AnswerCheck] | None = None,
+) -> tuple[StepEnding, ...]: ...
+
+
+@overload
+def step_endings(
+    recorded: Mapping[str, StepEnding],
+    outcome: Accepted | MethodChoiceNeeded | Refused | RediscoveryNeeded,
+    *,
+    checks: Mapping[str, AnswerCheck],
+) -> tuple[StepEnding, ...]: ...
 
 
 def step_endings(
     recorded: Mapping[str, StepEnding],
     outcome: Accepted | MethodChoiceNeeded | Refused | RediscoveryNeeded | None,
     *,
-    terminal_steps: Collection[str] = (),
+    checks: Mapping[str, AnswerCheck] | None = None,
 ) -> tuple[StepEnding, ...]:
     """Each step's ending: the one the run recorded (`recorded`, by step id),
     else the one `outcome` states.
@@ -688,17 +753,20 @@ def step_endings(
     A run read back from the ledger, or one another caller drove, records
     none here, so its outcome states them: each stop of the run, the outcome
     itself and each of `also_stopped`, refuses the step it names with its
-    own terms (`stop_terms`), the first stop naming a step deciding. A stop
-    the answer check raised (`_ANSWER_CHECK_STOPS`) also refuses, with its
-    own terms, each other of `terminal_steps` (the plan's) that the run
-    finished and that the stop's `answers` leaves out. Each other step the
-    run finished (`Accepted.steps`, or a stop's `completed`) is finished. A
-    step none of these names has no ending. With no `outcome`, as when the
-    run raised, only the recorded endings stand.
+    own terms (`stop_terms`), the first stop naming a step deciding. Each
+    terminal step the stopped run finished whose frame does not stand
+    (`answer_refusal` under its `checks` entry, `answer_checks` of the
+    plan's workflow) is refused with the code of its own answer check,
+    whatever stop ended the run. Each other step the run finished
+    (`Accepted.steps`, or a stop's `completed`) is finished. A step none of
+    these names has no ending. With no `outcome`, as when the run raised,
+    only the recorded endings stand, and `checks` is required otherwise.
     """
     endings = dict(recorded)
     if outcome is None:
         return tuple(endings.values())
+    if checks is None:
+        raise TypeError("step_endings needs the terminal steps' answer checks with an outcome")
     if isinstance(outcome, Accepted):
         finished = outcome.steps
     else:
@@ -706,13 +774,14 @@ def step_endings(
         for stop in (outcome, *outcome.also_stopped):
             if stop.step_id is not None and stop.step_id not in endings:
                 endings[stop.step_id] = StepEnding(stop.step_id, "refused", terms=stop_terms(stop))
-        if isinstance(outcome, Refused) and outcome.refusal in _ANSWER_CHECK_STOPS:
-            for record in finished:
-                if record.step_id in terminal_steps and record.step_id not in outcome.answers:
-                    endings.setdefault(
-                        record.step_id,
-                        StepEnding(record.step_id, "refused", terms=stop_terms(outcome)),
-                    )
+        for record in finished:
+            check = checks.get(record.step_id)
+            kind = None if check is None else answer_refusal(record, check)
+            if kind is not None:
+                endings.setdefault(
+                    record.step_id,
+                    StepEnding(record.step_id, "refused", terms=_code_terms(kind.value)),
+                )
     for record in finished:
         endings.setdefault(record.step_id, StepEnding(record.step_id, "finished"))
     return tuple(endings.values())
@@ -729,7 +798,7 @@ def stop_terms(stop: MethodChoiceNeeded | RediscoveryNeeded | Refused) -> dict[s
     failure = stop.payload if isinstance(stop, Refused) else stop.refusal
     if failure is not None:
         return {"code": failure.code, "retry_mode": failure.retry_mode, "fix": dict(failure.fix)}
-    return {"code": stop_step(stop)["code"], "retry_mode": "do_not_retry", "fix": None}
+    return _code_terms(stop_step(stop)["code"])
 
 
 class Remedy(StrEnum):

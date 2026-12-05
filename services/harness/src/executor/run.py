@@ -338,6 +338,8 @@ from executor.outcomes import (
     RunOutcome,
     StepEnding,
     StepRecord,
+    answer_checks,
+    answer_refusal,
     outcome_from_json,
     step_warnings,
     stop_terms,
@@ -1678,6 +1680,9 @@ class _Run:
         self.concurrency = asyncio.Semaphore(runtime.max_concurrent_steps)
         self.revision = submission.revision
         self.capabilities = {c.tool: c for c in runtime.capabilities}
+        # What decides whether each terminal step's frame stands as an answer
+        # (`_answer_refusal`), as `executor.outcomes.step_endings` reads it back.
+        self.answer_checks = answer_checks(workflow, runtime.capabilities)
         self.requirements = {r.id: r for r in submission.requirements}
         self.sources = {s.spec_id: s for s in workflow.sources}
         self.evidence_bindings: dict[str, EvidenceBinding] = {
@@ -2026,7 +2031,11 @@ class _Run:
                 if last is not None and last.refused:
                     self._end(self._refused_call_ending(step.id, last))
                 raise
-        refusal = self._answer_refusal(step.id) if step.id in self.workflow.terminal_steps else None
+        refusal = (
+            self._answer_refusal(step.id, finished[0])
+            if step.id in self.workflow.terminal_steps
+            else None
+        )
         if refusal is not None:
             self._end(self._stopped_ending(step.id, refusal.outcome))
         else:
@@ -2160,44 +2169,39 @@ class _Run:
         answers: dict[str, FrameRef] = {}
         refused: _Stopped | None = None
         for step_id in step_ids:
-            refusal = self._answer_refusal(step_id)
+            refusal = self._answer_refusal(step_id, self.records.get(step_id))
             if refusal is None:
                 answers[step_id] = self.frames[step_id]
             elif refused is None:
                 refused = refusal
         return answers, refused
 
-    def _answer_refusal(self, step_id: str) -> _Stopped | None:
-        """Why a terminal step's frame does not stand as an answer: it
-        produced none, its own declared row count is missing where its output
-        schema promises one, or that count is zero from a tool whose empty
-        result is not an answer. `None` when the frame stands.
+    def _answer_refusal(self, step_id: str, record: StepRecord | None) -> _Stopped | None:
+        """Why terminal step `step_id`'s frame does not stand as an answer: it
+        produced none (no `record`), or its `record` fails its answer check
+        (`executor.outcomes.answer_refusal`). `None` when the frame stands.
         """
-        if step_id not in self.frames:
+        if record is None:
             return self._refused(
                 RefusalKind.STEP_RESULT_UNUSABLE,
                 f"terminal step {step_id!r} produced no frame to answer with",
                 step_id=step_id,
             )
-        step = self.steps_by_id[step_id]
-        row_count = self.row_counts.get(step_id)
-        if step.output_schema_hash is not None and row_count is None:
-            return self._refused(
-                RefusalKind.STEP_RESULT_UNUSABLE,
-                f"{step.tool.name!r} declares an output schema promising a row count, but "
-                f"terminal step {step_id!r}'s result carried none",
-                step_id=step_id,
+        kind = answer_refusal(record, self.answer_checks[step_id])
+        if kind is None:
+            return None
+        tool = self.steps_by_id[step_id].tool.name
+        if kind is RefusalKind.STEP_RESULT_UNUSABLE:
+            detail = (
+                f"{tool!r} declares an output schema promising a row count, but "
+                f"terminal step {step_id!r}'s result carried none"
             )
-        if row_count == 0:
-            capability = self.capabilities.get(step.tool)
-            if capability is None or not capability.empty_is_an_answer:
-                return self._refused(
-                    RefusalKind.EMPTY_ANSWER,
-                    f"terminal step {step_id!r} matched no rows, and {step.tool.name!r} is not "
-                    "one whose empty result is itself an answer",
-                    step_id=step_id,
-                )
-        return None
+        else:
+            detail = (
+                f"terminal step {step_id!r} matched no rows, and {tool!r} is not "
+                "one whose empty result is itself an answer"
+            )
+        return self._refused(kind, detail, step_id=step_id)
 
     # -- before the first call ------------------------------------------------------
 
@@ -2700,9 +2704,10 @@ class _Run:
     ) -> None:
         """Compare a result's own declared shape against the shape `step` must
         produce, refusing `SHAPE_MISMATCH` on a difference, and record the
-        declared row count, role keys and StatVar count for `_answer_refusal`,
-        the steps reading this one and the step's `StepRecord`, with the keys
-        the result declares it left out (`declared_dropped_key_counts`).
+        declared row count, role keys and StatVar count for the steps reading
+        this one and the step's `StepRecord`, which `_answer_refusal` reads,
+        with the keys the result declares it left out
+        (`declared_dropped_key_counts`).
 
         `expected_role_keys` is `None` for a retrieval: the role keys and
         StatVar count its result declares are the frame's own, and stand as

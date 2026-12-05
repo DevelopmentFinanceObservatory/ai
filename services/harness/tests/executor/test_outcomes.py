@@ -27,6 +27,7 @@ from executor.outcomes import (
     STOP_CAUSES,
     Accepted,
     AnchorResult,
+    AnswerCheck,
     EvidenceRecord,
     LeftOutSeries,
     MethodChoiceNeeded,
@@ -602,6 +603,14 @@ _ANCHOR_FAULT = ToolFailure(
 _R = "r" * 64
 
 
+# `totals` stands as an answer with no row count. `pop_totals`'s tool
+# promises one, which no `_finished` record carries, so its frame does not.
+_CHECKS = {
+    "totals": AnswerCheck(output_schema_declared=False, empty_is_an_answer=False),
+    "pop_totals": AnswerCheck(output_schema_declared=True, empty_is_an_answer=False),
+}
+
+
 _EMPTY_TOTALS = StepEnding(
     "totals",
     "refused",
@@ -674,11 +683,30 @@ _EMPTY_TOTALS = StepEnding(
                 (
                     "pop_totals",
                     "refused",
-                    {"code": "empty_answer", "retry_mode": "do_not_retry", "fix": None},
+                    {"code": "step_result_unusable", "retry_mode": "do_not_retry", "fix": None},
                 ),
                 ("debt", "finished", None),
             ],
             id="each-stop-refuses-its-own-step",
+        ),
+        pytest.param(
+            Refused(
+                revision=_R,
+                refusal=RefusalKind.MANIFEST_OUTSIDE_AUTHORISATION,
+                detail="outside",
+                completed=_finished("debt", "totals", "pop_totals"),
+            ),
+            {},
+            [
+                (
+                    "pop_totals",
+                    "refused",
+                    {"code": "step_result_unusable", "retry_mode": "do_not_retry", "fix": None},
+                ),
+                ("debt", "finished", None),
+                ("totals", "finished", None),
+            ],
+            id="a-stop-with-no-answers-refuses-only-the-terminal-steps-that-do-not-stand",
         ),
         pytest.param(
             Refused(
@@ -750,11 +778,12 @@ def test_each_step_ends_as_the_run_recorded_it_else_as_its_outcome_states(
     """A step's recorded ending decides it. A step with none ends as the
     outcome states: each stop naming a step refuses it, the first deciding,
     with the terms of the refusal or payload it carries, else its own code
-    read as `do_not_retry`. A stop of the answer check also refuses, with
-    its own terms, each terminal step the run finished that its `answers`
-    leaves out. Each other step the run finished is finished. With no
-    outcome, only the recorded endings stand."""
+    read as `do_not_retry`. Each terminal step a stopped run finished whose
+    frame does not stand is refused with its own answer check's code,
+    whatever stop ended the run and whatever its `answers` hold. Each other
+    step the run finished is finished. With no outcome, only the recorded
+    endings stand."""
     assert [
         (ending.step_id, ending.status, None if ending.terms is None else dict(ending.terms))
-        for ending in step_endings(recorded, outcome, terminal_steps=("totals", "pop_totals"))
+        for ending in step_endings(recorded, outcome, checks=_CHECKS)
     ] == endings

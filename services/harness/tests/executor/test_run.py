@@ -57,6 +57,7 @@ from executor.outcomes import (
     Refused,
     StepEnding,
     StopCause,
+    answer_checks,
     failed_step,
     step_endings,
     stop_cause,
@@ -2322,7 +2323,9 @@ async def test_each_refused_terminal_step_fails_its_line_and_the_run_stops_on_th
     for endings in (recorded, {}):
         assert {
             e.step_id: (e.status, e.terms and e.terms["code"])
-            for e in step_endings(endings, outcome, terminal_steps=plan.workflow.terminal_steps)
+            for e in step_endings(
+                endings, outcome, checks=answer_checks(plan.workflow, CAPABILITIES)
+            )
         } == {
             "debt": ("finished", None),
             "pop": ("finished", None),
@@ -2374,10 +2377,11 @@ async def test_a_terminal_step_whose_frame_does_not_stand_fails_with_its_own_cod
             "aggregate": [empty, second],
         },
     )
+    plan = two_source_plan()
     recorded: dict[str, StepEnding] = {}
 
     outcome = await _run(
-        two_source_plan(),
+        plan,
         surface=surface,
         sleep=_Sleeps(),
         on_step_ended=lambda ending: recorded.update({ending.step_id: ending}),
@@ -2393,7 +2397,9 @@ async def test_a_terminal_step_whose_frame_does_not_stand_fails_with_its_own_cod
     sibling_code = stop_terms(
         Refused(revision="r" * 64, refusal=kind, detail="d", step_id=sibling_step)
     )["code"]
-    ended = {e.step_id: e for e in step_endings(recorded, outcome)}
+    assert plan.workflow is not None
+    checks = answer_checks(plan.workflow, CAPABILITIES)
+    ended = {e.step_id: e for e in step_endings(recorded, outcome, checks=checks)}
     assert ended["totals"].status == "refused"
     assert ended["totals"].terms == {
         "code": "empty_answer",
