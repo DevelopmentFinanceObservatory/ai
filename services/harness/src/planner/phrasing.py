@@ -21,6 +21,8 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 
+from common.reading.lists import joined
+
 from planner.parties import across_party, singular
 from planner.plan import (
     AggregateRequirement,
@@ -125,9 +127,7 @@ def entities_phrase(
             parts.append(f"all {count:,} {pluralize(singular(word))}")
         else:
             parts.append(f"every {singular(word)}")
-    if len(parts) <= 1:
-        return "".join(parts)
-    return ", ".join(parts[:-1]) + f" and {parts[-1]}"
+    return joined(parts, oxford=False)
 
 
 def datasets_of(requirement: EvidenceRequirement, plan: Plan) -> tuple[DatasetRequirement, ...]:

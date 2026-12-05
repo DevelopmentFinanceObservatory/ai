@@ -56,6 +56,7 @@ from typing import Annotated, Any, Literal, NamedTuple, Protocol, cast, get_args
 
 import rfc8785
 from common.apis.held_back import HeldBack
+from common.reading.lists import joined
 from compiler.evidence import named_members, named_refs, open_axes_for
 from compiler.sources import (
     PROVIDER_ACCOUNT,
@@ -8205,7 +8206,7 @@ def _whole_shares(
     same = part is not None and part == whole
     if same:
         alike.append("providers")
-    named = ", ".join(alike[:-1]) + f" and {alike[-1]}" if len(alike) > 1 else "".join(alike)
+    named = joined(alike, oxford=False)
     if same or (part is None and whole is None):
         return f", so both sides count the same {named}." if named else "."
     # A part with no scope record of its own names its option as the whole's

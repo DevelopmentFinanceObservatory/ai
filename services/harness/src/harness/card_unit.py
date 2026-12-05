@@ -65,6 +65,7 @@ from analysis_mcp.runner_client import DerivedUnread
 from common.materialisation.frame_name import KIND_COLUMNS, WITHOUT_PARTY_TOTALS
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.rendering import DEFAULT_MINT_OPTIONS
+from common.reading.lists import joined
 from data_mcp.frame_materialisation import complete_rendering
 from dfo_analysis_engine.place_type import FLOW_ROLE_COLUMNS, IDENTITY_KEY_AXES, PLACE_ROLE
 from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN
@@ -2028,20 +2029,13 @@ def _places_move(
         replace(card, labels=kept, shown={**drawn_places(card, block), change.role: picked}),
         change,
         scope,
-        joined_words(list(new)),
+        joined(new, oxford=False),
         offer,
         dict(block),
         old=tuple(o.label for o in places.chosen),
         new=new,
         listed=listed,
     )
-
-
-def joined_words(words: list[str]) -> str:
-    """`words` as a reader lists them: "A", "A and B", "A, B and C"."""
-    if len(words) <= 2:
-        return " and ".join(words)
-    return f"{', '.join(words[:-1])} and {words[-1]}"
 
 
 def stored_block(
