@@ -558,13 +558,22 @@ def _asked(
     bound = _bound(request, view, limits=limits)
     if isinstance(bound, ChartRefusal):
         return bound
+    if (settled := _bar_settled_refusal(bound, view)) is not None:
+        return settled
+    refused = _refused_as_asked(bound, view, facts=facts, limits=limits, check_lists=check_lists)
+    return refused or bound
+
+
+def _bar_settled_refusal(bound: ChartRequest, view: dict[str, Any]) -> ChartRefusal | None:
+    """The refusal of a `bound` request (`_bound`) for a bar chart of one series on a
+    frame of one span, when the view's bound on its series settles it with no rows read
+    (`_one_span_bar`)."""
     if (
         _one_span_bar(bound, bound.select, view)
         and series_bound(select=bound.select, view=view) == 1
     ):
         return _span_type_refusal(bound.type, view=view)
-    refused = _refused_as_asked(bound, view, facts=facts, limits=limits, check_lists=check_lists)
-    return refused or bound
+    return None
 
 
 def _deferred_list_check(request: ChartRequest, view: Mapping[str, Any]) -> bool:
@@ -610,7 +619,7 @@ def _covered_range(view: Mapping[str, Any], *, rolls: bool) -> tuple[str, bool] 
     if rolls or len(coverage) != 2:
         return None
     first, last = coverage
-    if first == last or frame_span(view) is not None:
+    if first == last:
         return _period_text(first), False
     return f"{first} to {last}", True
 
@@ -1145,7 +1154,7 @@ def decide(
     rule reads it so: a line chart, and a bar chart listing no dimension that draws
     one series, are refused (`one_span`), the latter from its rows' count unless the
     view's bound settles it; a window holding the whole span is written as none and
-    marked dropped (`_held_window`), and one holding none of it is refused; a
+    marked dropped (`_held_window`), and one holding only part of it, or none, is refused; a
     headline's change is dropped (`one_period`); and an order states no period.
 
     Whether the frame rolls is read only when a rule needs it: `ChartFacts.rolls`,
@@ -1156,7 +1165,12 @@ def decide(
     """
     held = _held_window(request, view)
     if isinstance(held, ChartRefusal):
-        return held
+        # A bar chart its view's bound settles as one series is refused for its type
+        # before its window, so one retry mends both.
+        bound = _bound(request, view, limits=limits)
+        if isinstance(bound, ChartRefusal):
+            return bound
+        return _bar_settled_refusal(bound, view) or held
     request, window_dropped = held
     known = _Known(
         known_reads_kinds=(
@@ -1599,7 +1613,7 @@ def _held_window(
     refuses any other. A window every end of which reaches the span is written as
     none, so the card draws the span, states it in its title and, on a frame that
     rolls, moves with it; it is dropped as `one_span` unless its ends name the span
-    alone. Any other window is refused (`_span_window_refusal`), and a line chart, with
+    or its latest period alone. Any other window is refused (`_span_window_refusal`), and a line chart, with
     no run of periods to draw, is refused before its window is read
     (`_span_type_refusal`)."""
     span = frame_span(view)
@@ -1610,6 +1624,15 @@ def _held_window(
     window = window_of(request.window)
     if window is None:
         return replace(request, window=None), None
+    if (refused := _span_window_refusal_of(window, span)) is not None:
+        return refused
+    named_span = all(_names_span(end, span) for end in window.values())
+    return replace(request, window=None), None if named_span else "one_span"
+
+
+def _span_window_refusal_of(window: Mapping[str, Any], span: str) -> ChartRefusal | None:
+    """The refusal of a `window` that does not hold the whole of the one `span` of its
+    frame, None for one that does (`_held_window`)."""
     labels: dict[str, str] = {}
     for side in ("start", "end"):
         end = window.get(side, span)
@@ -1627,8 +1650,22 @@ def _held_window(
         )
     except (ValueError, FrameError):
         return _span_window_refusal(span)
-    named_span = all(end == span for end in window.values())
-    return replace(request, window=None), None if named_span else "one_span"
+    return None
+
+
+def window_held_whole(window: Mapping[str, Any] | None, span: str) -> bool:
+    """Whether a stored `window` holds the whole of the one `span` of its frame, so
+    `decide` writes the card with none (`_held_window`)."""
+    ends = window_of(window)
+    return ends is not None and _span_window_refusal_of(ends, span) is None
+
+
+def _names_span(end: Any, span: str) -> bool:
+    """Whether a window `end` names the one `span` of a frame: its label, or the latest
+    period (an offset of 0), which on that frame is the span."""
+    if isinstance(end, Mapping):
+        return end.get("anchor") == "latest" and end.get("offset", 0) == 0
+    return end == span
 
 
 def _reaches_latest(end: Mapping[str, Any], *, start: bool) -> bool:

@@ -198,6 +198,7 @@ from harness.chart_intent import (
     shown_select,
     stored_compare,
     stored_order,
+    window_held_whole,
     window_of,
 )
 from harness.frame_rows import (
@@ -1000,12 +1001,14 @@ async def _drawn_of(
     title: str | None,
     run: _Run,
     kept: bool | None = None,
+    window_named: bool = True,
 ) -> _Drawn:
     """The intent `request` draws of the frame `view` describes, decided from the
     frame's rows (`_decided`), a headline asking for its change (`_HEADLINE_CHANGE`).
     `kept` marks an in-place revise, True when its list is the stored one, which its
     refusal of a list over the cap words as a revise (`_decide_refused`); None for a
-    create."""
+    create. `window_named` says the call named a window, which a revise's request
+    carries from the stored chart otherwise (`_note`)."""
     _check_window(request.window)
     if recipe == "headline":
         request = dataclasses.replace(request, change=_HEADLINE_CHANGE)
@@ -1026,7 +1029,14 @@ async def _drawn_of(
     return _Drawn(
         intent=_intent_of(request, view, decided, title=title),
         compare=request.compare,
-        note=_note(request, decided, compare=named, span=frame_span(view.raw)),
+        note=_note(
+            request,
+            decided,
+            compare=named,
+            span=frame_span(view.raw),
+            window_named=window_named,
+        ),
+        span=frame_span(view.raw),
     )
 
 
@@ -1038,6 +1048,7 @@ class _Drawn:
     intent: dict[str, Any]
     compare: str | None
     note: str
+    span: str | None = None
 
 
 def _intent_of(
@@ -1093,16 +1104,22 @@ _HEADLINE_CHANGE = {"derivation": "percent_change"}
 
 
 def _note(
-    request: ChartRequest, decided: ChartIntent, *, compare: str | None, span: str | None
+    request: ChartRequest,
+    decided: ChartIntent,
+    *,
+    compare: str | None,
+    span: str | None,
+    window_named: bool,
 ) -> str:
     """How a chart's values were chosen, when that is not every value it was asked for:
     a cut names how many of how many it drew and the period it ranked them at, a bar
     the period it is drawn at, and a headline whose change was dropped for a value that is
     not positive says so; any other dropped change is DFO's own default left out, as
     the caller asked for none. A window left out on a frame of the one `span`
-    (`ChartIntent.window_dropped`) is said after it, and the bar's period is stated as
-    for a chart asked for no window."""
-    dropped = decided.window_dropped is not None
+    (`ChartIntent.window_dropped`) is said after it, only when the call named that window
+    (`window_named`; a revise's stored one is no call's), and the bar's period is stated
+    whenever the card is written with none."""
+    dropped = decided.window_dropped is not None and window_named
     lead = ""
     if decided.cut is not None:
         cut = decided.cut
@@ -1120,7 +1137,7 @@ def _note(
         and request.type == "bar_chart"
         and compare
         and decided.period
-        and (request.window is None or dropped)
+        and (request.window is None or decided.window is None)
     ):
         lead = f"Drew every {compare} at {decided.period}."
     if not dropped:
@@ -1631,7 +1648,15 @@ async def _revise(arguments: Mapping[str, Any], run: _Run) -> OpResult:
         request = revised_request(stored, edit, dict(view.raw))
         if request is not None:
             kept = None if creates else edit.show is None and edit.compare is None
-            drawn = await _drawn_of(request, view, recipe=recipe, title=title, run=run, kept=kept)
+            drawn = await _drawn_of(
+                request,
+                view,
+                recipe=recipe,
+                title=title,
+                run=run,
+                kept=kept,
+                window_named=edit.window is not None and edit.window is not CLEARED,
+            )
     if creates and drawn is not None:
         why = "frame" if edit.new_frame else "type"
         created = await _write_new(drawn, recipe=recipe, run=run)
@@ -1752,7 +1777,16 @@ def _patch(drawn: _Drawn, stored: Mapping[str, Any]) -> dict[str, Any]:
     """The fields of `drawn`'s intent a revise patches: each of `_REVISED` that differs
     from the `stored` intent, and the select when it draws other series
     (`harness.chart_intent.same_select`). A field absent from the intent is patched
-    null, which the platform reads as clearing it."""
+    null, which the platform reads as clearing it. On a frame of one span, a stored
+    window or order period that `decide` leaves out (`_as_decided_on_span`) makes no
+    revision alone; beside another change it is patched null."""
+    if drawn.span is not None and not _diff(drawn, _as_decided_on_span(stored, drawn.span)):
+        return {}
+    return _diff(drawn, stored)
+
+
+def _diff(drawn: _Drawn, stored: Mapping[str, Any]) -> dict[str, Any]:
+    """The fields of `drawn`'s intent that differ from the `stored` intent."""
     intent = drawn.intent
     patch = {key: intent.get(key) for key in _REVISED if intent.get(key) != stored.get(key)}
     if window_of(intent.get("window")) == window_of(stored.get("window")):
@@ -1762,6 +1796,20 @@ def _patch(drawn: _Drawn, stored: Mapping[str, Any]) -> dict[str, Any]:
         # The platform puts the select a patch names in place of the stored one.
         patch["select"] = intent["select"]
     return patch
+
+
+def _as_decided_on_span(stored: Mapping[str, Any], span: str) -> dict[str, Any]:
+    """The `stored` intent as `decide` writes it on a frame of the one `span`: a window
+    holding the whole span is none, and an order's period equal to the span is none,
+    since the platform ranks there anyway. A revise changing nothing else is then no
+    change."""
+    held = dict(stored)
+    if window_held_whole(stored.get("window"), span):
+        held["window"] = None
+    order = stored.get("order")
+    if isinstance(order, Mapping) and str(order.get("period")) == span:
+        held["order"] = {key: value for key, value in order.items() if key != "period"}
+    return held
 
 
 def _stored_revision(read: OpResult) -> int | None:

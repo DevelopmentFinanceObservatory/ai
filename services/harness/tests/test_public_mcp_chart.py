@@ -740,6 +740,111 @@ async def test_a_window_a_frame_of_one_span_holds_whole_is_left_out_and_said(
     assert f"one period {_SPAN}" in result.text
 
 
+@pytest.mark.parametrize(
+    ("arguments", "stored_extra"),
+    [
+        pytest.param(
+            {"recipe": "ranked_bar"},
+            {"window": {"start": "2015", "end": "2022"}},
+            id="stored-window-covering-the-span",
+        ),
+        pytest.param(
+            {"recipe": "table"},
+            {"order": {"by": "value", "direction": "descending", "period": _SPAN}},
+            id="stored-order-at-the-span",
+        ),
+    ],
+)
+async def test_a_revise_of_a_card_stored_beside_its_span_changes_nothing_it_did_not_send(
+    held: Hold, arguments: dict[str, Any], stored_extra: dict[str, Any]
+) -> None:
+    """A card stored on a frame of the one period 2015/2022 with a window covering it, or
+    an order ranked at it, which dfo-apis accepts, is written by `/mcp` with neither. A
+    revise sending only its members restated is no change, and says nothing of a window
+    the call did not send."""
+    await held(DEU, _growing(_MEMBERS[:3], [_SPAN]))
+    view = _view(_MEMBERS[:3], coverage=[_SPAN, _SPAN])
+    stored = {
+        **await _created(view, {**arguments, "compare": "financingProvider"}),
+        **stored_extra,
+    }
+    executor = _Answers(
+        describe_component=[_described("cmp_1", stored), _stored_chart("cmp_1", stored)],
+        describe_frame=[view],
+        write_component=[_written("cmp_1", "cmw_1")],
+    )
+
+    result = await run_chart(
+        {"component_id": "cmp_1", "write_token": "cmw_1", "show": _MEMBERS[:3]}, executor
+    )
+
+    assert result.ok, result.text
+    assert "write_component" not in executor.tools()
+    assert result.text.startswith("chart: no change to cmp_1")
+
+
+async def test_a_revise_that_drops_a_stored_window_does_not_say_the_call_sent_it(
+    held: Hold,
+) -> None:
+    """The window a stored card holds over its frame's one span is written as none when
+    the revise changes something else, and the answer does not say a window was left
+    out, which the call never sent."""
+    await held(DEU, _growing(_MEMBERS[:3], [_SPAN]))
+    view = _view(_MEMBERS[:3], coverage=[_SPAN, _SPAN])
+    stored = {
+        **await _created(view, {"recipe": "ranked_bar", "compare": "financingProvider"}),
+        "window": {"start": "2015", "end": "2022"},
+    }
+    executor = _Answers(
+        describe_component=[_described("cmp_1", stored)],
+        describe_frame=[view],
+        write_component=[_written("cmp_1", "cmw_1")],
+    )
+
+    result = await run_chart(
+        {"component_id": "cmp_1", "write_token": "cmw_1", "show": _MEMBERS[:2]}, executor
+    )
+
+    assert result.ok, result.text
+    assert _write_of(executor)["intent"]["window"] is None
+    assert "left out" not in result.text
+
+
+@pytest.mark.parametrize(
+    "window",
+    [
+        pytest.param({"start": _SPAN, "end": _SPAN}, id="names-the-span"),
+        pytest.param({"start": LATEST, "end": LATEST}, id="the-latest-period"),
+    ],
+)
+async def test_a_window_naming_the_span_or_its_latest_period_is_not_called_left_out(
+    held: Hold, window: dict[str, Any]
+) -> None:
+    """A window naming the one period a frame holds, or its latest period, asks for what
+    is drawn: the answer states the period drawn and does not say the window was left
+    out."""
+    await held(DEU, _growing(_MEMBERS[:3], [_SPAN]))
+    executor = _Answers(
+        describe_frame=[_view(_MEMBERS[:3], coverage=[_SPAN, _SPAN])],
+        write_component=[_WROTE],
+    )
+
+    result = await run_chart(
+        {
+            "frame_ref": DEU,
+            "recipe": "ranked_bar",
+            "compare": "financingProvider",
+            "window": window,
+        },
+        executor,
+    )
+
+    assert result.ok, result.text
+    assert "window" not in _write_of(executor)["intent"]
+    assert "at 2015 to 2022." in result.text
+    assert "left out" not in result.text
+
+
 async def test_a_headline_on_a_daily_frame_states_no_period_and_no_change(held: Hold) -> None:
     """`previous_period` steps back a year, quarter or month only, and a daily coverage
     counts no periods, so a headline on a daily frame is written as Studio writes its stat

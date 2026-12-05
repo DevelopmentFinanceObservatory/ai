@@ -1130,10 +1130,7 @@ CODE_SENTENCES: Mapping[str, FailureText] = {
     HarnessCode.SELECT_INVALID: _MODEL_MAY_CORRECT,
     HarnessCode.SHOW_OVER_CAP: _MODEL_MAY_CORRECT,
     HarnessCode.CHART_OVER_LIMIT: _MODEL_MAY_CORRECT,
-    HarnessCode.FRAME_HOLDS_ONE_SPAN: FailureText(
-        "This card's data covers one period as a whole",
-        "so ask for a table, a headline figure or several members to compare",
-    ),
+    HarnessCode.FRAME_HOLDS_ONE_SPAN: _MODEL_MAY_CORRECT,
     HarnessCode.TITLE_NAMES_PERIOD: _MODEL_MAY_CORRECT,
     HarnessCode.TITLE_QUOTES_ROLLING_PERIOD: FailureText(
         "The title names a period this card will move past as newer data arrives",

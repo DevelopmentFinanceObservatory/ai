@@ -84,8 +84,8 @@ class HarnessCode(StrEnum):
     # than one series draws.
     CHART_OVER_LIMIT = "chart_over_limit"
     # `harness.chart_intent.decide`: a chart a frame of one span period cannot
-    # draw: a line chart, a bar chart of one series, or a window holding none of
-    # the span.
+    # draw: a line chart, a bar chart of one series, or a window holding only
+    # part of the span, or none of it.
     FRAME_HOLDS_ONE_SPAN = "frame_holds_one_span"
     # `harness.rolling_cards`: what a card whose period moves can meet before
     # it is written.

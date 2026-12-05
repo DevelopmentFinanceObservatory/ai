@@ -4726,13 +4726,17 @@ async def test_make_charts_refuses_a_bar_of_one_series_on_a_frame_of_one_span(
     assert _writes(executor) == 0
 
 
+@pytest.mark.parametrize(
+    ("periods", "said"),
+    [pytest.param(4, True, id="four"), pytest.param(1, False, id="latest-only")],
+)
 async def test_make_charts_leaves_latest_periods_out_on_a_frame_of_one_span(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, periods: int, said: bool
 ) -> None:
     """The latest four periods of a frame whose rows all cover 2020/2024 reach that
     span, so the card is written with no window, which dfo-apis would refuse, and
     titled with the span; its entry tells the model the latest_periods were left
-    out."""
+    out. The latest period alone is what the frame draws, so it tells nothing."""
     select = {"financingRecipient": "country/KEN", "financingProvider": ["donor/00", "donor/01"]}
 
     executor, result = await _draw_wide(
@@ -4742,14 +4746,14 @@ async def test_make_charts_leaves_latest_periods_out_on_a_frame_of_one_span(
         view=_SPAN_VIEW,
         type="bar_chart",
         select_json=json.dumps(select),
-        latest_periods=4,
+        latest_periods=periods,
     )
 
     (intent,) = _intents(executor)
     assert "window" not in intent
     assert intent["title"] == "Aid to Kenya, 2020 to 2024"
     (chart,) = result["charts"]
-    assert "latest_periods" in chart["note"]
+    assert ("latest_periods" in chart.get("note", "")) is said
 
 
 async def test_make_charts_holds_a_frames_rows_until_its_ranking_thread_returns(

@@ -2405,6 +2405,14 @@ _SPAN_ROWS = {
         _ROLLING_SPAN,
         ChartRequest(type="bar_chart", select=_THREE_DONORS, window=latest_window(4)),
     ),
+    "latest-one": (
+        _FIXED_SPAN,
+        ChartRequest(type="bar_chart", select=_THREE_DONORS, window=latest_window(1)),
+    ),
+    "one-series-bar-inside-labels": (
+        _FIXED_SPAN,
+        ChartRequest(type="bar_chart", select=_FRANCE, window={"start": "2021", "end": "2022"}),
+    ),
     "ends-before-latest": (
         _FIXED_SPAN,
         ChartRequest(
@@ -2467,6 +2475,9 @@ _SPAN_ROWS = {
     [
         pytest.param("line", "type", None, id="line"),
         pytest.param("one-series-bar", "type", None, id="one-series-bar"),
+        pytest.param(
+            "one-series-bar-inside-labels", "type", None, id="one-series-bar-inside-labels"
+        ),
         pytest.param("ends-before-latest", "window", None, id="ends-before-latest"),
         pytest.param("inside-labels", "window", None, id="inside-labels"),
         pytest.param("start-only", "window", None, id="start-only"),
@@ -2474,6 +2485,7 @@ _SPAN_ROWS = {
         pytest.param("latest-four-rolling", None, (None, "one_span", None), id="latest-rolling"),
         pytest.param("covering-labels", None, ("2019 to 2022", "one_span", None), id="covering"),
         pytest.param("the-span", None, ("2019 to 2022", None, None), id="the-span"),
+        pytest.param("latest-one", None, ("2019 to 2022", None, None), id="latest-one"),
         pytest.param("rolling-headline", None, (None, None, "one_period"), id="rolling-headline"),
         pytest.param(
             "relative-basis", None, ("2019 to 2022", None, "one_period"), id="relative-basis"
