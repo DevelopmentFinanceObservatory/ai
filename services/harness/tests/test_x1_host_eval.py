@@ -939,7 +939,9 @@ def _driver() -> ModuleType:
     return module
 
 
-@pytest.mark.parametrize(("void", "attempt", "scheduled"), [(None, 1, False), ("5xx", 1, True)])
+@pytest.mark.parametrize(
+    ("void", "attempt", "scheduled"), [(None, 1, False), ("5xx", 1, True), ("5xx", 3, False)]
+)
 def test_a_resumed_stage_skips_a_no_harm_case_it_finished(
     void: str | None, attempt: int, scheduled: bool
 ) -> None:
@@ -980,8 +982,7 @@ def test_a_stage_stopped_on_its_wall_limit_records_its_end_build(
     monkeypatch.setattr(run, "fetch_surface", fetch_surface)
     host = SimpleNamespace(DEFAULT_MODEL="m", THINKING_LEVEL=None, run_case=run_case)
     monkeypatch.setitem(run.HOSTS, "claude-deferred", host)
-    clock = iter([0.0, 0.0, 60.0, 60.0])
-    monkeypatch.setattr(run, "_clock", lambda: next(clock))
+    monkeypatch.setattr(run, "_clock", lambda: 60.0 if asked else 0.0)
 
     argv = ["--host", "claude-deferred", "--stage", "pilot", "--arm", "seven"]
     argv += ["--out", str(tmp_path), "--notes", str(tmp_path), "--max-wall", "30"]
