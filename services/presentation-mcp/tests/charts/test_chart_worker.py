@@ -22,10 +22,10 @@ from typing import Any, cast
 
 import pytest
 import resvg_py
-from presentation_mcp import chart_image, chart_worker
-from presentation_mcp.chart_worker import ChartWorker
+from presentation_mcp.charts import chart_image, chart_worker
+from presentation_mcp.charts.chart_worker import ChartWorker
 
-from .stub_assembler import resolved_revision
+from ..stub_assembler import resolved_revision
 
 _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 

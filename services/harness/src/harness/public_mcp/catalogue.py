@@ -22,8 +22,8 @@ from typing import Any, Literal, Self
 from common.moves.rules import GOAL_DESCRIPTION
 from fastmcp import FastMCP
 from fastmcp.tools import Tool
-from presentation_mcp.assembler_holder import held_release
-from presentation_mcp.platform_contract import ChartLimits
+from presentation_mcp.platform.contract import ChartLimits
+from presentation_mcp.platform.holder import held_release
 from pydantic import BaseModel, ConfigDict, Field
 
 VERBS = ("filter", "aggregate", "rank", "share_of", "growth", "compare", "join")

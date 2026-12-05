@@ -149,7 +149,7 @@ def _executor_codes() -> set[str]:
 def _presentation_codes() -> set[str]:
     source = Path(presentation_mcp.__file__).parent
     built = set().union(
-        *(_keyword_strings(path, call="Refusal", keyword="error") for path in source.glob("*.py"))
+        *(_keyword_strings(path, call="Refusal", keyword="error") for path in source.rglob("*.py"))
     )
     passed = {
         entry.code

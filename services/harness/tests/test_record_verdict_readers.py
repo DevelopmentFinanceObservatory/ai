@@ -46,8 +46,8 @@ from harness.public_mcp.macros import macro_handlers, stated_facts
 from harness.public_mcp.ops import OpResult
 from harness.rolling_cards import RollingCards, WindowUnread
 from mcp.types import TextContent
-from presentation_mcp.client import PlatformAssembler
-from presentation_mcp.platform_contract import Refusal
+from presentation_mcp.platform.client import PlatformAssembler
+from presentation_mcp.platform.contract import Refusal
 from presentation_mcp.settings import Settings as PresentationSettings
 
 _SPEC = "spec_" + "3" * 32
@@ -499,7 +499,7 @@ def test_every_reader_of_a_verdict_is_in_the_table() -> None:
     assert readers == {
         "services/analysis-mcp/src/analysis_mcp/runner/tree.py",
         "services/data-mcp/src/data_mcp/export/tool.py",
-        "services/presentation-mcp/src/presentation_mcp/client.py",
+        "services/presentation-mcp/src/presentation_mcp/platform/client.py",
         "services/harness/src/harness/public_mcp/macros.py",
         "services/harness/src/harness/public_mcp/chart.py",
         "services/harness/src/harness/rolling_cards.py",

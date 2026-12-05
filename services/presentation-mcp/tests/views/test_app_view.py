@@ -14,7 +14,13 @@ from collections.abc import Iterator, Mapping
 from typing import Any
 
 import pytest
-from presentation_mcp.app_view import (
+from presentation_mcp.projection.projection import (
+    RELATIVE_CHANGE_UNIT,
+    describe,
+    number_text,
+    signed_text,
+)
+from presentation_mcp.views.app_view import (
     _NO_DATA,
     _compact,
     app_data,
@@ -24,10 +30,9 @@ from presentation_mcp.app_view import (
     plots_as_chart,
     view_state,
 )
-from presentation_mcp.projection import RELATIVE_CHANGE_UNIT, describe, number_text, signed_text
-from presentation_mcp.theme import FONTS_URL, theme_url
+from presentation_mcp.views.theme import FONTS_URL, theme_url
 
-from .stub_assembler import resolved_revision
+from ..stub_assembler import resolved_revision
 
 MEMBERS = ("line_chart", "bar_chart", "table", "stat_card", "note_narration", "source_card")
 BASE_URL = "https://example.test/mcp/presentation"

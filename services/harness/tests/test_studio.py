@@ -194,7 +194,7 @@ from planner.plan import Plan as PlannerPlan
 from planner.stated_scope import TextReading
 from planner.tool_results import ProblemCode
 from planner.workflow import SelectedSource, ToolId, Workflow, WorkflowStep
-from presentation_mcp.platform_contract import RESOLVED_PAYLOAD_META_KEY
+from presentation_mcp.platform.contract import RESOLVED_PAYLOAD_META_KEY
 from sqlalchemy import text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncEngine

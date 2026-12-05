@@ -65,7 +65,7 @@ from fastmcp.server.providers.fastmcp_provider import FastMCPProvider
 from fastmcp.server.transforms import ToolTransform, Transform
 from fastmcp.tools.base import Tool
 from fastmcp.tools.tool_transform import ToolTransformConfig
-from presentation_mcp.assembler_holder import held_release
+from presentation_mcp.platform.holder import held_release
 from presentation_mcp.server import mcp as presentation_mcp
 
 from harness.next_line import NextLine

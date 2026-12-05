@@ -49,9 +49,7 @@ from common.service.caller import WEBSITE_CALLER, current_caller, vouched_caller
 from opentelemetry import trace
 from pydantic import ValidationError
 
-from presentation_mcp.assembler_holder import held_release
-from presentation_mcp.errors import PlatformError, PlatformTransportError
-from presentation_mcp.platform_contract import (
+from presentation_mcp.platform.contract import (
     FRAME_NOTE_KEY,
     Caller,
     Ceiling,
@@ -60,6 +58,8 @@ from presentation_mcp.platform_contract import (
     WriteReply,
     period_members,
 )
+from presentation_mcp.platform.errors import PlatformError, PlatformTransportError
+from presentation_mcp.platform.holder import held_release
 from presentation_mcp.settings import Settings
 
 logger = logging.getLogger(__name__)

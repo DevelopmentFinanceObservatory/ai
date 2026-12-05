@@ -198,9 +198,13 @@ from common.service.call_limit import CallDeadline, current_call_deadline, use_c
 from common.telemetry.mcp_middleware import WRITE_TOKEN_KEY
 from fastmcp.tools.base import Tool, ToolResult
 from mcp.types import ContentBlock, TextContent, ToolAnnotations
-from presentation_mcp.client import COMPONENT_ID_PATTERN, WRITE_TOKEN_PATTERN
-from presentation_mcp.platform_contract import RESOLVED_PAYLOAD_META_KEY
-from presentation_mcp.projection import ROWLESS_NOTICE, UNKNOWN_HOST_ROWLESS_NOTICE, card_facts
+from presentation_mcp.platform.client import COMPONENT_ID_PATTERN, WRITE_TOKEN_PATTERN
+from presentation_mcp.platform.contract import RESOLVED_PAYLOAD_META_KEY
+from presentation_mcp.projection.projection import (
+    ROWLESS_NOTICE,
+    UNKNOWN_HOST_ROWLESS_NOTICE,
+    card_facts,
+)
 from presentation_mcp.server import app_meta
 from pydantic import PrivateAttr
 

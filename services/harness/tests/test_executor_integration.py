@@ -108,7 +108,7 @@ from planner.records import (
     RollingWindow,
 )
 from planner.workflow import OpenEntityAxis, ResolvedEntity, SelectedSource
-from presentation_mcp.platform_contract import RESOLVED_PAYLOAD_META_KEY
+from presentation_mcp.platform.contract import RESOLVED_PAYLOAD_META_KEY
 from testkit.env import clean_env
 from translator.mechanical import build_translation
 

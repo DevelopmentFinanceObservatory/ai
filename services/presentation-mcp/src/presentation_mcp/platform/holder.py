@@ -18,7 +18,7 @@ limits, fixed for the life of the process like the mounted tool schemas.
 
 from __future__ import annotations
 
-from presentation_mcp.platform_contract import AdmittedRelease, Assembler
+from presentation_mcp.platform.contract import AdmittedRelease, Assembler
 
 
 class _AssemblerHolder:
