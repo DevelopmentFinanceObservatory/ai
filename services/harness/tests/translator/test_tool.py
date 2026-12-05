@@ -1797,8 +1797,8 @@ async def test_translate_names_a_set_by_a_wordless_found_block_again_for_the_sam
     """A found block a scope read answered with no words carries the rows of the
     search it read. Translating the draft records the pin honoured from it, a `pin`
     record of this draft, and a second translation of the same draft reads the
-    block's rows again: only a `search` record passes a found block over, since
-    only a search writes one."""
+    block's rows again: the block carries no stamp of a search for this draft
+    (`FOUND_BY_BLOCK_KEY`), so it is read."""
     recorded = _NAMED_SETS["replies"]["dac-members"]
     spec_id = recorded["spec_id"]
     pinned = requirement(
@@ -1922,17 +1922,26 @@ async def test_translate_names_a_set_on_a_pin_admission_compiled_from_a_searched
     assert (group.ref, group.total, group.group_id) == (None, None, "groups/OECD.DAC")
 
 
+_DAC_2023 = ("rank-dac-humanitarian-2023", Period(start=2023, end=2023))
+
+
 @pytest.mark.parametrize(
-    ("entity", "searched_again"),
+    ("task", "entity", "searched_again"),
     [
-        (Entity(name="DAC countries", role="donor", members=True), True),
-        (Entity(name="US", role="donor"), False),
+        (_DAC_2023, Entity(name="DAC countries", role="donor", members=True), True),
+        (_DAC_2023, Entity(name="US", role="donor"), False),
         (
+            _DAC_2023,
             Entity(name="DAC countries", role="donor", members=True, dcid="groups/OECD.DAC"),
             False,
         ),
+        (
+            ("series-france-oda-africa", Period(start=1960, end=2024)),
+            Entity(name="G7 countries", role="donor", members=True),
+            False,
+        ),
     ],
-    ids=["set-read-as-members", "country-alias", "set-with-a-dcid"],
+    ids=["set-read-as-members", "country-alias", "set-with-a-dcid", "no-set-on-its-side"],
 )
 async def test_translate_searches_again_for_a_set_a_pin_stored_without_rows_cannot_name(
     real_schemas: list[ToolSchema],
@@ -1942,6 +1951,7 @@ async def test_translate_searches_again_for_a_set_a_pin_stored_without_rows_cann
     derived_requirement: DerivedRequirementFactory,
     context_holding: ContextHolding,
     monkeypatch: pytest.MonkeyPatch,
+    task: tuple[str, Period],
     entity: Entity,
     searched_again: bool,
 ) -> None:
@@ -1951,9 +1961,11 @@ async def test_translate_searches_again_for_a_set_a_pin_stored_without_rows_cann
     countries" names nothing on it, nor on Search's answer for the pin's identity, which
     has no words. The pin is not honoured: discovery searches with the requirement's
     own words, which confirm the pin and bind the set. A donor written "US" may be a
-    country the graph resolves, and an entity with a `dcid` names its node, so
-    neither spends a search."""
-    searched = _NAMED_SETS["searches"]["rank-dac-humanitarian-2023"]
+    country the graph resolves, an entity with a `dcid` names its node, and a set
+    asked for on a side where the dataset holds no set ("G7 countries" as donors of
+    France's aid to Africa) is no set of this one, so none of them spends a search."""
+    name, period = task
+    searched = _NAMED_SETS["searches"][name]
     stored = {
         key: value
         for key, value in resolver_digest({"parts": [searched]})["spec_block"].items()
@@ -1962,7 +1974,7 @@ async def test_translate_searches_again_for_a_set_a_pin_stored_without_rows_cann
     pinned = requirement(
         measure="humanitarian aid",
         entities=[entity],
-        period=Period(start=2023, end=2023),
+        period=period,
         source_spec_id=stored["spec_id"],
         unit=None,
     )

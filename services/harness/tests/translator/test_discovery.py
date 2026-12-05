@@ -71,6 +71,7 @@ from planner.plan import (
     save_found_sources,
     save_pin_sources,
     save_pin_verdicts,
+    save_searched_sources,
     save_windowed_pins,
 )
 from planner.records import (
@@ -1779,6 +1780,48 @@ def test_a_found_block_is_read_for_rows_unless_a_search_for_the_draft_wrote_them
 
     assert (named.bound_refs if named is not None else None) == (
         searched.bound_refs if read else None
+    )
+
+
+def test_a_later_search_in_new_words_refreshes_a_found_blocks_rows() -> None:
+    """A referral's search for one draft holds the dataset's block with the rows it
+    bound. A search for the next draft in new words finds the dataset again, and the
+    block admission reads (`held_sources`) holds that search's rows and stamp: the
+    words the user last used."""
+    searched, block = _kenya_search()
+    france = _of_france(searched).bound_refs
+    newer = {**block, "_bound_refs": [row.model_dump(mode="json") for row in france]}
+    state: dict[str, Any] = {}
+
+    save_searched_sources(state, {searched.spec_id: block}, revision="draft-1")
+    save_searched_sources(state, {searched.spec_id: newer}, revision="draft-2")
+
+    held = held_sources(state)[searched.spec_id].block
+    assert held is not None
+    assert held["_bound_refs"] == newer["_bound_refs"]
+    assert held[FOUND_BY_BLOCK_KEY] == "draft-2"
+
+
+def test_a_record_stored_before_its_wording_reads_the_source_only_while_it_is_its_own() -> None:
+    """A record stored before records held their wording reads the source the shared
+    map holds for its requirement. Once a search for the draft being translated writes
+    that entry with other rows, the record holds none, so a pin of another requirement
+    in that draft does not read the search's rows through it."""
+    searched, _ = _kenya_search()
+    kenya = (Entity(name="Kenya", role="donor"),)
+    stored = DiscoveryLog().with_record(_search("an-earlier-draft", searched.spec_id), (searched,))
+    log = DiscoveryLog(
+        records=tuple(record.model_copy(update={"rows": None}) for record in stored.records),
+        sources=stored.sources,
+    )
+    read = log.bound_source(searched.spec_id, excluding_revision="this-draft", entities=kenya)
+    assert read is not None
+    assert read.bound_refs == searched.bound_refs
+
+    log = log.with_record(_search("this-draft", searched.spec_id), (_of_france(searched),))
+
+    assert (
+        log.bound_source(searched.spec_id, excluding_revision="this-draft", entities=kenya) is None
     )
 
 

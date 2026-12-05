@@ -798,14 +798,26 @@ class DiscoveryLog(StrictModel):
         `sources` holds the source the latest record naming the requirement and
         spec_id wrote, so its wording is replaced by `record`'s own
         (`DiscoveryRecord.rows`). A record holding none of `spec_id`'s, as a
-        `describe` record or a resolve that found no ref, gives `None`; one stored
-        before records held their wording reads the source as `sources` holds it.
+        `describe` record or a resolve that found no ref, gives `None`. One stored
+        before records held their wording reads the source as `sources` holds it
+        while that is its own: a later record for the requirement that holds
+        `spec_id`'s wording wrote the entry since, and the earlier record then gives
+        `None`.
         """
         if record.requirement_id is None or spec_id not in record.spec_ids:
             return None
         found = self.sources.get(record.requirement_id, {}).get(spec_id)
-        if found is None or record.rows is None:
-            return found
+        if found is None:
+            return None
+        if record.rows is None:
+            rewritten = any(
+                later.sequence > record.sequence
+                and later.requirement_id == record.requirement_id
+                and later.rows is not None
+                and spec_id in later.rows
+                for later in self.records
+            )
+            return None if rewritten else found
         rows = record.rows.get(spec_id)
         if rows is None:
             return None

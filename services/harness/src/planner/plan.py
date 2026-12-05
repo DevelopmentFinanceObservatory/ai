@@ -7176,17 +7176,19 @@ def save_searched_sources(
     """Hold `blocks`, by spec_id, the blocks a discovery search for the draft
     `revision` found, beside the found sources' blocks already held (`with_blocks`).
 
-    Each is stamped with `revision` (`FOUND_BY_BLOCK_KEY`). A held block that
-    states rows (`_bound_refs`) keeps them, its source mentions and its stamp,
-    or their absence: rows are written once. Which search of a draft is on
-    record first depends on timing, so a later search replacing them would
-    make what a pin of the dataset reads depend on it too.
+    Each is stamped with `revision` (`FOUND_BY_BLOCK_KEY`). A held block with no
+    stamp that states rows (`_bound_refs`), one a scope read or the price gate
+    wrote from rows no discovery record holds, keeps them and its source
+    mentions, so whether a sibling search for the draft is on record yet does
+    not decide which rows it holds. A block a search stamped is replaced: its
+    rows are that search's record's (`translator.discovery.DiscoveryLog`), and
+    admission reads the block's rows for the words the user last used.
     """
     held = found_sources(state)
     written: dict[str, Mapping[str, Any]] = {}
     for spec_id, block in blocks.items():
         prior = held.get(spec_id)
-        if prior is not None and prior.get("_bound_refs"):
+        if prior is not None and prior.get("_bound_refs") and FOUND_BY_BLOCK_KEY not in prior:
             written[spec_id] = {
                 **{key: value for key, value in block.items() if key not in _SHOWING_KEYS},
                 **{key: prior[key] for key in _SHOWING_KEYS if key in prior},
