@@ -50,7 +50,7 @@ from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.mint_record import MintRecord
 from common.materialisation.stores.holder import get_store as get_frame_store
 from common.mcp import refusal as refusal_module
-from common.mcp.refusal import internal_error_message, refusal_meta
+from common.mcp.refusal import RetryMode, internal_error_message, refusal_meta
 from common.moves import jev as jev_
 from common.moves import rules as next_moves
 from common.moves.jev import JevSettings, jev_settings
@@ -137,7 +137,6 @@ from presentation_mcp.assembler.contract import (
     Caller,
     ChartLimits,
     Refusal,
-    RetryMode,
     WriteReply,
 )
 from presentation_mcp.assembler.refusals import WRITE_TOKEN_HEADER

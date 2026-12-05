@@ -10,12 +10,12 @@ from collections.abc import Mapping
 from typing import Any
 
 import pytest
+from common.mcp.refusal import RetryMode
 from presentation_mcp.assembler.contract import (
     RESOLVED_PAYLOAD_META_KEY,
     Assembler,
     Caller,
     Refusal,
-    RetryMode,
     WriteReply,
     period_members,
 )
