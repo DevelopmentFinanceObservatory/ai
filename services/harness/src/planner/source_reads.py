@@ -481,7 +481,7 @@ async def compile_on_basis(  # noqa: PLR0911 -- one distinct refusal per way the
 
         return holding_refused
     part, spec_id, resolved_at = compiled.part, compiled.spec_id, compiled.resolved_at
-    digest = resolver_digest({"parts": [dict(part)]})
+    digest = resolver_digest({"parts": [dict(part)]}, named_by=block)
     mark_planner_axes(digest, planner_axes(block) | set(axes))
 
     def hold(into: SessionState) -> None:

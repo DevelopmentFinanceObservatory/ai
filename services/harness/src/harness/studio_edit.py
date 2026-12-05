@@ -1778,6 +1778,10 @@ async def _drawn_readings(
     try:
         async with asyncio.timeout(DRAWN_READ_DEADLINE_S):
             part = await resolve_definition(surface, spec_id=spec_id, identity=identity)
+        # The block carries no rows of a search's words: the user's edit can change
+        # the card's parties, so no searched block states the same parties to copy
+        # them from (`compiler.sources.with_origin_showing_keys`). A later pin naming
+        # a set on it names the set by its label.
         resolved = resolved_spec(part, spec_id=spec_id)
         return _part_readings(part, reading=reading(), variable=variable), dict(resolved)
     except TimeoutError:

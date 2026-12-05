@@ -1299,6 +1299,72 @@ def source_whole_side(source: SelectedSource, column: str) -> WholeSide | None:
     return WholeSide(bound=tuple(bound), group=group)
 
 
+def stated_parties(source: SelectedSource, *, opened: Party | None = None) -> set[str]:
+    """The parties `source` states, on every column outside the side `opened`:
+    each entity's ref, and each set's ref, published total and registry id."""
+    held: set[str] = {
+        entity.ref
+        for entity in source.entities
+        if opened is None or role_party(entity.role) != opened
+    }
+    for group in source.groups:
+        if opened is None or role_party(group.role) != opened:
+            held.update(key for key in (group.ref, group.total, group.group_id) if key)
+    return held
+
+
+def with_origin_showing_keys(
+    block: Mapping[str, Any], *, origin: Mapping[str, Any]
+) -> dict[str, Any]:
+    """`block`, a spec block Search answered for an identity with no words, with
+    the record of the search that served `origin`, the block it was compiled from.
+
+    A compile, scope switch or unit read posts `origin`'s identity and named sets
+    with no words, so its block states no `_bound_refs` and no `_resolved_sources`,
+    the two keys that say which refs a search's words named and which source
+    constraints it confirmed (`planner.plan.standing_block`). Without them a pin of
+    the compiled block names a set by its label alone, which need not be the
+    user's words. This copies them from `origin`:
+
+    - a row of `origin`'s `_bound_refs` is carried when the refs it shares with
+      the parties `origin` states (`stated_parties`) are the refs it shares with
+      the parties `block` states, and that set is not empty. A switch that keeps
+      the parties keeps every row; one that rebinds a side, so a set's member is
+      no longer stated, drops the set's row, and the name falls to the label.
+    - `origin`'s `_resolved_sources` are carried when `block` states the same
+      provenance as `origin`, so a source confirmed for one dataset is not read
+      as confirmed for another.
+
+    A key `block` already states, or a block either side of which is not readable
+    as a source (`readable_source`), is left as it is.
+    """
+    carried = dict(block)
+    if carried.get("_bound_refs") and carried.get("_resolved_sources"):
+        return carried
+    named, compiled = readable_source(origin), readable_source(block)
+    if named is None or compiled is None:
+        return carried
+    if not carried.get("_bound_refs"):
+        before, after = stated_parties(named), stated_parties(compiled)
+        rows = [
+            row
+            for row in named.bound_refs
+            if (shared := before.intersection(row.refs)) and shared == after.intersection(row.refs)
+        ]
+        if rows:
+            carried["_bound_refs"] = [row.model_dump(mode="json") for row in rows]
+    if (
+        not carried.get("_resolved_sources")
+        and named.resolved_sources
+        and (named.provenance_ref, named.provenance_label)
+        == (compiled.provenance_ref, compiled.provenance_label)
+    ):
+        carried["_resolved_sources"] = [
+            mention.model_dump(mode="json") for mention in named.resolved_sources
+        ]
+    return carried
+
+
 def named_by_part(
     whole: SelectedSource, part: SelectedSource, *, opened: Party | None
 ) -> SelectedSource:
@@ -1327,14 +1393,7 @@ def named_by_part(
     Search rebinds to other parties, is not carried either, and reads on the whole's
     own source alone.
     """
-    held: set[str] = {
-        entity.ref
-        for entity in whole.entities
-        if opened is None or role_party(entity.role) != opened
-    }
-    for group in whole.groups:
-        if opened is None or role_party(group.role) != opened:
-            held.update(key for key in (group.ref, group.total, group.group_id) if key)
+    held = stated_parties(whole, opened=opened)
     bound = {key.casefold() for row in whole.bound_refs for key in (row.identity, row.text)}
     rows = [*whole.bound_refs]
     rows.extend(

@@ -41,7 +41,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from common.live_apis import LiveApisClient
-from compiler.sources import readable_wire_groups
+from compiler.sources import readable_wire_groups, with_origin_showing_keys
 from compiler.surface import ToolCallResult, ToolSchema
 from data_mcp.node_lookup import NodeOutcome
 from data_mcp.resolution import ResolutionOutcome
@@ -550,13 +550,13 @@ async def resolve_pin(  # noqa: PLR0911 -- one distinct failure per way a pin fa
         origin=spec_id,
         option_ids=tuple(option for _, option in switches.values()),
         spec_id=compiled_id,
-        digest=resolver_digest({"parts": [dict(part)]}),
+        digest=resolver_digest({"parts": [dict(part)]}, named_by=block),
     )
     return PinRead(
         compiled_id,
         "stated",
         axis_rows(compiled_scope, held=held_scope, switched=switches),
         tags=_tags(compiled_scope),
-        block=compiled,
+        block=with_origin_showing_keys(compiled, origin=block),
         aligned=aligned.model_dump(mode="json"),
     )

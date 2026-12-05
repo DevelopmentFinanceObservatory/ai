@@ -28,6 +28,7 @@ from compiler.sources import (
     stat_var_count,
     total_reading,
     wire_groups,
+    with_origin_showing_keys,
 )
 from planner.records import EntityCandidate, EntityKey, Period
 from planner.workflow import BoundEntity, OpenEntityAxis, ResolvedGroup, SelectedSource
@@ -1296,6 +1297,67 @@ def test_a_block_carries_its_parts_bound_rows_back_into_the_source() -> None:
     block = {**_spec(), "_bound_refs": [row.model_dump(mode="json") for row in rows]}
 
     assert source_from_spec_block(block).bound_refs == rows
+
+
+# "DAC countries" bound to the set's published total and its members, and "Kenya".
+_DAC_ROWS = [
+    BoundEntity(
+        identity="DAC countries",
+        text="DAC countries",
+        refs=("DACCountriesTotal", "country/DEU", "country/FRA"),
+    ),
+    BoundEntity(identity="country/KEN", text="Kenya", refs=("country/KEN",)),
+]
+_DAC_MENTIONS = [{"text": "the CRS", "ref": "oecd/dac/crs", "polarity": "include"}]
+
+
+def _dac_block(spec_id: str, *, members: tuple[str, ...], provenance: str) -> dict[str, Any]:
+    """Aid from `members` of the DAC to Kenya, published by `provenance`."""
+    return _spec(
+        spec_id,
+        entities=[
+            *({"role": "origin", "label": ref, "ref": ref} for ref in members),
+            {"role": "destination", "label": "Kenya", "ref": "country/KEN"},
+        ],
+        entity_groups={
+            "origin": {
+                "label": "OECD Development Assistance Committee",
+                "group_id": "groups/OECD.DAC",
+            }
+        },
+        facets={"provenance": {"basis": "bound", "ref": provenance, "label": provenance}},
+    )
+
+
+@pytest.mark.parametrize(
+    ("members", "provenance", "rows", "mentions"),
+    [
+        pytest.param(("country/DEU", "country/FRA"), "oecd/dac/crs", 2, True, id="same-parties"),
+        # Germany is gone from the donor side, so the set's row no longer names what
+        # the compiled block states, and the name falls to the set's label.
+        pytest.param(("country/FRA",), "oecd/dac/crs", 1, True, id="a-member-dropped"),
+        pytest.param(("country/DEU", "country/FRA"), "oecd/dac2a", 2, False, id="other-source"),
+    ],
+)
+def test_a_compiled_block_carries_the_origins_rows_that_still_name_its_parties(
+    members: tuple[str, ...], provenance: str, rows: int, mentions: bool
+) -> None:
+    origin = {
+        **_dac_block(SPEC_KENYA, members=("country/DEU", "country/FRA"), provenance="oecd/dac/crs"),
+        "_bound_refs": [row.model_dump(mode="json") for row in _DAC_ROWS],
+        "_resolved_sources": _DAC_MENTIONS,
+    }
+
+    carried = source_from_spec_block(
+        with_origin_showing_keys(
+            _dac_block(SPEC_OTHER, members=members, provenance=provenance), origin=origin
+        )
+    )
+
+    assert carried.bound_refs == tuple(_DAC_ROWS[-rows:])
+    assert [m.model_dump(mode="json") for m in carried.resolved_sources] == (
+        _DAC_MENTIONS if mentions else []
+    )
 
 
 def test_a_block_holding_bound_refs_by_text_is_not_usable() -> None:

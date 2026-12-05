@@ -606,7 +606,7 @@ async def reread_in_unit(
     if isinstance(result, UnitRefused):
         return result
     settle_unit(state, result.spec_id)
-    digest = resolver_digest({"parts": [dict(result.part)]})
+    digest = resolver_digest({"parts": [dict(result.part)]}, named_by=block)
     for read in digest.get("part_digests") or ():
         read["variable"] = label
     if reading is not None:
