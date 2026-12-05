@@ -54,7 +54,7 @@ from harness.public_parent import (
 )
 from harness.server import create_app
 from harness.settings import Settings
-from presentation_mcp import server as presentation_server
+from presentation_mcp import server
 from presentation_mcp.platform.contract import Caller, WriteReply
 from presentation_mcp.server import mcp as presentation_mcp
 from testkit.clock import until
@@ -84,7 +84,7 @@ def _recorded_platform(monkeypatch: pytest.MonkeyPatch) -> None:
         async def release(self) -> dict[str, Any]:
             return release
 
-    monkeypatch.setattr(presentation_server, "PlatformAssembler", _RecordedPlatform)
+    monkeypatch.setattr(server, "PlatformAssembler", _RecordedPlatform)
 
 
 async def _surface(client: Client, *, mode: str) -> dict[str, Any]:
@@ -360,7 +360,7 @@ async def test_a_text_only_client_reads_a_charts_table_from_text_alone(
     """A 2025-11-25 client that reads no structured content searches, fetches, charts
     the frame and reads the chart's table: the chart's answer names its component_id
     and `describe`, and `describe` on that id returns the table, all in text."""
-    monkeypatch.setattr(presentation_server, "PlatformAssembler", _HoldingPlatform)
+    monkeypatch.setattr(server, "PlatformAssembler", _HoldingPlatform)
     async with (
         _minting_app(monkeypatch, running_lifespan, pg_database_url) as (app, minted),
         Client(mounted_mcp_transport(app, COMBINED, token=TOKEN), mode="legacy") as client,

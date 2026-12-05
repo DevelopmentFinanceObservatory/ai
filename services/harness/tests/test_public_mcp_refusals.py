@@ -96,7 +96,7 @@ from harness.public_mcp.steps import STEPS_META_KEY, run_steps, schema_problems
 from harness.public_parent import public_tool
 from harness.settings import Settings
 from mcp.types import TextContent
-from presentation_mcp import server as presentation_server
+from presentation_mcp import server as presentation_mcp_server
 from presentation_mcp.server import PUBLIC_SHAPES as PRESENTATION_SHAPES
 
 from .test_combined_mcp import _RECORDED_RELEASE, _StubPlatform
@@ -399,7 +399,7 @@ async def catalogue(monkeypatch: pytest.MonkeyPatch) -> Catalogue:
         async def release(self) -> dict[str, Any]:
             return release
 
-    monkeypatch.setattr(presentation_server, "PlatformAssembler", _RecordedPlatform)
+    monkeypatch.setattr(presentation_mcp_server, "PlatformAssembler", _RecordedPlatform)
     async with Client(build_combined_mcp(settings=Settings(mcp_api_token="t"))):
         read = await read_catalogue(CHILDREN, shape=public_tool)
     assert set(read.child_schemas) == {*DATA_TOOLS, *PRESENTATION_TOOLS}

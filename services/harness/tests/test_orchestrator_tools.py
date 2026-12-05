@@ -175,7 +175,7 @@ from planner.stated_scope import (
     read_stated_scope,
 )
 from planner.tool_results import ProblemCode
-from presentation_mcp import tools as tools_
+from presentation_mcp import tools as presentation_mcp_tools
 from presentation_mcp.platform.contract import Refusal, RetryMode
 from submission import service as submission_service
 from translator.discovery import NoTimeLeftError
@@ -3640,7 +3640,7 @@ class WideFrameExecutor(FakeExecutor):
         """The write `args` refused with `refusal`, as `harness.mcp_client` reads it."""
         self.calls.append(("write_component", args))
         self.refusals.append(refusal)
-        result = tools_._refusal_result(refusal, tool="write_component")
+        result = presentation_mcp_tools._refusal_result(refusal, tool="write_component")
         return _presentation_refusal_outcome(
             result.structured_content, result.meta, fallback_text=""
         )
@@ -4630,7 +4630,7 @@ def _platform_refused(error: str, pointer: str) -> dict[str, Any]:
     refusal = Refusal(
         error=error, retry=RetryMode.CORRECT_AND_RETRY, detail="refused", pointer=pointer
     )
-    result = tools_._refusal_result(refusal, tool="write_component")
+    result = presentation_mcp_tools._refusal_result(refusal, tool="write_component")
     return _presentation_refusal_outcome(result.structured_content, result.meta, fallback_text="")[
         "refusal"
     ]
@@ -9135,7 +9135,7 @@ class ScriptedWrites(WideFrameExecutor):
         self.calls.append((tool, args))
         if isinstance(answer, Exception):
             raise answer
-        result = tools_._refusal_result(answer, tool="write_component")
+        result = presentation_mcp_tools._refusal_result(answer, tool="write_component")
         return _presentation_refusal_outcome(
             result.structured_content, result.meta, fallback_text=""
         )

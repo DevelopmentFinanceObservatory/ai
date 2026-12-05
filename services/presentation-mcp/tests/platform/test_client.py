@@ -41,8 +41,7 @@ from common.service.caller import (
 )
 from fastmcp.server.http import set_http_request
 from presentation_mcp import tools
-from presentation_mcp.platform import client as client_module
-from presentation_mcp.platform import refusals
+from presentation_mcp.platform import client, refusals
 from presentation_mcp.platform.client import PlatformAssembler
 from presentation_mcp.platform.contract import (
     FRAME_NOTE_KEY,
@@ -480,7 +479,7 @@ async def test_a_spec_pair_whose_mint_record_does_not_decode_goes_to_the_platfor
         raise FrameIntegrityError(_DERIVED_REF, reason="sha256_mismatch")
 
     monkeypatch.setattr(materialisation_store, "get_mint_record", failing_get_mint_record)
-    caplog.set_level(logging.WARNING, logger=client_module.__name__)
+    caplog.set_level(logging.WARNING, logger=client.__name__)
 
     assert await _frame_ref_on_the_wire(call, _DERIVED_REF) == _DERIVED_REF.model_dump()
 
@@ -503,7 +502,7 @@ async def test_a_spec_pair_whose_mint_record_read_fails_refuses_retryably_unsent
         raise OSError("storage unreachable")
 
     monkeypatch.setattr(materialisation_store, "get_mint_record", failing_get_mint_record)
-    caplog.set_level(logging.WARNING, logger=client_module.__name__)
+    caplog.set_level(logging.WARNING, logger=client.__name__)
     requests, handler = _counting_handler(httpx2.Response(200, json=WRITE_BODY))
     ref = _DERIVED_REF.model_dump()
 
@@ -792,7 +791,7 @@ async def test_a_write_minted_under_another_catalog_version_logs_an_error_once_p
     limits = ChartLimits(
         line_chart_series=8, series_per_component=24, table_rows=2000, points_per_series=500
     )
-    caplog.set_level(logging.DEBUG, logger=client_module.__name__)
+    caplog.set_level(logging.DEBUG, logger=client.__name__)
     async with _assembler(handler) as assembler:
         set_assembler(assembler, AdmittedRelease(catalog_version="2026.8.0", limits=limits))
         try:
@@ -1028,7 +1027,7 @@ async def test_a_platform_refusal_leaves_the_platforms_trace_id_out_of_the_reply
         }
     ).encode()
     _requests, handler = _counting_handler(httpx2.Response(500, content=body))
-    caplog.set_level(logging.WARNING, logger=client_module.__name__)
+    caplog.set_level(logging.WARNING, logger=client.__name__)
 
     async with _assembler(handler) as assembler:
         reply = await assembler.create_component(intent=INTENT, caller=Caller.EXTERNAL)
@@ -1061,7 +1060,7 @@ async def test_a_platform_refusal_without_a_usable_trace_id_logs_nothing(
 ) -> None:
     body = _problem_body(code="binding_invalid", retryable=False, trace_id=trace_id)
     _requests, handler = _counting_handler(httpx2.Response(400, content=body))
-    caplog.set_level(logging.WARNING, logger=client_module.__name__)
+    caplog.set_level(logging.WARNING, logger=client.__name__)
 
     async with _assembler(handler) as assembler:
         reply = await assembler.get_component(component_id="cmp_1")
@@ -1131,7 +1130,7 @@ async def test_a_refusal_takes_the_problems_retry_mode_else_retryable_and_the_ta
     def handler(_request: httpx2.Request) -> httpx2.Response:
         return next(responses)
 
-    caplog.set_level(logging.WARNING, logger=client_module.__name__)
+    caplog.set_level(logging.WARNING, logger=client.__name__)
 
     async with _assembler(handler) as assembler:
         await assembler.release()
@@ -1143,7 +1142,7 @@ async def test_a_refusal_takes_the_problems_retry_mode_else_retryable_and_the_ta
     assert [
         record.args
         for record in caplog.records
-        if record.name == client_module.__name__
+        if record.name == client.__name__
         and record.levelno == logging.WARNING
         and "retry_mode" in record.msg
     ] == warned
