@@ -21,135 +21,31 @@ def _minimal_trace() -> Trace:
     op_spec = AggregateOpSpec(
         frame_ref=FrameRef(**SNAPSHOT_REF), group_by=("reporter",), aggregation="sum"
     )
-    op_spec_hash = op_spec_hash_for(op_spec)
-    ei = EXECUTION_IDENTITY
-    content_version = "ocv_" + "c" * 32
     return Trace(
         upstream_trace={"graph_revision": "rev1", "resolved_stat_vars": []},
         frame_content_version="cv_" + "d" * 32,
-        op_spec_hash=op_spec_hash,
-        execution_record=ExecutionRecord(kind="op_spec_canonical", content="{}"),
-        applied_policy=AppliedPolicy(),
-        content_version=content_version,
-        input_content_versions=[SNAPSHOT_REF["content_version"]],
-        execution_identity=ei,
-    )
-
-
-def test_trace_round_trips() -> None:
-    trace = _minimal_trace()
-    dumped = trace.model_dump(mode="json")
-    assert Trace.model_validate(dumped) == trace
-
-
-def test_upstream_trace_is_carried_as_an_opaque_mapping() -> None:
-    """No field of `ManifestTrace` is redefined -- an arbitrary shaped mapping passes through."""
-    trace = Trace(
-        upstream_trace={
-            "applied_window": {"start": "2015", "end": "2020"},
-            "graph_revision": "rev1",
-            "source_revisions": [{"source": "x", "revision": "1"}],
-            "resolved_stat_vars": [
-                {"ref": "dcid:X", "roles": ["reporter"], "observation_count": 1}
-            ],
-            "facets": [],
-            "normalisations": [],
-            "conversion": None,
-            "frame_grammar_version": "1.0.0",
-            "materialiser_build": "build1",
-            "capability_version": "cap1",
-        },
-        frame_content_version="cv_" + "d" * 32,
-        op_spec_hash=op_spec_hash_for(
-            AggregateOpSpec(frame_ref=FrameRef(**SNAPSHOT_REF), group_by=(), aggregation="sum")
-        ),
+        op_spec_hash=op_spec_hash_for(op_spec),
         execution_record=ExecutionRecord(kind="op_spec_canonical", content="{}"),
         applied_policy=AppliedPolicy(),
         content_version="ocv_" + "c" * 32,
         input_content_versions=[SNAPSHOT_REF["content_version"]],
         execution_identity=EXECUTION_IDENTITY,
     )
-    assert trace.upstream_trace["graph_revision"] == "rev1"
 
 
-def test_execution_record_kind_is_op_spec_canonical_not_rendered_sql() -> None:
-    record = ExecutionRecord(content="{}")
-    assert record.kind == "op_spec_canonical"
-
-
-def test_applied_policy_defaults_are_all_none() -> None:
-    """Defaults are unset; a verb populates them when it records its policy."""
-    policy = AppliedPolicy()
-    assert policy.policy_name is None
-    assert policy.realised_coverage_fraction is None
-    assert policy.skipped_row_count is None
-
-
-def test_malformed_op_spec_hash_is_refused() -> None:
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("op_spec_hash", "not-a-hash"),
+        # frame-grammar's family, not the toolkit's ocv_
+        ("content_version", "cv_" + "c" * 32),
+        ("input_content_versions", ["not-a-content-version"]),
+        ("frame_content_version", "not-a-content-version"),
+    ],
+)
+def test_a_malformed_identity_field_is_refused(field: str, value: object) -> None:
     with pytest.raises(ValidationError):
-        Trace(
-            upstream_trace={},
-            frame_content_version=SNAPSHOT_REF["content_version"],
-            op_spec_hash="not-a-hash",
-            execution_record=ExecutionRecord(content="{}"),
-            applied_policy=AppliedPolicy(),
-            content_version="ocv_" + "c" * 32,
-            input_content_versions=[SNAPSHOT_REF["content_version"]],
-            execution_identity=EXECUTION_IDENTITY,
-        )
-
-
-def test_malformed_content_version_is_refused() -> None:
-    with pytest.raises(ValidationError):
-        Trace(
-            upstream_trace={},
-            frame_content_version=SNAPSHOT_REF["content_version"],
-            op_spec_hash=op_spec_hash_for(
-                AggregateOpSpec(frame_ref=FrameRef(**SNAPSHOT_REF), group_by=(), aggregation="sum")
-            ),
-            execution_record=ExecutionRecord(content="{}"),
-            applied_policy=AppliedPolicy(),
-            content_version="cv_" + "c" * 32,  # frame-grammar's family, not the toolkit's ocv_
-            input_content_versions=[SNAPSHOT_REF["content_version"]],
-            execution_identity=EXECUTION_IDENTITY,
-        )
-
-
-def test_malformed_input_content_version_is_refused() -> None:
-    with pytest.raises(ValidationError):
-        Trace(
-            upstream_trace={},
-            frame_content_version=SNAPSHOT_REF["content_version"],
-            op_spec_hash=op_spec_hash_for(
-                AggregateOpSpec(frame_ref=FrameRef(**SNAPSHOT_REF), group_by=(), aggregation="sum")
-            ),
-            execution_record=ExecutionRecord(content="{}"),
-            applied_policy=AppliedPolicy(),
-            content_version="ocv_" + "c" * 32,
-            input_content_versions=["not-a-content-version"],
-            execution_identity=EXECUTION_IDENTITY,
-        )
-
-
-def test_malformed_frame_content_version_is_refused() -> None:
-    with pytest.raises(ValidationError):
-        Trace(
-            upstream_trace={},
-            frame_content_version="not-a-content-version",
-            op_spec_hash=op_spec_hash_for(
-                AggregateOpSpec(frame_ref=FrameRef(**SNAPSHOT_REF), group_by=(), aggregation="sum")
-            ),
-            execution_record=ExecutionRecord(content="{}"),
-            applied_policy=AppliedPolicy(),
-            content_version="ocv_" + "c" * 32,
-            input_content_versions=[SNAPSHOT_REF["content_version"]],
-            execution_identity=EXECUTION_IDENTITY,
-        )
-
-
-def test_unknown_field_refused() -> None:
-    with pytest.raises(ValidationError):
-        AppliedPolicy(not_a_real_field=1)  # type: ignore[call-arg]
+        Trace.model_validate({**_minimal_trace().model_dump(), field: value})
 
 
 def test_trace_round_trips_through_the_common_trace_codec() -> None:

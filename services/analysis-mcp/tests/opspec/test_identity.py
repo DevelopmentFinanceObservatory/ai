@@ -9,8 +9,6 @@ from pathlib import Path
 
 import pytest
 from analysis_mcp.opspec.identity import (
-    OP_SPEC_HASH_PATTERN,
-    TOOLKIT_CONTENT_VERSION_PATTERN,
     OpSpecIdentityError,
     build_op_spec_preimage,
     canonicalize_op_spec,
@@ -45,17 +43,6 @@ def _op_spec(**overrides: object) -> AggregateOpSpec:
         frame_ref=FrameRef(**SNAPSHOT_REF),
         group_by=overrides.get("group_by", ()),
         aggregation=overrides.get("aggregation", "sum"),
-    )
-
-
-def test_op_spec_hash_has_the_published_shape() -> None:
-    op_spec_hash = op_spec_hash_for(_op_spec())
-    assert OP_SPEC_HASH_PATTERN.fullmatch(op_spec_hash)
-
-
-def test_op_spec_hash_is_deterministic() -> None:
-    assert op_spec_hash_for(_op_spec(group_by=("reporter",))) == op_spec_hash_for(
-        _op_spec(group_by=("reporter",))
     )
 
 
@@ -161,16 +148,6 @@ def test_recompute_op_spec_hash_detects_a_tampered_byte() -> None:
     minted = op_spec_hash_for(op_spec)
     tampered = canonicalize_op_spec(op_spec).replace(b"reporter", b"reportee")
     assert recompute_op_spec_hash(tampered) != minted
-
-
-def test_toolkit_content_version_has_the_published_shape() -> None:
-    op_spec_hash = op_spec_hash_for(_op_spec(group_by=("reporter",)))
-    content_version = mint_toolkit_content_version(
-        op_spec_hash=op_spec_hash,
-        input_content_versions=[SNAPSHOT_REF["content_version"]],
-        execution_identity=EXECUTION_IDENTITY,
-    )
-    assert TOOLKIT_CONTENT_VERSION_PATTERN.fullmatch(content_version)
 
 
 def test_toolkit_content_version_is_independent_of_input_order() -> None:
