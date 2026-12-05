@@ -176,7 +176,7 @@ from planner.stated_scope import (
 )
 from planner.tool_results import ProblemCode
 from presentation_mcp import tools as presentation_mcp_tools
-from presentation_mcp.platform.contract import Refusal, RetryMode
+from presentation_mcp.assembler.contract import Refusal, RetryMode
 from submission import service as submission_service
 from translator.discovery import NoTimeLeftError
 

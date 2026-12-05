@@ -15,7 +15,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from presentation_mcp.platform.tool_schema import (
+from presentation_mcp.assembler.tool_schema import (
     _COMPONENT_ID_DESCRIPTION,
     _DESCRIBE_COMPONENT_ID_DESCRIPTION,
     _DESCRIBE_INCLUDE_PROJECTION_DESCRIPTION,

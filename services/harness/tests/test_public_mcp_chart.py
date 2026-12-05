@@ -126,7 +126,7 @@ from harness.rolling_cards import RollingCards, WindowUnread, holds_relative_per
 from harness.settings import Settings
 from harness.tool_contracts import HarnessCode, harness_refusal
 from mcp.types import TextContent
-from presentation_mcp.platform.contract import RESOLVED_PAYLOAD_META_KEY, Refusal
+from presentation_mcp.assembler.contract import RESOLVED_PAYLOAD_META_KEY, Refusal
 from presentation_mcp.server import app_meta
 from presentation_mcp.tools import _refusal_result, _write_result
 

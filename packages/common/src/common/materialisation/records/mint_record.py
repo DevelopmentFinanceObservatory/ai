@@ -9,7 +9,7 @@ The mint record is written separately, under the same pair, on every `get_data`
 call that registers or finds the frame. Three other writers cover a frame no `get_data`
 named: `analysis_mcp.runner.tree.record_spec_reads` records the frame a Spec root read,
 from the stored recipe's root records, `rendering.record_bare_read` records the pair a
-bare `spec_id` resolved to, and `presentation_mcp.platform.refusals._record_moved_pair` copies a lost frame's rendering to the
+bare `spec_id` resolved to, and `presentation_mcp.assembler.refusals._record_moved_pair` copies a lost frame's rendering to the
 pair `frame_ref_for` derives from the version dfo-apis' frame refresh moved it to.
 That pair names no file digest, and `get_data` names every rendering by its file's
 digest, so no mint stores a frame under it: it keys the moved record alone.
@@ -44,7 +44,7 @@ A record holds:
   written before the count was kept, on one a `get_data` mint wrote that read no
   frame (a `"fetch"` or `"store_unchecked"` degrade), on one a bare read wrote
   (`rendering.record_bare_read`), which saw no frame, and on one a frame refresh
-  moved (`presentation_mcp.platform.refusals._record_moved_pair`), which saw none of the
+  moved (`presentation_mcp.assembler.refusals._record_moved_pair`), which saw none of the
   new version. A record without the count stands for good once written. No reader in
   this repository gates on the count. dfo-apis reads `stat_var_count` only on a recipe
   root copied from a mint record (`datasets_api.maintenance._is_copy` and

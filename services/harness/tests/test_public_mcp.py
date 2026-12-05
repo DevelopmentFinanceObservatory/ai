@@ -55,7 +55,7 @@ from harness.public_parent import (
 from harness.server import create_app
 from harness.settings import Settings
 from presentation_mcp import server
-from presentation_mcp.platform.contract import Caller, WriteReply
+from presentation_mcp.assembler.contract import Caller, WriteReply
 from presentation_mcp.server import mcp as presentation_mcp
 from testkit.clock import until
 from testkit.env import clean_env

@@ -108,7 +108,7 @@ from mcp.types import INTERNAL_ERROR, INVALID_PARAMS, REQUEST_TIMEOUT, ErrorData
 from opentelemetry import context as otel_context
 from presentation_mcp import server as presentation_mcp_server
 from presentation_mcp import tools
-from presentation_mcp.platform.contract import (
+from presentation_mcp.assembler.contract import (
     PERIOD_META_KEY,
     RESOLVED_PAYLOAD_META_KEY,
     Caller,

@@ -2,7 +2,7 @@
 names and the mint options that shape the frame.
 
 `frame_ref_for` is the one rule: data-mcp registers a minted frame under it, and
-presentation-mcp names the frame a refresh moved to (`presentation_mcp.platform.client`). apis'
+presentation-mcp names the frame a refresh moved to (`presentation_mcp.assembler.client`). apis'
 `analysis_roots.frame_ref_for` names root frames by the same preimage with apis' render
 format in place of the artifact digest, so the two name a rendering's frame apart.
 """
