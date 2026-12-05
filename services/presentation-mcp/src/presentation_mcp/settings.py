@@ -7,7 +7,7 @@ import ipaddress
 import re
 from urllib.parse import urlsplit
 
-from common.service.settings import BaseServiceSettings
+from common.service.settings import BaseServiceSettings, blank_is_unset
 from pydantic import Field, SecretStr, field_validator
 
 # Letters, digits, and hyphens in dot-separated labels. The origin goes into a
@@ -180,24 +180,16 @@ class Settings(BaseServiceSettings):
     chart_render_timeout_s: float = 2.0
     chart_worker_warm: bool = True
 
-    @field_validator(
+    # A blank env value means "unconfigured", as for `mcp_api_token`: an env file that
+    # sets `DATASETS_FIRST_PARTY_PRINCIPAL=` or `DFO_CALLER_PRINCIPAL=` (present but
+    # empty) degrades the same way as leaving it out, rather than sending an empty header
+    # value apis' own principal check would refuse as a non-matching principal.
+    _blank_principal_is_unset = field_validator(
         "datasets_first_party_principal",
         "dfo_caller_principal",
         "live_refresh_principal",
         mode="before",
-    )
-    @classmethod
-    def _blank_principal_is_unset(cls, value: object) -> object:
-        """A blank env value means "unconfigured", matching
-        `BaseServiceSettings._blank_mcp_token_is_unset`'s own precedent --
-        an env file that sets `DATASETS_FIRST_PARTY_PRINCIPAL=` or
-        `DFO_CALLER_PRINCIPAL=` (present but empty) must degrade the same way as leaving it out entirely, not
-        send an empty header value apis' own principal check would
-        refuse as a non-matching principal instead of as "not configured".
-        """
-        if isinstance(value, str) and not value.strip():
-            return None
-        return value
+    )(blank_is_unset)
 
     @field_validator("presentation_public_url")
     @classmethod

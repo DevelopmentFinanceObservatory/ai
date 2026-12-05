@@ -6,7 +6,7 @@ import os
 from typing import Self
 from urllib.parse import urlsplit
 
-from common.service.settings import FrameServiceSettings
+from common.service.settings import FrameServiceSettings, blank_is_unset
 from pydantic import Field, SecretStr, field_validator, model_validator
 
 from data_mcp.deadline import DIRECT_CALL_BUDGET
@@ -200,12 +200,9 @@ class Settings(FrameServiceSettings):
 
     dfo_caller_principal: SecretStr | None = None
 
-    @field_validator("dfo_caller_principal", mode="before")
-    @classmethod
-    def _blank_principal_is_unset(cls, value: object) -> object:
-        if isinstance(value, str) and not value.strip():
-            return None
-        return value
+    _blank_principal_is_unset = field_validator("dfo_caller_principal", mode="before")(
+        blank_is_unset
+    )
 
     @field_validator("dfo_site_origin", mode="before")
     @classmethod

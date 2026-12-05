@@ -8,6 +8,17 @@ from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
+def blank_is_unset(value: object) -> object:
+    """`None` for a blank or whitespace-only string, else `value` unchanged.
+
+    Used as a `mode="before"` field validator, so a present but empty variable in an
+    env file reads as unset.
+    """
+    if isinstance(value, str) and not value.strip():
+        return None
+    return value
+
+
 class BaseServiceSettings(BaseSettings):
     """Env-driven config shared by every dfo-ai service.
 
@@ -57,12 +68,7 @@ class BaseServiceSettings(BaseSettings):
     mcp_auth_disabled: bool = False
     frame_rows_in_flight_max: int = Field(default=1_100_000, ge=1)
 
-    @field_validator("mcp_api_token", mode="before")
-    @classmethod
-    def _blank_mcp_token_is_unset(cls, value: object) -> object:
-        if isinstance(value, str) and not value.strip():
-            return None
-        return value
+    _blank_mcp_token_is_unset = field_validator("mcp_api_token", mode="before")(blank_is_unset)
 
 
 class FrameServiceSettings(BaseServiceSettings):
