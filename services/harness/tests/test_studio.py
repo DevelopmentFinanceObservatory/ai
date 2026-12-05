@@ -35,7 +35,7 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta, tzinfo
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, get_args
 
 import compiler.surface as surface_module
 import harness.graph.approve as approve_module
@@ -86,7 +86,7 @@ from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from google.genai import types
 from harness import frame_rows, studio_edit
-from harness.chart_intent import ChartRefusal
+from harness.chart_intent import ChangeDropped, ChartRefusal, RefusalRule
 from harness.conversation import (
     NO_CONVERSATION,
     current_caller_turn,
@@ -7724,6 +7724,37 @@ def test_an_edit_refused_as_a_create_is_tells_the_user_what_to_change(
     assert sentence is not None
     assert sentence != classed_sentence(code, "correct_and_retry")
     assert set(re.findall(r"\d+", sentence)) == named
+
+
+# Rules `decide` refuses by that read no sentence of an edit's own: a fault the platform
+# answers, a read the turn had no time for, and rows unread (written as drafted).
+_RULES_WITHOUT_A_SENTENCE = {
+    "placement_fault",
+    "placement_transient",
+    "turn_time_spent",
+    "rows_unread",
+    "reads_exhausted",
+}
+
+
+@pytest.mark.parametrize("rule", get_args(RefusalRule.__value__))
+def test_every_rule_an_edit_is_refused_by_reads_a_sentence_or_is_listed_without_one(
+    rule: str,
+) -> None:
+    """A rule added to `RefusalRule` fails here until `_refusal_sentence` words it or
+    this test lists it as one an edit reads no sentence of."""
+    fix = {"argument": "window", "span": "a", "types": ["table"], "dimensions": ["d"]}
+    refused = ChartRefusal(refusal={"code": "c", "message": "m", "fix": fix}, rule=rule)
+
+    sentence = studio_edit._refusal_sentence(refused, type_="stat_card")
+
+    assert (sentence is None) == (rule in _RULES_WITHOUT_A_SENTENCE)
+
+
+@pytest.mark.parametrize("dropped", get_args(ChangeDropped.__value__))
+def test_every_dropped_change_an_edit_can_receive_is_worded(dropped: str) -> None:
+    """A value added to `ChangeDropped` fails here until Studio's edit words it."""
+    assert studio_edit._CHANGE_DROPPED[dropped]
 
 
 async def test_an_edit_patch_listing_more_members_than_the_chart_draws_is_refused(
