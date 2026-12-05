@@ -61,6 +61,7 @@ from analysis_mcp.runner_client import read_graph_nodes
 from common.materialisation.records.record_verdict import lookups_for_call
 from common.reading.breakdown_labels import CellLabels, entity_role_columns, label_cells
 from common.reading.held_note import held_lines
+from common.reading.lists import joined
 from compiler.sources import (
     default_reading,
     is_family,
@@ -2128,10 +2129,7 @@ def removal_reply(answer: Mapping[str, Any]) -> str | None:
 
 def _quoted_list(titles: Sequence[str]) -> str:
     """`titles` quoted and joined: "A", "A" and "B", or "A", "B", and "C"."""
-    quoted = [f'"{title}"' for title in titles]
-    if len(quoted) < 3:
-        return " and ".join(quoted)
-    return f"{', '.join(quoted[:-1])}, and {quoted[-1]}"
+    return joined([f'"{title}"' for title in titles])
 
 
 def build_orchestrator_tools(

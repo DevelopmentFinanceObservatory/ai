@@ -24,6 +24,7 @@ from typing import Any, NamedTuple
 
 from common.materialisation.frame_ref import FrameRef
 from common.reading.held_note import held_lines, period_year
+from common.reading.lists import joined
 from common.reading.period_note import period_note
 from compiler.arguments import step_verbs
 from compiler.evidence import series_rank
@@ -1219,9 +1220,7 @@ def _short_series_note(short: Mapping[_SeriesKey, _ShortSeries]) -> str:
     parts = list(named)
     for (many, once), count in Counter(one.counted for one in rest.values()).most_common():
         parts.append(f"1 {counted} {once}" if count == 1 else f"{count} {counted} {many}")
-    if len(parts) < 3:
-        return f"{' and '.join(parts)}."
-    return f"{', '.join(parts[:-1])}, and {parts[-1]}."
+    return f"{joined(parts)}."
 
 
 def _dropped_key_sentences(

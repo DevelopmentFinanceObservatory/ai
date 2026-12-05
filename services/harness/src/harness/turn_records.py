@@ -34,6 +34,7 @@ from common.reading.held_note import (
     held_period_facts,
     held_period_notes,
 )
+from common.reading.lists import joined
 from compiler.evidence import read_unit_currency, read_unit_dcid
 from compiler.sources import PROVIDER_ACCOUNT, block_concept_label, stat_var_count, warning_code
 from data_mcp.scope import ChoiceOrigin, ScopeAxis, ScopeEntry, TextOrigin
@@ -1446,19 +1447,12 @@ def _lacks(reading: SearchReading, block: Mapping[str, Any]) -> str:
         dict.fromkeys(word for role in reading.asked_roles for word in _FLOW_PARTIES.get(role, ()))
     )
     no_parties = bool(parties) and _measures_money(block) and not sides & FLOW_ROLE_COLUMNS.keys()
-    detail = f"no {_either(parties)} detail"
+    detail = f"no {joined(parties, conjunction='or')} detail"
     if worldwide and no_parties:
         return f", {_WORLDWIDE} and {detail}"
     if worldwide:
         return f", {_WORLDWIDE}"
     return f", with {detail}" if no_parties else ""
-
-
-def _either(words: Sequence[str]) -> str:
-    """`words` as alternatives: "donor or recipient", "donor, recipient, creditor, or debtor"."""
-    if len(words) <= 2:
-        return " or ".join(words)
-    return f"{', '.join(words[:-1])}, or {words[-1]}"
 
 
 def _worldwide(block: Mapping[str, Any]) -> bool:

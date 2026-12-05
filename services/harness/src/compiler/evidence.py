@@ -78,6 +78,7 @@ from typing import Literal, NamedTuple, cast
 import pyarrow as pa
 import pyarrow.compute as pc
 from common.reading.breakdown_labels import Cell
+from common.reading.lists import joined
 from common.reading.price_basis import price_basis_reading
 from data_mcp.dcid import bare_dcid, is_dcid
 from data_mcp.manifest import Manifest
@@ -881,8 +882,7 @@ def _no_population_reason(
 
 def _quoted(across: Sequence[str]) -> str:
     """The `across` words for a sentence: "'donor'" or "'donor' and 'recipient'"."""
-    quoted = [repr(word) for word in across]
-    return quoted[0] if len(quoted) == 1 else ", ".join(quoted[:-1]) + f" and {quoted[-1]}"
+    return joined([repr(word) for word in across], oxford=False)
 
 
 def _axis_party(column: str) -> Party | None:
