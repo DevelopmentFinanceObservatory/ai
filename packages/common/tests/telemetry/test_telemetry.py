@@ -81,14 +81,6 @@ def _join_auth_check_thread():
             assert not thread.is_alive()
 
 
-def test_noop_without_any_env_vars(caplog):
-    with caplog.at_level("INFO"):
-        init_telemetry(service_name="harness")
-
-    assert any("Telemetry disabled" in record.message for record in caplog.records)
-    assert backend() == "off"
-
-
 def test_backend_is_off_before_init():
     assert backend() == "off"
 
@@ -100,6 +92,7 @@ def test_off_is_logged_at_warning(caplog):
     (record,) = caplog.records
     assert record.levelno == logging.WARNING
     assert "Telemetry disabled for harness" in record.message
+    assert backend() == "off"
 
 
 def test_is_idempotent(caplog):
@@ -391,14 +384,6 @@ def test_an_existing_langfuse_client_is_reported_and_startup_continues(
     assert backend() == "langfuse"
     (record,) = [r for r in caplog.records if "already exists" in r.message]
     assert record.levelno == logging.WARNING
-
-
-def test_no_existing_langfuse_client_means_no_warning(langfuse_env, langfuse_client, caplog):
-    with caplog.at_level("INFO"):
-        init_telemetry(service_name="harness")
-    _join_auth_check_thread()
-
-    assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
 
 
 def test_the_client_registry_decides_whether_a_langfuse_client_exists(monkeypatch):

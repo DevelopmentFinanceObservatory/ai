@@ -107,19 +107,13 @@ async def test_the_header_names_the_caller_on_every_call() -> None:
     assert seen == ["conversation:u/c1", "conversation:u/c1"]
 
 
-async def test_a_request_without_the_header_has_no_caller() -> None:
+@pytest.mark.parametrize("headers", [{}, {CALLER_HEADER: "  "}], ids=["absent", "blank"])
+async def test_a_request_without_a_caller_header_value_has_no_caller(
+    headers: dict[str, str],
+) -> None:
     seen: list[str | None] = []
 
-    async with _http_client(_probe_server(seen), headers={}) as client:
-        await client.call_tool("probe", {})
-
-    assert seen == [None]
-
-
-async def test_a_blank_header_is_no_caller() -> None:
-    seen: list[str | None] = []
-
-    async with _http_client(_probe_server(seen), headers={CALLER_HEADER: "  "}) as client:
+    async with _http_client(_probe_server(seen), headers=headers) as client:
         await client.call_tool("probe", {})
 
     assert seen == [None]

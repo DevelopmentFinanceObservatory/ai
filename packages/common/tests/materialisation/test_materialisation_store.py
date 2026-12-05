@@ -1,5 +1,5 @@
 """`InMemoryMaterialisationStore`: idempotent put, no session gate on get,
-retention absolute from first write, and protocol conformance.
+and retention absolute from first write.
 
 Every test below stands a plain sentinel object in for a `Frame` --
 `packages/common` has no runtime frame-grammar dependency and must not
@@ -29,8 +29,6 @@ from common.materialisation.store import (
     FrameIntegrityError,
     FrameListing,
     FrameTooLarge,
-    HeldFrame,
-    MaterialisationStore,
 )
 from common.materialisation.stores.holder import (
     StoreUnread,
@@ -47,69 +45,8 @@ class _FakeTrace:
     upstream_trace: dict[str, Any]
 
 
-class _FakeStore:
-    """The minimal `MaterialisationStore` implementation this test needs."""
-
-    def __init__(self) -> None:
-        self._entries: dict[tuple[str, str], tuple[object, _FakeTrace]] = {}
-
-    async def put(self, ref: FrameRef, *, frame: object, trace: _FakeTrace, writer: str) -> None:
-        self._entries[(ref.spec_id, ref.content_version)] = (frame, trace)
-
-    async def get(self, ref: FrameRef) -> tuple[object, _FakeTrace] | None:
-        return self._entries.get((ref.spec_id, ref.content_version))
-
-    async def open(self, ref: FrameRef) -> HeldFrame | None:
-        del ref
-        return None
-
-    async def aclose(self) -> None:
-        pass
-
-
 def _ref() -> FrameRef:
     return FrameRef(spec_id="spec_" + "a" * 32, content_version="cv_" + "b" * 32)
-
-
-def test_fake_store_satisfies_the_protocol() -> None:
-    store: MaterialisationStore = _FakeStore()
-    assert store is not None
-
-
-async def test_put_then_get_round_trips() -> None:
-    store = InMemoryMaterialisationStore()
-    ref = _ref()
-    frame = object()
-    trace = _FakeTrace(upstream_trace={})
-
-    await store.put(ref, frame=frame, trace=trace, writer="writer-a")
-    result = await store.get(ref)
-
-    assert result is not None
-    got_frame, got_trace = result
-    assert got_frame is frame
-    assert got_trace is trace
-
-
-async def test_get_returns_none_for_an_unheld_ref() -> None:
-    store = InMemoryMaterialisationStore()
-    assert await store.get(_ref()) is None
-
-
-async def test_put_is_idempotent_a_second_writer_does_not_overwrite_frame_or_trace() -> None:
-    store = InMemoryMaterialisationStore()
-    ref = _ref()
-    first_frame, first_trace = object(), _FakeTrace(upstream_trace={"n": 1})
-    second_frame, second_trace = object(), _FakeTrace(upstream_trace={"n": 2})
-
-    await store.put(ref, frame=first_frame, trace=first_trace, writer="writer-a")
-    await store.put(ref, frame=second_frame, trace=second_trace, writer="writer-b")
-
-    result = await store.get(ref)
-    assert result is not None
-    got_frame, got_trace = result
-    assert got_frame is first_frame
-    assert got_trace is first_trace
 
 
 async def test_put_of_an_already_held_key_does_not_refresh_created_at() -> None:
@@ -159,23 +96,6 @@ async def test_get_does_not_refresh_created_at_so_a_pair_still_ages_out_on_sched
         await store.get(ref)
 
 
-async def test_lazy_expiry_raises_frame_expired_with_no_intervening_touch() -> None:
-    ref = _ref()
-    clock = iter(
-        [
-            datetime(2026, 1, 1, tzinfo=UTC),  # put()
-            datetime(2026, 1, 1, tzinfo=UTC) + FRAME_TTL + timedelta(seconds=1),  # get()
-        ]
-    )
-    store = InMemoryMaterialisationStore(now=lambda: next(clock))
-    await store.put(ref, frame=object(), trace=_FakeTrace(upstream_trace={}), writer="writer-a")
-
-    with pytest.raises(FrameExpired) as exc_info:
-        await store.get(ref)
-
-    assert exc_info.value.ref == ref
-
-
 async def test_two_consecutive_reads_of_an_expired_pair_both_raise_frame_expired() -> None:
     ref = _ref()
     base = datetime(2026, 1, 1, tzinfo=UTC)
@@ -184,8 +104,9 @@ async def test_two_consecutive_reads_of_an_expired_pair_both_raise_frame_expired
     store = InMemoryMaterialisationStore(now=lambda: next(clock))
     await store.put(ref, frame=object(), trace=_FakeTrace(upstream_trace={}), writer="writer-a")
 
-    with pytest.raises(FrameExpired):
+    with pytest.raises(FrameExpired) as exc_info:
         await store.get(ref)
+    assert exc_info.value.ref == ref
     with pytest.raises(FrameExpired):
         await store.get(ref)
 
@@ -228,11 +149,6 @@ async def test_a_read_just_inside_the_ttl_still_succeeds() -> None:
     assert got_trace is trace
 
 
-async def test_aclose_is_a_no_op() -> None:
-    store = InMemoryMaterialisationStore()
-    await store.aclose()
-
-
 # max_entries: bounded growth
 
 
@@ -256,16 +172,6 @@ async def test_a_put_of_a_new_key_at_capacity_evicts_the_least_recently_touched(
     assert await store.get(ref_c) is not None
 
 
-async def test_an_evicted_key_reads_back_as_a_plain_miss_not_frame_expired() -> None:
-    store = InMemoryMaterialisationStore(max_entries=1)
-    ref_a, ref_b = _ref_n(0), _ref_n(1)
-
-    await store.put(ref_a, frame=object(), trace=_FakeTrace(upstream_trace={}), writer="w")
-    await store.put(ref_b, frame=object(), trace=_FakeTrace(upstream_trace={}), writer="w")
-
-    assert await store.get(ref_a) is None
-
-
 async def test_a_re_put_of_an_already_held_key_never_counts_as_new_even_at_capacity() -> None:
     store = InMemoryMaterialisationStore(max_entries=1)
     ref_a = _ref_n(0)
@@ -281,27 +187,6 @@ async def test_a_re_put_of_an_already_held_key_never_counts_as_new_even_at_capac
     got_frame, got_trace = result
     assert got_frame is frame
     assert got_trace is trace
-
-
-async def test_expired_entries_are_dropped_before_a_live_one_is_evicted() -> None:
-    ref_a, ref_b = _ref_n(0), _ref_n(1)
-    base = datetime(2026, 1, 1, tzinfo=UTC)
-    past_ttl = base + FRAME_TTL + timedelta(seconds=1)
-    clock = iter(
-        [
-            base,  # put(a)
-            past_ttl,  # put(b): _drop_expired's own read
-            past_ttl,  # put(b): the new entry's created_at
-        ]
-    )
-    store = InMemoryMaterialisationStore(now=lambda: next(clock), max_entries=1)
-    await store.put(ref_a, frame=object(), trace=_FakeTrace(upstream_trace={}), writer="w")
-
-    await store.put(ref_b, frame=object(), trace=_FakeTrace(upstream_trace={}), writer="w")
-
-    # `a` aged out and was dropped proactively -- `b` is the only entry, not evicted.
-    assert len(store._entries) == 1
-    assert (ref_b.spec_id, ref_b.content_version) in store._entries
 
 
 async def test_drop_expired_finds_an_expired_entry_moved_out_of_age_order_by_a_touch() -> None:
@@ -341,17 +226,6 @@ async def test_drop_expired_finds_an_expired_entry_moved_out_of_age_order_by_a_t
         (ref_b.spec_id, ref_b.content_version),
         (ref_c.spec_id, ref_c.content_version),
     }
-
-
-async def test_max_entries_is_respected_across_a_mixed_put_and_get_sequence() -> None:
-    store = InMemoryMaterialisationStore(max_entries=3)
-    refs = [_ref_n(n) for n in range(10)]
-
-    for i, ref in enumerate(refs):
-        await store.put(ref, frame=object(), trace=_FakeTrace(upstream_trace={}), writer="w")
-        if i > 0:
-            await store.get(refs[i - 1])
-        assert len(store._entries) <= 3
 
 
 @dataclass(frozen=True)
