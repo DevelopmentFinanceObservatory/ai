@@ -36,6 +36,7 @@ from dfo_analysis_engine.recipe import replay_key, root_identity
 __all__ = [
     "RECIPE_SCHEMA_VERSION",
     "RECIPE_UNMIGRATED_SCHEMA_VERSION",
+    "read_roots",
     "recipe_migration",
     "replay_key",
     "root_identity",
@@ -62,3 +63,11 @@ def recipe_migration(
     if version != RECIPE_UNMIGRATED_SCHEMA_VERSION:
         return "invalid"
     return "frozen" if "frozen" in recipe else "unmigrated"
+
+
+def read_roots(tree: Mapping[str, Any]) -> set[int]:
+    """The index of every root node `tree` reads through its inputs, rolling or not.
+    A root a stored `anchor_roots` names and no input reaches is not among them."""
+    if "root" in tree:
+        return {tree["root"]}
+    return {index for node in tree["inputs"].values() for index in read_roots(node)}
