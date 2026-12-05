@@ -122,7 +122,7 @@ from common.service.auth import BearerTokenVerifier
 from common.service.call_limit import EXTERNAL_CALL_MARGIN_S
 from common.service.caller import MCP_CLIENT_NAME_LIMIT, current_caller, current_user_agent
 from common.service.logging import JSON_FIELDS
-from common.telemetry.turns import EventLevel, RequestSpan, current_trace_id, use_request_span
+from common.telemetry.tracing import EventLevel, RequestSpan, current_trace_id, use_request_span
 from common.telemetry.uri_redaction import loggable_uri
 from data_mcp.deadline import (
     DEADLINE_RETRY_AFTER_S,

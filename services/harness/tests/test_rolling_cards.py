@@ -49,8 +49,8 @@ from common.service.caller import (
     set_supplied_caller,
     set_supplied_turn,
 )
-from common.telemetry import turns as telemetry
-from common.telemetry.turns import record_event, turn_segment
+from common.telemetry import tracing as telemetry
+from common.telemetry.tracing import record_event, turn_segment
 from compiler.parent_surface import CallerTurn
 from compiler.surface import current_spec_uses
 from data_mcp.definition_store import StoredDefinition

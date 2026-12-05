@@ -16,8 +16,8 @@ import uvicorn
 from analysis_mcp.server import mcp as analysis_mcp
 from common.service.auth import apply_gate
 from common.service.logging import configure_logging
-from common.telemetry.turns import backend as telemetry_backend
-from common.telemetry.turns import init_telemetry
+from common.telemetry.tracing import backend as telemetry_backend
+from common.telemetry.tracing import init_telemetry
 from data_mcp.server import mcp as data_mcp
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -400,7 +400,7 @@ def create_app(
     """
     configure_logging()
     # Runs before the agents are built. A backend coming up says whether
-    # their spans carry message content (`common.telemetry.turns`), which the
+    # their spans carry message content (`common.telemetry.tracing`), which the
     # planner reads as it is built (`harness.planner_adapter.PlannerAdapter`).
     init_telemetry(service_name=SERVICE_NAME)
     resolved_settings = settings or Settings()

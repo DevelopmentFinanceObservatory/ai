@@ -48,7 +48,7 @@ from typing import Any, NamedTuple, Protocol
 
 from common.service.caller import set_supplied_caller, set_supplied_turn, shared_work_context
 from common.service.supplied_call import ProgressSink
-from common.telemetry.turns import turn_call_meta
+from common.telemetry.tracing import turn_call_meta
 from fastmcp import FastMCP
 from fastmcp.tools import ToolResult
 from fastmcp.utilities.versions import dedupe_with_versions

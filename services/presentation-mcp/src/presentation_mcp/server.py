@@ -73,7 +73,7 @@ from common.telemetry.mcp_middleware import (
     LangfuseToolIoMiddleware,
     from_harness,
 )
-from common.telemetry.turns import init_telemetry
+from common.telemetry.tracing import init_telemetry
 from fastmcp import Context, FastMCP
 from fastmcp.apps import (
     UI_EXTENSION_ID,

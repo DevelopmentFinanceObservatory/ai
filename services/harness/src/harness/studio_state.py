@@ -39,7 +39,7 @@ from common.reading.held_note import (
     period_year,
     reaches,
 )
-from common.telemetry.turns import end_turn_segment, start_turn_segment
+from common.telemetry.tracing import end_turn_segment, start_turn_segment
 from compiler.sources import alternative_definitions, source_from_spec_block
 from compiler.surface import SpecUse
 from data_mcp.definition_store.identity import IdentityMismatch

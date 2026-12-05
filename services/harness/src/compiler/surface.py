@@ -26,7 +26,7 @@ import asyncpg
 import httpx2
 import rfc8785
 from common.mcp.refusal import refusal_code
-from common.telemetry.turns import record_event
+from common.telemetry.tracing import record_event
 from fastmcp.client.progress import ProgressHandler
 from google.auth import exceptions as google_auth_errors
 from google.genai import errors as genai_errors

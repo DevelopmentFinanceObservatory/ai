@@ -23,7 +23,7 @@ dependencies = [
     # `MaterialisationStore` -- the same version floor data-mcp's own
     # `definition_store/gcs.py` depends on.
     "google-cloud-storage>=2.18",
-    # Imported lazily by common.telemetry.turns, and only when the LANGFUSE_* trio is
+    # Imported lazily by common.telemetry.tracing, and only when the LANGFUSE_* trio is
     # set. It is a hard dependency anyway because `just env` fills those keys
     # from Secret Manager by default, so the import path is the normal one.
     # Capped at the major actually verified here: langfuse has broken its public

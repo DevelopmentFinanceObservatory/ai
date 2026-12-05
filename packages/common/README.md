@@ -6,15 +6,15 @@
 
 The package exports shared utilities across seven areas.
 
-| Area            | Module                    | Purpose                                                                     |
-| --------------- | ------------------------- | --------------------------------------------------------------------------- |
-| Logging         | `common.service.logging`  | Environment-aware log formatting for local development and Cloud Run        |
-| Telemetry       | `common.telemetry.turns`  | OpenTelemetry and Langfuse trace initialization                             |
-| Settings        | `common.service.settings` | Base pydantic settings class reading environment variables and `.env` files |
-| Generic holder  | `common.service.holder`   | Process-wide lazy singleton holder with asynchronous cleanup                |
-| Materialisation | `common.materialisation`  | Content-addressed storage protocol and in-memory store for data frames      |
-| Caller identity | `common.service.caller`   | The caller of the current MCP request, from the `x-dfo-caller` header       |
-| Refusal text    | `common.mcp.refusal`      | The text of an MCP tool refusal, ending in its JSON envelope                |
+| Area            | Module                     | Purpose                                                                     |
+| --------------- | -------------------------- | --------------------------------------------------------------------------- |
+| Logging         | `common.service.logging`   | Environment-aware log formatting for local development and Cloud Run        |
+| Telemetry       | `common.telemetry.tracing` | OpenTelemetry and Langfuse trace initialization                             |
+| Settings        | `common.service.settings`  | Base pydantic settings class reading environment variables and `.env` files |
+| Generic holder  | `common.service.holder`    | Process-wide lazy singleton holder with asynchronous cleanup                |
+| Materialisation | `common.materialisation`   | Content-addressed storage protocol and in-memory store for data frames      |
+| Caller identity | `common.service.caller`    | The caller of the current MCP request, from the `x-dfo-caller` header       |
+| Refusal text    | `common.mcp.refusal`       | The text of an MCP tool refusal, ending in its JSON envelope                |
 
 ## Logging
 
