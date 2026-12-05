@@ -99,10 +99,12 @@ class ResolvedGroup(StrictModel):
     so. `holds_multilaterals` says, for a donor set read
     as a published total or a whole population, whether that population holds a
     multilateral organisation; `None` where Search states nothing.
-    A requirement's `Entity` naming the label, case-folded, on the set's side
-    of the flow is met by the source under either reading
-    (`compiler.evidence.resolve_group`), except that one asking for the members
-    is not met by the total.
+    A requirement's `Entity` names the set when the refs Search bound for its
+    rows are the set (its ref, total or registry id, or exactly the parties
+    its role column binds), or, where Search bound it no row, when its name
+    is the label, case-folded. On the set's side of the flow it is met by the
+    source under either reading (`compiler.evidence.resolve_group`), except
+    that one asking for the members is not met by the total.
     """
 
     role: str = Field(min_length=1)
@@ -370,11 +372,13 @@ class SelectedSource(StrictModel):
     Search labels "Group of Seven" by its ref `GroupOfSeven`, and two rows
     written "Congo" each name the Congo they pin
     (`compiler.evidence.named_members`). Empty for a part stating no
-    `entity_refs`, and for a source read from a block no search part
-    carried: a pin copied over another window
-    (`translator.discovery._recorded_source`) is resolved again by its
-    definition, which restates no entity, so its names match by label and
-    the graph's resolve door alone.
+    `entity_refs`. A source Search answered for an identity, which
+    restates no entity, holds the rows of the search that found the
+    dataset: a pin resolved again over its period
+    (`translator.discovery._recorded_source`) or over its licensed years
+    (`translator.discovery._licensed_outcome`). Empty for one no such search
+    is on record for, whose names match by label and the graph's resolve
+    door alone.
 
     `code_paths` maps each code the identity binds on a breakdown's code
     system (`compiler.sources.bound_codes`) to its path through the code

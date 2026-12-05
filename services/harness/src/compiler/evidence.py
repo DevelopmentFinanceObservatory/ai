@@ -579,22 +579,49 @@ def resolve_group(
 ) -> ResolvedGroup | None:
     """Return the one named set of `source` that `entity` names, or `None` when none or several do.
 
-    Matches `Entity.name` against the set's `label`, case-folded, or names
-    the set whose ref or published total Search bound for the rows it
-    names (`bound_refs_of`), so "G7" names the set Search labels "Group
-    of Seven". A stated role has to name the set's role
-    column or sit on its side of the flow (`donor` and `origin`), so "G7"
-    asked for as a recipient is not the G7 whose members give.
+    The refs Search bound for the rows `entity` names (`bound_refs_of`)
+    decide. They name a set when they hold its `ref`, `total` or
+    `group_id`, so "G7" binding `GroupOfSeven` names the set however
+    Search labels it. They also name a set when they are exactly the
+    parties the source binds on the set's role column, whole (a whole
+    population) or less their first ref (a set read as its members,
+    whose row leads with the set's own ref, a total the set may not
+    state: "DAC countries" binds `DACCountriesTotal` and then the DAC
+    members). Search gives a role a set only when the role binds exactly
+    that set's members or its total, so the refs are compared as sets,
+    and an empty side matches nothing.
+
+    An entity Search bound no row for is matched against the set's
+    `label`, case-folded, as a source stored without rows states it.
+
+    A stated role has to name the set's role column or sit on its side of
+    the flow (`donor` and `origin`), so "G7" asked for as a recipient is
+    not the G7 whose members give.
     """
-    wanted = entity.name.casefold()
     bound = bound_refs_of(entity, source)
     matches = [
         group
         for group in source.groups
-        if (group.label.casefold() == wanted or group.ref in bound or group.total in bound)
-        and _role_fits(entity.role, group.role)
+        if _role_fits(entity.role, group.role)
+        and (
+            _binds_group(bound, group, source)
+            if bound
+            else group.label.casefold() == entity.name.casefold()
+        )
     ]
     return matches[0] if len(matches) == 1 else None
+
+
+def _binds_group(
+    bound: tuple[str, ...], group: ResolvedGroup, source: SelectedSource | RetrievalEvidence
+) -> bool:
+    """Whether the refs `bound` for one entity are `group`: its own ref, total or registry id,
+    or exactly the parties `source` binds on its role column, whole or less the first ref.
+    """
+    if {group.ref, group.total, group.group_id} & set(bound):
+        return True
+    parties = {one.ref for one in source.entities if one.role == group.role}
+    return bool(parties) and parties in (set(bound), set(bound[1:]))
 
 
 def named_members(
