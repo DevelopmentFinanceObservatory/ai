@@ -39,7 +39,7 @@ from common.materialisation.stores.holder import get_store, set_store
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.mcp import refusal as refusal_module
 from common.mcp.declaration import declared_tool
-from common.moves import rules as next_moves
+from common.moves import jev
 from fastmcp import Client, FastMCP
 from fastmcp.tools import Tool
 
@@ -349,7 +349,7 @@ async def test_lifespan_closes_the_jev_client(monkeypatch: pytest.MonkeyPatch) -
     monkeypatch.setattr(server_module, "_build_store", _stub_build_store)
 
     async with _lifespan(mcp):
-        client = await next_moves._shared_client()
+        client = await jev._shared_client()
 
     assert client.is_closed
 

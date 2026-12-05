@@ -43,14 +43,13 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, override
 
+from common.moves.jev import PendingLine, start_next_line
 from common.moves.rules import (
     MOVES_META_KEY,
     FrameMoves,
     Move,
     MovesTaker,
-    PendingLine,
     frame_moves,
-    start_next_line,
     taking_moves,
 )
 from common.service.call_limit import current_call_deadline

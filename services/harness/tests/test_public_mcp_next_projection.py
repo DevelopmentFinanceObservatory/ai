@@ -15,6 +15,7 @@ import pytest
 from analysis_mcp.output_shape import output_shape
 from common.apis.move_facts import MoveFacts
 from common.materialisation.frame_ref import FrameRef
+from common.moves.jev import start_next_line
 from common.moves.rules import (
     MOVES_META_KEY,
     NEXT_LINE_LOG,
@@ -23,7 +24,6 @@ from common.moves.rules import (
     FrameMoves,
     frame_moves,
     moves_meta,
-    start_next_line,
     tier_one_line,
 )
 from common.service.logging import JSON_FIELDS

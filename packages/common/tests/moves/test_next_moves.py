@@ -20,9 +20,9 @@ import httpx2
 import pytest
 from common.apis.move_facts import MoveFacts
 from common.materialisation.frame_ref import FrameRef
+from common.moves import jev as jev_
 from common.moves import rules as next_moves
-from common.moves.rules import (
-    GOAL_MAX_CHARS,
+from common.moves.jev import (
     JEV_EXCHANGE_LIMIT_S,
     JEV_KEEPALIVE_S,
     JEV_MAX_IN_FLIGHT,
@@ -30,17 +30,20 @@ from common.moves.rules import (
     JEV_MODEL,
     JEV_TIMEOUT_S,
     JEV_URL,
+    JevSettings,
+    next_line,
+    start_next_line,
+)
+from common.moves.rules import (
+    GOAL_MAX_CHARS,
     MOVES_META_KEY,
     NEXT_LINE_LOG,
     NEXT_LINE_PREFIX,
     FrameFacts,
-    JevSettings,
     Move,
     frame_moves,
     moves_meta,
-    next_line,
     normalise_goal,
-    start_next_line,
     tier_one_line,
     valid_moves,
 )
@@ -714,7 +717,7 @@ async def test_jev_order_replaces_tier_one(caplog: pytest.LogCaptureFixture) -> 
     jev = Jev(scored({"filter": 0.9, "growth": 0.8, "share_of": 0.7, "aggregate": 0.2}))
     goal = "  How did US aid to Kenya change since 2015?  "
 
-    with caplog.at_level(logging.INFO, logger="common.moves.rules"):
+    with caplog.at_level(logging.INFO, logger="common.moves.jev"):
         line = await next_line(
             MOVES,
             goal=goal,
@@ -806,7 +809,7 @@ async def test_jev_failure_gives_tier_one(
 ) -> None:
     client = httpx2.AsyncClient(transport=transport)
 
-    with caplog.at_level(logging.INFO, logger="common.moves.rules"):
+    with caplog.at_level(logging.INFO, logger="common.moves.jev"):
         line = await next_line(
             MOVES,
             goal="top donors",
@@ -853,7 +856,7 @@ async def test_tier_one_without_calling_jev(
 ) -> None:
     jev = Jev(scored({}))
 
-    with caplog.at_level(logging.INFO, logger="common.moves.rules"):
+    with caplog.at_level(logging.INFO, logger="common.moves.jev"):
         line = await next_line(
             moves,
             goal=goal,
@@ -888,7 +891,7 @@ async def test_jev_waits_at_most_what_the_deadline_leaves(
     # on to `JEV_EXCHANGE_LIMIT_S`, so a connection it opens stays pooled.
     timeouts: list[dict[str, float]] = []
     waits: list[float] = []
-    answer_within = next_moves._answer_within
+    answer_within = jev_._answer_within
 
     async def waiting(exchange: Any, wait: float) -> dict[str, float]:
         waits.append(wait)
@@ -898,7 +901,7 @@ async def test_jev_waits_at_most_what_the_deadline_leaves(
         timeouts.append(request.extensions["timeout"])
         return scored({})(json.loads(request.content))
 
-    monkeypatch.setattr(next_moves, "_answer_within", waiting)
+    monkeypatch.setattr(jev_, "_answer_within", waiting)
     client = httpx2.AsyncClient(transport=httpx2.MockTransport(answer))
     await next_line(
         MOVES,
@@ -917,7 +920,7 @@ async def test_jev_waits_at_most_what_the_deadline_leaves(
 def test_join_is_offered_nowhere() -> None:
     # Only the planner knows a conversation's other frames, so no service can fill
     # `join`'s second frame, and Jev is never asked about it.
-    assert "join" not in next_moves._DESCRIPTIONS
+    assert "join" not in jev_._DESCRIPTIONS
     assert "join" not in next_moves._CATALOGUE
     assert not hasattr(FLOW, "second_frame")
 
@@ -925,7 +928,7 @@ def test_join_is_offered_nowhere() -> None:
 async def test_no_moves_render_no_line_and_log_none(caplog: pytest.LogCaptureFixture) -> None:
     jev = Jev(scored({}))
 
-    with caplog.at_level(logging.INFO, logger="common.moves.rules"):
+    with caplog.at_level(logging.INFO, logger="common.moves.jev"):
         line = await next_line(
             (),
             goal="top donors",
@@ -975,7 +978,7 @@ async def test_the_jev_line_logs_the_time_spent_connecting(
     caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     now = [100.0]
-    monkeypatch.setattr(next_moves, "_clock", lambda: now[0])
+    monkeypatch.setattr(jev_, "_clock", lambda: now[0])
 
     async def connecting(request: httpx2.Request) -> httpx2.Response:
         trace = request.extensions["trace"]
@@ -985,7 +988,7 @@ async def test_the_jev_line_logs_the_time_spent_connecting(
         return scored({})(json.loads(request.content))
 
     client = httpx2.AsyncClient(transport=httpx2.MockTransport(connecting))
-    with caplog.at_level(logging.INFO, logger="common.moves.rules"):
+    with caplog.at_level(logging.INFO, logger="common.moves.jev"):
         await next_line(
             MOVES,
             goal="top donors",
@@ -1001,14 +1004,14 @@ async def test_the_jev_line_logs_the_time_spent_connecting(
 
 
 async def test_the_shared_client_keeps_idle_connections_and_closes() -> None:
-    client = await next_moves._shared_client()
+    client = await jev_._shared_client()
     assert client._transport._pool._keepalive_expiry == JEV_KEEPALIVE_S
 
-    await next_moves.aclose_jev_client()
+    await jev_.aclose_jev_client()
 
     assert client.is_closed
-    assert await next_moves._shared_client() is not client
-    await next_moves.aclose_jev_client()
+    assert await jev_._shared_client() is not client
+    await jev_.aclose_jev_client()
 
 
 async def test_a_call_that_stops_waiting_leaves_its_connection_for_the_next(
@@ -1035,9 +1038,9 @@ async def test_a_call_that_stops_waiting_leaves_its_connection_for_the_next(
 
     server = await asyncio.start_server(answer, "127.0.0.1", 0)
     port = server.sockets[0].getsockname()[1]
-    monkeypatch.setattr(next_moves, "JEV_URL", f"http://127.0.0.1:{port}/v1/systemone")
+    monkeypatch.setattr(jev_, "JEV_URL", f"http://127.0.0.1:{port}/v1/systemone")
     async with httpx2.AsyncClient() as client:
-        with caplog.at_level(logging.INFO, logger="common.moves.rules"):
+        with caplog.at_level(logging.INFO, logger="common.moves.jev"):
             for _ in range(2):
                 await next_line(
                     MOVES,
@@ -1049,7 +1052,7 @@ async def test_a_call_that_stops_waiting_leaves_its_connection_for_the_next(
                     timeout_s=0.05,
                 )
                 first_given_up.set()
-                await asyncio.gather(*next_moves._exchanges)
+                await asyncio.gather(*jev_._exchanges)
     server.close()
 
     tiers = [
@@ -1064,7 +1067,7 @@ async def test_a_call_that_stops_waiting_leaves_its_connection_for_the_next(
 async def test_a_burst_keeps_at_most_the_cap_of_exchanges_outstanding(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    assert not next_moves._exchanges
+    assert not jev_._exchanges
     released = asyncio.Event()
     at_cap = asyncio.Event()
     outstanding = 0
@@ -1081,7 +1084,7 @@ async def test_a_burst_keeps_at_most_the_cap_of_exchanges_outstanding(
         return scored({})(json.loads(request.content))
 
     client = httpx2.AsyncClient(transport=httpx2.MockTransport(held))
-    with caplog.at_level(logging.INFO, logger="common.moves.rules"):
+    with caplog.at_level(logging.INFO, logger="common.moves.jev"):
         pending = [
             await start_next_line(
                 MOVES,
@@ -1093,11 +1096,11 @@ async def test_a_burst_keeps_at_most_the_cap_of_exchanges_outstanding(
             )
             for _ in range(100)
         ]
-        in_flight = len(next_moves._exchanges)
+        in_flight = len(jev_._exchanges)
         await asyncio.wait_for(at_cap.wait(), 5)
         released.set()
         await asyncio.gather(*(line.line() for line in pending))
-        await asyncio.gather(*next_moves._exchanges)
+        await asyncio.gather(*jev_._exchanges)
 
     fallbacks = [
         getattr(r, JSON_FIELDS)["fallback"]
@@ -1117,7 +1120,7 @@ async def test_an_abandoned_line_logs_abandoned_whether_or_not_jev_was_asked(
     goal: str | None, settings: JevSettings, caplog: pytest.LogCaptureFixture
 ) -> None:
     client = httpx2.AsyncClient(transport=httpx2.MockTransport(_slow_answer))
-    with caplog.at_level(logging.INFO, logger="common.moves.rules"):
+    with caplog.at_level(logging.INFO, logger="common.moves.jev"):
         pending = await start_next_line(
             MOVES,
             goal=goal,
@@ -1132,7 +1135,7 @@ async def test_an_abandoned_line_logs_abandoned_whether_or_not_jev_was_asked(
     [record] = [r for r in caplog.records if r.getMessage() == NEXT_LINE_LOG]
     fields = getattr(record, JSON_FIELDS)
     assert (fields["tier"], fields["fallback"], fields["jev_ms"]) == (1, "abandoned", None)
-    assert not next_moves._exchanges
+    assert not jev_._exchanges
 
 
 def test_a_closed_loop_lets_its_client_go() -> None:
@@ -1152,8 +1155,8 @@ def test_a_closed_loop_lets_its_client_go() -> None:
             server = await asyncio.start_server(answer, "127.0.0.1", 0)
             port = server.sockets[0].getsockname()[1]
             loop = asyncio.get_running_loop()
-            client = await next_moves._shared_client()
-            assert next_moves._clients[loop] is client
+            client = await jev_._shared_client()
+            assert jev_._clients[loop] is client
             response = await client.get(f"http://127.0.0.1:{port}/")
             assert response.status_code == 200
             assert client._transport._pool.connections  # the pooled connection stays open
@@ -1176,16 +1179,16 @@ def test_a_loop_closed_without_shutting_down_its_generators_lets_its_entry_go() 
     its client goes only because `_clients` holds the loop weakly."""
     loop = asyncio.new_event_loop()
     loop.run_until_complete(_started_client(loop))
-    assert len(next_moves._clients) == 1
+    assert len(jev_._clients) == 1
     loop.close()
     del loop
     gc.collect()
 
-    assert len(next_moves._clients) == 0
+    assert len(jev_._clients) == 0
 
 
 async def _started_client(_loop: asyncio.AbstractEventLoop) -> None:
-    await next_moves._shared_client()
+    await jev_._shared_client()
 
 
 def test_the_longest_line_fits_the_budget() -> None:
@@ -1230,14 +1233,14 @@ async def test_jev_ms_is_the_exchanges_own_length_not_when_the_caller_awaited(
     caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     now = [100.0]
-    monkeypatch.setattr(next_moves, "_clock", lambda: now[0])
+    monkeypatch.setattr(jev_, "_clock", lambda: now[0])
 
     async def quick(request: httpx2.Request) -> httpx2.Response:
         now[0] += 0.02
         return scored({})(json.loads(request.content))
 
     client = httpx2.AsyncClient(transport=httpx2.MockTransport(quick))
-    with caplog.at_level(logging.INFO, logger="common.moves.rules"):
+    with caplog.at_level(logging.INFO, logger="common.moves.jev"):
         pending = await start_next_line(
             MOVES,
             goal="top donors",
@@ -1259,7 +1262,7 @@ async def test_jev_ms_is_the_exchanges_own_length_not_when_the_caller_awaited(
 async def test_the_exchange_limit_bounds_a_trickling_answer(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(next_moves, "JEV_EXCHANGE_LIMIT_S", 0.05)
+    monkeypatch.setattr(jev_, "JEV_EXCHANGE_LIMIT_S", 0.05)
 
     async def trickle(request: httpx2.Request) -> httpx2.Response:
         await asyncio.Event().wait()  # an answer that never finishes
@@ -1281,14 +1284,14 @@ async def test_an_answer_that_finishes_after_the_wait_is_dropped_with_its_real_l
     caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     now = [100.0]
-    monkeypatch.setattr(next_moves, "_clock", lambda: now[0])
+    monkeypatch.setattr(jev_, "_clock", lambda: now[0])
 
     async def answer(request: httpx2.Request) -> httpx2.Response:
         now[0] = 100.5  # after the 0.25 s wait
         return scored({MOVES[-1].verb: 1.0})(json.loads(request.content))
 
     client = httpx2.AsyncClient(transport=httpx2.MockTransport(answer))
-    with caplog.at_level(logging.INFO, logger="common.moves.rules"):
+    with caplog.at_level(logging.INFO, logger="common.moves.jev"):
         pending = await start_next_line(
             MOVES,
             goal="top donors",

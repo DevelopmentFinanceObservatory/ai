@@ -50,14 +50,10 @@ from common.materialisation.records.mint_record import MintRecord
 from common.materialisation.stores.holder import get_store as get_frame_store
 from common.mcp import refusal as refusal_module
 from common.mcp.refusal import internal_error_message, refusal_meta
+from common.moves import jev as jev_
 from common.moves import rules as next_moves
-from common.moves.rules import (
-    MOVES_META_KEY,
-    FrameFacts,
-    FrameMoves,
-    JevSettings,
-    jev_settings,
-)
+from common.moves.jev import JevSettings, jev_settings
+from common.moves.rules import MOVES_META_KEY, FrameFacts, FrameMoves
 from common.reading.breakdown_labels import CellLabels
 from common.service import auth as mcp_auth
 from common.service.call_limit import EXTERNAL_CALL_LIMIT_S
@@ -4918,8 +4914,8 @@ async def test_jev_reads_the_label_free_get_data_digest_during_the_label_read(
     async def shared() -> httpx2.AsyncClient:
         return jev_client
 
-    monkeypatch.setattr(next_moves, "_shared_client", shared)
-    monkeypatch.setattr(next_moves, "jev_settings", lambda: JevSettings(dfo_jev_api_key="k"))
+    monkeypatch.setattr(jev_, "_shared_client", shared)
+    monkeypatch.setattr(jev_, "jev_settings", lambda: JevSettings(dfo_jev_api_key="k"))
     monkeypatch.setattr(get_data_tool, "_fetch_cell_labels", labels)
     monkeypatch.setattr(get_data_tool, "render_get_data_digest", render)
     result = await _get_data_served(
