@@ -28,6 +28,7 @@ from common.mcp.skills import ordered_skill_ids
 from common.reading.held_note import held_fact_line, include_hint, reached_runs
 from common.reading.lists import joined
 
+from data_mcp.get_data.digest import window_span
 from data_mcp.search.answer import (
     _CANDIDATE_CAP,
     _CHOICE_AXIS_LEADS,
@@ -659,7 +660,7 @@ def _coverage_exact_line(coverage: Mapping[str, Any], data_word: str) -> str:
     window = coverage.get("window")
     if isinstance(window, Mapping):
         window = served_window(window, held_back_of(coverage))
-    window = _window_text(window)
+    window = window_span(window)
     lead = f"{count} observations" if count is not None else "observations"
     prefix = f"{lead}, {window}" if window else lead
     return f"{prefix} · {data_word}"
@@ -669,19 +670,6 @@ def _coverage_breadth_line(coverage: Mapping[str, Any], data_word: str) -> str:
     dims = coverage.get("dimensions") or []
     dims_text = ", ".join(f"{dim.get('count')} {dim.get('label')}" for dim in dims)
     return f"{dims_text} · {data_word}" if dims_text else data_word
-
-
-def _window_text(window: Mapping[str, Any] | None) -> str:
-    if not window:
-        return ""
-    start, end = window.get("start_year"), window.get("end_year")
-    if start is not None and end is not None:
-        return f"{start}-{end}"
-    if start is not None:
-        return f"since {start}"
-    if end is not None:
-        return f"through {end}"
-    return ""
 
 
 def _checked_count(no_data: Mapping[str, Any]) -> int:

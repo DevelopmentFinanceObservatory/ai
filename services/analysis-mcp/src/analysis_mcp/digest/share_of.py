@@ -13,13 +13,11 @@ from analysis_mcp.digest.shared import (
     _MAGNITUDE_SELECTION,
     _NO_DENOMINATOR_MATCH,
     _NO_SHARED_PERIOD,
-    _artifact_sections,
     _coverage_line,
-    _derived_note,
     _dropped_keys_lines,
     _dropped_line_covers,
+    _finish_sections,
     _format_number,
-    _identity_block,
     _key_text,
     _periods_left_out_lines,
     _shown_warnings,
@@ -205,22 +203,12 @@ def render_share_of_digest(
     ]
     if warnings := _shown_warnings(result, clause=clause):
         sections.append(result_warnings_block(warnings))
-    sections.extend(
-        _artifact_sections(
-            exclusions=[
-                exclusion for exclusion in exclusions if not _dropped_line_covers(exclusion)
-            ],
-            time_line=_time_line(time),
-        )
+    return _finish_sections(
+        sections,
+        exclusions=[exclusion for exclusion in exclusions if not _dropped_line_covers(exclusion)],
+        time_line=_time_line(time),
+        derived=derived,
+        op_spec_hash=op_spec_hash,
+        content_version=content_version,
+        execution_identity=execution_identity,
     )
-    derived_note = _derived_note(derived)
-    if derived_note is not None:
-        sections.append(derived_note)
-    sections.append(
-        _identity_block(
-            op_spec_hash=op_spec_hash,
-            content_version=content_version,
-            execution_identity=execution_identity,
-        )
-    )
-    return "\n\n".join(sections)
