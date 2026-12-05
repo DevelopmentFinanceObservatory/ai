@@ -24,22 +24,17 @@ import pytest
 from analysis_mcp import verbs as analysis_verbs
 from analysis_mcp.runner_client import DerivedUnread, RunnerClient, runner_holder
 from common.apis.client import LiveApisError
-from common.materialisation import (
-    DEFAULT_MINT_OPTIONS,
-    FrameExpired,
-    FrameIntegrityError,
-    FrameNotNamed,
-    FrameRef,
-    FrameTooLarge,
-    InMemoryMaterialisationStore,
-    MaterialisationTrace,
-    MintRecord,
-    StoreUnread,
-    set_store,
-    verdict_of,
-)
-from common.materialisation import frame_verdict as real_frame_verdict
+from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records import record_verdict
+from common.materialisation.records.mint_record import MintRecord
+from common.materialisation.records.record_lookup import FrameNotNamed
+from common.materialisation.records.record_verdict import frame_verdict as real_frame_verdict
+from common.materialisation.records.record_verdict import verdict_of
+from common.materialisation.rendering import DEFAULT_MINT_OPTIONS
+from common.materialisation.store import FrameExpired, FrameIntegrityError, FrameTooLarge
+from common.materialisation.stores.holder import StoreUnread, set_store
+from common.materialisation.stores.memory import InMemoryMaterialisationStore
+from common.materialisation.trace import MaterialisationTrace
 from common.reading import breakdown_labels
 from common.service.row_budget import RowBudget
 from compiler.evidence import EvidenceIssueCode, check_evidence, evidence_from_source

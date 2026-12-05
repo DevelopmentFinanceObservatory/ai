@@ -16,23 +16,19 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 from common.apis.auth import TOKEN_HEADER
-from common.materialisation import (
-    FrameIntegrityError,
-    FrameRef,
-    FrameTooLarge,
-    GcsMaterialisationStore,
-    HeldFrame,
-    InMemoryMaterialisationStore,
-    MaterialisationTrace,
-    MintRecord,
+from common.materialisation.frame_codec import (
     frame_from_verified_parquet_bytes,
     frame_to_parquet_bytes,
 )
-from common.materialisation import get_store as get_frame_store
-from common.materialisation import set_store as set_frame_store
-from common.materialisation.records.mint_record import encode_mint_record
+from common.materialisation.frame_ref import FrameRef
+from common.materialisation.records.mint_record import MintRecord, encode_mint_record
+from common.materialisation.store import FrameIntegrityError, FrameTooLarge, HeldFrame
 from common.materialisation.stores import gcs as gcs_store
-from common.materialisation.stores.memory import FRAME_TTL
+from common.materialisation.stores.gcs import GcsMaterialisationStore
+from common.materialisation.stores.holder import get_store as get_frame_store
+from common.materialisation.stores.holder import set_store as set_frame_store
+from common.materialisation.stores.memory import FRAME_TTL, InMemoryMaterialisationStore
+from common.materialisation.trace import MaterialisationTrace
 from common.service.call_limit import CallDeadline
 from common.service.row_budget import (
     ROW_BUDGET_RETRY_AFTER_S,

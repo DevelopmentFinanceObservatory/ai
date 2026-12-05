@@ -54,11 +54,8 @@ from enum import StrEnum
 from typing import Any, Literal
 
 from common.apis.auth import apis_auth_provider
-from common.materialisation import (
-    aclose_record_lookup,
-    install_record_lookup,
-    install_store_if_unset,
-)
+from common.materialisation.records.record_lookup import aclose_record_lookup, install_record_lookup
+from common.materialisation.stores.factory import install_store_if_unset
 from common.mcp.declaration import declared_schema
 from common.mcp.public_shape import PublicShape, is_public_surface
 from common.mcp.refusal import (

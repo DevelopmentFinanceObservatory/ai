@@ -27,7 +27,7 @@ from typing import Any
 
 import pyarrow.parquet as pq
 from analysis_mcp.runner_client import read_derived_file, read_derived_manifest
-from common.materialisation import FrameRef
+from common.materialisation.frame_ref import FrameRef
 from data_mcp.frame_materialisation import frame_from_parquet_bytes
 from dfo_frame_grammar import Frame
 

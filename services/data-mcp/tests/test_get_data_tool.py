@@ -20,16 +20,15 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 from common.apis.auth import AuthProvider
-from common.materialisation import (
-    DEFAULT_MINT_OPTIONS,
-    FrameRef,
-    InMemoryMaterialisationStore,
-    MintRecord,
+from common.materialisation.frame_codec import (
     frame_from_verified_parquet_bytes,
     frame_to_parquet_bytes,
-    record_bare_read,
 )
-from common.materialisation import set_store as set_frame_store
+from common.materialisation.frame_ref import FrameRef
+from common.materialisation.records.mint_record import MintRecord
+from common.materialisation.rendering import DEFAULT_MINT_OPTIONS, record_bare_read
+from common.materialisation.stores.holder import set_store as set_frame_store
+from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.moves.rules import MOVES_META_KEY
 from common.service.call_limit import CallDeadline
 from common.service.caller import conversation_caller, supplied_caller

@@ -21,7 +21,8 @@ import pytest
 import rfc8785
 from analysis_mcp.server import mcp as analysis_mcp
 from common.apis.derived_replay import ANALYSIS_PATH
-from common.materialisation import FrameRef, get_store
+from common.materialisation.frame_ref import FrameRef
+from common.materialisation.stores.holder import get_store
 from common.service.call_limit import CallDeadline
 from compiler.parent_surface import ParentSurface
 from compiler.surface import ToolCallResult

@@ -21,7 +21,9 @@ from typing import Any
 
 import pytest
 from analysis_mcp import server as analysis_server
-from common.materialisation import FrameRef, InMemoryMaterialisationStore, MaterialisationTrace
+from common.materialisation.frame_ref import FrameRef
+from common.materialisation.stores.memory import InMemoryMaterialisationStore
+from common.materialisation.trace import MaterialisationTrace
 from compiler.compile import CompileResult, compile_plan
 from compiler.parent_surface import ParentSurface
 from compiler.sources import member_digest, pinned_stat_var

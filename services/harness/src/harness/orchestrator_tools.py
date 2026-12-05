@@ -58,7 +58,7 @@ from typing import Annotated, Any, Literal, Protocol, get_type_hints
 import httpx2
 from analysis_mcp.identity import OP_SPEC_HASH_PREFIX
 from analysis_mcp.runner_client import read_graph_nodes
-from common.materialisation import lookups_for_call
+from common.materialisation.records.record_verdict import lookups_for_call
 from common.reading.breakdown_labels import CellLabels, entity_role_columns, label_cells
 from common.reading.held_note import held_lines
 from compiler.sources import (

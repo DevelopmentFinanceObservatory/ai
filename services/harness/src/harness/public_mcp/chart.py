@@ -185,7 +185,7 @@ from dataclasses import dataclass
 from typing import Any, override
 
 import pyarrow as pa
-from common.materialisation import (
+from common.materialisation.records.record_verdict import (
     RecordVerdict,
     Verdict,
     frame_verdict,

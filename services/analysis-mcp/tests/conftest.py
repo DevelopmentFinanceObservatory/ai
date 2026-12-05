@@ -32,7 +32,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from common.materialisation import set_store
+from common.materialisation.stores.holder import set_store
 from common.moves.rules import jev_settings
 
 sys.path.insert(0, str(Path(__file__).parent))

@@ -14,13 +14,11 @@ from typing import Any
 
 import pytest
 from analysis_mcp import verbs
-from common.materialisation import (
-    FrameRef,
-    InMemoryMaterialisationStore,
-    MaterialisationTrace,
-    MintRecord,
-    set_store,
-)
+from common.materialisation.frame_ref import FrameRef
+from common.materialisation.records.mint_record import MintRecord
+from common.materialisation.stores.holder import set_store
+from common.materialisation.stores.memory import InMemoryMaterialisationStore
+from common.materialisation.trace import MaterialisationTrace
 from dfo_frame_grammar import Frame
 from fastmcp.tools import ToolResult
 from runner_replay import ReplayedRunner, frame_digest

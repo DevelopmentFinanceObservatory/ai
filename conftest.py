@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from common.materialisation import record_lookup_held, reset_record_lookup
+from common.materialisation.records.record_lookup import record_lookup_held, reset_record_lookup
 from common.service import auth as mcp_auth
 from common.service.row_budget import set_row_budget
 from opentelemetry import trace

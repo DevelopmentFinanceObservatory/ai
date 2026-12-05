@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from common.materialisation import FrameRef
+from common.materialisation.frame_ref import FrameRef
 from pydantic import ValidationError
 
 

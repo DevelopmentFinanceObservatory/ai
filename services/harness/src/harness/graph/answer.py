@@ -22,7 +22,7 @@ from collections.abc import (
 from functools import partial
 from typing import Any, NamedTuple
 
-from common.materialisation import FrameRef
+from common.materialisation.frame_ref import FrameRef
 from common.reading.held_note import held_lines, period_year
 from common.reading.period_note import period_note
 from compiler.arguments import step_verbs

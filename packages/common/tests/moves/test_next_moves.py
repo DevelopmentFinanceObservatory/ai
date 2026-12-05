@@ -19,7 +19,7 @@ from typing import Any, cast
 import httpx2
 import pytest
 from common.apis.move_facts import MoveFacts
-from common.materialisation import FrameRef
+from common.materialisation.frame_ref import FrameRef
 from common.moves import rules as next_moves
 from common.moves.rules import (
     GOAL_MAX_CHARS,

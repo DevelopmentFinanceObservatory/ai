@@ -19,7 +19,8 @@ import httpx2
 import pyarrow as pa
 import pyarrow.parquet as pq
 from common.apis.client import PRINCIPAL_HEADER, LiveApisClient
-from common.materialisation import FrameRef, frame_to_parquet_bytes
+from common.materialisation.frame_codec import frame_to_parquet_bytes
+from common.materialisation.frame_ref import FrameRef
 from data_mcp.client import DATASETS_PREFIX, GATED_PREFIXES, UpstreamClient
 from data_mcp.settings import Settings as DataMcpSettings
 from dfo_frame_grammar import Frame, frame_sha256, mint_content_version

@@ -6,8 +6,8 @@ from __future__ import annotations
 import logging
 
 import pytest
-from common.materialisation import InMemoryMaterialisationStore
 from common.materialisation.stores.holder import aclose_store, get_store, set_store
+from common.materialisation.stores.memory import InMemoryMaterialisationStore
 
 
 async def test_get_store_with_nothing_set_lazily_builds_an_in_memory_store() -> None:

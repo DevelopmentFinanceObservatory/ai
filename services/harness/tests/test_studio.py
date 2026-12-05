@@ -51,14 +51,12 @@ import harness.turn.store as turn_store_module
 import httpx2
 import pytest
 from analysis_mcp.server import mcp as analysis_mcp
-from common.materialisation import (
-    DEFAULT_MINT_OPTIONS,
-    FrameRef,
-    InMemoryMaterialisationStore,
-    MaterialisationTrace,
-    MintRecord,
-    set_store,
-)
+from common.materialisation.frame_ref import FrameRef
+from common.materialisation.records.mint_record import MintRecord
+from common.materialisation.rendering import DEFAULT_MINT_OPTIONS
+from common.materialisation.stores.holder import set_store
+from common.materialisation.stores.memory import InMemoryMaterialisationStore
+from common.materialisation.trace import MaterialisationTrace
 from common.service.caller import (
     CALLER_HEADER,
     CALLER_PRINCIPAL_HEADER,

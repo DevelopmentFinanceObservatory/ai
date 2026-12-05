@@ -50,7 +50,7 @@ from collections.abc import Mapping, Sequence
 from enum import StrEnum
 from typing import Annotated, Any, Literal, NotRequired, Self, TypedDict
 
-from common.materialisation import FrameRef
+from common.materialisation.frame_ref import FrameRef
 from dfo_analysis_engine.hashed_fields import HASHED_WHEN_SET
 from dfo_analysis_engine.place_type import PlaceLevel
 from dfo_analysis_engine.rolling import (

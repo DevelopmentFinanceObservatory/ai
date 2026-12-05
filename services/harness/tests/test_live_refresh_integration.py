@@ -22,7 +22,7 @@ import httpx2
 import pytest
 from analysis_mcp import runner_client
 from analysis_mcp.runner_client import RunnerClient, runner_holder
-from common.materialisation import FrameRef
+from common.materialisation.frame_ref import FrameRef
 from common.service.caller import (
     CALLER_HEADER,
     CALLER_PRINCIPAL_HEADER,

@@ -22,14 +22,11 @@ from typing import Any
 
 import pytest
 from analysis_mcp import verbs
-from common.materialisation import (
-    FrameRef,
-    InMemoryMaterialisationStore,
-    MaterialisationTrace,
-    MintRecord,
-    normal_groupby,
-    set_store,
-)
+from common.materialisation.frame_ref import FrameRef
+from common.materialisation.records.mint_record import MintRecord, normal_groupby
+from common.materialisation.stores.holder import set_store
+from common.materialisation.stores.memory import InMemoryMaterialisationStore
+from common.materialisation.trace import MaterialisationTrace
 from common.service.call_limit import CallDeadline
 from common.service.caller import (
     CALLER_PRINCIPAL_HEADER,

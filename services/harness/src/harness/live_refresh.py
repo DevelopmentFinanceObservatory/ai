@@ -77,11 +77,8 @@ from common.apis.client import (
     RefreshResult,
 )
 from common.apis.recipe import recipe_migration, replay_key, root_identity
-from common.materialisation import (
-    MintRecord,
-    get_store,
-    read_mint_record,
-)
+from common.materialisation.records.mint_record import MintRecord, read_mint_record
+from common.materialisation.stores.holder import get_store
 from common.service.call_limit import CallDeadline
 from common.service.caller import WEBSITE_SURFACE, shared_work_context
 from common.telemetry.turns import EventLevel, use_request_span

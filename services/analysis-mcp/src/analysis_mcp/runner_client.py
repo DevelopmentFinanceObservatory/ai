@@ -127,7 +127,8 @@ from common.apis.derived_replay import (
 from common.apis.derived_replay import problem_json as _json
 from common.apis.derived_replay import replay_derived as _replay
 from common.apis.derived_replay import retry_after_s as _retry_after_s
-from common.materialisation import FrameRef, LeftOutSeries
+from common.materialisation.frame_ref import FrameRef
+from common.materialisation.records.anchor_record import LeftOutSeries
 from common.mcp.refusal import SERVICE_FAILURE
 from common.reading.breakdown_labels import NODES_PATH, NODES_READ_TIMEOUT_S
 from common.service.caller import vouched_caller_headers

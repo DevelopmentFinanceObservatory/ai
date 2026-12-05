@@ -26,7 +26,7 @@ from analysis_mcp.op_spec import (
     QuotientOfOpSpec,
     ShareOfOpSpec,
 )
-from common.materialisation import FrameRef
+from common.materialisation.frame_ref import FrameRef
 from dfo_analysis_engine.execution_identity import ExecutionIdentity
 from engine_identity import EXECUTION_IDENTITY
 from pydantic import ValidationError

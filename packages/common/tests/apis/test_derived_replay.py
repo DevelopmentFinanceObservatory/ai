@@ -17,7 +17,7 @@ from common.apis.derived_replay import (
     ReplayPending,
     replay_derived,
 )
-from common.materialisation import FrameRef
+from common.materialisation.frame_ref import FrameRef
 
 _LOST = FrameRef(spec_id="ops_" + "1" * 32, content_version="ocv_" + "1" * 32)
 _REPLAYED = {"spec_id": _LOST.spec_id, "content_version": "ocv_" + "2" * 32}

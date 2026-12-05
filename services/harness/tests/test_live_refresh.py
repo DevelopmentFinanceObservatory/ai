@@ -17,7 +17,8 @@ import pytest
 from common.apis.auth import ApisAuthError, IdTokenProvider
 from common.apis.client import LiveApisClient
 from common.apis.recipe import replay_key, root_identity
-from common.materialisation import FrameRef, MintRecord
+from common.materialisation.frame_ref import FrameRef
+from common.materialisation.records.mint_record import MintRecord
 from common.service.call_limit import CallDeadline
 from compiler.parent_surface import ParentSurface
 from compiler.surface import ToolSurfaceUnavailableError

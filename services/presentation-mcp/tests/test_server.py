@@ -38,16 +38,13 @@ import jsonschema
 import pytest
 import resvg_py
 from common.apis.auth import AuthProvider, IdTokenProvider
-from common.materialisation import (
-    FrameRef,
-    InMemoryMaterialisationStore,
-    MintRecord,
-    aclose_record_lookup,
-    install_record_lookup,
-    set_store,
-)
 from common.materialisation import content_version as content_version_module
+from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records import record_lookup
+from common.materialisation.records.mint_record import MintRecord
+from common.materialisation.records.record_lookup import aclose_record_lookup, install_record_lookup
+from common.materialisation.stores.holder import set_store
+from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.mcp import refusal as refusal_module
 from common.mcp.declaration import declared_schema
 from common.mcp.refusal import REFUSAL_META_KEY, internal_error_message, refusal_text

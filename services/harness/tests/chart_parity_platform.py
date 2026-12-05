@@ -49,7 +49,7 @@ import pytest
 import rfc8785
 from analysis_mcp import runner_client
 from analysis_mcp.runner_client import runner_holder
-from common.materialisation import set_store as set_frame_store
+from common.materialisation.stores.holder import set_store as set_frame_store
 from data_mcp import node_lookup, resolution
 from data_mcp.client_holder import set_client as set_data_client
 from data_mcp.definition_store import set_store as set_definition_store

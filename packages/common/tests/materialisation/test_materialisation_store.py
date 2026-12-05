@@ -15,31 +15,30 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
-from common.materialisation import (
-    DEFAULT_MINT_OPTIONS,
+from common.materialisation.frame_ref import FrameRef
+from common.materialisation.records.mint_record import (
+    MintRecord,
+    decode_mint_record,
+    encode_mint_record,
+)
+from common.materialisation.records.record_lookup import FrameNotNamed
+from common.materialisation.records.record_verdict import RecordVerdict, Verdict, frame_verdict
+from common.materialisation.rendering import DEFAULT_MINT_OPTIONS, record_bare_read, root_rendering
+from common.materialisation.store import (
     FrameExpired,
     FrameIntegrityError,
     FrameListing,
-    FrameNotNamed,
-    FrameRef,
     FrameTooLarge,
     HeldFrame,
-    InMemoryMaterialisationStore,
-    MintRecord,
-    RecordVerdict,
+    MaterialisationStore,
+)
+from common.materialisation.stores.holder import (
     StoreUnread,
-    Verdict,
-    decode_mint_record,
-    encode_mint_record,
     frame_mint_record,
-    frame_verdict,
-    record_bare_read,
-    root_rendering,
     set_store,
     store_is_set,
 )
-from common.materialisation.store import MaterialisationStore
-from common.materialisation.stores.memory import FRAME_TTL
+from common.materialisation.stores.memory import FRAME_TTL, InMemoryMaterialisationStore
 from pydantic import ValidationError
 
 
