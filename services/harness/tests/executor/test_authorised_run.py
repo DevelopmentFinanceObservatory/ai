@@ -76,6 +76,7 @@ from .conftest import (
     SPEC_POPULATION,
     ScriptedSurface,
     ok,
+    refusal,
     with_raw_schema_pins,
 )
 
@@ -852,7 +853,7 @@ async def test_a_carried_on_run_that_raises_settles_only_the_steps_it_finished(
 ) -> None:
     """A run carried on whose `aggregate` raises has no outcome: its
     retrieval, which finished, settles complete, and the step that raised
-    gives no verdict, so no line opens for it. The run is recorded failed."""
+    records no ending, so no line opens for it. The run is recorded failed."""
     alive = InMemoryRunLedger()
     submission = _submission(approved_plan())
     with pytest.raises(_ProcessDiedError):
@@ -890,6 +891,52 @@ async def test_a_carried_on_run_that_raises_settles_only_the_steps_it_finished(
     failed = await alive.get(left.run_id)
     assert failed is not None and failed.failure is not None
     assert failed.failure.code == "internal_error"
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [ConversationStale("another writer landed first"), RuntimeError("a defect")],
+    ids=["ledger-fault", "defect"],
+)
+async def test_a_carried_on_run_that_raises_after_a_refusal_settles_the_refused_step(
+    approved_plan: PlanFactory,
+    manifest: ManifestFactory,
+    real_schemas: list[ToolSchema],
+    fault: Exception,
+) -> None:
+    """A carried-on run whose `aggregate` is refused, and whose ledger then
+    fails to record the stop, raises with no outcome. Each step still ends as
+    the run saw it end: the retrieval finished, and `totals` refused, with
+    the tool's own refusal for its line to state rather than the turn's
+    error or the run's code."""
+    alive = InMemoryRunLedger()
+    await _left_running(alive, approved_plan(), _surface(real_schemas, manifest()))
+    fetched = ok(manifest())
+    refused = refusal("over_ceiling", "correct_and_retry", fix={"max_rows": 10})
+    resume = run_resumer(
+        run_ledger=_Flaky(alive, fault, at=Fail),  # type: ignore[arg-type] -- the ledger's protocol, structurally
+        publisher=None,
+        executor=_describes,
+        tool_surface=ScriptedSurface(
+            schemas=real_schemas,
+            responses={"get_data": [fetched], "aggregate": [refused]},
+        ),
+        max_concurrent_steps=4,
+        fetch_series_stats=default_fetch_series_stats,
+        label_refs=default_label_refs,
+    )
+    ctx = _Context()
+
+    await resume(ctx)  # type: ignore[arg-type] -- reads only `state` and `emit`
+
+    assert [
+        (event.step_id, event.complete, event.called, event.result)
+        for event in ctx.emitted
+        if isinstance(event, StepSettled)
+    ] == [("debt", True, "get_data", fetched), ("totals", False, "aggregate", refused)]
+    # The stop was never recorded: the run raised.
+    (run,) = await alive.unfinished()
+    assert (run.status, run.outcome) == (RunStatus.RUNNING, None)
 
 
 async def test_carrying_runs_on_records_each_that_cannot_be_and_never_raises(

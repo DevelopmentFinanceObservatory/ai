@@ -36,11 +36,11 @@ from executor.outcomes import (
     RefusalKind,
     Refused,
     Remedy,
-    StepVerdict,
+    StepEnding,
     failed_step,
     permanent_transport_stop,
     remedy,
-    step_verdicts,
+    step_endings,
 )
 from executor.outcomes import RunOutcome as ExecutionOutcome
 from executor.run import (
@@ -332,15 +332,15 @@ def _step_progress(
 def _emit_settled(
     ctx: NodeCtx[GraphEvent],
     plan: PlannerPlan,
-    verdicts: Iterable[StepVerdict],
+    endings: Iterable[StepEnding],
     *,
     run_id: str | None,
 ) -> None:
-    """Emit a `StepSettled` for each of `verdicts` on `plan`'s steps of run
+    """Emit a `StepSettled` for each of `endings` on `plan`'s steps of run
     `run_id` (`settled_steps`)."""
     if plan.workflow is None:
         return
-    for settled in settled_steps(plan.workflow, verdicts, run_id=run_id):
+    for settled in settled_steps(plan.workflow, endings, run_id=run_id):
         ctx.emit(settled)
 
 
@@ -548,13 +548,14 @@ def execute_node(
         same defect, so those raise instead.
 
         Each step's progress report is emitted as it arrives
-        (`StepProgress`). Once the run returns, the verdict its outcome states
-        of each step is emitted (`StepSettled`, `executor.outcomes.step_verdicts`),
-        before anything else is read. A run that raises instead, the ledger's
-        fault or a defect, has no outcome: each step the executor reported
-        finished is emitted complete, and Studio closes every other step's
-        open line failed, with the ledger fault's hand-back or the turn's
-        error. A Stop that cancels the node ends the run with
+        (`StepProgress`). Once the run returns, each step's ending is emitted
+        (`StepSettled`): the one the executor recorded as the step ended, else
+        the one its outcome states (`executor.outcomes.step_endings`), before
+        anything else is read. A run that raises instead, the ledger's fault
+        or a defect, has no outcome: each ending the executor recorded is
+        emitted, and Studio closes every other step's open line failed, with
+        the ledger fault's hand-back or the turn's error. A Stop that cancels
+        the node ends the run with
         it, recorded failed (`StopScope.turn_stopped`). A client that left,
         or a lost lease, cancels the node and leaves the run unfinished:
         the conversation's next turn carries it on (`harness.graph.resume`),
@@ -603,10 +604,12 @@ def execute_node(
             places = {}
         approved_run = ctx.state.get(APPROVED_RUN_KEY)
         revision = plan_revision(plan)
-        # The steps the executor reported finished, for a run that ends with
-        # no outcome to read their verdicts from.
-        finished_steps: set[str] = set()
+        # Each step's ending, by step id, as the executor recorded it.
+        endings: dict[str, StepEnding] = {}
         await store_run_plan(run_ledger, revision=revision, plan=plan)
+
+        def on_step_ended(ending: StepEnding) -> None:
+            endings[ending.step_id] = ending
 
         def on_progress(step_id: str, report: ProgressReport) -> None:
             ctx.emit(
@@ -631,7 +634,7 @@ def execute_node(
                 fetch_series_stats=fetch_series_stats,
                 label_refs=label_refs,
                 on_progress=on_progress,
-                on_step_finished=finished_steps.add,
+                on_step_ended=on_step_ended,
                 cancel_ends_run=lambda: ctx.stop.turn_stopped,
             )
         except Exception as exc:
@@ -641,7 +644,7 @@ def execute_node(
             _emit_settled(
                 ctx,
                 plan,
-                (StepVerdict(step_id, complete=True) for step_id in finished_steps),
+                step_endings(endings, None),
                 run_id=getattr(exc, "run_id", None)
                 or (approved_run if isinstance(approved_run, str) else None),
             )
@@ -654,13 +657,7 @@ def execute_node(
                 # The run is admitted and unfinished: the plan is executing.
                 ctx.state["plan"] = plan.start_execution().model_dump_json()
             return Next("ok", _without_figures(plan.version, run=unrecorded_hand_back(held)))
-        assert plan.workflow is not None, "an approved plan always carries a workflow"
-        _emit_settled(
-            ctx,
-            plan,
-            step_verdicts(outcome, terminal_steps=plan.workflow.terminal_steps),
-            run_id=outcome.run_id,
-        )
+        _emit_settled(ctx, plan, step_endings(endings, outcome), run_id=outcome.run_id)
         ctx.state["plan"] = finished.model_dump_json()
         record_served_scopes(ctx.state, tool_surface, outcome)
         workflow = plan.workflow

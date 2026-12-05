@@ -8,7 +8,7 @@ emits `PlannerStarted` as each entry starts, then each model response
 (`PlannerResponse`) and each response's tool answers (`PlannerAnswers`) of
 its run as they happen (`planner.pydantic_agent`). `execute` emits each
 progress report of a plan step as the executor sends it (`StepProgress`),
-and once the run is over each step's verdict (`StepSettled`), as does `seed`
+and once the run is over each step's ending (`StepSettled`), as does `seed`
 for a run it carries on (`harness.graph.resume`). `GraphEvent` is their union.
 """
 
@@ -20,6 +20,8 @@ from typing import TYPE_CHECKING, Any
 from orchestrator.run import ModelResponded, TextDelta, ToolsAnswered
 
 if TYPE_CHECKING:
+    from compiler.surface import ToolCallResult
+
     # `planner.pydantic_agent` reaches this module through `planner.call` and
     # `harness.graph.orchestrate`, so its names are read for typing only.
     from planner.pydantic_agent import PlannerAnswers, PlannerResponse
@@ -67,20 +69,24 @@ class StepProgress:
 @dataclass(frozen=True)
 class StepSettled:
     """How plan step `step_id`, which calls `tool` and computes `verb` (as
-    `StepProgress` names them), ended: `complete`, or failed with `failure`,
-    the `code`, `retry_mode` and `fix` its user's sentence reads
-    (`harness.sentences.failure_sentence`), told whatever the step's own call
-    returned when `stated` (`executor.outcomes.StepVerdict`). Emitted once per
-    step the run's outcome names (`executor.outcomes.step_verdicts`), or, for
-    a run that ended with no outcome, once per step the executor reported
-    finished. `run_id` names the run, `None` for one no ledger holds."""
+    `StepProgress` names them), ended (`executor.outcomes.StepEnding`):
+    `complete`, or failed. A complete step states `result`, the answer of its
+    last call, to the tool `called`. A failed one states its own call's
+    refusal as `result`, when that refusal is what stopped it, else
+    `failure`, the `code`, `retry_mode` and `fix` its user's sentence reads
+    (`harness.sentences.failure_sentence`). `duration_ms` is its last call's,
+    `None` for an ending only the run's outcome states. Emitted once per step
+    with an ending (`executor.outcomes.step_endings`) once the run is over.
+    `run_id` names the run, `None` for one no ledger holds."""
 
     step_id: str
     tool: str
     verb: str
     complete: bool
     failure: dict[str, Any] | None = None
-    stated: bool = False
+    called: str | None = None
+    result: ToolCallResult | None = None
+    duration_ms: int | None = None
     run_id: str | None = None
 
 

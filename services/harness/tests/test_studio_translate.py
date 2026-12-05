@@ -26,7 +26,6 @@ import httpx2
 import pytest
 from aiohttp.client_reqrep import ConnectionKey
 from common.held_note import NO_PROJECTIONS_NOTE
-from common.materialisation import FrameRef
 from compiler.arguments import step_verb
 from compiler.surface import (
     ProgressCallback,
@@ -34,9 +33,7 @@ from compiler.surface import (
     ToolSchema,
     ToolSurfaceUnavailableError,
 )
-from executor.classify import ToolFailure
 from executor.ledger import InMemoryRunLedger
-from executor.outcomes import Accepted, RefusalKind, Refused, StepRecord, step_verdicts
 from executor.run import RunAbandonedError, current_step_id
 from google.auth import exceptions as google_auth_errors
 from google.genai import errors as genai_errors
@@ -45,7 +42,6 @@ from harness import studio_store
 from harness import studio_translate as studio_translate_module
 from harness.conversation import current_conversation_id, current_conversation_key
 from harness.decision_pick import decision_pick
-from harness.graph.answer import settled_steps
 from harness.graph.events import PlannerStarted, StepProgress, StepSettled
 from harness.graph.planning import planner_ask_pause
 from harness.graph.state import ORCHESTRATOR_PRIOR_LEDGER_KEY, PlanStepRef, save_card_unit_offers
@@ -137,13 +133,9 @@ from planner.records import (
     AmbiguousEntityReading,
     EntityCandidate,
     EntityKey,
-    EvidenceIssue,
-    EvidenceIssueCode,
-    Severity,
 )
 from planner.session import PLANNER_ASK_PAUSE, session_steps
 from planner.tool_results import ProblemCode
-from planner.workflow import ToolId
 from pydantic import BaseModel, ConfigDict, ValidationError
 from pydantic_ai.exceptions import ModelHTTPError
 from sqlalchemy import exc as sa_exc
@@ -1410,10 +1402,7 @@ def test_a_restarted_plan_opens_a_new_line_of_plan_versions(
 
 
 class _UnreachableSurface:
-    """A `ToolSurface` `_RecordingSurface` never actually calls here: this
-    test appends `_ExecutorRecord`s to it directly, the way a wave's own
-    concurrent steps (`executor.run._Run.execute`) would have appended them
-    out of the plan's own order."""
+    """A `ToolSurface` the `_RecordingSurface` these tests build never calls."""
 
     async def list_tools(self) -> list[ToolSchema]:
         raise AssertionError("not called")
@@ -1464,15 +1453,36 @@ def _settled(
     tool: str = "get_data",
     verb: str | None = None,
     failure: dict[str, Any] | None = None,
+    result: ToolCallResult | None = None,
+    duration_ms: int | None = None,
 ) -> StepSettled:
-    """Plan step `step_id`'s verdict as `harness.graph.execute` emits it once
-    its run is over: complete, or failed with `failure`'s terms."""
+    """Plan step `step_id`'s ending as `harness.graph.execute` emits it once
+    its run is over: complete, or failed with `failure`'s terms or with
+    `result`, its own call to `tool` the tool refused. A complete step's
+    `result` is its call's answer."""
     return StepSettled(
         step_id=step_id,
         tool=tool,
         verb=verb or tool,
-        complete=failure is None,
+        complete=failure is None and (result is None or not result.is_error),
         failure=failure,
+        called=None if result is None else tool,
+        result=result,
+        duration_ms=duration_ms,
+    )
+
+
+def _step_answer(summary: str) -> ToolCallResult:
+    """A `get_data` answer whose one-line summary is `summary`."""
+    return ToolCallResult(is_error=False, structured_content={"citation": summary}, text="d")
+
+
+def _refused_call(code: str, retry_mode: str, fix: dict[str, Any] | None = None) -> ToolCallResult:
+    """A call the tool refused with `code`, `retry_mode` and `fix`."""
+    return ToolCallResult(
+        is_error=True,
+        structured_content={"code": code, "retry_mode": retry_mode, "fix": fix, "message": "m"},
+        text="m",
     )
 
 
@@ -1509,10 +1519,10 @@ def _progress_translator(
 
 async def test_a_step_keeps_one_wire_id_from_its_first_report_to_its_final_frame() -> None:
     """Studio keeps one Activity line per `step_id`, so a step's running
-    reports and the frame its verdict closes it with land on the one line its
+    reports and the frame its ending closes it with land on the one line its
     first report opened, once, whatever attempts the executor retried; a
     concurrent step gets a line of its own."""
-    translator, surface_recorder = _progress_translator()
+    translator, _ = _progress_translator()
 
     (first,) = await translated(
         translator, _progress_event("debt", "Preparing the dataset (queued, 3s)")
@@ -1523,17 +1533,9 @@ async def test_a_step_keeps_one_wire_id_from_its_first_report_to_its_final_frame
     (later,) = await translated(
         translator, _progress_event("debt", "Retrying in 7s (attempt 2 of 3)")
     )
-    surface_recorder._records.append(
-        _surface_record(
-            "debt",
-            {"outcome": "refusal", "refusal": {"code": "service_unavailable", "message": "busy"}},
-        )
-    )
-    surface_recorder._records.append(_surface_record("debt", {"outcome": "ok", "summary": "done"}))
-    surface_recorder._records.append(_surface_record("pop", {"outcome": "ok", "summary": "done"}))
     final = [
-        *await translated(translator, _settled("debt")),
-        *await translated(translator, _settled("pop")),
+        *await translated(translator, _settled("debt", result=_step_answer("done"))),
+        *await translated(translator, _settled("pop", result=_step_answer("done"))),
     ]
 
     assert [(f.status, f.detail) for f in (first, other, later)] == [
@@ -1621,18 +1623,12 @@ async def test_a_replan_run_in_the_same_segment_opens_new_lines_for_its_steps(
     run on, may reuse the step ids of the run before it. Once that run hands
     back, its lines are closed and the next plan's steps open lines of their
     own."""
-    translator, surface_recorder = _progress_translator()
+    translator, _ = _progress_translator()
 
     opened = (
         await translated(translator, _progress_event("s2", "Preparing the dataset (queued, 3s)"))
         if reported
         else []
-    )
-    surface_recorder._records.append(
-        _surface_record(
-            "s2",
-            {"outcome": "refusal", "refusal": {"code": "service_unavailable", "message": "busy"}},
-        )
     )
     handed_back = [
         *await translated(
@@ -1668,19 +1664,17 @@ async def test_a_started_step_with_no_record_closes_as_failed_at_the_runs_hand_b
     """A step whose start opened its line but whose run recorded nothing for
     it, as when the ledger could not record the call, closes as failed when
     the execute node hands back, worded by the code the hand-back states. A
-    step the run reported finished closes complete on its verdict and gets
+    step the run reported finished closes complete on its ending and gets
     no second frame."""
-    translator, surface_recorder = _progress_translator()
+    translator, _ = _progress_translator()
     (done,) = await translated(
         translator, _progress_event("debt", "Preparing the dataset (queued, 3s)")
     )
     (lost,) = await translated(
         translator, _progress_event("pop", "Preparing the dataset (queued, 1s)")
     )
-    surface_recorder._records.append(_surface_record("debt", {"outcome": "ok", "summary": "done"}))
-
     frames = [
-        *await translated(translator, _settled("debt")),
+        *await translated(translator, _settled("debt", result=_step_answer("done"))),
         *await translated(translator, NodeDone("execute", "ok", output)),
     ]
 
@@ -1818,12 +1812,6 @@ async def test_a_plan_step_running_line_leads_with_its_place_and_then_says_what_
     assert frame.detail is None or len(frame.detail) <= 110
 
 
-def _analysis_record(step_id: str, result: dict[str, Any]) -> _ExecutorRecord:
-    return _ExecutorRecord(
-        tool="rank", args={}, result=result, duration_ms=1, conversation="c1", step_id=step_id
-    )
-
-
 _RANKED = {"outcome": "ok", "rows": 10, "ranked_before_limit": 54}
 _LABELS = {"debt": "Fetch debt owed to China", "rank": "Rank the 54 creditors by debt owed"}
 _LONG_LABEL = (
@@ -1885,12 +1873,8 @@ async def test_reading_the_plans_results_names_the_step_that_gives_the_answer(
                 gives_answer=answering.get(step_id, False),
             ),
         )
-    surface_recorder._records.append(
-        _surface_record("debt", {"outcome": "ok", "summary": "14 observations"})
-    )
-    surface_recorder._records.append(_analysis_record("rank", ranked))
     refusal = ranked.get("refusal")
-    await translated(translator, _settled("debt"))
+    await translated(translator, _settled("debt", result=_step_answer("14 observations")))
     await translated(translator, _settled("rank", tool="rank", failure=refusal))
 
     frames = await translated(translator, NodeDone("execute", "ok", {"frame_refs": []}))
@@ -1915,21 +1899,22 @@ async def test_reading_the_plans_results_names_the_step_that_gives_the_answer(
         ),
     ],
 )
-async def test_the_answer_steps_verdict_decides_the_reading_lines_detail(
+async def test_the_answer_steps_ending_decides_the_reading_lines_detail(
     failure: dict[str, Any] | None, detail: str | None
 ) -> None:
     """A step can leave a failed attempt then the retry that succeeded, or a
-    call that succeeded and a check the run refused afterwards. Its verdict
+    call that succeeded and a check the run refused afterwards. Its ending
     decides, so the label shows after a recovered retry and stays off a step
     the run failed."""
     translator, surface_recorder = _progress_translator()
     surface_recorder.set_step_labels("c1", _LABELS)
     await translated(translator, _progress("rank", tool="rank", gives_answer=True))
-    refused = {"outcome": "refusal", "refusal": {"code": "service_unavailable", "message": "m"}}
-    surface_recorder._records.append(_analysis_record("rank", refused))
-    surface_recorder._records.append(_analysis_record("rank", _RANKED))
+    answered = ToolCallResult(is_error=False, structured_content=_RANKED, text="d")
 
-    (step,) = await translated(translator, _settled("rank", tool="rank", failure=failure))
+    (step,) = await translated(
+        translator,
+        _settled("rank", tool="rank", failure=failure, result=None if failure else answered),
+    )
     frames = await translated(translator, NodeDone("execute", "ok", {"frame_refs": []}))
 
     (line,) = [f for f in frames if f.tool is None]
@@ -2205,21 +2190,13 @@ async def test_a_step_the_plan_names_no_label_for_is_labelled_by_the_verb_it_com
     """The Activity fallback names what the step computes, read off its
     arguments (`step_verb`, as `harness.graph.answer.settled_steps` reads
     them): a `compare` adding its sides reads "Adding values"."""
-    translator, surface_recorder = _progress_translator()
+    translator, _ = _progress_translator()
     arguments = {"frame_ref": _OPS_FRAME, **args}
-    surface_recorder._records.append(
-        _ExecutorRecord(
-            tool=tool,
-            args=arguments,
-            result={"outcome": "ok", "summary": "done"},
-            duration_ms=1,
-            conversation="c1",
-            step_id="debt",
-        )
-    )
+    answered = ToolCallResult(is_error=False, structured_content={"rows": 1}, text="d")
 
     (final,) = await translated(
-        translator, _settled("debt", tool=tool, verb=step_verb(tool, arguments))
+        translator,
+        _settled("debt", tool=tool, verb=step_verb(tool, arguments), result=answered),
     )
 
     assert (final.label, final.tool) == (label, tool)
@@ -2228,43 +2205,33 @@ async def test_a_step_the_plan_names_no_label_for_is_labelled_by_the_verb_it_com
 _SUM_ARGS = {"frame_ref": _OPS_FRAME, "right_frame_ref": _OPS_FRAME, "operation": "sum"}
 
 
-_R = "r" * 64
-# A step's budget running out: mid-call, in a retry delay, or before its call.
-_BUDGET = Refused(
-    revision=_R, refusal=RefusalKind.TRANSPORT_FAILED, detail="budget", step_id="debt"
-)
 _TRANSPORT = classed_sentence("transport_failed", "do_not_retry")
-
-
-def _verdicts(outcome: Accepted | Refused, *, tool: str) -> list[StepSettled]:
-    """`outcome`'s verdicts on a plan whose one step `debt` calls `tool`, a
-    `compare` adding its sides, as `harness.graph.execute` emits them."""
-    step = SimpleNamespace(
-        id="debt",
-        tool=SimpleNamespace(name=tool),
-        args=_SUM_ARGS if tool == "compare" else {},
-        bindings=(),
-    )
-    workflow = cast(Any, SimpleNamespace(steps=[step]))
-    return settled_steps(workflow, step_verdicts(outcome), run_id=None)
+_OVER_CEILING = _refused_call("over_ceiling", "correct_and_retry", {"max_rows": 10})
+_OVER_CEILING_SENTENCE = failure_sentence("over_ceiling", "correct_and_retry", {"max_rows": 10})
 
 
 @pytest.mark.parametrize(
-    ("opened", "records", "cut_off", "stop", "expected"),
+    ("opened", "settled", "expected"),
     [
         pytest.param(
             "get_data",
-            [("get_data", {}, None)],
-            False,
-            None,
+            _settled("debt", result=_step_answer("done"), duration_ms=1),
             (StepStatus.COMPLETE, "Fetching data", "done", 1),
             id="complete-on-its-own-call",
         ),
         pytest.param(
             "get_data",
-            [("get_data", {}, None)],
-            False,
-            Refused(revision=_R, refusal=RefusalKind.EMPTY_ANSWER, detail="none", step_id="debt"),
+            _settled("debt", result=_OVER_CEILING, duration_ms=3),
+            (StepStatus.FAILED, "Fetching data", _OVER_CEILING_SENTENCE, 3),
+            id="refused-by-its-own-call",
+        ),
+        pytest.param(
+            "get_data",
+            _settled(
+                "debt",
+                failure={"code": "empty_answer", "retry_mode": "do_not_retry", "fix": None},
+                duration_ms=1,
+            ),
             (
                 StepStatus.FAILED,
                 "Fetching data",
@@ -2275,54 +2242,57 @@ def _verdicts(outcome: Accepted | Refused, *, tool: str) -> list[StepSettled]:
         ),
         pytest.param(
             "compare",
-            [],
-            True,
-            _BUDGET,
-            (StepStatus.FAILED, "Adding values", _TRANSPORT, None),
+            _settled(
+                "debt",
+                tool="compare",
+                verb="sum_of",
+                failure={"code": "transport_failed", "retry_mode": "do_not_retry", "fix": None},
+                duration_ms=200,
+            ),
+            (StepStatus.FAILED, "Adding values", _TRANSPORT, 200),
             id="cut-off-mid-call",
         ),
         pytest.param(
-            "compare",
-            [("compare", _SUM_ARGS, "upstream_timeout")],
-            True,
-            _BUDGET,
-            (StepStatus.FAILED, "Adding values", _TRANSPORT, 1),
-            id="a-retry-that-never-returned",
-        ),
-        pytest.param(
-            "compare",
-            [("resolve_anchor", {}, None)],
-            True,
-            _BUDGET,
-            (StepStatus.FAILED, "Adding values", _TRANSPORT, None),
-            id="an-anchor-lookup-ahead-of-a-call-that-never-returned",
+            "get_data",
+            _settled("debt", failure={"code": "transport_failed", "retry_mode": "do_not_retry"}),
+            (StepStatus.FAILED, "Fetching data", _TRANSPORT, None),
+            id="an-ending-only-the-outcome-states",
         ),
         pytest.param(
             None,
-            [],
-            False,
-            _BUDGET,
-            (StepStatus.FAILED, "Fetching data", _TRANSPORT, 0),
+            _settled(
+                "debt",
+                failure={"code": "surface_changed", "retry_mode": "do_not_retry"},
+                duration_ms=0,
+            ),
+            (
+                StepStatus.FAILED,
+                "Fetching data",
+                classed_sentence("surface_changed", "do_not_retry"),
+                0,
+            ),
             id="stopped-before-its-call",
         ),
-        pytest.param(None, [], False, None, None, id="finished-in-an-earlier-drive"),
+        pytest.param(
+            None,
+            _settled("debt", result=_step_answer("done"), duration_ms=1),
+            (StepStatus.COMPLETE, "Fetching data", "done", 1),
+            id="carried-on-with-no-progress",
+        ),
+        pytest.param(None, _settled("debt"), None, id="finished-in-an-earlier-drive"),
     ],
 )
-async def test_a_plan_steps_line_closes_once_on_its_verdict(
+async def test_a_plan_steps_line_closes_once_on_its_ending(
     opened: str | None,
-    records: list[tuple[str, dict[str, Any], str | None]],
-    cut_off: bool,
-    stop: Refused | None,
+    settled: StepSettled,
     expected: tuple[StepStatus, str, str, int | None] | None,
 ) -> None:
-    """A plan step's calls make no frame of their own. Its verdict closes its
-    line once, on the wire id and label the line opened with, timed by its own
-    call's record, else from the line's opening, else 0, and states what the
-    record holds when it completed or the verdict's terms when it failed. A
-    call its budget cut off is still in flight, so an earlier attempt's
-    refusal does not speak for it. A step with neither a line nor a record
-    sends nothing for a complete verdict."""
-    translator, surface_recorder = _progress_translator()
+    """A plan step's ending closes its line once, on the wire id and label
+    the line opened with, timed by the ending, else from the line's opening,
+    else 0. A complete line states its call's answer, and a failed one its
+    own call's refusal or the ending's terms. A step with neither a line nor
+    an answer sends nothing for a complete ending."""
+    translator, _ = _progress_translator()
     running = (
         await translated(
             translator,
@@ -2331,23 +2301,8 @@ async def test_a_plan_steps_line_closes_once_on_its_verdict(
         if opened is not None
         else []
     )
-    for tool, args, refused in records:
-        surface_recorder._records.append(_step_record(tool, args, refused=refused))
-    if cut_off:
-        surface_recorder._surface = _HangingSurface()
-        await _cancel_mid_call(surface_recorder, step_id="debt")
-    outcome = stop or Accepted(
-        revision=_R,
-        evidence=(),
-        steps=(_step_finished("debt", opened or "get_data"),),
-        results={},
-    )
 
-    frames = [
-        frame
-        for settled in _verdicts(outcome, tool=opened or "get_data")
-        for frame in await translated(translator, settled)
-    ]
+    frames = await translated(translator, settled)
 
     if expected is None:
         assert frames == []
@@ -2371,20 +2326,27 @@ async def test_a_plan_steps_line_closes_once_on_its_verdict(
 
 
 async def test_a_run_that_raises_closes_each_open_line_failed_with_the_turns_error() -> None:
-    """A run that raises gives no verdict for the steps it had not finished.
-    The finished one closes complete on its verdict, and each line still
-    open closes failed with the sentence of the turn's error, before it."""
-    translator, surface_recorder = _progress_translator()
+    """A run that raises gives no ending for a step whose own call raised.
+    The finished step closes complete and the refused one with its tool's
+    refusal on their endings, and each line still open closes failed with
+    the sentence of the turn's error, before it."""
+    translator, _ = _progress_translator()
     (done,) = await translated(translator, _progress_event("debt", "Preparing the dataset"))
-    (cut,) = await translated(translator, _progress_event("pop", "Preparing the dataset"))
-    surface_recorder._records.append(_surface_record("debt", {"outcome": "ok", "summary": "done"}))
-    (settled,) = await translated(translator, _settled("debt"))
+    (refused,) = await translated(translator, _progress_event("pop", "Preparing the dataset"))
+    (cut,) = await translated(translator, _progress_event("s2", "Preparing the dataset"))
+    settled = [
+        *await translated(translator, _settled("debt", result=_step_answer("done"))),
+        *await translated(translator, _settled("pop", result=_OVER_CEILING)),
+    ]
 
     *closing, fatal = await translated(
         translator, TurnFailed(node="execute", error=RunAbandonedError("run_x"))
     )
 
-    assert (settled.step_id, settled.status) == (done.step_id, StepStatus.COMPLETE)
+    assert [(f.step_id, f.status, f.detail) for f in settled] == [
+        (done.step_id, StepStatus.COMPLETE, "done"),
+        (refused.step_id, StepStatus.FAILED, _OVER_CEILING_SENTENCE),
+    ]
     assert [(f.step_id, f.status, f.detail) for f in closing] == [
         (cut.step_id, StepStatus.FAILED, fatal.error.detail)
     ]
@@ -2392,46 +2354,37 @@ async def test_a_run_that_raises_closes_each_open_line_failed_with_the_turns_err
 
 
 @pytest.mark.parametrize(
-    ("record", "detail"),
+    ("ending", "detail"),
     [
         pytest.param(
-            {
-                "outcome": "refusal",
-                "refusal": {
-                    "code": "over_ceiling",
-                    "retry_mode": "correct_and_retry",
-                    "fix": {"max_rows": 10},
-                    "message": "m",
-                },
-            },
-            failure_sentence("over_ceiling", "correct_and_retry", {"max_rows": 10}),
-            id="its-tools-refusal",
+            _settled("debt", result=_OVER_CEILING), _OVER_CEILING_SENTENCE, id="its-tools-refusal"
         ),
         pytest.param(
-            {"outcome": "ok", "summary": "done"},
-            classed_sentence("ledger_unavailable", "do_not_retry"),
-            id="the-runs-code",
+            None, classed_sentence("ledger_unavailable", "do_not_retry"), id="the-runs-code"
         ),
     ],
 )
 async def test_a_line_the_ledger_fault_leaves_open_states_its_own_calls_refusal(
-    record: dict[str, Any], detail: str
+    ending: StepSettled | None, detail: str
 ) -> None:
-    """A ledger fault hands the run back with no verdict for a step that had
-    not finished. Its line closes failed with its own call's refusal, its
-    terms and fix, when the tool refused it, else with the run's code."""
-    translator, surface_recorder = _progress_translator()
+    """A ledger fault hands the run back with no outcome. A step the run
+    recorded refused closes on its ending with its tool's refusal, terms and
+    fix, before the hand-back; a step with no ending closes there with the
+    run's code."""
+    translator, _ = _progress_translator()
     (running,) = await translated(translator, _progress_event("debt", "Preparing the dataset"))
-    surface_recorder._records.append(_surface_record("debt", record))
 
-    frames = await translated(
-        translator,
-        NodeDone(
-            "execute",
-            "ok",
-            {"frame_refs": [], "run": {"status": "unfinished", "code": "ledger_unavailable"}},
+    frames = [
+        *(await translated(translator, ending) if ending is not None else []),
+        *await translated(
+            translator,
+            NodeDone(
+                "execute",
+                "ok",
+                {"frame_refs": [], "run": {"status": "unfinished", "code": "ledger_unavailable"}},
+            ),
         ),
-    )
+    ]
 
     (closed,) = [f for f in frames if f.tool is not None]
     assert (closed.step_id, closed.status, closed.detail) == (
@@ -2443,278 +2396,22 @@ async def test_a_line_the_ledger_fault_leaves_open_states_its_own_calls_refusal(
 
 async def test_two_runs_a_seed_carries_on_with_a_shared_step_id_keep_their_own_lines() -> None:
     """`seed` carries on two runs whose plans both name `step_1` and
-    `step_2`. The first run's `step_2` raised, leaving a record and no
-    verdict. The second run's `step_2`, complete with no call this drive,
-    sends nothing rather than the first run's record, and its `step_1` opens
-    a line of its own."""
-    translator, surface_recorder = _progress_translator()
-    surface_recorder._records.append(_surface_record("step_1", {"outcome": "ok", "summary": "a"}))
-    surface_recorder._records.append(_surface_record("step_2", {"outcome": "ok", "summary": "a"}))
-    (first,) = await translated(translator, replace(_settled("step_1"), run_id="run_1"))
+    `step_2`. The first run's `step_2` raised and has no ending. The second
+    run's `step_2`, complete with no call this drive, sends nothing, and its
+    `step_1` opens a line of its own stating its own answer."""
+    translator, _ = _progress_translator()
+    (first,) = await translated(
+        translator, replace(_settled("step_1", result=_step_answer("a")), run_id="run_1")
+    )
 
     skipped = await translated(translator, replace(_settled("step_2"), run_id="run_2"))
-    surface_recorder._records.append(_surface_record("step_1", {"outcome": "ok", "summary": "b"}))
-    (second,) = await translated(translator, replace(_settled("step_1"), run_id="run_2"))
+    (second,) = await translated(
+        translator, replace(_settled("step_1", result=_step_answer("b")), run_id="run_2")
+    )
 
     assert skipped == []
     assert (first.detail, second.detail) == ("a", "b")
     assert second.step_id != first.step_id
-
-
-def _step_finished(step_id: str, tool: str) -> StepRecord:
-    """A record of plan step `step_id`, calling `tool`, finishing."""
-    return StepRecord(
-        step_id=step_id,
-        tool=ToolId(server="analysis-mcp", name=tool),
-        attempts=1,
-        frame_ref=FrameRef(spec_id="ops_" + "2" * 32, content_version="ocv_" + "3" * 32),
-        digest="d",
-    )
-
-
-def _refusal_result(code: str | None, retry: str | None = None, **extra: Any) -> dict[str, Any]:
-    refusal: dict[str, Any] = {"message": "m", **extra}
-    if code is not None:
-        refusal["code"] = code
-    if retry is not None:
-        refusal["retry_mode"] = retry
-    return {"outcome": "refusal", "refusal": refusal}
-
-
-_OK = {"outcome": "ok", "summary": "done"}
-_ANCHOR_BEHIND_FIX = {
-    "remedy": "Ask again to plan the period from 2022.",
-    "anchor": "2022",
-    "planned_anchor": "2023",
-}
-
-
-# Each kind of stop a plan step's line can close on: the step's tool, the
-# run's outcome, its calls' records, whether its budget cut a call off, and
-# the sentence the line closes with. Every sentence but the last three rows'
-# is the one the line closed with before verdicts closed it, when each call's
-# record made a frame and the `execute` node amended the one a check refused.
-_STOP_SENTENCES = [
-    pytest.param(
-        "get_data",
-        _BUDGET,
-        [],
-        True,
-        failure_sentence("transport_failed", "do_not_retry"),
-        id="budget-cut-off-mid-call",
-    ),
-    pytest.param(
-        "get_data",
-        _BUDGET,
-        [("get_data", _OK)],
-        False,
-        failure_sentence("transport_failed", "do_not_retry"),
-        id="statistics-unreachable-after-the-call-answered",
-    ),
-    pytest.param(
-        "get_data",
-        _BUDGET,
-        [("get_data", _refusal_result("upstream_timeout", "retry_after_delay"))],
-        False,
-        failure_sentence("upstream_timeout", "retry_after_delay"),
-        id="budget-out-in-a-retry-delay",
-    ),
-    pytest.param(
-        "get_data",
-        Refused(
-            revision=_R,
-            refusal=RefusalKind.STEP_REFUSED,
-            detail="refused",
-            step_id="debt",
-            payload=ToolFailure(code="malformed_refusal", message="m", retry_mode="do_not_retry"),
-        ),
-        [("get_data", _refusal_result(None))],
-        False,
-        failure_sentence(None, None),
-        id="a-tool-error-with-no-code",
-    ),
-    pytest.param(
-        "get_data",
-        Refused(
-            revision=_R,
-            refusal=RefusalKind.STEP_REFUSED,
-            detail="refused",
-            step_id="debt",
-            payload=ToolFailure(
-                code="over_ceiling",
-                message="m",
-                retry_mode="correct_and_retry",
-                fix={"max_rows": 10},
-            ),
-        ),
-        [
-            (
-                "get_data",
-                _refusal_result("over_ceiling", "correct_and_retry", fix={"max_rows": 10}),
-            )
-        ],
-        False,
-        failure_sentence("over_ceiling", "correct_and_retry", {"max_rows": 10}),
-        id="a-tool-refusal-with-a-fix",
-    ),
-    pytest.param(
-        "get_data",
-        Refused(
-            revision=_R,
-            refusal=RefusalKind.REQUIREMENT_UNMET,
-            detail="unmet",
-            step_id="debt",
-            requirement_id="req",
-            issues=(
-                EvidenceIssue(
-                    code=EvidenceIssueCode.SOURCE_PIN_MISMATCH,
-                    severity=Severity.ERROR,
-                    requirement_id="req",
-                    detail="pinned another",
-                    found="spec_b",
-                    required="spec_a",
-                ),
-            ),
-        ),
-        [("get_data", _OK)],
-        False,
-        failure_sentence("source_pin_mismatch", "do_not_retry"),
-        id="a-requirement-the-result-did-not-meet",
-    ),
-    pytest.param(
-        "aggregate",
-        Refused(revision=_R, refusal=RefusalKind.EMPTY_ANSWER, detail="empty", step_id="debt"),
-        [("aggregate", _OK)],
-        False,
-        failure_sentence("empty_answer", "do_not_retry"),
-        id="an-empty-answer",
-    ),
-    pytest.param(
-        "aggregate",
-        Refused(
-            revision=_R,
-            refusal=RefusalKind.SHAPE_MISMATCH,
-            detail="not summed",
-            step_id="debt",
-            payload=ToolFailure(
-                code="family_not_summed",
-                message="m",
-                retry_mode="do_not_retry",
-                fix={"remedy": "Sum them."},
-            ),
-        ),
-        [("aggregate", _OK)],
-        False,
-        failure_sentence("family_not_summed", "do_not_retry"),
-        id="a-family-not-summed",
-    ),
-    # The three sentences verdicts changed.
-    pytest.param(
-        "get_data",
-        Refused(
-            revision=_R,
-            refusal=RefusalKind.TRANSPORT_FAILED,
-            detail="unreachable",
-            step_id="debt",
-            retryable=False,
-        ),
-        [("get_data", _refusal_result("transport_failed", "do_not_retry", fix=None))],
-        False,
-        failure_sentence("internal_error", "do_not_retry"),
-        id="a-transport-stop-no-attempt-gets-past",
-    ),
-    pytest.param(
-        "growth",
-        Refused(
-            revision=_R,
-            refusal=RefusalKind.ROLLING_ANCHOR_BEHIND_PLAN,
-            detail="behind",
-            step_id="debt",
-            payload=ToolFailure(
-                code="rolling_anchor_behind_plan",
-                message="m",
-                retry_mode="do_not_retry",
-                fix=_ANCHOR_BEHIND_FIX,
-            ),
-        ),
-        [("resolve_anchor", _OK)],
-        False,
-        failure_sentence("rolling_anchor_behind_plan", "do_not_retry", _ANCHOR_BEHIND_FIX),
-        id="rolling-anchor-behind-plan",
-    ),
-    pytest.param(
-        "growth",
-        Refused(
-            revision=_R,
-            refusal=RefusalKind.STEP_REFUSED,
-            detail="fault",
-            step_id="debt",
-            payload=ToolFailure(
-                code="internal_error",
-                message="m",
-                retry_mode="do_not_retry",
-                fix={"refusal": {"code": "rolling_anchor_unresolved"}},
-            ),
-        ),
-        [("growth", _refusal_result("rolling_anchor_unresolved", "do_not_retry"))],
-        False,
-        failure_sentence("internal_error", "do_not_retry"),
-        id="an-anchor-fault",
-    ),
-]
-
-
-@pytest.mark.parametrize(("tool", "stop", "records", "cut_off", "sentence"), _STOP_SENTENCES)
-async def test_each_kind_of_stop_closes_its_steps_line_with_its_sentence(
-    tool: str,
-    stop: Refused,
-    records: list[tuple[str, dict[str, Any]]],
-    cut_off: bool,
-    sentence: str,
-) -> None:
-    """The run's outcome, through its verdicts (`step_verdicts`,
-    `settled_steps`), closes the stopped step's line with the sentence its
-    stop states: its own call's refusal, unless the run itself states an
-    internal error or a call of the step is still in flight."""
-    translator, surface_recorder = _progress_translator()
-    await translated(translator, _progress("debt", tool=tool))
-    if cut_off:
-        surface_recorder._surface = _HangingSurface()
-        await _cancel_mid_call(surface_recorder, step_id="debt")
-    for called, result in records:
-        surface_recorder._records.append(
-            _ExecutorRecord(
-                tool=called,
-                args={},
-                result=result,
-                duration_ms=1,
-                conversation="c1",
-                step_id="debt",
-            )
-        )
-
-    (line,) = [
-        frame
-        for settled in _verdicts(stop, tool=tool)
-        for frame in await translated(translator, settled)
-    ]
-
-    assert (line.status, line.detail) == (StepStatus.FAILED, sentence)
-    if stop.refusal is RefusalKind.ROLLING_ANCHOR_BEHIND_PLAN:
-        assert "2022" in sentence
-
-
-def _step_record(tool: str, args: dict[str, Any], *, refused: str | None) -> _ExecutorRecord:
-    """A record of step `debt`'s call to `tool` with `args`, refused with the code
-    `refused`, or answered when it is None."""
-    result: dict[str, Any] = (
-        {"outcome": "ok", "summary": "done"}
-        if refused is None
-        else {"outcome": "refusal", "refusal": {"code": refused, "message": "m"}}
-    )
-    return _ExecutorRecord(
-        tool=tool, args=args, result=result, duration_ms=1, conversation="c1", step_id="debt"
-    )
 
 
 class _HangingSurface(_UnreachableSurface):
@@ -4791,11 +4488,9 @@ async def test_an_approved_plan_shows_starting_the_plan_until_its_first_step() -
 
 
 async def test_starting_the_plan_completes_before_a_step_that_reported_no_progress() -> None:
-    translator, surface_recorder = _progress_translator()
+    translator, _ = _progress_translator()
     await translated(translator, NodeDone("approve", "approved", {"v": 1}))
-    surface_recorder._records.append(_surface_record("fetch_1", {"outcome": "ok"}))
-
-    frames = await translated(translator, _settled("fetch_1"))
+    frames = await translated(translator, _settled("fetch_1", result=_step_answer("done")))
 
     assert [(f.label, f.status) for f in frames] == [
         ("Starting the plan", StepStatus.COMPLETE),

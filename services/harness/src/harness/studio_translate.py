@@ -15,20 +15,19 @@ event the segment emits takes the calls recorded before it
 (`_EventRecords`, `_Translator.translate_recorded`), so a stream that falls
 behind the segment shows each call where it happened. A result carrying a `"component"` member becomes a
 `component.created` frame and a composition update. A plan step's calls make
-no frame of their own: the surface records them as the facts its line states.
+no frame and no record: the executor's ending of the step states its line's facts.
 
 While a plan step runs, `execute` emits the executor's report of the
 step's start and each progress report the call sends (`StepProgress`),
 which becomes a `running` `activity.step` whose `detail` gives the step's
 place on the plan card and then the report's message or the card row's
 description (`_plan_step_detail`). A stream that falls behind keeps only
-each step's latest report. Once the run is over, each step's verdict
+each step's latest report. Once the run is over, each step's ending
 (`StepSettled`) closes its line, once, `complete` or `failed`, with the
-duration and result its own call's record states. A plan step keeps one wire
-`step_id` from its first report to that frame, so the Activity feed holds one
-line per step and updates it in place. A step whose line is still running
-when the execute node finishes, with no verdict to close it, closes there as
-failed.
+duration and result the ending states. A plan step keeps one wire `step_id`
+from its first report to that frame, so the Activity feed holds one line per
+step and updates it in place. A step whose line is still running when the
+execute node finishes, with no ending to close it, closes there as failed.
 
 The planner node has no such recorder: its work happens inside a
 `PlannerModel`'s own model round trips, not through the tool surface. It
@@ -509,9 +508,10 @@ class _ExecutorRecord:
     # one conversation's translator drain another's records.
     conversation: str
     # The step this record is for, read off `executor.run.current_step_id`
-    # at call time: a plan step's id, or `None` for a call outside a plan,
-    # such as an orchestrator tool's. A surface record with a step id is a
-    # fact of that step's line (`_Translator._step_facts`), never a frame.
+    # at call time, or a seed step's id (`_RecordingExecutor.record_step`);
+    # `None` for a call outside a plan, such as an orchestrator tool's. A
+    # plan step's own call through the surface is not recorded
+    # (`_RecordingSurface.call_tool`).
     step_id: str | None = None
     # Stamped by `_RecordingExecutor.land_component` right after the write
     # it belongs to returns (`make_charts`, `harness.orchestrator_tools`), for
@@ -519,8 +519,8 @@ class _ExecutorRecord:
     # card it cannot read). Not a decision; the landing happens later, at
     # drain time, when
     # `_component_frames` reads it. `False` (its default) for every record
-    # that never became a `land_component` call: a plan-step surface record,
-    # or a write whose component failed validation.
+    # that never became a `land_component` call: a surface record, or a
+    # write whose component failed validation.
     land: bool = False
     # The write token a create returned, taken off its result before anyone
     # reads it (`_RecordingExecutor._take_write_token`), for the stream's
@@ -815,19 +815,19 @@ def _surface_call_outcome(tool: str, result: ToolCallResult) -> dict[str, Any]:
 
 
 class _RecordingSurface:
-    """Wraps a `ToolSurface` so every plan step's call is recorded.
+    """Wraps a `ToolSurface` so every call outside a plan step is recorded.
 
     Mirrors `_RecordingExecutor`: the `execute` node runs
     `executor.run.execute_approved_plan` against this wrapper instead of the
-    bare `ToolSurface`, timing each `call_tool` and tagging the record with
-    the conversation that made it, the same discipline `_RecordingExecutor`
-    uses for the scripted `Executor`. `list_tools` passes straight
-    through. A record of a plan step's call states its result and duration
-    for the line the step's verdict closes (`_Translator._settled`); a
-    record of a call outside a plan, such as a skill read, is a frame of
-    its own.
+    bare `ToolSurface`, and the orchestrator's own calls, such as a skill
+    read, run through it too. Each call outside a plan step is timed and
+    recorded, tagged with the conversation that made it, the same
+    discipline `_RecordingExecutor` uses for the scripted `Executor`, and
+    becomes a frame of its own. A plan step's call is not recorded: the
+    executor's ending of the step states its line (`_Translator._settled`).
+    `list_tools` passes straight through.
 
-    Beyond timing:
+    Beyond recording:
 
     - A `get_data` step's manifest is written into `provenance`
       (`harness.provenance.ProvenanceStore`), the same store
@@ -848,12 +848,6 @@ class _RecordingSurface:
         # The plan card's step each workflow step runs for, by conversation
         # (`plan_display.card_steps`). An Activity line names it as its plan step.
         self._card_steps: dict[str, dict[str, str]] = {}
-        # When each plan step's call in flight started, by (conversation,
-        # step id). A call that returns or fails takes its entry with it
-        # (`_record`); one cancelled mid-call, as a step's budget cancels it,
-        # leaves it, so the line its verdict closes states the cut-off
-        # (`_Translator._settled`).
-        self._in_flight: dict[tuple[str, str], float] = {}
 
     async def list_tools(self) -> list[ToolSchema]:
         return await self._surface.list_tools()
@@ -866,9 +860,6 @@ class _RecordingSurface:
         on_progress: ProgressCallback | None = None,
     ) -> ToolCallResult:
         started = time.monotonic()
-        step_id = current_step_id.get()
-        if step_id is not None:
-            self._in_flight[(current_conversation_id.get(), step_id)] = started
         try:
             result = await self._surface.call_tool(
                 op=op, arguments=arguments, on_progress=on_progress
@@ -876,10 +867,8 @@ class _RecordingSurface:
         except ToolSurfaceUnavailableError as exc:
             # The call never reached the server, or its answer never came
             # back: with no `ToolCallResult` there is nothing for
-            # `_surface_call_outcome` to read, but the attempt is still
-            # recorded: a call outside a plan shows as a failed line of its
-            # own, and a plan step's line states the refusal when its
-            # verdict closes it (`_Translator._settled`).
+            # `_surface_call_outcome` to read, but the attempt still shows,
+            # as a failed line of its own.
             self._record(
                 op,
                 arguments,
@@ -905,19 +894,16 @@ class _RecordingSurface:
     def _record(
         self, tool: str, arguments: Mapping[str, Any], result: dict[str, Any], *, started: float
     ) -> None:
-        """Record one finished call, which is no longer in flight."""
-        conversation = current_conversation_id.get()
-        step_id = current_step_id.get()
-        if step_id is not None:
-            self._in_flight.pop((conversation, step_id), None)
+        """Record one finished call outside a plan step."""
+        if current_step_id.get() is not None:
+            return
         self._records.append(
             _ExecutorRecord(
                 tool=tool,
                 args=dict(arguments),
                 result=result,
                 duration_ms=int((time.monotonic() - started) * 1000),
-                conversation=conversation,
-                step_id=step_id,
+                conversation=current_conversation_id.get(),
             )
         )
 
@@ -1048,28 +1034,12 @@ class _RecordingSurface:
 
     def drain(self, conversation: str, upto: int | None = None) -> list[_ExecutorRecord]:
         """Take (only) this conversation's records, preserving order: every
-        one, or those appended before its `upto`th (`_Records.take`). Taking
-        every one also forgets its calls still in flight, whose run has
-        ended."""
-        if upto is None:
-            self._forget_in_flight(conversation)
+        one, or those appended before its `upto`th (`_Records.take`)."""
         return self._records.take(conversation, upto)
 
-    def in_flight(self, conversation: str, step_id: str) -> bool:
-        """Whether plan step `step_id`'s latest call in `conversation` never
-        returned: it is running, or was cancelled mid-call."""
-        return (conversation, step_id) in self._in_flight
-
-    def _forget_in_flight(self, conversation: str) -> None:
-        self._in_flight = {
-            key: started for key, started in self._in_flight.items() if key[0] != conversation
-        }
-
     def release(self, conversation: str) -> None:
-        """Drop this conversation's records, counts and calls still in
-        flight once its segment's stream owner has ended
-        (`_Records.forget`)."""
-        self._forget_in_flight(conversation)
+        """Drop this conversation's records and counts once its segment's
+        stream owner has ended (`_Records.forget`)."""
         self._records.forget(conversation)
 
     def count(self, conversation: str) -> int:
@@ -1119,32 +1089,34 @@ def _facts(*facts: Any) -> str | None:
     return " \u00b7 ".join(str(fact) for fact in facts if fact)[:_STEP_DETAIL_CAP] or None
 
 
-def _rows_held(record: _ExecutorRecord) -> str | None:
-    """How many rows the result of a recorded call other than a retrieval
+def _rows_held(tool: str, result: Mapping[str, Any]) -> str | None:
+    """How many rows `result`, of a call to `tool` other than a retrieval,
     holds, when it counts them. A ranking's rows are the ones it keeps, of
     the entries it ranked when a limit cut them. A retrieval's summary
     states its own observations."""
-    rows = record.result.get("rows")
-    if record.tool == "get_data" or not isinstance(rows, int):
+    rows = result.get("rows")
+    if tool == "get_data" or not isinstance(rows, int):
         return None
-    ranked = declared_ranked_before_limit(record.result)
+    ranked = declared_ranked_before_limit(result)
     total = rows if ranked is None else ranked
     counted = f"{rows:,}" if ranked is None else f"{rows:,} of {ranked:,}"
     counted += " row" if total == 1 else " rows"
-    return (
-        f"The ranking keeps {counted}." if record.tool == "rank" else f"The result holds {counted}."
-    )
+    return f"The ranking keeps {counted}." if tool == "rank" else f"The result holds {counted}."
 
 
 def _record_detail(record: _ExecutorRecord) -> str | None:
-    """A successful recorded call's result: its one-line summary, the period
-    note of a retrieval that carries one, and the rows an analysis result
-    holds. A card's line names its kind and title already (`_record_label`),
-    so it carries none."""
-    if record.tool == "write_component":
+    """A successful recorded call's result (`_result_detail`)."""
+    return _result_detail(record.tool, record.result)
+
+
+def _result_detail(tool: str, result: Mapping[str, Any]) -> str | None:
+    """A successful call to `tool`'s `result`: its one-line summary, the
+    period note of a retrieval that carries one, and the rows an analysis
+    result holds. A card's line names its kind and title already
+    (`_record_label`), so it carries none."""
+    if tool == "write_component":
         return None
-    result = record.result
-    return _facts(result.get("summary"), result.get("period_note"), _rows_held(record))
+    return _facts(result.get("summary"), result.get("period_note"), _rows_held(tool, result))
 
 
 def _refused_detail(record: _ExecutorRecord) -> str:
@@ -1157,6 +1129,24 @@ def _refused_detail(record: _ExecutorRecord) -> str:
         # The note a plan card's switch shows (`harness.graph.switch`).
         return str(refusal.get("message"))
     return failure_detail(refusal if isinstance(refusal, Mapping) else {})
+
+
+def _settled_detail(event: StepSettled) -> str | None:
+    """A complete plan step's detail: what its last call's answer states
+    (`_result_detail`), or `None` when its ending carries no answer."""
+    if event.result is None or event.called is None:
+        return None
+    return _result_detail(event.called, _surface_call_outcome(event.called, event.result))
+
+
+def _failed_detail(event: StepSettled) -> str:
+    """The sentence closing failed plan step `event.step_id`'s line: its own
+    call's refusal when its ending carries one, else its ending's terms."""
+    if event.result is not None and event.called is not None:
+        refusal = _surface_call_outcome(event.called, event.result).get("refusal")
+        if isinstance(refusal, Mapping):
+            return failure_detail(refusal)
+    return failure_detail(event.failure or {})
 
 
 def _answer_refusal(answer: Mapping[str, Any]) -> Mapping[str, Any]:
@@ -1814,15 +1804,6 @@ class _Translator:
         # The label each step's line opened with, beside its wire id, which the
         # line's closing frame reads.
         self._line_labels: dict[str, str] = {}
-        # The latest surface record of each plan step's call, by step id and
-        # tool, taken off the recorder with the event that follows it, for the
-        # verdict that closes the step's line to state (`_settled`). Cleared
-        # at each node's end and when a verdict of another run arrives, and a
-        # step's are dropped once its line closes, so one run's calls never
-        # describe another's.
-        self._step_facts: dict[tuple[str, str], _ExecutorRecord] = {}
-        # The run the latest step verdict was of (`StepSettled.run_id`).
-        self._settling_run: str | None = None
         self._final_text = ""
         # The text each response of the agent's run streamed beside its calls,
         # which stands as the reply of a turn whose cards answer it (`finish`).
@@ -1836,10 +1817,10 @@ class _Translator:
         self._status: _StatusLine | None = None
         # The step of the running plan that gives its answer, by the step id
         # its progress reports carry, and that step's plan label once its
-        # verdict says it completed.
+        # ending says it completed.
         self._answer_step: str | None = None
         self._answer_detail: str | None = None
-        # Each plan step whose line a progress report opened and no verdict
+        # Each plan step whose line a progress report opened and no ending
         # has closed yet, by step id: its wire step id, label, tool and the
         # monotonic time of its first report.
         self._running_plan_steps: dict[str, tuple[str, str, str, float]] = {}
@@ -1895,12 +1876,6 @@ class _Translator:
     async def translate_recorded(self, event: SegmentEvent, marks: RecordMarks) -> list[Any]:
         """The frames of `event`, emitted with `marks` (`_EventRecords`):
         those of the calls recorded before it, then its own."""
-        if isinstance(event, StepSettled) and event.run_id != self._settling_run:
-            # A node that carries several runs on (`harness.graph.resume`)
-            # settles each in turn: an earlier run's calls, a crashed step's
-            # among them, are no facts of this one's steps.
-            self._step_facts.clear()
-            self._settling_run = event.run_id
         records = [] if marks is None else self._take_records(marks)
         return [*self._take_restored(), *await self._translate(event, records)]
 
@@ -1921,15 +1896,15 @@ class _Translator:
         match event:
             case StepProgress():
                 # A report takes no records (`_EventRecords`): the step
-                # verdicts that follow the run take them.
+                # endings that follow the run take them.
                 return [*self._close_starting(), self._running_step(event)]
             case TurnFailed(error=error):
                 # The calls outside a plan the failed node finished since the
                 # last event show before the turn's error, and each plan
                 # step's line still running closes failed with the error's
-                # sentence: the run raised with no verdict for it.
+                # sentence: the run raised with no ending for it.
                 frames = await self._record_frames(records)
-                closing = self._close_running_steps(lambda _step, _tool: "", own_refusals=False)
+                closing = self._close_running_steps("")
                 fatal = _stream_fatal(self._conversation, error)
                 detail = fatal.error.detail
                 return [
@@ -2026,13 +2001,11 @@ class _Translator:
                 frames.extend(self._settled(event))
             case NodeDone(node=node, label=label, output=output) if isinstance(output, dict):
                 frames.extend(self._node_done(node, label, output))
-        if isinstance(event, NodeDone):
-            self._step_facts.clear()
-            if event.node == "seed":
-                # A run `seed` carried on (`harness.graph.resume`) gave its
-                # steps lines whose ids the turn's own plan may reuse.
-                self._wire_step_ids.clear()
-                self._line_labels.clear()
+        if isinstance(event, NodeDone) and event.node == "seed":
+            # A run `seed` carried on (`harness.graph.resume`) gave its steps
+            # lines whose ids the turn's own plan may reuse.
+            self._wire_step_ids.clear()
+            self._line_labels.clear()
         return frames
 
     def _node_done(self, node: str, label: str, output: dict[str, Any]) -> list[Any]:
@@ -2070,7 +2043,7 @@ class _Translator:
                 )
             frames.extend(self._close_status())
         elif node == "execute":
-            # Every verdict of the run came before this event, so a line still
+            # Every ending of the run came before this event, so a line still
             # running belongs to a step the run gave none.
             frames.extend(self._close_unrecorded_steps(output))
             if label == "ok":
@@ -2287,75 +2260,51 @@ class _Translator:
 
     def _close_unrecorded_steps(self, output: Mapping[str, Any]) -> list[ActivityStep]:
         """A `failed` frame for each plan step whose line is still running
-        at the execute node's output: the run gave no verdict for the step,
-        as when the ledger could not record it and the step had not finished.
-        A step whose own call the tool refused states that refusal
-        (`_own_refusal`); any other the sentence for the code the output's
-        `run` states, read as `do_not_retry`, and the generic one when it
-        states none."""
+        at the execute node's output: the run recorded no ending for the step,
+        as when the ledger could not record the run mid-step. The detail is
+        the sentence for the code the output's `run` states, read as
+        `do_not_retry`, and the generic one when it states none."""
         run = output.get("run")
         code = run.get("code") if isinstance(run, Mapping) else None
-        detail = failure_detail({"code": code, "retry_mode": RetryMode.DO_NOT_RETRY.value})
-        return self._close_running_steps(lambda _step, _tool: detail, own_refusals=True)
+        return self._close_running_steps(
+            failure_detail({"code": code, "retry_mode": RetryMode.DO_NOT_RETRY.value})
+        )
 
-    def _close_running_steps(
-        self, detail: Callable[[str, str], str], *, own_refusals: bool
-    ) -> list[ActivityStep]:
+    def _close_running_steps(self, detail: str) -> list[ActivityStep]:
         """A `failed` frame for each plan step whose line is still running,
-        timed from its first report, stating `detail(step, tool)`, or with
-        `own_refusals` the refusal of its own call (`_own_refusal`)."""
+        timed from its first report, stating `detail`."""
         now = time.monotonic()
-        frames: list[ActivityStep] = []
-        for plan_step, (step_id, label, tool, started) in self._running_plan_steps.items():
-            refused = self._own_refusal(plan_step, tool) if own_refusals else None
-            frames.append(
-                self._step(
-                    step_id,
-                    label,
-                    StepStatus.FAILED,
-                    tool=tool or None,
-                    detail=_refused_detail(refused)
-                    if refused is not None
-                    else detail(plan_step, tool),
-                    duration_ms=int((now - started) * 1000),
-                    **self._plan_step(plan_step),
-                )
+        frames = [
+            self._step(
+                step_id,
+                label,
+                StepStatus.FAILED,
+                tool=tool or None,
+                detail=detail,
+                duration_ms=int((now - started) * 1000),
+                **self._plan_step(plan_step),
             )
+            for plan_step, (step_id, label, tool, started) in self._running_plan_steps.items()
+        ]
         self._running_plan_steps.clear()
         return frames
 
-    def _own_refusal(self, step: str, tool: str) -> _ExecutorRecord | None:
-        """Plan step `step`'s latest call to `tool` (`_step_facts`) when the
-        tool refused it and no call of the step is still in flight, as the
-        budget leaves one it cut off."""
-        own = self._step_facts.get((step, tool))
-        if own is None or own.result.get("outcome") != "refusal":
-            return None
-        if self._surface_recorder is not None and self._surface_recorder.in_flight(
-            current_conversation_id.get(), step
-        ):
-            return None
-        return own
-
     def _settled(self, event: StepSettled) -> list[ActivityStep]:
-        """The frame closing plan step `event.step_id`'s line on its verdict, once.
+        """The frame closing plan step `event.step_id`'s line on its ending, once.
 
         The line keeps its wire id and opening label; a step whose line never
         opened takes the plan's label for it, else the label of its verb.
-        The latest record of the step's own call (`_step_facts`) gives the
-        duration and, for a complete step, the result it states. A failed
-        step with no such record is timed from its line's opening. A failed
-        step states the verdict's terms, or the refusal of its own call
-        (`_own_refusal`) when the verdict is not `stated`. A complete step
-        with neither a line nor a record ran in an earlier turn or drive, and
-        sends nothing. "Starting the plan" completes first. Once closed, the
-        step's facts, wire id and label are dropped, so a later run reusing
-        its id opens a line of its own.
+        The ending gives the duration, else the line is timed from its
+        opening, else 0. A complete step states its result, and a failed
+        step its own call's refusal or the ending's terms
+        (`_failed_detail`). A complete step with neither a line nor a result
+        ran in an earlier turn or drive, and sends nothing. "Starting the
+        plan" completes first. Once closed, the step's wire id and label are
+        dropped, so a later run reusing its id opens a line of its own.
         """
         step = event.step_id
-        own = self._step_facts.get((step, event.tool))
         opened = self._running_plan_steps.pop(step, None)
-        if event.complete and opened is None and own is None:
+        if event.complete and opened is None and event.result is None:
             return []
         frames = self._close_starting()
         plan_labels = (
@@ -2370,9 +2319,8 @@ class _Translator:
                 if event.complete and answer_label
                 else None
             )
-        answered = own is not None and own.result.get("outcome") == "ok"
-        if own is not None:
-            duration_ms = own.duration_ms
+        if event.duration_ms is not None:
+            duration_ms = event.duration_ms
         elif opened is not None:
             duration_ms = int((time.monotonic() - opened[3]) * 1000)
         else:
@@ -2389,37 +2337,21 @@ class _Translator:
                 status=StepStatus.COMPLETE if event.complete else StepStatus.FAILED,
                 tool=event.tool or None,
                 duration_ms=duration_ms,
-                detail=(
-                    (_record_detail(own) if own is not None and answered else None)
-                    if event.complete
-                    else self._failed_detail(event)
-                ),
+                detail=_settled_detail(event) if event.complete else _failed_detail(event),
                 **self._plan_step(step),
             )
         )
         self._wire_step_ids.pop(step, None)
         self._line_labels.pop(step, None)
-        for key in [key for key in self._step_facts if key[0] == step]:
-            del self._step_facts[key]
         return frames
-
-    def _failed_detail(self, event: StepSettled) -> str:
-        """The sentence closing failed plan step `event.step_id`'s line
-        (`_settled`)."""
-        refused = None if event.stated else self._own_refusal(event.step_id, event.tool)
-        if refused is not None:
-            return _refused_detail(refused)
-        return failure_detail(event.failure or {})
 
     async def _drain_recorder(self) -> list[Any]:
         """Frames for every call recorded since the last drain."""
         return await self._record_frames(self._take_records())
 
     def _take_records(self, marks: tuple[int, int | None] | None = None) -> list[_ExecutorRecord]:
-        """The calls recorded since the last drain that make frames of their
-        own, the surface's first: every one, or those recorded before `marks`
-        (`_EventRecords`). A plan step's call, a surface record with a step
-        id, is kept as a fact of its line (`_step_facts`) instead."""
+        """The calls recorded since the last drain, the surface's first:
+        every one, or those recorded before `marks` (`_EventRecords`)."""
         conversation = current_conversation_id.get()
         executor_mark, surface_mark = marks if marks is not None else (None, None)
         records = list(self._recorder.drain(conversation, executor_mark))
@@ -2427,13 +2359,7 @@ class _Translator:
             # The surface's calls precede the executor's own within any one
             # segment; the two never both hold records at once in practice,
             # since every event takes the records before it.
-            surface_records: list[_ExecutorRecord] = []
-            for record in self._surface_recorder.drain(conversation, surface_mark):
-                if record.step_id is None:
-                    surface_records.append(record)
-                else:
-                    self._step_facts[(record.step_id, record.tool)] = record
-            records = [*surface_records, *records]
+            records = [*self._surface_recorder.drain(conversation, surface_mark), *records]
         return records
 
     async def _record_frames(self, records: list[_ExecutorRecord]) -> list[Any]:
@@ -2923,8 +2849,8 @@ class _Translator:
                 for row in plan_display.card_rows(plan)
             ]
             # `plan.workflow.steps`' own ids are what `executor.run.
-            # current_step_id` sets and `_ExecutorRecord.step_id` carries
-            # (`plan_display.card_rows` reads the same ids off the same
+            # current_step_id` sets and each step's `StepProgress` and
+            # `StepSettled` carry (`plan_display.card_rows` reads the same ids off the same
             # steps to build `steps` above); the fallback covers a plan
             # whose workflow this payload's `_plan_from_payload` parse
             # somehow left unset. Recorded on the pending interrupt below,

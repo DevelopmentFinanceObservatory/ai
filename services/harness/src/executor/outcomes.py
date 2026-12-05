@@ -10,12 +10,13 @@ check said.
 from __future__ import annotations
 
 import logging
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Iterable, Mapping
 from enum import StrEnum
 from typing import Annotated, Any, Literal, NamedTuple
 
 from common.materialisation import FrameRef
 from compiler.evidence import EvidenceIssue, EvidenceIssueCode, errors
+from compiler.surface import ToolCallResult
 from planner.records import Identifier, Period, SpecId, StrictModel
 from planner.workflow import ToolId
 from pydantic import Field, JsonValue, TypeAdapter
@@ -642,90 +643,75 @@ def _refused_step(*, step_id: str | None, failure: ToolFailure) -> dict[str, Any
     return failed
 
 
-class StepVerdict(NamedTuple):
-    """What a run's outcome states of one of its steps (`step_verdicts`).
+class StepEnding(NamedTuple):
+    """How one step of a run ended, as `executor.run._Run` saw it end, or as
+    its outcome states it (`step_endings`).
 
-    A failed step carries the terms of its stop that its user's sentence reads
-    (`harness.sentences.failure_sentence`): `code`, `retry_mode` and `fix`.
-    A complete step carries none of them. `stated` marks an internal error
-    the run itself states, a transport stop no attempt gets past or a tool's
-    refusal of the run's own newest period, which its user is told whatever
-    the step's own call returned.
+    `status` is `finished` for a step whose call answered and whose result
+    every check passed, a terminal step only once its frame stands as an
+    answer; `cut_off` for a step whose call its budget cut before it
+    returned; `refused` for any other step that stopped. `duration_ms` is the
+    step's last call's, from its start to its answer or its cut, 0 for a step
+    stopped before any call, and `None` for an ending only the outcome states.
+
+    A finished step carries its last call's answer as `result`, the answer of
+    the tool `called`. A step that did not finish carries the terms its
+    user's sentence reads (`harness.sentences.failure_sentence`): its own
+    last call's refusal as `result`, when that refusal is what stopped it,
+    else `terms`, the `code`, `retry_mode` and `fix` of its stop
+    (`stop_terms`) or of a call the transport failed.
     """
 
     step_id: str
-    complete: bool
-    code: str | None = None
-    retry_mode: str | None = None
-    fix: Mapping[str, Any] | None = None
-    stated: bool = False
+    status: Literal["finished", "refused", "cut_off"]
+    duration_ms: int | None = None
+    called: str | None = None
+    result: ToolCallResult | None = None
+    terms: Mapping[str, Any] | None = None
 
 
-# The stops `executor.run._Run` raises once its last wave is over, when a
-# terminal step's frame does not stand as an answer (`_Run._answers`).
-_ANSWER_CHECK_STOPS = frozenset({RefusalKind.EMPTY_ANSWER, RefusalKind.STEP_RESULT_UNUSABLE})
+def step_endings(
+    recorded: Mapping[str, StepEnding],
+    outcome: Accepted | MethodChoiceNeeded | Refused | RediscoveryNeeded | None,
+) -> tuple[StepEnding, ...]:
+    """Each step's ending: the one the run recorded (`recorded`, by step id),
+    else the one `outcome` states.
 
-
-def step_verdicts(
-    outcome: Accepted | MethodChoiceNeeded | Refused | RediscoveryNeeded,
-    *,
-    terminal_steps: Collection[str] = (),
-) -> tuple[StepVerdict, ...]:
-    """The verdict `outcome` states of each step it names, stops first.
-
-    Each stop of the run, the outcome itself and each of `also_stopped`, that
-    names a step fails it; the first stop naming a step decides it. A stop
-    the answer check raised (`_ANSWER_CHECK_STOPS`) names only the first of
-    `terminal_steps` whose frame does not stand, so each other terminal step
-    the run finished and left out of the stop's `answers` fails too, with the
-    stop's code. Each step the run finished (`Accepted.steps`, or a stop's
-    `completed`) is complete unless it failed. A stop naming no step, and a
-    step no stop or record names, give no verdict.
-
-    A stop carrying a tool's refusal, or a payload the executor wrote for the
-    user, is told by that `ToolFailure`'s terms. Any other stop is told by its
-    `stop_step` code, read as `do_not_retry`.
+    A run read back from the ledger, or one another caller drove, records
+    none here, so its outcome states them: each stop of the run, the outcome
+    itself and each of `also_stopped`, refuses the step it names with its
+    own terms (`stop_terms`), the first stop naming a step deciding, and each
+    step the run finished (`Accepted.steps`, or a stop's `completed`) is
+    finished. A step neither names has no ending. With no `outcome`, as when
+    the run raised, only the recorded endings stand.
     """
-    verdicts: dict[str, StepVerdict] = {}
+    endings = dict(recorded)
+    if outcome is None:
+        return tuple(endings.values())
     if isinstance(outcome, Accepted):
         finished = outcome.steps
     else:
         finished = outcome.completed
         for stop in (outcome, *outcome.also_stopped):
-            if stop.step_id is not None and stop.step_id not in verdicts:
-                verdicts[stop.step_id] = _stop_verdict(stop, step_id=stop.step_id)
-        if isinstance(outcome, Refused) and outcome.refusal in _ANSWER_CHECK_STOPS:
-            code = stop_step(outcome)["code"]
-            for record in finished:
-                if record.step_id in terminal_steps and record.step_id not in outcome.answers:
-                    verdicts.setdefault(
-                        record.step_id,
-                        StepVerdict(
-                            record.step_id, complete=False, code=code, retry_mode="do_not_retry"
-                        ),
-                    )
+            if stop.step_id is not None and stop.step_id not in endings:
+                endings[stop.step_id] = StepEnding(stop.step_id, "refused", terms=stop_terms(stop))
     for record in finished:
-        verdicts.setdefault(record.step_id, StepVerdict(record.step_id, complete=True))
-    return tuple(verdicts.values())
+        endings.setdefault(record.step_id, StepEnding(record.step_id, "finished"))
+    return tuple(endings.values())
 
 
-def _stop_verdict(
-    stop: MethodChoiceNeeded | RediscoveryNeeded | Refused, *, step_id: str
-) -> StepVerdict:
-    """The failed verdict `stop` states of step `step_id`, its own (`step_verdicts`)."""
+def stop_terms(stop: MethodChoiceNeeded | RediscoveryNeeded | Refused) -> dict[str, Any]:
+    """The `code`, `retry_mode` and `fix` the stop `stop` states of its step.
+
+    A stop carrying a tool's refusal, or a payload the executor wrote for the
+    user, is told by that `ToolFailure`'s terms. Any other stop is told by its
+    `stop_step` code, read as `do_not_retry`; a transport stop no attempt
+    gets past reads `internal_error` there.
+    """
     failure = stop.payload if isinstance(stop, Refused) else stop.refusal
     if failure is not None:
-        code, retry_mode, fix = failure.code, failure.retry_mode, dict(failure.fix)
-    else:
-        code, retry_mode, fix = stop_step(stop)["code"], "do_not_retry", None
-    return StepVerdict(
-        step_id,
-        complete=False,
-        code=code,
-        retry_mode=retry_mode,
-        fix=fix,
-        stated=code == ExecutorCode.INTERNAL_ERROR,
-    )
+        return {"code": failure.code, "retry_mode": failure.retry_mode, "fix": dict(failure.fix)}
+    return {"code": stop_step(stop)["code"], "retry_mode": "do_not_retry", "fix": None}
 
 
 class Remedy(StrEnum):

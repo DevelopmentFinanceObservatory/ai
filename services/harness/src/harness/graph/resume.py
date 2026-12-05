@@ -41,9 +41,10 @@ failed; a client that left leaves it unfinished for the turn after
 the turn's first node.
 
 Each run carried on shows its steps on the Activity feed as a run in its own
-turn does: once it returns, the verdict its outcome states of each step
-(`StepSettled`); when it raises instead, each step it reported finished, as
-complete. A carried-on run reports no progress, so no line opens before then.
+turn does: once it returns or raises, each step's ending (`StepSettled`), the
+one the executor recorded as the step ended, else, for a run that returned,
+the one its outcome states. A carried-on run reports no progress, so no line
+opens before then.
 """
 
 from __future__ import annotations
@@ -66,7 +67,7 @@ from executor.ledger import (
     record_change,
     store_faults,
 )
-from executor.outcomes import Accepted, StepVerdict, step_verdicts
+from executor.outcomes import Accepted, StepEnding, step_endings
 from executor.run import (
     FetchSeriesStats,
     LabelRefs,
@@ -190,7 +191,11 @@ def run_resumer(
                 run_ledger, run.run_id, Fail(HarnessCode.RUN_RECORD_UNREADABLE.value, str(exc))
             )
             return run_hand_back(failed), None
-        finished_steps: set[str] = set()
+        endings: dict[str, StepEnding] = {}
+
+        def on_step_ended(ending: StepEnding) -> None:
+            endings[ending.step_id] = ending
+
         try:
             outcome = await resume_run(
                 run,
@@ -201,16 +206,18 @@ def run_resumer(
                 max_concurrent_steps=max_concurrent_steps,
                 fetch_series_stats=fetch_series_stats,
                 label_refs=label_refs,
-                on_step_finished=finished_steps.add,
+                on_step_ended=on_step_ended,
                 cancel_ends_run=lambda: ctx.stop.turn_stopped,
             )
         except Exception:
-            finished = (StepVerdict(step_id, complete=True) for step_id in finished_steps)
-            for settled in settled_steps(submission.workflow, finished, run_id=run.run_id):
+            for settled in settled_steps(
+                submission.workflow, step_endings(endings, None), run_id=run.run_id
+            ):
                 ctx.emit(settled)
             raise
-        verdicts = step_verdicts(outcome, terminal_steps=submission.workflow.terminal_steps)
-        for settled in settled_steps(submission.workflow, verdicts, run_id=run.run_id):
+        for settled in settled_steps(
+            submission.workflow, step_endings(endings, outcome), run_id=run.run_id
+        ):
             ctx.emit(settled)
         async with store_faults(run.run_id):
             finished = await run_ledger.get(run.run_id)

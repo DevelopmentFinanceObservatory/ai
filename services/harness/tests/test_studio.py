@@ -1237,7 +1237,7 @@ async def test_plan_proposed_pauses_and_approve_resumes_on_a_new_stream() -> Non
     assert [step["id"] for step in approved["steps"]] == step_ids
     ran = [f for f in second if f["event"] == "activity.step" and "plan_step_id" in f]
     assert {f["plan_step_id"] for f in ran} == set(step_ids)
-    # Each step's verdict closes its line once, on the one wire id the line
+    # Each step's ending closes its line once, on the one wire id the line
     # kept, and no call of a step makes a frame of its own.
     assert [(f["plan_step_id"], f["status"]) for f in ran if f["status"] != "running"] == [
         (step_id, "complete") for step_id in step_ids

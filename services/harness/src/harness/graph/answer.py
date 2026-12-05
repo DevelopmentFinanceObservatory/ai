@@ -43,8 +43,8 @@ from executor.outcomes import (
     Accepted,
     EvidenceRecord,
     RunOutcome,
+    StepEnding,
     StepRecord,
-    StepVerdict,
 )
 from planner.parties import singular
 from planner.phrasing import pluralize
@@ -1556,9 +1556,9 @@ def _total_sentence(
 
 
 def settled_steps(
-    workflow: PlanWorkflow, verdicts: Iterable[StepVerdict], *, run_id: str | None
+    workflow: PlanWorkflow, endings: Iterable[StepEnding], *, run_id: str | None
 ) -> list[StepSettled]:
-    """A `StepSettled` for each of `verdicts` of run `run_id`, in `workflow`'s
+    """A `StepSettled` for each of `endings` of run `run_id`, in `workflow`'s
     step order, each naming its step's tool and the verb it computes
     (`step_verbs`), as the step's progress reports do. The `execute` node
     emits them once its run is over, and `harness.graph.resume` once it has
@@ -1568,21 +1568,15 @@ def settled_steps(
     order = {step_id: index for index, step_id in enumerate(tools)}
     return [
         StepSettled(
-            step_id=verdict.step_id,
-            tool=tools.get(verdict.step_id, ""),
-            verb=verbs.get(verdict.step_id, tools.get(verdict.step_id, "")),
-            complete=verdict.complete,
-            failure=(
-                None
-                if verdict.complete
-                else {
-                    "code": verdict.code,
-                    "retry_mode": verdict.retry_mode,
-                    "fix": None if verdict.fix is None else dict(verdict.fix),
-                }
-            ),
-            stated=verdict.stated,
+            step_id=ending.step_id,
+            tool=tools.get(ending.step_id, ""),
+            verb=verbs.get(ending.step_id, tools.get(ending.step_id, "")),
+            complete=ending.status == "finished",
+            failure=None if ending.terms is None else dict(ending.terms),
+            called=ending.called,
+            result=ending.result,
+            duration_ms=ending.duration_ms,
             run_id=run_id,
         )
-        for verdict in sorted(verdicts, key=lambda verdict: order.get(verdict.step_id, len(order)))
+        for ending in sorted(endings, key=lambda ending: order.get(ending.step_id, len(order)))
     ]

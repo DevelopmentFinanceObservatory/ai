@@ -532,11 +532,11 @@ async def test_execute_relays_a_report_while_its_step_is_still_running(
     assert "plan_done" in visited(events)
 
 
-async def test_execute_emits_each_steps_verdict_in_plan_order_once_its_run_returns(
+async def test_execute_emits_each_steps_ending_in_plan_order_once_its_run_returns(
     pg_engine: AsyncEngine,
 ) -> None:
-    """Once the run returns, `execute` emits the verdict its outcome states of
-    each step, in the plan's step order, after every progress report and
+    """Once the run returns, `execute` emits each step's ending, as the run
+    recorded it or its outcome states it, in the plan's step order, after every progress report and
     before the node's end."""
     async with asyncio.timeout(10):
         events = await _approved_run(pg_engine, ScriptedSurface(), observe=lambda event: None)
@@ -570,9 +570,9 @@ class _FinishesThenFaults(ScriptedSurface):
 async def test_a_run_that_raises_settles_the_steps_it_finished_as_complete(
     pg_engine: AsyncEngine,
 ) -> None:
-    """A run that raises has no outcome to read verdicts from, so `execute`
-    emits each step the executor reported finished as complete, and no
-    verdict for the step it was running, before the raise ends the turn."""
+    """A run that raises has no outcome to read endings from, so `execute`
+    emits each ending the executor recorded, the finished step's as
+    complete, and none for the step it was running, before the raise ends the turn."""
     seen: list[TurnEvent] = []
     async with asyncio.timeout(10):
         with pytest.raises(RunAbandonedError):

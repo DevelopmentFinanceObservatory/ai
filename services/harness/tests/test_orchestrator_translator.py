@@ -1728,7 +1728,7 @@ class _PlanSurface:
 async def _plan_steps(results: Mapping[str, Mapping[str, Any]]) -> dict[str, ActivityStep]:
     """The closing line of each plan step, by tool, after a plan whose steps
     call each tool of `results` once through the recording surface and each
-    complete (`StepSettled`)."""
+    complete (`StepSettled`) with the result its call returned."""
     current_conversation_id.set("c1")
     surface = _RecordingSurface(_PlanSurface(results), provenance=ProvenanceStore())
     translator = _Translator(
@@ -1736,17 +1736,26 @@ async def _plan_steps(results: Mapping[str, Mapping[str, Any]]) -> dict[str, Act
         recorder=_RecordingExecutor(_no_executor, store=unconnected_store()),
         surface_recorder=surface,
     )
+    answers = {}
     for name in results:
         token = current_step_id.set(f"step_{name}")
         try:
-            await surface.call_tool(op=name, arguments={})
+            answers[name] = await surface.call_tool(op=name, arguments={})
         finally:
             current_step_id.reset(token)
     frames = [
         frame
-        for name in results
+        for name, answer in answers.items()
         for frame in await translated(
-            translator, StepSettled(step_id=f"step_{name}", tool=name, verb=name, complete=True)
+            translator,
+            StepSettled(
+                step_id=f"step_{name}",
+                tool=name,
+                verb=name,
+                complete=True,
+                called=name,
+                result=answer,
+            ),
         )
     ]
     return {f.tool: f for f in frames if f.event == "activity.step"}
