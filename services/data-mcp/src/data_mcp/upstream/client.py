@@ -35,6 +35,8 @@ from data_mcp.upstream.errors import (
 )
 
 logger = logging.getLogger(__name__)
+# A fixed scope name, independent of this module's path, so spans keep one
+# instrumentation scope when the module moves.
 tracer = trace.get_tracer("data_mcp.client")
 
 # Suffixes of the `httpcore` trace events, over HTTP/1.1 (`http11.`) or HTTP/2

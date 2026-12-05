@@ -82,6 +82,8 @@ from presentation_mcp.assembler.refusals import (
 from presentation_mcp.settings import Settings
 
 logger = logging.getLogger(__name__)
+# A fixed scope name, independent of this module's path, so spans keep one
+# instrumentation scope when the module moves.
 tracer = trace.get_tracer("presentation_mcp.client")
 
 _COMPONENTS_ROUTE = "/api/presentation/components"
@@ -712,7 +714,7 @@ class PlatformAssembler:
 
         The wire's `affordance` is the REST door's line naming its `PATCH`
         and `GET` routes. This service omits it too. The equivalent
-        guidance lives in `platform/tool_schema.py`'s parameter descriptions, which
+        guidance lives in `assembler/tool_schema.py`'s parameter descriptions, which
         reach a model through `tools/list`.
         """
         if not stored:
@@ -820,7 +822,7 @@ class PlatformAssembler:
         holds -- `create_component`'s own hook -- with what was sent for it, `None` when nothing was looked up, or the
         refusal of a frame_ref no pair can be sent for (`_platform_pair`). Unlike
         `get_frame_view`'s own `frame_ref` argument, the one under `body` is
-        never locally validated at all (`platform/contract.py`'s own
+        never locally validated at all (`assembler/contract.py`'s own
         docstring: intents and patches stay opaque to this client, `frame_ref`
         being the one exception `get_frame_view` reads). Reads only the two
         fields it needs to decide whether to act -- `body` itself for anything
