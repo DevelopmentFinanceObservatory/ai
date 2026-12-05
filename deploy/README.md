@@ -5,11 +5,11 @@ data-mcp, analysis-mcp, and presentation-mcp FastMCP servers it runs
 in process) and swaps it
 onto an existing Cloud Run service. It never creates or reconfigures a
 service. Both deploys call `ci.yml` first and deploy only once it passes.
-Dev deploys on every push to `dev` that changes a file outside the
-`changes` job's excluded paths in `deploy-dev.yml` (docs, tests, evals,
-scripts and other files that never reach the image), and on manual
-dispatch. Production deploys on every push to `main`, and on manual
-dispatch. Both run the same steps from `build-deploy.yml`. The sibling
+Dev deploys on every push to `dev`, and production on every push to
+`main`, when the commit the service serves lacks a change to a file the
+image or the deploy steps use. Changes only to docs, tests, evals, scripts
+and other files that never reach the image do not deploy; the list lives in
+`.github/scripts/deploy_needed.sh`. Both deploy on manual dispatch. Both run the same steps from `build-deploy.yml`. The sibling
 `infra` repo owns the Cloud Run service definition (service account,
 scaling, secrets, env vars) that these workflows target.
 
@@ -26,14 +26,17 @@ or `auth` step. `ci.yml` needs none of this and works today.
 ${REGION}-docker.pkg.dev/${PROJECT_ID}/${AR_REPO}/dfo-ai:<tag>
 ```
 
-`<tag>` is the git SHA the image was built from. Dev builds one image per
-push to `dev` that changes a file outside the excluded paths, and one per
-manual dispatch. Production builds one per push to `main`, into prod's own
-registry. Deploys run one at a time in push order. A push whose commit is
-an ancestor of the commit the latest revision's image was built from skips
-its deploy ("Check the serving image is not newer" in `build-deploy.yml`),
-so a re-run of an older run cannot roll the service back. A manual dispatch
-always deploys. Cloud Run records the image a revision
+`<tag>` is the git SHA the image was built from. Deploys run one at a
+time in push order. The step "Decide whether the serving image needs this
+commit" in `build-deploy.yml` (`.github/scripts/deploy_needed.sh`) reads the
+commit from the image of the service's latest ready revision and builds and
+deploys only when that commit lacks a change this commit carries to a file
+the image or the deploy steps use. It compares the two commits' trees, so a
+push that replaced a waiting run deploys that run's changes too, and it
+skips a commit the serving commit contains, so a re-run of an older run
+cannot roll the service back. It ignores the service template, which names
+the image of a newer revision that failed to start. A serving commit the
+repository lacks fails the step. A manual dispatch always deploys. Cloud Run records the image a revision
 runs by digest, and each image carries the label
 `org.developmentfinance.ai.recipe-reader-version` (see "Live references apis
 cannot refresh").

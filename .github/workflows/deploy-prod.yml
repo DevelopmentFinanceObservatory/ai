@@ -39,9 +39,9 @@ jobs:
 
   deploy:
     needs: ci
-    # build-deploy.yml skips a commit that the latest revision's image
-    # already contains, so a re-run of an older run cannot roll production
-    # back.
+    # build-deploy.yml deploys only when the commit production serves lacks
+    # an image or deploy change this commit carries, as deploy-dev.yml
+    # explains, so a re-run of an older run cannot roll production back.
     permissions:
       contents: read
       id-token: write

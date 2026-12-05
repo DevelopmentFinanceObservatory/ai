@@ -32,9 +32,11 @@ jobs:
       id-token: write
     steps:
       # The job pushes nothing to git, so the checkout keeps no token in
-      # .git/config.
+      # .git/config. The full history lets the deploy decision compare this
+      # commit with the serving one.
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
+          fetch-depth: 0
           persist-credentials: false
 
       # Cloud Run service name is infra's to define; this repo only
@@ -79,46 +81,21 @@ jobs:
 
       - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
 
-      # The image tag is the commit it was built from. This step reads the
-      # image of the service's latest revision and skips the rest of the job
-      # when that image's commit descends from this one, so a re-run of an
-      # older run cannot roll the service back. A diverged or older commit
-      # deploys. A commit the comparison cannot find fails the job. A manual
-      # dispatch skips the check and always deploys.
-      - name: Check the serving image is not newer
+      # The image tag is the commit it was built from. This step compares
+      # this commit with the commit of the image the latest ready revision
+      # serves, and runs the rest of the job only when the service lacks an
+      # image or deploy change this commit carries. A serving commit that
+      # contains this one skips, so a re-run of an older run cannot roll the
+      # service back. A manual dispatch always deploys. See
+      # .github/scripts/deploy_needed.sh.
+      - name: Decide whether the serving image needs this commit
         id: order
         env:
           EVENT: ${{ github.event_name }}
-          GH_TOKEN: ${{ github.token }}
           REGION: ${{ vars.REGION }}
           PROJECT_ID: ${{ vars.PROJECT_ID }}
           SERVICE_AI: ${{ vars.SERVICE_AI }}
-        run: |
-          if [ "$EVENT" = workflow_dispatch ]; then
-            echo "deploy=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          serving="$(gcloud run services describe "$SERVICE_AI" \
-            --region="$REGION" \
-            --project="$PROJECT_ID" \
-            --format='value(spec.template.spec.containers[0].image)')"
-          commit="${serving##*:}"
-          if ! [[ "$commit" =~ ^[0-9a-f]{40}$ ]]; then
-            echo "::notice::The service runs $serving, whose tag names no commit, so this run deploys."
-            echo "deploy=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          # `ahead` means the serving commit descends from this one.
-          if ! status="$(gh api "repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...$commit" --jq .status)"; then
-            echo "::error::Cannot compare $GITHUB_SHA with the serving commit $commit. Dispatch this workflow to deploy anyway."
-            exit 1
-          fi
-          if [ "$status" = ahead ]; then
-            echo "::notice::The service already runs $commit, which comes after $GITHUB_SHA, so this run does not deploy."
-            echo "deploy=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "deploy=true" >> "$GITHUB_OUTPUT"
-          fi
+        run: .github/scripts/deploy_needed.sh
 
       - if: steps.order.outputs.deploy == 'true'
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
