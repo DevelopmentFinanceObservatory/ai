@@ -66,6 +66,7 @@ from common.materialisation.frame_name import KIND_COLUMNS, WITHOUT_PARTY_TOTALS
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.rendering import DEFAULT_MINT_OPTIONS
 from common.reading.lists import joined
+from common.reading.periods import period_year
 from data_mcp.frame_materialisation import complete_rendering
 from dfo_analysis_engine.place_type import FLOW_ROLE_COLUMNS, IDENTITY_KEY_AXES, PLACE_ROLE
 from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN
@@ -1315,8 +1316,7 @@ def kept_card(
 def _year(value: Any) -> int | None:
     """The calendar year `value`, a fact summary's period, names: its first
     four digits when it opens on them, else `None`."""
-    text = str(value) if isinstance(value, int | str) else ""
-    return int(text[:4]) if len(text) >= 4 and text[:4].isdigit() else None
+    return period_year(str(value)) if isinstance(value, int | str) else None
 
 
 def years_held(block: Mapping[str, Any]) -> tuple[int, int, list[int]] | None:
