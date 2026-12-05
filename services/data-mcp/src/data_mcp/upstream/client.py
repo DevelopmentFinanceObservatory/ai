@@ -35,7 +35,7 @@ from data_mcp.upstream.errors import (
 )
 
 logger = logging.getLogger(__name__)
-tracer = trace.get_tracer(__name__)
+tracer = trace.get_tracer("data_mcp.client")
 
 # Suffixes of the `httpcore` trace events, over HTTP/1.1 (`http11.`) or HTTP/2
 # (`http2.`), that mark a request body's write begun and ended and the response headers
