@@ -29,11 +29,11 @@ from harness.wire.units import (
     WindowChange,
     WindowOffer,
 )
+from testkit.harness.scripted_genai import text_part
+from testkit.harness.scripted_tools import chart, fetch_call, make_charts_call, search_call
+from testkit.harness.turn_driver import CONVERSATION
 
 from ..resolved_revision import resolved_revision
-from ..scripted_genai import text_part
-from ..scripted_tools import chart, fetch_call, make_charts_call, search_call
-from ..turn.turn_driver import CONVERSATION
 from .studio_app import COMPONENT, VIEW, france_kenya_converted
 
 ENVELOPE = france_kenya_converted()

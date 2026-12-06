@@ -141,8 +141,8 @@ from harness.plan.terms.workflow import (
     ResolvedEntity,
     SelectedSource,
 )
+from testkit.harness.data_mcp_definitions import DataMcpDefinitions, GroupsSearchStub
 
-from ...support.data_mcp_definitions import DataMcpDefinitions, GroupsSearchStub
 from ...support.pipeline.unreachable_surface import unreachable_surface
 from ...support.plan.requirement_builders import aggregate_of, growth_of, share_of, sum_of
 from .conftest import _spec

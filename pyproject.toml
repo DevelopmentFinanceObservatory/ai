@@ -111,6 +111,13 @@ forbidden_modules = [
     "harness",
     "evals",
 ]
+ignore_imports = [
+    # The harness test doubles and suite guards drive the harness and the MCP services.
+    "testkit.harness.** -> harness.**",
+    "testkit.harness.** -> data_mcp.**",
+    "testkit.harness.** -> analysis_mcp.**",
+    "testkit.harness.** -> presentation_mcp.**",
+]
 
 [[tool.importlinter.contracts]]
 name = "harness imports no test kit or eval"
@@ -141,9 +148,6 @@ exhaustive_ignores = [
     "settings",
     "wiring",
     "langfuse_export",
-    # Scripted test doubles: tests and evals import them, no harness module does.
-    "scripted",
-    "scripted_plan",
 ]
 ignore_imports = [
     # ConversationState validates a stored turn against StoredHistory at load; StoredHistory carries the orchestrator's instruction markers.
@@ -171,8 +175,6 @@ forbidden_modules = [
     "harness.wiring",
     "harness.cli",
     "harness.langfuse_export",
-    "harness.scripted",
-    "harness.scripted_plan",
 ]
 
 [[tool.importlinter.contracts]]
@@ -317,10 +319,12 @@ python-version = "3.13"
 testpaths = [
     "tests",
     "packages/common/tests",
+    "packages/testkit/tests",
     "services/harness/tests",
     "services/data-mcp/tests",
     "services/analysis-mcp/tests",
     "services/presentation-mcp/tests",
+    "evals/tests",
 ]
 python_files = ["test_*.py"]
 addopts = "--import-mode=importlib"

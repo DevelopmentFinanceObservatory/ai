@@ -5,12 +5,12 @@
 (`harness.orchestrator_tools.build_orchestrator_tools`), bound to stand-ins:
 `CannedSearch` answers `search` from data-mcp envelopes `definite_envelope`
 builds, and `no_resolver` and `no_executor` fail the test on any call they
-receive. Pass `harness.scripted.ScriptedExecutor()` as the executor for a
+receive. Pass `testkit.harness.scripted.ScriptedExecutor()` as the executor for a
 turn that fetches or draws.
 
 `search_call`, `fetch_call`, `make_charts_call` with `chart`, `plan_call` and
 `ask_user_call` build the function call parts a scripted model reply sends
-(`tests.support.scripted_genai.reply`).
+(`testkit.harness.scripted_genai.reply`).
 """
 
 from __future__ import annotations
@@ -23,12 +23,12 @@ from google.genai import types
 from harness.agents.orchestrator.agent import Orchestrator, orchestrator_agent
 from harness.pipeline.contracts import ResolverError, resolver_digest
 from harness.pipeline.surface.tool_surface import ToolSurface
-from harness.scripted import SCRIPTED_SPEC
 from harness.tools.build import build_orchestrator_tools
 from harness.tools.search import Resolver
 from harness.turn.executor import Executor
 
-from .scripted_genai import call_part
+from testkit.harness.scripted import SCRIPTED_SPEC
+from testkit.harness.scripted_genai import call_part
 
 
 async def no_resolver(**kwargs: Any) -> dict[str, Any]:
@@ -133,7 +133,7 @@ def chart(
 ) -> dict[str, Any]:
     """One `make_charts` chart on `frame`, its `select` sent as `select_json`.
     Left unset, the select names the one series of a scripted frame
-    (`harness.scripted.ScriptedExecutor`)."""
+    (`testkit.harness.scripted.ScriptedExecutor`)."""
     if select is None:
         select = {"stat_var": "dcid:LifeExpectancy_Person"}
     return {"frame": frame, "type": type_, "title": title, "select_json": json.dumps(select)}

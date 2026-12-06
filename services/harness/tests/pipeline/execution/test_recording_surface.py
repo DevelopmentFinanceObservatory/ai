@@ -50,13 +50,13 @@ from harness.plan.model.requirements import DatasetRequirement, JoinRequirement
 from harness.plan.search.families import member_digest
 from harness.plan.terms.records import Period, PlaceLevel, PlaceType, StatVarReading
 from harness.plan.terms.workflow import OpenAxis, OpenEntityAxis, SelectedSource
-from harness.scripted import SCRIPTED_SPEC
-from harness.scripted import ScriptedSurface as ScriptedToolSurface
 from harness.settings import Settings
 from harness.studio.clients.executor import McpExecutor
 from harness.studio.clients.summaries import _envelope_partial_period, _wire_provenance
 from harness.studio.translate.recording import _RecordingSurface
 from harness.wire.base import Freshness, HeldPeriod
+from testkit.harness.scripted import SCRIPTED_SPEC
+from testkit.harness.scripted import ScriptedSurface as ScriptedToolSurface
 
 from ...support.pipeline.unreachable_surface import unreachable_surface
 from ...support.plan.requirement_builders import filter_of

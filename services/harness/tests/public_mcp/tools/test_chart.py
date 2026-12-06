@@ -126,6 +126,7 @@ from mcp.types import TextContent
 from presentation_mcp.assembler.contract import RESOLVED_PAYLOAD_META_KEY, ChartLimits, Refusal
 from presentation_mcp.server import app_meta
 from presentation_mcp.tools import _refusal_result, _write_result
+from testkit.harness.chart_limits import LIMITS, admit
 
 from ...support import drawn_cards
 from ...support.cards.chart_binding import (
@@ -141,7 +142,6 @@ from ...support.cards.rolling_cards import (
     apis_definitions,
     one_reporter_ahead,
 )
-from ...support.chart_limits import LIMITS, admit
 from ...support.replay_support import REPORTERS, STAT_VAR
 from ...support.runner_frames import hold_root
 

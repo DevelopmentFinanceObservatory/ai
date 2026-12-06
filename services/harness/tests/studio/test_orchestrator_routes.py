@@ -5,9 +5,7 @@ from __future__ import annotations
 
 from google.genai import types
 from sqlalchemy.ext.asyncio import AsyncEngine
-
-from ..support.graph.graph_turns import agent_read
-from ..support.scripted_tools import (
+from testkit.harness.scripted_tools import (
     CannedSearch,
     chart,
     definite_envelope,
@@ -15,13 +13,15 @@ from ..support.scripted_tools import (
     make_charts_call,
     search_call,
 )
-from ..support.studio.studio_routes import (
+from testkit.harness.studio_routes import (
     frame_for,
     orchestrator_app,
     stream,
     studio_client,
     turn_body,
 )
+
+from ..support.graph.graph_turns import agent_read
 
 
 async def test_a_plain_text_turn_streams_the_agents_answer_over_the_studio_routes(

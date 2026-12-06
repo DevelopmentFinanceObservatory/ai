@@ -65,9 +65,7 @@ from pydantic_ai.models import Model, _FrameworkNote
 from pydantic_ai.models.google import GoogleModel
 from pydantic_ai.providers.google import GoogleProvider
 from pydantic_ai.usage import UsageLimits
-
-from ...support.agents.context_probe import prefix_key
-from ...support.scripted_genai import (
+from testkit.harness.scripted_genai import (
     Reply,
     Request,
     ScriptedGenai,
@@ -79,6 +77,8 @@ from ...support.scripted_genai import (
     thought_part,
     usage_metadata,
 )
+
+from ...support.agents.context_probe import prefix_key
 
 MODEL = "gemini-3.8-flash"
 INSTRUCTION = "You are the planner."

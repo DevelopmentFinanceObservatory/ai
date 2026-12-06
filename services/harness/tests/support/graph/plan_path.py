@@ -10,9 +10,9 @@ from harness.pipeline.surface.tool_surface import ToolCallResult
 from harness.plan.model.plan import Plan
 from harness.plan.model.requirements import AskAnswer, Decline, UnsupportedOperation
 from harness.plan.state.plan_slots import load_asks
-from harness.scripted import ScriptedPlannerModel, ScriptedSurface
+from testkit.harness.scripted import ScriptedPlannerModel, ScriptedSurface
 
-# The spec_id `harness.scripted_plan.scripted_plan` retrieves when no search pinned one.
+# The spec_id `testkit.harness.scripted_plan.scripted_plan` retrieves when no search pinned one.
 SCRIPTED_SPEC = "spec_" + "f" * 32
 
 

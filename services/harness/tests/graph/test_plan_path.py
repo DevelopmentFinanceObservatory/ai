@@ -55,7 +55,6 @@ from harness.plan.model.decisions import PlanStatus
 from harness.plan.model.plan import Plan
 from harness.plan.model.requirements import UnsupportedOperation
 from harness.plan.state.plan_slots import AskBreakdown, load_asks
-from harness.scripted import ScriptedPlannerModel, ScriptedSurface
 from harness.turn.conversation.segment import SegmentLost
 from harness.turn.conversation.state import ConversationState
 from harness.turn.events import NodeDone, Paused
@@ -71,8 +70,18 @@ from harness.turn.slots.keys import (
 )
 from harness.turn.store import TurnStatus
 from sqlalchemy.ext.asyncio import AsyncEngine
+from testkit.harness.chart_limits import LIMITS, admit
+from testkit.harness.scripted import ScriptedPlannerModel, ScriptedSurface
+from testkit.harness.scripted_genai import reply, text_part
+from testkit.harness.scripted_tools import ask_user_call, plan_call, scripted_orchestrator
+from testkit.harness.turn_driver import (
+    CONVERSATION,
+    PRINCIPAL,
+    ScriptedModels,
+    TurnDriver,
+    scripted_models,
+)
 
-from ..support.chart_limits import LIMITS, admit
 from ..support.graph.graph_turns import agent_read, opening_graph, visited
 from ..support.graph.plan_path import (
     SCRIPTED_SPEC,
@@ -82,15 +91,6 @@ from ..support.graph.plan_path import (
 )
 from ..support.graph.plan_turns import approve_answer, approve_turn, plan_nodes
 from ..support.replay_support import RUNNER_EXECUTION_IDENTITY
-from ..support.scripted_genai import reply, text_part
-from ..support.scripted_tools import ask_user_call, plan_call, scripted_orchestrator
-from ..support.turn.turn_driver import (
-    CONVERSATION,
-    PRINCIPAL,
-    ScriptedModels,
-    TurnDriver,
-    scripted_models,
-)
 
 _BRIEF = "Kenya's debt service since 2015"
 _QUESTION = "Kenya's debt service?"

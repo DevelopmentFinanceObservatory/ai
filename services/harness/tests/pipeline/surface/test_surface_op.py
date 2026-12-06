@@ -1,6 +1,7 @@
 """Every `ToolSurface.call_tool` names its op by its catalogue name, `op: str`.
 
-The guard reads the harness's `src` and the repo's `evals`. Two other call
+The guard reads the harness's `src`, the repo's `evals` and the scripted
+harness doubles in `testkit.harness`. Two other call
 shapes share the method name and are told apart by their arguments: the
 analysis `CallTool` (`harness.recipe_replay`), which passes `name=`, and an
 MCP client or FastMCP server, which takes the tool name positionally. Each is
@@ -11,18 +12,25 @@ import ast
 from collections.abc import Iterator
 from pathlib import Path
 
+import testkit.harness
+
 import evals
 
 _HARNESS = Path(__file__).resolve().parents[3]
 _SRC = _HARNESS / "src"
 _EVALS = Path(evals.__file__).parent
+_TESTKIT = Path(testkit.harness.__file__).parents[2]
 
 _SURFACE_PARAMETERS = ("op", "arguments", "on_progress")
 # The analysis `CallTool`, keyword `name`: its implementations and its callers.
 _NAMED_DEFINITIONS = {"harness/studio/refresh.py"}
 _NAMED_CALLS = {"harness/cards/rolling/recipe_replay.py"}
 # MCP clients and FastMCP servers, which take the tool name positionally.
-_POSITIONAL_CALLS = {"harness/public_mcp/ops/ops.py", "planner_entry/record.py"}
+_POSITIONAL_CALLS = {
+    "harness/public_mcp/ops/ops.py",
+    "planner_entry/record.py",
+    "testkit/harness/data_mcp_definitions.py",
+}
 # Floors on what the guard reads; fewer means a surface or a caller left its
 # sight, such as one renamed from `call_tool`.
 _MIN_DEFINITIONS = 15
@@ -50,12 +58,12 @@ _MAY_NAME_TOOL_ID = frozenset(
 
 
 def _no_tool_id() -> Iterator[Path]:
-    """Every file under `src/harness`, `evals/planner_entry` and `evals/studio`
-    outside `_MAY_NAME_TOOL_ID`."""
+    """Every file under `src/harness`, `evals/planner_entry`, `evals/studio` and
+    `testkit.harness` outside `_MAY_NAME_TOOL_ID`."""
     for path in sorted((_SRC / "harness").rglob("*.py")):
         if path.relative_to(_SRC).as_posix() not in _MAY_NAME_TOOL_ID:
             yield path
-    for root in (_EVALS / "planner_entry", _EVALS / "studio"):
+    for root in (_EVALS / "planner_entry", _EVALS / "studio", _TESTKIT / "testkit" / "harness"):
         yield from sorted(root.rglob("*.py"))
 
 
@@ -103,9 +111,13 @@ def _faults(source: str, path: str) -> tuple[list[str], int, int]:
 
 
 def _sources() -> Iterator[tuple[Path, str]]:
-    for root in (_SRC, _EVALS):
+    for root, base in (
+        (_SRC, _SRC),
+        (_EVALS, _EVALS),
+        (_TESTKIT / "testkit" / "harness", _TESTKIT),
+    ):
         for path in sorted(root.rglob("*.py")):
-            yield path, path.relative_to(_SRC if root == _SRC else _EVALS).as_posix()
+            yield path, path.relative_to(base).as_posix()
 
 
 def _names_tool_id(source: str) -> list[int]:

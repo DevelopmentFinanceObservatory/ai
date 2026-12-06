@@ -114,7 +114,8 @@ jobs:
         shard: [1, 2, 3, 4]
     env:
       UV_FROZEN: "1"
-      # The Postgres-backed fixtures in services/harness/tests/conftest.py.
+      # The Postgres-backed fixtures in testkit.postgres, testkit.harness.fixtures and
+      # services/harness/tests/conftest.py.
       HARNESS_TEST_DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/postgres
     services:
       postgres:

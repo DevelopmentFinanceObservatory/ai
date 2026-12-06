@@ -87,12 +87,20 @@ from harness.wire.units import (
 )
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
+from testkit.harness.chart_limits import LIMITS, admit
+from testkit.harness.data_mcp_definitions import DataMcpDefinitions, SearchStub
+from testkit.harness.scripted_genai import call_part, text_part
+from testkit.harness.scripted_tools import (
+    CannedSearch,
+    chart,
+    fetch_call,
+    make_charts_call,
+    search_call,
+)
+from testkit.harness.studio_routes import AUTH
+from testkit.harness.turn_driver import CONVERSATION
 
-from ...support.chart_limits import LIMITS, admit
-from ...support.data_mcp_definitions import DataMcpDefinitions, SearchStub
 from ...support.graph.scope_scenarios import _hashed_scope, _switched_answer
-from ...support.scripted_genai import call_part, text_part
-from ...support.scripted_tools import CannedSearch, chart, fetch_call, make_charts_call, search_call
 from ...support.studio.apply_unit import (
     BASE_IDENTITY,
     CONSTANT_2023,
@@ -136,9 +144,7 @@ from ...support.studio.studio_app import (
     turn_endpoint,
     view_with,
 )
-from ...support.studio.studio_routes import AUTH
 from ...support.tools.orchestrator_tools import FRANCE_KENYA_NET, _net_family_envelope
-from ...support.turn.turn_driver import CONVERSATION
 
 
 async def test_a_card_drawn_on_a_converted_spec_offers_its_units(pg_engine: AsyncEngine) -> None:

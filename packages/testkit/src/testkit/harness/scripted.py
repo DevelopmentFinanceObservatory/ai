@@ -20,7 +20,6 @@ from typing import Any
 from common.materialisation.frame_ref import FrameRef
 from common.telemetry.mcp_middleware import WRITE_TOKEN_KEY
 from google.genai import Client, types
-
 from harness.agents.host.events import GraphEvent
 from harness.pipeline.execution.completion import FramePublished
 from harness.pipeline.surface.tool_surface import (
@@ -33,13 +32,14 @@ from harness.pipeline.surface.tool_surface import (
 )
 from harness.plan.model.plan import DecisionPick, plan_revision
 from harness.plan.model.requirements import Unit
-from harness.scripted_plan import (
+from harness.turn.node import NodeCtx
+
+from testkit.harness.scripted_plan import (
     SCRIPTED_TOOL_SCHEMAS,
     scripted_aggregate_result,
     scripted_manifest,
     scripted_plan,
 )
-from harness.turn.node import NodeCtx
 
 SCRIPTED_SPEC = "spec_" + "f" * 32
 SCRIPTED_CV = "cv_" + "f" * 32
@@ -333,7 +333,7 @@ async def _one_chunk(part: types.Part) -> AsyncIterator[types.GenerateContentRes
 class ScriptedPlannerModel:
     """A `PlannerModel` with no model.
 
-    Drafts the canned plan `harness.scripted_plan.scripted_plan` builds. A
+    Drafts the canned plan `testkit.harness.scripted_plan.scripted_plan` builds. A
     re-entry -- a replan after a refusal, or a user amendment -- redrafts the
     same steps as the next version rather than reasoning about which one it
     is, since there is no model to reason with.
@@ -386,7 +386,7 @@ class ScriptedPlannerModel:
 
 
 class ScriptedSurface:
-    """A `ToolSurface` over `harness.scripted_plan`'s own declared schemas.
+    """A `ToolSurface` over `testkit.harness.scripted_plan`'s own declared schemas.
 
     `list_tools()` answers `SCRIPTED_TOOL_SCHEMAS` verbatim -- the same
     objects `scripted_plan`'s workflow is compiled against -- so a canned

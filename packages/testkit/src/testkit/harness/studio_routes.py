@@ -5,9 +5,9 @@
 (`ScriptLlm`), and `stream` posts to a route and reads its SSE frames back.
 `studio_client` is an in-process client on the routes, `turn_body` a turn
 request's body, and `frame_for` the frame a `fetch` of a spec_id registers
-when `harness.scripted.ScriptedExecutor` answers it.
+when `testkit.harness.scripted.ScriptedExecutor` answers it.
 
-The parts a script holds are built with `tests.support.scripted_tools`.
+The parts a script holds are built with `testkit.harness.scripted_tools`.
 """
 
 from __future__ import annotations
@@ -29,17 +29,9 @@ from harness.graph.workflow import studio_graph
 from harness.pipeline.execution.ledger import InMemoryRunLedger
 from harness.pipeline.stated_scope import StatedScopeReader
 from harness.pipeline.surface.context import current_conversation_id
-from harness.scripted import (
-    SCRIPTED_CV,
-    SCRIPTED_SPEC,
-    ScriptedExecutor,
-    ScriptedPlannerModel,
-    scripted_publish_result,
-)
-from harness.scripted_plan import scripted_fetch_series_stats
 from harness.settings import HistorySettings, Settings
 from harness.studio.routes import create_studio_router
-from harness.studio.runner import StudioRunner
+from harness.studio.runner import HEARTBEAT_INTERVAL_S, StudioRunner
 from harness.studio.store.store import StudioStore
 from harness.tools.build import build_orchestrator_tools
 from harness.turn.budget import TurnBudget, current_turn_budget
@@ -56,10 +48,18 @@ from harness.wiring import handing_back_planner_failures
 from pydantic_ai.models.google import GoogleModel
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from ..data_mcp_definitions import DataMcpDefinitions
-from ..scripted_genai import Reply, Request, ScriptedGenai, _stream
-from ..scripted_tools import no_resolver
-from ..turn.turn_driver import CONVERSATION, MODEL
+from testkit.harness.data_mcp_definitions import DataMcpDefinitions
+from testkit.harness.scripted import (
+    SCRIPTED_CV,
+    SCRIPTED_SPEC,
+    ScriptedExecutor,
+    ScriptedPlannerModel,
+    scripted_publish_result,
+)
+from testkit.harness.scripted_genai import Reply, Request, ScriptedGenai, _stream
+from testkit.harness.scripted_plan import scripted_fetch_series_stats
+from testkit.harness.scripted_tools import no_resolver
+from testkit.harness.turn_driver import CONVERSATION, MODEL
 
 AUTH = {"Authorization": "Bearer test-token"}
 
@@ -110,7 +110,7 @@ class ScriptLlm(ScriptedGenai):
 
 def frame_for(spec_id: str = SCRIPTED_SPEC) -> str:
     """The frame id a `fetch` of `spec_id` registers when
-    `harness.scripted.ScriptedExecutor` answers its `get_data`."""
+    `testkit.harness.scripted.ScriptedExecutor` answers its `get_data`."""
     return frame_id_for({"spec_id": spec_id, "content_version": SCRIPTED_CV})
 
 
@@ -145,7 +145,7 @@ def orchestrator_app(
 
     `resolver` answers `search` and fails the test by default. `executor`
     answers `get_data`, `describe_frame` and `write_component`
-    (`harness.scripted.ScriptedExecutor` by default). `planner` drafts
+    (`testkit.harness.scripted.ScriptedExecutor` by default). `planner` drafts
     plans (`ScriptedPlannerModel` by default). `tool_surface` runs an
     approved plan's steps, and with `None` `execute` refuses. `served` are
     the seeds or Spec blocks data-mcp's definition lookup answers with, and
@@ -224,7 +224,9 @@ def orchestrator_app(
         edit_model=edit_model,
         early_mints=early_mints,
         run_ledger=ledger if isinstance(ledger, StudioRunLedger) else None,
-        **({"heartbeat_seconds": heartbeat_seconds} if heartbeat_seconds is not None else {}),
+        heartbeat_seconds=(
+            heartbeat_seconds if heartbeat_seconds is not None else HEARTBEAT_INTERVAL_S
+        ),
         history=history if history is not None else HistorySettings(),
         model_name=model_name,
     )

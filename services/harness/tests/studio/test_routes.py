@@ -122,7 +122,6 @@ from harness.plan.terms.records import Period
 from harness.plan.terms.workflow import SelectedSource, ToolId, Workflow, WorkflowStep
 from harness.plan.texts import ASK_USER_NAME
 from harness.public_mcp.ops.ops import vouched_executor
-from harness.scripted import SCRIPTED_SPEC, ScriptedPlannerModel, ScriptedSurface
 from harness.settings import Settings
 from harness.studio import runner
 from harness.studio.answers import _answer_turn_lines, _switch_answer
@@ -180,12 +179,28 @@ from sqlalchemy import text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncEngine
 from starlette.requests import ClientDisconnect
+from testkit.harness.data_mcp_definitions import DataMcpDefinitions, SearchStub
+from testkit.harness.scripted import SCRIPTED_SPEC, ScriptedPlannerModel, ScriptedSurface
+from testkit.harness.scripted_genai import ScriptedGenai, call_part, empty_reply, reply, text_part
+from testkit.harness.scripted_tools import (
+    CannedSearch,
+    chart,
+    definite_envelope,
+    fetch_call,
+    make_charts_call,
+    plan_call,
+    search_call,
+)
+from testkit.harness.studio_routes import (
+    AUTH,
+    ScriptLlm,
+)
+from testkit.harness.turn_driver import CONVERSATION
 
 from ..support.agents.planner_host import served_planner
 from ..support.cards.turn_records import (
     top_donors_plan,
 )
-from ..support.data_mcp_definitions import DataMcpDefinitions, SearchStub
 from ..support.db.legacy_plans import (
     bound_refs_as_a_map,
     rolling_past_the_data,
@@ -196,16 +211,6 @@ from ..support.graph.graph_turns import agent_read
 from ..support.graph.scope_scenarios import _hashed_scope, _switched_answer
 from ..support.resolved_revision import resolved_revision
 from ..support.runner_frames import hold_root
-from ..support.scripted_genai import ScriptedGenai, call_part, empty_reply, reply, text_part
-from ..support.scripted_tools import (
-    CannedSearch,
-    chart,
-    definite_envelope,
-    fetch_call,
-    make_charts_call,
-    plan_call,
-    search_call,
-)
 from ..support.studio.failure_text import classed_sentence, is_user_sentence
 from ..support.studio.stand_in_child import serve_children
 from ..support.studio.store_clock import StoreClock
@@ -244,12 +249,7 @@ from ..support.studio.studio_app import (
     turn_endpoint,
     view_with,
 )
-from ..support.studio.studio_routes import (
-    AUTH,
-    ScriptLlm,
-)
 from ..support.tools.orchestrator_tools import FRANCE_KENYA, FRANCE_KENYA_NET, _net_family_envelope
-from ..support.turn.turn_driver import CONVERSATION
 
 # The frame `ScriptedSurface`'s plan hands back to the agent once it has run.
 PLAN_FRAME = frame_id_for({"spec_id": "ops_" + "9" * 32, "content_version": "ocv_" + "9" * 32})
@@ -995,7 +995,7 @@ async def test_the_stream_waits_no_longer_than_the_bound_for_early_mints(
 
 
 async def test_plan_proposed_pauses_and_approve_resumes_on_a_new_stream() -> None:
-    """The scripted planner and surface (`harness.scripted`'s fakes)
+    """The scripted planner and surface (`testkit.harness.scripted`'s fakes)
     draft the plan and run it, and once it is handed back the agent charts
     its frame. `executor` serves only the hand-back's `describe_frame` and the
     chart's `write_component`, since the plan's own steps run through

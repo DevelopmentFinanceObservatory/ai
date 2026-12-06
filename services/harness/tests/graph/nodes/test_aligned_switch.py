@@ -64,6 +64,7 @@ from harness.plan.state.standing import held_sources
 from harness.plan.terms.records import EvidenceIssueCode, Period, Reduction
 from harness.plan.terms.workflow import ResolvedGroup
 from harness.turn.slots.keys import ORCHESTRATOR_SEARCHES_KEY
+from testkit.harness.scripted_genai import ScriptedGenai
 
 from ...support.agents.basis_alignment import (
     HEALTH,
@@ -93,7 +94,6 @@ from ...support.agents.planner_aligned import (
 )
 from ...support.agents.planner_host import node_ctx, served_planner
 from ...support.agents.planner_tools import PROPOSE_PLAN, call_planner_tool, planner_tools
-from ...support.scripted_genai import ScriptedGenai
 
 _GRANT_EQUIVALENT = f"spec_{'9' * 32}"
 

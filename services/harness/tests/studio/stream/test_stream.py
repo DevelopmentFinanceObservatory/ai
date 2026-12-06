@@ -82,9 +82,9 @@ from harness.wire.frames import (
 )
 from pydantic import BaseModel
 from starlette.types import Message
+from testkit.harness.turn_driver import unconnected_store
 
 from ...support.studio.failure_text import classed_sentence, is_user_sentence
-from ...support.turn.turn_driver import unconnected_store
 
 PRINCIPAL = "principal"
 CONVERSATION = "conversation"

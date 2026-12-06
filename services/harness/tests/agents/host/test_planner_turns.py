@@ -23,6 +23,7 @@ from harness.agents.planner.prompt.declaration import PLAN_NAME
 from harness.pipeline.surface.tool_surface import FixtureSurface
 from harness.plan.model.plan import Plan
 from harness.settings import Settings
+from testkit.harness.scripted_genai import Request, ScriptedGenai, call_part, reply
 
 from ...support.agents.context_probe import prefix_key
 from ...support.agents.planner_expectations import expect, expectation_name, expected, shared
@@ -37,7 +38,6 @@ from ...support.agents.planner_node import (
     texts,
 )
 from ...support.agents.translated_plan import _translated_plan
-from ...support.scripted_genai import Request, ScriptedGenai, call_part, reply
 
 # Gemini's documented placeholder for a first function call sent unsigned.
 SKIP_THOUGHT_SIGNATURE = b"skip_thought_signature_validator"

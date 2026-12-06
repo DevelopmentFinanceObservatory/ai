@@ -2,7 +2,7 @@
 
 A paired eval of the planner, one entry at a time. It measures how often the planner's first plan is accepted, whether its plans use the right requirement kinds, and what an entry costs in model calls, tokens and time. Use it to judge a change to what the planner is shown, such as its `plan` declaration or a new requirement kind, against the planner as served.
 
-It calls the live planner model, so it never runs in CI. CI runs `validate.py`, which needs no model and no network (`services/harness/tests/test_planner_entry_eval.py`).
+It calls the live planner model, so it never runs in CI. CI runs `validate.py`, which needs no model and no network (`evals/tests/planner_entry/test_planner_entry_eval.py`).
 
 ## Run it
 

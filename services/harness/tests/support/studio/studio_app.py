@@ -21,9 +21,7 @@ from harness.studio.routes import create_studio_router
 from harness.studio.store.store import StudioStore
 from harness.turn.slots.frames import frame_id_for
 from sqlalchemy.ext.asyncio import AsyncEngine
-
-from ..resolved_revision import resolved_revision
-from ..scripted_tools import (
+from testkit.harness.scripted_tools import (
     CannedSearch,
     chart,
     definite_envelope,
@@ -31,8 +29,7 @@ from ..scripted_tools import (
     make_charts_call,
     search_call,
 )
-from ..turn.turn_driver import CONVERSATION
-from .studio_routes import (
+from testkit.harness.studio_routes import (
     AUTH,
     CLIENT_FEATURES,
     orchestrator_app,
@@ -40,6 +37,9 @@ from .studio_routes import (
     studio_client,
     turn_body,
 )
+from testkit.harness.turn_driver import CONVERSATION
+
+from ..resolved_revision import resolved_revision
 
 SPEC_A = "spec_" + "a" * 32
 

@@ -39,6 +39,20 @@ from harness.turn.budget import TurnBudget, current_turn_budget
 from harness.turn.slots.keys import ORCHESTRATOR_BRIEF_KEY
 from harness.turn.store import AgentRecord
 from sqlalchemy.ext.asyncio import AsyncEngine
+from testkit.harness.scripted_genai import (
+    Reply,
+    Request,
+    ScriptedGenai,
+    blocked_reply,
+    call_part,
+    empty_reply,
+    live_call_reply,
+    malformed_call_reply,
+    reply,
+    text_part,
+    thought_part,
+)
+from testkit.harness.turn_driver import numbered_call_ids as _numbered_call_ids
 
 from ...support.agents.gemini_model import (
     HangingGenai,
@@ -70,20 +84,6 @@ from ...support.agents.translated_plan import _translated_plan
 from ...support.cards.turn_records import (
     switchable_scope,
 )
-from ...support.scripted_genai import (
-    Reply,
-    Request,
-    ScriptedGenai,
-    blocked_reply,
-    call_part,
-    empty_reply,
-    live_call_reply,
-    malformed_call_reply,
-    reply,
-    text_part,
-    thought_part,
-)
-from ...support.turn.turn_driver import numbered_call_ids as _numbered_call_ids
 
 _SPEC = "spec_" + "c" * 32
 _SPEC_NEW = "spec_" + "d" * 32
@@ -467,9 +467,10 @@ async def _studio_frames(planner: PlannerAdapter, engine: AsyncEngine) -> list[A
     """The frames of a Studio turn whose orchestrator hands the question to `planner`."""
     # Studio's wiring is imported by the Studio tests alone, so the entry
     # tests above load apart from it.
-    from ...support.scripted_tools import plan_call as orchestrator_plan  # noqa: PLC0415
+    from testkit.harness.scripted_tools import plan_call as orchestrator_plan  # noqa: PLC0415
+    from testkit.harness.studio_routes import stream, studio_client, turn_body  # noqa: PLC0415
+
     from ...support.studio.studio_app import build_app, plain_text_part  # noqa: PLC0415
-    from ...support.studio.studio_routes import stream, studio_client, turn_body  # noqa: PLC0415
 
     app = build_app(
         orchestrator_plan(QUESTION), plain_text_part("Planned."), planner=planner, engine=engine

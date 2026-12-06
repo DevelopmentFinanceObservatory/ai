@@ -102,8 +102,6 @@ from harness.plan.state.plan_slots import (
 from harness.plan.terms.records import Period, RankAmong, RankDirection, Reduction, StatVarReading
 from harness.plan.terms.workflow import ReadingSetBy
 from harness.public_mcp.ops.ops import vouched_executor
-from harness.scripted import ScriptedPlannerModel, ScriptedSurface
-from harness.scripted_plan import scripted_fetch_series_stats
 from harness.settings import Settings
 from harness.studio.clients.resolver import McpResolver
 from harness.tools.build import build_orchestrator_tools
@@ -135,12 +133,17 @@ from harness.wire.units import UnitChoice
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 from testkit.clock import until
+from testkit.harness.data_mcp_definitions import DataMcpDefinitions, SearchStub
+from testkit.harness.scripted import ScriptedPlannerModel, ScriptedSurface
+from testkit.harness.scripted_genai import ScriptedGenai, call_part, reply, text_part
+from testkit.harness.scripted_plan import scripted_fetch_series_stats
+from testkit.harness.scripted_tools import plan_call, scripted_orchestrator
+from testkit.harness.turn_driver import SegmentRun, TurnDriver, numbered_call_ids, scripted_models
 
 from ...support.agents.planner_entry import base_program
 from ...support.agents.planner_host import node_ctx, served_planner
 from ...support.agents.planner_host import plan_call as minimal_plan
 from ...support.agents.session_events import one_answer, turn_pause, user_answer
-from ...support.data_mcp_definitions import DataMcpDefinitions, SearchStub
 from ...support.graph.graph_turns import given, opening_graph
 from ...support.graph.orchestrate_ask import (
     AID,
@@ -171,9 +174,6 @@ from ...support.graph.scope_scenarios import (
     _hashed_scope,
     _switched_answer,
 )
-from ...support.scripted_genai import ScriptedGenai, call_part, reply, text_part
-from ...support.scripted_tools import plan_call, scripted_orchestrator
-from ...support.turn.turn_driver import SegmentRun, TurnDriver, numbered_call_ids, scripted_models
 
 _BRIEF = "kenya debt"
 

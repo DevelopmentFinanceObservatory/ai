@@ -39,10 +39,10 @@ from opentelemetry import trace
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from presentation_mcp.assembler import holder
 from presentation_mcp.assembler.contract import ChartLimits
+from testkit.harness.chart_limits import admit
+from testkit.harness.scripted_genai import Request, ScriptedGenai, reply, text_part
 
 from ...support.agents.pai_runs import DIGESTS, TODAY
-from ...support.chart_limits import admit
-from ...support.scripted_genai import Request, ScriptedGenai, reply, text_part
 
 # A retired model's name, which Studio refuses.
 _FLASH = "gemini-3.8-flash"

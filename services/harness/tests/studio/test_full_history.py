@@ -60,8 +60,7 @@ from pydantic_ai.messages import (
 from pydantic_ai.usage import RequestUsage
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
-
-from ..support.scripted_genai import (
+from testkit.harness.scripted_genai import (
     Reply,
     Request,
     call_part,
@@ -69,7 +68,16 @@ from ..support.scripted_genai import (
     thought_part,
     usage_metadata,
 )
-from ..support.scripted_tools import CannedSearch, definite_envelope
+from testkit.harness.scripted_tools import CannedSearch, definite_envelope
+from testkit.harness.studio_routes import (
+    CLIENT_FEATURES,
+    orchestrator_app,
+    stream,
+    studio_client,
+    turn_body,
+)
+from testkit.harness.turn_driver import CONVERSATION, MODEL
+
 from ..support.studio.apply_unit import (
     CONSTANT_2023,
     ENVELOPE,
@@ -104,14 +112,6 @@ from ..support.studio.studio_resume import (
     leave_once,
     resume_body,
 )
-from ..support.studio.studio_routes import (
-    CLIENT_FEATURES,
-    orchestrator_app,
-    stream,
-    studio_client,
-    turn_body,
-)
-from ..support.turn.turn_driver import CONVERSATION, MODEL
 
 pytestmark = pytest.mark.usefixtures("hydrogen_studio")
 

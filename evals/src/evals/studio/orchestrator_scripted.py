@@ -6,7 +6,7 @@ a model or an upstream would answer:
 - the orchestrator agent is the real Pydantic AI agent
   (`orchestrator.agent.orchestrator_agent`) on its real model
   (`harness.agents.models.gemini_model.gemini_model`), whose google-genai client
-  (`harness.scripted.scripted_client`) answers from a script of tool calls
+  (`testkit.harness.scripted.scripted_client`) answers from a script of tool calls
   and text, one entry per model call, across every turn of a case;
 - the planner is the served one (`harness.planner_adapter.PlannerAdapter`),
   its model calls answered by a scripted google-genai client from the case's
@@ -17,7 +17,7 @@ a model or an upstream would answer:
   execution and hand-back nodes run on the plan the planner compiled;
 - search answers from the case's canned envelopes, run through the digest the
   served resolver builds (`harness.tool_contracts.resolver_digest`);
-- the tool surface and executor are `harness.scripted`'s, wrapped to log
+- the tool surface and executor are `testkit.harness.scripted`'s, wrapped to log
   every call and to refuse a retrieval the case names;
 - the release presentation-mcp admits at startup is the one it recorded from
   dfo-apis (`services/presentation-mcp/tests/fixtures/release.json`), held for
@@ -72,14 +72,6 @@ from harness.pipeline.surface.tool_surface import (
     ToolSchema,
     ToolSurfaceUnavailableError,
 )
-from harness.scripted import (
-    ModelRequest,
-    ScriptedExecutor,
-    ScriptedSurface,
-    scripted_client,
-    scripted_publish_result,
-)
-from harness.scripted_plan import scripted_fetch_series_stats
 from harness.settings import HistorySettings, Settings
 from harness.studio.routes import create_studio_router
 from harness.studio.runner import StudioRunner
@@ -93,6 +85,14 @@ from harness.wiring import handing_back_planner_failures
 from presentation_mcp.assembler import holder
 from presentation_mcp.assembler.contract import AdmittedRelease, ChartLimits
 from sqlalchemy.ext.asyncio import AsyncEngine
+from testkit.harness.scripted import (
+    ModelRequest,
+    ScriptedExecutor,
+    ScriptedSurface,
+    scripted_client,
+    scripted_publish_result,
+)
+from testkit.harness.scripted_plan import scripted_fetch_series_stats
 
 # What a model says once its script runs out. The run records the exhaustion
 # (`Log.exhausted`) and reports the case as under-scripted, so a turn nothing

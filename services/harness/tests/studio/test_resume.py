@@ -23,7 +23,6 @@ from fastapi.responses import JSONResponse
 from google.genai import types
 from harness.cards.units.moves import unit_move
 from harness.pipeline.surface.tool_surface import ProgressCallback, ToolCallResult
-from harness.scripted import ScriptedSurface
 from harness.studio import routes as studio_module
 from harness.studio.routes import (
     _answer_again,
@@ -52,8 +51,8 @@ from harness.wire.requests import MAX_INTERRUPT_TEXT_CHARS, TextAnswer
 from harness.wire.units import ApplyUnit, UnitChoice, UnitPrices
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
-
-from ..support.scripted_tools import (
+from testkit.harness.scripted import ScriptedSurface
+from testkit.harness.scripted_tools import (
     CannedSearch,
     chart,
     definite_envelope,
@@ -62,6 +61,16 @@ from ..support.scripted_tools import (
     plan_call,
     search_call,
 )
+from testkit.harness.studio_routes import (
+    AUTH,
+    frame_for,
+    orchestrator_app,
+    stream,
+    studio_client,
+    turn_body,
+)
+from testkit.harness.turn_driver import CONVERSATION
+
 from ..support.studio.store_clock import StoreClock
 from ..support.studio.studio_resume import (
     DEADLINE_S,
@@ -70,15 +79,6 @@ from ..support.studio.studio_resume import (
     post_then_leave,
     resume_body,
 )
-from ..support.studio.studio_routes import (
-    AUTH,
-    frame_for,
-    orchestrator_app,
-    stream,
-    studio_client,
-    turn_body,
-)
-from ..support.turn.turn_driver import CONVERSATION
 
 # The principal `AUTH`'s bearer token resolves to.
 PRINCIPAL = "u_" + hashlib.sha256(b"test-token").hexdigest()[:16]

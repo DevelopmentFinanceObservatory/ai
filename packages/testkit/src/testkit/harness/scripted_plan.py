@@ -5,7 +5,7 @@
 and the `Workflow` `compiler.compile.compile_plan` builds from it against
 `SCRIPTED_TOOL_SCHEMAS`. Compiling is what pins the workflow's
 `input_schema_hash`, `output_schema_hash` and `implementation_version`: they
-come out of the same `ToolSchema` objects `harness.scripted.ScriptedSurface`
+come out of the same `ToolSchema` objects `testkit.harness.scripted.ScriptedSurface`
 declares through `list_tools()`, so `executor.run._Run._surface_as_compiled`
 reads the plan's pins against the surface's own schemas and finds them
 already equal, by construction rather than by a hash copied in by hand.
@@ -25,7 +25,6 @@ from typing import Any
 import pyarrow as pa
 from data_mcp.frames.series_statistics import series_statistics_table
 from data_mcp.get_data.manifest import Manifest, SeriesStatisticsModel
-
 from harness.pipeline.compilation.compile import compile_plan
 from harness.pipeline.surface.capabilities import CAPABILITIES, ToolCapability
 from harness.pipeline.surface.tool_surface import ToolSchema
@@ -45,7 +44,7 @@ _RETRIEVE_STEP_ID = "retrieve"
 _AGGREGATE_STEP_ID = "totals"
 
 # What `get_data` mints for a retrieval: `ops_`/`ocv_` ids distinct from the
-# `spec_`/`cv_` ids `harness.scripted`'s own frames use, so a scripted-plan
+# `spec_`/`cv_` ids `testkit.harness.scripted`'s own frames use, so a scripted-plan
 # frame is never mistaken for one `ScriptedExecutor` answers directly.
 _RESULT_SPEC_ID = "ops_" + "9" * 32
 _RESULT_CONTENT_VERSION = "ocv_" + "9" * 32
@@ -213,11 +212,11 @@ def scripted_plan(question: str, *, spec_id: str | None) -> Plan:
         question: The plan's stated question, cut to `MAX_QUESTION_CHARS` by
             `cut_user_text` when it is longer.
         spec_id: The source to retrieve. Falls back to
-            `harness.scripted.SCRIPTED_SPEC` when `None`.
+            `testkit.harness.scripted.SCRIPTED_SPEC` when `None`.
 
     Returns:
         A `Plan` in `PENDING_APPROVAL`, its workflow's pins equal to what
-        `harness.scripted.ScriptedSurface.list_tools()` declares.
+        `testkit.harness.scripted.ScriptedSurface.list_tools()` declares.
     """
     resolved_spec_id = spec_id if spec_id is not None else "spec_" + "f" * 32
 

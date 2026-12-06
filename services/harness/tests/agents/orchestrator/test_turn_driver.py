@@ -23,7 +23,6 @@ from harness.agents.orchestrator.run import (
     StoredHistory,
     run_orchestrator,
 )
-from harness.scripted import SCRIPTED_SPEC
 from harness.turn import transcript as entries
 from harness.turn.events import NodeDone
 from harness.turn.loop import END, Graph, Outcome
@@ -31,16 +30,16 @@ from harness.turn.node import Next, Node, NodeCtx, Pause
 from harness.turn.slots.keys import ORCHESTRATOR_PENDING_KEY, ORCHESTRATOR_SPECS_KEY
 from harness.turn.store import TurnStatus
 from sqlalchemy.ext.asyncio import AsyncEngine
-
-from ...support.scripted_genai import reply, text_part
-from ...support.scripted_tools import (
+from testkit.harness.scripted import SCRIPTED_SPEC
+from testkit.harness.scripted_genai import reply, text_part
+from testkit.harness.scripted_tools import (
     CannedSearch,
     ask_user_call,
     definite_envelope,
     scripted_orchestrator,
     search_call,
 )
-from ...support.turn.turn_driver import (
+from testkit.harness.turn_driver import (
     ScriptedModels,
     TurnDriver,
     numbered_call_ids,

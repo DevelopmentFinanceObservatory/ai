@@ -44,9 +44,8 @@ from harness.wire.units import (
 )
 from presentation_mcp.assembler.contract import ChartLimits
 from pydantic import ValidationError
-
-from ...support.chart_limits import LIMITS, admit
-from ...support.turn.turn_driver import unconnected_store
+from testkit.harness.chart_limits import LIMITS, admit
+from testkit.harness.turn_driver import unconnected_store
 
 _DEFAULT = {"format": "parquet", "bundle": False, "layout": "frame"}
 _SPEC = "spec_" + "b" * 32

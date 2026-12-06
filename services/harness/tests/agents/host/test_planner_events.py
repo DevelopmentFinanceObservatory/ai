@@ -28,6 +28,15 @@ from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSurface
 from harness.plan.texts import PLANNER_ASK
 from harness.turn import transcript
 from harness.turn.store import AgentRecord
+from testkit.harness.scripted_genai import (
+    Reply,
+    ScriptedGenai,
+    call_part,
+    reply,
+    text_part,
+    thought_part,
+    usage_metadata,
+)
 
 from ...support.agents.planner_expectations import expect, expectation_name
 from ...support.agents.planner_host import PlannerHarness, ask_call, planner_calls, served_planner
@@ -41,15 +50,6 @@ from ...support.agents.session_events import (
     tool_call,
     turn_pause,
     user_answer,
-)
-from ...support.scripted_genai import (
-    Reply,
-    ScriptedGenai,
-    call_part,
-    reply,
-    text_part,
-    thought_part,
-    usage_metadata,
 )
 
 _QUESTION = "How much aid did Ghana receive?"

@@ -55,8 +55,7 @@ from harness.turn.conversation.segment import _wire_id
 from harness.turn.node import NodeCtx, StopScope, TurnKey
 from harness.turn.store import AgentRecord
 from harness.turn.transcript import Transcript
-
-from ..scripted_genai import ScriptedGenai, call_part
+from testkit.harness.scripted_genai import ScriptedGenai, call_part
 
 KEY = TurnKey("user-1", "conv_01test0000", 1)
 # The message a run opens the turn on when the test names none.

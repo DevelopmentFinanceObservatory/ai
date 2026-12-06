@@ -17,8 +17,7 @@ from harness.agents.orchestrator.instructions import INSTRUCTION
 from harness.agents.orchestrator.run import Opening, run_orchestrator
 from harness.tools.build import build_orchestrator_tools
 from harness.turn.slots.budgets import BUDGETS
-
-from ...support.scripted_genai import ScriptedGenai, reply, text_part
+from testkit.harness.scripted_genai import ScriptedGenai, reply, text_part
 
 
 async def _unused(**kwargs: Any) -> Any:

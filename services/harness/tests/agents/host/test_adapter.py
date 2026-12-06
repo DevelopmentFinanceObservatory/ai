@@ -161,6 +161,16 @@ from harness.turn.slots.keys import (
 )
 from harness.turn.store import AgentRecord
 from harness.wiring import handing_back_planner_failures
+from testkit.harness.scripted_genai import (
+    Reply,
+    Request,
+    ScriptedGenai,
+    Step,
+    call_part,
+    held,
+    reply,
+    text_part,
+)
 
 from ...support.agents.basis_alignment import (
     HEALTH,
@@ -210,16 +220,6 @@ from ...support.cards.turn_records import (
     switchable_scope,
 )
 from ...support.pipeline.evidence_manifest import _manifest, _series_stats, _stat
-from ...support.scripted_genai import (
-    Reply,
-    Request,
-    ScriptedGenai,
-    Step,
-    call_part,
-    held,
-    reply,
-    text_part,
-)
 from ...support.search_results import search_result_parts
 
 SPEC = "spec_" + "a" * 32

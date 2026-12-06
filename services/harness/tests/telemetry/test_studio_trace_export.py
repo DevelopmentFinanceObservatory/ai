@@ -34,7 +34,6 @@ from google.genai import types
 from harness.pipeline.early_mint import EarlyMints
 from harness.pipeline.surface.context import current_conversation_caller
 from harness.pipeline.surface.tool_surface import record_tool_result
-from harness.scripted import ScriptedExecutor, ScriptedSurface
 from harness.settings import Settings
 from harness.studio.clients import resolver as resolver_
 from harness.studio.clients.executor import McpExecutor
@@ -52,9 +51,10 @@ from opentelemetry import trace
 from opentelemetry.proto.trace.v1.trace_pb2 import Span
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncEngine
+from testkit.harness.scripted import ScriptedExecutor, ScriptedSurface
+from testkit.harness.scripted_tools import plan_call, search_call
+from testkit.harness.studio_routes import orchestrator_app
 
-from ..support.scripted_tools import plan_call, search_call
-from ..support.studio.studio_routes import orchestrator_app
 from .conftest import Quiescence
 
 CONVERSATION = "conv_trace_export_01"

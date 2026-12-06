@@ -28,8 +28,7 @@ from harness.agents.planner.pydantic_run import (
 from pydantic_ai import RunContext, Tool
 from pydantic_ai.models.google import GoogleModel
 from pydantic_ai.providers.google import GoogleProvider
-
-from ...support.scripted_genai import (
+from testkit.harness.scripted_genai import (
     Reply,
     ScriptedGenai,
     blocked_reply,
