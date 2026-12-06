@@ -115,10 +115,61 @@ source_modules = ["harness"]
 forbidden_modules = ["testkit"]
 
 [[tool.importlinter.contracts]]
-name = "harness.pipeline sits above harness.plan"
+name = "harness layers"
 type = "layers"
 containers = ["harness"]
-layers = ["pipeline", "plan"]
+layers = [
+    "studio",
+    "graph",
+    "agents",
+    "tools | public_mcp",
+    "turn",
+    "cards",
+    "db",
+    "pipeline",
+    "plan",
+    "wire",
+]
+exhaustive = true
+exhaustive_ignores = [
+    "cli",
+    "server",
+    "settings",
+    "wiring",
+    "langfuse_export",
+    # Scripted test doubles: tests and evals import them, no harness module does.
+    "scripted",
+    "scripted_plan",
+]
+ignore_imports = [
+    # ConversationState validates a stored turn against StoredHistory at load; StoredHistory carries the orchestrator's instruction markers.
+    "harness.turn.conversation.usage -> harness.agents.orchestrator.run",
+]
+
+[[tool.importlinter.contracts]]
+name = "nothing imports the service assembly"
+type = "forbidden"
+source_modules = [
+    "harness.wire",
+    "harness.plan",
+    "harness.pipeline",
+    "harness.db",
+    "harness.cards",
+    "harness.turn",
+    "harness.tools",
+    "harness.public_mcp",
+    "harness.agents",
+    "harness.graph",
+    "harness.studio",
+]
+forbidden_modules = [
+    "harness.server",
+    "harness.wiring",
+    "harness.cli",
+    "harness.langfuse_export",
+    "harness.scripted",
+    "harness.scripted_plan",
+]
 
 [[tool.importlinter.contracts]]
 name = "pipeline stages"
@@ -127,63 +178,10 @@ containers = ["harness.pipeline"]
 layers = ["translation | execution", "compilation", "evidence", "surface"]
 
 [[tool.importlinter.contracts]]
-name = "the tool layer and the public MCP are independent"
-type = "independence"
-modules = ["harness.tools", "harness.public_mcp"]
-
-[[tool.importlinter.contracts]]
-name = "pipeline and plan import no other harness module"
-type = "forbidden"
-source_modules = ["harness.pipeline", "harness.plan"]
-forbidden_modules = [
-    "harness.agents",
-    "harness.turn.conversation.approval",
-    "harness.studio.auth",
-    "harness.cards.units.card",
-    "harness.cards.charts.binding",
-    "harness.cards.charts.intent",
-    "harness.cli",
-    "harness.db",
-    "harness.cards.frames.derived",
-    "harness.studio.fatal_codes",
-    "harness.cards.frames.rows",
-    "harness.studio.edit.generative",
-    "harness.graph",
-    "harness.langfuse_export",
-    "harness.studio.refresh",
-    "harness.studio.clients.executor",
-    "harness.cards.charts.limits",
-    "harness.cards.units.place_options",
-    "harness.cards.plan_card.display",
-    "harness.cards.units.price_decisions",
-    "harness.turn.price_gate",
-    "harness.cards.frames.provenance",
-    "harness.public_mcp",
-    "harness.cards.rolling.recipe_replay",
-    "harness.cards.frames.reply_figures",
-    "harness.cards.rolling.cards",
-    "harness.turn.ledger",
-    "harness.scripted",
-    "harness.scripted_plan",
-    "harness.graph.seeds",
-    "harness.cards.plan_card.sentences",
-    "harness.server",
-    "harness.studio.routes",
-    "harness.studio.edit.change",
-    "harness.studio.stream.relay",
-    "harness.turn.conversation.state",
-    "harness.studio.store.store",
-    "harness.studio.stream.stream",
-    "harness.studio.translate.translator",
-    "harness.tools",
-    "harness.turn",
-    "harness.turn.budget",
-    "harness.cards.records.plan",
-    "harness.cards.units.offer",
-    "harness.cards.units.series",
-    "harness.cards.units.switch",
-    "harness.wiring",
-]
+name = "agents"
+type = "layers"
+containers = ["harness.agents"]
+layers = ["host", "planner", "orchestrator", "models"]
 
 [tool.ruff]
 target-version = "py313"
