@@ -30,14 +30,9 @@ from harness.graph.state import (
 )
 from harness.pipeline.contracts import resolver_digest
 from harness.pipeline.surface.tool_surface import ToolCallResult
-from harness.pipeline.translation.discovery.discover_source import (
-    DiscoveryLog,
-    DiscoveryRecord,
-    found_blocks,
-    read_found_scope,
-    requirement_revision,
-    save_log,
-)
+from harness.pipeline.translation.discovery.describe import requirement_revision
+from harness.pipeline.translation.discovery.discover_source import found_blocks, read_found_scope
+from harness.pipeline.translation.discovery.log import DiscoveryLog, DiscoveryRecord, save_log
 from harness.pipeline.translation.referral import Referral, ReferralKind, save_referral
 from harness.plan.model.decisions import DecisionFixes, ResolvedBy
 from harness.plan.model.plan import load_plan, plan_revision

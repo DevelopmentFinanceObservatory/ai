@@ -32,18 +32,21 @@ from harness.pipeline.stated_scope import (
     stated_compile_unreachable,
 )
 from harness.pipeline.surface.tool_surface import ToolSurface, ToolSurfaceUnavailableError
-from harness.pipeline.translation.discovery.discover_source import (
-    SEARCH,
+from harness.pipeline.translation.discovery.deadline import (
     DefinitionNotResolvedError,
-    PartNotResolvedError,
-    answered_once_at,
     call_within_entry,
+)
+from harness.pipeline.translation.discovery.discover_source import SEARCH, read_found_scope
+from harness.pipeline.translation.discovery.pins import (
+    PartNotResolvedError,
     pin_warnings,
-    read_found_scope,
+    resolved_spec,
+)
+from harness.pipeline.translation.discovery.resolution import (
+    answered_once_at,
     refusal_retryable,
     resolve_definition,
     resolve_definition_at,
-    resolved_spec,
 )
 from harness.pipeline.translation.stated_drop import STATED_DROP_STATUS, stated_drop_answer
 from harness.plan.model.requirements import UnsupportedOperation

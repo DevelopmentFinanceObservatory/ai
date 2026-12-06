@@ -16,7 +16,7 @@ from data_mcp.upstream import resolution
 from harness.agents import build_studio_surface, studio_deadlines
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import FixtureSurface, ToolCallResult, ToolSurface
-from harness.pipeline.translation.discovery import discover_source as discovery
+from harness.pipeline.translation.discovery import definitions
 from harness.planner_adapter import PlannerAdapter
 from harness.settings import Settings
 from harness.wiring import build_planner
@@ -80,11 +80,11 @@ async def test_the_served_translation_resolves_through_the_graph_and_reads_the_n
 
     build_planner(settings=Settings(), surface=FixtureSurface(schemas=[]))
 
-    assert built["resolve_entities"] is discovery.graph_resolve
+    assert built["resolve_entities"] is definitions.graph_resolve
     assert built["anchor_read"] is translator_tool.read_within_entry
     # `graph_resolve` reads `data_mcp.upstream.resolution` when called, so the conftest's
     # stand-in for the graph answers here.
-    outcomes = await discovery.graph_resolve({"names": ["Kenya"]})
+    outcomes = await definitions.graph_resolve({"names": ["Kenya"]})
     assert outcomes == {"names": {"Kenya": resolution.NotFound(near_matches=[])}}
 
 

@@ -94,7 +94,7 @@ from harness.pipeline.surface.tool_surface import (
     ToolSchema,
     ToolSurface,
 )
-from harness.pipeline.translation.discovery.discover_source import PartFault, PartNotResolvedError
+from harness.pipeline.translation.discovery.pins import PartFault, PartNotResolvedError
 from harness.plan.model.decisions import Decision, DecisionFixes, PlanStatus, ResolvedBy
 from harness.plan.model.plan import Plan as PlannerPlan
 from harness.plan.model.plan import (

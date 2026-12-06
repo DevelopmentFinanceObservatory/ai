@@ -154,11 +154,8 @@ from harness.pipeline.results import Outcome, ProblemCode
 from harness.pipeline.stated_scope import StatedScopeReader, read_stated_scope
 from harness.pipeline.surface.arguments import step_verbs
 from harness.pipeline.surface.tool_surface import ToolSurface
-from harness.pipeline.translation.discovery.discover_source import (
-    CutCalls,
-    current_cut_calls,
-    resolving_once,
-)
+from harness.pipeline.translation.discovery.deadline import CutCalls, current_cut_calls
+from harness.pipeline.translation.discovery.resolution import resolving_once
 from harness.pipeline.translation.mechanical import clear_compile_failures
 from harness.pipeline.translation.referral import ReferralKind
 from harness.pipeline.translation.stated_drop import STATED_DROP_STATUS, accept_stated_drops

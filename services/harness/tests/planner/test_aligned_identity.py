@@ -30,7 +30,8 @@ from harness.pipeline.compilation.compile import compile_plan
 from harness.pipeline.results import Outcome, ProblemCode
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSurface
-from harness.pipeline.translation.discovery.discover_source import build_discover_source, load_log
+from harness.pipeline.translation.discovery.discover_source import build_discover_source
+from harness.pipeline.translation.discovery.log import load_log
 from harness.pipeline.translation.mechanical import build_translation
 from harness.pipeline.translation.referral import Referral, ReferralKind, save_referral
 from harness.plan.checks.references import AnswerMode

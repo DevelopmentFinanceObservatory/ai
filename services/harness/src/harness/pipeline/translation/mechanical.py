@@ -52,11 +52,8 @@ from common.canonical import canonical_digest
 
 from harness.pipeline.results import Action, Outcome, ProblemCode, problem
 from harness.pipeline.surface.tool_surface import ToolSchema, ToolSurfaceUnavailableError
-from harness.pipeline.translation.discovery.discover_source import (
-    current_draft,
-    dataset_keys,
-    load_log,
-)
+from harness.pipeline.translation.discovery.describe import current_draft
+from harness.pipeline.translation.discovery.log import dataset_keys, load_log
 from harness.pipeline.translation.referral import ReferralKind
 from harness.plan.model.plan import Plan
 from harness.plan.model.requirements import (

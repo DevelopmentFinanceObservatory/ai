@@ -144,12 +144,9 @@ from harness.pipeline.surface.tool_surface import (
     ToolSurfaceUnavailableError,
     transient,
 )
-from harness.pipeline.translation.discovery.discover_source import (
-    DefinitionNotResolvedError,
-    PartNotResolvedError,
-    resolve_definition,
-    resolved_spec,
-)
+from harness.pipeline.translation.discovery.deadline import DefinitionNotResolvedError
+from harness.pipeline.translation.discovery.pins import PartNotResolvedError, resolved_spec
+from harness.pipeline.translation.discovery.resolution import resolve_definition
 from harness.plan.search.scope_choices import mark_planner_axes
 from harness.price_decisions import (
     decided,

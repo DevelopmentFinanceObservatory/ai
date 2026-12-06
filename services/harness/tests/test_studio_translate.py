@@ -56,7 +56,7 @@ from harness.pipeline.surface.tool_surface import (
     ToolSchema,
     ToolSurfaceUnavailableError,
 )
-from harness.pipeline.translation.discovery.discover_source import NoTimeLeftError
+from harness.pipeline.translation.discovery.deadline import NoTimeLeftError
 from harness.pipeline.translation.referral import (
     ENTITY_CHOICE_REPAIR,
     REFERRAL_STATE_KEY,

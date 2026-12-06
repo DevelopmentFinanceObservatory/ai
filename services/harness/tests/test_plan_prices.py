@@ -37,7 +37,8 @@ from harness.pipeline.contracts import resolver_digest
 from harness.pipeline.evidence.entities import resolve_group
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSchema
-from harness.pipeline.translation.discovery.discover_source import NoTimeLeftError, PartFault
+from harness.pipeline.translation.discovery.deadline import NoTimeLeftError
+from harness.pipeline.translation.discovery.pins import PartFault
 from harness.pipeline.translation.mechanical import COMPILE_FAILURES_STATE_KEY, _failure_fingerprint
 from harness.plan.model.decisions import ResolvedBy
 from harness.plan.model.plan import Plan, load_plan

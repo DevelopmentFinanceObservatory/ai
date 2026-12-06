@@ -40,8 +40,8 @@ from harness.graph.state import (
 from harness.pipeline.results import ProblemCode
 from harness.pipeline.surface.context import ModelCall, current_model_usage
 from harness.pipeline.surface.tool_surface import FixtureSurface, ToolCallResult
-from harness.pipeline.translation.discovery import discover_source as discovery
-from harness.pipeline.translation.discovery.discover_source import current_cut_calls
+from harness.pipeline.translation.discovery import resolution
+from harness.pipeline.translation.discovery.deadline import current_cut_calls
 from harness.pipeline.translation.mechanical import COMPILE_FAILURES_STATE_KEY
 from harness.pipeline.translation.stated_drop import (
     CURRENT_PRICES_READING,
@@ -2261,7 +2261,7 @@ async def test_an_entry_opens_and_closes_around_its_run(
                 {
                     "cut_calls": current_cut_calls.get() is not None,
                     "time_left": current_discovery_time_left.get() is not None,
-                    "resolving_once": discovery._current_resolving.get() is not None,
+                    "resolving_once": resolution._current_resolving.get() is not None,
                     "rounds": load_plan_rounds(state),
                     "amendment": amendment_entry(state),
                     "pick": held_pick(state),

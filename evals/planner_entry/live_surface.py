@@ -69,7 +69,7 @@ from harness.agents import studio_deadlines
 from harness.derived_frames import derived_file
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSchema
-from harness.pipeline.translation.discovery.discover_source import graph_describe, graph_resolve
+from harness.pipeline.translation.discovery.definitions import graph_describe, graph_resolve
 from harness.public_mcp.ops import vouched_executor
 from harness.settings import Settings
 
