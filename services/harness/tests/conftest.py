@@ -83,11 +83,14 @@ from typing import Any, cast
 import httpx2
 import pytest
 from analysis_mcp.runner.derived import runner_holder
+from common.materialisation.stores.holder import set_store as set_frame_store
 from common.service import auth as mcp_auth
 from common.service.caller import set_supplied_caller, set_supplied_turn
+from data_mcp.definitions.holder import set_store as set_definition_store
 from data_mcp.upstream import nodes as node_lookup
 from data_mcp.upstream import resolution
 from data_mcp.upstream.graph_wire import NotHeldEntry
+from data_mcp.upstream.holder import set_client as set_upstream_client
 from fastapi import FastAPI
 from fastmcp.client.transports import StreamableHttpTransport
 from harness.db.migrate import apply_pending
@@ -294,6 +297,26 @@ def _reset_mcp_auth_gate() -> Any:
     """
     yield
     mcp_auth.reset()
+
+
+@pytest.fixture(autouse=True)
+def _reset_lazy_holders() -> Iterator[None]:
+    """Leave the process holders a test reaches outside a server lifespan empty.
+
+    Harness code run with no lifespan makes each holder build its lazy default
+    and keep it: the frame store (the Studio app's chart and card reads,
+    `frame_rows`), data-mcp's definition store (search and discovery tools) and
+    data-mcp's upstream client. A later test would read that leftover. For the
+    frame store it does even under a lifespan: analysis-mcp's installs its own
+    store only when none is set, so a fixture handing that lifespan a store
+    (`_build_store`) would be ignored. The values are dropped unclosed: each was
+    built on the test's own event loop, closed by the time this teardown runs,
+    and the in-memory stores hold nothing to close.
+    """
+    yield
+    set_frame_store(None)
+    set_definition_store(None)
+    set_upstream_client(None)
 
 
 @pytest.fixture(autouse=True)
