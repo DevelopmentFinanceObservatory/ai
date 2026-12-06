@@ -133,10 +133,10 @@ from harness.studio.routes import _acquire_or_conflict, _spec_use_sink, create_s
 from harness.studio.store import turn_lines
 from harness.studio.store.standing import ConversationStale, Renewal, SegmentClose
 from harness.studio.store.store import SEQ_BLOCK, StudioStore
+from harness.studio.store.writes import keep_turn_records
 from harness.studio.stream.stream import Finish, LockHold, WorkEnd, ending
 from harness.studio.translate.fatal import STREAM_RETRY_AFTER_S, _stream_fatal, failure_detail
 from harness.studio.translate.recording import _RecordingExecutor
-from harness.studio.translate.translator import keep_turn_records
 from harness.turn.conversation import segment, usage
 from harness.turn.conversation.pending import (
     _PendingChoice,

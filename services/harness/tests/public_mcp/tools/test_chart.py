@@ -68,7 +68,6 @@ from fastmcp.tools.base import ToolResult
 from harness.cards.charts import intent as chart_intent
 from harness.cards.charts import read_protocol
 from harness.cards.charts.binding import (
-    ChartLimits,
     FrameColumns,
     chart_draws,
     frame_latest_shared_period,
@@ -124,7 +123,7 @@ from harness.studio.clients.executor import McpExecutor
 from harness.studio.edit import decide
 from harness.tools import budgets
 from mcp.types import TextContent
-from presentation_mcp.assembler.contract import RESOLVED_PAYLOAD_META_KEY, Refusal
+from presentation_mcp.assembler.contract import RESOLVED_PAYLOAD_META_KEY, ChartLimits, Refusal
 from presentation_mcp.server import app_meta
 from presentation_mcp.tools import _refusal_result, _write_result
 

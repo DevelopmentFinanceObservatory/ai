@@ -29,7 +29,6 @@ from harness.agents.orchestrator import declarations, minimal_surface
 from harness.agents.orchestrator.agent import Orchestrator, orchestrator_agent
 from harness.agents.orchestrator.declarations import described_paths, tool_declaration
 from harness.agents.orchestrator.run import Opening, run_orchestrator
-from harness.cards.charts.binding import ChartLimits
 from harness.cards.charts.limits import limits, state, stated
 from harness.pipeline.surface.context import TurnHistory, current_history
 from harness.server import create_app
@@ -39,6 +38,7 @@ from harness.tools.build import TOOL_NAMES, build_orchestrator_tools
 from opentelemetry import trace
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from presentation_mcp.assembler import holder
+from presentation_mcp.assembler.contract import ChartLimits
 
 from ...support.chart_limits import admit
 from ...support.scripted_genai import Request, ScriptedGenai, reply, text_part

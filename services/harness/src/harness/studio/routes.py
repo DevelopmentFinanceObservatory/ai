@@ -131,11 +131,10 @@ from harness.studio.store.standing import (
 )
 from harness.studio.store.store import SEQ_BLOCK, StudioStore
 from harness.studio.store.turn_lines import retry_delays, write_model_call_line
-from harness.studio.store.writes import record_closed_turn
+from harness.studio.store.writes import keep_turn_records, record_closed_turn
 from harness.studio.stream.relay import StudioStream
 from harness.studio.stream.stream import LockHold, open_stream
 from harness.studio.translate.details import held_labels, plan_approved
-from harness.studio.translate.translator import keep_turn_records
 from harness.turn import transcript as entries
 from harness.turn.budget import start_turn_budget
 from harness.turn.conversation.approval import ApprovalRecord

@@ -7,7 +7,8 @@ from collections.abc import Mapping
 from dataclasses import replace
 from typing import Any, Protocol
 
-from harness.cards.charts.binding import ChartLimits
+from presentation_mcp.assembler.contract import ChartLimits
+
 from harness.cards.charts.facts import (
     ChartFacts,
     ChartIntent,

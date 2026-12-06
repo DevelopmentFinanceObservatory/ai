@@ -42,6 +42,7 @@ from harness.graph.nodes.plan_done import _user_sentence
 from harness.pipeline.compilation.compile import compile_plan
 from harness.pipeline.execution.classify import (
     BACKOFF_SECONDS,
+    MAX_ATTEMPTS_PER_STEP,
     MAX_RETRY_AFTER_SECONDS,
     retry_delay,
 )
@@ -67,7 +68,7 @@ from harness.pipeline.execution.records import (
     current_step_deadline,
     step_budget_s,
 )
-from harness.pipeline.execution.run import MAX_ATTEMPTS_PER_STEP, _series_labels
+from harness.pipeline.execution.run import _series_labels
 from harness.pipeline.execution.statistics import (
     StatisticsUnreachableError,
     StatisticsUnusableError,
@@ -95,14 +96,12 @@ from harness.plan.model.requirements import (
 )
 from harness.plan.terms.operations import (
     AggregateOperation,
-    GroupBy,
-    Reduction,
     RetrieveOperation,
     ShareOfOperation,
     Side,
     Translation,
 )
-from harness.plan.terms.records import EvidenceIssueCode, Period
+from harness.plan.terms.records import EvidenceIssueCode, GroupBy, Period, Reduction
 from harness.plan.terms.workflow import (
     BoundEntity,
     OpenEntityAxis,

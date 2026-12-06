@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Collection, Mapping, Sequence
 from typing import Any, NamedTuple, cast
 
-from data_mcp.search.scope import ChoiceOrigin, ScopeEntry, TextOrigin
+from data_mcp.search.scope import REASON_COPY, ChoiceOrigin, ScopeEntry, TextOrigin
 from pydantic import ValidationError
 
 from harness.cards.plan_card import display as plan_display
@@ -22,7 +22,6 @@ from harness.cards.records.text import (
 )
 from harness.plan.search.scope_choices import (
     PROVIDER_STREAMS,
-    REASON_COPY,
     SERVED_OTHERWISE,
     EntitiesBinding,
     Option,
