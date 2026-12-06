@@ -135,9 +135,9 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 from testkit.clock import until
 
-from ..support.data_mcp_definitions import DataMcpDefinitions, SearchStub
-from ..support.graph_turns import given, opening_graph
-from ..support.orchestrate_ask import (
+from ...support.data_mcp_definitions import DataMcpDefinitions, SearchStub
+from ...support.graph_turns import given, opening_graph
+from ...support.orchestrate_ask import (
     AID,
     BOTH_BASES,
     FK_GROSS,
@@ -147,7 +147,7 @@ from ..support.orchestrate_ask import (
     open_reading,
     other_window,
 )
-from ..support.plan_cards import (
+from ...support.plan_cards import (
     _PLAN_WINDOW,
     SPEC_A,
     ScriptedExecutor,
@@ -158,25 +158,25 @@ from ..support.plan_cards import (
     _row_id,
     _scoped_plan,
 )
-from ..support.plan_turns import approve_answer, plan_nodes
-from ..support.planner_entry import base_program
-from ..support.planner_entry_eval import (
+from ...support.plan_turns import approve_answer, plan_nodes
+from ...support.planner_entry import base_program
+from ...support.planner_entry_eval import (
     entry,
     validate,
 )
-from ..support.planner_host import node_ctx, served_planner
-from ..support.planner_host import plan_call as minimal_plan
-from ..support.scope_scenarios import (
+from ...support.planner_host import node_ctx, served_planner
+from ...support.planner_host import plan_call as minimal_plan
+from ...support.scope_scenarios import (
     _AFRICA_TOTAL,
     _AFRICA_UNKNOWN_CLASS,
     _AFRICA_UNPOSTABLE,
     _hashed_scope,
     _switched_answer,
 )
-from ..support.scripted_genai import ScriptedGenai, call_part, reply, text_part
-from ..support.scripted_tools import plan_call, scripted_orchestrator
-from ..support.session_events import one_answer, turn_pause, user_answer
-from ..support.turn_driver import SegmentRun, TurnDriver, numbered_call_ids, scripted_models
+from ...support.scripted_genai import ScriptedGenai, call_part, reply, text_part
+from ...support.scripted_tools import plan_call, scripted_orchestrator
+from ...support.session_events import one_answer, turn_pause, user_answer
+from ...support.turn_driver import SegmentRun, TurnDriver, numbered_call_ids, scripted_models
 
 _BRIEF = "kenya debt"
 
@@ -1866,7 +1866,7 @@ def _dac2a_provider_blocks() -> tuple[dict[str, Any], dict[str, Any]]:
     the provider row on bilateral flows as the user's words chose. The inclusive
     block is the composite compiled from that base."""
     recorded = json.loads(
-        (Path(__file__).parents[1] / "fixtures" / "dac2a_inclusive_spec_block.json").read_text()
+        (Path(__file__).parents[2] / "fixtures" / "dac2a_inclusive_spec_block.json").read_text()
     )
     scope = recorded["resolved"]["scope_choices"]
     bilateral_component, _ = scope["compiled"]["components"]
@@ -2039,7 +2039,7 @@ async def test_a_search_after_a_provider_switch_posts_the_switched_provider_to_s
     ctx, inclusive = await _provider_switched(real_schemas)
     envelope = json.loads(
         (
-            Path(__file__).parents[3] / "data-mcp/tests/fixtures/resolve_aid_france_kenya.json"
+            Path(__file__).parents[4] / "data-mcp/tests/fixtures/resolve_aid_france_kenya.json"
         ).read_text()
     )
     posted: list[dict[str, Any]] = []

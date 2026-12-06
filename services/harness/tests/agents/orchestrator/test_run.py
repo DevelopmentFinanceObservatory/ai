@@ -49,6 +49,7 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 from pydantic_ai.exceptions import ModelAPIError
 from pydantic_ai.messages import ModelMessagesTypeAdapter
 
+from ...support.pai_runs import TODAY, CannedSearch, definite_envelope
 from ...support.scripted_genai import (
     Reply,
     ScriptedGenai,
@@ -59,7 +60,6 @@ from ...support.scripted_genai import (
     text_part,
     thought_part,
 )
-from .pai_runs import TODAY, CannedSearch, definite_envelope
 
 _STALL = object()
 _SEARCH = call_part("search", {"parts": [{"variable": "life expectancy"}]})

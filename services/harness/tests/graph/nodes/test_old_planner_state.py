@@ -48,10 +48,10 @@ from harness.turn.slots.keys import ORCHESTRATOR_SPECS_KEY
 from harness.turn.store import AgentRecord
 from harness.turn.transcript import Transcript
 
-from ..support.planner_host import KEY
+from ...support.planner_host import KEY
 
-EVAL_DIR = Path(__file__).resolve().parents[4] / "evals" / "planner_entry"
-FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "old_planner_state"
+EVAL_DIR = Path(__file__).resolve().parents[5] / "evals" / "planner_entry"
+FIXTURES = Path(__file__).resolve().parents[2] / "fixtures" / "old_planner_state"
 
 MALAWI_SPEC = "spec_5620a71d7e0ecac900dda6ef6fb85124"
 # The ranking the served planner drafts on the stored task, top ten by default.
