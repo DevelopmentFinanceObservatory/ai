@@ -75,11 +75,8 @@ from harness.pipeline.surface.tool_surface import (
     ToolCallResult,
     ToolSchema,
 )
-from harness.pipeline.translation.discovery.discover_source import (
-    RESOLVED_STATE_PREFIX,
-    _PinRecords,
-    _resolve_pin_block,
-)
+from harness.pipeline.translation.discovery.deadline import RESOLVED_STATE_PREFIX
+from harness.pipeline.translation.discovery.discover_source import _PinRecords, _resolve_pin_block
 from harness.plan.checks.references import AnswerMode
 from harness.plan.model.decisions import Decision, DecisionFixes, ResolvedBy, search_pin_slot
 from harness.plan.model.phrasing import CONSTANT_PRICES, CURRENT_PRICES

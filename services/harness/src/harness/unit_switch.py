@@ -31,10 +31,8 @@ from data_mcp.definitions.writes import unit_identity
 
 from harness.card_unit import years_held
 from harness.pipeline.surface.tool_surface import ToolSurface
-from harness.pipeline.translation.discovery.discover_source import (
-    DefinitionNotResolvedError,
-    resolve_definition,
-)
+from harness.pipeline.translation.discovery.deadline import DefinitionNotResolvedError
+from harness.pipeline.translation.discovery.resolution import resolve_definition
 from harness.plan.search.groups import readable_wire_groups
 from harness.plan.terms.workflow import ResolvedGroup
 from harness.turn_records import SearchReading

@@ -71,27 +71,31 @@ from harness.pipeline.surface.tool_surface import (
     ToolSurface,
     ToolSurfaceUnavailableError,
 )
-from harness.pipeline.translation.discovery.discover_source import (
+from harness.pipeline.translation.discovery.definitions import (
     DescribeNodes,
-    DiscoveryLog,
     ResolveEntities,
     apply_definitions,
-    build_discover_source,
-    compact_source,
-    current_draft,
-    dataset_keys,
-    described_sources,
-    discovery_lock,
     fetch_code_paths,
     fetch_definitions,
     graph_describe,
     graph_resolve,
-    load_log,
-    name_pinned_groups,
-    requirement_revision,
     resolve_entity_refs,
-    resolving_once,
 )
+from harness.pipeline.translation.discovery.describe import (
+    compact_source,
+    current_draft,
+    described_sources,
+    requirement_revision,
+)
+from harness.pipeline.translation.discovery.discover_source import build_discover_source
+from harness.pipeline.translation.discovery.groups import name_pinned_groups
+from harness.pipeline.translation.discovery.log import (
+    DiscoveryLog,
+    dataset_keys,
+    discovery_lock,
+    load_log,
+)
+from harness.pipeline.translation.discovery.resolution import resolving_once
 from harness.pipeline.translation.mechanical import TranslatorCore, run_translate
 from harness.pipeline.translation.referral import (
     MAY_CARRY_CANDIDATES,

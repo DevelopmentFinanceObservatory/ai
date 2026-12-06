@@ -60,11 +60,9 @@ from harness.pipeline.surface.tool_surface import (
     ToolSurface,
     ToolSurfaceUnavailableError,
 )
-from harness.pipeline.translation.discovery.discover_source import (
-    build_discover_source,
-    load_log,
-    requirement_revision,
-)
+from harness.pipeline.translation.discovery.describe import requirement_revision
+from harness.pipeline.translation.discovery.discover_source import build_discover_source
+from harness.pipeline.translation.discovery.log import load_log
 from harness.pipeline.translation.stated_drop import (
     ACCEPTED_DROPS_STATE_KEY,
     CURRENT_PRICES_READING,

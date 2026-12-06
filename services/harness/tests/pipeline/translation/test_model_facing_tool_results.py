@@ -26,15 +26,10 @@ from typing import Any
 from harness.pipeline.results import Outcome, ProblemCode, ToolProblem, ok, problem, referred
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import FixtureSurface, ToolSurface
-from harness.pipeline.translation.discovery.discover_source import (
-    DiscoveryLog,
-    DiscoveryRecord,
-    apply_definitions,
-    build_discover_source,
-    fetch_definitions,
-    requirement_revision,
-    save_log,
-)
+from harness.pipeline.translation.discovery.definitions import apply_definitions, fetch_definitions
+from harness.pipeline.translation.discovery.describe import requirement_revision
+from harness.pipeline.translation.discovery.discover_source import build_discover_source
+from harness.pipeline.translation.discovery.log import DiscoveryLog, DiscoveryRecord, save_log
 from harness.plan.model.plan import Plan, plan_revision
 from harness.plan.model.requirements import DatasetRequirement
 from harness.plan.search.envelope import DiscoveryStatus

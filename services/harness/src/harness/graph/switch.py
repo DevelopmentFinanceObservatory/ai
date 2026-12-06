@@ -140,14 +140,13 @@ from harness.pipeline.prices import (
 )
 from harness.pipeline.results import ProblemCode
 from harness.pipeline.surface.tool_surface import ToolSurface
-from harness.pipeline.translation.discovery.discover_source import (
+from harness.pipeline.translation.discovery.deadline import (
     RESOLVED_AT_STATE_PREFIX,
     RESOLVED_STATE_PREFIX,
     DefinitionNotResolvedError,
-    requirement_parties,
-    resolve_definition,
-    resolving_once,
 )
+from harness.pipeline.translation.discovery.resolution import resolve_definition, resolving_once
+from harness.pipeline.translation.discovery.search import requirement_parties
 from harness.plan.model.decisions import Decision, is_scope_choice
 from harness.plan.model.plan import Plan as PlannerPlan
 from harness.plan.model.plan import exact_codes, repinned

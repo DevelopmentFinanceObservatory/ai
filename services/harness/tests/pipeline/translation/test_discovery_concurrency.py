@@ -26,18 +26,15 @@ from fastmcp import FastMCP
 from fastmcp.tools import ToolResult
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import ProgressCallback, ToolCallResult
+from harness.pipeline.translation.discovery.definitions import DESCRIBE, fetch_definitions
+from harness.pipeline.translation.discovery.describe import requirement_revision
 from harness.pipeline.translation.discovery.discover_source import (
-    DESCRIBE,
     DISCOVERY_CALL_BUDGET,
     DISCOVERY_CALL_BUDGET_PER_REQUIREMENT,
     SEARCH,
-    DiscoveryRecord,
     build_discover_source,
-    fetch_definitions,
-    load_log,
-    requirement_revision,
-    save_log,
 )
+from harness.pipeline.translation.discovery.log import DiscoveryRecord, load_log, save_log
 from harness.plan.model.decisions import Decision, PlanStatus, ResolvedBy
 from harness.plan.model.plan import Plan, plan_revision
 from harness.plan.model.requirements import (
@@ -332,7 +329,7 @@ async def test_a_concurrent_search_and_fetch_definitions_both_land_in_the_log(
     Both land: the search's own record and the describe's own enrichment
     each survive the other's write, rather than one replacing the other.
     """
-    from harness.pipeline.translation.discovery.discover_source import discovery_lock  # noqa: PLC0415
+    from harness.pipeline.translation.discovery.log import discovery_lock  # noqa: PLC0415
 
     calls: list[dict[str, Any]] = []
     concurrency: list[int] = []
@@ -456,7 +453,7 @@ def test_discovery_lock_is_synchronous() -> None:
     # level, so the rest of this file still runs -- and demonstrates the
     # race -- against a module old enough not to define `discovery_lock` at
     # all.
-    from harness.pipeline.translation.discovery.discover_source import discovery_lock  # noqa: PLC0415
+    from harness.pipeline.translation.discovery.log import discovery_lock  # noqa: PLC0415
 
     assert inspect.iscoroutinefunction(discovery_lock) is False
 
@@ -483,7 +480,7 @@ class _State:
 
 
 def test_one_session_takes_one_lock() -> None:
-    from harness.pipeline.translation.discovery.discover_source import discovery_lock  # noqa: PLC0415
+    from harness.pipeline.translation.discovery.log import discovery_lock  # noqa: PLC0415
 
     state = _State()
 

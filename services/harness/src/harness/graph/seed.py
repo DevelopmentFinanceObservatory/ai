@@ -32,9 +32,7 @@ from harness.pipeline.contracts import (
 )
 from harness.pipeline.stated_scope import StatedScopeReader, start_stated_scope_read
 from harness.pipeline.surface.tool_surface import ToolSurface
-from harness.pipeline.translation.discovery.discover_source import (
-    DefinitionNotResolvedError,
-)
+from harness.pipeline.translation.discovery.deadline import DefinitionNotResolvedError
 from harness.seeds import (
     SEED_DROPPED,
     DroppedSeed,

@@ -32,12 +32,14 @@ from harness.pipeline.compilation.compile import compile_plan
 from harness.pipeline.results import ProblemCode
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import FixtureSurface, ToolSchema
+from harness.pipeline.translation.discovery.describe import requirement_revision
 from harness.pipeline.translation.discovery.discover_source import (
     DISCOVERY_CALL_BUDGET_PER_REQUIREMENT,
+)
+from harness.pipeline.translation.discovery.log import (
     DiscoveryRecord,
     _sums_its_sides_away,
     load_log,
-    requirement_revision,
     save_log,
 )
 from harness.pipeline.translation.mechanical import TranslatorCore

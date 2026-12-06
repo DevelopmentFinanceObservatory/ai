@@ -87,9 +87,7 @@ from harness.pipeline.stated_scope import StatedScopeReader
 from harness.pipeline.surface.skills import read_skill_page
 from harness.pipeline.surface.tool_surface import ToolSurface, ToolSurfaceUnavailableError
 from harness.pipeline.translation.discovery.discover_source import SEARCH
-from harness.pipeline.translation.discovery.discover_source import (
-    search_part as discovery_search_part,
-)
+from harness.pipeline.translation.discovery.search import search_part as discovery_search_part
 from harness.pipeline.translation.stated_drop import (
     asked_before,
     clear_stated_drop,

@@ -30,13 +30,11 @@ from harness.pipeline.results import ProblemCode
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import ToolSurfaceUnavailableError
 from harness.pipeline.translation import mechanical
+from harness.pipeline.translation.discovery.describe import requirement_revision
 from harness.pipeline.translation.discovery.discover_source import (
     DISCOVERY_CALL_BUDGET_PER_REQUIREMENT,
-    DiscoveryRecord,
-    load_log,
-    requirement_revision,
-    save_log,
 )
+from harness.pipeline.translation.discovery.log import DiscoveryRecord, load_log, save_log
 from harness.pipeline.translation.mechanical import (
     _BUILDERS,
     TranslatorCore,

@@ -32,13 +32,13 @@ from data_mcp.definitions.writes import unit_identity
 from data_mcp.refusals.codes import ToolErrorCode
 
 from harness.pipeline.surface.tool_surface import ToolSurface
-from harness.pipeline.translation.discovery.discover_source import (
-    DefinitionNotResolvedError,
+from harness.pipeline.translation.discovery.deadline import DefinitionNotResolvedError
+from harness.pipeline.translation.discovery.pins import (
     PartFault,
     PartNotResolvedError,
-    resolve_definition,
     resolved_spec,
 )
+from harness.pipeline.translation.discovery.resolution import resolve_definition
 from harness.plan.search.groups import readable_wire_groups
 from harness.plan.state.plan_slots import scope_unread
 from harness.unit_offer import served_unit, unit_offer, unit_phrase, unit_words

@@ -124,7 +124,7 @@ from harness.pipeline.stated_scope import (
 )
 from harness.pipeline.surface.context import current_conversation_id, current_user_message
 from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSurfaceUnavailableError
-from harness.pipeline.translation.discovery.discover_source import NoTimeLeftError
+from harness.pipeline.translation.discovery.deadline import NoTimeLeftError
 from harness.plan.model.requirements import MAX_PLAN_ASKS, DatasetRequirement
 from harness.plan.model.text import MAX_ASK_CHARS
 from harness.plan.search.envelope import source_from_spec_block

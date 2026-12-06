@@ -41,12 +41,9 @@ from harness.pipeline.compilation.unit_pairs import unit_groups
 from harness.pipeline.contracts import HarnessCode, measure_choice, settled_window
 from harness.pipeline.prices import source_unit
 from harness.pipeline.surface.tool_surface import ToolSurface
-from harness.pipeline.translation.discovery.discover_source import (
-    DefinitionNotResolvedError,
-    PartNotResolvedError,
-    resolve_definition,
-    resolved_spec,
-)
+from harness.pipeline.translation.discovery.deadline import DefinitionNotResolvedError
+from harness.pipeline.translation.discovery.pins import PartNotResolvedError, resolved_spec
+from harness.pipeline.translation.discovery.resolution import resolve_definition
 from harness.plan.model.decisions import is_scope_choice, is_search_pin, pin_slot_moves
 from harness.plan.model.plan import Plan
 from harness.plan.model.requirements import DatasetRequirement

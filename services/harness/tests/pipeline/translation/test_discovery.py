@@ -34,34 +34,46 @@ from harness.pipeline.surface.tool_surface import (
     ToolSurface,
     ToolSurfaceUnavailableError,
 )
+from harness.pipeline.translation.discovery.deadline import (
+    CutCalls,
+    DefinitionNotResolvedError,
+    current_cut_calls,
+)
+from harness.pipeline.translation.discovery.definitions import (
+    fetch_code_paths,
+    fetch_definitions,
+    resolve_entity_refs,
+)
+from harness.pipeline.translation.discovery.describe import (
+    compact_source,
+    described_sources,
+    requirement_revision,
+)
 from harness.pipeline.translation.discovery.discover_source import (
     DISCOVERY_CALL_BUDGET,
     DISCOVERY_CALL_BUDGET_PER_REQUIREMENT,
-    DISCOVERY_STATE_KEY,
-    CutCalls,
-    DefinitionNotResolvedError,
-    DiscoveryLog,
-    DiscoveryRecord,
-    PartFault,
-    PartNotResolvedError,
     _licensed_outcome,
     _named_on_record,
-    _resolved_key,
     build_discover_source,
-    compact_source,
-    current_cut_calls,
-    described_sources,
-    fetch_code_paths,
-    fetch_definitions,
     found_blocks,
+)
+from harness.pipeline.translation.discovery.log import (
+    DISCOVERY_STATE_KEY,
+    DiscoveryLog,
+    DiscoveryRecord,
     load_log,
-    requirement_revision,
+    save_log,
+)
+from harness.pipeline.translation.discovery.pins import (
+    PartFault,
+    PartNotResolvedError,
+    resolved_spec,
+)
+from harness.pipeline.translation.discovery.resolution import (
+    _resolved_key,
     resolve_definition,
     resolve_definition_at,
-    resolve_entity_refs,
-    resolved_spec,
     resolving_once,
-    save_log,
 )
 from harness.pipeline.translation.referral import Referral, ReferralKind
 from harness.pipeline.translation.stated_drop import (
@@ -3378,9 +3390,7 @@ def test_load_log_leaves_out_a_requirement_stored_with_member_lists(
         stored = {**stored, "records": [r.model_dump(mode="json") for r in log.records]}
         state[DISCOVERY_STATE_KEY] = json.dumps(stored)
 
-    with caplog.at_level(
-        logging.WARNING, logger="harness.pipeline.translation.discovery.discover_source"
-    ):
+    with caplog.at_level(logging.WARNING, logger="harness.pipeline.translation.discovery.log"):
         loaded = load_log(state)
 
     assert [record.requirement_id for record in loaded.records] == ["exports"]

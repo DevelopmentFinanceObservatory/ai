@@ -75,15 +75,15 @@ from harness.pipeline.surface.tool_surface import (
     ToolSurface,
     ToolSurfaceUnavailableError,
 )
-from harness.pipeline.translation.discovery.discover_source import (
-    DefinitionNotResolvedError,
+from harness.pipeline.translation.discovery.deadline import DefinitionNotResolvedError
+from harness.pipeline.translation.discovery.discover_source import build_discover_source
+from harness.pipeline.translation.discovery.log import (
     DiscoveryLog,
     DiscoveryRecord,
-    build_discover_source,
     load_log,
-    resolving_once,
     save_log,
 )
+from harness.pipeline.translation.discovery.resolution import resolving_once
 from harness.pipeline.translation.mechanical import build_translation
 from harness.pipeline.translation.referral import (
     ENTITY_CHOICE_REPAIR,

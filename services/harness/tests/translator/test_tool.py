@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import Any, cast
 
 import harness.pipeline.translation.discovery.discover_source
+import harness.pipeline.translation.discovery.groups
 import pytest
 import translator.tool
 from data_mcp.definitions.identity import canonicalize, spec_id_for
@@ -44,15 +45,10 @@ from harness.pipeline.surface.tool_surface import (
     ToolSchema,
     ToolSurfaceUnavailableError,
 )
-from harness.pipeline.translation.discovery.discover_source import (
-    DiscoveryRecord,
-    NamedGroup,
-    build_discover_source,
-    load_log,
-    name_pinned_groups,
-    requirement_revision,
-    save_log,
-)
+from harness.pipeline.translation.discovery.describe import requirement_revision
+from harness.pipeline.translation.discovery.discover_source import build_discover_source
+from harness.pipeline.translation.discovery.groups import NamedGroup, name_pinned_groups
+from harness.pipeline.translation.discovery.log import DiscoveryRecord, load_log, save_log
 from harness.pipeline.translation.mechanical import TranslatorCore
 from harness.pipeline.translation.referral import (
     ENTITY_CHOICE_REPAIR,
@@ -1236,9 +1232,7 @@ async def test_translate_names_the_group_a_pin_holds_across_to_and_keeps_the_pin
     save_pin_sources(context.state, {SPEC_AFRICA: PinSource(block=block, settled=True)})
     surface = _CountingSurface(schemas=real_schemas)
 
-    with caplog.at_level(
-        logging.INFO, logger="harness.pipeline.translation.discovery.discover_source"
-    ):
+    with caplog.at_level(logging.INFO, logger="harness.pipeline.translation.discovery.groups"):
         answer = await build_translate(surface=surface)(FakeCall(context.state))
 
     stored = _stored(context)
@@ -2335,6 +2329,9 @@ async def test_a_whole_is_settled_only_on_a_pin_compiled_from_its_parts_dataset(
         monkeypatch.setattr(
             harness.pipeline.translation.discovery.discover_source, "_pin_source", unavailable
         )
+        monkeypatch.setattr(
+            harness.pipeline.translation.discovery.groups, "_pin_source", unavailable
+        )
     origin = _SPEC_ELSEWHERE if elsewhere else SPEC_G7_AFRICA
     save_alignments(
         context.state,
@@ -2564,6 +2561,7 @@ async def test_a_group_a_pin_holds_is_named_on_a_dataset_and_its_whole_history_c
     monkeypatch.setattr(
         harness.pipeline.translation.discovery.discover_source, "_pin_source", reading
     )
+    monkeypatch.setattr(harness.pipeline.translation.discovery.groups, "_pin_source", reading)
 
     named = await name_pinned_groups(context.state, surface=FixtureSurface(schemas=real_schemas))
 
