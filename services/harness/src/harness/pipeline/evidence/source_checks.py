@@ -8,10 +8,6 @@ from pydantic import JsonValue
 from harness.pipeline.evidence.entities import RetrievalEvidence
 from harness.plan.model.requirements import DatasetRequirement
 from harness.plan.search.families import pinned_stat_var
-
-# `Severity`, `EvidenceIssueCode` and `EvidenceIssue` live in `harness.plan.terms.records`
-# so a `Workflow` can carry its findings; they are re-exported here so the
-# compiler and executor keep importing them from this module.
 from harness.plan.terms.records import EvidenceIssue, EvidenceIssueCode, Severity
 from harness.plan.terms.workflow import SelectedSource
 

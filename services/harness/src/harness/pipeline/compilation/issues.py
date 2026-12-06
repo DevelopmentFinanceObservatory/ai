@@ -7,8 +7,7 @@ from enum import StrEnum
 
 from pydantic import model_validator
 
-from harness.pipeline.evidence.check import EvidenceIssue
-from harness.plan.terms.records import EvidenceIssueCode, StrictModel
+from harness.plan.terms.records import EvidenceIssue, EvidenceIssueCode, StrictModel
 from harness.plan.terms.workflow import ToolId, Workflow
 
 

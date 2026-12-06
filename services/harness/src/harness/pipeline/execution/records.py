@@ -15,7 +15,6 @@ from data_mcp.get_data.manifest import Manifest
 from dfo_frame_grammar import shift_period
 
 from harness.pipeline.compilation.rolling import AnchorGroup, anchor_groups, rolling_bounds
-from harness.pipeline.evidence.check import EvidenceIssue
 from harness.pipeline.execution.classify import (
     BACKOFF_SECONDS,
     MAX_ATTEMPTS_PER_STEP,
@@ -35,7 +34,7 @@ from harness.pipeline.surface.capabilities import ToolCapability
 from harness.pipeline.surface.frame_columns import FrameColumns
 from harness.pipeline.surface.tool_surface import ProgressReport, ToolCallResult, ToolSurface
 from harness.plan.model.requirements import DatasetRequirement
-from harness.plan.terms.records import StrictModel
+from harness.plan.terms.records import EvidenceIssue, StrictModel
 from harness.plan.terms.workflow import Workflow, WorkflowStep
 
 # The part of a step budget reserved for the evidence check after the last

@@ -15,7 +15,7 @@ from data_mcp.frames.series_statistics import (
 )
 from data_mcp.get_data.manifest import Manifest, SeriesStatisticsModel
 from dfo_analysis_engine.place_type import IDENTITY_KEY_AXES
-from harness.pipeline.evidence.check import EvidenceIssueCode, Severity, check_evidence, errors
+from harness.pipeline.evidence.check import check_evidence, errors
 from harness.pipeline.evidence.entities import (
     RetrievalEvidence,
     StatedUnit,
@@ -42,9 +42,11 @@ from harness.plan.search.envelope import bound_refs, outcome_from_envelope, sour
 from harness.plan.search.families import member_digest, stat_var_reading
 from harness.plan.terms.records import (
     EvidenceIssue,
+    EvidenceIssueCode,
     Period,
     ResolvedSourceMention,
     SeriesEntity,
+    Severity,
     StatVarReading,
 )
 from harness.plan.terms.workflow import (

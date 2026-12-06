@@ -79,10 +79,6 @@ from harness.pipeline.evidence.series import _series_issues
 from harness.pipeline.evidence.source_checks import _drift_issues
 from harness.pipeline.evidence.units import _unit_issues
 from harness.plan.model.requirements import DatasetRequirement, Entity
-
-# `Severity`, `EvidenceIssueCode` and `EvidenceIssue` live in `harness.plan.terms.records`
-# so a `Workflow` can carry its findings; they are re-exported here so the
-# compiler and executor keep importing them from this module.
 from harness.plan.terms.records import EvidenceIssue, EvidenceIssueCode, Severity
 from harness.plan.terms.workflow import ResolvedGroup, SelectedSource
 
