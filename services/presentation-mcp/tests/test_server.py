@@ -2803,10 +2803,9 @@ async def test_every_presentation_code_has_a_refusal_sample() -> None:
     """The samples cover every code this service writes itself and every code the
     release's retry table names."""
     package = Path(server.__file__).parent
-    sources = (package / "assembler" / "client.py", package / "server.py")
     written = {
         code
-        for source in sources
+        for source in sorted(package.rglob("*.py"))
         for code in re.findall(r'error="([a-z_]+)"', source.read_text(encoding="utf-8"))
     }
     sampled = {(await _sample(name))[1].error for name in _REFUSAL_SAMPLES}
