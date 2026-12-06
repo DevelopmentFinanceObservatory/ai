@@ -1,9 +1,8 @@
 """Run Studio as served on deployed dev over the X1 gate's 75 scored tasks.
 
     uv run --package harness python evals/x1_host/studio.py \\
-        --key-figures KEY_FIGURES --out evals/x1_host/.results/studio-dev
-    uv run --package harness python evals/x1_host/studio.py \\
-        --key-figures KEY_FIGURES --out DIR --check-figures
+        --out evals/x1_host/.results/studio-dev
+    uv run --package harness python evals/x1_host/studio.py --out DIR --check-figures
 
 Each task is one turn of a fresh conversation on dev Studio (`POST /api/studio/turn`),
 run one at a time. Every plan card is approved and every elicitation answered as
@@ -12,7 +11,11 @@ the first), and each pause and its answer is recorded. Only the plain dev servic
 (`target.DEV_BASE_URL`, no traffic tag) is called; any other host is refused. The
 bearer is `STUDIO_API_TOKEN` from the environment or dfo-ai's `.env`, never printed.
 
-Each task's reply is scored by `scoring.key_pass` against `--key-figures`. The turn
+Each task's reply is scored by the judge (`x1host.judge`) against `--key-figures`
+(the committed `cases/key_figures.json` unless named), with `scoring.key_pass`'s
+verdict kept beside it; one Jev call before the first turn
+checks the judge can answer, and a Jev failure later records a null verdict, which
+`score.py` fills before the summary is written. The turn
 is also scored at the plan boundary: the same key figures against the points its
 cards draw (`card_pass`), since the stream carries each card and no executed frame,
 so `planner_entry`'s `score_result.score_plan`, which needs the compiled plan, cannot
@@ -20,10 +23,15 @@ run on it. A turn that times out (`TURN_TIMEOUT_S`), refuses or never answers fa
 A transport error, a 5xx, a 408, 409 or 429, or a stream that closes with no `done`,
 error or pause is void (`void_reason`), and runs again after `RETRY_BACKOFF_S`, up
 to `ATTEMPTS` in all. One record per attempt goes to `<out>/records.jsonl`; a second
-invocation skips each task it holds a final attempt for, and refuses key figures
-other than those the directory was scored under. `summary.json` compares the run
+invocation skips each task it holds a final attempt for, and refuses before any
+turn where a held record names another scorer, whose identity names its key
+figures file (`x1host.records.resumable`). A run
+whose summary is refused (a null verdict, or mixed scorers) exits 1. `summary.json` compares the run
 with the seven-tool Gemini arm's stage 1, rep 1 (`--versus`), which must hold every
-task the run covers.
+task the run covers and, like the A/A set (`--aa`), be scored by the same judge
+(`x1host.records`; `score.py` rescores a stored set). It also counts where the judge
+and the rule agree (`scorer_agreement`); each disagreement goes to
+`disagreements.jsonl` and `disagreements.md`.
 
 `--check-figures` rebuilds the key figures as stage 0 did (`refresh.py --all`, then
 `conventions.py`, then `build_key_figures.py` under the original set's waivers) into
@@ -35,7 +43,6 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import hashlib
 import importlib.util
 import json
 import math
@@ -79,7 +86,8 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parent.parent
 sys.path.insert(0, str(HERE))
 
-from x1host import cases, decision, key_figures, scoring  # noqa: E402
+from x1host import cases, decision, judge, key_figures, scoring  # noqa: E402
+from x1host import records as stored  # noqa: E402
 from x1host.build import deployed_build  # noqa: E402
 from x1host.target import DEV_BASE_URL, ENV_FILE  # noqa: E402
 
@@ -423,20 +431,8 @@ def void_reason(error: BaseException) -> str | None:
 def read_records(out: Path, *, repair: bool = False) -> list[dict[str, Any]]:
     """The records in `out`. A torn last line, from a run killed mid-write, is left
     out with a warning, so its task runs again; with `repair` the file is rewritten
-    without it, so the next record starts on a line of its own."""
-    path = out / "records.jsonl"
-    if not path.exists():
-        return []
-    lines = path.read_text().splitlines()
-    try:
-        last = [json.loads(lines[-1])] if lines else []
-    except json.JSONDecodeError:
-        print(f"warning: {path} ends in a torn line, left out: {lines[-1][:80]!r}", file=sys.stderr)
-        lines.pop()
-        last = []
-        if repair:
-            path.write_text("".join(line + "\n" for line in lines))
-    return [json.loads(line) for line in lines[: len(lines) - len(last)]] + last
+    without it, so the next record starts on a line of its own (`x1host.records.read`)."""
+    return stored.read(out, repair=repair)
 
 
 def attempts_made(records: Sequence[Mapping[str, Any]], task: str) -> int:
@@ -537,19 +533,41 @@ async def run_task(
 # --- the summary ---------------------------------------------------------------------
 
 
+def _verdict(passed: bool | None) -> str:
+    return "unscored" if passed is None else "pass" if passed else "fail"
+
+
+def _versus(versus: Path) -> list[dict[str, Any]]:
+    """The seven arm's main records of stage 1, rep 1, `x1host.records.checked`."""
+    return stored.checked(
+        [
+            r
+            for r in read_records(versus)
+            if r["arm"] == "seven" and r["stage"] == "1" and r["rep"] == 1 and r["set"] == "main"
+        ]
+    )
+
+
 def _seven(versus: Path) -> dict[str, bool]:
     """Each main task's pass on the seven arm, stage 1, rep 1, its last non-void attempt."""
-    records = [
-        r
-        for r in read_records(versus)
-        if r["arm"] == "seven" and r["stage"] == "1" and r["rep"] == 1 and r["set"] == "main"
-    ]
-    return {task: bool(r["passed"]) for task, r in outcomes(records).items()}
+    return {task: bool(r["passed"]) for task, r in outcomes(_versus(versus)).items()}
 
 
-def _aa_discordant(aa_dir: Path) -> int | None:
-    records = read_records(aa_dir)
-    return decision.stage_zero(records).discordant if records else None
+def _comparable(versus: Path, aa_dir: Path, scorer: Mapping[str, Any]) -> int | None:
+    """The A/A set's discordant count, once `--versus` and `--aa` are found scored
+    by this run's scorer (`scorer`).
+
+    Raises:
+        SystemExit: A set holds a record with no verdict, or another scorer.
+    """
+    mine = [{"set": "main", "scorer": dict(scorer)}]
+    try:
+        stored.same_scorer(mine, _versus(versus), theirs_name=f"--versus {versus}")
+        aa = stored.load(aa_dir)
+        stored.same_scorer(mine, aa, theirs_name=f"--aa {aa_dir}")
+    except stored.RecordsRefusedError as error:
+        raise SystemExit(str(error)) from None
+    return decision.stage_zero(aa).discordant if aa else None
 
 
 def _tally(
@@ -578,6 +596,8 @@ def summarise(
     runs = outcomes(records)
     tasks = sorted(runs)
     mine = {t: bool(runs[t]["passed"]) for t in tasks}
+    # `score.py` drops a card verdict it cannot score again under another key.
+    carded = all(runs[t].get("card_passed") is not None for t in tasks)
     cards = {t: bool(runs[t]["card_passed"]) for t in tasks}
     per_task = {
         t: ("W" if mine[t] and not seven[t] else "L" if seven[t] and not mine[t] else "=")
@@ -611,7 +631,9 @@ def summarise(
             "both": sum(cards[t] and mine[t] for t in tasks),
             "plan_right_reply_wrong": sorted(t for t in tasks if cards[t] and not mine[t]),
             "reply_right_plan_wrong": sorted(t for t in tasks if mine[t] and not cards[t]),
-        },
+        }
+        if carded
+        else {"refused": "card verdicts were dropped on a rescore under other key figures"},
         "route": {
             route: {"n": n, "passed": sum(mine[t] for t in tasks if runs[t]["route"] == route)}
             for route, n in sorted(routes.items())
@@ -709,7 +731,7 @@ def _expressible() -> set[str]:
 
 async def main(argv: Sequence[str] | None = None, *, segment: Segment | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--key-figures", type=Path, required=True)
+    parser.add_argument("--key-figures", type=Path, default=cases.KEY_FIGURES)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--base-url", default=DEV_BASE_URL)
     parser.add_argument("--only", help="comma-separated task ids")
@@ -736,21 +758,26 @@ async def main(argv: Sequence[str] | None = None, *, segment: Segment | None = N
         run_cases = [c for c in run_cases if c.id in wanted]
     if missing := [c.id for c in run_cases if c.id not in figures]:
         raise SystemExit(f"--key-figures lacks {len(missing)} tasks: {missing[:5]}")
-    seven = _seven(args.versus)
+    if unitless := judge.unitless(figures):
+        raise SystemExit(f"--key-figures holds figures with no unit: {unitless[:5]}")
+    try:
+        seven = _seven(args.versus)
+    except stored.RecordsRefusedError as error:
+        raise SystemExit(f"--versus {args.versus}: {error}") from None
     if missing := [c.id for c in run_cases if c.id not in seven]:
         raise SystemExit(
             f"--versus {args.versus} holds no stage 1, rep 1 outcome of the seven arm for "
             f"{len(missing)} tasks: {missing[:5]}"
         )
-    figures_sha256 = hashlib.sha256(args.key_figures.read_bytes()).hexdigest()
+    figures_sha256 = key_figures.file_sha256(args.key_figures)
+    scorer = judge.identity(figures_sha256)
     manifest_path = args.out / "manifest.json"
     manifest = json.loads(manifest_path.read_text()) if manifest_path.exists() else {"runs": []}
-    if manifest["runs"] and manifest["runs"][-1]["key_figures_sha256"] != figures_sha256:
-        raise SystemExit(
-            f"{args.out} was scored under key figures "
-            f"{manifest['runs'][-1]['key_figures_sha256'][:12]}, not {figures_sha256[:12]}"
-        )
     records = read_records(args.out, repair=not args.dry_run)
+    try:
+        stored.resumable(records, main=scorer)
+    except stored.RecordsRefusedError as error:
+        raise SystemExit(f"{args.out}: {error}") from None
     todo = schedule(run_cases, records)
     print(f"studio on {base_url}: {len(todo)} tasks to run -> {args.out}")
     if args.dry_run:
@@ -758,11 +785,20 @@ async def main(argv: Sequence[str] | None = None, *, segment: Segment | None = N
             print(f"  {case.id}")
         return 0
 
+    aa_discordant = _comparable(args.versus, args.aa, scorer)
+    jev_client = httpx2.AsyncClient()
+    try:
+        jev = judge.connect(jev_client)
+        await jev.preflight()
+    except (judge.JudgeUnavailableError, judge.JudgeAnswerError) as error:
+        await jev_client.aclose()
+        raise SystemExit(f"the judge cannot score this run: {error}") from None
     expressible = _expressible()
     entry = {
         "started": datetime.now(UTC).isoformat(timespec="seconds"),
         "base_url": base_url,
         "key_figures_sha256": figures_sha256,
+        "scorer": scorer,
         "build": asdict(deployed_build(base_url)),
         "build_end": None,
     }
@@ -771,6 +807,7 @@ async def main(argv: Sequence[str] | None = None, *, segment: Segment | None = N
     headers = {"Authorization": f"Bearer {studio_token()}"}
     timeout = httpx2.Timeout(TURN_TIMEOUT_S + 10, connect=30.0)
     started = _clock()
+    refused = False
     try:
         async with httpx2.AsyncClient(
             base_url=base_url, headers=headers, timeout=timeout
@@ -802,37 +839,54 @@ async def main(argv: Sequence[str] | None = None, *, segment: Segment | None = N
                             base_url=base_url,
                             expressible=case.id in expressible,
                         )
+                        record = await judge.overlay(
+                            record,
+                            figures[case.id],
+                            case.question,
+                            record["reply"],
+                            jev=jev,
+                            key_figures_sha256=figures_sha256,
+                        )
                         sink.write(json.dumps(record) + "\n")
                         sink.flush()
                         records.append(record)
                         print(
                             f"  {case.id} a{attempt}: {record['ending']}, {record['route']}, "
-                            f"{'pass' if record['passed'] else 'fail'}, {wall:.0f}s"
+                            f"{_verdict(record['passed'])}, {wall:.0f}s"
                             f"{', void ' + void if void else ''}",
                             flush=True,
                         )
                         if void is None:
                             break
                         retry = True
-        return 0
     finally:
+        await jev_client.aclose()
         try:
             entry["build_end"] = asdict(deployed_build(base_url))
         except (SystemExit, Exception) as error:  # the summary is written regardless
             entry["build_end_error"] = str(error)[:300] or type(error).__name__
         manifest_path.write_text(json.dumps(manifest, indent=1))
         covered = {c.id for c in run_cases}
-        summary = summarise(
-            [r for r in records if r["task"] in covered],
-            total=len(run_cases),
-            seven=seven,
-            aa_discordant=_aa_discordant(args.aa),
-        )
+        mine = [r for r in records if r["task"] in covered]
+        summary: dict[str, Any]
+        try:
+            summary = summarise(
+                stored.checked(mine),
+                total=len(run_cases),
+                seven=seven,
+                aa_discordant=aa_discordant,
+            )
+            summary["scorer_agreement"] = stored.write_disagreements(mine, args.out)
+        except stored.RecordsRefusedError as error:
+            summary = {"refused": str(error)}
+            refused = True
+        summary["scorer"] = scorer
         summary["build"] = entry["build"]
         summary["build_end"] = entry["build_end"]
         summary["build_end_error"] = entry.get("build_end_error")
         (args.out / "summary.json").write_text(json.dumps(summary, indent=1) + "\n")
-        print(f"passed {summary['passed']}; summary -> {args.out / 'summary.json'}")
+        print(f"passed {summary.get('passed', 'refused')}; summary -> {args.out / 'summary.json'}")
+    return 1 if refused else 0
 
 
 if __name__ == "__main__":

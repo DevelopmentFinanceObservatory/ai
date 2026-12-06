@@ -15,7 +15,11 @@ asks, in order, and at most `MAX_FIGURES` in all:
 - several members give the largest value at the last period.
 
 Each value carries the period it sits at (`time_period`, a year or a span such as
-`2015/2022`). A table whose unit is `Percent` is a percentage as stored; a relative
+`2015/2022`) and the unit of the row it comes from (`UNITS`). Every
+figure of a task whose question names no period is marked `open_period`, and the
+first-period value of an `either_end` series is marked `series_start`; the rule
+scorer ignores both marks, and the judge (`x1host.judge`) counts every other value
+the reply gives with no period. A table whose unit is `Percent` is a percentage as stored; a relative
 growth is a percentage after multiplying by 100. Each other labelled reference (an
 alternative payload, or a payload computed under another reading of an open
 convention) gives the figure in the same place, whose value, period and member
@@ -24,11 +28,17 @@ become alternatives.
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
+from functools import partial
+from pathlib import Path
 from typing import Any
 
 MAX_FIGURES = 3
+# The units a key figure's table may name: US dollars, US dollars per person, a ratio
+# of two US-dollar amounts, a percentage, a relative change, and a count of people.
+UNITS = ("usd", "usd_per_person", "usd_ratio", "percent", "relative_change", "people")
 REFERENCE_LABEL = "reference"
 _META = frozenset({"stat_var", "unit", "measurementMethod", "provenance", "time_period"})
 _PARTY_SUFFIXES = ("_party_class", "_party_kind", "_party_whole")
@@ -42,18 +52,34 @@ class NoReferenceError(ValueError):
 class KeyFigure:
     """One figure a reply must state: the step it comes from, the values that count
     (the reference's first), whether it is a percentage, the members a reply may
-    name for a rank (empty where none must be named), and the period each value sits
-    at, in the order of `values` (`None`, or no entry, where it has none)."""
+    name for a rank (empty where none must be named), the period each value sits
+    at, in the order of `values` (`None`, or no entry, where it has none), whether
+    the task's question names no period, the indexes of `values` that are a series'
+    first period's value (`series_start`), and the unit of the row each value comes
+    from, in the order of `values` (one of `UNITS`, `None` where the row names none
+    of them, or no entry)."""
 
     step: str
     values: tuple[float, ...]
     percent: bool
     members: tuple[str, ...] = ()
     periods: tuple[str | None, ...] = ()
+    open_period: bool = False
+    units: tuple[str | None, ...] = ()
+    series_start: tuple[int, ...] = ()
 
     def period(self, index: int) -> str | None:
         """The period of `values[index]`, `None` where the figure holds none."""
         return self.periods[index] if index < len(self.periods) else None
+
+    def unit(self, index: int) -> str | None:
+        """The unit of `values[index]`, `None` where the figure holds none."""
+        return self.units[index] if index < len(self.units) else None
+
+    @property
+    def unitless(self) -> bool:
+        """Whether a value of the figure holds no unit."""
+        return any(self.unit(i) is None for i in range(len(self.values)))
 
 
 # A task's key: the groups of figures, any one of which a reply must state.
@@ -62,12 +88,13 @@ type Key = tuple[tuple[KeyFigure, ...], ...]
 
 @dataclass(frozen=True)
 class _Found:
-    """A figure as one result gives it: its step, its values with their periods (the
-    first is the one a reply is held to; any other also counts), whether it is a
+    """A figure as one result gives it: its step, its values, each with its period,
+    whether it is a series' first period's value, and the unit of its row (the first
+    is the one a reply is held to; any other also counts), whether it is a
     percentage, and its member."""
 
     step: str
-    readings: tuple[tuple[float, str | None], ...]
+    readings: tuple[tuple[float, str | None, bool, str | None], ...]
     percent: bool
     member: str | None
 
@@ -112,6 +139,20 @@ def _percent(requirement: Mapping[str, Any], units: set[Any]) -> tuple[bool, flo
     return False, 1.0
 
 
+def _unit(raw: Any, stat_var: str) -> str | None:
+    text = str(raw)
+    dollars = "USD" in text or "USDollar" in text
+    rules = (
+        ("usd_per_person", "Count_Person" in text and dollars),
+        ("usd_ratio", "ComposedUnit(numerator='CurrencyUSD', denominator='USDollar')" in text),
+        ("percent", text == "Percent"),
+        ("relative_change", text == "RelativeChange"),
+        ("usd", dollars),
+        ("people", "Count_Person" in stat_var),
+    )
+    return next((unit for unit, holds in rules if holds), None)
+
+
 def _table_figures(
     table: Mapping[str, Any], requirement: Mapping[str, Any], *, either_end: bool = False
 ) -> list[_Found]:
@@ -120,28 +161,37 @@ def _table_figures(
         return []
     step = str(table["step"])
     percent, factor = _percent(requirement, {unit for *_, unit in rows})
+    found = partial(_Found, step, percent=percent)
+    stated = "stat_var" in table["columns"]
+
+    def unit(row: tuple[tuple[str, ...], str, float, Any]) -> str | None:
+        return _unit(row[3], row[0][0] if stated else "")
+
     periods = sorted({period for _, period, _, _ in rows})
     final = periods[-1] or None
     last = [row for row in rows if row[1] == periods[-1]]
     members = {dims for dims, *_ in rows}
     if requirement.get("kind") == "rank":
         pick = min if requirement.get("direction") == "lowest_first" else max
-        dims, _, value, _ = pick(last, key=lambda row: row[2])
+        top = pick(last, key=lambda row: row[2])
+        dims, _, value, _ = top
         # The member is the first identifying column whose value differs among the
         # ranked rows; the leading stat_var only identifies a measure.
         varying = [i for i in range(1, len(dims)) if len({row[0][i] for row in last}) > 1]
         member = dims[varying[0]] if varying else None
-        return [_Found(step, ((value * factor, final),), percent, member)]
+        return [found(((value * factor, final, False, unit(top)),), member=member)]
     if len(rows) == 1:
-        return [_Found(step, ((rows[0][2] * factor, final),), percent, None)]
+        return [found(((rows[0][2] * factor, final, False, unit(rows[0])),), member=None)]
     if len(members) == 1:
-        by_period = {period: value for _, period, value, _ in rows}
-        first = (by_period[periods[0]] * factor, periods[0] or None)
-        latest = (by_period[periods[-1]] * factor, final)
+        by_period = {row[1]: row for row in rows}
+        start, end = by_period[periods[0]], by_period[periods[-1]]
+        first = (start[2] * factor, periods[0] or None, either_end, unit(start))
+        latest = (end[2] * factor, final, False, unit(end))
         if either_end:
-            return [_Found(step, (latest, first), percent, None)]
-        return [_Found(step, (first,), percent, None), _Found(step, (latest,), percent, None)]
-    return [_Found(step, ((max(row[2] for row in last) * factor, final),), percent, None)]
+            return [found((latest, first), member=None)]
+        return [found((first,), member=None), found((latest,), member=None)]
+    top = max(last, key=lambda row: row[2])
+    return [found(((top[2] * factor, final, False, unit(top)),), member=None)]
 
 
 def _found(
@@ -180,8 +230,9 @@ def extract(
     """The key figures of a task from its labelled payloads and their reference
     results, for the steps that answer `asks` (every ask where `None`). `payloads`
     holds `reference` and any other labels to take alternatives from; a label with
-    no result on file adds none. `either_end` gives a one-member series one figure
-    that its last or its first period's value meets.
+    no result on file adds none. `either_end`, set where the question names no
+    period, gives a one-member series one figure that its last or its first
+    period's value meets, and marks every figure `open_period`.
 
     Raises:
         NoReferenceError: The reference payload has no result, or gives no figure.
@@ -193,7 +244,9 @@ def extract(
     base = _found(payloads[REFERENCE_LABEL], base_result, asks=asks, either_end=either_end)
     if not base:
         raise NoReferenceError(f"{reference_file.get('task_id')}: no answered step has a table")
-    values: list[list[tuple[float, str | None]]] = [list(f.readings) for f in base]
+    values: list[list[tuple[float, str | None, bool, str | None]]] = [
+        list(f.readings) for f in base
+    ]
     members: list[list[str]] = [[f.member] if f.member else [] for f in base]
     for label, payload in payloads.items():
         result = results.get(label)
@@ -207,10 +260,13 @@ def extract(
     return [
         KeyFigure(
             step=f.step,
-            values=tuple(value for value, _ in v),
+            values=tuple(value for value, *_ in v),
             percent=f.percent,
             members=tuple(m),
-            periods=tuple(period for _, period in v),
+            periods=tuple(period for _, period, _, _ in v),
+            open_period=either_end,
+            units=tuple(unit for *_, unit in v),
+            series_start=tuple(i for i, (_, _, start, _) in enumerate(v) if start),
         )
         for f, v, m in zip(base, values, members, strict=True)
     ]
@@ -225,6 +281,9 @@ def to_json(figures: Sequence[KeyFigure]) -> list[dict[str, Any]]:
             "percent": f.percent,
             "members": list(f.members),
             **({"periods": list(f.periods)} if f.periods else {}),
+            **({"open_period": True} if f.open_period else {}),
+            **({"units": list(f.units)} if f.units else {}),
+            **({"series_start": list(f.series_start)} if f.series_start else {}),
         }
         for f in figures
     ]
@@ -246,6 +305,9 @@ def from_json(items: Sequence[Mapping[str, Any]]) -> list[KeyFigure]:
             percent=bool(i["percent"]),
             members=tuple(i.get("members") or ()),
             periods=tuple(i.get("periods") or ()),
+            open_period=bool(i.get("open_period")),
+            units=tuple(i.get("units") or ()),
+            series_start=tuple(i.get("series_start") or ()),
         )
         for i in items
     ]
@@ -262,3 +324,9 @@ def key_from_json(item: Mapping[str, Any] | Sequence[Mapping[str, Any]]) -> Key:
     if isinstance(item, Mapping):
         return tuple(tuple(from_json(group)) for group in item["groups"])
     return (tuple(from_json(item)),)
+
+
+def file_sha256(path: Path) -> str:
+    """The sha256 of a key figures file, which every scorer identity names
+    (`x1host.judge.identity`)."""
+    return hashlib.sha256(path.read_bytes()).hexdigest()

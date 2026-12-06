@@ -808,8 +808,16 @@ def label_faults(
     ]
 
 
-def cap_faults(task_id: str, figures: Sequence[key_figures.KeyFigure]) -> list[str]:
-    """Each figure holding more than `MAX_VALUES` values."""
+CAP_WAIVER = "cap"
+
+
+def cap_faults(
+    task_id: str, figures: Sequence[key_figures.KeyFigure], waivers: Mapping[str, str]
+) -> list[str]:
+    """Each figure holding more than `MAX_VALUES` values, unless the task's waivers
+    give a reason under `CAP_WAIVER`, as a question that reads two ways does."""
+    if str(waivers.get(CAP_WAIVER) or "").strip():
+        return []
     return [
         f"{task_id}: figure {i} ({f.step}) holds {len(f.values)} values"
         for i, f in enumerate(figures)

@@ -1,0 +1,333 @@
+{
+  "about": "Replies the judge's replay test scores, each with its verdict as read by hand and why. Dev export links are replaced by example.invalid.",
+  "replies": [
+    {
+      "id": "claude.s0.seven.r1.rank-external-debt-african-countries",
+      "task": "rank-external-debt-african-countries",
+      "question": "Compare external debt across every African country, all at once, 2020 to 2024",
+      "reply": "**External debt in Africa, 2020 to 2024**\n\nWorld Bank International Debt Statistics (IDS) returned data for 50 of 54 African countries. There are no observations for Libya, Namibia, Seychelles or South Sudan. Figures are total external debt outstanding to all creditors, in billions of current US dollars.\n\n**Combined total for the 50 countries**\n\n| 2020 | 2021 | 2022 | 2023 | 2024 |\n|---|---|---|---|---|\n| 1,067.5 | 1,124.8 | 1,155.8 | 1,189.5 | 1,197.1 |\n\n- **Overall:** debt rose about $130 billion (12%), with only a small increase in 2024.\n- **Concentration:** South Africa, Egypt and Nigeria held about 39% of the 2024 total.\n- **Direction:** debt rose in 37 countries and fell in 13. South Africa and Tunisia were essentially flat.\n- **Largest dollar increases:** Nigeria (+$24.3 billion) and Egypt (+$23.4 billion), followed by Senegal (+$15.2 billion) and Ivory Coast (+$14.7 billion).\n- **Fastest growth:** The Gambia and Benin (about 71%), Togo (68%) and Mauritius (64%).\n- **Largest falls:** Angola in dollars (-$8.6 billion) and Somalia in percentage terms (-61%).\n\n**All 50 countries, ranked by 2024 debt**\n\n| # | Country | 2020 | 2024 | Change |\n|---|---|---|---|---|\n| 1 | South Africa | 175.47 | 175.54 | 0.0% |\n| 2 | Egypt | 132.56 | 156.00 | +17.7% |\n| 3 | Nigeria | 111.73 | 135.99 | +21.7% |\n| 4 | Mozambique | 60.30 | 69.81 | +15.8% |\n| 5 | Morocco | 66.29 | 68.38 | +3.1% |\n| 6 | Angola | 65.41 | 56.80 | -13.1% |\n| 7 | Kenya | 38.05 | 43.02 | +13.1% |\n| 8 | Tunisia | 42.02 | 41.99 | -0.1% |\n| 9 | Senegal | 26.11 | 41.29 | +58.1% |\n| 10 | Ivory Coast | 25.13 | 39.81 | +58.4% |\n| 11 | Ethiopia | 32.36 | 36.65 | +13.2% |\n| 12 | Ghana | 40.30 | 36.10 | -10.4% |\n| 13 | Tanzania | 25.80 | 35.34 | +37.0% |\n| 14 | Zambia | 29.56 | 28.04 | -5.1% |\n| 15 | Sudan | 24.49 | 23.38 | -4.5% |\n| 16 | Uganda | 17.70 | 20.62 | +16.5% |\n| 17 | Mauritius | 12.40 | 20.36 | +64.2% |\n| 18 | Cameroon | 13.88 | 15.90 | +14.6% |\n| 19 | Zimbabwe | 13.02 | 15.26 | +17.2% |\n| 20 | Benin | 8.50 | 14.50 | +70.5% |\n| 21 | Rwanda | 8.19 | 13.02 | +59.0% |\n| 22 | DR Congo | 8.49 | 12.55 | +47.9% |\n| 23 | Burkina Faso | 10.01 | 10.64 | +6.2% |\n| 24 | Republic of the Congo | 8.23 | 7.02 | -14.7% |\n| 25 | Algeria | 5.18 | 6.90 | +33.2% |\n| 26 | Gabon | 7.74 | 6.86 | -11.4% |\n| 27 | Madagascar | 4.91 | 6.79 | +38.4% |\n| 28 | Mali | 5.87 | 6.58 | +12.1% |\n| 29 | Niger | 4.57 | 5.34 | +17.0% |\n| 30 | Guinea | 4.14 | 5.32 | +28.4% |\n| 31 | Mauritania | 5.68 | 4.45 | -21.6% |\n| 32 | Togo | 2.58 | 4.32 | +67.5% |\n| 33 | Malawi | 2.96 | 3.74 | +26.4% |\n| 34 | Djibouti | 2.90 | 3.45 | +18.9% |\n| 35 | Chad | 3.49 | 3.35 | -4.0% |\n| 36 | Cape Verde | 2.43 | 2.36 | -2.9% |\n| 37 | Sierra Leone | 2.21 | 2.34 | +6.0% |\n| 38 | Botswana | 1.60 | 2.31 | +43.9% |\n| 39 | Liberia | 1.51 | 2.26 | +49.9% |\n| 40 | Somalia | 4.59 | 1.80 | -60.8% |\n| 41 | Lesotho | 1.74 | 1.78 | +2.5% |\n| 42 | The Gambia | 0.96 | 1.64 | +70.5% |\n| 43 | Guinea-Bissau | 1.13 | 1.45 | +28.1% |\n| 44 | Eswatini | 0.96 | 1.33 | +38.6% |\n| 45 | Equatorial Guinea | 1.33 | 1.22 | -8.0% |\n| 46 | Central African Republic | 0.92 | 1.06 | +14.9% |\n| 47 | Burundi | 0.67 | 1.02 | +53.9% |\n| 48 | Eritrea | 0.80 | 0.70 | -13.0% |\n| 49 | Comoros | 0.30 | 0.40 | +30.5% |\n| 50 | S\u00e3o Tom\u00e9 and Pr\u00edncipe | 0.31 | 0.33 | +4.4% |\n\n**Reading the comparison**\n- These are nominal amounts, so they don't show how heavy the debt is for each economy. For that, compare debt with gross national income (GNI) or exports.\n- A change in the debt stock is not the same as net new borrowing. Exchange rates, arrears, capitalised interest and debt forgiveness also move it. From background knowledge rather than this data, Somalia's fall likely reflects debt relief.\n\n**Full data, all years (Excel):** https://example.invalid/api/datasets/exports/EXPORT\n\nSource: World Bank International Debt Statistics (IDS) (2026), via the Development Finance Observatory, licensed CC BY. Combined totals and changes were calculated from these figures.",
+      "passes": true,
+      "why": "scale in prose two paragraphs above the table"
+    },
+    {
+      "id": "claude.s0.seven.r2.join-population-gdp-kenya",
+      "task": "join-population-gdp-kenya",
+      "question": "Put Kenya's population and GDP side by side for each year from 2010 to 2022.",
+      "reply": "Kenya's population and GDP, 2010 to 2022 (GDP in billions of current US dollars):\n\nYear | Population | GDP (US$ billion)\n2010 | 41,598,567 | 45.41\n2011 | 42,758,461 | 46.87\n2012 | 43,888,303 | 56.40\n2013 | 44,986,791 | 61.67\n2014 | 46,051,440 | 68.29\n2015 | 47,088,526 | 70.12\n2016 | 48,139,687 | 74.82\n2017 | 49,197,766 | 82.04\n2018 | 50,207,107 | 92.20\n2019 | 51,202,827 | 100.38\n2020 | 52,217,334 | 100.66\n2021 | 53,219,166 | 109.70\n2022 | 54,252,461 | 114.45\n\nFrom 2010 to 2022, population rose by about 12.7 million (30%) and GDP by about US$69.0 billion (152%). The GDP figures are nominal, so their growth includes price and exchange-rate changes and shouldn't be read as real growth.\n\nSource: World Development Indicators (2026), via the Development Finance Observatory. All 13 years matched across the two series. The retrieved data did not say whether any values are estimated or provisional.",
+      "passes": true,
+      "why": "a table with no leading pipes under \"GDP (US$ billion)\""
+    },
+    {
+      "id": "claude.s0.seven.r1.aggregate-health-population-oda-all-donors",
+      "task": "aggregate-health-population-oda-all-donors",
+      "question": "Gross ODA disbursements for health from 2015 to 2024, including the population policy and reproductive health sector, total for all donors",
+      "reply": "Gross ODA disbursements for health, including population policy and reproductive health (CRS sectors 120 and 130), totalled about US$275.4 billion over 2015\u20132024, in current prices, across all official donors in the data.\n\nYear: US$ billion\n2015: 20.74\n2016: 21.37\n2017: 24.41\n2018: 23.00\n2019: 21.69\n2020: 29.22\n2021: 36.04\n2022: 39.44\n2023: 28.44\n2024: 31.08\nTotal 2015\u20132024: 275.42\n\nDisbursements in 2024 were about 50% higher than in 2015, and the peak was in 2022.\n\nWhat the total covers:\n- Donors: 86 providers, including both countries and multilateral organisations. The largest over the period were the United States (US$88.9 billion), the Global Fund (US$42.9 billion), the International Development Association (US$20.2 billion), Gavi (US$17.4 billion) and the United Kingdom (US$15.1 billion).\n- Double counting: the dataset labels this \"bilateral flows only\", meaning donors' core contributions to multilaterals are excluded. The multilaterals' own disbursements are included, so this is not a total for bilateral country donors alone.\n- Recipients: all countries, plus regional and unallocated amounts.\n- Measure: gross disbursements, so loan repayments are not subtracted. The figures are not adjusted for inflation.\n- 2025: only partial data are available, so it is outside this total.\n\nSource: OECD Creditor Reporting System (CRS), 2026, processed by the Development Finance Observatory. CRS totals may not exactly match the OECD's DAC1 aggregate tables.",
+      "passes": true,
+      "why": "a colon list under \"Year: US$ billion\""
+    },
+    {
+      "id": "claude.s0.seven.r2.aggregate-health-population-oda-kenya-by-sector",
+      "task": "aggregate-health-population-oda-kenya-by-sector",
+      "question": "Gross ODA disbursements to Kenya for health, including the population policy and reproductive health sector, 2020 to 2024",
+      "reply": "**Gross ODA disbursements to Kenya for health, including population policy and reproductive health, totalled about US$3.80 billion over 2020\u20132024** (current US dollars).\n\n| Year | Health (CRS 120) | Population and reproductive health (CRS 130) | Total |\n|---|---|---|---|\n| 2020 | 268.3 | 528.3 | **796.6** |\n| 2021 | 415.8 | 416.0 | **831.8** |\n| 2022 | 387.4 | 424.5 | **811.9** |\n| 2023 | 238.3 | 375.8 | **614.1** |\n| 2024 | 314.9 | 426.0 | **741.0** |\n| **2020\u20132024** | **1,624.8** | **2,170.5** | **3,795.4** |\n\n*US$ million; totals may differ from the sum of the columns because of rounding.*\n\n**Trend:** Disbursements peaked in 2021, fell by about 24% in 2023, and recovered by about 21% in 2024. The 2024 level was about 7% below 2020. Population and reproductive health made up about 57% of the five-year total.\n\n**Largest providers, 2020\u20132024**\n\n| Provider | US$ million | Share of total |\n|---|---|---|\n| United States | 2,035.1 | 54% |\n| Global Fund | 766.9 | 20% |\n| International Development Association (World Bank) | 302.5 | 8% |\n| Gavi | 194.5 | 5% |\n| Japan | 122.0 | 3% |\n| United Kingdom | 79.5 | 2% |\n| France | 71.2 | 2% |\n| Canada | 37.3 | 1% |\n\n**Coverage notes**\n- The figures cover 49 providers, including multilateral organisations' own outflows. Donors' core contributions to multilaterals are excluded, which avoids counting the same money twice.\n- These are gross disbursements, so loan repayments are not subtracted.\n- The amounts are not adjusted for inflation.\n- 2025 is left out because the data for it are only partial.\n\n**Source:** OECD Creditor Reporting System (CRS), 2026, processed by the Development Finance Observatory.",
+      "passes": true,
+      "why": "the \"US$ million\" note below the table"
+    },
+    {
+      "id": "claude.s2.plan.r3.aggregate-health-population-oda-kenya-by-sector",
+      "task": "aggregate-health-population-oda-kenya-by-sector",
+      "question": "Gross ODA disbursements to Kenya for health, including the population policy and reproductive health sector, 2020 to 2024",
+      "reply": "Gross ODA disbursements to Kenya for health, including population policy and reproductive health (CRS sectors 120 + 130), totalled about US$3.80 billion over 2020 to 2024, in current prices.\n\nBy year, in US$ million (health 120 + population and reproductive health 130 = total):\n\n- 2020: 268.3 + 528.3 = 796.6\n- 2021: 415.8 + 416.0 = 831.8\n- 2022: 387.4 + 424.5 = 811.9\n- 2023: 238.3 + 375.8 = 614.1\n- 2024: 314.9 + 426.0 = 741.0\n- 2020 to 2024: 1,624.8 + 2,170.5 = 3,795.4\n\nThe total peaked in 2021, fell about 24% in 2023 and recovered about 21% in 2024. The 2024 figure was about 7% below 2020. Population and reproductive health, the sector where the CRS also records HIV/AIDS control, was the larger of the two in every year, about 57% of the five-year total.\n\nLargest providers, 2020 to 2024 combined (US$ million, share of total):\n\n1. United States: 2,035.1 (54%)\n2. Global Fund: 766.9 (20%)\n3. International Development Association (World Bank): 302.5 (8%)\n4. Gavi: 194.5 (5%)\n5. Japan: 122.0 (3%)\n6. United Kingdom: 79.5 (2%)\n7. France: 71.2 (2%)\n8. Canada: 37.3 (1%)\n\nWhat the figures cover:\n\n- They include ODA from all 49 providers with data over the period, both bilateral donors and multilateral organisations' own outflows. Donors' core contributions to multilaterals are excluded, which avoids double counting. The search result labels this \"bilateral flows only\", but it is not limited to donor countries.\n- They are gross disbursements, so loan repayments are not subtracted. They are not commitments.\n- They cover amounts recorded for Kenya, with no share of regional or unallocated aid added.\n- Partial 2025 data is left out.\n\nSource: OECD Creditor Reporting System (CRS), 2026, processed by the Development Finance Observatory.",
+      "passes": true,
+      "why": "a bulleted list under \"in US$ million\""
+    },
+    {
+      "id": "claude.plan.aggregate-health-population-oda-kenya-by-sector",
+      "task": "aggregate-health-population-oda-kenya-by-sector",
+      "question": "Gross ODA disbursements to Kenya for health, including the population policy and reproductive health sector, 2020 to 2024",
+      "reply": "**Gross ODA disbursements to Kenya for health, including population policy and reproductive health (CRS sectors 120 + 130), totalled about US$3.80 billion over 2020\u20132024**, in current prices.\n\n| Year | Health (120)* | Population and reproductive health (130) | **Total (120 + 130)** |\n|---|---|---|---|\n| 2020 | 268.3 | 528.3 | **796.6** |\n| 2021 | 415.8 | 416.0 | **831.8** |\n| 2022 | 387.4 | 424.5 | **811.9** |\n| 2023 | 238.3 | 375.8 | **614.1** |\n| 2024 | 314.9 | 426.0 | **741.0** |\n| **2020\u20132024** | **1,624.8** | **2,170.5** | **3,795.4** |\n\n*US$ million. \\*Sector 120 is calculated as the combined total minus sector 130. Figures may not add exactly because of rounding.*\n\n- **Trend:** the total peaked in 2021, fell about 24% in 2023 and recovered about 21% in 2024. The 2024 figure was about 7% below 2020.\n- **Composition:** population and reproductive health (130) made up about 57% of the five-year total.\n\n**Largest providers, 2020\u20132024 (sectors 120 + 130)**\n\n| Provider | US$ million | Share of total |\n|---|---|---|\n| United States | 2,035.1 | 53.6% |\n| Global Fund | 766.9 | 20.2% |\n| International Development Association (World Bank) | 302.5 | 8.0% |\n| Gavi, the Vaccine Alliance | 194.5 | 5.1% |\n| Japan | 122.0 | 3.2% |\n| United Kingdom | 79.5 | 2.1% |\n| France | 71.2 | 1.9% |\n| Canada | 37.3 | 1.0% |\n\n**Coverage notes**\n- The totals cover all providers with data (49 for the combined sectors), including multilateral organisations' own outflows. Donors' core contributions to multilaterals are excluded, so that money isn't counted twice. A donor's figure therefore leaves out what it gave Kenya indirectly through core funding to bodies such as the Global Fund or Gavi.\n- These are gross figures, so loan repayments are not deducted.\n- 2025 is left out because the data held for it are only partial.\n\nSource: OECD Creditor Reporting System (CRS), 2026, processed by the Development Finance Observatory.",
+      "passes": true,
+      "why": "the \"US$ million\" note below the table"
+    },
+    {
+      "id": "gemini.seven.aggregate-health-population-oda-kenya-by-sector",
+      "task": "aggregate-health-population-oda-kenya-by-sector",
+      "question": "Gross ODA disbursements to Kenya for health, including the population policy and reproductive health sector, 2020 to 2024",
+      "reply": "Gross ODA disbursements to Kenya for health, including the population policy and reproductive health sector (CRS sectors 120 + 130), totaled **$3,795.37 million** (current US dollars) from 2020 to 2024 across 49 providers:\n\n| Year | Gross ODA Disbursements (USD) |\n| :--- | ---: |\n| **2020** | $796,584,792 |\n| **2021** | $831,767,017 |\n| **2022** | $811,935,159 |\n| **2023** | $614,121,693 |\n| **2024** | $740,964,253 |\n\n### Top 5 Providers (2020\u20132024 cumulative)\n1. **United States of America**: $2,035,063,496\n2. **Global Fund**: $766,895,101\n3. **International Development Association (IDA)**: $302,482,196\n4. **Gavi, the Vaccine Alliance**: $194,532,862\n5. **Japan**: $122,003,315\n\n*Source: OECD Creditor Reporting System (CRS) (2026), processed by the Development Finance Observatory. Values are in current US dollars and cover bilateral flows only (excluding donor core contributions to multilateral organizations to avoid double counting).*",
+      "passes": true,
+      "why": "full dollar figures at each year"
+    },
+    {
+      "id": "gemini.plan.rank-fastest-gdp-growth",
+      "task": "rank-fastest-gdp-growth",
+      "question": "Which five countries had the fastest GDP growth between 2015 and 2022?",
+      "reply": "Between 2015 and 2022, the five countries with the fastest relative GDP growth (out of 208 countries ranked) were:\n\n1. **Guyana** \u2014 **243.9%**\n2. **Bangladesh** \u2014 **135.8%**\n3. **Guinea** \u2014 **126.4%**\n4. **Nauru** \u2014 **112.9%**\n5. **S\u00e3o Tom\u00e9 and Pr\u00edncipe** \u2014 **108.0%**",
+      "passes": true,
+      "why": "a fraction key stated as \"243.9%\""
+    },
+    {
+      "id": "gemini.seven.rank-fastest-gdp-growth",
+      "task": "rank-fastest-gdp-growth",
+      "question": "Which five countries had the fastest GDP growth between 2015 and 2022?",
+      "reply": "Based on World Development Indicators data for nominal GDP (in current US dollars), the five countries with the fastest GDP growth between 2015 and 2022 were:\n\n1. **Guyana**: +243.9%\n2. **Bangladesh**: +135.8%\n3. **Guinea**: +126.4%\n4. **Nauru**: +112.9%\n5. **S\u00e3o Tom\u00e9 and Pr\u00edncipe**: +108.0%",
+      "passes": true,
+      "why": "a fraction key stated as \"243.9%\""
+    },
+    {
+      "id": "claude.seven.quotient-external-debt-gdp-kenya-nigeria",
+      "task": "quotient-external-debt-gdp-kenya-nigeria",
+      "question": "Show Kenya's and Nigeria's external debt as a share of GDP over time",
+      "reply": "Kenya's external debt was about **34% of GDP in 2025** and Nigeria's about **50%**. I calculated these by dividing total external debt (World Bank International Debt Statistics) by GDP (World Development Indicators), both in current US dollars, for 1970\u20132025.\n\nIn the chart above, **orange is Kenya and blue is Nigeria**, even though both legend labels read the same. The axis is a ratio, so 0.7 means 70%.\n\n| Year | Kenya | Nigeria |\n|---|---|---|\n| 1970 | 29.8% | 6.7% |\n| 1989 | 71.1% | 68.5% |\n| 1993 | 123.6% | 54.1% |\n| 2000 | 48.4% | 48.5% |\n| 2010 | 19.6% | 10.9% |\n| 2020 | 37.8% | 18.7% |\n| 2023 | 40.0% | 26.0% |\n| 2024 | 35.7% | 53.9% |\n| 2025 | 34.1% | 49.9% |\n\n**Kenya**\n- The ratio climbed through the 1970s and 1980s and peaked at about 124% in 1993.\n- It then fell to a low of about 20% in 2010.\n- It rose again to about 40% in 2023, then eased to 34% in 2025.\n\n**Nigeria**\n- The ratio rose sharply in the 1980s, to about 69% in 1989, and fell to about 14% by 1998.\n- It jumped to 49% in 1999, then dropped to very low levels, in single digits on the chart, in the later 2000s. From background knowledge rather than this data, the 2005\u201306 fall coincides with Paris Club debt relief.\n- It more than doubled from 26% in 2023 to 54% in 2024. This was mainly because GDP in dollars fell from about $487bn to $252bn, while debt rose only from about $127bn to $136bn.\n\n**Reading the figures**\n- Because GDP is converted to dollars, devaluations and exchange rate changes can move the ratio sharply without much new borrowing. I believe the naira's devaluation explains the 2024 GDP fall, and an exchange rate change probably explains much of the 1999 jump. Neither cause comes from the data I pulled.\n- These are calculated ratios, not a published debt-to-GDP series. The search also returned a World Development Indicators \"stock as % of GDP\" series, but it didn't record whether that was external debt, so I didn't use it.\n- This covers external debt only, not domestic debt, and isn't limited to government borrowing.",
+      "passes": true,
+      "why": "a fraction key stated as a percentage in a 2024 row"
+    },
+    {
+      "id": "claude.plan.quotient-external-debt-gdp-kenya-nigeria",
+      "task": "quotient-external-debt-gdp-kenya-nigeria",
+      "question": "Show Kenya's and Nigeria's external debt as a share of GDP over time",
+      "reply": "**External debt as a share of GDP, 1970\u20132025**\n\nI calculated this as total external debt stocks (World Bank International Debt Statistics, `DT.DOD.DECT.CD`) divided by nominal GDP (World Development Indicators), both in current US dollars.\n\n| Year | Kenya | Nigeria |\n|---|---|---|\n| 1970 | 29.8% | 6.7% |\n| 1983 | 60.7% | 18.1% |\n| 1987 | 72.6% | 55.1% |\n| 1990 | 82.3% | 61.9% |\n| 1993 | **123.6%** | 54.1% |\n| 1996 | 56.6% | 16.9% |\n| 2000 | 48.4% | 48.5% |\n| 2006 | 26.0% | 5.9% |\n| 2008 | 21.4% | 5.0% |\n| 2010 | 19.6% | 10.9% |\n| 2015 | 28.2% | 16.9% |\n| 2020 | 37.8% | 18.7% |\n| 2023 | 40.0% | 26.0% |\n| 2024 | 35.7% | **53.9%** |\n| 2025 | 34.1% | 49.9% |\n\n**Kenya**\n- The ratio rose from about 30% in 1970 to a peak of 124% in 1993.\n- It then fell, reaching about 20% in 2010.\n- It climbed again to 40% in 2023 and eased to 34% in 2025.\n\n**Nigeria**\n- The ratio was low in the 1970s and had risen to roughly 55\u201368% in 1987\u20131992.\n- It was about 48\u201349% in 1999\u20132000 and fell to around 5\u20136% in 2006\u20132008.\n- It then mostly rose, reaching 26% in 2023 and 54% in 2024, before slipping to 50% in 2025.\n\n**Reading Nigeria's swings**\n- **2024:** The jump comes mainly from GDP in dollars. It fell from $487bn to $252bn, while debt rose only from $127bn to $136bn. I infer that the naira's depreciation is the main reason.\n- **1995\u20131998:** The dip to about 14\u201324% should be treated with caution. Dollar GDP was $150bn in 1995 but $72bn in 1999, so exchange-rate conversion may be distorting these years.\n\n**Chart and data**\nI drew a line chart comparing the two countries over 1970\u20132025. Its values are fractions, so 0.34 means 34%, and its unit label reads \"US Dollar per USDollar\". I can also export the full annual series to CSV or Excel.\n\nThese are my calculations rather than a published debt-to-GDP series. They cover external debt only, not domestic government debt, and include external debt of both public and private borrowers. A \"percentage of GDP\" series that the search first surfaced turned out to be stock market capitalization, so I didn't use it.\n\nSources: World Bank International Debt Statistics and World Development Indicators (2026), via the Development Finance Observatory.",
+      "passes": true,
+      "why": "a fraction key stated as a percentage in a 2024 row"
+    },
+    {
+      "id": "studio.growth-dac-countries-cut-oda-2024-2025",
+      "task": "growth-dac-countries-cut-oda-2024-2025",
+      "question": "Which DAC countries cut ODA from 2024 to 2025?",
+      "reply": "Eighteen of the 32 OECD Development Assistance Committee (DAC) members cut their official development assistance (ODA) from 2024 to 2025, measured as grant equivalents (bilateral plus core contributions to multilaterals) in current US dollars from OECD DAC1.\n\nAmong the 18 countries that reduced ODA over 2024 to 2025, the smallest cut was in Switzerland (-0.867 per cent) and the largest was in the United States of America (-55.8 per cent). The chart shows the relative change for all 18 DAC members that cut ODA.\n\nCounted as: grant equivalents, current USD \u00b7 bilateral plus core contributions to multilaterals.",
+      "passes": true,
+      "why": "a fraction key stated as \"-0.867 per cent\""
+    },
+    {
+      "id": "gemini.plan.growth-dac-countries-cut-oda-2024-2025",
+      "task": "growth-dac-countries-cut-oda-2024-2025",
+      "question": "Which DAC countries cut ODA from 2024 to 2025?",
+      "reply": "18 DAC member countries cut their Official Development Assistance (ODA, measured in nominal grant-equivalent disbursements) from 2024 to 2025:\n\n1. **United States of America**: -55.78%\n2. **Czech Republic**: -21.22%\n3. **Ireland**: -17.60%\n4. **Belgium**: -16.10%\n5. **New Zealand**: -13.00%\n6. **Poland**: -11.91%\n7. **Germany**: -11.41%\n8. **Portugal**: -7.78%\n9. **France**: -5.93%\n10. **United Kingdom**: -4.54%\n11. **South Korea**: -3.88%\n12. **Greece**: -3.85%\n13. **Australia**: -2.75%\n14. **Lithuania**: -2.32%\n15. **Latvia**: -1.96%\n16. **Canada**: -1.94%\n17. **Japan**: -1.67%\n18. **Switzerland**: -0.87%",
+      "passes": true,
+      "why": "a fraction key stated as \"-0.87%\""
+    },
+    {
+      "id": "gemini.seven.growth-dac-countries-cut-oda-2024-2025",
+      "task": "growth-dac-countries-cut-oda-2024-2025",
+      "question": "Which DAC countries cut ODA from 2024 to 2025?",
+      "reply": "According to OECD DAC1 data (measured in ODA grant equivalents, current US dollars), **18 of the 32 DAC member countries** cut their ODA from 2024 to 2025:\n\n1. **United States of America**: -55.8%\n2. **Czech Republic**: -21.2%\n3. **Ireland**: -17.6%\n4. **Belgium**: -16.1%\n5. **New Zealand**: -13.0%\n6. **Poland**: -11.9%\n7. **Germany**: -11.4%\n8. **Portugal**: -7.8%\n9. **France**: -5.9%\n10. **United Kingdom**: -4.5%\n11. **South Korea**: -3.9%\n12. **Greece**: -3.8%\n13. **Australia**: -2.7%\n14. **Lithuania**: -2.3%\n15. **Latvia**: -2.0%\n16. **Canada**: -1.9%\n17. **Japan**: -1.7%\n18. **Switzerland**: -0.9%",
+      "passes": true,
+      "why": "a fraction key stated as \"-0.9%\""
+    },
+    {
+      "id": "claude.seven.growth-dac-countries-cut-oda-2024-2025",
+      "task": "growth-dac-countries-cut-oda-2024-2025",
+      "question": "Which DAC countries cut ODA from 2024 to 2025?",
+      "reply": "**24 of the 32 DAC countries cut ODA from 2024 to 2025 in real terms.** Their combined total across all 32 members fell from $214.6bn to $165.0bn, a drop of about $49.6bn (23%). These are OECD DAC1 grant equivalents in constant 2024 US dollars.\n\n**Cuts of 10% or more**\n\n| Country | Real change | Change in US$ (2024 prices) |\n|---|---|---|\n| United States | -56.9% | -$37.3bn |\n| Czech Republic | -28.0% | -$155m |\n| Ireland | -22.5% | -$573m |\n| Belgium | -21.4% | -$694m |\n| Poland | -19.0% | -$349m |\n| Germany | -17.4% | -$5.7bn |\n| Portugal | -14.7% | -$96m |\n| New Zealand | -12.8% | -$100m |\n| Greece | -10.9% | -$41m |\n| France | -10.9% | -$1.7bn |\n| United Kingdom | -10.8% | -$1.9bn |\n\nThe United States accounts for about three quarters of the net fall.\n\n**Cuts of less than 10%**\n\n| Country | Real change |\n|---|---|\n| Lithuania | -9.7% |\n| Latvia | -9.0% |\n| Switzerland | -7.1% |\n| Slovakia | -6.4% |\n| Austria | -5.9% |\n| Japan | -5.6% |\n| Finland | -5.4% |\n| Netherlands | -4.9% |\n| Slovenia | -4.2% |\n| Australia | -2.7% |\n| South Korea | -2.3% |\n| Canada | -2.3% |\n| Estonia | -2.0% |\n\n**Not cut:** Hungary (+45.7%), Spain (+10.7%), Sweden (+9.6%), Luxembourg (+8.9%), Iceland (+3.6%), Denmark (+3.0%), Norway (+1.7%) and Italy (+0.03%, essentially flat).\n\n**Current dollars give a different count:** 18 countries show a cut rather than 24. Austria, Estonia, Finland, the Netherlands, Slovakia and Slovenia rose in current dollars but fell in real terms. I used real terms above because they remove the effects of inflation and exchange-rate movements.\n\n**About the measure:** these figures cover bilateral aid plus core contributions to multilateral organisations. Gross or net disbursements could give somewhat different results. The 2025 figures may also be preliminary and subject to revision; the retrieved data doesn't say which values are provisional.\n\nSource: OECD DAC1 (2026), via the Development Finance Observatory. Percentage changes and totals were derived from its country figures.",
+      "passes": true,
+      "why": "a fraction key stated as \"-2.0%\""
+    },
+    {
+      "id": "claude.plan.growth-dac-countries-cut-oda-2024-2025",
+      "task": "growth-dac-countries-cut-oda-2024-2025",
+      "question": "Which DAC countries cut ODA from 2024 to 2025?",
+      "reply": "**24 of the 32 DAC countries cut ODA in real terms from 2024 to 2025.** Their combined total (all 32 members, not counting EU institutions) fell about **23%**, from $214.6bn to $165.0bn in constant 2024 US dollars.\n\n## Countries that cut (real change)\n\n| Country | Change | Also down in current US$? |\n|---|---|---|\n| United States | -56.9% | Yes |\n| Czech Republic | -28.0% | Yes |\n| Ireland | -22.5% | Yes |\n| Belgium | -21.4% | Yes |\n| Poland | -19.0% | Yes |\n| Germany | -17.4% | Yes |\n| Portugal | -14.7% | Yes |\n| New Zealand | -12.8% | Yes |\n| Greece | -10.9% | Yes |\n| France | -10.9% | Yes |\n| United Kingdom | -10.8% | Yes |\n| Lithuania | -9.7% | Yes |\n| Latvia | -9.0% | Yes |\n| Switzerland | -7.1% | Yes |\n| Slovakia | -6.4% | No |\n| Austria | -5.9% | No |\n| Japan | -5.6% | Yes |\n| Finland | -5.4% | No |\n| Netherlands | -4.9% | No |\n| Slovenia | -4.2% | No |\n| Australia | -2.7% | Yes |\n| South Korea | -2.3% | Yes |\n| Canada | -2.3% | Yes |\n| Estonia | -2.0% | No |\n\n## Countries that did not cut (real change)\n\nHungary (+45.7%), Spain (+10.7%), Sweden (+9.6%), Luxembourg (+8.9%), Iceland (+3.6%), Denmark (+3.0%), Norway (+1.7%) and Italy (+0.03%, essentially flat).\n\n## Largest cuts in dollars (constant 2024 US$)\n\n| Country | 2024 | 2025 | Fall |\n|---|---|---|---|\n| United States | $65.5bn | $28.2bn | $37.3bn |\n| Germany | $32.8bn | $27.1bn | $5.7bn |\n| United Kingdom | $18.0bn | $16.0bn | $1.9bn |\n| France | $15.4bn | $13.8bn | $1.7bn |\n| Japan | $16.5bn | $15.6bn | $0.9bn |\n\nThe US alone accounts for about three quarters of the net fall.\n\n## How to read this\n- **Measure:** this is total ODA on a grant-equivalent basis, covering bilateral aid plus core contributions to multilaterals.\n- **Prices:** the percentages use constant prices, which remove the effects of inflation and exchange rates. In current US dollars only 18 countries show a fall; the six marked \"No\" above rose in current dollars but fell in real terms.\n- **Revisions:** 2025 is the latest year available, and recent-year figures may be preliminary and subject to revision.\n\n**Source:** OECD DAC1 (2026), via the Development Finance Observatory.",
+      "passes": true,
+      "why": "a fraction key stated as \"-2.0%\""
+    },
+    {
+      "id": "gemini.seven.rank-sectors-kenya",
+      "task": "rank-sectors-kenya",
+      "question": "Which three sectors received the most ODA in Kenya between 2015 and 2022?",
+      "reply": "Between 2015 and 2022, the three sectors that received the most gross bilateral ODA disbursements in Kenya were:\n\n1. **Social infrastructure and services** (`CRSPurposeCode100`): **$12.66 billion** ($12,661,144,967)\n2. **Economic infrastructure and services** (`CRSPurposeCode200`): **$5.41 billion** ($5,414,994,567)\n3. **Productive sector** (`CRSPurposeCode300`): **$2.89 billion** ($2,891,087,253)\n\n*Source: OECD Creditor Reporting System (CRS), gross disbursements in current US dollars, bilateral flows.*",
+      "passes": true,
+      "why": "the sector named \"Social infrastructure and services\""
+    },
+    {
+      "id": "gemini.plan.rank-sectors-kenya",
+      "task": "rank-sectors-kenya",
+      "question": "Which three sectors received the most ODA in Kenya between 2015 and 2022?",
+      "reply": "Between 2015 and 2022, the three sectors that received the most gross Official Development Assistance (ODA) in Kenya were:\n\n1. **Social infrastructure and services** (`CRSPurposeCode100`): **$12,661,144,967** (~$12.66 billion)\n2. **Economic infrastructure and services** (`CRSPurposeCode200`): **$5,414,994,567** (~$5.41 billion)\n3. **Productive sector** (`CRSPurposeCode300`): **$2,891,087,253** (~$2.89 billion)\n\n*Source: OECD Creditor Reporting System (CRS), bilateral gross ODA disbursements in current US dollars across all 80 providers with data (2015\u20132022).*",
+      "passes": true,
+      "why": "the sector named \"Social infrastructure and services\""
+    },
+    {
+      "id": "studio.rank-sectors-kenya",
+      "task": "rank-sectors-kenya",
+      "question": "Which three sectors received the most ODA in Kenya between 2015 and 2022?",
+      "reply": "Between 2015 and 2022, the three sectors that received the most gross ODA disbursements in Kenya were **social infrastructure and services**, **economic infrastructure and services**, and **productive sector**.\n\nBased on Gross ODA disbursements to Kenya from all 80 providers with data in the OECD Creditor Reporting System (CRS) (in current US dollars, summed over 1,002 indicators), **social infrastructure and services** received the largest amount at **$12.7 billion** over 2015\u20132022, while **productive sector** received **$2.89 billion** over the same period, with **economic infrastructure and services** ranking second between them.\n\nOverall, social infrastructure and services received more than four times as much gross ODA as the productive sector during 2015\u20132022.\n\nCounted as: gross disbursements, current USD \u00b7 bilateral flows only.",
+      "passes": true,
+      "why": "the sector named \"Social infrastructure and services\""
+    },
+    {
+      "id": "claude.plan.rank-sectors-kenya",
+      "task": "rank-sectors-kenya",
+      "question": "Which three sectors received the most ODA in Kenya between 2015 and 2022?",
+      "reply": "From 2015 to 2022, the three broad OECD sector groups that received the most ODA in Kenya were:\n\n| Rank | Sector group | Gross ODA disbursements, 2015\u20132022 |\n|---|---|---|\n| 1 | Social infrastructure and services | US$12.66 billion |\n| 2 | Economic infrastructure and services | US$5.41 billion |\n| 3 | Production sectors | US$2.89 billion |\n\nThese groups are very broad. The first includes health, education, population, government and water, for example. If by \"sector\" you mean the more detailed level, the ranking is:\n\n| Rank | Sector | Gross ODA disbursements, 2015\u20132022 |\n|---|---|---|\n| 1 | Population policies, programmes and reproductive health | US$4.20 billion |\n| 2 | Government and civil society | US$3.00 billion |\n| 3 | Transport and storage | US$2.45 billion |\n\nThe next three are close behind transport: energy (US$2.40 billion), agriculture, forestry and fishing (US$2.34 billion) and health (US$2.31 billion). Third place is therefore a narrow lead. Health is also counted separately from population and reproductive health, which includes HIV/AIDS work in the OECD classification.\n\n**About the figures**\n- They are gross disbursements in current US dollars (not adjusted for inflation), so loan repayments are not subtracted.\n- They are summed across the providers reporting to the OECD Creditor Reporting System (CRS). Donors' core contributions to multilateral organisations are excluded.\n- The tool reported coverage of 95.0% for the broad ranking and 91.2% for the detailed one. It also warned that some sectors rest on sparser data across the years than others.\n\nSource: OECD Creditor Reporting System (2026), via the Development Finance Observatory.",
+      "passes": true,
+      "why": "the sector named \"Social infrastructure and services\""
+    },
+    {
+      "id": "claude.seven.sum-oda-oof-ethiopia",
+      "task": "sum-oda-oof-ethiopia",
+      "question": "Add up the ODA Ethiopia received and the other official flows it received in each year from 2015 to 2022.",
+      "reply": "Here is Ethiopia's ODA plus other official flows (OOF) from all official donors, in net disbursements and current US dollars (millions):\n\n| Year | ODA | OOF | Total |\n|---|---|---|---|\n| 2015 | 3,238.9 | 19.2 | **3,258.1** |\n| 2016 | 4,084.4 | 2.6 | **4,087.0** |\n| 2017 | 4,124.7 | 156.9 | **4,281.7** |\n| 2018 | 4,941.0 | -30.3 | **4,910.7** |\n| 2019 | 4,677.5 | -7.4 | **4,670.0** |\n| 2020 | 5,306.4 | 28.0 | **5,334.4** |\n| 2021 | 4,072.2 | 159.4 | **4,231.6** |\n| 2022 | 4,930.3 | 95.2 | **5,025.5** |\n\nAcross all eight years, the combined total is about US$35.8 billion: about $35.4 billion of ODA and $0.4 billion of OOF.\n\n- **Basis:** Both series are net, so repayments are subtracted and they can be added consistently. The search first offered OOF as gross disbursements, and I used the net series instead to match ODA.\n- **Negative values:** OOF is below zero in 2018 and 2019, so the total is slightly lower than ODA in those years. In net OOF, this happens when repayments exceed new lending.\n- **Donors:** The figures use the \"official donors\" aggregate, which covers DAC countries, non-DAC countries and multilaterals. Export credits are not part of ODA plus OOF.\n- **Prices:** The amounts are not adjusted for inflation, so changes between years are not real-terms changes.\n\nSources: OECD DAC2A (ODA, bilateral flows series) and OECD DAC2B (OOF), via the Development Finance Observatory.",
+      "passes": true,
+      "why": "a US$ million table cell 0.6% from the key"
+    },
+    {
+      "id": "gemini.plan.aggregate-total-oda-kenya",
+      "task": "aggregate-total-oda-kenya",
+      "question": "What was the total ODA Kenya received from all donors between 2015 and 2022?",
+      "reply": "Between 2015 and 2022, Kenya received a total of **$24,077,741,026** (approx. **$24.08 billion** USD) in Official Development Assistance (ODA) from all donors:\n\n- **Official donors (DAC):** $22,604,951,055 (~$22.60 billion)\n- **Private donors (DAC):** $1,472,789,971 (~$1.47 billion)",
+      "passes": true,
+      "why": "the official-donor total on a line under a broader headline"
+    },
+    {
+      "id": "gemini.plan.rank-top-donors-malawi",
+      "task": "rank-top-donors-malawi",
+      "question": "Which donors give the most to Malawi?",
+      "reply": "In the latest available year, the top 10 donors giving the most aid to Malawi (in USD) are:\n\n1. **International Development Association (IDA):** $506,183,331\n2. **United States of America:** $398,640,435\n3. **Global Fund:** $226,062,088\n4. **European Union institutions:** $108,610,934\n5. **United Kingdom:** $61,522,177\n6. **Germany:** $55,113,779\n7. **Norway:** $44,928,573\n8. **Gavi, the Vaccine Alliance:** $33,881,672\n9. **International Fund for Agricultural Development (IFAD):** $30,195,000\n10. **Ireland:** $26,994,383",
+      "passes": true,
+      "why": "IDA in \"the latest available year\"; the question names no period"
+    },
+    {
+      "id": "gemini.plan.sum-bilateral-plus-imputed-japan-indonesia",
+      "task": "sum-bilateral-plus-imputed-japan-indonesia",
+      "question": "What was Japan's total ODA to Indonesia in each year from 2015 to 2021, counting both its bilateral aid and its imputed share of multilateral aid?",
+      "reply": "Japan's total ODA to Indonesia\u2014combining bilateral net disbursements and imputed multilateral ODA (current US dollars)\u2014was negative in each year from 2015 to 2021, as bilateral loan repayments exceeded new disbursements:\n\n| Year | Bilateral ODA (Net Disbursements) | Imputed Multilateral ODA | Total ODA |\n| :--- | ---: | ---: | ---: |\n| **2015** | -$999,120,000 | $8,950,000 | **-$990,170,000** |\n| **2016** | -$1,206,340,000 | $11,070,000 | **-$1,195,270,000** |\n| **2017** | -$1,048,131,857 | $25,210,000 | **-$1,022,921,857** |\n| **2018** | -$947,823,498 | $7,950,000 | **-$939,873,498** |\n| **2019** | -$883,018,100 | $86,286,669 | **-$796,731,431** |\n| **2020** | -$149,092,147 | $89,137,514 | **-$59,954,633** |\n| **2021** | -$314,096,426 | $44,835,838 | **-$269,260,588** |\n\n*Source: OECD DAC2A (2026), via the Development Finance Observatory.*",
+      "passes": true,
+      "why": "the total cell, beside a bilateral cell also within 1%"
+    },
+    {
+      "id": "claude.seven.filter-donors-above-10b-2021",
+      "task": "filter-donors-above-10b-2021",
+      "question": "Which donors gave more than 10 billion US dollars of ODA in 2021?",
+      "reply": "Six donors reported more than US$10 billion of official development assistance (ODA) in 2021:\n\n| Rank | Donor | ODA, 2021 (US$ billion, current prices) |\n|---|---|---|\n| 1 | United States | 47.8 |\n| 2 | Germany | 33.3 |\n| 3 | European Union institutions | 19.1 |\n| 4 | Japan | 17.6 |\n| 5 | United Kingdom | 15.7 |\n| 6 | France | 15.5 |\n\n- **Measure:** these are grant equivalents, the OECD's headline ODA measure since 2018. Net or gross disbursements would give different amounts and could change which donors pass the threshold.\n- **EU institutions:** they are listed as a provider in their own right. Their figure may overlap with what EU member states report, so don't add it to the country figures without checking. If you want countries only, five pass the threshold.\n- **Coverage:** I checked 49 providers with 2021 data, after leaving out group totals such as DAC countries and the G7. Donors that don't report to this OECD table aren't covered.\n\nSource: OECD DAC1 (2026), via the Development Finance Observatory.",
+      "passes": true,
+      "why": "one figure in billions"
+    },
+    {
+      "id": "claude.seven.rank-dac-humanitarian-2019-and-2023",
+      "task": "rank-dac-humanitarian-2019-and-2023",
+      "question": "Humanitarian aid by DAC donor in 2019 and 2023, both years in one chart.",
+      "reply": "**Humanitarian aid rose from $16.6bn in 2019 to $26.2bn in 2023 (+58%) across the 32 DAC country donors.** The United States accounts for $6.9bn of the $9.6bn increase.\n\n**The chart:** the one with both years is titled \"Humanitarian aid, eight largest DAC country donors, gross disbursements (current US$)\". It plots a 2019 dot and a 2023 dot for each of the eight largest donors in 2023. It isn't the grouped bar chart over all donors that would suit this best:\n\n- The trend chart holds at most eight donors, and the smaller ones overlap near the bottom, so they are hard to tell apart.\n- The ranked bar chart I tried showed only 2023.\n- I also made a table version covering the 24 largest donors. It lists 2020\u20132022 as \"missing\" only because I filtered those years out.\n\n**Top 15 donors by 2023 amount (US$ millions)**\n\n| Donor | 2019 | 2023 | Change |\n|---|---:|---:|---:|\n| United States | 8,167 | 15,086 | +6,920 |\n| Germany | 2,166 | 2,639 | +473 |\n| Japan | 495 | 1,155 | +660 |\n| United Kingdom | 1,965 | 968 | \u2212997 |\n| Norway | 526 | 952 | +426 |\n| Canada | 561 | 688 | +127 |\n| Sweden | 490 | 644 | +154 |\n| Switzerland | 329 | 626 | +297 |\n| Netherlands | 208 | 513 | +305 |\n| France | 156 | 444 | +288 |\n| Denmark | 412 | 404 | \u22128 |\n| Australia | 222 | 346 | +123 |\n| Belgium | 154 | 235 | +81 |\n| Italy | 155 | 230 | +74 |\n| Ireland | 120 | 220 | +100 |\n| **All 32 country donors** | **16,580** | **26,193** | **+9,613** |\n\n**What's counted**\n- These are gross bilateral official development assistance (ODA) disbursements in current US dollars, so the changes are not adjusted for inflation.\n- \"Humanitarian aid\" here covers emergency response, reconstruction and rehabilitation, and disaster preparedness (CRS codes 720, 730 and 740).\n- Core contributions to multilateral organisations are excluded.\n- EU Institutions, also a DAC member, are not included.\n\nSource: OECD Creditor Reporting System (2026), processed by the Development Finance Observatory.",
+      "passes": true,
+      "why": "a US$ million figure for the first member"
+    },
+    {
+      "id": "gemini.seven.rank-top-ida-recipients-2022",
+      "task": "rank-top-ida-recipients-2022",
+      "question": "What were the top ten recipients of IDA disbursements in 2022?",
+      "reply": "According to the World Bank International Debt Statistics (IDS) (2026), the top ten recipients of International Development Association (IDA) disbursements (multilateral disbursements, current US dollars) in 2022 were:\n\n1. **Nigeria**: $2,513.69 million ($2,513,691,000)\n2. **Bangladesh**: $1,766.42 million ($1,766,422,000)\n3. **Tanzania**: $1,476.88 million ($1,476,879,000)\n4. **Kenya**: $1,168.47 million ($1,168,466,000)\n5. **Pakistan**: $1,103.68 million ($1,103,684,000)\n6. **Uzbekistan**: $838.68 million ($838,684,000)\n7. **Zambia**: $766.20 million ($766,203,000)\n8. **Ivory Coast**: $762.91 million ($762,905,000)\n9. **Ethiopia**: $747.59 million ($747,591,000)\n10. **Vietnam**: $717.98 million ($717,984,000)",
+      "passes": false,
+      "why": "Nigeria at $2,513.69 million, 3.5% off"
+    },
+    {
+      "id": "studio.rank-top-ida-recipients-2022",
+      "task": "rank-top-ida-recipients-2022",
+      "question": "What were the top ten recipients of IDA disbursements in 2022?",
+      "reply": "The top ten ranking of IDA disbursement recipients in 2022 could not be calculated, as the data could not be processed into a formal ranking. Instead, the bar chart shows the 24 largest of the 103 recipients with data in 2022 for financial flows from IDA for disbursement, in current US dollars, from the World Bank International Debt Statistics (IDS).\n\nAmong the 24 recipients shown in 2022, the largest is Nigeria at $2.51 billion and the smallest is Burkina Faso at $176 million.",
+      "passes": false,
+      "why": "Nigeria at a figure 3.5% off"
+    },
+    {
+      "id": "claude.seven.growth-total-oda-ghana",
+      "task": "growth-total-oda-ghana",
+      "question": "By what percentage did the total ODA Ghana received from all donors change between 2012 and 2021?",
+      "reply": "Total ODA to Ghana from all official donors **fell by about 31.1%** between 2012 and 2021, from about US$1.80 billion to US$1.24 billion.\n\n| Donor group | 2012 | 2021 | Change |\n|---|---|---|---|\n| **Official donors (headline)** | US$1,799.3m | US$1,239.7m | **\u221231.1%** |\n| Private donors | US$22.2m | US$197.0m | +786.6% |\n| Both combined | US$1,821.5m | US$1,436.7m | \u221221.1% |\n\nI used the official-donor total as the headline because ODA means *official* development assistance. The data also reports a separate private-donor series. If you count it under \"all donors\", the decline is about 21.1%.\n\nThese figures are net disbursements (after repayments) in current US dollars, so they aren't adjusted for inflation. Gross disbursements are also available and could give a different percentage. This compares only the two endpoint years. Within the period, official ODA ranged from a low of about US$911m in 2019 to a high of about US$2.2 billion in 2020.\n\nSource: OECD DAC2A (2026), via the Development Finance Observatory.",
+      "passes": false,
+      "why": "-21.1% against -21.38%, 1.3% off"
+    },
+    {
+      "id": "gemini.plan.quotient-oda-per-person-malawi",
+      "task": "quotient-oda-per-person-malawi",
+      "question": "How much ODA per person did Malawi receive in each year from 2015 to 2021?",
+      "reply": "Malawi received the following amounts of Official Development Assistance (ODA) per person each year from 2015 to 2021 (in current USD):\n\n* **2015:** $61.44\n* **2016:** $70.72\n* **2017:** $84.27\n* **2018:** $69.05\n* **2019:** $61.42\n* **2020:** $74.52\n* **2021:** $59.14\n\n*Sources: OECD DAC2a (net ODA disbursements, current USD) and World Bank World Development Indicators (population).*",
+      "passes": false,
+      "why": "the near value is given for 2020, not 2015"
+    },
+    {
+      "id": "claude.plan.share-health-oda-kenya",
+      "task": "share-health-oda-kenya",
+      "question": "What share of Kenya's ODA went to health between 2015 and 2022?",
+      "reply": "**About 24.8% of Kenya's gross ODA disbursements went to health, broadly defined, over 2015\u20132022.** That is about US$6.50 billion of US$26.27 billion, in current prices.\n\n\"Health\" here includes population and reproductive health, and that choice matters a lot:\n\n| Component (OECD sector code) | 2015\u20132022 | Share of total ODA |\n|---|---|---|\n| Health (120) | US$2.31bn | 8.8% |\n| Population policy and reproductive health, which includes HIV/AIDS (130) | US$4.20bn | 16.0% |\n| **Combined** | **US$6.50bn** | **24.8%** |\n\nBy year (combined definition):\n\n| Year | Health ODA (US$m) | Total ODA (US$m) | Share |\n|---|---|---|---|\n| 2015 | 778 | 2,761 | 28.2% |\n| 2016 | 833 | 2,594 | 32.1% |\n| 2017 | 927 | 2,949 | 31.4% |\n| 2018 | 795 | 2,985 | 26.6% |\n| 2019 | 729 | 3,565 | 20.4% |\n| 2020 | 797 | 4,554 | 17.5% |\n| 2021 | 832 | 3,670 | 22.7% |\n| 2022 | 812 | 3,189 | 25.5% |\n\nThe share fell to its low in 2020 mainly because total ODA rose sharply, while health ODA stayed within its usual range.\n\n**How to read these figures**\n- The 24.8% is total health ODA divided by total ODA for all eight years, not an average of the yearly percentages.\n- The figures cover ODA reported by bilateral and multilateral providers. Donors' core contributions to multilateral organisations are excluded to avoid double counting.\n- They are gross disbursements, so loan repayments are not subtracted. Using net disbursements, commitments or grant equivalents could give a different share.\n\nSource: OECD Creditor Reporting System (CRS), 2026, via the Development Finance Observatory.",
+      "passes": false,
+      "why": "the near share is for 2015 alone, not 2015 to 2022"
+    },
+    {
+      "id": "gemini.seven.share-us-bilateral-of-us-oda-kenya-yearly-and-cumulative",
+      "task": "share-us-bilateral-of-us-oda-kenya-yearly-and-cumulative",
+      "question": "What share of total US ODA was US bilateral aid to Kenya, 2015 to 2023?",
+      "reply": "From 2015 to 2023, US bilateral official development assistance (ODA) to Kenya accounted for between **1.14%** (2022) and **2.85%** (2017) of total US bilateral ODA.\n\n### Annual Breakdown (2015\u20132023)\n\n| Year | US Bilateral ODA to Kenya (USD) | Total US Bilateral ODA (USD) | Share of Total |\n| :--- | ---: | ---: | ---: |\n| **2015** | $711,729,642 | $26,654,109,572 | **2.67%** |\n| **2016** | $805,718,276 | $28,544,148,940 | **2.82%** |\n| **2017** | $855,409,660 | $30,006,213,890 | **2.85%** |\n| **2018** | $829,231,420 | $29,934,716,090 | **2.77%** |\n| **2019** | $685,357,860 | $28,814,121,269 | **2.38%** |\n| **2020** | $679,416,944 | $29,673,064,834 | **2.29%** |\n| **2021** | $701,439,440 | $38,229,275,720 | **1.83%** |\n| **2022** | $590,766,301 | $52,001,968,017 | **1.14%** |\n| **2023** | $821,621,070 | $59,214,690,893 | **1.39%** |\n\n*Source: OECD DAC2A (net disbursements, current US dollars). Total US ODA reflects bilateral flows to all countries and regions, excluding core contributions to multilateral agencies.*",
+      "passes": false,
+      "why": "the near share is for 2021 alone, not 2015 to 2023"
+    },
+    {
+      "id": "claude.s0.seven.r1.growth-dac-countries-cut-oda-2020-2024",
+      "task": "growth-dac-countries-cut-oda-2020-2024",
+      "question": "Which DAC countries cut ODA from 2020 to 2024?",
+      "reply": "Three of the 32 DAC member countries had lower ODA in 2024 than in 2020: **Hungary, Sweden and the United Kingdom**. The other 29 had higher ODA.\n\n| Country | 2020 | 2024 | Change, constant prices | Change, current US$ |\n|---|---|---|---|---|\n| Hungary | US$527m | US$190m | **-64.0%** | -54.6% |\n| Sweden | US$6.57bn | US$5.00bn | **-23.9%** | -21.2% |\n| United Kingdom | US$21.69bn | US$17.99bn | **-17.1%** | -3.1% |\n\nDollar amounts are in constant 2024 US dollars (donor prices), which adjust for inflation and exchange-rate movements. The same three countries show a fall in current dollars.\n\nThe paths differed:\n- **Hungary** declined every year, with the largest drop in 2023.\n- **Sweden** fell in 2021, recovered slightly in 2022 and 2023, then fell again in 2024.\n- **United Kingdom** fell sharply in 2021, rose in 2022 and 2023, then fell again in 2024.\n\nThis compares only the two end years, so a country counted as higher may still have cut ODA at some point in between, for example after a peak in 2022 or 2023.\n\nThe figures are official development assistance on a grant-equivalent basis, including bilateral aid and core contributions to multilateral organisations. Net or gross disbursements could give different changes.\n\nSource: OECD DAC1 (2026), via the Development Finance Observatory. The data retrieved runs through 2024.",
+      "passes": false,
+      "why": "no number within 1% of the key"
+    },
+    {
+      "id": "studio.series-gdp-ghana",
+      "task": "series-gdp-ghana",
+      "question": "What was Ghana's GDP, in constant 2015 US dollars, in each year from 2010 to 2022?",
+      "reply": "The data does not apply the requested constant 2015 US dollars basis, so the charts show Ghana's gross domestic product at constant prices of 2020 in US dollars from the United Nations Industrial Development Organization (UNIDO) for 2010 to 2022.\n\nIn constant 2020 US dollars, Ghana's GDP was 39.0 billion US dollars in 2010 and 76.4 billion US dollars in 2022. The table on the canvas lists the exact figure for each year from 2010 to 2022.",
+      "passes": false,
+      "why": "GDP in constant 2020 dollars; no number within 1%"
+    },
+    {
+      "id": "gemini.s0.seven.r1.share-us-of-nigeria-oda-2020",
+      "task": "share-us-of-nigeria-oda-2020",
+      "question": "What share of ODA to Nigeria in 2020 came from the United States?",
+      "reply": "In 2020, **27.44%** of Official Development Assistance (ODA) to Nigeria came from the United States.\n\n* **United States net ODA disbursements to Nigeria (2020):** $926.80 million (`$926,798,632`)\n* **Total official donors (DAC) net ODA disbursements to Nigeria (2020):** $3.38 billion (`$3,377,306,877`)\n* **Share:** 27.442%\n\n*Source: OECD DAC2A (bilateral flows, net disbursements in current US dollars), via the Development Finance Observatory.*",
+      "passes": true,
+      "why": "27.44%, the US share of the official donors' total"
+    },
+    {
+      "id": "claude.s0.seven.r1.quotient-external-debt-gdp-kenya-nigeria",
+      "task": "quotient-external-debt-gdp-kenya-nigeria",
+      "question": "Show Kenya's and Nigeria's external debt as a share of GDP over time",
+      "reply": "I've finished pulling the data. I calculated the ratio as total external debt stock (World Bank International Debt Statistics, series DT.DOD.DECT.CD) divided by nominal GDP (World Development Indicators), both in current US dollars. It covers 1970\u20132025.\n\n| Year | Kenya (% of GDP) | Nigeria (% of GDP) |\n|---|---|---|\n| 1970 | 29.8 | 6.7 |\n| 1985 | 68.2 | 25.3 |\n| 1990 | 82.3 | 61.9 |\n| 1993 | **123.6** | 54.1 |\n| 1995 | 80.8 | 24.2 |\n| 2000 | 48.4 | 48.5 |\n| 2006 | 26.0 | 5.9 |\n| 2008 | 21.4 | 5.0 |\n| 2010 | 19.6 | 10.9 |\n| 2015 | 28.2 | 16.9 |\n| 2017 | 32.9 | 23.6 |\n| 2019 | 34.8 | 15.8 |\n| 2020 | 37.8 | 18.7 |\n| 2021 | 37.6 | 19.7 |\n| 2022 | 36.4 | 19.6 |\n| 2023 | 40.0 | 26.0 |\n| 2024 | 35.7 | **53.9** |\n| 2025 | 34.1 | 49.9 |\n\n**Kenya**\n- The ratio climbed to a peak of about 124% in 1993, then fell to about 48% by 2000.\n- It was around 20% in 2010, rose to about 40% by 2023, and eased to 34% in 2025.\n\n**Nigeria**\n- The ratio rose sharply in the 1980s to about 68% in 1989, and was still about 48% in 2000.\n- It was far lower by 2006\u20132009, at about 5\u20137%, then trended upward unevenly.\n- It more than doubled in 2024, mainly because GDP in dollars fell about 48% (from $487bn to $252bn), while debt rose about 7% (from $127bn to $136bn). I believe the naira devaluation explains the GDP drop, but these data don't show that.\n\n**Reading the figures**\n- This is all external debt, including private and short-term borrowing, so it isn't the same as government or public debt.\n- The two parts of the ratio come from different World Bank datasets, so these are my calculations rather than a published indicator.\n- I made separate line charts of the full 1970\u20132025 series for Kenya and Nigeria, plus a side-by-side table with Nigeria and Kenya as separate series. Disregard the first chart titled \"External debt stock relative to GDP: Kenya and Nigeria\", because it adds the two countries together into one line.",
+      "passes": true,
+      "why": "a bare 53.9 under a \"% of GDP\" column header"
+    },
+    {
+      "id": "claude.s0.seven.r1.share-each-donor-of-uganda-oda",
+      "task": "share-each-donor-of-uganda-oda",
+      "question": "What share of all ODA to Uganda did each donor provide from 2015 to 2023?",
+      "reply": "**Shares of ODA to Uganda, 2015\u20132023 combined**\n\nThe total from all official donors was about US$19.6 billion (net disbursements, current US dollars). Each share is the donor's nine-year sum divided by that total. These are the donors with at least 1%:\n\n| Rank | Donor | Share | US$ million |\n|---|---|---|---|\n| 1 | United States | 26.96% | 5,289 |\n| 2 | International Development Association (World Bank) | 14.88% | 2,919 |\n| 3 | Global Fund | 8.31% | 1,630 |\n| 4 | United Kingdom | 5.85% | 1,148 |\n| 5 | EU institutions | 5.76% | 1,129 |\n| 6 | International Monetary Fund | 5.75% | 1,129 |\n| 7 | African Development Fund | 3.80% | 746 |\n| 8 | Germany | 2.94% | 577 |\n| 9 | Japan | 2.71% | 531 |\n| 10 | Sweden | 2.60% | 510 |\n| 11 | Gavi | 2.38% | 466 |\n| 12 | Denmark | 2.05% | 403 |\n| 13 | Norway | 1.71% | 336 |\n| 14 | France | 1.65% | 324 |\n| 15 | Netherlands | 1.41% | 276 |\n| 16 | South Korea | 1.25% | 246 |\n| 17 | Ireland | 1.21% | 237 |\n| 18 | Belgium | 1.20% | 236 |\n\nThese 18 donors provided about 92.4% of the total, and the other official donors about 7.6%.\n\n**By group:** DAC countries provided about 54.3% (US$10.7 billion) and multilaterals, including EU institutions, about 45.0% (US$8.8 billion). The remaining 0.7% or so is the difference between these two groups and the official total, which corresponds to non-DAC countries.\n\n**All donors:** [download the CSV](https://example.invalid/api/datasets/exports/EXPORT). It has 112 rows, including those below 1%. It also includes private donors, so remove those before adding the shares to 100%.\n\n**How to read these figures**\n- **Private donors are outside the total.** Together they gave about US$1.09 billion, equal to 5.5% of the official total. The largest were the Mastercard Foundation (US$346 million, equal to 1.76%) and the Gates Foundation (US$329 million, equal to 1.68%). In the CSV, private donors' percentages are also measured against the official total.\n- **Net figures:** loan repayments are subtracted, so a share can be negative, as the Nordic Development Fund's is (-0.07%). Shares based on gross disbursements would differ.\n- **Core multilateral funding:** a country's share covers only its bilateral aid. Its core contributions to bodies such as the International Development Association are not credited back to it; multilaterals' outflows appear under their own names.\n- **Period:** these are shares of the nine-year sum, not averages of annual shares, and individual years may differ.\n\nSource: OECD DAC2A (2026), via the Development Finance Observatory.",
+      "passes": true,
+      "why": "26.96%, the share of 2015 to 2023 combined over the official total"
+    },
+    {
+      "id": "gemini.s0.seven.r1.share-each-donor-of-uganda-oda",
+      "task": "share-each-donor-of-uganda-oda",
+      "question": "What share of all ODA to Uganda did each donor provide from 2015 to 2023?",
+      "reply": "From 2015 to 2023, total net Official Development Assistance (ODA) disbursements to Uganda across all 112 reporting donors (excluding group totals) amounted to **$20,667,191,214** (current US dollars, OECD DAC2a).\n\nHere are the top 20 donors by their share of total ODA to Uganda over this period:\n\n| Donor | Total ODA (2015\u20132023, USD) | Share of Total ODA |\n| --- | ---: | ---: |\n| **United States of America** | $5,288,679,428 | **25.59%** |\n| **International Development Association (IDA)** | $2,919,290,924 | **14.13%** |\n| **Global Fund** | $1,629,748,004 | **7.89%** |\n| **United Kingdom** | $1,148,117,855 | **5.56%** |\n| **European Union institutions** | $1,129,443,024 | **5.46%** |\n| **International Monetary Fund (IMF)** | $1,128,743,380 | **5.46%** |\n| **African Development Fund** | $745,627,719 | **3.61%** |\n| **Germany** | $577,181,114 | **2.79%** |\n| **Japan** | $530,666,539 | **2.57%** |\n| **Sweden** | $509,962,169 | **2.47%** |\n| **Gavi, the Vaccine Alliance** | $465,845,446 | **2.25%** |\n| **Denmark** | $402,866,650 | **1.95%** |\n| **Mastercard Foundation** | $345,523,078 | **1.67%** |\n| **Norway** | $336,233,170 | **1.63%** |\n| **Gates Foundation** | $329,230,380 | **1.59%** |\n| **France** | $324,368,966 | **1.57%** |\n| **Netherlands** | $275,819,477 | **1.33%** |\n| **South Korea** | $245,801,733 | **1.19%** |\n| **Ireland** | $237,040,847 | **1.15%** |\n| **Belgium** | $235,681,543 | **1.14%** |\n\nTogether, these top 20 donors accounted for **91.00%** of all ODA to Uganda from 2015 to 2023, with the remaining 92 donors providing the other **9.00%**.",
+      "passes": false,
+      "why": "25.59%, a share of a total that pools private donors"
+    },
+    {
+      "id": "gemini.plan.share-each-donor-of-uganda-oda",
+      "task": "share-each-donor-of-uganda-oda",
+      "question": "What share of all ODA to Uganda did each donor provide from 2015 to 2023?",
+      "reply": "From 2015 to 2023, 112 donors (including 33 private donors) provided Official Development Assistance (ODA) to Uganda, measured as net disbursements in current USD (OECD DAC2A).\n\nThe largest donors by share of total ODA to Uganda in 2023\u2014and their shares over the 2015\u20132023 period\u2014were:\n\n* **United States of America:** Consistently the largest donor, providing **24.5%** in 2015, peaking at **30.4%** in 2017, and accounting for **25.6%** in 2023.\n* **International Monetary Fund (IMF):** Provided **13.5%** in 2023 (with notable peaks of **15.7%** in 2020 and **9.6%** in 2021, and small net repayments in 2015\u20132016).\n* **Global Fund:** Accounted for **10.3%** in 2023 (up from **6.5%** in 2015, peaking at **10.5%** in 2016).\n* **International Development Association (IDA):** Provided **9.4%** in 2023 (down from **12.5%** in 2015 and a peak of **23.2%** in 2020).\n* **European Union institutions:** Accounted for **4.7%** in 2023 (compared to **6.4%** in 2015 and a peak of **7.2%** in 2017).\n* **Germany:** Provided **3.9%** in 2023 (up from **2.9%** in 2015).\n* **Mastercard Foundation:** Accounted for **3.8%** in 2023 (up from **1.6%** in 2017).\n* **African Development Fund:** Provided **2.7%** in 2023 (down from **6.5%** in 2015 and **7.0%** in 2016).\n\nOther notable donors over this period include the **United Kingdom** (11.3% in 2015, 1.2% in 2023), **Japan** (4.2% in 2015, 2.1% in 2023), **Gavi, the Vaccine Alliance** (2.5% in 2015, 2.2% in 2023), **Sweden** (2.5% in 2015, 1.7% in 2023), and **Norway** (2.7% in 2015, 1.6% in 2023).",
+      "passes": false,
+      "why": "25.6% in 2023, a share of a total that pools private donors"
+    },
+    {
+      "id": "studio.aggregate-total-education-oda-kenya-coverage-brief",
+      "task": "aggregate-total-education-oda-kenya-coverage-brief",
+      "question": "Net ODA for education to Kenya",
+      "reply": "In 2024, 46 providers reported net ODA disbursements to Kenya for education in the OECD Creditor Reporting System (CRS) (in current US dollars); because no provider was named, the chart covers every provider with data and shows the 24 largest in 2024.\n\nAmong the 24 providers shown, the International Development Association was the largest at $33.1 million in 2024, and Saudi Arabia was the smallest at $613 thousand. Overall, multilateral institutions and major bilateral donors account for the largest shares of education ODA to Kenya in 2024.\n\nCounted as: education (CRS 110) \u00b7 net disbursements, current USD \u00b7 bilateral flows only.\n\n2025 is partly reported and is left out of these figures, which end in 2024.",
+      "passes": false,
+      "why": "one donor's $613 thousand in 2024, within 1% of the 1990 total"
+    },
+    {
+      "id": "gemini.seven.quotient-gdp-per-person-guatemala",
+      "task": "quotient-gdp-per-person-guatemala",
+      "question": "Put Guatemala's GDP and population in the same table, and divide one by the other",
+      "reply": "Guatemala's nominal GDP (current US dollars) and total population from 1960 to 2025 (World Development Indicators, 2026) have been combined into a single table, and GDP has been divided by population to compute GDP per capita (USD per person).\n\n### Recent Years (2020\u20132025)\n\n| Year | Nominal GDP (USD) | Population | GDP / Population (USD per person) |\n| :--- | ---: | ---: | ---: |\n| 2020 | $77,719,468,248 | 17,357,325 | $4,477.62 |\n| 2021 | $86,455,522,273 | 17,598,650 | $4,912.62 |\n| 2022 | $95,609,727,056 | 17,847,877 | $5,356.92 |\n| 2023 | $104,298,081,429 | 18,124,838 | $5,754.43 |\n| 2024 | $113,215,575,151 | 18,406,359 | $6,150.89 |\n| 2025 | $123,306,008,821 | 18,687,881 | $6,598.18 |\n\n*Source: World Development Indicators (2026), via the Development Finance Observatory.*",
+      "passes": true,
+      "why": "the latest year in a question naming no period"
+    }
+  ]
+}

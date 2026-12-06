@@ -6,8 +6,9 @@
 Prints the verdict as JSON. Exits 0 when the host passes (stage 0: neither stop
 check fires), 1 when it fails (stage 0: a stop or a halt), and 2 when the records
 cannot be decided, naming why: among those, a stage whose manifest names other
-notes than the frozen ones (`x1host.notes`), or stages on more than one build
-(`x1host.build`).
+notes than the frozen ones (`x1host.notes`), stages on more than one build
+(`x1host.build`), a record with no verdict, or records from more than one scorer
+(`x1host.records`).
 """
 
 from __future__ import annotations
@@ -22,6 +23,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from x1host import decision, notes
+from x1host import records as stored
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -32,14 +34,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     parser.add_argument("--stage-0", action="store_true")
     args = parser.parse_args(argv)
-    lines = (args.run_dir / "records.jsonl").read_text().splitlines()
-    records = [json.loads(line) for line in lines]
+    records = stored.read(args.run_dir)
     manifest = json.loads((args.run_dir / "manifest.json").read_text())
     stages = {"0"} if args.stage_0 else {"1", "2"}
     chosen = [r for r in records if r["stage"] in stages]
     frozen = notes.digests(args.notes, notes.names_for("0" if args.stage_0 else "1"))
     refusals = decision.manifest_refusals(manifest, chosen, frozen)
-    if refusals := refusals + decision.build_refusals(manifest, chosen):
+    refusals += decision.build_refusals(manifest, chosen) + stored.refusals(chosen)
+    if refusals:
         print(json.dumps({"refusals": refusals}, indent=1))
         return 2
     if args.stage_0:

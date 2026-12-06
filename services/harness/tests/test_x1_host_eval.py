@@ -8,6 +8,7 @@ and record. No model, no network.
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import hashlib
 import importlib
 import importlib.util
@@ -34,6 +35,7 @@ def _module(name: str) -> ModuleType:
 cases = _module("cases")
 cost = _module("cost")
 decision = _module("decision")
+judge = _module("judge")
 key_figures = _module("key_figures")
 read_form = _module("read_form")
 schema = _module("schema")
@@ -98,15 +100,44 @@ def test_scale_words_read_as_their_values(text: str, value: float) -> None:
         ("Health took 27.0 per cent of it.", True),
         ("Health took 27.03 percent.", True),
         ("27 donors gave to health.", False),  # a bare count is no percentage
-        ("Health took 0.27 of the total.", False),
+        ("Health took 0.27 of the total.", True),  # a bare fraction of a hundredth
+        ("Health took $0.27 of the total.", False),  # money is no fraction
+        ("Health took 0.27 million.", False),  # nor is a scaled amount
+        # A change in points is no fraction, and no level either.
+        ("Health's share rose 0.27 percentage points.", False),
+        ("Health's share rose 0.27pp.", False),
+        ("Health's share rose 27.03 points.", False),
     ],
 )
-def test_a_percentage_target_needs_a_percentage(answer: str, matched: bool) -> None:
+def test_a_percentage_target_reads_a_percentage_or_a_bare_fraction(
+    answer: str, matched: bool
+) -> None:
     assert (scoring.match_figure(_figure(27.029, percent=True), answer) is not None) is matched
 
 
 def test_an_amount_target_ignores_the_percent_rule() -> None:
     assert scoring.match_figure(_figure(1.437e9), "the US gave $1.44 billion") is not None
+
+
+_DEBT_TABLE = (
+    "| Year | Kenya ({unit}) | Nigeria ({unit}) |\n|---|---|---|\n| 2024 | 35.7 | **53.9** |"
+)
+
+
+@pytest.mark.parametrize(
+    ("target", "answer", "shown"),
+    [
+        (_figure(2.439), "Guyana grew +243.9%.", "243.9%"),
+        # A bare cell under a header naming a percentage is one.
+        (_figure(0.539), _DEBT_TABLE.format(unit="% of GDP"), "53.9"),
+        (_figure(53.9, percent=True), _DEBT_TABLE.format(unit="percent of GDP"), "53.9"),
+        (_figure(0.539), _DEBT_TABLE.format(unit="ratio to GDP"), None),
+    ],
+)
+def test_a_ratio_target_reads_a_percentage_of_100_times_it(
+    target: Any, answer: str, shown: str | None
+) -> None:
+    assert scoring.match_figure(target, answer) == shown
 
 
 def test_an_alternative_value_matches() -> None:
@@ -353,6 +384,7 @@ def test_a_key_passes_on_any_one_of_its_groups() -> None:
         ({"value": -76.6, "unit": "percent", "tolerance": 0.01}, "fell by 77", False),
         ({"value": 26.0546e12, "tolerance": 0.01}, "$26.05 trillion", True),
         ({"value": 0.6, "unit": "percent of GNI", "tolerance": 0.01}, "0.6% of GNI", True),
+        ({"value": 50, "unit": "percent", "tolerance": 0.01}, "rose 0.5 percentage points", False),
     ],
 )
 def test_no_harm_cases_score_against_their_reference(
@@ -411,6 +443,7 @@ def test_a_rank_gives_its_first_member_and_value() -> None:
             percent=False,
             members=("InternationalDevelopmentAssociation",),
             periods=("2024",),
+            units=("usd",),
         )
     ]
 
@@ -1298,6 +1331,114 @@ def test_a_stage_stopped_on_its_wall_limit_records_its_end_build(
     assert stage["build_end"] == stage["build"] == _BUILD
 
 
+class _DownJev:
+    """A Jev whose preflight finds it cannot answer."""
+
+    async def preflight(self) -> None:
+        raise judge.JudgeUnavailableError("Jev answered 503")
+
+
+@pytest.mark.parametrize("refusal", ["the judge cannot answer", "held records, another scorer"])
+def test_a_stage_the_judge_cannot_score_makes_no_host_call(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, refusal: str
+) -> None:
+    run = _driver()
+    asked: list[str] = []
+
+    async def run_case(*, case_id: str, **_: Any) -> CaseTrace:
+        asked.append(case_id)
+        raise AssertionError("no host call")
+
+    figures = tmp_path / "key_figures.json"
+    figures.write_text(json.dumps({"tasks": {"t1": key_figures.to_json([_usd(5.0)])}}))
+    out = tmp_path / "run"
+    if refusal == "held records, another scorer":
+        # A finished task scored by an earlier judge; t1 is still to run.
+        old = {"name": "judge", "code_sha256": "an earlier judge"}
+        held = {**_seven_records([("t0", True)])[0], "stage": "0", "scorer": old}
+        _write_records(out, [held])
+
+    async def fetch_surface(_: str) -> Any:
+        return SimpleNamespace(summary=dict, tools=[], instructions="")
+
+    monkeypatch.setattr(run.cases, "run_list", lambda *_: [cases.Case("t1", "q", "main", 1)])
+    monkeypatch.setattr(run.notes, "digests", lambda *_: {})
+    monkeypatch.setattr(run, "deployed_build", lambda _: build.Build("r1", DIGEST, COMMIT))
+    monkeypatch.setattr(run, "fetch_surface", fetch_surface)
+    monkeypatch.setattr(
+        run.judge,
+        "connect",
+        lambda _: _DownJev() if refusal == "the judge cannot answer" else _AnyNumberJev(),
+    )
+    host = SimpleNamespace(DEFAULT_MODEL="m", THINKING_LEVEL=None, run_case=run_case)
+    monkeypatch.setitem(run.HOSTS, "claude-deferred", host)
+
+    argv = ["--host", "claude-deferred", "--stage", "0", "--arm", "seven"]
+    argv += ["--key-figures", str(figures), "--out", str(out), "--notes", str(tmp_path)]
+    with pytest.raises(SystemExit):
+        asyncio.run(run.main(argv))
+    assert asked == []
+
+
+class _FailingJev:
+    """A Jev that answers its preflight and then fails every request."""
+
+    async def preflight(self) -> None:
+        return None
+
+    async def ask(self, body: dict[str, Any]) -> dict[str, float]:
+        raise judge.JudgeUnavailableError("Jev answered 503")
+
+
+@pytest.mark.parametrize("runner", ["run", "studio"])
+def test_a_run_that_ends_with_a_record_holding_no_verdict_exits_1(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, runner: str
+) -> None:
+    if runner == "studio":
+        studio, argv, _ = _studio_main(tmp_path, monkeypatch)
+        monkeypatch.setattr(studio.judge, "connect", lambda _: _FailingJev())
+        sent: list[tuple[str, dict[str, Any]]] = []
+        replies: list[list[Any] | Exception] = [_reply("It was 5.0."), _reply("It was 5.0.")]
+
+        assert asyncio.run(studio.main(argv, segment=_scripted(replies, sent))) == 1
+        assert "refused" in json.loads((tmp_path / "run" / "summary.json").read_text())
+        return
+    run = _driver()
+
+    async def run_case(*, case_id: str, **_: Any) -> CaseTrace:
+        return CaseTrace(
+            case_id=case_id,
+            host="claude",
+            arm="seven",
+            model="m",
+            endpoint="e",
+            question="q",
+            stop_reason="answered",
+            answer="It was 5.0.",
+            usage={"total_cost_usd": 0.1},
+        )
+
+    async def fetch_surface(_: str) -> Any:
+        return SimpleNamespace(summary=dict, tools=[], instructions="")
+
+    figures = tmp_path / "key_figures.json"
+    figures.write_text(json.dumps({"tasks": {"t1": key_figures.to_json([_usd(5.0)])}}))
+    monkeypatch.setattr(run.cases, "run_list", lambda *_: [cases.Case("t1", "q", "main", 1)])
+    monkeypatch.setattr(run.notes, "digests", lambda *_: {})
+    monkeypatch.setattr(run, "deployed_build", lambda _: build.Build("r1", DIGEST, COMMIT))
+    monkeypatch.setattr(run, "fetch_surface", fetch_surface)
+    monkeypatch.setattr(run.judge, "connect", lambda _: _FailingJev())
+    host = SimpleNamespace(DEFAULT_MODEL="m", THINKING_LEVEL=None, run_case=run_case)
+    monkeypatch.setitem(run.HOSTS, "claude-deferred", host)
+    argv = ["--host", "claude-deferred", "--stage", "0", "--arm", "seven"]
+    argv += ["--key-figures", str(figures), "--out", str(tmp_path / "run")]
+    argv += ["--notes", str(tmp_path)]
+
+    assert asyncio.run(run.main(argv)) == 1
+    (record,) = (json.loads(line) for line in (tmp_path / "run" / "records.jsonl").open())
+    assert record["passed"] is None and record["rule_passed"] is True
+
+
 # --- the Studio arm (`studio.py`) ----------------------------------------------------
 
 
@@ -1555,12 +1696,26 @@ def _studio_record(task: str, *, passed: bool, **extra: Any) -> dict[str, Any]:
     }
 
 
-def _seven_records(outcomes: Sequence[tuple[str, bool]]) -> list[dict[str, Any]]:
+def _seven_records(
+    outcomes: Sequence[tuple[str, bool]], key: Path | None = None
+) -> list[dict[str, Any]]:
+    """The seven arm's stage 1, rep 1 records, scored by this judge under `key`."""
+    scorer = judge.identity(key_figures.file_sha256(key) if key else None)
     return [
         {"task": t, "arm": "seven", "rep": 1, "set": "main", "stage": "1", "attempt": 1}
-        | {"void": None, "passed": p}
+        | {"void": None, "passed": p, "scorer": scorer}
         for t, p in outcomes
     ]
+
+
+class _AnyNumberJev:
+    """A Jev that places every candidate number where the question asks."""
+
+    async def ask(self, body: dict[str, Any]) -> dict[str, float]:
+        return dict.fromkeys(body["questions"], 0.9)
+
+    async def preflight(self) -> None:
+        return None
 
 
 def _write_records(directory: Path, records: Sequence[dict[str, Any]]) -> None:
@@ -1609,6 +1764,10 @@ def test_the_studio_summary_counts_wins_and_losses_against_the_seven_arm(tmp_pat
     assert summary["route"] == {"direct": {"n": 1, "passed": 1}, "planner": {"n": 4, "passed": 2}}
 
 
+def _usd(value: float) -> Any:
+    return dataclasses.replace(_figure(value), units=("usd",))
+
+
 def _studio_main(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, seven: Sequence[str] = ("t1", "t2")
 ) -> tuple[ModuleType, list[str], Path]:
@@ -1617,11 +1776,12 @@ def _studio_main(
     tasks = [cases.Case(t, f"question {t}", "main", 1) for t in ("t1", "t2")]
     figures = tmp_path / "key_figures.json"
     figures.write_text(
-        json.dumps({"tasks": {t.id: key_figures.to_json([_figure(5.0)]) for t in tasks}})
+        json.dumps({"tasks": {t.id: key_figures.to_json([_usd(5.0)]) for t in tasks}})
     )
-    _write_records(tmp_path / "seven", _seven_records([(t, True) for t in seven]))
+    _write_records(tmp_path / "seven", _seven_records([(t, True) for t in seven], figures))
     monkeypatch.setattr(studio.cases, "run_list", lambda *_: tasks)
     monkeypatch.setattr(studio, "deployed_build", lambda _: build.Build("r1", DIGEST, COMMIT))
+    monkeypatch.setattr(studio.judge, "connect", lambda _: _AnyNumberJev())
     monkeypatch.setenv("STUDIO_API_TOKEN", "t0k")
     argv = ["--key-figures", str(figures), "--out", str(tmp_path / "run")]
     argv += ["--versus", str(tmp_path / "seven"), "--aa", str(tmp_path / "aa")]
@@ -1678,7 +1838,15 @@ def test_the_studio_arm_retries_a_void_turn_and_skips_finished_tasks(
     assert (summary["passed"], summary["scored"], summary["unscored"]) == ("1/1", 1, 0)
 
 
-@pytest.mark.parametrize("refusal", ["seven arm lacks a task", "other key figures"])
+@pytest.mark.parametrize(
+    "refusal",
+    [
+        "seven arm lacks a task",
+        "other key figures",
+        "another scorer",
+        "the judge cannot answer",
+    ],
+)
 def test_the_studio_arm_refuses_a_run_it_cannot_compare(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, refusal: str
 ) -> None:
@@ -1687,9 +1855,123 @@ def test_the_studio_arm_refuses_a_run_it_cannot_compare(
     sent: list[tuple[str, dict[str, Any]]] = []
     if refusal == "other key figures":
         asyncio.run(studio.main(argv, segment=_scripted([_reply("5.0"), _reply("5.0")], sent)))
-        figures.write_text(figures.read_text().replace("5.0", "6.0"))
         sent.clear()
+        figures.write_text(figures.read_text().replace("5.0", "6.0"))
+    if refusal == "another scorer":
+        # t1 scored by this judge; then the judge changes, the versus set is rescored
+        # under it, and t2 is still to run.
+        asyncio.run(studio.main([*argv, "--only", "t1"], segment=_scripted([_reply("5.0")], sent)))
+        sent.clear()
+        later = {"name": "judge", "code_sha256": "a later judge"}
+        monkeypatch.setattr(studio.judge, "identity", lambda _: later)
+        rescored = [{**r, "scorer": later} for r in _seven_records([("t1", True), ("t2", True)])]
+        _write_records(tmp_path / "seven", rescored)
+    if refusal == "the judge cannot answer":
+        monkeypatch.setattr(studio.judge, "connect", lambda _: _DownJev())
 
     with pytest.raises(SystemExit):
         asyncio.run(studio.main(argv, segment=_scripted([_reply("5.0")], sent)))
     assert sent == []
+
+
+# --- rescoring a stored run (`score.py`) ---------------------------------------------
+
+
+def _score_script() -> ModuleType:
+    spec = importlib.util.spec_from_file_location("x1_score", EVALS / "x1_host" / "score.py")
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _held_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[ModuleType, Path, Path]:
+    """`score.py`, a stage directory holding one main record Jev left unscored with
+    its trace, and the key figures file it was scored under."""
+    score = _score_script()
+    key = tmp_path / "key_figures.json"
+    key.write_text(json.dumps({"tasks": {"t1": key_figures.to_json([_usd(5.0)])}}))
+    run_dir = tmp_path / "run"
+    (run_dir / "traces").mkdir(parents=True)
+    (run_dir / "traces" / "t1.json").write_text(json.dumps({"answer": "It was 5.0."}))
+    sha = key_figures.file_sha256(key)
+    record = {"task": "t1", "set": "main", "arm": "seven", "rep": 1, "attempt": 1, "void": None}
+    record |= {"passed": None, "rule_passed": True, "trace": "t1.json"}
+    _write_records(run_dir, [record | {"scorer": judge.identity(sha)}])
+    (run_dir / "manifest.json").write_text(json.dumps({"stages": [{"key_figures_sha256": sha}]}))
+    monkeypatch.setattr(score, "_questions", lambda: {"t1": "q"})
+    return score, run_dir, key
+
+
+def test_a_rescore_written_elsewhere_can_be_filled_there(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    score, run_dir, key = _held_run(tmp_path, monkeypatch)
+    out = tmp_path / "out"
+    monkeypatch.setattr(score.judge, "connect", lambda _: _FailingJev())
+    argv = ["--key-figures", str(key)]
+
+    assert asyncio.run(score.main([str(run_dir), "--all", "--out", str(out), *argv])) == 1
+    # `score.py OUT` reads each reply from the traces copied beside its records.
+    monkeypatch.setattr(score.judge, "connect", lambda _: _AnyNumberJev())
+    assert asyncio.run(score.main([str(out), *argv])) == 0
+    (record,) = (json.loads(line) for line in (out / "records.jsonl").open())
+    assert record["passed"] is True
+
+
+@pytest.mark.parametrize("refusal", ["--out names the run directory", "no manifest"])
+def test_a_rescore_that_cannot_place_its_records_writes_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, refusal: str
+) -> None:
+    score, run_dir, key = _held_run(tmp_path, monkeypatch)
+    argv = [str(run_dir), "--all", "--scorer", "rule", "--key-figures", str(key)]
+    if refusal == "--out names the run directory":
+        argv += ["--out", str(tmp_path / "run" / ".." / "run")]
+    else:
+        (run_dir / "manifest.json").unlink()
+
+    def held() -> dict[str, bytes]:
+        return {p.name: p.read_bytes() for p in run_dir.iterdir() if p.is_file()}
+
+    before = held()
+    with pytest.raises(SystemExit):
+        asyncio.run(score.main(argv))
+    assert held() == before
+
+
+@pytest.mark.parametrize(
+    ("rescored_under", "resumed_under"), [("new", "new"), ("new", "old"), ("old", "old")]
+)
+def test_a_studio_run_resumes_only_under_the_key_its_records_were_rescored_under(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, rescored_under: str, resumed_under: str
+) -> None:
+    studio, argv, old = _studio_main(tmp_path, monkeypatch)
+    sent: list[tuple[str, dict[str, Any]]] = []
+    first = _scripted([_reply("5.0")], sent)
+    assert asyncio.run(studio.main([*argv, "--only", "t1"], segment=first)) == 0
+    new = tmp_path / "new_key_figures.json"
+    new.write_text(old.read_text().replace("5.0", "6.0"))
+    keys = {"old": old, "new": new}
+    score = _score_script()
+    monkeypatch.setattr(score, "_questions", lambda: {"t1": "question t1"})
+    run_dir = tmp_path / "run"
+
+    rescore = [str(run_dir), "--all", "--key-figures", str(keys[rescored_under])]
+    assert asyncio.run(score.main(rescore)) == 0
+    (t1,) = studio.read_records(run_dir)
+    # Cards are not stored, so a card verdict under other key figures is dropped.
+    assert (t1["card_passed"] is None) is (rescored_under != "old")
+    seven = _seven_records([("t1", True), ("t2", True)], keys[resumed_under])
+    _write_records(tmp_path / "seven", seven)
+    resume = [str(keys[resumed_under]) if a == str(old) else a for a in argv]
+    segment = _scripted([_reply("6.0")], sent)
+
+    if rescored_under != resumed_under:
+        with pytest.raises(SystemExit, match="scored by"):
+            asyncio.run(studio.main(resume, segment=segment))
+        assert len(sent) == 1
+        return
+    assert asyncio.run(studio.main(resume, segment=segment)) == 0
+    assert len(sent) == 2
+    plan_vs_reply = json.loads((run_dir / "summary.json").read_text())["plan_vs_reply"]
+    assert ("refused" in plan_vs_reply) is (rescored_under != "old")
