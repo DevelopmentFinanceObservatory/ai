@@ -340,8 +340,8 @@ def test_a_text_the_minimal_surface_lacks_keeps_the_full_one_logged_once(
             if k != "asks.text"
         },
     }
-    monkeypatch.setattr(minimal_surface, "MINIMAL_TOOL_DESCRIPTIONS", tool_texts)
-    monkeypatch.setattr(minimal_surface, "MINIMAL_PARAM_DESCRIPTIONS", param_texts)
+    monkeypatch.setattr(declarations, "MINIMAL_TOOL_DESCRIPTIONS", tool_texts)
+    monkeypatch.setattr(declarations, "MINIMAL_PARAM_DESCRIPTIONS", param_texts)
     plan = _tools()["plan"]
     full = _unminimised(plan)
 

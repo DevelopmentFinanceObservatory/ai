@@ -28,7 +28,6 @@ stated per model request (`orchestrator.agent`).
 from __future__ import annotations
 
 import copy
-import importlib
 import inspect
 import logging
 from types import FunctionType
@@ -40,6 +39,12 @@ from pydantic.fields import FieldInfo
 from pydantic_core import PydanticUndefined
 
 from harness import model_facing_limits
+from harness.agents.orchestrator.minimal_surface import (
+    MINIMAL_FULL_PATHS,
+    MINIMAL_PARAM_DESCRIPTIONS,
+    MINIMAL_TOOL_DESCRIPTIONS,
+)
+from harness.tools.texts import HYDROGEN_PARAM_DESCRIPTIONS
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Mapping
@@ -100,10 +105,9 @@ def _hydrogen(declaration: types.FunctionDeclaration) -> types.FunctionDeclarati
     """`declaration` with `harness.orchestrator_tools`' Hydrogen texts in
     place of the parameter descriptions they name; everything else stays as
     built."""
-    tools = importlib.import_module("harness.tools.texts")
     name = declaration.name or ""
     schema = declaration.parameters_json_schema
-    texts = tools.HYDROGEN_PARAM_DESCRIPTIONS.get(name)
+    texts = HYDROGEN_PARAM_DESCRIPTIONS.get(name)
     if texts and isinstance(schema, dict):
         schema = copy.deepcopy(schema)
         _describe(schema, "", texts, schema.get("$defs", {}), name, set(), set(), partial=True)
@@ -113,17 +117,16 @@ def _hydrogen(declaration: types.FunctionDeclaration) -> types.FunctionDeclarati
 def _minimal(declaration: types.FunctionDeclaration) -> types.FunctionDeclaration:
     """`declaration` with `orchestrator.minimal_surface`'s texts in place of
     its description and of each parameter description it has."""
-    surface = importlib.import_module("harness.agents.orchestrator.minimal_surface")
     name = declaration.name or ""
-    description = surface.MINIMAL_TOOL_DESCRIPTIONS.get(name)
+    description = MINIMAL_TOOL_DESCRIPTIONS.get(name)
     if description is None:
         _keep_full(name)
         description = declaration.description
     schema = declaration.parameters_json_schema
     if isinstance(schema, dict):
         schema = copy.deepcopy(schema)
-        texts = surface.MINIMAL_PARAM_DESCRIPTIONS.get(name, {})
-        kept = surface.MINIMAL_FULL_PATHS.get(name, frozenset())
+        texts = MINIMAL_PARAM_DESCRIPTIONS.get(name, {})
+        kept = MINIMAL_FULL_PATHS.get(name, frozenset())
         _describe(schema, "", texts, schema.get("$defs", {}), name, set(), set(), kept=kept)
     return declaration.model_copy(
         update={"description": description, "parameters_json_schema": schema}

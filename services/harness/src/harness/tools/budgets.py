@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import functools
 import logging
-from collections.abc import Mapping
+from collections.abc import Awaitable, Coroutine, Mapping
 from typing import Any
 
 import httpx2
@@ -32,11 +33,23 @@ from harness.pipeline.surface.tool_surface import ToolSurface, ToolSurfaceUnavai
 from harness.plan.terms.licence import Licence, closed_range, include_for, pin_block_held_back
 from harness.price_gate import turn_time_left
 from harness.tools.call import OrchestratorCall
-from harness.tools.fetch import _within
 from harness.tools.texts import _ANSWER_NOW, _LEFT_OUT
 from harness.wire import RetryMode
 
 logger = logging.getLogger(__name__)
+
+
+async def _within[T](call: Awaitable[T], seconds: float | None) -> T:
+    """`call` awaited within `seconds`, unbounded for `None`. Raises
+    `TimeoutError` past them, and at once with none left, `call` not run."""
+    if seconds is None:
+        return await call
+    if seconds <= 0:
+        if isinstance(call, Coroutine):
+            call.close()
+        raise TimeoutError
+    async with asyncio.timeout(seconds):
+        return await call
 
 
 def _stated_frames(data: Mapping[str, Any]) -> list[tuple[dict[str, Any], dict[str, Any] | None]]:
