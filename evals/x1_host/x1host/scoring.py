@@ -36,6 +36,11 @@ year among the figure's years, and no figure dated by a span meets it, even at o
 of its ends; a target over a span (`2015/2022`) needs its first and last year. A
 card point's period label ("2023", "2019/2022", "2015-06") reads the same way. A key figure stored without periods matches as every figure did
 before periods were kept.
+
+Shapes the reader does not date: an unmarked prose figure ("825 in 2015") takes no
+year; "2008-09" and "2021/22" read as spans and meet no single year; words that set a
+period without a year ("last year", "Q3") are not read; and only Markdown pipe tables
+count, read from their first header row.
 """
 
 from __future__ import annotations
