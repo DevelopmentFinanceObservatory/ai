@@ -89,8 +89,6 @@ from harness.plan.model.requirements import (
     Coverage,
     DatasetRequirement,
     Entity,
-    RequirementSide,
-    ShareOfRequirement,
     WholeOf,
     with_whole_sums,
 )
@@ -112,6 +110,7 @@ from harness.plan.terms.workflow import (
 )
 from harness.sentences import failure_sentence
 
+from ...support.requirement_builders import share_of
 from ...unreachable_surface import unreachable_surface
 from .conftest import (
     RESULT_FRAME,
@@ -1223,12 +1222,7 @@ async def test_a_wholes_retrieval_is_held_to_the_parties_its_part_covers(
         period=period,
         whole_of=WholeOf(part="us_oda", axis="donor"),
     )
-    share = ShareOfRequirement(
-        id="share",
-        decision_ids=["measure"],
-        numerator=RequirementSide(input_id="us_oda"),
-        denominator=RequirementSide(input_id="all_oda"),
-    )
+    share = share_of("share", "us_oda", "all_oda")
     part_source = source(
         entities=(usa, kenya),
         identity={"stat_var": "ODA", "entities": {"origin": [usa.ref], "destination": [kenya.ref]}},
@@ -1322,12 +1316,7 @@ async def test_a_provider_wholes_retrieval_reads_its_donor_through_its_part(
         period=period,
         whole_of=WholeOf(part="us_bilateral", axis="provider"),
     )
-    share = ShareOfRequirement(
-        id="share",
-        decision_ids=["measure"],
-        numerator=RequirementSide(input_id="us_bilateral"),
-        denominator=RequirementSide(input_id="us_total"),
-    )
+    share = share_of("share", "us_bilateral", "us_total")
     part_source = source(
         entities=(usa,),
         identity=identity,

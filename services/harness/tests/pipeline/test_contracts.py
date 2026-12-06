@@ -1041,22 +1041,45 @@ def test_a_range_window_with_both_endpoints_wins_over_coverage() -> None:
     assert digest["window"] == {"start": 1990, "end": 2023, "source": "requested"}
 
 
-def test_window_is_left_out_when_the_identity_states_none_and_nothing_served_covers() -> None:
-    digest = graph_envelope(
-        {"status": "definite", "parts": [_definite("spec_1", identity=_STANDARD_IDENTITY)]}
-    )
-    assert "window" not in digest
-
-
-def test_the_kind_is_all_falls_back_to_the_served_coverage() -> None:
-    identity = {**_STANDARD_IDENTITY, "requested_window": {"kind": "all"}}
-    digest = graph_envelope(
-        {
-            "status": "definite",
-            "parts": [_definite("spec_1", identity=identity, data_date_range=_SERVED_1960_2023)],
-        }
-    )
-    assert digest["window"] == {"start": 1960, "end": 2023, "source": "coverage"}
+@pytest.mark.parametrize(
+    ("requested", "served", "window"),
+    [
+        pytest.param(None, None, None, id="none-requested-nothing-served"),
+        pytest.param(
+            {"kind": "all"},
+            _SERVED_1960_2023,
+            {"start": 1960, "end": 2023, "source": "coverage"},
+            id="all-falls-back-to-the-served-coverage",
+        ),
+        pytest.param({"kind": "all"}, None, None, id="all-with-nothing-served"),
+        # "Since 1990" is a `range` with a `start_year` and no `end_year`, the
+        # question's own lower bound, completed with the coverage's latest year.
+        pytest.param(
+            {"kind": "range", "start_year": "1990"},
+            _SERVED_1960_2023,
+            {"start": 1990, "end": 2023, "source": "coverage"},
+            id="open-ended-range-completed-from-coverage",
+        ),
+        pytest.param(
+            {"kind": "range", "start_year": "1990"}, None, None, id="open-ended-range-no-coverage"
+        ),
+        pytest.param(
+            {"kind": "range", "start_year": "unknown", "end_year": "2023"},
+            None,
+            None,
+            id="years-that-do-not-parse",
+        ),
+    ],
+)
+def test_the_window_comes_from_the_requested_window_or_the_served_coverage(
+    requested: dict | None, served: dict | None, window: dict | None
+) -> None:
+    identity = dict(_STANDARD_IDENTITY)
+    if requested is not None:
+        identity["requested_window"] = requested
+    part = _definite("spec_1", identity=identity, data_date_range=served)
+    digest = graph_envelope({"status": "definite", "parts": [part]})
+    assert digest.get("window") == window
 
 
 def test_the_download_window_wins_over_the_served_coverage() -> None:
@@ -1074,14 +1097,6 @@ def test_the_download_window_wins_over_the_served_coverage() -> None:
     digest = graph_envelope({"status": "definite", "parts": [spec]})
 
     assert digest["window"] == {"start": 1973, "end": 2024, "source": "coverage"}
-
-
-def test_the_kind_is_all_and_nothing_served_covers_leaves_window_out() -> None:
-    identity = {**_STANDARD_IDENTITY, "requested_window": {"kind": "all"}}
-    digest = graph_envelope(
-        {"status": "definite", "parts": [_definite("spec_1", identity=identity)]}
-    )
-    assert "window" not in digest
 
 
 @pytest.mark.parametrize(
@@ -1108,45 +1123,6 @@ def test_a_latest_window_is_the_year_the_headline_states(
         part["spec"]["resolved"]["headline"] = headline
     digest = graph_envelope({"status": "definite", "parts": [part]})
     assert digest.get("window") == window
-
-
-def test_an_open_ended_range_is_completed_from_the_served_coverage() -> None:
-    """ "Since 1990" is a `range` with a `start_year` and no `end_year`,
-    the question's own lower bound. `graph_envelope` completes it with
-    the coverage's own latest year."""
-    identity = {
-        **_STANDARD_IDENTITY,
-        "requested_window": {"kind": "range", "start_year": "1990"},
-    }
-    digest = graph_envelope(
-        {
-            "status": "definite",
-            "parts": [_definite("spec_1", identity=identity, data_date_range=_SERVED_1960_2023)],
-        }
-    )
-    assert digest["window"] == {"start": 1990, "end": 2023, "source": "coverage"}
-
-
-def test_an_open_ended_range_with_no_coverage_is_left_out() -> None:
-    identity = {
-        **_STANDARD_IDENTITY,
-        "requested_window": {"kind": "range", "start_year": "1990"},
-    }
-    digest = graph_envelope(
-        {"status": "definite", "parts": [_definite("spec_1", identity=identity)]}
-    )
-    assert "window" not in digest
-
-
-def test_a_window_that_does_not_parse_as_years_is_left_out() -> None:
-    identity = {
-        **_STANDARD_IDENTITY,
-        "requested_window": {"kind": "range", "start_year": "unknown", "end_year": "2023"},
-    }
-    digest = graph_envelope(
-        {"status": "definite", "parts": [_definite("spec_1", identity=identity)]}
-    )
-    assert "window" not in digest
 
 
 def test_tool_contracts_import_stays_a_leaf() -> None:
