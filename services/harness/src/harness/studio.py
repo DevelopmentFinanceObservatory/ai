@@ -61,24 +61,12 @@ from typing import Any, ClassVar, Literal
 
 from common.service.caller import ADDRESS_CALLER, set_supplied_caller, set_supplied_turn
 from common.telemetry.tracing import flush_telemetry
-from compiler.surface import SpecUse, ToolSurface, current_spec_uses
-from executor.ledger import UNFINISHED_STATUSES, submission_content
-from executor.run import UnrunnablePlan, approved_work, run_candidate
 from fastapi import APIRouter, Header, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, Response
 from fastapi.routing import APIRoute
-from planner.plan import (
-    PlanStatus,
-    current_earlier_blocks,
-    current_recorded_identity,
-    plan_revision,
-    stored_plan,
-)
-from planner.stated_scope import LICENCE_STATE_KEY
 from pydantic import BaseModel, ValidationError
 from sqlalchemy.ext.asyncio import AsyncConnection
 from starlette.types import Receive, Scope
-from translator.stated_drop import STATED_DROP_OPTION_PREFIX
 
 from harness.approval import ApprovalDecision, ApprovalRecord
 from harness.auth import principal_for
@@ -94,7 +82,20 @@ from harness.card_unit import (
     stored_unit_change,
     unit_move,
 )
-from harness.conversation import (
+from harness.decision_pick import is_decision_choice
+from harness.graph.events import GraphEvent, StepProgress
+from harness.graph.interfaces import Executor
+from harness.graph.state import (
+    APPLY_CHOICE_STATE_KEY,
+    ORCHESTRATOR_PRIOR_LEDGER_KEY,
+    CarriedRef,
+    TurnInput,
+)
+from harness.pipeline.early_mint import EarlyMints
+from harness.pipeline.execution.entry import UnrunnablePlan, approved_work, run_candidate
+from harness.pipeline.execution.ledger import UNFINISHED_STATUSES, submission_content
+from harness.pipeline.stated_scope import LICENCE_STATE_KEY
+from harness.pipeline.surface.context import (
     ModelCall,
     TurnHistory,
     current_conversation_caller,
@@ -106,16 +107,8 @@ from harness.conversation import (
     current_user_message,
     ledger_conversation_id,
 )
-from harness.decision_pick import is_decision_choice
-from harness.early_mint import EarlyMints
-from harness.graph.events import GraphEvent, StepProgress
-from harness.graph.interfaces import Executor
-from harness.graph.state import (
-    APPLY_CHOICE_STATE_KEY,
-    ORCHESTRATOR_PRIOR_LEDGER_KEY,
-    CarriedRef,
-    TurnInput,
-)
+from harness.pipeline.surface.tool_surface import SpecUse, ToolSurface, current_spec_uses
+from harness.pipeline.translation.stated_drop import STATED_DROP_OPTION_PREFIX
 from harness.place_options import (
     PlaceOptionsReader,
     PlacesNotServedError,
@@ -125,6 +118,9 @@ from harness.place_options import (
     places_offered,
     read_role_places,
 )
+from harness.plan.model.decisions import PlanStatus
+from harness.plan.model.plan import plan_revision, stored_plan
+from harness.plan.state.plan_slots import current_earlier_blocks, current_recorded_identity
 from harness.provenance import ProvenanceStore
 from harness.run_ledger import ApprovedRun, StudioRunLedger
 from harness.seeds import seeds_slot

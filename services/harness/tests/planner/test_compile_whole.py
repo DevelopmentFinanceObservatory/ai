@@ -10,12 +10,12 @@ import json
 from typing import Any, cast
 
 import pytest
-from compiler.surface import ToolCallResult, ToolSurface
 from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
-from harness.scope_choices import PLANNER_AXES_BLOCK_KEY, planner_axes
+from harness.pipeline.results import ProblemCode
+from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSurface
+from harness.plan.search.scope_choices import PLANNER_AXES_BLOCK_KEY, planner_axes
+from harness.plan.state.plan_slots import PinSource, SessionState, aligned_pins, save_pin_sources
 from planner import source_reads as planner_source_reads
-from planner.plan import PinSource, SessionState, aligned_pins, save_pin_sources
-from planner.tool_results import ProblemCode
 from submission.service import Realignment
 
 from ..basis_alignment import (

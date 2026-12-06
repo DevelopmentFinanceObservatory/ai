@@ -17,8 +17,8 @@ dependencies = [
     "dfo-analysis-engine",
     # `harness.chart_intent.ratio_unit` reads a series' unit through the unit registry.
     "dfo-spec-kit",
-    # `compiler.compile` reads the frame grammar's column names, and
-    # `compiler.evidence` runs its Arrow kernels over the series-statistics table.
+    # `harness.pipeline.compilation.compile` reads the frame grammar's column names, and
+    # `harness.pipeline.evidence.check` runs its Arrow kernels over the series-statistics table.
     "dfo-spec-kit-frame-grammar",
     "fastapi>=0.139.1",
     "fastmcp>=4.2.6,<5",
@@ -26,21 +26,21 @@ dependencies = [
     "pydantic-ai-slim[google]==2.77.0",
     # harness.langfuse_export loads observation rows into BigQuery.
     "google-cloud-bigquery>=3.46",
-    # executor.run, orchestrator_tools and compiler.surface classify httpx2
+    # harness.pipeline.execution.run, orchestrator_tools and harness.pipeline.surface.tool_surface classify httpx2
     # transport errors, and harness.langfuse_export calls Langfuse on it.
     "httpx2>=2.13.0",
     # Validates a compiled step's arguments against the tool's own JSON
-    # Schema, in compiler.arguments.
+    # Schema, in harness.pipeline.surface.arguments.
     "jsonschema>=4.26.0",
     # fastmcp constrains this too; pinned explicitly, since the harness's
     # own MCP clients use the mcp 2.x API.
     "mcp>=2.2.0",
     "presentation_mcp",
-    # `compiler.evidence` and `executor.run` hold the series-statistics table.
+    # `harness.pipeline.evidence.check` and `harness.pipeline.execution.run` hold the series-statistics table.
     "pyarrow>=18.0",
     "pydantic>=2.9",
     "pydantic-settings>=2.14.2",
-    # Canonical JSON for `planner.plan.plan_revision`, the hash that identifies
+    # Canonical JSON for `harness.plan.model.plan.plan_revision`, the hash that identifies
     # what a user approved.
     "rfc8785>=0.1.4",
     # harness.db.engine builds the async engine; the asyncio extra
@@ -57,15 +57,13 @@ harness-server = "harness.cli:main"
 requires = ["uv_build>=0.11.29,<0.14"]
 build-backend = "uv_build"
 
-# planner (the plan record and the Planner Agent), compiler (the workflow
-# build), translator (the translation `propose_plan` runs), executor (the run),
-# orchestrator (the Orchestrator Agent) and submission (the shared submission
-# service) live at src/planner/, src/compiler/, src/translator/, src/executor/,
-# src/orchestrator/ and src/submission/,
+# planner (the Planner Agent), translator (the translate tool), orchestrator
+# (the Orchestrator Agent) and submission (the shared submission service) live
+# at src/planner/, src/translator/, src/orchestrator/ and src/submission/,
 # top-level modules alongside src/harness/, so they ship on harness's own
 # dependencies, tests, and CI.
 [tool.uv.build-backend]
-module-name = ["harness", "planner", "compiler", "translator", "executor", "orchestrator", "submission"]
+module-name = ["harness", "planner", "translator", "orchestrator", "submission"]
 
 [tool.coverage.run]
 source = ["src"]

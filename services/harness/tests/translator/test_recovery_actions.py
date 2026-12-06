@@ -22,65 +22,68 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from compiler.compile import compile_plan
-from compiler.parent_surface import ParentSurface
-from compiler.sources import DiscoveryStatus, source_from_spec_block
-from compiler.surface import FixtureSurface, ToolSchema
 from data_mcp.search.answer import render_answer
 from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from data_mcp.upstream.errors import UpstreamError
 from data_mcp.upstream.graph_wire import CodeNode
 from fastmcp import FastMCP
 from fastmcp.tools import ToolResult
-from harness.public_mcp.ops import vouched_executor
-from planner.operations import Translation
-from planner.parties import party_role
-from planner.plan import (
-    PLAN_STATE_KEY,
+from harness.pipeline.compilation.compile import compile_plan
+from harness.pipeline.results import ProblemCode
+from harness.pipeline.surface.parent import ParentSurface
+from harness.pipeline.surface.tool_surface import FixtureSurface, ToolSchema
+from harness.pipeline.translation.discovery.describe import requirement_revision
+from harness.pipeline.translation.discovery.discover_source import (
+    DISCOVERY_CALL_BUDGET_PER_REQUIREMENT,
+)
+from harness.pipeline.translation.discovery.log import (
+    DiscoveryRecord,
+    _sums_its_sides_away,
+    load_log,
+    save_log,
+)
+from harness.pipeline.translation.mechanical import TranslatorCore
+from harness.pipeline.translation.referral import load_referral
+from harness.plan.model.decisions import Decision, DecisionFixes
+from harness.plan.model.plan import Plan, plan_revision
+from harness.plan.model.requirements import (
     AggregateRequirement,
     DatasetRequirement,
-    Decision,
-    DecisionFixes,
     Entity,
     EvidenceRequirement,
-    Period,
-    PinSource,
-    Plan,
     QuotientRequirement,
     RankRequirement,
     RequirementSide,
     ShareOfRequirement,
     Unit,
+)
+from harness.plan.search.envelope import DiscoveryStatus, source_from_spec_block
+from harness.plan.state.plan_slots import (
+    PLAN_STATE_KEY,
+    PinSource,
     current_discovery_time_left,
-    plan_revision,
     save_pin_sources,
 )
-from planner.records import (
+from harness.plan.terms.operations import Translation
+from harness.plan.terms.parties import party_role
+from harness.plan.terms.records import (
     Breakdown,
     BreakdownDimension,
     GroupBy,
+    Period,
     RankAmong,
     RankDirection,
     Reduction,
     StatVarReading,
 )
-from planner.tool_results import ProblemCode
-from planner.workflow import OpenAxis, SelectedSource
+from harness.plan.terms.workflow import OpenAxis, SelectedSource
+from harness.public_mcp.ops import vouched_executor
 from submission.service import _choice_not_offered
-from translator.discovery import (
-    DISCOVERY_CALL_BUDGET_PER_REQUIREMENT,
-    DiscoveryRecord,
-    _sums_its_sides_away,
-    load_log,
-    requirement_revision,
-    save_log,
-)
-from translator.mechanical import TranslatorCore
-from translator.referral import load_referral
 from translator.tool import build_translator_core
 
+from ..pipeline.translation.conftest import _envelope, _spec
 from ..split_plan import stored_split_plan
-from .conftest import _envelope, _spec
+from ..support.requirement_builders import aggregate_of, share_of
 
 DraftFactory = Callable[..., Plan]
 DecisionFactory = Callable[..., Decision]
@@ -223,38 +226,25 @@ async def test_source_ambiguous_action_refers(
     assert len(referred["referral"]["candidates"]) == 2
 
 
-async def test_no_data_action_refers(
+@pytest.mark.parametrize(
+    ("measure", "kind"),
+    [("unicorn horns", "no_data"), ("unsupported ask", "unsupported_ask")],
+)
+async def test_a_discovery_refusal_action_refers(
     surface: ParentSurface,
     draft: DraftFactory,
     requirement: RequirementFactory,
     derived_requirement: DerivedRequirementFactory,
     context_holding: ContextHolding,
+    measure: str,
+    kind: str,
 ) -> None:
     context = context_holding(
-        draft(evidence_requirements=[requirement(measure="unicorn horns"), derived_requirement()])
+        draft(evidence_requirements=[requirement(measure=measure), derived_requirement()])
     )
     core = _core(surface)
     result = await core.discover_source(requirement_id="annual_debt_service", state=context.state)
-    assert result["action"]["arguments"]["kind"] == "no_data"
-
-    referred = await _replay_action(core, result["action"], context)
-
-    assert referred["outcome"] == "referred"
-
-
-async def test_unsupported_ask_action_refers(
-    surface: ParentSurface,
-    draft: DraftFactory,
-    requirement: RequirementFactory,
-    derived_requirement: DerivedRequirementFactory,
-    context_holding: ContextHolding,
-) -> None:
-    context = context_holding(
-        draft(evidence_requirements=[requirement(measure="unsupported ask"), derived_requirement()])
-    )
-    core = _core(surface)
-    result = await core.discover_source(requirement_id="annual_debt_service", state=context.state)
-    assert result["action"]["arguments"]["kind"] == "unsupported_ask"
+    assert result["action"]["arguments"]["kind"] == kind
 
     referred = await _replay_action(core, result["action"], context)
 
@@ -725,12 +715,7 @@ async def test_a_share_whole_pinned_to_its_numerators_donor_keeps_no_donor_on_th
                     entities=[kenya, Entity(name="United States", role="donor")],
                     period=Period(start=2015, end=2022),
                 ),
-                ShareOfRequirement(
-                    id="ratio",
-                    decision_ids=["measure"],
-                    numerator=RequirementSide(input_id="part"),
-                    denominator=RequirementSide(input_id="oda"),
-                ),
+                share_of("ratio", "part", "oda"),
             ],
         )
 
@@ -797,13 +782,7 @@ _TOP_DONORS = RankRequirement(
     window_start=2022,
     window_end=2022,
 )
-_TOTAL = AggregateRequirement(
-    id="total",
-    decision_ids=["measure"],
-    input_id="oda",
-    reduction=Reduction.SUM,
-    group_by=(GroupBy.PERIOD,),
-)
+_TOTAL = aggregate_of("total", "oda", GroupBy.PERIOD)
 _NAME_THE_TOTAL = (
     "name 'official donors (DAC)' as donor in `entities` and drop 'donor' from `across`"
 )

@@ -20,19 +20,19 @@ from collections.abc import (
 from dataclasses import dataclass
 from typing import Any, TypedDict
 
-from compiler.surface import ToolSurface
 from data_mcp.definitions.identity import IdentityMismatch
 from data_mcp.definitions.writes import IdentityUnusable, caller_definition
-from planner.workflow import ResolvedGroup
 from pydantic import ValidationError
-from translator.discovery import (
-    DefinitionNotResolvedError,
+
+from harness.pipeline.surface.tool_surface import ToolSurface
+from harness.pipeline.translation.discovery.deadline import DefinitionNotResolvedError
+from harness.pipeline.translation.discovery.pins import (
     PartFault,
     PartNotResolvedError,
-    resolve_definition,
     resolved_spec,
 )
-
+from harness.pipeline.translation.discovery.resolution import resolve_definition
+from harness.plan.terms.workflow import ResolvedGroup
 from harness.wire import (
     Seed,
     SpecBlock,
@@ -40,7 +40,7 @@ from harness.wire import (
 
 # The tool name `seed`'s steps carry on the Activity feed. `seed` resolves
 # each seed's identity again through data-mcp's `resolve_definition`
-# (`translator.discovery.resolve_definition`), a call the feed does not show,
+# (`harness.pipeline.translation.discovery.discover_source.resolve_definition`), a call the feed does not show,
 # and records its own steps through the executor's `record_step`.
 SEED_STEP_TOOL = "receive_seeds"
 

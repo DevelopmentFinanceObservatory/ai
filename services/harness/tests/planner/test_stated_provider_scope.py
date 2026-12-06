@@ -31,48 +31,16 @@ from typing import Any, cast, get_args
 import httpx2
 import pytest
 from common.apis.client import LiveApisClient
-from compiler.sources import open_side_column, source_from_spec_block
-from compiler.surface import ToolCallResult, ToolSurface, ToolSurfaceUnavailableError
 from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from harness import studio as studio_module
-from harness.conversation import current_user_message
 from harness.graph import approve as approve_module
 from harness.graph import planning as planning_module
 from harness.graph import switch as switch_module
 from harness.graph.answer import stored_run_plan
 from harness.graph.state import readable_plan
 from harness.graph.switch import SwitchFailedError
-from harness.plan_display import choice_id
-from harness.scope_choices import ProviderScope
-from harness.sentences import FAILURE_CLASS, FailureClass
-from harness.turn.store import AgentRecord
-from planner.licence import Licence
-from planner.plan import (
-    ALIGNED_PINS_STATE_KEY,
-    MAX_NAMED_YEARS,
-    PLAN_STATE_KEY,
-    AlignedPin,
-    DatasetRequirement,
-    PinSource,
-    Plan,
-    PlanStatus,
-    ProviderOptionId,
-    ResolvedBy,
-    ScopeWords,
-    UnsupportedOperation,
-    aligned_pins,
-    covered,
-    load_optional_declines,
-    load_plan,
-    plan_revision,
-    save_pin_sources,
-    scope_choice_slot,
-    stored_plan,
-    whole_on_source,
-    windowed_pins,
-)
-from planner.source_reads import _NO_ONE_DATASET, _UNANSWERED
-from planner.stated_scope import (
+from harness.pipeline.results import Outcome, ProblemCode
+from harness.pipeline.stated_scope import (
     LICENCE_STATE_KEY,
     STATED_SCOPE_STATE_KEY,
     ApisStatedScopeReader,
@@ -86,20 +54,54 @@ from planner.stated_scope import (
     stated_uncompiled,
     turn_licence,
 )
-from planner.tool_results import Outcome, ProblemCode
+from harness.pipeline.surface.context import current_user_message
+from harness.pipeline.surface.tool_surface import (
+    ToolCallResult,
+    ToolSurface,
+    ToolSurfaceUnavailableError,
+)
+from harness.pipeline.translation.discovery.describe import requirement_revision
+from harness.pipeline.translation.discovery.discover_source import build_discover_source
+from harness.pipeline.translation.discovery.log import load_log
+from harness.pipeline.translation.stated_drop import (
+    ACCEPTED_DROPS_STATE_KEY,
+    CURRENT_PRICES_READING,
+    SERVED_READING,
+    load_stated_drop,
+)
+from harness.plan.model.decisions import PlanStatus, ResolvedBy, ScopeWords, scope_choice_slot
+from harness.plan.model.plan import Plan, covered, load_plan, plan_revision, stored_plan
+from harness.plan.model.requirements import (
+    DatasetRequirement,
+    ProviderOptionId,
+    UnsupportedOperation,
+    whole_on_source,
+)
+from harness.plan.model.text import MAX_NAMED_YEARS
+from harness.plan.search.envelope import source_from_spec_block
+from harness.plan.search.groups import open_side_column
+from harness.plan.search.scope_choices import ProviderScope
+from harness.plan.state.plan_slots import (
+    ALIGNED_PINS_STATE_KEY,
+    PLAN_STATE_KEY,
+    AlignedPin,
+    PinSource,
+    aligned_pins,
+    load_optional_declines,
+    save_pin_sources,
+    windowed_pins,
+)
+from harness.plan.terms.licence import Licence
+from harness.plan_display import choice_id
+from harness.sentences import FAILURE_CLASS, FailureClass
+from harness.turn.store import AgentRecord
+from planner.source_reads import _NO_ONE_DATASET, _UNANSWERED
 from planner.tools import load_pending_ask
 from submission.service import (
     _ALIGNED_REASONS,
     _scope_words,
     save_aligned_pin,
     searched_pins,
-)
-from translator.discovery import build_discover_source, load_log, requirement_revision
-from translator.stated_drop import (
-    ACCEPTED_DROPS_STATE_KEY,
-    CURRENT_PRICES_READING,
-    SERVED_READING,
-    load_stated_drop,
 )
 
 from ..basis_alignment import (
@@ -576,7 +578,7 @@ async def test_an_apis_listing_no_stated_scope_door_admits_the_plan_with_no_stat
     warned = [
         r
         for r in caplog.records
-        if r.name == "planner.stated_scope" and r.levelno == logging.WARNING
+        if r.name == "harness.pipeline.stated_scope" and r.levelno == logging.WARNING
     ]
     assert len(warned) == 1
 

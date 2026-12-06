@@ -4,10 +4,7 @@
 `wrapped_client` puts it in a google-genai client's place. Each request is
 first put in one fixed form (`in_canonical_form`). Each call, in order:
 
-1. runs `before_request`, then looks the request's static prefix up in the
-   shared `PrefixCache` and sends the request against it
-   (`harness.prefix_cache.against_cache`). A cache the API reports gone (`CACHE_GONE_CODES`) before any chunk arrived is
-   forgotten, looked up again and the request resent once;
+1. runs `before_request`;
 2. sends the request under the turn's `TurnBudget`
    (`harness.turn_budget.bounded_by`), with the model-time, call-cap and
    wall-clock bounds, the first-chunk resend, and the HTTP retries
@@ -71,14 +68,13 @@ from contextlib import aclosing
 from dataclasses import dataclass, field
 from typing import Any, cast
 
-from google.genai import Client, errors, types
+from google.genai import Client, types
 from opentelemetry import trace
 from pydantic_ai.exceptions import ModelAPIError
 
-from harness.conversation import ModelRole, current_history, note_model_usage
-from harness.prefix_cache import CACHE_GONE_CODES, PrefixCache, against_cache
+from harness.pipeline.surface.context import ModelRole, current_history, note_model_usage
 from harness.sentences import StopCode
-from harness.surface import studio_surface, surface_fingerprint
+from harness.surface import surface_fingerprint
 from harness.turn_budget import Chunk, Closing, TurnBudget, bounded_by
 
 logger = logging.getLogger(__name__)
@@ -99,7 +95,7 @@ CLIENT_CALL_ID_PREFIX = "adk-"
 # Gemini ends the first on a function call it could not parse.
 _ATTEMPTS = 2
 
-# How a Studio turn's history arm was chosen (`harness.conversation.TurnHistory`),
+# How a Studio turn's history arm was chosen (`harness.pipeline.surface.context.TurnHistory`),
 # on each of its model spans beside `studio.surface.history`.
 HISTORY_MODE_ATTRIBUTE = "studio.history.mode"
 
@@ -194,7 +190,7 @@ class _Relay:
 
 @dataclass
 class GeminiStream:
-    """The streamed call `GoogleModel` makes, with its hooks, cache and budget.
+    """The streamed call `GoogleModel` makes, with its hooks and budget.
 
     `role` is the agent the stream serves, which each attempt that reported
     usage names to the turn (`harness.conversation.note_model_usage`).
@@ -207,7 +203,6 @@ class GeminiStream:
 
     client: Client
     budget: TurnBudget | None
-    prefix_cache: PrefixCache | None
     before_request: BeforeRequest | None
     after_response: AfterResponse | None
     role: ModelRole
@@ -242,7 +237,7 @@ class GeminiStream:
             relay = _Relay(passes_text=self.passes_text)
             try:
                 async with aclosing(
-                    self._send(model=model, contents=contents, config=config)
+                    self._bounded(model=model, contents=contents, config=config)
                 ) as sent:
                     async for item in sent:
                         if isinstance(item, Closing):
@@ -301,45 +296,6 @@ class GeminiStream:
                 for chunk in relay.held:
                     yield chunk
             return
-
-    async def _send(
-        self, *, model: str, contents: Any, config: types.GenerateContentConfig
-    ) -> AsyncGenerator[Chunk | Closing]:
-        """The call sent against the request's cached prefix, or with no
-        prefix cache as `config` stands, and resent once, against a fresh
-        cache or none, when the API reports the cache gone before any chunk
-        arrived."""
-        cached = await self._cached(model=model, config=config)
-        for resend in (False, True):
-            sending = config if cached is None else against_cache(config, cached[1])
-            arrived = False
-            try:
-                async with aclosing(
-                    self._bounded(model=model, contents=contents, config=sending)
-                ) as items:
-                    async for item in items:
-                        arrived = True
-                        yield item
-                return
-            except errors.ClientError as exc:
-                if resend or cached is None or arrived or exc.code not in CACHE_GONE_CODES:
-                    raise
-                key, name = cached
-                logger.warning(
-                    "prefix cache %s: %s gone (%s), recreating", key[:16], name, exc.code
-                )
-                assert self.prefix_cache is not None
-                self.prefix_cache.forget(key, name)
-                cached = await self._cached(model=model, config=config)
-
-    async def _cached(
-        self, *, model: str, config: types.GenerateContentConfig
-    ) -> tuple[str, str] | None:
-        """The prefix key and cache name `config` is sent against, or `None`
-        with no prefix cache or no cache for it (`PrefixCache.lookup`)."""
-        if self.prefix_cache is None:
-            return None
-        return await self.prefix_cache.lookup(client=self.client, model=model, config=config)
 
     def _bounded(
         self, *, model: str, contents: Any, config: types.GenerateContentConfig
@@ -458,7 +414,6 @@ def surface_attributes(config: types.GenerateContentConfig) -> dict[str, str]:
     instruction = config.system_instruction
     turn = current_history.get()
     attributes = surface_fingerprint(
-        studio_surface(),
         instruction=instruction if isinstance(instruction, str) else None,
         declarations=json.dumps(declarations, ensure_ascii=False),
         history=turn.arm if turn is not None else "digest",
@@ -563,9 +518,7 @@ def in_canonical_form(config: Any) -> types.GenerateContentConfig:
     Gemini's behaviour follows the request's bytes as well as its meaning. A
     parameterless tool declared with an empty object schema, where this form
     declares none, made Gemini reason for some 12,000 tokens on one call in six
-    of a live task's entries, and never without it. The prefix cache is keyed
-    on the same fields (`harness.prefix_cache.prefix_key`), and the request
-    that creates the cache is in this form, so the cache holds the same form.
+    of a live task's entries, and never without it.
 
     Each field Pydantic AI sends is rewritten, and a value of any other shape
     raises `UnexpectedRequestFormError`:

@@ -21,35 +21,8 @@ from contextlib import suppress
 from dataclasses import dataclass, field, replace
 from typing import Any, Literal, cast
 
-from compiler.sources import source_from_spec_block
-from compiler.surface import ToolSurface
-from compiler.unit_pairs import unit_groups
 from data_mcp.definitions.writes import windowed_identity
-from planner.operations import RetrieveOperation, Translation
-from planner.plan import (
-    DatasetRequirement,
-    Plan,
-    SessionState,
-    WindowedPin,
-    is_scope_choice,
-    is_search_pin,
-    pin_slot_moves,
-    save_read_sources,
-    save_windowed_pins,
-    scope_unread,
-    windowed_origins,
-    windowed_pins,
-    with_blocks,
-)
-from planner.workflow import SelectedSource
 from pydantic import ValidationError
-from submission.prices_choice import source_unit
-from translator.discovery import (
-    DefinitionNotResolvedError,
-    PartNotResolvedError,
-    resolve_definition,
-    resolved_spec,
-)
 
 from harness.graph.state import (
     ORCHESTRATOR_SPECS_KEY,
@@ -64,8 +37,30 @@ from harness.graph.state import (
     stored_mapping,
     unit_defaults,
 )
+from harness.pipeline.compilation.unit_pairs import unit_groups
+from harness.pipeline.contracts import HarnessCode, measure_choice, settled_window
+from harness.pipeline.prices import source_unit
+from harness.pipeline.surface.tool_surface import ToolSurface
+from harness.pipeline.translation.discovery.deadline import DefinitionNotResolvedError
+from harness.pipeline.translation.discovery.pins import PartNotResolvedError, resolved_spec
+from harness.pipeline.translation.discovery.resolution import resolve_definition
+from harness.plan.model.decisions import is_scope_choice, is_search_pin, pin_slot_moves
+from harness.plan.model.plan import Plan
+from harness.plan.model.requirements import DatasetRequirement
+from harness.plan.model.text import save_read_sources
+from harness.plan.search.envelope import source_from_spec_block
+from harness.plan.state.plan_slots import (
+    SessionState,
+    WindowedPin,
+    save_windowed_pins,
+    scope_unread,
+    windowed_origins,
+    windowed_pins,
+)
+from harness.plan.state.standing import with_blocks
+from harness.plan.terms.operations import RetrieveOperation, Translation
+from harness.plan.terms.workflow import SelectedSource
 from harness.price_decisions import Part, decided
-from harness.tool_contracts import HarnessCode, measure_choice, settled_window
 from harness.turn_budget import current_turn_budget
 from harness.turn_records import NoPriceDefault, PriceDefault, price_default
 from harness.unit_offer import (

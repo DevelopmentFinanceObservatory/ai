@@ -13,54 +13,7 @@ from collections.abc import (
 from dataclasses import dataclass
 from typing import Any, cast
 
-from compiler.arguments import step_verbs
-from compiler.capabilities import CAPABILITIES
-from compiler.evidence import EvidenceIssue, EvidenceIssueCode, errors
-from compiler.surface import ProgressReport, ToolSurface
-from executor.classify import (
-    Disposition,
-    candidates_of,
-    classify_refusal,
-)
-from executor.completion import ResultPublisher, run_hand_back, unrecorded_hand_back
-from executor.ledger import (
-    LedgerUnavailableError,
-    RunLedger,
-    RunRecord,
-    RunStatus,
-    store_faults,
-)
-from executor.outcomes import (
-    Accepted,
-    MethodChoiceNeeded,
-    RediscoveryNeeded,
-    RefusalKind,
-    Refused,
-    Remedy,
-    StepEnding,
-    answer_checks,
-    failed_step,
-    permanent_transport_stop,
-    remedy,
-    step_endings,
-)
-from executor.outcomes import RunOutcome as ExecutionOutcome
-from executor.run import (
-    FetchSeriesStats,
-    LabelRefs,
-    execute_approved_plan,
-)
-from planner.plan import Plan as PlannerPlan
-from planner.plan import (
-    PlanStatus,
-    SessionState,
-    aligned_pins,
-    plan_revision,
-    windowed_origins,
-)
-
 from harness import plan_display
-from harness.conversation import ledger_conversation_id
 from harness.graph.answer import (
     answer_frames,
     answer_notes,
@@ -81,8 +34,52 @@ from harness.graph.state import (
     readable_plan,
     stored_sequence,
 )
+from harness.pipeline.evidence.check import errors
+from harness.pipeline.execution.classify import (
+    Disposition,
+    candidates_of,
+    classify_refusal,
+)
+from harness.pipeline.execution.completion import (
+    ResultPublisher,
+    run_hand_back,
+    unrecorded_hand_back,
+)
+from harness.pipeline.execution.entry import execute_approved_plan
+from harness.pipeline.execution.ledger import (
+    LedgerUnavailableError,
+    RunLedger,
+    RunRecord,
+    RunStatus,
+    store_faults,
+)
+from harness.pipeline.execution.outcomes import (
+    Accepted,
+    MethodChoiceNeeded,
+    RediscoveryNeeded,
+    RefusalKind,
+    Refused,
+    Remedy,
+    StepEnding,
+    answer_checks,
+    failed_step,
+    permanent_transport_stop,
+    remedy,
+    step_endings,
+)
+from harness.pipeline.execution.outcomes import RunOutcome as ExecutionOutcome
+from harness.pipeline.execution.records import FetchSeriesStats, LabelRefs
+from harness.pipeline.surface.arguments import step_verbs
+from harness.pipeline.surface.capabilities import CAPABILITIES
+from harness.pipeline.surface.context import ledger_conversation_id
+from harness.pipeline.surface.tool_surface import ProgressReport, ToolSurface
+from harness.plan.model.decisions import PlanStatus
+from harness.plan.model.plan import Plan as PlannerPlan
+from harness.plan.model.plan import plan_revision
+from harness.plan.search.scope_choices import served_facts
+from harness.plan.state.plan_slots import SessionState, aligned_pins, windowed_origins
+from harness.plan.terms.records import EvidenceIssue, EvidenceIssueCode
 from harness.plan_card import plan_card
-from harness.scope_choices import served_facts
 from harness.sentences import worded_fix
 from harness.turn.node import Next, Node, NodeCtx
 from harness.turn_records import SearchReading
@@ -256,7 +253,7 @@ def _refusal_shape(
             "spec_id": outcome.spec_id,
             # Whatever the refusal itself offered, verbatim -- same helper
             # `MethodChoiceNeeded.candidates` is minted from at
-            # `executor/run.py`. A rediscovery with nothing attached sends
+            # `harness/pipeline/execution/run.py`. A rediscovery with nothing attached sends
             # the planner back to search with nothing to choose from.
             "candidates": candidates_of(outcome.refusal),
             "refusal": outcome.refusal.model_dump(mode="json"),
@@ -700,7 +697,7 @@ def execute_node(
                     # tool) produced each ref, the pair the store holds its
                     # frame under (`store_ref`), and that it is final.
                     # `outcome.results` is keyed over `workflow.terminal_steps`
-                    # (`executor.run._Run.execute`), so every entry here is a
+                    # (`harness.pipeline.execution.run._Run.execute`), so every entry here is a
                     # terminal step's; a DAG can have more than one.
                     "frame_ref_steps": [
                         {

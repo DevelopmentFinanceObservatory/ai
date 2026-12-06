@@ -19,13 +19,14 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from typing import Any
 
 import httpx2
-from executor.ledger import InMemoryRunLedger
 from fastapi import FastAPI
 from google.genai import types
-from harness.conversation import current_conversation_id
 from harness.graph.state import frame_id_for, frame_store_keys
 from harness.graph.workflow import studio_graph
 from harness.orchestrator_tools import build_orchestrator_tools
+from harness.pipeline.execution.ledger import InMemoryRunLedger
+from harness.pipeline.stated_scope import StatedScopeReader
+from harness.pipeline.surface.context import current_conversation_id
 from harness.planner_adapter import content_on_spans
 from harness.provenance import ProvenanceStore
 from harness.run_ledger import StudioRunLedger
@@ -47,7 +48,6 @@ from harness.wire import STUDIO_FRAME_ADAPTER
 from harness.wiring import handing_back_planner_failures
 from orchestrator.agent import orchestrator_agent
 from orchestrator.model import orchestrator_model
-from planner.stated_scope import StatedScopeReader
 from pydantic_ai.models.google import GoogleModel
 from sqlalchemy.ext.asyncio import AsyncEngine
 

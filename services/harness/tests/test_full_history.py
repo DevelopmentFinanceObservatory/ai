@@ -28,10 +28,10 @@ from typing import Any
 
 import pytest
 from common.service.logging import JSON_FIELDS
-from harness.conversation import current_history
 from harness.generative import GeminiEdit
 from harness.graph.orchestrate import _carried_opening, carried_record
 from harness.graph.state import ORCHESTRATOR_CARRIES_KEY, ORCHESTRATOR_CHAIN_RESET_KEY, CarriedRef
+from harness.pipeline.surface.context import current_history
 from harness.settings import HistorySettings
 from harness.studio_state import (
     CARRIED_HISTORY_TOKEN_CAP,
@@ -97,8 +97,6 @@ from .test_studio_apply_unit import (
 )
 from .test_studio_apply_unit import _UGANDA as _UGANDA_CHANGE
 from .test_studio_resume import _leave_once, _resume_body
-
-pytestmark = pytest.mark.usefixtures("hydrogen_studio")
 
 _RESET = "studio history: chain reset"
 # The principal the route tests' bearer token signs in as.

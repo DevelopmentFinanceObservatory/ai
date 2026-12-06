@@ -22,7 +22,6 @@ from collections.abc import Awaitable, Callable, Iterable, Mapping, MutableMappi
 from dataclasses import replace
 from typing import Any, cast, override
 
-from compiler.surface import TransientFaultError
 from google.genai import types
 from pydantic_ai import Tool
 from pydantic_ai._capability_parts import LookalikeNaming
@@ -46,6 +45,7 @@ from pydantic_ai.profiles.google import GoogleModelProfile
 from pydantic_ai.usage import UsageLimits
 
 from harness.gemini_wire import CLIENT_CALL_ID_PREFIX, NO_PARAMETERS
+from harness.pipeline.surface.tool_surface import TransientFaultError
 
 # The harness's changes to Gemini's profile, which `GoogleModel(profile=...)`
 # merges over the provider's own for the model. Declarations are sent as given
@@ -65,9 +65,8 @@ class GeminiModel(GoogleModel):
     adds a note on that text, and the first time an announcement of what such
     notes mean, each as a `_FrameworkNote` system part of the request it
     belongs to. `GoogleModel` would send them in the system instruction, which
-    the shared prefix cache is keyed on (`harness.prefix_cache.prefix_key`),
-    so a note would change the cached prefix mid-run and make it differ per
-    conversation. This model sends each as a user text part where Pydantic AI
+    opens the prefix Gemini's implicit cache matches, so a note would change
+    the cached prefix mid-run and make it differ per conversation. This model sends each as a user text part where Pydantic AI
     placed it in its request, after the item it describes, so the system
     instruction is the agent's instruction alone on every request
     (`harness.gemini_wire.in_canonical_form`). Any other system part is left

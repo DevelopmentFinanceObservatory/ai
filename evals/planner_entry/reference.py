@@ -50,9 +50,9 @@ from entry import (
     plan_change_task,
     quiet_logs,
 )
+from harness.plan.model.plan import load_plan, plan_revision
 from house_policy import SearchWatch, Texts, departures, plan_sources, read_texts, words_of
 from live_surface import DevApisUnavailableError, LiveSurface, apis_url, open_live_surface
-from planner.plan import load_plan, plan_revision
 from score_result import (
     REFERENCE_DIR,
     REFERENCE_SET_DIR,

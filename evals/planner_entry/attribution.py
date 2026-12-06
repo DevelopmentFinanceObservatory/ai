@@ -29,9 +29,9 @@ from collections.abc import Iterable, Mapping, Sequence
 from typing import cast
 
 import httpx
-from executor.classify import parse_tool_failure
-from executor.outcomes import RefusalKind, Refused, StopCause, stop_cause
 from google.genai import errors as genai_errors
+from harness.pipeline.execution.classify import parse_tool_failure
+from harness.pipeline.execution.outcomes import RefusalKind, Refused, StopCause, stop_cause
 
 # The `failure_code` of a plan that did not run to a result.
 NO_PLAN = "no_plan"

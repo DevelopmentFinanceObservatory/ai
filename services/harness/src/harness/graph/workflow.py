@@ -10,24 +10,9 @@ from collections.abc import Callable, Mapping, Sequence
 from types import FunctionType, MappingProxyType
 from typing import Any
 
-from compiler.surface import ToolSurface
-from executor.completion import ResultPublisher
-from executor.ledger import RunLedger
-from executor.run import (
-    FetchSeriesStats,
-    LabelRefs,
-    default_fetch_series_stats,
-    default_label_refs,
-)
 from orchestrator.agent import Orchestrator
-from planner.stated_scope import (
-    StatedScopeReader,
-    settle_stated_scope_read,
-    take_finished_stated_scope_read,
-)
 from pydantic_ai.models import Model
 
-from harness.early_mint import EarlyMints
 from harness.graph import planning
 from harness.graph.approve import approve_node
 from harness.graph.events import GraphEvent
@@ -38,6 +23,17 @@ from harness.graph.plan_done import plan_done_node
 from harness.graph.resume import run_resumer
 from harness.graph.seed import chip_fetch, seed_node
 from harness.graph.switch import switch_node
+from harness.pipeline.early_mint import EarlyMints
+from harness.pipeline.execution.completion import ResultPublisher
+from harness.pipeline.execution.ledger import RunLedger
+from harness.pipeline.execution.records import FetchSeriesStats, LabelRefs
+from harness.pipeline.execution.statistics import default_fetch_series_stats, default_label_refs
+from harness.pipeline.stated_scope import (
+    StatedScopeReader,
+    settle_stated_scope_read,
+    take_finished_stated_scope_read,
+)
+from harness.pipeline.surface.tool_surface import ToolSurface
 from harness.turn.loop import END, Graph
 from harness.turn.node import Next, Node, NodeCtx, Pause
 

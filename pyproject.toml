@@ -69,9 +69,7 @@ root_packages = [
     "presentation_mcp",
     "harness",
     "planner",
-    "compiler",
     "translator",
-    "executor",
     "submission",
     "orchestrator",
 ]
@@ -88,9 +86,7 @@ forbidden_modules = [
     "presentation_mcp",
     "harness",
     "planner",
-    "compiler",
     "translator",
-    "executor",
     "submission",
     "orchestrator",
 ]
@@ -108,9 +104,7 @@ forbidden_modules = [
     "harness",
     "testkit",
     "planner",
-    "compiler",
     "translator",
-    "executor",
     "submission",
     "orchestrator",
 ]
@@ -125,9 +119,7 @@ forbidden_modules = [
     "presentation_mcp",
     "harness",
     "planner",
-    "compiler",
     "translator",
-    "executor",
     "submission",
     "orchestrator",
 ]
@@ -135,8 +127,93 @@ forbidden_modules = [
 [[tool.importlinter.contracts]]
 name = "harness imports no test kit"
 type = "forbidden"
-source_modules = ["harness", "planner", "compiler", "translator", "executor", "submission", "orchestrator"]
+source_modules = ["harness", "planner", "translator", "submission", "orchestrator"]
 forbidden_modules = ["testkit"]
+
+[[tool.importlinter.contracts]]
+name = "harness.pipeline sits above harness.plan"
+type = "layers"
+containers = ["harness"]
+layers = ["pipeline", "plan"]
+
+[[tool.importlinter.contracts]]
+name = "pipeline stages"
+type = "layers"
+containers = ["harness.pipeline"]
+layers = ["translation | execution", "compilation", "evidence", "surface"]
+
+[[tool.importlinter.contracts]]
+name = "pipeline and plan import no other harness module"
+type = "forbidden"
+source_modules = ["harness.pipeline", "harness.plan"]
+forbidden_modules = [
+    "orchestrator",
+    "planner",
+    "submission",
+    "translator",
+    "harness.agents",
+    "harness.approval",
+    "harness.auth",
+    "harness.card_unit",
+    "harness.chart_binding",
+    "harness.chart_intent",
+    "harness.cli",
+    "harness.combined_mcp",
+    "harness.db",
+    "harness.decision_pick",
+    "harness.derived_frames",
+    "harness.dfo_faq",
+    "harness.fatal_codes",
+    "harness.frame_rows",
+    "harness.gemini_agent",
+    "harness.gemini_wire",
+    "harness.generative",
+    "harness.graph",
+    "harness.langfuse_export",
+    "harness.live_refresh",
+    "harness.mcp_client",
+    "harness.model_facing_limits",
+    "harness.next_line",
+    "harness.orchestrator_tools",
+    "harness.place_options",
+    "harness.plan_card",
+    "harness.plan_display",
+    "harness.planner_adapter",
+    "harness.planner_run",
+    "harness.price_decisions",
+    "harness.price_gate",
+    "harness.provenance",
+    "harness.public_mcp",
+    "harness.public_parent",
+    "harness.reading_pins",
+    "harness.recipe_replay",
+    "harness.reply_figures",
+    "harness.rolling_cards",
+    "harness.run_ledger",
+    "harness.scripted",
+    "harness.scripted_plan",
+    "harness.seeds",
+    "harness.sentences",
+    "harness.server",
+    "harness.shared_tools",
+    "harness.studio",
+    "harness.studio_edit",
+    "harness.studio_relay",
+    "harness.studio_state",
+    "harness.studio_store",
+    "harness.studio_stream",
+    "harness.studio_translate",
+    "harness.surface",
+    "harness.switch_outcome",
+    "harness.turn",
+    "harness.turn_budget",
+    "harness.turn_records",
+    "harness.unit_offer",
+    "harness.unit_series",
+    "harness.unit_switch",
+    "harness.usage",
+    "harness.wiring",
+]
 
 [tool.ruff]
 target-version = "py313"

@@ -18,12 +18,7 @@ from typing import Any, cast
 import pytest
 from analysis_mcp.server import mcp as analysis_mcp
 from common.materialisation.frame_ref import FrameRef
-from compiler.compile import compile_plan
-from compiler.parent_surface import ParentSurface
-from compiler.sources import source_from_spec_block
-from compiler.surface import ToolCallResult, ToolSurface, ToolSurfaceUnavailableError
 from data_mcp.server import mcp as data_mcp
-from executor.outcomes import Accepted, EvidenceRecord
 from harness import reading_pins
 from harness.graph.execute import record_served_scopes
 from harness.graph.plan_done import record_plan
@@ -34,26 +29,33 @@ from harness.graph.state import (
     ORCHESTRATOR_SEARCHES_KEY,
     ORCHESTRATOR_SPECS_KEY,
 )
-from harness.planner_adapter import PlannerAdapter
-from harness.public_mcp.ops import vouched_executor
-from harness.scope_choices import planner_axes
-from harness.studio_state import ConversationState
-from harness.turn_records import PlanRecord, SearchReading, basis_line, loose_match_notes
-from planner.plan import (
+from harness.pipeline.compilation.compile import compile_plan
+from harness.pipeline.execution.outcomes import Accepted, EvidenceRecord
+from harness.pipeline.surface.parent import ParentSurface
+from harness.pipeline.surface.tool_surface import (
+    ToolCallResult,
+    ToolSurface,
+    ToolSurfaceUnavailableError,
+)
+from harness.pipeline.translation.mechanical import build_translation
+from harness.plan.model.decisions import ResolvedBy
+from harness.plan.model.plan import Plan, load_plan, plan_revision
+from harness.plan.model.requirements import DatasetRequirement
+from harness.plan.search.envelope import source_from_spec_block
+from harness.plan.search.scope_choices import planner_axes
+from harness.plan.state.plan_slots import (
     PLAN_STATE_KEY,
-    DatasetRequirement,
-    Period,
-    Plan,
-    ResolvedBy,
     current_earlier_blocks,
     current_recorded_identity,
-    load_plan,
     pin_sources,
-    plan_revision,
     save_pin_sources,
 )
+from harness.plan.terms.records import Period
+from harness.planner_adapter import PlannerAdapter
+from harness.public_mcp.ops import vouched_executor
+from harness.studio_state import ConversationState
+from harness.turn_records import PlanRecord, SearchReading, basis_line, loose_match_notes
 from sqlalchemy.ext.asyncio import AsyncEngine
-from translator.mechanical import build_translation
 from translator.tool import Translate, build_translate
 
 from .basis_alignment import WholeCompiles, us_2023_block

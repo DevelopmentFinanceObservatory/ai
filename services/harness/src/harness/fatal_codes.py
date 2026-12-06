@@ -12,8 +12,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from executor.classify import internal_fault
-
+from harness.pipeline.execution.classify import internal_fault
 from harness.wire import ErrorCode, RetryMode
 
 

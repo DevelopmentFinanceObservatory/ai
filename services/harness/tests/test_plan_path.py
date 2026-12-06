@@ -22,21 +22,10 @@ from analysis_mcp.digest.rank import render_rank_digest
 from analysis_mcp.errors.refusal import ToolRefusal as AnalysisRefusal
 from analysis_mcp.summary.checks import result_facts
 from analysis_mcp.summary.models import EntityRank, RankFacts
-from compiler.surface import ToolCallResult
 from data_mcp.refusals.codes import ToolErrorCode as DataCode
 from data_mcp.refusals.refusal import ToolRefusal as DataRefusal
 from dfo_analysis_engine.execution_identity import ExecutionIdentity
-from executor import classify as classify_module
-from executor.ledger import (
-    Attempt,
-    InMemoryRunLedger,
-    RunChange,
-    RunRecord,
-    RunStatus,
-    idempotency_key,
-)
 from harness import model_facing_limits
-from harness.conversation import current_conversation_key, ledger_conversation_id
 from harness.graph import plan_done as plan_done_module
 from harness.graph.approve import APPROVE_MESSAGE
 from harness.graph.events import StepProgress
@@ -57,6 +46,21 @@ from harness.graph.state import (
     ORCHESTRATOR_RETRY_NOTE_KEY,
     ORCHESTRATOR_UNAVAILABLE_KEY,
 )
+from harness.pipeline.execution import classify as classify_module
+from harness.pipeline.execution.ledger import (
+    Attempt,
+    InMemoryRunLedger,
+    RunChange,
+    RunRecord,
+    RunStatus,
+    idempotency_key,
+)
+from harness.pipeline.surface.context import current_conversation_key, ledger_conversation_id
+from harness.pipeline.surface.tool_surface import ToolCallResult
+from harness.plan.model.decisions import PlanStatus
+from harness.plan.model.plan import Plan
+from harness.plan.model.requirements import AskAnswer, Decline, UnsupportedOperation
+from harness.plan.state.plan_slots import AskBreakdown, load_asks
 from harness.plan_display import card_rows
 from harness.run_ledger import StudioRunLedger
 from harness.scripted import ScriptedPlannerModel, ScriptedSurface
@@ -66,15 +70,6 @@ from harness.turn.events import NodeDone, Paused
 from harness.turn.loop import Outcome, run_segment
 from harness.turn.store import TurnStatus
 from harness.turn_records import PlanAsk, PlanRecord
-from planner.plan import (
-    AskAnswer,
-    AskBreakdown,
-    Decline,
-    Plan,
-    PlanStatus,
-    UnsupportedOperation,
-    load_asks,
-)
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from .chart_limits import LIMITS, admit

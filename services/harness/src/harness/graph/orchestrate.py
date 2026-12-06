@@ -21,7 +21,6 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Literal, Protocol
 
-from compiler.surface import ToolSurface
 from orchestrator.agent import Orchestrator
 from orchestrator.run import (
     Answered,
@@ -31,7 +30,6 @@ from orchestrator.run import (
     StoredHistory,
     run_orchestrator,
 )
-from planner.plan import SessionState
 from pydantic import BaseModel, Field, ValidationError, model_validator
 from pydantic_ai.messages import ModelResponse
 from pydantic_ai.models import Model
@@ -68,8 +66,10 @@ from harness.graph.state import (
     units_served,
     user_prices,
 )
-from harness.scope_choices import mark_planner_axes
-from harness.tool_contracts import resolver_digest
+from harness.pipeline.contracts import resolver_digest
+from harness.pipeline.surface.tool_surface import ToolSurface
+from harness.plan.search.scope_choices import mark_planner_axes
+from harness.plan.state.plan_slots import SessionState
 from harness.turn.node import Next, Node, NodeCtx, Pause, TurnKey
 from harness.turn_records import SearchReading
 from harness.unit_offer import priced_unit, served_unit, unit_phrase

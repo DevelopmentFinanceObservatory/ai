@@ -12,33 +12,32 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-from planner.operations import (
+from harness.plan.model.decisions import Decision
+from harness.plan.model.plan import Plan, split_of
+from harness.plan.model.requirements import (
+    AggregateRequirement,
+    DatasetRequirement,
+    Entity,
+    FirstYear,
+    GrowthRequirement,
+)
+from harness.plan.terms.operations import (
     AggregateOperation,
     GrowthOperation,
     RetrieveOperation,
     Translation,
 )
-from planner.plan import (
-    AggregateRequirement,
-    DatasetRequirement,
-    Decision,
-    Entity,
-    FirstYear,
-    GrowthRequirement,
-    Period,
-    Plan,
-    split_of,
-)
-from planner.records import (
+from harness.plan.terms.records import (
     EvidenceIssue,
     EvidenceIssueCode,
     GroupBy,
+    Period,
     Reduction,
     RelativePeriod,
     RollingWindow,
     Severity,
 )
-from planner.workflow import (
+from harness.plan.terms.workflow import (
     ArtifactKind,
     Binding,
     EvidenceBinding,

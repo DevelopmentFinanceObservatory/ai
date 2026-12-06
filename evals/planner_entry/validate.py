@@ -48,8 +48,6 @@ from dataclasses import dataclass
 from typing import Any
 
 from analysis_mcp.server import mcp as analysis_mcp
-from compiler.parent_surface import list_tool_schemas
-from compiler.surface import ToolSchema
 from data_mcp.server import mcp as data_mcp
 from entry import (
     KINDS,
@@ -78,8 +76,19 @@ from entry import (
     stray_recordings,
 )
 from google.genai import Client, types
-from harness.conversation import current_user_message
 from harness.graph.state import ORCHESTRATOR_SPECS_KEY
+from harness.pipeline.results import ProblemCode
+from harness.pipeline.surface.context import current_user_message
+from harness.pipeline.surface.parent import list_tool_schemas
+from harness.pipeline.surface.tool_surface import ToolSchema
+from harness.pipeline.translation.discovery.resolution import resolving_once
+from harness.plan.model.plan import Plan, load_plan
+from harness.plan.state.plan_slots import (
+    clear_plan,
+    current_earlier_blocks,
+    current_recorded_identity,
+    save_plan_rounds,
+)
 from harness.planner_adapter import store_searched_pin_readings
 from harness.settings import Settings
 from harness.shared_tools import ASK_USER_NAME
@@ -91,17 +100,7 @@ from planner.call import Step as SessionStep
 from planner.draft import note_step
 from planner.minimal.agent import DraftCall, note_answer
 from planner.minimal.declaration import PLAN_NAME
-from planner.plan import (
-    Plan,
-    clear_plan,
-    current_earlier_blocks,
-    current_recorded_identity,
-    load_plan,
-    save_plan_rounds,
-)
-from planner.tool_results import ProblemCode
 from submission.service import COMBINATION_OPTIONS, COMBINE_OPTION, PROPOSE_PLAN
-from translator.discovery import resolving_once
 from translator.tool import build_translate
 
 MINIMUM_TASKS = 60
@@ -246,7 +245,7 @@ async def served_state(
         task,
         recording,
         EntrySurface(tools=surface, translation=TranslationCalls({}, schemas=())),
-        settings=EntrySettings(prefix_cache=None, client=ScriptedModel().client, timeout_s=60.0),
+        settings=EntrySettings(client=ScriptedModel().client, timeout_s=60.0),
         aligned=aligned,
     )
     if served.run.error is not None:
@@ -568,9 +567,7 @@ async def check_new_question(task: Task) -> list[str]:
             task,
             recording,
             recorded_surface(recording, schemas=await tool_schemas()),
-            settings=EntrySettings(
-                prefix_cache=None, client=ScriptedModel(script).client, timeout_s=60.0
-            ),
+            settings=EntrySettings(client=ScriptedModel(script).client, timeout_s=60.0),
         )
     except Exception as exc:
         return [*faults, f"entry: {type(exc).__name__}: {exc}"]
@@ -660,7 +657,7 @@ async def first_message(task: Task) -> str:
         task,
         recording,
         recorded_surface(recording, schemas=await tool_schemas()),
-        settings=EntrySettings(prefix_cache=None, client=model.client, timeout_s=60.0),
+        settings=EntrySettings(client=model.client, timeout_s=60.0),
     )
     return "\n\n".join(
         part.text

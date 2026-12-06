@@ -21,11 +21,15 @@ from typing import Any, cast
 import aiohttp
 import httpx
 import pytest
-from compiler.surface import FixtureSurface, ToolCallResult, ToolSurface
 from google import genai
 from google.genai import errors, types
 from harness import usage
 from harness.graph.state import ORCHESTRATOR_BRIEF_KEY
+from harness.pipeline.surface.tool_surface import FixtureSurface, ToolCallResult, ToolSurface
+from harness.plan.model.decisions import PlanStatus
+from harness.plan.model.plan import Plan, load_plan, save_plan
+from harness.plan.model.requirements import DatasetRequirement
+from harness.plan.state.plan_slots import PinSource, SessionState, save_pin_sources
 from harness.planner_adapter import PlannerAdapter
 from harness.sentences import StopCode
 from harness.settings import Settings
@@ -33,16 +37,6 @@ from harness.turn.store import AgentRecord
 from harness.turn_budget import TurnBudget, current_turn_budget
 from planner.minimal.agent import MINIMAL_AGENT_NAME
 from planner.minimal.declaration import NOT_RUN, PLAN_NAME
-from planner.plan import (
-    DatasetRequirement,
-    PinSource,
-    Plan,
-    PlanStatus,
-    SessionState,
-    load_plan,
-    save_pin_sources,
-    save_plan,
-)
 from planner.session import ANSWERS, RESPONSE, session_steps
 from sqlalchemy.ext.asyncio import AsyncEngine
 from submission.service import scope_choice_decisions

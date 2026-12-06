@@ -32,23 +32,27 @@ from collections.abc import (
 )
 from typing import Any, NamedTuple
 
-from compiler.surface import ToolSurface
-from harness.shared_tool_texts import ASK_USER_NAME
-from harness.turn_events import PLANNER_ASK
-from submission.prices_choice import PRICES_OPTIONS
-from submission.service import (
-    COMBINATION_OPTIONS,
-    Proposal,
-    submit,
-)
-from submission.service import PROPOSE_PLAN as PROPOSE_PLAN_PROPOSER
-from translator.referral import (
+from harness.pipeline.prices import PRICES_OPTIONS
+from harness.pipeline.results import Action, Outcome, ProblemCode, ok, problem
+from harness.pipeline.stated_scope import StatedScopeReader, read_stated_scope
+from harness.pipeline.surface.tool_surface import ToolSurface
+from harness.pipeline.translation.referral import (
     USER_DECIDES,
     Referral,
     ReferralKind,
     clear_referral,
     load_referral,
 )
+from harness.plan.model.decisions import PlanStatus
+from harness.plan.model.plan import Plan, load_plan, plan_revision, split_of
+from harness.plan.state.plan_slots import SessionState
+from harness.plan.texts import ASK_USER_NAME, PLANNER_ASK
+from submission.service import (
+    COMBINATION_OPTIONS,
+    Proposal,
+    submit,
+)
+from submission.service import PROPOSE_PLAN as PROPOSE_PLAN_PROPOSER
 from translator.tool import Translate, authored_answer
 
 from planner.call import (
@@ -57,17 +61,7 @@ from planner.call import (
     answered_since_referral,
     candidate_ids,
 )
-from planner.plan import (
-    Plan,
-    PlanStatus,
-    SessionState,
-    load_plan,
-    plan_revision,
-    split_of,
-)
 from planner.source_reads import with_source_reads
-from planner.stated_scope import StatedScopeReader, read_stated_scope
-from planner.tool_results import Action, Outcome, ProblemCode, ok, problem
 
 logger = logging.getLogger(__name__)
 

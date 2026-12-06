@@ -40,11 +40,9 @@ regeneration cannot move, and mechanism assertions that state a property, not a
 number. The mechanism assertions are what survives someone running `just
 context-baseline` carelessly.
 
-One mechanism assertion is about stability, not size. The planner's prefix is cached:
-`harness.prefix_cache` keeps one explicit cache per prefix, keyed by the hash of the
-model, the system instruction, the tool declarations and the tool config, and Gemini's
-implicit caching matches whatever follows it. Either saving depends on the prefix
-being byte-identical from call to call, which is why
+One mechanism assertion is about stability, not size. Gemini's implicit caching serves
+the planner's prefix, the system instruction, the tool declarations and the tool
+config, only while it is byte-identical from call to call, which is why
 `test_the_cached_prefix_is_stable_across_a_run` exists.
 
 The realistic scenario's state carries the question, asks and search readings a
@@ -69,19 +67,19 @@ from typing import Any
 
 import pytest
 import tiktoken
-from compiler.surface import FixtureSurface, ToolCallResult
 from data_mcp.skills.client import PAGE_CHARS, continuation_line, page_of, with_closing_line
 from google.genai import types
 from harness.graph.state import ORCHESTRATOR_BRIEF_KEY, ORCHESTRATOR_SEARCHES_KEY
-from harness.prefix_cache import prefix_key
+from harness.pipeline.surface.tool_surface import FixtureSurface, ToolCallResult
+from harness.plan.model.text import CUT_MARKER, MAX_QUESTION_CHARS
+from harness.plan.state.plan_slots import ASKS_STATE_KEY
+from harness.plan.texts import ASK_USER_NAME, GET_SKILL_NAME
 from harness.public_mcp.catalogue import compact_json
-from harness.shared_tool_texts import ASK_USER_NAME, GET_SKILL_NAME
 from harness.wire import MAX_INTERRUPT_TEXT_CHARS
 from planner.minimal import brief as brief_module
 from planner.minimal.agent import NO_CALL_NUDGE
 from planner.minimal.brief import render_brief
 from planner.minimal.declaration import PLAN_NAME
-from planner.plan import ASKS_STATE_KEY, CUT_MARKER, MAX_QUESTION_CHARS
 
 from .context_probe import (
     BRIEF_BUCKET,
@@ -98,9 +96,6 @@ from .planner_host import PlannerHarness, ask_call, plan_call, served_planner
 from .scripted_genai import Reply, Request, ScriptedGenai, call_part, reply, text_part
 from .session_events import one_answer
 
-# The budget guards the prompts that ship, which are Hydrogen's (`hydrogen_studio`).
-pytestmark = pytest.mark.usefixtures("hydrogen_studio")
-
 # The root conftest.py chdirs every test into a tmp_path, so this must be absolute.
 _BASELINE_PATH = Path(__file__).resolve().parent / "context_baseline.json"
 
@@ -113,9 +108,8 @@ _ENCODING = tiktoken.get_encoding("o200k_base")
 
 # The static prefix every planner request repeats, in o200k tokens: the system
 # instruction, and each tool declaration as compact JSON, as the request carries them.
-# Measured 1,698. It is the prefix the shared explicit cache holds and Gemini's
-# implicit cache matches, so it is billed on every call that misses both, and every
-# token of it is read before the brief. The bound is deliberate: an instruction or
+# Measured 1,698. It is the prefix Gemini's implicit cache matches, so it is billed
+# on every call that misses it, and every token of it is read before the brief. The bound is deliberate: an instruction or
 # declaration edit that crosses it is a decision to raise it, not a re-measure.
 PREFIX_TOKEN_BOUND = 1_700
 
@@ -542,15 +536,33 @@ def test_the_relay_check_measures_a_relay_that_is_there() -> None:
 # rewriting them.
 
 
+def _prefix(request: Any) -> str:
+    """The model, tool declarations and tool config `request` sent, as JSON."""
+    config = request.config
+    return json.dumps(
+        {
+            "model": request.model,
+            "tools": [
+                tool.model_dump(mode="json", exclude_none=True) for tool in config.tools or []
+            ],
+            "tool_config": (
+                config.tool_config.model_dump(mode="json", exclude_none=True)
+                if config.tool_config is not None
+                else None
+            ),
+        },
+        sort_keys=True,
+    )
+
+
 def test_the_cached_prefix_is_stable_across_a_run(measured: Measured) -> None:
     """Each consecutive pair of requests carries a byte-identical cached prefix.
 
-    Between two requests of a run, `config.system_instruction` is byte-identical and so
-    is the `harness.prefix_cache.prefix_key` the shared cache files it under: the hash
-    of the model, the system instruction, the tool declarations as sent and the tool
-    config. A mismatch creates a second cache, which costs about one uncached call, with
-    one INFO line to show for it. The realistic run crosses the nudge, which starts a
-    second model run on the first one's messages, so the pair across it is checked too.
+    Between two requests of a run, the model, `config.system_instruction`, the tool
+    declarations as sent and the tool config are byte-identical. A mismatch misses
+    Gemini's implicit cache from that request on. The realistic run crosses the nudge,
+    which starts a second model run on the first one's messages, so the pair across it
+    is checked too.
     """
     _records, requests = measured[REALISTIC]
     assert len(requests) >= 2, (
@@ -565,13 +577,12 @@ def test_the_cached_prefix_is_stable_across_a_run(measured: Measured) -> None:
         instruction_after = system_instruction_text(after)
         assert instruction_before == instruction_after, (
             f"{REALISTIC}: the system instruction differs between {first} and {second} "
-            f"({len(instruction_before)} vs {len(instruction_after)} chars). The shared "
-            "prefix cache is keyed on it, so each variant creates a cache."
+            f"({len(instruction_before)} vs {len(instruction_after)} chars). Implicit "
+            "caching matches it, so each variant misses the cache."
         )
-        assert prefix_key(before.model, before.config) == prefix_key(after.model, after.config), (
-            f"{REALISTIC}: the tool declarations or tool config differ between {first} and "
-            f"{second}. The shared prefix cache is keyed on them, so each variant creates "
-            "a cache."
+        assert _prefix(before) == _prefix(after), (
+            f"{REALISTIC}: the model, tool declarations or tool config differ between {first} "
+            f"and {second}. Implicit caching matches them, so each variant misses the cache."
         )
 
 

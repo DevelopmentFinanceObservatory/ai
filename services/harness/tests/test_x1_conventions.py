@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from planner.plan import AggregateRequirement
+from harness.plan.model.requirements import AggregateRequirement
 
 EVALS = Path(__file__).resolve().parents[3] / "evals"
 sys.path.insert(0, str(EVALS / "x1_host"))

@@ -11,7 +11,7 @@ import logging
 from collections.abc import Iterator, Mapping, Sequence
 from typing import Any
 
-import compiler.parent_surface as parent_surface_module
+import harness.pipeline.surface.parent as parent_surface_module
 import httpx2
 import pytest
 from common.apis.auth import ApisAuthError, IdTokenProvider
@@ -20,8 +20,6 @@ from common.materialisation.frame_name import KIND_COLUMNS, frame_ref_for
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.mint_record import MintRecord
 from common.service.call_limit import CallDeadline
-from compiler.parent_surface import ParentSurface
-from compiler.surface import ToolSurfaceUnavailableError
 from data_mcp.definitions.holder import set_store as set_definition_store
 from data_mcp.definitions.memory import InMemoryDefinitionStore
 from data_mcp.definitions.protocol import StoredDefinition
@@ -41,6 +39,8 @@ from harness.live_refresh import (
     build_live_refresh,
     create_live_refresh_router,
 )
+from harness.pipeline.surface.parent import ParentSurface
+from harness.pipeline.surface.tool_surface import ToolSurfaceUnavailableError
 from harness.public_mcp.ops import ChildExecutor, vouched_executor
 from harness.recipe_replay import Pending, Refused, Replayed
 from harness.server import create_app

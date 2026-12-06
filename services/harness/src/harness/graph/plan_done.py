@@ -17,21 +17,6 @@ from typing import Any, NamedTuple, cast
 from analysis_mcp.digest import shared
 from data_mcp.get_data import digest as get_data_digest
 from data_mcp.refusals.codes import ToolErrorCode
-from executor.classify import ExecutorCode
-from executor.ledger import RunLedger
-from executor.outcomes import Remedy, StepRecord, remedy
-from planner.plan import (
-    Plan,
-    SessionState,
-    aligned_pins,
-    aligned_stated_pins,
-    authored_text,
-    load_ask_breakdowns,
-    load_asks,
-    load_asks_across_years,
-    split_of,
-    windowed_pins,
-)
 
 from harness import model_facing_limits, plan_display
 from harness.graph.delivery import Delivery, deliver, frame_read
@@ -65,8 +50,21 @@ from harness.graph.state import (
     stored_mapping,
     stored_sequence,
 )
+from harness.pipeline.execution.classify import ExecutorCode
+from harness.pipeline.execution.ledger import RunLedger
+from harness.pipeline.execution.outcomes import Remedy, StepRecord, remedy
+from harness.plan.model.plan import Plan, split_of
+from harness.plan.model.text import authored_text
+from harness.plan.state.plan_slots import (
+    SessionState,
+    aligned_pins,
+    aligned_stated_pins,
+    load_ask_breakdowns,
+    load_asks,
+    load_asks_across_years,
+    windowed_pins,
+)
 from harness.sentences import DECLINE_REASONS, failure_cause, failure_sentence
-from harness.surface import studio_surface
 from harness.turn.node import Next, Node, NodeCtx
 from harness.turn_records import AlignedBasis, PlanAsk, PlanRecord, aligned_basis
 
@@ -963,13 +961,7 @@ def _aligned_bases(state: SessionState) -> dict[str, AlignedBasis]:
 
 
 def _refusal_step() -> str:
-    """What the orchestrator does after the planner refused, worded for
-    the process's surface (`harness.surface`)."""
-    if studio_surface().variant == "flash":
-        return (
-            "Answer with search and fetch where you can, and say plainly what could not be "
-            "calculated."
-        )
+    """What the orchestrator does after the planner refused."""
     return (
         "Fetch the series the question rests on, by the spec_ids search returned, and "
         "chart them labelled as what they are; then say which calculation could not be "

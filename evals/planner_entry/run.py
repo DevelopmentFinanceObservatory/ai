@@ -86,14 +86,8 @@ from entry import (
     translate_snapshot,
     with_translation,
 )
-from harness.prefix_cache import PrefixCache
 from harness.settings import Settings
-from harness.surface import (
-    resolve_surface,
-    set_studio_surface,
-    studio_surface,
-    surface_prefix_cache,
-)
+from harness.surface import check_surface_models
 from harness.wiring import build_stated_scope_reader
 from house_policy import SearchWatch, departures, read_texts, words_of
 from langfuse import Langfuse
@@ -169,7 +163,7 @@ def experiment(
 ) -> str:
     """A digest of everything a run of `arm` is treated with besides its task: the arm,
     the model, the code at `revision`, the turn budget each request runs under
-    (`harness.turn_budget.TurnBudget`), the prefix cache, the planner's thinking level,
+    (`harness.turn_budget.TurnBudget`), the planner's thinking level,
     `PLANNER_RUNNER`, the eval's own time limit, the translation every entry runs,
     whether the arm runs `broken`, whether it reads dev (`live`) or the recording,
     the recording set it reads (`recordings`, by name, when not the committed one),
@@ -192,7 +186,6 @@ def experiment(
         "turn_model_calls_max": settings.turn_model_calls_max,
         "turn_wall_s": settings.turn_wall_s,
         "model_first_chunk_s": settings.model_first_chunk_s,
-        "prefix_cache": settings.studio_prefix_cache and studio_surface().explicit_cache,
         "planner_runner": PLANNER_RUNNER,
         "planner_thinking_level": AGENT_THINKING_CONFIG.thinking_level,
     }
@@ -352,10 +345,9 @@ async def _run_all(
     recordings = {task.id: load_recording(task.recording_id, recorded.recordings) for task in tasks}
     by_id = {task.id: task for task in tasks}
     model = AgentSettings().planner_model_name
-    # The surface the served harness would run these models on. Every text the
-    # planner reads follows it (`harness.surface`).
-    surface = resolve_surface(model_name=Settings().model_name, planner_model_name=model)
-    set_studio_surface(surface)
+    # Both models run on the surface every text the planner reads follows
+    # (`harness.surface`), as the served harness checks.
+    check_surface_models(model_name=Settings().model_name, planner_model_name=model)
     at = revision()
     level = AGENT_THINKING_CONFIG.thinking_level
     references = references_digest(by_id, recorded.references)
@@ -400,13 +392,6 @@ async def _run_all(
             f"{args.out} holds runs of {', '.join(foreign)} under another model, code, "
             "setting or arm; start a new --out"
         )
-    # An arm's edits reach the prefix cache's creates (`entry.RequestEdit`) under the key
-    # of the prefix before them, so each arm with edits keeps a cache of its own. No arm
-    # has one on a model that takes no explicit cache (`harness.surface.Surface`).
-    shared = surface_prefix_cache(surface, enabled=Settings().studio_prefix_cache)
-    prefix_caches = {
-        arm: PrefixCache() if shared is not None and ARMS[arm].edits else shared for arm in arms
-    }
     gate = asyncio.Semaphore(args.concurrency)
     # The reader production's planner reads the user's stated provider scope through
     # (`harness.wiring.build_planner`); a task reads it only where its words reach
@@ -549,7 +534,6 @@ async def _run_all(
         translation = FaultWatch(live) if live is not None else None
         watch = SearchWatch(translation) if translation is not None else None
         settings = EntrySettings(
-            prefix_cache=prefix_caches[arm],
             edits=ARMS[arm].edits,
             timeout_s=args.run_timeout,
             stated_scope=(

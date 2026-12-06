@@ -10,13 +10,8 @@ import logging
 from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
 
-from compiler.surface import ToolSurface
 from orchestrator.call import OrchestratorCall
-from planner.stated_scope import StatedScopeReader, start_stated_scope_read
 from pydantic import ValidationError
-from translator.discovery import (
-    DefinitionNotResolvedError,
-)
 
 from harness.graph.events import GraphEvent, SeedWritten
 from harness.graph.interfaces import (
@@ -32,6 +27,12 @@ from harness.graph.state import (
 )
 from harness.graph.switch import apply_stored_choice
 from harness.orchestrator_tools import raised_answer
+from harness.pipeline.contracts import (
+    resolver_digest,
+)
+from harness.pipeline.stated_scope import StatedScopeReader, start_stated_scope_read
+from harness.pipeline.surface.tool_surface import ToolSurface
+from harness.pipeline.translation.discovery.deadline import DefinitionNotResolvedError
 from harness.seeds import (
     SEED_DROPPED,
     DroppedSeed,
@@ -43,9 +44,6 @@ from harness.seeds import (
     seeds_hand_back,
     seeds_received,
     take_seeds,
-)
-from harness.tool_contracts import (
-    resolver_digest,
 )
 from harness.turn.node import Next, Node, NodeCtx
 

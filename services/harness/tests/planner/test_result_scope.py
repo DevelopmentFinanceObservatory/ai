@@ -15,40 +15,37 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from harness.plan_display import answer_scopes, step_rows
-from planner.plan import (
-    ASKS_ACROSS_YEARS_STATE_KEY,
-    ASKS_STATE_KEY,
+from harness.pipeline.results import Outcome, ProblemCode
+from harness.plan.checks.references import AnswerMode
+from harness.plan.model.decisions import Decision, DecisionFixes
+from harness.plan.model.plan import Plan, load_plan, unstated_result_scopes
+from harness.plan.model.requirements import (
     AggregateRequirement,
-    AnswerMode,
     AskAnswer,
     DatasetRequirement,
-    Decision,
-    DecisionFixes,
     Entity,
     EvidenceRequirement,
     FilterRequirement,
     GrowthRequirement,
-    Period,
-    Plan,
     RankRequirement,
     RequirementSide,
     ShareOfRequirement,
     Unit,
-    load_plan,
-    unstated_result_scopes,
 )
-from planner.records import (
+from harness.plan.shapes.roles import pooling_remedy
+from harness.plan.shapes.rules import one_figure_remedy
+from harness.plan.state.plan_slots import ASKS_ACROSS_YEARS_STATE_KEY, ASKS_STATE_KEY
+from harness.plan.terms.records import (
     DenominatorScope,
     EntityIn,
     GroupBy,
     GrowthChange,
+    Period,
     RankAmong,
     RankDirection,
     Reduction,
 )
-from planner.shapes import one_figure_remedy, pooling_remedy
-from planner.tool_results import Outcome, ProblemCode
+from harness.plan_display import answer_scopes, step_rows
 
 from ..decision_drafts import drafts
 from ..planner_tools import call_planner_tool, planner_tools

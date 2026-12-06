@@ -74,20 +74,45 @@ from dataclasses import dataclass, field
 from typing import Any, Literal, cast
 
 from common.telemetry.tracing import current_trace_id
-from compiler.surface import ToolSurface, ToolSurfaceUnavailableError
 from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from google.genai import Client, types
 from harness import plan_display
 from harness.gemini_agent import declared_tool
 from harness.gemini_wire import StreamResumedError, added_usage, resumed_over_output
 from harness.graph.state import ORCHESTRATOR_BRIEF_KEY
+from harness.pipeline.contracts import resolver_digest
+from harness.pipeline.prices import PRICES_OPTIONS
+from harness.pipeline.results import Outcome, ProblemCode
+from harness.pipeline.stated_scope import StatedScopeReader
+from harness.pipeline.surface.skills import read_skill_page
+from harness.pipeline.surface.tool_surface import ToolSurface, ToolSurfaceUnavailableError
+from harness.pipeline.translation.discovery.discover_source import SEARCH
+from harness.pipeline.translation.discovery.search import search_part as discovery_search_part
+from harness.pipeline.translation.stated_drop import (
+    asked_before,
+    clear_stated_drop,
+    load_stated_drop,
+    note_asked,
+)
+from harness.plan.model.decisions import is_code_written
+from harness.plan.model.plan import Plan, authored, load_plan, save_plan
+from harness.plan.model.requirements import DatasetRequirement
+from harness.plan.state.plan_slots import (
+    DECISION_PICK_STATE_KEY,
+    PICKS_WARNED_ONE_TOTAL_STATE_KEY,
+    PICKS_WARNED_STATE_KEY,
+    amendment_entry,
+    clear_plan,
+    load_asks,
+    save_pin_sources,
+    save_plan_rounds,
+    windowed_origins,
+)
 from harness.planner_run import closing_refusal, failed_tool_answer, referral_of
-from harness.prefix_cache import PrefixCache
 from harness.reading_pins import HeldReadings, pin_sources
 from harness.sentences import StopCode
 from harness.settings import ThinkingLevelName
 from harness.shared_tools import ASK_USER_NAME, GET_SKILL_NAME, AskQuestion, get_skill_fields
-from harness.tool_contracts import resolver_digest
 from harness.turn_budget import TurnBudget, current_turn_budget
 from harness.turn_records import named_spec_ids, newest_per_spec_id
 from harness.usage import log_usage
@@ -95,16 +120,7 @@ from pydantic import ConfigDict, ValidationError, create_model
 from pydantic_ai import RunContext
 from pydantic_ai.messages import ModelMessage
 from pydantic_ai.tool_manager import ToolManager
-from submission.prices_choice import PRICES_OPTIONS
 from submission.service import COMBINATION_OPTIONS, Proposal, refused_in_force
-from translator.discovery import SEARCH
-from translator.discovery import search_part as discovery_search_part
-from translator.stated_drop import (
-    asked_before,
-    clear_stated_drop,
-    load_stated_drop,
-    note_asked,
-)
 from translator.tool import Translate
 
 from planner import tools as planner_tools
@@ -139,23 +155,6 @@ from planner.minimal.refusals import (
     translation_problems,
 )
 from planner.model import planner_model
-from planner.plan import (
-    DECISION_PICK_STATE_KEY,
-    PICKS_WARNED_ONE_TOTAL_STATE_KEY,
-    PICKS_WARNED_STATE_KEY,
-    DatasetRequirement,
-    Plan,
-    amendment_entry,
-    authored,
-    clear_plan,
-    is_code_written,
-    load_asks,
-    load_plan,
-    save_pin_sources,
-    save_plan,
-    save_plan_rounds,
-    windowed_origins,
-)
 from planner.pydantic_agent import (
     PlannerAnswers,
     PlannerDeps,
@@ -165,9 +164,6 @@ from planner.pydantic_agent import (
     run_planner,
 )
 from planner.settings import agent_thinking_config
-from planner.skills import read_skill_page
-from planner.stated_scope import StatedScopeReader
-from planner.tool_results import Outcome, ProblemCode
 from planner.tools import PROPOSE_PLAN
 
 logger = logging.getLogger(__name__)
@@ -466,7 +462,6 @@ async def run_minimal_planner(
     client: Client,
     model: str,
     thinking_level: ThinkingLevelName,
-    prefix_cache: PrefixCache | None = None,
     tools: ToolSurface,
     translate: Translate,
     skill_descriptions: Mapping[str, str],
@@ -508,8 +503,7 @@ async def run_minimal_planner(
 
     The run is a Pydantic AI run (`planner.pydantic_agent.run_planner`) on the
     planner's model (`planner.model.planner_model`): `client` is the google-genai
-    client its calls go through, each kept to the turn's budget and sent against
-    `prefix_cache`. `emit`, when given, takes each model response with parts as it
+    client its calls go through, each kept to the turn's budget. `emit`, when given, takes each model response with parts as it
     arrives and the answers of its calls once they are in
     (`planner.pydantic_agent.PlannerResponse`, `PlannerAnswers`), for Studio's status
     lines. The run traces as Pydantic AI's instrumentation does, its spans carrying the
@@ -561,7 +555,6 @@ async def run_minimal_planner(
         prior_answered=_answered_asks(prior_plan),
         prior_program=prior_program,
         kind=_entry_kind(state),
-        prefix_cache=prefix_cache,
         conversation_id=conversation_id,
     )
     if records is not None:
@@ -605,7 +598,6 @@ class _Run:
     prior_program: Draft | None = None
     # Who opened the entry (`_entry_kind`), read once as the run starts.
     kind: EntryKind = "repair"
-    prefix_cache: PrefixCache | None = None
     conversation_id: str | None = None
     # The step ids of the last program `plan` was sent, to name a problem's step by.
     draft_ids: tuple[str, ...] = ()
@@ -651,7 +643,6 @@ class _Run:
             self.model,
             client=self.client,
             budget=budget,
-            prefix_cache=self.prefix_cache,
             before_request=self._before_request,
             after_response=self._after_response,
             role="minimal_planner",

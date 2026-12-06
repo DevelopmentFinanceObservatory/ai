@@ -33,18 +33,11 @@ from typing import Any, cast, override
 
 import pytest
 from common.apis.errors import LiveApisError
-from compiler.compile import CompileIssueCode
-from compiler.evidence import check_evidence, errors, evidence_from_manifest, resolve_name
-from compiler.sources import bound_refs
-from compiler.surface import FixtureSurface, ToolCallResult, ToolSurfaceUnavailableError
 from data_mcp.definitions.identity import canonicalize, spec_id_for
 from data_mcp.definitions.writes import windowed_identity
 from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
-from executor.classify import ToolFailure
-from executor.outcomes import RediscoveryNeeded, Refused
 from google.genai import types
 from harness import plan_display, planner_adapter, planner_run
-from harness.conversation import current_user_message
 from harness.decision_pick import DecisionPick
 from harness.decision_pick import decision_pick as card_pick
 from harness.graph import switch
@@ -60,6 +53,87 @@ from harness.graph.state import (
     stored_mapping,
 )
 from harness.orchestrator_tools import _search_context
+from harness.pipeline.compilation.issues import CompileIssueCode
+from harness.pipeline.contracts import reading_facts, resolver_digest
+from harness.pipeline.evidence.check import check_evidence, errors
+from harness.pipeline.evidence.entities import resolve_name
+from harness.pipeline.evidence.series import evidence_from_manifest
+from harness.pipeline.execution.classify import ToolFailure
+from harness.pipeline.execution.outcomes import RediscoveryNeeded, Refused
+from harness.pipeline.results import ProblemCode
+from harness.pipeline.surface.context import current_user_message
+from harness.pipeline.surface.tool_surface import (
+    FixtureSurface,
+    ToolCallResult,
+    ToolSurfaceUnavailableError,
+)
+from harness.pipeline.translation.discovery.deadline import current_cut_calls
+from harness.pipeline.translation.mechanical import COMPILE_FAILURES_STATE_KEY
+from harness.pipeline.translation.referral import ReferralKind
+from harness.plan.checks.references import AnswerMode
+from harness.plan.model.decisions import Decision, PlanStatus, ResolvedBy
+from harness.plan.model.phrasing import CONSTANT_PRICES
+from harness.plan.model.plan import Plan, decision_pick, load_plan, plan_revision, save_plan
+from harness.plan.model.requirements import (
+    AggregateRequirement,
+    AlignedInput,
+    DatasetRequirement,
+    Entity,
+    GrowthRequirement,
+    JoinRequirement,
+    QuotientRequirement,
+    RequirementSide,
+    ShareOfRequirement,
+    WholeOf,
+    rolls_from_its_start,
+)
+from harness.plan.model.text import CUT_MARKER, MAX_QUESTION_CHARS
+from harness.plan.search.envelope import bound_refs
+from harness.plan.state.plan_slots import (
+    ALIGNMENTS_STATE_KEY,
+    ASKS_STATE_KEY,
+    MAX_PLAN_ROUNDS,
+    OPTIONAL_DECLINES_STATE_KEY,
+    REFUSED_SPECS_STATE_KEY,
+    TERMINAL_DECLINES_STATE_KEY,
+    UNSUPPORTED_STATE_KEY,
+    WINDOWED_PINS_STATE_KEY,
+    FullHistory,
+    PinSource,
+    RefusedSpec,
+    SessionState,
+    alignments,
+    amendment_entry,
+    current_discovery_time_left,
+    current_earlier_blocks,
+    current_recorded_identity,
+    discovery_time_left,
+    full_histories,
+    load_refused_specs,
+    pin_sources,
+    save_pin_sources,
+    save_refused_specs,
+    windowed_origins,
+)
+from harness.plan.state.standing import held_sources
+from harness.plan.terms.operations import AggregateOperation, RetrieveOperation, Translation
+from harness.plan.terms.records import (
+    GroupBy,
+    Period,
+    Reduction,
+    RelativePeriod,
+    RollingWindow,
+    StatVarReading,
+)
+from harness.plan.terms.workflow import (
+    EvidenceBinding,
+    ResolvedEntity,
+    SelectedSource,
+    ToolId,
+    WorkflowStep,
+)
+from harness.plan.terms.workflow import Workflow as PlanWorkflow
+from harness.plan.texts import ASK_USER_NAME, PLANNER_ASK
 from harness.plan_display import decision_option_id
 from harness.planner_adapter import (
     PlannerAdapter,
@@ -70,89 +144,21 @@ from harness.sentences import (
     referral_reason,
     refusal_sentence,
 )
-from harness.shared_tool_texts import ASK_USER_NAME
 from harness.studio_state import ConversationState
-from harness.tool_contracts import reading_facts, resolver_digest
 from harness.turn.node import NodeCtx
 from harness.turn.store import AgentRecord
 from harness.turn_budget import TurnBudget, current_turn_budget
-from harness.turn_events import PLANNER_ASK
 from harness.turn_records import RecordedIdentity, SearchReading
 from harness.wiring import handing_back_planner_failures
 from planner.call import elected_spec_ids
-from planner.operations import AggregateOperation, RetrieveOperation, Translation
-from planner.phrasing import CONSTANT_PRICES
-from planner.plan import (
-    ALIGNMENTS_STATE_KEY,
-    ASKS_STATE_KEY,
-    CUT_MARKER,
-    MAX_PLAN_ROUNDS,
-    MAX_QUESTION_CHARS,
-    OPTIONAL_DECLINES_STATE_KEY,
-    REFUSED_SPECS_STATE_KEY,
-    TERMINAL_DECLINES_STATE_KEY,
-    UNSUPPORTED_STATE_KEY,
-    WINDOWED_PINS_STATE_KEY,
-    AggregateRequirement,
-    AlignedInput,
-    AnswerMode,
-    DatasetRequirement,
-    Decision,
-    Entity,
-    FullHistory,
-    GrowthRequirement,
-    JoinRequirement,
-    Period,
-    PinSource,
-    Plan,
-    PlanStatus,
-    QuotientRequirement,
-    RefusedSpec,
-    RequirementSide,
-    ResolvedBy,
-    SessionState,
-    ShareOfRequirement,
-    WholeOf,
-    alignments,
-    amendment_entry,
-    current_discovery_time_left,
-    current_earlier_blocks,
-    current_recorded_identity,
-    decision_pick,
-    discovery_time_left,
-    full_histories,
-    held_sources,
-    load_plan,
-    load_refused_specs,
-    pin_sources,
-    plan_revision,
-    rolls_from_its_start,
-    save_pin_sources,
-    save_plan,
-    save_refused_specs,
-    windowed_origins,
-)
 from planner.pydantic_agent import PlannerAnswers
-from planner.records import GroupBy, Reduction, RelativePeriod, RollingWindow, StatVarReading
 from planner.session import SessionCall
-from planner.tool_results import ProblemCode
 from planner.tools import load_pending_ask
-from planner.workflow import (
-    EvidenceBinding,
-    ResolvedEntity,
-    SelectedSource,
-    ToolId,
-    WorkflowStep,
-)
-from planner.workflow import Workflow as PlanWorkflow
 from submission.service import (
     AlignedPin,
     save_aligned_pin,
     scope_choice_decisions,
 )
-from translator.discovery import current_cut_calls
-from translator.mechanical import COMPILE_FAILURES_STATE_KEY
-from translator.referral import ReferralKind
 from translator.tool import build_translate, permitted_repair
 
 from .basis_alignment import (
@@ -165,7 +171,7 @@ from .basis_alignment import (
     basis_block,
     derived_answer,
 )
-from .compiler.test_evidence import _manifest, _series_stats, _stat
+from .pipeline.evidence.test_evidence import _manifest, _series_stats, _stat
 from .planner_host import (
     KEY,
     PlannerHarness,

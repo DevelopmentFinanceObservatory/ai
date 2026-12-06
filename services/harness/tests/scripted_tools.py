@@ -19,12 +19,12 @@ import json
 from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
 
-from compiler.surface import ToolSurface
 from google.genai import types
 from harness.graph.interfaces import Executor
 from harness.orchestrator_tools import Resolver, build_orchestrator_tools
+from harness.pipeline.contracts import ResolverError, resolver_digest
+from harness.pipeline.surface.tool_surface import ToolSurface
 from harness.scripted import SCRIPTED_SPEC
-from harness.tool_contracts import ResolverError, resolver_digest
 from orchestrator.agent import Orchestrator, orchestrator_agent
 
 from .scripted_genai import call_part

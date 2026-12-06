@@ -20,16 +20,40 @@ from collections.abc import (
 from datetime import datetime
 from typing import Any, NamedTuple, cast
 
-from compiler.sources import (
-    WHOLE_COLUMNS,
-    open_entity_axes_of,
-    open_side_column,
-    readable_wire_groups,
-)
-from compiler.surface import ToolSurface, ToolSurfaceUnavailableError
 from data_mcp.definitions.writes import windowed_identity
 from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
-from harness.scope_choices import (
+from harness.pipeline.contracts import resolver_digest
+from harness.pipeline.results import Outcome, ProblemCode, problem
+from harness.pipeline.stated_scope import (
+    CombinedRefusal,
+    combined_refused,
+    record_combined_refused,
+    record_stated_uncompiled,
+    stated_compile_unreachable,
+)
+from harness.pipeline.surface.tool_surface import ToolSurface, ToolSurfaceUnavailableError
+from harness.pipeline.translation.discovery.deadline import (
+    DefinitionNotResolvedError,
+    call_within_entry,
+)
+from harness.pipeline.translation.discovery.discover_source import SEARCH, read_found_scope
+from harness.pipeline.translation.discovery.pins import (
+    PartNotResolvedError,
+    pin_warnings,
+    resolved_spec,
+)
+from harness.pipeline.translation.discovery.resolution import (
+    answered_once_at,
+    refusal_retryable,
+    resolve_definition,
+    resolve_definition_at,
+)
+from harness.pipeline.translation.stated_drop import STATED_DROP_STATUS, stated_drop_answer
+from harness.plan.model.requirements import UnsupportedOperation
+from harness.plan.model.text import save_read_sources
+from harness.plan.search.families import open_entity_axes_of
+from harness.plan.search.groups import WHOLE_COLUMNS, open_side_column, readable_wire_groups
+from harness.plan.search.scope_choices import (
     PartScope,
     ScopeChoice,
     mark_planner_axes,
@@ -38,7 +62,25 @@ from harness.scope_choices import (
     planner_axes,
     switch_entries,
 )
-from harness.tool_contracts import resolver_digest
+from harness.plan.state.plan_slots import (
+    FullHistory,
+    PinSource,
+    SessionState,
+    full_histories,
+    full_history,
+    pin_sources,
+    record_optional_decline,
+    record_spec_searched,
+    record_unsupported,
+    save_full_history,
+    save_pin_sources,
+    warning_codes,
+)
+from harness.plan.state.standing import compile_warnings, held_sources
+from harness.plan.terms.records import (
+    OpenPeriodFault,
+)
+from harness.plan.terms.workflow import OpenEntityAxis
 from pydantic import JsonValue
 from submission.service import (
     GROUPS_UNREADABLE,
@@ -66,51 +108,6 @@ from submission.service import (
     unpinned_wanted,
 )
 from submission.service import PROPOSE_PLAN as PROPOSE_PLAN_PROPOSER
-from translator.discovery import (
-    SEARCH,
-    DefinitionNotResolvedError,
-    PartNotResolvedError,
-    answered_once_at,
-    call_within_entry,
-    pin_warnings,
-    read_found_scope,
-    refusal_retryable,
-    resolve_definition,
-    resolve_definition_at,
-    resolved_spec,
-)
-from translator.stated_drop import STATED_DROP_STATUS, stated_drop_answer
-
-from planner.plan import (
-    FullHistory,
-    PinSource,
-    SessionState,
-    UnsupportedOperation,
-    compile_warnings,
-    full_histories,
-    full_history,
-    held_sources,
-    pin_sources,
-    record_optional_decline,
-    record_spec_searched,
-    record_unsupported,
-    save_full_history,
-    save_pin_sources,
-    save_read_sources,
-    warning_codes,
-)
-from planner.records import (
-    OpenPeriodFault,
-)
-from planner.stated_scope import (
-    CombinedRefusal,
-    combined_refused,
-    record_combined_refused,
-    record_stated_uncompiled,
-    stated_compile_unreachable,
-)
-from planner.tool_results import Outcome, ProblemCode, problem
-from planner.workflow import OpenEntityAxis
 
 logger = logging.getLogger(__name__)
 
@@ -129,7 +126,7 @@ def _first_year_wanted(result: Mapping[str, object]) -> str | None:
 
 # The seconds one first-year read may take (`read_full_history`). It runs
 # inside a `propose_plan` call, so inside the planner entry's remaining time,
-# which `translator.discovery.resolve_definition` already holds it to. The
+# which `harness.pipeline.translation.discovery.discover_source.resolve_definition` already holds it to. The
 # deadline keeps a slow Search from spending that whole remainder on one read.
 FIRST_YEAR_READ_DEADLINE_SECONDS = 10.0
 
@@ -671,7 +668,7 @@ async def compile_whole(
         )
     try:
         # A whole widens a side, so it takes its names from its part's source
-        # when it is read (`compiler.compile.sources_named_by_parts`).
+        # when it is read (`harness.pipeline.compilation.compile.sources_named_by_parts`).
         part, resolved_at = await resolve_definition_at(
             surface,
             spec_id=scope.base.spec_id if scope is not None else part_pin,

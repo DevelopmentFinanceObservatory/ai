@@ -99,49 +99,12 @@ from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, TypedDict, cast
 
-from compiler.sources import readable_wire_groups, source_from_spec_block
-from compiler.surface import ToolSurface
 from data_mcp.search.scope import ScopeEntry
 from orchestrator.call import OrchestratorCall
 from planner.draft import repinned_program
-from planner.plan import (
-    AlignedInput,
-    DatasetRequirement,
-    Decision,
-    PinSource,
-    SessionState,
-    alignments,
-    compiled_pin,
-    earlier_block,
-    earlier_blocks,
-    exact_codes,
-    held_sources,
-    is_scope_choice,
-    pin_sources,
-    repinned,
-    save_pin_sources,
-    windowed_pins,
-)
-from planner.plan import Plan as PlannerPlan
 from planner.source_reads import run_together
-from planner.tool_results import ProblemCode
-from planner.workflow import ResolvedGroup
 from pydantic import ValidationError
-from submission.prices_choice import (
-    PRICES_SLOT_PREFIX,
-    UNIT_SLOT_PREFIX,
-    absorbed_rows,
-    unabsorbed_parts,
-)
 from submission.service import part_scope, statement
-from translator.discovery import (
-    RESOLVED_AT_STATE_PREFIX,
-    RESOLVED_STATE_PREFIX,
-    DefinitionNotResolvedError,
-    requirement_parties,
-    resolve_definition,
-    resolving_once,
-)
 
 from harness.decision_pick import picks_the_chosen_option
 from harness.graph.events import GraphEvent
@@ -168,6 +131,49 @@ from harness.graph.state import (
     units_served,
     user_prices,
 )
+from harness.pipeline.contracts import HarnessCode, resolver_digest
+from harness.pipeline.prices import (
+    PRICES_SLOT_PREFIX,
+    UNIT_SLOT_PREFIX,
+    absorbed_rows,
+    unabsorbed_parts,
+)
+from harness.pipeline.results import ProblemCode
+from harness.pipeline.surface.tool_surface import ToolSurface
+from harness.pipeline.translation.discovery.deadline import (
+    RESOLVED_AT_STATE_PREFIX,
+    RESOLVED_STATE_PREFIX,
+    DefinitionNotResolvedError,
+)
+from harness.pipeline.translation.discovery.resolution import resolve_definition, resolving_once
+from harness.pipeline.translation.discovery.search import requirement_parties
+from harness.plan.model.decisions import Decision, is_scope_choice
+from harness.plan.model.plan import Plan as PlannerPlan
+from harness.plan.model.plan import exact_codes, repinned
+from harness.plan.model.requirements import AlignedInput, DatasetRequirement
+from harness.plan.search.envelope import source_from_spec_block
+from harness.plan.search.groups import readable_wire_groups
+from harness.plan.search.scope_choices import (
+    PartScope,
+    ScopeChoice,
+    mark_planner_axes,
+    moved_choices,
+    planner_axes,
+    switch_entries,
+)
+from harness.plan.state.plan_slots import (
+    PinSource,
+    SessionState,
+    alignments,
+    compiled_pin,
+    earlier_block,
+    earlier_blocks,
+    pin_sources,
+    save_pin_sources,
+    windowed_pins,
+)
+from harness.plan.state.standing import held_sources
+from harness.plan.terms.workflow import ResolvedGroup
 from harness.plan_card import plan_card
 from harness.plan_display import (
     DECISION_CHOICE_PREFIX,
@@ -180,16 +186,7 @@ from harness.plan_display import (
     switchable_decision,
 )
 from harness.plan_display import choice_id as row_choice_id
-from harness.scope_choices import (
-    PartScope,
-    ScopeChoice,
-    mark_planner_axes,
-    moved_choices,
-    planner_axes,
-    switch_entries,
-)
 from harness.sentences import StopCode
-from harness.tool_contracts import HarnessCode, resolver_digest
 from harness.turn.node import Next, Node, NodeCtx
 from harness.turn_records import (
     CHIP_STALE_NOTE,
@@ -366,7 +363,7 @@ def switch_node(*, planner: PlannerModel, definition_surface: ToolSurface) -> No
         before = _restorable_state(ctx)
         try:
             # A `resolve_definition` call this turn already made is served its
-            # answer (`translator.discovery.resolving_once`).
+            # answer (`harness.pipeline.translation.discovery.discover_source.resolving_once`).
             with resolving_once(cast(SessionState, ctx.state)):
                 output = await _unless_stopped(
                     ctx,
@@ -602,7 +599,7 @@ async def _switched_plan(
         is not None
     ]
     # Admission finds each switched dataset on record through its saved pin source
-    # (`planner.plan.held_sources`), so it copies the dataset over the plan's years.
+    # (`harness.plan.model.plan.held_sources`), so it copies the dataset over the plan's years.
     revised = await planner.revise(
         ctx=ctx,
         prior_plan=plan.model_dump(mode="json"),

@@ -57,27 +57,11 @@ from common.mcp.refusal import refusal_code
 from common.reading.period_note import period_note
 from common.telemetry.mcp_middleware import WRITE_TOKEN_KEY
 from common.telemetry.tracing import record_event, record_span
-from compiler.arguments import step_verb
-from compiler.surface import (
-    ProgressCallback,
-    ToolCallResult,
-    ToolSchema,
-    ToolSurface,
-    ToolSurfaceUnavailableError,
-    transient,
-)
 from data_mcp.upstream.catalogue_counts import COUNTS_UNAVAILABLE
-from executor.artifacts import declared_ranked_before_limit
-from executor.outcomes import RefusalKind
-from executor.run import RESULT_RECEIVED, current_step_id
 from google.genai import types
 from orchestrator.run import ModelResponded, TextDelta, ToolsAnswered
 from planner.minimal.declaration import NOT_RUN, PLAN_NAME
-from planner.phrasing import entities_phrase
-from planner.plan import PLAN_STATE_KEY, DatasetRequirement, Decision
-from planner.plan import Plan as PlannerPlan
 from planner.pydantic_agent import PlannerAnswers, PlannerResponse
-from planner.tool_results import Outcome, ProblemCode
 from planner.tools import PROPOSE_PLAN
 from pydantic import ValidationError
 from submission.service import SEARCH_DEFAULT_RATIONALE
@@ -95,7 +79,6 @@ from harness.card_unit import (
     unit_card,
 )
 from harness.chart_binding import MAX_CHARTS_PER_CALL
-from harness.conversation import current_conversation_id, current_conversation_key
 from harness.fatal_codes import stated_refusal, wire_error
 from harness.graph.events import (
     AgentStatus,
@@ -117,6 +100,28 @@ from harness.graph.state import (
 from harness.graph.switch import APPLY_CHOICE_STEP_TOOL
 from harness.mcp_client import _manifest_summary
 from harness.orchestrator_tools import HANDED_OFF, current_chart_entry, cut_cards
+from harness.pipeline.contracts import HarnessCode, harness_refusal
+from harness.pipeline.execution.artifacts import declared_ranked_before_limit
+from harness.pipeline.execution.outcomes import RefusalKind
+from harness.pipeline.execution.records import current_step_id
+from harness.pipeline.execution.statistics import RESULT_RECEIVED
+from harness.pipeline.results import Outcome, ProblemCode
+from harness.pipeline.surface.arguments import step_verb
+from harness.pipeline.surface.context import current_conversation_id, current_conversation_key
+from harness.pipeline.surface.tool_surface import (
+    ProgressCallback,
+    ToolCallResult,
+    ToolSchema,
+    ToolSurface,
+    ToolSurfaceUnavailableError,
+    transient,
+)
+from harness.plan.model.decisions import Decision
+from harness.plan.model.phrasing import entities_phrase
+from harness.plan.model.plan import Plan as PlannerPlan
+from harness.plan.model.requirements import DatasetRequirement
+from harness.plan.search.scope_choices import REASON_COPY
+from harness.plan.state.plan_slots import PLAN_STATE_KEY
 from harness.plan_card import PLAN_CARD_KEYS
 from harness.provenance import (
     CARD_FRAME_KEY,
@@ -126,7 +131,6 @@ from harness.provenance import (
     manifest_with_stat_vars,
     retrieval_frame_ref,
 )
-from harness.scope_choices import REASON_COPY
 from harness.seeds import SEED_STEP_TOOL, SEEDS_STEP_ID
 from harness.sentences import DROPPED_REASON, MAX_SENTENCE_CHARS, failure_sentence
 from harness.studio_state import (
@@ -143,7 +147,6 @@ from harness.studio_state import (
 )
 from harness.studio_store import StudioStore, keep_turn_records
 from harness.switch_outcome import offered_slots
-from harness.tool_contracts import HarnessCode, harness_refusal
 from harness.turn.events import NodeDone, Paused, TurnEvent, TurnFailed
 from harness.turn_records import (
     basis_line,
@@ -237,7 +240,7 @@ _READING_NOTE = "reading a method note"
 
 
 # The graph's planner states `resolved_by` as planner_default/user
-# (`planner.plan.ResolvedBy`); the wire vocabulary is default/user.
+# (`harness.plan.model.plan.ResolvedBy`); the wire vocabulary is default/user.
 _RESOLVED_BY_TO_WIRE = {"planner_default": "default", "user": "user"}
 
 # The line a `propose_plan` call opens and its response closes. The call
@@ -270,7 +273,7 @@ _WORKING_ON_PLAN = "Working on a plan"
 _STARTING_PLAN = "Starting the plan"
 
 # The Activity feed's labels for a tool's calls, by the verb an analysis call
-# computes (`compiler.arguments.step_verb`) and by name for any other tool, so a
+# computes (`harness.pipeline.surface.arguments.step_verb`) and by name for any other tool, so a
 # `compare` adding its sides reads as `sum_of`. A plan step's line takes the
 # plan's own label for that step instead (`_RecordingSurface.step_labels`); this
 # is the fallback when the plan named none, such as a plan proposed before step
@@ -510,7 +513,7 @@ class _ExecutorRecord:
     # conversations, whose turns run concurrently. An untagged queue let
     # one conversation's translator drain another's records.
     conversation: str
-    # The step this record is for, read off `executor.run.current_step_id`
+    # The step this record is for, read off `harness.pipeline.execution.run.current_step_id`
     # at call time, or a seed step's id (`_RecordingExecutor.record_step`);
     # `None` for a call outside a plan, such as an orchestrator tool's. A
     # plan step's own call through the surface is not recorded
@@ -2939,7 +2942,7 @@ class _Translator:
                 )
                 for row in plan_display.card_rows(plan)
             ]
-            # `plan.workflow.steps`' own ids are what `executor.run.
+            # `plan.workflow.steps`' own ids are what `harness.pipeline.execution.run.
             # current_step_id` sets and each step's `StepProgress` and
             # `StepSettled` carry (`plan_display.card_rows` reads the same ids off the same
             # steps to build `steps` above); the fallback covers a plan

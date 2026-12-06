@@ -4,10 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import functools
-import json
 import logging
 import time
-from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from typing import Any
 
@@ -38,10 +37,8 @@ from harness import __version__
 from harness.agents import build_studio_surface
 from harness.combined_mcp import build_combined_mcp
 from harness.db.adk_archive import PREFIX, archive_state, ledger_resolves, live_adk_tables
-from harness.db.cutover_gates import LAPSED_LEDGER_LEASES
 from harness.db.engine import DatabaseHandle, build_database
 from harness.db.migrate import MigrationChecksumError, apply_pending
-from harness.early_mint import EarlyMints
 from harness.generative import GeminiEdit
 from harness.graph.events import GraphEvent
 from harness.graph.state import frame_store_keys
@@ -49,6 +46,7 @@ from harness.graph.workflow import studio_graph
 from harness.live_refresh import build_live_refresh, create_live_refresh_router
 from harness.mcp_client import McpExecutor, McpResolver
 from harness.orchestrator_tools import build_orchestrator_tools
+from harness.pipeline.early_mint import EarlyMints
 from harness.planner_adapter import content_on_spans
 from harness.provenance import ProvenanceStore
 from harness.public_parent import children_start_once, public_http_app
@@ -68,12 +66,7 @@ from harness.studio_state import (
     make_remove_cards,
 )
 from harness.studio_store import StudioStore
-from harness.surface import (
-    resolve_surface,
-    resolved_model_name,
-    set_studio_surface,
-    surface_prefix_cache,
-)
+from harness.surface import check_surface_models, resolved_model_name
 from harness.turn.loop import Graph
 from harness.turn.store import FrameLineage, TurnStore
 from harness.turn_budget import current_turn_budget
@@ -160,11 +153,8 @@ async def _retry_startup_step(
 class _MigrationRefusedError(RuntimeError):
     """A refusal to start that waiting does not change: a SQLSTATE beginning
     `DFA` raised by a migration (`0003_turns.sql`,
-    `0005_rename_adk_tables.sql`) or by a check before one
-    (`harness.db.cutover_gates`: DFA06, DFA07), or `DFA05` from
-    `_refuse_beside_adk_tables`. The live-lease check before 0003 raises
-    `DFR02` instead, which startup retries within its budget, since a lease
-    lapses on its own. `sqlstate` holds the code, which deploy/README.md
+    `0005_rename_adk_tables.sql`) or `DFA05` from
+    `_refuse_beside_adk_tables`. `sqlstate` holds the code, which deploy/README.md
     lists with each refusal's manual step, and the message leads with it. A
     `DFA05` refusal also carries the `tables` it names; `beside`, those of
     them whose own `adk_archive_<name>` resolves (the rest are without it);
@@ -242,12 +232,10 @@ async def _apply_migrations_with_retries(
     engine: AsyncEngine,
     *,
     budget_s: float,
-    lapsed_ledger_leases: Sequence[str] = (),
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     now: Callable[[], float] = time.monotonic,
 ) -> None:
-    """Retry `apply_pending` under `_retry_startup_step`'s budget, passing
-    `lapsed_ledger_leases` (`Settings.lapsed_ledger_leases`) to its checks. An
+    """Retry `apply_pending` under `_retry_startup_step`'s budget. An
     attempt has no bound of its own. `apply_pending` bounds each statement
     with `statement_timeout`, each lock wait with `lock_timeout` and each
     call it makes with `MIGRATION_CALL_TIMEOUT_S`, this budget, so a
@@ -261,10 +249,7 @@ async def _apply_migrations_with_retries(
 
     async def attempt() -> None:
         try:
-            await apply_pending(
-                engine,
-                check_settings={LAPSED_LEDGER_LEASES: json.dumps(list(lapsed_ledger_leases))},
-            )
+            await apply_pending(engine)
         except asyncpg.PostgresError as exc:
             sqlstate = getattr(exc, "sqlstate", None) or ""
             if sqlstate.startswith("DFA"):
@@ -320,14 +305,13 @@ async def _lifespan(app: FastAPI) -> AsyncGenerator[None]:
     await _apply_migrations_with_retries(
         app.state.database_engine,
         budget_s=_STARTUP_DB_RETRY_BUDGET_S,
-        lapsed_ledger_leases=app.state.settings.lapsed_ledger_leases,
     )
     log_place_options(app)
     yield
     # Early mints still running are cancelled first, while the child servers
     # they call in process are still up. apis finishes any mint already posted. No closing
     # write reads a mint, and cancelling them ends at once every owner's wait
-    # for its stream's mints (`harness.early_mint.EarlyMints.settle`), so the
+    # for its stream's mints (`harness.pipeline.early_mint.EarlyMints.settle`), so the
     # wait below spends its budget on closing writes alone.
     try:
         if app.state.early_mints is not None:
@@ -408,13 +392,12 @@ def create_app(
     # and every turn begins under this one reading (`StudioRunner.history`).
     history = HistorySettings()
     model_name = resolved_model_name(resolved_settings.model_name)
-    # The one surface the process runs, which every agent's texts follow
-    # (`harness.surface`). An unmapped model or a mixed pair refuses startup.
-    surface = resolve_surface(
+    # Both models run on the one surface every agent's texts follow
+    # (`harness.surface`). An unmapped model refuses startup.
+    check_surface_models(
         model_name=resolved_settings.model_name,
         planner_model_name=AgentSettings().planner_model_name,
     )
-    set_studio_surface(surface)
 
     # Every gated `FastMCP(...)` already carries a `BearerTokenVerifier`:
     # the three singletons from import time (see `common.service.auth`'s own module
@@ -545,10 +528,6 @@ def create_app(
     # of schemas, read once, rather than each fetching its own copy.
     # Opens no connection at construction.
     tool_surface = build_studio_surface(settings=resolved_settings)
-    # One for the process, shared by the planner and the orchestrator
-    # across every conversation (`harness.prefix_cache`), when the surface's
-    # model accepts one.
-    prefix_cache = surface_prefix_cache(surface, enabled=resolved_settings.studio_prefix_cache)
     # One for the process, since it holds a connection pool `_lifespan` closes.
     stated_scope = build_stated_scope_reader(resolved_settings)
     app.state.stated_scope = stated_scope
@@ -568,7 +547,6 @@ def create_app(
             model_name,
             client=genai_client(),
             budget=current_turn_budget.get(),
-            prefix_cache=prefix_cache,
         )
 
     # Runs are kept in the conversation's `runs` table, and a run completes
@@ -598,7 +576,6 @@ def create_app(
                 build_planner(
                     settings=resolved_settings,
                     surface=tool_surface,
-                    prefix_cache=prefix_cache,
                     stated_scope=stated_scope,
                 )
             ),
@@ -608,7 +585,6 @@ def create_app(
                 tools,
                 thinking_level=resolved_settings.orchestrator_thinking_level,
                 include_content=content_on_spans(),
-                surface=surface,
             ),
             model=model,
             carried=make_carried_history(store),

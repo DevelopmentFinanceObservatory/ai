@@ -35,17 +35,12 @@ from dataclasses import dataclass
 from typing import Any
 
 from harness.graph.state import ORCHESTRATOR_BRIEF_KEY
+from harness.plan.model.text import MAX_QUESTION_CHARS, cut_user_text
+from harness.plan.state.plan_slots import load_ask_breakdowns, load_asks, load_asks_across_years
 from harness.reading_pins import HeldReadings
 from harness.turn_records import SearchReading, named_spec_ids, newest_per_spec_id
 
 from planner.draft import Draft, Reading, Readings, wire_form
-from planner.plan import (
-    MAX_QUESTION_CHARS,
-    cut_user_text,
-    load_ask_breakdowns,
-    load_asks,
-    load_asks_across_years,
-)
 
 # The longest a skill's description runs in the brief, as the search digest cuts it.
 SKILL_DESCRIPTION_CHARS = 160

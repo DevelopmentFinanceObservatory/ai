@@ -62,44 +62,12 @@ from common.materialisation.records.record_verdict import lookups_for_call
 from common.reading.breakdown_labels import CellLabels, entity_role_columns, label_cells
 from common.reading.held_note import held_lines
 from common.reading.lists import joined
-from compiler.sources import (
-    default_reading,
-    is_family,
-    source_from_spec_block,
-)
-from compiler.surface import ToolSurface, ToolSurfaceUnavailableError
 from data_mcp.get_data.models import Breakdown, GetDataScope
 from data_mcp.refusals.codes import ToolErrorCode
 from data_mcp.search.tool import MAX_RAW_QUERY_CHARS, SearchContext, SearchPart
 from mcp import MCPError
 from mcp.types import REQUEST_TIMEOUT
 from orchestrator.call import HANDED_OFF, OrchestratorCall
-from planner.licence import Licence, closed_range, include_for, pin_block_held_back
-from planner.parties import (
-    PartyRole,
-    column_party_roles,
-    open_party,
-    party_among,
-    party_role,
-    words_for_one_party,
-)
-from planner.plan import (
-    MAX_ASK_CHARS,
-    MAX_PLAN_ASKS,
-    AskBreakdown,
-    SessionState,
-    earlier_block,
-    recorded_identity,
-    scope_unread,
-    with_blocks,
-)
-from planner.skills import GET_SKILL
-from planner.stated_scope import (
-    StatedScopeReader,
-    read_stated_scope,
-    settle_stated_scope_read,
-    turn_licence,
-)
 from pydantic import (
     BaseModel,
     BeforeValidator,
@@ -109,13 +77,6 @@ from pydantic import (
     model_validator,
 )
 from pydantic_core import PydanticKnownError
-from submission.prices_choice import measure_key
-from translator.discovery import (
-    DefinitionNotResolvedError,
-    PartNotResolvedError,
-    resolve_definition,
-    resolved_spec,
-)
 
 from harness import model_facing_limits
 from harness.chart_binding import (
@@ -138,7 +99,6 @@ from harness.chart_intent import (
     new_headline_change,
     same_select,
 )
-from harness.conversation import current_user_message
 from harness.dfo_faq import (
     CANNOT_DESCRIBE_DFO,
     DfoFaqUnavailable,
@@ -192,6 +152,49 @@ from harness.graph.state import (
     unit_asks,
 )
 from harness.model_facing_limits import LINE_CHART_SERIES, SERIES_PER_COMPONENT, TABLE_ROWS
+from harness.pipeline.contracts import (
+    HarnessCode,
+    ResolverError,
+    chosen_part,
+    harness_refusal,
+    harness_retry_mode,
+    measure_choice,
+)
+from harness.pipeline.prices import measure_key
+from harness.pipeline.stated_scope import (
+    StatedScopeReader,
+    read_stated_scope,
+    settle_stated_scope_read,
+    turn_licence,
+)
+from harness.pipeline.surface.context import current_user_message
+from harness.pipeline.surface.skills import GET_SKILL
+from harness.pipeline.surface.tool_surface import ToolSurface, ToolSurfaceUnavailableError
+from harness.pipeline.translation.discovery.deadline import DefinitionNotResolvedError
+from harness.pipeline.translation.discovery.pins import PartNotResolvedError, resolved_spec
+from harness.pipeline.translation.discovery.resolution import resolve_definition
+from harness.plan.model.requirements import MAX_PLAN_ASKS
+from harness.plan.model.text import MAX_ASK_CHARS
+from harness.plan.search.envelope import source_from_spec_block
+from harness.plan.search.families import default_reading, is_family
+from harness.plan.search.scope_choices import PartScope, carried_entries
+from harness.plan.state.plan_slots import (
+    AskBreakdown,
+    SessionState,
+    earlier_block,
+    recorded_identity,
+    scope_unread,
+)
+from harness.plan.state.standing import with_blocks
+from harness.plan.terms.licence import Licence, closed_range, include_for, pin_block_held_back
+from harness.plan.terms.parties import (
+    PartyRole,
+    column_party_roles,
+    open_party,
+    party_among,
+    party_role,
+    words_for_one_party,
+)
 from harness.price_gate import serve_part, turn_time_left
 from harness.public_mcp.refusals import pointer_root
 from harness.reply_figures import (
@@ -204,19 +207,9 @@ from harness.reply_figures import (
     unplaced_names,
 )
 from harness.rolling_cards import named_year
-from harness.scope_choices import PartScope, carried_entries
 from harness.sentences import STOP_REASONS, StopCode
 from harness.shared_tools import AskQuestion
 from harness.studio_state import CardRemoval, RecallPart, RecallRefusedError
-from harness.surface import studio_surface
-from harness.tool_contracts import (
-    HarnessCode,
-    ResolverError,
-    chosen_part,
-    harness_refusal,
-    harness_retry_mode,
-    measure_choice,
-)
 from harness.turn_records import (
     SETTLED_STATUSES,
     SearchReading,
@@ -1202,9 +1195,9 @@ _TEXT_SEARCHED_KEY = "orchestrator:text_searched"
 _TEXT_SEARCH_RAN = "*"
 # A parsed search's part reading that a search with the user's words may
 # answer carries this sentence as `retry_with_text`: every part Search found
-# no data for or could not support (`_RETRY_STATUSES`), except, on the
-# `hydrogen` surface, one whose cause the user's words cannot repair
-# (`_next_step`), with the one delay `_repaired_first` states. A part Search
+# no data for or could not support (`_RETRY_STATUSES`), except one whose cause
+# the user's words cannot repair (`_next_step`), with the one delay
+# `_REPAIRED_FIRST` states. A part Search
 # answered, definite or with candidates, offers no such search, whatever it
 # left out.
 RETRY_WITH_TEXT = (
@@ -1212,28 +1205,18 @@ RETRY_WITH_TEXT = (
     "this part alone in `parts`."
 )
 _RETRY_STATUSES = frozenset({"no_data", "unsupported"})
-# The reasons the instruction repairs with another parsed search first: a place
-# sent as the model reads it, or `role` set on every name. A part refused for
-# one of them is offered the `text` search from its second such refusal in a
-# turn, under the measure it was sent with. Under `hydrogen`, whose
-# `next_step` repairs a place, only `role` is (`_repaired_first`).
-_FLASH_REPAIRED_FIRST = frozenset({"entity_not_resolved", "role_not_resolved"})
-_HYDROGEN_REPAIRED_FIRST = frozenset({"role_not_resolved"})
+# The reasons the instruction repairs with another parsed search first: `role`
+# set on every name, since `next_step` repairs a place. A part refused for one
+# of them is offered the `text` search from its second such refusal in a turn,
+# under the measure it was sent with.
+_REPAIRED_FIRST = frozenset({"role_not_resolved"})
 
 
-def _repaired_first() -> frozenset[str]:
-    """The reasons repaired with a parsed search first, by the process's surface."""
-    return (
-        _FLASH_REPAIRED_FIRST if studio_surface().variant == "flash" else _HYDROGEN_REPAIRED_FIRST
-    )
-
-
-# On the `hydrogen` surface, the next search for a part Search found no data
-# for or could not support is sent as `next_step`, by the cause the user's own
-# words cannot repair. The causes are a place or group the data does not hold
-# (`entity_not_resolved`), a phrase the data does not record
-# (`qualifier_not_bound`), and a window outside the years it covers (the
-# `year_unavailable` departure). Such a part is offered no `text` search.
+# The next search for a part Search found no data for or could not support is
+# sent as `next_step`, by the cause the user's own words cannot repair. The
+# causes are a place or group the data does not hold (`entity_not_resolved`), a
+# phrase the data does not record (`qualifier_not_bound`), and a window outside
+# the years it covers (the `year_unavailable` departure). Such a part is offered no `text` search.
 NEXT_STEP_UNRESOLVED_ENTITY = (
     "Search this measure again without the place or group it could not use, or with the "
     "nearest place or group the data holds."
@@ -1253,10 +1236,9 @@ _NEXT_STEPS = {
 def _next_step(reading: Mapping[str, Any]) -> str | None:
     """The `next_step` of a part `reading` Search found no data for or could
     not support, for a cause the user's own words cannot repair. None for any
-    other reading, and for every reading outside the `hydrogen` surface.
-    A window outside the data's years is the step a part with a
+    other reading. A window outside the data's years is the step a part with a
     `year_unavailable` departure takes, whatever its reason."""
-    if reading.get("status") not in _RETRY_STATUSES or studio_surface().variant == "flash":
+    if reading.get("status") not in _RETRY_STATUSES:
         return None
     departures = reading.get("departures") or ()
     if any(
@@ -1274,7 +1256,7 @@ def _add_next_steps(readings: Sequence[dict[str, Any]]) -> None:
             reading["next_step"] = step
 
 
-# The refusals for a `_repaired_first` reason seen this turn, each as the JSON
+# The refusals for a `_REPAIRED_FIRST` reason seen this turn, each as the JSON
 # of the part's measure, as `_words` reads it, and the reason.
 _REFUSED_ONCE_KEY = "orchestrator:search_refused_once"
 
@@ -1331,20 +1313,19 @@ def _offer_text_retries(
     When the readings are `tied` to the `parts` sent, by position, a reading
     whose part a `text` search already ran for this turn is offered none.
     When they are not, no reading is offered one once any `text` search has
-    run this turn. A reading refused for a reason in `_repaired_first` is
+    run this turn. A reading refused for a reason in `_REPAIRED_FIRST` is
     offered one only when a part with its measure was already refused for
     that reason this turn, so the parsed repair comes first."""
     searched = set(state.get(_TEXT_SEARCHED_KEY) or ())
     untied_and_searched = not tied and _TEXT_SEARCH_RAN in searched
     keys = [_part_key(part) for part in parts] if tied else None
     due = list(state.get(_REFUSED_ONCE_KEY) or [])
-    repaired_first = _repaired_first()
     refused: list[str] = []
     for index, reading in enumerate(readings):
         if reading.get("status") not in _RETRY_STATUSES or _next_step(reading):
             continue
         reason = reading.get("reason")
-        if reason in repaired_first:
+        if reason in _REPAIRED_FIRST:
             repair = json.dumps([_words(str(reading.get("variable") or "")), reason])
             refused.append(repair)
             if repair not in due:

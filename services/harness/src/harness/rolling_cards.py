@@ -169,7 +169,6 @@ from common.mcp.refusal import RetryMode
 from common.service.call_limit import CallDeadline
 from common.service.caller import STUDIO_SURFACE
 from common.service.row_budget import RowBudgetExhausted, row_budget
-from compiler.surface import ToolSurfaceUnavailableError
 from data_mcp.definitions.holder import get_store as definition_store
 from data_mcp.definitions.identity import IdentityMismatch
 from data_mcp.definitions.protocol import SCHEMA_VERSION, DefinitionStoreUnavailable
@@ -185,8 +184,10 @@ from dfo_frame_grammar.grammar import parse_time_period
 from fastmcp.tools import ToolResult
 from pydantic import ValidationError
 
-from harness.conversation import shared_work_context
 from harness.derived_frames import derived_recipe
+from harness.pipeline.contracts import REFUSAL_ORIGIN_HARNESS, HarnessCode, harness_refusal
+from harness.pipeline.surface.context import shared_work_context
+from harness.pipeline.surface.tool_surface import ToolSurfaceUnavailableError
 from harness.recipe_replay import (
     MintRoot,
     Pending,
@@ -198,7 +199,6 @@ from harness.recipe_replay import (
     refusing_walk,
     retried_on_upstream_change,
 )
-from harness.tool_contracts import REFUSAL_ORIGIN_HARNESS, HarnessCode, harness_refusal
 
 __all__ = [
     "CALLER_WAIT_RETRY_S",

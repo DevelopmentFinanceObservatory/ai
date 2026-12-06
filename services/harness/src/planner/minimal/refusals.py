@@ -32,13 +32,12 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from compiler.compile import CompileIssueCode
+from harness.pipeline.compilation.issues import CompileIssueCode
+from harness.pipeline.results import Outcome, ProblemCode
+from harness.pipeline.translation.referral import USER_DECIDES, ReferralKind
 from harness.shared_tools import ASK_USER_NAME
 from submission.service import COMBINATION_OPTIONS
-from translator.referral import USER_DECIDES, ReferralKind
 from translator.tool import IssueResolution, issue_resolution
-
-from planner.tool_results import Outcome, ProblemCode
 
 # The longest a problem's `say` runs.
 SAY_CHARS = 300

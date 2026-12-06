@@ -37,6 +37,11 @@ from harness.graph.state import (
     conversation_readings,
     stored_mapping,
 )
+from harness.pipeline.stated_scope import StatedOption
+from harness.plan.checks.references import AnswerMode
+from harness.plan.model.plan import Plan, load_plan
+from harness.plan.state.plan_slots import PinSource, current_earlier_blocks, warning_codes
+from harness.plan.terms.workflow import Workflow
 from harness.studio_state import ConversationState
 from harness.switch_outcome import _user_picks, program_of
 from harness.turn_records import (
@@ -72,16 +77,6 @@ from planner.draft import (
 )
 from planner.minimal import agent as minimal_agent
 from planner.minimal.agent import lower_settling
-from planner.plan import (
-    AnswerMode,
-    PinSource,
-    Plan,
-    current_earlier_blocks,
-    load_plan,
-    warning_codes,
-)
-from planner.stated_scope import StatedOption
-from planner.workflow import Workflow
 from submission.service import COMBINE_OPTION, Proposal, refused_in_force
 
 EVAL_DIR = Path(__file__).resolve().parents[4] / "evals" / "planner_entry"

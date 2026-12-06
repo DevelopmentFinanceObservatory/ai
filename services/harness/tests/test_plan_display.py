@@ -20,10 +20,92 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from compiler.sources import source_from_spec_block
 from harness import plan_display
 from harness.decision_pick import DecisionPick, decision_pick
 from harness.graph.plan_done import _stop_causes
+from harness.pipeline.prices import PricesChoice, prices_slot, unit_slot
+from harness.pipeline.translation.mechanical import build_translation
+from harness.plan.model.decisions import (
+    Decision,
+    DecisionFixes,
+    DecisionScope,
+    ResolvedBy,
+    ScopeOptionState,
+    scope_choice_slot,
+    search_pin_slot,
+)
+from harness.plan.model.phrasing import CONSTANT_PRICES, CURRENT_PRICES
+from harness.plan.model.plan import Plan, covered, frame_shapes, split_of
+from harness.plan.model.requirements import (
+    AggregateRequirement,
+    ComparisonRequirement,
+    DatasetRequirement,
+    Entity,
+    EvidenceRequirement,
+    FilterRequirement,
+    FirstYear,
+    GrowthRequirement,
+    JoinRequirement,
+    QuotientRequirement,
+    RankRequirement,
+    RequirementSide,
+    ShareOfRequirement,
+    SumOfRequirement,
+    Unit,
+    WholeOf,
+)
+from harness.plan.search.envelope import source_from_spec_block
+from harness.plan.terms.operations import (
+    AggregateOperation,
+    CompareOperation,
+    FilterOperation,
+    GrowthOperation,
+    JoinOperation,
+    Operation,
+    QuotientOfOperation,
+    RankOperation,
+    RetrieveOperation,
+    ShareOfOperation,
+    Side,
+    SumOfOperation,
+    Translation,
+)
+from harness.plan.terms.records import (
+    Breakdown,
+    BreakdownDimension,
+    DenominatorScope,
+    EntityIn,
+    EvidenceIssue,
+    EvidenceIssueCode,
+    GroupBy,
+    GrowthChange,
+    Period,
+    PeriodIn,
+    PeriodThreshold,
+    PlaceLevel,
+    PlaceType,
+    Predicate,
+    RankAmong,
+    RankDirection,
+    Reduction,
+    RelativePeriod,
+    RollingWindow,
+    Severity,
+    StatVarReading,
+    ValueThreshold,
+)
+from harness.plan.terms.workflow import (
+    ArtifactKind,
+    Binding,
+    EvidenceBinding,
+    OpenEntityAxis,
+    ReadingSetBy,
+    ResolvedEntity,
+    SelectedSource,
+    ToolId,
+    Workflow,
+    WorkflowStep,
+)
 from harness.plan_display import (
     _card_label,
     _concepts,
@@ -56,91 +138,8 @@ from harness.plan_display import (
     switchable_decision,
 )
 from harness.scripted_plan import scripted_plan
-from planner.operations import (
-    AggregateOperation,
-    CompareOperation,
-    FilterOperation,
-    GrowthOperation,
-    JoinOperation,
-    Operation,
-    QuotientOfOperation,
-    RankOperation,
-    RetrieveOperation,
-    ShareOfOperation,
-    Side,
-    SumOfOperation,
-    Translation,
-)
-from planner.phrasing import CONSTANT_PRICES, CURRENT_PRICES
-from planner.plan import (
-    AggregateRequirement,
-    ComparisonRequirement,
-    DatasetRequirement,
-    Decision,
-    DecisionFixes,
-    DecisionScope,
-    Entity,
-    EvidenceRequirement,
-    FilterRequirement,
-    FirstYear,
-    GrowthRequirement,
-    JoinRequirement,
-    Period,
-    Plan,
-    QuotientRequirement,
-    RankRequirement,
-    RequirementSide,
-    ResolvedBy,
-    ScopeOptionState,
-    ShareOfRequirement,
-    SumOfRequirement,
-    Unit,
-    WholeOf,
-    covered,
-    frame_shapes,
-    scope_choice_slot,
-    search_pin_slot,
-    split_of,
-)
-from planner.records import (
-    Breakdown,
-    BreakdownDimension,
-    DenominatorScope,
-    EntityIn,
-    EvidenceIssue,
-    EvidenceIssueCode,
-    GroupBy,
-    GrowthChange,
-    PeriodIn,
-    PeriodThreshold,
-    PlaceLevel,
-    PlaceType,
-    Predicate,
-    RankAmong,
-    RankDirection,
-    Reduction,
-    RelativePeriod,
-    RollingWindow,
-    Severity,
-    StatVarReading,
-    ValueThreshold,
-)
-from planner.workflow import (
-    ArtifactKind,
-    Binding,
-    EvidenceBinding,
-    OpenEntityAxis,
-    ReadingSetBy,
-    ResolvedEntity,
-    SelectedSource,
-    ToolId,
-    Workflow,
-    WorkflowStep,
-)
 from pydantic import BaseModel
-from submission.prices_choice import PricesChoice, prices_slot, unit_slot
 from submission.service import SourceReadings, _card_names
-from translator.mechanical import build_translation
 
 from .share_plan import (
     ALL_DONORS,
@@ -156,7 +155,7 @@ from .share_plan import (
 from .split_plan import SPEC_DEBT, SPEC_DEBT_HISTORY, split_draft, stored_split_plan
 
 # The `decision` fixture, from `services/harness/tests/conftest.py`. Annotated
-# structurally rather than imported, the same discipline `tests/planner/test_plan.py`
+# structurally rather than imported, the same discipline `tests/plan/model/test_plan.py`
 # uses, since a test module importing a conftest by name is ambiguous when the
 # workspace root has one too.
 DecisionFactory = Callable[..., Decision]
@@ -172,7 +171,7 @@ def _population_decision(decision: DecisionFactory, **overrides: object) -> Deci
 
 # --- A plan stating one requirement of every kind, wired into a valid DAG -----
 #
-# Mirrors `tests/planner/test_plan.py::_every_kind_plan`: `dataset_a` feeds
+# Mirrors `tests/plan/model/test_plan.py::_every_kind_plan`: `dataset_a` feeds
 # `totals_a` (aggregate), which feeds `growth_a` (growth) and `rank_a` (rank);
 # `dataset_b` feeds `filtered_b` (filter); `joined` (join) reads `filtered_b`
 # and `dataset_a`; `share_a` (share_of), `quotient_a` (quotient_of),
@@ -1020,7 +1019,7 @@ def test_a_steps_args_are_the_workflow_steps_args_dict_unchanged(
 
 # --- The four-step rank chain: retrieve -> rank -> filter -> growth -----------
 #
-# Mirrors `tests/planner/test_plan.py::test_a_growth_over_a_rank_needs_per_period_a_filter_and_absolute`.
+# Mirrors `tests/plan/model/test_plan.py::test_a_growth_over_a_rank_needs_per_period_a_filter_and_absolute`.
 # A per-period rank with a limit cuts each period, so no growth may read it;
 # with `grow=False` the chain ends at the filter.
 
@@ -5231,7 +5230,7 @@ def test_namesakes_are_numbered_in_card_order_whatever_the_hash_order(
     script = (
         "import json, sys\n"
         "from harness.plan_display import _concepts\n"
-        "from planner.plan import Plan\n"
+        "from harness.plan.model.plan import Plan\n"
         "plan = Plan.model_validate_json(sys.stdin.read())\n"
         "print(json.dumps(list(_concepts(plan).names.values())))\n"
     )

@@ -23,38 +23,34 @@ from collections.abc import Callable, Mapping
 from typing import Any, cast
 
 from analysis_mcp.server import mcp as analysis_mcp
-from compiler.compile import compile_plan
-from compiler.parent_surface import ParentSurface
-from compiler.surface import ToolCallResult, ToolSurface
 from data_mcp.definitions.identity import canonicalize, spec_id_for
 from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from data_mcp.server import mcp as data_mcp
-from harness.plan_display import choice_id, shown_decisions
-from harness.public_mcp.ops import vouched_executor
-from harness.scope_choices import planner_axes
-from planner.plan import (
+from harness.pipeline.compilation.compile import compile_plan
+from harness.pipeline.results import Outcome, ProblemCode
+from harness.pipeline.surface.parent import ParentSurface
+from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSurface
+from harness.pipeline.translation.discovery.discover_source import build_discover_source
+from harness.pipeline.translation.discovery.log import load_log
+from harness.pipeline.translation.mechanical import build_translation
+from harness.pipeline.translation.referral import Referral, ReferralKind, save_referral
+from harness.plan.checks.references import AnswerMode
+from harness.plan.model.decisions import Decision, ResolvedBy
+from harness.plan.model.plan import Plan, load_plan
+from harness.plan.model.requirements import AskAnswer, DatasetRequirement, Entity
+from harness.plan.search.scope_choices import planner_axes
+from harness.plan.state.plan_slots import (
     ASKS_STATE_KEY,
     PLAN_STATE_KEY,
-    AnswerMode,
-    AskAnswer,
-    DatasetRequirement,
-    Decision,
-    Entity,
-    Period,
     PinSource,
-    Plan,
-    Reduction,
-    ResolvedBy,
-    load_plan,
     pin_sources,
     save_pin_sources,
 )
-from planner.tool_results import Outcome, ProblemCode
-from planner.workflow import SelectedSource, Workflow
+from harness.plan.terms.records import Period, Reduction
+from harness.plan.terms.workflow import SelectedSource, Workflow
+from harness.plan_display import choice_id, shown_decisions
+from harness.public_mcp.ops import vouched_executor
 from submission.service import COMBINE_OPTION
-from translator.discovery import build_discover_source, load_log
-from translator.mechanical import build_translation
-from translator.referral import Referral, ReferralKind, save_referral
 
 from ..basis_alignment import us_2023_block
 from ..decision_drafts import drafts

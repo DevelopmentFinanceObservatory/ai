@@ -9,22 +9,7 @@ import logging
 from collections.abc import Mapping
 from typing import Any, cast
 
-from planner.plan import (
-    ASK_BREAKDOWNS_STATE_KEY,
-    ASKS_ACROSS_YEARS_STATE_KEY,
-    ASKS_STATE_KEY,
-    MAX_QUESTION_CHARS,
-    NewQuestionSource,
-    PlanStatus,
-    SessionState,
-    UnreadablePickError,
-    cut_user_text,
-    pick_of,
-    save_decision_pick,
-)
-from planner.plan import Plan as PlannerPlan
 from planner.session import ASKED_CALL_ID, PLANNER_ASK_PAUSE
-from planner.tool_results import ProblemCode
 
 from harness.decision_pick import DecisionPick
 from harness.graph import switch as switch_module
@@ -47,6 +32,18 @@ from harness.graph.state import (
     resume_answers,
 )
 from harness.graph.switch import SwitchFailedError
+from harness.pipeline.results import ProblemCode
+from harness.plan.model.decisions import PlanStatus, UnreadablePickError
+from harness.plan.model.plan import Plan as PlannerPlan
+from harness.plan.model.plan import pick_of, save_decision_pick
+from harness.plan.model.text import MAX_QUESTION_CHARS, cut_user_text
+from harness.plan.state.plan_slots import (
+    ASK_BREAKDOWNS_STATE_KEY,
+    ASKS_ACROSS_YEARS_STATE_KEY,
+    ASKS_STATE_KEY,
+    NewQuestionSource,
+    SessionState,
+)
 from harness.plan_card import plan_card
 from harness.sentences import StopCode
 from harness.turn.node import Next, Node, NodeCtx, Pause
@@ -192,7 +189,7 @@ async def _draft(
         not is_first_draft and raw and existing is None
     )
     # `approve` cleared a plan resting on a whole an earlier release compiled
-    # (`planner.plan.rests_on_stale_whole`).
+    # (`harness.plan.model.plan.rests_on_stale_whole`).
     stale_whole = bool(payload.get("stale_whole"))
     if unreadable:
         refusal = None

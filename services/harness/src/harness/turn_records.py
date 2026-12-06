@@ -35,40 +35,31 @@ from common.reading.held_note import (
     held_period_notes,
 )
 from common.reading.lists import joined
-from compiler.evidence import read_unit_currency, read_unit_dcid
-from compiler.sources import PROVIDER_ACCOUNT, block_concept_label, stat_var_count, warning_code
 from data_mcp.search.scope import ChoiceOrigin, ScopeAxis, ScopeEntry, TextOrigin
 from dfo_analysis_engine.place_type import FLOW_ROLE_COLUMNS
-from executor.classify import RECOVERABLE_SPEC_CODES
-from executor.ledger import RunStatus
-from planner.parties import PARTY_ROLES, column_party_roles, party_role
-from planner.phrasing import CONSTANT_PRICES, CURRENT_PRICES
-from planner.plan import (
+from pydantic import ConfigDict, Field, ValidationError, model_validator
+
+from harness import plan_display
+from harness.pipeline.contracts import reading_facts, requested_range, series_description
+from harness.pipeline.evidence.units import read_unit_currency, read_unit_dcid
+from harness.pipeline.execution.classify import RECOVERABLE_SPEC_CODES
+from harness.pipeline.execution.ledger import RunStatus
+from harness.pipeline.translation.discovery.pins import NARROWING_WARNING_CODES
+from harness.plan.model.decisions import PlanStatus, ResolvedBy
+from harness.plan.model.phrasing import CONSTANT_PRICES, CURRENT_PRICES
+from harness.plan.model.plan import Plan, plan_revision
+from harness.plan.model.requirements import (
     DatasetRequirement,
     Decline,
     FilterRequirement,
-    Plan,
-    PlanStatus,
-    RefusedSpec,
-    ResolvedBy,
     UnsupportedOperation,
-    cut_user_text,
     inputs_of,
-    plan_revision,
 )
-from planner.records import (
-    AmbiguousSourceReading,
-    PlaceLevel,
-    ResolvedSourceMention,
-    StatVarReading,
-    StrictModel,
-)
-from planner.workflow import ElectedMeasure, MeasureAlternative, ResolvedGroup
-from pydantic import ConfigDict, Field, ValidationError, model_validator
-from translator.discovery import NARROWING_WARNING_CODES
-
-from harness import plan_display
-from harness.scope_choices import (
+from harness.plan.model.text import cut_user_text
+from harness.plan.search.envelope import PROVIDER_ACCOUNT, warning_code
+from harness.plan.search.families import stat_var_count
+from harness.plan.search.groups import block_concept_label
+from harness.plan.search.scope_choices import (
     PROVIDER_STREAMS,
     REASON_COPY,
     SERVED_OTHERWISE,
@@ -82,7 +73,16 @@ from harness.scope_choices import (
     block_dataset,
     dropped_changed_nothing,
 )
-from harness.tool_contracts import reading_facts, requested_range, series_description
+from harness.plan.state.plan_slots import RefusedSpec
+from harness.plan.terms.parties import PARTY_ROLES, column_party_roles, party_role
+from harness.plan.terms.records import (
+    AmbiguousSourceReading,
+    PlaceLevel,
+    ResolvedSourceMention,
+    StatVarReading,
+    StrictModel,
+)
+from harness.plan.terms.workflow import ElectedMeasure, MeasureAlternative, ResolvedGroup
 from harness.unit_offer import constant_unit, served_unit
 from harness.wire import SuggestionItem, UnitChoice, UnitPrices
 

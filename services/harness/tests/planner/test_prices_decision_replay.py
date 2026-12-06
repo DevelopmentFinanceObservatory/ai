@@ -20,8 +20,6 @@ from pathlib import Path
 from typing import Any, Literal
 
 import pytest
-from compiler.sources import outcome_from_envelope
-from compiler.surface import ToolCallResult
 from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from harness import planner_adapter
 from harness.graph.state import (
@@ -30,38 +28,32 @@ from harness.graph.state import (
     store_search,
     stored_mapping,
 )
-from harness.scope_choices import PLANNER_AXES_BLOCK_KEY
-from harness.tool_contracts import resolver_digest
-from planner import source_reads as planner_source_reads
-from planner.plan import (
+from harness.pipeline.contracts import resolver_digest
+from harness.pipeline.surface.tool_surface import ToolCallResult
+from harness.pipeline.translation.discovery.describe import requirement_revision
+from harness.pipeline.translation.discovery.discover_source import found_blocks, read_found_scope
+from harness.pipeline.translation.discovery.log import DiscoveryLog, DiscoveryRecord, save_log
+from harness.pipeline.translation.referral import Referral, ReferralKind, save_referral
+from harness.plan.model.decisions import DecisionFixes, ResolvedBy
+from harness.plan.model.plan import load_plan, plan_revision
+from harness.plan.model.requirements import DatasetRequirement
+from harness.plan.search.envelope import outcome_from_envelope
+from harness.plan.search.scope_choices import PLANNER_AXES_BLOCK_KEY
+from harness.plan.state.plan_slots import (
     ALIGNED_PINS_STATE_KEY,
     ASKS_STATE_KEY,
     SCOPE_UNREAD_BLOCK_KEY,
     AlignedPin,
-    DatasetRequirement,
-    DecisionFixes,
     PinSource,
-    ResolvedBy,
     alignments,
     found_sources,
-    held_sources,
-    load_plan,
     load_unsupported,
     pin_sources,
-    plan_revision,
-    save_found_sources,
     save_pin_sources,
     scope_unread,
 )
-from translator.discovery import (
-    DiscoveryLog,
-    DiscoveryRecord,
-    found_blocks,
-    read_found_scope,
-    requirement_revision,
-    save_log,
-)
-from translator.referral import Referral, ReferralKind, save_referral
+from harness.plan.state.standing import held_sources, save_found_sources
+from planner import source_reads as planner_source_reads
 
 from ..planner_tools import call_planner_tool, planner_tools
 from ..session_events import response_event

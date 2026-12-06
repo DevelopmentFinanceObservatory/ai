@@ -59,8 +59,6 @@ from attribution import (
 )
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.stores.holder import get_store as get_frame_store
-from compiler.parent_surface import ParentSurface
-from compiler.surface import ToolCallResult, ToolSchema
 from data_mcp.get_data.digest import DEGRADED_FRAME_NOTE
 from data_mcp.server import mcp as data_mcp
 from data_mcp.upstream import resolution
@@ -69,9 +67,11 @@ from dfo_frame_grammar import Frame
 from fastmcp import Client
 from harness.agents import studio_deadlines
 from harness.derived_frames import derived_file
+from harness.pipeline.surface.parent import ParentSurface
+from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSchema
+from harness.pipeline.translation.discovery.definitions import graph_describe, graph_resolve
 from harness.public_mcp.ops import vouched_executor
 from harness.settings import Settings
-from translator.discovery import graph_describe, graph_resolve
 
 # The data-mcp op that registers a definition in the server's store.
 RESOLVE_DEFINITION = "resolve_definition"

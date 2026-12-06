@@ -16,8 +16,12 @@ from pathlib import Path
 from typing import Any, get_args
 
 import pytest
-from harness.plan_display import requirement_rows
-from harness.scope_choices import (
+from harness.pipeline.contracts import reading_facts
+from harness.plan.model.decisions import Decision, DecisionFixes, ResolvedBy, search_pin_slot
+from harness.plan.model.plan import Plan, plan_revision
+from harness.plan.model.requirements import AskAnswer, Decline, UnsupportedOperation
+from harness.plan.model.text import CUT_MARKER
+from harness.plan.search.scope_choices import (
     REASON_COPY,
     SERVED_OTHERWISE,
     ScopeReasonCode,
@@ -26,7 +30,8 @@ from harness.scope_choices import (
     ServedScope,
     served_facts,
 )
-from harness.tool_contracts import reading_facts
+from harness.plan.state.plan_slots import RefusedSpec
+from harness.plan_display import requirement_rows
 from harness.turn_records import (
     CandidateReading,
     NoPriceDefault,
@@ -51,19 +56,6 @@ from harness.turn_records import (
     stored_count,
 )
 from harness.wire import UnitChoice, UnitPrices
-from planner.plan import (
-    CUT_MARKER,
-    AskAnswer,
-    Decision,
-    DecisionFixes,
-    Decline,
-    Plan,
-    RefusedSpec,
-    ResolvedBy,
-    UnsupportedOperation,
-    plan_revision,
-    search_pin_slot,
-)
 
 from .split_plan import SPEC_DEBT, stored_split_plan
 

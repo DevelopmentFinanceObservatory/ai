@@ -67,6 +67,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import importlib.util
+import logging
 import sys
 import uuid
 from collections.abc import (
@@ -80,45 +81,44 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any, cast
 
+import common.service.logging as common_logging
 import httpx2
 import pytest
+from _pytest.logging import LogCaptureHandler
 from analysis_mcp.runner.derived import runner_holder
+from common.materialisation.stores.holder import set_store as set_frame_store
 from common.service import auth as mcp_auth
 from common.service.caller import set_supplied_caller, set_supplied_turn
-from compiler.sources import member_digest
+from data_mcp.definitions.holder import set_store as set_definition_store
 from data_mcp.upstream import nodes as node_lookup
 from data_mcp.upstream import resolution
 from data_mcp.upstream.graph_wire import NotHeldEntry
+from data_mcp.upstream.holder import set_client as set_upstream_client
 from fastapi import FastAPI
 from fastmcp.client.transports import StreamableHttpTransport
-from harness.conversation import (
+from harness.db.migrate import apply_pending
+from harness.pipeline.surface.context import (
     NO_CONVERSATION,
     current_conversation_id,
     current_conversation_key,
     current_history,
     current_turn_id,
 )
-from harness.db.migrate import apply_pending
-from harness.settings import Settings
-from harness.studio_translate import _Records, current_segment
-from harness.surface import FLASH_SURFACE, HYDROGEN_SURFACE, set_studio_surface
-from mcp.shared._httpx_utils import McpHttpClientFactory
-from planner.plan import (
+from harness.plan.model.decisions import Decision, DecisionFixes, ResolvedBy
+from harness.plan.model.requirements import (
     AggregateRequirement,
     DatasetRequirement,
-    Decision,
-    DecisionFixes,
     Entity,
     EvidenceRequirement,
-    GroupBy,
-    Period,
-    Reduction,
-    ResolvedBy,
-    SpecId,
     Unit,
 )
+from harness.plan.search.families import member_digest
+from harness.plan.terms.records import GroupBy, Period, Reduction, SpecId
+from harness.plan.terms.workflow import ResolvedEntity, SelectedSource
+from harness.settings import Settings
+from harness.studio_translate import _Records, current_segment
+from mcp.shared._httpx_utils import McpHttpClientFactory
 from planner.settings import AgentSettings
-from planner.workflow import ResolvedEntity, SelectedSource
 from presentation_mcp.settings import settings as presentation_settings
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from testkit.asgi import run_lifespan
@@ -266,7 +266,7 @@ def _no_graph_names(monkeypatch: pytest.MonkeyPatch) -> None:
         del dcids
         return {}
 
-    monkeypatch.setattr("executor.run.describe_nodes", describe_nothing)
+    monkeypatch.setattr("harness.pipeline.execution.statistics.describe_nodes", describe_nothing)
 
 
 @pytest.fixture(autouse=True)
@@ -303,6 +303,59 @@ def _reset_mcp_auth_gate() -> Any:
 
 
 @pytest.fixture(autouse=True)
+def _reset_lazy_holders() -> Iterator[None]:
+    """Leave the process holders a test reaches outside a server lifespan empty.
+
+    Harness code run with no lifespan makes each holder build its lazy default
+    and keep it: the frame store (the Studio app's chart and card reads,
+    `frame_rows`), data-mcp's definition store (search and discovery tools) and
+    data-mcp's upstream client. A later test would read that leftover. For the
+    frame store it does even under a lifespan: analysis-mcp's installs its own
+    store only when none is set, so a fixture handing that lifespan a store
+    (`_build_store`) would be ignored. The values are dropped unclosed: each was
+    built on the test's own event loop, closed by the time this teardown runs,
+    and the in-memory stores hold nothing to close.
+    """
+    yield
+    set_frame_store(None)
+    set_definition_store(None)
+    set_upstream_client(None)
+
+
+# The loggers `common.service.logging.configure_logging` sets besides the root.
+_CONFIGURED_LOGGERS = (*common_logging._UVICORN_LOGGERS, "opentelemetry.context")
+
+
+@pytest.fixture(autouse=True)
+def _restore_logging() -> Iterator[None]:
+    """Undo `configure_logging` after a test that runs it, as `create_app` and its
+    lifespan do. It sets the root logger to INFO, replaces the root handlers with
+    a stream handler, and marks the process configured, so every later test on
+    the worker would capture other modules' INFO records in `caplog` and print
+    them to stderr. The root level and handlers, the loggers it touches, and its
+    configured flag go back to what they were before the test. Handlers pytest's
+    logging plugin adds for the teardown phase stay: the plugin removes them."""
+    root = logging.getLogger()
+    configured = common_logging._configured
+    level = root.level
+    handlers = list(root.handlers)
+    loggers = [logging.getLogger(name) for name in _CONFIGURED_LOGGERS]
+    states = [(logger.level, list(logger.handlers), logger.propagate) for logger in loggers]
+    yield
+    common_logging._configured = configured
+    root.setLevel(level)
+    root.handlers = [
+        handler
+        for handler in root.handlers
+        if handler in handlers or isinstance(handler, LogCaptureHandler)
+    ]
+    for logger, (logger_level, logger_handlers, propagate) in zip(loggers, states, strict=True):
+        logger.setLevel(logger_level)
+        logger.handlers = logger_handlers
+        logger.propagate = propagate
+
+
+@pytest.fixture(autouse=True)
 def _no_owed_work_left() -> Iterator[None]:
     """Leave no owed work of a cut segment held after a test
     (`harness.turn.loop.pending_owed_work`). Each test runs on a loop of its
@@ -321,45 +374,17 @@ def _no_owed_work_left() -> Iterator[None]:
 
 
 @pytest.fixture(autouse=True)
-def _reset_studio_surface(monkeypatch: pytest.MonkeyPatch) -> Any:
-    """`harness.surface` holds one surface per process, so a surface a test
-    sets, directly or through `create_app` or an eval's studio, must not reach a
-    later test. The next `studio_surface()` resolves it again from settings.
-
-    Every test also starts with `MODEL_NAME` and `PLANNER_MODEL_NAME` set to the
-    code defaults, so a shell that sets either cannot change the surface a test
-    that pins none gets. The root conftest's `_isolate_dotenv` chdirs every test
-    into an empty `tmp_path`, so no `.env` file reaches `Settings`.
-    Autouse fixtures run before the others, so `flash_studio`,
-    `hydrogen_studio` and a test's own `setenv` still win.
+def _default_model_names(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every test starts with `MODEL_NAME` and `PLANNER_MODEL_NAME` set to the
+    code defaults, so a shell that sets either cannot change the models a test
+    that pins none runs. The root conftest's `_isolate_dotenv` chdirs every test
+    into an empty `tmp_path`, so no `.env` file reaches `Settings`. Autouse
+    fixtures run before the others, so a test's own `setenv` still wins.
     """
     monkeypatch.setenv("MODEL_NAME", Settings.model_fields["model_name"].default)
     monkeypatch.setenv(
         "PLANNER_MODEL_NAME", AgentSettings.model_fields["planner_model_name"].default
     )
-    yield
-    set_studio_surface(None)
-
-
-@pytest.fixture
-def flash_studio(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Run the test as a Studio on `gemini-3.8-flash`: both model settings name
-    it and the process surface is Flash's. The recorded orchestrator and planner
-    requests pin Flash's bytes, which a change to the default model must leave
-    alone."""
-    monkeypatch.setenv("MODEL_NAME", "gemini-3.8-flash")
-    monkeypatch.setenv("PLANNER_MODEL_NAME", "gemini-3.8-flash")
-    set_studio_surface(FLASH_SURFACE)
-
-
-@pytest.fixture
-def hydrogen_studio(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Run the test as a Studio on `gemini-4-hydrogen`, the default model, named
-    explicitly so a shell that sets either model setting cannot move what the
-    test measures."""
-    monkeypatch.setenv("MODEL_NAME", "gemini-4-hydrogen")
-    monkeypatch.setenv("PLANNER_MODEL_NAME", "gemini-4-hydrogen")
-    set_studio_surface(HYDROGEN_SURFACE)
 
 
 @pytest.fixture(autouse=True)

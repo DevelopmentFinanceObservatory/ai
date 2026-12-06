@@ -3,10 +3,9 @@
 `planner_model` builds `harness.gemini_agent.GeminiModel`, Pydantic AI's `GoogleModel`
 with its lookalike notes sent in the contents, over a google-genai client
 whose streamed call is `harness.gemini_wire.GeminiStream`. That call puts the
-request in one fixed form, sends it against the shared prefix cache under the
-turn's budget, sends a malformed function call again once, and records its
-usage on the call's span. The planner adds its `before_request` and
-`after_response` hooks.
+request in one fixed form, sends it under the turn's budget, sends a malformed
+function call again once, and records its usage on the call's span. The planner
+adds its `before_request` and `after_response` hooks.
 `refuse_vertex_ai` refuses a model the planner's declarations cannot run on.
 """
 
@@ -15,10 +14,9 @@ from __future__ import annotations
 import os
 
 from google.genai import Client
-from harness.conversation import ModelRole
 from harness.gemini_agent import GEMINI_PROFILE, GeminiModel
 from harness.gemini_wire import AfterResponse, BeforeRequest, GeminiStream, wrapped_client
-from harness.prefix_cache import PrefixCache
+from harness.pipeline.surface.context import ModelRole
 from harness.turn_budget import TurnBudget
 from pydantic_ai.providers.google import GoogleProvider
 
@@ -28,7 +26,6 @@ def planner_model(
     *,
     client: Client,
     budget: TurnBudget | None,
-    prefix_cache: PrefixCache | None = None,
     before_request: BeforeRequest | None = None,
     after_response: AfterResponse | None = None,
     role: ModelRole = "planner",
@@ -40,8 +37,6 @@ def planner_model(
         client: The google-genai client the model's calls go through. It is
             left unchanged. The model calls a wrapper over its streamed call.
         budget: The turn's budget, or None to run every call unbounded.
-        prefix_cache: The process's shared cache of static prompt prefixes,
-            or None to send every request whole.
         before_request: Run before each request (`BeforeRequest`).
         after_response: Run on each response the model gave or a bound
             closed (`AfterResponse`).
@@ -56,7 +51,6 @@ def planner_model(
     stream = GeminiStream(
         client=client,
         budget=budget,
-        prefix_cache=prefix_cache,
         before_request=before_request,
         after_response=after_response,
         role=role,

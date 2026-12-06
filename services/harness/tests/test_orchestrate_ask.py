@@ -16,7 +16,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from compiler.surface import ProgressCallback, ToolCallResult
 from data_mcp.refusals.codes import ToolErrorCode
 from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from google.genai import types
@@ -38,6 +37,12 @@ from harness.graph.state import (
     units_served,
     user_prices,
 )
+from harness.pipeline.prices import prices_slot, unit_slot
+from harness.pipeline.surface.tool_surface import ProgressCallback, ToolCallResult
+from harness.plan.model.decisions import Decision, DecisionFixes, ResolvedBy
+from harness.plan.model.plan import Plan
+from harness.plan.model.requirements import DatasetRequirement, Entity, Unit
+from harness.plan.terms.records import Period
 from harness.turn.loop import Outcome
 from harness.turn.node import NodeCtx, StopScope, TurnKey
 from harness.turn.transcript import Transcript
@@ -46,18 +51,7 @@ from harness.unit_offer import unit_offer
 from harness.wire import UnitChoice
 from orchestrator.run import ToolsAnswered
 from planner.call import _picks
-from planner.plan import (
-    DatasetRequirement,
-    Decision,
-    DecisionFixes,
-    Entity,
-    Period,
-    Plan,
-    ResolvedBy,
-    Unit,
-)
 from sqlalchemy.ext.asyncio import AsyncEngine
-from submission.prices_choice import prices_slot, unit_slot
 
 from .graph_turns import agent_read, given, no_carried, opening_graph, opening_nodes, visited
 from .scripted_genai import call_part, reply, text_part

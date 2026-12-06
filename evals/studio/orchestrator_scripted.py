@@ -42,8 +42,6 @@ from typing import Any
 import httpx2
 from analysis_mcp.server import mcp as analysis_mcp
 from common.apis.models import StatedScopeEntry, StatedScopeReading
-from compiler.parent_surface import list_tool_schemas
-from compiler.surface import ToolCallResult, ToolSchema, ToolSurfaceUnavailableError
 from data_mcp.search.answer import render_answer
 from data_mcp.search.result import (
     SEARCH_DOCUMENTS_META_KEY,
@@ -51,14 +49,22 @@ from data_mcp.search.result import (
     SEARCH_REFUSED_META_KEY,
 )
 from data_mcp.server import mcp as data_mcp
-from executor.ledger import InMemoryRunLedger
-from executor.run import no_label_refs
 from fastapi import FastAPI
 from google.genai import types
-from harness.conversation import current_conversation_id
 from harness.graph.events import GraphEvent
 from harness.graph.workflow import studio_graph
 from harness.orchestrator_tools import build_orchestrator_tools
+from harness.pipeline.contracts import ResolverError, resolver_digest
+from harness.pipeline.execution.ledger import InMemoryRunLedger
+from harness.pipeline.execution.statistics import no_label_refs
+from harness.pipeline.stated_scope import StatedScopeReader, TextReading
+from harness.pipeline.surface.context import current_conversation_id
+from harness.pipeline.surface.parent import list_tool_schemas
+from harness.pipeline.surface.tool_surface import (
+    ToolCallResult,
+    ToolSchema,
+    ToolSurfaceUnavailableError,
+)
 from harness.planner_adapter import PlannerAdapter, content_on_spans
 from harness.scripted import (
     ModelRequest,
@@ -72,8 +78,7 @@ from harness.settings import HistorySettings, Settings
 from harness.studio import StudioRunner, create_studio_router
 from harness.studio_state import make_carried_history
 from harness.studio_store import StudioStore
-from harness.surface import resolve_surface, set_studio_surface
-from harness.tool_contracts import ResolverError, resolver_digest
+from harness.surface import check_surface_models
 from harness.turn.loop import Graph
 from harness.turn.store import TurnStore
 from harness.turn_budget import current_turn_budget
@@ -82,7 +87,6 @@ from orchestrator.agent import orchestrator_agent
 from orchestrator.model import orchestrator_model
 from planner.call import PlannerCall
 from planner.settings import AgentSettings
-from planner.stated_scope import StatedScopeReader, TextReading
 from presentation_mcp.assembler import holder
 from presentation_mcp.assembler.contract import AdmittedRelease, ChartLimits
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -502,13 +506,12 @@ def _logged(translate: Translate, log: Log) -> Translate:
 def build_studio(scenario: Mapping[str, Any], *, log: Log, engine: AsyncEngine) -> FastAPI:
     """The studio for one case, its conversations and turns stored on `engine`."""
     settings = Settings()
-    # The surface the served harness runs `MODEL_NAME` and `PLANNER_MODEL_NAME`
-    # on, which the scripted agents read as served (`harness.surface`).
-    model_surface = resolve_surface(
+    # `MODEL_NAME` and `PLANNER_MODEL_NAME` run on the surface the scripted
+    # agents read as served (`harness.surface`).
+    check_surface_models(
         model_name=settings.model_name,
         planner_model_name=AgentSettings().planner_model_name,
     )
-    set_studio_surface(model_surface)
     stated_scope = build_stated_scope_reader(settings)
     orchestrator_genai = scripted_client(
         OrchestratorScript(
@@ -544,9 +547,7 @@ def build_studio(scenario: Mapping[str, Any], *, log: Log, engine: AsyncEngine) 
         )
         return studio_graph(
             planner=planner,
-            orchestrator=orchestrator_agent(
-                tools, include_content=content_on_spans(), surface=model_surface
-            ),
+            orchestrator=orchestrator_agent(tools, include_content=content_on_spans()),
             # One model per orchestrator run, on the turn's budget, as served.
             model=lambda: orchestrator_model(
                 _ORCHESTRATOR_MODEL, client=orchestrator_genai, budget=current_turn_budget.get()

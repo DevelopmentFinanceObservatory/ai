@@ -21,11 +21,11 @@ from typing import TYPE_CHECKING, Any
 from orchestrator.run import ModelResponded, TextDelta, ToolsAnswered
 
 if TYPE_CHECKING:
-    from compiler.surface import ToolCallResult
-
     # `planner.pydantic_agent` reaches this module through `planner.call` and
     # `harness.graph.orchestrate`, so its names are read for typing only.
     from planner.pydantic_agent import PlannerAnswers, PlannerResponse
+
+    from harness.pipeline.surface.tool_surface import ToolCallResult
 
 
 @dataclass(frozen=True)

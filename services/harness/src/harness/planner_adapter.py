@@ -59,9 +59,8 @@ transcript as records and to the node's events (`planner.pydantic_agent.PlannerR
 `PlannerAnswers`), so Studio shows status lines for them (`harness.studio_translate`).
 The run's spans carry the messages where `content_on_spans` says so. The run's model
 calls go through `harness.gemini_wire.GeminiStream` (`planner.model.planner_model`),
-so each is kept to the turn's budget, sent against the shared prefix cache and logged
-under the planner's role (`role="minimal_planner"`) and agent name
-(`planner.minimal.agent.MINIMAL_AGENT_NAME`). A stream google-genai resumed over
+so each is kept to the turn's budget and logged under the planner's role
+(`role="minimal_planner"`) and agent name (`planner.minimal.agent.MINIMAL_AGENT_NAME`). A stream google-genai resumed over
 output no continuation token covers fails the entry with `StreamResumedError`.
 
 The run's endings answer the graph's contract: a compiled plan, the ask it paused on,
@@ -100,9 +99,6 @@ from functools import cached_property
 from typing import Any, Literal, NamedTuple, cast
 
 from common.telemetry.tracing import current_trace_id
-from compiler.arguments import step_verbs
-from compiler.surface import ToolSurface
-from executor.classify import RECOVERABLE_SPEC_CODES
 from google.genai import Client
 from planner.call import PLAN_READ_STATE_KEY, CallSession, Step
 from planner.draft import Draft, note_step, session_steps, store_program
@@ -114,43 +110,10 @@ from planner.minimal.agent import (
 )
 from planner.minimal.refusals import problem
 from planner.model import refuse_vertex_ai
-from planner.operations import OperationKind
-from planner.plan import (
-    MAX_QUESTION_CHARS,
-    PICKS_WARNED_ONE_TOTAL_STATE_KEY,
-    PICKS_WARNED_STATE_KEY,
-    AnswerMode,
-    Plan,
-    PlanStatus,
-    RefusedSpec,
-    ResolvedBy,
-    SessionState,
-    Unit,
-    UnsupportedOperation,
-    clear_plan,
-    clear_unsupported,
-    current_discovery_time_left,
-    cut_user_text,
-    held_sources,
-    load_plan,
-    load_refused_specs,
-    record_optional_decline,
-    record_unsupported,
-    save_amendment_entry,
-    save_decision_pick,
-    save_plan,
-    save_plan_rounds,
-    save_refused_specs,
-    standing_block,
-    windowed_origins,
-)
 from planner.pydantic_agent import PlannerAnswers, PlannerItem
-from planner.records import EvidenceIssueCode, Severity
 from planner.session import SessionCall, answers_record, response_record
 from planner.settings import AgentSettings
 from planner.source_reads import with_source_reads
-from planner.stated_scope import StatedScopeReader, read_stated_scope
-from planner.tool_results import Outcome, ProblemCode
 from planner.tools import (
     PROPOSE_PLAN,
     AcceptedAsk,
@@ -158,8 +121,6 @@ from planner.tools import (
     declare_ready,
     load_pending_ask,
 )
-from planner.workflow import SelectedSource
-from submission.prices_choice import PricesAnswers
 from submission.service import PROPOSE_PLAN as PROPOSE_PLAN_PROPOSER
 from submission.service import (
     Proposal,
@@ -169,10 +130,6 @@ from submission.service import (
     stated_drop_held,
     submit,
 )
-from translator.discovery import CutCalls, current_cut_calls, resolving_once
-from translator.mechanical import clear_compile_failures
-from translator.referral import ReferralKind
-from translator.stated_drop import STATED_DROP_STATUS, accept_stated_drops
 from translator.tool import Translate, build_translate
 
 from harness import plan_display, switch_outcome
@@ -190,13 +147,48 @@ from harness.graph.state import (
     store_search,
     stored_mapping,
 )
+from harness.pipeline.execution.classify import RECOVERABLE_SPEC_CODES
+from harness.pipeline.prices import PricesAnswers
+from harness.pipeline.results import Outcome, ProblemCode
+from harness.pipeline.stated_scope import StatedScopeReader, read_stated_scope
+from harness.pipeline.surface.arguments import step_verbs
+from harness.pipeline.surface.tool_surface import ToolSurface
+from harness.pipeline.translation.discovery.deadline import CutCalls, current_cut_calls
+from harness.pipeline.translation.discovery.resolution import resolving_once
+from harness.pipeline.translation.mechanical import clear_compile_failures
+from harness.pipeline.translation.referral import ReferralKind
+from harness.pipeline.translation.stated_drop import STATED_DROP_STATUS, accept_stated_drops
+from harness.plan.checks.references import AnswerMode
+from harness.plan.model.decisions import PlanStatus, ResolvedBy
+from harness.plan.model.plan import Plan, load_plan, save_decision_pick, save_plan
+from harness.plan.model.requirements import Unit, UnsupportedOperation
+from harness.plan.model.text import MAX_QUESTION_CHARS, cut_user_text
+from harness.plan.state.plan_slots import (
+    PICKS_WARNED_ONE_TOTAL_STATE_KEY,
+    PICKS_WARNED_STATE_KEY,
+    RefusedSpec,
+    SessionState,
+    clear_plan,
+    clear_unsupported,
+    current_discovery_time_left,
+    load_refused_specs,
+    record_optional_decline,
+    record_unsupported,
+    save_amendment_entry,
+    save_plan_rounds,
+    save_refused_specs,
+    windowed_origins,
+)
+from harness.plan.state.standing import held_sources, standing_block
+from harness.plan.terms.operations import OperationKind
+from harness.plan.terms.records import EvidenceIssueCode, Severity
+from harness.plan.terms.workflow import SelectedSource
 from harness.planner_run import (
     PlannerAdapterError,
     closing_refusal,
     not_ready,
     referral_of,
 )
-from harness.prefix_cache import PrefixCache
 from harness.sentences import (
     PlanWords,
     StopCode,
@@ -236,7 +228,7 @@ _PAUSED_KEEP_STATE_KEY = "planner:stated_scope_keep_question"
 # combines the two. A source declaring a unit would also clear it, and the
 # decline leaves the planner free to pin one instead. Codes whose `fix` offers
 # a choice (a common unit, a facet, matching periods, a window, a denominator,
-# an entity) are method choices, and a stop (`executor.classify.STOP_CODES`)
+# an entity) are method choices, and a stop (`harness.pipeline.execution.classify.STOP_CODES`)
 # never replans.
 _UNSUPPORTED_BY_RUN_TIME_CODE: Mapping[str, UnsupportedOperation] = {
     "cross_frame_unit_unbound": UnsupportedOperation.NO_OPERATION_COVERS,
@@ -454,7 +446,6 @@ class PlannerAdapter:
         settings: Settings,
         agent_settings: AgentSettings | None = None,
         surface: ToolSurface | None = None,
-        prefix_cache: PrefixCache | None = None,
         translate: Translate | None = None,
         client: Client | None = None,
         stated_scope: StatedScopeReader | None = None,
@@ -473,7 +464,7 @@ class PlannerAdapter:
         #
         # `stated_scope` is Search's reader of the provider scope the user's
         # words state, which a proposal and `revise` read before admission
-        # (`planner.stated_scope.read_stated_scope`); `None` reads none.
+        # (`harness.pipeline.stated_scope.read_stated_scope`); `None` reads none.
         self._client = client
         self._stated_scope = stated_scope
         self._records = records
@@ -487,7 +478,6 @@ class PlannerAdapter:
         gemini_name = resolved_model_name(model_name, setting="PLANNER_MODEL_NAME")
         refuse_vertex_ai(gemini_name, client)
         self._model_name = gemini_name
-        self._prefix_cache = prefix_cache
         # The surface and translation a proposal runs, kept for `revise`, which
         # records a proposal of its own with no model call.
         self._surface = surface if surface is not None else build_studio_surface(settings=settings)
@@ -740,7 +730,6 @@ class PlannerAdapter:
             ctx.state,
             client=self._genai_client,
             model=self._model_name,
-            prefix_cache=self._prefix_cache,
             thinking_level=self._thinking_level,
             tools=self._surface,
             translate=self._translate,
@@ -1585,7 +1574,7 @@ def _refused_specs(refusal: dict[str, Any] | None) -> list[_RefusedSource]:
 # reads fine, and the remaining codes (window, coverage, entity, grain,
 # membership) a replan fixes on the same source, so none of those holds a
 # spec_id either. A retrieval with no rows carries no unit finding
-# (`compiler.evidence.check_evidence`), so it holds nothing.
+# (`harness.pipeline.evidence.check.check_evidence`), so it holds nothing.
 _SOURCE_FAULT_CODES = frozenset({EvidenceIssueCode.UNIT_UNVERIFIED.value})
 
 

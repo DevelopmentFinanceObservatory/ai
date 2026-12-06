@@ -3126,7 +3126,7 @@ async def test_a_replay_the_upstream_refreshed_under_is_run_once_more(
             "upstream_version_changed",
         ),
         (
-            # The harness's executor sends the step again (`executor.run._repost_recovers`).
+            # The harness's executor sends the step again (`harness.pipeline.execution.run._repost_recovers`).
             False,
             [_problem(503, "upstream_version_changed", retryable=True)] * 2,
             1,

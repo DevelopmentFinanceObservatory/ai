@@ -51,10 +51,12 @@ from enum import StrEnum
 from typing import TYPE_CHECKING, assert_never, cast
 
 from common.telemetry.tracing import record_event
-from compiler.compile import CompileIssue, CompileIssueCode, CompileResult, compile_plan
-from compiler.rolling import anchor_groups
-from compiler.surface import ToolSchema, ToolSurface, ToolSurfaceUnavailableError
-from executor.outcomes import (
+from harness.pipeline.compilation.compile import compile_plan
+from harness.pipeline.compilation.issues import CompileIssue, CompileIssueCode, CompileResult
+from harness.pipeline.compilation.rolling import anchor_groups
+from harness.pipeline.contracts import HarnessCode
+from harness.pipeline.execution.entry import read_anchors
+from harness.pipeline.execution.outcomes import (
     AnchorResult,
     MethodChoiceNeeded,
     RediscoveryNeeded,
@@ -62,64 +64,40 @@ from executor.outcomes import (
     StopCause,
     failed_step,
 )
-from executor.run import AnchorRead, HeldAnchor, read_anchors
-from harness.price_gate import UnitNotServed, price_plan_reads
-from harness.tool_contracts import HarnessCode
-from planner.operations import Translation
-from planner.plan import (
-    DatasetRequirement,
-    HistorySplit,
-    Plan,
-    Restatement,
-    SessionState,
-    UnsupportedOperation,
-    authored_text,
-    discovery_time_left,
-    load_plan,
-    origin_of,
-    plan_revision,
-    record_optional_decline,
-    record_unsupported,
-    restated_to_anchors,
-    restated_translation,
-    restatements,
-    save_plan,
-    split_of,
+from harness.pipeline.execution.records import AnchorRead, HeldAnchor
+from harness.pipeline.results import Action, Outcome, ProblemCode, ok, problem, referred
+from harness.pipeline.surface.tool_surface import (
+    ToolSchema,
+    ToolSurface,
+    ToolSurfaceUnavailableError,
 )
-from planner.records import (
-    AmbiguousEntityReading,
-    EvidenceIssueCode,
-    RollingPlanError,
-    warn_left_out,
-)
-from planner.shapes import pooling_remedy
-from planner.tool_results import Action, Outcome, ProblemCode, ok, problem, referred
-from planner.workflow import SelectedSource, Workflow
-from pydantic import JsonValue, ValidationError
-
-from translator.discovery import (
+from harness.pipeline.translation.discovery.definitions import (
     DescribeNodes,
-    DiscoveryLog,
     ResolveEntities,
     apply_definitions,
-    build_discover_source,
-    compact_source,
-    current_draft,
-    dataset_keys,
-    described_sources,
-    discovery_lock,
     fetch_code_paths,
     fetch_definitions,
     graph_describe,
     graph_resolve,
-    load_log,
-    name_pinned_groups,
-    requirement_revision,
     resolve_entity_refs,
-    resolving_once,
 )
-from translator.mechanical import TranslatorCore, run_translate
-from translator.referral import (
+from harness.pipeline.translation.discovery.describe import (
+    compact_source,
+    current_draft,
+    described_sources,
+    requirement_revision,
+)
+from harness.pipeline.translation.discovery.discover_source import build_discover_source
+from harness.pipeline.translation.discovery.groups import name_pinned_groups
+from harness.pipeline.translation.discovery.log import (
+    DiscoveryLog,
+    dataset_keys,
+    discovery_lock,
+    load_log,
+)
+from harness.pipeline.translation.discovery.resolution import resolving_once
+from harness.pipeline.translation.mechanical import TranslatorCore, run_translate
+from harness.pipeline.translation.referral import (
     MAY_CARRY_CANDIDATES,
     REPAIR_OF,
     Referral,
@@ -129,6 +107,40 @@ from translator.referral import (
     load_referral,
     save_referral,
 )
+from harness.plan.model.plan import (
+    Plan,
+    load_plan,
+    plan_revision,
+    restated_to_anchors,
+    restated_translation,
+    restatements,
+    save_plan,
+    split_of,
+)
+from harness.plan.model.requirements import (
+    DatasetRequirement,
+    HistorySplit,
+    UnsupportedOperation,
+    origin_of,
+)
+from harness.plan.model.text import Restatement, authored_text
+from harness.plan.shapes.roles import pooling_remedy
+from harness.plan.state.plan_slots import (
+    SessionState,
+    discovery_time_left,
+    record_optional_decline,
+    record_unsupported,
+)
+from harness.plan.terms.operations import Translation
+from harness.plan.terms.records import (
+    AmbiguousEntityReading,
+    EvidenceIssueCode,
+    RollingPlanError,
+    warn_left_out,
+)
+from harness.plan.terms.workflow import SelectedSource, Workflow
+from harness.price_gate import UnitNotServed, price_plan_reads
+from pydantic import JsonValue, ValidationError
 
 if TYPE_CHECKING:
     from planner.call import PlannerCall
@@ -147,7 +159,7 @@ type AnchorReader = Callable[
 ]
 
 # The groups the latest newest-year read of this session resolved
-# (`executor.run.HeldAnchor`), by key, which the next translation's read
+# (`harness.pipeline.execution.run.HeldAnchor`), by key, which the next translation's read
 # stands on in place of running their retrievals again.
 ANCHOR_READS_STATE_KEY = "translator:anchor_reads"
 
@@ -670,7 +682,7 @@ def _unit_not_served(refused: UnitNotServed) -> dict[str, object]:
             "code": code,
             "requirement_id": refused.requirement_id,
             # What the repeat guard tells one refusal of a translation from
-            # another by (`translator.mechanical._failure_fingerprint`).
+            # another by (`harness.pipeline.translation.mechanical._failure_fingerprint`).
             "refusal": {
                 "requirement_id": refused.requirement_id,
                 "reason": refused.reason,

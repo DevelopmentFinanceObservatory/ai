@@ -15,11 +15,18 @@ from datetime import UTC, datetime
 from typing import Any, cast
 
 import pytest
-from compiler.compile import CompileIssue, CompileIssueCode, CompileResult
-from compiler.surface import ProgressReport, ToolSchema, ToolSurfaceUnavailableError
-from executor.outcomes import Accepted, RefusalKind, Refused
-from executor.run import execute_approved_plan
 from google.genai import types
+from harness.pipeline.compilation.issues import CompileIssue, CompileIssueCode, CompileResult
+from harness.pipeline.execution.entry import execute_approved_plan
+from harness.pipeline.execution.outcomes import Accepted, RefusalKind, Refused
+from harness.pipeline.surface.tool_surface import (
+    ProgressReport,
+    ToolSchema,
+    ToolSurfaceUnavailableError,
+)
+from harness.plan.model.decisions import PlanStatus
+from harness.plan.model.plan import Plan
+from harness.plan.model.text import CUT_MARKER, MAX_QUESTION_CHARS, cut_user_text
 from harness.scripted import (
     SCRIPTED_SPEC,
     ScriptedPlannerModel,
@@ -27,7 +34,6 @@ from harness.scripted import (
     scripted_client,
 )
 from harness.scripted_plan import scripted_fetch_series_stats, scripted_plan
-from planner.plan import CUT_MARKER, MAX_QUESTION_CHARS, Plan, PlanStatus, cut_user_text
 from pydantic import ValidationError
 
 

@@ -55,8 +55,6 @@ from common.service.caller import (
 )
 from common.telemetry import tracing as telemetry
 from common.telemetry.tracing import record_event, turn_segment
-from compiler.parent_surface import CallerTurn
-from compiler.surface import current_spec_uses
 from data_mcp.definitions.holder import set_store as set_definition_store
 from data_mcp.definitions.protocol import StoredDefinition
 from data_mcp.get_data.mint import RootMint
@@ -70,7 +68,14 @@ from dfo_analysis_engine.rolling import anchor_key, anchor_populations
 from dfo_frame_grammar import Frame
 from fastmcp.tools import ToolResult
 from harness import derived_frames, rolling_cards
-from harness.conversation import current_caller_turn, current_conversation_id, current_turn_id
+from harness.pipeline.contracts import HarnessCode, harness_refusal
+from harness.pipeline.surface.context import (
+    current_caller_turn,
+    current_conversation_id,
+    current_turn_id,
+)
+from harness.pipeline.surface.parent import CallerTurn
+from harness.pipeline.surface.tool_surface import current_spec_uses
 from harness.recipe_replay import (
     BUSY_RETRY_AFTER_S,
     RESUME_RETRY_AFTER_S,
@@ -89,7 +94,6 @@ from harness.rolling_cards import (
     title_refusal,
     written_title_refusal,
 )
-from harness.tool_contracts import HarnessCode, harness_refusal
 from opentelemetry import trace as otel_trace
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor

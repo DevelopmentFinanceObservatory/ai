@@ -20,11 +20,9 @@ from types import ModuleType
 from typing import Any, cast
 
 import pytest
-from compiler.surface import FixtureSurface, ToolCallResult
 from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from google.genai import types
 from harness import plan_display, planner_adapter, switch_outcome
-from harness.conversation import ModelCall, current_model_usage
 from harness.decision_pick import decision_pick
 from harness.gemini_wire import StreamResumedError
 from harness.graph.events import PlannerStarted
@@ -39,10 +37,43 @@ from harness.graph.state import (
     ORCHESTRATOR_SPECS_KEY,
     pending_action,
 )
+from harness.pipeline.results import ProblemCode
+from harness.pipeline.surface.context import ModelCall, current_model_usage
+from harness.pipeline.surface.tool_surface import FixtureSurface, ToolCallResult
+from harness.pipeline.translation.discovery import resolution
+from harness.pipeline.translation.discovery.deadline import current_cut_calls
+from harness.pipeline.translation.mechanical import COMPILE_FAILURES_STATE_KEY
+from harness.pipeline.translation.stated_drop import (
+    CURRENT_PRICES_READING,
+    SERVED_READING,
+    accepted_drops,
+)
+from harness.plan.model.decisions import Decision, DecisionFixes, PlanStatus, ResolvedBy
+from harness.plan.model.phrasing import CONSTANT_PRICES, CURRENT_PRICES
+from harness.plan.model.plan import DecisionPick, Plan, load_plan, save_plan
+from harness.plan.model.plan import (
+    decision_pick as held_pick,
+)
+from harness.plan.model.requirements import UnsupportedOperation
+from harness.plan.search.scope_choices import PartScope
+from harness.plan.state.plan_slots import (
+    PIN_SOURCES_STATE_KEY,
+    alignments,
+    amendment_entry,
+    current_discovery_time_left,
+    current_earlier_blocks,
+    current_recorded_identity,
+    load_asks,
+    load_optional_declines,
+    load_plan_rounds,
+    load_unsupported,
+    record_unsupported,
+    save_plan_rounds,
+    windowed_origins,
+)
 from harness.plan_display import card_questions, decision_option_id, switchable_decision
 from harness.planner_adapter import PlannerAdapter
 from harness.planner_run import closing_refusal
-from harness.scope_choices import PartScope
 from harness.sentences import StopCode, refusal_reason, refusal_sentence
 from harness.settings import Settings
 from harness.studio_state import ConversationState
@@ -74,43 +105,10 @@ from planner.minimal.agent import MINIMAL_AGENT_NAME as AGENT_NAME
 from planner.minimal.agent import DraftCall, EntryKind, MinimalRun, carried_picks
 from planner.minimal.brief import MAX_READINGS, Brief
 from planner.minimal.instruction import INSTRUCTION
-from planner.phrasing import CONSTANT_PRICES, CURRENT_PRICES
-from planner.plan import (
-    PIN_SOURCES_STATE_KEY,
-    Decision,
-    DecisionFixes,
-    DecisionPick,
-    Plan,
-    PlanStatus,
-    ResolvedBy,
-    UnsupportedOperation,
-    alignments,
-    amendment_entry,
-    current_discovery_time_left,
-    current_earlier_blocks,
-    current_recorded_identity,
-    load_asks,
-    load_optional_declines,
-    load_plan,
-    load_plan_rounds,
-    load_unsupported,
-    record_unsupported,
-    save_plan,
-    save_plan_rounds,
-    windowed_origins,
-)
-from planner.plan import (
-    decision_pick as held_pick,
-)
 from planner.pydantic_agent import PlannerAnswers, PlannerResponse
 from planner.session import ANSWERS, ASKED_CALL_ID, PLANNER_ASK_PAUSE, RESPONSE, SessionCall
-from planner.tool_results import ProblemCode
 from planner.tools import PENDING_ASK_STATE_KEY, load_pending_ask
 from submission.service import Proposal, statement
-from translator import discovery
-from translator.discovery import current_cut_calls
-from translator.mechanical import COMPILE_FAILURES_STATE_KEY
-from translator.stated_drop import CURRENT_PRICES_READING, SERVED_READING, accepted_drops
 from translator.tool import build_translate
 
 from .planner_host import PlannerHarness, node_ctx, plan_call, served_planner
@@ -2263,7 +2261,7 @@ async def test_an_entry_opens_and_closes_around_its_run(
                 {
                     "cut_calls": current_cut_calls.get() is not None,
                     "time_left": current_discovery_time_left.get() is not None,
-                    "resolving_once": discovery._current_resolving.get() is not None,
+                    "resolving_once": resolution._current_resolving.get() is not None,
                     "rounds": load_plan_rounds(state),
                     "amendment": amendment_entry(state),
                     "pick": held_pick(state),

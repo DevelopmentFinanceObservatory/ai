@@ -1,9 +1,9 @@
 """Drives the Pydantic AI orchestrator over a scripted google-genai client.
 
 `run_scenario` replays one of the four turns `fixtures/orchestrator_requests`
-recorded from the ADK orchestrator: the same model replies, the same search
-result, the same hand-back. It returns every request the client was sent and
-every event the run yielded, so a test can hold them against ADK's.
+holds: the same model replies, the same search result, the same hand-back. It
+returns every request the client was sent and every event the run yielded, so a
+test can hold them against the recorded ones.
 """
 
 from __future__ import annotations
@@ -15,8 +15,8 @@ from pathlib import Path
 from typing import Any
 
 from harness.orchestrator_tools import build_orchestrator_tools
+from harness.pipeline.contracts import resolver_digest
 from harness.scripted import SCRIPTED_SPEC
-from harness.tool_contracts import resolver_digest
 from harness.turn_budget import TurnBudget
 from orchestrator.agent import orchestrator_agent
 from orchestrator.model import orchestrator_model
@@ -98,7 +98,7 @@ QUESTIONS = {
 
 
 def recorded(scenario: str) -> list[dict[str, Any]]:
-    return json.loads((RECORDED / f"flash_{scenario}.json").read_text())
+    return json.loads((RECORDED / f"hydrogen_{scenario}.json").read_text())
 
 
 def definite_envelope(spec_id: str = SCRIPTED_SPEC) -> dict[str, Any]:
@@ -150,7 +150,7 @@ async def _no_executor(**kwargs: Any) -> Any:
 
 
 def hand_back_of(scenario: str) -> HandBack | None:
-    """The hand-back ADK's last request showed as the deferred call's result."""
+    """The hand-back the recorded last request showed as the deferred call's result."""
     tool = {"plan": "plan", "ask": "ask_user", "ask_search": "ask_user"}.get(scenario)
     if tool is None:
         return None
@@ -175,7 +175,7 @@ async def run_scenario(
     """Run `scenario`'s turn on the Pydantic AI orchestrator: its first run, and
     when it hands off, a second run from the stored history, serialised to JSON
     and back when `store`. The second run reads `hand_back`, by default the one
-    ADK's recording showed (`hand_back_of`)."""
+    the recording showed (`hand_back_of`)."""
     scripted = ScriptedGenai(list(replies))
     tools = build_orchestrator_tools(
         resolver=CannedSearch(definite_envelope(), definite_envelope()), executor=_no_executor

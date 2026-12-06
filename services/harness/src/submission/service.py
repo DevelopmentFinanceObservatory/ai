@@ -57,27 +57,172 @@ from typing import Annotated, Any, Literal, NamedTuple, Protocol, cast, get_args
 import rfc8785
 from common.apis.held_back import HeldBack
 from common.reading.lists import joined
-from compiler.evidence import named_members, named_refs, open_axes_for
-from compiler.sources import (
-    PROVIDER_ACCOUNT,
-    WHOLE_COLUMNS,
-    block_concept_label,
-    block_group,
-    countries_apart,
-    is_country,
-    measure_named_by_query,
-    open_entity_axes_of,
-    open_side_column,
-    readable_groups,
-    readable_source,
-    slot_codes,
-    stat_var_reading_of,
-)
 from data_mcp.search.scope import ChoiceOrigin, ScopeAxis
 from data_mcp.settings import Settings as DataMcpSettings
 from harness.graph.state import conversation_readings, units_reread, units_served
-from harness.plan_display import plan_words
-from harness.scope_choices import (
+from harness.pipeline.evidence.entities import named_members, named_refs, open_axes_for
+from harness.pipeline.prices import (
+    USER_PRICES_SLOT_PREFIXES,
+    AbsorbedRows,
+    AnsweredPart,
+    Parts,
+    PricesAnswers,
+    PricesChoice,
+    _wanted,
+    absorbed,
+    absorbed_rows,
+    base_year_refusal,
+    part_readings,
+    plan_held_choices,
+    prices_decisions,
+    row_members_left,
+    whole_unit_slots,
+)
+from harness.pipeline.results import Action, Outcome, ProblemCode, ok, problem
+from harness.pipeline.stated_scope import (
+    StatedScopeRecord,
+    stated_scope_record,
+    stated_uncompiled,
+    turn_licence,
+)
+from harness.pipeline.translation.discovery.describe import requirement_revision
+from harness.pipeline.translation.discovery.log import load_log
+from harness.pipeline.translation.discovery.pins import narrowed_pin
+from harness.pipeline.translation.discovery.search import (
+    requirement_open_roles,
+    requirement_parties,
+    search_part,
+)
+from harness.pipeline.translation.referral import (
+    USER_DECIDES,
+    Referral,
+    ReferralKind,
+    load_referral,
+)
+from harness.pipeline.translation.stated_drop import (
+    STATED_DROP_STATUS,
+    StatedDropAnswer,
+    accepted_drops,
+    note_stated_drop,
+    offers_current_prices,
+    stated_drop_answer,
+)
+from harness.plan.checks.references import (
+    AnswerMode,
+    AskRoleDroppedError,
+    AsksUnaccountedError,
+    DecisionsUncitedError,
+    WholeIsItsMemberError,
+    WholeSum,
+)
+from harness.plan.model.decisions import (
+    MAX_DECISION_OPTIONS,
+    MAX_DECISION_RATIONALE_CHARS,
+    MAX_OPTION_CHARS,
+    Decision,
+    DecisionDraft,
+    DecisionFixes,
+    DecisionScope,
+    DifferenceCaveat,
+    FixDisagreement,
+    ResolvedBy,
+    ScopeOptionState,
+    ScopeWords,
+    UnreadablePickError,
+    bound_fixes,
+    content_digest,
+    fix_disagreements,
+    fixes_changes,
+    is_code_written,
+    is_scope_choice,
+    is_search_pin,
+    pin_slot_moves,
+    read_fixes,
+    scope_choice_slot,
+    search_pin_slot,
+    settle_decisions,
+)
+from harness.plan.model.plan import (
+    DecisionPick,
+    Plan,
+    authored,
+    check_wholes_span_their_totals,
+    exact_codes,
+    keep_years_admits,
+    licensed_include,
+    load_plan,
+    period_licences_held,
+    rank_single_roles,
+    ranks_among_settled,
+    repinned,
+    roles_not_kept,
+    split_of,
+    unstated_period_reductions,
+    unstated_result_scopes,
+)
+from harness.plan.model.requirements import (
+    MAX_DECLINES,
+    MAX_GROUP_BY,
+    MAX_PLAN_ASKS,
+    MAX_PLAN_DECISIONS,
+    MAX_PLAN_REQUIREMENTS,
+    AggregateRequirement,
+    AlignedInput,
+    AskAnswer,
+    ComparisonRequirement,
+    DatasetRequirement,
+    Decline,
+    Entity,
+    EvidenceRequirement,
+    FilterRequirement,
+    FirstYear,
+    GrowthRequirement,
+    OneYearRead,
+    QuotientRequirement,
+    RankRequirement,
+    RequirementSide,
+    ShareOfRequirement,
+    SumOfRequirement,
+    Unit,
+    UnsupportedOperation,
+    UnsupportedPlanError,
+    aligned_entry,
+    answer_mode_of,
+    check_acyclic,
+    check_references,
+    dataset_roots,
+    inputs_of,
+    open_window,
+    opened_role,
+    predicate_key,
+    reached,
+    requirement_digest,
+    requirement_readings,
+    requirement_roots,
+    requirements_over,
+    stated_coverage_fault,
+    unaligned_requirement,
+    whole_of_fault,
+    with_whole_sums,
+)
+from harness.plan.model.text import cut_user_text
+from harness.plan.search.envelope import PROVIDER_ACCOUNT, readable_source
+from harness.plan.search.families import (
+    countries_apart,
+    measure_named_by_query,
+    open_entity_axes_of,
+    slot_codes,
+    stat_var_reading_of,
+)
+from harness.plan.search.groups import (
+    WHOLE_COLUMNS,
+    block_concept_label,
+    block_group,
+    is_country,
+    open_side_column,
+    readable_groups,
+)
+from harness.plan.search.scope_choices import (
     ANY_REPORTERS,
     BILATERAL_REPORTERS,
     MULTILATERAL_REPORTERS,
@@ -98,13 +243,54 @@ from harness.scope_choices import (
     planner_axes,
     scope_money,
 )
-from harness.sentences import PlanWords
-from harness.shared_tool_texts import ASK_USER_NAME
-from harness.surface import studio_surface
-from harness.turn_events import PLANNER_ASK
-from harness.turn_records import SearchReading, refusals_in_force, settled_by_readings
-from planner.licence import Licence, endpoint_licensed, pin_block_held_back, unlicensed_year
-from planner.parties import (
+from harness.plan.shapes.roles import pooling_remedy
+from harness.plan.shapes.rules import PLACE_PHRASE
+from harness.plan.state.plan_slots import (
+    ALIGNED_PIN_WARNINGS_STATE_KEY,
+    ALIGNED_PINS_STATE_KEY,
+    MAX_PLAN_ROUNDS,
+    SCOPE_UNREAD_BLOCK_KEY,
+    AlignedPin,
+    CompileKey,
+    CompileWarnings,
+    FullHistory,
+    PinSource,
+    PinVerdict,
+    RecordedDefinition,
+    SessionState,
+    WindowedPin,
+    aligned_input,
+    aligned_pins,
+    alignments,
+    amendment_entry,
+    dataset_of,
+    full_histories,
+    full_history,
+    identity_on_record,
+    identity_or_refusal,
+    load_ask_breakdowns,
+    load_asks,
+    load_asks_across_years,
+    load_optional_declines,
+    load_plan_rounds,
+    load_reduction_refused_asks,
+    load_refused_specs,
+    load_terminal_declines,
+    load_unsupported,
+    period_window,
+    pin_sources,
+    spec_searched_at,
+    windowed_pin,
+    windowed_pins,
+)
+from harness.plan.state.standing import compile_warnings, held_sources, include_block
+from harness.plan.terms.licence import (
+    Licence,
+    endpoint_licensed,
+    pin_block_held_back,
+    unlicensed_year,
+)
+from harness.plan.terms.parties import (
     PARTY_ROLES,
     FlowSide,
     across_party,
@@ -112,139 +298,7 @@ from planner.parties import (
     party_among,
     party_role,
 )
-from planner.plan import (
-    ALIGNED_PIN_WARNINGS_STATE_KEY,
-    ALIGNED_PINS_STATE_KEY,
-    MAX_DECISION_OPTIONS,
-    MAX_DECISION_RATIONALE_CHARS,
-    MAX_DECLINES,
-    MAX_GROUP_BY,
-    MAX_OPTION_CHARS,
-    MAX_PLAN_ASKS,
-    MAX_PLAN_DECISIONS,
-    MAX_PLAN_REQUIREMENTS,
-    MAX_PLAN_ROUNDS,
-    SCOPE_UNREAD_BLOCK_KEY,
-    AggregateRequirement,
-    AlignedInput,
-    AlignedPin,
-    AnswerMode,
-    AskAnswer,
-    AskRoleDroppedError,
-    AsksUnaccountedError,
-    ComparisonRequirement,
-    CompileKey,
-    CompileWarnings,
-    DatasetRequirement,
-    Decision,
-    DecisionDraft,
-    DecisionFixes,
-    DecisionPick,
-    DecisionScope,
-    DecisionsUncitedError,
-    Decline,
-    DifferenceCaveat,
-    Entity,
-    EvidenceRequirement,
-    FilterRequirement,
-    FirstYear,
-    FixDisagreement,
-    FullHistory,
-    GrowthRequirement,
-    OneYearRead,
-    PinSource,
-    PinVerdict,
-    Plan,
-    QuotientRequirement,
-    RankRequirement,
-    RecordedDefinition,
-    RequirementSide,
-    ResolvedBy,
-    ScopeOptionState,
-    ScopeWords,
-    SessionState,
-    ShareOfRequirement,
-    SumOfRequirement,
-    Unit,
-    UnreadablePickError,
-    UnsupportedOperation,
-    UnsupportedPlanError,
-    WholeIsItsMemberError,
-    WholeSum,
-    WindowedPin,
-    aligned_entry,
-    aligned_input,
-    aligned_pins,
-    alignments,
-    amendment_entry,
-    answer_mode_of,
-    authored,
-    bound_fixes,
-    check_acyclic,
-    check_references,
-    check_wholes_span_their_totals,
-    compile_warnings,
-    content_digest,
-    cut_user_text,
-    dataset_of,
-    dataset_roots,
-    exact_codes,
-    fix_disagreements,
-    fixes_changes,
-    full_histories,
-    full_history,
-    held_sources,
-    identity_on_record,
-    identity_or_refusal,
-    include_block,
-    inputs_of,
-    is_code_written,
-    is_scope_choice,
-    is_search_pin,
-    keep_years_admits,
-    licensed_include,
-    load_ask_breakdowns,
-    load_asks,
-    load_asks_across_years,
-    load_optional_declines,
-    load_plan,
-    load_plan_rounds,
-    load_reduction_refused_asks,
-    load_refused_specs,
-    load_terminal_declines,
-    load_unsupported,
-    open_window,
-    opened_role,
-    period_licences_held,
-    period_window,
-    pin_slot_moves,
-    pin_sources,
-    predicate_key,
-    rank_single_roles,
-    ranks_among_settled,
-    reached,
-    read_fixes,
-    repinned,
-    requirement_digest,
-    requirement_readings,
-    requirement_roots,
-    requirements_over,
-    roles_not_kept,
-    scope_choice_slot,
-    search_pin_slot,
-    settle_decisions,
-    spec_searched_at,
-    split_of,
-    stated_coverage_fault,
-    unaligned_requirement,
-    unstated_period_reductions,
-    unstated_result_scopes,
-    whole_of_fault,
-    windowed_pin,
-    windowed_pins,
-    with_whole_sums,
-)
-from planner.records import (
+from harness.plan.terms.records import (
     MAX_IDENTIFIER_CHARS,
     AmbiguousEntityReading,
     Breakdown,
@@ -262,53 +316,14 @@ from planner.records import (
     StrictModel,
     Year,
 )
-from planner.shapes import PLACE_PHRASE, pooling_remedy
-from planner.stated_scope import (
-    StatedScopeRecord,
-    stated_scope_record,
-    stated_uncompiled,
-    turn_licence,
-)
-from planner.tool_results import Action, Outcome, ProblemCode, ok, problem
-from planner.workflow import OpenEntityAxis, SelectedSource
+from harness.plan.terms.workflow import OpenEntityAxis, SelectedSource
+from harness.plan.texts import ASK_USER_NAME, PLANNER_ASK
+from harness.plan_display import plan_words
+from harness.sentences import PlanWords
+from harness.turn_records import SearchReading, refusals_in_force, settled_by_readings
 from pydantic import BaseModel, Field, JsonValue, TypeAdapter, ValidationError, model_validator
 from pydantic_core import to_jsonable_python
-from translator.discovery import (
-    load_log,
-    narrowed_pin,
-    requirement_open_roles,
-    requirement_parties,
-    requirement_revision,
-    search_part,
-)
-from translator.referral import USER_DECIDES, Referral, ReferralKind, load_referral
-from translator.stated_drop import (
-    STATED_DROP_STATUS,
-    StatedDropAnswer,
-    accepted_drops,
-    note_stated_drop,
-    offers_current_prices,
-    stated_drop_answer,
-)
 from translator.tool import authored_answer
-
-from submission.prices_choice import (
-    USER_PRICES_SLOT_PREFIXES,
-    AbsorbedRows,
-    AnsweredPart,
-    Parts,
-    PricesAnswers,
-    PricesChoice,
-    _wanted,
-    absorbed,
-    absorbed_rows,
-    base_year_refusal,
-    part_readings,
-    plan_held_choices,
-    prices_decisions,
-    row_members_left,
-    whole_unit_slots,
-)
 
 # What a combination ask asks about: the `sum_of` requirement's id and the
 # datasets its sides read (`_sum_datasets`).
@@ -5826,11 +5841,7 @@ def _aligned_bases(
                 step_id=step.id,
                 requirement_id=requirement_id,
                 reason=(
-                    f"Search settles {requirement_id!r} on no one dataset "
-                    f"({unsettled[requirement_id].status}), so how it is counted cannot be "
-                    "matched to the other inputs'"
-                    if studio_surface().variant == "flash"
-                    else f"Search settles {requirement_id!r} on no one dataset, so how it is "
+                    f"Search settles {requirement_id!r} on no one dataset, so how it is "
                     "counted cannot be matched to the other inputs'"
                 ),
             )
@@ -6208,7 +6219,7 @@ class _Derivation(NamedTuple):
 
 
 # The fields through which a derived requirement names a requirement it reads
-# (`planner.plan.inputs_of`).
+# (`harness.plan.model.plan.inputs_of`).
 _READ_FIELDS = frozenset({"input_id", "left_id", "right_id"})
 
 

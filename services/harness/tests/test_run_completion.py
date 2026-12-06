@@ -16,8 +16,10 @@ from typing import Any
 import pytest
 from analysis_mcp.runner.derived import DerivedUnread
 from common.materialisation.frame_ref import FrameRef
-from executor.completion import PUBLISH_ATTEMPTS, FramePublished, PublishFault
-from executor.ledger import (
+from harness import mcp_client
+from harness.mcp_client import McpExecutor
+from harness.pipeline.execution.completion import PUBLISH_ATTEMPTS, FramePublished, PublishFault
+from harness.pipeline.execution.ledger import (
     MAX_DELIVERY_ATTEMPTS,
     Attempt,
     InMemoryRunLedger,
@@ -25,15 +27,14 @@ from executor.ledger import (
     RunRecord,
     RunStatus,
 )
-from harness import mcp_client
-from harness.conversation import current_conversation_id
-from harness.mcp_client import McpExecutor
+from harness.pipeline.surface.context import current_conversation_id
+from harness.plan.model.decisions import PlanStatus
+from harness.plan.model.plan import Plan
 from harness.provenance import ProvenanceStore
 from harness.scripted import ScriptedSurface
 from harness.settings import Settings
 from harness.studio_store import ConversationStale
 from harness.studio_translate import _RecordingSurface
-from planner.plan import Plan, PlanStatus
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from .graph_turns import agent_read, opening_graph

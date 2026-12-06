@@ -12,15 +12,20 @@ from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import Any
 
-import executor.run as run_module
 import harness.run_ledger as run_ledger_module
 import harness.studio as studio_module
 import harness.turn.store as turn_store_module
 import httpx2
 import pytest
-from compiler.surface import ProgressCallback, ToolCallResult
-from executor.completion import PUBLISH_ATTEMPTS
-from executor.ledger import (
+from fastapi import FastAPI
+from google.genai import types
+from harness.graph import answer as answer_module
+from harness.graph import approve as approve_module
+from harness.graph import execute as execute_module
+from harness.graph.state import frame_id_for
+from harness.pipeline.execution import records
+from harness.pipeline.execution.completion import PUBLISH_ATTEMPTS
+from harness.pipeline.execution.ledger import (
     Admission,
     IdempotencyConflictError,
     RunRecord,
@@ -28,13 +33,8 @@ from executor.ledger import (
     SourcePolicy,
     idempotency_key,
 )
-from fastapi import FastAPI
-from google.genai import types
-from harness.conversation import current_conversation_key
-from harness.graph import answer as answer_module
-from harness.graph import approve as approve_module
-from harness.graph import execute as execute_module
-from harness.graph.state import frame_id_for
+from harness.pipeline.surface.context import current_conversation_key
+from harness.pipeline.surface.tool_surface import ProgressCallback, ToolCallResult
 from harness.run_ledger import StudioRunLedger
 from harness.scripted import ScriptedSurface
 from harness.studio_state import SEGMENT_TTL_S
@@ -1007,9 +1007,7 @@ async def test_an_approval_whose_sources_cannot_be_authorised_admits_nothing_and
     turn ends in an error."""
     store = StudioStore(pg_engine)
     app, _, ledger = _studio_app(store)
-    monkeypatch.setattr(
-        run_module.Submission, "source_policy", lambda self: SourcePolicy(sources=())
-    )
+    monkeypatch.setattr(records.Submission, "source_policy", lambda self: SourcePolicy(sources=()))
     async with studio_client(app) as client:
         first = await stream(client, "/api/studio/turn", turn_body("Kenya's debt service?"))
         interrupt_id = _frame(first, "plan.proposed")["interrupt_id"]

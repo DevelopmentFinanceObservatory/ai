@@ -1,16 +1,12 @@
 """The model surface Studio's agents run with (`harness.surface`).
 
-The surface each model maps to and the startup refusals, the minimal tool
+The models the surface runs and the startup refusals, the minimal tool
 descriptions, the tool texts the `hydrogen` instruction set words its own way,
-and the surface fingerprint on each model call's span. The Flash surface is
-pinned byte for byte by the recorded requests in
-`fixtures/orchestrator_requests` (`orchestrator/test_declarations.py`).
+and the surface fingerprint on each model call's span.
 """
 
 from __future__ import annotations
 
-import argparse
-import dataclasses
 import hashlib
 import json
 import logging
@@ -21,27 +17,19 @@ from typing import Any
 
 import pytest
 from google.genai import types
-from harness import orchestrator_tools
-from harness import prefix_cache as prefix_cache_module
+from harness import model_facing_limits, orchestrator_tools
 from harness import server as server_module
-from harness import surface as surface_module
 from harness.chart_binding import ChartLimits
-from harness.conversation import TurnHistory, current_history
 from harness.model_facing_limits import limits, stated
 from harness.orchestrator_tools import TOOL_NAMES, build_orchestrator_tools
+from harness.pipeline.surface.context import TurnHistory, current_history
 from harness.server import create_app
 from harness.settings import Settings
 from harness.surface import (
-    FLASH_SURFACE,
-    HYDROGEN_SURFACE,
     ModelNameRefusedError,
-    Surface,
     SurfaceRefusedError,
+    check_surface_models,
     gemini_model_name,
-    resolve_surface,
-    set_studio_surface,
-    studio_surface,
-    surface_prefix_cache,
 )
 from opentelemetry import trace
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
@@ -56,8 +44,8 @@ from presentation_mcp.assembler import holder
 from .chart_limits import admit
 from .orchestrator.pai_runs import DIGESTS, TODAY
 from .scripted_genai import Request, ScriptedGenai, reply, text_part
-from .test_planner_entry_eval import run as planner_entry_run
 
+# A model `MODEL_SURFACES` does not name.
 _FLASH = "gemini-3.8-flash"
 _HYDROGEN = "gemini-4-hydrogen"
 # Startup refuses before it opens the database.
@@ -73,10 +61,20 @@ def _tools() -> dict[str, Any]:
     return {tool.__name__: tool for tool in tools}
 
 
-async def _orchestrator_request(surface: Surface) -> Request:
-    """The first request the orchestrator sends under `surface`."""
+def _full(tool: Any, *, hydrogen: bool = False) -> types.FunctionDeclaration:
+    """`tool`'s declaration as its docstring and parameters state it, with the
+    `hydrogen` parameter texts when `hydrogen`, and the chart limits stated:
+    the texts the minimal surface replaces."""
+    built = declarations._built(tool)
+    if hydrogen:
+        built = declarations._hydrogen(built)
+    return model_facing_limits.state(built, limits())
+
+
+async def _orchestrator_request() -> Request:
+    """The first request the orchestrator sends."""
     tools = build_orchestrator_tools(resolver=_unused, executor=_unused)
-    return await _request_of(orchestrator_agent(tools, surface=surface))
+    return await _request_of(orchestrator_agent(tools))
 
 
 async def _request_of(orchestrator: Orchestrator) -> Request:
@@ -98,84 +96,31 @@ async def _request_of(orchestrator: Orchestrator) -> Request:
 
 
 @pytest.mark.parametrize(
-    ("model", "planner_model", "surface"),
-    [
-        (_FLASH, _FLASH, FLASH_SURFACE),
-        (_HYDROGEN, _HYDROGEN, HYDROGEN_SURFACE),
-        (f"models/{_HYDROGEN}", f"Gemini:{_HYDROGEN}", HYDROGEN_SURFACE),
-    ],
+    ("model", "planner_model"),
+    [(_HYDROGEN, _HYDROGEN), (f"models/{_HYDROGEN}", f"Gemini:{_HYDROGEN}")],
 )
-def test_each_model_runs_the_surface_it_was_evaluated_with(model, planner_model, surface) -> None:
-    assert resolve_surface(model_name=model, planner_model_name=planner_model) == surface
+def test_each_model_runs_the_surface_it_was_evaluated_with(model, planner_model) -> None:
+    check_surface_models(model_name=model, planner_model_name=planner_model)
 
 
 @pytest.mark.parametrize(
     ("model", "planner_model"),
-    [("gemini-4-flash", _HYDROGEN), (_FLASH, "gemini-3.8-flash-lite")],
+    [("gemini-4-flash", _HYDROGEN), (_HYDROGEN, _FLASH)],
 )
 def test_a_model_with_no_surface_is_refused(model, planner_model) -> None:
     with pytest.raises(SurfaceRefusedError, match="has no surface"):
-        resolve_surface(model_name=model, planner_model_name=planner_model)
-
-
-@pytest.mark.parametrize(("model", "planner_model"), [(_HYDROGEN, _FLASH), (_FLASH, _HYDROGEN)])
-def test_models_on_different_surfaces_are_refused(model, planner_model) -> None:
-    with pytest.raises(SurfaceRefusedError, match="different surfaces"):
-        resolve_surface(model_name=model, planner_model_name=planner_model)
+        check_surface_models(model_name=model, planner_model_name=planner_model)
 
 
 def test_a_planner_model_name_the_developer_api_cannot_serve_is_refused() -> None:
     with pytest.raises(ModelNameRefusedError, match="PLANNER_MODEL_NAME"):
-        resolve_surface(model_name=_FLASH, planner_model_name="claude-sonnet-5-5")
+        check_surface_models(model_name=_HYDROGEN, planner_model_name="claude-sonnet-5-5")
 
 
-def test_the_process_surface_is_resolved_from_the_model_settings_once(monkeypatch) -> None:
-    monkeypatch.setenv("MODEL_NAME", _HYDROGEN)
-    monkeypatch.setenv("PLANNER_MODEL_NAME", _HYDROGEN)
-    set_studio_surface(None)
-
-    assert studio_surface() == HYDROGEN_SURFACE
-    monkeypatch.setenv("MODEL_NAME", _FLASH)
-    monkeypatch.setenv("PLANNER_MODEL_NAME", _FLASH)
-    assert studio_surface() == HYDROGEN_SURFACE
-    set_studio_surface(None)
-    assert studio_surface() == FLASH_SURFACE
-
-
-def test_a_process_runs_one_surface_and_setting_it_again_is_a_no_op() -> None:
-    set_studio_surface(FLASH_SURFACE)
-    set_studio_surface(FLASH_SURFACE)
-
-    with pytest.raises(SurfaceRefusedError, match="one surface"):
-        set_studio_surface(HYDROGEN_SURFACE)
-    assert studio_surface() == FLASH_SURFACE
-
-    set_studio_surface(None)
-    set_studio_surface(HYDROGEN_SURFACE)
-    assert studio_surface() == HYDROGEN_SURFACE
-
-
-def test_a_surface_resolved_from_settings_is_the_one_a_later_set_must_match(monkeypatch) -> None:
-    monkeypatch.setenv("MODEL_NAME", _HYDROGEN)
-    monkeypatch.setenv("PLANNER_MODEL_NAME", _HYDROGEN)
-    set_studio_surface(None)
-    assert studio_surface() == HYDROGEN_SURFACE
-
-    with pytest.raises(SurfaceRefusedError, match="one surface"):
-        set_studio_surface(FLASH_SURFACE)
-
-
-def test_a_second_app_on_another_surface_is_refused_and_one_on_the_same_surface_builds(
-    monkeypatch, pg_database_url
-) -> None:
+def test_two_apps_build_in_one_process(monkeypatch, pg_database_url) -> None:
     monkeypatch.setenv("PLANNER_MODEL_NAME", _HYDROGEN)
     create_app(settings=Settings(database_url=pg_database_url, model_name=_HYDROGEN))
     create_app(settings=Settings(database_url=pg_database_url, model_name=_HYDROGEN))
-
-    monkeypatch.setenv("PLANNER_MODEL_NAME", _FLASH)
-    with pytest.raises(SurfaceRefusedError, match="one surface"):
-        create_app(settings=Settings(database_url=pg_database_url, model_name=_FLASH))
-    assert studio_surface() == HYDROGEN_SURFACE
 
 
 async def test_the_app_builds_before_a_release_is_admitted_and_each_request_states_it(
@@ -192,8 +137,8 @@ async def test_the_app_builds_before_a_release_is_admitted_and_each_request_stat
         return built[-1]
 
     monkeypatch.setattr(server_module, "orchestrator_agent", recorded_agent)
-    monkeypatch.setenv("PLANNER_MODEL_NAME", _FLASH)
-    create_app(settings=Settings(database_url=pg_database_url, model_name=_FLASH))
+    monkeypatch.setenv("PLANNER_MODEL_NAME", _HYDROGEN)
+    create_app(settings=Settings(database_url=pg_database_url, model_name=_HYDROGEN))
     (orchestrator,) = built
     lowered = ChartLimits(
         line_chart_series=3, series_per_component=5, table_rows=40, points_per_series=7
@@ -220,9 +165,7 @@ async def test_a_turn_with_no_release_admitted_runs_without_make_charts(
     """With no release admitted, a request leaves out `make_charts`, whose
     text states the limits, and serves the other tools as declared, as `/mcp`
     leaves out `chart`. The first such request in the process logs at ERROR."""
-    orchestrator = orchestrator_agent(
-        build_orchestrator_tools(resolver=_unused, executor=_unused), surface=FLASH_SURFACE
-    )
+    orchestrator = orchestrator_agent(build_orchestrator_tools(resolver=_unused, executor=_unused))
     monkeypatch.setattr(holder._holder, "_release", None)
     agent_module._log_unadmitted.cache_clear()
     caplog.set_level(logging.ERROR, logger=agent_module.__name__)
@@ -240,19 +183,22 @@ async def test_a_turn_with_no_release_admitted_runs_without_make_charts(
 
 
 _IMPORT_UNDER_AN_UNMAPPED_MODEL = """
+import os
 import harness.server, orchestrator.agent, orchestrator.run, planner.minimal.instruction
-from harness.surface import SurfaceRefusedError, studio_surface
+from harness.surface import SurfaceRefusedError, check_surface_models
 try:
-    studio_surface()
+    check_surface_models(
+        model_name=os.environ["MODEL_NAME"], planner_model_name=os.environ["PLANNER_MODEL_NAME"]
+    )
 except SurfaceRefusedError:
     print("refused")
 """
 
 
-def test_importing_the_studio_reads_no_surface(tmp_path) -> None:
-    """The modules that build Studio's agents import under a model the map does
-    not name, so test collection resolves no surface. The first read refuses
-    it."""
+def test_importing_the_studio_checks_no_model(tmp_path) -> None:
+    """The modules that build Studio's agents import under a model
+    `MODEL_SURFACES` does not name, so test collection checks no model. The
+    check refuses it."""
     env = {**os.environ, "MODEL_NAME": "gemini-unmapped", "PLANNER_MODEL_NAME": "gemini-unmapped"}
     done = subprocess.run(
         [sys.executable, "-c", _IMPORT_UNDER_AN_UNMAPPED_MODEL],
@@ -274,108 +220,16 @@ def test_importing_the_studio_reads_no_surface(tmp_path) -> None:
         ("gemini-4-flash", "gemini-4-flash", SurfaceRefusedError),
         (_HYDROGEN, _FLASH, SurfaceRefusedError),
         (_FLASH, _HYDROGEN, SurfaceRefusedError),
-        (_FLASH, "claude-sonnet-5-5", ModelNameRefusedError),
+        (_HYDROGEN, "claude-sonnet-5-5", ModelNameRefusedError),
     ],
 )
-def test_startup_refuses_a_model_with_no_surface_or_a_mixed_pair(
+def test_startup_refuses_a_model_with_no_surface(
     monkeypatch, model, planner_model, refusal
 ) -> None:
     monkeypatch.setenv("PLANNER_MODEL_NAME", planner_model)
 
     with pytest.raises(refusal):
         create_app(settings=Settings(database_url=_NO_DATABASE, model_name=model))
-
-
-class _CountedPrefixCache:
-    built = 0
-
-    def __init__(self) -> None:
-        type(self).built += 1
-
-
-@pytest.fixture
-def counted_prefix_cache(monkeypatch) -> type[_CountedPrefixCache]:
-    """Counts every `PrefixCache` built, through `surface_prefix_cache` or
-    around it. The class is replaced where it is defined, where the surface
-    module reads it, and in the server, should the server name it."""
-    monkeypatch.setattr(_CountedPrefixCache, "built", 0)
-    monkeypatch.setattr(surface_module, "PrefixCache", _CountedPrefixCache)
-    monkeypatch.setattr(prefix_cache_module, "PrefixCache", _CountedPrefixCache)
-    monkeypatch.setattr(server_module, "PrefixCache", _CountedPrefixCache, raising=False)
-    return _CountedPrefixCache
-
-
-@pytest.mark.parametrize(
-    ("surface", "enabled", "built"),
-    [(FLASH_SURFACE, True, 1), (FLASH_SURFACE, False, 0), (HYDROGEN_SURFACE, True, 0)],
-)
-def test_an_explicit_prefix_cache_is_built_only_for_a_model_that_takes_one(
-    counted_prefix_cache, surface, enabled, built
-) -> None:
-    cache = surface_prefix_cache(surface, enabled=enabled)
-
-    assert (cache is not None) == bool(built)
-    assert counted_prefix_cache.built == built
-
-
-@pytest.mark.parametrize(("model", "built"), [(_FLASH, 1), (_HYDROGEN, 0)])
-def test_the_server_builds_a_prefix_cache_only_for_a_model_that_takes_one(
-    monkeypatch, counted_prefix_cache, pg_database_url, model, built
-) -> None:
-    monkeypatch.setenv("PLANNER_MODEL_NAME", model)
-    asked: list[Surface] = []
-
-    def gated(surface: Surface, *, enabled: bool) -> Any:
-        asked.append(surface)
-        return surface_prefix_cache(surface, enabled=enabled)
-
-    monkeypatch.setattr(server_module, "surface_prefix_cache", gated)
-
-    create_app(settings=Settings(database_url=pg_database_url, model_name=model))
-
-    surface = resolve_surface(model_name=model, planner_model_name=model)
-    assert studio_surface() == surface
-    # The server asks the surface's gate, and nothing builds a cache around it.
-    assert asked == [surface]
-    assert counted_prefix_cache.built == built
-
-
-@pytest.mark.parametrize(
-    ("model", "arms", "built"),
-    [
-        (_FLASH, [], 1),
-        (_HYDROGEN, [], 0),
-        # An arm with edits keeps a cache of its own beside the shared one.
-        (_FLASH, ["baseline", "edited"], 2),
-        (_HYDROGEN, ["baseline", "edited"], 0),
-    ],
-)
-async def test_the_planner_entry_eval_builds_a_prefix_cache_only_for_a_model_that_takes_one(
-    monkeypatch, tmp_path, counted_prefix_cache, model, arms, built
-) -> None:
-    monkeypatch.setenv("MODEL_NAME", model)
-    monkeypatch.setenv("PLANNER_MODEL_NAME", model)
-    edited = dataclasses.replace(
-        planner_entry_run.ARMS["baseline"], name="edited", edits=(lambda request: None,)
-    )
-    monkeypatch.setitem(planner_entry_run.ARMS, "edited", edited)
-    # The eval names `PrefixCache` itself, so a cache it builds around the gate counts too.
-    monkeypatch.setattr(planner_entry_run, "PrefixCache", _CountedPrefixCache)
-    asked: list[Surface] = []
-
-    def gated(surface: Surface, *, enabled: bool) -> Any:
-        asked.append(surface)
-        return surface_prefix_cache(surface, enabled=enabled)
-
-    monkeypatch.setattr(planner_entry_run, "surface_prefix_cache", gated)
-    args = argparse.Namespace(out=tmp_path, run_timeout=1.0, concurrency=1, passes=1, reps=1)
-
-    assert await planner_entry_run.run_all(args, [], arms) == 0
-
-    surface = resolve_surface(model_name=model, planner_model_name=model)
-    assert studio_surface() == surface
-    assert asked == [surface]
-    assert counted_prefix_cache.built == built
 
 
 # --- minimal tool descriptions -------------------------------------------------
@@ -428,17 +282,16 @@ def _without_descriptions(node: Any) -> Any:
     return node
 
 
-@pytest.mark.parametrize("variant", ["flash", "hydrogen"])
 @pytest.mark.parametrize("name", TOOL_NAMES)
-def test_minimal_descriptions_replace_every_text_and_keep_the_schema(name, variant) -> None:
+def test_minimal_descriptions_replace_every_text_and_keep_the_schema(name) -> None:
     tool = _tools()[name]
-    full = tool_declaration(tool)
-    minimal = tool_declaration(tool, variant=variant, descriptions="minimal")
-    # A kept path keeps the variant's full text.
+    full = _full(tool)
+    minimal = tool_declaration(tool)
+    # A kept path keeps the `hydrogen` full text.
     kept = {
         text
         for path in minimal_surface.MINIMAL_FULL_PATHS.get(name, ())
-        for text in _texts_at(tool_declaration(tool, variant=variant), path)
+        for text in _texts_at(_full(tool, hydrogen=True), path)
     }
     texts = set(minimal_surface.MINIMAL_PARAM_DESCRIPTIONS.get(name, {}).values()) | kept
 
@@ -487,14 +340,13 @@ def test_minimal_texts_keep_the_token_caps(name: str) -> None:
     ],
 )
 def test_minimal_texts_keep_the_rules_the_answer_depends_on(name, path, rule) -> None:
-    declaration = tool_declaration(_tools()[name], descriptions="minimal")
+    declaration = tool_declaration(_tools()[name])
 
     texts = [declaration.description or ""] if path is None else _texts_at(declaration, path)
     assert texts
     assert all(rule in text for text in texts)
 
 
-@pytest.mark.parametrize("variant", ["flash", "hydrogen"])
 @pytest.mark.parametrize(
     ("path", "rule"),
     [
@@ -504,12 +356,12 @@ def test_minimal_texts_keep_the_rules_the_answer_depends_on(name, path, rule) ->
         ("charts.select_json", "a bar_chart or a table at most 24"),
     ],
 )
-def test_minimal_make_charts_keeps_the_full_chart_texts(variant, path, rule) -> None:
+def test_minimal_make_charts_keeps_the_full_chart_texts(path, rule) -> None:
     tool = _tools()["make_charts"]
-    minimal = tool_declaration(tool, variant=variant, descriptions="minimal")
+    minimal = tool_declaration(tool)
 
-    # The variant's full text, `HYDROGEN_SELECT_JSON_DESCRIPTION` under hydrogen.
-    assert _texts_at(minimal, path) == _texts_at(tool_declaration(tool, variant=variant), path)
+    # The `hydrogen` full text, `HYDROGEN_SELECT_JSON_DESCRIPTION` for `select_json`.
+    assert _texts_at(minimal, path) == _texts_at(_full(tool, hydrogen=True), path)
     assert all(rule in text for text in _texts_at(minimal, path))
 
 
@@ -530,11 +382,11 @@ def test_a_text_the_minimal_surface_lacks_keeps_the_full_one_logged_once(
     monkeypatch.setattr(minimal_surface, "MINIMAL_TOOL_DESCRIPTIONS", tool_texts)
     monkeypatch.setattr(minimal_surface, "MINIMAL_PARAM_DESCRIPTIONS", param_texts)
     plan = _tools()["plan"]
-    full = tool_declaration(plan)
+    full = _full(plan, hydrogen=True)
 
     with caplog.at_level(logging.WARNING, logger=declarations.__name__):
-        minimal = tool_declaration(plan, descriptions="minimal")
-        tool_declaration(plan, descriptions="minimal")
+        minimal = tool_declaration(plan)
+        tool_declaration(plan)
 
     assert minimal.description == full.description
     assert full.parameters_json_schema is not None
@@ -549,7 +401,7 @@ def test_a_text_the_minimal_surface_lacks_keeps_the_full_one_logged_once(
 
 
 async def test_minimal_descriptions_are_the_declarations_sent() -> None:
-    request = await _orchestrator_request(HYDROGEN_SURFACE)
+    request = await _orchestrator_request()
     (tool,) = request.generate_config.tools or []
     assert isinstance(tool, types.Tool)
 
@@ -564,16 +416,16 @@ async def test_minimal_descriptions_are_the_declarations_sent() -> None:
 @pytest.mark.parametrize("name", TOOL_NAMES)
 def test_hydrogen_changes_only_the_texts_it_names(name: str) -> None:
     tool = _tools()[name]
-    flash = tool_declaration(tool)
-    hydrogen = tool_declaration(tool, variant="hydrogen")
+    built = _full(tool)
+    hydrogen = _full(tool, hydrogen=True)
     params = orchestrator_tools.HYDROGEN_PARAM_DESCRIPTIONS.get(name, {})
 
     assert _without_descriptions(hydrogen.parameters_json_schema) == _without_descriptions(
-        flash.parameters_json_schema
+        built.parameters_json_schema
     )
-    assert hydrogen.description == flash.description
+    assert hydrogen.description == built.description
     changed = set(_descriptions(hydrogen.parameters_json_schema)) - set(
-        _descriptions(flash.parameters_json_schema)
+        _descriptions(built.parameters_json_schema)
     )
     assert changed == {stated(text, limits()) for text in params.values()}
 
@@ -590,9 +442,7 @@ def _sha(text: str) -> str:
     [None, TurnHistory("digest", "forced"), TurnHistory("full", "split")],
     ids=["outside-a-turn", "digest-forced", "full-split"],
 )
-@pytest.mark.parametrize("surface", [FLASH_SURFACE, HYDROGEN_SURFACE])
 async def test_each_model_call_s_span_names_the_surface_it_was_sent(
-    surface,
     history: TurnHistory | None,
     exported_spans: InMemorySpanExporter,
     monkeypatch: pytest.MonkeyPatch,
@@ -601,9 +451,8 @@ async def test_each_model_call_s_span_names_the_surface_it_was_sent(
     Outside a turn it names `digest` whatever `STUDIO_HISTORY` says."""
     monkeypatch.setenv("STUDIO_HISTORY", "full")
     current_history.set(history)
-    set_studio_surface(surface)
     with trace.get_tracer(__name__).start_as_current_span("chat"):
-        request = await _orchestrator_request(surface)
+        request = await _orchestrator_request()
 
     config = request.generate_config
     sent = [
@@ -614,8 +463,8 @@ async def test_each_model_call_s_span_names_the_surface_it_was_sent(
     chat = [s for s in exported_spans.get_finished_spans() if s.name.startswith("chat ")]
     attributes = dict(chat[0].attributes or {})
     assert {k: v for k, v in attributes.items() if k.startswith("studio.surface.")} == {
-        "studio.surface.prompt_variant": surface.variant,
-        "studio.surface.tool_desc": surface.tool_descriptions,
+        "studio.surface.prompt_variant": "hydrogen",
+        "studio.surface.tool_desc": "minimal",
         "studio.surface.history": history.arm if history is not None else "digest",
         "studio.surface.instruction_hash": _sha(str(config.system_instruction)),
         "studio.surface.declarations_hash": _sha(json.dumps(sent, ensure_ascii=False)),

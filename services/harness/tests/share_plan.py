@@ -20,8 +20,21 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
-from compiler.sources import source_from_spec_block
-from planner.operations import (
+from harness.plan.checks.references import WholeSum
+from harness.plan.model.decisions import Decision, DecisionFixes
+from harness.plan.model.plan import Plan
+from harness.plan.model.requirements import (
+    AggregateRequirement,
+    DatasetRequirement,
+    Entity,
+    EvidenceRequirement,
+    RequirementSide,
+    ShareOfRequirement,
+    WholeOf,
+    whole_sum,
+)
+from harness.plan.search.envelope import source_from_spec_block
+from harness.plan.terms.operations import (
     AggregateOperation,
     FilterOperation,
     GrowthOperation,
@@ -32,23 +45,8 @@ from planner.operations import (
     Side,
     Translation,
 )
-from planner.plan import (
-    AggregateRequirement,
-    DatasetRequirement,
-    Decision,
-    DecisionFixes,
-    Entity,
-    EvidenceRequirement,
-    Period,
-    Plan,
-    RequirementSide,
-    ShareOfRequirement,
-    WholeOf,
-    WholeSum,
-    whole_sum,
-)
-from planner.records import DenominatorScope, GroupBy, RankAmong, Reduction
-from planner.workflow import (
+from harness.plan.terms.records import DenominatorScope, GroupBy, Period, RankAmong, Reduction
+from harness.plan.terms.workflow import (
     ArtifactKind,
     Binding,
     EvidenceBinding,

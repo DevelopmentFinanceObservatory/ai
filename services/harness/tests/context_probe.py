@@ -8,10 +8,9 @@ plan, and `unbounded_paths` finds any string, array or map in a schema with no
 bound, for `planner.plan`'s own limit tests.
 
 That second job exists because the prefix is cached. Gemini's implicit caching
-matches it across requests, and the shared explicit cache (`harness.prefix_cache`)
-holds the system instruction and the tool declarations, so that saving holds only
-while those stay byte-identical from call to call. The part of a request this
-budget bounds most directly is the `contents` that arrive after the cache is made.
+matches it across requests, the system instruction and the tool declarations, so
+that saving holds only while those stay byte-identical from call to call. The part
+of a request this budget bounds most directly is the `contents` that follow them.
 
 `test_context_budget.py` asserts ceilings against this module's composition
 records, and `just context-baseline` writes them to `context_baseline.json`, so
@@ -51,10 +50,9 @@ words. It is the first message of every planner run: the question, the asks, the
 search readings and the skills they name, and on an amendment, a resume or a repair
 the section that entry adds.
 
-Every request of a run carries the brief as its first content. The explicit cache
-holds the system instruction and the tool declarations only, so the brief travels on
-every request of the run, and only Gemini's implicit caching can bill it at the cached
-rate on a later request. `BRIEF_BUCKET` is what a change to that rendering is measured
+Every request of a run carries the brief as its first content, so the brief travels
+on every request of the run, and Gemini's implicit caching bills it at the cached rate
+on a later request. `BRIEF_BUCKET` is what a change to that rendering is measured
 against.
 """
 
@@ -65,42 +63,44 @@ import re
 from typing import Any
 
 from google.genai import types
-from planner.plan import (
-    MAX_ACROSS_WORDS,
+from harness.plan.checks.references import AnswerMode
+from harness.plan.model.decisions import (
     MAX_DECISION_DESCRIPTION_CHARS,
     MAX_DECISION_OPTIONS,
     MAX_DECISION_RATIONALE_CHARS,
-    MAX_ENTITIES,
-    MAX_ENTITY_NAME_CHARS,
-    MAX_ENTITY_ROLE_CHARS,
-    MAX_MEASURE_CHARS,
     MAX_OPTION_CHARS,
-    MAX_PLAN_DECISIONS,
-    MAX_PREDICATES,
-    MAX_QUESTION_CHARS,
-    MAX_SOURCE_CHARS,
-    AggregateRequirement,
-    AnswerMode,
-    ComparisonRequirement,
-    DatasetRequirement,
     Decision,
     DecisionFixes,
+    ResolvedBy,
+)
+from harness.plan.model.requirements import (
+    MAX_ACROSS_WORDS,
+    MAX_MEASURE_CHARS,
+    MAX_PLAN_DECISIONS,
+    MAX_PREDICATES,
+    MAX_SOURCE_CHARS,
+    AggregateRequirement,
+    ComparisonRequirement,
+    DatasetRequirement,
     Entity,
     FilterRequirement,
     GrowthRequirement,
     JoinRequirement,
-    Period,
     QuotientRequirement,
     RankRequirement,
     RequirementSide,
-    ResolvedBy,
     ShareOfRequirement,
     Unit,
 )
-from planner.records import (
+from harness.plan.model.text import MAX_QUESTION_CHARS
+from harness.plan.terms.records import (
+    MAX_ENTITIES,
+    MAX_ENTITY_NAME_CHARS,
+    MAX_ENTITY_ROLE_CHARS,
     DenominatorScope,
     EntityIn,
     GroupBy,
+    Period,
     RankAmong,
     RankDirection,
     Reduction,
@@ -277,11 +277,10 @@ def compose(llm_request: Any, *, agent: str, scenario: str, call_index: int) -> 
 
 # Stability: what the prompt caches match ------------------------------------------
 #
-# `harness.prefix_cache.prefix_key` hashes the model, the system instruction, the
-# tool declarations and the tool config, so a prefix that starts varying per
-# request creates a cache per variant. Gemini's implicit caching matches the longest
-# leading run of the request it has seen before, so a rewritten earlier content
-# loses the cached share from that point. Neither failure says so in the log.
+# Gemini's implicit caching matches the longest leading run of the request it has
+# seen before: the model, the system instruction, the tool declarations and the
+# tool config, then the contents. A prefix that starts varying per request, or a
+# rewritten earlier content, loses the cached share from that point. Neither failure says so in the log.
 
 
 def system_instruction_text(llm_request: Any) -> str:
@@ -332,7 +331,7 @@ def bucket_chars(record: dict[str, Any], bucket: str) -> int:
 
 # The largest legal plan ----------------------------------------------------------
 #
-# `Plan` limits every string and collection it holds (`planner.plan.MAX_*`) and
+# `Plan` limits every string and collection it holds (`harness.plan.model.plan.MAX_*`) and
 # the serialised size of the model-authored part as a whole
 # (`MAX_PLAN_RECORD_CHARS`), so the largest plan the schema accepts fixes how
 # large a stored plan can get. Three builders here: the record with

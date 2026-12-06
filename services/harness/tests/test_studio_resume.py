@@ -18,12 +18,12 @@ from typing import Any
 
 import httpx2
 import pytest
-from compiler.surface import ProgressCallback, ToolCallResult
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from google.genai import types
 from harness import studio as studio_module
 from harness.card_unit import unit_move
+from harness.pipeline.surface.tool_surface import ProgressCallback, ToolCallResult
 from harness.scripted import ScriptedSurface
 from harness.studio import (
     _answer_again,

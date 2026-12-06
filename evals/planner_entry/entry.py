@@ -52,12 +52,6 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any, Protocol, Self, cast
 
-from compiler.surface import (
-    ToolCallResult,
-    ToolSchema,
-    ToolSurface,
-    ToolSurfaceUnavailableError,
-)
 from data_mcp.search.tool import SearchContext
 from data_mcp.skills.client import name_get_skill_in_call_lines
 from data_mcp.upstream import resolution
@@ -66,7 +60,6 @@ from data_mcp.upstream.graph_wire import NodesResponse
 from data_mcp.upstream.nodes import NodeOutcome
 from google.genai import Client, types
 from google.genai.client import AsyncClient
-from harness.conversation import current_user_message
 from harness.gemini_agent import RecordingState
 from harness.gemini_wire import model_retry_options
 from harness.graph.state import ORCHESTRATOR_SPECS_KEY
@@ -75,29 +68,31 @@ from harness.orchestrator_tools import (
     Resolver,
     build_orchestrator_tools,
 )
-from harness.prefix_cache import PrefixCache
+from harness.pipeline.contracts import resolver_digest
+from harness.pipeline.results import ProblemCode
+from harness.pipeline.stated_scope import StatedScopeReader
+from harness.pipeline.surface.context import current_user_message
+from harness.pipeline.surface.tool_surface import (
+    ToolCallResult,
+    ToolSchema,
+    ToolSurface,
+    ToolSurfaceUnavailableError,
+)
+from harness.pipeline.translation.discovery.deadline import DefinitionNotResolvedError
+from harness.pipeline.translation.discovery.definitions import graph_describe, graph_resolve
+from harness.plan.model.plan import Plan, load_plan, unstated_period_reductions
+from harness.plan.state.plan_slots import SessionState, current_recorded_identity
 from harness.scripted import instruction_text
 from harness.settings import Settings
 from harness.studio_state import ConversationState
-from harness.tool_contracts import resolver_digest
 from harness.turn_budget import TurnBudget, current_turn_budget
 from house_policy import Pick, plan_sources, workflow_spec_ids
 from orchestrator.call import HANDED_OFF, OrchestratorCall
 from planner.call import PlannerCall
-from planner.plan import (
-    Plan,
-    SessionState,
-    current_recorded_identity,
-    load_plan,
-    unstated_period_reductions,
-)
 from planner.source_reads import read_full_history
-from planner.stated_scope import StatedScopeReader
-from planner.tool_results import ProblemCode
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 from score_result import TRANSLATE_STAGE, ResultMatch, Verdict
 from submission.service import first_year_reads
-from translator.discovery import DefinitionNotResolvedError, graph_describe, graph_resolve
 from translator.tool import build_translate
 
 EVAL_DIR = Path(__file__).resolve().parent
@@ -909,12 +904,9 @@ class ModelRequest:
 
 
 # An arm's change to each request the planner's model client is sent, made in place.
-# The system instruction, tools and tool config travel where the request sends them:
-# on the request itself, or, on a request sent against the prefix cache
-# (`harness.prefix_cache`), on that cache's create, which the edit is handed as a
-# request with no contents. The planner sends its requests in one form
-# (`ModelRequest`). An edit reads the instruction through `ModelRequest.system_text`
-# and finds a declaration through `ModelRequest.declarations`.
+# The planner sends its requests in one form (`ModelRequest`). An edit reads the
+# instruction through `ModelRequest.system_text` and finds a declaration through
+# `ModelRequest.declarations`.
 RequestEdit = Callable[[ModelRequest], None]
 
 
@@ -943,9 +935,7 @@ class Probe:
     turn the adapter or the turn budget answers in the model's place is no call. A
     call stays open from its first send until a whole answer arrives or the
     entry's next request starts (`next_request`). A send while one is open is that call
-    sent again (a first-chunk resend, or a resend after the prefix cache was found
-    gone, at open or while its stream was read), so it is one call, timed from its
-    first send. A call whose answer never arrived keeps its usage unknown."""
+    sent again (a first-chunk resend), so it is one call, timed from its first send. A call whose answer never arrived keeps its usage unknown."""
 
     requests: list[ModelRequest] = field(default_factory=list)
     calls: list[dict[str, Any]] = field(default_factory=list)
@@ -955,7 +945,7 @@ class Probe:
     def client(self, client: Client, *, edits: Sequence[RequestEdit] = ()) -> Client:
         """`client`, each streamed request it is sent edited by `edits` and noted, and
         each answer's usage and latency noted. `client` itself is left unchanged."""
-        return _ProbedClient(client, _ProbedModels(client.aio.models, self, edits), edits)
+        return _ProbedClient(client, _ProbedModels(client.aio.models, self, edits))
 
     def next_request(self) -> None:
         """Start a request of the entry. No call stays open across two requests."""
@@ -1040,46 +1030,12 @@ class _ProbedModels:
         return getattr(self._models, name)
 
 
-class _ProbedCaches:
-    """`client.aio.caches` with each create's system instruction, tools and tool config
-    edited by `edits`."""
-
-    def __init__(self, caches: Any, edits: Sequence[RequestEdit]) -> None:
-        self._caches = caches
-        self._edits = tuple(edits)
-
-    async def create(self, *, model: str, config: Any = None) -> types.CachedContent:
-        if self._edits:
-            created = types.CreateCachedContentConfig.model_validate(config or {})
-            prefix = types.GenerateContentConfig(
-                system_instruction=created.system_instruction,
-                tools=created.tools,
-                tool_config=created.tool_config,
-            )
-            request = _edited(model, [], prefix, self._edits)
-            model = request.model
-            config = created.model_copy(
-                update={
-                    "system_instruction": request.config.system_instruction,
-                    "tools": request.config.tools,
-                    "tool_config": request.config.tool_config,
-                }
-            )
-        return await self._caches.create(model=model, config=config)
-
-    def __getattr__(self, name: str) -> Any:
-        return getattr(self._caches, name)
-
-
 class _ProbedAsyncClient:
-    """`client.aio` with `_ProbedModels` and `_ProbedCaches` in place of its own."""
+    """`client.aio` with `_ProbedModels` in place of its own."""
 
-    def __init__(
-        self, aio: AsyncClient, models: _ProbedModels, edits: Sequence[RequestEdit]
-    ) -> None:
+    def __init__(self, aio: AsyncClient, models: _ProbedModels) -> None:
         self._aio = aio
         self.models = models
-        self.caches = _ProbedCaches(aio.caches, edits)
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._aio, name)
@@ -1093,9 +1049,9 @@ class _ProbedClient(Client):
     stays open when this one is collected.
     """
 
-    def __init__(self, client: Client, models: _ProbedModels, edits: Sequence[RequestEdit]) -> None:
+    def __init__(self, client: Client, models: _ProbedModels) -> None:
         self._client = client
-        self._probed_aio = _ProbedAsyncClient(client.aio, models, edits)
+        self._probed_aio = _ProbedAsyncClient(client.aio, models)
 
     @property
     def aio(self) -> AsyncClient:
@@ -1325,12 +1281,11 @@ def recorded_surface(
 
 @dataclass(frozen=True)
 class EntrySettings:
-    """What a run hands each entry besides its task: the prefix cache, the model
-    client (a live one when `None`), the arm's request edits (`RequestEdit`), the
+    """What a run hands each entry besides its task: the model client (a live one
+    when `None`), the arm's request edits (`RequestEdit`), the
     eval's time limit per entry, and the reader of the provider scope the user's
     words state."""
 
-    prefix_cache: PrefixCache | None
     client: Client | None = None
     edits: tuple[RequestEdit, ...] = ()
     timeout_s: float = 300.0

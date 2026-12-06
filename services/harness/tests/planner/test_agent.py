@@ -31,34 +31,6 @@ from typing import Any, cast, override
 
 import pytest
 from analysis_mcp.server import mcp as analysis_mcp
-from compiler.compile import (
-    CompileIssueCode,
-    compile_plan,
-    sources_named_by_parts,
-    wholes_on_their_sources,
-)
-from compiler.evidence import (
-    RetrievalEvidence,
-    check_evidence,
-    errors,
-    evidence_from_source,
-    named_members,
-    resolve_group,
-    resolve_name,
-)
-from compiler.parent_surface import ParentSurface
-from compiler.sources import (
-    PROVIDER_ACCOUNT,
-    DiscoveryStatus,
-    named_by_part,
-    outcome_from_envelope,
-    source_from_spec_block,
-)
-from compiler.surface import (
-    ToolCallResult,
-    ToolSurface,
-    ToolSurfaceUnavailableError,
-)
 from data_mcp.definitions.identity import canonicalize, spec_id_for
 from data_mcp.definitions.memory import InMemoryDefinitionStore
 from data_mcp.definitions.writes import MAX_IDENTITY_BYTES, windowed_identity
@@ -75,123 +47,163 @@ from harness.graph.state import (
     store_search,
 )
 from harness.orchestrator_tools import _search_context
-from harness.plan_display import card_questions, plan_words, shown_decisions, switchable_decision
-from harness.planner_adapter import _RevisionSession
-from harness.public_mcp.ops import vouched_executor
-from harness.reading_pins import _pin_sources
-from harness.scope_choices import PLANNER_AXES_BLOCK_KEY, DerivedSide, DerivedWhole
-from harness.sentences import PlanWords, refusal_reason, refusal_sentence
-from harness.studio_state import ConversationState, _turn_identities, _wire_id
-from harness.studio_translate import _RecordingExecutor, _Translator
-from harness.switch_outcome import as_authored
-from harness.turn import transcript
-from harness.turn.events import Paused
-from harness.turn.store import AgentRecord
-from harness.turn_events import PLANNER_ASK
-from harness.turn_records import RecordedIdentity, SearchReading, _periods
-from harness.wire import UnitChoice
-from planner import source_reads as planner_source_reads
-from planner import tools as planner_tool_functions
-from planner.call import CallSession, elected_spec_ids, prices_chosen
-from planner.operations import (
-    AggregateOperation,
-    RetrieveOperation,
-    Translation,
+from harness.pipeline.compilation.compile import compile_plan
+from harness.pipeline.compilation.issues import CompileIssueCode
+from harness.pipeline.compilation.state import sources_named_by_parts, wholes_on_their_sources
+from harness.pipeline.evidence.check import check_evidence, errors
+from harness.pipeline.evidence.entities import (
+    RetrievalEvidence,
+    named_members,
+    resolve_group,
+    resolve_name,
 )
-from planner.parties import PARTY_ROLES, PartyRole, flow_side, party_role
-from planner.plan import (
+from harness.pipeline.evidence.series import evidence_from_source
+from harness.pipeline.prices import (
+    PRICES_OPTIONS,
+    AnsweredPart,
+    Parts,
+    PricesChoice,
+    plan_held_choices,
+    prices_decisions,
+    row_members_left,
+    whole_unit_slots,
+)
+from harness.pipeline.results import Outcome, ProblemCode, problem
+from harness.pipeline.surface.parent import ParentSurface
+from harness.pipeline.surface.tool_surface import (
+    ToolCallResult,
+    ToolSurface,
+    ToolSurfaceUnavailableError,
+)
+from harness.pipeline.translation.discovery.deadline import DefinitionNotResolvedError
+from harness.pipeline.translation.discovery.discover_source import build_discover_source
+from harness.pipeline.translation.discovery.log import (
+    DiscoveryLog,
+    DiscoveryRecord,
+    load_log,
+    save_log,
+)
+from harness.pipeline.translation.discovery.resolution import resolving_once
+from harness.pipeline.translation.mechanical import build_translation
+from harness.pipeline.translation.referral import (
+    ENTITY_CHOICE_REPAIR,
+    OUTCOME_OF,
+    REPAIR_OF,
+    Referral,
+    ReferralKind,
+    StalePin,
+    load_referral,
+    save_referral,
+)
+from harness.plan.checks.references import AnswerMode, WholeSum
+from harness.plan.model.decisions import (
+    MAX_DECISION_DESCRIPTION_CHARS,
+    MAX_DECISION_RATIONALE_CHARS,
+    Decision,
+    DecisionFixes,
+    PlanStatus,
+    ResolvedBy,
+    fix_disagreements,
+    is_scope_choice,
+    is_search_pin,
+    pin_slot_moves,
+    scope_choice_slot,
+    search_pin_slot,
+)
+from harness.plan.model.plan import (
+    Plan,
+    authored,
+    compiled_source,
+    covered,
+    load_plan,
+    plan_revision,
+    save_plan,
+    split_of,
+    stored_plan,
+)
+from harness.plan.model.requirements import (
+    MAX_PLAN_DECISIONS,
+    MAX_PLAN_REQUIREMENTS,
+    AggregateRequirement,
+    AskAnswer,
+    ComparisonRequirement,
+    DatasetRequirement,
+    Decline,
+    Entity,
+    EvidenceRequirement,
+    FilterRequirement,
+    FirstYear,
+    GrowthRequirement,
+    JoinRequirement,
+    QuotientRequirement,
+    RankRequirement,
+    RequirementSide,
+    ShareOfRequirement,
+    SumOfRequirement,
+    Unit,
+    UnsupportedOperation,
+    WholeOf,
+    inputs_of,
+    is_dataset,
+    open_window,
+    whole_on_source,
+    whole_side,
+)
+from harness.plan.model.text import MAX_PLAN_RECORD_CHARS, MAX_QUESTION_CHARS
+from harness.plan.search.envelope import (
+    PROVIDER_ACCOUNT,
+    DiscoveryStatus,
+    outcome_from_envelope,
+    source_from_spec_block,
+)
+from harness.plan.search.groups import named_by_part
+from harness.plan.search.scope_choices import PLANNER_AXES_BLOCK_KEY, DerivedSide, DerivedWhole
+from harness.plan.state.plan_slots import (
     ALIGNED_PINS_STATE_KEY,
     AMENDMENT_ENTRY_STATE_KEY,
     ASK_BREAKDOWNS_STATE_KEY,
     ASKS_ACROSS_YEARS_STATE_KEY,
     ASKS_STATE_KEY,
-    MAX_DECISION_DESCRIPTION_CHARS,
-    MAX_DECISION_RATIONALE_CHARS,
-    MAX_PLAN_DECISIONS,
-    MAX_PLAN_RECORD_CHARS,
-    MAX_PLAN_REQUIREMENTS,
     MAX_PLAN_ROUNDS,
-    MAX_QUESTION_CHARS,
     PIN_SOURCES_STATE_KEY,
     PLAN_ROUNDS_STATE_KEY,
     PLAN_STATE_KEY,
     REFUSED_SPECS_STATE_KEY,
     SPEC_SEARCHED_STATE_KEY,
     WINDOWED_PINS_STATE_KEY,
-    AggregateRequirement,
-    AnswerMode,
-    AskAnswer,
     AskBreakdown,
-    ComparisonRequirement,
-    DatasetRequirement,
-    Decision,
-    DecisionFixes,
-    Decline,
-    Entity,
-    EvidenceRequirement,
-    FilterRequirement,
-    FirstYear,
     FullHistory,
-    GrowthRequirement,
-    JoinRequirement,
-    Period,
     PinSource,
-    Plan,
-    PlanStatus,
-    QuotientRequirement,
-    RankRequirement,
     RefusedSpec,
-    RequirementSide,
-    ResolvedBy,
     SessionState,
-    ShareOfRequirement,
-    SumOfRequirement,
-    Unit,
-    UnsupportedOperation,
-    WholeOf,
-    WholeSum,
     WindowedPin,
     aligned_pins,
-    authored,
     clear_plan,
     clear_unsupported,
-    compile_warnings,
-    compiled_source,
-    covered,
     current_discovery_time_left,
     current_recorded_identity,
-    fix_disagreements,
-    held_sources,
-    inputs_of,
-    is_dataset,
-    is_scope_choice,
-    is_search_pin,
     load_optional_declines,
-    load_plan,
     load_plan_rounds,
     load_unsupported,
-    open_window,
     period_window,
-    pin_slot_moves,
     pin_sources,
     pin_verdicts,
-    plan_revision,
     record_optional_decline,
     record_unsupported,
     save_full_history,
     save_pin_sources,
-    save_plan,
     save_plan_rounds,
     save_refused_specs,
-    scope_choice_slot,
-    search_pin_slot,
-    split_of,
-    stored_plan,
-    whole_on_source,
-    whole_side,
     windowed_pins,
 )
-from planner.records import (
+from harness.plan.state.standing import compile_warnings, held_sources
+from harness.plan.terms.operations import (
+    AggregateOperation,
+    RetrieveOperation,
+    Translation,
+)
+from harness.plan.terms.parties import PARTY_ROLES, PartyRole, flow_side, party_role
+from harness.plan.terms.records import (
     MAX_ENTITIES,
     AmbiguousEntityReading,
     AmbiguousSourceReading,
@@ -204,6 +216,7 @@ from planner.records import (
     EvidenceIssue,
     EvidenceIssueCode,
     GroupBy,
+    Period,
     PeriodThreshold,
     RankAmong,
     RankDirection,
@@ -214,8 +227,31 @@ from planner.records import (
     SourceNameCandidate,
     StatVarReading,
 )
+from harness.plan.terms.workflow import (
+    EvidenceBinding,
+    SelectedSource,
+    ToolId,
+    Workflow,
+    WorkflowStep,
+)
+from harness.plan.texts import PLANNER_ASK
+from harness.plan_display import card_questions, plan_words, shown_decisions, switchable_decision
+from harness.planner_adapter import _RevisionSession
+from harness.public_mcp.ops import vouched_executor
+from harness.reading_pins import _pin_sources
+from harness.sentences import PlanWords, refusal_reason, refusal_sentence
+from harness.studio_state import ConversationState, _turn_identities, _wire_id
+from harness.studio_translate import _RecordingExecutor, _Translator
+from harness.switch_outcome import as_authored
+from harness.turn import transcript
+from harness.turn.events import Paused
+from harness.turn.store import AgentRecord
+from harness.turn_records import RecordedIdentity, SearchReading, _periods
+from harness.wire import UnitChoice
+from planner import source_reads as planner_source_reads
+from planner import tools as planner_tool_functions
+from planner.call import CallSession, elected_spec_ids, prices_chosen
 from planner.source_reads import read_full_history, with_source_reads
-from planner.tool_results import Outcome, ProblemCode, problem
 from planner.tools import (
     ASK_ACCEPTED,
     PENDING_ASK_STATE_KEY,
@@ -223,20 +259,9 @@ from planner.tools import (
     load_pending_ask,
     ready_and_end,
 )
-from planner.workflow import EvidenceBinding, SelectedSource, ToolId, Workflow, WorkflowStep
 from pydantic import ValidationError
 from pydantic_core import to_jsonable_python
 from submission import service as submission_service
-from submission.prices_choice import (
-    PRICES_OPTIONS,
-    AnsweredPart,
-    Parts,
-    PricesChoice,
-    plan_held_choices,
-    prices_decisions,
-    row_members_left,
-    whole_unit_slots,
-)
 from submission.service import (
     COMBINATION_OPTIONS,
     COMBINE_OPTION,
@@ -258,26 +283,6 @@ from submission.service import (
     save_aligned_pin,
     scope_choice_decisions,
     searched_pins,
-)
-from translator.discovery import (
-    DefinitionNotResolvedError,
-    DiscoveryLog,
-    DiscoveryRecord,
-    build_discover_source,
-    load_log,
-    resolving_once,
-    save_log,
-)
-from translator.mechanical import build_translation
-from translator.referral import (
-    ENTITY_CHOICE_REPAIR,
-    OUTCOME_OF,
-    REPAIR_OF,
-    Referral,
-    ReferralKind,
-    StalePin,
-    load_referral,
-    save_referral,
 )
 from translator.tool import authored_answer
 
@@ -356,7 +361,7 @@ DEFAULT_STEPS = [
 ]
 DEFAULT_SOURCES = [{"spec_id": SPEC, "sentence": "external debt service"}]
 
-# The referral kinds the user decides (`translator.referral.USER_DECIDES`).
+# The referral kinds the user decides (`harness.pipeline.translation.referral.USER_DECIDES`).
 HANDED_BACK_KINDS = (
     ReferralKind.REQUIREMENT_UNMEETABLE,
     ReferralKind.UNSUPPORTED_ASK,
@@ -12327,7 +12332,7 @@ def test_a_windowed_pin_stored_with_member_lists_is_left_out(
     stale = kept.model_dump(mode="json") | {"spec_id": "spec_" + "9" * 32, "stat_vars": ["GDP"]}
     state: dict[str, Any] = {WINDOWED_PINS_STATE_KEY: [stale, kept.model_dump(mode="json")]}
 
-    with caplog.at_level(logging.WARNING, logger="planner.plan"):
+    with caplog.at_level(logging.WARNING, logger="harness.plan.state.plan_slots"):
         held = windowed_pins(state)
 
     assert held == {kept.spec_id: kept}

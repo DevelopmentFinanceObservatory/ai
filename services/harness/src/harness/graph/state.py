@@ -25,28 +25,29 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Annotated, Any, Final, Literal, NamedTuple
 
 from data_mcp.search.tool import MAX_PARTS
-from planner.plan import (
-    AskBreakdown,
-    DatasetRequirement,
-    SessionState,
-    Unit,
-    earlier_block,
-    earlier_blocks,
-    held_sources,
-    scope_unread,
-    stored_plan,
-    with_blocks,
-)
-from planner.plan import Plan as PlannerPlan
-from planner.workflow import SelectedSource
 from pydantic import BaseModel, BeforeValidator, Field, TypeAdapter, ValidationError
-from submission.prices_choice import (
+
+from harness.pipeline.contracts import (
+    reading_facts,
+)
+from harness.pipeline.prices import (
     UNIT_SLOT_PREFIX,
     USER_PRICES_SLOT_PREFIXES,
     measure_key,
     plan_unit,
 )
-
+from harness.plan.model.plan import Plan as PlannerPlan
+from harness.plan.model.plan import stored_plan
+from harness.plan.model.requirements import DatasetRequirement, Unit
+from harness.plan.state.plan_slots import (
+    AskBreakdown,
+    SessionState,
+    earlier_block,
+    earlier_blocks,
+    scope_unread,
+)
+from harness.plan.state.standing import held_sources, with_blocks
+from harness.plan.terms.workflow import SelectedSource
 from harness.price_decisions import (
     PRICES_BEFORE_DECISIONS,
     HeldUnit,
@@ -60,9 +61,6 @@ from harness.price_decisions import (
     user_priced_parts,
 )
 from harness.settings import StudioHistory
-from harness.tool_contracts import (
-    reading_facts,
-)
 from harness.turn.events import APPROVE_UNIT_OFFERS_KEY
 from harness.turn.store import SPECS_KEY, WAITING_HISTORY_KEY, FrameKey, FrameKeys
 from harness.turn_records import Origin, PricesForm, SearchReading, open_prices, prices_form
@@ -84,7 +82,7 @@ APPROVE_PAUSE: Final = "approve"
 ORCHESTRATOR_FRAMES_KEY = "orchestrator:frames"  # frame id -> {"ref", "view", "store_ref"}
 # The members of a frame's entry naming the plan step whose result it was
 # registered as: the step's id and the revision of the plan it ran in
-# (`planner.plan.plan_revision`), read together by `frame_plan_ref`.
+# (`harness.plan.model.plan.plan_revision`), read together by `frame_plan_ref`.
 FRAME_PLAN_STEP = "plan_step"
 FRAME_PLAN_REVISION = "plan_revision"
 _PLAN_MEMBERS: Final = frozenset({FRAME_PLAN_STEP, FRAME_PLAN_REVISION})
@@ -104,8 +102,8 @@ ORCHESTRATOR_SEARCHES_KEY = "orchestrator:searches"
 # `plan_done`; `harness.studio` keeps it with the turn's record.
 ORCHESTRATOR_PLAN_RECORDS_KEY = "orchestrator:plan_records"
 # Compile spec_id -> how a plan step's retrieval of it was served, as
-# `harness.scope_choices.served_facts` JSON, for each compile alignment moved
-# inputs onto (`planner.plan.aligned_pins`), which no search reading holds.
+# `harness.plan.search.scope_choices.served_facts` JSON, for each compile alignment moved
+# inputs onto (`harness.plan.model.plan.aligned_pins`), which no search reading holds.
 # Written by `execute` (`record_served_scopes`), read by `plan_done`
 # (`record_plan`) into the plan record's `PlanSource.aligned_basis`.
 ORCHESTRATOR_ALIGNED_SERVED_KEY = "orchestrator:aligned_served"
@@ -166,7 +164,7 @@ ORCHESTRATOR_UNIT_DEFAULTS_KEY = "orchestrator:unit_defaults"
 # the series their fetches defaulted (`unit_defaults`), seeded by
 # `harness.studio` from `ConversationState.prior_ledger_state`; unset when no
 # earlier turn read any. The blocks
-# themselves resolve through `planner.plan.earlier_block`.
+# themselves resolve through `harness.plan.model.plan.earlier_block`.
 ORCHESTRATOR_PRIOR_LEDGER_KEY = "orchestrator:prior_ledger"
 # The orchestrator's conversation while its run waits on a hand-back, as
 # `orchestrator.run.StoredHistory` JSON, written and taken by the
@@ -208,7 +206,7 @@ ORCHESTRATOR_APPLIED_KEY = "orchestrator:applied_choice"
 # computed that ask (`_kept_asks`), written by `execute` when a run stops and
 # read by `plan_done`; cleared by `plan_start` and `plan_done`.
 ORCHESTRATOR_KEPT_ASKS_KEY = "orchestrator:kept_asks"
-# The `failed_step` (`executor.outcomes.failed_step`) of the latest run of this
+# The `failed_step` (`harness.pipeline.execution.outcomes.failed_step`) of the latest run of this
 # plan call that stopped and went back to the planner, written by `execute` on
 # its `"replan"` edge. `plan_done` reads its remedy when the planner then
 # refuses. `plan_start` and `plan_done` clear it.
@@ -219,7 +217,7 @@ ORCHESTRATOR_REPLANNED_STOP_KEY = "orchestrator:replanned_stop"
 # which then finds the run and its stored plan already there.
 APPROVED_RUN_KEY = "orchestrator:approved_run"
 # The user's words for each amendment of this plan call's plan that the
-# planner drafted, in order, each cut to `planner.plan.MAX_QUESTION_CHARS`.
+# planner drafted, in order, each cut to `harness.plan.model.plan.MAX_QUESTION_CHARS`.
 # Written by the `planner` node, cleared by `plan_start`, and handed to the
 # agent by `plan_done`, since the amendment reaches the planner alone.
 ORCHESTRATOR_AMENDMENTS_KEY = "orchestrator:amendments"
@@ -1484,7 +1482,7 @@ UNREADABLE_PLAN_NOTE = (
 )
 
 # What the card of a plan drafted again opens with when the plan the user answered
-# divided by a total an earlier release worked out (`planner.plan.rests_on_stale_whole`).
+# divided by a total an earlier release worked out (`harness.plan.model.plan.rests_on_stale_whole`).
 STALE_WHOLE_NOTE = (
     "The plan you were shown divided by a total worked out before an update, so this plan "
     "asks for that total again, with any change you typed."

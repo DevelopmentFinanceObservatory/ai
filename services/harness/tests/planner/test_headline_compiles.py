@@ -6,17 +6,19 @@ from __future__ import annotations
 from typing import Any, cast
 
 from analysis_mcp.server import mcp as analysis_mcp
-from compiler.compile import compile_plan
-from compiler.parent_surface import ParentSurface
-from compiler.sources import source_from_spec_block
-from compiler.surface import ToolSurface
 from data_mcp.server import mcp as data_mcp
+from harness.pipeline.compilation.compile import compile_plan
+from harness.pipeline.results import Outcome
+from harness.pipeline.surface.parent import ParentSurface
+from harness.pipeline.surface.tool_surface import ToolSurface
+from harness.pipeline.translation.discovery.discover_source import build_discover_source
+from harness.pipeline.translation.mechanical import build_translation
+from harness.plan.checks.references import AnswerMode
+from harness.plan.model.plan import load_plan
+from harness.plan.search.envelope import source_from_spec_block
+from harness.plan.state.plan_slots import pin_sources
+from harness.plan.terms.workflow import Workflow
 from harness.public_mcp.ops import vouched_executor
-from planner.plan import AnswerMode, load_plan, pin_sources
-from planner.tool_results import Outcome
-from planner.workflow import Workflow
-from translator.discovery import build_discover_source
-from translator.mechanical import build_translation
 
 from ..decision_drafts import drafts
 from ..planner_tools import call_planner_tool, planner_tools

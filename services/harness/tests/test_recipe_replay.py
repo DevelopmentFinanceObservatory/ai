@@ -39,12 +39,16 @@ from common.service.caller import (
     set_supplied_turn,
     vouched_caller_headers,
 )
-from compiler.parent_surface import CallerTurn
 from data_mcp.get_data.mint import RootMint
 from data_mcp.upstream.operations import QueuedOperation
 from dfo_frame_grammar import Frame, frame_sha256, mint_content_version
 from fastmcp.tools import ToolResult
-from harness.conversation import current_caller_turn, current_conversation_id, current_turn_id
+from harness.pipeline.surface.context import (
+    current_caller_turn,
+    current_conversation_id,
+    current_turn_id,
+)
+from harness.pipeline.surface.parent import CallerTurn
 from harness.recipe_replay import Pending, Refused, Replayed, replay_recipe
 from testkit.clock import FakeClock
 
@@ -1022,7 +1026,7 @@ def test_the_replayer_imports_no_model_planner_or_session_code() -> None:
     compiler, the executor, the model runtime, or the rest of the harness package."""
     probe = (
         "import sys, harness.recipe_replay\n"
-        "roots = ('planner', 'compiler', 'executor', 'translator', 'orchestrator', "
+        "roots = ('planner', 'translator', 'orchestrator', "
         "'pydantic_ai', 'google.genai', 'sqlalchemy', 'asyncpg')\n"
         "loaded = sorted(m for m in sys.modules if m.split('.')[0] == 'harness' "
         "or any(m == r or m.startswith(r + '.') for r in roots))\n"

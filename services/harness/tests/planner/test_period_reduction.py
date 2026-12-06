@@ -22,22 +22,27 @@ from typing import Any
 
 import pytest
 from data_mcp.definitions.identity import canonicalize, spec_id_for
-from harness.reading_pins import _pin_sources
-from harness.turn_records import RecordedIdentity, SearchReading
-from planner.plan import (
-    AMENDMENT_ENTRY_STATE_KEY,
-    ASKS_ACROSS_YEARS_STATE_KEY,
-    ASKS_STATE_KEY,
-    MAX_PLAN_RECORD_CHARS,
+from harness.pipeline.results import Outcome, ProblemCode
+from harness.plan.checks.references import AnswerMode
+from harness.plan.model.decisions import Decision, DecisionFixes, ResolvedBy
+from harness.plan.model.plan import (
+    Plan,
+    answering_results,
+    authored,
+    frame_shapes,
+    load_plan,
+    period_licences_held,
+    plan_revision,
+    save_plan,
+    split_of,
+    unstated_period_reductions,
+)
+from harness.plan.model.requirements import (
     MAX_PLAN_REQUIREMENTS,
     AggregateRequirement,
-    AnswerMode,
     AskAnswer,
-    Breakdown,
     ComparisonRequirement,
     DatasetRequirement,
-    Decision,
-    DecisionFixes,
     Decline,
     Entity,
     EvidenceRequirement,
@@ -45,45 +50,42 @@ from planner.plan import (
     FirstYear,
     GrowthRequirement,
     OneYearRead,
-    Period,
     PeriodLicence,
-    PinSource,
-    Plan,
     QuotientRequirement,
     RankRequirement,
     RequirementSide,
-    ResolvedBy,
     ShareOfRequirement,
     SumOfRequirement,
     Unit,
     UnsupportedOperation,
-    WindowedPin,
-    answering_results,
-    authored,
-    current_recorded_identity,
-    frame_shapes,
     inputs_of,
-    load_plan,
     one_year_followed,
     origin_of,
-    period_licences_held,
-    plan_revision,
+    whole_history_split,
+)
+from harness.plan.model.text import MAX_PLAN_RECORD_CHARS
+from harness.plan.shapes.rules import VALUE_KEPT_SPAN_PAIRS
+from harness.plan.state.plan_slots import (
+    AMENDMENT_ENTRY_STATE_KEY,
+    ASKS_ACROSS_YEARS_STATE_KEY,
+    ASKS_STATE_KEY,
+    PinSource,
+    WindowedPin,
+    current_recorded_identity,
     record_optional_decline,
     save_pin_sources,
-    save_plan,
-    split_of,
-    unstated_period_reductions,
-    whole_history_split,
     windowed_pins,
 )
-from planner.records import (
+from harness.plan.terms.records import (
     MAX_ENTITIES,
+    Breakdown,
     BreakdownDimension,
     DenominatorScope,
     EntityIn,
     GroupBy,
     GrowthChange,
     OpenPeriodFault,
+    Period,
     PeriodThreshold,
     RankAmong,
     RankDirection,
@@ -94,8 +96,8 @@ from planner.records import (
     RollingWindow,
     ValueThreshold,
 )
-from planner.shapes import VALUE_KEPT_SPAN_PAIRS
-from planner.tool_results import Outcome, ProblemCode
+from harness.reading_pins import _pin_sources
+from harness.turn_records import RecordedIdentity, SearchReading
 from pydantic import ValidationError
 from submission.service import OneYear, _window_pins
 
@@ -3285,7 +3287,7 @@ def test_the_sides_of_a_pairing_are_offered_one_year_together(
 # --- The whole-history split -------------------------------------------------
 #
 # A dataset read from its first year serves only the steps rolling from their
-# start (`planner.plan.whole_history_split`), and every other reader keeps its
+# start (`harness.plan.model.plan.whole_history_split`), and every other reader keeps its
 # stated years. These rows read the plan `propose_plan` validates before it
 # records the split: its requirements as the model wrote them, and the first
 # year on record of each dataset pinned to `_OPEN_SPEC`, which `_SHOWN_OPEN`

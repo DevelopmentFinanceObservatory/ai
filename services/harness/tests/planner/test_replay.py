@@ -16,17 +16,17 @@ from typing import Any
 
 import pytest
 from common.apis.errors import LiveApisError
-from compiler.surface import FixtureSurface, ToolCallResult
 from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from harness import switch_outcome
+from harness.pipeline.stated_scope import TextReading
+from harness.pipeline.surface.tool_surface import FixtureSurface, ToolCallResult
+from harness.plan.model.plan import load_plan
 from harness.planner_adapter import PlannerAdapter
 from harness.settings import Settings
 from harness.wiring import build_planner
 from planner.draft import InexpressibleError, Readings, project
 from planner.draft import Step as DraftStep
 from planner.minimal import agent
-from planner.plan import load_plan
-from planner.stated_scope import TextReading
 from submission.service import Proposal
 
 from .test_minimal import (
@@ -39,8 +39,6 @@ from .test_minimal import (
     replay_drafts,
     validate,
 )
-
-pytestmark = pytest.mark.usefixtures("hydrogen_studio")
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 
@@ -303,7 +301,7 @@ async def _stated_scope_record(read: Any) -> tuple[Any, dict[str, Any]]:
     recording = entry.load_recording(task.recording_id)
     surface = entry.recorded_surface(recording, schemas=await validate.tool_schemas())
     model = validate.ScriptedModel([[("plan", await _reference_program(_STATED))]])
-    settings = entry.EntrySettings(prefix_cache=None, client=model.client, stated_scope=read)
+    settings = entry.EntrySettings(client=model.client, stated_scope=read)
     run = await minimal_entry.minimal_entry(task, recording, surface, settings=settings)
     assert run.error is None, run.error
     record = {

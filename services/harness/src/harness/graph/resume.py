@@ -55,28 +55,6 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
 
-from compiler.capabilities import CAPABILITIES
-from compiler.surface import ToolSurface
-from executor.completion import ResultPublisher, run_hand_back
-from executor.ledger import (
-    TERMINAL_STATUSES,
-    Fail,
-    LedgerUnavailableError,
-    RunLedger,
-    RunRecord,
-    RunStatus,
-    record_change,
-    store_faults,
-)
-from executor.outcomes import Accepted, StepEnding, answer_checks, step_endings
-from executor.run import (
-    FetchSeriesStats,
-    LabelRefs,
-    UnreadableRunError,
-    load_submission,
-    resume_run,
-)
-
 from harness.graph.answer import (
     answer_frames,
     answer_notes,
@@ -89,8 +67,24 @@ from harness.graph.delivery import Delivery, deliver
 from harness.graph.events import GraphEvent
 from harness.graph.interfaces import Executor
 from harness.graph.plan_done import HandBack, StepSummary
+from harness.pipeline.contracts import HarnessCode
+from harness.pipeline.execution.completion import ResultPublisher, run_hand_back
+from harness.pipeline.execution.entry import UnreadableRunError, load_submission, resume_run
+from harness.pipeline.execution.ledger import (
+    TERMINAL_STATUSES,
+    Fail,
+    LedgerUnavailableError,
+    RunLedger,
+    RunRecord,
+    RunStatus,
+    record_change,
+    store_faults,
+)
+from harness.pipeline.execution.outcomes import Accepted, StepEnding, answer_checks, step_endings
+from harness.pipeline.execution.records import FetchSeriesStats, LabelRefs
+from harness.pipeline.surface.capabilities import CAPABILITIES
+from harness.pipeline.surface.tool_surface import ToolSurface
 from harness.plan_display import change_inputs, share_wholes
-from harness.tool_contracts import HarnessCode
 from harness.turn.node import NodeCtx
 
 logger = logging.getLogger(__name__)

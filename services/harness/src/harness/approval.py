@@ -28,7 +28,7 @@ from __future__ import annotations
 from datetime import datetime
 from enum import StrEnum
 
-from planner.records import StrictModel
+from harness.plan.terms.records import StrictModel
 
 
 class ApprovalDecision(StrEnum):

@@ -68,7 +68,6 @@ from pathlib import Path
 from typing import Any, NoReturn
 
 from common.apis.errors import LiveApisError
-from compiler.surface import ToolCallResult, ToolSchema, ToolSurfaceUnavailableError
 from entry import (
     EntrySettings,
     EntrySurface,
@@ -80,9 +79,14 @@ from entry import (
     surface_key,
 )
 from google.genai import types
+from harness.pipeline.stated_scope import StatedScopeNotServedError, TextReading
+from harness.pipeline.surface.tool_surface import (
+    ToolCallResult,
+    ToolSchema,
+    ToolSurfaceUnavailableError,
+)
 from minimal_entry import STATED_SCOPE_READ, minimal_entry
 from planner.call import PlannerCall
-from planner.stated_scope import StatedScopeNotServedError, TextReading
 from validate import SCRIPTED_USAGE, ScriptedModel
 
 # The arm whose records' drafts a replay reads unless told others (`arms.BASELINE`).
@@ -440,7 +444,6 @@ async def replay_record(
         recording,
         EntrySurface(tools=tools, translation=TranslationCalls({}, schemas=())),
         settings=EntrySettings(
-            prefix_cache=None,
             client=model.client,
             stated_scope=tools.read_stated_scope if reads else None,
         ),

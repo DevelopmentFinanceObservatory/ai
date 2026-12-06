@@ -35,8 +35,8 @@ from typing import Any
 
 from harness.db import plan_rewrite
 from harness.db.jsonb import to_json_param
+from harness.db.legacy_steps import legacy_digest, legacy_revision
 from harness.db.plan_rewrite import Analysis, Row, Targets
-from planner.legacy_steps import legacy_digest, legacy_revision
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -148,7 +148,7 @@ def rolling_past_the_data(plan: _Json, *, past: int = 2) -> _Json:
     return legacy
 
 
-# The requirement kinds `planner.plan._ProviderAligned` drops
+# The requirement kinds `harness.plan.model.plan._ProviderAligned` drops
 # `accept_provider_difference` from.
 _PROVIDER_ALIGNED = frozenset({"comparison", "sum_of", "share_of", "quotient"})
 

@@ -29,19 +29,11 @@ import pydantic
 import pytest
 import rfc8785
 from dfo_analysis_engine.hashed_fields import revision_content
-from executor.ledger import (
-    RequestAuthorisation,
-    SourcePolicy,
-    idempotency_key,
-    stored_run,
-    submission_content,
-    submission_digest,
-)
-from executor.run import ApprovedWork, Submission, approved_work, run_candidate
 from harness.approval import ApprovalDecision, ApprovalRecord
-from harness.conversation import ledger_conversation_id
 from harness.db import plan_rewrite
 from harness.db.jsonb import to_json_param
+from harness.db.legacy_request_runs import legacy_graph_digest
+from harness.db.legacy_steps import UnreadableCode, UnreadablePlanError, legacy_revision
 from harness.db.plan_rewrite import (
     BACKUP_TABLE,
     CONVERSATIONS_TABLE,
@@ -53,6 +45,20 @@ from harness.db.plan_rewrite import (
 from harness.graph.execute import REAPPROVE_NOTE, _not_run
 from harness.graph.orchestrate import AgentHandBack, carried_record
 from harness.graph.state import ORCHESTRATOR_PLAN_RAN_STATUS, CarriedRef, TurnInput
+from harness.pipeline.execution.entry import ApprovedWork, approved_work, run_candidate
+from harness.pipeline.execution.ledger import (
+    RequestAuthorisation,
+    SourcePolicy,
+    idempotency_key,
+    stored_run,
+    submission_content,
+    submission_digest,
+)
+from harness.pipeline.execution.records import Submission
+from harness.pipeline.surface.context import ledger_conversation_id
+from harness.plan.model.plan import Plan, plan_revision
+from harness.plan.state.plan_slots import PLAN_STATE_KEY
+from harness.plan.terms.workflow import Workflow
 from harness.plan_card import PLAN_CARD_KEYS, plan_card
 from harness.run_ledger import admit_on, store_plan_on
 from harness.studio_state import _PendingInterrupt
@@ -65,10 +71,6 @@ from harness.turn.transcript import Transcript
 from harness.turn_records import PlanRecord
 from harness.wire import PlanApproved
 from orchestrator.run import StoredHistory
-from planner.legacy_request_runs import legacy_graph_digest
-from planner.legacy_steps import UnreadableCode, UnreadablePlanError, legacy_revision
-from planner.plan import PLAN_STATE_KEY, Plan, plan_revision
-from planner.workflow import Workflow
 from pydantic_ai import Conversation
 from pydantic_ai.messages import (
     ModelRequest,
@@ -996,7 +998,9 @@ async def test_an_unlock_on_a_dead_connection_keeps_the_sweeps_status(
         status, summary, _ = await _run(pg_engine, Mode.APPLY, targets=_MOVED)
 
     assert (status, summary["rewritten"]) == (0, 1)
-    assert [record.levelno for record in caplog.records] == [logging.WARNING]
+    # The sweep's own records: seeding logs through other modules' loggers.
+    swept = [record for record in caplog.records if record.name == plan_rewrite.__name__]
+    assert [record.levelno for record in swept] == [logging.WARNING]
     # The pool hands on a working connection.
     assert (await _one(pg_engine, "SELECT 1"))[0] == 1
 

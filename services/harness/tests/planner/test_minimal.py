@@ -25,8 +25,6 @@ import httpx
 import jsonschema
 import pytest
 import tiktoken
-from compiler.compile import CompileIssueCode
-from compiler.surface import ToolCallResult
 from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from google.genai import types
 from harness import plan_display, planner_adapter, shared_tools
@@ -39,6 +37,12 @@ from harness.graph.state import (
     stored_sequence,
 )
 from harness.orchestrator_tools import build_orchestrator_tools
+from harness.pipeline.compilation.issues import CompileIssueCode
+from harness.pipeline.results import Outcome, ProblemCode
+from harness.pipeline.surface.tool_surface import ToolCallResult
+from harness.pipeline.translation.referral import ReferralKind
+from harness.plan.model.plan import Plan, load_plan
+from harness.plan.state.plan_slots import current_earlier_blocks
 from harness.public_mcp.catalogue import compact_json
 from harness.sentences import StopCode
 from harness.turn_budget import current_turn_budget
@@ -67,13 +71,8 @@ from planner.minimal.refusals import (
     repairable_codes,
     translation_problems,
 )
-from planner.plan import Plan, current_earlier_blocks, load_plan
-from planner.tool_results import Outcome, ProblemCode
 from pydantic import ValidationError
 from submission.service import COMBINATION_OPTIONS, COMBINE_OPTION, Proposal
-from translator.referral import ReferralKind
-
-pytestmark = pytest.mark.usefixtures("hydrogen_studio")
 
 EVAL_DIR = Path(__file__).resolve().parents[4] / "evals" / "planner_entry"
 
@@ -139,7 +138,7 @@ async def _run(
             tools=surface.tools, translation=live_surface.FaultWatch(surface.translation)
         )
     model = validate.ScriptedModel(script)
-    settings = entry.EntrySettings(prefix_cache=None, client=model.client)
+    settings = entry.EntrySettings(client=model.client)
     if timeout_s is not None:
         settings = dataclasses.replace(settings, timeout_s=timeout_s)
     run = await minimal_entry.minimal_entry(task, recording, surface, settings=settings)
@@ -1060,7 +1059,7 @@ def _served(name: str) -> types.FunctionDeclaration:
         for tool in build_orchestrator_tools(resolver=unused, executor=unused)
         if tool.__name__ == name
     ]
-    return tool_declaration(tool, descriptions="minimal")
+    return tool_declaration(tool)
 
 
 def test_ask_user_and_get_skill_are_the_shared_objects() -> None:
