@@ -35,7 +35,6 @@ import sys
 from collections.abc import Mapping, Sequence
 from typing import Any, cast
 
-from compiler.surface import ToolCallResult, ToolSchema
 from data_mcp.search.result import SEARCH_CONTEXT_META_KEY, SEARCH_ENVELOPE_META_KEY
 from data_mcp.search.tool import SearchContext
 from data_mcp.server import mcp
@@ -59,11 +58,12 @@ from entry import (
     surface_key,
 )
 from fastmcp import Client
+from harness.pipeline.contracts import ResolverError, resolver_digest
+from harness.pipeline.surface.skills import DFO_FAQ_SKILL_ID
+from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSchema
+from harness.plan.model.plan import SessionState
 from harness.settings import Settings
-from harness.tool_contracts import ResolverError, resolver_digest
 from mcp.types import TextContent
-from planner.plan import SessionState
-from planner.skills import DFO_FAQ_SKILL_ID
 from planner.source_reads import read_full_history
 from submission.service import first_year_reads
 from validate import Payload, accepted_run, served_state, task_payloads, tool_schemas

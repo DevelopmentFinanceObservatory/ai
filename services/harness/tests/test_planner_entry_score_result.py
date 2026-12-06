@@ -18,8 +18,8 @@ from typing import Any
 import pytest
 from data_mcp.get_data.digest import DEGRADED_FRAME_NOTE
 from dfo_frame_grammar import Frame
-from executor.classify import ToolFailure
-from executor.outcomes import RefusalKind, Refused
+from harness.pipeline.execution.classify import ToolFailure
+from harness.pipeline.execution.outcomes import RefusalKind, Refused
 
 EVAL_DIR = Path(__file__).resolve().parents[3] / "evals" / "planner_entry"
 TASK = "share-health-oda-kenya"

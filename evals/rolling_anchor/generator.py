@@ -53,17 +53,16 @@ from dataclasses import dataclass
 from enum import StrEnum
 
 from analysis_mcp.server import mcp as analysis_mcp
-from compiler.compile import CompileResult, compile_plan
-from compiler.parent_surface import list_tool_schemas
-from compiler.rolling import anchor_groups
-from compiler.sources import member_digest
-from compiler.surface import ToolSchema
 from data_mcp.server import mcp as data_mcp
 from dfo_frame_grammar import latest_anchor
-from executor.outcomes import AnchorResult
-from executor.run import AnchorRead, planned_anchor
-from planner.operations import Translation
-from planner.plan import (
+from harness.pipeline.compilation.compile import CompileResult, compile_plan
+from harness.pipeline.compilation.rolling import anchor_groups
+from harness.pipeline.execution.outcomes import AnchorResult
+from harness.pipeline.execution.run import AnchorRead, planned_anchor
+from harness.pipeline.surface.parent import list_tool_schemas
+from harness.pipeline.surface.tool_surface import ToolSchema
+from harness.pipeline.translation.mechanical import build_translation
+from harness.plan.model.plan import (
     AggregateRequirement,
     DatasetRequirement,
     Decision,
@@ -81,9 +80,16 @@ from planner.plan import (
     inputs_of,
     with_authored_requirements,
 )
-from planner.records import GroupBy, PeriodThreshold, Reduction, RelativePeriod, RollingWindow
-from planner.workflow import ResolvedEntity, SelectedSource, Workflow
-from translator.mechanical import build_translation
+from harness.plan.search.envelope import member_digest
+from harness.plan.terms.operations import Translation
+from harness.plan.terms.records import (
+    GroupBy,
+    PeriodThreshold,
+    Reduction,
+    RelativePeriod,
+    RollingWindow,
+)
+from harness.plan.terms.workflow import ResolvedEntity, SelectedSource, Workflow
 from translator.tool import restated_to_the_data
 
 # Search's newest year in every world drawn, which is the newest year any series holds.

@@ -265,20 +265,20 @@ class Settings(BaseServiceSettings):
     # real agent on another port). Empty sends no CORS headers: the deployed
     # service is reached same-origin through the website's proxy.
     studio_cors_origins: Annotated[list[str], NoDecode] = Field(default_factory=list)
-    # How many of one plan's wave's tool calls `executor.run._Run` may hold
+    # How many of one plan's wave's tool calls `harness.pipeline.execution.run._Run` may hold
     # in flight against the MCP servers at once (`harness.graph.workflow.
     # studio_graph(max_concurrent_steps=...)`); a wave wider than
     # this queues at the point of call rather than opening every call at once.
     executor_max_concurrent_steps: int = Field(default=4, ge=1)
     # Whether each card's retrievals are sent before the user approves it
-    # (`EARLY_MINT`, `harness.early_mint`), and how long the stream that
+    # (`EARLY_MINT`, `harness.pipeline.early_mint`), and how long the stream that
     # carried the card waits for those calls before it closes
     # (`EARLY_MINT_WAIT_S`).
     early_mint: bool = True
     early_mint_wait_s: float = Field(default=3.0, gt=0, allow_inf_nan=False)
     # Whether `propose_plan` reads the provider scope the user's words state through
     # dfo-apis' stated-scope route (`PLANNER_STATED_SCOPE`,
-    # `planner.stated_scope.read_stated_scope`). Off, admission applies none, and
+    # `harness.pipeline.stated_scope.read_stated_scope`). Off, admission applies none, and
     # a plan needs no answer from the route, which is the override for an apis that
     # cannot answer it. On, in a turn with words of the user's, a read that still fails
     # after its own retries ends the planner entry: on `stated_scope_unavailable` where

@@ -62,44 +62,12 @@ from common.materialisation.records.record_verdict import lookups_for_call
 from common.reading.breakdown_labels import CellLabels, entity_role_columns, label_cells
 from common.reading.held_note import held_lines
 from common.reading.lists import joined
-from compiler.sources import (
-    default_reading,
-    is_family,
-    source_from_spec_block,
-)
-from compiler.surface import ToolSurface, ToolSurfaceUnavailableError
 from data_mcp.get_data.models import Breakdown, GetDataScope
 from data_mcp.refusals.codes import ToolErrorCode
 from data_mcp.search.tool import MAX_RAW_QUERY_CHARS, SearchContext, SearchPart
 from mcp import MCPError
 from mcp.types import REQUEST_TIMEOUT
 from orchestrator.call import HANDED_OFF, OrchestratorCall
-from planner.licence import Licence, closed_range, include_for, pin_block_held_back
-from planner.parties import (
-    PartyRole,
-    column_party_roles,
-    open_party,
-    party_among,
-    party_role,
-    words_for_one_party,
-)
-from planner.plan import (
-    MAX_ASK_CHARS,
-    MAX_PLAN_ASKS,
-    AskBreakdown,
-    SessionState,
-    earlier_block,
-    recorded_identity,
-    scope_unread,
-    with_blocks,
-)
-from planner.skills import GET_SKILL
-from planner.stated_scope import (
-    StatedScopeReader,
-    read_stated_scope,
-    settle_stated_scope_read,
-    turn_licence,
-)
 from pydantic import (
     BaseModel,
     BeforeValidator,
@@ -109,13 +77,6 @@ from pydantic import (
     model_validator,
 )
 from pydantic_core import PydanticKnownError
-from submission.prices_choice import measure_key
-from translator.discovery import (
-    DefinitionNotResolvedError,
-    PartNotResolvedError,
-    resolve_definition,
-    resolved_spec,
-)
 
 from harness import model_facing_limits
 from harness.chart_binding import (
@@ -138,7 +99,6 @@ from harness.chart_intent import (
     new_headline_change,
     same_select,
 )
-from harness.conversation import current_user_message
 from harness.dfo_faq import (
     CANNOT_DESCRIBE_DFO,
     DfoFaqUnavailable,
@@ -192,6 +152,55 @@ from harness.graph.state import (
     unit_asks,
 )
 from harness.model_facing_limits import LINE_CHART_SERIES, SERIES_PER_COMPONENT, TABLE_ROWS
+from harness.pipeline.contracts import (
+    HarnessCode,
+    ResolverError,
+    chosen_part,
+    harness_refusal,
+    harness_retry_mode,
+    measure_choice,
+)
+from harness.pipeline.prices import measure_key
+from harness.pipeline.stated_scope import (
+    StatedScopeReader,
+    read_stated_scope,
+    settle_stated_scope_read,
+    turn_licence,
+)
+from harness.pipeline.surface.context import current_user_message
+from harness.pipeline.surface.skills import GET_SKILL
+from harness.pipeline.surface.tool_surface import ToolSurface, ToolSurfaceUnavailableError
+from harness.pipeline.translation.discovery.discover_source import (
+    DefinitionNotResolvedError,
+    PartNotResolvedError,
+    resolve_definition,
+    resolved_spec,
+)
+from harness.plan.model.plan import (
+    MAX_ASK_CHARS,
+    MAX_PLAN_ASKS,
+    AskBreakdown,
+    SessionState,
+    earlier_block,
+    recorded_identity,
+    scope_unread,
+    with_blocks,
+)
+from harness.plan.search.envelope import (
+    default_reading,
+    is_family,
+    source_from_spec_block,
+)
+from harness.plan.search.scope_choices import PartScope, carried_entries
+from harness.plan.terms.licence import Licence, closed_range, include_for, pin_block_held_back
+from harness.plan.terms.parties import (
+    PartyRole,
+    column_party_roles,
+    open_party,
+    party_among,
+    party_role,
+    words_for_one_party,
+)
 from harness.price_gate import serve_part, turn_time_left
 from harness.public_mcp.refusals import pointer_root
 from harness.reply_figures import (
@@ -204,18 +213,9 @@ from harness.reply_figures import (
     unplaced_names,
 )
 from harness.rolling_cards import named_year
-from harness.scope_choices import PartScope, carried_entries
 from harness.sentences import STOP_REASONS, StopCode
 from harness.shared_tools import AskQuestion
 from harness.studio_state import CardRemoval, RecallPart, RecallRefusedError
-from harness.tool_contracts import (
-    HarnessCode,
-    ResolverError,
-    chosen_part,
-    harness_refusal,
-    harness_retry_mode,
-    measure_choice,
-)
 from harness.turn_records import (
     SETTLED_STATUSES,
     SearchReading,

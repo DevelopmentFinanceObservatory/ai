@@ -48,8 +48,6 @@ from dataclasses import dataclass
 from typing import Any
 
 from analysis_mcp.server import mcp as analysis_mcp
-from compiler.parent_surface import list_tool_schemas
-from compiler.surface import ToolSchema
 from data_mcp.server import mcp as data_mcp
 from entry import (
     KINDS,
@@ -78,8 +76,20 @@ from entry import (
     stray_recordings,
 )
 from google.genai import Client, types
-from harness.conversation import current_user_message
 from harness.graph.state import ORCHESTRATOR_SPECS_KEY
+from harness.pipeline.results import ProblemCode
+from harness.pipeline.surface.context import current_user_message
+from harness.pipeline.surface.parent import list_tool_schemas
+from harness.pipeline.surface.tool_surface import ToolSchema
+from harness.pipeline.translation.discovery.discover_source import resolving_once
+from harness.plan.model.plan import (
+    Plan,
+    clear_plan,
+    current_earlier_blocks,
+    current_recorded_identity,
+    load_plan,
+    save_plan_rounds,
+)
 from harness.planner_adapter import store_searched_pin_readings
 from harness.settings import Settings
 from harness.shared_tools import ASK_USER_NAME
@@ -91,17 +101,7 @@ from planner.call import Step as SessionStep
 from planner.draft import note_step
 from planner.minimal.agent import DraftCall, note_answer
 from planner.minimal.declaration import PLAN_NAME
-from planner.plan import (
-    Plan,
-    clear_plan,
-    current_earlier_blocks,
-    current_recorded_identity,
-    load_plan,
-    save_plan_rounds,
-)
-from planner.tool_results import ProblemCode
 from submission.service import COMBINATION_OPTIONS, COMBINE_OPTION, PROPOSE_PLAN
-from translator.discovery import resolving_once
 from translator.tool import build_translate
 
 MINIMUM_TASKS = 60

@@ -23,13 +23,13 @@ from __future__ import annotations
 from typing import Any
 
 import pyarrow as pa
-from compiler.capabilities import CAPABILITIES, ToolCapability
-from compiler.compile import compile_plan
-from compiler.surface import ToolSchema
 from data_mcp.frames.series_statistics import series_statistics_table
 from data_mcp.get_data.manifest import Manifest, SeriesStatisticsModel
-from planner.operations import AggregateOperation, RetrieveOperation, Translation
-from planner.plan import (
+
+from harness.pipeline.compilation.compile import compile_plan
+from harness.pipeline.surface.capabilities import CAPABILITIES, ToolCapability
+from harness.pipeline.surface.tool_surface import ToolSchema
+from harness.plan.model.plan import (
     MAX_QUESTION_CHARS,
     AggregateRequirement,
     DatasetRequirement,
@@ -40,8 +40,9 @@ from planner.plan import (
     ResolvedBy,
     cut_user_text,
 )
-from planner.records import GroupBy, Reduction
-from planner.workflow import ResolvedEntity, SelectedSource
+from harness.plan.terms.operations import AggregateOperation, RetrieveOperation, Translation
+from harness.plan.terms.records import GroupBy, Reduction
+from harness.plan.terms.workflow import ResolvedEntity, SelectedSource
 
 # The requirement, the retrieval operation and the aggregate operation the
 # canned plan always states, under these fixed ids.

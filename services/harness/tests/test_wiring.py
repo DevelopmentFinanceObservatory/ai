@@ -12,10 +12,10 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from compiler.surface import FixtureSurface
+from harness.pipeline.stated_scope import ApisStatedScopeReader, apis_stated_scope_reader
+from harness.pipeline.surface.tool_surface import FixtureSurface
 from harness.settings import Settings
 from harness.wiring import build_planner, build_stated_scope_reader
-from planner.stated_scope import ApisStatedScopeReader, apis_stated_scope_reader
 
 
 def test_threads_the_given_surface_into_the_planner_adapter(monkeypatch: Any) -> None:

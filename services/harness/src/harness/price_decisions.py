@@ -24,13 +24,12 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any, Literal, overload
 
-from planner.workflow import SelectedSource
-from submission.prices_choice import (
+from harness.pipeline.prices import (
     USER_PRICES_SLOT_PREFIXES,
     measure_key,
     source_measure_key,
 )
-
+from harness.plan.terms.workflow import SelectedSource
 from harness.wire import UnitChoice
 
 type PriceSource = Literal["default", "default_refused", "user"]

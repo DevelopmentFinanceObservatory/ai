@@ -26,7 +26,6 @@ import httpx2
 import pytest
 from common.apis.errors import LiveApisError
 from common.telemetry.mcp_middleware import WRITE_TOKEN_KEY
-from compiler.surface import ProgressCallback, ToolCallResult, ToolSurfaceUnavailableError
 from data_mcp.definitions.identity import canonicalize, spec_id_for
 from data_mcp.definitions.memory import InMemoryDefinitionStore
 from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
@@ -42,8 +41,14 @@ from harness.chart_intent import (
     decide_with_reads,
     revised_request,
 )
-from harness.conversation import current_conversation_id
 from harness.graph.state import frame_id_for, price_decision
+from harness.pipeline.contracts import HarnessCode
+from harness.pipeline.surface.context import current_conversation_id
+from harness.pipeline.surface.tool_surface import (
+    ProgressCallback,
+    ToolCallResult,
+    ToolSurfaceUnavailableError,
+)
 from harness.place_options import PLACE_OPTIONS_TTL_S, ApisPlaceOptions, PlacesNotServedError
 from harness.price_decisions import decided, part_identity
 from harness.provenance import CARD_LINEAGE_KEY, CardLineage, ProvenanceInput, ProvenanceStore
@@ -59,7 +64,6 @@ from harness.studio_edit import (
 from harness.studio_state import PLAN_LINK_KEY, ConversationState, DatabaseUnavailable
 from harness.studio_store import StudioStore
 from harness.studio_translate import failure_detail
-from harness.tool_contracts import HarnessCode
 from harness.unit_series import Served, series_identity
 from harness.wire import (
     CardChanges,

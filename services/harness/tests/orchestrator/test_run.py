@@ -14,12 +14,12 @@ from collections.abc import AsyncGenerator
 from typing import Any
 
 import pytest
-from compiler.surface import transient
 from google.genai import types
 from harness.gemini_agent import EmptyResponseError
 from harness.gemini_wire import StreamResumedError
 from harness.graph.state import ORCHESTRATOR_SPECS_KEY
 from harness.orchestrator_tools import _DRAWN_CARDS_KEY, build_orchestrator_tools
+from harness.pipeline.surface.tool_surface import transient
 from harness.sentences import StopCode, refusal_sentence
 from harness.studio_state import CardRemoval, ConversationState, land_component, remove_cards
 from harness.turn_budget import TurnBudget

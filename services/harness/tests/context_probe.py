@@ -63,7 +63,7 @@ import re
 from typing import Any
 
 from google.genai import types
-from planner.plan import (
+from harness.plan.model.plan import (
     MAX_ACROSS_WORDS,
     MAX_DECISION_DESCRIPTION_CHARS,
     MAX_DECISION_OPTIONS,
@@ -95,7 +95,7 @@ from planner.plan import (
     ShareOfRequirement,
     Unit,
 )
-from planner.records import (
+from harness.plan.terms.records import (
     DenominatorScope,
     EntityIn,
     GroupBy,
@@ -329,7 +329,7 @@ def bucket_chars(record: dict[str, Any], bucket: str) -> int:
 
 # The largest legal plan ----------------------------------------------------------
 #
-# `Plan` limits every string and collection it holds (`planner.plan.MAX_*`) and
+# `Plan` limits every string and collection it holds (`harness.plan.model.plan.MAX_*`) and
 # the serialised size of the model-authored part as a whole
 # (`MAX_PLAN_RECORD_CHARS`), so the largest plan the schema accepts fixes how
 # large a stored plan can get. Three builders here: the record with

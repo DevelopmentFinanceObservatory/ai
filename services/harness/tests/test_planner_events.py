@@ -18,8 +18,8 @@ from dataclasses import dataclass, field
 from typing import Any, cast
 
 import pytest
-from compiler.surface import ToolCallResult, ToolSurface
 from google.genai import types
+from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSurface
 from harness.planner_adapter import PlannerAdapter
 from harness.turn import transcript
 from harness.turn.store import AgentRecord

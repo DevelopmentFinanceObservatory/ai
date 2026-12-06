@@ -49,6 +49,7 @@ from entry import (  # noqa: E402  # ty: ignore[import-not-found]
     load_tasks,
     quiet_logs,
 )
+from harness.plan.model.plan import load_plan  # noqa: E402
 from house_policy import (  # noqa: E402  # ty: ignore[import-not-found]
     Pick,
     Texts,
@@ -62,7 +63,6 @@ from live_surface import (  # noqa: E402  # ty: ignore[import-not-found]
     apis_url,
     open_live_surface,
 )
-from planner.plan import load_plan  # noqa: E402
 from score_result import (  # noqa: E402  # ty: ignore[import-not-found]
     REFERENCE_SET_DIR,
     Reference,

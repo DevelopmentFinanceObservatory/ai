@@ -43,7 +43,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-import executor.run as executor_run
+import harness.pipeline.execution.run as executor_run
 import httpx2
 import pytest
 import rfc8785

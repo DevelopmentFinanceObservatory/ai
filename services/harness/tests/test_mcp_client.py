@@ -23,8 +23,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, override
 
-import compiler.surface as surface_module
 import harness.mcp_client as mcp_client_module
+import harness.pipeline.surface.tool_surface as surface_module
 import httpx2
 import mcp.types as mt
 import pytest
@@ -45,12 +45,6 @@ from common.telemetry.mcp_middleware import (
     _harness_call_attributes,
     from_harness,
 )
-from compiler.parent_surface import CallDeadlines, CallerTurn
-from compiler.surface import (
-    ProgressReport,
-    current_spec_uses,
-    transient,
-)
 from data_mcp.definitions.holder import set_store as set_definition_store
 from data_mcp.definitions.protocol import DefinitionStoreUnavailable
 from data_mcp.frames import stat_var_list
@@ -67,14 +61,12 @@ from data_mcp.settings import Settings as DataMcpSettings
 from data_mcp.upstream import holder as client_holder
 from data_mcp.upstream.client import UpstreamClient
 from data_mcp.upstream.operations import PollUpdate
-from executor.classify import MAX_ATTEMPTS_PER_STEP
 from fastmcp import FastMCP
 from fastmcp.server.dependencies import get_context
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
 from fastmcp.tools import ToolResult
 from harness import mcp_client
 from harness.agents import studio_deadlines
-from harness.conversation import current_conversation_id, current_conversation_key, current_turn_id
 from harness.mcp_client import (
     McpExecutor,
     McpResolver,
@@ -84,6 +76,19 @@ from harness.mcp_client import (
     _raise_call_tool_error,
     _refusal_outcome,
     _withheld_card,
+)
+from harness.pipeline.contracts import HarnessCode, ResolverError, graph_envelope
+from harness.pipeline.execution.classify import MAX_ATTEMPTS_PER_STEP
+from harness.pipeline.surface.context import (
+    current_conversation_id,
+    current_conversation_key,
+    current_turn_id,
+)
+from harness.pipeline.surface.parent import CallDeadlines, CallerTurn
+from harness.pipeline.surface.tool_surface import (
+    ProgressReport,
+    current_spec_uses,
+    transient,
 )
 from harness.provenance import (
     CARD_FRAME_KEY,
@@ -96,7 +101,6 @@ from harness.rolling_cards import AdmittedWrite, RollingCards
 from harness.server import create_app
 from harness.settings import Settings
 from harness.studio_state import ConversationState, DatabaseUnavailable, land_component
-from harness.tool_contracts import HarnessCode, ResolverError, graph_envelope
 from harness.wire import (
     STREAM_PERIOD_KEY,
     FactSummary,

@@ -14,15 +14,6 @@ from collections.abc import Collection, Generator, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from planner.plan import (
-    EarlierBlocks,
-    PinSource,
-    SessionState,
-    current_earlier_blocks,
-    earlier_blocks,
-    warning_codes,
-)
-
 from harness.graph.state import (
     ORCHESTRATOR_PRIOR_LEDGER_KEY,
     ORCHESTRATOR_SEARCHES_KEY,
@@ -30,6 +21,14 @@ from harness.graph.state import (
     ORCHESTRATOR_SPECS_KEY,
     stored_mapping,
     stored_sequence,
+)
+from harness.plan.model.plan import (
+    EarlierBlocks,
+    PinSource,
+    SessionState,
+    current_earlier_blocks,
+    earlier_blocks,
+    warning_codes,
 )
 from harness.turn_records import SETTLED_STATUSES, SearchReading, named_spec_ids
 

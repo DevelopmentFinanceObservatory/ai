@@ -33,18 +33,11 @@ from typing import Any, cast, override
 
 import pytest
 from common.apis.errors import LiveApisError
-from compiler.compile import CompileIssueCode
-from compiler.evidence import check_evidence, errors, evidence_from_manifest, resolve_name
-from compiler.sources import bound_refs
-from compiler.surface import FixtureSurface, ToolCallResult, ToolSurfaceUnavailableError
 from data_mcp.definitions.identity import canonicalize, spec_id_for
 from data_mcp.definitions.writes import windowed_identity
 from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
-from executor.classify import ToolFailure
-from executor.outcomes import RediscoveryNeeded, Refused
 from google.genai import types
 from harness import plan_display, planner_adapter, planner_run
-from harness.conversation import current_user_message
 from harness.decision_pick import DecisionPick
 from harness.decision_pick import decision_pick as card_pick
 from harness.graph import switch
@@ -60,29 +53,28 @@ from harness.graph.state import (
     stored_mapping,
 )
 from harness.orchestrator_tools import _search_context
-from harness.plan_display import decision_option_id
-from harness.planner_adapter import (
-    PlannerAdapter,
-    PlannerAdapterError,
+from harness.pipeline.compilation.compile import CompileIssueCode
+from harness.pipeline.contracts import reading_facts, resolver_digest
+from harness.pipeline.evidence.check import (
+    check_evidence,
+    errors,
+    evidence_from_manifest,
+    resolve_name,
 )
-from harness.sentences import (
-    StopCode,
-    referral_reason,
-    refusal_sentence,
+from harness.pipeline.execution.classify import ToolFailure
+from harness.pipeline.execution.outcomes import RediscoveryNeeded, Refused
+from harness.pipeline.results import ProblemCode
+from harness.pipeline.surface.context import current_user_message
+from harness.pipeline.surface.tool_surface import (
+    FixtureSurface,
+    ToolCallResult,
+    ToolSurfaceUnavailableError,
 )
-from harness.shared_tool_texts import ASK_USER_NAME
-from harness.studio_state import ConversationState
-from harness.tool_contracts import reading_facts, resolver_digest
-from harness.turn.node import NodeCtx
-from harness.turn.store import AgentRecord
-from harness.turn_budget import TurnBudget, current_turn_budget
-from harness.turn_events import PLANNER_ASK
-from harness.turn_records import RecordedIdentity, SearchReading
-from harness.wiring import handing_back_planner_failures
-from planner.call import elected_spec_ids
-from planner.operations import AggregateOperation, RetrieveOperation, Translation
-from planner.phrasing import CONSTANT_PRICES
-from planner.plan import (
+from harness.pipeline.translation.discovery.discover_source import current_cut_calls
+from harness.pipeline.translation.mechanical import COMPILE_FAILURES_STATE_KEY
+from harness.pipeline.translation.referral import ReferralKind
+from harness.plan.model.phrasing import CONSTANT_PRICES
+from harness.plan.model.plan import (
     ALIGNMENTS_STATE_KEY,
     ASKS_STATE_KEY,
     CUT_MARKER,
@@ -132,27 +124,50 @@ from planner.plan import (
     save_refused_specs,
     windowed_origins,
 )
-from planner.pydantic_agent import PlannerAnswers
-from planner.records import GroupBy, Reduction, RelativePeriod, RollingWindow, StatVarReading
-from planner.session import SessionCall
-from planner.tool_results import ProblemCode
-from planner.tools import load_pending_ask
-from planner.workflow import (
+from harness.plan.search.envelope import bound_refs
+from harness.plan.terms.operations import AggregateOperation, RetrieveOperation, Translation
+from harness.plan.terms.records import (
+    GroupBy,
+    Reduction,
+    RelativePeriod,
+    RollingWindow,
+    StatVarReading,
+)
+from harness.plan.terms.workflow import (
     EvidenceBinding,
     ResolvedEntity,
     SelectedSource,
     ToolId,
     WorkflowStep,
 )
-from planner.workflow import Workflow as PlanWorkflow
+from harness.plan.terms.workflow import Workflow as PlanWorkflow
+from harness.plan.texts import ASK_USER_NAME
+from harness.plan_display import decision_option_id
+from harness.planner_adapter import (
+    PlannerAdapter,
+    PlannerAdapterError,
+)
+from harness.sentences import (
+    StopCode,
+    referral_reason,
+    refusal_sentence,
+)
+from harness.studio_state import ConversationState
+from harness.turn.node import NodeCtx
+from harness.turn.store import AgentRecord
+from harness.turn_budget import TurnBudget, current_turn_budget
+from harness.turn_events import PLANNER_ASK
+from harness.turn_records import RecordedIdentity, SearchReading
+from harness.wiring import handing_back_planner_failures
+from planner.call import elected_spec_ids
+from planner.pydantic_agent import PlannerAnswers
+from planner.session import SessionCall
+from planner.tools import load_pending_ask
 from submission.service import (
     AlignedPin,
     save_aligned_pin,
     scope_choice_decisions,
 )
-from translator.discovery import current_cut_calls
-from translator.mechanical import COMPILE_FAILURES_STATE_KEY
-from translator.referral import ReferralKind
 from translator.tool import build_translate, permitted_repair
 
 from .basis_alignment import (
@@ -165,7 +180,7 @@ from .basis_alignment import (
     basis_block,
     derived_answer,
 )
-from .compiler.test_evidence import _manifest, _series_stats, _stat
+from .pipeline.evidence.test_evidence import _manifest, _series_stats, _stat
 from .planner_host import (
     KEY,
     PlannerHarness,

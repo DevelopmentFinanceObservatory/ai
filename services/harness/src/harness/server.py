@@ -39,7 +39,6 @@ from harness.combined_mcp import build_combined_mcp
 from harness.db.adk_archive import PREFIX, archive_state, ledger_resolves, live_adk_tables
 from harness.db.engine import DatabaseHandle, build_database
 from harness.db.migrate import MigrationChecksumError, apply_pending
-from harness.early_mint import EarlyMints
 from harness.generative import GeminiEdit
 from harness.graph.events import GraphEvent
 from harness.graph.state import frame_store_keys
@@ -47,6 +46,7 @@ from harness.graph.workflow import studio_graph
 from harness.live_refresh import build_live_refresh, create_live_refresh_router
 from harness.mcp_client import McpExecutor, McpResolver
 from harness.orchestrator_tools import build_orchestrator_tools
+from harness.pipeline.early_mint import EarlyMints
 from harness.planner_adapter import content_on_spans
 from harness.provenance import ProvenanceStore
 from harness.public_parent import children_start_once, public_http_app
@@ -311,7 +311,7 @@ async def _lifespan(app: FastAPI) -> AsyncGenerator[None]:
     # Early mints still running are cancelled first, while the child servers
     # they call in process are still up. apis finishes any mint already posted. No closing
     # write reads a mint, and cancelling them ends at once every owner's wait
-    # for its stream's mints (`harness.early_mint.EarlyMints.settle`), so the
+    # for its stream's mints (`harness.pipeline.early_mint.EarlyMints.settle`), so the
     # wait below spends its budget on closing writes alone.
     try:
         if app.state.early_mints is not None:

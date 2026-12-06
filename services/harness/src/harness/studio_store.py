@@ -106,16 +106,12 @@ from typing import Any, Literal, NamedTuple
 
 from common.service.logging import JSON_FIELDS
 from common.telemetry.tracing import deploy_release, record_turn_outcome, start_telemetry_flush
-from compiler.surface import transient
-from executor.ledger import RunStatus
 from fastapi.responses import JSONResponse
-from planner.stated_scope import LICENCE_STATE_KEY, STATED_SCOPE_STATE_KEY, StatedScopeRecord
 from pydantic import ValidationError
 from sqlalchemy import ARRAY, Text, bindparam, text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from harness.approval import ApprovalRecord
-from harness.conversation import ModelCall
 from harness.db.best_effort import execute_in_savepoint
 from harness.db.commit import (
     committing,
@@ -137,6 +133,15 @@ from harness.graph.state import (
     ORCHESTRATOR_SPECS_KEY,
     ORCHESTRATOR_UNIT_DEFAULTS_KEY,
 )
+from harness.pipeline.contracts import HarnessCode
+from harness.pipeline.execution.ledger import RunStatus
+from harness.pipeline.stated_scope import (
+    LICENCE_STATE_KEY,
+    STATED_SCOPE_STATE_KEY,
+    StatedScopeRecord,
+)
+from harness.pipeline.surface.context import ModelCall
+from harness.pipeline.surface.tool_surface import transient
 from harness.price_decisions import lasting, merged_decisions, merged_links
 from harness.provenance import (
     CardLineage,
@@ -164,7 +169,6 @@ from harness.studio_state import (
     _recorded_reply,
     _wire_id,
 )
-from harness.tool_contracts import HarnessCode
 from harness.turn.store import (
     CLOSED,
     Cursor,

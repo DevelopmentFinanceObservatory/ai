@@ -247,6 +247,7 @@ from harness.frame_rows import (
     placement_facts,
     reads_kinds,
 )
+from harness.pipeline.contracts import HarnessCode, harness_refusal
 from harness.public_mcp.catalogue import (
     CHART,
     CHART_DESCRIPTION,
@@ -286,7 +287,6 @@ from harness.rolling_cards import (
     recipe_pending,
     resolved_basis,
 )
-from harness.tool_contracts import HarnessCode, harness_refusal
 
 logger = logging.getLogger(__name__)
 

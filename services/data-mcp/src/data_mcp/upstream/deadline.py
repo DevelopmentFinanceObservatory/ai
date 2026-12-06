@@ -92,7 +92,7 @@ class CallBudget:
 
 # A call the harness makes in process (Studio's). Its deadline is `Settings.get_data_deadline_s`,
 # 165s by default, 15s under the harness's 180s `get_data` call timeout
-# (`compiler/capabilities.py`), and the 125s mint cap outlasts apis' 120s
+# (`harness/pipeline/surface/capabilities.py`), and the 125s mint cap outlasts apis' 120s
 # synchronous mint timeout.
 DIRECT_CALL_BUDGET = CallBudget(
     deadline_s=None,

@@ -41,22 +41,26 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from common.apis.client import LiveApisClient
-from compiler.sources import readable_wire_groups
-from compiler.surface import ToolCallResult, ToolSchema
 from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from data_mcp.upstream.nodes import NodeOutcome
 from data_mcp.upstream.resolution import ResolutionOutcome
-from harness.scope_choices import (
+from harness.pipeline.contracts import resolver_digest
+from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSchema
+from harness.pipeline.translation.discovery.discover_source import (
+    SEARCH,
+    DefinitionNotResolvedError,
+    resolve_definition_at,
+)
+from harness.plan.model.plan import AlignedPin, held_sources, load_plan, windowed_pins
+from harness.plan.search.envelope import readable_wire_groups
+from harness.plan.search.scope_choices import (
     PartScope,
     ScopeChoice,
     mark_searched_axes,
     planner_axes,
     switch_entries,
 )
-from harness.tool_contracts import resolver_digest
-from planner.plan import AlignedPin, held_sources, load_plan, windowed_pins
 from pydantic import BaseModel, ConfigDict, ValidationError
-from translator.discovery import SEARCH, DefinitionNotResolvedError, resolve_definition_at
 
 # The provider option the policy leaves open on a restricted total (a part binding a
 # sector): Search's default there counts imputed multilateral aid, which dfo-skills'

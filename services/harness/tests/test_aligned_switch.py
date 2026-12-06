@@ -18,18 +18,17 @@ from pathlib import Path
 from typing import Any, cast
 
 import pytest
-from compiler.evidence import RetrievalEvidence, check_evidence
-from compiler.sources import source_from_spec_block
-from compiler.surface import ToolCallResult, ToolSurface
 from data_mcp.definitions.identity import canonicalize, spec_id_for
 from data_mcp.definitions.writes import windowed_identity
 from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from harness.graph import switch as switch_module
 from harness.graph.state import ORCHESTRATOR_SEARCHES_KEY
 from harness.graph.switch import SwitchFailedError
-from harness.plan_display import choice_id, shown_decisions
-from harness.turn_records import SearchReading
-from planner.plan import (
+from harness.pipeline.evidence.check import RetrievalEvidence, check_evidence
+from harness.pipeline.results import Outcome, ProblemCode
+from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSurface
+from harness.pipeline.translation.discovery.discover_source import build_discover_source
+from harness.plan.model.plan import (
     ALIGNED_PIN_WARNINGS_STATE_KEY,
     ASK_BREAKDOWNS_STATE_KEY,
     ASKS_STATE_KEY,
@@ -60,11 +59,12 @@ from planner.plan import (
     save_pin_sources,
     windowed_pins,
 )
-from planner.records import EvidenceIssueCode
-from planner.tool_results import Outcome, ProblemCode
-from planner.workflow import ResolvedGroup
+from harness.plan.search.envelope import source_from_spec_block
+from harness.plan.terms.records import EvidenceIssueCode
+from harness.plan.terms.workflow import ResolvedGroup
+from harness.plan_display import choice_id, shown_decisions
+from harness.turn_records import SearchReading
 from submission.service import statement
-from translator.discovery import build_discover_source
 
 from .basis_alignment import (
     HEALTH,

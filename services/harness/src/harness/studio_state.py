@@ -40,18 +40,18 @@ from common.reading.held_note import (
 )
 from common.reading.periods import period_year
 from common.telemetry.tracing import end_turn_segment, start_turn_segment
-from compiler.sources import alternative_definitions, source_from_spec_block
-from compiler.surface import SpecUse
 from data_mcp.definitions.identity import IdentityMismatch
 from data_mcp.definitions.writes import IdentityUnusable, caller_definition, windowed_identity
-from executor.ledger import RunStatus
 from fastapi.responses import JSONResponse
-from planner.plan import PlanStatus, cut_user_text
 from pydantic import BaseModel, ValidationError
 
 from harness.approval import ApprovalRecord
 from harness.card_unit import CARD_UNIT_KEY
-from harness.conversation import current_conversation_key
+from harness.pipeline.execution.ledger import RunStatus
+from harness.pipeline.surface.context import current_conversation_key
+from harness.pipeline.surface.tool_surface import SpecUse
+from harness.plan.model.plan import PlanStatus, cut_user_text
+from harness.plan.search.envelope import alternative_definitions, source_from_spec_block
 from harness.price_decisions import (
     PRICES_BEFORE_DECISIONS,
     decided,
@@ -740,9 +740,9 @@ class ConversationState:
     # updates this).
     timed_out_calls: set[str] = field(default_factory=set)
     # The user's licence to read partly reported and projected years, as
-    # JSON (`planner.stated_scope.LicenceRecord`), `None` before any turn's
+    # JSON (`harness.pipeline.stated_scope.LicenceRecord`), `None` before any turn's
     # words set one. It is not reset per turn. `harness.studio` puts it into
-    # each turn's graph state (`planner.stated_scope.LICENCE_STATE_KEY`), the
+    # each turn's graph state (`harness.pipeline.stated_scope.LICENCE_STATE_KEY`), the
     # turn's read of the user's words updates it there, and
     # `harness.studio_store.keep_turn_records` keeps it back here. No model
     # reads it.
@@ -782,7 +782,7 @@ class ConversationState:
     # blocks `close_turn` keeps.
     turn_plans: list[dict[str, Any]] = field(default_factory=list)
     # Whether the turn's own words asked about projections, as the read of
-    # them at the turn's opening found (`planner.stated_scope`), whatever
+    # them at the turn's opening found (`harness.pipeline.stated_scope`), whatever
     # the conversation's licence carries; read only by the turn's closing
     # line (`harness.turn_records.held_back_line`).
     turn_projection_asked: bool = False

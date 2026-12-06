@@ -28,10 +28,10 @@ from typing import Any
 
 import pytest
 from common.service.logging import JSON_FIELDS
-from harness.conversation import current_history
 from harness.generative import GeminiEdit
 from harness.graph.orchestrate import _carried_opening, carried_record
 from harness.graph.state import ORCHESTRATOR_CARRIES_KEY, ORCHESTRATOR_CHAIN_RESET_KEY, CarriedRef
+from harness.pipeline.surface.context import current_history
 from harness.settings import HistorySettings
 from harness.studio_state import (
     CARRIED_HISTORY_TOKEN_CAP,

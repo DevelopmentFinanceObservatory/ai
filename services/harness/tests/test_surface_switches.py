@@ -20,9 +20,9 @@ from google.genai import types
 from harness import model_facing_limits, orchestrator_tools
 from harness import server as server_module
 from harness.chart_binding import ChartLimits
-from harness.conversation import TurnHistory, current_history
 from harness.model_facing_limits import limits, stated
 from harness.orchestrator_tools import TOOL_NAMES, build_orchestrator_tools
+from harness.pipeline.surface.context import TurnHistory, current_history
 from harness.server import create_app
 from harness.settings import Settings
 from harness.surface import (

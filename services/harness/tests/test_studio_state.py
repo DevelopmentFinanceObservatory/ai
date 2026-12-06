@@ -42,12 +42,10 @@ import asyncpg
 import harness.turn.store as turn_store_module
 import pytest
 from common.service.logging import JSON_FIELDS
-from compiler.sources import source_from_spec_block
 from fastapi.responses import JSONResponse
 from harness import studio_state, studio_store
 from harness.approval import ApprovalDecision, ApprovalRecord
 from harness.chart_binding import MAX_CHARTS_PER_CALL
-from harness.conversation import current_conversation_key
 from harness.db import engine as engine_module
 from harness.db.commit import transaction_committed
 from harness.graph.state import (
@@ -55,6 +53,10 @@ from harness.graph.state import (
     ORCHESTRATOR_PLAN_RECORDS_KEY,
     ORCHESTRATOR_SEARCHES_KEY,
 )
+from harness.pipeline.surface.context import current_conversation_key
+from harness.plan.model.plan import PlanStatus
+from harness.plan.search.envelope import source_from_spec_block
+from harness.plan.terms.workflow import SelectedSource
 from harness.price_decisions import part_identity
 from harness.provenance import CardLineage, ProvenanceInput
 from harness.studio import _answers_refusal, _resume_answer
@@ -109,8 +111,6 @@ from harness.wire import (
     UnitChoice,
     UnitOffer,
 )
-from planner.plan import PlanStatus
-from planner.workflow import SelectedSource
 from pydantic import BaseModel
 from sqlalchemy import ARRAY, Text, bindparam, text
 from sqlalchemy.exc import DBAPIError, OperationalError

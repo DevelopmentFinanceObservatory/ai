@@ -10,10 +10,13 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from compiler.surface import ToolSurface
-from planner.stated_scope import ApisStatedScopeReader, StatedScopeReader, apis_stated_scope_reader
-
 from harness.graph.interfaces import PlannerModel
+from harness.pipeline.stated_scope import (
+    ApisStatedScopeReader,
+    StatedScopeReader,
+    apis_stated_scope_reader,
+)
+from harness.pipeline.surface.tool_surface import ToolSurface
 from harness.place_options import ApisPlaceOptions
 from harness.planner_adapter import PlannerAdapter, PlannerAdapterError
 from harness.settings import Settings

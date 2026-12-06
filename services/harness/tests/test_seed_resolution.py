@@ -19,7 +19,6 @@ from typing import Any
 
 import httpx2
 import pytest
-from compiler.sources import source_from_spec_block, wire_groups
 from data_mcp.definitions.holder import set_store as set_definition_store
 from data_mcp.definitions.identity import canonicalize, spec_id_for
 from data_mcp.definitions.memory import InMemoryDefinitionStore
@@ -29,7 +28,6 @@ from data_mcp.settings import Settings as DataMcpSettings
 from data_mcp.upstream import holder as client_holder
 from data_mcp.upstream.client import UpstreamClient
 from dfo_analysis_engine.hashed_fields import revision_content
-from executor.ledger import InMemoryRunLedger
 from fastmcp import Client
 from harness.graph import seed
 from harness.graph.events import SeedWritten
@@ -40,6 +38,9 @@ from harness.graph.state import (
     ORCHESTRATOR_SPECS_KEY,
 )
 from harness.mcp_client import _refusal_outcome
+from harness.pipeline.execution.ledger import InMemoryRunLedger
+from harness.pipeline.translation.discovery.discover_source import resolved_spec
+from harness.plan.search.envelope import source_from_spec_block, wire_groups
 from harness.scripted import ScriptedSurface
 from harness.seeds import SEED_STEP_TOOL, resolve_seed, take_seeds
 from harness.turn.loop import Outcome
@@ -47,7 +48,6 @@ from harness.turn.node import NodeCtx, StopScope, TurnKey
 from harness.turn.transcript import Transcript
 from orchestrator.call import OrchestratorCall
 from sqlalchemy.ext.asyncio import AsyncEngine
-from translator.discovery import resolved_spec
 
 from .data_mcp_definitions import DataMcpDefinitions, GroupsSearchStub, SearchStub
 from .graph_turns import agent_read, opening_graph, opening_nodes, visited

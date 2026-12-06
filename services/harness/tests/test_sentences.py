@@ -12,11 +12,13 @@ from typing import get_args
 import dfo_spec_kit
 import pytest
 from analysis_mcp.errors.codes import ToolErrorCode as AnalysisCode
-from compiler.compile import CompileIssueCode
 from data_mcp.refusals.codes import CeilingKind
 from data_mcp.refusals.codes import ToolErrorCode as DataCode
 from data_mcp.refusals.refusal import ToolRefusal as DataRefusal
-from executor.classify import (
+from harness.orchestrator_tools import TOOL_NAMES
+from harness.pipeline.compilation.compile import CompileIssueCode
+from harness.pipeline.contracts import HarnessCode, harness_refusal
+from harness.pipeline.execution.classify import (
     COMPILER_PROVABLE_CODES,
     METHOD_CHOICE_CODES,
     REDISCOVERY_CODES,
@@ -24,8 +26,11 @@ from executor.classify import (
     TRANSIENT_CODES,
     ExecutorCode,
 )
-from executor.outcomes import RefusalKind
-from harness.orchestrator_tools import TOOL_NAMES
+from harness.pipeline.execution.outcomes import RefusalKind
+from harness.pipeline.results import ProblemCode
+from harness.pipeline.translation.referral import ReferralKind
+from harness.plan.model.plan import UnsupportedOperation
+from harness.plan.terms.records import EvidenceIssueCode
 from harness.sentences import (
     _CLASS_CODES,
     _FILL_KEYS,
@@ -50,12 +55,7 @@ from harness.sentences import (
     refusal_reason,
     refusal_sentence,
 )
-from harness.tool_contracts import HarnessCode, harness_refusal
 from harness.wire import ErrorCode, RetryMode
-from planner.plan import UnsupportedOperation
-from planner.records import EvidenceIssueCode
-from planner.tool_results import ProblemCode
-from translator.referral import ReferralKind
 
 
 @pytest.mark.parametrize(

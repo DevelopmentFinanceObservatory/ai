@@ -41,28 +41,13 @@ from typing import Any, Literal, cast
 
 from common.canonical import canonical_digest
 from common.reading.lists import joined
-from compiler.evidence import named_members
-from compiler.sources import readable_source
 from harness.graph.state import ORCHESTRATOR_BRIEF_KEY
-from harness.reading_pins import HeldReadings, pin_sources
-from harness.scope_choices import PROVIDER_AXIS, part_scope
-from harness.tool_contracts import reading_facts, resolver_digest
-from harness.turn_records import SearchReading, named_spec_ids
-from pydantic import (
-    AliasChoices,
-    BaseModel,
-    ConfigDict,
-    Field,
-    TypeAdapter,
-    field_validator,
-    model_validator,
-)
-from submission.prices_choice import PRICES_SLOT_PREFIX, USER_PRICES_SLOT_PREFIXES
-from submission.service import COMBINE_OPTION, Proposal, held_units, statement
-
-from planner.call import CallSession, PlannerCall, combination_picks, elected_spec_ids
-from planner.call import Step as SessionStep
-from planner.plan import (
+from harness.pipeline.contracts import reading_facts, resolver_digest
+from harness.pipeline.evidence.check import named_members
+from harness.pipeline.prices import PRICES_SLOT_PREFIX, USER_PRICES_SLOT_PREFIXES
+from harness.pipeline.results import ProblemCode
+from harness.pipeline.stated_scope import StatedOption, stated_scope_record, stated_uncompiled
+from harness.plan.model.plan import (
     PLAN_STATE_KEY,
     AnswerMode,
     DatasetRequirement,
@@ -77,9 +62,24 @@ from planner.plan import (
     load_asks_across_years,
     windowed_origins,
 )
-from planner.stated_scope import StatedOption, stated_scope_record, stated_uncompiled
-from planner.tool_results import ProblemCode
-from planner.workflow import SelectedSource
+from harness.plan.search.envelope import readable_source
+from harness.plan.search.scope_choices import PROVIDER_AXIS, part_scope
+from harness.plan.terms.workflow import SelectedSource
+from harness.reading_pins import HeldReadings, pin_sources
+from harness.turn_records import SearchReading, named_spec_ids
+from pydantic import (
+    AliasChoices,
+    BaseModel,
+    ConfigDict,
+    Field,
+    TypeAdapter,
+    field_validator,
+    model_validator,
+)
+from submission.service import COMBINE_OPTION, Proposal, held_units, statement
+
+from planner.call import CallSession, PlannerCall, combination_picks, elected_spec_ids
+from planner.call import Step as SessionStep
 
 __all__ = [
     "PICKED_FIXES",
@@ -352,7 +352,7 @@ class Reading:
     # breakdown, by label: possibly not every sector, since a block may cut the list.
     sector: bool = False
     sectors: tuple[str, ...] = ()
-    # The source the spec block states (`compiler.sources.readable_source`), which
+    # The source the spec block states (`harness.plan.search.envelope.readable_source`), which
     # resolves a read's party names to graph refs, and the party word of each of its
     # role columns.
     source: SelectedSource | None = None
@@ -2616,7 +2616,7 @@ def _canonical(proposal: Proposal, readings: Readings) -> _Canonical:
         (int(a["ask"]), sorted(names.get(o, o) for o in a["outputs"])) for a in proposal.answered
     )
     # The answer mode changes the plan only through the results that answer, as
-    # `planner.plan.answering_results` reads them: under `computed`, or with no ask
+    # `harness.plan.model.plan.answering_results` reads them: under `computed`, or with no ask
     # answered, every requirement nothing reads answers too.
     mode = (
         AnswerMode(proposal.answer_mode) if proposal.answer_mode else answer_mode_of(requirements)

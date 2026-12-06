@@ -9,10 +9,9 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from executor.classify import internal_fault
-from planner.plan import discovery_time_left
-from planner.tool_results import Outcome
-
+from harness.pipeline.execution.classify import internal_fault
+from harness.pipeline.results import Outcome
+from harness.plan.model.plan import discovery_time_left
 from harness.sentences import StopCode
 
 

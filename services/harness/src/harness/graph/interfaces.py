@@ -7,14 +7,12 @@ from __future__ import annotations
 from collections.abc import Collection, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Protocol
 
-from compiler.surface import ProgressCallback
-
 from harness.decision_pick import DecisionPick
+from harness.pipeline.surface.tool_surface import ProgressCallback
 
 if TYPE_CHECKING:
-    from planner.plan import Unit
-
     from harness.graph.events import GraphEvent
+    from harness.plan.model.plan import Unit
     from harness.turn.node import NodeCtx
 
 

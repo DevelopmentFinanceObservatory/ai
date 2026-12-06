@@ -38,11 +38,11 @@ from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from typing import Any
 
-from harness.scope_choices import PartScope
+from harness.pipeline.prices import source_measure_key, source_unit
+from harness.plan.search.scope_choices import PartScope
 from harness.unit_offer import alternatives as unit_siblings
 from harness.unit_offer import constant_unit, definition_unit, unit_offer
 from pydantic import ValidationError
-from submission.prices_choice import source_measure_key, source_unit
 
 from x1host import key_figures
 

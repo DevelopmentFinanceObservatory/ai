@@ -612,7 +612,7 @@ class _Replay:
             # Every slot reaching the node joins this task, so it names no
             # caller or turn, only the replay's surface: neither its in-process
             # dfo-apis calls nor its MCP calls, whose clients read the shared
-            # surface through `harness.conversation.current_caller_turn`.
+            # surface through `harness.pipeline.surface.context.current_caller_turn`.
             self._nodes[key] = asyncio.create_task(
                 self._derived(node), context=shared_work_context(surface=self.surface)
             )

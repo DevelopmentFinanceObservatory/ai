@@ -25,8 +25,6 @@ import httpx
 import jsonschema
 import pytest
 import tiktoken
-from compiler.compile import CompileIssueCode
-from compiler.surface import ToolCallResult
 from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from google.genai import types
 from harness import plan_display, planner_adapter, shared_tools
@@ -39,6 +37,11 @@ from harness.graph.state import (
     stored_sequence,
 )
 from harness.orchestrator_tools import build_orchestrator_tools
+from harness.pipeline.compilation.compile import CompileIssueCode
+from harness.pipeline.results import Outcome, ProblemCode
+from harness.pipeline.surface.tool_surface import ToolCallResult
+from harness.pipeline.translation.referral import ReferralKind
+from harness.plan.model.plan import Plan, current_earlier_blocks, load_plan
 from harness.public_mcp.catalogue import compact_json
 from harness.sentences import StopCode
 from harness.turn_budget import current_turn_budget
@@ -67,11 +70,8 @@ from planner.minimal.refusals import (
     repairable_codes,
     translation_problems,
 )
-from planner.plan import Plan, current_earlier_blocks, load_plan
-from planner.tool_results import Outcome, ProblemCode
 from pydantic import ValidationError
 from submission.service import COMBINATION_OPTIONS, COMBINE_OPTION, Proposal
-from translator.referral import ReferralKind
 
 EVAL_DIR = Path(__file__).resolve().parents[4] / "evals" / "planner_entry"
 

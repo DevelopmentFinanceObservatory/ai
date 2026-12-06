@@ -27,20 +27,20 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from compiler.sources import readable_wire_groups
-from compiler.surface import ToolSurface
 from data_mcp.definitions.identity import canonicalize, spec_id_for
 from data_mcp.definitions.writes import unit_identity
 from data_mcp.refusals.codes import ToolErrorCode
-from planner.plan import scope_unread
-from translator.discovery import (
+
+from harness.pipeline.surface.tool_surface import ToolSurface
+from harness.pipeline.translation.discovery.discover_source import (
     DefinitionNotResolvedError,
     PartFault,
     PartNotResolvedError,
     resolve_definition,
     resolved_spec,
 )
-
+from harness.plan.model.plan import scope_unread
+from harness.plan.search.envelope import readable_wire_groups
 from harness.unit_offer import served_unit, unit_offer, unit_phrase, unit_words
 from harness.wire import UnitChoice
 

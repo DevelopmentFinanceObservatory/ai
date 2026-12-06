@@ -85,24 +85,20 @@ import pytest
 from analysis_mcp.runner.derived import runner_holder
 from common.service import auth as mcp_auth
 from common.service.caller import set_supplied_caller, set_supplied_turn
-from compiler.sources import member_digest
 from data_mcp.upstream import nodes as node_lookup
 from data_mcp.upstream import resolution
 from data_mcp.upstream.graph_wire import NotHeldEntry
 from fastapi import FastAPI
 from fastmcp.client.transports import StreamableHttpTransport
-from harness.conversation import (
+from harness.db.migrate import apply_pending
+from harness.pipeline.surface.context import (
     NO_CONVERSATION,
     current_conversation_id,
     current_conversation_key,
     current_history,
     current_turn_id,
 )
-from harness.db.migrate import apply_pending
-from harness.settings import Settings
-from harness.studio_translate import _Records, current_segment
-from mcp.shared._httpx_utils import McpHttpClientFactory
-from planner.plan import (
+from harness.plan.model.plan import (
     AggregateRequirement,
     DatasetRequirement,
     Decision,
@@ -116,8 +112,12 @@ from planner.plan import (
     SpecId,
     Unit,
 )
+from harness.plan.search.envelope import member_digest
+from harness.plan.terms.workflow import ResolvedEntity, SelectedSource
+from harness.settings import Settings
+from harness.studio_translate import _Records, current_segment
+from mcp.shared._httpx_utils import McpHttpClientFactory
 from planner.settings import AgentSettings
-from planner.workflow import ResolvedEntity, SelectedSource
 from presentation_mcp.settings import settings as presentation_settings
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from testkit.asgi import run_lifespan
@@ -265,7 +265,7 @@ def _no_graph_names(monkeypatch: pytest.MonkeyPatch) -> None:
         del dcids
         return {}
 
-    monkeypatch.setattr("executor.run.describe_nodes", describe_nothing)
+    monkeypatch.setattr("harness.pipeline.execution.run.describe_nodes", describe_nothing)
 
 
 @pytest.fixture(autouse=True)

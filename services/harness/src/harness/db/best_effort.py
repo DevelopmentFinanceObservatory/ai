@@ -18,9 +18,10 @@ import logging
 from collections.abc import Callable, Coroutine, Mapping
 from typing import Any
 
-from compiler.surface import transient
 from sqlalchemy import Executable
 from sqlalchemy.ext.asyncio import AsyncConnection
+
+from harness.pipeline.surface.tool_surface import transient
 
 
 async def bounded_read[T](

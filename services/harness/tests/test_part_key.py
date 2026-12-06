@@ -16,13 +16,13 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from compiler.sources import source_from_spec_block
 from data_mcp.definitions.writes import windowed_identity
+from harness.pipeline.prices import source_unit
+from harness.plan.search.envelope import source_from_spec_block
 from harness.price_decisions import part_key
 from harness.unit_offer import alternatives, definition_unit
 from harness.unit_series import series_identity, sibling_identity
 from harness.wire import UnitChoice
-from submission.prices_choice import source_unit
 
 from .test_orchestrator_tools import _sibling_part
 

@@ -15,8 +15,8 @@ from pathlib import Path
 from typing import Any
 
 from harness.orchestrator_tools import build_orchestrator_tools
+from harness.pipeline.contracts import resolver_digest
 from harness.scripted import SCRIPTED_SPEC
-from harness.tool_contracts import resolver_digest
 from harness.turn_budget import TurnBudget
 from orchestrator.agent import orchestrator_agent
 from orchestrator.model import orchestrator_model

@@ -29,17 +29,17 @@ from types import ModuleType, SimpleNamespace
 from typing import Any, get_args
 
 import pytest
-from compiler.surface import ToolSurfaceUnavailableError
 from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from google.genai import Client, types
+from harness.pipeline.surface.skills import GET_SKILL
+from harness.pipeline.surface.tool_surface import ToolSurfaceUnavailableError
+from harness.plan.model.plan import EvidenceRequirement
 from harness.settings import ThinkingLevelName
 from langfuse.api import DatasetItem, NotFoundError
 from mcp.types import TextContent
 from planner.draft import Readings, project
 from planner.minimal import agent as minimal_agent
-from planner.plan import EvidenceRequirement
 from planner.settings import agent_thinking_config
-from planner.skills import GET_SKILL
 from pydantic import ValidationError
 from submission.service import COMBINATION_OPTIONS, Proposal
 

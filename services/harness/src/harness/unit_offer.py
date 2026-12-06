@@ -15,9 +15,9 @@ import logging
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any, Literal
 
-from compiler.evidence import read_unit_dcid
 from pydantic import ValidationError
 
+from harness.pipeline.evidence.check import read_unit_dcid
 from harness.wire import UnitChoice, UnitCurrency, UnitOffer, UnitPrices
 
 logger = logging.getLogger(__name__)

@@ -28,7 +28,7 @@ from pydantic.fields import FieldInfo
 from pydantic_core import PydanticUndefined
 
 from harness.graph.state import AskOption, AskQuestion
-from harness.shared_tool_texts import (
+from harness.plan.texts import (
     ASK_USER_DESCRIPTION,
     ASK_USER_NAME,
     ASK_USER_PARAM_DESCRIPTIONS,

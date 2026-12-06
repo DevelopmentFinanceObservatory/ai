@@ -20,8 +20,6 @@ from pathlib import Path
 from typing import Any, Literal
 
 import pytest
-from compiler.sources import outcome_from_envelope
-from compiler.surface import ToolCallResult
 from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from harness import planner_adapter
 from harness.graph.state import (
@@ -30,10 +28,18 @@ from harness.graph.state import (
     store_search,
     stored_mapping,
 )
-from harness.scope_choices import PLANNER_AXES_BLOCK_KEY
-from harness.tool_contracts import resolver_digest
-from planner import source_reads as planner_source_reads
-from planner.plan import (
+from harness.pipeline.contracts import resolver_digest
+from harness.pipeline.surface.tool_surface import ToolCallResult
+from harness.pipeline.translation.discovery.discover_source import (
+    DiscoveryLog,
+    DiscoveryRecord,
+    found_blocks,
+    read_found_scope,
+    requirement_revision,
+    save_log,
+)
+from harness.pipeline.translation.referral import Referral, ReferralKind, save_referral
+from harness.plan.model.plan import (
     ALIGNED_PINS_STATE_KEY,
     ASKS_STATE_KEY,
     SCOPE_UNREAD_BLOCK_KEY,
@@ -53,15 +59,9 @@ from planner.plan import (
     save_pin_sources,
     scope_unread,
 )
-from translator.discovery import (
-    DiscoveryLog,
-    DiscoveryRecord,
-    found_blocks,
-    read_found_scope,
-    requirement_revision,
-    save_log,
-)
-from translator.referral import Referral, ReferralKind, save_referral
+from harness.plan.search.envelope import outcome_from_envelope
+from harness.plan.search.scope_choices import PLANNER_AXES_BLOCK_KEY
+from planner import source_reads as planner_source_reads
 
 from ..planner_tools import call_planner_tool, planner_tools
 from ..session_events import response_event

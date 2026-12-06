@@ -16,17 +16,17 @@ from typing import Any
 
 import pytest
 from common.apis.errors import LiveApisError
-from compiler.surface import FixtureSurface, ToolCallResult
 from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from harness import switch_outcome
+from harness.pipeline.stated_scope import TextReading
+from harness.pipeline.surface.tool_surface import FixtureSurface, ToolCallResult
+from harness.plan.model.plan import load_plan
 from harness.planner_adapter import PlannerAdapter
 from harness.settings import Settings
 from harness.wiring import build_planner
 from planner.draft import InexpressibleError, Readings, project
 from planner.draft import Step as DraftStep
 from planner.minimal import agent
-from planner.plan import load_plan
-from planner.stated_scope import TextReading
 from submission.service import Proposal
 
 from .test_minimal import (
