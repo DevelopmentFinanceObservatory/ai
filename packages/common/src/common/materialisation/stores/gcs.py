@@ -241,7 +241,7 @@ _DEFAULT_MAX_COLUMNS = 64
 # Bounds the raw bytes `get` downloads before it decodes anything, checked
 # against `blob.size` before `download_as_bytes()` ever runs. At
 # `_DEFAULT_MAX_FRAME_ROWS` rows, 64 MiB allows 268 bytes a row. A
-# 250,000-row, two-role frame encodes to 2.6 MB (`scripts/bench_frames.py`),
+# 250,000-row, two-role frame encodes to 2.6 MB (`packages/common/benchmarks/bench_frames.py`),
 # since Parquet dictionary-encodes the repeated text cells, and a row whose
 # StatVar, three roles, period, value and unit were all unique text would
 # still need about 180 bytes. The envelope (the encoded trace and its

@@ -48,7 +48,7 @@ logger = logging.getLogger(__name__)
 
 # The wait a caller is told before repeating a call the budget refused. At 250,000 rows
 # the heaviest budgeted call's work runs in under a second, and a join in a few
-# (`scripts/bench_frames.py`).
+# (`packages/common/benchmarks/bench_frames.py`).
 ROW_BUDGET_RETRY_AFTER_S = 2.0
 
 
