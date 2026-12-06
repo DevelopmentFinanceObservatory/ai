@@ -40,6 +40,7 @@ from google.genai import types
 from harness import plan_display
 from harness.agents.host import adapter as planner_adapter
 from harness.agents.host import answers as answers_
+from harness.agents.host import switch_outcome
 from harness.agents.host.adapter import (
     PlannerAdapter,
     PlannerAdapterError,
@@ -3951,7 +3952,7 @@ async def test_a_pin_compiled_onto_a_shared_basis_is_no_reading_and_its_row_swit
             row,
             state=state,
             on_record=held_sources(state),
-            stated=switch._statement_of(revised, state),
+            stated=switch_outcome._statement_of(revised, state),
             held=alignments(state),
             to_origin={},
             readings=readings,
