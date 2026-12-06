@@ -67,6 +67,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import importlib.util
+import logging
 import sys
 import uuid
 from collections.abc import (
@@ -80,8 +81,10 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any, cast
 
+import common.service.logging as common_logging
 import httpx2
 import pytest
+from _pytest.logging import LogCaptureHandler
 from analysis_mcp.runner.derived import runner_holder
 from common.materialisation.stores.holder import set_store as set_frame_store
 from common.service import auth as mcp_auth
@@ -317,6 +320,39 @@ def _reset_lazy_holders() -> Iterator[None]:
     set_frame_store(None)
     set_definition_store(None)
     set_upstream_client(None)
+
+
+# The loggers `common.service.logging.configure_logging` sets besides the root.
+_CONFIGURED_LOGGERS = (*common_logging._UVICORN_LOGGERS, "opentelemetry.context")
+
+
+@pytest.fixture(autouse=True)
+def _restore_logging() -> Iterator[None]:
+    """Undo `configure_logging` after a test that runs it, as `create_app` and its
+    lifespan do. It sets the root logger to INFO, replaces the root handlers with
+    a stream handler, and marks the process configured, so every later test on
+    the worker would capture other modules' INFO records in `caplog` and print
+    them to stderr. The root level and handlers, the loggers it touches, and its
+    configured flag go back to what they were before the test. Handlers pytest's
+    logging plugin adds for the teardown phase stay: the plugin removes them."""
+    root = logging.getLogger()
+    configured = common_logging._configured
+    level = root.level
+    handlers = list(root.handlers)
+    loggers = [logging.getLogger(name) for name in _CONFIGURED_LOGGERS]
+    states = [(logger.level, list(logger.handlers), logger.propagate) for logger in loggers]
+    yield
+    common_logging._configured = configured
+    root.setLevel(level)
+    root.handlers = [
+        handler
+        for handler in root.handlers
+        if handler in handlers or isinstance(handler, LogCaptureHandler)
+    ]
+    for logger, (logger_level, logger_handlers, propagate) in zip(loggers, states, strict=True):
+        logger.setLevel(logger_level)
+        logger.handlers = logger_handlers
+        logger.propagate = propagate
 
 
 @pytest.fixture(autouse=True)

@@ -998,7 +998,9 @@ async def test_an_unlock_on_a_dead_connection_keeps_the_sweeps_status(
         status, summary, _ = await _run(pg_engine, Mode.APPLY, targets=_MOVED)
 
     assert (status, summary["rewritten"]) == (0, 1)
-    assert [record.levelno for record in caplog.records] == [logging.WARNING]
+    # The sweep's own records: seeding logs through other modules' loggers.
+    swept = [record for record in caplog.records if record.name == plan_rewrite.__name__]
+    assert [record.levelno for record in swept] == [logging.WARNING]
     # The pool hands on a working connection.
     assert (await _one(pg_engine, "SELECT 1"))[0] == 1
 
