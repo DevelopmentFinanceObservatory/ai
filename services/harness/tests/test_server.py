@@ -24,7 +24,7 @@ from harness.settings import (
     Settings,
 )
 from harness.studio.stream.stream import SHUTDOWN_WAIT_S
-from harness.studio.translate.translator import _RecordingSurface
+from harness.studio.translate.recording import _RecordingSurface
 from harness.wire.frames import TURN_INDEX_HEADER
 from presentation_mcp import tools
 from presentation_mcp.views.theme import THEME_CSS, THEME_HASH

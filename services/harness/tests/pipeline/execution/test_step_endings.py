@@ -52,7 +52,8 @@ from harness.pipeline.surface.tool_surface import (
 from harness.plan.model.plan import Plan
 from harness.plan.search.families import member_digest
 from harness.plan.terms.workflow import OpenAxis, SelectedSource
-from harness.studio.translate.translator import _RecordingExecutor, _RecordingSurface, _Translator
+from harness.studio.translate.recording import _RecordingExecutor, _RecordingSurface
+from harness.studio.translate.translator import _Translator
 from harness.turn.conversation.state import ConversationState
 from harness.wire.frames import ActivityStep, StepStatus
 

@@ -27,7 +27,8 @@ from harness.cards.units import card as card_unit
 from harness.cards.units import place_options
 from harness.cards.units.card import frame_arguments, retitled, unit_card
 from harness.studio.routes import _read_card_change
-from harness.studio.translate.translator import _RecordingExecutor, _Translator
+from harness.studio.translate.recording import _RecordingExecutor
+from harness.studio.translate.translator import _Translator
 from harness.turn.conversation.state import ConversationState
 from harness.wire.frames import component_created
 from harness.wire.units import (

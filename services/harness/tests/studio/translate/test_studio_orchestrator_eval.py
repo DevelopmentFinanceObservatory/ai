@@ -26,13 +26,9 @@ import pytest
 from google.genai import types
 from harness.agents.orchestrator.run import ModelResponded, ToolsAnswered
 from harness.cards.frames.reply_figures import card_result
-from harness.studio.translate.translator import (
-    _FACTS_DETAIL_CAP,
-    _RecordingExecutor,
-    _search_detail,
-    _sources_detail,
-    _Translator,
-)
+from harness.studio.translate.details import _FACTS_DETAIL_CAP, _search_detail, _sources_detail
+from harness.studio.translate.recording import _RecordingExecutor
+from harness.studio.translate.translator import _Translator
 from harness.turn.conversation.state import ConversationState
 from sqlalchemy.ext.asyncio import AsyncEngine
 

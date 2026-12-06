@@ -128,7 +128,7 @@ from harness.plan.terms.workflow import (
 from harness.public_mcp.ops.ops import vouched_executor
 from harness.scripted import ScriptedPlannerModel, ScriptedSurface
 from harness.scripted_plan import scripted_fetch_series_stats
-from harness.studio.translate.translator import failure_detail
+from harness.studio.translate.fatal import failure_detail
 from harness.turn.events import NodeDone, Paused, TurnEvent, TurnFailed
 from harness.turn.node import Next
 from harness.turn.slots.keys import (

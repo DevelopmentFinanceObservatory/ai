@@ -54,7 +54,7 @@ from harness.scripted import SCRIPTED_SPEC
 from harness.scripted import ScriptedSurface as ScriptedToolSurface
 from harness.settings import Settings
 from harness.studio.clients.executor import McpExecutor, _envelope_partial_period, _wire_provenance
-from harness.studio.translate.translator import _RecordingSurface
+from harness.studio.translate.recording import _RecordingSurface
 from harness.wire.base import Freshness, HeldPeriod
 
 from ...resolved_revision import resolved_revision
@@ -920,7 +920,7 @@ async def test_a_frame_missing_one_retrievals_manifest_is_not_linked_and_its_car
     conversation = current_conversation_id.get()
     del run.store._by_conversation[conversation][(SPEC_GDP, _GDP_CONTENT_VERSION)]
 
-    with caplog.at_level(logging.WARNING, logger="harness.studio.translate.translator"):
+    with caplog.at_level(logging.WARNING, logger="harness.studio.translate.recording"):
         run.link()
 
     frame = run.terminal_frame

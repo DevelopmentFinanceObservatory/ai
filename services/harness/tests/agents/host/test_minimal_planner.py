@@ -94,7 +94,9 @@ from harness.plan.state.plan_slots import (
     windowed_origins,
 )
 from harness.studio.store.store import keep_turn_records
-from harness.studio.translate.translator import _planner_question, _RecordingExecutor, _Translator
+from harness.studio.translate.questions import _planner_question
+from harness.studio.translate.recording import _RecordingExecutor
+from harness.studio.translate.translator import _Translator
 from harness.turn import transcript
 from harness.turn.budget import TurnBudget, current_turn_budget
 from harness.turn.conversation.state import ConversationState

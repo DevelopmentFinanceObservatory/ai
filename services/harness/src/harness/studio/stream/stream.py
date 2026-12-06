@@ -97,7 +97,8 @@ from pydantic import BaseModel
 from harness.cards.plan_card.sentences import failure_sentence
 from harness.studio.store.store import SegmentClose
 from harness.studio.stream.relay import Channel, StudioStream
-from harness.studio.translate.translator import SEGMENT_LOST_DETAIL, STREAM_RETRY_AFTER_S
+from harness.studio.translate.fatal import STREAM_RETRY_AFTER_S
+from harness.studio.translate.recording import SEGMENT_LOST_DETAIL
 from harness.turn.conversation.state import (
     ConversationState,
     DatabaseUnavailable,

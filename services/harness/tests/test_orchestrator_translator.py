@@ -34,16 +34,15 @@ from harness.pipeline.surface.tool_surface import ProgressCallback, ToolCallResu
 from harness.plan.model.plan import plan_revision
 from harness.scripted_plan import scripted_plan
 from harness.studio.store.store import StudioStore
-from harness.studio.translate.translator import (
-    _RECOVERED,
+from harness.studio.translate.details import _tool_call_label
+from harness.studio.translate.recording import (
     _ExecutorRecord,
     _record_detail,
     _record_label,
     _RecordingExecutor,
     _RecordingSurface,
-    _tool_call_label,
-    _Translator,
 )
+from harness.studio.translate.translator import _RECOVERED, _Translator
 from harness.tools.build import build_orchestrator_tools
 from harness.tools.call import HANDED_OFF, OrchestratorCall
 from harness.turn.conversation.state import (

@@ -34,7 +34,7 @@ from harness.settings import Settings
 from harness.studio.clients import executor as mcp_client
 from harness.studio.clients.executor import McpExecutor
 from harness.studio.store.store import ConversationStale
-from harness.studio.translate.translator import _RecordingSurface
+from harness.studio.translate.recording import _RecordingSurface
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ...graph_turns import agent_read, opening_graph

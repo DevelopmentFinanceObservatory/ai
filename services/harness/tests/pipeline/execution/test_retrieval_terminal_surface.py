@@ -34,7 +34,7 @@ from harness.plan.terms.operations import RetrieveOperation, Translation
 from harness.plan.terms.workflow import SelectedSource
 from harness.settings import Settings
 from harness.studio.clients.executor import McpExecutor
-from harness.studio.translate.translator import _RecordingSurface
+from harness.studio.translate.recording import _RecordingSurface
 
 from ...resolved_revision import resolved_revision
 from .conftest import CONTENT_VERSION, SPEC_KENYA, ScriptedSurface, ok

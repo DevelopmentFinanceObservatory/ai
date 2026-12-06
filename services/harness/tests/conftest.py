@@ -117,7 +117,7 @@ from harness.plan.search.families import member_digest
 from harness.plan.terms.records import GroupBy, Period, Reduction, SpecId
 from harness.plan.terms.workflow import ResolvedEntity, SelectedSource
 from harness.settings import Settings
-from harness.studio.translate.translator import _Records, current_segment
+from harness.studio.translate.recording import _Records, current_segment
 from mcp.shared._httpx_utils import McpHttpClientFactory
 from presentation_mcp.settings import settings as presentation_settings
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine

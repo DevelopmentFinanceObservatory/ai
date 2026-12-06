@@ -119,7 +119,8 @@ from harness.settings import Settings
 from harness.studio.clients.executor import McpExecutor, _presentation_refusal_outcome
 from harness.studio.edit.change import _record_revision
 from harness.studio.store.store import keep_turn_records
-from harness.studio.translate.translator import _RecordingExecutor, _Translator, current_segment
+from harness.studio.translate.recording import _RecordingExecutor, current_segment
+from harness.studio.translate.translator import _Translator
 from harness.tools import budgets
 from harness.tools import charts as charts_
 from harness.tools import texts as texts_

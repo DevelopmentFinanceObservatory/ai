@@ -102,7 +102,7 @@ from harness.public_mcp.ops.ops import vouched_executor
 from harness.server import create_app
 from harness.settings import Settings
 from harness.studio.clients.executor import McpExecutor
-from harness.studio.translate.translator import _RecordingSurface
+from harness.studio.translate.recording import _RecordingSurface
 from harness.tools.build import build_orchestrator_tools
 from harness.tools.call import OrchestratorCall
 from harness.turn.slots.keys import ORCHESTRATOR_FRAMES_KEY, frame_id_for, register_frames

@@ -61,7 +61,7 @@ from harness.plan.state.plan_slots import PLAN_STATE_KEY
 from harness.plan.terms.workflow import Workflow
 from harness.plan_card import PLAN_CARD_KEYS, plan_card
 from harness.studio.store.store import SEGMENT_TTL_S, ConversationStale, SegmentLost, StudioStore
-from harness.studio.translate.translator import _plan_from_payload
+from harness.studio.translate.questions import _plan_from_payload
 from harness.turn import transcript
 from harness.turn.conversation.approval import ApprovalDecision, ApprovalRecord
 from harness.turn.conversation.state import _PendingInterrupt

@@ -139,13 +139,9 @@ from harness.studio.store.store import (
     StudioStore,
 )
 from harness.studio.stream.stream import Finish, LockHold, WorkEnd, ending
-from harness.studio.translate.translator import (
-    STREAM_RETRY_AFTER_S,
-    _RecordingExecutor,
-    _stream_fatal,
-    failure_detail,
-    keep_turn_records,
-)
+from harness.studio.translate.fatal import STREAM_RETRY_AFTER_S, _stream_fatal, failure_detail
+from harness.studio.translate.recording import _RecordingExecutor
+from harness.studio.translate.translator import keep_turn_records
 from harness.turn.conversation.state import (
     ConversationState,
     DatabaseUnavailable,
