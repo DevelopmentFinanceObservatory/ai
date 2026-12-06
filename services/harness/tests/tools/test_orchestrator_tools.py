@@ -71,6 +71,7 @@ from harness.cards.records.search import newest_per_spec_id
 from harness.cards.records.text import SearchReading, loose_match_notes, render_readings
 from harness.cards.rolling.cards import CardWithheld, RollingCards
 from harness.cards.units import card as card_unit
+from harness.cards.units import changes as changes_
 from harness.cards.units.offer import unit_offer
 from harness.cards.units.price_decisions import decided, part_identity
 from harness.graph.nodes import orchestrate
@@ -9327,7 +9328,7 @@ async def test_a_defaulted_series_draws_a_card_that_offers_current_prices() -> N
     fetched = ctx.state[ORCHESTRATOR_FRAMES_KEY][frame["frame"]]["fetch_args"]
     series = fetched["spec_id"]
     assert series != _US_TOTAL_ID
-    change = card_unit.card_unit_change(
+    change = changes_.card_unit_change(
         card_unit.UnitCard(spec_id=series, args=fetched),
         ctx.state["orchestrator:specs"][series],
     )

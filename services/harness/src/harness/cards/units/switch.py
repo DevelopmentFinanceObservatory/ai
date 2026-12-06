@@ -30,7 +30,7 @@ from data_mcp.definitions.identity import canonicalize, spec_id_for
 from data_mcp.definitions.writes import unit_identity
 
 from harness.cards.records.text import SearchReading
-from harness.cards.units.card import years_held
+from harness.cards.units.changes import years_held
 from harness.pipeline.surface.tool_surface import ToolSurface
 from harness.pipeline.translation.discovery.deadline import DefinitionNotResolvedError
 from harness.pipeline.translation.discovery.resolution import resolve_definition

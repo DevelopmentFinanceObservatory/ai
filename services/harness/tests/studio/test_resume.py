@@ -21,7 +21,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from google.genai import types
-from harness.cards.units.card import unit_move
+from harness.cards.units.moves import unit_move
 from harness.pipeline.surface.tool_surface import ProgressCallback, ToolCallResult
 from harness.scripted import ScriptedSurface
 from harness.studio import routes as studio_module
