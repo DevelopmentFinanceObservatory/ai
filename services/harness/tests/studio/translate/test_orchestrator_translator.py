@@ -58,9 +58,9 @@ from harness.wire.cards import CompositionActor, CompositionManifest
 from harness.wire.frames import ActivityStep, StepStatus
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from .failure_text import classed_sentence, is_user_sentence
-from .translating import translated
-from .turn_driver import unconnected_store
+from ...failure_text import classed_sentence, is_user_sentence
+from ...translating import translated
+from ...turn_driver import unconnected_store
 
 # The recorders these tests drive run with no Studio work around them (`in_a_segment`).
 pytestmark = pytest.mark.usefixtures("in_a_segment")
@@ -68,7 +68,7 @@ pytestmark = pytest.mark.usefixtures("in_a_segment")
 
 def _studio_eval_checks() -> Any:
     """The Studio eval's checks (`evals/studio/checks.py`), loaded as the eval loads them."""
-    path = Path(__file__).resolve().parents[3] / "evals" / "studio" / "checks.py"
+    path = Path(__file__).resolve().parents[5] / "evals" / "studio" / "checks.py"
     spec = importlib.util.spec_from_file_location("checks", path)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
@@ -1699,7 +1699,7 @@ async def test_a_chart_line_states_the_counts_of_each_card_it_cut():
 
 
 _YEAR_COUNTS_MANIFEST = json.loads(
-    (Path(__file__).parent / "fixtures" / "mint_manifest_recent_years.json").read_text()
+    (Path(__file__).parents[2] / "fixtures" / "mint_manifest_recent_years.json").read_text()
 )
 
 

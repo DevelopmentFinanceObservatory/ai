@@ -38,7 +38,7 @@ from harness.server import create_app
 from harness.settings import Settings
 from testkit.env import clean_env
 
-from .replay_support import (
+from ...replay_support import (
     FIRST,
     REPORTERS,
     SECOND,
@@ -50,7 +50,7 @@ from .replay_support import (
     pair,
     yearly,
 )
-from .runner_frames import result_table
+from ...runner_frames import result_table
 
 _KEPT = ["dcid:FRA", "dcid:GBR"]
 _LATEST = {"anchor": "latest", "offset": 0, "rule": "half1"}
