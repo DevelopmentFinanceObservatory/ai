@@ -88,6 +88,17 @@ LIVE_REFRESH_CALLER_TIMEOUT_S = 60.0
 LIVE_REFRESH_DEADLINE_MAX_S = LIVE_REFRESH_CALLER_TIMEOUT_S - LIVE_REFRESH_HARD_STOP_GRACE_S
 
 
+def normalise_thinking_level(
+    cls: type[BaseServiceSettings], value: object, info: ValidationInfo
+) -> object:
+    """The value a `mode="before"` validator on `cls`'s `ThinkingLevelName`
+    field passes on: `low`, ` Low ` and `LOW` all name one level, and a blank
+    value is the field's default."""
+    if isinstance(value, str):
+        return value.strip().upper() or cls.model_fields[info.field_name or ""].default
+    return value
+
+
 class Settings(BaseServiceSettings):
     """Config for the harness agentic-loop service.
 
@@ -317,10 +328,7 @@ class Settings(BaseServiceSettings):
     @field_validator("orchestrator_thinking_level", "edit_thinking_level", mode="before")
     @classmethod
     def _normalise_thinking_level(cls, value: object, info: ValidationInfo) -> object:
-        # `low`, ` Low ` and `LOW` all name one level; a blank value is the default.
-        if isinstance(value, str):
-            return value.strip().upper() or cls.model_fields[info.field_name or ""].default
-        return value
+        return normalise_thinking_level(cls, value, info)
 
     # A blank `DATABASE_URL=` / `SESSION_STORE_*=` in an env file leaves
     # the field unset, matching `_blank_token_is_unset` above.

@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from common.service.settings import BaseServiceSettings
 from google.genai import types
-from pydantic import field_validator
+from pydantic import ValidationInfo, field_validator
 
-from harness.settings import ThinkingLevelName
+from harness.settings import ThinkingLevelName, normalise_thinking_level
 
 # The planner's model, pinned to a concrete version because an eval score has
 # to be attributable to one model: under a floating alias, a score that
@@ -41,11 +41,8 @@ class AgentSettings(BaseServiceSettings):
 
     @field_validator("planner_thinking_level", mode="before")
     @classmethod
-    def _normalise_thinking_level(cls, value: object) -> object:
-        # `low`, ` Low ` and `LOW` all name one level. A blank value is the default.
-        if isinstance(value, str):
-            return value.strip().upper() or DEFAULT_PLANNER_THINKING_LEVEL
-        return value
+    def _normalise_thinking_level(cls, value: object, info: ValidationInfo) -> object:
+        return normalise_thinking_level(cls, value, info)
 
 
 def agent_thinking_config(level: ThinkingLevelName) -> types.ThinkingConfig:
