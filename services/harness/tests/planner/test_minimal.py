@@ -73,8 +73,6 @@ from pydantic import ValidationError
 from submission.service import COMBINATION_OPTIONS, COMBINE_OPTION, Proposal
 from translator.referral import ReferralKind
 
-pytestmark = pytest.mark.usefixtures("hydrogen_studio")
-
 EVAL_DIR = Path(__file__).resolve().parents[4] / "evals" / "planner_entry"
 
 
@@ -139,7 +137,7 @@ async def _run(
             tools=surface.tools, translation=live_surface.FaultWatch(surface.translation)
         )
     model = validate.ScriptedModel(script)
-    settings = entry.EntrySettings(prefix_cache=None, client=model.client)
+    settings = entry.EntrySettings(client=model.client)
     if timeout_s is not None:
         settings = dataclasses.replace(settings, timeout_s=timeout_s)
     run = await minimal_entry.minimal_entry(task, recording, surface, settings=settings)
@@ -1060,7 +1058,7 @@ def _served(name: str) -> types.FunctionDeclaration:
         for tool in build_orchestrator_tools(resolver=unused, executor=unused)
         if tool.__name__ == name
     ]
-    return tool_declaration(tool, descriptions="minimal")
+    return tool_declaration(tool)
 
 
 def test_ask_user_and_get_skill_are_the_shared_objects() -> None:

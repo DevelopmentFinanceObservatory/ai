@@ -440,7 +440,6 @@ async def replay_record(
         recording,
         EntrySurface(tools=tools, translation=TranslationCalls({}, schemas=())),
         settings=EntrySettings(
-            prefix_cache=None,
             client=model.client,
             stated_scope=tools.read_stated_scope if reads else None,
         ),

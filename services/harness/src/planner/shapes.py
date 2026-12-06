@@ -35,8 +35,6 @@ from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import Final, Literal, Protocol
 
-from harness.surface import studio_surface
-
 from planner.parties import across_party, flow_side
 from planner.records import (
     DenominatorScope,
@@ -1920,20 +1918,11 @@ def _several_measures(verb: str, shape: FrameShape) -> str | None:
         return (
             f"{reason}; read the family summed (stat_vars='sum') to give it one if it can be "
             "summed over every axis it varies along, otherwise "
-            + (
-                "name one value for each axis it cannot"
-                if studio_surface().variant == "flash"
-                else "set the requirement's `source_code` to the code of one series of the family"
-            )
+            "set the requirement's `source_code` to the code of one series of the family"
         )
     if not axes:
         return f"{reason}; read the family summed (stat_vars='sum') to give it one"
     one_value = "one value for it" if len(axes) == 1 else "one value for each"
-    if studio_surface().variant == "flash":
-        return (
-            f"{reason}; it cannot be summed over {', '.join(axes)}, so the question has to name "
-            f"{one_value}"
-        )
     return (
         f"{reason}; it cannot be summed over {', '.join(axes)}, so read one series: set the "
         "requirement's `source_code` to the code of one series of the family, or ask the user "

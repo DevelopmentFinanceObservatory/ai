@@ -59,9 +59,8 @@ transcript as records and to the node's events (`planner.pydantic_agent.PlannerR
 `PlannerAnswers`), so Studio shows status lines for them (`harness.studio_translate`).
 The run's spans carry the messages where `content_on_spans` says so. The run's model
 calls go through `harness.gemini_wire.GeminiStream` (`planner.model.planner_model`),
-so each is kept to the turn's budget, sent against the shared prefix cache and logged
-under the planner's role (`role="minimal_planner"`) and agent name
-(`planner.minimal.agent.MINIMAL_AGENT_NAME`). A stream google-genai resumed over
+so each is kept to the turn's budget and logged under the planner's role
+(`role="minimal_planner"`) and agent name (`planner.minimal.agent.MINIMAL_AGENT_NAME`). A stream google-genai resumed over
 output no continuation token covers fails the entry with `StreamResumedError`.
 
 The run's endings answer the graph's contract: a compiled plan, the ask it paused on,
@@ -196,7 +195,6 @@ from harness.planner_run import (
     not_ready,
     referral_of,
 )
-from harness.prefix_cache import PrefixCache
 from harness.sentences import (
     PlanWords,
     StopCode,
@@ -454,7 +452,6 @@ class PlannerAdapter:
         settings: Settings,
         agent_settings: AgentSettings | None = None,
         surface: ToolSurface | None = None,
-        prefix_cache: PrefixCache | None = None,
         translate: Translate | None = None,
         client: Client | None = None,
         stated_scope: StatedScopeReader | None = None,
@@ -487,7 +484,6 @@ class PlannerAdapter:
         gemini_name = resolved_model_name(model_name, setting="PLANNER_MODEL_NAME")
         refuse_vertex_ai(gemini_name, client)
         self._model_name = gemini_name
-        self._prefix_cache = prefix_cache
         # The surface and translation a proposal runs, kept for `revise`, which
         # records a proposal of its own with no model call.
         self._surface = surface if surface is not None else build_studio_surface(settings=settings)
@@ -740,7 +736,6 @@ class PlannerAdapter:
             ctx.state,
             client=self._genai_client,
             model=self._model_name,
-            prefix_cache=self._prefix_cache,
             thinking_level=self._thinking_level,
             tools=self._surface,
             translate=self._translate,

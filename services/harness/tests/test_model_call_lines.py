@@ -53,8 +53,6 @@ from .test_studio import (
 )
 from .test_studio_state import _connection_reset
 
-pytestmark = pytest.mark.usefixtures("hydrogen_studio")
-
 _CONVERSATION = "conv_01calls0000"
 _EDIT_MODEL = "gemini-edit-test"
 

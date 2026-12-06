@@ -98,8 +98,6 @@ from .test_studio_apply_unit import (
 from .test_studio_apply_unit import _UGANDA as _UGANDA_CHANGE
 from .test_studio_resume import _leave_once, _resume_body
 
-pytestmark = pytest.mark.usefixtures("hydrogen_studio")
-
 _RESET = "studio history: chain reset"
 # The principal the route tests' bearer token signs in as.
 _PRINCIPAL = "u_" + hashlib.sha256(b"test-token").hexdigest()[:16]

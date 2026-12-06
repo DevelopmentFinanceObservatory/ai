@@ -123,14 +123,6 @@ from harness.studio_state import (
 )
 from harness.studio_store import keep_turn_records
 from harness.studio_translate import _RecordingExecutor, _Translator, current_segment
-from harness.surface import (
-    FLASH_SURFACE,
-    HYDROGEN_SURFACE,
-    PromptVariant,
-    Surface,
-    ToolDescriptions,
-    set_studio_surface,
-)
 from harness.tool_contracts import (
     CATALOGUE_POINTER,
     HarnessCode,
@@ -160,7 +152,7 @@ from harness.wire import (
 )
 from mcp import MCPError
 from mcp.types import CONNECTION_CLOSED, REQUEST_TIMEOUT, ErrorData
-from orchestrator.agent import orchestrator_instruction
+from orchestrator.agent import INSTRUCTION
 from orchestrator.call import OrchestratorCall
 from orchestrator.declarations import tool_declaration
 from planner.licence import Licence
@@ -443,7 +435,7 @@ def _word_runs(text: str, length: int = 7) -> set[str]:
 
 
 def test_no_rule_is_stated_in_both_the_instruction_and_a_tool_declaration():
-    instruction = _word_runs(orchestrator_instruction())
+    instruction = _word_runs(INSTRUCTION)
 
     shared = {name: instruction & _word_runs(text) for name, text in _declarations().items()}
 
@@ -451,11 +443,9 @@ def test_no_rule_is_stated_in_both_the_instruction_and_a_tool_declaration():
 
 
 def test_a_search_for_names_an_earlier_turn_listed_states_their_side():
-    """Search refuses a part whose names carry no role (`role_not_resolved`). The search
-    declaration has every name an earlier turn listed sent with its side, and the
+    """Search refuses a part whose names carry no role (`role_not_resolved`). The
     instruction has a refused part sent again with roles before any other retry."""
-    assert "`role_not_resolved`" in _declarations()["search"]
-    assert "role_not_resolved" in orchestrator_instruction()
+    assert "role_not_resolved" in INSTRUCTION
 
 
 def test_no_tool_declaration_names_the_implementation_behind_it():
@@ -466,16 +456,6 @@ def test_no_tool_declaration_names_the_implementation_behind_it():
     }
 
     assert not named
-
-
-def test_the_search_and_ask_user_declarations_carry_prices_beside_counts():
-    declarations = _declarations()
-
-    assert "`other_prices`, each with its spec_id and label" in declarations["search"]
-    ask_user = declarations["ask_user"]
-    assert "An option for one of a part's candidates carries the spec_id" in ask_user
-    assert "names its part in `unit_of`" in ask_user
-    assert "count" not in ask_user
 
 
 def test_every_chart_field_is_described_and_select_json_shows_a_list_of_values():
@@ -497,16 +477,15 @@ _LOWERED = ChartLimits(
 )
 
 
-@pytest.mark.parametrize("variant", ["flash", "hydrogen"])
 @pytest.mark.parametrize("limits", [LIMITS, _LOWERED], ids=["today", "lowered"])
 def test_the_chart_descriptions_state_the_admitted_caps(
-    monkeypatch: pytest.MonkeyPatch, limits: ChartLimits, variant: PromptVariant
+    monkeypatch: pytest.MonkeyPatch, limits: ChartLimits
 ) -> None:
     """`make_charts` as the model is sent it states the admitted release's
     caps: 8, 24 and 2,000 today, 3, 5 and 40 under a lowered release."""
     admit(monkeypatch, limits)
     tools, _ = _tools()
-    schema = tool_declaration(tools["make_charts"], variant=variant).parameters_json_schema
+    schema = tool_declaration(tools["make_charts"]).parameters_json_schema
     assert isinstance(schema, dict)
     properties = schema["$defs"]["Chart"]["properties"]
 
@@ -518,20 +497,9 @@ def test_the_chart_descriptions_state_the_admitted_caps(
     assert properties["state_values_for"]["maxItems"] == limits.series_per_component
 
 
-@pytest.mark.parametrize("descriptions", ["full", "minimal"])
-@pytest.mark.parametrize("variant", ["flash", "hydrogen"])
-def test_no_limit_token_reaches_a_declaration(
-    variant: PromptVariant, descriptions: ToolDescriptions
-) -> None:
+def test_no_limit_token_reaches_a_declaration() -> None:
     tools, _ = _tools()
-    sent = json.dumps(
-        [
-            tool_declaration(fn, variant=variant, descriptions=descriptions).model_dump(
-                exclude_none=True
-            )
-            for fn in tools.values()
-        ]
-    )
+    sent = json.dumps([tool_declaration(fn).model_dump(exclude_none=True) for fn in tools.values()])
 
     assert "<limit:" not in sent
     assert not [token for token in model_facing_limits.TOKENS if token in sent]
@@ -858,29 +826,25 @@ async def test_a_part_level_role_is_answered_with_the_argument_error():
 _RETRY_PART = {"variable": "climate finance", "entities": [{"text": "Kenya", "role": "to"}]}
 
 
-@pytest.mark.parametrize("surface", [FLASH_SURFACE, HYDROGEN_SURFACE], ids=["flash", "hydrogen"])
 @pytest.mark.parametrize(
-    ("status", "reason", "offered", "offered_on_hydrogen"),
+    ("status", "reason", "offered"),
     [
-        ("no_data", None, True, True),
-        ("unsupported", None, True, True),
-        # Hydrogen names the next search for a phrase the data does not record.
-        ("no_data", "qualifier_not_bound", True, False),
-        ("unsupported", "no_observations", True, True),
-        ("definite", None, False, False),
-        ("candidates", None, False, False),
-        ("definite", "qualifier_not_bound", False, False),
-        ("candidates", "variable_not_resolved", False, False),
-        ("no_data", "role_not_resolved", False, False),
-        ("no_data", "entity_not_resolved", False, False),
+        ("no_data", None, True),
+        ("unsupported", None, True),
+        # The next search for a phrase the data does not record is named instead.
+        ("no_data", "qualifier_not_bound", False),
+        ("unsupported", "no_observations", True),
+        ("definite", None, False),
+        ("candidates", None, False),
+        ("definite", "qualifier_not_bound", False),
+        ("candidates", "variable_not_resolved", False),
+        ("no_data", "role_not_resolved", False),
+        ("no_data", "entity_not_resolved", False),
     ],
 )
 async def test_a_parsed_search_offers_a_text_search_on_each_part_it_did_not_answer(
-    surface: Surface, status: str, reason: str | None, offered: bool, offered_on_hydrogen: bool
+    status: str, reason: str | None, offered: bool
 ):
-    set_studio_surface(surface)
-    if surface == HYDROGEN_SURFACE:
-        offered = offered_on_hydrogen
     reading: dict[str, Any] = {"variable": "climate finance", "status": status}
     if reason is not None:
         reading["reason"] = reason
@@ -898,7 +862,6 @@ async def test_a_parsed_search_offers_a_text_search_on_each_part_it_did_not_answ
 _YEARS_OUT = {"code": "year_unavailable", "text": "You asked for 1960 to 1970."}
 
 
-@pytest.mark.parametrize("variant", ["flash", "hydrogen"])
 @pytest.mark.parametrize(
     ("status", "reason", "departures", "step"),
     [
@@ -915,16 +878,11 @@ _YEARS_OUT = {"code": "year_unavailable", "text": "You asked for 1960 to 1970."}
     ],
 )
 async def test_a_part_the_users_words_cannot_repair_names_its_next_search(
-    variant: str,
     status: str,
     reason: str | None,
     departures: list[dict[str, str]],
     step: str | None,
 ):
-    # Only the hydrogen variant names a next search.
-    set_studio_surface(FLASH_SURFACE if variant == "flash" else HYDROGEN_SURFACE)
-    if variant == "flash":
-        step = None
     reading: dict[str, Any] = {"variable": "climate finance", "status": status}
     if reason is not None:
         reading["reason"] = reason
@@ -943,18 +901,10 @@ async def test_a_part_the_users_words_cannot_repair_names_its_next_search(
 
 
 async def test_a_text_search_is_offered_once_per_part_and_never_on_its_own_result():
-    # Flash offers a `text` search for these reasons; Hydrogen names a next search.
-    set_studio_surface(FLASH_SURFACE)
-
     async def resolver(**call: Any) -> dict[str, Any]:
-        # Search reads each part sent as unbound, under the variable it was sent with.
+        # Search finds no data for each part sent, under the variable it was sent with.
         sent = call["parts"] or [{"variable": "climate finance"}]
-        return _digest(
-            *(
-                {"variable": p["variable"], "status": "no_data", "reason": "qualifier_not_bound"}
-                for p in sent
-            )
-        )
+        return _digest(*({"variable": p["variable"], "status": "no_data"} for p in sent))
 
     tools, ctx = _tools(resolver)
     ghana = {**_RETRY_PART, "entities": [{"text": "Ghana", "role": "to"}]}
@@ -991,14 +941,11 @@ async def test_a_part_with_its_entities_in_another_order_is_the_part_already_sea
     assert "retry_with_text" not in found["parts"][0]
 
 
-_UNBOUND = {"variable": "climate finance", "status": "no_data", "reason": "qualifier_not_bound"}
+_NO_DATA = {"variable": "climate finance", "status": "no_data"}
 
 
-@pytest.mark.parametrize("reason", ["entity_not_resolved", "role_not_resolved"])
-async def test_a_part_refused_for_a_place_or_a_role_is_offered_a_text_search_second(reason: str):
-    # Flash offers a `text` search for these reasons; Hydrogen names a next search.
-    set_studio_surface(FLASH_SURFACE)
-    refused = {"variable": "climate finance", "status": "no_data", "reason": reason}
+async def test_a_part_refused_for_a_role_is_offered_a_text_search_second():
+    refused = {"variable": "climate finance", "status": "no_data", "reason": "role_not_resolved"}
     tools, ctx = _tools(_resolver(_digest(refused, kind="resolution")))
     repaired = {**_RETRY_PART, "entities": [{"text": "Kenya", "role": "from"}]}
 
@@ -1023,9 +970,7 @@ async def test_readings_not_tied_to_the_parts_sent_are_offered_a_text_search_unt
 ):
     """Two readings for one part sent tie no reading to a part, so none can
     be told apart from a part a `text` search already ran for."""
-    # Flash offers a `text` search for these reasons; Hydrogen names a next search.
-    set_studio_surface(FLASH_SURFACE)
-    tools, ctx = _tools(_resolver(_digest(_UNBOUND, _UNBOUND)))
+    tools, ctx = _tools(_resolver(_digest(_NO_DATA, _NO_DATA)))
     if earlier is not None:
         await tools["search"](ctx, **earlier)
 
@@ -1406,25 +1351,23 @@ async def test_search_returns_a_refusal_as_an_error_and_stops_at_its_budget():
 
 
 @pytest.mark.parametrize("surface_name", ["studio", "download"])
-async def test_every_part_can_retry_with_text_after_a_corrected_place(surface_name):
-    """Search cannot place any part, even with the place corrected. The first
-    result offers no `text` search, each corrected part's result offers one,
-    and the budget runs to one for every part."""
-    # Flash offers a `text` search for these reasons; Hydrogen names a next search.
-    set_studio_surface(FLASH_SURFACE)
+async def test_every_part_can_retry_with_text_after_a_corrected_role(surface_name):
+    """Search cannot give any part a role, even with the role corrected. The
+    first result offers no `text` search, each corrected part's result offers
+    one, and the budget runs to one for every part."""
     parts = [
-        {"variable": f"measure {index}", "entities": [{"text": "Keyna"}]}
+        {"variable": f"measure {index}", "entities": [{"text": "Kenya", "role": "from"}]}
         for index in range(MAX_PARTS)
     ]
-    unplaced = [
-        {"variable": part["variable"], "status": "no_data", "reason": "entity_not_resolved"}
+    unroled = [
+        {"variable": part["variable"], "status": "no_data", "reason": "role_not_resolved"}
         for part in parts
     ]
-    resolver = _resolver(_digest(*unplaced))
+    resolver = _resolver(_digest(*unroled))
     tools, ctx = _tools(resolver, surface_name=surface_name)
 
     results = [await tools["search"](ctx, parts)]
-    corrected = [{**part, "entities": [{"text": "Kenya"}]} for part in parts]
+    corrected = [{**part, "entities": [{"text": "Kenya", "role": "to"}]} for part in parts]
     results.append(await tools["search"](ctx, corrected))
     results.extend(
         [
@@ -1434,7 +1377,7 @@ async def test_every_part_can_retry_with_text_after_a_corrected_place(surface_na
     )
 
     assert all("error" not in result for result in results)
-    # The first refusal leaves the place to correct; the second offers the user's words.
+    # The first refusal leaves the role to correct; the second offers the user's words.
     assert not any("retry_with_text" in reading for reading in results[0]["parts"])
     assert all("retry_with_text" in reading for reading in results[1]["parts"])
     assert len(resolver.calls) == MAX_PARTS + 2

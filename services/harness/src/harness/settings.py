@@ -26,8 +26,8 @@ type ThinkingLevelName = Literal["LOW", "MEDIUM", "HIGH"]
 DEFAULT_ORCHESTRATOR_THINKING_LEVEL: ThinkingLevelName = "LOW"
 
 # The Edit Card call (`harness.generative.GeminiEdit`) runs at `LOW`. Unset, a
-# model runs at its own default, `MEDIUM` on `gemini-3.8-flash` and `HIGH` on
-# `gemini-4-hydrogen`, which is more than one constrained JSON patch needs.
+# model runs at its own default, `HIGH` on `gemini-4-hydrogen`, which is more
+# than one constrained JSON patch needs.
 DEFAULT_EDIT_THINKING_LEVEL: ThinkingLevelName = "LOW"
 
 # How a follow-up turn's orchestrator reads the earlier turns, the turn's
@@ -133,14 +133,6 @@ class Settings(BaseServiceSettings):
     number greater than zero: a zero, negative or non-finite deadline has no
     sane meaning.
 
-    `studio_prefix_cache` turns on the shared explicit cache of each agent's
-    static prompt prefix (`harness.prefix_cache`). The planner's and the
-    orchestrator's system instruction and tool declarations are cached once
-    per process and read from the cache on every call, in every
-    conversation. Off, or for a model whose surface takes no explicit cache
-    (`harness.surface.Surface.explicit_cache`), each call sends its whole
-    prompt and Gemini's implicit caching serves whatever prefix it matches.
-
     `combined_mcp_requests_per_s` and `combined_mcp_burst` bound what outside
     clients can ask of the combined server at `/mcp/` (`harness.combined_mcp`).
     They size one token bucket per instance, refilled at
@@ -212,8 +204,8 @@ class Settings(BaseServiceSettings):
     - `turn_model_time_s` (90) meters model time: the seconds the request's
       model calls spend waiting on their streams, from the moment each request
       is sent, genai's own HTTP retries included, to each chunk in turn. The
-      prefix cache's create does not count, and neither do the tools that
-      run while a call waits at a response it has delivered. It ends 1 of 187
+      tools that run while a call waits at a response it has delivered do
+      not count. It ends 1 of 187
       simple and 3 of 182 plan requests measured on dev. It cuts a call that is
       still streaming.
     - `turn_model_calls_max` (30) counts model calls, a first-chunk retry not
@@ -278,9 +270,6 @@ class Settings(BaseServiceSettings):
     # read and the operator has checked by hand and declared lapsed
     # (`harness.db.cutover_gates.LIVE_LEDGER_LEASE_GATE`, DFA06).
     lapsed_ledger_leases: Annotated[list[str], NoDecode] = Field(default_factory=list)
-    # The shared cache of the agents' static prompt prefixes; see the class
-    # docstring.
-    studio_prefix_cache: bool = True
     # How many of one plan's wave's tool calls `executor.run._Run` may hold
     # in flight against the MCP servers at once (`harness.graph.workflow.
     # studio_graph(max_concurrent_steps=...)`); a wave wider than

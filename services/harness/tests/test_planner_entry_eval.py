@@ -31,7 +31,7 @@ from typing import Any, get_args
 import pytest
 from compiler.surface import ToolSurfaceUnavailableError
 from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
-from google.genai import Client, errors, types
+from google.genai import Client, types
 from harness.settings import ThinkingLevelName
 from langfuse.api import DatasetItem, NotFoundError
 from mcp.types import TextContent
@@ -613,7 +613,7 @@ async def _served(
         task,
         recording,
         entry.recorded_surface(held, schemas=await validate.tool_schemas()),
-        settings=entry.EntrySettings(prefix_cache=None, client=model.client, timeout_s=timeout_s),
+        settings=entry.EntrySettings(client=model.client, timeout_s=timeout_s),
     )
     return _entry_record(task, found), model
 
@@ -1069,9 +1069,7 @@ async def _probed(task: Any, script: list[Any], *, edits: tuple[Any, ...] = ()) 
         task,
         recording,
         entry.recorded_surface(recording, schemas=await validate.tool_schemas()),
-        settings=entry.EntrySettings(
-            prefix_cache=None, client=model.client, edits=edits, timeout_s=60.0
-        ),
+        settings=entry.EntrySettings(client=model.client, edits=edits, timeout_s=60.0),
     )
     return found, model
 
@@ -1109,50 +1107,13 @@ async def test_an_arms_edit_reaches_the_model_and_the_probe_notes_each_request_s
     assert (described == ["edited"] * 3) == bool(edits)
 
 
-async def test_an_arms_edit_reaches_the_prefix_caches_create() -> None:
-    """A request sent against the prefix cache carries no instruction or tools, so the
-    edit is made where they travel, on the cache's create. The rest of the create is
-    sent unedited."""
-    created: list[Any] = []
-
-    async def create(*, model: str, config: Any) -> Any:
-        created.append((model, config))
-        return types.CachedContent(name="cachedContents/scripted")
-
-    client = Client(api_key="scripted")
-    client.aio.caches.create = create  # ty: ignore[invalid-assignment]
-    declaration = types.FunctionDeclaration(name="plan", description="as served")
-    config = types.CreateCachedContentConfig(
-        system_instruction="the planner's instruction",
-        tools=[types.Tool(function_declarations=[declaration])],
-        ttl="3600s",
-        display_name="prefix",
-    )
-
-    probed = entry.Probe().client(client, edits=[_describe_plan])
-    await probed.aio.caches.create(model="gemini", config=config)
-
-    ((model, sent),) = created
-    assert model == "gemini"
-    assert sent.tools[0].function_declarations[0].description == "edited"
-    assert sent.model_copy(update={"tools": config.tools}) == config
-    assert declaration.description == "as served"
-
-
 _USAGE = types.GenerateContentResponseUsageMetadata(prompt_token_count=10, candidates_token_count=2)
-
-
-def _gone() -> errors.ClientError:
-    return errors.ClientError(403, {"error": {"code": 403, "message": "CachedContent not found"}})
 
 
 async def _sent_stream(send: str) -> Any:
     """The chunks one send streams. `answer` streams two chunks, each with usage. `cut`
     streams one without usage, then one its reader never takes. `stall` streams
-    none before its reader gives up. `read_gone` raises the cache-gone error on the
-    first read."""
-    if send == "read_gone":
-        raise _gone()
+    none before its reader gives up."""
     if send == "stall":
         await asyncio.Event().wait()
     yield types.GenerateContentResponse(usage_metadata=_USAGE if send == "answer" else None)
@@ -1161,9 +1122,8 @@ async def _sent_stream(send: str) -> Any:
 
 async def _probed_calls(sends: list[str]) -> tuple[list[bool], int]:
     """What a `Probe` makes of `sends`, read as the planner's model reads its client: a
-    stall cut by the first-chunk bound, a call cut by a bound after one chunk, a cache
-    found gone (`open_gone` at open, `read_gone` while read), and `next_request` for
-    the entry's next request. It returns whether each call's usage is known, and the
+    stall cut by the first-chunk bound, a call cut by a bound after one chunk, and
+    `next_request` for the entry's next request. It returns whether each call's usage is known, and the
     number of requests sent."""
     probe = entry.Probe()
     client = Client(api_key="scripted")
@@ -1171,10 +1131,7 @@ async def _probed_calls(sends: list[str]) -> tuple[list[bool], int]:
 
     async def open_stream(*, model: str, contents: Any, config: Any = None) -> Any:
         del model, contents, config
-        send = next(sent)
-        if send == "open_gone":
-            raise _gone()
-        return _sent_stream(send)
+        return _sent_stream(next(sent))
 
     client.aio.models.generate_content_stream = open_stream  # ty: ignore[invalid-assignment]
     models = probe.client(client).aio.models
@@ -1182,17 +1139,16 @@ async def _probed_calls(sends: list[str]) -> tuple[list[bool], int]:
         if send == "next_request":
             probe.next_request()
             continue
-        with contextlib.suppress(errors.ClientError):
-            stream = await models.generate_content_stream(model="m", contents=[])
-            async with contextlib.aclosing(stream) as chunks:
-                if send == "stall":
-                    with contextlib.suppress(TimeoutError):
-                        async with asyncio.timeout(0.01):
-                            await anext(chunks)
-                    continue
-                async for _chunk in chunks:
-                    if send == "cut":
-                        break
+        stream = await models.generate_content_stream(model="m", contents=[])
+        async with contextlib.aclosing(stream) as chunks:
+            if send == "stall":
+                with contextlib.suppress(TimeoutError):
+                    async with asyncio.timeout(0.01):
+                        await anext(chunks)
+                continue
+            async for _chunk in chunks:
+                if send == "cut":
+                    break
     known = [call["prompt_tokens"] is not None for call in probe.calls]
     return known, len(probe.requests)
 
@@ -1202,16 +1158,12 @@ async def _probed_calls(sends: list[str]) -> tuple[list[bool], int]:
     [
         (["answer"], [True]),
         (["stall", "answer"], [True]),
-        (["open_gone", "answer"], [True]),
-        (["read_gone", "answer"], [True]),
         (["cut"], [False]),
         (["cut", "next_request", "answer"], [False, True]),
     ],
     ids=[
         "plain",
         "first-chunk-resend",
-        "cache-gone-at-open",
-        "cache-gone-while-read",
         "budget-closed",
         "next-request",
     ],
@@ -1627,7 +1579,7 @@ async def test_a_resume_under_another_experiment_is_refused(tmp_path: Path) -> N
 
 
 def test_a_run_at_another_planner_thinking_level_is_another_experiment(
-    monkeypatch: pytest.MonkeyPatch, hydrogen_studio: None
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     def digest(level: ThinkingLevelName) -> str:
         monkeypatch.setattr(run, "AGENT_THINKING_CONFIG", agent_thinking_config(level))
@@ -1636,9 +1588,7 @@ def test_a_run_at_another_planner_thinking_level_is_another_experiment(
     assert digest("LOW") != digest("HIGH")
 
 
-def test_a_run_on_another_recording_set_or_on_stale_recordings_is_another_experiment(
-    hydrogen_studio: None,
-) -> None:
+def test_a_run_on_another_recording_set_or_on_stale_recordings_is_another_experiment() -> None:
     def digest(**treated: Any) -> str:
         return run.experiment(
             "baseline", model="m", revision="r", run_timeout=300.0, live=True, **treated

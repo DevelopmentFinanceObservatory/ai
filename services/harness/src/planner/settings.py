@@ -11,9 +11,8 @@ from pydantic import field_validator
 # to be attributable to one model: under a floating alias, a score that
 # moves between two runs could mean a changed instruction or a repointed alias,
 # and the run itself gives no way to tell which. It names the same model as the
-# harness's `MODEL_NAME` default (`harness.settings.Settings.model_name`), since
-# Studio refuses a planner and orchestrator on different surfaces
-# (`harness.surface.resolve_surface`).
+# harness's `MODEL_NAME` default (`harness.settings.Settings.model_name`), the
+# one model Studio runs (`harness.surface.MODEL_SURFACES`).
 _PINNED_AGENT_MODEL = "gemini-4-hydrogen"
 
 # The planner's reasoning effort when `PLANNER_THINKING_LEVEL` is unset. See
@@ -53,13 +52,11 @@ def agent_thinking_config(level: ThinkingLevelName) -> types.ThinkingConfig:
     return types.ThinkingConfig(thinking_level=types.ThinkingLevel(level), include_thoughts=True)
 
 
-# `gemini-3.8-flash` takes a `thinking_level` of `LOW`, `MEDIUM` or `HIGH`
-# (`MINIMAL` is a flash-lite-only value this model rejects) and otherwise
-# runs at an unset, much larger default. The planner runs every generation at
-# `PLANNER_THINKING_LEVEL`, read once at import and `LOW` by default. Measured on
-# `gemini-3.8-flash` against the real planner brief, `LOW` reproduces the unset
-# default's validity outcome on both a well-formed and a malformed draft, at
-# roughly 1/14 to 1/46 the wall time and near-zero reasoning tokens.
+# The planner runs every generation at `PLANNER_THINKING_LEVEL`, read once at
+# import and `LOW` by default. Measured on `gemini-3.8-flash` against the real
+# planner brief, `LOW` reproduces the unset default's validity outcome on both
+# a well-formed and a malformed draft, at roughly 1/14 to 1/46 the wall time
+# and near-zero reasoning tokens.
 # `include_thoughts=True` puts the model's own thought summary on the
 # response, so a trace shows what a generation reasoned rather than only a
 # token count. `harness.gemini_agent.without_unsigned_thoughts` keeps that

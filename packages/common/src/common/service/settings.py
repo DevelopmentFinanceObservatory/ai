@@ -60,7 +60,7 @@ class BaseServiceSettings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore", case_sensitive=False)
 
     port: int = 8080
-    model_name: str = "gemini-3.8-flash"
+    model_name: str = "gemini-4-hydrogen"
     langfuse_public_key: str | None = None
     langfuse_secret_key: str | None = None
     langfuse_base_url: str | None = None

@@ -40,8 +40,6 @@ from .test_minimal import (
     validate,
 )
 
-pytestmark = pytest.mark.usefixtures("hydrogen_studio")
-
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 
 
@@ -303,7 +301,7 @@ async def _stated_scope_record(read: Any) -> tuple[Any, dict[str, Any]]:
     recording = entry.load_recording(task.recording_id)
     surface = entry.recorded_surface(recording, schemas=await validate.tool_schemas())
     model = validate.ScriptedModel([[("plan", await _reference_program(_STATED))]])
-    settings = entry.EntrySettings(prefix_cache=None, client=model.client, stated_scope=read)
+    settings = entry.EntrySettings(client=model.client, stated_scope=read)
     run = await minimal_entry.minimal_entry(task, recording, surface, settings=settings)
     assert run.error is None, run.error
     record = {
