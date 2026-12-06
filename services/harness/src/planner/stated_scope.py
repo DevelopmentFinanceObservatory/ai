@@ -33,7 +33,7 @@ no stated-scope route (`StatedScopeNotServedError`), one deployed before the rou
 rolled back past it, holds no reading of the turn's words, so admission compares
 nothing, as for a turn with no words of the user's, such as a chip's or one outside
 Studio. Only Search's capabilities document can say the route is not served, so a 404
-from a wrong address ends the entry; `PLANNER_STATED_SCOPE=false` turns the read off.
+from a wrong address ends the entry.
 
 Two more slots hold for the turn: the pins Search refused to compile on a declared
 option (`UNCOMPILED_STATE_KEY`), and the compiles moving a declared option beside a

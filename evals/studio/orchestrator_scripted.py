@@ -450,10 +450,10 @@ def _reading(answer: Mapping[str, Any]) -> StatedScopeReading:
     )
 
 
-def build_stated_scope_reader(settings: Settings) -> CannedStatedScope | None:
-    """The canned reader, or `None` where `planner_stated_scope` is off, as
-    `harness.wiring.build_stated_scope_reader` answers for the live route."""
-    return CannedStatedScope() if settings.planner_stated_scope else None
+def build_stated_scope_reader(settings: Settings) -> CannedStatedScope:
+    """The canned reader, as `harness.wiring.build_stated_scope_reader` answers
+    for the live route."""
+    return CannedStatedScope()
 
 
 _REAL_SCHEMAS: list[ToolSchema] = []
@@ -607,8 +607,7 @@ async def orchestrator_client(
             try:
                 yield client, log
             finally:
-                if app.state.stated_scope is not None:
-                    await app.state.stated_scope.aclose()
+                await app.state.stated_scope.aclose()
     finally:
         assembler_holder.restore(before)
 

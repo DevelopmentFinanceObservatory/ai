@@ -1945,10 +1945,8 @@ def _offering(studio: StudioRunner) -> PlaceOptionsReader | None:
 
 
 def _places_gated(studio: StudioRunner) -> bool:
-    """Whether cards offer no change of places: the deployment turned them off
-    (`STUDIO_PLACE_OPTIONS=false`), or stopped the offers on learning apis
-    serves no places door (`places_offered`). A change of places then answers
-    as `/places` does."""
+    """Whether cards offer no change of places, as apis learnt to serve no places
+    door (`places_offered`). A change of places then answers as `/places` does."""
     return not places_offered(studio.place_options)
 
 
@@ -4236,8 +4234,7 @@ def create_studio_router(studio: StudioRunner, *, settings: Settings) -> APIRout
         `change_not_offered`, pointer `/role`, and so does a role whose
         places Search refuses to list (a 400 or 422); a door that fails or
         misses its deadline 503 `transient_unavailable`
-        (`place_options_unavailable`), to retry; and a deployment with the
-        door off (`STUDIO_PLACE_OPTIONS=false`), or an apis learnt to serve
+        (`place_options_unavailable`), to retry; and an apis learnt to serve
         no options door (`harness.place_options.places_offered`), 503
         `capability_unavailable`."""
         principal = principal_for(authorization, settings=settings)
