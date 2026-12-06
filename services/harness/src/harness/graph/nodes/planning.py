@@ -236,7 +236,7 @@ async def _draft(
     )
     failed: SwitchFailedError | None = None
     try:
-        drafted = await (drafting if pick is None else switch_module._unless_stopped(ctx, drafting))
+        drafted = await (drafting if pick is None else switch_module.unless_stopped(ctx, drafting))
     except SwitchFailedError as exc:
         # Only a pick's replan, stopped by the user.
         failed, drafted = exc, {}
@@ -454,7 +454,7 @@ def _pick_refused(refused: dict[str, Any], pick: DecisionPick) -> SwitchFailedEr
         str(refused.get("reason") or refused.get("text") or "")
         or f"The plan could not be redrafted to use {pick.chosen}.",
         code=code,
-        retryable=code in switch_module._RETRYABLE_REVISION_CODES,
+        retryable=code in switch_module.RETRYABLE_REVISION_CODES,
     )
 
 
