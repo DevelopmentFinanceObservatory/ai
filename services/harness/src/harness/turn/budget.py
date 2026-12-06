@@ -253,7 +253,7 @@ async def bounded_by(
                     if not delivered_thought and _has_thought(response):
                         delivered_thought = True
                         _record_streamed(span, "dfo.model.first_thought_s", seconds=streamed)
-                    if not delivered_text and _has_text(response):
+                    if not delivered_text and has_answer_text(response):
                         delivered_text = True
                         _record_streamed(span, "dfo.model.first_text_s", seconds=streamed)
                     _record_thoughts_tokens(span, response)
@@ -281,21 +281,22 @@ def _closing(code: StopCode, *, after_text: bool) -> Closing:
     return Closing(code=code, sentence=refusal_sentence({"code": code}), after_text=after_text)
 
 
-def _parts(chunk: Chunk) -> list[types.Part]:
+def chunk_parts(chunk: Chunk) -> list[types.Part]:
     """The parts of `chunk`'s first candidate, the one Pydantic AI reads."""
     if not chunk.candidates or chunk.candidates[0].content is None:
         return []
     return chunk.candidates[0].content.parts or []
 
 
-def _has_text(chunk: Chunk) -> bool:
-    """Whether `chunk` carries answer text, which Studio streams to the user."""
-    return any(part.text and not part.thought for part in _parts(chunk))
+def has_answer_text(chunk: Chunk) -> bool:
+    """Whether `chunk` carries answer text, which Studio streams to the user,
+    as opposed to thought summaries."""
+    return any(part.text and not part.thought for part in chunk_parts(chunk))
 
 
 def _has_thought(chunk: Chunk) -> bool:
     """Whether `chunk` carries thought-summary text, which Studio hides."""
-    return any(part.text and part.thought for part in _parts(chunk))
+    return any(part.text and part.thought for part in chunk_parts(chunk))
 
 
 def _record_streamed(span: trace.Span, key: str, *, seconds: float) -> None:
@@ -348,6 +349,8 @@ __all__ = [
     "Closing",
     "TurnBudget",
     "bounded_by",
+    "chunk_parts",
     "current_turn_budget",
+    "has_answer_text",
     "start_turn_budget",
 ]
