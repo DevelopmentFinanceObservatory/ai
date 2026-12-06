@@ -56,12 +56,19 @@ REFERENCES = EVALS / "planner_entry" / "reference_results"
 TASKS = EVALS / "planner_entry" / "tasks"
 
 
-def _figure(value: float, *alternatives: float, percent: bool = False, member: str | None = None):
+def _figure(
+    value: float,
+    *alternatives: float,
+    percent: bool = False,
+    member: str | None = None,
+    period: str | None = None,
+):
     return key_figures.KeyFigure(
         step="s",
         values=(value, *alternatives),
         percent=percent,
         members=(member,) if member else (),
+        periods=(period,) * (1 + len(alternatives)) if period else (),
     )
 
 
@@ -144,6 +151,197 @@ def test_a_task_passes_only_on_every_figure_and_its_member() -> None:
 
 
 @pytest.mark.parametrize(
+    ("answer", "period", "matched"),
+    [
+        ("- **2015:** 28.2%\n- **2021:** 25.0%", "2015", True),
+        ("- **2019:** 28.2%\n- **2021:** 25.0%", "2021", False),
+        ("| Year | Share |\n|---|---|\n| 2015 | 28.2% |", "2015/2022", False),
+        ("| Share | 2015 | 2016 |\n|---|---|---|\n| Health | 25.0% | 28.2% |", "2015", False),
+        ("Health took 28.2% of ODA over 2015\u20132022.", "2015/2022", True),
+        ("Health took 28.2% of ODA over 2015-22.", "2015/2022", True),
+        ("Health took 28.2% in 2024 (up from 27.1% in 2020).", "2024", True),
+        ("Health took 28.2% (up from 27.1% in 2020).", "2024", True),
+        ("Health took 28.2%, up from 27.1%, in 2020.", "2024", False),
+        ("It went from 28.2% at the end of 2010 to 25.0% in 2022.", "2022", False),
+        ("In 2015, health took 28.2%.", "2015", True),
+        ("Health took 28.2%.", "2021", True),
+    ],
+)
+def test_a_target_matches_only_a_figure_at_its_period(
+    answer: str, period: str, matched: bool
+) -> None:
+    target = _figure(28.2, percent=True, period=period)
+
+    assert (scoring.match_figure(target, answer) is not None) is matched
+
+
+@pytest.mark.parametrize(
+    ("answer", "matched"),
+    [
+        (
+            "Zambia, in current US$ millions:\n\n| Year | Net ODA |\n|---|---|\n| 2022 | 1,823.7 |",
+            True,
+        ),
+        ("Zambia:\n\n| Year | Net ODA (US$ million) |\n|---|---|\n| 2022 | 1,823.7 |", True),
+        (
+            "Zambia got $4.5 million in grants:\n\n| Year | Net ODA |\n|---|---|\n| 2022 | 1,823.7 |",
+            False,
+        ),
+        ("Zambia, in US$ billions:\n\n| Year | Net ODA |\n|---|---|\n| 2022 | 1,823.7m |", True),
+    ],
+)
+def test_a_table_figure_takes_the_multiplier_its_heading_names(answer: str, matched: bool) -> None:
+    target = _figure(1_823_696_026, period="2022")
+
+    assert (scoring.match_figure(target, answer) is not None) is matched
+
+
+_TWO_YEARS = "In 2015 and 2016 the figures were $61 million and $70 million."
+_HEADED = "**2015**\n- Kenya: $61 million\n\n### 2016\n- Kenya: $70 million"
+_LABELLED = "| Donor | 2015 | 2016 |\n|---|---|---|\n| US (2015 est.) | 61 | 70 |"
+
+
+@pytest.mark.parametrize(
+    ("answer", "value", "period", "matched"),
+    [
+        (_TWO_YEARS, 70e6, "2015", False),
+        (_TWO_YEARS, 61e6, "2016", False),
+        (_TWO_YEARS, 70e6, "2016", True),
+        ("In 2021/22 it was $5 million.", 5e6, "2019", False),
+        ("In 2021/22 it was $5 million.", 5e6, "2022", False),
+        ("In 2021/22 it was $5 million.", 5e6, "2021/2022", True),
+        ("In 2021/22 it was $5 million.", 22, "2022", False),
+        ("FY2022: $5 million; FY2021: $9 million", 9e6, "2022", False),
+        ("FY2022: $5 million; FY2021: $9 million", 9e6, "2021", True),
+        (_HEADED, 70e6, "2015", False),
+        (_HEADED, 70e6, "2016", True),
+        ("Kenya got $61 million and Uganda $70 million in 2016.", 61e6, "2015", False),
+        ("As of 2022-12, it held $5 million.", 5e6, "2012", False),
+        ("As of 2022-12, it held $5 million.", 5e6, "2022", True),
+        ("As of 2015-01-31, it held $5 million.", 5e6, "2001", False),
+        ("As of 2015-01-31, it held $5 million.", 5e6, "2015", True),
+        ("As of 2015-01-31, it held $5 million.", 31, None, False),
+        (_LABELLED, 70, "2015", False),
+        (_LABELLED, 70, "2016", True),
+        ("It reached $61.44 million in 2016, compared with 2015.", 61.44e6, "2015", False),
+        ("It reached $61.44 million in 2016 compared with 2015.", 61.44e6, "2015", False),
+        ("ODA grew 5.0% since 2015, reaching $3 billion in 2022.", 5.0, "2015/2022", True),
+        ("ODA grew 5.0% since 2015.", 5.0, "2015/2022", False),
+        ("ODA grew 5.0% in the seven years to 2022.", 5.0, "2015/2022", True),
+        ("ODA grew 5.0% in the six years to 2022.", 5.0, "2015/2022", False),
+        ("ODA grew 5.0% from 2015 to 2022.", 5.0, "2015/2022", True),
+        ("ODA grew 5.0% from 2015 to 2022.", 5.0, "2022", False),
+        ("ODA grew 5.0% since 2015, reaching $3 billion in 2022.", 5.0, "2022", False),
+        ("In 2021/22 it was $5 million.", 5e6, "2021", False),
+        ("| Period | Growth |\n|---|---|\n| 2015-2022 | 5.0% |", 5.0, "2022", False),
+        ("| Period | Growth |\n|---|---|\n| 2015-2022 | 5.0% |", 5.0, "2015/2022", True),
+        ("## 2015\u20132022\n\n- ODA grew 5.0%", 5.0, "2015", False),
+        (
+            "Debt fell from $37.9bn in 2023 to $29.1bn in 2025, a fall of 23.3%.",
+            23.3,
+            "2023/2025",
+            True,
+        ),
+        (
+            "Debt fell from $37.9bn in 2023 to $29.1bn in 2025, a fall of 23.3%.",
+            23.3,
+            "2025",
+            False,
+        ),
+        ("Kenya got $5 million (2022).", 5e6, "2021", False),
+        (
+            "- **2022\u20132024:** Dropped to 26.35% in 2022, 27.53% in 2023, and 27.38% in 2024",
+            27.38,
+            "2024",
+            True,
+        ),
+        (
+            "From 2015 to 2022, the gap narrowed from $825 million in 2015 to $482 million in 2022.",
+            482e6,
+            "2022",
+            True,
+        ),
+        (
+            "Among the 24 largest places for 2022, the US led at 26.1 trillion.",
+            26.1e12,
+            "2022",
+            True,
+        ),
+        ("In 2024, the top 10 donors were led by IDA at $506 million.", 506e6, "2024", True),
+        (
+            "| Year | GDP (Constant 2015 USD) |\n|---|---|\n| 2010 | $35,521,853,096 |",
+            35_521_853_096,
+            "2010",
+            True,
+        ),
+    ],
+)
+def test_a_figure_holds_the_years_its_reply_gives_it(
+    answer: str, value: float, period: str | None, matched: bool
+) -> None:
+    target = _figure(value, percent=answer.count("%") > 0 and value < 100, period=period)
+
+    assert (scoring.match_figure(target, answer) is not None) is matched
+
+
+_IN_MILLIONS = (
+    "In US$ millions:\n\n| Country | Debt | {growth} |\n|---|---|---|\n| Kenya | 61.44 | {cell} |"
+)
+
+
+@pytest.mark.parametrize(
+    ("answer", "value", "matched"),
+    [
+        (_IN_MILLIONS.format(growth="Growth", cell="3.2"), 3.2, True),
+        (_IN_MILLIONS.format(growth="Growth", cell="3.2"), 3.2e6, False),
+        (_IN_MILLIONS.format(growth="Growth (%)", cell="5.5"), 5.5e6, False),
+        (_IN_MILLIONS.format(growth="Debt per capita", cell="5.5"), 5.5, True),
+        (_IN_MILLIONS.format(growth="Growth", cell="3.2"), 61.44e6, True),
+        (
+            "| Item | 2015 | 2016 |\n|---|---|---|\n| Debt (US$ million) | 61.44 | 70 |",
+            61.44e6,
+            True,
+        ),
+        ("| Country | Debt (US$ m) |\n|---|---|\n| Kenya | 61.44 |", 61.44e6, True),
+        ("| Country | Debt (USD mn) |\n|---|---|\n| Kenya | 61.44 |", 61.44e6, True),
+    ],
+)
+def test_a_table_unit_scales_only_its_level_columns(
+    answer: str, value: float, matched: bool
+) -> None:
+    assert (scoring.match_figure(_figure(value), answer) is not None) is matched
+
+
+@pytest.mark.parametrize(
+    ("stated", "period", "agrees"),
+    [
+        ("2015-06", "2006", False),
+        ("2001-12", "2012", False),
+        ("2001-12", "2001", True),
+        ("2015-01-01", "2001", False),
+        ("2015-06", "2015", True),
+        ("2019/2022", "2019/2022", True),
+        ("2022", "2019/2022", False),
+        ("2023/2024", "2024", False),
+        ("2023/2024", "2023", False),
+    ],
+)
+def test_a_card_period_label_agrees_only_with_its_own_years(
+    stated: str, period: str, agrees: bool
+) -> None:
+    assert scoring.period_agrees(stated, period) is agrees
+
+
+def test_a_key_passes_on_any_one_of_its_groups() -> None:
+    key = ((_figure(5.0e9),), (_figure(2.5, percent=True),))
+
+    score = scoring.key_pass(key, "US bilateral aid to Kenya was 2.5% of US ODA.")
+
+    assert score.passed and score.group == 1
+    assert not scoring.key_pass(key, "US bilateral aid to Kenya was $3 billion.").passed
+
+
+@pytest.mark.parametrize(
     ("reference", "answer", "matched"),
     [
         (
@@ -212,6 +410,7 @@ def test_a_rank_gives_its_first_member_and_value() -> None:
             values=(542859710.0,),
             percent=False,
             members=("InternationalDevelopmentAssociation",),
+            periods=("2024",),
         )
     ]
 
@@ -327,6 +526,96 @@ def test_other_references_give_alternatives_in_the_same_place() -> None:
     )
 
     assert figure.values == (9.0, 11.0) and figure.members == ("country/GBR", "country/USA")
+
+
+def _two_asks() -> dict[str, Any]:
+    return {
+        "evidence_requirements": [
+            {"kind": "dataset", "id": "d"},
+            {"kind": "aggregate", "id": "yearly"},
+            {"kind": "aggregate", "id": "overall"},
+        ],
+        "answered": [{"ask": 0, "outputs": ["yearly"]}, {"ask": 1, "outputs": ["overall"]}],
+    }
+
+
+def test_a_group_holds_only_the_steps_its_asks_answer() -> None:
+    tables = [
+        _table("yearly", [("country/DEU", "2018", 1.0), ("country/DEU", "2023", 2.0)]),
+        _table("overall", [("country/DEU", "2018/2023", 9.0)]),
+    ]
+
+    (figure,) = key_figures.extract(
+        {"reference": _two_asks()}, _file(("reference", tables)), asks=[1]
+    )
+
+    assert (figure.step, figure.values, figure.periods) == ("overall", (9.0,), ("2018/2023",))
+
+
+def test_a_series_whose_question_names_no_period_is_met_at_either_end() -> None:
+    series = _table("total", [("country/KEN", "1990", 1.0), ("country/KEN", "2024", 3.0)])
+
+    figures = key_figures.extract(
+        {"reference": _payload({"kind": "aggregate", "id": "total"})},
+        _file(("reference", [series])),
+        either_end=True,
+    )
+
+    assert [(f.values, f.periods) for f in figures] == [((3.0, 1.0), ("2024", "1990"))]
+
+
+def test_an_alternative_keeps_its_own_period() -> None:
+    reference = _table("total", [("country/CHN", "2016/2020", 5.0)])
+    past = _table("total", [("country/CHN", "2021/2025", 7.0)])
+    payload = _payload({"kind": "aggregate", "id": "total"})
+
+    (figure,) = key_figures.extract(
+        {"reference": payload, "convention past": payload},
+        _file(("reference", [reference]), ("convention past", [past])),
+    )
+
+    assert figure.values == (5.0, 7.0) and figure.periods == ("2016/2020", "2021/2025")
+
+
+def test_a_key_of_one_flat_list_is_one_group() -> None:
+    figures = (_figure(5.0, period="2022"), _figure(7.0))
+
+    assert key_figures.key_from_json(key_figures.to_json(figures)) == (figures,)
+    grouped = key_figures.key_to_json(((_figure(5.0),), (_figure(6.0),)))
+    assert key_figures.key_from_json(grouped) == ((_figure(5.0),), (_figure(6.0),))
+    with pytest.raises(ValueError, match="key_from_json"):
+        key_figures.from_json(grouped)
+
+
+@pytest.mark.parametrize(
+    ("groups", "refused"),
+    [
+        (None, True),
+        ([], True),
+        ([[]], True),
+        ([[2]], True),
+        ([[0], [-1]], True),
+        ([[1], [0, 1]], False),
+    ],
+)
+def test_a_task_without_its_question_asks_is_refused(groups: Any, refused: bool) -> None:
+    build_key_figures = importlib.import_module("build_key_figures")
+    task = {"asks": [{"text": "yearly"}, {"text": "overall"}]}
+
+    assert bool(build_key_figures.ask_faults("t", task, groups)) is refused
+
+
+def test_the_question_asks_name_every_main_task() -> None:
+    build_key_figures = importlib.import_module("build_key_figures")
+    held = json.loads(build_key_figures.QUESTION_ASKS.read_text())["tasks"]
+    main = cases.load_sets().main
+
+    assert held.keys() == main.keys()
+    assert [
+        fault
+        for task_id in main
+        for fault in build_key_figures.ask_faults(task_id, cases.load_task(task_id), held[task_id])
+    ] == []
 
 
 def test_a_reference_that_did_not_run_is_refused() -> None:
@@ -1157,9 +1446,97 @@ def test_the_studio_arm_scores_the_cards_a_turn_drew() -> None:
         "fact_summary": {},
     }
     held = _figure(3_258_094_428)
-    assert studio.card_pass([held], [card])[0]
-    assert not studio.card_pass([_figure(5_334_406_079)], [card])[0]
-    assert not studio.card_pass([held], [])[0]
+    assert studio.card_pass(((held,),), [card])[0]
+    assert not studio.card_pass(((_figure(5_334_406_079),),), [card])[0]
+    assert not studio.card_pass(((held,),), [])[0]
+    assert studio.card_pass(((_figure(3_258_094_428, period="2023"),),), [card])[0]
+    assert not studio.card_pass(((_figure(3_258_094_428, period="2022"),),), [card])[0]
+
+
+def test_a_stat_cards_change_stands_at_its_basis_span() -> None:
+    studio = _studio()
+    card = {
+        "payload": {
+            "component": {
+                "type": "stat_card",
+                "label": "Malaria grants to Ethiopia",
+                "value": 441.9,
+                "period": "2024",
+                "unit": {"magnitude": "millions"},
+                "change": {
+                    "basis": ["2023", "2024"],
+                    "derivation": "percent_change",
+                    "value": 1.89,
+                },
+            }
+        },
+        "fact_summary": {},
+    }
+
+    assert studio.card_pass(((_figure(1.89, percent=True, period="2023/2024"),),), [card])[0]
+    assert not studio.card_pass(((_figure(1.89, percent=True, period="2022/2024"),),), [card])[0]
+    assert not studio.card_pass(((_figure(1.89, percent=True, period="2024"),),), [card])[0]
+
+
+def test_figures_move_when_the_ask_groups_do() -> None:
+    studio = _studio()
+    old = {"question_asks_sha256": "a", "tasks": {"t": [{"step": "s", "values": [1.0]}]}}
+
+    assert studio.figures_moved(old, old) == []
+    assert studio.figures_moved(old, {**old, "question_asks_sha256": "b"}) == [
+        "question_asks_sha256"
+    ]
+
+
+def test_a_v2_key_passes_the_runners_on_its_second_group() -> None:
+    studio = _studio()
+    stored = key_figures.key_to_json(
+        ((_figure(9.9e9, period="2018/2023"),), (_figure(3_258_094_428, period="2023"),))
+    )
+    key = key_figures.key_from_json(json.loads(json.dumps(stored)))
+    card = {
+        "payload": {
+            "component": {
+                "type": "stat_card",
+                "label": "Aid to Kenya",
+                "value": 3.26,
+                "period": "2023",
+                "unit": {"magnitude": "billions"},
+            }
+        },
+        "fact_summary": {},
+    }
+    turn = studio.Turn(ending="done", reply="Kenya received $3.26 billion in 2023.", cards=[card])
+
+    record = studio.record_of(
+        cases.Case("t", "q", "main", 1),
+        key,
+        attempt=1,
+        turn=turn,
+        void=None,
+        failure=None,
+        wall_s=1.0,
+        conversation_id="c1",
+        base_url=target.DEV_BASE_URL,
+        expressible=True,
+    )
+
+    assert record["passed"] and record["card_passed"]
+    assert record["matched"] == ["$3.26 billion"]
+    trace = CaseTrace(
+        case_id="t",
+        host="gemini",
+        arm="seven",
+        model="m",
+        endpoint="e",
+        question="q",
+        stop_reason="answered",
+        answer=turn.reply,
+    )
+    ((_, passed, detail),) = _driver()._score(
+        cases.Case("t", "q", "main", 1), trace, {"t": key}, {}
+    )
+    assert passed and detail["matched"] == ["$3.26 billion"]
 
 
 def _studio_record(task: str, *, passed: bool, **extra: Any) -> dict[str, Any]:

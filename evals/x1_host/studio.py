@@ -12,7 +12,7 @@ the first), and each pause and its answer is recorded. Only the plain dev servic
 (`target.DEV_BASE_URL`, no traffic tag) is called; any other host is refused. The
 bearer is `STUDIO_API_TOKEN` from the environment or dfo-ai's `.env`, never printed.
 
-Each task's reply is scored by `scoring.task_pass` against `--key-figures`. The turn
+Each task's reply is scored by `scoring.key_pass` against `--key-figures`. The turn
 is also scored at the plan boundary: the same key figures against the points its
 cards draw (`card_pass`), since the stream carries each card and no executed frame,
 so `planner_entry`'s `score_result.score_plan`, which needs the compiled plan, cannot
@@ -324,15 +324,36 @@ async def drive_turn(segment: Segment, question: str, *, conversation_id: str) -
 # --- scoring -------------------------------------------------------------------------
 
 
+def _change_point(component: Mapping[str, Any]) -> list[tuple[float, str]]:
+    """A stat card's change as a point at its basis span ("2023/2024"): a percent
+    change in percent, a difference in the card's unit."""
+    change = component.get("change") if component.get("type") == "stat_card" else None
+    if not isinstance(change, Mapping) or change.get("value") is None:
+        return []
+    basis = change.get("basis")
+    if not isinstance(basis, Sequence) or isinstance(basis, str) or len(basis) != 2:
+        return []
+    unit = component.get("unit")
+    factor = (
+        _MAGNITUDES.get(str(unit.get("magnitude")), 1.0)
+        if isinstance(unit, Mapping) and change.get("derivation") != "percent_change"
+        else 1.0
+    )
+    return [(float(change["value"]) * factor, f"{basis[0]}/{basis[1]}")]
+
+
 def card_pass(
-    figures: Sequence[key_figures.KeyFigure], cards: Sequence[Mapping[str, Any]]
+    key: key_figures.Key, cards: Sequence[Mapping[str, Any]]
 ) -> tuple[bool, list[float | None], list[bool]]:
-    """`figures` against the points `cards` draw: each figure holds when a drawn point,
-    scaled by its unit's magnitude (and times 100 for a percentage, a share drawn
-    as a fraction), lies within `scoring.TOLERANCE` of one of its values, and its
-    member, where a rank names one, is a series coordinate or named in a series
-    label or card title."""
-    values: list[float] = []
+    """`key` against the points `cards` draw, passing on any one group: each figure
+    holds when a drawn point, scaled by its unit's magnitude (and times 100 for a
+    percentage, a share drawn as a fraction), lies within `scoring.TOLERANCE` of one
+    of its values at that value's period (`scoring.period_agrees` on the point's
+    period; a stat card's change stands at its basis span, "2023/2024"), and its
+    member, where a rank names one, is a series coordinate or named
+    in a series label or card title. The result is the first group passed, else the
+    first group's."""
+    points: list[tuple[float, str | None]] = []
     text: list[str] = []
     coordinates: set[str] = set()
     for card in cards:
@@ -348,28 +369,39 @@ def card_pass(
                 if isinstance(unit, Mapping)
                 else 1.0
             )
-            values += [float(value) * scale for _, value in series.points]
+            points += [(float(value) * scale, period) for period, value in series.points]
+        points += _change_point(component)
     joined = "\n".join(text)
-    matched = []
-    named = []
-    for figure in figures:
-        scaled = [v * f for v in values for f in ((1.0, 100.0) if figure.percent else (1.0,))]
-        hit = next(
-            (
-                v
-                for v in scaled
-                for target in figure.values
-                if target and abs(abs(v) - abs(target)) <= scoring.TOLERANCE * abs(target)
-            ),
-            None,
+    scores = []
+    for figures in key:
+        matched = []
+        named = []
+        for figure in figures:
+            factors = (1.0, 100.0) if figure.percent else (1.0,)
+            hit = next(
+                (
+                    v * f
+                    for v, period in points
+                    for f in factors
+                    for i, target in enumerate(figure.values)
+                    if target
+                    and abs(abs(v * f) - abs(target)) <= scoring.TOLERANCE * abs(target)
+                    and scoring.period_agrees(period, figure.period(i))
+                ),
+                None,
+            )
+            matched.append(hit)
+            named.append(
+                not figure.members
+                or any(m in coordinates or scoring.member_named(m, joined) for m in figure.members)
+            )
+        passed = (
+            bool(figures) and bool(cards) and all(m is not None for m in matched) and all(named)
         )
-        matched.append(hit)
-        named.append(
-            not figure.members
-            or any(m in coordinates or scoring.member_named(m, joined) for m in figure.members)
-        )
-    passed = bool(figures) and bool(cards) and all(m is not None for m in matched) and all(named)
-    return passed, matched, named
+        scores.append((passed, matched, named))
+    if not scores:
+        return False, [], []
+    return next((score for score in scores if score[0]), scores[0])
 
 
 def void_reason(error: BaseException) -> str | None:
@@ -431,7 +463,7 @@ def outcomes(records: Sequence[Mapping[str, Any]]) -> dict[str, Mapping[str, Any
 
 def record_of(
     case: cases.Case,
-    figures: Sequence[key_figures.KeyFigure],
+    key: key_figures.Key,
     *,
     attempt: int,
     turn: Turn | None,
@@ -443,8 +475,8 @@ def record_of(
     expressible: bool,
 ) -> dict[str, Any]:
     turn = turn or Turn(ending="failed", error=failure)
-    score = scoring.task_pass(figures, turn.reply)
-    cards_passed, cards_matched, cards_named = card_pass(figures, turn.cards)
+    score = scoring.key_pass(key, turn.reply)
+    cards_passed, cards_matched, cards_named = card_pass(key, turn.cards)
     return {
         "task": case.id,
         "arm": "studio",
@@ -596,7 +628,8 @@ def summarise(
 
 
 def figures_moved(old: Mapping[str, Any], new: Mapping[str, Any]) -> list[str]:
-    """Each task whose key figures differ between two `key_figures.json` bodies."""
+    """Each task whose key figures differ between two `key_figures.json` bodies,
+    after "question_asks_sha256" when the two were built from different ask groups."""
 
     def close(a: Any, b: Any) -> bool:
         if isinstance(a, float | int) and isinstance(b, float | int):
@@ -608,7 +641,11 @@ def figures_moved(old: Mapping[str, Any], new: Mapping[str, Any]) -> list[str]:
         return a == b
 
     tasks = old["tasks"].keys() | new["tasks"].keys()
-    return sorted(t for t in tasks if not close(old["tasks"].get(t), new["tasks"].get(t)))
+    asks = old.get("question_asks_sha256") != new.get("question_asks_sha256")
+    return [
+        *(["question_asks_sha256"] if asks else []),
+        *sorted(t for t in tasks if not close(old["tasks"].get(t), new["tasks"].get(t))),
+    ]
 
 
 def _apis_listening() -> bool:
@@ -657,7 +694,8 @@ def check_figures(key_figures_path: Path, out: Path) -> int:
     moved = figures_moved(held, json.loads(rebuilt.read_text()))
     for task in moved:
         print(f"moved: {task}")
-    print(f"{len(moved)} of {len(held['tasks'])} tasks moved -> {rebuilt}")
+    tasks = [task for task in moved if task != "question_asks_sha256"]
+    print(f"{len(tasks)} of {len(held['tasks'])} tasks moved -> {rebuilt}")
     return 1 if moved else 0
 
 
@@ -689,7 +727,7 @@ async def main(argv: Sequence[str] | None = None, *, segment: Segment | None = N
     if args.check_figures:
         return check_figures(args.key_figures, args.out)
     figures = {
-        t: key_figures.from_json(f)
+        t: key_figures.key_from_json(f)
         for t, f in json.loads(args.key_figures.read_text())["tasks"].items()
     }
     run_cases = [c for c in cases.run_list(cases.load_sets(), []) if c.set == "main"]
