@@ -97,18 +97,18 @@ from typing import Any, Literal, NamedTuple
 from sqlalchemy import ARRAY, Text, bindparam, text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from harness.db.best_effort import bounded_read
-from harness.db.commit import committing, transaction_committed
-from harness.db.jsonb import json_or_none, to_json_param
-from harness.provenance import (
+from harness.cards.frames.provenance import (
     CardLineageDecodeError,
     ProvenanceStore,
     lineage_from_json,
     lineage_json,
     warnings_from_json,
 )
-from harness.run_ledger import end_unfinished
-from harness.studio_state import SegmentLost
+from harness.db.best_effort import bounded_read
+from harness.db.commit import committing, transaction_committed
+from harness.db.jsonb import json_or_none, to_json_param
+from harness.turn.conversation.state import SegmentLost
+from harness.turn.ledger import end_unfinished
 
 logger = logging.getLogger(__name__)
 
@@ -116,7 +116,7 @@ logger = logging.getLogger(__name__)
 # `turn_specs` rows, outside the stored state.
 SPECS_KEY = "orchestrator:specs"
 # The state key holding the agent's conversation while its run waits on a
-# hand-back (`harness.graph.state.ORCHESTRATOR_HISTORY_KEY`). A turn closed
+# hand-back (`harness.turn.slots.keys.ORCHESTRATOR_HISTORY_KEY`). A turn closed
 # while it waits, abandoned, stopped or rejected, has no run to resume, so
 # the closing write drops it (`_close_on`).
 WAITING_HISTORY_KEY = "orchestrator:history"
@@ -124,7 +124,7 @@ WAITING_HISTORY_KEY = "orchestrator:history"
 _OPEN_TURN_KEYS = (WAITING_HISTORY_KEY,)
 # The longest the one read of a turn's stored frame lineage may take
 # (`TurnStore.restore_frame_lineage`), the bound a card's stored lineage read
-# has (`harness.mcp_client._LINEAGE_READ_BUDGET_S`). The read is best effort
+# has (`harness.studio.clients.executor._LINEAGE_READ_BUDGET_S`). The read is best effort
 # and the segment waits for it before its node runs.
 _FRAME_LINEAGE_READ_BUDGET_S = 2.0
 
@@ -656,7 +656,7 @@ SETTLE_TIMEOUT_S = 2.0
 # The longest a pause whose COMMIT raised reads its transaction's status
 # (`TurnStore.pause`), counted from when the driver let go of the COMMIT's
 # connection. A cut waits for it, so it stays well inside the lease margin a
-# lost lease leaves (`harness.studio_store.LEASE_MARGIN_S`, 10 s).
+# lost lease leaves (`harness.studio.store.store.LEASE_MARGIN_S`, 10 s).
 PAUSE_READ_BACK_LIMIT_S = 2.0
 
 

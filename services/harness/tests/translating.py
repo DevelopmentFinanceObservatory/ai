@@ -8,9 +8,14 @@ import asyncio
 from collections.abc import AsyncIterator
 from typing import Any
 
-from harness.studio import event_key
-from harness.studio_stream import _Events
-from harness.studio_translate import RecordMarks, SegmentEvent, _EventRecords, _Translator
+from harness.studio.routes import event_key
+from harness.studio.stream.stream import _Events
+from harness.studio.translate.translator import (
+    RecordMarks,
+    SegmentEvent,
+    _EventRecords,
+    _Translator,
+)
 
 
 async def translated(translator: _Translator, event: SegmentEvent) -> list[Any]:

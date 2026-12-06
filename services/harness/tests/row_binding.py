@@ -20,8 +20,7 @@ from dfo_analysis_engine.place_type import TYPED_ROLES, enrichment_role, kind_co
 from dfo_frame_grammar import Frame, period_sequence
 from dfo_frame_grammar.grammar import STATUS_COLUMN, TIME_PERIOD_COLUMN, VALUE_COLUMN
 from dfo_frame_grammar.rolling import RollingError, shift_period
-from harness import frame_rows as columnar_rows
-from harness.chart_binding import (
+from harness.cards.charts.binding import (
     ChartLimits,
     MembersUnkinded,
     chart_draws,
@@ -30,8 +29,9 @@ from harness.chart_binding import (
     top_members,
     unsplit_facets,
 )
-from harness.frame_rows import Unranked, narrowed
-from harness.reply_figures import DrawnSeries
+from harness.cards.frames import rows as columnar_rows
+from harness.cards.frames.reply_figures import DrawnSeries
+from harness.cards.frames.rows import Unranked, narrowed
 from harness.tools import charts
 
 from .chart_limits import LIMITS
@@ -363,7 +363,7 @@ def coordinate_rows(
 
 
 # Each columnar pass, by the module that calls it and its name there, with its
-# row form: the placement passes and the kinds read of `harness.frame_rows`, and
+# row form: the placement passes and the kinds read of `harness.cards.frames.rows`, and
 # the coordinates of `harness.tools.charts`.
 PASSES: dict[tuple[ModuleType, str], Callable[..., Any]] = {
     (columnar_rows, "covering_selects"): covering_selects,

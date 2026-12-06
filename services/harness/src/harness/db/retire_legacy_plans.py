@@ -138,7 +138,7 @@ from harness.db.plan_rewrite import (
 )
 from harness.plan.state.plan_slots import PLAN_STATE_KEY
 from harness.settings import Settings
-from harness.studio_store import DATABASE_NOW
+from harness.studio.store.store import DATABASE_NOW
 
 TARGETS_NAME: Final = "retire_legacy_plans"
 _log = logging.getLogger(__name__)

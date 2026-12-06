@@ -146,7 +146,7 @@ from harness.plan.model.plan import Plan, plan_revision
 from harness.plan.terms.workflow import Workflow
 from harness.plan_card import PLAN_CARD_KEYS, PLAN_CARD_REQUIRED_KEYS
 from harness.settings import Settings
-from harness.studio_store import DATABASE_NOW
+from harness.studio.store.store import DATABASE_NOW
 
 type Json = dict[str, JsonValue]
 type Rewrite = Callable[[Json], Json]

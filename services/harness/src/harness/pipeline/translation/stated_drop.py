@@ -59,7 +59,7 @@ from harness.plan.terms.parties import flow_side
 STATED_DROP_STATUS = "stated_choice_not_applied"
 
 # The ids of the options the question offers. Code writes each label, so a pick of
-# one is no words of the user's (`harness.studio._answer_turn_lines`).
+# one is no words of the user's (`harness.studio.routes._answer_turn_lines`).
 STATED_DROP_OPTION_PREFIX = "stated_drop:"
 SERVED_READING = f"{STATED_DROP_OPTION_PREFIX}served"
 CURRENT_PRICES_READING = f"{STATED_DROP_OPTION_PREFIX}current_prices"

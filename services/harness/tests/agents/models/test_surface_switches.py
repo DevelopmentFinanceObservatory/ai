@@ -29,8 +29,8 @@ from harness.agents.orchestrator import declarations, minimal_surface
 from harness.agents.orchestrator.agent import Orchestrator, orchestrator_agent
 from harness.agents.orchestrator.declarations import described_paths, tool_declaration
 from harness.agents.orchestrator.run import Opening, run_orchestrator
-from harness.chart_binding import ChartLimits
-from harness.model_facing_limits import limits, state, stated
+from harness.cards.charts.binding import ChartLimits
+from harness.cards.charts.limits import limits, state, stated
 from harness.pipeline.surface.context import TurnHistory, current_history
 from harness.server import create_app
 from harness.settings import Settings

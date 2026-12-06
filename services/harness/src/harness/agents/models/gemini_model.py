@@ -23,7 +23,7 @@ from harness.agents.models.gemini_wire import (
     wrapped_client,
 )
 from harness.pipeline.surface.context import ModelRole
-from harness.turn_budget import TurnBudget
+from harness.turn.budget import TurnBudget
 
 
 def gemini_model(

@@ -75,13 +75,13 @@ from harness.agents.planner.prompt import brief as brief_module
 from harness.agents.planner.prompt.brief import render_brief
 from harness.agents.planner.prompt.declaration import PLAN_NAME
 from harness.agents.planner.run import NO_CALL_NUDGE
-from harness.graph.state import ORCHESTRATOR_BRIEF_KEY, ORCHESTRATOR_SEARCHES_KEY
 from harness.pipeline.surface.tool_surface import FixtureSurface, ToolCallResult
 from harness.plan.model.text import CUT_MARKER, MAX_QUESTION_CHARS
 from harness.plan.state.plan_slots import ASKS_STATE_KEY
 from harness.plan.texts import ASK_USER_NAME, GET_SKILL_NAME
 from harness.public_mcp.catalogue import compact_json
-from harness.wire import MAX_INTERRUPT_TEXT_CHARS
+from harness.turn.slots.keys import ORCHESTRATOR_BRIEF_KEY, ORCHESTRATOR_SEARCHES_KEY
+from harness.wire.frames import MAX_INTERRUPT_TEXT_CHARS
 
 from ...context_probe import (
     BRIEF_BUCKET,
@@ -699,7 +699,7 @@ def test_every_ceiling_fails_when_its_segment_grows() -> None:
 # The brief carries three texts the user wrote or the orchestrator wrote for them: the
 # question (`ORCHESTRATOR_BRIEF_KEY`, the orchestrator's `plan` brief, which no schema
 # caps), the change typed on a plan card and a typed answer to the planner's ask (each
-# up to `harness.wire.MAX_INTERRUPT_TEXT_CHARS` on the wire, and carried whole once
+# up to `harness.wire.frames.MAX_INTERRUPT_TEXT_CHARS` on the wire, and carried whole once
 # stored). `render_brief` cuts each at `MAX_QUESTION_CHARS`, so the brief they render
 # is bounded by that cap whatever arrives.
 

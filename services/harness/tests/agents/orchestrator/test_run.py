@@ -33,13 +33,18 @@ from harness.agents.orchestrator.run import (
     ToolsAnswered,
     run_orchestrator,
 )
-from harness.graph.state import ORCHESTRATOR_SPECS_KEY
+from harness.cards.plan_card.sentences import StopCode, refusal_sentence
 from harness.pipeline.surface.tool_surface import transient
-from harness.sentences import StopCode, refusal_sentence
-from harness.studio_state import CardRemoval, ConversationState, land_component, remove_cards
 from harness.tools.build import build_orchestrator_tools
 from harness.tools.charts import _DRAWN_CARDS_KEY
-from harness.turn_budget import TurnBudget
+from harness.turn.budget import TurnBudget
+from harness.turn.conversation.state import (
+    CardRemoval,
+    ConversationState,
+    land_component,
+    remove_cards,
+)
+from harness.turn.slots.keys import ORCHESTRATOR_SPECS_KEY
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from pydantic_ai.exceptions import ModelAPIError
 from pydantic_ai.messages import ModelMessagesTypeAdapter

@@ -18,8 +18,8 @@ from datetime import UTC, datetime
 from typing import Any
 
 from common.materialisation.frame_ref import FrameRef
+from harness.cards.frames.provenance import ProvenanceStore
 from harness.graph.answer import link_evidence_to_terminal_frames
-from harness.mcp_client import McpExecutor
 from harness.pipeline.compilation.compile import compile_plan
 from harness.pipeline.execution.entry import execute_approved_plan
 from harness.pipeline.execution.outcomes import Accepted
@@ -32,9 +32,9 @@ from harness.plan.model.requirements import DatasetRequirement
 from harness.plan.search.families import member_digest
 from harness.plan.terms.operations import RetrieveOperation, Translation
 from harness.plan.terms.workflow import SelectedSource
-from harness.provenance import ProvenanceStore
 from harness.settings import Settings
-from harness.studio_translate import _RecordingSurface
+from harness.studio.clients.executor import McpExecutor
+from harness.studio.translate.translator import _RecordingSurface
 
 from ...resolved_revision import resolved_revision
 from .conftest import CONTENT_VERSION, SPEC_KENYA, ScriptedSurface, ok

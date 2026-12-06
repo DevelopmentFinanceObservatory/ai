@@ -37,7 +37,6 @@ from data_mcp.definitions.writes import MAX_IDENTITY_BYTES, windowed_identity
 from data_mcp.refusals.refusal import ToolRefusal, to_tool_result
 from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from data_mcp.server import mcp as data_mcp
-from harness import plan_display
 from harness.agents.host.answers import _RevisionSession
 from harness.agents.host.switch_outcome import as_authored
 from harness.agents.planner import tools as planner_tool_functions
@@ -80,14 +79,15 @@ from harness.agents.planner.tools import (
     ready_and_end,
 )
 from harness.agents.planner.translate.tool import authored_answer
-from harness.graph.state import (
-    ORCHESTRATOR_SEARCHES_KEY,
-    ORCHESTRATOR_UNIT_READ_KEY,
-    record_unit_read,
-    record_unit_served,
-    record_units_reread,
-    store_search,
+from harness.cards.plan_card import display as plan_display
+from harness.cards.plan_card.display import (
+    card_questions,
+    plan_words,
+    shown_decisions,
+    switchable_decision,
 )
+from harness.cards.plan_card.sentences import PlanWords, refusal_reason, refusal_sentence
+from harness.cards.records.plan import RecordedIdentity, SearchReading, _periods
 from harness.pipeline.compilation.compile import compile_plan
 from harness.pipeline.compilation.issues import CompileIssueCode
 from harness.pipeline.compilation.state import sources_named_by_parts, wholes_on_their_sources
@@ -277,17 +277,22 @@ from harness.plan.terms.workflow import (
     WorkflowStep,
 )
 from harness.plan.texts import PLANNER_ASK
-from harness.plan_display import card_questions, plan_words, shown_decisions, switchable_decision
 from harness.public_mcp.ops.ops import vouched_executor
-from harness.sentences import PlanWords, refusal_reason, refusal_sentence
-from harness.studio_state import ConversationState, _turn_identities, _wire_id
-from harness.studio_translate import _RecordingExecutor, _Translator
+from harness.studio.translate.translator import _RecordingExecutor, _Translator
 from harness.tools.search import _search_context
 from harness.turn import transcript
+from harness.turn.conversation.state import ConversationState, _turn_identities, _wire_id
 from harness.turn.events import Paused
+from harness.turn.slots.keys import (
+    ORCHESTRATOR_SEARCHES_KEY,
+    ORCHESTRATOR_UNIT_READ_KEY,
+    record_unit_read,
+    record_unit_served,
+    record_units_reread,
+    store_search,
+)
 from harness.turn.store import AgentRecord
-from harness.turn_records import RecordedIdentity, SearchReading, _periods
-from harness.wire import UnitChoice
+from harness.wire.frames import UnitChoice
 from pydantic import ValidationError
 from pydantic_core import to_jsonable_python
 
@@ -308,6 +313,7 @@ from ...basis_alignment import (
     total_without_bilateral,
     us_2023_block,
 )
+from ...cards.records.test_turn_records import _switchable_scope
 from ...context_probe import plan_record
 from ...data_mcp_definitions import DataMcpDefinitions
 from ...decision_drafts import drafts
@@ -391,7 +397,6 @@ from ...support.planner_agent import (
     _us_2023,
     _us_block,
 )
-from ...test_turn_records import _switchable_scope
 from ...turn_driver import unconnected_store
 from ...unreachable_surface import unreachable_surface
 
@@ -785,7 +790,7 @@ def test_a_rejected_plan_is_never_declared_ready(
 def test_a_plan_not_awaiting_approval_is_never_declared_ready(
     reach: Callable[[Plan], Plan], decision: DecisionFactory, requirements: RequirementPair
 ) -> None:
-    # `harness.graph.execute` seeds a `FAILED` plan straight back into the planner after
+    # `harness.graph.nodes.execute` seeds a `FAILED` plan straight back into the planner after
     # an execution refusal, and that plan still carries a workflow at the
     # version it failed with -- exactly the shape every earlier check in
     # `_execution_blocked` lets through. Declaring it ready unchanged must not

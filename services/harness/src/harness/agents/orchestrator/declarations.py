@@ -38,12 +38,12 @@ from pydantic import create_model
 from pydantic.fields import FieldInfo
 from pydantic_core import PydanticUndefined
 
-from harness import model_facing_limits
 from harness.agents.orchestrator.minimal_surface import (
     MINIMAL_FULL_PATHS,
     MINIMAL_PARAM_DESCRIPTIONS,
     MINIMAL_TOOL_DESCRIPTIONS,
 )
+from harness.cards.charts import limits as model_facing_limits
 from harness.tools.texts import HYDROGEN_PARAM_DESCRIPTIONS
 
 if TYPE_CHECKING:

@@ -26,7 +26,7 @@ class NodeDone:
 
 # The turn-state key holding the units each unit row of the plan card the
 # `approve` node paused on offers, which the node records beside its pause
-# (`harness.graph.state.save_card_unit_offers`).
+# (`harness.turn.slots.keys.save_card_unit_offers`).
 APPROVE_UNIT_OFFERS_KEY = "approve:unit_offers"
 # The turn-state keys a pause's report carries (`Paused.state`).
 _REPORTED_KEYS = (APPROVE_UNIT_OFFERS_KEY,)

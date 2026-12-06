@@ -8,7 +8,6 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 from data_mcp.search.tool import MAX_RAW_QUERY_CHARS, SearchContext, SearchPart
 
-from harness.graph.state import conversation_readings, store_search
 from harness.pipeline.contracts import ResolverError
 from harness.pipeline.surface.context import current_user_message
 from harness.plan.search.scope_choices import PartScope, carried_entries
@@ -24,6 +23,7 @@ from harness.tools.budgets import _service_failed, _spend
 from harness.tools.call import OrchestratorCall
 from harness.tools.fetch import _asked_roles, _open_roles, _share_sides
 from harness.tools.texts import _NOTHING_TO_SEARCH, _TEXT_TOO_LONG, _TEXT_WITH_PARTS
+from harness.turn.slots.keys import conversation_readings, store_search
 
 if TYPE_CHECKING:
     from harness.tools.build import ToolContext

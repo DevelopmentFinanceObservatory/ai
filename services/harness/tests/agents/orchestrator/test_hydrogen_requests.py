@@ -24,7 +24,7 @@ from typing import Any
 
 import pytest
 from harness.agents.orchestrator.declarations import tool_declaration
-from harness.graph.plan_done import _refusal_step
+from harness.graph.nodes.plan_done import _refusal_step
 from harness.tools.build import TOOL_NAMES, build_orchestrator_tools
 
 from .pai_runs import RECORDED, SCENARIOS, hand_back_of, run_scenario

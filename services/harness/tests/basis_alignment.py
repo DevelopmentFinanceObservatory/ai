@@ -15,7 +15,7 @@ from harness.pipeline.surface.tool_surface import ToolCallResult
 from harness.plan.search.families import open_entity_axes_of
 from harness.plan.search.groups import open_side_column
 
-from .test_turn_records import _switchable_scope
+from .cards.records.test_turn_records import _switchable_scope
 
 _FRANCE_KENYA = json.loads(
     (

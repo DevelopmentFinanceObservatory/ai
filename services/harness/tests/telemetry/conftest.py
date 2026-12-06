@@ -35,7 +35,7 @@ from typing import Any
 import pytest
 from common.service.logging import JSON_FIELDS
 from common.telemetry import tracing as telemetry
-from harness.studio_store import StudioStore
+from harness.studio.store.store import StudioStore
 from langfuse._client.resource_manager import LangfuseResourceManager
 from opentelemetry import trace
 from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import ExportTraceServiceRequest
@@ -303,7 +303,7 @@ def quiescence(
 ) -> Iterator[Quiescence]:
     # `set_level` also sets the capture handler's level, so the lowest goes last.
     caplog.set_level(logging.WARNING, logger="opentelemetry.sdk.trace")
-    caplog.set_level(logging.INFO, logger="harness.studio_store")
+    caplog.set_level(logging.INFO, logger="harness.studio.store.store")
     telemetry.init_telemetry(service_name="harness")
     provider = trace.get_tracer_provider()
     assert isinstance(provider, sdk_trace.TracerProvider)

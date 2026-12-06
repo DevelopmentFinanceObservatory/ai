@@ -101,7 +101,9 @@ from harness.agents.planner.submit.pins import (
     statement,
 )
 from harness.agents.planner.translate.tool import authored_answer
-from harness.graph.state import conversation_readings
+from harness.cards.plan_card.display import plan_words
+from harness.cards.plan_card.sentences import PlanWords
+from harness.cards.records.plan import SearchReading, refusals_in_force, settled_by_readings
 from harness.pipeline.prices import (
     Parts,
     absorbed,
@@ -251,9 +253,7 @@ from harness.plan.terms.records import (
 )
 from harness.plan.terms.workflow import SelectedSource
 from harness.plan.texts import ASK_USER_NAME, PLANNER_ASK
-from harness.plan_display import plan_words
-from harness.sentences import PlanWords
-from harness.turn_records import SearchReading, refusals_in_force, settled_by_readings
+from harness.turn.slots.keys import conversation_readings
 
 logger = logging.getLogger(__name__)
 
@@ -2261,7 +2261,7 @@ _ALIGNED_REASONS: dict[str, str] = {
 # The rationale of a scope decision Search's default settled. The planner
 # reads it. The plan card hides the reason of such a decision
 # (`DecisionScope.provenance`), since it says only that nobody chose
-# (`harness.studio_translate`).
+# (`harness.studio.translate.translator`).
 SEARCH_DEFAULT_RATIONALE = "Search's default for this question."
 
 # What each scope decision asks, by the axis its choice settles.

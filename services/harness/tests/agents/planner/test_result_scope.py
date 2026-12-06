@@ -15,6 +15,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from harness.cards.plan_card.display import answer_scopes, step_rows
 from harness.pipeline.results import Outcome, ProblemCode
 from harness.plan.checks.references import AnswerMode
 from harness.plan.model.decisions import Decision, DecisionFixes
@@ -45,11 +46,10 @@ from harness.plan.terms.records import (
     RankDirection,
     Reduction,
 )
-from harness.plan_display import answer_scopes, step_rows
 
+from ...cards.plan_card.test_display import _retrieve_then_aggregate_plan
 from ...decision_drafts import drafts
 from ...planner_tools import call_planner_tool, planner_tools
-from ...test_plan_display import _retrieve_then_aggregate_plan
 
 ASK = "how total aid to Ghana changed between 2015 and 2022"
 

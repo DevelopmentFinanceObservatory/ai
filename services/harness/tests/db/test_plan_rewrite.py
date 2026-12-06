@@ -30,7 +30,7 @@ import pytest
 import rfc8785
 from dfo_analysis_engine.hashed_fields import revision_content
 from harness.agents.orchestrator.run import StoredHistory
-from harness.approval import ApprovalDecision, ApprovalRecord
+from harness.cards.records.plan import PlanRecord
 from harness.db import plan_rewrite
 from harness.db.jsonb import to_json_param
 from harness.db.legacy_request_runs import legacy_graph_digest
@@ -43,9 +43,8 @@ from harness.db.plan_rewrite import (
     Mode,
     Targets,
 )
-from harness.graph.execute import REAPPROVE_NOTE, _not_run
-from harness.graph.orchestrate import AgentHandBack, carried_record
-from harness.graph.state import ORCHESTRATOR_PLAN_RAN_STATUS, CarriedRef, TurnInput
+from harness.graph.nodes.execute import REAPPROVE_NOTE, _not_run
+from harness.graph.nodes.orchestrate import AgentHandBack, carried_record
 from harness.pipeline.execution.entry import ApprovedWork, approved_work, run_candidate
 from harness.pipeline.execution.ledger import (
     RequestAuthorisation,
@@ -61,16 +60,17 @@ from harness.plan.model.plan import Plan, plan_revision
 from harness.plan.state.plan_slots import PLAN_STATE_KEY
 from harness.plan.terms.workflow import Workflow
 from harness.plan_card import PLAN_CARD_KEYS, plan_card
-from harness.run_ledger import admit_on, store_plan_on
-from harness.studio_state import _PendingInterrupt
-from harness.studio_store import SEGMENT_TTL_S, ConversationStale, SegmentLost, StudioStore
-from harness.studio_translate import _plan_from_payload
+from harness.studio.store.store import SEGMENT_TTL_S, ConversationStale, SegmentLost, StudioStore
+from harness.studio.translate.translator import _plan_from_payload
 from harness.turn import transcript
+from harness.turn.conversation.approval import ApprovalDecision, ApprovalRecord
+from harness.turn.conversation.state import _PendingInterrupt
+from harness.turn.ledger import admit_on, store_plan_on
 from harness.turn.node import NodeCtx, StopScope, TurnKey
+from harness.turn.slots.keys import ORCHESTRATOR_PLAN_RAN_STATUS, CarriedRef, TurnInput
 from harness.turn.store import SPECS_KEY, TurnStore
 from harness.turn.transcript import Transcript
-from harness.turn_records import PlanRecord
-from harness.wire import PlanApproved
+from harness.wire.frames import PlanApproved
 from pydantic_ai import Conversation
 from pydantic_ai.messages import (
     ModelRequest,
@@ -93,7 +93,7 @@ _PRINCIPAL = "user-1"
 _APPROVED_AT = datetime(2026, 11, 30, tzinfo=UTC)
 _ADMITTED_AT = datetime(2026, 11, 30, 1, tzinfo=UTC)
 _SPEC = "spec_" + "0" * 32
-# `harness.graph.plan_done._PLAN_RECORD_CHARS`.
+# `harness.graph.nodes.plan_done._PLAN_RECORD_CHARS`.
 _PLAN_RECORD_CHARS = 2_000
 
 type _Json = dict[str, Any]

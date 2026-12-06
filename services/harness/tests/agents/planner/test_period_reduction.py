@@ -25,6 +25,7 @@ from data_mcp.definitions.identity import canonicalize, spec_id_for
 from harness.agents.planner.reads.reading_pins import _pin_sources
 from harness.agents.planner.submit.chain import _window_pins
 from harness.agents.planner.submit.pins import OneYear
+from harness.cards.records.plan import RecordedIdentity, SearchReading
 from harness.pipeline.results import Outcome, ProblemCode
 from harness.plan.checks.references import AnswerMode
 from harness.plan.model.decisions import Decision, DecisionFixes, ResolvedBy
@@ -99,7 +100,6 @@ from harness.plan.terms.records import (
     RollingWindow,
     ValueThreshold,
 )
-from harness.turn_records import RecordedIdentity, SearchReading
 from pydantic import ValidationError
 
 from ...decision_drafts import drafts

@@ -23,28 +23,28 @@ from types import SimpleNamespace
 from typing import Any
 
 import common.telemetry.tracing as telemetry_module
-import harness.studio as studio_module
-import harness.studio_stream as studio_stream_module
+import harness.studio.routes as studio_module
+import harness.studio.stream.stream as studio_stream_module
 import httpx2
 import pytest
 from common.service.logging import JSON_FIELDS
 from common.telemetry.tracing import init_telemetry
 from data_mcp.get_data.admission import BACKGROUND_OUTCOME_KEY
 from google.genai import types
-from harness import mcp_client
-from harness.mcp_client import McpExecutor
 from harness.pipeline.early_mint import EarlyMints
 from harness.pipeline.surface.context import current_conversation_caller
 from harness.pipeline.surface.tool_surface import record_tool_result
 from harness.scripted import ScriptedExecutor, ScriptedSurface
 from harness.settings import Settings
-from harness.studio import StudioRunner
-from harness.studio_relay import Channel
-from harness.studio_state import ConversationState, TurnUsage
-from harness.studio_store import ConversationStale, SegmentClose, StudioStore
-from harness.studio_stream import Emit, LockHold, own_segment
+from harness.studio.clients import executor as mcp_client
+from harness.studio.clients.executor import McpExecutor
+from harness.studio.routes import StudioRunner
+from harness.studio.store.store import ConversationStale, SegmentClose, StudioStore
+from harness.studio.stream.relay import Channel
+from harness.studio.stream.stream import Emit, LockHold, own_segment
+from harness.turn.conversation.state import ConversationState, TurnUsage
 from harness.turn.loop import Outcome
-from harness.wire import ErrorFrame, MessageDelta
+from harness.wire.frames import ErrorFrame, MessageDelta
 from langfuse import Langfuse, get_client
 from opentelemetry import trace
 from opentelemetry.proto.trace.v1.trace_pb2 import Span
@@ -266,7 +266,7 @@ async def test_a_studio_turn_names_who_asked_it_on_its_trace_and_its_log_line(
     id, and the spec each `get_data` of the plan fetched."""
     init_telemetry(service_name="harness")
     surface = _ProbedSurface()
-    with caplog.at_level(logging.INFO, logger="harness.studio_store"):
+    with caplog.at_level(logging.INFO, logger="harness.studio.store.store"):
         second = await _approve_a_planned_turn(pg_engine, headers=identity, surface=surface)
 
     spans = fake_langfuse.spans()
@@ -316,7 +316,7 @@ async def test_a_studio_turn_names_where_its_question_came_from(
     the approval's `/interrupt`, which sends none. Any other value is dropped
     and the turn still runs."""
     init_telemetry(service_name="harness")
-    with caplog.at_level(logging.INFO, logger="harness.studio_store"):
+    with caplog.at_level(logging.INFO, logger="harness.studio.store.store"):
         await _approve_a_planned_turn(pg_engine, headers={}, turn_members=members)
 
     (line,) = _turn_lines(caplog)
@@ -335,7 +335,7 @@ async def test_an_open_studio_names_nobody_whatever_the_headers_say(
     """With `STUDIO_API_TOKEN` unset no proxy vouches for the identity
     headers, so the turn has no account, no visitor and no Langfuse user."""
     init_telemetry(service_name="harness")
-    with caplog.at_level(logging.INFO, logger="harness.studio_store"):
+    with caplog.at_level(logging.INFO, logger="harness.studio.store.store"):
         await _approve_a_planned_turn(
             pg_engine, headers={"x-dfo-account": ACCOUNT, "x-dfo-caller": VISITOR}, open_auth=True
         )
@@ -359,7 +359,7 @@ async def test_a_resumed_turn_that_recorded_no_usage_takes_it_from_the_interrupt
     monkeypatch.setattr(studio_module, "TurnUsage", lambda **_: TurnUsage())
     init_telemetry(service_name="harness")
     surface = _ProbedSurface()
-    with caplog.at_level(logging.INFO, logger="harness.studio_store"):
+    with caplog.at_level(logging.INFO, logger="harness.studio.store.store"):
         await _approve_a_planned_turn(
             pg_engine,
             interrupt_headers={"x-dfo-account": ACCOUNT, "x-dfo-caller": VISITOR},

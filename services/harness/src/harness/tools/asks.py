@@ -9,22 +9,7 @@ from typing import TYPE_CHECKING, Any
 from data_mcp.refusals.codes import ToolErrorCode
 from pydantic import BaseModel, Field, model_validator
 
-from harness.graph.state import (
-    ORCHESTRATOR_PENDING_KEY,
-    ORCHESTRATOR_SEARCHES_KEY,
-    ORCHESTRATOR_SPECS_KEY,
-    AskQuestion,
-    PendingAsk,
-    PendingPlan,
-    UnitAsk,
-    open_parts,
-    pending_action,
-    prices_forms,
-    prices_question,
-    stored_mapping,
-    stored_sequence,
-    unit_asks,
-)
+from harness.cards.records.plan import SETTLED_STATUSES, SearchReading
 from harness.pipeline.contracts import HarnessCode, measure_choice
 from harness.pipeline.prices import measure_key
 from harness.plan.model.requirements import MAX_PLAN_ASKS
@@ -41,7 +26,22 @@ from harness.tools.arguments import _invalid_arguments
 from harness.tools.budgets import _failed, _spend
 from harness.tools.call import HANDED_OFF, OrchestratorCall
 from harness.tools.recall import _REMOVAL_KEYS, _quoted_list
-from harness.turn_records import SETTLED_STATUSES, SearchReading
+from harness.turn.slots.keys import (
+    ORCHESTRATOR_PENDING_KEY,
+    ORCHESTRATOR_SEARCHES_KEY,
+    ORCHESTRATOR_SPECS_KEY,
+    AskQuestion,
+    PendingAsk,
+    PendingPlan,
+    UnitAsk,
+    open_parts,
+    pending_action,
+    prices_forms,
+    prices_question,
+    stored_mapping,
+    stored_sequence,
+    unit_asks,
+)
 
 if TYPE_CHECKING:
     from harness.tools.build import ToolContext

@@ -51,6 +51,7 @@ from harness.agents.planner.translate.repairs import (
     permitted_repair,
 )
 from harness.agents.planner.translate.tool import authored_answer, build_translate
+from harness.cards.plan_card.sentences import refusal_sentence
 from harness.pipeline.compilation.issues import CompileIssue, CompileIssueCode, CompileResult
 from harness.pipeline.contracts import resolver_digest
 from harness.pipeline.evidence.entities import resolve_group
@@ -129,7 +130,6 @@ from harness.plan.terms.records import (
     SourceNameCandidate,
 )
 from harness.plan.terms.workflow import BoundEntity, SelectedSource
-from harness.sentences import refusal_sentence
 
 from ....described_nodes import stat_var_node
 from ....pipeline.translation import conftest as translation_fixtures

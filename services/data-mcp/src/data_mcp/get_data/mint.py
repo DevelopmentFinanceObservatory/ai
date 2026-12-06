@@ -748,7 +748,7 @@ async def _finish_mint_response(
     structured_content["summed_stat_var_label"] = None if summed is None else summed.label
     # The name of each place this call's scope resolved, by dcid, which the
     # harness labels a card's places by where its Search block names none
-    # (`harness.card_unit.unit_card`).
+    # (`harness.cards.units.card.unit_card`).
     structured_content["entity_labels"] = dict(entity_labels)
     return ToolResult(
         # The digest text stays first, so `text_of(result)` -- which reads

@@ -98,7 +98,6 @@ from typing import Any, cast
 from common.telemetry.tracing import current_trace_id
 from google.genai import Client
 
-from harness import plan_display
 from harness.agents.host import switch_outcome
 from harness.agents.host.answers import (
     _PAUSED_KEEP_STATE_KEY,
@@ -154,6 +153,13 @@ from harness.agents.planner.submit.chain import PROPOSE_PLAN as PROPOSE_PLAN_PRO
 from harness.agents.planner.submit.chain import Proposal, submit
 from harness.agents.planner.tools import PROPOSE_PLAN, declare_ready, load_pending_ask
 from harness.agents.planner.translate.tool import Translate, build_translate
+from harness.cards.plan_card import display as plan_display
+from harness.cards.plan_card.sentences import (
+    PlanWords,
+    StopCode,
+    refusal_reason,
+    refusal_sentence,
+)
 from harness.pipeline.results import Outcome, ProblemCode
 from harness.pipeline.stated_scope import StatedScopeReader, read_stated_scope
 from harness.pipeline.surface.tool_surface import ToolSurface
@@ -170,15 +176,9 @@ from harness.plan.state.plan_slots import (
     current_discovery_time_left,
     save_plan_rounds,
 )
-from harness.sentences import (
-    PlanWords,
-    StopCode,
-    refusal_reason,
-    refusal_sentence,
-)
 from harness.settings import Settings
+from harness.turn.budget import TurnBudget, current_turn_budget
 from harness.turn.node import NodeCtx
-from harness.turn_budget import TurnBudget, current_turn_budget
 
 logger = logging.getLogger(__name__)
 

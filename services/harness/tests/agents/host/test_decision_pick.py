@@ -25,6 +25,7 @@ import pytest
 from analysis_mcp.server import mcp as analysis_mcp
 from data_mcp.server import mcp as data_mcp
 from harness.agents.host.decision_pick import decision_pick
+from harness.cards.plan_card.display import decision_option_id, switchable_decision
 from harness.pipeline.compilation.compile import compile_plan
 from harness.pipeline.results import Outcome, ProblemCode
 from harness.pipeline.surface.parent import ParentSurface
@@ -49,9 +50,8 @@ from harness.plan.state.plan_slots import (
     windowed_pins,
 )
 from harness.plan.terms.records import GroupBy, Period, RankAmong, RankDirection, Reduction
-from harness.plan_display import decision_option_id, switchable_decision
 from harness.public_mcp.ops.ops import vouched_executor
-from harness.studio_state import _turn_identities
+from harness.turn.conversation.state import _turn_identities
 from harness.turn.store import AgentRecord
 
 from ...basis_alignment import HEALTH, TOTAL, provider_block

@@ -30,9 +30,9 @@ from data_mcp.frames import stat_var_list
 from data_mcp.frames.stat_var_list import STAT_VARS_OMITTED_KEY
 from data_mcp.settings import Settings as DataMcpSettings
 from data_mcp.upstream.client import UpstreamClient
+from harness.cards.frames.provenance import ProvenanceInput, ProvenanceStore, merged_manifest
 from harness.graph import answer as answer_module
 from harness.graph.answer import answer_frames, link_evidence_to_terminal_frames
-from harness.mcp_client import McpExecutor, _envelope_partial_period, _wire_provenance
 from harness.pipeline.compilation.compile import compile_plan
 from harness.pipeline.execution.entry import execute_approved_plan
 from harness.pipeline.execution.outcomes import Accepted, Refused
@@ -50,12 +50,12 @@ from harness.plan.model.requirements import DatasetRequirement, JoinRequirement
 from harness.plan.search.families import member_digest
 from harness.plan.terms.records import Period, PlaceLevel, PlaceType, StatVarReading
 from harness.plan.terms.workflow import OpenAxis, OpenEntityAxis, SelectedSource
-from harness.provenance import ProvenanceInput, ProvenanceStore, merged_manifest
 from harness.scripted import SCRIPTED_SPEC
 from harness.scripted import ScriptedSurface as ScriptedToolSurface
 from harness.settings import Settings
-from harness.studio_translate import _RecordingSurface
-from harness.wire import Freshness, HeldPeriod
+from harness.studio.clients.executor import McpExecutor, _envelope_partial_period, _wire_provenance
+from harness.studio.translate.translator import _RecordingSurface
+from harness.wire.frames import Freshness, HeldPeriod
 
 from ...resolved_revision import resolved_revision
 from ...support.requirement_builders import filter_of
@@ -920,7 +920,7 @@ async def test_a_frame_missing_one_retrievals_manifest_is_not_linked_and_its_car
     conversation = current_conversation_id.get()
     del run.store._by_conversation[conversation][(SPEC_GDP, _GDP_CONTENT_VERSION)]
 
-    with caplog.at_level(logging.WARNING, logger="harness.studio_translate"):
+    with caplog.at_level(logging.WARNING, logger="harness.studio.translate.translator"):
         run.link()
 
     frame = run.terminal_frame

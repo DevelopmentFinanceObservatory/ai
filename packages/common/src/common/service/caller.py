@@ -59,7 +59,7 @@ CALLER_PRINCIPAL_HEADER = "x-dfo-caller-principal"
 # call serves, by its wire trace id (`current_turn`).
 TURN_HEADER = "x-dfo-turn"
 
-# The form of a turn id: the trace id `harness.studio_state` mints per turn.
+# The form of a turn id: the trace id `harness.turn.conversation.state` mints per turn.
 TURN = re.compile(r"tr_[0-9a-f]{16}")
 
 # The form of a caller the website named by its client's address.

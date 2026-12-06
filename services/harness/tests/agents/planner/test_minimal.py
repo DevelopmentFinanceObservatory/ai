@@ -23,7 +23,6 @@ import pytest
 import tiktoken
 from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from google.genai import types
-from harness import plan_display
 from harness.agents.host import adapter as planner_adapter
 from harness.agents.host import answers
 from harness.agents.orchestrator.declarations import tool_declaration
@@ -56,14 +55,9 @@ from harness.agents.planner.prompt.refusals import (
 from harness.agents.planner.run import NO_CALL_NUDGE
 from harness.agents.planner.submit.chain import Proposal
 from harness.agents.planner.submit.pins import COMBINATION_OPTIONS, COMBINE_OPTION
-from harness.graph.state import (
-    ORCHESTRATOR_BRIEF_KEY,
-    ORCHESTRATOR_PRIOR_LEDGER_KEY,
-    ORCHESTRATOR_SEARCHES_KEY,
-    ORCHESTRATOR_SPECS_KEY,
-    stored_mapping,
-    stored_sequence,
-)
+from harness.cards.plan_card import display as plan_display
+from harness.cards.plan_card.sentences import StopCode
+from harness.cards.records.plan import SearchReading
 from harness.pipeline.compilation.issues import CompileIssueCode
 from harness.pipeline.results import Outcome, ProblemCode
 from harness.pipeline.surface.tool_surface import ToolCallResult
@@ -72,11 +66,17 @@ from harness.plan import texts as plan_texts
 from harness.plan.model.plan import Plan, load_plan
 from harness.plan.state.plan_slots import current_earlier_blocks
 from harness.public_mcp.catalogue import compact_json
-from harness.sentences import StopCode
 from harness.tools import shared as shared_tools
 from harness.tools.build import build_orchestrator_tools
-from harness.turn_budget import current_turn_budget
-from harness.turn_records import SearchReading
+from harness.turn.budget import current_turn_budget
+from harness.turn.slots.keys import (
+    ORCHESTRATOR_BRIEF_KEY,
+    ORCHESTRATOR_PRIOR_LEDGER_KEY,
+    ORCHESTRATOR_SEARCHES_KEY,
+    ORCHESTRATOR_SPECS_KEY,
+    stored_mapping,
+    stored_sequence,
+)
 from pydantic import ValidationError
 
 from ...support.planner_entry import (

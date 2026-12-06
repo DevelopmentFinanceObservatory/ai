@@ -24,7 +24,7 @@ from common.materialisation.records.mint_record import DEFAULT_MINT_OPTIONS, Min
 from common.materialisation.store import MaterialisationStore
 from common.materialisation.trace import StoredFrameTrace
 from dfo_frame_grammar import Frame, canonical_frame_bytes
-from harness.derived_frames import derived_file
+from harness.cards.frames.derived import derived_file
 
 
 def dataset_version(ref: FrameRef, frame: Frame) -> FrameRef:

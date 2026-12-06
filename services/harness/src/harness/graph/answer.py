@@ -36,6 +36,7 @@ from dfo_analysis_engine.place_type import (
 from dfo_analysis_engine.rolling import flat_populations
 
 from harness.agents.host.events import StepSettled
+from harness.cards.frames.provenance import BOTH_SIDES_VERBS, summed_stat_var_count
 from harness.pipeline.evidence.series import series_rank
 from harness.pipeline.execution.artifacts import declared_shape, parse_manifest
 from harness.pipeline.execution.ledger import RunLedger, store_faults
@@ -70,7 +71,6 @@ from harness.plan.terms.parties import singular
 from harness.plan.terms.records import EvidenceIssueCode, Period, Reduction, SeriesEntity, Severity
 from harness.plan.terms.workflow import ReadingSetBy, ResolvedGroup, SelectedSource, WorkflowStep
 from harness.plan.terms.workflow import Workflow as PlanWorkflow
-from harness.provenance import BOTH_SIDES_VERBS, summed_stat_var_count
 
 logger = logging.getLogger(__name__)
 

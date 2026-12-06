@@ -22,7 +22,7 @@ The agent keeps its message history across its runs in a turn
 (`harness.agents.orchestrator.run.StoredHistory`), so each run reads its own earlier calls
 and their results. Its `plan` and `ask_user` tools record a hand-off and end
 its run; when the graph comes back, the `orchestrate` node
-(`harness.graph.orchestrate`) answers the open call with a function response
+(`harness.graph.nodes.orchestrate`) answers the open call with a function response
 under the call's id. The agent reads a plan's frames, step summaries, asks
 and plan record, or the user's answers, as that call's result. The `seed`
 node's hand-back, the runs and datasets a turn opens with, answers no call:
@@ -36,7 +36,7 @@ It holds the plan at the user's approval, ships inside `harness` as a sibling
 top-level module, and knows nothing about execution. The DFO Studio runs the
 modules described below, adapted for its workflow by
 `harness.agents.host.adapter.PlannerAdapter`. The planner runs inside the turn's
-`planner` node (`harness.graph.planning`) as a Pydantic AI run
+`planner` node (`harness.graph.nodes.planning`) as a Pydantic AI run
 (`harness.agents.planner.run.run_minimal_planner`) with a short instruction, a brief
 rendered from the turn's state, and three tools: `plan`, which takes the whole
 draft program, `ask_user` and `get_skill`. Its model calls go through
@@ -143,7 +143,7 @@ the image on the service `infra` already provisioned.
 **Harness-to-MCP traffic.** Studio calls `data-mcp`, `analysis-mcp`, and
 `presentation-mcp` in process, with no MCP transport between: the planner,
 compiler and `execute` node through `harness.pipeline.surface.parent.ParentSurface`,
-and `harness.mcp_client`'s `McpResolver` and `McpExecutor` (search, fetch,
+and `harness.studio.clients.executor`'s `McpResolver` and `McpExecutor` (search, fetch,
 early mint, card writes), under the vouched argument profile, with each
 tool's deadline, the caller, turn and `_meta` (`harness.pipeline.surface.parent.call_child`).
 Live refresh's analysis verbs run through the same surface as Studio's. This
@@ -168,7 +168,7 @@ which `search` carries in `_meta` and the other tools in `structuredContent`
 (see "What a tool result carries"). The harness reads every envelope in code
 and drops it at that point, so a model's boundary sits at a function's
 return value.
-`harness.mcp_client.McpResolver` and `McpExecutor` read a result's
+`harness.studio.clients.executor.McpResolver` and `McpExecutor` read a result's
 `structuredContent` to decide an outcome and return the workflow's own
 `frame_refs` and one-line `summary`, or a typed `refusal` merging the
 refusal's `code`, `retry_mode` and `fix` into the workflow's grammar. A
@@ -209,7 +209,7 @@ and a Langfuse `mask` function limit it.
 
 One studio turn is one trace, and each segment of the turn adds a `turn.segment`
 span to it. The trace id is derived from the turn's wire `trace_id`. A
-segment's owner (`harness.studio_stream.own_segment`) opens the span when it
+segment's owner (`harness.studio.stream.stream.own_segment`) opens the span when it
 starts and ends it once, when the stream ends. The `/turn` stream and the
 `/interrupt` stream that resumes the turn are separate requests, so a turn
 that pauses has one span per segment, and each segment's agent, MCP and
@@ -296,7 +296,7 @@ current service needs, not what a hypothetical future one might.
 ## Failure vocabulary
 
 Six failure concepts run through the planner/translator/compiler/executor
-stack. Three answer to their own `ToolError`: `harness.wire.ToolError` on
+stack. Three answer to their own `ToolError`: `harness.wire.frames.ToolError` on
 the SSE contract, `harness.pipeline.results.ToolProblem` for the planner's and
 translator's own tools, and the MCP refusal payload `harness.pipeline.execution.classify`
 sorts, which is `harness.pipeline.execution.classify.ToolFailure`, a typed model. Each of the
@@ -304,11 +304,11 @@ other three carries a wider enum than any single failure name could:
 `harness.pipeline.compilation.compile.CompileIssueCode` has 38 members, `harness.plan.terms.records.EvidenceIssueCode`
 has 27, and `harness.pipeline.results.ProblemCode` has 26.
 
-| Concept              | What it means                                                                                                                 | Live vocabulary                                                                                                                                                                                                                                                                                                                                                                  |
-| -------------------- | ----------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `TranslationRefusal` | the plan cannot be expressed with the supported operations or the data on hand                                                | `harness.pipeline.results.ProblemCode`, carried on a `harness.pipeline.results.ToolProblem` the translator's own tools answer with                                                                                                                                                                                                                                               |
-| `CompilationError`   | the proposal has a broken reference, a cycle, an unsupported operation, an incompatible binding, or a stale tool contract     | `harness.pipeline.compilation.compile.CompileIssueCode`, carried on a `harness.pipeline.compilation.compile.CompileIssue`                                                                                                                                                                                                                                                        |
-| `ApprovalMismatch`   | execution did not load exactly the approved workflow revision                                                                 | `harness.pipeline.execution.outcomes.RefusalKind.NOT_APPROVED`, `.STALE_REVISION` and `.SURFACE_CHANGED`, carried on `harness.pipeline.execution.outcomes.Refused`                                                                                                                                                                                                               |
-| `ToolError`          | a concrete MCP call failed or returned `isError`                                                                              | `harness.pipeline.execution.classify.ToolFailure`, parsed by `harness.pipeline.execution.classify.parse_tool_failure` from `data_mcp.refusals.codes.ToolErrorCode` and `analysis_mcp.errors.codes.ToolErrorCode`, and sorted by `harness.pipeline.execution.classify.classify_refusal`; the SSE-facing shape a client reads is the separate `harness.wire.ErrorCode`/`ToolError` |
-| `EvidenceNotMet`     | the tool call succeeded but its result failed an evidence requirement                                                         | `harness.plan.terms.records.EvidenceIssueCode`, checked by `harness.pipeline.evidence.check.check_evidence` and carried on `harness.pipeline.execution.outcomes.Refused` as `RefusalKind.REQUIREMENT_UNMET` with its `issues`                                                                                                                                                    |
-| `PlanRevisionNeeded` | resolving the failure would change the approved method, the selected source, or the tool arguments outside an approved policy | `harness.pipeline.execution.outcomes.MethodChoiceNeeded` and `harness.pipeline.execution.outcomes.RediscoveryNeeded`, the two `RunOutcome` variants that hand a refusal back for a new plan revision instead of stopping the run                                                                                                                                                 |
+| Concept              | What it means                                                                                                                 | Live vocabulary                                                                                                                                                                                                                                                                                                                                                                         |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `TranslationRefusal` | the plan cannot be expressed with the supported operations or the data on hand                                                | `harness.pipeline.results.ProblemCode`, carried on a `harness.pipeline.results.ToolProblem` the translator's own tools answer with                                                                                                                                                                                                                                                      |
+| `CompilationError`   | the proposal has a broken reference, a cycle, an unsupported operation, an incompatible binding, or a stale tool contract     | `harness.pipeline.compilation.compile.CompileIssueCode`, carried on a `harness.pipeline.compilation.compile.CompileIssue`                                                                                                                                                                                                                                                               |
+| `ApprovalMismatch`   | execution did not load exactly the approved workflow revision                                                                 | `harness.pipeline.execution.outcomes.RefusalKind.NOT_APPROVED`, `.STALE_REVISION` and `.SURFACE_CHANGED`, carried on `harness.pipeline.execution.outcomes.Refused`                                                                                                                                                                                                                      |
+| `ToolError`          | a concrete MCP call failed or returned `isError`                                                                              | `harness.pipeline.execution.classify.ToolFailure`, parsed by `harness.pipeline.execution.classify.parse_tool_failure` from `data_mcp.refusals.codes.ToolErrorCode` and `analysis_mcp.errors.codes.ToolErrorCode`, and sorted by `harness.pipeline.execution.classify.classify_refusal`; the SSE-facing shape a client reads is the separate `harness.wire.frames.ErrorCode`/`ToolError` |
+| `EvidenceNotMet`     | the tool call succeeded but its result failed an evidence requirement                                                         | `harness.plan.terms.records.EvidenceIssueCode`, checked by `harness.pipeline.evidence.check.check_evidence` and carried on `harness.pipeline.execution.outcomes.Refused` as `RefusalKind.REQUIREMENT_UNMET` with its `issues`                                                                                                                                                           |
+| `PlanRevisionNeeded` | resolving the failure would change the approved method, the selected source, or the tool arguments outside an approved policy | `harness.pipeline.execution.outcomes.MethodChoiceNeeded` and `harness.pipeline.execution.outcomes.RediscoveryNeeded`, the two `RunOutcome` variants that hand a refusal back for a new plan revision instead of stopping the run                                                                                                                                                        |

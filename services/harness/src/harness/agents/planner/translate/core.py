@@ -74,7 +74,7 @@ from harness.plan.state.plan_slots import SessionState, discovery_time_left
 from harness.plan.terms.operations import Translation
 from harness.plan.terms.records import warn_left_out
 from harness.plan.terms.workflow import SelectedSource, Workflow
-from harness.price_gate import UnitNotServed, price_plan_reads
+from harness.turn.price_gate import UnitNotServed, price_plan_reads
 
 logger = logging.getLogger(__name__)
 

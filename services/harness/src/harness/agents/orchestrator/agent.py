@@ -45,7 +45,6 @@ from pydantic_ai.capabilities import Instrumentation, ProcessHistory
 from pydantic_ai.models.google import GoogleModelSettings
 from pydantic_ai.tools import ToolDefinition
 
-from harness import model_facing_limits
 from harness.agents.models.gemini_agent import (
     UNLIMITED_RETRIES,
     RecordingState,
@@ -55,6 +54,7 @@ from harness.agents.models.gemini_agent import (
 )
 from harness.agents.orchestrator.declarations import CALL_PARAMETER, unstated_declaration
 from harness.agents.orchestrator.instructions import INSTRUCTION
+from harness.cards.charts import limits as model_facing_limits
 from harness.settings import DEFAULT_ORCHESTRATOR_THINKING_LEVEL
 from harness.tools.arguments import raised_answer
 from harness.tools.call import HANDED_OFF, OrchestratorCall

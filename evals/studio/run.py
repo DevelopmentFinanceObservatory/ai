@@ -86,7 +86,7 @@ class JudgeError(Exception):
 
 
 # The question forms the Studio website declares it renders
-# (`harness.wire.TurnRequest.client_features`).
+# (`harness.wire.frames.TurnRequest.client_features`).
 _CLIENT_FEATURES = ["unit_question", "multi_select"]
 
 

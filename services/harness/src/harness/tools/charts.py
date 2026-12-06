@@ -18,9 +18,14 @@ from common.reading.breakdown_labels import CellLabels, entity_role_columns, lab
 from pydantic import BaseModel, BeforeValidator, Field
 from pydantic_core import PydanticKnownError
 
-from harness import model_facing_limits
-from harness.chart_binding import MAX_CHARTS_PER_CALL, TopMembers, enriched_member, frame_span
-from harness.chart_intent import (
+from harness.cards.charts import limits as model_facing_limits
+from harness.cards.charts.binding import (
+    MAX_CHARTS_PER_CALL,
+    TopMembers,
+    enriched_member,
+    frame_span,
+)
+from harness.cards.charts.intent import (
     PLACEMENT_FAULT,
     ChartFacts,
     ChartIntent,
@@ -35,7 +40,17 @@ from harness.chart_intent import (
     pointer_root,
     same_select,
 )
-from harness.frame_rows import (
+from harness.cards.charts.limits import LINE_CHART_SERIES, SERIES_PER_COMPONENT, TABLE_ROWS
+from harness.cards.frames.reply_figures import (
+    DrawnSeries,
+    card_result,
+    drawn_series,
+    frame_with_coordinates,
+    labelled,
+    series_cells,
+    unplaced_names,
+)
+from harness.cards.frames.rows import (
     FrameRows,
     FrameUnread,
     KindsUnread,
@@ -47,28 +62,10 @@ from harness.frame_rows import (
     placement_facts,
     reads_kinds,
 )
+from harness.cards.plan_card.sentences import STOP_REASONS, StopCode
+from harness.cards.rolling.cards import named_year
 from harness.graph.interfaces import Executor
-from harness.graph.state import (
-    ORCHESTRATOR_FRAMES_KEY,
-    count_call,
-    frame_plan_ref,
-    frame_store_ref,
-    stored_mapping,
-)
-from harness.model_facing_limits import LINE_CHART_SERIES, SERIES_PER_COMPONENT, TABLE_ROWS
 from harness.pipeline.contracts import HarnessCode, harness_refusal
-from harness.price_gate import turn_time_left
-from harness.reply_figures import (
-    DrawnSeries,
-    card_result,
-    drawn_series,
-    frame_with_coordinates,
-    labelled,
-    series_cells,
-    unplaced_names,
-)
-from harness.rolling_cards import named_year
-from harness.sentences import STOP_REASONS, StopCode
 from harness.tools.budgets import (
     _charts_spent,
     _failed,
@@ -82,7 +79,15 @@ from harness.tools.budgets import (
 from harness.tools.call import OrchestratorCall
 from harness.tools.recall import _nothing_removed_note
 from harness.tools.texts import _ANSWER_NOW
-from harness.wire import RetryMode
+from harness.turn.price_gate import turn_time_left
+from harness.turn.slots.keys import (
+    ORCHESTRATOR_FRAMES_KEY,
+    count_call,
+    frame_plan_ref,
+    frame_store_ref,
+    stored_mapping,
+)
+from harness.wire.frames import RetryMode
 
 if TYPE_CHECKING:
     from harness.tools.build import ToolContext
@@ -93,7 +98,7 @@ logger = logging.getLogger(__name__)
 # call's id (`OrchestratorCall.call_id`) and the chart's index in its
 # `charts`. The Studio's recording executor keeps it with each write, so the
 # card names the entry the call's running line announced
-# (`harness.studio_translate`), however many entries share a title and type.
+# (`harness.studio.translate.translator`), however many entries share a title and type.
 current_chart_entry: ContextVar[tuple[str, int] | None] = ContextVar(
     "make_charts_current_chart_entry", default=None
 )

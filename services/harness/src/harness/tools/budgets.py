@@ -13,15 +13,8 @@ from analysis_mcp.opspec.identity import OP_SPEC_HASH_PREFIX
 from common.reading.held_note import held_lines
 from mcp import MCPError
 
-from harness.frame_rows import KindsUnread, member_kinds
+from harness.cards.frames.rows import KindsUnread, member_kinds
 from harness.graph.interfaces import Executor
-from harness.graph.state import (
-    ORCHESTRATOR_CALLS_KEY,
-    count_call,
-    frame_store_ref,
-    stated_store_ref,
-    turn_budgets,
-)
 from harness.pipeline.contracts import HarnessCode, harness_retry_mode
 from harness.pipeline.stated_scope import (
     StatedScopeReader,
@@ -31,10 +24,17 @@ from harness.pipeline.stated_scope import (
 )
 from harness.pipeline.surface.tool_surface import ToolSurface, ToolSurfaceUnavailableError
 from harness.plan.terms.licence import Licence, closed_range, include_for, pin_block_held_back
-from harness.price_gate import turn_time_left
 from harness.tools.call import OrchestratorCall
 from harness.tools.texts import _ANSWER_NOW, _LEFT_OUT
-from harness.wire import RetryMode
+from harness.turn.price_gate import turn_time_left
+from harness.turn.slots.keys import (
+    ORCHESTRATOR_CALLS_KEY,
+    count_call,
+    frame_store_ref,
+    stated_store_ref,
+    turn_budgets,
+)
+from harness.wire.frames import RetryMode
 
 logger = logging.getLogger(__name__)
 

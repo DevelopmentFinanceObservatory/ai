@@ -15,8 +15,7 @@ from typing import Any
 import pytest
 from common.materialisation.frame_ref import FrameRef
 from harness.agents.host.events import StepSettled
-from harness.graph.resume import run_resumer
-from harness.graph.state import ORCHESTRATOR_FRAMES_KEY, frame_id_for
+from harness.graph.nodes.resume import run_resumer
 from harness.pipeline.compilation.compile import compile_plan
 from harness.pipeline.execution.classify import ExecutorCode
 from harness.pipeline.execution.completion import (
@@ -66,8 +65,9 @@ from harness.plan.model.plan import Plan
 from harness.plan.model.requirements import DatasetRequirement
 from harness.plan.terms.operations import GrowthOperation, RetrieveOperation, Translation
 from harness.plan.terms.workflow import SelectedSource
-from harness.studio_state import SegmentLost
-from harness.studio_store import ConversationStale
+from harness.studio.store.store import ConversationStale
+from harness.turn.conversation.state import SegmentLost
+from harness.turn.slots.keys import ORCHESTRATOR_FRAMES_KEY, frame_id_for
 from pydantic import JsonValue
 
 from ...support.requirement_builders import growth_of
@@ -1047,7 +1047,7 @@ async def test_a_carried_on_run_whose_endings_cannot_be_emitted_keeps_its_ledger
     def fails(*args: object, **kwargs: object) -> None:
         raise ValueError("no endings")
 
-    monkeypatch.setattr("harness.graph.resume.settled_steps", fails)
+    monkeypatch.setattr("harness.graph.nodes.resume.settled_steps", fails)
     alive = InMemoryRunLedger()
     await _left_running(alive, approved_plan(), _surface(real_schemas, manifest()))
     resume = run_resumer(
@@ -1066,13 +1066,15 @@ async def test_a_carried_on_run_whose_endings_cannot_be_emitted_keeps_its_ledger
         label_refs=default_label_refs,
     )
 
-    with caplog.at_level("ERROR", logger="harness.graph.resume"):
+    with caplog.at_level("ERROR", logger="harness.graph.nodes.resume"):
         await resume(_Context())  # type: ignore[arg-type] -- reads only `state` and `emit`
 
     (run,) = await alive.unfinished()
     assert (run.status, run.outcome) == (RunStatus.RUNNING, None)
     (logged,) = [
-        r for r in caplog.records if r.name == "harness.graph.resume" and r.levelname == "ERROR"
+        r
+        for r in caplog.records
+        if r.name == "harness.graph.nodes.resume" and r.levelname == "ERROR"
     ]
     assert logged.exc_info is not None and logged.exc_info[0] is ValueError
 
@@ -1090,7 +1092,7 @@ async def test_a_carried_on_run_that_completes_keeps_its_result_when_its_endings
     def fails(*args: object, **kwargs: object) -> None:
         raise ValueError("no endings")
 
-    monkeypatch.setattr("harness.graph.resume.settled_steps", fails)
+    monkeypatch.setattr("harness.graph.nodes.resume.settled_steps", fails)
     alive = InMemoryRunLedger()
     left = await _left_running(alive, approved_plan(), _surface(real_schemas, manifest()))
     resume = run_resumer(
@@ -1103,14 +1105,16 @@ async def test_a_carried_on_run_that_completes_keeps_its_result_when_its_endings
         label_refs=default_label_refs,
     )
 
-    with caplog.at_level("ERROR", logger="harness.graph.resume"):
+    with caplog.at_level("ERROR", logger="harness.graph.nodes.resume"):
         handed_back = await resume(_Context())  # type: ignore[arg-type] -- reads only `state` and `emit`
 
     assert handed_back is not None
     finished = await alive.get(left.run_id)
     assert finished is not None and finished.status is RunStatus.COMPLETED
     (logged,) = [
-        r for r in caplog.records if r.name == "harness.graph.resume" and r.levelname == "ERROR"
+        r
+        for r in caplog.records
+        if r.name == "harness.graph.nodes.resume" and r.levelname == "ERROR"
     ]
     assert logged.exc_info is not None and logged.exc_info[0] is ValueError
 

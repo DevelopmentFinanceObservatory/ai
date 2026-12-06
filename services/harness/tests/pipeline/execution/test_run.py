@@ -36,8 +36,9 @@ from data_mcp.upstream.client import UpstreamClient
 from data_mcp.upstream.errors import UpstreamError
 from data_mcp.upstream.graph_wire import CodeNode, NotHeldEntry, OrganisationNode, OtherNode
 from dfo_analysis_engine.refusal import Refusal as EngineRefusal
-from harness.graph.execute import _replan_refusal
-from harness.graph.plan_done import _user_sentence
+from harness.cards.plan_card.sentences import failure_sentence
+from harness.graph.nodes.execute import _replan_refusal
+from harness.graph.nodes.plan_done import _user_sentence
 from harness.pipeline.compilation.compile import compile_plan
 from harness.pipeline.execution.classify import (
     BACKOFF_SECONDS,
@@ -108,7 +109,6 @@ from harness.plan.terms.workflow import (
     ResolvedEntity,
     SelectedSource,
 )
-from harness.sentences import failure_sentence
 
 from ...support.requirement_builders import share_of
 from ...unreachable_surface import unreachable_surface

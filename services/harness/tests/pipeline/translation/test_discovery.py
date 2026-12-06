@@ -24,6 +24,7 @@ from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from data_mcp.upstream import resolution
 from data_mcp.upstream.errors import UpstreamError
 from data_mcp.upstream.graph_wire import CodeNode
+from harness.cards.records.plan import RecordedIdentity
 from harness.pipeline.contracts import resolver_digest
 from harness.pipeline.results import ProblemCode
 from harness.pipeline.surface.parent import ParentSurface
@@ -140,7 +141,6 @@ from harness.plan.terms.workflow import (
     ResolvedEntity,
     SelectedSource,
 )
-from harness.turn_records import RecordedIdentity
 
 from ...data_mcp_definitions import DataMcpDefinitions, GroupsSearchStub
 from ...support.requirement_builders import aggregate_of, growth_of, share_of, sum_of
@@ -657,7 +657,7 @@ async def test_a_pin_from_a_narrowed_part_is_settled_only_by_a_search_confirming
     # it and drops nothing; otherwise the plan goes back to the planner. A
     # plan card therefore lists rows of such a pin only for a dataset that
     # search confirmed for the requirement, and a switch of one may be
-    # honoured (`harness.graph.switch._pin_source`).
+    # honoured (`harness.graph.nodes.switch._pin_source`).
     pinned = requirement(measure=measure, source_spec_id=SPEC_KENYA)
     context = context_holding(
         draft(

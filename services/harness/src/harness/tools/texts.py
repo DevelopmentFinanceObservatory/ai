@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from data_mcp.search.tool import MAX_RAW_QUERY_CHARS
 
-from harness.model_facing_limits import LINE_CHART_SERIES, SERIES_PER_COMPONENT, TABLE_ROWS
+from harness.cards.charts.limits import LINE_CHART_SERIES, SERIES_PER_COMPONENT, TABLE_ROWS
 
 # `Chart.select_json`'s description as written for `gemini-4-hydrogen`
 # (`HYDROGEN_PARAM_DESCRIPTIONS`).

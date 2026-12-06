@@ -25,6 +25,7 @@ from analysis_mcp.server import mcp as analysis_mcp
 from data_mcp.definitions.identity import canonicalize, spec_id_for
 from data_mcp.server import mcp as data_mcp
 from harness.agents.planner.submit.pins import COMBINE_OPTION
+from harness.cards.plan_card.display import choice_id, shown_decisions
 from harness.pipeline.compilation.compile import compile_plan
 from harness.pipeline.results import Outcome, ProblemCode
 from harness.pipeline.surface.parent import ParentSurface
@@ -46,7 +47,6 @@ from harness.plan.state.plan_slots import (
 )
 from harness.plan.terms.records import Period, Reduction
 from harness.plan.terms.workflow import SelectedSource, Workflow
-from harness.plan_display import choice_id, shown_decisions
 from harness.public_mcp.ops.ops import vouched_executor
 
 from ....decision_drafts import drafts

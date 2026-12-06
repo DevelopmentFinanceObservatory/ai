@@ -27,7 +27,7 @@ from harness.plan.state.plan_slots import SessionState, record_optional_decline
 from harness.plan.terms.operations import Translation
 from harness.plan.terms.records import EvidenceIssueCode, RollingPlanError
 from harness.plan.terms.workflow import Workflow
-from harness.price_gate import UnitNotServed
+from harness.turn.price_gate import UnitNotServed
 
 logger = logging.getLogger(__name__)
 

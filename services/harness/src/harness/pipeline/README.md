@@ -70,7 +70,7 @@ same issues it failed with before in the session is referred again marked
 (`harness.pipeline.translation.discovery.definitions.fetch_definitions`), immediately before compiling, to
 fetch a genuinely `definite` source's own definition and carry it into the
 approval readback (`harness.plan.terms.workflow.SelectedSource.definition`, rendered by
-`harness.plan_display._sentence_dataset`). Memoized per
+`harness.cards.plan_card.display._sentence_dataset`). Memoized per
 requirement, keyed the way `selectable` itself is scoped
 (`requirement_revision`), so a `COMPILE_FAILED` retry within one plan
 revision reads what an earlier call already fetched rather than
@@ -276,16 +276,16 @@ Compilation lives in `harness.pipeline.compilation`, with the tool surface in `h
 
 ### What it does
 
-| Module                     | Role                                                                                                                                            |
-| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `surface/tool_surface.py`  | Defines the tool surface (`ToolSurface`, `FixtureSurface`) and hashes each tool's argument schema                                               |
-| `surface/parent.py`        | Serves the surface in process, through the vouched child executors (`ParentSurface`); `call_child` runs one call, also for `harness.mcp_client` |
-| `surface/capabilities.py`  | The hand-maintained table of what each tool implements, takes and returns, pinned to a schema hash                                              |
-| `plan/search/envelope.py`  | Reads a `search` envelope into the `SelectedSource`s a retrieval may name                                                                       |
-| `evidence/`                | Compares a requirement with what is known about a retrieval; before approval, with the selected source                                          |
-| `surface/arguments.py`     | Validates a step's literal arguments against the tool's JSON Schema and an analysis verb's op-spec                                              |
-| `compilation/compile.py`   | `compile_plan`: checks the translation, maps operations to tools, writes every argument, builds steps                                           |
-| `surface/frame_columns.py` | Binds a step's role columns to a retrieved frame's and bounds its StatVar count, for the executor                                               |
+| Module                     | Role                                                                                                                                                         |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `surface/tool_surface.py`  | Defines the tool surface (`ToolSurface`, `FixtureSurface`) and hashes each tool's argument schema                                                            |
+| `surface/parent.py`        | Serves the surface in process, through the vouched child executors (`ParentSurface`); `call_child` runs one call, also for `harness.studio.clients.executor` |
+| `surface/capabilities.py`  | The hand-maintained table of what each tool implements, takes and returns, pinned to a schema hash                                                           |
+| `plan/search/envelope.py`  | Reads a `search` envelope into the `SelectedSource`s a retrieval may name                                                                                    |
+| `evidence/`                | Compares a requirement with what is known about a retrieval; before approval, with the selected source                                                       |
+| `surface/arguments.py`     | Validates a step's literal arguments against the tool's JSON Schema and an analysis verb's op-spec                                                           |
+| `compilation/compile.py`   | `compile_plan`: checks the translation, maps operations to tools, writes every argument, builds steps                                                        |
+| `surface/frame_columns.py` | Binds a step's role columns to a retrieved frame's and bounds its StatVar count, for the executor                                                            |
 
 The records it consumes and produces live in `planner`: `Translation` and the
 `Operation` union in `harness.plan.terms.operations`, `Workflow`, `WorkflowStep`,
@@ -689,7 +689,7 @@ delay the refusal names or a doubling backoff, capped at thirty seconds -- a
 delay that is negative, not finite, or not a number at all is ignored rather
 than honoured. Each wait is drawn uniformly between that delay and twice it,
 still capped at thirty seconds, so calls refused together retry at different
-moments. The studio's direct calls (`harness.mcp_client.McpExecutor`)
+moments. The studio's direct calls (`harness.studio.clients.executor.McpExecutor`)
 retry a `retry_after_delay` refusal on the same policy. A queued mint that
 failed on a moved source revision arrives as one (`upstream_error` naming
 `upstream_version_changed` as its `upstream_code`), so it is retried in place.

@@ -11,12 +11,12 @@ from typing import Any
 from common.mcp.refusal import RetryMode
 from common.service.call_limit import current_call_deadline
 
-from harness.frame_rows import FrameUnread
+from harness.cards.frames.rows import FrameUnread
+from harness.cards.rolling.cards import CardWithheld, ClosedWindow
 from harness.pipeline.contracts import HarnessCode
 from harness.public_mcp.ops.ops import OpExecutor, OpResult
 from harness.public_mcp.ops.refusals import narrowed
 from harness.public_mcp.tools.chart.words import _READS_RETRY_S, ChartRefusalError
-from harness.rolling_cards import CardWithheld, ClosedWindow
 
 logger = logging.getLogger(__name__)
 

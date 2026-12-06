@@ -28,9 +28,9 @@ from fastapi import FastAPI
 from fastmcp import Client
 from fastmcp.client.transports import StreamableHttpTransport
 from harness.agents.host.surface import build_studio_surface
-from harness.mcp_client import McpExecutor
 from harness.server import create_app
 from harness.settings import COMBINED_MCP_MOUNT_PATH, Settings
+from harness.studio.clients.executor import McpExecutor
 from langfuse import Langfuse
 from mcp.shared._httpx_utils import McpHttpClientFactory
 from opentelemetry.proto.trace.v1.trace_pb2 import Span

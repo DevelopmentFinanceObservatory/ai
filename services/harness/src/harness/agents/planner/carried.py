@@ -7,7 +7,6 @@ from typing import Any, Literal, cast
 
 from pydantic import ConfigDict, ValidationError, create_model
 
-from harness import plan_display
 from harness.agents.planner.draft.lower import Lowered, lowered, shares_of_one_total
 from harness.agents.planner.draft.lower_reads import unpinned_read
 from harness.agents.planner.draft.model import (
@@ -25,6 +24,7 @@ from harness.agents.planner.prompt.declaration import PLAN_NAME
 from harness.agents.planner.prompt.refusals import problem
 from harness.agents.planner.submit.chain import Proposal
 from harness.agents.planner.submit.pins import COMBINATION_OPTIONS
+from harness.cards.plan_card import display as plan_display
 from harness.pipeline.prices import PRICES_OPTIONS
 from harness.pipeline.translation.discovery.search import search_part as discovery_search_part
 from harness.plan.model.decisions import is_code_written

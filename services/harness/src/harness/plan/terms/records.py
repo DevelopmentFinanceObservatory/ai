@@ -75,7 +75,7 @@ MAX_LISTED_YEARS = MAX_ENTITIES
 
 # How many places a rank keeps, as a rank requirement and its operation state
 # it. A component draws at most the series the admitted release's
-# `MAX_SERIES_PER_COMPONENT` allows (`harness.model_facing_limits.limits`), while the
+# `MAX_SERIES_PER_COMPONENT` allows (`harness.cards.charts.limits.limits`), while the
 # narration reads a longer ranking, and a question past 100 places asks for a listing
 # rather than a ranking.
 MAX_RANK_LIMIT = 100

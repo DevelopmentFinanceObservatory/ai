@@ -19,33 +19,22 @@ from dfo_analysis_engine.artifact import Observation
 from google.genai import types
 from harness.agents.host.events import AgentStatus, PlannerStarted, StepProgress, StepSettled
 from harness.agents.orchestrator.run import ModelResponded, TextDelta, ToolsAnswered
-from harness.chart_binding import TopMembers
-from harness.graph.state import (
-    ORCHESTRATOR_PLAN_FAILED_STATUS,
-    ORCHESTRATOR_PLAN_RAN_STATUS,
+from harness.cards.charts.binding import TopMembers
+from harness.cards.frames.provenance import ProvenanceStore
+from harness.cards.frames.reply_figures import DrawnSeries, card_holds
+from harness.cards.plan_card.sentences import (
+    StopCode,
+    failure_sentence,
+    refusal_sentence,
 )
 from harness.pipeline.execution.records import current_step_id
 from harness.pipeline.results import ProblemCode
 from harness.pipeline.surface.context import current_conversation_id
 from harness.pipeline.surface.tool_surface import ProgressCallback, ToolCallResult, ToolSchema
 from harness.plan.model.plan import plan_revision
-from harness.provenance import ProvenanceStore
-from harness.reply_figures import DrawnSeries, card_holds
 from harness.scripted_plan import scripted_plan
-from harness.sentences import (
-    StopCode,
-    failure_sentence,
-    refusal_sentence,
-)
-from harness.studio_state import (
-    ConversationState,
-    _next_manifest,
-    _wire_id,
-    land_component,
-    remove_cards,
-)
-from harness.studio_store import StudioStore
-from harness.studio_translate import (
+from harness.studio.store.store import StudioStore
+from harness.studio.translate.translator import (
     _RECOVERED,
     _ExecutorRecord,
     _record_detail,
@@ -57,8 +46,19 @@ from harness.studio_translate import (
 )
 from harness.tools.build import build_orchestrator_tools
 from harness.tools.call import HANDED_OFF, OrchestratorCall
+from harness.turn.conversation.state import (
+    ConversationState,
+    _next_manifest,
+    _wire_id,
+    land_component,
+    remove_cards,
+)
 from harness.turn.events import NodeDone, Paused
-from harness.wire import ActivityStep, CompositionActor, CompositionManifest, StepStatus
+from harness.turn.slots.keys import (
+    ORCHESTRATOR_PLAN_FAILED_STATUS,
+    ORCHESTRATOR_PLAN_RAN_STATUS,
+)
+from harness.wire.frames import ActivityStep, CompositionActor, CompositionManifest, StepStatus
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from .failure_text import classed_sentence, is_user_sentence
@@ -2359,7 +2359,7 @@ async def test_a_manifest_older_than_one_the_stream_sent_is_logged_and_not_sent(
 
     conversation.composition = older
     conversation._removal_unreported = True
-    with caplog.at_level(logging.ERROR, logger="harness.studio_translate"):
+    with caplog.at_level(logging.ERROR, logger="harness.studio.translate.translator"):
         assert await revisions(*_batch(removal)) == []
     (record,) = caplog.records
     assert record.args == (older.revision, sent.revision)

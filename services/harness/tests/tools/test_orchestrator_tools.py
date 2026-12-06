@@ -52,53 +52,33 @@ from dfo_analysis_engine.place_type import (
     whole_column,
 )
 from dfo_frame_grammar import Frame, FrameError
-from harness import (
-    card_unit,
-    chart_binding,
-    chart_intent,
-    derived_frames,
-    frame_rows,
-    model_facing_limits,
-)
 from harness.agents.orchestrator.declarations import tool_declaration
 from harness.agents.orchestrator.instructions import INSTRUCTION
 from harness.agents.planner.reads import reading_pins
 from harness.agents.planner.submit import chain as submission_service
 from harness.agents.planner.submit import held as held_
-from harness.chart_binding import ChartLimits, empty_select_refusal
-from harness.chart_intent import ChartIntent, ChartRefusal, Reads, latest_window
-from harness.derived_frames import DerivedFile
-from harness.graph import orchestrate
-from harness.graph.plan_done import HandBack
-from harness.graph.state import (
-    APPLY_CHOICE_STATE_KEY,
-    BUDGETS,
-    ORCHESTRATOR_CALLS_KEY,
-    ORCHESTRATOR_FRAMES_KEY,
-    ORCHESTRATOR_PENDING_KEY,
-    ORCHESTRATOR_PRIOR_LEDGER_KEY,
-    ORCHESTRATOR_SEARCHES_KEY,
-    ORCHESTRATOR_UNAVAILABLE_KEY,
-    AskQuestion,
-    PendingAsk,
-    PendingPlan,
-    PlanStepRef,
-    UnitAsk,
-    decide_price,
-    frame_id_for,
-    open_parts,
-    pending_action,
-    price_decision,
-    register_frames,
-    spec_price_decision,
-    store_search,
-    unit_asks,
-    unit_defaults,
-    unit_settled,
-    units_served,
-    user_prices,
+from harness.cards.charts import binding as chart_binding
+from harness.cards.charts import intent as chart_intent
+from harness.cards.charts import limits as model_facing_limits
+from harness.cards.charts.binding import ChartLimits, empty_select_refusal
+from harness.cards.charts.intent import ChartIntent, ChartRefusal, Reads, latest_window
+from harness.cards.frames import derived as derived_frames
+from harness.cards.frames import rows as frame_rows
+from harness.cards.frames.derived import DerivedFile
+from harness.cards.frames.reply_figures import card_result, drawn_series
+from harness.cards.records.plan import (
+    SearchReading,
+    basis_line,
+    loose_match_notes,
+    newest_per_spec_id,
+    render_readings,
 )
-from harness.mcp_client import McpExecutor, _presentation_refusal_outcome
+from harness.cards.rolling.cards import CardWithheld, RollingCards
+from harness.cards.units import card as card_unit
+from harness.cards.units.offer import unit_offer
+from harness.cards.units.price_decisions import decided, part_identity
+from harness.graph.nodes import orchestrate
+from harness.graph.nodes.plan_done import HandBack
 from harness.pipeline.contracts import (
     CATALOGUE_POINTER,
     HarnessCode,
@@ -135,22 +115,11 @@ from harness.plan.state.plan_slots import (
 from harness.plan.terms.licence import Licence
 from harness.plan.terms.parties import PartyRole
 from harness.plan.terms.records import EvidenceIssueCode, Period
-from harness.price_decisions import decided, part_identity
-from harness.price_gate import serve_part
-from harness.reply_figures import card_result, drawn_series
-from harness.rolling_cards import CardWithheld, RollingCards
 from harness.settings import Settings
-from harness.studio_edit import _record_revision
-from harness.studio_state import (
-    CardRemoval,
-    ConversationState,
-    _apply_operations,
-    _next_manifest,
-    land_component,
-    remove_cards,
-)
-from harness.studio_store import keep_turn_records
-from harness.studio_translate import _RecordingExecutor, _Translator, current_segment
+from harness.studio.clients.executor import McpExecutor, _presentation_refusal_outcome
+from harness.studio.edit.change import _record_revision
+from harness.studio.store.store import keep_turn_records
+from harness.studio.translate.translator import _RecordingExecutor, _Translator, current_segment
 from harness.tools import budgets
 from harness.tools import charts as charts_
 from harness.tools import texts as texts_
@@ -158,16 +127,45 @@ from harness.tools.build import build_orchestrator_tools
 from harness.tools.call import HANDED_OFF, OrchestratorCall
 from harness.tools.charts import Chart
 from harness.tools.reference import CANNOT_DESCRIBE_DFO, DFO_FAQ_NOT_READ
-from harness.turn_budget import TurnBudget, current_turn_budget
-from harness.turn_records import (
-    SearchReading,
-    basis_line,
-    loose_match_notes,
-    newest_per_spec_id,
-    render_readings,
+from harness.turn.budget import TurnBudget, current_turn_budget
+from harness.turn.conversation.state import (
+    CardRemoval,
+    ConversationState,
+    _apply_operations,
+    _next_manifest,
+    land_component,
+    remove_cards,
 )
-from harness.unit_offer import unit_offer
-from harness.wire import (
+from harness.turn.price_gate import serve_part
+from harness.turn.slots.keys import (
+    APPLY_CHOICE_STATE_KEY,
+    BUDGETS,
+    ORCHESTRATOR_CALLS_KEY,
+    ORCHESTRATOR_FRAMES_KEY,
+    ORCHESTRATOR_PENDING_KEY,
+    ORCHESTRATOR_PRIOR_LEDGER_KEY,
+    ORCHESTRATOR_SEARCHES_KEY,
+    ORCHESTRATOR_UNAVAILABLE_KEY,
+    AskQuestion,
+    PendingAsk,
+    PendingPlan,
+    PlanStepRef,
+    UnitAsk,
+    decide_price,
+    frame_id_for,
+    open_parts,
+    pending_action,
+    price_decision,
+    register_frames,
+    spec_price_decision,
+    store_search,
+    unit_asks,
+    unit_defaults,
+    unit_settled,
+    units_served,
+    user_prices,
+)
+from harness.wire.frames import (
     AddOp,
     CompositionActor,
     MutationOp,
@@ -182,7 +180,14 @@ from presentation_mcp import tools as presentation_mcp_tools
 from presentation_mcp.assembler.contract import Refusal
 
 from .. import drawn_cards, row_binding
-from .. import test_rolling_cards as rolling_scene
+from ..cards.records.test_turn_records import (
+    _example_part,
+    _manifest,
+    _scoped_part,
+    _served_identity,
+    _top_donors,
+)
+from ..cards.rolling import test_cards as rolling_scene
 from ..chart_limits import LIMITS, admit
 from ..resolved_revision import resolved_revision
 from ..runner_frames import hold_root
@@ -207,13 +212,6 @@ from ..support.orchestrator_tools import (
     _unit_requests,
     _UnitSearch,
     mint_record,
-)
-from ..test_turn_records import (
-    _example_part,
-    _manifest,
-    _scoped_part,
-    _served_identity,
-    _top_donors,
 )
 from ..turn_driver import unconnected_store
 from ..unreachable_surface import unreachable_surface
@@ -8641,7 +8639,7 @@ _CUT_CASES = {
         1,
     ),
     # One placement read gives both the covering select and its cut
-    # (`harness.frame_rows.placement_facts`), so the frame is opened once.
+    # (`harness.cards.frames.rows.placement_facts`), so the frame is opened once.
     "empty-select-over-limit": _Cut(
         lambda: HeldFrames(providers=10, carried=True),
         10,

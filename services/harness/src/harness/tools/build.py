@@ -50,7 +50,6 @@ from typing import Any
 from harness.graph.interfaces import Executor
 from harness.pipeline.stated_scope import StatedScopeReader
 from harness.pipeline.surface.tool_surface import ToolSurface
-from harness.studio_state import CardRemoval
 from harness.tools.arguments import (
     _SEARCH_ARGUMENT_HINTS,
     _validated_arguments,
@@ -63,6 +62,7 @@ from harness.tools.plan import build_plan
 from harness.tools.recall import build_recall
 from harness.tools.reference import build_explain_dfo, build_get_skill, build_sources
 from harness.tools.search import Resolver, build_search
+from harness.turn.conversation.state import CardRemoval
 
 TOOL_NAMES = (
     "search",
@@ -142,7 +142,7 @@ def build_orchestrator_tools(
     chart_locks: weakref.WeakValueDictionary[str, asyncio.Lock] = weakref.WeakValueDictionary()
 
     # The future of each part's first fetch while it decides the part's
-    # prices, by turn and part identity (`harness.price_gate.serve_part`): a
+    # prices, by turn and part identity (`harness.turn.price_gate.serve_part`): a
     # fetch of the part
     # issued meanwhile waits on it. An entry lasts while its fetch decides.
     deciding: dict[tuple[str, str], asyncio.Future[None]] = {}

@@ -18,7 +18,7 @@ from types import ModuleType
 
 import httpx2
 import pytest
-from harness.wire import ActivityStep, ElicitationRequest, InterruptDecision, StepStatus
+from harness.wire.frames import ActivityStep, ElicitationRequest, InterruptDecision, StepStatus
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 ASK_PATH = REPO_ROOT / "scripts" / "ask.py"

@@ -20,7 +20,7 @@ from common.service.supplied_call import supplied_call_meta
 from fastmcp import FastMCP
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
 from fastmcp.tools import ToolResult
-from harness import mcp_client
+from harness.studio.clients import executor as mcp_client
 from mcp import MCPError
 from mcp.types import REQUEST_TIMEOUT
 

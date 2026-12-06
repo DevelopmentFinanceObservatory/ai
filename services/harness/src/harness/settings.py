@@ -25,7 +25,7 @@ type ThinkingLevelName = Literal["LOW", "MEDIUM", "HIGH"]
 # between two default-level runs.
 DEFAULT_ORCHESTRATOR_THINKING_LEVEL: ThinkingLevelName = "LOW"
 
-# The Edit Card call (`harness.generative.GeminiEdit`) runs at `LOW`. Unset,
+# The Edit Card call (`harness.studio.edit.generative.GeminiEdit`) runs at `LOW`. Unset,
 # `gemini-4-hydrogen` runs at `HIGH`, which is more than one constrained JSON
 # patch needs.
 DEFAULT_EDIT_THINKING_LEVEL: ThinkingLevelName = "LOW"
@@ -34,11 +34,11 @@ DEFAULT_EDIT_THINKING_LEVEL: ThinkingLevelName = "LOW"
 # history arm: `digest`, the conversation digest rendered afresh in each turn's
 # opening, or `full`, the previous turn's orchestrator messages carried whole,
 # so the follow-up's first request extends the previous turn's last one
-# (`harness.studio_state.ConversationState.carried_opening`).
+# (`harness.turn.conversation.state.ConversationState.carried_opening`).
 type StudioHistory = Literal["digest", "full"]
 # `STUDIO_HISTORY` names one arm for every turn, or `split`, which gives each
 # conversation the arm stored with it, assigned on its first turn under `split`
-# (`harness.studio_state.history_arm`).
+# (`harness.turn.conversation.state.history_arm`).
 type StudioHistorySetting = Literal["digest", "full", "split"]
 DEFAULT_STUDIO_HISTORY: StudioHistorySetting = "split"
 DEFAULT_STUDIO_HISTORY_FULL_SHARE = 0.5
@@ -74,13 +74,13 @@ class HistorySettings(BaseServiceSettings):
 
 # `STUDIO_HISTORY=digest`, built without reading the environment. It is the
 # history a turn begins under when its caller names none
-# (`harness.studio_state.ConversationState.begin_turn`).
+# (`harness.turn.conversation.state.ConversationState.begin_turn`).
 DIGEST_HISTORY = HistorySettings.model_construct(
     studio_history="digest", studio_history_full_share=DEFAULT_STUDIO_HISTORY_FULL_SHARE
 )
 
 
-# How long after its deadline `harness.live_refresh` cancels a refresh, and how
+# How long after its deadline `harness.studio.refresh` cancels a refresh, and how
 # long the website waits for one. A refresh answers by its deadline plus the
 # grace, so the largest deadline accepted is the caller's timeout less the grace.
 LIVE_REFRESH_HARD_STOP_GRACE_S = 8.0
@@ -250,7 +250,7 @@ class Settings(BaseServiceSettings):
     session_store_connect_timeout_s: float = 30.0
     mcp_call_timeout_s: float = 60.0
     mcp_list_timeout_s: float = 15.0
-    # The dev-time shared secret for the studio bearer check (`harness.auth`).
+    # The dev-time shared secret for the studio bearer check (`harness.studio.auth`).
     # Unset means any non-empty token is accepted (the token stays required
     # either way -- contract delta 5).
     studio_api_token: str | None = None
@@ -347,7 +347,7 @@ class Settings(BaseServiceSettings):
         ):
             raise ValueError(
                 "LIVE_REFRESH_PRINCIPAL and STUDIO_API_TOKEN hold the same value. The "
-                "studio routes refuse the live-refresh principal (harness.auth), so "
+                "studio routes refuse the live-refresh principal (harness.studio.auth), so "
                 "they would refuse every caller: set two different secrets."
             )
         return self

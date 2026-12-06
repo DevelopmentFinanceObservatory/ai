@@ -401,7 +401,7 @@ FixedField = Literal[
 # field's value off the requirements that cite it.
 # The fields a draft names whose value is one member of an enum. A decision fixing one of
 # them alone chooses between that enum's values, and the plan card words each value
-# (`harness.plan_display.FIXED_VALUE_WORDS`).
+# (`harness.cards.plan_card.display.FIXED_VALUE_WORDS`).
 ENUM_FIXED_FIELDS: Mapping[str, type[StrEnum]] = {
     "stat_vars": StatVarReading,
     "reduction": Reduction,

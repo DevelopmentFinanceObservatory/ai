@@ -66,7 +66,7 @@ def step_budget_s(call_timeout_s: float, *, evidence: bool) -> float:
 # `resolve_anchor` call a group of rolling steps makes under its first step
 # (`_resolve_anchor`). This module has no notion of "recording" or
 # "conversation" -- a caller-side recorder for a served turn
-# (`harness.studio_translate._RecordingSurface`) reads it to leave a plan
+# (`harness.studio.translate.translator._RecordingSurface`) reads it to leave a plan
 # step's calls out of its own records, since the step's ending reports them
 # (`StepEndedCallback`), the same way it reads `harness.pipeline.surface.context.
 # current_conversation_id`, without this module importing anything from the

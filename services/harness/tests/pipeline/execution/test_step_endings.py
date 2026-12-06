@@ -21,6 +21,7 @@ from typing import Any
 import pytest
 from analysis_mcp.errors.refusal import ToolRefusal
 from harness.agents.host.events import StepProgress
+from harness.cards.plan_card.sentences import failure_sentence
 from harness.graph.answer import settled_steps
 from harness.pipeline.execution.entry import execute_approved_plan
 from harness.pipeline.execution.ledger import (
@@ -51,10 +52,9 @@ from harness.pipeline.surface.tool_surface import (
 from harness.plan.model.plan import Plan
 from harness.plan.search.families import member_digest
 from harness.plan.terms.workflow import OpenAxis, SelectedSource
-from harness.sentences import failure_sentence
-from harness.studio_state import ConversationState
-from harness.studio_translate import _RecordingExecutor, _RecordingSurface, _Translator
-from harness.wire import ActivityStep, StepStatus
+from harness.studio.translate.translator import _RecordingExecutor, _RecordingSurface, _Translator
+from harness.turn.conversation.state import ConversationState
+from harness.wire.frames import ActivityStep, StepStatus
 
 from ...translating import translated
 from ...turn_driver import unconnected_store

@@ -38,13 +38,13 @@ from data_mcp.refusals.refusal import ToolRefusal as DataRefusal
 from data_mcp.settings import Settings as DataMcpSettings
 from data_mcp.upstream import holder as client_holder
 from data_mcp.upstream.client import UpstreamClient
-from harness import frame_rows
-from harness.frame_rows import KindsUnread
+from harness.cards.frames import rows as frame_rows
+from harness.cards.frames.rows import KindsUnread
+from harness.cards.rolling.cards import RollingCards, WindowUnread
 from harness.public_mcp.ops.macros import macro_handlers, stated_facts
 from harness.public_mcp.ops.ops import OpResult
 from harness.public_mcp.tools.chart.run import run_chart
 from harness.public_mcp.tools.steps import run as steps
-from harness.rolling_cards import RollingCards, WindowUnread
 from harness.tools import charts
 from mcp.types import TextContent
 from presentation_mcp.assembler.client import PlatformAssembler
@@ -503,8 +503,8 @@ def test_every_reader_of_a_verdict_is_in_the_table() -> None:
         "services/presentation-mcp/src/presentation_mcp/assembler/client.py",
         "services/harness/src/harness/public_mcp/ops/macros.py",
         "services/harness/src/harness/public_mcp/tools/chart/run.py",
-        "services/harness/src/harness/rolling_cards.py",
-        "services/harness/src/harness/frame_rows.py",
+        "services/harness/src/harness/cards/rolling/cards.py",
+        "services/harness/src/harness/cards/frames/rows.py",
         "packages/common/src/common/materialisation/records/record_verdict.py",
     }
     assert outcome_readers == {

@@ -17,7 +17,6 @@ from datetime import UTC, datetime
 from typing import Any
 
 import pytest
-from harness import plan_display
 from harness.agents.host import adapter as planner_adapter
 from harness.agents.host import switch_outcome
 from harness.agents.host.adapter import PlannerAdapter
@@ -57,8 +56,8 @@ from harness.agents.planner.submit.chain import Proposal
 from harness.agents.planner.submit.pins import statement
 from harness.agents.planner.tools import load_pending_ask
 from harness.agents.planner.translate.tool import build_translate
-from harness.graph.approve import decide
-from harness.graph.state import ORCHESTRATOR_UNIT_SERVED_KEY, ServedUnit, conversation_readings
+from harness.cards.plan_card import display as plan_display
+from harness.graph.nodes.approve import decide
 from harness.pipeline.prices import unit_slot
 from harness.pipeline.results import ProblemCode
 from harness.plan.checks.references import AnswerMode
@@ -70,6 +69,7 @@ from harness.plan.state.plan_slots import ASKS_ACROSS_YEARS_STATE_KEY, alignment
 from harness.settings import Settings
 from harness.turn import transcript
 from harness.turn.node import Next, Pause
+from harness.turn.slots.keys import ORCHESTRATOR_UNIT_SERVED_KEY, ServedUnit, conversation_readings
 from harness.turn.store import AgentRecord, TurnStore
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -96,7 +96,7 @@ from ...support.planner_entry import (
     entry,
     validate,
 )
-from ...test_turn_store import CONVERSATION, PRINCIPAL, SEGMENT, _conversation
+from ...turn.test_store import CONVERSATION, PRINCIPAL, SEGMENT, _conversation
 
 # France's bilateral and imputed multilateral aid to Guatemala, added into one total
 # whose years the ask puts to one figure.

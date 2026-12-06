@@ -23,12 +23,6 @@ import pytest
 from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from harness.agents.host import answers
 from harness.agents.planner.reads import source_reads as planner_source_reads
-from harness.graph.state import (
-    ORCHESTRATOR_SPEC_WARNINGS_KEY,
-    ORCHESTRATOR_SPECS_KEY,
-    store_search,
-    stored_mapping,
-)
 from harness.pipeline.contracts import resolver_digest
 from harness.pipeline.surface.tool_surface import ToolCallResult
 from harness.pipeline.translation.discovery.describe import requirement_revision
@@ -54,6 +48,12 @@ from harness.plan.state.plan_slots import (
     scope_unread,
 )
 from harness.plan.state.standing import held_sources, save_found_sources
+from harness.turn.slots.keys import (
+    ORCHESTRATOR_SPEC_WARNINGS_KEY,
+    ORCHESTRATOR_SPECS_KEY,
+    store_search,
+    stored_mapping,
+)
 
 from ...planner_tools import call_planner_tool, planner_tools
 from ...session_events import response_event

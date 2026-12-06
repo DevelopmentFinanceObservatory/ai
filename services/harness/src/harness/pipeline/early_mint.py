@@ -67,7 +67,7 @@ logger = logging.getLogger(__name__)
 
 # The conversations whose sets are kept, least recently offered dropped first.
 # Nothing in this process observes a conversation ending, so the record is an
-# LRU, bounded as `harness.provenance.ProvenanceStore` bounds its conversations.
+# LRU, bounded as `harness.cards.frames.provenance.ProvenanceStore` bounds its conversations.
 MAX_CONVERSATIONS = 256
 
 # The tool a retrieval step calls.

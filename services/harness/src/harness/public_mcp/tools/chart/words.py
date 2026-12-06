@@ -11,7 +11,7 @@ from typing import Any
 from common.mcp.refusal import RetryMode
 from common.reading.lists import joined
 
-from harness.chart_intent import DERIVED_SUFFIXES, NON_SERIES, ChartRefusal, ChartType
+from harness.cards.charts.intent import DERIVED_SUFFIXES, NON_SERIES, ChartRefusal, ChartType
 from harness.pipeline.contracts import HarnessCode
 
 # Each recipe's presentation-mcp member type, one to one.
@@ -68,7 +68,7 @@ class FrameView:
     series_count: int | None
     # Whether the view says the frame's periods move with the latest data, as Studio reads it.
     rolling: bool = False
-    # The `describe_frame` view as it was read, which `harness.chart_intent.decide` takes.
+    # The `describe_frame` view as it was read, which `harness.cards.charts.intent.decide` takes.
     raw: Mapping[str, Any] = dataclasses.field(default_factory=dict)
 
     @classmethod

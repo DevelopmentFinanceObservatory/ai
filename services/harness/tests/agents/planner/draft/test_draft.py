@@ -51,15 +51,11 @@ from harness.agents.planner.draft.program import edited, load_program, store_pro
 from harness.agents.planner.draft.project import project
 from harness.agents.planner.submit.chain import Proposal, refused_in_force
 from harness.agents.planner.submit.pins import COMBINE_OPTION
-from harness.graph.state import (
-    ORCHESTRATOR_BRIEF_KEY,
-    ORCHESTRATOR_PRIOR_LEDGER_KEY,
-    ORCHESTRATOR_SEARCHES_KEY,
-    ORCHESTRATOR_SPEC_WARNINGS_KEY,
-    ORCHESTRATOR_SPECS_KEY,
-    conversation_readings,
-    store_search,
-    stored_mapping,
+from harness.cards.records.plan import (
+    SETTLED_STATUSES,
+    SearchReading,
+    named_spec_ids,
+    newest_per_spec_id,
 )
 from harness.pipeline.contracts import resolver_digest
 from harness.pipeline.evidence.entities import open_axes_for
@@ -70,12 +66,16 @@ from harness.plan.model.plan import Plan, load_plan
 from harness.plan.model.requirements import EvidenceRequirement
 from harness.plan.state.plan_slots import PinSource, current_earlier_blocks, warning_codes
 from harness.plan.terms.workflow import Workflow
-from harness.studio_state import ConversationState
-from harness.turn_records import (
-    SETTLED_STATUSES,
-    SearchReading,
-    named_spec_ids,
-    newest_per_spec_id,
+from harness.turn.conversation.state import ConversationState
+from harness.turn.slots.keys import (
+    ORCHESTRATOR_BRIEF_KEY,
+    ORCHESTRATOR_PRIOR_LEDGER_KEY,
+    ORCHESTRATOR_SEARCHES_KEY,
+    ORCHESTRATOR_SPEC_WARNINGS_KEY,
+    ORCHESTRATOR_SPECS_KEY,
+    conversation_readings,
+    store_search,
+    stored_mapping,
 )
 from pydantic import TypeAdapter
 

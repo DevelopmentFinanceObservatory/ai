@@ -42,10 +42,10 @@ from harness.turn.store import AgentRecord
 RESPONSE = "response"
 ANSWERS = "answers"
 
-# The kind of the pause on the planner's own ask (`harness.graph.planning`).
+# The kind of the pause on the planner's own ask (`harness.graph.nodes.planning`).
 PLANNER_ASK_PAUSE = "planner_ask"
 # The key of a planner-side pause's payload that names the id of the planner
-# ask it put to the user (`harness.graph.planning.planner_ask_pause`).
+# ask it put to the user (`harness.graph.nodes.planning.planner_ask_pause`).
 ASKED_CALL_ID = "call_id"
 
 # A turn's transcript, as `session_steps` and `SessionCall` read it.

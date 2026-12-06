@@ -10,9 +10,9 @@ from common.reading.lists import joined
 from data_mcp.refusals.codes import ToolErrorCode
 
 from harness.pipeline.contracts import HarnessCode
-from harness.studio_state import RecallPart, RecallRefusedError
 from harness.tools.budgets import _failed, _spend
 from harness.tools.call import OrchestratorCall
+from harness.turn.conversation.state import RecallPart, RecallRefusedError
 
 if TYPE_CHECKING:
     from harness.tools.build import ToolContext
