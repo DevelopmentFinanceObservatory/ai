@@ -15,18 +15,11 @@ from data_mcp.frames.series_statistics import (
 )
 from data_mcp.get_data.manifest import Manifest, SeriesStatisticsModel
 from dfo_analysis_engine.place_type import IDENTITY_KEY_AXES
-from harness.pipeline.evidence.check import (
-    _UNREADABLE_UNIT_CHARS,
-    EvidenceIssueCode,
+from harness.pipeline.evidence.check import EvidenceIssueCode, Severity, check_evidence, errors
+from harness.pipeline.evidence.entities import (
     RetrievalEvidence,
-    SeriesEvidence,
-    Severity,
     StatedUnit,
-    check_evidence,
     entity_matches,
-    errors,
-    evidence_from_manifest,
-    evidence_from_source,
     left_out_entities,
     named_members,
     open_axes_for,
@@ -34,9 +27,15 @@ from harness.pipeline.evidence.check import (
     resolve_entity,
     resolve_group,
     resolve_name,
+)
+from harness.pipeline.evidence.series import (
+    SeriesEvidence,
+    evidence_from_manifest,
+    evidence_from_source,
     unlabelled_series_cells,
     with_series_labels,
 )
+from harness.pipeline.evidence.units import _UNREADABLE_UNIT_CHARS
 from harness.plan.model.requirements import Coverage, DatasetRequirement, Entity, Unit, open_window
 from harness.plan.model.text import truncate
 from harness.plan.search.envelope import bound_refs, outcome_from_envelope, source_from_spec_block
@@ -2527,7 +2526,7 @@ def test_a_manifest_without_one_readable_unit_is_unverified(
 ) -> None:
     series_stats = _series_stats(*(_stat("DebtServicePaid", facet={"unit": u}) for u in units))
 
-    with caplog.at_level("WARNING", logger="harness.pipeline.evidence.check"):
+    with caplog.at_level("WARNING", logger="harness.pipeline.evidence.series"):
         evidence = evidence_from_manifest(_manifest(), series_stats=series_stats)
     issues = check_evidence(
         requirement(unit=Unit(currency="USD", prices="current")), evidence, approved=source()
@@ -2574,7 +2573,7 @@ def test_the_warning_names_the_first_unreadable_facet_and_counts_distinct_units(
         _stat("Alpha", facet={"unit": long_b}),
     )
 
-    with caplog.at_level("WARNING", logger="harness.pipeline.evidence.check"):
+    with caplog.at_level("WARNING", logger="harness.pipeline.evidence.series"):
         evidence = evidence_from_manifest(_manifest(), series_stats=series_stats)
 
     (record,) = caplog.records
@@ -3757,7 +3756,7 @@ def test_only_a_series_off_the_period_is_read_row_by_row(
             super().__init__(**fields)
             built.append(self)
 
-    monkeypatch.setattr("harness.pipeline.evidence.check.SeriesEvidence", _Counted)
+    monkeypatch.setattr("harness.pipeline.evidence.series.SeriesEvidence", _Counted)
     series = _crs_shaped_series(5_000, off_period=frozenset({12, 2_400, 4_999}))
 
     issues = check_evidence(

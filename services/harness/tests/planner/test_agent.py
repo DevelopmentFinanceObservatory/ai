@@ -50,15 +50,14 @@ from harness.orchestrator_tools import _search_context
 from harness.pipeline.compilation.compile import compile_plan
 from harness.pipeline.compilation.issues import CompileIssueCode
 from harness.pipeline.compilation.state import sources_named_by_parts, wholes_on_their_sources
-from harness.pipeline.evidence.check import (
+from harness.pipeline.evidence.check import check_evidence, errors
+from harness.pipeline.evidence.entities import (
     RetrievalEvidence,
-    check_evidence,
-    errors,
-    evidence_from_source,
     named_members,
     resolve_group,
     resolve_name,
 )
+from harness.pipeline.evidence.series import evidence_from_source
 from harness.pipeline.prices import (
     PRICES_OPTIONS,
     AnsweredPart,

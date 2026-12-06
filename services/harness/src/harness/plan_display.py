@@ -66,7 +66,7 @@ from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from common.reading.lists import joined
 
 from harness.pipeline.compilation.shapes import breakdown_level
-from harness.pipeline.evidence.check import open_axes_for, resolve_group, resolve_name
+from harness.pipeline.evidence.entities import open_axes_for, resolve_group, resolve_name
 from harness.plan.model.decisions import (
     Decision,
     DecisionFixes,

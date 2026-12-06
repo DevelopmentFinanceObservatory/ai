@@ -26,7 +26,8 @@ from harness.pipeline.compilation.unit_pairs import (
     Retrieved,
     frame_unit_source,
 )
-from harness.pipeline.evidence.check import UnitReading, read_source_unit, read_unit_dcid
+from harness.pipeline.evidence.series import read_source_unit
+from harness.pipeline.evidence.units import UnitReading, read_unit_dcid
 from harness.plan.model.requirements import DatasetRequirement, Unit
 from harness.plan.search.families import pinned_stat_var
 from harness.plan.shapes.rules import ValueKind

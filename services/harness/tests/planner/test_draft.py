@@ -39,7 +39,7 @@ from harness.graph.state import (
     stored_mapping,
 )
 from harness.pipeline.contracts import resolver_digest
-from harness.pipeline.evidence.check import open_axes_for
+from harness.pipeline.evidence.entities import open_axes_for
 from harness.pipeline.stated_scope import StatedOption
 from harness.plan.checks.references import AnswerMode
 from harness.plan.model.decisions import DecisionDraft, settle_decisions
