@@ -286,28 +286,10 @@ class Settings(BaseServiceSettings):
     # studio_graph(max_concurrent_steps=...)`); a wave wider than
     # this queues at the point of call rather than opening every call at once.
     executor_max_concurrent_steps: int = Field(default=4, ge=1)
-    # Whether each card's retrievals are sent before the user approves it
-    # (`EARLY_MINT`, `harness.early_mint`), and how long the stream that
-    # carried the card waits for those calls before it closes
+    # How long the stream that carried a card waits for the card's retrievals,
+    # sent before the user approves it (`harness.early_mint`), before it closes
     # (`EARLY_MINT_WAIT_S`).
-    early_mint: bool = True
     early_mint_wait_s: float = Field(default=3.0, gt=0, allow_inf_nan=False)
-    # Whether `propose_plan` reads the provider scope the user's words state through
-    # dfo-apis' stated-scope route (`PLANNER_STATED_SCOPE`,
-    # `planner.stated_scope.read_stated_scope`). Off, admission applies none, and
-    # a plan needs no answer from the route, which is the override for an apis that
-    # cannot answer it. On, in a turn with words of the user's, a read that still fails
-    # after its own retries ends the planner entry: on `stated_scope_unavailable` where
-    # it can pass later (a timeout, a 5xx, a 408, 425 or 429), and on
-    # `stated_scope_unreadable` where it cannot (a refused request, a 404 Search's
-    # capabilities document does not explain). An apis whose capabilities document
-    # lists no `stated_scope` door answers the route 404 and reads as off.
-    planner_stated_scope: bool = True
-    # Whether a Studio card drawn on one retrieval offers a change of the places
-    # each role binds (`STUDIO_PLACE_OPTIONS`, `harness.place_options`), whose
-    # options `GET /api/studio/places` reads from dfo-apis' options door when
-    # asked. Off, cards offer no change of places and the route refuses.
-    studio_place_options: bool = True
     # The origin of dfo-apis (`DFO_APIS_URL`).
     dfo_apis_url: str = "http://localhost:8083"
     # The combined server's limits for outside callers; see the class docstring.

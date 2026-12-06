@@ -45,23 +45,18 @@ def build_planner(
     )
 
 
-def build_stated_scope_reader(settings: Settings) -> ApisStatedScopeReader | None:
+def build_stated_scope_reader(settings: Settings) -> ApisStatedScopeReader:
     """The reader of dfo-apis' stated-scope route at `settings.dfo_apis_url`
-    (`DFO_APIS_URL`), or `None` where `planner_stated_scope` is off. Build it once for the
-    process and close it at shutdown (`ApisStatedScopeReader.aclose`), since it holds a
-    connection pool."""
-    if not settings.planner_stated_scope:
-        return None
+    (`DFO_APIS_URL`). Build it once for the process and close it at shutdown
+    (`ApisStatedScopeReader.aclose`), since it holds a connection pool."""
     return apis_stated_scope_reader(base_url=settings.dfo_apis_url)
 
 
-def build_place_options_reader(settings: Settings) -> ApisPlaceOptions | None:
+def build_place_options_reader(settings: Settings) -> ApisPlaceOptions:
     """The reader of the places a Studio card's roles can change to, from
-    dfo-apis at `settings.dfo_apis_url` (`DFO_APIS_URL`), or `None` where
-    `studio_place_options` is off. Build it once for the process and close it at
-    shutdown (`ApisPlaceOptions.aclose`), since it holds a connection pool."""
-    if not settings.studio_place_options:
-        return None
+    dfo-apis at `settings.dfo_apis_url` (`DFO_APIS_URL`). Build it once for the
+    process and close it at shutdown (`ApisPlaceOptions.aclose`), since it holds a
+    connection pool."""
     return ApisPlaceOptions(base_url=settings.dfo_apis_url)
 
 
