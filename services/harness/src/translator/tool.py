@@ -320,6 +320,7 @@ def issue_resolution(code: CompileIssueCode) -> IssueResolution:
             | CompileIssueCode.QUOTIENT_KEY_UNKNOWN
             | CompileIssueCode.KEYS_DISJOINT
             | CompileIssueCode.SOURCE_WIDER_THAN_REQUIREMENT
+            | CompileIssueCode.MEMBERS_NOT_READ
             | CompileIssueCode.WINDOW_OUTSIDE_PERIOD
             | CompileIssueCode.ROLLING_NEEDS_OPEN_PERIOD
             | CompileIssueCode.ROLLING_POPULATION_UNUSABLE
@@ -405,6 +406,11 @@ _PERMITTED_REPAIRS: Mapping[CompileIssueCode, str] = {
     CompileIssueCode.SOURCE_WIDER_THAN_REQUIREMENT: (
         "name on the read the reason names each party the question asks for on that column; "
         "where it names them already, filter that read to them before the step that pools them"
+    ),
+    CompileIssueCode.MEMBERS_NOT_READ: (
+        "name the members the question needs in the dataset requirement's `entities`; where "
+        "the name stands for every member of a party, as World does for countries, name no "
+        "entity on that side and state the party in `across`"
     ),
     CompileIssueCode.WINDOW_OUTSIDE_PERIOD: (
         "move the growth window inside the requirement's period, or widen the period"

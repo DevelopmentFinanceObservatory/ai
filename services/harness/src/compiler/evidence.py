@@ -1031,6 +1031,42 @@ def _group_reading_issues(
     ]
 
 
+def _search_bound(
+    entity: Entity, evidence: RetrievalEvidence, approved: SelectedSource | None
+) -> tuple[str, ...]:
+    """The refs Search bound for the rows `entity` names (`bound_refs_of`).
+
+    At discovery the source's own rows answer. A manifest states none, so
+    at run time the approved source's do.
+    """
+    if evidence.origin == "discovery":
+        return bound_refs_of(entity, evidence)
+    return bound_refs_of(entity, approved) if approved is not None else ()
+
+
+def _read_as_one_issue(
+    requirement: DatasetRequirement, entity: Entity, resolved: ResolvedEntity
+) -> EvidenceIssue:
+    """The `group_read_as_entity` error for `entity`, asked for member by member,
+    which the source binds as the one entity `resolved` and no named set.
+
+    Called where Search bound at most one ref for the name: a row of several
+    refs is Search reading the set as its members, whatever number of them
+    holds data.
+    """
+    return EvidenceIssue(
+        code=EvidenceIssueCode.GROUP_READ_AS_ENTITY,
+        severity=Severity.ERROR,
+        requirement_id=requirement.id,
+        detail=(
+            f"{entity.name!r} is asked for member by member, but the source binds it as "
+            f"one entity, {resolved.label!r} ({resolved.ref}), and no member"
+        ),
+        found=resolved.ref,
+        required=entity.name,
+    )
+
+
 def _entity_issues(
     requirement: DatasetRequirement,
     evidence: RetrievalEvidence,
@@ -1182,7 +1218,11 @@ def _named_entity_issues(
     as the approved source resolved it, so two rows written "Congo" each
     meet their own; by a resolved entity's label; or, through
     `resolve_name`, by the ref the graph resolved the name to, at run time
-    as the approved source resolved it (`_resolved_by_ref`).
+    as the approved source resolved it (`_resolved_by_ref`). An entity
+    asking for its members that one of the last three meets is
+    `group_read_as_entity` (`_read_as_one_issue`) where Search bound at most
+    one ref for it: World read member by member binds `Earth` alone, so a
+    reader would take the world for its members.
 
     A name the approved source resolves and the retrieval holds no series
     for, such as a donor whose reporting stopped before the requirement's
@@ -1256,17 +1296,23 @@ def _entity_findings(
         if group is not None and _group_present(entity, evidence, approved):
             issues.extend(_group_reading_issues(requirement, entity, group))
             continue
+        rows = _search_bound(entity, evidence, approved) if entity.members else ()
         if (bound := _resolved_by_bound(entity, evidence, approved)) is not None:
             if evidence.origin == "discovery":
                 issues.extend(_role_issues(requirement, entity, bound))
             elif all(one.ref != bound.ref for one in evidence.entities):
                 missing.append(entity)
+                continue
+            if entity.members and len(rows) <= 1:
+                issues.append(_read_as_one_issue(requirement, entity, bound))
             continue
         matches = entity_matches(entity, evidence.entities)
         if not matches:
             if (by_ref := _resolved_by_ref(entity, evidence, approved)) is not None:
                 if evidence.origin == "discovery":
                     issues.extend(_role_issues(requirement, entity, by_ref))
+                if entity.members and len(rows) <= 1:
+                    issues.append(_read_as_one_issue(requirement, entity, by_ref))
                 continue
             missing.append(entity)
             continue
@@ -1292,6 +1338,8 @@ def _entity_findings(
             )
             continue
         issues.extend(_role_issues(requirement, entity, resolved))
+        if entity.members and len(rows) <= 1:
+            issues.append(_read_as_one_issue(requirement, entity, resolved))
     present = [entity for entity in requirement.entities if entity not in missing]
     gaps: list[tuple[ResolvedEntity | None, EvidenceIssue]] = []
     for entity in missing:

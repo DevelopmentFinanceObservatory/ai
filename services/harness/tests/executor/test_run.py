@@ -102,7 +102,7 @@ from planner.plan import (
     plan_revision,
     with_whole_sums,
 )
-from planner.records import Period
+from planner.records import EvidenceIssueCode, Period
 from planner.workflow import (
     BoundEntity,
     OpenEntityAxis,
@@ -1161,6 +1161,46 @@ async def test_a_retrieval_reminted_under_another_id_is_still_checked_against_it
     assert isinstance(outcome, Refused)
     assert outcome.refusal is RefusalKind.REQUIREMENT_UNMET
     assert "source_drift" in [issue.code.value for issue in outcome.issues]
+
+
+@pytest.mark.parametrize("members", [False, True], ids=["world", "world-members"])
+async def test_a_run_refuses_world_read_member_by_member_over_earth_alone(
+    approved_plan: PlanFactory,
+    requirement: Callable[..., DatasetRequirement],
+    source: Callable[..., SelectedSource],
+    manifest_for: Callable[..., dict[str, Any]],
+    real_schemas: list[ToolSchema],
+    monkeypatch: pytest.MonkeyPatch,
+    members: bool,
+) -> None:
+    """World read member by member over a source binding Earth alone, in a plan
+    approved while admission's evidence check let it through (patched out here):
+    the run's own check refuses it before any reader takes the world for its
+    countries."""
+    earth = ResolvedEntity(role="observationAbout", ref="Earth", label="World")
+    world = source(
+        entities=(earth,),
+        bound_refs=(BoundEntity(identity="World", text="World", refs=("Earth",)),),
+        identity={"stat_var": "DebtServicePaid", "entities": {"observationAbout": ["Earth"]}},
+    )
+    with monkeypatch.context() as admitted:
+        admitted.setattr("compiler.compile.check_evidence", lambda *_, **__: [])
+        plan = approved_plan(
+            requirement=requirement(entities=[Entity(name="World", members=members)]),
+            source=world,
+        )
+
+    outcome = await _run(plan, surface=_surface(real_schemas, manifest_for(world)), sleep=_Sleeps())
+
+    if not members:
+        assert not isinstance(outcome, Refused), outcome
+        return
+    assert isinstance(outcome, Refused), outcome
+    assert (outcome.refusal, outcome.requirement_id) == (
+        RefusalKind.REQUIREMENT_UNMET,
+        "annual_debt_service",
+    )
+    assert EvidenceIssueCode.GROUP_READ_AS_ENTITY in [issue.code for issue in outcome.issues]
 
 
 class _BySpecSurface(ScriptedSurface):

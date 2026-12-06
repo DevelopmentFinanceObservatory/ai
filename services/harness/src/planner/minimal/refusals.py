@@ -15,7 +15,8 @@ with:
   with the requirement id, the field path and admission's own message;
 - a `requirement_unmeetable` translation offers each candidate as a read;
 - a `requirement_needs_repair` translation says what the step can change for the
-  compile issue it names (`_REPAIRS`, else `UNMAPPED_REPAIR`);
+  compile issue it names (`_REPAIRS`, else `UNMAPPED_REPAIR`), whole, cutting the
+  reason before it to keep within `SAY_CHARS`;
 - a translation whose choice is the user's (`translator.referral.USER_DECIDES`)
   passes on the translator's reason and repair after "The choice is the user's."
 
@@ -70,6 +71,11 @@ _REPAIRS: Mapping[CompileIssueCode, str] = {
         "compute from a step whose result has the shape this op takes"
     ),
     CompileIssueCode.KEYS_DISJOINT: "read the same members on both sides",
+    CompileIssueCode.MEMBERS_NOT_READ: (
+        "name the members the question needs in the read's who; where the name stands for "
+        "every member of a side, as World does for countries, name no party there and list "
+        "the side in across"
+    ),
     CompileIssueCode.WINDOW_OUTSIDE_PERIOD: "state from and to inside the read's years",
     CompileIssueCode.PERIODS_DISJOINT: "read years both steps hold",
 }
@@ -433,8 +439,12 @@ def translation_problems(
         fix = [{"id": step, "op": "read", "spec": c["spec"]} for c in candidates]
         return [problem(step, "", kind, say, fix)]
     if kind == ReferralKind.REQUIREMENT_NEEDS_REPAIR:
-        change = repair_words(str(translation.get("constraint") or ""))
-        return [problem(step, "", kind, f"{step} cannot be computed: {reason}. To fix, {change}.")]
+        # The reason is cut, never the repair, so the change reaches the draft whole
+        # however long the compile issue's reason runs.
+        head = f"{step} cannot be computed: "
+        tail = f". To fix, {repair_words(str(translation.get('constraint') or ''))}."
+        kept = reason[: max(SAY_CHARS - len(head) - len(tail), 0)]
+        return [problem(step, "", kind, f"{head}{kept}{tail}")]
     if kind in KEPT_KINDS:
         given = str(translation.get("reason") or translation.get("message") or "").strip()
         said = " ".join(text for text in (given, str(translation.get("repair") or "")) if text)

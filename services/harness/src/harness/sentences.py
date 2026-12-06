@@ -157,6 +157,9 @@ COMPILE_REASONS: Mapping[CompileIssueCode, str] = {
     ),
     CompileIssueCode.SOURCE_PIN_VIOLATED: "the plan used a different dataset from the one it named",
     CompileIssueCode.SOURCE_UNUSABLE: "the dataset found cannot serve that part of the request",
+    CompileIssueCode.MEMBERS_NOT_READ: (
+        "the dataset found holds the group as one figure and none of its members"
+    ),
     CompileIssueCode.SOURCE_WIDER_THAN_REQUIREMENT: (
         "the dataset found covers more than was asked, and the plan did not narrow it"
     ),
@@ -838,6 +841,7 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
             "scope_window_short",
             "scope_entities_unbound",
             "group_read_as_total",
+            "group_read_as_entity",
             "requirement_unmet",
             "comparison_periods_disjoint",
             "growth_gap_year",
