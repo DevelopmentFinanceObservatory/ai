@@ -4,10 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import functools
-import json
 import logging
 import time
-from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from typing import Any
 
@@ -38,7 +37,6 @@ from harness import __version__
 from harness.agents import build_studio_surface
 from harness.combined_mcp import build_combined_mcp
 from harness.db.adk_archive import PREFIX, archive_state, ledger_resolves, live_adk_tables
-from harness.db.cutover_gates import LAPSED_LEDGER_LEASES
 from harness.db.engine import DatabaseHandle, build_database
 from harness.db.migrate import MigrationChecksumError, apply_pending
 from harness.early_mint import EarlyMints
@@ -155,11 +153,8 @@ async def _retry_startup_step(
 class _MigrationRefusedError(RuntimeError):
     """A refusal to start that waiting does not change: a SQLSTATE beginning
     `DFA` raised by a migration (`0003_turns.sql`,
-    `0005_rename_adk_tables.sql`) or by a check before one
-    (`harness.db.cutover_gates`: DFA06, DFA07), or `DFA05` from
-    `_refuse_beside_adk_tables`. The live-lease check before 0003 raises
-    `DFR02` instead, which startup retries within its budget, since a lease
-    lapses on its own. `sqlstate` holds the code, which deploy/README.md
+    `0005_rename_adk_tables.sql`) or `DFA05` from
+    `_refuse_beside_adk_tables`. `sqlstate` holds the code, which deploy/README.md
     lists with each refusal's manual step, and the message leads with it. A
     `DFA05` refusal also carries the `tables` it names; `beside`, those of
     them whose own `adk_archive_<name>` resolves (the rest are without it);
@@ -237,12 +232,10 @@ async def _apply_migrations_with_retries(
     engine: AsyncEngine,
     *,
     budget_s: float,
-    lapsed_ledger_leases: Sequence[str] = (),
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     now: Callable[[], float] = time.monotonic,
 ) -> None:
-    """Retry `apply_pending` under `_retry_startup_step`'s budget, passing
-    `lapsed_ledger_leases` (`Settings.lapsed_ledger_leases`) to its checks. An
+    """Retry `apply_pending` under `_retry_startup_step`'s budget. An
     attempt has no bound of its own. `apply_pending` bounds each statement
     with `statement_timeout`, each lock wait with `lock_timeout` and each
     call it makes with `MIGRATION_CALL_TIMEOUT_S`, this budget, so a
@@ -256,10 +249,7 @@ async def _apply_migrations_with_retries(
 
     async def attempt() -> None:
         try:
-            await apply_pending(
-                engine,
-                check_settings={LAPSED_LEDGER_LEASES: json.dumps(list(lapsed_ledger_leases))},
-            )
+            await apply_pending(engine)
         except asyncpg.PostgresError as exc:
             sqlstate = getattr(exc, "sqlstate", None) or ""
             if sqlstate.startswith("DFA"):
@@ -315,7 +305,6 @@ async def _lifespan(app: FastAPI) -> AsyncGenerator[None]:
     await _apply_migrations_with_retries(
         app.state.database_engine,
         budget_s=_STARTUP_DB_RETRY_BUDGET_S,
-        lapsed_ledger_leases=app.state.settings.lapsed_ledger_leases,
     )
     log_place_options(app)
     yield
