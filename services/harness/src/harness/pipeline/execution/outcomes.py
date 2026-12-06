@@ -17,7 +17,7 @@ from typing import Annotated, Any, Literal, NamedTuple, overload
 from common.materialisation.frame_ref import FrameRef
 from pydantic import Field, JsonValue, TypeAdapter
 
-from harness.pipeline.evidence.check import EvidenceIssue, EvidenceIssueCode, errors
+from harness.pipeline.evidence.check import errors
 from harness.pipeline.execution.classify import (
     OPERATOR_GATED_CODES,
     Disposition,
@@ -28,7 +28,14 @@ from harness.pipeline.execution.classify import (
 )
 from harness.pipeline.surface.capabilities import ToolCapability
 from harness.pipeline.surface.tool_surface import ToolCallResult
-from harness.plan.terms.records import Identifier, Period, SpecId, StrictModel
+from harness.plan.terms.records import (
+    EvidenceIssue,
+    EvidenceIssueCode,
+    Identifier,
+    Period,
+    SpecId,
+    StrictModel,
+)
 from harness.plan.terms.workflow import ToolId, Workflow
 
 logger = logging.getLogger(__name__)

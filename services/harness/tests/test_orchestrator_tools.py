@@ -111,7 +111,7 @@ from harness.pipeline.contracts import (
     reading_facts,
     resolver_digest,
 )
-from harness.pipeline.evidence.check import EvidenceIssueCode, check_evidence
+from harness.pipeline.evidence.check import check_evidence
 from harness.pipeline.evidence.series import evidence_from_source
 from harness.pipeline.results import ProblemCode
 from harness.pipeline.stated_scope import (
@@ -137,7 +137,7 @@ from harness.plan.state.plan_slots import (
 )
 from harness.plan.terms.licence import Licence
 from harness.plan.terms.parties import PartyRole
-from harness.plan.terms.records import Period
+from harness.plan.terms.records import EvidenceIssueCode, Period
 from harness.price_decisions import decided, part_identity
 from harness.price_gate import serve_part
 from harness.reply_figures import card_result, drawn_series

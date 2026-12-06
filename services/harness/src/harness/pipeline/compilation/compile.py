@@ -38,11 +38,11 @@ from harness.pipeline.compilation.program.arguments import ArgumentWriter
 from harness.pipeline.compilation.program.steps import StepBuilder
 from harness.pipeline.compilation.readings import _canonical_key
 from harness.pipeline.compilation.rolling import anchor_groups
-from harness.pipeline.evidence.check import EvidenceIssue
 from harness.pipeline.surface.capabilities import CAPABILITIES, ToolCapability
 from harness.pipeline.surface.tool_surface import ToolSchema
 from harness.plan.model.plan import Plan
 from harness.plan.terms.operations import RetrieveOperation, Translation
+from harness.plan.terms.records import EvidenceIssue
 from harness.plan.terms.workflow import EvidenceBinding, SelectedSource, Workflow
 
 

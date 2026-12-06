@@ -202,7 +202,7 @@ from harness.pipeline.compilation.rolling import (
     rolling_bounds,
 )
 from harness.pipeline.compilation.state import sources_named_by_parts, wholes_on_their_sources
-from harness.pipeline.evidence.check import EvidenceIssue, Severity, check_evidence, errors
+from harness.pipeline.evidence.check import check_evidence, errors
 from harness.pipeline.evidence.entities import left_out_entities
 from harness.pipeline.evidence.series import (
     evidence_from_manifest,
@@ -311,6 +311,7 @@ from harness.pipeline.surface.tool_surface import (
     step_budget,
 )
 from harness.plan.model.requirements import DatasetRequirement
+from harness.plan.terms.records import EvidenceIssue, Severity
 from harness.plan.terms.workflow import (
     ArtifactKind,
     EvidenceBinding,

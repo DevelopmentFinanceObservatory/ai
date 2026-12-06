@@ -34,7 +34,7 @@ from harness.graph.state import (
     readable_plan,
     stored_sequence,
 )
-from harness.pipeline.evidence.check import EvidenceIssue, EvidenceIssueCode, errors
+from harness.pipeline.evidence.check import errors
 from harness.pipeline.execution.classify import (
     Disposition,
     candidates_of,
@@ -78,6 +78,7 @@ from harness.plan.model.plan import Plan as PlannerPlan
 from harness.plan.model.plan import plan_revision
 from harness.plan.search.scope_choices import served_facts
 from harness.plan.state.plan_slots import SessionState, aligned_pins, windowed_origins
+from harness.plan.terms.records import EvidenceIssue, EvidenceIssueCode
 from harness.plan_card import plan_card
 from harness.sentences import worded_fix
 from harness.turn.node import Next, Node, NodeCtx

@@ -13,10 +13,6 @@ from harness.pipeline.surface.frame_columns import columns_on_axes
 from harness.plan.model.phrasing import pluralize
 from harness.plan.model.requirements import DatasetRequirement, Entity, Unit
 from harness.plan.terms.parties import Party, across_party, flow_side, place_qualified_party
-
-# `Severity`, `EvidenceIssueCode` and `EvidenceIssue` live in `harness.plan.terms.records`
-# so a `Workflow` can carry its findings; they are re-exported here so the
-# compiler and executor keep importing them from this module.
 from harness.plan.terms.records import (
     EvidenceIssue,
     EvidenceIssueCode,
