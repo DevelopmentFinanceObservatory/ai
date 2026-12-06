@@ -366,7 +366,7 @@ async def test_a_follow_up_whose_carried_conversation_changed_since_its_claim_op
         def of(cls, *, turn: int, history: str) -> CarriedRef:
             return CarriedRef(turn=turn, sha256=hashlib.sha256(b"another").hexdigest())
 
-    monkeypatch.setattr("harness.studio.routes.CarriedRef", _Changed)
+    monkeypatch.setattr("harness.studio.answers.CarriedRef", _Changed)
     # Only this turn's lines: an earlier test can leave the logger at INFO.
     caplog.clear()
     with caplog.at_level(logging.INFO, logger="harness.studio.store.store"):
@@ -401,7 +401,7 @@ async def test_a_follow_up_that_pauses_as_it_opens_logs_the_chain_reset_its_orch
         def of(cls, *, turn: int, history: str) -> CarriedRef:
             return CarriedRef(turn=turn, sha256=hashlib.sha256(b"another").hexdigest())
 
-    monkeypatch.setattr("harness.studio.routes.CarriedRef", _Changed)
+    monkeypatch.setattr("harness.studio.answers.CarriedRef", _Changed)
     # Only this turn's lines: an earlier test can leave the logger at INFO.
     caplog.clear()
     with caplog.at_level(logging.INFO, logger="harness.studio.store.store"):

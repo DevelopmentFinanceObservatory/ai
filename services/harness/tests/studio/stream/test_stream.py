@@ -48,9 +48,9 @@ from google.genai import types
 from harness.agents.orchestrator.run import ModelResponded, ToolsAnswered
 from harness.pipeline.contracts import HarnessCode, harness_refusal
 from harness.pipeline.surface.context import current_conversation_id
-from harness.studio import routes as studio_module
+from harness.studio import runner as runner_
 from harness.studio.fatal_codes import wire_error
-from harness.studio.routes import _SegmentWork, event_key
+from harness.studio.runner import _SegmentWork, event_key
 from harness.studio.store.store import SegmentClose, closed_turn_error
 from harness.studio.stream import stream as studio_stream
 from harness.studio.stream.relay import Channel, StudioStream
@@ -1167,7 +1167,7 @@ async def test_an_owner_that_fails_still_sends_the_removal_before_its_transient_
         def broken(conversation: ConversationState, error: Exception) -> ErrorFrame:
             raise RuntimeError("the fatal frame could not be built")
 
-        monkeypatch.setattr(studio_module, "_stream_fatal", broken)
+        monkeypatch.setattr(runner_, "_stream_fatal", broken)
     else:
         work = _RemovingSegment(conversation, ends=Outcome.ABANDONED, hold=True)
         translator = work._translator

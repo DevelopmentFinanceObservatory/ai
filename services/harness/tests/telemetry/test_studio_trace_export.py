@@ -38,7 +38,7 @@ from harness.scripted import ScriptedExecutor, ScriptedSurface
 from harness.settings import Settings
 from harness.studio.clients import executor as mcp_client
 from harness.studio.clients.executor import McpExecutor
-from harness.studio.routes import StudioRunner
+from harness.studio.runner import StudioRunner
 from harness.studio.store.store import ConversationStale, SegmentClose, StudioStore
 from harness.studio.stream.relay import Channel
 from harness.studio.stream.stream import Emit, LockHold, own_segment
