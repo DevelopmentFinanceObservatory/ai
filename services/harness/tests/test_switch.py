@@ -133,7 +133,6 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 from testkit.clock import until
 
-from .agents.host.test_minimal_planner import _base_program
 from .data_mcp_definitions import DataMcpDefinitions, SearchStub
 from .graph_turns import given, opening_graph
 from .plan_cards import (
@@ -160,6 +159,7 @@ from .scope_scenarios import (
 from .scripted_genai import ScriptedGenai, call_part, reply, text_part
 from .scripted_tools import plan_call, scripted_orchestrator
 from .session_events import one_answer, turn_pause, user_answer
+from .support.planner_entry import base_program
 from .test_orchestrate_ask import (
     _AID,
     _BOTH_BASES,
@@ -2230,7 +2230,7 @@ async def test_a_switch_after_an_entry_revises_the_plan(pg_engine: AsyncEngine) 
         },
         id="a1",
     )
-    program = await _base_program(_SHARE_TASK)
+    program = await base_program(_SHARE_TASK)
     scripted = ScriptedGenai(
         [reply(ask), reply(minimal_plan(program)), reply(text_part("Planned."))]
     )

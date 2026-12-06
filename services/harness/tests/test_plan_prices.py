@@ -84,10 +84,9 @@ from harness.tools.call import OrchestratorCall
 from harness.unit_series import Served, resolve_series, series_identity
 from harness.wire import UnitChoice
 
-from .agents.planner.test_agent import _FakeToolContext
 from .planner_tools import PROPOSE_PLAN, PlannerTool, call_planner_tool, planner_tools
 from .search_results import search_result_parts
-from .tools.test_orchestrator_tools import (
+from .support.orchestrator_tools import (
     _CONSTANT_2024,
     _TREND,
     _US_TOTAL,
@@ -96,6 +95,7 @@ from .tools.test_orchestrator_tools import (
     _sibling_part,
     _UnitSearch,
 )
+from .support.planner_agent import _FakeToolContext
 
 _CURRENT = Unit(currency="USD", prices="current")
 _CURRENT_CHOICE = UnitChoice.model_validate({"currency": "USD", "prices": "current"})
