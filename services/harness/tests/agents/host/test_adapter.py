@@ -86,7 +86,7 @@ from harness.pipeline.translation.discovery.deadline import current_cut_calls
 from harness.pipeline.translation.mechanical import COMPILE_FAILURES_STATE_KEY
 from harness.pipeline.translation.referral import ReferralKind
 from harness.plan.checks.references import AnswerMode
-from harness.plan.model.decisions import Decision, PlanStatus, ResolvedBy
+from harness.plan.model.decisions import PlanStatus, ResolvedBy
 from harness.plan.model.phrasing import CONSTANT_PRICES
 from harness.plan.model.plan import Plan, decision_pick, load_plan, plan_revision, save_plan
 from harness.plan.model.requirements import (
@@ -132,7 +132,6 @@ from harness.plan.state.plan_slots import (
     windowed_origins,
 )
 from harness.plan.state.standing import held_sources
-from harness.plan.terms.operations import AggregateOperation, RetrieveOperation, Translation
 from harness.plan.terms.records import (
     GroupBy,
     Period,
@@ -142,13 +141,9 @@ from harness.plan.terms.records import (
     StatVarReading,
 )
 from harness.plan.terms.workflow import (
-    EvidenceBinding,
     ResolvedEntity,
-    SelectedSource,
     ToolId,
-    WorkflowStep,
 )
-from harness.plan.terms.workflow import Workflow as PlanWorkflow
 from harness.plan.texts import ASK_USER_NAME, PLANNER_ASK
 from harness.plan_display import decision_option_id
 from harness.sentences import (
@@ -174,7 +169,6 @@ from ...basis_alignment import (
     basis_block,
     derived_answer,
 )
-from ...pipeline.evidence.test_evidence import _manifest, _series_stats, _stat
 from ...planner_host import (
     KEY,
     PlannerHarness,
@@ -205,12 +199,14 @@ from ...scripted_genai import (
 )
 from ...search_results import search_result_parts
 from ...session_events import model_response, one_answer, tool_answers, tool_call, user_answer
+from ...support.evidence_manifest import _manifest, _series_stats, _stat
 from ...support.minimal_planner import (
     UNKNOWN_READ,
     _priced,
 )
 from ...support.planner_entry import MALAWI, MALAWI_PROGRAM, MALAWI_SPEC, validate
 from ...support.planner_entry import entry as planner_entry
+from ...support.translated_plan import _translated_plan
 from ...test_turn_records import _switchable_scope
 
 SPEC = "spec_" + "a" * 32
@@ -281,62 +277,6 @@ async def _run_adapter(adapter: PlannerAdapter, **kwargs: Any) -> dict[str, Any]
     output = await PlannerHarness().run(adapter, **kwargs)
     assert output is not None, "the adapter answered nothing: did the planner ask?"
     return output
-
-
-def _translated_plan(
-    decision: Any, requirement: Any, derived_requirement: Any, *, version: int = 1
-) -> Plan:
-    """A `PENDING_APPROVAL` plan, built through the real `with_translation`
-    transition -- the minimal shape a graph node and `declare_ready` alike
-    accept -- mirroring `tests/planner/test_agent.py`'s `_translate` helper.
-    """
-    made_decision: Decision = decision()
-    dataset = requirement()
-    derived = derived_requirement()
-    draft = Plan(
-        question="kenya debt",
-        decisions=[made_decision],
-        evidence_requirements=[dataset, derived],
-        version=version,
-    )
-    translation = Translation(
-        operations=[
-            RetrieveOperation(id="debt", requirement_id=dataset.id, spec_id=SPEC),
-            AggregateOperation(
-                id="totals",
-                requirement_id=derived.id,
-                input="debt",
-                reduction=derived.reduction,
-                group_by=derived.group_by,
-            ),
-        ],
-        terminal=["totals"],
-    )
-    workflow = PlanWorkflow(
-        steps=[
-            WorkflowStep(
-                id="debt",
-                operation_id="debt",
-                tool=ToolId(server="data-mcp", name="get_data"),
-                args={"spec_id": SPEC},
-                input_schema_hash="hash",
-            ),
-            WorkflowStep(
-                id="totals",
-                operation_id="totals",
-                tool=ToolId(server="analysis-mcp", name="aggregate"),
-                args={"aggregation": "sum", "group_by": ["time_period"]},
-                bindings={"frame_ref": {"from_step": "debt", "output": "frame_ref"}},
-                input_schema_hash="hash",
-            ),
-        ],
-        sources=[SelectedSource(spec_id=SPEC, sentence="external debt service", has_data=True)],
-        evidence_bindings=[
-            EvidenceBinding(requirement_id=dataset.id, step_id="debt", spec_id=SPEC)
-        ],
-        terminal_steps=["totals"],
-    )
-    return draft.with_translation(translation=translation, workflow=workflow)
 
 
 class _ToolContext:

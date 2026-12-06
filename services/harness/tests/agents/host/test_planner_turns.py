@@ -28,6 +28,7 @@ from ...context_probe import prefix_key
 from ...planner_expectations import expect, expectation_name, expected, shared
 from ...planner_host import PlannerHarness, planner_calls
 from ...scripted_genai import Request, ScriptedGenai, call_part, reply
+from ...support.translated_plan import _translated_plan
 from ...test_planner_node import (
     _MODEL,
     _QUESTION,
@@ -37,7 +38,6 @@ from ...test_planner_node import (
     _entry,
     _texts,
 )
-from .test_adapter import _translated_plan
 
 # Gemini's documented placeholder for a first function call sent unsigned.
 SKIP_THOUGHT_SIGNATURE = b"skip_thought_signature_validator"
