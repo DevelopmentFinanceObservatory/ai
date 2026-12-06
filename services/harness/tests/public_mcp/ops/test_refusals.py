@@ -90,7 +90,7 @@ from harness.public_mcp.ops.refusals import (
     stamped,
 )
 from harness.public_mcp.server.combined import CHILDREN, build_combined_mcp
-from harness.public_mcp.server.parent import public_tool
+from harness.public_mcp.server.middleware import public_tool
 from harness.public_mcp.tools.chart.run import ChartTool, chart_handler
 from harness.public_mcp.tools.describe import DescribeTool, describe_ref
 from harness.public_mcp.tools.steps.run import STEPS_META_KEY, run_steps, schema_problems

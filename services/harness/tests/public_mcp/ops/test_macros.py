@@ -42,7 +42,8 @@ from harness.public_mcp.ops.ops import OpResult, op_result, verb_handler
 from harness.public_mcp.ops.refusals import public_message, stamped
 from harness.public_mcp.ops.stated import PickRefusal, resolve
 from harness.public_mcp.server.combined import CHILDREN
-from harness.public_mcp.server.parent import _RecordReads, public_tool
+from harness.public_mcp.server.middleware import public_tool
+from harness.public_mcp.server.parent import _RecordReads
 from harness.public_mcp.tools.steps.run import STEPS_META_KEY, run_steps
 from harness.server import create_app
 from harness.settings import Settings
