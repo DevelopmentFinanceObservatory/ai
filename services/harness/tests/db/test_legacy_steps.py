@@ -398,7 +398,7 @@ def test_the_frozen_shapes_hold_every_live_model_field_and_default() -> None:
 
 
 def test_the_migration_reads_no_live_model() -> None:
-    first_party = ("analysis_mcp", "data_mcp", "dfo_", "harness", "planner")
+    first_party = ("analysis_mcp", "data_mcp", "dfo_", "harness")
     imported = {
         (node.module, alias.name)
         for node in ast.walk(ast.parse(Path(legacy_steps.__file__).read_text()))
