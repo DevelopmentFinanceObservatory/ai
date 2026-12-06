@@ -52,6 +52,10 @@ share one run in this process, and the cap counts runs: a run holds its slot
 until it ends, even after every request waiting on it has gone, and a request
 that joins a run takes none.
 
+Traces. A run belongs to no one request, so it records on none of their traces. It
+opens a span of its own, `RUN_SPAN`, the root of a trace that holds the run's calls,
+and names the trace of the request that started it.
+
 `REFRESH_CODES` lists every refusal this route answers, with its HTTP status and
 whether repeating the request can succeed.
 """
@@ -76,7 +80,7 @@ from common.materialisation.records.mint_record import MintRecord, read_mint_rec
 from common.materialisation.stores.holder import get_store
 from common.service.call_limit import CallDeadline
 from common.service.caller import WEBSITE_SURFACE, shared_work_context
-from common.telemetry.tracing import EventLevel, use_request_span
+from common.telemetry.tracing import EventLevel, current_trace_id, use_request_span, work_span
 from data_mcp.get_data.mint import RootMint
 from dfo_analysis_engine.recipe import replay_key, root_identity
 from fastapi import APIRouter, Header, Request
@@ -105,6 +109,7 @@ __all__ = [
     "HARD_STOP_GRACE_S",
     "MAX_CONCURRENT_ROOT_CHECKS",
     "REFRESH_CODES",
+    "RUN_SPAN",
     "LiveRefresh",
     "RefreshCode",
     "build_live_refresh",
@@ -121,6 +126,9 @@ MAX_CONCURRENT_ROOT_CHECKS: Final = 2
 # This bounds the one already in flight. `harness.settings` holds the value,
 # because the largest deadline it accepts is worked out from it.
 HARD_STOP_GRACE_S: Final = LIVE_REFRESH_HARD_STOP_GRACE_S
+
+# The span each run opens, the root of the trace its calls record on.
+RUN_SPAN: Final = "studio.refresh.run"
 
 # The wait a `pending` names when the in-flight cap is full. Most refreshes end in
 # a second or two. One that replays runs for up to the deadline.
@@ -551,7 +559,11 @@ class LiveRefresh:
             # and serves the website, where the share is viewed: its root mints,
             # reads and replay name `x-dfo-surface: website` to dfo-apis.
             run = asyncio.create_task(
-                self._run(component_id=component_id, revision=revision),
+                self._run(
+                    component_id=component_id,
+                    revision=revision,
+                    started_by=current_trace_id(),
+                ),
                 context=shared_work_context(surface=WEBSITE_SURFACE),
             )
             self._runs[key] = run
@@ -565,9 +577,20 @@ class LiveRefresh:
         del self._runs[key]
         self._in_flight -= 1
 
-    async def _run(self, *, component_id: str, revision: int) -> _Answer:
+    async def _run(self, *, component_id: str, revision: int, started_by: str) -> _Answer:
         """One refresh under its deadline and hard stop, with every expected
-        failure turned into an answer."""
+        failure turned into an answer, in a span of its own (`RUN_SPAN`) that names
+        the trace of the request that started it, `started_by`."""
+        attributes = {
+            "dfo.component_id": component_id,
+            "dfo.revision": revision,
+            "dfo.started_by_trace_id": started_by,
+        }
+        with work_span(RUN_SPAN, attributes):
+            return await self._answered(component_id=component_id, revision=revision)
+
+    async def _answered(self, *, component_id: str, revision: int) -> _Answer:
+        """`_run`'s refresh, under its deadline and hard stop."""
         deadline = CallDeadline.after(self._deadline_s)
         try:
             async with asyncio.timeout(self._deadline_s + self._grace_s) as hard_stop:

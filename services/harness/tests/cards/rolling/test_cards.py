@@ -40,7 +40,7 @@ from common.materialisation.records.record_lookup import reset_record_lookup, se
 from common.materialisation.records.record_verdict import RecordVerdict, Verdict
 from common.materialisation.store import FrameExpired
 from common.mcp.refusal import RetryMode
-from common.service.call_limit import CallDeadline
+from common.service.call_limit import CallDeadline, use_call_deadline
 from common.service.caller import (
     MCP_SURFACE,
     conversation_caller,
@@ -70,6 +70,7 @@ from harness.cards.rolling.cards import (
     WITHHELD_FOR_S,
     CardWithheld,
     RollingCards,
+    WindowUnread,
     card_selection,
     frame_periods,
     title_refusal,
@@ -2484,3 +2485,48 @@ async def test_a_window_read_has_its_own_limit_whoever_waits_on_it(
 
     assert not cards._windows
     assert not cards._window_flights
+
+
+def _names_no_frame(asked: list[str]) -> LiveApisClient:
+    """A dfo-apis client whose rendering-name route names no frame
+    (`snapshot_not_found`), recording each path asked."""
+
+    def answer(request: httpx2.Request) -> httpx2.Response:
+        asked.append(request.url.path)
+        problem = {"code": "snapshot_not_found", "retryable": False, "detail": "none"}
+        return httpx2.Response(404, json=problem)
+
+    return LiveApisClient(
+        base_url="http://apis.test", transport=httpx2.MockTransport(answer), max_attempts=1
+    )
+
+
+@pytest.mark.parametrize("starter_s", [40.0, 0.4], ids=["starter-has-time", "starter-near-end"])
+async def test_a_window_read_a_call_joins_runs_on_no_starters_deadline(starter_s: float) -> None:
+    """Two calls on one dataset frame share one window read. The read belongs to neither,
+    so the record lookup it makes runs to its own bound whatever time the call that
+    started it has left, and the call that joined it, with 40 s, gets the window."""
+    window = {"kind": "range", "start_year": 2010}
+    asked: list[str] = []
+    set_record_lookup(_names_no_frame(asked))
+    set_definition_store(WindowDefinitions(window))
+    cards = RollingCards(replay=None)
+
+    async def call(seconds: float) -> Any:
+        with use_call_deadline(CallDeadline.after(seconds)):
+            return await cards.window(_DATASET_FRAME.model_dump())
+
+    try:
+        starter = asyncio.create_task(call(starter_s))
+        joiner = asyncio.create_task(call(40.0))
+        await asyncio.sleep(0)
+        assert len(cards._window_flights) == 1  # the control: the second call joined
+        outcomes = await asyncio.gather(starter, joiner, return_exceptions=True)
+    finally:
+        set_definition_store(None)
+        await reset_record_lookup()
+
+    joined = outcomes[1]
+    assert not isinstance(joined, WindowUnread), joined.refusal
+    assert joined == window
+    assert len(asked) == 1

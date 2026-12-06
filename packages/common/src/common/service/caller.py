@@ -38,15 +38,13 @@ one, so an outside client cannot claim a surface.
 
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import re
 from collections.abc import Generator
 from contextlib import contextmanager
-from contextvars import Context, ContextVar, copy_context
-from typing import Any
+from contextvars import Context, ContextVar
 
-from common.service.supplied_call import HARNESS_MCP_CLIENT, clear_supplied_call, in_process_call
+from common.service.supplied_call import HARNESS_MCP_CLIENT, in_process_call
 
 CALLER_HEADER = "x-dfo-caller"
 
@@ -370,45 +368,33 @@ def set_supplied_turn(turn: str | None) -> None:
     _supplied_turn.set(turn)
 
 
-# The verdict of each frame pair read in the call running now, `None` outside one
-# (`common.materialisation.records.record_verdict.lookups_for_call`). It lives here so that work several requests
-# join, which belongs to no one call, can start with none (`shared_work_context`).
-call_verdicts: ContextVar[dict[tuple[str, str], asyncio.Task[Any]] | None] = ContextVar(
-    "record_verdicts_for_call", default=None
-)
-
-
 def shared_work_context(*, surface: str | None) -> Context:
-    """A copy of the current context that names no caller and no turn, and
-    serves `surface`, one of `SHARED_SURFACES`, or no surface for `None`.
+    """A fresh context for work other requests join, serving `surface`, one of
+    `SHARED_SURFACES`, or no surface for `None`.
 
-    For a task several requests join, such as a replay two conversations both
-    wait on or a fetch several MCP requests share: run it in this context
-    (`asyncio.create_task(..., context=...)`) so the dfo-apis calls it makes name
-    neither the caller nor the turn that happened to start it. The supplied
-    caller and turn are cleared, as are an in-process call's mark, `_meta` and
-    progress sink (`common.service.supplied_call`) and the call's record verdicts
-    (`call_verdicts`), and `current_caller`, `current_turn` and
-    `current_user_agent` read no header of the MCP request in flight
-    (`in_shared_work`), and `current_mcp_client` names no client. Its dfo-apis calls name `surface`
-    (`vouched_caller_headers`), so name only a surface every request that can
-    join the work belongs to: key work requests of several surfaces can join
-    by surface, and pass the starter's `current_surface`.
+    Build it where such work starts, such as a replay two conversations both
+    wait on or a fetch several MCP requests share, and run the work in it
+    (`asyncio.create_task(..., context=...)`). It holds nothing of the request
+    that happened to start the work: every ContextVar reads its default, so the
+    work runs on no caller's deadline or budget, names no caller and no turn,
+    and records on no request's trace. It sets two of its own:
+    `in_shared_work` is true, and `current_shared_surface` is `surface`, which
+    its dfo-apis calls name (`vouched_caller_headers`). `current_caller`,
+    `current_turn` and `current_user_agent` read no header of an MCP request
+    there (`in_shared_work`), and `current_mcp_client` names no client. Name
+    only a surface every request that can join the work belongs to: key work
+    requests of several surfaces can join by surface, and pass the starter's
+    `current_surface`. A sub-task of the work joins no one new, so it copies the
+    current context as `asyncio.create_task` does by default.
 
     Raises:
         ValueError: `surface` is neither `None` nor in `SHARED_SURFACES`.
     """
     if surface is not None and surface not in SHARED_SURFACES:
         raise ValueError(f"{surface!r} is not a surface shared work can serve")
-    context = copy_context()
-    context.run(_supplied.set, None)
-    context.run(_supplied_turn.set, None)
+    context = Context()
     context.run(_shared_work.set, True)
     context.run(_shared_surface.set, surface)
-    context.run(clear_supplied_call)
-    # The starting call's record verdicts are cancelled when that call ends, which would
-    # cancel a read the work's other joiners wait on.
-    context.run(call_verdicts.set, None)
     return context
 
 

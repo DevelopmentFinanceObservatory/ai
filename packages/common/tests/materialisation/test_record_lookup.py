@@ -35,6 +35,7 @@ from common.materialisation.records.record_lookup import (
 from common.materialisation.records.record_verdict import (
     RecordVerdict,
     Verdict,
+    call_verdicts,
     frame_verdict,
     lookups_for_call,
 )
@@ -42,7 +43,6 @@ from common.materialisation.store import FrameIntegrityError
 from common.materialisation.stores.holder import RecordUndecodable, frame_mint_record, set_store
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.service.call_limit import CallDeadline, use_call_deadline
-from common.service.caller import call_verdicts
 
 _SPEC = "spec_" + "a" * 32
 _DATASET = FrameRef(spec_id=_SPEC, content_version="cv_" + "d" * 32)

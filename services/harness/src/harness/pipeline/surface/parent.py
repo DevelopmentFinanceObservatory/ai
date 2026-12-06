@@ -46,7 +46,12 @@ import logging
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any, NamedTuple, Protocol
 
-from common.service.caller import set_supplied_caller, set_supplied_turn, shared_work_context
+from common.service.caller import (
+    in_shared_work,
+    set_supplied_caller,
+    set_supplied_turn,
+    shared_work_context,
+)
 from common.service.supplied_call import ProgressSink
 from common.telemetry.tracing import turn_call_meta
 from fastmcp import FastMCP
@@ -508,9 +513,15 @@ async def call_child(
 def _call_context(caller: CallerTurn) -> contextvars.Context:
     """A copy of the current context that names `caller` to the child servers: its
     caller and turn, or for shared work, which names no caller, its surface
-    (`common.service.caller.shared_work_context`) and turn."""
+    (`common.service.caller.shared_work_context`) and turn. A call made inside shared
+    work copies that work's context, so it nests under the work's own spans; a
+    caller naming a surface outside shared work gets a fresh shared context."""
     if caller.caller is None and caller.surface is not None:
-        context = shared_work_context(surface=caller.surface)
+        context = (
+            contextvars.copy_context()
+            if in_shared_work()
+            else shared_work_context(surface=caller.surface)
+        )
     else:
         context = contextvars.copy_context()
         context.run(set_supplied_caller, caller.caller)

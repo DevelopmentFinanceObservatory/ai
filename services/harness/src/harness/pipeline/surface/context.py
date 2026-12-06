@@ -11,9 +11,9 @@ graph must stay runnable without any studio layer at all.
 
 `current_turn_id` holds the Studio turn's wire trace id beside it, which the
 same calls name (`current_caller_turn`), so a dfo-apis call names the turn that
-caused it. `shared_work_context` clears both
+caused it. `shared_work_context` holds neither
 for a task several requests join, names the Studio surface in their place,
-and detaches it from the turn's trace.
+and records on no turn's trace.
 
 `current_history` holds the turn's history arm and how it was chosen, fixed
 as the turn began (`harness.turn.conversation.usage.TurnUsage.history`), which every
@@ -40,10 +40,8 @@ from typing import TYPE_CHECKING, Literal, NamedTuple
 from common.service import caller as common_caller
 from common.service.caller import conversation_caller
 from google.genai import types
-from opentelemetry import context as otel_context
 
 from harness.pipeline.surface.parent import CallerTurn
-from harness.pipeline.surface.tool_surface import current_spec_uses
 
 if TYPE_CHECKING:
     from harness.settings import StudioHistory
@@ -144,9 +142,8 @@ def current_conversation_caller() -> str | None:
     caller rather than one every conversation-less call would share.
 
     `None` too inside work several requests join
-    (`common.service.caller.in_shared_work`), so a task run in
-    `common.service.caller.shared_work_context` names no conversation even where it
-    keeps the conversation's ids, as `harness.cards.rolling.recipe_replay`'s node tasks do.
+    (`common.service.caller.in_shared_work`), so shared work names no
+    conversation even where its own code sets a conversation id.
     """
     conversation = current_conversation_id.get()
     if conversation == NO_CONVERSATION or common_caller.in_shared_work():
@@ -167,31 +164,21 @@ def current_caller_turn() -> CallerTurn:
 
 
 def shared_work_context(*, surface: str = common_caller.STUDIO_SURFACE) -> Context:
-    """A copy of the current context that names no conversation and no turn,
-    and serves `surface`, Studio's by default.
+    """A fresh context for a task several requests join, serving `surface`, Studio's
+    by default (`common.service.caller.shared_work_context`).
 
-    For a task several requests join, such as a card's replay two conversations
-    both wait on (`harness.cards.rolling.cards`). The task's MCP clients name no
-    caller and no turn, only the Studio surface (`current_caller_turn`), and its
-    in-process dfo-apis calls none either (`common.service.caller.shared_work_context`),
-    so no conversation's identity is attached to the shared work, and its
-    dfo-apis calls still count as `surface`'s. The copy holds an
-    empty OpenTelemetry context too, so the task records on no turn's trace
-    and its MCP calls carry no turn's Langfuse session, user or tags
-    (`common.telemetry.tracing.turn_call_meta`), as work outside any turn does. It
-    reports its fetches to no turn's spec-use sink (`current_spec_uses`) and its
-    model calls to no turn's usage sink (`current_model_usage`).
+    For a task such as a card's replay two conversations both wait on
+    (`harness.cards.rolling.cards`). Every ContextVar reads its default there, so the
+    task's MCP clients name no caller and no turn, only `surface`
+    (`current_caller_turn`), and no conversation's identity is attached to it.
+    It records on no turn's trace, and its MCP calls carry no turn's Langfuse
+    session, user or tags (`common.telemetry.tracing.turn_call_meta`), as work
+    outside any turn does. It reports its fetches to no turn's spec-use sink
+    (`current_spec_uses`), its model calls to no turn's usage sink
+    (`current_model_usage`), and runs on no call's deadline and no step's or
+    turn's budget.
     """
-    context = common_caller.shared_work_context(surface=surface)
-    context.run(current_conversation_id.set, NO_CONVERSATION)
-    context.run(current_conversation_key.set, None)
-    context.run(current_turn_id.set, None)
-    context.run(current_history.set, None)
-    context.run(current_model_usage.set, None)
-    context.run(current_spec_uses.set, None)
-    # The attach lives in the copy and dies with it.
-    context.run(otel_context.attach, otel_context.Context())
-    return context
+    return common_caller.shared_work_context(surface=surface)
 
 
 __all__ = [

@@ -44,11 +44,14 @@ from harness.studio.auth import principal_for
 from harness.studio.refresh import (
     HARD_STOP_GRACE_S,
     REFRESH_CODES,
+    RUN_SPAN,
     LiveRefresh,
     _analysis_tools,
     build_live_refresh,
     create_live_refresh_router,
 )
+from opentelemetry import trace
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
 from ..support.replay_support import (
     FIRST,
@@ -981,6 +984,37 @@ async def test_a_replayed_card_is_rendered_on_the_new_frame(apis: RecordedApis) 
     )
     assert apis.rendered_on() == [REPLAYED]
     assert replayer.surfaces == ["website"]
+
+
+async def test_a_refresh_runs_under_one_span_of_its_own_beside_the_request_that_started_it(
+    apis: RecordedApis, exported_spans: InMemorySpanExporter
+) -> None:
+    """Every request for the card joins its run, so the run records on none of their
+    traces. It opens a span of its own, the root of its trace, which names the card and
+    the trace of the request that started it, and its replay's calls nest under it."""
+    seen: list[trace.SpanContext] = []
+
+    class Traced(Replayer):
+        async def __call__(self, *args: Any, **kwargs: Any) -> Any:
+            seen.append(trace.get_current_span().get_span_context())
+            return await super().__call__(*args, **kwargs)
+
+    service = service_over(apis, Traced(apis))
+    with trace.get_tracer(__name__).start_as_current_span("request") as request:
+        answer = await service.answer(component_id=CARD, revision=1)
+
+    assert answer.outcome == "redrawn"
+    (run,) = [span for span in exported_spans.get_finished_spans() if span.name == RUN_SPAN]
+    assert run.parent is None
+    assert run.context.trace_id != request.get_span_context().trace_id
+    assert dict(run.attributes or {}) == {
+        "dfo.component_id": CARD,
+        "dfo.revision": 1,
+        "dfo.started_by_trace_id": format(request.get_span_context().trace_id, "032x"),
+    }
+    assert [(seen_in.trace_id, seen_in.span_id) for seen_in in seen] == [
+        (run.context.trace_id, run.context.span_id)
+    ]
 
 
 @pytest.mark.parametrize("reason", ["mint_queued", "deadline", "busy"])
