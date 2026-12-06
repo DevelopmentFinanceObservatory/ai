@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from typing import Any, cast
 
 from harness import plan_display
+from harness.agents.host.events import GraphEvent, StepProgress
 from harness.graph.answer import (
     answer_frames,
     answer_notes,
@@ -23,7 +24,6 @@ from harness.graph.answer import (
     settled_steps,
     store_run_plan,
 )
-from harness.graph.events import GraphEvent, StepProgress
 from harness.graph.plan_done import StepSummary, authored_report, shown_stop
 from harness.graph.state import (
     APPROVED_RUN_KEY,

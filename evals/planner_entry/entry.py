@@ -60,14 +60,13 @@ from data_mcp.upstream.graph_wire import NodesResponse
 from data_mcp.upstream.nodes import NodeOutcome
 from google.genai import Client, types
 from google.genai.client import AsyncClient
-from harness.gemini_agent import RecordingState
-from harness.gemini_wire import model_retry_options
+from harness.agents.models.gemini_agent import RecordingState
+from harness.agents.models.gemini_wire import model_retry_options
+from harness.agents.planner.call import PlannerCall
+from harness.agents.planner.reads.source_reads import read_full_history
+from harness.agents.planner.submit.chain import first_year_reads
+from harness.agents.planner.translate.tool import build_translate
 from harness.graph.state import ORCHESTRATOR_SPECS_KEY
-from harness.orchestrator_tools import (
-    AskedOutput,
-    Resolver,
-    build_orchestrator_tools,
-)
 from harness.pipeline.contracts import resolver_digest
 from harness.pipeline.results import ProblemCode
 from harness.pipeline.stated_scope import StatedScopeReader
@@ -85,15 +84,16 @@ from harness.plan.state.plan_slots import SessionState, current_recorded_identit
 from harness.scripted import instruction_text
 from harness.settings import Settings
 from harness.studio_state import ConversationState
+from harness.tools.build import (
+    AskedOutput,
+    Resolver,
+    build_orchestrator_tools,
+)
+from harness.tools.call import HANDED_OFF, OrchestratorCall
 from harness.turn_budget import TurnBudget, current_turn_budget
 from house_policy import Pick, plan_sources, workflow_spec_ids
-from orchestrator.call import HANDED_OFF, OrchestratorCall
-from planner.call import PlannerCall
-from planner.source_reads import read_full_history
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 from score_result import TRANSLATE_STAGE, ResultMatch, Verdict
-from submission.service import first_year_reads
-from translator.tool import build_translate
 
 EVAL_DIR = Path(__file__).resolve().parent
 TASKS_DIR = EVAL_DIR / "tasks"
@@ -874,7 +874,7 @@ _ENTRY_ENDED = _DropEntryEnded()
 def quiet_logs() -> None:
     """Silence what a run's record already holds: the served planner's line for a tool
     that raised `EntryEnded`."""
-    logging.getLogger("planner.minimal.agent").addFilter(_ENTRY_ENDED)
+    logging.getLogger("harness.agents.planner.run").addFilter(_ENTRY_ENDED)
 
 
 @dataclass

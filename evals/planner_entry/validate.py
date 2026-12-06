@@ -77,6 +77,15 @@ from entry import (
     stray_recordings,
 )
 from google.genai import Client, types
+from harness.agents.host.adapter import store_searched_pin_readings
+from harness.agents.planner import tools as planner_tools
+from harness.agents.planner.call import PlannerCall
+from harness.agents.planner.call import Step as SessionStep
+from harness.agents.planner.draft.model import note_step
+from harness.agents.planner.prompt.declaration import PLAN_NAME
+from harness.agents.planner.run import DraftCall, note_answer
+from harness.agents.planner.submit.chain import COMBINATION_OPTIONS, COMBINE_OPTION, PROPOSE_PLAN
+from harness.agents.planner.translate.tool import build_translate
 from harness.graph.state import ORCHESTRATOR_SPECS_KEY
 from harness.pipeline.results import ProblemCode
 from harness.pipeline.surface.context import current_user_message
@@ -90,19 +99,10 @@ from harness.plan.state.plan_slots import (
     current_recorded_identity,
     save_plan_rounds,
 )
-from harness.planner_adapter import store_searched_pin_readings
 from harness.settings import Settings
-from harness.shared_tools import ASK_USER_NAME
 from harness.studio_state import ConversationState
+from harness.tools.shared import ASK_USER_NAME
 from harness.turn_budget import TurnBudget, current_turn_budget
-from planner import tools as planner_tools
-from planner.call import PlannerCall
-from planner.call import Step as SessionStep
-from planner.draft import note_step
-from planner.minimal.agent import DraftCall, note_answer
-from planner.minimal.declaration import PLAN_NAME
-from submission.service import COMBINATION_OPTIONS, COMBINE_OPTION, PROPOSE_PLAN
-from translator.tool import build_translate
 
 MINIMUM_TASKS = 60
 
@@ -319,7 +319,7 @@ async def accepted_run(
 
     async def propose(number: int) -> dict[str, Any]:
         # The served planner's `plan` tool readies the state for a first draft
-        # (`planner.minimal.agent.on_record`).
+        # (`harness.agents.planner.run.on_record`).
         save_plan_rounds(state, 0)
         clear_plan(state)
         call = DraftCall(state, call_id=f"propose_{number}")
@@ -347,7 +347,7 @@ async def accepted_run(
         first = await propose(1)
         if first.get("code") != ProblemCode.COMBINATION_UNASKED.value:
             return
-        # As the served planner keeps them (`planner.minimal.agent`): the refusal, the
+        # As the served planner keeps them (`harness.agents.planner.run`): the refusal, the
         # ask about the sum, and the user's pick of adding them.
         note_step(state, SessionStep(kind="response", name=PROPOSE_PLAN.call, body=first))
         ask = {

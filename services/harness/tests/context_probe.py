@@ -130,7 +130,7 @@ _RELAY_AUTHOR = re.compile(r"^\[([^\]]+)\]")
 RELAY_BUCKET = "text(fenced-relay)"
 RELAY_BUCKET_PREFIX = RELAY_BUCKET + ":"
 
-# The planner brief, bucketed on the opening words `planner.minimal.brief.render_brief`
+# The planner brief, bucketed on the opening words `harness.agents.planner.prompt.brief.render_brief`
 # gives it: the one part of a planner request the planner assembles itself, not a
 # relay or a tool answering. Spelled out, not imported, for the same reason
 # `RELAY_MARKER` is: importing it would hide the fact that the text moved, which is the

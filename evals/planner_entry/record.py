@@ -58,14 +58,14 @@ from entry import (
     surface_key,
 )
 from fastmcp import Client
+from harness.agents.planner.reads.source_reads import read_full_history
+from harness.agents.planner.submit.chain import first_year_reads
 from harness.pipeline.contracts import ResolverError, resolver_digest
 from harness.pipeline.surface.skills import DFO_FAQ_SKILL_ID
 from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSchema
 from harness.plan.state.plan_slots import SessionState
 from harness.settings import Settings
 from mcp.types import TextContent
-from planner.source_reads import read_full_history
-from submission.service import first_year_reads
 from validate import Payload, accepted_run, served_state, task_payloads, tool_schemas
 
 
@@ -174,7 +174,7 @@ async def _skill_results(client: Any, skill_ids: Sequence[str]) -> dict[str, dic
 
 
 # How long a first-year read may take while recording. Production allows
-# `planner.source_reads.FIRST_YEAR_READ_DEADLINE_SECONDS`. A replay answers at
+# `harness.agents.planner.reads.source_reads.FIRST_YEAR_READ_DEADLINE_SECONDS`. A replay answers at
 # once, so a recording keeps whatever Search answers, however long it takes.
 RECORDING_READ_SECONDS = 180.0
 

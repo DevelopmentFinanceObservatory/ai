@@ -143,7 +143,7 @@ _FRAME_OUT = ToolOutput(extract=Extract.FRAME_REF_PAIR, artifact=ArtifactKind.FR
 _VERB_RESULT_HASH = "103dd6bab48ec0b2d990eab80e0ae45032d3e549db10eb0f37d0f6c8202c6e40"
 
 # The pin of `get_data` covers its `goal` parameter, which orders the `Next:` line its
-# digest ends with on `/mcp` (`harness.next_line`).
+# digest ends with on `/mcp` (`harness.public_mcp.server.next_line`).
 CAPABILITIES: tuple[ToolCapability, ...] = (
     ToolCapability(
         tool=_data("search"),
@@ -168,7 +168,7 @@ CAPABILITIES: tuple[ToolCapability, ...] = (
     # The harness's own read: `harness.graph`'s `seed` node resolves each seed's
     # identity again through Search, as does `harness.pipeline.translation.discovery.discover_source` for a seed's
     # identity over a plan's years, and the `switch` node compiles a switched
-    # scope choice through it (`scope_entries`), as `planner.source_reads.compile_whole`
+    # scope choice through it (`scope_entries`), as `harness.agents.planner.reads.source_reads.compile_whole`
     # asks for a share's whole (`whole`). data-mcp stores the definition as it answers.
     ToolCapability(
         tool=_data("resolve_definition"),

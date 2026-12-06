@@ -29,6 +29,7 @@ from common.materialisation.trace import MaterialisationTrace
 from data_mcp.frames.parse import observed_shape
 from dfo_frame_grammar import Frame
 from fastmcp import Client
+from harness.agents.planner.translate.tool import restated_to_the_data
 from harness.graph.answer import answer_notes
 from harness.pipeline.compilation.compile import compile_plan
 from harness.pipeline.compilation.issues import CompileResult
@@ -95,9 +96,8 @@ from harness.plan.terms.records import (
     StatVarReading,
 )
 from harness.plan.terms.workflow import OpenAxis, OpenEntityAxis, ResolvedEntity, SelectedSource
-from harness.public_mcp.ops import vouched_executor
+from harness.public_mcp.ops.ops import vouched_executor
 from pydantic import JsonValue
-from translator.tool import restated_to_the_data
 
 from ...runner_frames import hold_root, result_table
 from .conftest import ScriptedSurface, ok, refusal

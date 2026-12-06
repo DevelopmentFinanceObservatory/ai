@@ -10,7 +10,7 @@ dfo-ai is the AI layer of the Development Finance Observatory
 FastAPI, and powers the site's chat-and-canvas workspace (DFO Studio) over
 an SSE event stream: the frozen wire contract in
 `docs/studio-contract-v1.md`. A data turn runs one agent that calls its
-own tools (`services/harness/src/orchestrator/README.md`) inside the turn
+own tools (`services/harness/src/harness/agents/orchestrator/README.md`) inside the turn
 graph (`harness.graph`), whose nodes run on the harness's own turn loop
 (`harness.turn`) and own routing, approval and execution; card edits, canvas
 mutations, and cancellation are direct studio routes (see
@@ -19,14 +19,14 @@ presentation-mcp inside its own process and calls them in process, and
 serves them to outside MCP clients through the combined server at `/mcp/`.
 
 The agent keeps its message history across its runs in a turn
-(`orchestrator.run.StoredHistory`), so each run reads its own earlier calls
+(`harness.agents.orchestrator.run.StoredHistory`), so each run reads its own earlier calls
 and their results. Its `plan` and `ask_user` tools record a hand-off and end
 its run; when the graph comes back, the `orchestrate` node
 (`harness.graph.orchestrate`) answers the open call with a function response
 under the call's id. The agent reads a plan's frames, step summaries, asks
 and plan record, or the user's answers, as that call's result. The `seed`
 node's hand-back, the runs and datasets a turn opens with, answers no call:
-`orchestrator.run.run_orchestrator` sends it after the user's message on the
+`harness.agents.orchestrator.run.run_orchestrator` sends it after the user's message on the
 turn's first request.
 
 **`services/harness/src/planner`** is the Planner Agent: the agent that
@@ -35,13 +35,13 @@ the alternatives it considered, and the evidence an acceptable answer rests on.
 It holds the plan at the user's approval, ships inside `harness` as a sibling
 top-level module, and knows nothing about execution. The DFO Studio runs the
 modules described below, adapted for its workflow by
-`harness.planner_adapter.PlannerAdapter`. The planner runs inside the turn's
+`harness.agents.host.adapter.PlannerAdapter`. The planner runs inside the turn's
 `planner` node (`harness.graph.planning`) as a Pydantic AI run
-(`planner.minimal.agent.run_minimal_planner`) with a short instruction, a brief
+(`harness.agents.planner.run.run_minimal_planner`) with a short instruction, a brief
 rendered from the turn's state, and three tools: `plan`, which takes the whole
 draft program, `ask_user` and `get_skill`. Its model calls go through
-`planner.model` over `harness.gemini_wire`, and the adapter writes each response
-and its tools' answers to the turn's transcript (`planner.session`).
+`harness.agents.models.gemini_model` over `harness.agents.models.gemini_wire`, and the adapter writes each response
+and its tools' answers to the turn's transcript (`harness.agents.planner.session`).
 
 The plan-approve-execute workflow spans four top-level modules beside it,
 `planner`, `translator`, `compiler` and `executor`. The planner settles
@@ -58,14 +58,14 @@ requirement (an aggregate, a growth, a comparison, and so on), alongside the
 dataset requirements that feed them, and the planner's tools answer with a
 typed result carrying a stable code, rather than an unstructured error string,
 so a caller can branch on what stopped a call without parsing its message.
-The server lowers each draft program to a plan (`planner.draft.lower`) and
-admits it as a `propose_plan` call (`planner.tools.propose_and_translate`),
+The server lowers each draft program to a plan (`harness.agents.planner.draft.model.lower`) and
+admits it as a `propose_plan` call (`harness.agents.planner.tools.propose_and_translate`),
 which runs translation on the plan it recorded. The plan passes through session
 state, and a draft that does not compile comes back to the model as a list of
-problems in the draft's own words (`planner.minimal.refusals`).
+problems in the draft's own words (`harness.agents.planner.prompt.refusals`).
 Nothing runs until the user approves. A proposal whose translation
 compiles declares the plan ready for the user's answer in code
-(`planner.tools.declare_ready`). It approves nothing and executes nothing.
+(`harness.agents.planner.tools.declare_ready`). It approves nothing and executes nothing.
 The gate is the workflow's approval interrupt, raised by its `approve` node and answered through `POST /api/studio/interrupt`, keyed
 on the plan's revision rather than its version integer, so what runs is
 exactly what was approved. The executor, also code, takes the
@@ -79,7 +79,7 @@ each derived result published with its replay recipe, or `FAILED` on a
 planner, or a run whose publication failed. An `Accepted` run whose
 publication is still unfinished leaves the plan `EXECUTING` until a later turn
 completes it.
-See `services/harness/src/planner/README.md` and
+See `services/harness/src/harness/agents/planner/README.md` and
 `services/harness/src/harness/pipeline/README.md`.
 
 **`services/data-mcp`** is a FastMCP server over the Data API of the
@@ -183,7 +183,7 @@ source out of a `describe` answer. `harness.pipeline.execution.run` keeps each s
 text as its step's `StepRecord.digest`, which the workflow's `plan_done`
 node hands to the agent as `step_summaries`. The planner's model reaches
 these Python functions through its three declarations
-(`planner.minimal.declaration`), so no `CallToolResult` dump is built for
+(`harness.agents.planner.prompt.declaration`), so no `CallToolResult` dump is built for
 them. Where a tool does answer with a
 digest, a refusal's machine-readable detail rides the same call. data-mcp and
 analysis-mcp put the actionable recovery grammar in `structuredContent`, and
@@ -277,7 +277,7 @@ names should stay org-agnostic until then.
 Config uses `pydantic-settings`, subclassing `common.service.settings.BaseServiceSettings` and
 driven entirely by environment variables. Each service has one `Settings`
 class for the service itself; harness carries a second,
-`planner.settings.AgentSettings`, so the planner pins its own model without
+`harness.agents.models.settings.AgentSettings`, so the planner pins its own model without
 a caller reading a model string having to import the service's session
 backend. Recognised names include `DFO_APIS_URL`, `DFO_SITE_ORIGIN`
 (required on Cloud Run), `PRESENTATION_PUBLIC_URL` (required), `MODEL_NAME`,

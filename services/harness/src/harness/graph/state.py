@@ -78,7 +78,7 @@ if TYPE_CHECKING:
 APPROVE_PAUSE: Final = "approve"
 
 # The orchestrator's turn state, written by its tools
-# (`harness.orchestrator_tools`) and read by the turn's nodes.
+# (`harness.tools.build`) and read by the turn's nodes.
 ORCHESTRATOR_FRAMES_KEY = "orchestrator:frames"  # frame id -> {"ref", "view", "store_ref"}
 # The members of a frame's entry naming the plan step whose result it was
 # registered as: the step's id and the revision of the plan it ran in
@@ -113,7 +113,7 @@ ORCHESTRATOR_SPEC_WARNINGS_KEY = "orchestrator:spec_warnings"
 # skill id -> its description, as the search envelope that named it states it,
 # for each skill a search this turn named (`store_search`). The planner's brief
 # lists each skill its readings name with this description
-# (`planner.minimal.brief`).
+# (`harness.agents.planner.prompt.brief`).
 ORCHESTRATOR_SKILL_DESCRIPTIONS_KEY = "orchestrator:skill_descriptions"
 # The spec_ids whose unit the user settled this turn: each part a unit
 # question covered and the count picked beside it, whether Search served,
@@ -122,7 +122,7 @@ ORCHESTRATOR_SKILL_DESCRIPTIONS_KEY = "orchestrator:skill_descriptions"
 ORCHESTRATOR_UNIT_SETTLED_KEY = "orchestrator:unit_settled"
 # The spec_ids the `ask` node re-read each part in, by the part a unit question
 # covered (`unit_reads`, `record_unit_read`), so the prices the user chose
-# reach the re-read series (`planner.call.prices_chosen`).
+# reach the re-read series (`harness.agents.planner.call.prices_chosen`).
 ORCHESTRATOR_UNIT_READ_KEY = "orchestrator:unit_read"
 # Each part a unit question covered -> the series the agent fetches for it,
 # the unit that series is served in after the answer, the question's lead
@@ -130,14 +130,14 @@ ORCHESTRATOR_UNIT_READ_KEY = "orchestrator:unit_read"
 # `record_unit_served`): the chosen unit when Search serves or re-reads it,
 # the served unit when Search refuses the re-read. Written once, by the `ask`
 # node: admission holds the part to that unit in the plan that first states
-# it (`planner.call.prices_chosen`), and the plan holds it from then on
-# (`submission.service._user_prices`).
+# it (`harness.agents.planner.call.prices_chosen`), and the plan holds it from then on
+# (`harness.agents.planner.submit.chain._user_prices`).
 ORCHESTRATOR_UNIT_SERVED_KEY = "orchestrator:unit_served"
 # Each part a unit question put on a unit row that the plan does not read
 # -> the series Search read it as in the unit a switch of the row picked,
 # and that unit, as `ServedUnit` JSON (`units_reread`, `record_units_reread`).
 # Written only by a unit row's switch (`harness.graph.switch`), for those
-# parts alone, and read only for them (`submission.service._user_prices`):
+# parts alone, and read only for them (`harness.agents.planner.submit.chain._user_prices`):
 # a part a later plan adds is pinned in the row's unit to that series.
 ORCHESTRATOR_UNIT_REREAD_KEY = "orchestrator:unit_reread"
 # The decision on each part's prices this turn, part identity
@@ -167,7 +167,7 @@ ORCHESTRATOR_UNIT_DEFAULTS_KEY = "orchestrator:unit_defaults"
 # themselves resolve through `harness.plan.model.plan.earlier_block`.
 ORCHESTRATOR_PRIOR_LEDGER_KEY = "orchestrator:prior_ledger"
 # The orchestrator's conversation while its run waits on a hand-back, as
-# `orchestrator.run.StoredHistory` JSON, written and taken by the
+# `harness.agents.orchestrator.run.StoredHistory` JSON, written and taken by the
 # `orchestrate` node. The write that closes the turn drops it.
 ORCHESTRATOR_HISTORY_KEY = WAITING_HISTORY_KEY
 # On a `full` turn whose orchestrator could not open on the conversation
@@ -1130,7 +1130,7 @@ _PENDING_ACTION = TypeAdapter(Annotated[PendingAsk | PendingPlan, Field(discrimi
 
 
 # Calls one turn may make of each of the orchestrator's tools
-# (`harness.orchestrator_tools`). `search` counts every resolver call, `fetch`
+# (`harness.tools.build`). `search` counts every resolver call, `fetch`
 # every dataset read; a plan is one per turn, and a plan that failed gives it
 # back (`plan_done`) for a brief that avoids the failure. `make_charts` counts
 # the calls that drew at least one chart, `make_charts_failed` the calls that

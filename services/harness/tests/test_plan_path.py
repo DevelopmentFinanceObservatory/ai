@@ -26,9 +26,9 @@ from data_mcp.refusals.codes import ToolErrorCode as DataCode
 from data_mcp.refusals.refusal import ToolRefusal as DataRefusal
 from dfo_analysis_engine.execution_identity import ExecutionIdentity
 from harness import model_facing_limits
+from harness.agents.host.events import StepProgress
 from harness.graph import plan_done as plan_done_module
 from harness.graph.approve import APPROVE_MESSAGE
-from harness.graph.events import StepProgress
 from harness.graph.plan_done import (
     HandBack,
     StepSummary,

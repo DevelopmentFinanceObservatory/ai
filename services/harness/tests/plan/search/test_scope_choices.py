@@ -12,6 +12,8 @@ from typing import Any, cast
 
 import pytest
 from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
+from harness.agents.planner.reads import source_reads as planner_source_reads
+from harness.agents.planner.submit.chain import Unpinned
 from harness.pipeline.surface.tool_surface import ToolCallResult
 from harness.pipeline.translation.discovery.discover_source import found_blocks
 from harness.plan.search.envelope import outcome_from_envelope
@@ -22,8 +24,6 @@ from harness.plan.search.scope_choices import (
     measure_changing_drops,
 )
 from harness.plan.state.plan_slots import pin_sources
-from planner import source_reads as planner_source_reads
-from submission.service import Unpinned
 
 _RECORDED = json.loads(
     (Path(__file__).parent.parent.parent / "fixtures" / "prices_decision_uk_oda.json").read_text()

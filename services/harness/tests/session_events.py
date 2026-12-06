@@ -12,9 +12,9 @@ from collections.abc import Mapping
 from typing import Any, cast
 
 from google.genai import types
+from harness.agents.planner.session import answers_record, response_record
 from harness.turn import transcript
 from harness.turn.store import AgentRecord
-from planner.session import answers_record, response_record
 
 
 def tool_call(call_id: str | None, name: str, args: Mapping[str, Any]) -> types.FunctionCall:

@@ -26,15 +26,17 @@ from common.telemetry.tracing import (
     init_telemetry,
     turn_segment,
 )
+from harness.agents.models.gemini_model import planner_model
+from harness.agents.models.settings import AgentSettings
+from harness.agents.planner.run import MINIMAL_AGENT_NAME as AGENT_NAME
 from harness.turn_budget import COMPLETION_START_TIME, TurnBudget
 from opentelemetry import trace
 from opentelemetry.sdk.trace import ReadableSpan
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from opentelemetry.trace import StatusCode
-from planner.minimal.agent import MINIMAL_AGENT_NAME as AGENT_NAME
-from planner.model import planner_model
-from planner.settings import AgentSettings
 
+from ..agents.models.test_gemini_model import MODEL as _PLANNER_MODEL
+from ..agents.models.test_gemini_model import _pai
 from ..planner_expectations import expect, expectation_name, shared
 from ..planner_host import KEY, ask_call
 from ..scripted_genai import (
@@ -45,8 +47,6 @@ from ..scripted_genai import (
     reply,
     thought_part,
 )
-from ..test_planner_model import MODEL as _PLANNER_MODEL
-from ..test_planner_model import _pai
 from ..test_planner_node import (
     _STREAMED,
     _UNREAD,
@@ -64,7 +64,7 @@ _THE_SESSION = "<the session>"
 _OBSERVATION_TYPE = "langfuse.observation.type"
 _USAGE_DETAILS = "langfuse.observation.usage_details"
 # The number of a call's attempts discarded for a malformed function call
-# (`harness.gemini_wire`).
+# (`harness.agents.models.gemini_wire`).
 _MALFORMED_DISCARDED = "dfo.model.malformed_attempts_discarded"
 
 # The observation type Langfuse gives each GenAI operation

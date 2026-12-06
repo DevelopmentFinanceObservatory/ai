@@ -54,7 +54,7 @@ logger = logging.getLogger(__name__)
 PROVIDER_AXIS = "provider"
 
 # The words the plan card's provider rows name each provider option in
-# (`submission.service._provider_line`), and the question about a stated choice
+# (`harness.agents.planner.submit.chain._provider_line`), and the question about a stated choice
 # Search left out names it in (`harness.pipeline.translation.stated_drop`). An option missing here is
 # named by the label its provider choice gives it.
 PROVIDER_OPTION_LABELS: Mapping[str, str] = {
@@ -556,14 +556,14 @@ class PartScope(StrictModel):
 # planner's own words settled, so they are the planner's. They are the
 # measure basis or provider scope of a pin compiled to put a calculation's
 # inputs on one basis or one provider scope
-# (`planner.source_reads.compile_on_basis`), and every axis an entry settled
+# (`harness.agents.planner.reads.source_reads.compile_on_basis`), and every axis an entry settled
 # on a pin searched for an input the planner pinned no dataset for, posted
 # with the planner's words and no message of the user's
-# (`planner.source_reads.pin_by_search`). The block is the one source of truth.
+# (`harness.agents.planner.reads.source_reads.pin_by_search`). The block is the one source of truth.
 # `harness.pipeline.contracts.reading_facts` copies it to the stored reading
 # (`harness.turn_records.SearchReading.planner_axes`), which
-# `carried_entries`' callers read; `submission.service._input_bases` and
-# `submission.service.scope_choice_decisions` read it off the pin's block. A
+# `carried_entries`' callers read; `harness.agents.planner.submit.chain._input_bases` and
+# `harness.agents.planner.submit.chain.scope_choice_decisions` read it off the pin's block. A
 # block Search answers afresh carries none, so a switch on the plan card
 # drops the switched axis from it and keeps the others (`harness.graph.switch`).
 PLANNER_AXES_BLOCK_KEY = "_planner_axes"

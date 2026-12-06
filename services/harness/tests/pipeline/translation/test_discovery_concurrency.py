@@ -46,7 +46,7 @@ from harness.plan.model.requirements import (
 from harness.plan.search.envelope import DiscoveryStatus
 from harness.plan.terms.records import GroupBy, Period
 from harness.plan.terms.workflow import SelectedSource
-from harness.public_mcp.ops import vouched_executor
+from harness.public_mcp.ops.ops import vouched_executor
 
 from ...described_nodes import stat_var_node
 from ...search_results import search_result_parts

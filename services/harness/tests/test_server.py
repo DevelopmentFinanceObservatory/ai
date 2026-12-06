@@ -17,6 +17,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from harness import __version__
 from harness import server as server_module
+from harness.agents.models.surface import ModelNameRefusedError
 from harness.server import create_app
 from harness.settings import (
     PRESENTATION_MCP_MOUNT_PATH,
@@ -24,7 +25,6 @@ from harness.settings import (
 )
 from harness.studio_stream import SHUTDOWN_WAIT_S
 from harness.studio_translate import _RecordingSurface
-from harness.surface import ModelNameRefusedError
 from harness.wire import TURN_INDEX_HEADER
 from presentation_mcp import tools
 from presentation_mcp.views.theme import THEME_CSS, THEME_HASH

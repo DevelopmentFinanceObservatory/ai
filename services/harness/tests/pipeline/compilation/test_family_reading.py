@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from harness.agents.planner.submit import chain as submission_service
 from harness.pipeline.compilation.compile import compile_plan
 from harness.pipeline.compilation.issues import CompileIssueCode, CompileResult
 from harness.pipeline.surface.capabilities import ToolCapability
@@ -73,7 +74,6 @@ from harness.plan.terms.records import (
 )
 from harness.plan.terms.workflow import OpenAxis, ReadingSetBy, SelectedSource
 from harness.plan_display import _reading_clause, card_choice_text
-from submission import service as submission_service
 
 _BLOCKS: dict[str, Any] = json.loads(
     (Path(__file__).parent.parent.parent / "fixtures" / "family_spec_blocks.json").read_text()

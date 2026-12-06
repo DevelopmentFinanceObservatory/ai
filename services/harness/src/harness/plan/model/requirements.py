@@ -334,7 +334,7 @@ class DatasetRequirement(TaggedModel):
         exclude_if=lambda whole_of: whole_of is None,
     )
     # The provider option the user's words ask this figure to count, which admission
-    # counts its pin on (`submission.service._declared_claims`).
+    # counts its pin on (`harness.agents.planner.submit.chain._declared_claims`).
     scope_options: Annotated[tuple[ProviderOptionId, ...], HASHED_WHEN_SET] = Field(
         default=(), max_length=1, exclude_if=lambda options: not options
     )
@@ -1010,7 +1010,7 @@ class UnsupportedOperation(TitlelessEnum):
     UNSUPPORTED_ASK = "unsupported_ask"
     # The parties an ask breaks its answer down by, where no source the ask's
     # own answer pins holds more of them than the answer keeps
-    # (`submission.service`).
+    # (`harness.agents.planner.submit.chain`).
     BREAKDOWN_NOT_KEPT = "breakdown_not_kept"
 
 
@@ -2669,7 +2669,7 @@ def _same(first: Any, second: Any) -> bool:
 
 # The `DecisionFixes` field no requirement is held to. Code writes
 # `source_spec_id` on the decisions a pin states and moves it with the pin
-# (`submission.service._measure_decisions`, `_scope_decisions`, `_repinned`);
+# (`harness.agents.planner.submit.chain._measure_decisions`, `_scope_decisions`, `_repinned`);
 # a draft cannot name it.
 _UNCHECKED_FIXES = frozenset({"source_spec_id"})
 

@@ -41,7 +41,6 @@ from harness.derived_frames import derived_recipe
 from harness.graph.answer import answer_frames, link_evidence_to_terminal_frames
 from harness.graph.state import ORCHESTRATOR_FRAMES_KEY, frame_id_for, register_frames
 from harness.mcp_client import McpExecutor
-from harness.orchestrator_tools import build_orchestrator_tools
 from harness.pipeline.compilation.compile import compile_plan
 from harness.pipeline.contracts import HarnessCode
 from harness.pipeline.execution.completion import ResultPublisher
@@ -99,13 +98,14 @@ from harness.plan.terms.records import (
 )
 from harness.plan.terms.workflow import OpenEntityAxis, ResolvedEntity, SelectedSource
 from harness.provenance import ProvenanceStore, data_artifact
-from harness.public_mcp.ops import vouched_executor
+from harness.public_mcp.ops.ops import vouched_executor
 from harness.recipe_replay import Pending, Replayed, replay_recipe
 from harness.recipe_replay import Refused as ReplayRefused
 from harness.server import create_app
 from harness.settings import Settings
 from harness.studio_translate import _RecordingSurface
-from orchestrator.call import OrchestratorCall
+from harness.tools.build import build_orchestrator_tools
+from harness.tools.call import OrchestratorCall
 from presentation_mcp.assembler.contract import RESOLVED_PAYLOAD_META_KEY
 from testkit.env import clean_env
 

@@ -49,10 +49,10 @@ from typing import Any
 
 from cells import latest, left_out_reason
 from entry import RECORD_SCHEMA, Task, inputs_digest, load_every_task, load_recording
+from harness.agents.models.settings import AgentSettings
 from langfuse import Evaluation, Langfuse
 from langfuse.api import DatasetItem, NotFoundError
 from opentelemetry.sdk.trace import TracerProvider
-from planner.settings import AgentSettings
 from summarise import (
     check_schema,
     read_records,

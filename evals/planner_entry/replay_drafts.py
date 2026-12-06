@@ -79,6 +79,7 @@ from entry import (
     surface_key,
 )
 from google.genai import types
+from harness.agents.planner.call import PlannerCall
 from harness.pipeline.stated_scope import StatedScopeNotServedError, TextReading
 from harness.pipeline.surface.tool_surface import (
     ToolCallResult,
@@ -86,7 +87,6 @@ from harness.pipeline.surface.tool_surface import (
     ToolSurfaceUnavailableError,
 )
 from minimal_entry import STATED_SCOPE_READ, minimal_entry
-from planner.call import PlannerCall
 from validate import SCRIPTED_USAGE, ScriptedModel
 
 # The arm whose records' drafts a replay reads unless told others (`arms.BASELINE`).

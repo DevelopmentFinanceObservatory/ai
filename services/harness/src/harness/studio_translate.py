@@ -59,14 +59,23 @@ from common.telemetry.mcp_middleware import WRITE_TOKEN_KEY
 from common.telemetry.tracing import record_event, record_span
 from data_mcp.upstream.catalogue_counts import COUNTS_UNAVAILABLE
 from google.genai import types
-from orchestrator.run import ModelResponded, TextDelta, ToolsAnswered
-from planner.minimal.declaration import NOT_RUN, PLAN_NAME
-from planner.pydantic_agent import PlannerAnswers, PlannerResponse
-from planner.tools import PROPOSE_PLAN
 from pydantic import ValidationError
-from submission.service import SEARCH_DEFAULT_RATIONALE
 
 from harness import plan_display
+from harness.agents.host.events import (
+    AgentStatus,
+    GraphEvent,
+    PlannerStarted,
+    SeedWritten,
+    StepProgress,
+    StepSettled,
+)
+from harness.agents.host.switch_outcome import offered_slots
+from harness.agents.orchestrator.run import ModelResponded, TextDelta, ToolsAnswered
+from harness.agents.planner.prompt.declaration import NOT_RUN, PLAN_NAME
+from harness.agents.planner.pydantic_run import PlannerAnswers, PlannerResponse
+from harness.agents.planner.submit.chain import SEARCH_DEFAULT_RATIONALE
+from harness.agents.planner.tools import PROPOSE_PLAN
 from harness.card_unit import (
     ConversationBlocks,
     SummedFrame,
@@ -80,14 +89,6 @@ from harness.card_unit import (
 )
 from harness.chart_binding import MAX_CHARTS_PER_CALL
 from harness.fatal_codes import stated_refusal, wire_error
-from harness.graph.events import (
-    AgentStatus,
-    GraphEvent,
-    PlannerStarted,
-    SeedWritten,
-    StepProgress,
-    StepSettled,
-)
 from harness.graph.interfaces import Executor
 from harness.graph.orchestrate import HAND_OFF_EDGES
 from harness.graph.state import (
@@ -99,7 +100,6 @@ from harness.graph.state import (
 )
 from harness.graph.switch import APPLY_CHOICE_STEP_TOOL
 from harness.mcp_client import _manifest_summary
-from harness.orchestrator_tools import HANDED_OFF, current_chart_entry, cut_cards
 from harness.pipeline.contracts import HarnessCode, harness_refusal
 from harness.pipeline.execution.artifacts import declared_ranked_before_limit
 from harness.pipeline.execution.outcomes import RefusalKind
@@ -146,7 +146,7 @@ from harness.studio_state import (
     land_component as state_land_component,
 )
 from harness.studio_store import StudioStore, keep_turn_records
-from harness.switch_outcome import offered_slots
+from harness.tools.build import HANDED_OFF, current_chart_entry, cut_cards
 from harness.turn.events import NodeDone, Paused, TurnEvent, TurnFailed
 from harness.turn_records import (
     basis_line,
@@ -244,7 +244,7 @@ _READING_NOTE = "reading a method note"
 _RESOLVED_BY_TO_WIRE = {"planner_default": "default", "user": "user"}
 
 # The line a `propose_plan` call opens and its response closes. The call
-# runs the translation (`planner.tools.propose_and_translate`), so
+# runs the translation (`harness.agents.planner.tools.propose_and_translate`), so
 # the line's duration covers it. The label stays generic: a call's arguments
 # are a patch on the recorded plan, so they name only the datasets the patch
 # changes, and the recorded plan is not yet the one being checked. The
@@ -520,7 +520,7 @@ class _ExecutorRecord:
     # (`_RecordingSurface.call_tool`).
     step_id: str | None = None
     # Stamped by `_RecordingExecutor.land_component` right after the write
-    # it belongs to returns (`make_charts`, `harness.orchestrator_tools`), for
+    # it belongs to returns (`make_charts`, `harness.tools.build`), for
     # a write the executor returned as drawn (`McpExecutor` refuses a stored
     # card it cannot read). Not a decision; the landing happens later, at
     # drain time, when
@@ -536,7 +536,7 @@ class _ExecutorRecord:
     # with the write token, which the card's write commits with the card.
     card_lineage: CardLineage | None = None
     # The `make_charts` call and chart entry a write drew, read off
-    # `harness.orchestrator_tools.current_chart_entry` at call time; `None`
+    # `harness.tools.build.current_chart_entry` at call time; `None`
     # for a call outside `make_charts`.
     chart_entry: tuple[str, int] | None = None
     # Stamped with `land`: the plan step whose result the frame the card
@@ -3876,7 +3876,7 @@ def _retry_key(name: str, args: Mapping[str, Any]) -> tuple[str, str]:
 _QUIET_CALLS = frozenset({"plan", "get_skill"})
 _SKILL_READS = frozenset({"get_skill"})
 # The calls that write a plan: the served planner's `plan`
-# (`planner.minimal.declaration.PLAN_NAME`), and `propose_plan` and `reject_plan`,
+# (`harness.agents.planner.prompt.declaration.PLAN_NAME`), and `propose_plan` and `reject_plan`,
 # which no planner sends now and which stay here so a conversation stored with them
 # still reads. Each response runs its first and refuses the rest unrun.
 _PLAN_CALLS = frozenset({PROPOSE_PLAN, "reject_plan", PLAN_NAME})

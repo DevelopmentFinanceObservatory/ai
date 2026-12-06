@@ -260,7 +260,7 @@ class DecisionScope(StrictModel):
 
 
 # How a calculation qualifies the answer where its inputs differ on one aligned
-# axis, one caveat per axis (`submission.service._DIFFERENCES`).
+# axis, one caveat per axis (`harness.agents.planner.submit.chain._DIFFERENCES`).
 DifferenceCaveat = Literal["providers_differ", "bases_differ"]
 
 # How a decision `propose_plan` writes qualifies the answer (`Decision.caveat`): a
@@ -283,7 +283,7 @@ class Decision(_Choice):
         default=None,
     )
     # Set only on a decision `propose_plan` writes for a scope choice of a
-    # pinned source (`submission.service._scope_decisions`). Left out of
+    # pinned source (`harness.agents.planner.submit.chain._scope_decisions`). Left out of
     # every dump while unset, so a plan stating none keeps its serialised
     # form and its `plan_revision`.
     scope: Annotated[DecisionScope | None, HASHED_WHEN_SET] = Field(
@@ -293,7 +293,7 @@ class Decision(_Choice):
     # the answer, whose `rationale` says how: a calculation whose inputs count
     # different providers (`providers_differ`) or are counted on different
     # measure bases (`bases_differ`), or a total compiled from its part
-    # (`derived_whole`) (`submission.service._difference_decisions`,
+    # (`derived_whole`) (`harness.agents.planner.submit.chain._difference_decisions`,
     # `_whole_decisions`). Absent from `DecisionDraft`, so the planner cannot
     # set it.
     caveat: Annotated[DecisionCaveat | None, HASHED_WHEN_SET] = Field(
@@ -375,7 +375,7 @@ def pin_slot_moves(origin: str, target: str) -> dict[str, str]:
 
 # The name of each `DecisionFixes` field a `DecisionDraft` may list.
 # `source_spec_id` is absent. A pin needs no decision, and `propose_plan`
-# writes the one a measure pin states (`submission.service._measure_decisions`).
+# writes the one a measure pin states (`harness.agents.planner.submit.chain._measure_decisions`).
 FixedField = Literal[
     "period",
     "unit",

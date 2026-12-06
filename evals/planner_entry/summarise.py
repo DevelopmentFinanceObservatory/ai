@@ -52,7 +52,7 @@ from entry import (
     load_every_task,
     record_period_reduction,
 )
-from planner.draft import Op, raw_steps
+from harness.agents.planner.draft.model import Op, raw_steps
 from score_result import Verdict
 
 BOOTSTRAP_RESAMPLES = 4000
@@ -120,7 +120,7 @@ class Run:
     datasets: int
     # The reads the model's own first call wrote, and those stating a unit: the draft's
     # reads for a planner whose `plan` call the server lowers, which writes a reading's
-    # unit on its own (`planner.draft`), else the first proposal's datasets.
+    # unit on its own (`harness.agents.planner.draft.model`), else the first proposal's datasets.
     unit_said: int
     reads_said: int
     calls: int
