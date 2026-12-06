@@ -3,8 +3,8 @@
 The orchestrator's searches and hand-off replay from the recording
 (`entry.orchestrator_state`), and the graph's `plan_start` node writes the brief and
 asks, so the planner opens on the state a Studio turn hands it. The planner runs
-through Studio's own adapter (`harness.planner_adapter.PlannerAdapter`), with
-the arm's prefix cache, so each run's brief, model calls and endings are Studio's.
+through Studio's own adapter (`harness.planner_adapter.PlannerAdapter`), so each
+run's brief, model calls and endings are Studio's.
 Its model calls go through the probe's client (`entry.Probe.client`), which applies
 the arm's request edits (`entry.RequestEdit`) and keeps each generation's usage in
 `calls`. `get_skill`, Search and the source reads go to `surface.tools`; translation
@@ -250,9 +250,9 @@ class _Translation:
 # (`translate`, `EntrySettings.client`), and the replay of the record replaces each
 # (`replay_drafts.replay_record`).
 DOORS = frozenset({"surface", "translate", "client", "stated_scope"})
-# The adapter's other parameters, which read nothing outside the run: its settings,
-# the prefix cache and the list each run's record goes to.
-NOT_DOORS = frozenset({"settings", "agent_settings", "prefix_cache", "records"})
+# The adapter's other parameters, which read nothing outside the run: its settings
+# and the list each run's record goes to.
+NOT_DOORS = frozenset({"settings", "agent_settings", "records"})
 
 # The name a read of the stated-scope reader is kept under in `ToolLog.calls`, beside
 # the tools' own names.
@@ -452,7 +452,6 @@ async def served_run(
     adapter = PlannerAdapter(
         settings=Settings(),
         surface=log,
-        prefix_cache=settings.prefix_cache,
         translate=translation,
         client=client,
         stated_scope=(

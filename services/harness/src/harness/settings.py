@@ -25,9 +25,9 @@ type ThinkingLevelName = Literal["LOW", "MEDIUM", "HIGH"]
 # between two default-level runs.
 DEFAULT_ORCHESTRATOR_THINKING_LEVEL: ThinkingLevelName = "LOW"
 
-# The Edit Card call (`harness.generative.GeminiEdit`) runs at `LOW`. Unset, a
-# model runs at its own default, `MEDIUM` on `gemini-3.8-flash` and `HIGH` on
-# `gemini-4-hydrogen`, which is more than one constrained JSON patch needs.
+# The Edit Card call (`harness.generative.GeminiEdit`) runs at `LOW`. Unset,
+# `gemini-4-hydrogen` runs at `HIGH`, which is more than one constrained JSON
+# patch needs.
 DEFAULT_EDIT_THINKING_LEVEL: ThinkingLevelName = "LOW"
 
 # How a follow-up turn's orchestrator reads the earlier turns, the turn's
@@ -132,14 +132,6 @@ class Settings(BaseServiceSettings):
     `mcp_list_timeout_s` bounds a `list_tools` read. Each must be a finite
     number greater than zero: a zero, negative or non-finite deadline has no
     sane meaning.
-
-    `studio_prefix_cache` turns on the shared explicit cache of each agent's
-    static prompt prefix (`harness.prefix_cache`). The planner's and the
-    orchestrator's system instruction and tool declarations are cached once
-    per process and read from the cache on every call, in every
-    conversation. Off, or for a model whose surface takes no explicit cache
-    (`harness.surface.Surface.explicit_cache`), each call sends its whole
-    prompt and Gemini's implicit caching serves whatever prefix it matches.
 
     `combined_mcp_requests_per_s` and `combined_mcp_burst` bound what outside
     clients can ask of the combined server at `/mcp/` (`harness.combined_mcp`).
@@ -278,9 +270,6 @@ class Settings(BaseServiceSettings):
     # read and the operator has checked by hand and declared lapsed
     # (`harness.db.cutover_gates.LIVE_LEDGER_LEASE_GATE`, DFA06).
     lapsed_ledger_leases: Annotated[list[str], NoDecode] = Field(default_factory=list)
-    # The shared cache of the agents' static prompt prefixes; see the class
-    # docstring.
-    studio_prefix_cache: bool = True
     # How many of one plan's wave's tool calls `executor.run._Run` may hold
     # in flight against the MCP servers at once (`harness.graph.workflow.
     # studio_graph(max_concurrent_steps=...)`); a wave wider than

@@ -601,11 +601,11 @@ CLOUD_RUN_SIGKILL_AFTER_S = 10.0
 @pytest.mark.parametrize(
     ("name", "resolved"),
     [
-        ("gemini-3.8-flash", "gemini-3.8-flash"),
-        ("Gemini:gemini-3.8-flash", "gemini-3.8-flash"),
-        ("gemini:gemini-3.8-flash", "gemini-3.8-flash"),
-        ("models/gemini-3.8-flash", "gemini-3.8-flash"),
-        ("Gemini:models/gemini-3.8-flash", "gemini-3.8-flash"),
+        ("gemini-4-hydrogen", "gemini-4-hydrogen"),
+        ("Gemini:gemini-4-hydrogen", "gemini-4-hydrogen"),
+        ("gemini:gemini-4-hydrogen", "gemini-4-hydrogen"),
+        ("models/gemini-4-hydrogen", "gemini-4-hydrogen"),
+        ("Gemini:models/gemini-4-hydrogen", "gemini-4-hydrogen"),
     ],
 )
 def test_the_model_name_is_resolved_to_the_one_the_developer_api_is_sent(
@@ -617,10 +617,10 @@ def test_the_model_name_is_resolved_to_the_one_the_developer_api_is_sent(
 @pytest.mark.parametrize(
     "name",
     [
-        "projects/p/locations/l/publishers/google/models/gemini-3.8-flash",
-        "Gemini:projects/p/locations/l/publishers/google/models/gemini-3.8-flash",
+        "projects/p/locations/l/publishers/google/models/gemini-4-hydrogen",
+        "Gemini:projects/p/locations/l/publishers/google/models/gemini-4-hydrogen",
         "claude-sonnet-5-5",
-        "Other:gemini-3.8-flash",
+        "Other:gemini-4-hydrogen",
         "Gemini:",
         "Gemini:models/",
     ],

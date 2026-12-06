@@ -35,7 +35,6 @@ from google.genai import types
 from harness import gemini_wire
 from harness.gemini_agent import GEMINI_PROFILE, as_function_response, declared_tool, tool_not_found
 from harness.gemini_wire import CLIENT_CALL_ID_PREFIX, NO_PARAMETERS
-from harness.prefix_cache import prefix_key
 from opentelemetry import trace
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from planner.model import planner_model, refuse_vertex_ai
@@ -61,6 +60,7 @@ from pydantic_ai.models.google import GoogleModel
 from pydantic_ai.providers.google import GoogleProvider
 from pydantic_ai.usage import UsageLimits
 
+from ..context_probe import prefix_key
 from ..scripted_genai import (
     Reply,
     Request,

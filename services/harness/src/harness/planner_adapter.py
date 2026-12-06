@@ -196,7 +196,6 @@ from harness.planner_run import (
     not_ready,
     referral_of,
 )
-from harness.prefix_cache import PrefixCache
 from harness.sentences import (
     PlanWords,
     StopCode,
@@ -454,7 +453,6 @@ class PlannerAdapter:
         settings: Settings,
         agent_settings: AgentSettings | None = None,
         surface: ToolSurface | None = None,
-        prefix_cache: PrefixCache | None = None,
         translate: Translate | None = None,
         client: Client | None = None,
         stated_scope: StatedScopeReader | None = None,
@@ -481,13 +479,12 @@ class PlannerAdapter:
         self._thinking_level = agent.planner_thinking_level
         model_name = agent.planner_model_name
         # The planner runs only the Gemini model the name resolves to, under
-        # the name the surface and the orchestrator resolve it to
+        # the name the orchestrator resolves it to
         # (`harness.surface.resolved_model_name`), and both checks run before
         # anything is built.
         gemini_name = resolved_model_name(model_name, setting="PLANNER_MODEL_NAME")
         refuse_vertex_ai(gemini_name, client)
         self._model_name = gemini_name
-        self._prefix_cache = prefix_cache
         # The surface and translation a proposal runs, kept for `revise`, which
         # records a proposal of its own with no model call.
         self._surface = surface if surface is not None else build_studio_surface(settings=settings)
@@ -740,7 +737,6 @@ class PlannerAdapter:
             ctx.state,
             client=self._genai_client,
             model=self._model_name,
-            prefix_cache=self._prefix_cache,
             thinking_level=self._thinking_level,
             tools=self._surface,
             translate=self._translate,

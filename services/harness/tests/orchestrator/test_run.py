@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import copy
 import json
 import logging
 from collections.abc import AsyncGenerator
@@ -20,13 +21,11 @@ from harness.gemini_agent import EmptyResponseError
 from harness.gemini_wire import StreamResumedError
 from harness.graph.state import ORCHESTRATOR_SPECS_KEY
 from harness.orchestrator_tools import _DRAWN_CARDS_KEY, build_orchestrator_tools
-from harness.prefix_cache import PrefixCache
 from harness.sentences import StopCode, refusal_sentence
 from harness.studio_state import CardRemoval, ConversationState, land_component, remove_cards
-from harness.surface import FLASH_SURFACE, HYDROGEN_SURFACE, Surface, set_studio_surface
 from harness.turn_budget import TurnBudget
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
-from orchestrator.agent import orchestrator_agent, orchestrator_instruction
+from orchestrator.agent import INSTRUCTION, orchestrator_agent
 from orchestrator.model import orchestrator_model
 from orchestrator.run import (
     Answered,
@@ -116,7 +115,6 @@ async def _run(
     *,
     budget: TurnBudget | None = None,
     searches: _Searches | None = None,
-    prefix_cache: PrefixCache | None = None,
     tools: Any = None,
     seeded: str | None = None,
     held: dict[str, Any] | None = None,
@@ -127,9 +125,7 @@ async def _run(
         else build_orchestrator_tools(resolver=searches or _Searches(), executor=_no_executor)
     )
     state: dict[str, Any] = {"surface": "studio", **(held or {})}
-    model = orchestrator_model(
-        "gemini-test", client=scripted.client, budget=budget, prefix_cache=prefix_cache
-    )
+    model = orchestrator_model("gemini-test", client=scripted.client, budget=budget)
     events = [
         event
         async for event in run_orchestrator(
@@ -442,20 +438,20 @@ async def test_a_plan_call_hands_off_and_the_hand_back_answers_it_after_storage(
     assert second[-1] == Answered(text="Kenya ranks 3rd.")
 
 
+_MARKER = "orchestrator.agent.HYDROGEN_INSTRUCTION"
+
+
 @pytest.mark.parametrize(
-    ("surface", "marker", "resumed_on"),
-    [
-        (FLASH_SURFACE, "orchestrator.agent.INSTRUCTION", HYDROGEN_SURFACE),
-        (HYDROGEN_SURFACE, "orchestrator.agent.HYDROGEN_INSTRUCTION", FLASH_SURFACE),
-    ],
-    ids=["flash", "hydrogen"],
+    "loaded_marker",
+    [_MARKER, "orchestrator.agent.INSTRUCTION"],
+    ids=["current", "flash-era"],
 )
 async def test_a_stored_history_holds_no_copy_of_the_instruction_and_resumes_as_unstored(
-    surface: Surface, marker: str, resumed_on: Surface
+    loaded_marker: str,
 ) -> None:
-    """A stored request carries its surface's marker in place of the
-    instruction, and loads that surface's instruction back in a process
-    running the other surface."""
+    """A stored request carries a marker in place of the instruction, and loads
+    the instruction back. A turn stored with the marker of the retired
+    `gemini-3.8-flash` surface loads the current instruction."""
     scripted = ScriptedGenai(
         [
             reply(_SEARCH),
@@ -463,7 +459,7 @@ async def test_a_stored_history_holds_no_copy_of_the_instruction_and_resumes_as_
         ]
     )
     orchestrator = orchestrator_agent(
-        build_orchestrator_tools(resolver=_Searches(), executor=_no_executor), surface=surface
+        build_orchestrator_tools(resolver=_Searches(), executor=_no_executor)
     )
     model = orchestrator_model("gemini-test", client=scripted.client, budget=None)
     (handed,) = [
@@ -479,23 +475,91 @@ async def test_a_stored_history_holds_no_copy_of_the_instruction_and_resumes_as_
     ]
     held = handed.history.conversation.messages
     stored = handed.history.model_dump_json()
-    # The turn ran on `surface`; a process runs one, so clear it to resume on another.
-    set_studio_surface(None)
-    set_studio_surface(resumed_on)
-    loaded = StoredHistory.model_validate_json(stored)
+    loaded = StoredHistory.model_validate_json(stored.replace(_MARKER, loaded_marker))
 
-    instruction = orchestrator_instruction(surface).strip()
+    instruction = INSTRUCTION.strip()
     assert [m.instructions for m in held if m.kind == "request"].count(instruction) == 2
     stored_instructions = [
         m.get("instructions")
         for m in json.loads(stored)["conversation"]["messages"]
         if m["kind"] == "request"
     ]
-    assert stored_instructions.count(marker) == 2
+    assert stored_instructions.count(_MARKER) == 2
     assert instruction.splitlines()[0] not in stored
     assert ModelMessagesTypeAdapter.dump_json(
         loaded.conversation.messages
     ) == ModelMessagesTypeAdapter.dump_json(held)
+
+
+async def test_a_turn_paused_under_another_model_resumes_with_no_signature_of_its_own() -> None:
+    """A turn stored with the retired `gemini-3.8-flash` marker resumes with
+    none of that model's thought signatures: its thought summary is dropped, and
+    the pending `plan` call carries the dummy signature Gemini's guidance names
+    for history moved from another model. A turn stored with the current marker
+    resumes with its signatures."""
+    scripted = ScriptedGenai(
+        [
+            reply(
+                thought_part("Plan it.", signature=b"sig-thought"),
+                call_part("plan", {"brief": "rank", "asks": ["rank"]}, signature=b"sig-call"),
+            ),
+            reply(text_part("Kenya ranks 3rd.")),
+            reply(text_part("Kenya ranks 3rd.")),
+        ]
+    )
+    orchestrator = orchestrator_agent(
+        build_orchestrator_tools(resolver=_Searches(), executor=_no_executor)
+    )
+    state: dict[str, Any] = {"surface": "studio"}
+
+    def model() -> Any:
+        return orchestrator_model("gemini-test", client=scripted.client, budget=None)
+
+    (handed,) = [
+        e
+        async for e in run_orchestrator(
+            orchestrator,
+            state=state,
+            turn_id="turn-1",
+            model=model(),
+            opening=Opening(question="Rank Kenya", today=TODAY),
+        )
+        if isinstance(e, HandedOff)
+    ]
+    stored = handed.history.model_dump_json()
+    for marker in (_MARKER, "orchestrator.agent.INSTRUCTION"):
+        [
+            e
+            async for e in run_orchestrator(
+                orchestrator,
+                history=StoredHistory.model_validate_json(stored.replace(_MARKER, marker)),
+                state=copy.deepcopy(state),
+                turn_id="turn-1",
+                model=model(),
+                hand_back=HandBack(answers="plan", result={"result": "Kenya is 3rd of 54."}),
+            )
+        ]
+    same_model, other_model = (
+        [content.model_dump(mode="json", exclude_none=True) for content in request.content_list]
+        for request in scripted.requests[1:]
+    )
+
+    def signed(signature: bytes) -> str:
+        return base64.b64encode(signature).decode()
+
+    call = {"function_call": {"args": {"asks": ["rank"], "brief": "rank"}, "name": "plan"}}
+    assert same_model[-2] == {
+        "parts": [
+            {"text": "Plan it.", "thought": True, "thought_signature": signed(b"sig-thought")},
+            {**call, "thought_signature": signed(b"sig-call")},
+        ],
+        "role": "model",
+    }
+    assert other_model[-2] == {
+        "parts": [{**call, "thought_signature": signed(b"skip_thought_signature_validator")}],
+        "role": "model",
+    }
+    assert other_model[:-2] + other_model[-1:] == same_model[:-2] + same_model[-1:]
 
 
 async def test_a_second_hand_off_in_one_response_is_answered_refused() -> None:
@@ -735,29 +799,6 @@ async def test_a_seed_hand_back_follows_the_question_on_every_request() -> None:
             "Life expectancy in Kenya?",
             "The user brought Life expectancy from Search.",
         ]
-
-
-# --- the prefix cache --------------------------------------------------------
-
-
-async def test_every_call_reads_its_prefix_from_the_shared_cache() -> None:
-    scripted = ScriptedGenai([reply(_SEARCH), reply(text_part("Done."))])
-    created: list[Any] = []
-
-    async def create(*, model: str, config: Any) -> Any:
-        created.append(config)
-        return types.CachedContent(name="cachedContents/c1")
-
-    scripted.client.aio.caches.create = create  # type: ignore[method-assign]
-
-    await _run(scripted, prefix_cache=PrefixCache())
-
-    assert len(created) == 1
-    assert [r.generate_config.cached_content for r in scripted.requests] == [
-        "cachedContents/c1"
-    ] * 2
-    assert all(r.generate_config.system_instruction is None for r in scripted.requests)
-    assert all(r.generate_config.tools is None for r in scripted.requests)
 
 
 async def test_a_stop_mid_answer_cancels_the_model_stream() -> None:

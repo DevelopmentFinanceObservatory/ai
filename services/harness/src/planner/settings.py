@@ -12,8 +12,7 @@ from pydantic import field_validator
 # moves between two runs could mean a changed instruction or a repointed alias,
 # and the run itself gives no way to tell which. It names the same model as the
 # harness's `MODEL_NAME` default (`harness.settings.Settings.model_name`), since
-# Studio refuses a planner and orchestrator on different surfaces
-# (`harness.surface.resolve_surface`).
+# Studio refuses any other (`harness.surface.check_studio_models`).
 _PINNED_AGENT_MODEL = "gemini-4-hydrogen"
 
 # The planner's reasoning effort when `PLANNER_THINKING_LEVEL` is unset. See

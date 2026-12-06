@@ -9,19 +9,13 @@ than fetching its own copy through a surface of its own.
 
 from __future__ import annotations
 
-from typing import Any, override
+from typing import Any
 
 import pytest
 from compiler.surface import FixtureSurface
-from google.genai import Client, types
-from harness import planner_adapter
-from harness.prefix_cache import PrefixCache
 from harness.settings import Settings
 from harness.wiring import build_planner, build_stated_scope_reader
 from planner.stated_scope import ApisStatedScopeReader, apis_stated_scope_reader
-
-from .planner_host import PlannerHarness
-from .scripted_genai import ScriptedGenai, reply, text_part
 
 
 def test_threads_the_given_surface_into_the_planner_adapter(monkeypatch: Any) -> None:
@@ -38,44 +32,6 @@ def test_threads_the_given_surface_into_the_planner_adapter(monkeypatch: Any) ->
     build_planner(settings=Settings(), surface=surface)
 
     assert captured["surface"] is surface
-
-
-class _LookupSpy(PrefixCache):
-    """A prefix cache that records each lookup and finds no cache, so the call
-    goes out uncached."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.lookups: list[tuple[Client, str, types.GenerateContentConfig]] = []
-
-    @override
-    async def lookup(
-        self, *, client: Client, model: str, config: types.GenerateContentConfig
-    ) -> tuple[str, str] | None:
-        self.lookups.append((client, model, config))
-        return None
-
-
-async def test_the_planner_looks_up_each_request_in_the_prefix_cache_it_is_given(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The served planner sends each model call through the process's one prefix
-    cache."""
-    # The planner is told once to call a tool, so it calls the model twice.
-    scripted = ScriptedGenai([reply(text_part("No plan.")), reply(text_part("No plan."))])
-    # The adapter builds its google-genai client from the environment.
-    monkeypatch.setattr(planner_adapter, "Client", lambda: scripted.client)
-    prefix_cache = _LookupSpy()
-
-    planner = build_planner(
-        settings=Settings(), surface=FixtureSurface(schemas=[]), prefix_cache=prefix_cache
-    )
-    await PlannerHarness().run(planner, question="kenya debt", readings=[])
-
-    assert len(scripted.requests) == 2
-    assert prefix_cache.lookups == [
-        (scripted.client, request.model, request.config) for request in scripted.requests
-    ]
 
 
 async def test_the_stated_scope_reader_needs_no_presentation_settings(

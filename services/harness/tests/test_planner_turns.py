@@ -18,18 +18,17 @@ from compiler.surface import FixtureSurface
 from google.genai import Client, types
 from harness import planner_adapter
 from harness.planner_adapter import PlannerAdapter
-from harness.prefix_cache import PrefixCache, prefix_key
 from harness.settings import Settings
 from harness.surface import ModelNameRefusedError
 from planner.minimal.declaration import PLAN_NAME
 from planner.plan import Plan
 from planner.settings import AgentSettings
 
+from .context_probe import prefix_key
 from .planner_expectations import expect, expectation_name, expected, shared
 from .planner_host import PlannerHarness, planner_calls
 from .scripted_genai import Request, ScriptedGenai, call_part, reply
 from .test_planner_adapter import _translated_plan
-from .test_planner_model import CACHE_NAME, _Caches, _with_caches
 from .test_planner_node import (
     _MODEL,
     _QUESTION,
@@ -56,7 +55,6 @@ def _adapter(
     scripted: ScriptedGenai,
     *,
     model: str | None = None,
-    cache: PrefixCache | None = None,
 ) -> PlannerAdapter:
     """The served planner over an empty fixture surface, its model calls answered by
     `scripted`, on the model `model` names where given."""
@@ -64,7 +62,6 @@ def _adapter(
         settings=Settings(),
         agent_settings=AgentSettings(planner_model_name=model) if model else None,
         surface=FixtureSurface(schemas=[]),
-        prefix_cache=cache,
         client=scripted.client,
     )
 
@@ -85,24 +82,7 @@ async def test_the_planner_calls_the_gemini_model_adks_registry_resolves(named: 
     assert [request.model for request in scripted.requests] == [_MODEL]
 
 
-async def test_two_planned_turns_over_one_prefix_cache_create_it_once() -> None:
-    """A planned turn, then the same turn on an adapter built afresh over one
-    `PrefixCache`: the first creates the cache, the second finds it by the same
-    key and sends against it."""
-    caches = _Caches()
-    scripted = _with_caches(ScriptedGenai([reply(_ask("a1")), reply(_ask("a2"))]), caches)
-    cache = PrefixCache()
-    for _ in range(2):
-        await _planned(_adapter(scripted, cache=cache))
-
-    assert len(caches.created) == 1
-    assert [request.generate_config.cached_content for request in scripted.requests] == [
-        CACHE_NAME,
-        CACHE_NAME,
-    ]
-
-
-def _in_wire_order(config: types.GenerateContentConfig | types.CreateCachedContentConfig) -> str:
+def _in_wire_order(config: types.GenerateContentConfig) -> str:
     """`config` as JSON in the order its fields and lists go on the wire, less the
     HTTP options each framework sets its own."""
     dumped = config.model_dump(mode="json", exclude_none=True)
@@ -110,38 +90,21 @@ def _in_wire_order(config: types.GenerateContentConfig | types.CreateCachedConte
     return json.dumps(dumped)
 
 
-@pytest.mark.parametrize("cached", [False, True], ids=["plain-request", "cache-create"])
-async def test_a_planned_turns_config_is_sent_in_wire_order(
-    cached: bool, request: pytest.FixtureRequest
-) -> None:
-    """A planned turn's first request, or the create of its prefix cache, holds
-    the stored config, field for field and list for list in the order sent, and
-    keys the prefix cache with the stored key. Equal keys alone would not show
-    the order, since the key sorts. The stored config is compared as the text it
-    dumps to, which keeps its order. Only a model that takes an explicit cache
-    sends a create, so the create is recorded on Flash."""
-    request.getfixturevalue("flash_studio" if cached else "hydrogen_studio")
-    caches = _Caches()
-    scripted = _with_caches(ScriptedGenai([reply(_ask("a1"))]), caches)
-    await _planned(_adapter(scripted, cache=PrefixCache() if cached else None))
+@pytest.mark.usefixtures("hydrogen_studio")
+async def test_a_planned_turns_config_is_sent_in_wire_order(request: pytest.FixtureRequest) -> None:
+    """A planned turn's first request holds the stored config, field for field and
+    list for list in the order sent, with the stored prefix key. Equal keys alone
+    would not show the order, since the key sorts. The stored config is compared as
+    the text it dumps to, which keeps its order."""
+    scripted = ScriptedGenai([reply(_ask("a1"))])
+    await _planned(_adapter(scripted))
     (sent, *_) = scripted.requests
-    if cached:
-        (created,) = caches.created
-        in_order = _in_wire_order(created)
-        whole = types.GenerateContentConfig(
-            system_instruction=created.system_instruction,
-            tools=created.tools,
-            tool_config=created.tool_config,
-        )
-        key = prefix_key(sent.model, whole)
-    else:
-        in_order = _in_wire_order(sent.generate_config)
-        key = prefix_key(sent.model, sent.generate_config)
+    in_order = _in_wire_order(sent.generate_config)
+    key = prefix_key(sent.model, sent.generate_config)
 
     name = expectation_name(request)
     assert key is not None
-    held = "wire_order_cache_create_config" if cached else "wire_order_request_config"
-    expect(name, {"config": shared(json.loads(in_order), held), "key": key})
+    expect(name, {"config": shared(json.loads(in_order), "wire_order_request_config"), "key": key})
     stored = expected(name)
     assert json.dumps(stored["config"]) == in_order
     assert stored["key"] == key

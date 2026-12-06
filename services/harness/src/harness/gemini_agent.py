@@ -64,10 +64,9 @@ class GeminiModel(GoogleModel):
     such as a `<system>` tag in a user message or a tool result, Pydantic AI
     adds a note on that text, and the first time an announcement of what such
     notes mean, each as a `_FrameworkNote` system part of the request it
-    belongs to. `GoogleModel` would send them in the system instruction, which
-    the shared prefix cache is keyed on (`harness.prefix_cache.prefix_key`),
-    so a note would change the cached prefix mid-run and make it differ per
-    conversation. This model sends each as a user text part where Pydantic AI
+    belongs to. `GoogleModel` would send them in the system instruction, the
+    head of the prefix Gemini's implicit cache matches, so a note would change
+    that prefix mid-run and make it differ per conversation. This model sends each as a user text part where Pydantic AI
     placed it in its request, after the item it describes, so the system
     instruction is the agent's instruction alone on every request
     (`harness.gemini_wire.in_canonical_form`). Any other system part is left

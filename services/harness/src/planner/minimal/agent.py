@@ -82,7 +82,6 @@ from harness.gemini_agent import declared_tool
 from harness.gemini_wire import StreamResumedError, added_usage, resumed_over_output
 from harness.graph.state import ORCHESTRATOR_BRIEF_KEY
 from harness.planner_run import closing_refusal, failed_tool_answer, referral_of
-from harness.prefix_cache import PrefixCache
 from harness.reading_pins import HeldReadings, pin_sources
 from harness.sentences import StopCode
 from harness.settings import ThinkingLevelName
@@ -466,7 +465,6 @@ async def run_minimal_planner(
     client: Client,
     model: str,
     thinking_level: ThinkingLevelName,
-    prefix_cache: PrefixCache | None = None,
     tools: ToolSurface,
     translate: Translate,
     skill_descriptions: Mapping[str, str],
@@ -508,11 +506,10 @@ async def run_minimal_planner(
 
     The run is a Pydantic AI run (`planner.pydantic_agent.run_planner`) on the
     planner's model (`planner.model.planner_model`): `client` is the google-genai
-    client its calls go through, each kept to the turn's budget and sent against
-    `prefix_cache`. `emit`, when given, takes each model response with parts as it
-    arrives and the answers of its calls once they are in
-    (`planner.pydantic_agent.PlannerResponse`, `PlannerAnswers`), for Studio's status
-    lines. The run traces as Pydantic AI's instrumentation does, its spans carrying the
+    client its calls go through, each kept to the turn's budget. `emit`, when
+    given, takes each model response with parts as it arrives and the answers of
+    its calls once they are in (`planner.pydantic_agent.PlannerResponse`,
+    `PlannerAnswers`), for Studio's status lines. The run traces as Pydantic AI's instrumentation does, its spans carrying the
     messages with `content_on_spans`, and naming `conversation_id`.
 
     A new question hands back `change` only on an entry the user's own words opened
@@ -561,7 +558,6 @@ async def run_minimal_planner(
         prior_answered=_answered_asks(prior_plan),
         prior_program=prior_program,
         kind=_entry_kind(state),
-        prefix_cache=prefix_cache,
         conversation_id=conversation_id,
     )
     if records is not None:
@@ -605,7 +601,6 @@ class _Run:
     prior_program: Draft | None = None
     # Who opened the entry (`_entry_kind`), read once as the run starts.
     kind: EntryKind = "repair"
-    prefix_cache: PrefixCache | None = None
     conversation_id: str | None = None
     # The step ids of the last program `plan` was sent, to name a problem's step by.
     draft_ids: tuple[str, ...] = ()
@@ -651,7 +646,6 @@ class _Run:
             self.model,
             client=self.client,
             budget=budget,
-            prefix_cache=self.prefix_cache,
             before_request=self._before_request,
             after_response=self._after_response,
             role="minimal_planner",

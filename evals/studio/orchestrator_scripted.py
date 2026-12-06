@@ -72,7 +72,7 @@ from harness.settings import HistorySettings, Settings
 from harness.studio import StudioRunner, create_studio_router
 from harness.studio_state import make_carried_history
 from harness.studio_store import StudioStore
-from harness.surface import resolve_surface, set_studio_surface
+from harness.surface import check_studio_models
 from harness.tool_contracts import ResolverError, resolver_digest
 from harness.turn.loop import Graph
 from harness.turn.store import TurnStore
@@ -502,13 +502,12 @@ def _logged(translate: Translate, log: Log) -> Translate:
 def build_studio(scenario: Mapping[str, Any], *, log: Log, engine: AsyncEngine) -> FastAPI:
     """The studio for one case, its conversations and turns stored on `engine`."""
     settings = Settings()
-    # The surface the served harness runs `MODEL_NAME` and `PLANNER_MODEL_NAME`
-    # on, which the scripted agents read as served (`harness.surface`).
-    model_surface = resolve_surface(
+    # The scripted agents read the texts written for the one model the served
+    # harness runs (`harness.surface`).
+    check_studio_models(
         model_name=settings.model_name,
         planner_model_name=AgentSettings().planner_model_name,
     )
-    set_studio_surface(model_surface)
     stated_scope = build_stated_scope_reader(settings)
     orchestrator_genai = scripted_client(
         OrchestratorScript(
@@ -544,9 +543,7 @@ def build_studio(scenario: Mapping[str, Any], *, log: Log, engine: AsyncEngine) 
         )
         return studio_graph(
             planner=planner,
-            orchestrator=orchestrator_agent(
-                tools, include_content=content_on_spans(), surface=model_surface
-            ),
+            orchestrator=orchestrator_agent(tools, include_content=content_on_spans()),
             # One model per orchestrator run, on the turn's budget, as served.
             model=lambda: orchestrator_model(
                 _ORCHESTRATOR_MODEL, client=orchestrator_genai, budget=current_turn_budget.get()
