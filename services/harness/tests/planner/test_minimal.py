@@ -1287,6 +1287,7 @@ def test_each_referral_kind_has_new_words_or_a_kept_shape() -> None:
 _REPAIRED = {
     "input_shape_unsupported",
     "keys_disjoint",
+    "members_not_read",
     "periods_disjoint",
     "rank_axis_required",
     "rank_reduction_required",

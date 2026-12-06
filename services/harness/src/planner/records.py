@@ -635,6 +635,7 @@ class EvidenceIssueCode(TitlelessEnum):
     ENTITY_ROLE_MISMATCH = "entity_role_mismatch"
     ENTITY_ROLE_UNVERIFIED = "entity_role_unverified"
     GROUP_READ_AS_TOTAL = "group_read_as_total"
+    GROUP_READ_AS_ENTITY = "group_read_as_entity"
     OPEN_AXIS_UNRESOLVED = "open_axis_unresolved"
     WINDOW_SHORT = "window_short"
     PERIOD_UNVERIFIED = "period_unverified"
