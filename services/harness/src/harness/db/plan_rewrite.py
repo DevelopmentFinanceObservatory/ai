@@ -105,7 +105,6 @@ The module connects as the harness does (`harness.settings.Settings`,
 from __future__ import annotations
 
 import argparse
-import asyncio
 import hashlib
 import json
 import logging
@@ -128,7 +127,7 @@ from dfo_analysis_engine.hashed_fields import revision_content
 from pydantic import JsonValue
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from harness.db.engine import build_database
+from harness.db.engine import run_job
 from harness.db.jsonb import to_json_param
 from harness.db.legacy_request_runs import legacy_graph_digest
 from harness.db.legacy_steps import (
@@ -145,7 +144,6 @@ from harness.pipeline.surface.context import ledger_conversation_id
 from harness.plan.model.plan import Plan, plan_revision
 from harness.plan.terms.workflow import Workflow
 from harness.plan_card import PLAN_CARD_KEYS, PLAN_CARD_REQUIRED_KEYS
-from harness.settings import Settings
 from harness.studio.store.store import DATABASE_NOW
 
 type Json = dict[str, JsonValue]
@@ -2003,33 +2001,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     if mode is Mode.DROP_BACKUP and arguments.conversation:
         print("plan_rewrite: --drop-backup drops every conversation's rows", file=sys.stderr)
         return 2
-    try:
-        settings = Settings()
-    except pydantic.ValidationError as exc:
-        # Each error's location and message only: an error's input can hold a
-        # secret, such as the password in `DATABASE_URL`.
-        errors = "\n".join(
-            f"  {'.'.join(map(str, error['loc'])) or 'settings'}: {error['msg']}"
-            for error in exc.errors(include_input=False)
-        )
-        print(f"plan_rewrite: the database settings are invalid:\n{errors}", file=sys.stderr)
-        return 2
-    database = build_database(settings=settings)
-    if database is None:
-        print("plan_rewrite: set DATABASE_URL or the SESSION_STORE_* variables", file=sys.stderr)
-        return 2
-
-    async def go() -> int:
-        try:
-            return await run(
-                database.engine,
-                mode=mode,
-                conversations=arguments.conversation,
-            )
-        finally:
-            await database.aclose()
-
-    return asyncio.run(go())
+    return run_job(
+        "plan_rewrite",
+        lambda engine: run(engine, mode=mode, conversations=arguments.conversation),
+    )
 
 
 if __name__ == "__main__":

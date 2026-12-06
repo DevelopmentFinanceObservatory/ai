@@ -66,7 +66,6 @@ database refused, and 2 on a usage error, a drop with `--apply` and no
 from __future__ import annotations
 
 import argparse
-import asyncio
 import functools
 import re
 import sys
@@ -75,12 +74,10 @@ from dataclasses import dataclass
 from typing import Any
 
 import asyncpg
-import pydantic
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from harness.db.engine import build_database
+from harness.db.engine import run_job
 from harness.db.migrate import MIGRATIONS_DIR, bound_and_lock, record_applied, sha256
-from harness.settings import Settings
 
 ARCHIVE_MIGRATION = MIGRATIONS_DIR / "0005_rename_adk_tables.sql"
 PREFIX = "adk_archive_"
@@ -534,35 +531,16 @@ def _arguments(argv: Sequence[str] | None) -> argparse.Namespace:
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the verb and print what it ran. Returns the exit status."""
     arguments = _arguments(argv)
-    try:
-        settings = Settings()
-    except pydantic.ValidationError as exc:
-        # Each error's location and message only: an error's input can hold a
-        # secret, such as the password in `DATABASE_URL`.
-        errors = "\n".join(
-            f"  {'.'.join(map(str, error['loc'])) or 'settings'}: {error['msg']}"
-            for error in exc.errors(include_input=False)
-        )
-        print(f"adk_archive: the database settings are invalid:\n{errors}", file=sys.stderr)
-        return 2
-    database = build_database(settings=settings)
-    if database is None:
-        print("adk_archive: set DATABASE_URL or the SESSION_STORE_* variables", file=sys.stderr)
-        return 2
-
-    async def go() -> int:
-        try:
-            return await run(
-                database.engine,
-                verb=arguments.verb,
-                apply=arguments.apply,
-                allow_missing=getattr(arguments, "allow_missing", False),
-                backup=getattr(arguments, "backup", None),
-            )
-        finally:
-            await database.aclose()
-
-    return asyncio.run(go())
+    return run_job(
+        "adk_archive",
+        lambda engine: run(
+            engine,
+            verb=arguments.verb,
+            apply=arguments.apply,
+            allow_missing=getattr(arguments, "allow_missing", False),
+            backup=getattr(arguments, "backup", None),
+        ),
+    )
 
 
 if __name__ == "__main__":

@@ -552,7 +552,7 @@ def test_a_usage_error_exits_2() -> None:
 
 
 def test_no_database_configured_exits_2(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(adk_archive, "build_database", lambda *, settings: None)
+    monkeypatch.setattr("harness.db.engine.build_database", lambda *, settings: None)
 
     assert adk_archive.main(["archive"]) == 2
 
