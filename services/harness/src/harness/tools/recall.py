@@ -1,10 +1,21 @@
-"""The replies the orchestrator's `remove_cards` gives."""
+"""The orchestrator's `recall` tool and the replies its `remove_cards` gives."""
 
 from __future__ import annotations
 
 from collections.abc import Collection, Sequence
+from types import FunctionType
+from typing import TYPE_CHECKING, Any
 
 from common.reading.lists import joined
+from data_mcp.refusals.codes import ToolErrorCode
+
+from harness.pipeline.contracts import HarnessCode
+from harness.studio_state import RecallPart, RecallRefusedError
+from harness.tools.budgets import _failed, _spend
+from harness.tools.call import OrchestratorCall
+
+if TYPE_CHECKING:
+    from harness.tools.build import ToolContext
 
 
 def _nothing_removed_note(
@@ -44,3 +55,58 @@ _REMOVAL_KEYS = frozenset({"removed", "kept_pinned", "titles", "note"})
 def _quoted_list(titles: Sequence[str]) -> str:
     """`titles` quoted and joined: "A", "A" and "B", or "A", "B", and "C"."""
     return joined([f'"{title}"' for title in titles])
+
+
+def build_recall(ctx: ToolContext) -> FunctionType:
+    """The orchestrator's `recall` tool over `ctx`."""
+    recall_part = ctx.recall_part
+
+    async def recall(
+        part: RecallPart,
+        call: OrchestratorCall,
+        turn: int | None = None,
+        component_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Read back, in full, what an earlier turn of this conversation did:
+        every source and decision of a plan, what a search read, or the
+        user's canvas.
+
+        `part`: "plan" for the plan records of a turn, "readings" for the
+        search readings of a turn, "canvas" for the conversation's cards, or,
+        with `component_id`, that one card's stored entry. The canvas listing
+        ranks cards by the turn that drew them and holds no card's place on
+        the canvas. Each card it lists names its `turn`:
+        - `blocks`: cards in full with their facts, while places remain:
+          this turn's cards on the canvas, then the pinned ones, then the
+          other cards on the canvas, newest turn first.
+        - `titles`: the next cards of those three groups, by id, title and
+          type.
+        - `off_canvas`: cards off the canvas by id, title and type, a whole
+          turn at a time, this turn's first, then newest turn first.
+        - `counted`: for each turn with cards no list holds, how many are on
+          the canvas (`on_canvas`) and how many off it (`off_canvas`).
+        - `counted_rest`: the same two counts for older turns' cards and
+          cards of no recorded turn.
+        For a plan or readings, `turn` is the turn's number as the
+        conversation digest counts them; leave it out for the newest turn
+        that has the part. A target that does not exist is refused with the
+        values that do.
+        """
+        listing = part == "canvas" and component_id is None
+        spent = _spend(call, "recall_canvas" if listing else "recall")
+        if spent:
+            return spent
+        if recall_part is None:
+            return _failed(
+                HarnessCode.TOOL_NOT_CONFIGURED, "recall is not available on this server"
+            )
+        try:
+            return await recall_part(part=part, turn=turn, component_id=component_id)
+        except RecallRefusedError as exc:
+            return {
+                "refusal": str(exc),
+                "code": ToolErrorCode.REQUEST_INVALID.value,
+                "legal": exc.legal,
+            }
+
+    return recall

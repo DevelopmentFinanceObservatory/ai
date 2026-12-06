@@ -1,9 +1,10 @@
-"""The orchestrator's `plan` and `ask_user` arguments, the refusals that check them, and `removal_reply`."""
+"""The orchestrator's `ask_user` tool, the `plan` and `ask_user` arguments, the refusals that check them, and `removal_reply`."""
 
 from __future__ import annotations
 
 from collections.abc import Collection, Mapping, Sequence
-from typing import Any
+from types import FunctionType
+from typing import TYPE_CHECKING, Any
 
 from data_mcp.refusals.codes import ToolErrorCode
 from pydantic import BaseModel, Field, model_validator
@@ -15,11 +16,16 @@ from harness.graph.state import (
     PendingAsk,
     PendingPlan,
     UnitAsk,
+    open_parts,
     pending_action,
+    prices_forms,
+    prices_question,
     stored_mapping,
     stored_sequence,
+    unit_asks,
 )
 from harness.pipeline.contracts import HarnessCode, measure_choice
+from harness.pipeline.prices import measure_key
 from harness.plan.model.requirements import MAX_PLAN_ASKS
 from harness.plan.model.text import MAX_ASK_CHARS
 from harness.plan.state.plan_slots import AskBreakdown
@@ -31,11 +37,14 @@ from harness.plan.terms.parties import (
     words_for_one_party,
 )
 from harness.tools.arguments import _invalid_arguments
-from harness.tools.budgets import _failed
+from harness.tools.budgets import _failed, _spend
 from harness.tools.call import HANDED_OFF, OrchestratorCall
 from harness.tools.recall import _REMOVAL_KEYS, _quoted_list
 from harness.tools.shared import AskQuestion
 from harness.turn_records import SETTLED_STATUSES, SearchReading
+
+if TYPE_CHECKING:
+    from harness.tools.build import ToolContext
 
 
 class AskedOutput(BaseModel):
@@ -413,3 +422,43 @@ def removal_reply(answer: Mapping[str, Any]) -> str | None:
             "one, choose Unpin from Canvas in its menu, then ask again."
         )
     return " ".join(sentences)
+
+
+def build_ask_user(ctx: ToolContext) -> FunctionType:
+    """The orchestrator's `ask_user` tool over `ctx`."""
+
+    def ask_user(questions: list[AskQuestion], call: OrchestratorCall) -> dict[str, Any]:
+        """Ask the user one to three questions before going on, with the likely
+        answers to each. The user sees them together in one pause and answers
+        each by picking an option, writing their own answer, or leaving it to
+        you.
+
+        Ask only what changes the answer. Each question offers at least one
+        option. An option for one of a part's candidates carries the spec_id
+        the search result gives it, and the answer names that spec_id when
+        the user picks it. Each spec_id goes on one option. A unit question
+        names its part in `unit_of`, and its answers are filled in for you.
+        Set `multi_select` when several answers can hold together; its options
+        are labels only, with no spec_id.
+        End your turn after calling ask_user. Every answer comes back as this
+        call's result.
+        """
+        parts = open_parts(call.state)
+        forms = prices_forms(call.state)
+        questions = [prices_question(question, parts, forms) for question in questions]
+        blocks = stored_mapping(call.state, ORCHESTRATOR_SPECS_KEY)
+        refused = _questions_refusal(
+            questions,
+            _named_spec_ids(call),
+            parts,
+            {part: measure_key(blocks[part]) for part in parts if part in blocks},
+            unit_asks(questions, call.state),
+        )
+        if refused:
+            return refused
+        spent = _spend(call, "ask_user")
+        if spent:
+            return spent
+        return _pend(call, PendingAsk(questions=list(questions)))
+
+    return ask_user

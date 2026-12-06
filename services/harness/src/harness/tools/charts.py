@@ -1,31 +1,38 @@
-"""The orchestrator's `make_charts` helpers: the `Chart` argument, card identity and titles, chart decisions and the drawn-card record."""
+"""The orchestrator's `make_charts` and `remove_cards` tools and their helpers: the `Chart` argument, card identity and titles, chart decisions and the drawn-card record."""
 
 from __future__ import annotations
 
+import functools
 import json
 import logging
 import re
 from collections.abc import Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass
-from typing import Annotated, Any, Literal
+from types import FunctionType
+from typing import TYPE_CHECKING, Annotated, Any, Literal
 
+from analysis_mcp.runner.derived import read_graph_nodes
 from common.materialisation.records.record_verdict import lookups_for_call
+from common.reading.breakdown_labels import CellLabels, entity_role_columns, label_cells
 from pydantic import BaseModel, BeforeValidator, Field
 from pydantic_core import PydanticKnownError
 
 from harness import model_facing_limits
-from harness.chart_binding import TopMembers, enriched_member, frame_span
+from harness.chart_binding import MAX_CHARTS_PER_CALL, TopMembers, enriched_member, frame_span
 from harness.chart_intent import (
+    PLACEMENT_FAULT,
     ChartFacts,
     ChartIntent,
     ChartRefusal,
     ChartRequest,
     Order,
     Placement,
+    change_refused,
     decide_with_reads,
     latest_window,
     new_headline_change,
+    same_select,
 )
 from harness.frame_rows import (
     FrameRows,
@@ -33,22 +40,52 @@ from harness.frame_rows import (
     KindsUnread,
     PlacementFacts,
     PlacementQuery,
+    frame_reads_once,
+    frame_work,
     kinds_known,
     placement_facts,
     reads_kinds,
 )
 from harness.graph.interfaces import Executor
-from harness.graph.state import ORCHESTRATOR_FRAMES_KEY, frame_store_ref, stored_mapping
+from harness.graph.state import (
+    ORCHESTRATOR_FRAMES_KEY,
+    count_call,
+    frame_plan_ref,
+    frame_store_ref,
+    stored_mapping,
+)
 from harness.model_facing_limits import LINE_CHART_SERIES, SERIES_PER_COMPONENT, TABLE_ROWS
 from harness.pipeline.contracts import HarnessCode, harness_refusal
 from harness.price_gate import turn_time_left
-from harness.reply_figures import DrawnSeries, frame_with_coordinates
+from harness.public_mcp.ops.refusals import pointer_root
+from harness.reply_figures import (
+    DrawnSeries,
+    card_result,
+    drawn_series,
+    frame_with_coordinates,
+    labelled,
+    series_cells,
+    unplaced_names,
+)
 from harness.rolling_cards import named_year
 from harness.sentences import STOP_REASONS, StopCode
-from harness.tools.budgets import _failed, _names_no_record, _read_kinds, _TurnTimeSpent
-from harness.tools.fetch import _within
+from harness.tools.budgets import (
+    _charts_spent,
+    _failed,
+    _figures_unread,
+    _names_no_record,
+    _read_kinds,
+    _spend,
+    _TurnTimeSpent,
+    _within,
+)
+from harness.tools.call import OrchestratorCall
+from harness.tools.recall import _nothing_removed_note
 from harness.tools.texts import _ANSWER_NOW
 from harness.wire import RetryMode
+
+if TYPE_CHECKING:
+    from harness.tools.build import ToolContext
 
 logger = logging.getLogger(__name__)
 
@@ -549,3 +586,594 @@ def _not_drawn(
     if isinstance(limit_name := refusal.get("limit_name"), str):
         entry["limit_name"] = limit_name
     return entry
+
+
+def build_charts(ctx: ToolContext) -> tuple[FunctionType, FunctionType]:
+    """The orchestrator's `make_charts` and `remove_cards` tools over `ctx`, which share the turn's canvas series and chart lock."""
+    executor, canvas_series, canvas_cards, remove_cards, _canvas_lock = (
+        ctx.executor,
+        ctx.canvas_series,
+        ctx.canvas_cards,
+        ctx.remove_cards,
+        ctx._canvas_lock,
+    )
+
+    def _canvas_series(call: OrchestratorCall) -> list[str]:
+        """The ids of the series the cards on the canvas drew as the turn
+        began: every series of every card, as `canvas_series` gives them.
+        `make_charts` and `remove_cards`, the tools that change the canvas,
+        each read it before they act, and the first read of a turn is kept
+        for the rest of it."""
+        held = call.state.get(_CANVAS_SERIES_KEY) or {}
+        if held.get("turn") == call.turn_id:
+            return held["ids"]
+        ids = list(canvas_series()) if canvas_series is not None else []
+        call.state[_CANVAS_SERIES_KEY] = {
+            "turn": call.turn_id,
+            "ids": ids,
+        }
+        return ids
+
+    async def _card_result(
+        chart: Chart,
+        component: Mapping[str, Any],
+        *,
+        frame: Mapping[str, Any],
+        select: Mapping[str, Any],
+        on_canvas: list[str],
+        cut: TopMembers | None,
+    ) -> dict[str, Any]:
+        """What a drawn card holds and the figures `chart` asks a reply to
+        state of it (`harness.reply_figures.card_result`), from the drawn
+        payload of `component`, a write reply's component or `_stored_card`.
+        The rows of the frame the card draws (`_drawn_store_ref`) are read
+        only for a name in `chart.state_values_for` that matches no series
+        while some state no coordinates: the platform's summary lists the
+        coordinates of twelve. The breakdown cells, and the place and party cells of
+        the role columns, the series are labelled and named by read as their labels
+        with their values after them (`common.reading.breakdown_labels`), read from their
+        graph nodes before that match, and again only for the cells the frame's
+        coordinates add. A read that fails or runs late leaves the values
+        (`common.reading.breakdown_labels.label_cells`)."""
+        payload = component.get("payload") or {}
+        series = drawn_series(payload.get("component") or {}, component.get("fact_summary") or {})
+        cells = series_cells(series)
+        labels = await label_cells(
+            cells,
+            read_nodes=read_graph_nodes,
+            entity_columns=entity_role_columns(column for column, _ in cells),
+        )
+        if unplaced_names(labelled(series, labels), chart.state_values_for, labels=labels):
+            placed = await frame_work(
+                _drawn_store_ref(payload, frame),
+                functools.partial(
+                    _coordinate_rows, series=series, select=select, view=frame["view"]
+                ),
+            )
+            if placed:
+                placed_cells = series_cells(placed)
+                read = set(cells)
+                added = [cell for cell in placed_cells if cell not in read]
+                more = await label_cells(
+                    added,
+                    read_nodes=read_graph_nodes,
+                    entity_columns=entity_role_columns(column for column, _ in placed_cells),
+                )
+                labels = CellLabels({**labels.labels, **more.labels})
+                series = placed
+        return card_result(
+            labelled(series, labels),
+            state_values_for=chart.state_values_for,
+            state_span=chart.state_span,
+            state_period=chart.state_period,
+            on_canvas=on_canvas,
+            cut=cut,
+            labels=labels,
+        )
+
+    async def _stored_card(component_id: str) -> dict[str, Any] | None:
+        """The card `component_id` as the platform holds its head revision
+        (`describe_component`), shaped as a write reply's component: its
+        revision, resolved payload and fact summary. None when the read
+        fails or carries no resolved payload."""
+        try:
+            described = await executor(
+                tool="describe_component", args={"component_id": component_id}
+            )
+        except Exception:
+            logger.exception("make_charts: reading back card %r failed", component_id)
+            return None
+        payload = described.get("resolved_payload")
+        body = described.get("component_body")
+        if (
+            described.get("outcome") != "ok"
+            or not isinstance(payload, dict)
+            or not isinstance(payload.get("component"), dict)
+            or not isinstance(body, dict)
+        ):
+            return None
+        return {
+            "revision": body.get("revision"),
+            "payload": payload,
+            "fact_summary": body.get("fact_summary") or {},
+        }
+
+    async def _card_entry(
+        chart: Chart,
+        component: Mapping[str, Any],
+        *,
+        title: str,
+        frame: Mapping[str, Any],
+        select: Mapping[str, Any],
+        on_canvas: list[str],
+        cut: TopMembers | None,
+        whole: str | None,
+        window_dropped: bool,
+    ) -> dict[str, Any]:
+        """What `make_charts` returns of a card on the canvas: its title,
+        `_card_result` and a note of the `whole` its title leaves out, on
+        a cut card of what the cut leaves out, and on a card whose
+        `latest_periods` were left out (`window_dropped`) why."""
+        try:
+            held = await _card_result(
+                chart, component, frame=frame, select=select, on_canvas=on_canvas, cut=cut
+            )
+        except Exception:
+            # The card is on the canvas, so only what a reply may state of
+            # it is lost, and the charts after it are still drawn.
+            logger.exception("make_charts: reading the figures of %r failed", title)
+            held = _figures_unread()
+        entry = {"title": title, **held}
+        notes = [
+            *([] if whole is None else [_whole_note(whole)]),
+            *([] if cut is None else [_cut_note(cut)]),
+            *([_window_note(frame)] if window_dropped else []),
+        ]
+        if notes:
+            entry["note"] = " ".join(notes)
+        return entry
+
+    async def _draw(charts: list[Chart], call: OrchestratorCall) -> list[dict[str, Any]]:
+        """Draw `charts`, up to `MAX_CHARTS_PER_CALL`, and count the call as one
+        that drew or read a chart or one that did neither. A chart whose card
+        is on the canvas, drawn this turn or an earlier one, is not drawn
+        again: its figures are read from the card's head revision
+        (`_stored_card`), and a card that cannot be read is refused."""
+        frames = stored_mapping(call.state, ORCHESTRATOR_FRAMES_KEY)
+        # The frames whose change a plan computed as a frame of its own, which a
+        # card on that frame states (`register_frames`' `change_of`).
+        changed = {entry["change_of"] for entry in frames.values() if entry.get("change_of")}
+        on_canvas = _canvas_series(call)
+        held_cards = call.state.get(_DRAWN_CARDS_KEY) or {}
+        held_drawn: dict[str, dict[str, Any]] = (
+            dict(held_cards["drawn"]) if held_cards.get("turn") == call.turn_id else {}
+        )
+        canvas = {
+            _card_identity(card["intent"]): {
+                "component_id": card["component_id"],
+                "revision": card["revision"],
+            }
+            for card in (canvas_cards() if canvas_cards is not None else [])
+        }
+        drawn: list[dict[str, Any]] = []
+        landed = read = False
+
+        def _remember_drawn(identity: str, card: dict[str, Any]) -> None:
+            """Record `card` as drawn for `identity` this turn."""
+            held_drawn[identity] = card
+            call.state[_DRAWN_CARDS_KEY] = {
+                "turn": call.turn_id,
+                "drawn": held_drawn,
+            }
+
+        def _unreadable_entry(chart: Chart, *, later: bool) -> dict[str, Any]:
+            """The entry of a chart whose stored card the harness cannot read.
+            `later` is whether the call asked for charts after it, which are
+            skipped."""
+            return _not_drawn(
+                chart,
+                "the platform stored this chart but DFO could not read it back, "
+                "so it is not on the canvas. This is a fault inside DFO, not in "
+                "the call's arguments: drawing this chart again meets the same "
+                "fault"
+                + (", and the charts after it in this call were not drawn" if later else "")
+                + ". Do not replace it with other data; tell the user this chart "
+                "could not be shown.",
+                code=HarnessCode.STORED_CARD_UNREADABLE,
+            )
+
+        async def _place(
+            chart: Chart,
+            frame: Mapping[str, Any],
+            *,
+            subject: str,
+            whole: str | None,
+            decided: ChartIntent,
+            own: dict[str, Any],
+            later: bool,
+            change_drawn: bool = False,
+        ) -> tuple[dict[str, Any], bool]:
+            """Title the card `decide` gave for `chart` and write it, or read the
+            card on the canvas that already draws it, a stat card's with or without
+            its change (`_unchanged_intent`). A stat card on a frame whose change a
+            plan computed as a frame of its own (`change_drawn`) is written without
+            its change. A stat card whose change the platform refuses
+            (`harness.chart_intent.change_refused`) is written once more without
+            it. A refused write of a
+            select other than the model's own (`own`), a cut or the select
+            written for `{}`, carries it as `written_select`, so the model reads
+            the platform's refusal against the select it judged.
+
+            Returns:
+                The chart's `make_charts` entry, and whether the charts after it
+                are left undrawn: after a write that raised and may have stored it, and
+                after a stored card the harness cannot read.
+            """
+            nonlocal landed, read
+            select, cut = decided.select, decided.cut
+            title, untitled = _card_title(subject, whole=whole, period=decided.period, cut=cut)
+            intent: dict[str, Any] = {
+                "type": chart.type,
+                "frame_ref": frame["ref"],
+                "select": select,
+                "title": title,
+            }
+            if decided.window is not None:
+                intent["window"] = decided.window
+            if decided.order is not None:
+                intent["order"] = decided.order
+            if decided.change is not None:
+                intent["change"] = decided.change
+            # The same card with no change, which a card drawn before stat cards
+            # stated one, or written again without a change the platform refused,
+            # draws.
+            unchanged = None if decided.change is None else _unchanged_intent(intent, decided)
+            # The same card under the other choice of change, which the canvas
+            # may hold for it.
+            other = unchanged
+            if change_drawn and unchanged is not None:
+                # A card of the frame's change states it, so this card is written
+                # with none, and the card drawn with the change before the plan
+                # computed it is this card.
+                intent, other, unchanged = unchanged, intent, None
+            identity = _card_identity(intent)
+            held = held_drawn.get(identity) or canvas.get(identity)
+            if held is None and other is not None:
+                alias = _card_identity(other)
+                held = held_drawn.get(alias) or canvas.get(alias)
+            # An earlier write of this card stored one the harness cannot read,
+            # and another write would stack a second orphan.
+            unreadable = held is not None and bool(held.get("unreadable"))
+            stored = (
+                None if held is None or unreadable else await _stored_card(held["component_id"])
+            )
+            if held is not None and stored is None:
+                # The canvas holds this card, so another write would stack a copy.
+                return (
+                    _unreadable_entry(chart, later=later)
+                    if unreadable
+                    else _not_drawn(
+                        chart,
+                        "This card is already on the canvas, and its figures could "
+                        "not be read back. No copy was drawn; state no value of it "
+                        "in the reply.",
+                        code=HarnessCode.FIGURES_UNREAD,
+                    ),
+                    unreadable,
+                )
+            # A card revised since it was drawn no longer draws this intent.
+            if held is not None and stored is not None and stored["revision"] == held["revision"]:
+                read = True
+                entry = await _card_entry(
+                    chart,
+                    stored,
+                    title=title,
+                    frame=frame,
+                    select=select,
+                    on_canvas=on_canvas,
+                    cut=cut,
+                    whole=untitled,
+                    window_dropped=decided.window_dropped is not None,
+                )
+                return (
+                    entry
+                    | {
+                        "already_on_canvas": (
+                            "This card is already on the canvas, and no copy was "
+                            "drawn. Its reply_figures are those this call asks for; "
+                            "draw a chart again only with a different kind, frame, "
+                            "select or period."
+                        )
+                    },
+                    False,
+                )
+            try:
+                written = await executor(tool="write_component", args={"intent": intent})
+                component = written.get("component") if written.get("outcome") == "ok" else None
+                refusal = written.get("refusal") or {}
+                if (
+                    component is None
+                    and unchanged is not None
+                    and change_refused(
+                        code=refusal.get("code"),
+                        pointer_root=pointer_root(refusal.get("pointer")),
+                        window=intent.get("window"),
+                    )
+                ):
+                    # The platform judged the change DFO asked for, and the card
+                    # is drawn without it, remembered as the card it then is.
+                    logger.warning(
+                        "make_charts: the platform refused the change of %r (%s at %s); "
+                        "writing it with none",
+                        title,
+                        refusal.get("code"),
+                        refusal.get("pointer"),
+                    )
+                    # The retry's write alone stands for the card, so Activity
+                    # shows no failure for this one.
+                    supersede = getattr(executor, "supersede_write", None)
+                    if supersede is not None:
+                        supersede(written)
+                    intent, identity = unchanged, _card_identity(unchanged)
+                    written = await executor(tool="write_component", args={"intent": intent})
+                    component = written.get("component") if written.get("outcome") == "ok" else None
+                    refusal = written.get("refusal") or {}
+                if component is None:
+                    if refusal.get("code") == HarnessCode.STORED_CARD_UNREADABLE:
+                        # The platform holds this card and the canvas lacks it,
+                        # so the charts after it are left undrawn.
+                        _remember_drawn(
+                            identity,
+                            {"component_id": refusal.get("component_id"), "unreadable": True},
+                        )
+                        return _unreadable_entry(chart, later=later), True
+                    failed = _not_drawn(
+                        chart,
+                        refusal.get("message") or "the platform refused it",
+                        refusal=refusal,
+                    )
+                    # presentation-mcp's `fix`: the values the platform would
+                    # accept, as `label (ref)`, for the retry's select.
+                    if refusal.get("advice"):
+                        failed["advice"] = refusal["advice"]
+                    # A select equal to the model's own in the form the platform stores,
+                    # sorted, without repeats and each value as text (`same_select`),
+                    # selects what it judged.
+                    if not same_select(own, select):
+                        failed["written_select"] = select
+                    return failed, False
+                land = getattr(executor, "land_component", None)
+                if land is not None:
+                    land(component, plan_step=frame_plan_ref(frame))
+            except Exception as error:
+                # Charts already drawn stay on the canvas and in the result.
+                # A write that timed out may still have stored this chart,
+                # so the model is told not to draw it again.
+                logger.exception("make_charts: drawing %r failed", chart.title)
+                return (
+                    _not_drawn(
+                        chart,
+                        f"drawing it failed inside DFO ({type(error).__name__})"
+                        + (", and the charts after it in this call were not drawn" if later else "")
+                        + ". Do not draw this chart again: it may be on the canvas already.",
+                        code=HarnessCode.WRITE_UNCONFIRMED,
+                    ),
+                    True,
+                )
+            landed = True
+            entry = await _card_entry(
+                chart,
+                component,
+                title=title,
+                frame=frame,
+                select=select,
+                on_canvas=on_canvas,
+                cut=cut,
+                whole=untitled,
+                window_dropped=decided.window_dropped is not None,
+            )
+            _remember_drawn(
+                identity,
+                {
+                    "component_id": component["component_id"],
+                    "revision": component["revision"],
+                    **({"cut": True} if cut is not None else {}),
+                },
+            )
+            return entry, False
+
+        entered = None
+        try:
+            attempted = charts[:MAX_CHARTS_PER_CALL]
+            for index, chart in enumerate(attempted):
+                if call.call_id is not None:
+                    token = current_chart_entry.set((call.call_id, index))
+                    entered = entered or token
+                later = index < len(attempted) - 1
+                frame = frames.get(chart.frame)
+                if frame is None:
+                    drawn.append(
+                        _not_drawn(
+                            chart,
+                            f"unknown frame {chart.frame!r}: name a frame a fetch of this "
+                            "turn returned",
+                            code=HarnessCode.FRAME_UNKNOWN,
+                        )
+                    )
+                    continue
+                # A title the model copied from a card already cut loses that
+                # suffix, and one copied from a card of shares everything from
+                # the whole's clause on, its period included, so the card's own
+                # suffixes are the only ones.
+                subject = _CUT_SUFFIX.sub("", chart.title)
+                if (whole := frame.get("whole")) is not None:
+                    subject = subject.partition(_whole_clause(whole))[0]
+                if (refusal := _title_refusal(subject, frame["view"])) is not None:
+                    drawn.append(_not_drawn(chart, refusal["message"], refusal=refusal))
+                    continue
+                try:
+                    select = json.loads(chart.select_json)
+                except json.JSONDecodeError:
+                    drawn.append(
+                        _not_drawn(
+                            chart,
+                            "select_json is not valid JSON: write it as one JSON object",
+                            code=HarnessCode.SELECT_INVALID,
+                        )
+                    )
+                    continue
+                own = select
+                request = _chart_request(chart, own)
+                try:
+                    decided = await _decided(chart, request, frame, call.state, executor)
+                except Exception:
+                    # A fault placing this chart leaves the charts drawn before
+                    # it on the canvas and the ones after it still to try.
+                    logger.exception("placing a %s on %s failed", chart.type, frame["ref"])
+                    drawn.append(_not_drawn(chart, PLACEMENT_FAULT))
+                    continue
+                if isinstance(decided, ChartRefusal):
+                    refusal = decided.refusal
+                    drawn.append(_not_drawn(chart, refusal["message"], refusal=refusal))
+                    continue
+                assert isinstance(decided, ChartIntent)  # only a refusal stage keeps a refusal
+                entry, stop = await _place(
+                    chart,
+                    frame,
+                    subject=subject,
+                    whole=whole,
+                    decided=decided,
+                    own=own,
+                    later=later,
+                    change_drawn=chart.frame in changed,
+                )
+                drawn.append(entry)
+                if stop:
+                    break
+        finally:
+            if entered is not None:
+                current_chart_entry.reset(entered)
+            # After the awaits, so the counts are read afresh. The `finally`
+            # covers cancellation and anything raised outside the per-chart
+            # `try`. A failed write is caught above. A call that read a card
+            # on the canvas gave figures, so it counts as one that drew.
+            count_call(call.state, "make_charts" if landed or read else "make_charts_failed")
+        return drawn
+
+    async def make_charts(charts: list[Chart], call: OrchestratorCall) -> dict[str, Any]:
+        """Draw charts on the user's canvas.
+
+        Returns for each chart drawn what it holds and its reply_figures, or
+        why it could not be drawn and, when the platform names them, the
+        values it would accept. A chart refused for a select written in place
+        of yours (a cut to its largest members or the select
+        written for {}) carries that select as written_select: the
+        refusal is about it. A chart drawn whose values could not be read
+        back says so under the code `figures_unread`.
+        """
+        async with _canvas_lock(call):
+            spent = _charts_spent(call)
+            if spent:
+                return spent
+            if not charts:
+                count_call(call.state, "make_charts_failed")
+                return _failed(
+                    HarnessCode.TOOL_ARGUMENTS_INVALID,
+                    "make_charts needs at least one chart. It only adds charts; it "
+                    "cannot remove or clear cards on the canvas. Nothing changed.",
+                )
+            with frame_reads_once():
+                drawn = await _draw(charts, call)
+        result: dict[str, Any] = {"charts": drawn}
+        if len(charts) > MAX_CHARTS_PER_CALL:
+            result["not_drawn"] = (
+                f"{len(charts) - MAX_CHARTS_PER_CALL} charts past the "
+                f"{MAX_CHARTS_PER_CALL} one call may draw"
+            )
+        return result
+
+    def _forget_drawn(call: OrchestratorCall, removed: list[str]) -> None:
+        """Drop the cards `removed` took off from the turn's drawn cards, so a
+        later `make_charts` of one draws it again."""
+        held = call.state.get(_DRAWN_CARDS_KEY) or {}
+        if not removed or held.get("turn") != call.turn_id:
+            return
+        gone = set(removed)
+        call.state[_DRAWN_CARDS_KEY] = {
+            "turn": call.turn_id,
+            "drawn": {
+                identity: card
+                for identity, card in held["drawn"].items()
+                if card["component_id"] not in gone
+            },
+        }
+
+    async def remove_cards_tool(
+        call: OrchestratorCall,
+        component_ids: list[str] | None = None,
+        all_cards: bool = False,
+    ) -> dict[str, Any]:
+        """Take cards off the user's canvas, when the conversation has moved to
+        another subject or the user asks for cards to go.
+
+        `component_ids` names the cards to take off, by the component ids the
+        canvas lists; set `all_cards` to take off every card the user has
+        not pinned. A pinned card stays on the canvas, since only the user
+        unpins it. Returns the ids taken off and, as `kept_pinned`, the
+        pinned cards left in place, with each one's title under `titles`; a
+        named card already off the canvas
+        needs nothing and is named back as `already_off`, and an id this
+        conversation never held is named back as `not_in_conversation`. When
+        nothing came off, `note` says what each named id met.
+        """
+        spent = _spend(call, "remove_cards")
+        if spent:
+            return spent
+        if remove_cards is None:
+            return _failed(
+                HarnessCode.TOOL_NOT_CONFIGURED, "removing cards is not available on this server"
+            )
+        if not component_ids and not all_cards:
+            return _failed(
+                HarnessCode.TOOL_ARGUMENTS_INVALID,
+                "Name the cards to take off, or set all_cards. Nothing changed.",
+            )
+        _canvas_series(call)
+        async with _canvas_lock(call):
+            removed, missing, kept_pinned, titles = await remove_cards(
+                component_ids=component_ids or [], all_cards=all_cards
+            )
+            _forget_drawn(call, removed)
+        named = component_ids or []
+        if not all_cards and missing and len(missing) == len(dict.fromkeys(named)):
+            return _failed(
+                HarnessCode.CARD_NOT_FOUND,
+                "No card of this conversation has those ids. Nothing changed.",
+            )
+        # Each named id once, in the order named.
+        settled = {*removed, *kept_pinned, *missing}
+        already_off = [cid for cid in dict.fromkeys(named) if cid not in settled]
+        answer: dict[str, Any] = {"removed": removed} | {
+            key: ids
+            for key, ids in (
+                ("kept_pinned", kept_pinned),
+                ("already_off", already_off),
+                ("not_in_conversation", missing),
+            )
+            if ids
+        }
+        if removed or kept_pinned:
+            answer["titles"] = {cid: titles[cid] for cid in [*removed, *kept_pinned]}
+        if not removed:
+            answer["note"] = _nothing_removed_note(
+                named,
+                kept_pinned=kept_pinned,
+                already_off=already_off,
+                missing=missing,
+                all_cards=all_cards,
+            )
+        return answer
+
+    remove_cards_tool.__name__ = "remove_cards"
+
+    return make_charts, remove_cards_tool
