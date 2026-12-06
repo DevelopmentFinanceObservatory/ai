@@ -58,13 +58,10 @@ from harness.plan.model.requirements import (
     AggregateRequirement,
     AskAnswer,
     DatasetRequirement,
-    FilterRequirement,
     GrowthRequirement,
     JoinRequirement,
-    QuotientRequirement,
     RankRequirement,
     RequirementSide,
-    ShareOfRequirement,
 )
 from harness.plan.search.envelope import DiscoveryStatus
 from harness.plan.state.plan_slots import PinSource, save_pin_sources
@@ -93,9 +90,16 @@ from harness.plan.terms.workflow import SelectedSource
 from harness.public_mcp.ops import vouched_executor
 from translator.tool import build_translate, build_translator_core
 
+from ...support.requirement_builders import (
+    aggregate_of,
+    filter_of,
+    growth_of,
+    quotient_of,
+    share_of,
+)
+from ...support.tool_result_keys import ENVELOPE_KEYS, flat_keys
 from ...unreachable_surface import unreachable_surface
 from .conftest import FakeCall, _spec
-from .test_model_facing_tool_results import _ENVELOPE_KEYS, _flat_keys
 
 RequirementFactory = Callable[..., DatasetRequirement]
 DerivedRequirementFactory = Callable[..., AggregateRequirement]
@@ -210,11 +214,10 @@ def test_build_translation_matches_a_retrieve_and_aggregate_pair(draft: DraftFac
             id="rank_with_limit",
         ),
         pytest.param(
-            ShareOfRequirement(
-                id="share",
-                decision_ids=["measure"],
-                numerator=RequirementSide(input_id="a", entity="Kenya"),
-                denominator=RequirementSide(input_id="b"),
+            share_of(
+                "share",
+                RequirementSide(input_id="a", entity="Kenya"),
+                "b",
                 axis="debtor",
                 denominator_scope=DenominatorScope.PER_AXIS,
             ),
@@ -229,11 +232,10 @@ def test_build_translation_matches_a_retrieve_and_aggregate_pair(draft: DraftFac
             id="share_of",
         ),
         pytest.param(
-            QuotientRequirement(
-                id="per_head",
-                decision_ids=["measure"],
-                numerator=RequirementSide(input_id="a", entity="Kenya"),
-                denominator=RequirementSide(input_id="b", entity="Uganda"),
+            quotient_of(
+                "per_head",
+                RequirementSide(input_id="a", entity="Kenya"),
+                RequirementSide(input_id="b", entity="Uganda"),
                 axis="recipient",
                 denominator_axis="country",
             ),
@@ -253,12 +255,7 @@ def test_build_translation_matches_a_retrieve_and_aggregate_pair(draft: DraftFac
             id="join",
         ),
         pytest.param(
-            FilterRequirement(
-                id="filtered",
-                decision_ids=["measure"],
-                input_id="a",
-                predicates=(EntityIn(names=("Kenya",)),),
-            ),
+            filter_of("filtered", "a", EntityIn(names=("Kenya",))),
             FilterOperation(
                 id="filtered",
                 requirement_id="filtered",
@@ -288,14 +285,7 @@ _SINCE = RollingWindow(window_end=RelativePeriod(offset=0))
 
 
 def _rolling_growth(rolling: RollingWindow) -> GrowthRequirement:
-    return GrowthRequirement(
-        id="growth",
-        decision_ids=["measure"],
-        input_id="a",
-        window_start=2019,
-        window_end=2024,
-        rolling=rolling,
-    )
+    return growth_of("growth", "a", 2019, 2024, rolling=rolling)
 
 
 def _rolling_rank(rolling: RollingWindow) -> RankRequirement:
@@ -347,20 +337,8 @@ def test_build_translation_covers_a_two_level_derived_chain(
     build from their own requirement's fields alone, whichever requirement
     they read."""
     dataset = requirement(id="dataset_a")
-    totals = AggregateRequirement(
-        id="totals_a",
-        decision_ids=["measure"],
-        input_id="dataset_a",
-        reduction="sum",
-        group_by=("period",),
-    )
-    growth = GrowthRequirement(
-        id="growth_a",
-        decision_ids=["measure"],
-        input_id="totals_a",
-        window_start=2016,
-        window_end=2020,
-    )
+    totals = aggregate_of("totals_a", "dataset_a", "period", reduction="sum")
+    growth = growth_of("growth_a", "totals_a", 2016, 2020)
     plan = Plan(
         question="Kenya's debt service growth",
         decisions=[decision()],
@@ -406,17 +384,6 @@ def test_build_translation_names_an_unread_dataset_requirement_its_own_terminal(
 # --- run_translate: the whole loop, no model turn --------------------------
 
 
-async def test_run_translate_compiles_a_clean_plan(
-    draft: DraftFactory, core: TranslatorCore, context_holding: ContextHolding
-) -> None:
-    context = context_holding(draft())
-
-    result = await run_translate(context.state, core=core)
-
-    assert result["outcome"] == "ok", result
-    assert result["status"] == PlanStatus.PENDING_APPROVAL.value
-
-
 async def test_a_compiled_plan_reaches_the_model_carrying_no_upstream_envelope(
     draft: DraftFactory, core: TranslatorCore, context_holding: ContextHolding
 ) -> None:
@@ -434,7 +401,8 @@ async def test_a_compiled_plan_reaches_the_model_carrying_no_upstream_envelope(
     result = await run_translate(context.state, core=core)
 
     assert result["outcome"] == "ok", result
-    assert _flat_keys(result) & _ENVELOPE_KEYS == set()
+    assert result["status"] == PlanStatus.PENDING_APPROVAL.value
+    assert flat_keys(result) & ENVELOPE_KEYS == set()
 
 
 async def _planner_reads(
@@ -521,20 +489,8 @@ async def test_run_translate_compiles_a_two_level_derived_chain(
     context_holding: ContextHolding,
 ) -> None:
     dataset = requirement(id="dataset_a")
-    totals = AggregateRequirement(
-        id="totals_a",
-        decision_ids=["measure"],
-        input_id="dataset_a",
-        reduction="sum",
-        group_by=("period",),
-    )
-    growth = GrowthRequirement(
-        id="growth_a",
-        decision_ids=["measure"],
-        input_id="totals_a",
-        window_start=2016,
-        window_end=2020,
-    )
+    totals = aggregate_of("totals_a", "dataset_a", "period", reduction="sum")
+    growth = growth_of("growth_a", "totals_a", 2016, 2020)
     plan = Plan(
         question="Kenya's debt service growth",
         decisions=[decision()],
@@ -656,10 +612,12 @@ async def test_run_translate_refuses_an_unmodeled_requirement_kind_rather_than_r
     core: TranslatorCore,
     context_holding: ContextHolding,
     monkeypatch: pytest.MonkeyPatch,
+    search_calls: list[dict[str, Any]],
 ) -> None:
     """A requirement kind no builder covers refers the plan back as a
-    capability gap, `no_operation_covers` with an `unsupported` outcome --
-    never a bare `KeyError` out of `build_translation`.
+    capability gap, `no_operation_covers` with an `unsupported` outcome,
+    before any discovery call -- never a bare `KeyError` out of
+    `build_translation`.
 
     `JoinRequirement` is dropped from `_BUILDERS` for this test alone, since
     every kind `planner.plan` actually defines is covered today; this is
@@ -688,32 +646,6 @@ async def test_run_translate_refuses_an_unmodeled_requirement_kind_rather_than_r
     unsupported = _unsupported_requirement(plan)
     assert unsupported is not None
     assert unsupported.id == "joined"
-
-
-async def test_run_translate_refuses_the_unmodeled_kind_before_any_discovery_call(
-    requirement: RequirementFactory,
-    decision: DecisionFactory,
-    core: TranslatorCore,
-    context_holding: ContextHolding,
-    monkeypatch: pytest.MonkeyPatch,
-    search_calls: list[dict[str, Any]],
-) -> None:
-    monkeypatch.delitem(_BUILDERS, JoinRequirement)
-    dataset_a = requirement(id="dataset_a")
-    dataset_b = requirement(id="dataset_b", measure="government revenue")
-    joined = JoinRequirement(
-        id="joined", decision_ids=["measure"], left_id="dataset_a", right_id="dataset_b"
-    )
-    plan = Plan(
-        question="joined",
-        decisions=[decision()],
-        evidence_requirements=[dataset_a, dataset_b, joined],
-        status=PlanStatus.DRAFT,
-    )
-    context = context_holding(plan)
-
-    await run_translate(context.state, core=core)
-
     assert search_calls == []
 
 

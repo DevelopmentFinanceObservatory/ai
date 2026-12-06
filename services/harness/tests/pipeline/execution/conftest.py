@@ -31,7 +31,7 @@ from typing import Any
 import httpx2
 import pytest
 import rfc8785
-from analysis_mcp.errors.refusal import to_tool_result
+from analysis_mcp.errors.refusal import ToolRefusal, to_tool_result
 from analysis_mcp.runner.client import refusal_for
 from analysis_mcp.server import mcp as analysis_mcp
 from data_mcp.frames.series_statistics import series_statistics_table
@@ -49,20 +49,20 @@ from harness.plan.model.decisions import Decision, PlanStatus
 from harness.plan.model.plan import Plan, plan_revision
 from harness.plan.model.requirements import (
     AggregateRequirement,
-    ComparisonRequirement,
     DatasetRequirement,
     DerivedRequirement,
     Entity,
+    FirstYear,
+    GrowthRequirement,
     JoinRequirement,
-    QuotientRequirement,
-    RequirementSide,
-    ShareOfRequirement,
 )
 from harness.plan.search.families import member_digest
 from harness.plan.terms.operations import (
     AggregateOperation,
     CompareOperation,
+    FilterOperation,
     GroupBy,
+    GrowthOperation,
     JoinOperation,
     Operation,
     QuotientOfOperation,
@@ -72,10 +72,18 @@ from harness.plan.terms.operations import (
     Side,
     Translation,
 )
-from harness.plan.terms.records import Period
+from harness.plan.terms.records import Period, PeriodThreshold, RelativePeriod, RollingWindow
 from harness.plan.terms.workflow import ResolvedEntity, SelectedSource
 from harness.public_mcp.ops import vouched_executor
 from mcp.types import TextContent
+
+from ...support.requirement_builders import (
+    aggregate_of,
+    comparison_of,
+    filter_of,
+    quotient_of,
+    share_of,
+)
 
 SPEC_KENYA = "spec_" + "a" * 32
 SPEC_POPULATION = "spec_" + "c" * 32
@@ -535,13 +543,7 @@ def two_source_plan(
             entities=[Entity(name="Kenya")],
             period=Period(start=2015, end=2024),
         )
-        population_totals = AggregateRequirement(
-            id="population_totals",
-            decision_ids=["measure"],
-            input_id="population",
-            reduction=Reduction.SUM,
-            group_by=(GroupBy.PERIOD,),
-        )
+        population_totals = aggregate_of("population_totals", "population", GroupBy.PERIOD)
         draft = Plan(
             question=(
                 "How much does Kenya pay to service its debt each year, and what is its population?"
@@ -652,12 +654,7 @@ def two_input_plan(
                     id="combined", requirement_id="combined", left=debt_id, right=gdp_id
                 )
             case "compare":
-                derived = ComparisonRequirement(
-                    id="combined",
-                    decision_ids=["measure"],
-                    minuend=RequirementSide(input_id="annual_gdp"),
-                    subtrahend=RequirementSide(input_id="annual_debt_service"),
-                )
+                derived = comparison_of("combined", "annual_gdp", "annual_debt_service")
                 operation = CompareOperation(
                     id="combined",
                     requirement_id="combined",
@@ -665,12 +662,7 @@ def two_input_plan(
                     right=Side(input=gdp_id),
                 )
             case "share_of":
-                derived = ShareOfRequirement(
-                    id="combined",
-                    decision_ids=["measure"],
-                    numerator=RequirementSide(input_id="annual_debt_service"),
-                    denominator=RequirementSide(input_id="annual_gdp"),
-                )
+                derived = share_of("combined", "annual_debt_service", "annual_gdp")
                 operation = ShareOfOperation(
                     id="combined",
                     requirement_id="combined",
@@ -678,12 +670,7 @@ def two_input_plan(
                     denominator=Side(input=gdp_id),
                 )
             case "quotient_of":
-                derived = QuotientRequirement(
-                    id="combined",
-                    decision_ids=["measure"],
-                    numerator=RequirementSide(input_id="annual_debt_service"),
-                    denominator=RequirementSide(input_id="annual_gdp"),
-                )
+                derived = quotient_of("combined", "annual_debt_service", "annual_gdp")
                 operation = QuotientOfOperation(
                     id="combined",
                     requirement_id="combined",
@@ -733,3 +720,146 @@ def join_plan(two_input_plan: Callable[..., Plan]) -> Callable[..., Plan]:
         return two_input_plan(kind="join", **overrides)
 
     return _join
+
+
+# --- Rolling periods: an approved rolling plan and the answers its run reads.
+
+ANCHOR_KEY = "rak_" + "7" * 32
+LAST_FIVE = RollingWindow(
+    window_start=RelativePeriod(offset=-5), window_end=RelativePeriod(offset=0)
+)
+LEFT_OUT = {"root": 0, "coordinates": {"recipient": "country/UGA"}}
+
+
+def rolling_anchor(period: str = "2024") -> ToolCallResult:
+    """`resolve_anchor`'s answer naming `period` as the newest."""
+    return ok({"anchor_key": ANCHOR_KEY, "period": period, "left_out": [LEFT_OUT]})
+
+
+@pytest.fixture
+def rolling_plan(
+    decision: Callable[..., Decision],
+    requirement: Callable[..., DatasetRequirement],
+    source: Callable[..., SelectedSource],
+    population_source: Callable[..., SelectedSource],
+    real_schemas: list[ToolSchema],
+) -> Callable[..., Plan]:
+    """Return a factory for an approved plan whose growth and filter follow the newest year.
+
+    `debt` is retrieved from `start` to 2024, `change` is its growth over the
+    last five years and `newest` keeps its newest year, both planned against
+    `newest`. `rolling=False` plans the same years fixed.
+    `second_retrieval=True` adds a population retrieval and its total, which
+    neither rolling step reads.
+    """
+
+    def _plan(
+        *,
+        rolling: bool = True,
+        second_retrieval: bool = False,
+        newest: int = 2024,
+        start: int = 2015,
+    ) -> Plan:
+        window: dict[str, Any] = {"window_start": newest - 5, "window_end": newest}
+        if rolling:
+            window["rolling"] = LAST_FIVE
+        kept = (
+            PeriodThreshold(
+                op="eq", year=newest, rolling=RelativePeriod(offset=0) if rolling else None
+            ),
+        )
+        requirements: list[Any] = [
+            requirement(period=Period(start=start, end=2024), period_end_open=rolling),
+            GrowthRequirement(
+                id="growth_of_debt",
+                decision_ids=["measure"],
+                input_id="annual_debt_service",
+                **window,
+            ),
+            filter_of("newest_year", "annual_debt_service", predicates=kept),
+        ]
+        operations: list[Any] = [
+            RetrieveOperation(id="debt", requirement_id="annual_debt_service", spec_id=SPEC_KENYA),
+            GrowthOperation(id="change", requirement_id="growth_of_debt", input="debt", **window),
+            FilterOperation(
+                id="newest", requirement_id="newest_year", input="debt", predicates=kept
+            ),
+        ]
+        terminal = ["change", "newest"]
+        discovered = {"annual_debt_service": source()}
+        if second_retrieval:
+            requirements += [
+                DatasetRequirement(
+                    id="population",
+                    decision_ids=["measure"],
+                    measure="total population",
+                    entities=[Entity(name="Kenya")],
+                    period=Period(start=2015, end=2024),
+                    period_end_open=rolling,
+                ),
+                aggregate_of("population_totals", "population", GroupBy.PERIOD),
+            ]
+            operations += [
+                RetrieveOperation(id="pop", requirement_id="population", spec_id=SPEC_POPULATION),
+                AggregateOperation(
+                    id="people",
+                    requirement_id="population_totals",
+                    input="pop",
+                    reduction=Reduction.SUM,
+                    group_by=(GroupBy.PERIOD,),
+                ),
+            ]
+            terminal.append("people")
+            discovered["population"] = population_source()
+        draft = Plan(
+            question="How has Kenya's debt service changed over the last five years?",
+            decisions=[decision()],
+            evidence_requirements=requirements,
+            first_years=[
+                FirstYear(requirement_id=r.id, year=r.period.start)
+                for r in requirements
+                if isinstance(r, DatasetRequirement) and r.period_end_open
+            ],
+            status=PlanStatus.DRAFT,
+        )
+        translation = Translation(operations=operations, terminal=terminal)
+        compiled = compile_plan(
+            plan=draft,
+            translation=translation,
+            schemas={schema.name: schema for schema in real_schemas},
+            discovered=discovered,
+        )
+        assert compiled.workflow is not None, compiled.issues
+        return draft.with_translation(translation=translation, workflow=compiled.workflow).approve(
+            at=datetime.now(UTC)
+        )
+
+    return _plan
+
+
+def analysis_answers(plan: Plan) -> dict[str, list[ToolCallResult]]:
+    """A scripted answer for each analysis tool of `plan`, declaring the shape its step expects."""
+    assert plan.workflow is not None
+    return {
+        step.tool.name: [
+            ok(
+                {
+                    "spec_id": "ops_" + "2" * 32,
+                    "content_version": "ocv_" + "3" * 32,
+                    "rows": 1,
+                    "role_keys": list(step.expected_role_keys),
+                    "stat_var_count": 1,
+                }
+            )
+        ]
+        for step in plan.workflow.steps
+        if step.tool.server == "analysis-mcp"
+    }
+
+
+def served_refusal(served: ToolRefusal) -> ToolCallResult:
+    """`served` as the surface hands the executor a refusal analysis-mcp answered."""
+    result = to_tool_result(served)
+    return ToolCallResult(
+        is_error=True, structured_content=result.structured_content, text=served.message
+    )

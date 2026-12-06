@@ -92,10 +92,7 @@ from harness.plan.model.requirements import (
     Entity,
     EvidenceRequirement,
     FirstYear,
-    GrowthRequirement,
-    RequirementSide,
     ShareOfRequirement,
-    SumOfRequirement,
     Unit,
 )
 from harness.plan.model.text import save_read_sources, save_searched_sources
@@ -132,7 +129,6 @@ from harness.plan.terms.records import (
     BreakdownDimension,
     GroupBy,
     Period,
-    Reduction,
     RelativePeriod,
     ResolvedSourceMention,
     RollingWindow,
@@ -147,6 +143,7 @@ from harness.plan.terms.workflow import (
 from harness.turn_records import RecordedIdentity
 
 from ...data_mcp_definitions import DataMcpDefinitions, GroupsSearchStub
+from ...support.requirement_builders import aggregate_of, growth_of, share_of, sum_of
 from ...unreachable_surface import unreachable_surface
 from .conftest import _spec
 
@@ -1478,12 +1475,11 @@ async def test_a_copy_with_no_end_year_is_read_from_the_year_the_plan_retrieves_
     answered["spec_id"] = answered["definition"]["spec_id"] = spec_id
     answered["definition"]["identity"] = identity
     reader = (
-        GrowthRequirement(
-            id="growth",
-            decision_ids=["measure"],
-            input_id="annual_debt_service",
-            window_start=2019,
-            window_end=2023,
+        growth_of(
+            "growth",
+            "annual_debt_service",
+            2019,
+            2023,
             rolling=RollingWindow(
                 window_start=RelativePeriod(offset=-4), window_end=RelativePeriod(offset=0)
             ),
@@ -4820,11 +4816,7 @@ def _g7_read(requirement_id: str, *, pinned: bool = False) -> DatasetRequirement
 
 
 def _share(numerator: str, denominator: str) -> ShareOfRequirement:
-    return ShareOfRequirement(
-        id="share",
-        numerator=RequirementSide(input_id=numerator),
-        denominator=RequirementSide(input_id=denominator),
-    )
+    return share_of("share", numerator, denominator, decision_ids=())
 
 
 @pytest.mark.parametrize(
@@ -4834,9 +4826,7 @@ def _share(numerator: str, denominator: str) -> ShareOfRequirement:
         pytest.param(
             [
                 _g7_read("aid"),
-                AggregateRequirement(
-                    id="total", input_id="aid", reduction=Reduction.SUM, group_by=(GroupBy.PERIOD,)
-                ),
+                aggregate_of("total", "aid", GroupBy.PERIOD, decision_ids=()),
             ],
             True,
             id="lone-read",
@@ -4856,11 +4846,7 @@ def _share(numerator: str, denominator: str) -> ShareOfRequirement:
                 _g7_read("aid"),
                 _g7_read("left"),
                 _g7_read("right", pinned=True),
-                SumOfRequirement(
-                    id="both",
-                    left=RequirementSide(input_id="left"),
-                    right=RequirementSide(input_id="right"),
-                ),
+                sum_of("both", "left", "right", decision_ids=()),
                 _share("aid", "both"),
             ],
             False,
@@ -4902,13 +4888,7 @@ def _g7_africa_plan() -> Plan:
                 period=Period(start=1975, end=2024),
                 unit=Unit(currency="USD", prices="constant", base_year=2024),
             ),
-            AggregateRequirement(
-                id="g7_africa_total",
-                decision_ids=["measure"],
-                input_id="g7_africa_aid",
-                reduction=Reduction.SUM,
-                group_by=(GroupBy.PERIOD,),
-            ),
+            aggregate_of("g7_africa_total", "g7_africa_aid", GroupBy.PERIOD),
         ],
         status=PlanStatus.DRAFT,
     )

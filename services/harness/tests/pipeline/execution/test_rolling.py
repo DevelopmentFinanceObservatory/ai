@@ -16,7 +16,7 @@ from typing import Any
 
 import pytest
 from analysis_mcp.errors.codes import ToolErrorCode
-from analysis_mcp.errors.refusal import ToolRefusal, to_tool_result
+from analysis_mcp.errors.refusal import ToolRefusal
 from harness.pipeline.compilation.compile import compile_plan
 from harness.pipeline.compilation.rolling import RollingBound
 from harness.pipeline.execution.classify import (
@@ -40,31 +40,25 @@ from harness.pipeline.execution.run import (
 )
 from harness.pipeline.surface.capabilities import CAPABILITIES
 from harness.pipeline.surface.tool_surface import (
-    ToolCallResult,
     ToolSchema,
     ToolSurfaceUnavailableError,
 )
 from harness.plan.model.decisions import Decision, PlanStatus
 from harness.plan.model.plan import Plan, split_of
 from harness.plan.model.requirements import (
-    AggregateRequirement,
     AskAnswer,
     DatasetRequirement,
-    Entity,
-    FilterRequirement,
     FirstYear,
-    GrowthRequirement,
 )
 from harness.plan.terms.operations import (
     AggregateOperation,
     FilterOperation,
     GroupBy,
-    GrowthOperation,
     Reduction,
     RetrieveOperation,
     Translation,
 )
-from harness.plan.terms.records import Period, PeriodThreshold, RelativePeriod, RollingWindow
+from harness.plan.terms.records import Period, PeriodThreshold, RelativePeriod
 from harness.plan.terms.workflow import (
     EvidenceBinding,
     SelectedSource,
@@ -73,153 +67,22 @@ from harness.plan.terms.workflow import (
     WorkflowStep,
 )
 
-from .conftest import SPEC_KENYA, SPEC_POPULATION, ScriptedSurface, ok, refusal
+from ...support.requirement_builders import aggregate_of, filter_of
+from .conftest import (
+    ANCHOR_KEY,
+    LEFT_OUT,
+    SPEC_KENYA,
+    SPEC_POPULATION,
+    ScriptedSurface,
+    analysis_answers,
+    ok,
+    refusal,
+    rolling_anchor,
+    served_refusal,
+)
 
 PlanFactory = Callable[..., Plan]
 ManifestFactory = Callable[..., dict[str, Any]]
-
-ANCHOR_KEY = "rak_" + "7" * 32
-LAST_FIVE = RollingWindow(
-    window_start=RelativePeriod(offset=-5), window_end=RelativePeriod(offset=0)
-)
-LEFT_OUT = {"root": 0, "coordinates": {"recipient": "country/UGA"}}
-
-
-def _anchor(period: str = "2024") -> ToolCallResult:
-    """`resolve_anchor`'s answer naming `period` as the newest."""
-    return ok({"anchor_key": ANCHOR_KEY, "period": period, "left_out": [LEFT_OUT]})
-
-
-@pytest.fixture
-def rolling_plan(
-    decision: Callable[..., Decision],
-    requirement: Callable[..., DatasetRequirement],
-    source: Callable[..., SelectedSource],
-    population_source: Callable[..., SelectedSource],
-    real_schemas: list[ToolSchema],
-) -> PlanFactory:
-    """Return a factory for an approved plan whose growth and filter follow the newest year.
-
-    `debt` is retrieved from `start` to 2024, `change` is its growth over the
-    last five years and `newest` keeps its newest year, both planned against
-    `newest`. `rolling=False` plans the same years fixed.
-    `second_retrieval=True` adds a population retrieval and its total, which
-    neither rolling step reads.
-    """
-
-    def _plan(
-        *,
-        rolling: bool = True,
-        second_retrieval: bool = False,
-        newest: int = 2024,
-        start: int = 2015,
-    ) -> Plan:
-        window: dict[str, Any] = {"window_start": newest - 5, "window_end": newest}
-        if rolling:
-            window["rolling"] = LAST_FIVE
-        kept = (
-            PeriodThreshold(
-                op="eq", year=newest, rolling=RelativePeriod(offset=0) if rolling else None
-            ),
-        )
-        requirements: list[Any] = [
-            requirement(period=Period(start=start, end=2024), period_end_open=rolling),
-            GrowthRequirement(
-                id="growth_of_debt",
-                decision_ids=["measure"],
-                input_id="annual_debt_service",
-                **window,
-            ),
-            FilterRequirement(
-                id="newest_year",
-                decision_ids=["measure"],
-                input_id="annual_debt_service",
-                predicates=kept,
-            ),
-        ]
-        operations: list[Any] = [
-            RetrieveOperation(id="debt", requirement_id="annual_debt_service", spec_id=SPEC_KENYA),
-            GrowthOperation(id="change", requirement_id="growth_of_debt", input="debt", **window),
-            FilterOperation(
-                id="newest", requirement_id="newest_year", input="debt", predicates=kept
-            ),
-        ]
-        terminal = ["change", "newest"]
-        discovered = {"annual_debt_service": source()}
-        if second_retrieval:
-            requirements += [
-                DatasetRequirement(
-                    id="population",
-                    decision_ids=["measure"],
-                    measure="total population",
-                    entities=[Entity(name="Kenya")],
-                    period=Period(start=2015, end=2024),
-                    period_end_open=rolling,
-                ),
-                AggregateRequirement(
-                    id="population_totals",
-                    decision_ids=["measure"],
-                    input_id="population",
-                    reduction=Reduction.SUM,
-                    group_by=(GroupBy.PERIOD,),
-                ),
-            ]
-            operations += [
-                RetrieveOperation(id="pop", requirement_id="population", spec_id=SPEC_POPULATION),
-                AggregateOperation(
-                    id="people",
-                    requirement_id="population_totals",
-                    input="pop",
-                    reduction=Reduction.SUM,
-                    group_by=(GroupBy.PERIOD,),
-                ),
-            ]
-            terminal.append("people")
-            discovered["population"] = population_source()
-        draft = Plan(
-            question="How has Kenya's debt service changed over the last five years?",
-            decisions=[decision()],
-            evidence_requirements=requirements,
-            first_years=[
-                FirstYear(requirement_id=r.id, year=r.period.start)
-                for r in requirements
-                if isinstance(r, DatasetRequirement) and r.period_end_open
-            ],
-            status=PlanStatus.DRAFT,
-        )
-        translation = Translation(operations=operations, terminal=terminal)
-        compiled = compile_plan(
-            plan=draft,
-            translation=translation,
-            schemas={schema.name: schema for schema in real_schemas},
-            discovered=discovered,
-        )
-        assert compiled.workflow is not None, compiled.issues
-        return draft.with_translation(translation=translation, workflow=compiled.workflow).approve(
-            at=datetime.now(UTC)
-        )
-
-    return _plan
-
-
-def _answers(plan: Plan) -> dict[str, list[ToolCallResult]]:
-    """A scripted answer for each analysis tool of `plan`, declaring the shape its step expects."""
-    assert plan.workflow is not None
-    return {
-        step.tool.name: [
-            ok(
-                {
-                    "spec_id": "ops_" + "2" * 32,
-                    "content_version": "ocv_" + "3" * 32,
-                    "rows": 1,
-                    "role_keys": list(step.expected_role_keys),
-                    "stat_var_count": 1,
-                }
-            )
-        ]
-        for step in plan.workflow.steps
-        if step.tool.server == "analysis-mcp"
-    }
 
 
 def _surface(
@@ -228,8 +91,8 @@ def _surface(
     """A surface answering every tool of `plan`, and `resolve_anchor` with 2024 as the newest year."""
     responses: dict[str, Any] = {
         "get_data": [ok(manifest)],
-        "resolve_anchor": [_anchor()],
-        **_answers(plan),
+        "resolve_anchor": [rolling_anchor()],
+        **analysis_answers(plan),
     }
     delays = overrides.pop("delays", None)
     return ScriptedSurface(schemas=real_schemas, responses=responses | overrides, delays=delays)
@@ -246,14 +109,6 @@ async def _run(plan: Plan, surface: ScriptedSurface, **kwargs: Any) -> Any:
 
 def _calls(surface: ScriptedSurface, tool: str) -> list[dict[str, Any]]:
     return [arguments for name, arguments in surface.calls if name == tool]
-
-
-def _served(served: ToolRefusal) -> ToolCallResult:
-    """`served` as the surface hands the executor a refusal analysis-mcp answered."""
-    result = to_tool_result(served)
-    return ToolCallResult(
-        is_error=True, structured_content=result.structured_content, text=served.message
-    )
 
 
 # --- Ordering ------------------------------------------------------------------------
@@ -371,7 +226,7 @@ async def test_a_rolling_steps_years_are_written_from_the_newest_period(
 ) -> None:
     # Planned against 2024: a newest year on it or after it runs.
     plan = rolling_plan()
-    surface = _surface(plan, real_schemas, manifest(), resolve_anchor=[_anchor(newest)])
+    surface = _surface(plan, real_schemas, manifest(), resolve_anchor=[rolling_anchor(newest)])
 
     outcome = await _run(plan, surface)
 
@@ -405,7 +260,7 @@ async def test_a_newest_period_before_the_plans_stops_the_run_before_any_rolling
     # Planned against 2024; fewer than half the series now hold 2024, so the
     # newest year is 2023 and the years the user approved are not the ones read.
     plan = rolling_plan()
-    surface = _surface(plan, real_schemas, manifest(), resolve_anchor=[_anchor("2023")])
+    surface = _surface(plan, real_schemas, manifest(), resolve_anchor=[rolling_anchor("2023")])
 
     outcome = await _run(plan, surface)
 
@@ -462,7 +317,7 @@ async def test_a_retried_rolling_step_reuses_the_runs_newest_period(
     rolling_plan: PlanFactory, manifest: ManifestFactory, real_schemas: list[ToolSchema]
 ) -> None:
     plan = rolling_plan()
-    answers = _answers(plan)
+    answers = analysis_answers(plan)
     surface = _surface(
         plan,
         real_schemas,
@@ -487,7 +342,10 @@ async def test_the_resolution_is_retried_and_reported_like_a_steps_call(
         plan,
         real_schemas,
         manifest(),
-        resolve_anchor=[ToolSurfaceUnavailableError("connection reset", retryable=True), _anchor()],
+        resolve_anchor=[
+            ToolSurfaceUnavailableError("connection reset", retryable=True),
+            rolling_anchor(),
+        ],
     )
     heard: list[tuple[str, float]] = []
 
@@ -626,7 +484,7 @@ async def test_a_newest_period_the_data_cannot_give_stops_the_run_with_words_for
     named_years: bool,
 ) -> None:
     plan = rolling_plan()
-    surface = _surface(plan, real_schemas, manifest(), resolve_anchor=[_served(served)])
+    surface = _surface(plan, real_schemas, manifest(), resolve_anchor=[served_refusal(served)])
 
     outcome = await _run(plan, surface)
 
@@ -664,7 +522,7 @@ async def test_a_refusal_of_the_runs_own_newest_period_is_an_internal_error(
 ) -> None:
     served = ToolRefusal.rolling_anchor_unresolved(detail=detail, reason="the record differs")
     plan = rolling_plan()
-    surface = _surface(plan, real_schemas, manifest(), **{tool: [_served(served)]})
+    surface = _surface(plan, real_schemas, manifest(), **{tool: [served_refusal(served)]})
 
     outcome = await _run(plan, surface)
 
@@ -687,7 +545,7 @@ async def test_a_rolled_start_before_the_datasets_first_year_is_refused_before_t
     # 2015. A newest year of 2018 puts the five-year growth's start in 2013;
     # the filter keeps 2018, which is held.
     plan = rolling_plan(newest=2018, start=2010)
-    surface = _surface(plan, real_schemas, manifest(), resolve_anchor=[_anchor("2018")])
+    surface = _surface(plan, real_schemas, manifest(), resolve_anchor=[rolling_anchor("2018")])
 
     outcome = await _run(plan, surface)
 
@@ -717,7 +575,7 @@ async def test_a_rolled_start_on_the_datasets_first_year_runs(
     rolling_plan: PlanFactory, manifest: ManifestFactory, real_schemas: list[ToolSchema]
 ) -> None:
     plan = rolling_plan(newest=2020)
-    surface = _surface(plan, real_schemas, manifest(), resolve_anchor=[_anchor("2020")])
+    surface = _surface(plan, real_schemas, manifest(), resolve_anchor=[rolling_anchor("2020")])
 
     outcome = await _run(plan, surface)
 
@@ -813,23 +671,12 @@ async def test_a_lagging_anchor_leaves_a_rolling_filter_five_years_of_a_dataset_
     keeps 2019-2023, and the total beside it keeps the stated years and reports the
     two series short of 2024."""
     since = (PeriodThreshold(op="gte", year=2019, rolling=RelativePeriod(offset=-4)),)
-    total = AggregateRequirement(
-        id="total",
-        decision_ids=["measure"],
-        input_id="annual_debt_service",
-        reduction=Reduction.SUM,
-        group_by=(GroupBy.ENTITY,),
-    )
+    total = aggregate_of("total", "annual_debt_service", GroupBy.ENTITY)
     plan = plan_of(
         [
             requirement(period=Period(start=2020, end=2024), period_end_open=True),
             total,
-            FilterRequirement(
-                id="recent_years",
-                decision_ids=["measure"],
-                input_id="annual_debt_service",
-                predicates=since,
-            ),
+            filter_of("recent_years", "annual_debt_service", predicates=since),
         ],
         [
             RetrieveOperation(id="debt", requirement_id="annual_debt_service", spec_id=SPEC_KENYA),
@@ -866,7 +713,7 @@ async def test_a_lagging_anchor_leaves_a_rolling_filter_five_years_of_a_dataset_
         first="1990",
         latest={"country/KEN": "2024", "country/GHA": "2023", "country/UGA": "2023"},
     )
-    surface = _surface(plan, real_schemas, held, resolve_anchor=[_anchor("2023")])
+    surface = _surface(plan, real_schemas, held, resolve_anchor=[rolling_anchor("2023")])
 
     outcome = await _run(plan, surface)
 

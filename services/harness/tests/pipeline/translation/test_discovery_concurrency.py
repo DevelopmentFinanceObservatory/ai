@@ -38,19 +38,19 @@ from harness.pipeline.translation.discovery.log import DiscoveryRecord, load_log
 from harness.plan.model.decisions import Decision, PlanStatus, ResolvedBy
 from harness.plan.model.plan import Plan, plan_revision
 from harness.plan.model.requirements import (
-    AggregateRequirement,
     DatasetRequirement,
     Entity,
     EvidenceRequirement,
     Unit,
 )
 from harness.plan.search.envelope import DiscoveryStatus
-from harness.plan.terms.records import GroupBy, Period, Reduction
+from harness.plan.terms.records import GroupBy, Period
 from harness.plan.terms.workflow import SelectedSource
 from harness.public_mcp.ops import vouched_executor
 
 from ...described_nodes import stat_var_node
 from ...search_results import search_result_parts
+from ...support.requirement_builders import aggregate_of
 
 SPEC = "spec_" + "a" * 32
 
@@ -141,15 +141,7 @@ def _plan(requirement_ids: list[str]) -> Plan:
                 unit=Unit(currency="USD", prices="current"),
             )
         )
-        requirements.append(
-            AggregateRequirement(
-                id=f"{requirement_id}_total",
-                decision_ids=["measure"],
-                input_id=requirement_id,
-                reduction=Reduction.SUM,
-                group_by=(GroupBy.PERIOD,),
-            )
-        )
+        requirements.append(aggregate_of(f"{requirement_id}_total", requirement_id, GroupBy.PERIOD))
     return Plan(
         question="How much does Kenya pay to service its debt each year?",
         decisions=[decision],

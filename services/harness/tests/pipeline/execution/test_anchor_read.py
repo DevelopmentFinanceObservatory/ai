@@ -53,6 +53,7 @@ from harness.plan_display import step_rows
 from translator import tool
 from translator.tool import build_translator_core
 
+from ...support.requirement_builders import filter_of, growth_of
 from .conftest import ScriptedSurface, ok, refusal
 
 LAST_FIVE = RollingWindow(
@@ -109,21 +110,11 @@ def rolling_draft(
             decisions=[decision()],
             evidence_requirements=[
                 dataset,
-                GrowthRequirement(
-                    id="growth",
-                    decision_ids=["measure"],
-                    input_id=dataset.id,
-                    window_start=start,
-                    window_end=2024,
-                    rolling=window,
-                ),
-                FilterRequirement(
-                    id="newest",
-                    decision_ids=["measure"],
-                    input_id=dataset.id,
-                    predicates=(
-                        PeriodThreshold(op="eq", year=2024, rolling=RelativePeriod(offset=0)),
-                    ),
+                growth_of("growth", dataset.id, start, 2024, rolling=window),
+                filter_of(
+                    "newest",
+                    dataset.id,
+                    PeriodThreshold(op="eq", year=2024, rolling=RelativePeriod(offset=0)),
                 ),
             ],
             first_years=[FirstYear(requirement_id=dataset.id, year=first_year)],
@@ -482,14 +473,11 @@ async def test_a_rolling_step_reading_a_left_out_entity_alone_stops_the_translat
         decisions=[decision()],
         evidence_requirements=[
             dataset,
-            FilterRequirement(
-                id="newest",
-                decision_ids=["measure"],
-                input_id=dataset.id,
-                predicates=(
-                    EntityIn(names=("Ghana",)),
-                    PeriodThreshold(op="eq", year=2024, rolling=RelativePeriod(offset=0)),
-                ),
+            filter_of(
+                "newest",
+                dataset.id,
+                EntityIn(names=("Ghana",)),
+                PeriodThreshold(op="eq", year=2024, rolling=RelativePeriod(offset=0)),
             ),
         ],
         first_years=[FirstYear(requirement_id=dataset.id, year=2015)],
@@ -534,21 +522,13 @@ async def test_a_step_reading_a_left_out_entity_stops_a_translation_standing_on_
         entities=[Entity(name="Kenya", role="debtor"), Entity(name="Ghana", role="debtor")],
         period_end_open=True,
     )
-    newest = FilterRequirement(
-        id="newest",
-        decision_ids=["measure"],
-        input_id=dataset.id,
-        predicates=(
-            EntityIn(names=("Kenya",)),
-            PeriodThreshold(op="eq", year=2024, rolling=RelativePeriod(offset=0)),
-        ),
+    newest = filter_of(
+        "newest",
+        dataset.id,
+        EntityIn(names=("Kenya",)),
+        PeriodThreshold(op="eq", year=2024, rolling=RelativePeriod(offset=0)),
     )
-    ghana = FilterRequirement(
-        id="ghana",
-        decision_ids=["measure"],
-        input_id=dataset.id,
-        predicates=(EntityIn(names=("Ghana",)),),
-    )
+    ghana = filter_of("ghana", dataset.id, EntityIn(names=("Ghana",)))
 
     def draft(*derived: FilterRequirement) -> Plan:
         return Plan(
@@ -770,23 +750,15 @@ async def test_a_restatement_refused_names_the_requirement_whose_move_the_rule_r
         decisions=[decision()],
         evidence_requirements=[
             debt,
-            GrowthRequirement(
-                id="growth",
-                decision_ids=["measure"],
-                input_id=debt.id,
-                window_start=2023,
-                window_end=2024,
+            growth_of(
+                "growth",
+                debt.id,
+                2023,
+                2024,
                 rolling=RollingWindow(window_end=RelativePeriod(offset=0)),
             ),
             gdp,
-            GrowthRequirement(
-                id="gdp_growth",
-                decision_ids=["measure"],
-                input_id=gdp.id,
-                window_start=2019,
-                window_end=2024,
-                rolling=LAST_FIVE,
-            ),
+            growth_of("gdp_growth", gdp.id, 2019, 2024, rolling=LAST_FIVE),
         ],
         first_years=[FirstYear(requirement_id=r.id, year=2015) for r in (debt, gdp)],
         status=PlanStatus.DRAFT,
