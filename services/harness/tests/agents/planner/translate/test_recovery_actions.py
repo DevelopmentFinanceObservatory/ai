@@ -29,7 +29,7 @@ from data_mcp.upstream.graph_wire import CodeNode
 from fastmcp import FastMCP
 from fastmcp.tools import ToolResult
 from harness.agents.planner.submit.pins import _choice_not_offered
-from harness.agents.planner.translate.tool import build_translator_core
+from harness.agents.planner.translate.core import build_translator_core
 from harness.pipeline.compilation.compile import compile_plan
 from harness.pipeline.results import ProblemCode
 from harness.pipeline.surface.parent import ParentSurface
@@ -1224,7 +1224,7 @@ async def test_no_operation_covers_action_refers(
         return original_compile_plan(capabilities=(), **kwargs)
 
     monkeypatch.setattr(
-        "harness.agents.planner.translate.tool.compile_plan", _compile_with_no_capabilities
+        "harness.agents.planner.translate.core.compile_plan", _compile_with_no_capabilities
     )
 
     result = await core.propose_operations(

@@ -37,18 +37,20 @@ from data_mcp.upstream import resolution
 from harness.agents.planner.entry_ends import not_ready
 from harness.agents.planner.reads.source_reads import compile_on_basis
 from harness.agents.planner.submit.alignment.pins import Realignment, save_aligned_pin
-from harness.agents.planner.translate.tool import (
+from harness.agents.planner.translate import core as core_
+from harness.agents.planner.translate.core import (
     ANCHOR_READS_STATE_KEY,
+    build_translator_core,
+    held_anchor_reads,
+)
+from harness.agents.planner.translate.repairs import (
     IssueResolution,
     _compile_failure_action,
     _referral_payload,
-    authored_answer,
-    build_translate,
-    build_translator_core,
-    held_anchor_reads,
     issue_resolution,
     permitted_repair,
 )
+from harness.agents.planner.translate.tool import authored_answer, build_translate
 from harness.pipeline.compilation.issues import CompileIssue, CompileIssueCode, CompileResult
 from harness.pipeline.contracts import resolver_digest
 from harness.pipeline.evidence.entities import resolve_group
@@ -902,7 +904,7 @@ def test_return_to_planner_logs_an_internal_failure_under_the_reference_it_carri
 ) -> None:
     context = context_holding(draft())
 
-    with caplog.at_level("ERROR", logger="harness.agents.planner.translate.tool"):
+    with caplog.at_level("ERROR", logger="harness.agents.planner.translate.core"):
         result = _core(real_schemas).return_to_planner(
             kind=ReferralKind.INTERNAL_FAILURE, reason="cycle: r", state=context.state
         )
@@ -1124,7 +1126,7 @@ async def test_a_pair_no_unit_reconciles_refers_its_pinned_side_and_earns_a_decl
         CompileIssue(code=code, reason="r", operation_id="total", requirement_id=about),
     )
     monkeypatch.setattr(
-        harness.agents.planner.translate.tool,
+        core_,
         "compile_plan",
         lambda **_: CompileResult(issues=issues),
     )
@@ -2841,7 +2843,7 @@ def test_an_anchor_reads_value_that_is_no_mapping_holds_no_reads(
 ) -> None:
     empty_context.state[ANCHOR_READS_STATE_KEY] = ["x"]
 
-    with caplog.at_level("WARNING", logger="harness.agents.planner.translate.tool"):
+    with caplog.at_level("WARNING", logger="harness.agents.planner.translate.core"):
         held = held_anchor_reads(empty_context.state)
 
     assert held == ()

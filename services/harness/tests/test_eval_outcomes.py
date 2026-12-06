@@ -44,7 +44,8 @@ from typing import Any
 
 import pytest
 from data_mcp.upstream.nodes import described_variable_text
-from harness.agents.planner.translate.tool import build_translate, build_translator_core
+from harness.agents.planner.translate.core import build_translator_core
+from harness.agents.planner.translate.tool import build_translate
 from harness.pipeline.translation.mechanical import TranslatorCore
 from harness.pipeline.translation.referral import ReferralKind
 from harness.plan.model.decisions import PlanStatus

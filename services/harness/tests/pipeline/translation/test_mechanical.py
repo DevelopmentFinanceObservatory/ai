@@ -26,7 +26,8 @@ from analysis_mcp.server import mcp as analysis_mcp
 from data_mcp.server import mcp as real_data_mcp
 from data_mcp.upstream import resolution
 from fastmcp import FastMCP
-from harness.agents.planner.translate.tool import build_translate, build_translator_core
+from harness.agents.planner.translate.core import build_translator_core
+from harness.agents.planner.translate.tool import build_translate
 from harness.pipeline.results import ProblemCode
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import ToolSurfaceUnavailableError
