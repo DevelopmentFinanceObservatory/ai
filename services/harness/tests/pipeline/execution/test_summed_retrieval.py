@@ -25,7 +25,7 @@ from harness.pipeline.execution.outcomes import Accepted, RefusalKind, Refused
 from harness.pipeline.execution.run import execute_approved_plan
 from harness.pipeline.surface.tool_surface import ToolSchema
 from harness.plan.model.plan import Plan
-from harness.plan.search.envelope import member_digest
+from harness.plan.search.families import member_digest
 from harness.plan.terms.workflow import OpenAxis, SelectedSource
 
 from .conftest import RESULT_FRAME, ScriptedSurface, ok

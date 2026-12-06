@@ -27,16 +27,9 @@ from data_mcp.sources.render import (
 )
 from pydantic import ValidationError
 
-from harness.plan.search.envelope import (
-    DESCRIBED_SHAPE_KIND,
-    bound_refs,
-    open_entity_axes_of,
-    readable_groups,
-    readable_wire_groups,
-    resolved_source_mentions,
-    total_reading,
-    warning_code,
-)
+from harness.plan.search.envelope import bound_refs, resolved_source_mentions, warning_code
+from harness.plan.search.families import DESCRIBED_SHAPE_KIND, open_entity_axes_of
+from harness.plan.search.groups import readable_groups, readable_wire_groups, total_reading
 from harness.plan.search.scope_choices import PartScope, planner_axes
 from harness.wire import RetryMode
 

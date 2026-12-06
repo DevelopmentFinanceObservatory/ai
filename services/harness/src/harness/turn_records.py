@@ -59,12 +59,9 @@ from harness.plan.model.plan import (
     inputs_of,
     plan_revision,
 )
-from harness.plan.search.envelope import (
-    PROVIDER_ACCOUNT,
-    block_concept_label,
-    stat_var_count,
-    warning_code,
-)
+from harness.plan.search.envelope import PROVIDER_ACCOUNT, warning_code
+from harness.plan.search.families import stat_var_count
+from harness.plan.search.groups import block_concept_label
 from harness.plan.search.scope_choices import (
     PROVIDER_STREAMS,
     REASON_COPY,

@@ -54,7 +54,7 @@ from harness.plan.model.plan import (
     Plan,
     PlanStatus,
 )
-from harness.plan.search.envelope import member_digest
+from harness.plan.search.families import member_digest
 from harness.plan.terms.records import PlaceLevel, PlaceType, StatVarReading
 from harness.plan.terms.workflow import OpenAxis, OpenEntityAxis, SelectedSource
 from harness.provenance import ProvenanceInput, ProvenanceStore, merged_manifest

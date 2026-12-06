@@ -35,7 +35,7 @@ from harness.pipeline.translation.discovery.discover_source import (
     DefinitionNotResolvedError,
     resolve_definition,
 )
-from harness.plan.search.envelope import readable_wire_groups
+from harness.plan.search.groups import readable_wire_groups
 from harness.plan.terms.workflow import ResolvedGroup
 from harness.turn_records import SearchReading
 

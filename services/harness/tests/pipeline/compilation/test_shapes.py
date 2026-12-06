@@ -22,7 +22,8 @@ from harness.plan.model.plan import (
     Entity,
     EvidenceRequirement,
 )
-from harness.plan.search.envelope import member_digest, source_from_spec_block
+from harness.plan.search.envelope import source_from_spec_block
+from harness.plan.search.families import member_digest
 from harness.plan.shapes.rules import one_figure_remedy
 from harness.plan.terms.operations import (
     AggregateOperation,

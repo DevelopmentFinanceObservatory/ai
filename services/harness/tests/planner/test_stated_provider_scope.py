@@ -95,7 +95,8 @@ from harness.plan.model.plan import (
     whole_on_source,
     windowed_pins,
 )
-from harness.plan.search.envelope import open_side_column, source_from_spec_block
+from harness.plan.search.envelope import source_from_spec_block
+from harness.plan.search.groups import open_side_column
 from harness.plan.search.scope_choices import ProviderScope
 from harness.plan.terms.licence import Licence
 from harness.plan_display import choice_id

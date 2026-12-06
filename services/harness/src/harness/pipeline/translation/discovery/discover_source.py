@@ -215,16 +215,17 @@ from harness.plan.search.envelope import (
     DiscoveryOutcome,
     DiscoveryStatus,
     PartWarning,
-    bound_codes,
-    named_by_part,
     outcome_from_envelope,
-    pinned_stat_var,
     source_from_spec_block,
-    stat_var_count,
-    stat_var_count_is_floor,
-    wire_groups,
     with_origin_showing_keys,
 )
+from harness.plan.search.families import (
+    bound_codes,
+    pinned_stat_var,
+    stat_var_count,
+    stat_var_count_is_floor,
+)
+from harness.plan.search.groups import named_by_part, wire_groups
 from harness.plan.search.scope_choices import mark_searched_axes
 from harness.plan.terms.licence import Licence, closed_range, include_for, pin_block_held_back
 from harness.plan.terms.parties import FlowSide, across_party, flow_side, party_role

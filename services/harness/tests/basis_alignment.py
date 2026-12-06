@@ -12,7 +12,8 @@ from typing import Any
 
 from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from harness.pipeline.surface.tool_surface import ToolCallResult
-from harness.plan.search.envelope import open_entity_axes_of, open_side_column
+from harness.plan.search.families import open_entity_axes_of
+from harness.plan.search.groups import open_side_column
 
 from .test_turn_records import _switchable_scope
 

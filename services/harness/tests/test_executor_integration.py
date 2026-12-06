@@ -72,7 +72,7 @@ from harness.plan.model.plan import (
     SumOfRequirement,
     Unit,
 )
-from harness.plan.search.envelope import member_digest
+from harness.plan.search.families import member_digest
 from harness.plan.terms.operations import (
     AggregateOperation,
     FilterOperation,

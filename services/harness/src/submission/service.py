@@ -239,20 +239,21 @@ from harness.plan.model.plan import (
     windowed_pins,
     with_whole_sums,
 )
-from harness.plan.search.envelope import (
-    PROVIDER_ACCOUNT,
+from harness.plan.search.envelope import PROVIDER_ACCOUNT, readable_source
+from harness.plan.search.families import (
+    countries_apart,
+    measure_named_by_query,
+    open_entity_axes_of,
+    slot_codes,
+    stat_var_reading_of,
+)
+from harness.plan.search.groups import (
     WHOLE_COLUMNS,
     block_concept_label,
     block_group,
-    countries_apart,
     is_country,
-    measure_named_by_query,
-    open_entity_axes_of,
     open_side_column,
     readable_groups,
-    readable_source,
-    slot_codes,
-    stat_var_reading_of,
 )
 from harness.plan.search.scope_choices import (
     ANY_REPORTERS,
