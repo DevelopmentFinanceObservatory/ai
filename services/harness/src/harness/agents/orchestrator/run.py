@@ -82,7 +82,8 @@ from harness.agents.models.gemini_agent import (
     without_unsigned_thoughts,
 )
 from harness.agents.models.gemini_wire import StreamResumedError, resumed_over_output
-from harness.agents.orchestrator.agent import INSTRUCTION, Orchestrator, OrchestratorDeps
+from harness.agents.orchestrator.agent import Orchestrator, OrchestratorDeps
+from harness.agents.orchestrator.instructions import INSTRUCTION
 from harness.graph.state import ORCHESTRATOR_SPECS_KEY
 from harness.tools.build import drawn_cards, removal_reply
 
@@ -102,7 +103,7 @@ _STORED_INSTRUCTIONS: dict[str, str] = {
     INSTRUCTION.strip(): "orchestrator.agent.HYDROGEN_INSTRUCTION",
 }
 # Each marker a stored request may carry, with the instruction a load puts in
-# its place. `harness.agents.orchestrator.agent.INSTRUCTION` marks turns stored under the
+# its place. `orchestrator.agent.INSTRUCTION` marks turns stored under the
 # `gemini-3.8-flash` instruction, which load with the current one: only the
 # latest request's instructions reach the model, and a resumed run sends its
 # own.

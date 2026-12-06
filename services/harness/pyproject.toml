@@ -1,7 +1,7 @@
 [project]
 name = "harness"
 version = "0.1.0"
-description = "Agentic loop for the DFO site's chat+canvas: Pydantic AI agents on Gemini + FastAPI, SSE event stream. Also ships orchestrator (see tool.uv.build-backend below)."
+description = "Agentic loop for the DFO site's chat+canvas: Pydantic AI agents on Gemini + FastAPI, SSE event stream."
 requires-python = ">=3.13"
 dependencies = [
     # harness.studio_translate classifies the Gemini SDK's aiohttp transport
@@ -57,10 +57,8 @@ harness-server = "harness.cli:main"
 requires = ["uv_build>=0.11.29,<0.14"]
 build-backend = "uv_build"
 
-# orchestrator lives at src/orchestrator/, a top-level module alongside
-# src/harness/, so it ships on harness's own dependencies, tests, and CI.
 [tool.uv.build-backend]
-module-name = ["harness", "orchestrator"]
+module-name = "harness"
 
 [tool.coverage.run]
 source = ["src"]

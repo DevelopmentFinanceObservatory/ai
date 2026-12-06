@@ -60,8 +60,8 @@ from harness import (
     frame_rows,
     model_facing_limits,
 )
-from harness.agents.orchestrator.agent import INSTRUCTION
 from harness.agents.orchestrator.declarations import tool_declaration
+from harness.agents.orchestrator.instructions import INSTRUCTION
 from harness.agents.planner.reads import reading_pins
 from harness.agents.planner.submit import chain as submission_service
 from harness.chart_binding import ChartLimits, empty_select_refusal

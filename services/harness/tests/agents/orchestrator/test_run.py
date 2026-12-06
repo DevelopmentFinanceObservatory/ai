@@ -18,7 +18,8 @@ from google.genai import types
 from harness.agents.models.gemini_agent import EmptyResponseError
 from harness.agents.models.gemini_wire import StreamResumedError
 from harness.agents.models.orchestrator_model import orchestrator_model
-from harness.agents.orchestrator.agent import INSTRUCTION, orchestrator_agent
+from harness.agents.orchestrator.agent import orchestrator_agent
+from harness.agents.orchestrator.instructions import INSTRUCTION
 from harness.agents.orchestrator.run import (
     Answered,
     HandBack,
