@@ -86,9 +86,6 @@ def eval_module(name: str) -> ModuleType:
 # `across_years`.
 PERIOD_REFUSAL = ProblemCode.PERIOD_REDUCTION_UNSTATED.value
 
-# The principal an entry's turn runs as.
-_PRINCIPAL = "eval"
-
 
 # --- Translation replay --------------------------------------------------------------
 
