@@ -73,7 +73,7 @@ logger = logging.getLogger(__name__)
 # A session slot an earlier planner held a question in, whether to keep a dataset
 # counted as published, beside the ask a turn paused on. No code writes or reads it;
 # a resume clears it.
-_PAUSED_KEEP_STATE_KEY = "planner:stated_scope_keep_question"
+PAUSED_KEEP_STATE_KEY = "planner:stated_scope_keep_question"
 
 
 # The run-time refusal codes that mean no operation computes what the refused
@@ -99,7 +99,7 @@ _SHARE_UNIT_CODES = frozenset({"cross_frame_unit_unbound", "cross_frame_unit_mis
 
 
 @dataclass(frozen=True)
-class _RevisionSession(CallSession):
+class RevisionSession(CallSession):
     """The session a revision's proposal is checked against (`PlannerAdapter.revise`).
 
     The user has spoken since the plan it amends was recorded: their switch
@@ -252,7 +252,7 @@ RevisionStage = Literal["scope", "admission", "translation", "ready"]
 
 # The codes a run's ending keeps for the user: a bound of the turn's budget that closed
 # a model call. A tool that raised and a draft that could not hold the user's picks end
-# on their own codes (`_ended`); every other refusal of the run's own is
+# on their own codes (`ended`); every other refusal of the run's own is
 # `StopCode.PLAN_NOT_READY`.
 _BUDGET_CODES = frozenset(
     {
@@ -267,7 +267,7 @@ _RUN_REFUSED = "run_refused"
 
 
 @dataclass(frozen=True)
-class _Prepared:
+class Prepared:
     """What the planner reads of the plan an entry changes before the entry writes
     (`PlannerAdapter._prepare`): the program it redrafts from, `None`
     where the run drafts from the card's steps in words or there is no plan, and how
@@ -288,14 +288,14 @@ def pick_change(stated: Plan, pick: DecisionPick) -> str:
     return f"Change the plan to use {pick.chosen!r}{choice}"
 
 
-def _skill_descriptions(state: SessionState) -> dict[str, str]:
+def skill_descriptions(state: SessionState) -> dict[str, str]:
     """The description of each skill a reading names, by id: the earlier turns'
     (`ORCHESTRATOR_PRIOR_LEDGER_KEY`), then this turn's, which decide."""
     earlier = stored_mapping(state, ORCHESTRATOR_PRIOR_LEDGER_KEY).get("skills") or {}
     return {**earlier, **(state.get(ORCHESTRATOR_SKILL_DESCRIPTIONS_KEY) or {})}
 
 
-def _picks_not_held(prior: Plan, held: list[str]) -> RunEnd:
+def picks_not_held(prior: Plan, held: list[str]) -> RunEnd:
     """The refusal of an entry that would redraft `prior`, which holds the user's
     picks `held` and projects to no program: a redraft from the card's words would
     lose them (`ProblemCode.USER_PICK_NOT_HELD`). The entry answers it as any refusal
@@ -307,7 +307,7 @@ def _picks_not_held(prior: Plan, held: list[str]) -> RunEnd:
     return RunEnd(refused={"code": ProblemCode.USER_PICK_NOT_HELD.value, "detail": {}})
 
 
-def _emitter(ctx: NodeCtx[GraphEvent]) -> Callable[[PlannerItem], None]:
+def emitter(ctx: NodeCtx[GraphEvent]) -> Callable[[PlannerItem], None]:
     """What a run hands each model response and each response's answers to: the
     turn's transcript, as a record (`planner.session.response_record`,
     `answers_record`), and the node's events, for Studio's status lines."""
@@ -322,7 +322,7 @@ def _emitter(ctx: NodeCtx[GraphEvent]) -> Callable[[PlannerItem], None]:
     return emit
 
 
-def _note_held_ask(state: dict[str, Any], asked: AcceptedAsk) -> None:
+def note_held_ask(state: dict[str, Any], asked: AcceptedAsk) -> None:
     """Note `asked` as the session's ask where its steps do not hold it: an ask an
     earlier planner put, which recorded it as a `PLANNER_ASK` call and no session
     step."""
@@ -331,14 +331,14 @@ def _note_held_ask(state: dict[str, Any], asked: AcceptedAsk) -> None:
     note_step(state, Step(kind="call", call_id=asked.call_id, args=asked.args))
 
 
-def _reply(answer: Mapping[str, Any]) -> Mapping[str, Any]:
+def reply(answer: Mapping[str, Any]) -> Mapping[str, Any]:
     """The answer to the ask's one question, `q1`, as Studio sent it, or a skip where
     the user dismissed the pause or sent no answer to it."""
     reply = (resume_answers(answer) or {}).get("q1")
     return reply if isinstance(reply, Mapping) else {"kind": "skipped"}
 
 
-def _said(asked: AcceptedAsk, reply: Mapping[str, Any]) -> str:
+def said(asked: AcceptedAsk, reply: Mapping[str, Any]) -> str:
     """What the user answered, as the brief shows it: the label of the option or
     candidate they picked, the words they typed, or that they left it."""
     if reply.get("kind") == "option":
@@ -354,12 +354,12 @@ def _said(asked: AcceptedAsk, reply: Mapping[str, Any]) -> str:
     return "They left the question unanswered."
 
 
-def _refusal_problem(refusal: Mapping[str, Any]) -> dict[str, Any]:
+def refusal_problem(refusal: Mapping[str, Any]) -> dict[str, Any]:
     """A run-time `refusal` as the one problem a repair entry is asked to fix."""
     return problem("", "", str(refusal.get("code") or _RUN_REFUSED), _refusal_text(refusal))
 
 
-def _ended(run: MinimalRun) -> RunEnd:  # noqa: PLR0911 -- one return per way a run ends
+def ended(run: MinimalRun) -> RunEnd:  # noqa: PLR0911 -- one return per way a run ends
     """How `run` ended, for the entry to answer the graph (`PlannerAdapter.__call__`):
     the compiled plan, a new question handed back (`QUESTION_FIXED` with
     `new_question_in`), a tool that raised (`StopCode.PLANNER_TOOL_FAILED`, naming
@@ -442,12 +442,12 @@ def content_on_spans() -> bool:
     return os.environ.get(_CONTENT_CAPTURE, "").upper() in {"SPAN_ONLY", "SPAN_AND_EVENT"}
 
 
-def _forget_ask(state: SessionState) -> None:
+def forget_ask(state: SessionState) -> None:
     """Clear the ask the planner's run ended on."""
     clear_pending_ask(state)
 
 
-def _revision_words(revision: Plan | None, prior: Plan, *, state: SessionState) -> PlanWords:
+def revision_words(revision: Plan | None, prior: Plan, *, state: SessionState) -> PlanWords:
     """How a sentence about `revision`, which did not compile, names its
     requirements (`harness.plan_display.plan_words`): each `prior`, the plan the
     card shows, holds by its name there, and each new one by its own, read off
@@ -488,7 +488,7 @@ def _sources_by_spec_id(state: SessionState, plan: Plan) -> dict[str, SelectedSo
     return pinned_sources(plan.evidence_requirements, sources)
 
 
-def _unanswered(referral: Mapping[str, Any]) -> dict[str, Any] | None:
+def unanswered(referral: Mapping[str, Any]) -> dict[str, Any] | None:
     """The refusal a revision ends on for a transient referral, or `None` for
     any other: Search not answering as `StopCode.DISCOVERY_UNAVAILABLE`, and
     any other service, such as the calculation service, as
@@ -734,7 +734,7 @@ def _earned_by_refusal(
     }
 
 
-def _record_refusal(state: SessionState, refusal: dict[str, Any] | None, *, resumed: bool) -> None:
+def record_refusal(state: SessionState, refusal: dict[str, Any] | None, *, resumed: bool) -> None:
     """Hold each spec_id `refusal` names (`_refused_specs`) as refused now, with its code.
 
     One refused before is held from now, so a search earlier than this

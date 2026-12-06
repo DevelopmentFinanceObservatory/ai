@@ -105,7 +105,7 @@ from pydantic import ValidationError
 
 from harness.agents.host.decision_pick import picks_the_chosen_option
 from harness.agents.host.events import GraphEvent
-from harness.agents.host.switch_outcome import _restorable_state, _restore, _statement_of
+from harness.agents.host.switch_outcome import restorable_state, restore, statement_of
 from harness.agents.planner.draft.program import repinned_program
 from harness.agents.planner.reads.source_reads import run_together
 from harness.cards.plan_card.display import (
@@ -324,7 +324,7 @@ def switch_node(*, planner: PlannerModel, definition_surface: ToolSurface) -> No
         choice_id, option_id = str(pick.get("choice_id")), str(pick.get("option_id"))
         # The state as it stood, which a switch that fails or is stopped
         # leaves as it found.
-        before = _restorable_state(ctx)
+        before = restorable_state(ctx)
         try:
             # A `resolve_definition` call this turn already made is served its
             # answer (`harness.pipeline.translation.discovery.discover_source.resolving_once`).
@@ -342,7 +342,7 @@ def switch_node(*, planner: PlannerModel, definition_surface: ToolSurface) -> No
                     ),
                 )
         except SwitchFailedError as exc:
-            _restore(ctx, before)
+            restore(ctx, before)
             output = switch_failed_offer(plan, choice_id=choice_id, option_id=option_id, error=exc)
         return Next("offer", output)
 
@@ -501,7 +501,7 @@ async def _switched_plan(
     readings = _readings(ctx)
     sources = pin_sources(state)
     on_record = held_sources(state)
-    stated = _statement_of(plan, state)
+    stated = statement_of(plan, state)
     targets = [
         _target(
             plan,
@@ -605,7 +605,7 @@ async def _switched_plan(
             revised_plan,
             switched,
             axis=axis,
-            stated=_statement_of(revised_plan, state),
+            stated=statement_of(revised_plan, state),
         ),
     )
 
@@ -660,7 +660,7 @@ async def _switched_count(
                 f"Search does not offer {label} for this source.", code=_OPTION_UNAVAILABLE
             )
         moves[pin] = new
-    stated = _statement_of(plan, state)
+    stated = statement_of(plan, state)
     blocks = stored_mapping(ctx.state, ORCHESTRATOR_SPECS_KEY)
     earlier = earlier_blocks()
     requirements: list[dict[str, Any]] = []
@@ -751,7 +751,7 @@ async def _switched_unit(
     state = cast(SessionState, ctx.state)
     if not any(d.slot == slot for d in plan.decisions):
         raise _choice_gone()
-    stated = _statement_of(plan, state)
+    stated = statement_of(plan, state)
     covered = [
         requirement
         for requirement in stated.evidence_requirements

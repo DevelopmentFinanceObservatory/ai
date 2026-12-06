@@ -32,7 +32,7 @@ from harness.turn.price_gate import UnitNotServed
 logger = logging.getLogger(__name__)
 
 
-def _other_stale_pins(plan: Plan, log: DiscoveryLog, requirement_id: str) -> tuple[StalePin, ...]:
+def other_stale_pins(plan: Plan, log: DiscoveryLog, requirement_id: str) -> tuple[StalePin, ...]:
     """Every dataset requirement of `plan` but `requirement_id` whose pin discovery did not find.
 
     Read off `log` (`DiscoveryLog.stale_pin_sources`), each with the sources
@@ -63,7 +63,7 @@ def _other_stale_pins(plan: Plan, log: DiscoveryLog, requirement_id: str) -> tup
     return tuple(stale)
 
 
-def _referral_payload(referral: Referral) -> dict[str, object]:
+def referral_payload(referral: Referral) -> dict[str, object]:
     """Return `referral` as the planner reads it: its `outcome`, and each candidate,
     its own and each stale pin's, rendered by `compact_source`.
 
@@ -446,7 +446,7 @@ def _earned_decline(issues: Sequence[CompileIssue]) -> UnsupportedOperation | No
     return _DECLINES_EARNED.get(_deciding_issue(issues)[1].code)
 
 
-def _surface_unlisted(exc: ToolSurfaceUnavailableError) -> dict[str, object]:
+def surface_unlisted(exc: ToolSurfaceUnavailableError) -> dict[str, object]:
     """The problem for a tool surface that could not be listed.
 
     `SURFACE_UNAVAILABLE` when a later attempt can succeed; `OPERATION_UNSUPPORTED`
@@ -462,7 +462,7 @@ def _surface_unlisted(exc: ToolSurfaceUnavailableError) -> dict[str, object]:
     )
 
 
-def _not_compiled(
+def not_compiled(
     result: CompileResult, translation: Translation, state: SessionState
 ) -> dict[str, object]:
     """The `COMPILE_FAILED` problem for `result`'s issues, with the action that moves past them.
@@ -487,7 +487,7 @@ def _not_compiled(
     )
 
 
-def _unit_not_served(refused: UnitNotServed) -> dict[str, object]:
+def unit_not_served(refused: UnitNotServed) -> dict[str, object]:
     """The problem for a retrieval that cannot be read in its part's one
     unit (`harness.price_gate.price_plan_reads`). Its `action` refers the
     plan back with `unit_not_served` as `stop_code`. A resolve the planner
@@ -636,7 +636,7 @@ def _anchor_behind(
     )
 
 
-def _restatement_not_compiled(
+def restatement_not_compiled(
     result: CompileResult, translation: Translation, workflow: Workflow, read: Sequence[AnchorRead]
 ) -> CompileResult:
     """`result`, the failed compile of a restated translation, its issues told as `ROLLING_ANCHOR_BEHIND`.
@@ -671,7 +671,7 @@ def _restatement_not_compiled(
     return CompileResult(issues=tuple(issues), warnings=result.warnings)
 
 
-def _run_would_stop(
+def run_would_stop(
     stop: Refused, *, workflow: Workflow, translation: Translation
 ) -> dict[str, object]:
     """The `RUN_WOULD_STOP` problem for a read of the newest year that stopped where the run would.

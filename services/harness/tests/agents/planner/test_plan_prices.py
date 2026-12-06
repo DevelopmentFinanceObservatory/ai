@@ -27,7 +27,7 @@ from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from data_mcp.server import mcp as data_mcp
 from harness.agents.planner.submit.pins import statement
 from harness.agents.planner.translate import core
-from harness.agents.planner.translate.repairs import _unit_not_served
+from harness.agents.planner.translate.repairs import unit_not_served
 from harness.agents.planner.translate.tool import build_translate
 from harness.cards.units.price_decisions import (
     PRICES_BEFORE_DECISIONS,
@@ -1445,8 +1445,8 @@ def test_two_unit_refusals_of_one_translation_are_two_failures() -> None:
         ),
         terminal=("us",),
     )
-    first = _unit_not_served(UnitNotServed("us_oda", "no series", partners=("uk_oda",)))
-    second = _unit_not_served(UnitNotServed("us_oda", "no series", partners=("fr_oda",)))
+    first = unit_not_served(UnitNotServed("us_oda", "no series", partners=("uk_oda",)))
+    second = unit_not_served(UnitNotServed("us_oda", "no series", partners=("fr_oda",)))
 
     assert _failure_fingerprint(translation, first) != _failure_fingerprint(translation, second)
 

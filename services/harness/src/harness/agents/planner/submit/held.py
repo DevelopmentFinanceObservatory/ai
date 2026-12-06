@@ -14,9 +14,9 @@ from harness.agents.planner.submit.alignment.bases import (
     Proposer,
     SessionView,
     SourceReadings,
-    _invalid_plan,
+    invalid_plan,
 )
-from harness.agents.planner.submit.alignment.pins import _BASIS_AXIS
+from harness.agents.planner.submit.alignment.pins import BASIS_AXIS
 from harness.pipeline.prices import (
     USER_PRICES_SLOT_PREFIXES,
     AnsweredPart,
@@ -110,7 +110,7 @@ def _user_prices(
     )
 
 
-def _rows_left(
+def rows_left(
     view: SessionView, answers: PricesAnswers, previous: Plan | None
 ) -> dict[str, frozenset[str]]:
     """The unit row slots each requirement of `previous` stops citing, by its
@@ -143,7 +143,7 @@ def _answered_parts(view: SessionView) -> dict[str, AnsweredPart]:
     }
 
 
-def _without_user_prices(drafts: Sequence[DecisionDraft]) -> list[DecisionDraft]:
+def without_user_prices(drafts: Sequence[DecisionDraft]) -> list[DecisionDraft]:
     """`drafts` less any under a slot of the prices the user chose (`USER_PRICES_SLOT_PREFIXES`).
 
     Code alone writes those (`prices_decisions`). A draft there can only copy
@@ -153,7 +153,7 @@ def _without_user_prices(drafts: Sequence[DecisionDraft]) -> list[DecisionDraft]
     return [draft for draft in drafts if not draft.slot.startswith(USER_PRICES_SLOT_PREFIXES)]
 
 
-def _units_the_user_holds(
+def units_the_user_holds(
     requirements: Sequence[EvidenceRequirement],
     decisions: Sequence[Decision],
     *,
@@ -194,7 +194,7 @@ def _units_the_user_holds(
     return held
 
 
-def _unit_fixed_with_more(
+def unit_fixed_with_more(
     held: Mapping[str, frozenset[str]], decisions: Sequence[Decision], proposer: Proposer
 ) -> dict[str, object] | None:
     """The `USER_DECISION_CONTRADICTED` refusal of the first planner decision
@@ -228,7 +228,7 @@ def _unit_fixed_with_more(
     return None
 
 
-def _without_held_unit_citations(
+def without_held_unit_citations(
     requirements: Sequence[EvidenceRequirement],
     patch: Sequence[EvidenceRequirement],
     *,
@@ -259,7 +259,7 @@ def _without_held_unit_citations(
     ]
 
 
-def _unmade_prices_citations(
+def unmade_prices_citations(
     requirements: Sequence[EvidenceRequirement], decisions: Sequence[Decision]
 ) -> frozenset[str]:
     """Each slot of the prices the user chose that `requirements` cite and `decisions` do not hold.
@@ -280,7 +280,7 @@ def _unmade_prices_citations(
     )
 
 
-def _slot_code_writes(slot: str) -> bool:
+def slot_code_writes(slot: str) -> bool:
     """Whether `slot` has the form of a decision `propose_plan` writes itself.
 
     Those are a pin's measure and scope decisions (`search_pin_slot`,
@@ -292,8 +292,8 @@ def _slot_code_writes(slot: str) -> bool:
         (
             search_pin_slot(""),
             *(scope_choice_slot("", axis) for axis in get_args(ScopeAxis)),
-            _whole_slot(""),
-            *(difference.prefix for difference in _DIFFERENCES.values()),
+            whole_slot(""),
+            *(difference.prefix for difference in DIFFERENCES.values()),
             *USER_PRICES_SLOT_PREFIXES,
         )
     )
@@ -317,7 +317,7 @@ _BUDGET_APPROVABLE = (
 _BUDGET_FRESH = "The user's next message opens a fresh budget."
 
 
-def _resolve_intent(
+def resolve_intent(
     existing: Plan | None,
     *,
     amends_version: int | None,
@@ -395,14 +395,14 @@ def _amendment_version_invalid(
     `_round_cap_blocked`, above.
     """
     if amends_version is None:
-        return _invalid_plan(
+        return invalid_plan(
             f"A plan is already recorded (version {existing.version}), so this call has "
             "to say which it is: pass "
             f"`amends_version={existing.version}` to patch that plan. A patch states only "
             "what changes; everything it does not mention is carried forward.",
         )
     if amends_version != existing.version:
-        return _invalid_plan(
+        return invalid_plan(
             f"This call amends version {amends_version}, but version {existing.version} is "
             f"the one recorded. Pass `amends_version={existing.version}`.",
         )
@@ -417,7 +417,7 @@ def _question_changed(existing: Plan, *, question: str | None) -> dict[str, obje
     """
     if question is None or question == existing.question:
         return None
-    return _invalid_plan(
+    return invalid_plan(
         f"This call amends version {existing.version}, but its `question` "
         f"({question!r}) does not match the one recorded ({existing.question!r}) -- "
         "the question is fixed for this turn, so a patch may not change it. Omit "
@@ -425,14 +425,14 @@ def _question_changed(existing: Plan, *, question: str | None) -> dict[str, obje
     )
 
 
-def _whole_slot(requirement_id: str) -> str:
+def whole_slot(requirement_id: str) -> str:
     """The `Decision.slot` of the decision the whole `requirement_id`, compiled from
     its part, states (`_whole_decisions`). Nothing reads the slot back, since such a
     decision is known by its `caveat`."""
-    return _derived_slot("share_whole_", requirement_id)
+    return derived_slot("share_whole_", requirement_id)
 
 
-def _derived_slot(prefix: str, requirement_id: str) -> str:
+def derived_slot(prefix: str, requirement_id: str) -> str:
     """The `Decision.slot` of a decision the requirement `requirement_id` states
     (`_whole_slot`, `_difference_decisions`): `prefix` and the id, or `prefix`
     and a digest of the id where both pass an identifier's 64 characters."""
@@ -442,7 +442,7 @@ def _derived_slot(prefix: str, requirement_id: str) -> str:
     return f"{prefix}{hashlib.sha256(requirement_id.encode()).hexdigest()[:16]}"
 
 
-class _Difference(NamedTuple):
+class Difference(NamedTuple):
     """How a calculation states that its inputs differ on one axis (`_difference_decisions`).
 
     `prefix` starts the decision's slot (`_derived_slot`), `caveat` is its
@@ -463,8 +463,8 @@ class _Difference(NamedTuple):
 
 
 # What each aligned axis's difference decision says (`_difference_decisions`).
-_DIFFERENCES: Mapping[str, _Difference] = {
-    PROVIDER_AXIS: _Difference(
+DIFFERENCES: Mapping[str, Difference] = {
+    PROVIDER_AXIS: Difference(
         prefix="providers_differ_",
         caveat="providers_differ",
         description="Whether the inputs count the same providers' spending.",
@@ -474,7 +474,7 @@ _DIFFERENCES: Mapping[str, _Difference] = {
         counts="counts {label}",
         unstated="does not say which providers it counts",
     ),
-    _BASIS_AXIS: _Difference(
+    BASIS_AXIS: Difference(
         prefix="bases_differ_",
         caveat="bases_differ",
         description="Whether the inputs are counted on one measure basis.",

@@ -100,28 +100,28 @@ from google.genai import Client
 
 from harness.agents.host import switch_outcome
 from harness.agents.host.answers import (
-    _PAUSED_KEEP_STATE_KEY,
+    PAUSED_KEEP_STATE_KEY,
     PlannerEntry,
+    Prepared,
+    RevisionSession,
     RevisionStage,
     RunEnd,
-    _emitter,
-    _ended,
-    _forget_ask,
-    _note_held_ask,
-    _picks_not_held,
-    _Prepared,
-    _record_refusal,
-    _refusal_problem,
-    _reply,
-    _revision_words,
-    _RevisionSession,
-    _said,
-    _skill_descriptions,
-    _unanswered,
     content_on_spans,
+    emitter,
+    ended,
+    forget_ask,
+    note_held_ask,
     open_entry,
     pick_change,
+    picks_not_held,
+    record_refusal,
+    refusal_problem,
+    reply,
+    revision_words,
+    said,
+    skill_descriptions,
     store_searched_pin_readings,
+    unanswered,
 )
 from harness.agents.host.events import GraphEvent
 from harness.agents.host.surface import build_studio_surface
@@ -129,10 +129,10 @@ from harness.agents.host.switch_outcome import (
     Applied,
     Redraft,
     Refused,
-    _priced,
-    _user_picks,
     note_switch,
+    priced,
     switch_context,
+    user_picks,
 )
 from harness.agents.models.gemini_wire import StreamResumedError
 from harness.agents.models.settings import AgentSettings
@@ -327,7 +327,7 @@ class PlannerAdapter:
         # user once, so every entry starts with none waiting.
         if entry.seeded is not None:
             save_plan(state, entry.seeded)
-        _forget_ask(state)
+        forget_ask(state)
         if not entry.resuming:
             open_entry(
                 state,
@@ -348,12 +348,12 @@ class PlannerAdapter:
                 # draft, and the ones no later search lifted stay out of the pins
                 # (`harness.agents.planner.submit.chain.refused_in_force`). A resume passes this
                 # call's refusal again, which adds nothing.
-                _record_refusal(state, refusal, resumed=entry.resuming)
+                record_refusal(state, refusal, resumed=entry.resuming)
                 ran = await self._run_planner(ctx, entry, prepared)
                 return self._entry_answer(entry, ran, state=state, budget=budget)
             except BaseException as exc:
                 # An entry that raises asks nothing: the turn ends on the failure.
-                _forget_ask(state)
+                forget_ask(state)
                 if isinstance(exc, StreamResumedError):
                     logger.warning(
                         "planner stream resumed over output turn=%s trace_id=%s: %s",
@@ -370,7 +370,7 @@ class PlannerAdapter:
                     current_discovery_time_left.reset(time_left_token)
                     await cut_calls.close()
 
-    def _prepare(self, ctx: NodeCtx[GraphEvent], entry: PlannerEntry) -> _Prepared | RunEnd:
+    def _prepare(self, ctx: NodeCtx[GraphEvent], entry: PlannerEntry) -> Prepared | RunEnd:
         """The program `entry` redrafts from and, for a pick on its card, how the server
         meets it (`harness.switch_outcome.switch_outcome`), read before the entry
         writes anything (`_Prepared`); or the refusal of an entry nothing serves
@@ -387,7 +387,7 @@ class PlannerAdapter:
         logged as an error."""
         prior = None if entry.restart else entry.seeded
         if prior is None:
-            return _Prepared()
+            return Prepared()
         pick = entry.pick if not entry.resuming else None
         context = switch_context(ctx.state, prior)
         program = context.program
@@ -396,10 +396,10 @@ class PlannerAdapter:
                 "plan %s holds no stored program; the entry reads it as the plan states it",
                 prior.version,
             )
-            program = switch_outcome._program(prior, ctx.state)
-            unheld = _user_picks(prior) if program is None else []
+            program = switch_outcome.program(prior, ctx.state)
+            unheld = user_picks(prior) if program is None else []
             if pick is None and unheld:
-                return _picks_not_held(prior, unheld)
+                return picks_not_held(prior, unheld)
         outcome = switch_outcome.switch_outcome(context, pick) if pick is not None else None
         if isinstance(outcome, Refused):
             assert pick is not None
@@ -409,8 +409,8 @@ class PlannerAdapter:
                 pick.slot,
                 outcome.why,
             )
-            return _picks_not_held(prior, [pick.slot])
-        return _Prepared(program, outcome)
+            return picks_not_held(prior, [pick.slot])
+        return Prepared(program, outcome)
 
     def _prepared_refusal(self, entry: PlannerEntry, ran: RunEnd) -> dict[str, Any]:
         """The graph's answer to an entry `_prepare` refused, with no write: on a
@@ -452,7 +452,7 @@ class PlannerAdapter:
             if entry.pick is not None:
                 return self._revision_refused(
                     refused,
-                    words=_revision_words(load_plan(state), entry.seeded, state=state)
+                    words=revision_words(load_plan(state), entry.seeded, state=state)
                     if entry.seeded is not None
                     else PlanWords(),
                 )
@@ -470,7 +470,7 @@ class PlannerAdapter:
         return {"plan": plan.model_dump(mode="json"), "summary": ran.summary}
 
     async def _run_planner(
-        self, ctx: NodeCtx[GraphEvent], entry: PlannerEntry, prepared: _Prepared
+        self, ctx: NodeCtx[GraphEvent], entry: PlannerEntry, prepared: Prepared
     ) -> RunEnd:
         """The planner's run of `entry` (the module docstring) from the program
         `_prepare` read; the entry's effects around it are `__call__`'s. The brief
@@ -478,7 +478,7 @@ class PlannerAdapter:
         (`planner.minimal.brief`), and shows neither digest."""
         state = cast(SessionState, ctx.state)
         prior = None if entry.restart else entry.seeded
-        if entry.pick is not None and _priced(entry.pick):
+        if entry.pick is not None and priced(entry.pick):
             # Admission reads the user's prices off the switch of their row
             # (`harness.agents.planner.call.prices_answers`), whether the server or the planner
             # applies it, and a later entry of the turn reads it too.
@@ -496,26 +496,29 @@ class PlannerAdapter:
         if entry.pick is not None:
             card = entry.seeded
             assert card is not None, "a pick replans the plan on the card"
-            stated = switch_outcome._statement_of(card, state)
+            stated = switch_outcome.statement_of(card, state)
             if not entry.resuming and (
                 served := await self._picked(ctx, card, entry.pick, prepared)
             ):
                 return RunEnd(served=served)
             amendment = pick_change(stated, entry.pick)
         answered: tuple[str, str] | None = None
-        reply: Mapping[str, Any] | None = None
+        planner_reply: Mapping[str, Any] | None = None
         if entry.asked is not None and entry.answer is not None:
             # A turn paused on an earlier planner's ask may hold its keep question
             # beside it; the planner drafts again from the user's reply, which the
             # brief carries, and the question is dropped.
-            if state.get(_PAUSED_KEEP_STATE_KEY) is not None:
-                state[_PAUSED_KEEP_STATE_KEY] = None
-            _note_held_ask(ctx.state, entry.asked)
-            reply = _reply(entry.answer)
+            if state.get(PAUSED_KEEP_STATE_KEY) is not None:
+                state[PAUSED_KEEP_STATE_KEY] = None
+            note_held_ask(ctx.state, entry.asked)
+            planner_reply = reply(entry.answer)
             # A pick of the served reading the question about a stated choice Search
             # left out offered accepts the drops it named, for this turn.
-            accept_stated_drops(state, entry.asked.call_id, reply)
-            answered = (str(entry.asked.args.get("message") or ""), _said(entry.asked, reply))
+            accept_stated_drops(state, entry.asked.call_id, planner_reply)
+            answered = (
+                str(entry.asked.args.get("message") or ""),
+                said(entry.asked, planner_reply),
+            )
         run = await run_minimal_planner(
             ctx.state,
             client=self._genai_client,
@@ -523,23 +526,23 @@ class PlannerAdapter:
             thinking_level=self._thinking_level,
             tools=self._surface,
             translate=self._translate,
-            skill_descriptions=_skill_descriptions(state),
+            skill_descriptions=skill_descriptions(state),
             stated_scope=self._stated_scope,
             prior_plan=prior,
             prior_program=prepared.program,
             change=amendment or None,
             answered=answered,
-            reply=reply,
-            problems=[_refusal_problem(entry.refusal)] if entry.refusal is not None else (),
+            reply=planner_reply,
+            problems=[refusal_problem(entry.refusal)] if entry.refusal is not None else (),
             records=self._records,
-            emit=_emitter(ctx),
+            emit=emitter(ctx),
             content_on_spans=content_on_spans(),
             conversation_id=ctx.key.conversation_id,
         )
-        return _ended(run)
+        return ended(run)
 
     async def _picked(
-        self, ctx: NodeCtx[GraphEvent], card: Plan, pick: DecisionPick, prepared: _Prepared
+        self, ctx: NodeCtx[GraphEvent], card: Plan, pick: DecisionPick, prepared: Prepared
     ) -> dict[str, Any] | None:
         """The plan on the `card` with `pick` applied by the server through `revise`,
         as `_prepare` found it applies (`harness.switch_outcome.Applied`), or the
@@ -558,7 +561,7 @@ class PlannerAdapter:
         if isinstance(outcome, Redraft):
             return None
         assert isinstance(outcome, Applied)
-        before = switch_outcome._restorable_state(ctx)
+        before = switch_outcome.restorable_state(ctx)
         revised = await self.revise(
             ctx=ctx, prior_plan=card.model_dump(mode="json"), inherits={}, **outcome.revision
         )
@@ -582,7 +585,7 @@ class PlannerAdapter:
         )
         if refusal.get("final") or not outcome.may_redraft or refusal.get("stage") != "admission":
             return revised
-        switch_outcome._restore(ctx, before)
+        switch_outcome.restore(ctx, before)
         logger.info("card pick of %s not applied by the server; the planner drafts it", pick.slot)
         return None
 
@@ -687,7 +690,7 @@ class PlannerAdapter:
         save_plan(state, prior)
         save_plan_rounds(state, 0)
         call = SessionCall(ctx.transcript.records, state, None)
-        view = _RevisionSession(
+        view = RevisionSession(
             call=call, inherits=dict(inherits), picked=picked, units=units, hold_pick=hold_pick
         )
         proposal = Proposal(
@@ -723,8 +726,8 @@ class PlannerAdapter:
         referral = referral_of(translation)
         if referral is not None:
             return self._revision_refused(
-                closing_refusal(referral) or _unanswered(referral) or not_ready(referral),
-                words=_revision_words(load_plan(state), prior, state=state),
+                closing_refusal(referral) or unanswered(referral) or not_ready(referral),
+                words=revision_words(load_plan(state), prior, state=state),
                 stage="translation",
             )
         # No run to end: the revision calls no model.
@@ -734,7 +737,7 @@ class PlannerAdapter:
             blocked = answer.get("submission") or answer.get("translation")
             return self._revision_refused(
                 cast(dict[str, Any], blocked if isinstance(blocked, dict) else answer),
-                words=_revision_words(plan, prior, state=state),
+                words=revision_words(plan, prior, state=state),
                 stage="ready",
             )
         return {"plan": plan.model_dump(mode="json"), "summary": answer["summary"]}

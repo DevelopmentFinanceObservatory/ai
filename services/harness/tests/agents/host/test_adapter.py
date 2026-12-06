@@ -3885,7 +3885,7 @@ async def test_a_pin_compiled_onto_a_shared_basis_is_no_reading_and_its_row_swit
             row,
             state=state,
             on_record=held_sources(state),
-            stated=switch_outcome._statement_of(revised, state),
+            stated=switch_outcome.statement_of(revised, state),
             held=alignments(state),
             to_origin={},
             readings=readings,

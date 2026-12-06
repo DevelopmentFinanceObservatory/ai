@@ -13,14 +13,14 @@ from common.telemetry.tracing import record_event
 from pydantic import ValidationError
 
 from harness.agents.planner.translate.repairs import (
-    _not_compiled,
-    _other_stale_pins,
-    _referral_payload,
-    _restatement_not_compiled,
-    _run_would_stop,
-    _surface_unlisted,
-    _unit_not_served,
+    not_compiled,
+    other_stale_pins,
+    referral_payload,
     restated_to_the_data,
+    restatement_not_compiled,
+    run_would_stop,
+    surface_unlisted,
+    unit_not_served,
 )
 from harness.pipeline.compilation.compile import compile_plan
 from harness.pipeline.compilation.issues import CompileResult
@@ -303,17 +303,17 @@ def build_translator_core(
             save_anchor_reads(state, answered)
         read = _groups_read(answered)
         if isinstance(read, Refused):
-            return _run_would_stop(read, workflow=workflow, translation=translation)
+            return run_would_stop(read, workflow=workflow, translation=translation)
         if not any(group.behind for group in read):
             return plan, translation, result
         restated = restated_to_the_data(plan, translation, workflow, read)
         if isinstance(restated, CompileResult):
-            return _not_compiled(restated, translation, state)
+            return not_compiled(restated, translation, state)
         moved_plan, moved_translation = restated
         recompiled = compiled(moved_plan, moved_translation)
         if recompiled.workflow is None:
-            return _not_compiled(
-                _restatement_not_compiled(recompiled, moved_translation, workflow, read),
+            return not_compiled(
+                restatement_not_compiled(recompiled, moved_translation, workflow, read),
                 moved_translation,
                 state,
             )
@@ -344,7 +344,7 @@ def build_translator_core(
             try:
                 schemas = await surface.list_tools()
             except ToolSurfaceUnavailableError as exc:
-                return _surface_unlisted(exc)
+                return surface_unlisted(exc)
 
         requirement_keys, pinned, across = dataset_keys(plan)
 
@@ -425,7 +425,7 @@ def build_translator_core(
                 surface=surface,
             )
             if isinstance(priced, UnitNotServed):
-                return _unit_not_served(priced)
+                return unit_not_served(priced)
             plan, translation, discovered = priced.plan, priced.translation, priced.discovered
 
             def compiled(
@@ -439,7 +439,7 @@ def build_translator_core(
 
             result = compiled(plan, translation)
             if result.workflow is None:
-                return _not_compiled(result, translation, state)
+                return not_compiled(result, translation, state)
             stated = await stated_from_the_data(
                 plan,
                 translation,
@@ -453,7 +453,7 @@ def build_translator_core(
             if not (moved := priced.moved(state)):
                 break
         else:
-            return _unit_not_served(
+            return unit_not_served(
                 UnitNotServed(
                     moved[0],
                     "the conversation decided the unit of the data this plan reads while the "
@@ -553,7 +553,7 @@ def build_translator_core(
                 candidates, withheld, scope_repair = log.scope_kept(
                     plan, requirement, log.pinnable_for(key, requirement_id)
                 )
-                stale_pins = _other_stale_pins(plan, log, requirement_id)
+                stale_pins = other_stale_pins(plan, log, requirement_id)
             elif kind is ReferralKind.REQUIREMENT_UNMEETABLE:
                 # One of the sources found can meet a stated source they do not
                 # name. None can meet a period or coverage they miss.
@@ -623,7 +623,7 @@ def build_translator_core(
                 outcome=Outcome.INVALID_INPUT,
             )
         save_referral(state, referral)
-        return referred(_referral_payload(referral))
+        return referred(referral_payload(referral))
 
     return TranslatorCore(
         discover_source=build_discover_source(surface=surface),

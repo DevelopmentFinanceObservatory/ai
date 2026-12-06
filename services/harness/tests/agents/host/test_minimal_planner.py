@@ -976,14 +976,14 @@ async def test_a_plan_holding_picks_no_program_states_is_refused_and_keeps_them(
         assert isinstance(paused, Pause)
         asked = load_pending_ask(turn.state)
         assert asked is not None
-        turn.state[answers_._PAUSED_KEEP_STATE_KEY] = {
+        turn.state[answers_.PAUSED_KEEP_STATE_KEY] = {
             "asked_call_id": asked.call_id,
             "asked": [[MALAWI_SPEC, "published"]],
             "proposal": None,
         }
     requests = len(turn.model.requests)
     steps = copy.deepcopy(turn.state.get(SESSION_STEPS_KEY))
-    keep = copy.deepcopy(turn.state.get(answers_._PAUSED_KEEP_STATE_KEY))
+    keep = copy.deepcopy(turn.state.get(answers_.PAUSED_KEEP_STATE_KEY))
     answers: list[dict[str, Any]] = []
     call = PlannerAdapter.__call__
 
@@ -994,7 +994,7 @@ async def test_a_plan_holding_picks_no_program_states_is_refused_and_keeps_them(
     monkeypatch.setattr(PlannerAdapter, "__call__", answering)
     # A stored plan with no program, and none it projects to.
     drop_program(turn.state)
-    monkeypatch.setattr(switch_outcome, "_program", lambda prior, state: None)
+    monkeypatch.setattr(switch_outcome, "program", lambda prior, state: None)
     if entry == "resume":
         done = await turn.resume(opened, _text_answer("Keep them."))
     else:
@@ -1010,7 +1010,7 @@ async def test_a_plan_holding_picks_no_program_states_is_refused_and_keeps_them(
         {"code": ProblemCode.USER_PICK_NOT_HELD.value, "detail": {}}
     )
     assert turn.state.get(SESSION_STEPS_KEY) == steps
-    assert turn.state.get(answers_._PAUSED_KEEP_STATE_KEY) == keep
+    assert turn.state.get(answers_.PAUSED_KEEP_STATE_KEY) == keep
 
 
 @pytest.mark.parametrize(
@@ -1542,7 +1542,7 @@ async def test_a_resume_on_the_minimal_planner_clears_the_keep_question_slot() -
     assert isinstance(paused, Pause)
     asked = load_pending_ask(turn.state)
     assert asked is not None
-    turn.state[answers_._PAUSED_KEEP_STATE_KEY] = {
+    turn.state[answers_.PAUSED_KEEP_STATE_KEY] = {
         "asked_call_id": asked.call_id,
         "asked": [[MALAWI_SPEC, "published"]],
         "proposal": None,
@@ -1551,7 +1551,7 @@ async def test_a_resume_on_the_minimal_planner_clears_the_keep_question_slot() -
     done = await turn.resume({}, _text_answer("Keep them."))
 
     assert isinstance(done, Next) and done.label == "ok"
-    assert turn.state[answers_._PAUSED_KEEP_STATE_KEY] is None
+    assert turn.state[answers_.PAUSED_KEEP_STATE_KEY] is None
     assert "Keep them." in turn.brief(1)
 
 

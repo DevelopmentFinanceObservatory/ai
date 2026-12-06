@@ -9,29 +9,29 @@ from typing import Any, Literal
 from common.reading.lists import joined
 
 from harness.agents.planner.draft.model import (
-    _COUNTRY_LEVEL,
-    _LATEST,
-    _PLACE_LEVEL_WORDS,
-    _SECTOR,
-    _THRESHOLD,
-    _TOP_N_OPTIONS,
-    _VALUE_OPS,
+    COUNTRY_LEVEL,
     DEFAULT_TOP_N,
+    LATEST,
     PICKED_FIXES,
+    PLACE_LEVEL_WORDS,
+    SECTOR,
+    THRESHOLD,
+    TOP_N_OPTIONS,
+    VALUE_OPS,
     Draft,
     Op,
     Party,
     Problem,
     Readings,
     Step,
-    _inputs,
-    _threshold_value,
+    inputs,
+    threshold_value,
 )
 from harness.pipeline.results import ProblemCode
 
 
 @dataclass
-class _Lowering:
+class Lowering:
     """The state one `lower` call builds: the draft, what it reads, and the requirements so far."""
 
     draft: Draft
@@ -66,7 +66,7 @@ class _Lowering:
         if step.op is Op.READ:
             return [step]
         found: list[Step] = []
-        for ref in _inputs(step):
+        for ref in inputs(step):
             found += [read for read in self.reads_of(ref) if read not in found]
         return found
 
@@ -99,7 +99,7 @@ def year_of(text: str, *, latest: int | None) -> int | None:
     `latest` unknown."""
     if text.isdigit():
         return int(text)
-    if (match := _LATEST.match(text)) is not None and latest is not None:
+    if (match := LATEST.match(text)) is not None and latest is not None:
         return latest - int(match.group(1) or 0)
     return None
 
@@ -121,7 +121,7 @@ class Site:
     steps: tuple[str, ...]
 
 
-def _add(state: _Lowering, step: Step, body: dict[str, Any], *, id_: str | None = None) -> None:
+def add(state: Lowering, step: Step, body: dict[str, Any], *, id_: str | None = None) -> None:
     step_id = id_ or step.id
     state.requirements.append({"kind": body.pop("kind"), "id": step_id, **body})
     if step_id not in state.periods:
@@ -131,30 +131,30 @@ def _add(state: _Lowering, step: Step, body: dict[str, Any], *, id_: str | None 
             state.latest[step_id] = state.latest[source]
 
 
-def _derived_breakdown(state: _Lowering, read: Step) -> str | None:
+def derived_breakdown(state: Lowering, read: Step) -> str | None:
     """The breakdown a read gets: by sector when it reads sector member by member, or
     a step over it groups, ranks or takes shares by sector."""
-    if _SECTOR in read.across:
-        return _SECTOR
+    if SECTOR in read.across:
+        return SECTOR
     for consumer in state.consumers.get(read.id, ()):
-        if consumer.op in (Op.AGGREGATE, Op.TOP_N) and consumer.by == _SECTOR:
-            return _SECTOR
-        if consumer.op is Op.SHARE_OF_TOTAL and consumer.over == _SECTOR:
-            return _SECTOR
+        if consumer.op in (Op.AGGREGATE, Op.TOP_N) and consumer.by == SECTOR:
+            return SECTOR
+        if consumer.op is Op.SHARE_OF_TOTAL and consumer.over == SECTOR:
+            return SECTOR
     return None
 
 
-def _place_level() -> dict[str, Any]:
-    return {"kind": "place_level", "level": _COUNTRY_LEVEL}
+def place_level() -> dict[str, Any]:
+    return {"kind": "place_level", "level": COUNTRY_LEVEL}
 
 
-def _input_id(state: _Lowering, ref: str) -> str:
+def input_id(state: Lowering, ref: str) -> str:
     """The requirement a step reads for draft step `ref`: the place-level filter the
     server put after a read over every country, else `ref`'s own."""
     return state.countries.get(ref, ref)
 
 
-def _default_decision(
+def default_decision(
     slot: str,
     *,
     description: str,
@@ -178,7 +178,7 @@ def _default_decision(
     }
 
 
-def _free_id(state: _Lowering, wanted: str, *, also: Iterable[str] = ()) -> str:
+def free_id(state: Lowering, wanted: str, *, also: Iterable[str] = ()) -> str:
     """`wanted`, or it with underscores after it, as no step or requirement is named,
     nor any of `also`, the ids a fix being built has given already."""
     taken = set(state.steps) | {r["id"] for r in state.requirements} | set(also)
@@ -187,14 +187,14 @@ def _free_id(state: _Lowering, wanted: str, *, also: Iterable[str] = ()) -> str:
     return wanted
 
 
-def _lower_top_n(state: _Lowering, step: Step) -> None:
+def lower_top_n(state: Lowering, step: Step) -> None:
     assert step.of is not None
     source = state.steps[step.of]
-    span = state.periods.get(_input_id(state, step.of))
-    latest = state.latest.get(_input_id(state, step.of))
+    span = state.periods.get(input_id(state, step.of))
+    latest = state.latest.get(input_id(state, step.of))
     body: dict[str, Any] = {
         "kind": "rank",
-        "input_id": _input_id(state, step.of),
+        "input_id": input_id(state, step.of),
         "direction": "lowest_first" if step.how == "lowest" else "highest_first",
         "among": "population",
     }
@@ -216,10 +216,10 @@ def _lower_top_n(state: _Lowering, step: Step) -> None:
         body["limit"] = int(chosen)
         state.sites[slot] = Site("n", (step.id,))
         state.decisions.append(
-            _default_decision(
+            default_decision(
                 slot,
                 description="How many the ranking keeps.",
-                options=list(dict.fromkeys([*_TOP_N_OPTIONS, chosen])),
+                options=list(dict.fromkeys([*TOP_N_OPTIONS, chosen])),
                 chosen=chosen,
                 picked=picked,
                 rationale="The question names no number.",
@@ -250,10 +250,10 @@ def _lower_top_n(state: _Lowering, step: Step) -> None:
         body["window_start"], body["window_end"] = start, end
         if _rests_on_open_reads(state, step.of) and (rolling := _rolling(*bounds)) is not None:
             body["rolling"] = rolling
-    _add(state, step, body)
+    add(state, step, body)
 
 
-def _rank_axis(state: _Lowering, step_id: str, by: str) -> str:
+def _rank_axis(state: Lowering, step_id: str, by: str) -> str:
     """The side a ranking over `step_id` runs on: `by`, or, where the reads under it
     carry no side of that name and exactly one side at all, that one, as a party
     read member by member or a place takes no word of its own in the draft."""
@@ -261,14 +261,14 @@ def _rank_axis(state: _Lowering, step_id: str, by: str) -> str:
     for read in state.reads_of(step_id):
         sides |= {party.role or "country" for party in state.parties.get(read.id, ())}
         sides |= set(state.across.get(read.id, ()))
-        if _derived_breakdown(state, read) is not None:
-            sides.add(_SECTOR)
+        if derived_breakdown(state, read) is not None:
+            sides.add(SECTOR)
     if by in sides or len(sides) != 1:
         return by
     return sides.pop()
 
 
-def _rests_on_open_reads(state: _Lowering, step_id: str) -> bool:
+def _rests_on_open_reads(state: Lowering, step_id: str) -> bool:
     """Whether every read under `step_id` runs to the newest data."""
     reads = state.reads_of(step_id)
     return bool(reads) and all(read.id in state.open_reads for read in reads)
@@ -280,15 +280,15 @@ def _rolling(start: str | None, end: str | None) -> dict[str, Any] | None:
     neither bound is one."""
     rolling: dict[str, Any] = {}
     for name, text in (("window_start", start), ("window_end", end)):
-        if text is not None and (match := _LATEST.match(text)) is not None:
+        if text is not None and (match := LATEST.match(text)) is not None:
             rolling[name] = {"anchor": "latest", "offset": -int(match.group(1) or 0)}
     return rolling or None
 
 
-def _lower_change_over(state: _Lowering, step: Step) -> None:
+def lower_change_over(state: Lowering, step: Step) -> None:
     assert step.of is not None
-    span = state.periods.get(_input_id(state, step.of))
-    latest = state.latest.get(_input_id(state, step.of))
+    span = state.periods.get(input_id(state, step.of))
+    latest = state.latest.get(input_id(state, step.of))
     start = span[0] if span is not None else None
     end = span[1] if span is not None else None
     if step.from_ is not None:
@@ -300,7 +300,7 @@ def _lower_change_over(state: _Lowering, step: Step) -> None:
         return
     body: dict[str, Any] = {
         "kind": "growth",
-        "input_id": _input_id(state, step.of),
+        "input_id": input_id(state, step.of),
         "window_start": start,
         "window_end": end,
     }
@@ -313,17 +313,17 @@ def _lower_change_over(state: _Lowering, step: Step) -> None:
         and (rolling := _rolling(step.from_, step.to or "latest")) is not None
     ):
         body["rolling"] = rolling
-    _add(state, step, body)
-    _one_span(state, step.id)
+    add(state, step, body)
+    one_span(state, step.id)
 
 
-def _one_span(state: _Lowering, step_id: str) -> None:
+def one_span(state: Lowering, step_id: str) -> None:
     """Mark `step_id`'s rows as one span each, so no step after it picks a year."""
     state.periods.pop(step_id, None)
     state.latest.pop(step_id, None)
 
 
-def _same_years(state: _Lowering, step: Step, left: str, right: str) -> tuple[str, str]:
+def same_years(state: Lowering, step: Step, left: str, right: str) -> tuple[str, str]:
     """The inputs a step over two results reads, `left` and `right` as lowered: where
     an aggregate put one side's years to one figure and the other still spans several,
     the other side totalled over its years the same way, since two sides match on
@@ -336,9 +336,9 @@ def _same_years(state: _Lowering, step: Step, left: str, right: str) -> tuple[st
         collapsed = next((r for r in state.requirements if r["id"] == other), None)
         if collapsed is None or collapsed["kind"] != "aggregate":
             continue
-        total = _free_id(state, f"{side}_years")
+        total = free_id(state, f"{side}_years")
         group_by = ["entity"] if "entity" in collapsed["group_by"] else []
-        _add(
+        add(
             state,
             step,
             {
@@ -349,18 +349,18 @@ def _same_years(state: _Lowering, step: Step, left: str, right: str) -> tuple[st
             },
             id_=total,
         )
-        _one_span(state, total)
+        one_span(state, total)
         sides[index] = total
     return sides[0], sides[1]
 
 
-def _one_span_when_collapsed(state: _Lowering, step: Step) -> None:
+def one_span_when_collapsed(state: Lowering, step: Step) -> None:
     """Mark `step` one span when either input's years were put to one figure."""
-    if any(ref not in state.periods for ref in _inputs(step)):
-        _one_span(state, step.id)
+    if any(ref not in state.periods for ref in inputs(step)):
+        one_span(state, step.id)
 
 
-def _shown_apart(state: _Lowering, step: Step) -> None:
+def shown_apart(state: Lowering, step: Step) -> None:
     """Note that `step` adds two series the user chose to see side by side: the fix is
     the draft without it, its two inputs answering its asks."""
     assert step.of is not None and step.with_ is not None
@@ -382,13 +382,13 @@ def _shown_apart(state: _Lowering, step: Step) -> None:
     )
 
 
-def _by_sector(step: Step) -> bool:
+def by_sector(step: Step) -> bool:
     """Whether `step` totals its input per sector."""
-    return step.op is Op.AGGREGATE and step.by == _SECTOR
+    return step.op is Op.AGGREGATE and step.by == SECTOR
 
 
-def _add_pooled_share(
-    state: _Lowering, step: Step, numerator: str, denominator: str, *, axis: str
+def add_pooled_share(
+    state: Lowering, step: Step, numerator: str, denominator: str, *, axis: str
 ) -> None:
     """A share of each member of side `axis` in the total over every member, with
     the pooled denominator on the card as the planner's default, which admission
@@ -404,7 +404,7 @@ def _add_pooled_share(
     state.sites[slot] = Site("scope", (step.id,))
     chosen = picked or "pooled"
     state.decisions.append(
-        _default_decision(
+        default_decision(
             slot,
             description="What each share is a share of.",
             options=["pooled", "per_axis"],
@@ -414,7 +414,7 @@ def _add_pooled_share(
             fixes=[PICKED_FIXES["scope"]],
         )
     )
-    _add(
+    add(
         state,
         step,
         {
@@ -428,7 +428,7 @@ def _add_pooled_share(
     )
 
 
-def _scope_not_taken(state: _Lowering, step: Step) -> None:
+def scope_not_taken(state: Lowering, step: Step) -> None:
     """Mark `step` a share of one total (`shares_of_one_total`), with a problem for a
     picked share denominator on it, which has no choice of it to hold."""
     state.one_total.add(step.id)
@@ -440,11 +440,11 @@ def _scope_not_taken(state: _Lowering, step: Step) -> None:
         )
 
 
-def _open_upstream(state: _Lowering, step: Step, side: str) -> bool:
+def open_upstream(state: Lowering, step: Step, side: str) -> bool:
     return any(side in state.across.get(read.id, ()) for read in state.reads_of(step.id))
 
 
-def _per_unit(state: _Lowering, requirement_id: str) -> bool:
+def _per_unit(state: Lowering, requirement_id: str) -> bool:
     """Whether lowered requirement `requirement_id` holds a quotient's per-unit figures,
     kept through each step that keeps their unit (`planner.shapes`' `composed_unit`): a
     filter, an aggregate, an absolute growth, and a rank that collapses its years or
@@ -464,7 +464,7 @@ def _per_unit(state: _Lowering, requirement_id: str) -> bool:
     return False
 
 
-def _quotient_keys(state: _Lowering, step: Step) -> tuple[str, str] | None:
+def quotient_keys(state: Lowering, step: Step) -> tuple[str, str] | None:
     """The role a per-entity quotient matches its numerator's entities by, and the
     denominator's: when the numerator names several entities of one role, and the
     denominator names the same places by no role, the quotient divides entity by entity."""
@@ -483,18 +483,18 @@ def _quotient_keys(state: _Lowering, step: Step) -> tuple[str, str] | None:
     return None
 
 
-def _lower_filter(state: _Lowering, step: Step) -> None:
+def lower_filter(state: Lowering, step: Step) -> None:
     assert step.of is not None
     predicates: list[dict[str, Any]] = []
     source = state.steps[step.of]
     countries = source.op is Op.READ and "country" in state.across.get(source.id, ())
     if countries:
-        predicates.append(_place_level())
+        predicates.append(place_level())
     names: list[str] = []
     for item in step.keep:
-        if (level := _PLACE_LEVEL_WORDS.get(item.lower())) is not None and countries:
+        if (level := PLACE_LEVEL_WORDS.get(item.lower())) is not None and countries:
             # A filter over every country keeps countries already, on any side.
-            if level != _COUNTRY_LEVEL:
+            if level != COUNTRY_LEVEL:
                 state.problems.append(
                     Problem(
                         step.id,
@@ -506,13 +506,13 @@ def _lower_filter(state: _Lowering, step: Step) -> None:
                 )
         elif level is not None:
             predicates.append(_kept_level(state, step.of, level))
-        elif (match := _THRESHOLD.match(item)) is not None:
+        elif (match := THRESHOLD.match(item)) is not None:
             years, op, _ = match.groups()
-            value = _threshold_value(match)
+            value = threshold_value(match)
             if years:
-                predicates.append({"kind": "period_threshold", "op": _VALUE_OPS[op], "year": value})
+                predicates.append({"kind": "period_threshold", "op": VALUE_OPS[op], "year": value})
             else:
-                predicates.append({"kind": "value_threshold", "op": _VALUE_OPS[op], "value": value})
+                predicates.append({"kind": "value_threshold", "op": VALUE_OPS[op], "value": value})
         else:
             names.append(item)
     if names:
@@ -522,14 +522,14 @@ def _lower_filter(state: _Lowering, step: Step) -> None:
         if role is not None:
             predicate["role"] = role
         predicates.append(predicate)
-    _add(state, step, {"kind": "filter", "input_id": step.of, "predicates": predicates})
+    add(state, step, {"kind": "filter", "input_id": step.of, "predicates": predicates})
     kept = [p["year"] for p in predicates if p["kind"] == "period_threshold" and p["op"] == "eq"]
     if len(kept) == 1:
         state.periods[step.id] = (kept[0], kept[0])
         state.latest[step.id] = kept[0]
 
 
-def _members_unnamed(state: _Lowering, step: Step, names: Sequence[str]) -> None:
+def _members_unnamed(state: Lowering, step: Step, names: Sequence[str]) -> None:
     """An `unnamed_member` problem for a filter keeping names no read under it names: a
     filter keeps a party only by the name a read states, so admission refuses it
     (`planner.plan.unknown_names`), and a sector's code is no party either.
@@ -580,7 +580,7 @@ def _members_unnamed(state: _Lowering, step: Step, names: Sequence[str]) -> None
     )
 
 
-def _sectors_listed(state: _Lowering, read: Step) -> tuple[str, ...]:
+def _sectors_listed(state: Lowering, read: Step) -> tuple[str, ...]:
     """The sectors the reading `read` reads lists for its sector breakdown, none for a
     read of no reading."""
     reading = state.readings.readings.get(str(read.spec)) if read.spec is not None else None
@@ -588,21 +588,21 @@ def _sectors_listed(state: _Lowering, read: Step) -> tuple[str, ...]:
 
 
 def _by_sector_in_place(
-    state: _Lowering, step: Step, read: Step
+    state: Lowering, step: Step, read: Step
 ) -> tuple[tuple[Mapping[str, Any], ...], str]:
     """The steps that replace filter `step`, which reads `read`, with `read` totalled by
     sector, and that total's id. The draft's own such total serves where it comes
     before the filter, so before every step reading the filter; else the fix adds one,
     for the filter's place. The total answers the filter's asks, and each step reading
     the filter is pointed at it instead."""
-    plain = Step(id=read.id, op=Op.AGGREGATE, of=read.id, by=_SECTOR)
+    plain = Step(id=read.id, op=Op.AGGREGATE, of=read.id, by=SECTOR)
     before = state.draft.steps[
         : next(i for i, s in enumerate(state.draft.steps) if s.id == step.id)
     ]
     held = next(
         (s for s in before if s.model_copy(update={"id": read.id, "ask": ()}) == plain), None
     )
-    total = held or plain.model_copy(update={"id": _free_id(state, f"{read.id}_by_sector")})
+    total = held or plain.model_copy(update={"id": free_id(state, f"{read.id}_by_sector")})
     total = total.model_copy(update={"ask": tuple(sorted({*total.ask, *step.ask}))})
     readers = [
         reader.model_copy(
@@ -620,16 +620,16 @@ def _by_sector_in_place(
     return fix, total.id
 
 
-def _breaks_down_by_sector(state: _Lowering, read: Step) -> bool:
+def _breaks_down_by_sector(state: Lowering, read: Step) -> bool:
     """Whether `read` can be broken down by sector: it reads sector member by member,
     or its reading leaves a CRS purpose open (`Reading.sector`)."""
-    if _SECTOR in read.across:
+    if SECTOR in read.across:
         return True
     reading = state.readings.readings.get(str(read.spec)) if read.spec is not None else None
     return reading is not None and reading.sector
 
 
-def _kept_level(state: _Lowering, step_id: str, level: str) -> dict[str, Any]:
+def _kept_level(state: Lowering, step_id: str, level: str) -> dict[str, Any]:
     """A place level a draft's filter keeps: on the one side the reads under `step_id`
     hold open, refusing a place of unknown type, else on the places a measure is about."""
     sides = {side for read in state.reads_of(step_id) for side in state.across.get(read.id, ())}
@@ -639,7 +639,7 @@ def _kept_level(state: _Lowering, step_id: str, level: str) -> dict[str, Any]:
     return {"kind": "place_level", "level": level, "role": sides.pop(), "strict": True}
 
 
-def _role_of(state: _Lowering, step_id: str, name: str) -> str | None:
+def _role_of(state: Lowering, step_id: str, name: str) -> str | None:
     """The role the read under `step_id` names `name` by, if any read does."""
     for read in state.reads_of(step_id):
         for party in state.parties.get(read.id, ()):
@@ -648,7 +648,7 @@ def _role_of(state: _Lowering, step_id: str, name: str) -> str | None:
     return None
 
 
-def _requirement_inputs(requirement: Mapping[str, Any]) -> list[str]:
+def requirement_inputs(requirement: Mapping[str, Any]) -> list[str]:
     refs = [requirement.get("input_id"), requirement.get("left_id"), requirement.get("right_id")]
     sides = ("numerator", "denominator", "minuend", "subtrahend", "left", "right")
     refs += [

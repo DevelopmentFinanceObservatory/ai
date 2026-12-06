@@ -18,7 +18,7 @@ from harness.agents.planner.submit.alignment.bases import (
     Proposer,
     SessionView,
     SourceReadings,
-    _invalid_plan,
+    invalid_plan,
 )
 from harness.pipeline.evidence.entities import named_members, named_refs, open_axes_for
 from harness.pipeline.results import Action, Outcome, ProblemCode, problem
@@ -155,7 +155,7 @@ def _decline_unearned(
     )
     if refused:
         message += (
-            f" A `period_reduction_unstated` refusal named ask {_ask_list(refused)} in this "
+            f" A `period_reduction_unstated` refusal named ask {ask_list(refused)} in this "
             "entry, so a computation states it: make the change that refusal offers."
         )
     if amendment_entry(view.state):
@@ -186,7 +186,7 @@ def _declinable(
     )
 
 
-def _ask_list(asks: Sequence[int]) -> str:
+def ask_list(asks: Sequence[int]) -> str:
     """Name `asks` by number, joined with "and"."""
     return " and ".join(str(ask) for ask in asks)
 
@@ -645,7 +645,7 @@ def _pinned_source(
     return load_log(view.state).recorded_source(spec_id)
 
 
-def _entity_refs(
+def entity_refs(
     view: SessionView, sources: SourceReadings
 ) -> Callable[[DatasetRequirement | None, Entity], frozenset[str]]:
     """The graph refs `check_wholes_span_their_totals` compares an entity by, given its side's dataset requirement.
@@ -863,7 +863,7 @@ def _source_ref_unpicked(
             else set()
         )
         if requirement.source_ref not in picked or requirement.source_ref not in offered:
-            return _invalid_plan(
+            return invalid_plan(
                 "The source_ref must be a source reference Search offered and the user picked. Ask the user before resolving source ambiguity."
             )
     return None
@@ -918,7 +918,7 @@ def _entity_dcid_unoffered(
                 if candidate.restate_as is None
             }
             if entity.dcid not in offered:
-                return _invalid_plan(
+                return invalid_plan(
                     "An entity's dcid must be a graph node an entity_name_ambiguous referral "
                     "offered for that entity. Leave dcid unset unless Search asked which node "
                     "the entity is."
@@ -984,11 +984,11 @@ def _entity_dcid_unpicked(
                 continue
             key = keys[0]
             if key in chosen:
-                return _invalid_plan(
+                return invalid_plan(
                     f"The user picked {chosen[key].label!r} for the entity {key.name!r} "
                     f"(role {key.role!r}). State it with {_statement(chosen[key])}."
                 )
-            return _invalid_plan(
+            return invalid_plan(
                 f"The user was asked which node the entity {key.name!r} "
                 f"(role {key.role!r}) names and has not picked one. Leave its dcid "
                 "unset or ask again; do not choose it for them."
@@ -1028,7 +1028,7 @@ def _statement(candidate: EntityCandidate) -> str:
     return f"the name {candidate.restate_as!r}, members true and no dcid"
 
 
-def _unrecordable(
+def unrecordable(
     plan: Plan,
     view: SessionView,
     *,
@@ -1074,7 +1074,7 @@ def _unrecordable(
         return (
             _nothing_to_plan(plan, view)
             or _decline_unearned(plan, previous, view)
-            or _invalid_plan(
+            or invalid_plan(
                 "A plan states at least one evidence requirement: what data the answer "
                 "rests on, citing the decisions that fixed it. State the requirements this "
                 "question needs, or name the ones a patch removes in "
@@ -1120,7 +1120,7 @@ def _rank_roles_expand(plan: Plan, sources: SourceReadings) -> dict[str, object]
         source = sources.get(spec_id) if spec_id is not None else None
         reason = _role_expansion(entity, requirement, source)
         if reason is not None:
-            return _invalid_plan(
+            return invalid_plan(
                 f"{rank.id!r} ranks by axis {rank.axis!r} with no reduction over "
                 f"{requirement.id!r}, which reads one value per {rank.axis!r} only while "
                 f"{entity.name!r} is one party and no other axis is open, but {reason}; state "
@@ -1603,7 +1603,7 @@ def _keep_the_years(aggregate: AggregateRequirement, kept: tuple[GroupBy, ...]) 
     )
 
 
-def _repinned(
+def repinned_decisions(
     decisions: Sequence[Decision],
     requirements: Sequence[EvidenceRequirement],
     *,
@@ -1679,18 +1679,18 @@ def unwindowed(plan: Plan, to_origin: Mapping[str, str]) -> Plan:
     """`plan` with every pin of a windowed copy moved back to the pin it copies (`_unwindowed_pins`)."""
     if not to_origin:
         return plan
-    decisions, requirements = _unwindowed_pins(
+    decisions, requirements = unwindowed_pins(
         plan.decisions,
         plan.evidence_requirements,
         to_origin,
-        slots=_unwindowed_slots(to_origin),
+        slots=unwindowed_slots(to_origin),
     )
     return plan.model_copy(
         update={"decisions": tuple(decisions), "evidence_requirements": tuple(requirements)}
     )
 
 
-def _unwindowed_pins(
+def unwindowed_pins(
     decisions: Sequence[Decision],
     requirements: Sequence[EvidenceRequirement],
     to_origin: Mapping[str, str],
@@ -1707,7 +1707,7 @@ def _unwindowed_pins(
     whatever period an earlier call recorded it over (`_window_pins`), so a
     patch and the plan it amends always agree on what they pin.
     """
-    return _repinned(
+    return repinned_decisions(
         decisions,
         requirements,
         decision_pins={
@@ -1726,7 +1726,7 @@ def _unwindowed_pins(
     )
 
 
-def _unwindowed_slots(to_origin: Mapping[str, str]) -> dict[str, str]:
+def unwindowed_slots(to_origin: Mapping[str, str]) -> dict[str, str]:
     """Each slot `propose_plan` may write for a pin of a windowed copy, mapped to the slot of the pin it copies (`planner.plan.pin_slot_moves`)."""
     return {
         slot: moved

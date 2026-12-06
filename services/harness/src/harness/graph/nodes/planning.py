@@ -428,7 +428,7 @@ def _pick_snapshot(ctx: NodeCtx[GraphEvent], *, resuming: bool) -> dict[str, Any
     held = ctx.state.get(PICK_REPLAN_KEY)
     if resuming and isinstance(held, dict):
         return held
-    return switch_outcome._restorable_state(ctx)
+    return switch_outcome.restorable_state(ctx)
 
 
 def _end_pick_entry(ctx: NodeCtx[GraphEvent], *, before: dict[str, Any] | None = None) -> None:
@@ -437,7 +437,7 @@ def _end_pick_entry(ctx: NodeCtx[GraphEvent], *, before: dict[str, Any] | None =
     the pick so no later entry or revision of the plan holds it, and clear
     the snapshot a pause recorded."""
     if before is not None:
-        switch_outcome._restore(ctx, before)
+        switch_outcome.restore(ctx, before)
     save_decision_pick(cast(SessionState, ctx.state), None)
     ctx.state[PICK_REPLAN_KEY] = None
 
