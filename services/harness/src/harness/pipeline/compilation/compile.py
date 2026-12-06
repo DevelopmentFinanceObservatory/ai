@@ -135,16 +135,18 @@ from harness.plan.search.envelope import (
     stat_var_reading,
 )
 from harness.plan.shapes.roles import (
-    PLACE_PHRASE,
-    ValueKind,
-    join_key_pairs,
     level_roles,
     open_on_whole_side,
     open_whole_side_reason,
     pooling_remedy,
+    window_outside,
+)
+from harness.plan.shapes.rules import (
+    PLACE_PHRASE,
+    ValueKind,
+    join_key_pairs,
     role_named,
     roles_named,
-    window_outside,
 )
 from harness.plan.terms.operations import (
     AggregateOperation,

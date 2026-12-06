@@ -275,7 +275,8 @@ from harness.plan.search.scope_choices import (
     planner_axes,
     scope_money,
 )
-from harness.plan.shapes.roles import PLACE_PHRASE, pooling_remedy
+from harness.plan.shapes.roles import pooling_remedy
+from harness.plan.shapes.rules import PLACE_PHRASE
 from harness.plan.terms.licence import (
     Licence,
     endpoint_licensed,

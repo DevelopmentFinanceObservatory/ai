@@ -38,7 +38,8 @@ from harness.plan.model.plan import (
     load_plan,
     unstated_result_scopes,
 )
-from harness.plan.shapes.roles import one_figure_remedy, pooling_remedy
+from harness.plan.shapes.roles import pooling_remedy
+from harness.plan.shapes.rules import one_figure_remedy
 from harness.plan.terms.records import (
     DenominatorScope,
     EntityIn,

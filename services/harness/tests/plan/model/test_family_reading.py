@@ -32,7 +32,7 @@ from harness.plan.model.plan import (
     RankRequirement,
     frame_shapes,
 )
-from harness.plan.shapes.roles import RoleDimension
+from harness.plan.shapes.rules import RoleDimension
 from harness.plan.terms.records import (
     Breakdown,
     BreakdownDimension,
