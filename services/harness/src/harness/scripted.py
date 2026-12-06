@@ -21,7 +21,6 @@ from common.materialisation.frame_ref import FrameRef
 from common.telemetry.mcp_middleware import WRITE_TOKEN_KEY
 from google.genai import Client, types
 
-from harness.agents.host.decision_pick import DecisionPick
 from harness.agents.host.events import GraphEvent
 from harness.pipeline.execution.completion import FramePublished
 from harness.pipeline.surface.tool_surface import (
@@ -32,7 +31,7 @@ from harness.pipeline.surface.tool_surface import (
     ToolSurfaceUnavailableError,
     deliver_progress,
 )
-from harness.plan.model.plan import plan_revision
+from harness.plan.model.plan import DecisionPick, plan_revision
 from harness.plan.model.requirements import Unit
 from harness.scripted_plan import (
     SCRIPTED_TOOL_SCHEMAS,

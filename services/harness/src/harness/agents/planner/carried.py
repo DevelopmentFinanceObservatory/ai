@@ -36,7 +36,8 @@ from harness.plan.state.plan_slots import (
     PICKS_WARNED_STATE_KEY,
     amendment_entry,
 )
-from harness.tools.shared import ASK_USER_NAME, GET_SKILL_NAME, get_skill_fields
+from harness.plan.texts import ASK_USER_NAME, GET_SKILL_NAME
+from harness.tools.shared import get_skill_fields
 
 # The most problems one `plan` answer lists, as admission caps a refusal's fields.
 MAX_PROBLEMS = 10

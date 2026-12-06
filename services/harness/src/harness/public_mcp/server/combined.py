@@ -70,6 +70,7 @@ from presentation_mcp.server import mcp as presentation_mcp
 
 from harness.public_mcp.catalogue import (
     CHART,
+    DESCRIBE,
     PASSTHROUGH_TOOLS,
     VERBS,
     Catalogue,
@@ -98,7 +99,7 @@ from harness.public_mcp.skill.serve import (
     DfoSkillsExtension,
 )
 from harness.public_mcp.tools.chart.run import ChartTool, chart_handler
-from harness.public_mcp.tools.describe import DESCRIBE, DescribeTool
+from harness.public_mcp.tools.describe import DescribeTool
 from harness.public_mcp.tools.steps.run import RUN_STEPS_COST, RunStepsListing, RunStepsTool
 from harness.public_mcp.tools.steps.validate import RUN_STEPS
 from harness.rolling_cards import CardReplay, RollingCards

@@ -199,6 +199,5 @@ def build_orchestrator_tools(
 
 __all__ = [
     "TOOL_NAMES",
-    "Resolver",
     "build_orchestrator_tools",
 ]

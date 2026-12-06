@@ -38,7 +38,7 @@ from harness.agents.planner.translate.repairs import IssueResolution, issue_reso
 from harness.pipeline.compilation.issues import CompileIssueCode
 from harness.pipeline.results import Outcome, ProblemCode
 from harness.pipeline.translation.referral import USER_DECIDES, ReferralKind
-from harness.tools.shared import ASK_USER_NAME
+from harness.plan.texts import ASK_USER_NAME
 
 # The longest a problem's `say` runs.
 SAY_CHARS = 300

@@ -22,9 +22,9 @@ from data_mcp.get_data import digest as get_data_digest
 from dfo_analysis_engine.execution_identity import ExecutionIdentity
 from google.genai import types
 from harness import plan_display
-from harness.agents.host.adapter import PlannerAdapterError
 from harness.agents.host.events import AgentStatus
 from harness.agents.planner.call import CallSession
+from harness.agents.planner.entry_ends import PlannerAdapterError
 from harness.agents.planner.session import SessionCall
 from harness.graph import execute as execute_module
 from harness.graph.plan_done import _DROPPED
