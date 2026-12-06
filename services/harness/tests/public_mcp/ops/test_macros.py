@@ -22,16 +22,14 @@ from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.mint_record import MintRecord
 from common.materialisation.records.record_lookup import FrameNotNamed, set_record_lookup
 from common.materialisation.records.record_verdict import RecordVerdict, Verdict, verdict_of
-from common.materialisation.stores.holder import frame_mint_record, set_store
+from common.materialisation.stores.holder import frame_mint_record
 from common.materialisation.stores.holder import get_store as get_frame_store
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.mcp.echoed_text import MAX_LABEL_CHARS
 from common.mcp.refusal import REFUSAL_META_KEY, RetryMode
 from common.mcp.refusal_result import refusal_result
 from common.moves.rules import FrameFacts, moves_meta
-from data_mcp.settings import Settings as DataMcpSettings
 from data_mcp.upstream import holder as client_holder
-from data_mcp.upstream.client import UpstreamClient
 from fastmcp import Client
 from fastmcp.client.transports import StreamableHttpTransport
 from fastmcp.tools.base import ToolResult
@@ -50,197 +48,45 @@ from harness.settings import Settings
 from mcp.types import TextContent
 
 from ...move_facts_cases import move_facts_cases
-from ..server.test_parent import COMBINED, _recorded_platform  # noqa: F401  # the autouse fixture
+from ...support.public_mcp_macros import (
+    DIGEST,
+    ETH,
+    PROVIDER,
+    RECIPIENT,
+    RENDERING,
+    RecordingExecutor,
+    apis_path,
+    facts_source,
+    ops_frame,
+    oracle_runs,
+    rendering_record,
+    snapshot_body,
+    snapshot_entry,
+    stated_move_facts,
+)
+from ...support.public_mcp_server import (  # noqa: F401  # the autouse fixture
+    COMBINED,
+    serve_recorded_release,
+)
 
 TOKEN = "test-token"
 _LOGGER = logging.getLogger(__name__)
-ETH = {"spec_id": "spec_" + "7" * 32, "content_version": "cv_" + "7" * 32}
 WHOLE = {"spec_id": "ops_" + "9" * 32, "content_version": "ocv_" + "9" * 32}
-PROVIDER = "financingProvider"
-RECIPIENT = "financingRecipient"
 SHARE_ARGS = {"frame_ref": ETH, "part": {"donor": "country/USA"}, "over": "donor"}
 
 
-def _facts(
-    *,
-    additive: bool | None = True,
-    checked: bool = True,
-    sum_all: str | None = None,
-    sum_over: str | None = None,
-    roles: tuple[tuple[str, int], ...] = ((PROVIDER, 30), (RECIPIENT, 1)),
-    stat_vars: int = 1,
-    periods: tuple[int, str, str] = (9, "2015", "2023"),
-    rank_code: str | None = None,
-    growth_code: str | None = None,
-    growth: bool = True,
-    windowed: bool = True,
-) -> MoveFacts:
-    """Move facts as dfo-apis states them, with the calls the engine states: a `rank`
-    per role summing only when `additive` and refusing `rank_code`, and, with `growth`,
-    one `growth` over every role holding more than one value refusing `growth_code`.
-    Unless `windowed`, the rank states no window, as over a frame of one span."""
-    count, first, last = periods
-    rank_sum = {"aggregation": "sum"} if additive else {}
-    window = {"window_start": last, "window_end": last} if windowed else {}
-    calls = [
-        {
-            "verb": "rank",
-            "arguments": {"rank_by": [column], **rank_sum, **window},
-            "code": rank_code,
-        }
-        for column, _ in roles
-    ]
-    if growth:
-        calls.append(
-            {
-                "verb": "growth",
-                "arguments": {
-                    "window_start": first,
-                    "window_end": last,
-                    "entity_by": [column for column, n in roles if n > 1],
-                    "change": "relative",
-                },
-                "code": growth_code,
-            }
-        )
-    return MoveFacts.model_validate(
-        {
-            "version": 2,
-            "checked": checked,
-            "periods": {"count": count, "first": first, "last": last, "complete_through": last},
-            "units": 1,
-            "stat_vars": stat_vars,
-            "facets_uniform": True,
-            "composed_unit": False,
-            "ordinal": False,
-            "dimensionless": False,
-            "additive_across_entities": additive,
-            "sum_all": sum_all,
-            "roles": [{"column": c, "count": n, "sum_over": sum_over} for c, n in roles],
-            "calls": calls,
-        }
-    )
-
-
-def _of(facts: MoveFacts | RecordVerdict | None) -> Callable[[Mapping[str, str]], Any]:
-    async def facts_of(frame: Mapping[str, str]) -> MoveFacts | RecordVerdict | None:
-        return facts
-
-    return facts_of
-
-
-def _frame(n: int) -> dict[str, str]:
-    return {"spec_id": "ops_" + str(n) * 32, "content_version": "ocv_" + str(n) * 32}
-
-
-class _Recorded:
-    """An executor answering each tool from `answers`, a frame each call otherwise, and
-    recording every call it ran."""
-
-    def __init__(self, answers: Mapping[str, Any] | None = None) -> None:
-        self.answers = dict(answers or {})
-        self.calls: list[tuple[str, dict[str, Any]]] = []
-
-    async def call(self, tool: str, arguments: Mapping[str, Any]) -> OpResult:
-        self.calls.append((tool, dict(arguments)))
-        answer = self.answers.get(tool)
-        if isinstance(answer, list):
-            answer = answer.pop(0)
-        if isinstance(answer, OpResult):
-            return answer
-        if isinstance(answer, dict):
-            text = json.dumps(answer)
-            return OpResult(
-                op=tool, content=[TextContent(type="text", text=text)], expansion=(tool,)
-            )
-        return OpResult(
-            op=tool,
-            content=[TextContent(type="text", text=f"{tool} digest")],
-            frame_ref=_frame(len(self.calls)),
-            expansion=(tool,),
-        )
-
-    def sent(self, tool: str) -> list[dict[str, Any]]:
-        return [arguments for name, arguments in self.calls if name == tool]
-
-
 async def _run(
-    op: str, args: Mapping[str, Any], facts: MoveFacts | RecordVerdict | None, executor: _Recorded
+    op: str,
+    args: Mapping[str, Any],
+    facts: MoveFacts | RecordVerdict | None,
+    executor: RecordingExecutor,
 ) -> OpResult:
-    handler = macro_handlers(facts_of=_of(facts))[op]
+    handler = macro_handlers(facts_of=facts_source(facts))[op]
     return await handler(args, executor)
 
 
 # ----------------------------------------------------------------------------
 # Every macro sends a stated call that runs, or nothing
-
-
-# The facts that say a sum's values add up, as `_oracle_runs` reads them.
-_ADDS_UP: dict[str, Any] = {
-    "units": 1,
-    "stat_vars": 1,
-    "facets_uniform": True,
-    "composed_unit": False,
-    "ordinal": False,
-    "dimensionless": False,
-    "additive_across_entities": True,
-}
-
-
-def _names_columns(value: object) -> bool:
-    return isinstance(value, str) or (
-        isinstance(value, list) and all(isinstance(column, str) for column in value)
-    )
-
-
-def _reads_true(value: object) -> bool:
-    """Whether a JSON boolean fact is `true`."""
-    return value is True
-
-
-def _oracle_runs(payload: Mapping[str, Any]) -> list[tuple[str, dict[str, Any]]]:
-    """The calls the raw facts `payload` state and that run, each as its verb and every
-    argument but the frame, read with no code of `harness.public_mcp.stated`.
-
-    Facts the engine checked (`checked` absent or reading true) of version 2 state each `calls`
-    entry of verb `rank` or `growth` whose `code` is null, a rank's `rank_by` naming its
-    columns. Checked facts whose values add up (`_ADDS_UP`) state the sum per period
-    when `sum_all` is null, and the sum per period of a role when its `sum_over` is null
-    and every role entry is well formed."""
-    if not _reads_true(payload.get("checked", True)):
-        return []
-    runs: list[tuple[str, dict[str, Any]]] = []
-    version = payload.get("version")
-    calls = payload.get("calls")
-    if type(version) is int and version >= 2 and isinstance(calls, list):
-        for entry in calls:
-            if not isinstance(entry, dict) or "code" not in entry or entry["code"] is not None:
-                continue
-            verb, arguments = entry.get("verb"), entry.get("arguments")
-            if verb not in ("rank", "growth") or not isinstance(arguments, dict):
-                continue
-            if verb == "rank" and not _names_columns(arguments.get("rank_by")):
-                continue
-            runs.append((verb, arguments))
-    if any(
-        type(payload.get(key)) is not type(value) or payload.get(key) != value
-        for key, value in _ADDS_UP.items()
-    ):
-        return runs
-    if "sum_all" in payload and payload["sum_all"] is None:
-        runs.append(("aggregate", {"aggregation": "sum", "group_by": ["time_period"]}))
-    roles = payload.get("roles")
-    if isinstance(roles, list) and all(
-        isinstance(role, dict)
-        and isinstance(role.get("column"), str)
-        and type(role.get("count")) is int
-        for role in roles
-    ):
-        for role in roles:
-            if "sum_over" in role and role["sum_over"] is None:
-                grouping = [role["column"], "time_period"]
-                runs.append(("aggregate", {"aggregation": "sum", "group_by": grouping}))
-    return runs
 
 
 # Role words, the frame's columns, a column also a role word, a column no role names,
@@ -277,16 +123,16 @@ _MACRO_VERB = {"top_n": "rank", "change_over": "growth", "total_by": "aggregate"
 async def test_every_macro_sends_nothing_or_one_stated_call_that_runs() -> None:
     """Over seeded facts payloads, malformed ones included, `top_n`, `change_over` and
     `total_by` with no window and no `place_level` either refuse having sent nothing, or
-    send exactly one call that the raw facts state and say runs (`_oracle_runs`)."""
+    send exactly one call that the raw facts state and say runs (`oracle_runs`)."""
     faults: list[tuple[str, dict[str, Any], Any]] = []
     sent: Counter[str] = Counter()
     for case in move_facts_cases(seed=47, count=600):
         payload = case.payload
         facts = MoveFacts.model_validate(payload)
-        runs = _oracle_runs(payload)
+        runs = oracle_runs(payload)
         for op, choices in _CHOICES.items():
             for choice in choices:
-                executor = _Recorded()
+                executor = RecordingExecutor()
                 await _run(op, {"frame_ref": ETH, **choice}, facts, executor)
                 if not executor.calls:
                     sent["nothing"] += 1
@@ -309,9 +155,12 @@ async def test_every_macro_sends_nothing_or_one_stated_call_that_runs() -> None:
 
 @pytest.mark.parametrize("additive", [True, False])
 async def test_top_n_is_the_stated_rank_and_sums_only_additive_values(additive: bool) -> None:
-    executor = _Recorded()
+    executor = RecordingExecutor()
     result = await _run(
-        "top_n", {"frame_ref": ETH, "by": "donor", "n": 5}, _facts(additive=additive), executor
+        "top_n",
+        {"frame_ref": ETH, "by": "donor", "n": 5},
+        stated_move_facts(additive=additive),
+        executor,
     )
 
     assert result.ok
@@ -342,7 +191,7 @@ async def test_every_macro_without_facts_refuses_naming_its_verb_and_sends_nothi
 ) -> None:
     """A frame whose facts cannot be read states no call, so no macro sends one, even
     `top_n`, which would otherwise rank without the stated aggregation."""
-    executor = _Recorded()
+    executor = RecordingExecutor()
     result = await _run(op, args, None, executor)
 
     assert result.code == "facts_unavailable"
@@ -363,8 +212,10 @@ async def test_every_macro_without_facts_refuses_naming_its_verb_and_sends_nothi
 async def test_top_n_narrows_only_inside_the_stated_window(
     window: dict[str, Any], sent: tuple[str, str] | None, code: str | None
 ) -> None:
-    executor = _Recorded()
-    result = await _run("top_n", {"frame_ref": ETH, "by": PROVIDER, **window}, _facts(), executor)
+    executor = RecordingExecutor()
+    result = await _run(
+        "top_n", {"frame_ref": ETH, "by": PROVIDER, **window}, stated_move_facts(), executor
+    )
 
     assert result.code == code
     if sent is None:
@@ -385,28 +236,28 @@ async def test_top_n_narrows_only_inside_the_stated_window(
         pytest.param(
             "top_n",
             {"frame_ref": ETH, "by": "donor"},
-            _facts(rank_code="stat_var_unresolved"),
+            stated_move_facts(rank_code="stat_var_unresolved"),
             "stat_var_unresolved",
             id="top-n-stated-rank-refuses",
         ),
         pytest.param(
             "change_over",
             {"frame_ref": ETH, "by": "donor"},
-            _facts(growth_code="growth_gap_year"),
+            stated_move_facts(growth_code="growth_gap_year"),
             "growth_gap_year",
             id="change-over-stated-growth-refuses",
         ),
         pytest.param(
             "change_over",
             {"frame_ref": ETH, "by": "recipient"},
-            _facts(),
+            stated_move_facts(),
             "role_unresolved",
             id="change-over-stated-growth-over-another-side",
         ),
         pytest.param(
             "change_over",
             {"frame_ref": ETH, "by": ""},
-            _facts(),
+            stated_move_facts(),
             "role_unresolved",
             id="change-over-empty-side-names-none",
         ),
@@ -417,7 +268,7 @@ async def test_a_macro_refuses_a_stated_call_that_refuses_or_is_over_another_sid
 ) -> None:
     """A stated call that refuses is no call the macro sends, and a side no stated call
     of the macro's verb is over names none of the columns the facts state it over."""
-    executor = _Recorded()
+    executor = RecordingExecutor()
     result = await _run(op, args, facts, executor)
 
     assert result.code == code
@@ -433,7 +284,7 @@ def _two_creditor_ranks(lender_code: str | None) -> MoveFacts:
         {"verb": "rank", "arguments": {"rank_by": [PROVIDER], **window}, "code": "rank_ties"},
         {"verb": "rank", "arguments": {"rank_by": ["lender"], **window}, "code": lender_code},
     ]
-    payload = _facts(roles=((PROVIDER, 4), ("lender", 3))).model_dump(mode="json")
+    payload = stated_move_facts(roles=((PROVIDER, 4), ("lender", 3))).model_dump(mode="json")
     return MoveFacts.model_validate({**payload, "calls": calls})
 
 
@@ -450,7 +301,7 @@ async def test_a_role_word_reaches_a_runnable_call_over_a_later_candidate(
     """`creditor` names the provider column first and `lender` after it. When only the
     rank over `lender` runs, `top_n` sends it; when neither runs, the refusal is the
     first candidate's own."""
-    executor = _Recorded()
+    executor = RecordingExecutor()
     facts = _two_creditor_ranks(lender_code)
     result = await _run("top_n", {"frame_ref": ETH, "by": "creditor"}, facts, executor)
 
@@ -465,8 +316,8 @@ async def test_a_role_word_reaches_a_runnable_call_over_a_later_candidate(
 async def test_top_n_over_a_stated_rank_with_no_window_runs_with_none(
     window: dict[str, Any], code: str | None
 ) -> None:
-    executor = _Recorded()
-    facts = _facts(windowed=False)
+    executor = RecordingExecutor()
+    facts = stated_move_facts(windowed=False)
     result = await _run("top_n", {"frame_ref": ETH, "by": PROVIDER, **window}, facts, executor)
 
     assert result.code == code
@@ -486,9 +337,9 @@ async def test_top_n_over_a_stated_rank_with_no_window_runs_with_none(
 async def test_top_n_place_level_leaves_a_stated_mixed_levels_refusal_to_the_engine(
     place_level: str | None, rank_code: str, code: str | None, sent_level: str | None
 ) -> None:
-    executor = _Recorded()
+    executor = RecordingExecutor()
     args = {"frame_ref": ETH, "by": PROVIDER, "place_level": place_level}
-    result = await _run("top_n", args, _facts(rank_code=rank_code), executor)
+    result = await _run("top_n", args, stated_move_facts(rank_code=rank_code), executor)
 
     assert result.code == code
     assert [rank.get("place_level") for rank in executor.sent("rank")] == (
@@ -501,9 +352,9 @@ async def test_top_n_place_level_leaves_a_stated_mixed_levels_refusal_to_the_eng
 
 
 async def test_change_over_single_series_is_the_stated_growth_over_the_named_window() -> None:
-    executor = _Recorded()
+    executor = RecordingExecutor()
     args = {"frame_ref": ETH, "window_start": "2016", "window_end": "2022"}
-    result = await _run("change_over", args, _facts(roles=((PROVIDER, 1),)), executor)
+    result = await _run("change_over", args, stated_move_facts(roles=((PROVIDER, 1),)), executor)
 
     assert result.expansion == ("growth",)
     assert executor.calls == [
@@ -523,24 +374,30 @@ async def test_change_over_single_series_is_the_stated_growth_over_the_named_win
 @pytest.mark.parametrize(
     ("args", "facts", "entity_by", "code"),
     [
-        pytest.param({}, _facts(), [PROVIDER], None, id="no-by-the-stated-growth"),
-        pytest.param({"window_end": "2024"}, _facts(), None, "move_unstated", id="past-the-span"),
-        pytest.param({"change": "absolute"}, _facts(), None, "move_unstated", id="unstated-change"),
+        pytest.param({}, stated_move_facts(), [PROVIDER], None, id="no-by-the-stated-growth"),
+        pytest.param(
+            {"window_end": "2024"}, stated_move_facts(), None, "move_unstated", id="past-the-span"
+        ),
+        pytest.param(
+            {"change": "absolute"}, stated_move_facts(), None, "move_unstated", id="unstated-change"
+        ),
         pytest.param(
             {"window_start": "2019", "window_end": "2019"},
-            _facts(),
+            stated_move_facts(),
             None,
             "move_unstated",
             id="one-year-window",
         ),
         pytest.param(
             {"by": "donor"},
-            _facts(roles=((PROVIDER, 30), (RECIPIENT, 12))),
+            stated_move_facts(roles=((PROVIDER, 30), (RECIPIENT, 12))),
             None,
             "move_unstated",
             id="by-one-of-two-plural-roles",
         ),
-        pytest.param({}, _facts(growth=False), None, "move_unstated", id="no-stated-growth"),
+        pytest.param(
+            {}, stated_move_facts(growth=False), None, "move_unstated", id="no-stated-growth"
+        ),
     ],
 )
 async def test_change_over_runs_only_the_stated_growth(
@@ -548,7 +405,7 @@ async def test_change_over_runs_only_the_stated_growth(
 ) -> None:
     """A growth whose rows under each entity span another plural role, or over the
     whole frame as one entity, is no growth the engine stated."""
-    executor = _Recorded()
+    executor = RecordingExecutor()
     result = await _run("change_over", {"frame_ref": ETH, **args}, facts, executor)
 
     assert result.code == code
@@ -562,9 +419,9 @@ async def test_change_over_runs_only_the_stated_growth(
 async def test_change_over_of_several_stat_vars_sends_one_growth_and_no_sum() -> None:
     """dfo-apis reads a root of several StatVars summed before the growth, so the macro
     sends one `growth` and no `aggregate`."""
-    executor = _Recorded()
+    executor = RecordingExecutor()
     args = {"frame_ref": ETH, "window_start": "2015", "window_end": "2022"}
-    result = await _run("change_over", args, _facts(stat_vars=4), executor)
+    result = await _run("change_over", args, stated_move_facts(stat_vars=4), executor)
 
     assert result.expansion == ("growth",)
     assert [tool for tool, _ in executor.calls] == ["growth"]
@@ -582,9 +439,9 @@ async def test_change_over_refused_inside_its_expansion_names_the_verb_and_its_d
             fix={"window_start": "2016", "reason": "2015 holds no value"},
         ),
     )
-    executor = _Recorded({"growth": refusal})
+    executor = RecordingExecutor({"growth": refusal})
     args = {"frame_ref": ETH, "by": "donor", "window_start": "2015", "window_end": "2022"}
-    result = await _run("change_over", args, _facts(), executor)
+    result = await _run("change_over", args, stated_move_facts(), executor)
 
     assert result.code == "growth_gap_year"
     assert result.op == "change_over"
@@ -613,9 +470,11 @@ async def test_a_rank_top_n_sends_refusing_names_the_rank_and_none_of_its_argume
             },
         ),
     )
-    executor = _Recorded({"rank": refusal})
+    executor = RecordingExecutor({"rank": refusal})
 
-    result = await _run("top_n", {"frame_ref": ETH, "by": "donor", "n": 5}, _facts(), executor)
+    result = await _run(
+        "top_n", {"frame_ref": ETH, "by": "donor", "n": 5}, stated_move_facts(), executor
+    )
 
     envelope = result.refusal or {}
     assert envelope["fix"] == {"verb": "rank"}
@@ -634,9 +493,9 @@ async def test_share_of_total_refused_reading_the_frame_names_no_child_tool() ->
             fix={"frame_ref": ETH},
         ),
     )
-    executor = _Recorded({"describe_frame": refusal})
+    executor = RecordingExecutor({"describe_frame": refusal})
 
-    result = await _run("share_of_total", SHARE, _facts(), executor)
+    result = await _run("share_of_total", SHARE, stated_move_facts(), executor)
 
     envelope = result.refusal or {}
     assert result.code == "frame_unavailable"
@@ -697,7 +556,7 @@ async def test_every_macro_over_a_frame_whose_record_read_refuses_refuses_as_it_
     """A transient record read refuses retryably and a frame no longer held as such,
     pointing at get_data on the public envelope, never as facts that cannot be read,
     and the macro sends nothing."""
-    executor = _Recorded()
+    executor = RecordingExecutor()
     result = await _run(op, args, read, executor)
 
     envelope = stamped(result.refusal or {}, kind="op", name=op, accepted=list(args))
@@ -717,20 +576,20 @@ async def test_every_macro_over_a_frame_whose_record_read_refuses_refuses_as_it_
 @pytest.mark.parametrize(
     ("facts", "code"),
     [
-        (_facts(additive=True), None),
-        (_facts(additive=False), "sum_not_additive"),
-        (_facts(additive=None), "sum_unstated"),
-        (_facts(checked=False), "sum_unstated"),
-        (_facts(sum_all="unit_heterogeneous"), "unit_heterogeneous"),
-        (_facts(sum_all="move_facts_unread"), "sum_unstated"),
-        (_facts(stat_vars=2), "sum_not_additive"),
+        (stated_move_facts(additive=True), None),
+        (stated_move_facts(additive=False), "sum_not_additive"),
+        (stated_move_facts(additive=None), "sum_unstated"),
+        (stated_move_facts(checked=False), "sum_unstated"),
+        (stated_move_facts(sum_all="unit_heterogeneous"), "unit_heterogeneous"),
+        (stated_move_facts(sum_all="move_facts_unread"), "sum_unstated"),
+        (stated_move_facts(stat_vars=2), "sum_not_additive"),
         (None, "facts_unavailable"),
     ],
 )
 async def test_total_by_sums_only_where_values_add_across_entities(
     facts: MoveFacts | None, code: str | None
 ) -> None:
-    executor = _Recorded()
+    executor = RecordingExecutor()
     result = await _run("total_by", {"frame_ref": ETH}, facts, executor)
 
     assert result.code == code
@@ -748,17 +607,17 @@ async def test_total_by_sums_only_where_values_add_across_entities(
 @pytest.mark.parametrize(
     ("by", "facts", "code"),
     [
-        (["recipient"], _facts(), None),
-        (["recipient"], _facts(sum_over="unit_heterogeneous"), "unit_heterogeneous"),
-        (["recipient"], _facts(sum_over="move_facts_unread"), "sum_unstated"),
-        (["recipient"], _facts(roles=((PROVIDER, 30),)), "role_unresolved"),
-        (["donor", "recipient"], _facts(), "sum_unstated"),
+        (["recipient"], stated_move_facts(), None),
+        (["recipient"], stated_move_facts(sum_over="unit_heterogeneous"), "unit_heterogeneous"),
+        (["recipient"], stated_move_facts(sum_over="move_facts_unread"), "sum_unstated"),
+        (["recipient"], stated_move_facts(roles=((PROVIDER, 30),)), "role_unresolved"),
+        (["donor", "recipient"], stated_move_facts(), "sum_unstated"),
     ],
 )
 async def test_total_by_groups_by_one_side_only_where_its_stated_sum_runs(
     by: list[str], facts: MoveFacts, code: str | None
 ) -> None:
-    executor = _Recorded()
+    executor = RecordingExecutor()
     result = await _run("total_by", {"frame_ref": ETH, "by": by}, facts, executor)
 
     assert result.code == code
@@ -782,9 +641,9 @@ async def test_total_by_place_level_leaves_a_stated_mixed_levels_refusal_to_the_
 ) -> None:
     """`place_level` filters the input to one level, so the whole frame's
     `place_levels_mixed` does not describe the sum that runs; the engine decides."""
-    executor = _Recorded()
+    executor = RecordingExecutor()
     args = {"frame_ref": ETH, "place_level": place_level}
-    result = await _run("total_by", args, _facts(sum_all=sum_all), executor)
+    result = await _run("total_by", args, stated_move_facts(sum_all=sum_all), executor)
 
     assert result.code == code
     if code is None:
@@ -818,8 +677,8 @@ def _view(*, wholes: list[str] | None) -> dict[str, Any]:
     }
 
 
-def _share_executor(wholes: list[str] | None) -> _Recorded:
-    return _Recorded(
+def _share_executor(wholes: list[str] | None) -> RecordingExecutor:
+    return RecordingExecutor(
         {
             "describe_frame": [
                 _view(wholes=wholes),
@@ -834,7 +693,7 @@ SHARE = SHARE_ARGS
 
 async def test_share_of_total_divides_by_the_one_whole_total_filtered_into_its_own_frame() -> None:
     executor = _share_executor(["DAC"])
-    result = await _run("share_of_total", SHARE, _facts(), executor)
+    result = await _run("share_of_total", SHARE, stated_move_facts(), executor)
 
     assert result.ok
     assert result.expansion == ("describe_frame", "filter", "describe_frame", "share_of")
@@ -843,7 +702,7 @@ async def test_share_of_total_divides_by_the_one_whole_total_filtered_into_its_o
         {"kind": "category_match", "column": f"{PROVIDER}_party_kind", "values": ["total"]},
         {"kind": "category_match", "column": f"{PROVIDER}_party_whole", "values": ["true"]},
     ]
-    filtered = _frame(2)
+    filtered = ops_frame(2)
     assert executor.sent("describe_frame")[1] == {"frame_ref": filtered, "dimension": PROVIDER}
     assert executor.sent("share_of") == [
         {
@@ -872,13 +731,13 @@ def test_a_result_names_the_frame_its_verbs_structured_content_names(
 async def test_share_of_total_divides_by_a_filtered_whole_whose_moves_meta_is_none() -> None:
     """The filter's frame comes from its `structuredContent`; its moves `_meta`, which
     a fault leaves `None`, only feeds the `Next:` line."""
-    filtered = _frame(7)
+    filtered = ops_frame(7)
     executor = _share_executor(["DAC"])
     executor.answers["filter"] = op_result(
         "filter",
         ToolResult(content="filter digest", structured_content=filtered, meta=None),
     )
-    result = await _run("share_of_total", SHARE, _facts(), executor)
+    result = await _run("share_of_total", SHARE, stated_move_facts(), executor)
 
     assert result.ok
     assert executor.sent("share_of")[0]["denominator_frame_ref"] == filtered
@@ -887,7 +746,7 @@ async def test_share_of_total_divides_by_a_filtered_whole_whose_moves_meta_is_no
 
 async def test_share_of_total_refuses_several_whole_totals_and_lists_them() -> None:
     executor = _share_executor(["DAC", "AllDonors"])
-    result = await _run("share_of_total", SHARE, _facts(), executor)
+    result = await _run("share_of_total", SHARE, stated_move_facts(), executor)
 
     assert result.code == "whole_ambiguous"
     assert (result.refusal or {})["fix"]["wholes"] == ["DAC", "AllDonors"]
@@ -897,7 +756,7 @@ async def test_share_of_total_refuses_several_whole_totals_and_lists_them() -> N
 
 async def test_share_of_total_without_a_whole_total_divides_by_parties_and_residuals() -> None:
     executor = _share_executor(None)
-    result = await _run("share_of_total", SHARE, _facts(), executor)
+    result = await _run("share_of_total", SHARE, stated_move_facts(), executor)
 
     assert result.expansion == ("describe_frame", "share_of")
     assert executor.sent("share_of") == [
@@ -908,7 +767,9 @@ async def test_share_of_total_without_a_whole_total_divides_by_parties_and_resid
 
 async def test_share_of_total_takes_an_explicit_whole_over_any_in_the_frame() -> None:
     executor = _share_executor(["DAC", "AllDonors"])
-    result = await _run("share_of_total", {**SHARE, "whole_frame_ref": WHOLE}, _facts(), executor)
+    result = await _run(
+        "share_of_total", {**SHARE, "whole_frame_ref": WHOLE}, stated_move_facts(), executor
+    )
 
     assert result.ok
     assert result.expansion == ("share_of",)
@@ -925,11 +786,11 @@ async def test_share_of_total_takes_an_explicit_whole_over_any_in_the_frame() ->
 @pytest.mark.parametrize(
     ("facts", "code"),
     [
-        (_facts(additive=False), "sum_not_additive"),
-        (_facts(sum_all="unit_heterogeneous"), "unit_heterogeneous"),
-        (_facts(sum_all="place_levels_mixed"), "place_levels_mixed"),
-        (_facts(checked=False), "sum_unstated"),
-        (_facts(stat_vars=2), "sum_not_additive"),
+        (stated_move_facts(additive=False), "sum_not_additive"),
+        (stated_move_facts(sum_all="unit_heterogeneous"), "unit_heterogeneous"),
+        (stated_move_facts(sum_all="place_levels_mixed"), "place_levels_mixed"),
+        (stated_move_facts(checked=False), "sum_unstated"),
+        (stated_move_facts(stat_vars=2), "sum_not_additive"),
     ],
 )
 async def test_share_of_total_is_guarded_by_sum_all_and_additivity(
@@ -952,21 +813,29 @@ async def test_share_of_total_is_guarded_by_sum_all_and_additivity(
     [
         pytest.param(
             True,
-            _facts(),
-            _facts(sum_all="place_levels_mixed"),
+            stated_move_facts(),
+            stated_move_facts(sum_all="place_levels_mixed"),
             "place_levels_mixed",
             id="explicit-whole-refuses",
         ),
         pytest.param(
-            True, _facts(additive=False), _facts(), "sum_not_additive", id="explicit-part-refuses"
-        ),
-        pytest.param(
-            False, _facts(stat_vars=2), _facts(), "sum_not_additive", id="marked-part-refuses"
+            True,
+            stated_move_facts(additive=False),
+            stated_move_facts(),
+            "sum_not_additive",
+            id="explicit-part-refuses",
         ),
         pytest.param(
             False,
-            _facts(),
-            _facts(sum_all="unit_heterogeneous"),
+            stated_move_facts(stat_vars=2),
+            stated_move_facts(),
+            "sum_not_additive",
+            id="marked-part-refuses",
+        ),
+        pytest.param(
+            False,
+            stated_move_facts(),
+            stated_move_facts(sum_all="unit_heterogeneous"),
             "unit_heterogeneous",
             id="marked-whole-refuses",
         ),
@@ -983,13 +852,13 @@ async def test_share_of_total_over_a_whole_frame_reads_the_part_and_the_wholes_o
         read.append(dict(frame))
         return part if frame == ETH else whole
 
-    executor = _Recorded() if explicit else _share_executor(["DAC"])
+    executor = RecordingExecutor() if explicit else _share_executor(["DAC"])
     handler = macro_handlers(facts_of=facts_of)["share_of_total"]
     args = {**SHARE, "whole_frame_ref": WHOLE} if explicit else SHARE
     result = await handler(args, executor)
 
     assert result.code == code
-    assert read == [ETH, WHOLE if explicit else _frame(2)]
+    assert read == [ETH, WHOLE if explicit else ops_frame(2)]
     assert executor.sent("share_of") == []
 
 
@@ -1027,8 +896,8 @@ async def test_a_refused_macro_step_names_its_op_and_the_verb_in_the_plan(
     result = await run_steps(
         plan,
         catalogue=catalogue,
-        handlers=macro_handlers(facts_of=_of(_facts())),
-        executor=_Recorded({"growth": refusal}),
+        handlers=macro_handlers(facts_of=facts_source(stated_move_facts())),
+        executor=RecordingExecutor({"growth": refusal}),
     )
 
     assert (result.meta or {})[STEPS_META_KEY] == [
@@ -1102,14 +971,8 @@ def snapshot() -> Any:
     client_holder.set_client(None)
 
 
-# dfo-apis' answers as its conformance clauses C191 and C192 state them: the derived
-# manifest states `move_facts`, null when no stored answer states any; the snapshot
-# states each listed file's own `move_facts` on its `artifacts[]` entry, and the
-# version's only when the files agree.
-DIGEST = "sha256:" + "d" * 64
 OTHER_DIGEST = "sha256:" + "e" * 64
-RENDERING = {"spec_id": ETH["spec_id"], "content_version": "cv_" + "a" * 32}
-_CUT = _facts(roles=((PROVIDER, 4),))
+_CUT = stated_move_facts(roles=((PROVIDER, 4),))
 
 
 def _derived(move_facts: MoveFacts | None) -> dict[str, Any]:
@@ -1125,88 +988,14 @@ def _derived(move_facts: MoveFacts | None) -> dict[str, Any]:
     }
 
 
-def _entry(digest: str, move_facts: MoveFacts | None) -> dict[str, Any]:
-    entry: dict[str, Any] = {
-        "artifact_digest": digest,
-        "format": "parquet",
-        "bundle": False,
-        "layout": "frame",
-    }
-    if move_facts is not None:
-        entry["move_facts"] = move_facts.model_dump(mode="json")
-    return entry
-
-
-def _snapshot_body(
-    entries: list[dict[str, Any]], move_facts: MoveFacts | None = None
-) -> dict[str, Any]:
-    body: dict[str, Any] = {
-        "definition": {"spec_id": ETH["spec_id"]},
-        "content_version": ETH["content_version"],
-        "artifacts": entries,
-    }
-    if move_facts is not None:
-        body["move_facts"] = move_facts.model_dump(mode="json")
-    return body
-
-
-@pytest.fixture
-def apis() -> Any:
-    """dfo-apis answering each path with the JSON `answers` holds for it, and 404
-    otherwise, through a real `UpstreamClient`."""
-
-    def install(answers: Mapping[str, Any]) -> list[str]:
-        requested: list[str] = []
-
-        def handler(request: httpx2.Request) -> httpx2.Response:
-            requested.append(request.url.path)
-            if request.url.path in answers:
-                return httpx2.Response(200, json=answers[request.url.path])
-            return httpx2.Response(404, json={"code": "snapshot_not_found"})
-
-        client_holder.set_client(
-            UpstreamClient(settings=DataMcpSettings(), transport=httpx2.MockTransport(handler))
-        )
-        return requested
-
-    yield install
-    client_holder.set_client(None)
-
-
-def _path(frame: Mapping[str, str], *, derived: bool = False) -> str:
-    door = "/api/datasets/derived" if derived else "/api/datasets"
-    return f"{door}/{frame['spec_id']}/{frame['content_version']}"
-
-
-@pytest.fixture
-async def records() -> Any:
-    """A materialisation store of its own, holding no mint record until a test puts one."""
-    store = InMemoryMaterialisationStore()
-    previous = get_frame_store()
-    set_store(store)
-    yield store
-    set_store(previous)
-
-
-def _record(frame: Mapping[str, str], digest: str | None) -> MintRecord:
-    """The mint record of a rendering of `ETH`'s dataset version fetched with columns,
-    read from the file `digest` names."""
-    return MintRecord(
-        frame=FrameRef.model_validate(frame),
-        dataset=FrameRef.model_validate(ETH),
-        options={"columns": ["financingProvider"]},
-        artifact_digest=digest,
-    )
-
-
-@pytest.mark.parametrize("stated", [_facts(), None], ids=["stated", "null"])
+@pytest.mark.parametrize("stated", [stated_move_facts(), None], ids=["stated", "null"])
 async def test_stated_facts_of_a_derived_frame_read_its_derived_manifest(
     apis: Any, stated: MoveFacts | None
 ) -> None:
-    requested = apis({_path(WHOLE, derived=True): _derived(stated)})
+    requested = apis({apis_path(WHOLE, derived=True): _derived(stated)})
 
     assert await stated_facts(WHOLE) == stated
-    assert requested == [_path(WHOLE, derived=True)]
+    assert requested == [apis_path(WHOLE, derived=True)]
 
 
 _NO_RECORD = "no record"
@@ -1217,31 +1006,37 @@ _NO_RECORD = "no record"
     [
         pytest.param(
             _NO_RECORD,
-            _snapshot_body([_entry(DIGEST, _facts())], _facts()),
+            snapshot_body([snapshot_entry(DIGEST, stated_move_facts())], stated_move_facts()),
             None,
             id="no-record",
         ),
         pytest.param(
             None,
-            _snapshot_body([_entry(DIGEST, _facts())], _facts()),
+            snapshot_body([snapshot_entry(DIGEST, stated_move_facts())], stated_move_facts()),
             None,
             id="record-names-no-file",
         ),
         pytest.param(
             DIGEST,
-            _snapshot_body([_entry(OTHER_DIGEST, _facts())], _facts()),
+            snapshot_body([snapshot_entry(OTHER_DIGEST, stated_move_facts())], stated_move_facts()),
             None,
             id="file-unlisted-though-the-version-states-facts",
         ),
         pytest.param(
             DIGEST,
-            _snapshot_body([_entry(OTHER_DIGEST, _facts()), _entry(DIGEST, None)], _facts()),
+            snapshot_body(
+                [snapshot_entry(OTHER_DIGEST, stated_move_facts()), snapshot_entry(DIGEST, None)],
+                stated_move_facts(),
+            ),
             None,
             id="file-listed-with-no-facts",
         ),
         pytest.param(
             DIGEST,
-            _snapshot_body([_entry(OTHER_DIGEST, _facts()), _entry(DIGEST, _CUT)], _facts()),
+            snapshot_body(
+                [snapshot_entry(OTHER_DIGEST, stated_move_facts()), snapshot_entry(DIGEST, _CUT)],
+                stated_move_facts(),
+            ),
             _CUT,
             id="the-records-file-though-another-differs",
         ),
@@ -1259,11 +1054,11 @@ async def test_stated_facts_of_a_spec_frame_read_only_the_file_its_mint_record_n
     record, or a record naming no file, no snapshot is read, and the version's own
     `move_facts` are read in no case."""
     if digest != _NO_RECORD:
-        await records.put_mint_record(_record(RENDERING, digest))
-    requested = apis({_path(ETH): body})
+        await records.put_mint_record(rendering_record(RENDERING, digest))
+    requested = apis({apis_path(ETH): body})
 
     assert await stated_facts(RENDERING) == expected
-    assert requested == ([_path(ETH)] if digest == DIGEST else [])
+    assert requested == ([apis_path(ETH)] if digest == DIGEST else [])
 
 
 @pytest.mark.usefixtures("records")
@@ -1315,7 +1110,7 @@ async def test_a_spec_frame_without_its_mint_record_goes_to_apis_under_a_pair_it
     unrecorded = await frame_mint_record(
         rendering["spec_id"], rendering["content_version"], logger=_LOGGER
     )
-    await records.put_mint_record(_record(rendering, DIGEST))
+    await records.put_mint_record(rendering_record(rendering, DIGEST))
     held = await frame_mint_record(
         rendering["spec_id"], rendering["content_version"], logger=_LOGGER
     )
@@ -1329,14 +1124,17 @@ async def test_a_spec_frame_without_its_mint_record_goes_to_apis_under_a_pair_it
 
 @pytest.mark.parametrize(
     ("stated", "state"),
-    [pytest.param(_facts(), "ok", id="stated"), pytest.param(None, "refused", id="none")],
+    [
+        pytest.param(stated_move_facts(), "ok", id="stated"),
+        pytest.param(None, "refused", id="none"),
+    ],
 )
 async def test_filter_then_total_by_reads_the_filter_steps_facts_and_no_snapshot(
     snapshot: Any, catalogue: Catalogue, stated: MoveFacts | None, state: str
 ) -> None:
     """A frame an earlier step produced has the facts that step stated, none included:
     `total_by` reads them and asks dfo-apis for nothing."""
-    filtered = _frame(5)
+    filtered = ops_frame(5)
     kept = OpResult(
         op="filter",
         content=[TextContent(type="text", text="filter digest")],
@@ -1346,7 +1144,7 @@ async def test_filter_then_total_by_reads_the_filter_steps_facts_and_no_snapshot
         ),
         expansion=("filter",),
     )
-    executor = _Recorded({"filter": kept})
+    executor = RecordingExecutor({"filter": kept})
     fake = snapshot({})
     plan = {
         "steps": [
@@ -1375,8 +1173,8 @@ async def test_total_by_over_a_derived_frame_whose_manifest_states_none_refuses_
 ) -> None:
     """A derived frame no stored analysis answer states facts for has none, and the
     refusal names the verb to call directly."""
-    requested = apis({_path(WHOLE, derived=True): _derived(None)})
-    executor = _Recorded()
+    requested = apis({apis_path(WHOLE, derived=True): _derived(None)})
+    executor = RecordingExecutor()
     handler = macro_handlers(facts_of=stated_facts)["total_by"]
 
     result = await handler({"frame_ref": WHOLE}, executor)
@@ -1384,7 +1182,7 @@ async def test_total_by_over_a_derived_frame_whose_manifest_states_none_refuses_
     assert result.code == "facts_unavailable"
     assert (result.refusal or {})["fix"]["verb"] == "aggregate"
     assert executor.calls == []
-    assert requested == [_path(WHOLE, derived=True)]
+    assert requested == [apis_path(WHOLE, derived=True)]
 
 
 async def test_total_by_runs_through_mcp_on_the_recorded_runner(
@@ -1399,10 +1197,14 @@ async def test_total_by_runs_through_mcp_on_the_recorded_runner(
     replies. The frame's mint record is read by `stated_facts` alone, so the tree sent
     to the runner is the one recorded. The line of the frame the plan returns reads that
     frame's derived manifest, as a macro over it in a later call does."""
-    fake = snapshot(_snapshot_body([_entry(DIGEST, _facts(roles=(("reporter", 5),)))]))
+    fake = snapshot(
+        snapshot_body([snapshot_entry(DIGEST, stated_move_facts(roles=(("reporter", 5),)))])
+    )
 
     async def verdict(spec_id: str, content_version: str, **_: Any) -> RecordVerdict:
-        return verdict_of(_record({"spec_id": spec_id, "content_version": content_version}, DIGEST))
+        return verdict_of(
+            rendering_record({"spec_id": spec_id, "content_version": content_version}, DIGEST)
+        )
 
     monkeypatch.setattr(macros, "frame_verdict", verdict)
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
@@ -1430,7 +1232,7 @@ async def test_total_by_runs_through_mcp_on_the_recorded_runner(
     ]
     assert result.content[0].text.startswith("run_steps: 1 ok.\n- tot total_by ok: ")
     [read, derived] = fake.paths
-    assert read == _path(ETH)
+    assert read == apis_path(ETH)
     assert derived.startswith("/api/datasets/derived/ops_")
 
 
@@ -1442,7 +1244,7 @@ def test_an_unresolved_side_word_is_echoed_capped() -> None:
     assert len(refusal.message) < MAX_LABEL_CHARS + 200
 
 
-class _ShareRunsTheRoot(_Recorded):
+class _ShareRunsTheRoot(RecordingExecutor):
     """`_share_executor(None)`, whose `share_of` child writes a mint record of the part's
     frame mid-call, then reads the frame's root as analysis-mcp's in-process verb does
     (`analysis_mcp.runner.tree.root_node`), keeping the pair the root names."""
@@ -1500,7 +1302,7 @@ async def test_share_of_total_reads_a_store_miss_frame_once_per_public_call(
             base_url="http://apis.test", transport=httpx2.MockTransport(apis_name), max_attempts=1
         )
     )
-    snapshot(_snapshot_body([_entry(DIGEST, _facts())]))
+    snapshot(snapshot_body([snapshot_entry(DIGEST, stated_move_facts())]))
     other = FrameRef(spec_id=ETH["spec_id"], content_version="cv_" + "b" * 32)
     executor = _ShareRunsTheRoot(
         records, MintRecord(frame=part, dataset=other, options={"columns": [PROVIDER]})

@@ -34,7 +34,7 @@ from collections import Counter
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any, override
+from typing import Any
 
 import httpx2
 import presentation_mcp
@@ -100,8 +100,8 @@ from mcp.types import TextContent
 from presentation_mcp import server as presentation_mcp_server
 from presentation_mcp.server import PUBLIC_SHAPES as PRESENTATION_SHAPES
 
-from ..server.test_combined import _RECORDED_RELEASE, _StubPlatform
-from .test_macros import _facts
+from ...support.public_mcp_macros import stated_move_facts
+from ...support.public_mcp_server import recorded_release_platform
 
 # The platform routes presentation-mcp calls, as the code registry names them.
 _PRESENTATION_ENDPOINTS = frozenset(
@@ -393,14 +393,7 @@ def test_a_row_carries_data_exactly_when_its_message_says_fix_lists_it() -> None
 async def catalogue(monkeypatch: pytest.MonkeyPatch) -> Catalogue:
     """The catalogue as `/mcp` reads it once every child has its tools, presentation-mcp's
     assembled from its recorded release."""
-    release = json.loads(_RECORDED_RELEASE.read_text())
-
-    class _RecordedPlatform(_StubPlatform):
-        @override
-        async def release(self) -> dict[str, Any]:
-            return release
-
-    monkeypatch.setattr(presentation_mcp_server, "PlatformAssembler", _RecordedPlatform)
+    monkeypatch.setattr(presentation_mcp_server, "PlatformAssembler", recorded_release_platform())
     async with Client(build_combined_mcp(settings=Settings(mcp_api_token="t"))):
         read = await read_catalogue(CHILDREN, shape=public_tool)
     assert set(read.child_schemas) == {*DATA_TOOLS, *PRESENTATION_TOOLS}
@@ -896,7 +889,7 @@ _BOUNDARIES: dict[str, tuple[Sequence[tuple[str, ToolResult]], _Serve]] = {
 
 
 def _macro_facts() -> Any:
-    return _facts()
+    return stated_move_facts()
 
 
 def _row_data(tool: str, code: str) -> tuple[str, ...]:

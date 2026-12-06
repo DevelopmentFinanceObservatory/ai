@@ -38,22 +38,24 @@ from harness.server import create_app
 from harness.settings import Settings
 from mcp import types as mt
 
-from ..server.test_combined import (
-    _SKILL_CATALOGUE,
-    _SKILL_MD,
-    _SKILL_REFERENCE,
-    _SKILL_REFERENCE_MD,
+from ...support.public_mcp_server import (  # noqa: F401  # fixtures
+    COMBINED,
     TOKEN,
-    _envelope,
-    _extension_request,
-    _skill_entry,
-    _skills_api,
-    _skills_building,
-    _skills_unmounted,
-    _skills_upstream,
-    logging_configured,  # noqa: F401  # a fixture
+    envelope_of,
+    serve_recorded_release,
 )
-from ..server.test_parent import COMBINED, _recorded_platform  # noqa: F401  # the autouse fixture
+from ...support.public_mcp_skills import (
+    SKILL_CATALOGUE,
+    SKILL_MD,
+    SKILL_REFERENCE,
+    SKILL_REFERENCE_MD,
+    extension_request,
+    skill_entry,
+    skills_api,
+    skills_building,
+    skills_unmounted,
+    skills_upstream,
+)
 
 _DFO_SKILL_MD = "skill://dfo/SKILL.md"
 _JSON_BLOCK = re.compile(r"```json\n(.*?)\n```", re.DOTALL)
@@ -150,11 +152,11 @@ async def test_mcp_advertises_and_serves_the_skill_beside_the_skills_api_ones(
 ) -> None:
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
 
-    with _skills_upstream(_skills_api):
+    with skills_upstream(skills_api):
         async with running_lifespan(app):
             transport = mounted_mcp_transport(app, COMBINED, token=TOKEN)
             async with Client(transport, mode="2026-07-28") as client:
-                listed = await _extension_request(client, "skills/list")
+                listed = await extension_request(client, "skills/list")
                 resources = [str(r.uri) for r in await client.list_resources()]
                 loaded = await client.call_tool(
                     "get_skill", {"skill_id": "dfo"}, raise_on_error=False
@@ -177,9 +179,9 @@ async def test_mcp_advertises_and_serves_the_skill_beside_the_skills_api_ones(
     ]
     assert not loaded.is_error
     assert other.content[0].text == (
-        f"{_SKILL_MD}\n"
+        f"{SKILL_MD}\n"
         'Files in this skill; read one with get_skill(skill_id="oda-concepts", path=…):\n'
-        f"- {_SKILL_REFERENCE} ({len(_SKILL_REFERENCE_MD.encode())} B)"
+        f"- {SKILL_REFERENCE} ({len(SKILL_REFERENCE_MD.encode())} B)"
     )
 
 
@@ -188,30 +190,30 @@ async def test_a_skills_api_skill_named_dfo_is_listed_once_as_the_parents(
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
     pg_database_url: str,
     caplog: pytest.LogCaptureFixture,
-    logging_configured: None,  # noqa: F811  # the fixture
+    logging_configured: None,
 ) -> None:
     def upstream(request: httpx2.Request) -> httpx2.Response:
         if request.url.path == "/api/skills":
-            dfo = _skill_entry("dfo", attached=False, advertised=True)
+            dfo = skill_entry("dfo", attached=False, advertised=True)
             dfo["frontmatter_text"] = dfo["frontmatter_text"].replace("oda-concepts", "dfo")
-            catalogue = [*_SKILL_CATALOGUE, dfo]
+            catalogue = [*SKILL_CATALOGUE, dfo]
             return httpx2.Response(
                 200,
                 json={"skills": catalogue, "warnings": []},
                 headers={"cache-control": "public, max-age=60"},
             )
-        return _skills_api(request)
+        return skills_api(request)
 
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
 
     with (
         caplog.at_level(logging.WARNING, logger="harness.public_mcp.skill.serve"),
-        _skills_upstream(upstream),
+        skills_upstream(upstream),
     ):
         async with running_lifespan(app):
             transport = mounted_mcp_transport(app, COMBINED, token=TOKEN)
             async with Client(transport, mode="2026-07-28") as client:
-                listed = await _extension_request(client, "skills/list")
+                listed = await extension_request(client, "skills/list")
                 resources = [str(r.uri) for r in await client.list_resources()]
 
     uris = [entry["uri"] for entry in listed["skills"]]
@@ -231,7 +233,7 @@ async def test_every_read_of_the_skill_serves_the_same_text(
 ) -> None:
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
 
-    with _skills_upstream(_skills_api):
+    with skills_upstream(skills_api):
         async with (
             running_lifespan(app),
             Client(mounted_mcp_transport(app, COMBINED, token=TOKEN), mode="2026-07-28") as client,
@@ -241,7 +243,7 @@ async def test_every_read_of_the_skill_serves_the_same_text(
             loaded = await client.call_tool("get_skill", {"skill_id": "dfo"})
             file = await client.call_tool("get_skill", {"skill_id": "dfo", "path": "SKILL.md"})
             described = await client.call_tool("describe", {"ref": "skill:dfo"})
-            got = await _extension_request(client, "skills/get", uri=_DFO_SKILL_MD)
+            got = await extension_request(client, "skills/get", uri=_DFO_SKILL_MD)
             missing = await client.call_tool(
                 "get_skill", {"skill_id": "dfo", "path": "references/none.md"}, raise_on_error=False
             )
@@ -261,7 +263,7 @@ async def test_every_read_of_the_skill_serves_the_same_text(
     }
     assert got["skill"]["frontmatter"]["description"] == DESCRIPTION
     assert "## Worked plans" in operations.text
-    assert _envelope(missing)["code"] == "skill_resource_not_found"
+    assert envelope_of(missing)["code"] == "skill_resource_not_found"
 
 
 _INDEX_HEAD = "the digest is current."
@@ -297,12 +299,12 @@ async def test_the_source_skill_index_is_read_again_once_a_build_is_max_age_old(
         return catalogue
 
     skill = DfoSkill(catalogue=read, clock=lambda: now[0])
-    with _skills_upstream(_skills_api):
+    with skills_upstream(skills_api):
         first = await _loaded(skill)
-    with _skills_upstream(_skills_building):
+    with skills_upstream(skills_building):
         now[0] = MAX_AGE_S - 1
         kept = await _loaded(skill)
-    with _skills_upstream(_skills_unlisted):
+    with skills_upstream(_skills_unlisted):
         now[0] = MAX_AGE_S
         reread = await _loaded(skill)
 
@@ -310,7 +312,7 @@ async def test_the_source_skill_index_is_read_again_once_a_build_is_max_age_old(
     assert _index(reread) == []
 
 
-@pytest.mark.parametrize("outage", [_skills_building, _skills_unmounted])
+@pytest.mark.parametrize("outage", [skills_building, skills_unmounted])
 async def test_the_source_skill_index_is_the_skills_api_listing_and_an_outage_drops_it(
     catalogue: Catalogue,
     outage: Callable[..., Any],
@@ -325,10 +327,10 @@ async def test_the_source_skill_index_is_the_skills_api_listing_and_an_outage_dr
 
     skill = DfoSkill(catalogue=read)
     with caplog.at_level(logging.WARNING, logger="harness.public_mcp.skill.serve"):
-        with _skills_upstream(outage):
+        with skills_upstream(outage):
             down = await _loaded(skill)
         warned = [r.getMessage() for r in caplog.records if r.name.endswith("skill.serve")]
-        with _skills_upstream(_skills_api):
+        with skills_upstream(skills_api):
             up = await _loaded(skill)
 
     assert warned == [SOURCE_SKILLS_UNAVAILABLE]
