@@ -81,7 +81,6 @@ from harness.plan.model.requirements import (
     RequirementSide,
     RollingCopy,
     ShareOfRequirement,
-    SumOfRequirement,
     Unit,
     UnsupportedOperation,
     UnsupportedPlanError,
@@ -166,6 +165,15 @@ from pydantic import TypeAdapter, ValidationError
 from submission.service import _Patch
 
 from ...context_probe import field_limits_record, plan_record, record_chars, unbounded_paths
+from ...support.requirement_builders import (
+    aggregate_of,
+    comparison_of,
+    filter_of,
+    growth_of,
+    quotient_of,
+    share_of,
+    sum_of,
+)
 
 # The `decision`, `requirement`, `derived_requirement` and `requirements`
 # fixtures, from the harness suite's conftest.py. Annotated structurally
@@ -246,26 +254,9 @@ def _every_kind_plan(decision: Decision) -> Plan:
         entities=[Entity(name="Kenya", role="creditor")],
         period=Period(start=2015, end=2024),
     )
-    totals_a = AggregateRequirement(
-        id="totals_a",
-        decision_ids=["measure"],
-        input_id="dataset_a",
-        reduction=Reduction.SUM,
-        group_by=(GroupBy.PERIOD,),
-    )
-    growth_a = GrowthRequirement(
-        id="growth_a",
-        decision_ids=["measure"],
-        input_id="totals_a",
-        window_start=2016,
-        window_end=2020,
-    )
-    filtered_b = FilterRequirement(
-        id="filtered_b",
-        decision_ids=["measure"],
-        input_id="dataset_b",
-        predicates=(ValueThreshold(op="gt", value=0),),
-    )
+    totals_a = aggregate_of("totals_a", "dataset_a", GroupBy.PERIOD)
+    growth_a = growth_of("growth_a", "totals_a", 2016, 2020)
+    filtered_b = filter_of("filtered_b", "dataset_b", ValueThreshold(op="gt", value=0))
     rank_a = RankRequirement(
         id="rank_a",
         decision_ids=["measure"],
@@ -277,30 +268,10 @@ def _every_kind_plan(decision: Decision) -> Plan:
     joined = JoinRequirement(
         id="joined", decision_ids=["measure"], left_id="filtered_b", right_id="dataset_a"
     )
-    share_a = ShareOfRequirement(
-        id="share_a",
-        decision_ids=["measure"],
-        numerator=RequirementSide(input_id="totals_a"),
-        denominator=RequirementSide(input_id="filtered_b"),
-    )
-    quotient_a = QuotientRequirement(
-        id="quotient_a",
-        decision_ids=["measure"],
-        numerator=RequirementSide(input_id="totals_a"),
-        denominator=RequirementSide(input_id="filtered_b"),
-    )
-    comparison_a = ComparisonRequirement(
-        id="comparison_a",
-        decision_ids=["measure"],
-        minuend=RequirementSide(input_id="filtered_b"),
-        subtrahend=RequirementSide(input_id="totals_a"),
-    )
-    sum_a = SumOfRequirement(
-        id="sum_a",
-        decision_ids=["measure"],
-        left=RequirementSide(input_id="totals_a"),
-        right=RequirementSide(input_id="filtered_b"),
-    )
+    share_a = share_of("share_a", "totals_a", "filtered_b")
+    quotient_a = quotient_of("quotient_a", "totals_a", "filtered_b")
+    comparison_a = comparison_of("comparison_a", "filtered_b", "totals_a")
+    sum_a = sum_of("sum_a", "totals_a", "filtered_b")
     return _plan(
         decision,
         evidence_requirements=[
@@ -950,13 +921,7 @@ def test_a_rank_window_may_be_one_year_and_refuses_an_end_before_its_start() -> 
 
 def test_growth_window_must_end_after_it_starts() -> None:
     with pytest.raises(ValidationError, match="must end after it starts"):
-        GrowthRequirement(
-            id="growth",
-            decision_ids=["measure"],
-            input_id="annual_debt_service",
-            window_start=2020,
-            window_end=2020,
-        )
+        growth_of("growth", "annual_debt_service", 2020, 2020)
 
 
 def test_rank_window_needs_both_years_or_neither() -> None:
@@ -973,22 +938,16 @@ def test_rank_window_needs_both_years_or_neither() -> None:
 
 def test_comparison_sides_must_differ() -> None:
     with pytest.raises(ValidationError, match="minuend and subtrahend must differ"):
-        ComparisonRequirement(
-            id="excess",
-            decision_ids=["measure"],
-            minuend=RequirementSide(input_id="annual_debt_service"),
-            subtrahend=RequirementSide(input_id="annual_debt_service"),
-        )
+        comparison_of("excess", "annual_debt_service", "annual_debt_service")
 
 
 def test_sum_of_sides_must_read_different_requirements() -> None:
     # Two entities of one series are an aggregate's to total; a sum adds two sources.
     with pytest.raises(ValidationError, match="its sides read different requirements"):
-        SumOfRequirement(
-            id="total",
-            decision_ids=["measure"],
-            left=RequirementSide(input_id="aid", entity="France"),
-            right=RequirementSide(input_id="aid", entity="Germany"),
+        sum_of(
+            "total",
+            RequirementSide(input_id="aid", entity="France"),
+            RequirementSide(input_id="aid", entity="Germany"),
         )
 
 
@@ -1012,12 +971,7 @@ def test_join_ids_must_be_distinct() -> None:
 
 def test_filter_needs_at_least_one_predicate() -> None:
     with pytest.raises(ValidationError, match="at least 1 item"):
-        FilterRequirement(
-            id="filtered",
-            decision_ids=["measure"],
-            input_id="annual_debt_service",
-            predicates=(),
-        )
+        filter_of("filtered", "annual_debt_service", predicates=())
 
 
 # --- Requirement graph validation -----------------------------------------------
@@ -1027,33 +981,15 @@ def test_a_derived_requirement_must_read_a_requirement_the_plan_states(
     decision: DecisionFactory, requirement: RequirementFactory
 ) -> None:
     dataset = requirement()
-    orphan = AggregateRequirement(
-        id="totals",
-        decision_ids=["measure"],
-        input_id="missing_requirement",
-        reduction=Reduction.SUM,
-        group_by=(GroupBy.PERIOD,),
-    )
+    orphan = aggregate_of("totals", "missing_requirement", GroupBy.PERIOD)
 
     with pytest.raises(ValidationError, match=r"does not state: \['missing_requirement'\]"):
         _plan(decision(), evidence_requirements=[dataset, orphan])
 
 
 def test_evidence_requirements_must_form_a_dag(decision: DecisionFactory) -> None:
-    agg_a = AggregateRequirement(
-        id="agg_a",
-        decision_ids=["measure"],
-        input_id="agg_b",
-        reduction=Reduction.SUM,
-        group_by=(GroupBy.PERIOD,),
-    )
-    agg_b = AggregateRequirement(
-        id="agg_b",
-        decision_ids=["measure"],
-        input_id="agg_a",
-        reduction=Reduction.SUM,
-        group_by=(GroupBy.PERIOD,),
-    )
+    agg_a = aggregate_of("agg_a", "agg_b", GroupBy.PERIOD)
+    agg_b = aggregate_of("agg_b", "agg_a", GroupBy.PERIOD)
 
     with pytest.raises(ValidationError, match="do not form a DAG"):
         _plan(decision(), evidence_requirements=[agg_a, agg_b])
@@ -1066,19 +1002,8 @@ def test_nothing_may_read_a_comparison(
 ) -> None:
     dataset = requirement()
     agg = derived_requirement()
-    comparison = ComparisonRequirement(
-        id="excess",
-        decision_ids=["measure"],
-        minuend=RequirementSide(input_id=agg.id),
-        subtrahend=RequirementSide(input_id=dataset.id),
-    )
-    reads_comparison = AggregateRequirement(
-        id="totals_of_excess",
-        decision_ids=["measure"],
-        input_id="excess",
-        reduction=Reduction.SUM,
-        group_by=(GroupBy.PERIOD,),
-    )
+    comparison = comparison_of("excess", agg.id, dataset.id)
+    reads_comparison = aggregate_of("totals_of_excess", "excess", GroupBy.PERIOD)
 
     with pytest.raises(ValidationError) as refused:
         _plan(decision(), evidence_requirements=[dataset, agg, comparison, reads_comparison])
@@ -1094,19 +1019,8 @@ def test_a_sum_of_feeds_a_further_calculation_as_one_series(
         measure="imputed multilateral aid",
         period=Period(start=2011, end=2023),
     )
-    total = SumOfRequirement(
-        id="total",
-        decision_ids=["measure"],
-        left=RequirementSide(input_id=bilateral.id),
-        right=RequirementSide(input_id=multilateral.id),
-    )
-    growth = GrowthRequirement(
-        id="growth",
-        decision_ids=["measure"],
-        input_id=total.id,
-        window_start=2012,
-        window_end=2022,
-    )
+    total = sum_of("total", bilateral.id, multilateral.id)
+    growth = growth_of("growth", total.id, 2012, 2022)
 
     plan = _plan(
         decision(),
@@ -1126,9 +1040,7 @@ def test_a_calculation_the_question_states_outright_cites_no_decision(
     # A total the question asks for, or the instruction prescribes, is not a
     # choice weighed among alternatives, so its requirement cites nothing.
     dataset = requirement()
-    total = AggregateRequirement(
-        id="total", input_id=dataset.id, reduction=Reduction.SUM, group_by=(GroupBy.PERIOD,)
-    )
+    total = aggregate_of("total", dataset.id, GroupBy.PERIOD, decision_ids=())
 
     plan = _plan(decision(), status=PlanStatus.DRAFT, evidence_requirements=[dataset, total])
 
@@ -1256,15 +1168,8 @@ def test_a_total_of_two_sources_over_a_span_sums_the_yearly_series_first(
         measure="imputed multilateral aid",
         period=Period(start=multilateral_start, end=2024),
     )
-    total = SumOfRequirement(
-        id="total",
-        decision_ids=["measure"],
-        left=RequirementSide(input_id=bilateral.id),
-        right=RequirementSide(input_id=multilateral.id),
-    )
-    span = AggregateRequirement(
-        id="span", input_id=total.id, reduction=Reduction.SUM, group_by=group_by
-    )
+    total = sum_of("total", bilateral.id, multilateral.id)
+    span = aggregate_of("span", total.id, group_by=group_by, decision_ids=())
 
     plan = _plan(
         decision(),
@@ -1297,16 +1202,10 @@ def test_a_share_of_two_totals_over_every_row_is_one_figure(
     )
     every = requirement(id="every", measure="ODA", entities=[kenya], across=("donor",))
     totals = [
-        AggregateRequirement(
-            id=f"{side.id}_total", input_id=side.id, reduction=Reduction.SUM, group_by=()
-        )
+        aggregate_of(f"{side.id}_total", side.id, group_by=(), decision_ids=())
         for side in (named, every)
     ]
-    share = ShareOfRequirement(
-        id="share",
-        numerator=RequirementSide(input_id="named_total"),
-        denominator=RequirementSide(input_id="every_total"),
-    )
+    share = share_of("share", "named_total", "every_total", decision_ids=())
 
     plan = _plan(
         decision(),
@@ -1342,21 +1241,10 @@ def test_a_total_of_two_sources_over_a_span_sums_each_sides_years_first(
         period=Period(start=multilateral_start, end=2024),
     )
     totals = [
-        AggregateRequirement(
-            id=f"{side.id}_total",
-            decision_ids=["measure"],
-            input_id=side.id,
-            reduction=Reduction.SUM,
-            group_by=(GroupBy.ENTITY,),
-        )
+        aggregate_of(f"{side.id}_total", side.id, GroupBy.ENTITY)
         for side in (bilateral, multilateral)
     ]
-    total = SumOfRequirement(
-        id="total",
-        decision_ids=["measure"],
-        left=RequirementSide(input_id=totals[0].id),
-        right=RequirementSide(input_id=totals[1].id),
-    )
+    total = sum_of("total", totals[0].id, totals[1].id)
     requirements = [bilateral, multilateral, *totals, total]
 
     if refused is not None:
@@ -1375,18 +1263,8 @@ def test_a_sum_of_side_holding_a_share_is_refused(
 ) -> None:
     bilateral = requirement(id="bilateral")
     multilateral = requirement(id="multilateral", measure="imputed multilateral aid")
-    share = ShareOfRequirement(
-        id="share",
-        decision_ids=["measure"],
-        numerator=RequirementSide(input_id=bilateral.id),
-        denominator=RequirementSide(input_id=multilateral.id),
-    )
-    total = SumOfRequirement(
-        id="total",
-        decision_ids=["measure"],
-        left=RequirementSide(input_id=share.id),
-        right=RequirementSide(input_id=multilateral.id),
-    )
+    share = share_of("share", bilateral.id, multilateral.id)
+    total = sum_of("total", share.id, multilateral.id)
 
     with pytest.raises(ValidationError, match="does not add up"):
         _plan(decision(), evidence_requirements=[bilateral, multilateral, share, total])
@@ -1473,18 +1351,11 @@ def test_a_requirement_side_entity_must_name_an_upstream_entity(
     # the check below reads names off of; grouped by period alone would pool
     # entities away and leave nothing to compare against.
     agg = derived_requirement(group_by=(GroupBy.ENTITY, GroupBy.PERIOD))
-    other_agg = AggregateRequirement(
-        id="other_totals",
-        decision_ids=["measure"],
-        input_id=dataset.id,
-        reduction=Reduction.SUM,
-        group_by=(GroupBy.PERIOD,),
-    )
-    comparison = ComparisonRequirement(
-        id="excess",
-        decision_ids=["measure"],
-        minuend=RequirementSide(input_id=({agg.id, other_agg.id} - {narrowed}).pop()),
-        subtrahend=RequirementSide(input_id=narrowed, entity=entity),
+    other_agg = aggregate_of("other_totals", dataset.id, GroupBy.PERIOD)
+    comparison = comparison_of(
+        "excess",
+        ({agg.id, other_agg.id} - {narrowed}).pop(),
+        RequirementSide(input_id=narrowed, entity=entity),
     )
 
     with pytest.raises(ValidationError, match=match):
@@ -1508,19 +1379,8 @@ def test_a_whole_side_over_a_party_nobody_named_is_rejected(
         id="germany", measure="ODA", entities=[Entity(name="Germany", role="donor"), ethiopia]
     )
     all_oda = requirement(id="all_oda", measure="ODA", entities=[ethiopia], across=["donor"])
-    pooled = AggregateRequirement(
-        id="pooled",
-        decision_ids=["measure"],
-        input_id="all_oda",
-        reduction=Reduction.SUM,
-        group_by=(GroupBy.ENTITY, GroupBy.PERIOD),
-    )
-    share = ShareOfRequirement(
-        id="share",
-        decision_ids=["measure"],
-        numerator=RequirementSide(input_id="germany"),
-        denominator=RequirementSide(input_id=denominator),
-    )
+    pooled = aggregate_of("pooled", "all_oda", GroupBy.ENTITY, GroupBy.PERIOD)
+    share = share_of("share", "germany", denominator)
     requirements = [germany, all_oda, *([pooled] if denominator == "pooled" else []), share]
 
     if not refused:
@@ -1544,21 +1404,12 @@ def test_a_comparison_reading_a_join_is_rejected(
     dataset_a = requirement()
     dataset_b = requirement(id="other_dataset", entities=[Entity(name="Nigeria", role="creditor")])
     agg_a = derived_requirement()  # reads dataset_a, id "annual_totals"
-    agg_b = AggregateRequirement(
-        id="other_totals",
-        decision_ids=["measure"],
-        input_id=dataset_b.id,
-        reduction=Reduction.SUM,
-        group_by=(GroupBy.PERIOD,),
-    )
+    agg_b = aggregate_of("other_totals", dataset_b.id, GroupBy.PERIOD)
     joined = JoinRequirement(
         id="joined", decision_ids=["measure"], left_id=agg_a.id, right_id=agg_b.id
     )
-    comparison = ComparisonRequirement(
-        id="excess",
-        decision_ids=["measure"],
-        minuend=RequirementSide(input_id=agg_a.id),
-        subtrahend=RequirementSide(input_id=joined.id, entity="Not a real entity"),
+    comparison = comparison_of(
+        "excess", agg_a.id, RequirementSide(input_id=joined.id, entity="Not a real entity")
     )
 
     with pytest.raises(ValidationError) as refused:
@@ -1624,13 +1475,7 @@ def test_a_join_pairs_one_place_on_each_side_and_refuses_a_key_that_repeats(
         period=Period(start=2015, end=2024),
         **aid_fields,
     )
-    aid_total = AggregateRequirement(
-        id="aid_total",
-        decision_ids=["measure"],
-        input_id="aid",
-        reduction=Reduction.SUM,
-        group_by=(GroupBy.ENTITY, GroupBy.PERIOD),
-    )
+    aid_total = aggregate_of("aid_total", "aid", GroupBy.ENTITY, GroupBy.PERIOD)
     right = aid_total.id if totalled else aid.id
     both = JoinRequirement(id="both", decision_ids=["measure"], left_id="domestic", right_id=right)
     requirements = [domestic, aid, *([aid_total] if totalled else []), both]
@@ -1652,13 +1497,7 @@ def test_growth_window_must_fit_the_upstream_dataset_period(
 ) -> None:
     dataset = requirement()  # period 2015-2024
     agg = derived_requirement()  # reads dataset, id "annual_totals"
-    growth = GrowthRequirement(
-        id="growth",
-        decision_ids=["measure"],
-        input_id=agg.id,
-        window_start=2010,
-        window_end=2020,
-    )
+    growth = growth_of("growth", agg.id, 2010, 2020)
 
     with pytest.raises(ValidationError, match="falls outside"):
         _plan(decision(), evidence_requirements=[dataset, agg, growth])
@@ -1674,23 +1513,11 @@ def test_a_growth_reading_a_join_is_rejected(
     dataset_a = requirement()
     dataset_b = requirement(id="other_dataset", entities=[Entity(name="Nigeria", role="creditor")])
     agg_a = derived_requirement()
-    agg_b = AggregateRequirement(
-        id="other_totals",
-        decision_ids=["measure"],
-        input_id=dataset_b.id,
-        reduction=Reduction.SUM,
-        group_by=(GroupBy.PERIOD,),
-    )
+    agg_b = aggregate_of("other_totals", dataset_b.id, GroupBy.PERIOD)
     joined = JoinRequirement(
         id="joined", decision_ids=["measure"], left_id=agg_a.id, right_id=agg_b.id
     )
-    growth = GrowthRequirement(
-        id="growth",
-        decision_ids=["measure"],
-        input_id=joined.id,
-        window_start=1900,
-        window_end=2100,
-    )
+    growth = growth_of("growth", joined.id, 1900, 2100)
 
     with pytest.raises(ValidationError) as refused:
         _plan(
@@ -1712,33 +1539,10 @@ def test_a_growth_window_is_checked_through_a_share_of(
         entities=[Entity(name="Kenya", role="creditor")],
         period=Period(start=2010, end=2022),
     )
-    share = ShareOfRequirement(
-        id="share",
-        decision_ids=["measure"],
-        numerator=RequirementSide(input_id=numerator.id),
-        denominator=RequirementSide(input_id=denominator.id),
-    )
-    totals = AggregateRequirement(
-        id="totals",
-        decision_ids=["measure"],
-        input_id="share",
-        reduction=Reduction.SUM,
-        group_by=(GroupBy.PERIOD,),
-    )
-    recent = FilterRequirement(
-        id="recent",
-        decision_ids=["measure"],
-        input_id="totals",
-        predicates=(PeriodThreshold(op="gt", year=2016),),
-    )
-    growth = GrowthRequirement(
-        id="growth",
-        decision_ids=["measure"],
-        input_id="recent",
-        window_start=2010,
-        window_end=2020,
-        change=GrowthChange.ABSOLUTE,  # a share_of reads as RATIO; relative would refuse first
-    )
+    share = share_of("share", numerator.id, denominator.id)
+    totals = aggregate_of("totals", "share", GroupBy.PERIOD)
+    recent = filter_of("recent", "totals", PeriodThreshold(op="gt", year=2016))
+    growth = growth_of("growth", "recent", 2010, 2020, change=GrowthChange.ABSOLUTE)
 
     # The share_of's period is 2015-2022 (the two sides' intersection), so a
     # window starting in 2010 falls outside it.
@@ -1921,12 +1725,7 @@ def test_a_comparison_reads_an_extreme_by_entity_as_single_years(
         )
         requirements.append(population_peak)
         right_id = population_peak.id
-    comparison = ComparisonRequirement(
-        id="excess",
-        decision_ids=["measure"],
-        minuend=RequirementSide(input_id=right_id),
-        subtrahend=RequirementSide(input_id=peak.id),
-    )
+    comparison = comparison_of("excess", right_id, peak.id)
     requirements.append(comparison)
 
     if refused is not None:
@@ -2100,14 +1899,7 @@ def test_a_reader_of_an_extreme_by_entity_follows_its_picked_years(
     dataset = requirement(period=Period(start=2018, end=2022), period_end_open=open_)
     requirements: list[EvidenceRequirement] = [dataset]
     if before is not None:
-        requirements.append(
-            FilterRequirement(
-                id="before",
-                decision_ids=["measure"],
-                input_id=dataset.id,
-                predicates=_PEAK_INPUT_FILTERS[before],
-            )
-        )
+        requirements.append(filter_of("before", dataset.id, predicates=_PEAK_INPUT_FILTERS[before]))
     peak = derived_requirement(
         id="peak",
         input_id=requirements[-1].id,
@@ -2142,13 +1934,7 @@ def test_a_rank_over_a_growth_needs_no_reduction(
     # dataset spans is already behind it -- "which grew fastest" ranks that,
     # with no window or with the growth's own.
     dataset = requirement(period=Period(start=2014, end=2024))
-    growth = GrowthRequirement(
-        id="grew",
-        decision_ids=("measure",),
-        input_id=dataset.id,
-        window_start=2014,
-        window_end=2024,
-    )
+    growth = growth_of("grew", dataset.id, 2014, 2024)
 
     plan = _plan(
         _population_decision(decision),
@@ -2164,13 +1950,7 @@ def test_a_rank_window_cutting_a_growths_span_is_refused(
     # Every growth row carries the span 2014/2024; a 2018-2024 window holds no
     # row of it, so analysis-mcp would refuse the rank.
     dataset = requirement(period=Period(start=2014, end=2024))
-    growth = GrowthRequirement(
-        id="grew",
-        decision_ids=("measure",),
-        input_id=dataset.id,
-        window_start=2014,
-        window_end=2024,
-    )
+    growth = growth_of("grew", dataset.id, 2014, 2024)
     cut = _rank(growth.id, window_start=2018, window_end=2024)
 
     with pytest.raises(ValidationError, match="a 2018-2024 window cuts"):
@@ -2201,12 +1981,7 @@ def test_a_rank_over_a_filter_pinning_one_year_needs_no_reduction(
     window: dict[str, int],
 ) -> None:
     dataset = requirement()
-    one_year = FilterRequirement(
-        id="in_2020",
-        decision_ids=("measure",),
-        input_id=dataset.id,
-        predicates=predicates,
-    )
+    one_year = filter_of("in_2020", dataset.id, predicates=predicates)
 
     plan = _plan(
         _population_decision(decision),
@@ -2222,14 +1997,11 @@ def test_a_rank_over_a_filter_closing_on_one_year_needs_no_reduction(
     # `gte 2020` with `lte 2020` admits 2020 and nothing else, so the span is
     # as collapsed as an `eq` would leave it.
     dataset = requirement()
-    one_year = FilterRequirement(
-        id="in_2020",
-        decision_ids=("measure",),
-        input_id=dataset.id,
-        predicates=(
-            PeriodThreshold(op="gte", year=2020),
-            PeriodThreshold(op="lte", year=2020),
-        ),
+    one_year = filter_of(
+        "in_2020",
+        dataset.id,
+        PeriodThreshold(op="gte", year=2020),
+        PeriodThreshold(op="lte", year=2020),
     )
 
     plan = _plan(
@@ -2245,12 +2017,7 @@ def test_a_rank_over_a_filter_that_narrows_without_pinning_a_year_states_a_reduc
 ) -> None:
     # Later than 2018 is still several years, so an entity has no one value.
     dataset = requirement()
-    narrowed = FilterRequirement(
-        id="recent",
-        decision_ids=("measure",),
-        input_id=dataset.id,
-        predicates=(PeriodThreshold(op="gt", year=2018),),
-    )
+    narrowed = filter_of("recent", dataset.id, PeriodThreshold(op="gt", year=2018))
 
     with pytest.raises(ValidationError, match="no entity has a single value to rank on"):
         _plan(
@@ -2334,13 +2101,7 @@ def test_a_total_per_place_over_a_requirement_naming_no_place_is_refused(
     # A group by entity keeps only the places the requirement names, and it
     # names none.
     dataset = _every_place(requirement, period=Period(start=2015, end=2024))
-    total = AggregateRequirement(
-        id="total",
-        decision_ids=["measure"],
-        input_id=dataset.id,
-        reduction=Reduction.SUM,
-        group_by=(GroupBy.PERIOD,),
-    )
+    total = aggregate_of("total", dataset.id, GroupBy.PERIOD)
 
     by_country = total.model_copy(update={"input_id": "countries"})
     plan = _plan(decision(), evidence_requirements=[dataset, _countries(dataset.id), by_country])
@@ -2357,13 +2118,7 @@ def test_a_level_filter_reads_the_retrieval_not_each_places_growth(
     # "Fastest-growing by GDP": a growth per place drops the type each place
     # carries, so the level filter has to read the retrieval itself.
     dataset = _every_place(requirement, period=Period(start=2015, end=2024))
-    growth = GrowthRequirement(
-        id="growth",
-        decision_ids=["measure"],
-        input_id=dataset.id,
-        window_start=2015,
-        window_end=2024,
-    )
+    growth = growth_of("growth", dataset.id, 2015, 2024)
 
     with pytest.raises(ValidationError, match="'countries': a place_level filter reads"):
         _plan(
@@ -2388,12 +2143,7 @@ def test_a_level_filter_reads_through_another_filter(
     decision: DecisionFactory, requirement: RequirementFactory
 ) -> None:
     dataset = _every_place(requirement, period=Period(start=2015, end=2024))
-    recent = FilterRequirement(
-        id="recent",
-        decision_ids=["measure"],
-        input_id=dataset.id,
-        predicates=(PeriodThreshold(op="eq", year=2024),),
-    )
+    recent = filter_of("recent", dataset.id, PeriodThreshold(op="eq", year=2024))
 
     plan = _plan(
         _population_decision(decision),
@@ -2606,13 +2356,7 @@ def test_a_requirement_reading_a_join_is_rejected(
     dataset_a = requirement()
     dataset_b = requirement(id="other_dataset", entities=[Entity(name="Nigeria", role="creditor")])
     agg_a = derived_requirement()
-    agg_b = AggregateRequirement(
-        id="other_totals",
-        decision_ids=["measure"],
-        input_id=dataset_b.id,
-        reduction=Reduction.SUM,
-        group_by=(GroupBy.PERIOD,),
-    )
+    agg_b = aggregate_of("other_totals", dataset_b.id, GroupBy.PERIOD)
     joined = JoinRequirement(
         id="joined", decision_ids=["measure"], left_id=agg_a.id, right_id=agg_b.id
     )
@@ -2636,11 +2380,10 @@ def test_a_rank_reading_a_share_of_validates(
     )
     numerator = requirement()  # role="debtor"
     denominator = requirement(id="other_dataset", entities=[Entity(name="Kenya", role="creditor")])
-    share = ShareOfRequirement(
-        id="share",
-        decision_ids=["measure"],
-        numerator=RequirementSide(input_id=numerator.id),
-        denominator=RequirementSide(input_id=denominator.id),
+    share = share_of(
+        "share",
+        numerator.id,
+        denominator.id,
         axis="debtor",
         denominator_scope=DenominatorScope.POOLED,
     )
@@ -2677,14 +2420,7 @@ def test_a_share_of_reads_one_side_twice_only_pooled_across_its_axis(
     side = RequirementSide(input_id=dataset.id)
 
     def share() -> ShareOfRequirement:
-        return ShareOfRequirement(
-            id="share",
-            decision_ids=["measure"],
-            numerator=side,
-            denominator=side,
-            axis=axis,
-            denominator_scope=scope,
-        )
+        return share_of("share", side, side, axis=axis, denominator_scope=scope)
 
     if not allowed:
         with pytest.raises(ValidationError, match="numerator and denominator must differ"):
@@ -2722,14 +2458,7 @@ def test_a_share_pooling_its_own_axis_refuses_a_key_of_one_member(
         entities=[*(Entity(name=name, role="donor") for name in donors), _UGANDA_RECIPIENT],
     )
     side = RequirementSide(input_id=dataset.id, entity=entity)
-    share = ShareOfRequirement(
-        id="share",
-        decision_ids=["measure"],
-        numerator=side,
-        denominator=side,
-        axis="donor",
-        denominator_scope=DenominatorScope.POOLED,
-    )
+    share = share_of("share", side, side, axis="donor", denominator_scope=DenominatorScope.POOLED)
     fixed = decision(fixes=DecisionFixes(denominator_scope=DenominatorScope.POOLED))
 
     if refused:
@@ -2774,12 +2503,7 @@ def test_among_named_with_a_narrowing_filter_validates(
     decision: DecisionFactory, requirement: RequirementFactory
 ) -> None:
     dataset = requirement()
-    named = FilterRequirement(
-        id="named_entities",
-        decision_ids=["measure"],
-        input_id=dataset.id,
-        predicates=(EntityIn(names=["Kenya"], role="debtor"),),
-    )
+    named = filter_of("named_entities", dataset.id, EntityIn(names=["Kenya"], role="debtor"))
 
     plan = _plan(
         decision(),
@@ -2800,12 +2524,7 @@ def test_a_rank_stating_no_among_takes_the_one_its_axis_admits(
     # Each value is refused where the other holds, 'named' over an axis no
     # filter narrowed and 'population' over a narrowed one, so the input decides.
     dataset = requirement()
-    named = FilterRequirement(
-        id="named_entities",
-        decision_ids=["measure"],
-        input_id=dataset.id,
-        predicates=(EntityIn(names=["Kenya"], role="debtor"),),
-    )
+    named = filter_of("named_entities", dataset.id, EntityIn(names=["Kenya"], role="debtor"))
     ranked = _rank(named.id if narrowed else dataset.id, among=None, reduction=Reduction.MEAN)
     stated = [dataset, named, ranked] if narrowed else [dataset, ranked]
 
@@ -2849,35 +2568,17 @@ def test_a_population_rank_needs_no_decision_fixing_among(
 
 def test_a_keyed_share_of_needs_a_denominator_scope() -> None:
     with pytest.raises(ValidationError, match="denominator_scope is stated exactly when axis is"):
-        ShareOfRequirement(
-            id="share",
-            decision_ids=["measure"],
-            numerator=RequirementSide(input_id="a"),
-            denominator=RequirementSide(input_id="b"),
-            axis="donor",
-        )
+        share_of("share", "a", "b", axis="donor")
 
 
 def test_an_unkeyed_share_of_cannot_state_a_denominator_scope() -> None:
     with pytest.raises(ValidationError, match="denominator_scope is stated exactly when axis is"):
-        ShareOfRequirement(
-            id="share",
-            decision_ids=["measure"],
-            numerator=RequirementSide(input_id="a"),
-            denominator=RequirementSide(input_id="b"),
-            denominator_scope=DenominatorScope.PER_AXIS,
-        )
+        share_of("share", "a", "b", denominator_scope=DenominatorScope.PER_AXIS)
 
 
 def test_a_quotient_of_states_a_denominator_axis_only_with_an_axis() -> None:
     with pytest.raises(ValidationError, match="stated only with axis"):
-        QuotientRequirement(
-            id="per_head",
-            decision_ids=["measure"],
-            numerator=RequirementSide(input_id="a"),
-            denominator=RequirementSide(input_id="b"),
-            denominator_axis="country",
-        )
+        quotient_of("per_head", "a", "b", denominator_axis="country")
 
 
 def _aid_per_head(
@@ -3092,12 +2793,7 @@ def test_a_filter_narrows_role_less_places_by_a_place_word(
     # A named rank needs its axis narrowed, and the filter names the place
     # dimension as the rank's axis does.
     dataset = requirement(entities=_places("Kenya", "Uganda"))
-    named = FilterRequirement(
-        id="named",
-        decision_ids=["measure"],
-        input_id=dataset.id,
-        predicates=(EntityIn(names=["Kenya", "Uganda"], role="country"),),
-    )
+    named = filter_of("named", dataset.id, EntityIn(names=["Kenya", "Uganda"], role="country"))
     rank = _rank(named.id, axis="place", among=RankAmong.NAMED, reduction=Reduction.MEAN)
 
     plan = _plan(decision(), evidence_requirements=[dataset, named, rank])
@@ -3152,13 +2848,7 @@ def test_an_aggregate_over_a_quotient_takes_any_reduction_but_a_sum(
 ) -> None:
     # Two countries' dollars per person add up to no per-person figure.
     per_head = _aid_per_head(requirement, axis="recipient", denominator_axis="country")
-    reduced = AggregateRequirement(
-        id="reduced",
-        decision_ids=["measure"],
-        input_id="per_head",
-        reduction=reduction,
-        group_by=group_by,
-    )
+    reduced = aggregate_of("reduced", "per_head", reduction=reduction, group_by=group_by)
     requirements = [*per_head, reduced]
 
     if refused:
@@ -3191,24 +2881,15 @@ def test_a_quotient_pairs_only_with_another_quotient(
     population = requirement(id="population", entities=_places("Kenya"), unit=None)
 
     def quotient(name: str, numerator: str) -> QuotientRequirement:
-        return QuotientRequirement(
-            id=name,
-            decision_ids=["measure"],
-            numerator=RequirementSide(input_id=numerator),
-            denominator=RequirementSide(input_id="population"),
-        )
+        return quotient_of(name, numerator, "population")
 
     first = "aid_per_head" if rate_side in ("first", "both") else "aid"
     second = "other_per_head" if rate_side in ("second", "both") else "other"
     sides = (RequirementSide(input_id=first), RequirementSide(input_id=second))
     paired: EvidenceRequirement = (
-        ComparisonRequirement(
-            id="paired", decision_ids=["measure"], minuend=sides[1], subtrahend=sides[0]
-        )
+        comparison_of("paired", sides[1], sides[0])
         if derived == "comparison"
-        else ShareOfRequirement(
-            id="paired", decision_ids=["measure"], numerator=sides[0], denominator=sides[1]
-        )
+        else share_of("paired", sides[0], sides[1])
     )
     requirements = [
         aid,
@@ -3225,17 +2906,6 @@ def test_a_quotient_pairs_only_with_another_quotient(
     else:
         with pytest.raises(ValidationError, match="'paired'"):
             _plan(decision(), evidence_requirements=requirements)
-
-
-def _growth(name: str, input_id: str, change: GrowthChange) -> GrowthRequirement:
-    return GrowthRequirement(
-        id=name,
-        decision_ids=["measure"],
-        input_id=input_id,
-        change=change,
-        window_start=2015,
-        window_end=2024,
-    )
 
 
 @pytest.mark.parametrize(
@@ -3267,44 +2937,26 @@ def test_a_change_in_a_quotient_keeps_its_composed_unit_only_when_absolute(
         requirement, axis="recipient", denominator_axis="country"
     )
     # The change in aid per head, and the same change in each plain measure.
-    grew = _growth("grew", "per_head", change)
-    aid_grew = _growth("aid_grew", "aid", change)
-    people_grew = _growth("people_grew", "population", change)
+    grew = growth_of("grew", "per_head", 2015, 2024, change=change)
+    aid_grew = growth_of("aid_grew", "aid", 2015, 2024, change=change)
+    people_grew = growth_of("people_grew", "population", 2015, 2024, change=change)
     sides = (RequirementSide(input_id="grew"), RequirementSide(input_id="aid_grew"))
     reading: EvidenceRequirement
     if reader in ("sum", "mean"):
-        reading = AggregateRequirement(
-            id="reading",
-            decision_ids=["measure"],
-            input_id="grew",
-            reduction=Reduction(reader),
-            group_by=(GroupBy.PERIOD,),
-        )
+        reading = aggregate_of("reading", "grew", GroupBy.PERIOD, reduction=Reduction(reader))
     elif reader == "quotient_of":
-        reading = QuotientRequirement(
-            id="reading",
-            decision_ids=["measure"],
-            numerator=sides[0],
-            denominator=RequirementSide(input_id="people_grew"),
-        )
+        reading = quotient_of("reading", sides[0], "people_grew")
     elif reader == "share_of":
-        reading = ShareOfRequirement(
-            id="reading", decision_ids=["measure"], numerator=sides[0], denominator=sides[1]
-        )
+        reading = share_of("reading", sides[0], sides[1])
     else:
         right = "grew_again" if reader == "comparison_of_two" else "aid_grew"
-        reading = ComparisonRequirement(
-            id="reading",
-            decision_ids=["measure"],
-            minuend=RequirementSide(input_id=right),
-            subtrahend=sides[0],
-        )
+        reading = comparison_of("reading", right, sides[0])
     requirements = [
         aid,
         population,
         per_head,
         grew,
-        _growth("grew_again", "per_head", change),
+        growth_of("grew_again", "per_head", 2015, 2024, change=change),
         aid_grew,
         people_grew,
         reading,
@@ -3323,11 +2975,10 @@ def test_denominator_scope_pooled_with_no_decision_fixing_it_fails(
 ) -> None:
     numerator = requirement()
     denominator = requirement(id="other_dataset", entities=[Entity(name="Kenya", role="creditor")])
-    share = ShareOfRequirement(
-        id="share",
-        decision_ids=["measure"],
-        numerator=RequirementSide(input_id=numerator.id),
-        denominator=RequirementSide(input_id=denominator.id),
+    share = share_of(
+        "share",
+        numerator.id,
+        denominator.id,
         axis="debtor",
         denominator_scope=DenominatorScope.POOLED,
     )
@@ -3343,15 +2994,8 @@ def test_a_growth_over_a_share_of_with_relative_change_fails(
 ) -> None:
     numerator = requirement()
     denominator = requirement(id="other_dataset", entities=[Entity(name="Kenya", role="creditor")])
-    share = ShareOfRequirement(
-        id="share",
-        decision_ids=["measure"],
-        numerator=RequirementSide(input_id=numerator.id),
-        denominator=RequirementSide(input_id=denominator.id),
-    )
-    growth = GrowthRequirement(
-        id="growth", decision_ids=["measure"], input_id="share", window_start=2016, window_end=2020
-    )
+    share = share_of("share", numerator.id, denominator.id)
+    growth = growth_of("growth", "share", 2016, 2020)
 
     with pytest.raises(ValidationError, match="state change='absolute'"):
         _plan(decision(), evidence_requirements=[numerator, denominator, share, growth])
@@ -3362,20 +3006,8 @@ def test_a_growth_over_a_share_of_with_absolute_change_validates(
 ) -> None:
     numerator = requirement()
     denominator = requirement(id="other_dataset", entities=[Entity(name="Kenya", role="creditor")])
-    share = ShareOfRequirement(
-        id="share",
-        decision_ids=["measure"],
-        numerator=RequirementSide(input_id=numerator.id),
-        denominator=RequirementSide(input_id=denominator.id),
-    )
-    growth = GrowthRequirement(
-        id="growth",
-        decision_ids=["measure"],
-        input_id="share",
-        window_start=2016,
-        window_end=2020,
-        change=GrowthChange.ABSOLUTE,
-    )
+    share = share_of("share", numerator.id, denominator.id)
+    growth = growth_of("growth", "share", 2016, 2020, change=GrowthChange.ABSOLUTE)
 
     plan = _plan(decision(), evidence_requirements=[numerator, denominator, share, growth])
 
@@ -3387,15 +3019,7 @@ def _share_numerator(kind: str, dataset_id: str) -> list[EvidenceRequirement]:
     if kind == "series":
         return []
     if kind == "totals":
-        return [
-            AggregateRequirement(
-                id="numerator",
-                decision_ids=["measure"],
-                input_id=dataset_id,
-                reduction=Reduction.SUM,
-                group_by=(GroupBy.ENTITY,),
-            )
-        ]
+        return [aggregate_of("numerator", dataset_id, GroupBy.ENTITY)]
     return [
         _rank(
             dataset_id, id="numerator", reduction=Reduction.SUM, window_start=2010, window_end=2030
@@ -3430,20 +3054,11 @@ def test_a_rank_with_no_reduction_over_a_share_of_needs_one_ratio_per_entity(
     denominator = requirement(id="other_dataset", entities=[Entity(name="Kenya", role="creditor")])
     denominator_steps: list[EvidenceRequirement] = []
     if numerator_steps:
-        denominator_steps = [
-            AggregateRequirement(
-                id="denominator",
-                decision_ids=["measure"],
-                input_id=denominator.id,
-                reduction=Reduction.SUM,
-                group_by=(GroupBy.ENTITY,),
-            )
-        ]
-    share = ShareOfRequirement(
-        id="share",
-        decision_ids=["measure"],
-        numerator=RequirementSide(input_id=(numerator_steps or [numerator])[-1].id),
-        denominator=RequirementSide(input_id=(denominator_steps or [denominator])[-1].id),
+        denominator_steps = [aggregate_of("denominator", denominator.id, GroupBy.ENTITY)]
+    share = share_of(
+        "share",
+        (numerator_steps or [numerator])[-1].id,
+        (denominator_steps or [denominator])[-1].id,
         axis="debtor",
         denominator_scope=DenominatorScope.POOLED,
     )
@@ -3466,14 +3081,7 @@ def test_a_growth_over_a_collapsing_rank_fails(
 ) -> None:
     dataset = requirement()
     rank = _rank(dataset.id, reduction=Reduction.MEAN)  # per_period=False (default)
-    growth = GrowthRequirement(
-        id="growth",
-        decision_ids=["measure"],
-        input_id="ranked",
-        window_start=2016,
-        window_end=2020,
-        change=GrowthChange.ABSOLUTE,
-    )
+    growth = growth_of("growth", "ranked", 2016, 2020, change=GrowthChange.ABSOLUTE)
 
     with pytest.raises(ValidationError, match="not a span already collapsed"):
         _plan(_population_decision(decision), evidence_requirements=[dataset, rank, growth])
@@ -3491,14 +3099,7 @@ def test_a_growth_over_a_per_period_rank_needs_a_narrowing_filter_first(
         among=RankAmong.POPULATION,
         per_period=True,
     )
-    growth = GrowthRequirement(
-        id="growth",
-        decision_ids=["measure"],
-        input_id="ranked",
-        window_start=2016,
-        window_end=2020,
-        change=GrowthChange.ABSOLUTE,
-    )
+    growth = growth_of("growth", "ranked", 2016, 2020, change=GrowthChange.ABSOLUTE)
 
     # The rank series carries the whole population; a growth reads it as one
     # entity's move, so it has to be filtered to one first.
@@ -3518,20 +3119,8 @@ def test_a_growth_over_a_rank_needs_per_period_a_filter_and_absolute(
         among=RankAmong.POPULATION,
         per_period=True,
     )
-    narrowed = FilterRequirement(
-        id="named_entities",
-        decision_ids=["measure"],
-        input_id="ranked",
-        predicates=(EntityIn(names=["Kenya"], role="debtor"),),
-    )
-    growth = GrowthRequirement(
-        id="growth",
-        decision_ids=["measure"],
-        input_id="named_entities",
-        window_start=2016,
-        window_end=2020,
-        change=GrowthChange.ABSOLUTE,
-    )
+    narrowed = filter_of("named_entities", "ranked", EntityIn(names=["Kenya"], role="debtor"))
+    growth = growth_of("growth", "named_entities", 2016, 2020, change=GrowthChange.ABSOLUTE)
 
     plan = _plan(
         _population_decision(decision), evidence_requirements=[dataset, rank, narrowed, growth]
@@ -3552,20 +3141,8 @@ def test_a_relative_growth_over_a_rank_fails_even_when_narrowed(
         among=RankAmong.POPULATION,
         per_period=True,
     )
-    narrowed = FilterRequirement(
-        id="named_entities",
-        decision_ids=["measure"],
-        input_id="ranked",
-        predicates=(EntityIn(names=["Kenya"], role="debtor"),),
-    )
-    growth = GrowthRequirement(
-        id="growth",
-        decision_ids=["measure"],
-        input_id="named_entities",
-        window_start=2016,
-        window_end=2020,
-        # change defaults to relative
-    )
+    narrowed = filter_of("named_entities", "ranked", EntityIn(names=["Kenya"], role="debtor"))
+    growth = growth_of("growth", "named_entities", 2016, 2020)
 
     with pytest.raises(ValidationError, match="state change='absolute'"):
         _plan(
@@ -3590,13 +3167,8 @@ def test_a_keyed_share_of_over_a_limited_per_period_rank_fails_naming_the_order_
     # differ from the denominator's and `run_share_of` refuses the call.
     dataset = requirement()
     rank = _top_five_each_year(dataset.id)
-    share = ShareOfRequirement(
-        id="share",
-        decision_ids=["measure"],
-        numerator=RequirementSide(input_id=rank.id),
-        denominator=RequirementSide(input_id=dataset.id),
-        axis="debtor",
-        denominator_scope=DenominatorScope.POOLED,
+    share = share_of(
+        "share", rank.id, dataset.id, axis="debtor", denominator_scope=DenominatorScope.POOLED
     )
 
     with pytest.raises(ValidationError, match="compute the share_of first, then rank the shares"):
@@ -3604,12 +3176,7 @@ def test_a_keyed_share_of_over_a_limited_per_period_rank_fails_naming_the_order_
 
 
 def _kenya_share_of(input_id: str, *, denominator_id: str) -> ShareOfRequirement:
-    return ShareOfRequirement(
-        id="share",
-        decision_ids=["measure"],
-        numerator=RequirementSide(input_id=input_id, entity="Kenya"),
-        denominator=RequirementSide(input_id=denominator_id),
-    )
+    return share_of("share", RequirementSide(input_id=input_id, entity="Kenya"), denominator_id)
 
 
 def test_a_share_of_narrowed_to_one_entity_of_a_limited_per_period_rank_fails(
@@ -3647,11 +3214,10 @@ def test_a_share_of_ranked_per_period_with_a_limit_afterwards_validates(
 ) -> None:
     numerator = requirement()
     denominator = requirement(id="other_dataset", entities=[Entity(name="Kenya", role="creditor")])
-    share = ShareOfRequirement(
-        id="share",
-        decision_ids=["measure"],
-        numerator=RequirementSide(input_id=numerator.id),
-        denominator=RequirementSide(input_id=denominator.id),
+    share = share_of(
+        "share",
+        numerator.id,
+        denominator.id,
         axis="debtor",
         denominator_scope=DenominatorScope.POOLED,
     )
@@ -3675,13 +3241,8 @@ def test_a_per_axis_share_of_over_a_limited_denominator_fails_naming_the_order_t
         id="bilateral", measure="bilateral debt service paid", period=Period(start=2022, end=2022)
     )
     top = _top_five_each_year(total.id)
-    share = ShareOfRequirement(
-        id="share",
-        decision_ids=["measure"],
-        numerator=RequirementSide(input_id=bilateral.id),
-        denominator=RequirementSide(input_id=top.id),
-        axis="debtor",
-        denominator_scope=DenominatorScope.PER_AXIS,
+    share = share_of(
+        "share", bilateral.id, top.id, axis="debtor", denominator_scope=DenominatorScope.PER_AXIS
     )
 
     with pytest.raises(
@@ -3696,12 +3257,7 @@ def test_the_top_fives_share_of_the_total_each_year_validates(
 ) -> None:
     dataset = requirement()
     rank = _top_five_each_year(dataset.id)
-    share = ShareOfRequirement(
-        id="share",
-        decision_ids=["measure"],
-        numerator=RequirementSide(input_id=rank.id),
-        denominator=RequirementSide(input_id=dataset.id),
-    )
+    share = share_of("share", rank.id, dataset.id)
 
     plan = _plan(_population_decision(decision), evidence_requirements=[dataset, rank, share])
 
@@ -3713,9 +3269,7 @@ def test_a_growth_over_a_limited_per_period_rank_fails_naming_the_order_that_wor
 ) -> None:
     dataset = requirement()
     rank = _top_five_each_year(dataset.id)
-    growth = GrowthRequirement(
-        id="growth", decision_ids=["measure"], input_id=rank.id, window_start=2016, window_end=2020
-    )
+    growth = growth_of("growth", rank.id, 2016, 2020)
 
     with pytest.raises(ValidationError, match="compute the growth first, then rank its result"):
         _plan(_population_decision(decision), evidence_requirements=[dataset, rank, growth])
@@ -3744,13 +3298,7 @@ def test_an_aggregate_over_a_limited_per_period_rank_fails_without_period(
     # period, each year totals the five it kept.
     dataset = requirement()
     rank = _top_five_each_year(dataset.id)
-    totals = AggregateRequirement(
-        id="totals",
-        decision_ids=["measure"],
-        input_id=rank.id,
-        reduction=Reduction.SUM,
-        group_by=group_by,
-    )
+    totals = aggregate_of("totals", rank.id, group_by=group_by)
     requirements = [dataset, rank, totals]
 
     if refused:
@@ -3780,13 +3328,7 @@ def test_the_plan_the_growth_refusal_advises_validates(
 ) -> None:
     # "Compute the growth first, then rank its result with the limit."
     dataset = requirement()
-    growth = GrowthRequirement(
-        id="growth",
-        decision_ids=["measure"],
-        input_id=dataset.id,
-        window_start=2016,
-        window_end=2020,
-    )
+    growth = growth_of("growth", dataset.id, 2016, 2020)
     top_five = _rank(growth.id, limit=5)
 
     plan = _plan(_population_decision(decision), evidence_requirements=[dataset, growth, top_five])
@@ -3803,13 +3345,8 @@ def test_the_plan_the_per_axis_share_of_refusals_advise_validates(
     bilateral = requirement(
         id="bilateral", measure="bilateral debt service paid", period=Period(start=2022, end=2022)
     )
-    share = ShareOfRequirement(
-        id="share",
-        decision_ids=["measure"],
-        numerator=RequirementSide(input_id=bilateral.id),
-        denominator=RequirementSide(input_id=total.id),
-        axis="debtor",
-        denominator_scope=DenominatorScope.PER_AXIS,
+    share = share_of(
+        "share", bilateral.id, total.id, axis="debtor", denominator_scope=DenominatorScope.PER_AXIS
     )
 
     for rank in (_top_five_each_year(share.id), _rank(share.id, limit=5)):
@@ -3916,20 +3453,8 @@ def test_no_rank_reads_a_change_in_rank_position(
     # the rank, so the plan fails here first.
     dataset = requirement()
     each_year = _rank(dataset.id, id="each_year", per_period=True)
-    named = FilterRequirement(
-        id="named_entities",
-        decision_ids=["measure"],
-        input_id=each_year.id,
-        predicates=(EntityIn(names=["Kenya"], role="debtor"),),
-    )
-    places = GrowthRequirement(
-        id="places",
-        decision_ids=["measure"],
-        input_id=named.id,
-        window_start=2016,
-        window_end=2020,
-        change=GrowthChange.ABSOLUTE,
-    )
+    named = filter_of("named_entities", each_year.id, EntityIn(names=["Kenya"], role="debtor"))
+    places = growth_of("places", named.id, 2016, 2020, change=GrowthChange.ABSOLUTE)
     climbed = _rank(places.id, id="climbed", decision_ids=["scope"], among=RankAmong.NAMED)
 
     with pytest.raises(ValidationError, match=f"rank position.*{_RANK_ONCE}"):
@@ -3965,28 +3490,15 @@ def test_a_year_filter_that_leaves_one_year_of_a_limited_rank_clears_its_cut(
     # `year > 2020` leave two, and `year != 2022` leaves seven.
     dataset = requirement(period=Period(start=2015, end=2022))
     rank = _top_five_each_year(dataset.id)
-    recent = FilterRequirement(
-        id="recent",
-        decision_ids=["measure"],
-        input_id=rank.id,
-        predicates=predicates,
-    )
-    totals = AggregateRequirement(
-        id="totals",
-        decision_ids=["measure"],
-        input_id=recent.id,
-        reduction=Reduction.SUM,
-        group_by=(GroupBy.ENTITY,),
-    )
+    recent = filter_of("recent", rank.id, predicates=predicates)
+    totals = aggregate_of("totals", recent.id, GroupBy.ENTITY)
     requirements = [dataset, rank, recent, totals]
 
     if refused:
         with pytest.raises(ValidationError, match=_RANK_THE_SOURCE_ONCE):
             _plan(_population_decision(decision), evidence_requirements=requirements)
         # The plan the refusal advises, over the same years of the source.
-        years = FilterRequirement(
-            id="years", decision_ids=["measure"], input_id=dataset.id, predicates=predicates
-        )
+        years = filter_of("years", dataset.id, predicates=predicates)
         top_five = _rank(years.id, reduction=Reduction.SUM, limit=5)
         advised = _plan(
             _population_decision(decision), evidence_requirements=[dataset, years, top_five]
@@ -4017,9 +3529,7 @@ def test_a_year_filter_that_leaves_no_year_fails_naming_the_filter(
     predicates: tuple[PeriodThreshold, ...],
 ) -> None:
     dataset = requirement(period=Period(start=2015, end=2022))
-    recent = FilterRequirement(
-        id="recent", decision_ids=["measure"], input_id=dataset.id, predicates=predicates
-    )
+    recent = filter_of("recent", dataset.id, predicates=predicates)
 
     with pytest.raises(
         ValidationError, match="'recent': the year filter leaves no year of 2015-2022"
@@ -4031,18 +3541,8 @@ def test_a_year_filter_excluding_the_one_year_an_earlier_filter_kept_fails_namin
     decision: DecisionFactory, requirement: RequirementFactory
 ) -> None:
     dataset = requirement(period=Period(start=2015, end=2022))
-    one_year = FilterRequirement(
-        id="one_year",
-        decision_ids=["measure"],
-        input_id=dataset.id,
-        predicates=(PeriodThreshold(op="eq", year=2020),),
-    )
-    others = FilterRequirement(
-        id="others",
-        decision_ids=["measure"],
-        input_id=one_year.id,
-        predicates=(PeriodThreshold(op="ne", year=2020),),
-    )
+    one_year = filter_of("one_year", dataset.id, PeriodThreshold(op="eq", year=2020))
+    others = filter_of("others", one_year.id, PeriodThreshold(op="ne", year=2020))
 
     with pytest.raises(
         ValidationError, match="'others': the year filter leaves no year of 2020-2020"
@@ -4065,9 +3565,7 @@ def test_an_eq_year_filter_that_leaves_its_year_validates(
     predicates: tuple[PeriodThreshold, ...],
 ) -> None:
     dataset = requirement(period=Period(start=2015, end=2022))
-    recent = FilterRequirement(
-        id="recent", decision_ids=["measure"], input_id=dataset.id, predicates=predicates
-    )
+    recent = filter_of("recent", dataset.id, predicates=predicates)
 
     plan = _plan(decision(), evidence_requirements=[dataset, recent])
 
@@ -4078,12 +3576,7 @@ def test_a_population_rank_over_a_prenarrowed_axis_fails_naming_both_readings(
     decision: DecisionFactory, requirement: RequirementFactory
 ) -> None:
     dataset = requirement()
-    named = FilterRequirement(
-        id="named_entities",
-        decision_ids=["measure"],
-        input_id=dataset.id,
-        predicates=(EntityIn(names=["Kenya"], role="debtor"),),
-    )
+    named = filter_of("named_entities", dataset.id, EntityIn(names=["Kenya"], role="debtor"))
     rank = _rank(named.id, among=RankAmong.POPULATION, reduction=Reduction.MEAN)
 
     with pytest.raises(ValidationError, match="state among='named'"):
@@ -4184,16 +3677,6 @@ def test_a_pinned_source_needs_no_decision(
 
 
 # --- Requirement lookup ---------------------------------------------------------
-
-
-def test_requirement_returns_the_named_requirement(
-    decision: DecisionFactory, requirements: tuple[EvidenceRequirement, ...]
-) -> None:
-    plan = _plan(decision(), evidence_requirements=list(requirements))
-    dataset, derived = requirements
-
-    assert plan.requirement(dataset.id) == dataset
-    assert plan.requirement(derived.id) == derived
 
 
 def test_requirement_raises_for_an_unknown_id(
@@ -4459,14 +3942,7 @@ def test_mismatches_reports_every_new_calculation_field_by_name() -> None:
         "per_period",
     }
 
-    growth_requirement = GrowthRequirement(
-        id="g",
-        decision_ids=["measure"],
-        input_id="input",
-        window_start=2015,
-        window_end=2020,
-        change=GrowthChange.ABSOLUTE,
-    )
+    growth_requirement = growth_of("g", "input", 2015, 2020, change=GrowthChange.ABSOLUTE)
     growth_operation = GrowthOperation(
         id="g",
         requirement_id="g",
@@ -4477,13 +3953,8 @@ def test_mismatches_reports_every_new_calculation_field_by_name() -> None:
     )
     assert mismatches(growth_requirement, growth_operation, {"input": "input"}) == ["change"]
 
-    share_requirement = ShareOfRequirement(
-        id="s",
-        decision_ids=["measure"],
-        numerator=RequirementSide(input_id="num"),
-        denominator=RequirementSide(input_id="den"),
-        axis="donor",
-        denominator_scope=DenominatorScope.PER_AXIS,
+    share_requirement = share_of(
+        "s", "num", "den", axis="donor", denominator_scope=DenominatorScope.PER_AXIS
     )
     share_operation = ShareOfOperation(
         id="s",
@@ -4728,21 +4199,11 @@ def test_a_scope_reference_states_one_option_state_per_option(
         pinning_decision(_PIN, scope=_scope(options=_scope().options[:1]))
 
 
-def test_plan_revision_is_stable_across_serialisation(
-    decision: DecisionFactory, requirements: tuple[EvidenceRequirement, ...]
-) -> None:
-    # The hash is what session state and the executor compare, so it has to
-    # survive a JSON round trip.
-    plan = _plan(decision(), evidence_requirements=list(requirements))
-
-    restored = Plan.model_validate_json(plan.model_dump_json())
-
-    assert plan_revision(restored) == plan_revision(plan)
-
-
 def test_a_plan_with_every_requirement_kind_round_trips_through_json(
     decision: DecisionFactory,
 ) -> None:
+    # The revision hash is what session state and the executor compare, so it
+    # has to survive a JSON round trip.
     plan = _every_kind_plan(decision(fixes=DecisionFixes(among=RankAmong.POPULATION)))
 
     restored = Plan.model_validate_json(plan.model_dump_json())
@@ -4838,26 +4299,14 @@ def test_decision_rejects_a_chosen_value_not_in_options(decision: DecisionFactor
         decision(chosen="total debt service")  # typo: not one of the two options
 
 
-def test_decision_rejects_options_edited_without_updating_chosen(
-    decision: DecisionFactory,
-) -> None:
-    with pytest.raises(ValidationError, match="not one of the stated options"):
-        decision(options=["debt service ratio", "debt-to-GNI ratio"])  # chosen unchanged
-
-
 def test_a_decision_states_at_least_two_options(decision: DecisionFactory) -> None:
-    # A decision whose only option is what was chosen records no decision.
-    with pytest.raises(ValidationError, match="at least two options"):
+    # A decision whose only option is what was chosen records no decision. A
+    # retry that pads `options` with an uninvestigated second option rather
+    # than dropping the decision would record a choice that reads as
+    # considered but never was, so the message tells a caller what to do.
+    with pytest.raises(ValidationError, match="at least two options") as refused:
         decision(options=["annual debt service"])
-
-
-def test_the_single_option_rejection_says_to_delete_not_pad(decision: DecisionFactory) -> None:
-    # A retry that pads `options` with an uninvestigated second option
-    # rather than dropping the decision would record a choice that reads as
-    # considered but never was, so the message has to tell a caller what to
-    # do, not only restate the rule.
-    with pytest.raises(ValidationError, match="delete this decision"):
-        decision(options=["annual debt service"])
+    assert "delete this decision" in str(refused.value)
 
 
 def test_a_decision_does_not_list_the_same_option_twice(decision: DecisionFactory) -> None:
@@ -5590,12 +5039,6 @@ _DATASET = "annual_debt_service"
 _OFFSET = {offset: RelativePeriod(offset=offset) for offset in (0, -1, -4, -5, -6, -8)}
 
 
-def _years(step_id: str, input_id: str, *thresholds: PeriodThreshold) -> FilterRequirement:
-    return FilterRequirement(
-        id=step_id, decision_ids=["measure"], input_id=input_id, predicates=thresholds
-    )
-
-
 def _gte(year: int, offset: int | None = None) -> PeriodThreshold:
     return PeriodThreshold(op="gte", year=year, rolling=None if offset is None else _OFFSET[offset])
 
@@ -5609,7 +5052,7 @@ def _eq(year: int, offset: int | None = None) -> PeriodThreshold:
 
 
 # 2015-2024 retrieved with no end year, read as it is or below a fixed last year.
-_CAP = _years("cap", _DATASET, _lte(2024))
+_CAP = filter_of("cap", _DATASET, _lte(2024))
 _ROLLING_START = RollingWindow(window_start=_OFFSET[0])
 _ON_THE_NEWEST = RollingWindow(window_start=_OFFSET[0], window_end=_OFFSET[0])
 
@@ -5646,27 +5089,27 @@ _ON_THE_NEWEST = RollingWindow(window_start=_OFFSET[0], window_end=_OFFSET[0])
             id="a-growth-whose-start-alone-follows",
         ),
         pytest.param(
-            [_years("recent", _DATASET, _gte(2019, -5), _lte(2024))],
+            [filter_of("recent", _DATASET, _gte(2019, -5), _lte(2024))],
             "recent",
             id="a-filter-from-a-following-year-to-a-fixed-one",
         ),
         pytest.param(
-            [_years("recent", _DATASET, _gte(2019, -5), _eq(2022))],
+            [filter_of("recent", _DATASET, _gte(2019, -5), _eq(2022))],
             "recent",
             id="a-filter-from-a-following-year-keeping-a-fixed-one",
         ),
         pytest.param(
-            [_CAP, _years("recent", "cap", _gte(2019, -5))],
+            [_CAP, filter_of("recent", "cap", _gte(2019, -5))],
             "recent",
             id="a-following-first-year-over-a-fixed-cap",
         ),
         pytest.param(
-            [_CAP, _years("recent", "cap", _eq(2024, 0))],
+            [_CAP, filter_of("recent", "cap", _eq(2024, 0))],
             "recent",
             id="the-newest-year-over-a-fixed-cap",
         ),
         pytest.param(
-            [_years("cap", _DATASET, _lte(2026)), _years("recent", "cap", _eq(2024, 0))],
+            [filter_of("cap", _DATASET, _lte(2026)), filter_of("recent", "cap", _eq(2024, 0))],
             "recent",
             id="the-newest-year-over-a-cap-the-data-has-yet-to-reach",
         ),
@@ -5695,7 +5138,7 @@ _ON_THE_NEWEST = RollingWindow(window_start=_OFFSET[0], window_end=_OFFSET[0])
         ),
         pytest.param(
             [
-                _years("recent", _DATASET, _gte(2019, -5)),
+                filter_of("recent", _DATASET, _gte(2019, -5)),
                 _rolling_growth(
                     "recent", window_start=2020, rolling=RollingWindow(window_end=_OFFSET[0])
                 ),
@@ -5705,22 +5148,17 @@ _ON_THE_NEWEST = RollingWindow(window_start=_OFFSET[0], window_end=_OFFSET[0])
         ),
         pytest.param(
             [
-                _years("cap", _DATASET, _gte(2022), _lte(2024)),
-                _years("recent", "cap", _gte(2019, -5)),
+                filter_of("cap", _DATASET, _gte(2022), _lte(2024)),
+                filter_of("recent", "cap", _gte(2019, -5)),
             ],
             "recent",
             id="a-following-first-year-behind-a-fixed-one-over-a-fixed-cap",
         ),
         pytest.param(
             [
-                _years("recent", _DATASET, _gte(2019, -5)),
+                filter_of("recent", _DATASET, _gte(2019, -5)),
                 _CAP,
-                ComparisonRequirement(
-                    id="excess",
-                    decision_ids=["measure"],
-                    minuend=RequirementSide(input_id="recent"),
-                    subtrahend=RequirementSide(input_id="cap"),
-                ),
+                comparison_of("excess", "recent", "cap"),
             ],
             "excess",
             id="a-following-first-year-against-a-fixed-cap-on-the-other-side",
@@ -5729,8 +5167,8 @@ _ON_THE_NEWEST = RollingWindow(window_start=_OFFSET[0], window_end=_OFFSET[0])
         # states, whatever the ids sort to.
         pytest.param(
             [
-                _years("recent", _DATASET, _gte(2019, -5), _lte(2024)),
-                _years("earlier", _DATASET, _gte(2019, -5), _lte(2024)),
+                filter_of("recent", _DATASET, _gte(2019, -5), _lte(2024)),
+                filter_of("earlier", _DATASET, _gte(2019, -5), _lte(2024)),
             ],
             "recent",
             id="the-first-of-two-refused-steps-the-plan-states",
@@ -5758,12 +5196,13 @@ def test_a_first_year_following_the_newest_data_below_a_fixed_last_year_is_refus
 @pytest.mark.parametrize(
     "steps",
     [
-        pytest.param([_years("recent", _DATASET, _gte(2019, -5))], id="a-following-first-year"),
+        pytest.param([filter_of("recent", _DATASET, _gte(2019, -5))], id="a-following-first-year"),
         pytest.param(
-            [_CAP, _years("recent", "cap", _gte(2019))], id="a-fixed-first-year-over-a-cap"
+            [_CAP, filter_of("recent", "cap", _gte(2019))], id="a-fixed-first-year-over-a-cap"
         ),
         pytest.param(
-            [_CAP, _years("recent", "cap", _lte(2023, -1))], id="a-following-last-year-over-a-cap"
+            [_CAP, filter_of("recent", "cap", _lte(2023, -1))],
+            id="a-following-last-year-over-a-cap",
         ),
         pytest.param(
             [
@@ -5779,7 +5218,7 @@ def test_a_first_year_following_the_newest_data_below_a_fixed_last_year_is_refus
         pytest.param([_rolling_growth(_DATASET)], id="a-growth-over-the-last-five-years"),
         pytest.param(
             [
-                _years("recent", _DATASET, _gte(2019, -5)),
+                filter_of("recent", _DATASET, _gte(2019, -5)),
                 _rolling_growth("recent"),
             ],
             id="a-growth-over-the-last-five-years-over-a-following-first-year",
@@ -5794,20 +5233,9 @@ def test_a_first_year_following_the_newest_data_with_a_last_year_that_follows_is
     assert _plan(population, evidence_requirements=[requirement(period_end_open=True), *steps])
 
 
-_PEAK = AggregateRequirement(
-    id="peak",
-    decision_ids=["measure"],
-    input_id=_DATASET,
-    reduction=Reduction.MAX,
-    group_by=(GroupBy.ENTITY,),
-)
-_SINCE_2015 = _years("since", _DATASET, _gte(2015))
-_WITH_THE_PEAK = SumOfRequirement(
-    id="pair",
-    decision_ids=["measure"],
-    left=RequirementSide(input_id="since"),
-    right=RequirementSide(input_id="peak"),
-)
+_PEAK = aggregate_of("peak", _DATASET, GroupBy.ENTITY, reduction=Reduction.MAX)
+_SINCE_2015 = filter_of("since", _DATASET, _gte(2015))
+_WITH_THE_PEAK = sum_of("pair", "since", "peak")
 
 
 _WITH_THE_RECENT_PEAK = _WITH_THE_PEAK.model_copy(
@@ -5841,20 +5269,20 @@ def _shapes_read(
     ("steps", "split", "refused"),
     [
         pytest.param(
-            [_years("recent", _HISTORY, _gte(2019, -5)), _PEAK, _SINCE_2015, _WITH_THE_PEAK],
+            [filter_of("recent", _HISTORY, _gte(2019, -5)), _PEAK, _SINCE_2015, _WITH_THE_PEAK],
             True,
             None,
             id="a-sibling-following-first-year",
         ),
         pytest.param(
-            [_PEAK, _SINCE_2015, _WITH_THE_PEAK, _years("recent", "pair", _gte(2019, -5))],
+            [_PEAK, _SINCE_2015, _WITH_THE_PEAK, filter_of("recent", "pair", _gte(2019, -5))],
             False,
             "^'recent': ",
             id="a-following-first-year-above-the-pair",
         ),
         pytest.param(
             [
-                _years("recent", _HISTORY, _gte(2019, -5)),
+                filter_of("recent", _HISTORY, _gte(2019, -5)),
                 _PEAK.model_copy(update={"input_id": "since"}),
                 _SINCE_2015,
                 _WITH_THE_PEAK,
@@ -5864,7 +5292,7 @@ def _shapes_read(
             id="a-max-bounded-from-the-series-first-year",
         ),
         pytest.param(
-            [_years("recent", _HISTORY, _gte(2019, -5)), _PEAK, _WITH_THE_RECENT_PEAK],
+            [filter_of("recent", _HISTORY, _gte(2019, -5)), _PEAK, _WITH_THE_RECENT_PEAK],
             True,
             "any year of 2015-2024, while the other side holds 2019-2024",
             id="a-series-from-a-following-first-year",
@@ -5906,12 +5334,12 @@ def test_a_max_by_entity_over_a_whole_history_needs_a_series_from_as_early_a_fir
     revenue = requirement(id="revenue", measure="government revenue", period_end_open=True)
     peak = _PEAK.model_copy(update={"input_id": "debt_capped"})
     capped = [
-        _years("debt_capped", "debt", _lte(2024)),
-        _years("revenue_capped", "revenue", _lte(2024)),
+        filter_of("debt_capped", "debt", _lte(2024)),
+        filter_of("revenue_capped", "revenue", _lte(2024)),
     ]
     rolling = [
-        _years("recent_debt", "debt", _gte(2019, -5)),
-        _years("recent", "revenue", _gte(2019, -5)),
+        filter_of("recent_debt", "debt", _gte(2019, -5)),
+        filter_of("recent", "revenue", _gte(2019, -5)),
     ]
     for left, right in (("peak", "revenue_capped"), ("revenue_capped", "peak")):
         pair = _WITH_THE_PEAK.model_copy(
@@ -5934,11 +5362,7 @@ def _growth_over_both(numerator: str, denominator: str) -> list[EvidenceRequirem
     """`numerator` over `denominator`, then its growth over the last five years."""
     window = RollingWindow(window_start=_OFFSET[-4], window_end=_OFFSET[0])
     return [
-        QuotientRequirement(
-            id="pair",
-            numerator=RequirementSide(input_id=numerator),
-            denominator=RequirementSide(input_id=denominator),
-        ),
+        quotient_of("pair", numerator, denominator, decision_ids=()),
         _rolling_growth("pair", window_start=2020, rolling=window),
     ]
 
@@ -5989,7 +5413,7 @@ _FROM_EIGHT_BACK = RollingWindow(window_start=_OFFSET[-8], window_end=_OFFSET[0]
         ),
         pytest.param(
             [
-                _years("recent", _DATASET, _gte(2016, -8)),
+                filter_of("recent", _DATASET, _gte(2016, -8)),
                 _rolling_growth("recent", window_start=2016, rolling=_FROM_EIGHT_BACK),
             ],
             id="a-growth-over-a-following-first-year",
@@ -6010,22 +5434,16 @@ def test_a_rolling_start_before_the_stated_period_reads_a_whole_history(
 @pytest.mark.parametrize(
     "steps",
     [
-        pytest.param([_years("since", _DATASET, _eq(2018, -6))], id="one-year"),
+        pytest.param([filter_of("since", _DATASET, _eq(2018, -6))], id="one-year"),
         pytest.param(
             [
-                _years("since", _DATASET, _eq(2018, -6)),
-                AggregateRequirement(
-                    id="total",
-                    decision_ids=["measure"],
-                    input_id="since",
-                    reduction=Reduction.SUM,
-                    group_by=(GroupBy.ENTITY,),
-                ),
+                filter_of("since", _DATASET, _eq(2018, -6)),
+                aggregate_of("total", "since", GroupBy.ENTITY),
             ],
             id="one-year-totalled",
         ),
         pytest.param(
-            [_years("since", _DATASET, _gte(2016, -8), _lte(2018, -6))],
+            [filter_of("since", _DATASET, _gte(2016, -8), _lte(2018, -6))],
             id="years-up-to-one",
         ),
     ],
@@ -6059,18 +5477,21 @@ _UNTIL = PeriodThreshold(op="lte", year=2024, rolling=RelativePeriod(offset=0))
             id="a-rank-window-whose-offsets-span-other-years",
         ),
         pytest.param(
-            [_years("recent", _DATASET, _SINCE, _UNTIL.model_copy(update={"year": 2023}))],
+            [filter_of("recent", _DATASET, _SINCE, _UNTIL.model_copy(update={"year": 2023}))],
             ("recent",),
             id="two-thresholds-of-one-filter",
         ),
         pytest.param(
-            [_years("since", _DATASET, _gte(2024, -1)), _years("recent", "since", _lte(2024, 0))],
+            [
+                filter_of("since", _DATASET, _gte(2024, -1)),
+                filter_of("recent", "since", _lte(2024, 0)),
+            ],
             ("since", "recent"),
             id="a-filter-over-a-filter",
         ),
         pytest.param(
             [
-                _years("since", _DATASET, _gte(2019, -5)),
+                filter_of("since", _DATASET, _gte(2019, -5)),
                 _windowed_rank(
                     decision_ids=["measure"],
                     input_id="since",
@@ -6084,14 +5505,9 @@ _UNTIL = PeriodThreshold(op="lte", year=2024, rolling=RelativePeriod(offset=0))
         ),
         pytest.param(
             [
-                _years("since", _DATASET, _gte(2019, -5)),
-                _years("until", _DATASET, _lte(2023, 0)),
-                ComparisonRequirement(
-                    id="excess",
-                    decision_ids=["measure"],
-                    minuend=RequirementSide(input_id="since"),
-                    subtrahend=RequirementSide(input_id="until"),
-                ),
+                filter_of("since", _DATASET, _gte(2019, -5)),
+                filter_of("until", _DATASET, _lte(2023, 0)),
+                comparison_of("excess", "since", "until"),
             ],
             ("since", "until"),
             id="the-two-sides-of-a-comparison",
@@ -6121,13 +5537,16 @@ def test_rolling_years_one_run_reads_from_two_newest_years_are_refused(
     ("steps", "ends", "refused"),
     [
         pytest.param(
-            [_years("recent", _DATASET, _gte(2021, -5))],
+            [filter_of("recent", _DATASET, _gte(2021, -5))],
             {_DATASET: 2024},
             ("recent",),
             id="a-filter-whose-newest-year-follows-the-data",
         ),
         pytest.param(
-            [_years("since", _DATASET, _gte(2020, -5)), _years("recent", "since", _lte(2025, 0))],
+            [
+                filter_of("since", _DATASET, _gte(2020, -5)),
+                filter_of("recent", "since", _lte(2025, 0)),
+            ],
             {_DATASET: 2024},
             ("since", "recent"),
             id="a-filter-over-a-filter-agreeing-on-a-later-year",
@@ -6140,14 +5559,9 @@ def test_rolling_years_one_run_reads_from_two_newest_years_are_refused(
         ),
         pytest.param(
             [
-                _years("since", _DATASET, _gte(2019, -5)),
-                _years("until", "other", _lte(2024, 0)),
-                ComparisonRequirement(
-                    id="excess",
-                    decision_ids=["measure"],
-                    minuend=RequirementSide(input_id="since"),
-                    subtrahend=RequirementSide(input_id="until"),
-                ),
+                filter_of("since", _DATASET, _gte(2019, -5)),
+                filter_of("until", "other", _lte(2024, 0)),
+                comparison_of("excess", "since", "until"),
             ],
             {_DATASET: 2024, "other": 2023},
             ("since", "until"),
@@ -6184,7 +5598,10 @@ def test_rolling_years_no_result_reads_together_may_state_two_newest_years(
     """The run resolves a newest year for each group of rolling steps one
     result reads (`compiler.rolling.anchor_groups`), so two results over one
     dataset count from newest years of their own."""
-    steps = [_years("since", _DATASET, _gte(2019, -5)), _years("until", _DATASET, _lte(2023, 0))]
+    steps = [
+        filter_of("since", _DATASET, _gte(2019, -5)),
+        filter_of("until", _DATASET, _lte(2023, 0)),
+    ]
 
     assert _plan(decision(), evidence_requirements=[requirement(period_end_open=True), *steps])
 
@@ -6244,14 +5661,8 @@ def test_rolling_years_refused_on_a_copy_name_the_requirement_the_model_wrote(
     ('f_history'). The refusal of the years the copy and the growth state
     names 'f', in its requirements and in its text."""
     steps = [
-        _years("f", _DATASET, _lte(2023, 0)),
-        AggregateRequirement(
-            id="total",
-            decision_ids=["measure"],
-            input_id="f",
-            reduction=Reduction.SUM,
-            group_by=(GroupBy.PERIOD,),
-        ),
+        filter_of("f", _DATASET, _lte(2023, 0)),
+        aggregate_of("total", "f", GroupBy.PERIOD),
         _rolling_growth("f"),
     ]
 
@@ -6288,7 +5699,7 @@ def test_a_plans_rolling_years_are_restated_from_the_newest_year_its_run_reads(
         decision,
         requirement,
         _rolling_growth(_DATASET, window_start=stated - 5, window_end=stated),
-        _years("recent", _DATASET, _gte(stated - 4, -4), positive),
+        filter_of("recent", _DATASET, _gte(stated - 4, -4), positive),
     )
 
     anchors = {"growth": anchor, "recent": anchor}
@@ -6325,13 +5736,7 @@ def test_a_plan_whose_years_do_not_move_is_restated_as_itself(
     steps: list[EvidenceRequirement],
     anchors: dict[str, int],
 ) -> None:
-    total = AggregateRequirement(
-        id="total",
-        decision_ids=["measure"],
-        input_id=_DATASET,
-        reduction=Reduction.SUM,
-        group_by=(GroupBy.ENTITY,),
-    )
+    total = aggregate_of("total", _DATASET, GroupBy.ENTITY)
     plan = _draft(decision, requirement, total, *steps)
 
     assert restated_to_anchors(plan, anchors=anchors) is plan
@@ -6370,14 +5775,8 @@ def test_a_copy_moves_with_the_requirement_it_copies(
     draft = _draft(
         decision,
         requirement,
-        _years("f", _DATASET, _lte(2024, 0)),
-        AggregateRequirement(
-            id="total",
-            decision_ids=["measure"],
-            input_id="f",
-            reduction=Reduction.SUM,
-            group_by=(GroupBy.PERIOD,),
-        ),
+        filter_of("f", _DATASET, _lte(2024, 0)),
+        aggregate_of("total", "f", GroupBy.PERIOD),
         _rolling_growth("f"),
     )
     split = split_of(draft)
@@ -6421,60 +5820,46 @@ def test_newest_years_for_other_requirements_than_the_rolling_ones_are_a_fault(
         restated_to_anchors(plan, anchors={"growth": 2024, _DATASET: 2024})
 
 
-def _sum(step_id: str, left: str, right: str) -> SumOfRequirement:
-    return SumOfRequirement(
-        id=step_id,
-        decision_ids=["measure"],
-        left=RequirementSide(input_id=left),
-        right=RequirementSide(input_id=right),
-    )
-
-
 @pytest.mark.parametrize(
     ("steps", "refused"),
     [
         pytest.param(
-            [_years("newest", "other", _eq(2024, 0)), _sum("both", _DATASET, "newest")],
+            [filter_of("newest", "other", _eq(2024, 0)), sum_of("both", _DATASET, "newest")],
             "both",
             id="a-sum-of-an-open-side-and-a-newest-year-of-the-other",
         ),
         pytest.param(
             [
-                _years("newest", "other", _eq(2024, 0)),
-                QuotientRequirement(
-                    id="both",
-                    decision_ids=["measure"],
-                    numerator=RequirementSide(input_id=_DATASET),
-                    denominator=RequirementSide(input_id="newest"),
-                ),
+                filter_of("newest", "other", _eq(2024, 0)),
+                quotient_of("both", _DATASET, "newest"),
             ],
             "both",
             id="a-quotient-of-an-open-side-over-a-newest-year-of-the-other",
         ),
         pytest.param(
-            [_years("before", "other", _lte(2023, -1)), _sum("both", _DATASET, "before")],
+            [filter_of("before", "other", _lte(2023, -1)), sum_of("both", _DATASET, "before")],
             "both",
             id="a-sum-of-an-open-side-and-years-before-the-newest-of-the-other",
         ),
         pytest.param(
-            [_sum("both", _DATASET, "other"), _years("newest", "both", _eq(2024, 0))],
+            [sum_of("both", _DATASET, "other"), filter_of("newest", "both", _eq(2024, 0))],
             None,
             id="the-newest-year-of-the-sum",
         ),
         pytest.param(
             [
-                _years("since", _DATASET, _gte(2019, -5)),
-                _years("newest", "other", _eq(2024, 0)),
-                _sum("both", "since", "newest"),
+                filter_of("since", _DATASET, _gte(2019, -5)),
+                filter_of("newest", "other", _eq(2024, 0)),
+                sum_of("both", "since", "newest"),
             ],
             None,
             id="an-open-side-whose-own-first-year-follows-the-newest",
         ),
         pytest.param(
             [
-                _years("newest_one", _DATASET, _eq(2024, 0)),
-                _years("newest", "other", _eq(2024, 0)),
-                _sum("both", "newest_one", "newest"),
+                filter_of("newest_one", _DATASET, _eq(2024, 0)),
+                filter_of("newest", "other", _eq(2024, 0)),
+                sum_of("both", "newest_one", "newest"),
             ],
             None,
             id="a-newest-year-on-each-side",
@@ -6516,7 +5901,7 @@ _NOT_2022 = PeriodThreshold(op="ne", year=2022)
     [
         pytest.param(
             [
-                _years(
+                filter_of(
                     "recent",
                     _DATASET,
                     _SINCE,
@@ -6527,17 +5912,17 @@ _NOT_2022 = PeriodThreshold(op="ne", year=2022)
             id="an-ne-that-follows-the-newest-data",
         ),
         pytest.param(
-            [_years("recent", _DATASET, _NOT_2022)], ("recent",), id="an-ne-over-an-open-end"
+            [filter_of("recent", _DATASET, _NOT_2022)], ("recent",), id="an-ne-over-an-open-end"
         ),
         pytest.param(
-            [_CAP, _years("recent", "cap", _NOT_2022)],
+            [_CAP, filter_of("recent", "cap", _NOT_2022)],
             ("recent",),
             id="an-ne-over-a-fixed-cap-of-an-open-end",
         ),
         pytest.param(
             [
-                _years("recent", _DATASET, PeriodThreshold(op="ne", year=2025)),
-                _years("newest", "recent", _eq(2024, 0)),
+                filter_of("recent", _DATASET, PeriodThreshold(op="ne", year=2025)),
+                filter_of("newest", "recent", _eq(2024, 0)),
             ],
             ("recent",),
             id="the-newest-year-over-an-ne-on-a-later-year",
@@ -6575,9 +5960,11 @@ def test_an_ne_that_follows_the_newest_data_is_refused_over_fixed_years_too(
 ) -> None:
     """The refusal names the `ne`, before the rule that every rolling year
     reads a dataset retrieved with `period_end_open` asks for one."""
-    fixed = _years("recent", _DATASET, _NOT_2022)
+    fixed = filter_of("recent", _DATASET, _NOT_2022)
     assert _plan(decision(), evidence_requirements=[requirement(), fixed])
-    rolling_ne = _years("recent", _DATASET, PeriodThreshold(op="ne", year=2024, rolling=_OFFSET[0]))
+    rolling_ne = filter_of(
+        "recent", _DATASET, PeriodThreshold(op="ne", year=2024, rolling=_OFFSET[0])
+    )
 
     with pytest.raises(ValidationError) as raised:
         _plan(decision(), evidence_requirements=[requirement(), rolling_ne])
@@ -6610,9 +5997,7 @@ def test_a_rolling_threshold_needs_an_open_dataset_too(
     decision: DecisionFactory, requirement: RequirementFactory
 ) -> None:
     latest = PeriodThreshold(op="eq", year=2024, rolling=RelativePeriod(offset=0))
-    newest = FilterRequirement(
-        id="newest", decision_ids=["measure"], input_id="annual_debt_service", predicates=(latest,)
-    )
+    newest = filter_of("newest", "annual_debt_service", latest)
     assert _plan(decision(), evidence_requirements=[requirement(period_end_open=True), newest])
 
     with pytest.raises(ValidationError) as refused:
@@ -6630,12 +6015,11 @@ def test_a_rolling_threshold_needs_an_open_dataset_too(
         (_windowed_rank(), True),
         *(
             (
-                FilterRequirement(
-                    id="f",
-                    input_id="d",
-                    predicates=(
-                        PeriodThreshold(op=op, year=2024, rolling=RelativePeriod(offset=offset)),
-                    ),
+                filter_of(
+                    "f",
+                    "d",
+                    PeriodThreshold(op=op, year=2024, rolling=RelativePeriod(offset=offset)),
+                    decision_ids=(),
                 ),
                 from_start,
             )
@@ -6835,15 +6219,7 @@ def _creditor_plan(
             )
         )
     if group_by is not None:
-        requirements.append(
-            AggregateRequirement(
-                id="summed",
-                decision_ids=["measure"],
-                input_id="debt_service",
-                reduction=Reduction.SUM,
-                group_by=group_by,
-            )
-        )
+        requirements.append(aggregate_of("summed", "debt_service", group_by=group_by))
     return Plan(
         question="general government debt service by creditor for 2031",
         decisions=[decision(fixes=DecisionFixes(among=RankAmong.POPULATION))],
@@ -7091,13 +6467,7 @@ def _whole_plan(
                 across=across,
                 period=period,
             ),
-            AggregateRequirement(
-                id="whole_by_year",
-                decision_ids=["measure"],
-                input_id="whole",
-                reduction=Reduction.SUM,
-                group_by=(GroupBy.PERIOD,),
-            ),
+            aggregate_of("whole_by_year", "whole", GroupBy.PERIOD),
             kind(
                 id="share",
                 decision_ids=["measure"],
@@ -7311,23 +6681,14 @@ def test_a_share_keyed_by_donor_is_held_to_a_whole_spanning_the_donors_its_ask_t
                     across=across,
                     period=period,
                 ),
-                AggregateRequirement(
-                    id="whole_by_year",
-                    decision_ids=["measure"],
-                    input_id="whole",
-                    reduction=Reduction.SUM,
+                aggregate_of(
+                    "whole_by_year",
+                    "whole",
                     group_by=(GroupBy.ENTITY, GroupBy.PERIOD)
                     if scope is DenominatorScope.PER_AXIS
                     else (GroupBy.PERIOD,),
                 ),
-                ShareOfRequirement(
-                    id="share",
-                    decision_ids=["measure"],
-                    numerator=RequirementSide(input_id="part"),
-                    denominator=RequirementSide(input_id="whole_by_year"),
-                    axis="donor",
-                    denominator_scope=scope,
-                ),
+                share_of("share", "part", "whole_by_year", axis="donor", denominator_scope=scope),
             ],
             asks=["Each donor's share of ODA to Kenya, each year since 2015"],
             ask_breakdowns=(breakdown,),
@@ -7359,14 +6720,7 @@ def test_a_pooled_share_answering_an_ask_over_another_party_is_left_to_its_own_c
         across=("donor",),
     )
     side = RequirementSide(input_id=dataset.id)
-    share = ShareOfRequirement(
-        id="share",
-        decision_ids=["measure"],
-        numerator=side,
-        denominator=side,
-        axis="donor",
-        denominator_scope=DenominatorScope.POOLED,
-    )
+    share = share_of("share", side, side, axis="donor", denominator_scope=DenominatorScope.POOLED)
     plan = _plan(
         decision(fixes=DecisionFixes(denominator_scope=DenominatorScope.POOLED)),
         evidence_requirements=[dataset, share],
@@ -7459,18 +6813,8 @@ def _g7_africa_share(*, whole: DatasetRequirement, pooled: bool = False) -> list
         period=Period(start=1960, end=2024),
         source_spec_id=_PIN,
     )
-    total = AggregateRequirement(
-        id="g7_total_pooled",
-        input_id=whole.id,
-        reduction=Reduction.SUM,
-        group_by=(GroupBy.PERIOD,),
-    )
-    share = ShareOfRequirement(
-        id="g7_africa_share",
-        decision_ids=["measure"],
-        numerator=RequirementSide(input_id=part.id),
-        denominator=RequirementSide(input_id=total.id if pooled else whole.id),
-    )
+    total = aggregate_of("g7_total_pooled", whole.id, GroupBy.PERIOD, decision_ids=())
+    share = share_of("g7_africa_share", part.id, total.id if pooled else whole.id)
     return [part, whole, *([total] if pooled else []), share]
 
 
@@ -7722,9 +7066,7 @@ def test_a_part_naming_the_set_it_read_across_keeps_its_whole_s_sum(
     africa = Entity(name="Africa", role="recipient")
     part, whole, total, share = _g7_africa_share(whole=_G7_WHOLE, pooled=True)
     each = part.model_copy(update={"entities": (africa,), "across": ("donor",)})
-    pooled = AggregateRequirement(
-        id="g7_africa_pooled", input_id=each.id, reduction=Reduction.SUM, group_by=(GroupBy.PERIOD,)
-    )
+    pooled = aggregate_of("g7_africa_pooled", each.id, GroupBy.PERIOD, decision_ids=())
     over_pool = share.model_copy(update={"numerator": RequirementSide(input_id=pooled.id)})
     written = [each, pooled, whole, total, over_pool]
     plan = _plan(
@@ -7787,12 +7129,7 @@ def test_years_asked_for_apart_are_one_listed_filter_over_the_range(
     """ "2000 and 2020" read 2000-2020 and keep the two years, whatever lies
     between: one `period_in` filter, with no predicate per year dropped."""
     dataset = requirement(id="aid", period=Period(start=first, end=last))
-    kept = FilterRequirement(
-        id="two_years",
-        decision_ids=["measure"],
-        input_id="aid",
-        predicates=(PeriodIn(years=(last, first)),),
-    )
+    kept = filter_of("two_years", "aid", PeriodIn(years=(last, first)))
 
     plan = _plan(decision(), evidence_requirements=[dataset, kept])
 
@@ -7806,12 +7143,7 @@ def test_a_listed_year_the_input_does_not_hold_is_refused(
     decision: DecisionFactory, requirement: RequirementFactory
 ) -> None:
     dataset = requirement(id="aid", period=Period(start=2000, end=2020))
-    kept = FilterRequirement(
-        id="two_years",
-        decision_ids=["measure"],
-        input_id="aid",
-        predicates=(PeriodIn(years=(1999, 2020)),),
-    )
+    kept = filter_of("two_years", "aid", PeriodIn(years=(1999, 2020)))
 
     with pytest.raises(ValidationError, match="keeps 1999, which 2000-2020 does not hold"):
         _plan(decision(), evidence_requirements=[dataset, kept])

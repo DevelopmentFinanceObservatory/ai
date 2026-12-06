@@ -136,17 +136,7 @@ def test_a_role_level_filter_leaves_another_roles_mixed_levels_in_place() -> Non
         mixed_levels=True,
         level_filterable=True,
     )
-    shape = FrameShape(
-        roles=(recipient, donor),
-        measures=1,
-        value=ValueKind.MEASURED,
-        time=TimeLabel.OBSERVATION,
-        period=_PERIOD,
-        one_row_per_entity=False,
-        cut_per_period=False,
-        limited=False,
-        roots=("req_a",),
-    )
+    shape = _shape(roles=(recipient, donor))
 
     kept = filtered(
         shape,

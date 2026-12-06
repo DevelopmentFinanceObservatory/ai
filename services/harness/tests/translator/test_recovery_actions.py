@@ -83,6 +83,7 @@ from translator.tool import build_translator_core
 
 from ..pipeline.translation.conftest import _envelope, _spec
 from ..split_plan import stored_split_plan
+from ..support.requirement_builders import aggregate_of, share_of
 
 DraftFactory = Callable[..., Plan]
 DecisionFactory = Callable[..., Decision]
@@ -225,38 +226,25 @@ async def test_source_ambiguous_action_refers(
     assert len(referred["referral"]["candidates"]) == 2
 
 
-async def test_no_data_action_refers(
+@pytest.mark.parametrize(
+    ("measure", "kind"),
+    [("unicorn horns", "no_data"), ("unsupported ask", "unsupported_ask")],
+)
+async def test_a_discovery_refusal_action_refers(
     surface: ParentSurface,
     draft: DraftFactory,
     requirement: RequirementFactory,
     derived_requirement: DerivedRequirementFactory,
     context_holding: ContextHolding,
+    measure: str,
+    kind: str,
 ) -> None:
     context = context_holding(
-        draft(evidence_requirements=[requirement(measure="unicorn horns"), derived_requirement()])
+        draft(evidence_requirements=[requirement(measure=measure), derived_requirement()])
     )
     core = _core(surface)
     result = await core.discover_source(requirement_id="annual_debt_service", state=context.state)
-    assert result["action"]["arguments"]["kind"] == "no_data"
-
-    referred = await _replay_action(core, result["action"], context)
-
-    assert referred["outcome"] == "referred"
-
-
-async def test_unsupported_ask_action_refers(
-    surface: ParentSurface,
-    draft: DraftFactory,
-    requirement: RequirementFactory,
-    derived_requirement: DerivedRequirementFactory,
-    context_holding: ContextHolding,
-) -> None:
-    context = context_holding(
-        draft(evidence_requirements=[requirement(measure="unsupported ask"), derived_requirement()])
-    )
-    core = _core(surface)
-    result = await core.discover_source(requirement_id="annual_debt_service", state=context.state)
-    assert result["action"]["arguments"]["kind"] == "unsupported_ask"
+    assert result["action"]["arguments"]["kind"] == kind
 
     referred = await _replay_action(core, result["action"], context)
 
@@ -727,12 +715,7 @@ async def test_a_share_whole_pinned_to_its_numerators_donor_keeps_no_donor_on_th
                     entities=[kenya, Entity(name="United States", role="donor")],
                     period=Period(start=2015, end=2022),
                 ),
-                ShareOfRequirement(
-                    id="ratio",
-                    decision_ids=["measure"],
-                    numerator=RequirementSide(input_id="part"),
-                    denominator=RequirementSide(input_id="oda"),
-                ),
+                share_of("ratio", "part", "oda"),
             ],
         )
 
@@ -799,13 +782,7 @@ _TOP_DONORS = RankRequirement(
     window_start=2022,
     window_end=2022,
 )
-_TOTAL = AggregateRequirement(
-    id="total",
-    decision_ids=["measure"],
-    input_id="oda",
-    reduction=Reduction.SUM,
-    group_by=(GroupBy.PERIOD,),
-)
+_TOTAL = aggregate_of("total", "oda", GroupBy.PERIOD)
 _NAME_THE_TOTAL = (
     "name 'official donors (DAC)' as donor in `entities` and drop 'donor' from `across`"
 )
