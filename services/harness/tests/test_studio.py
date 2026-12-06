@@ -75,15 +75,12 @@ from compiler.surface import (
     ToolSurface,
     note_spec_use,
 )
-from data_mcp.client import UpstreamClient
-from data_mcp.definition_store import (
-    InMemoryDefinitionStore,
-    canonicalize,
-    spec_id_for,
-)
-from data_mcp.definition_store import set_store as set_definition_store
+from data_mcp.definitions.holder import set_store as set_definition_store
+from data_mcp.definitions.identity import canonicalize, spec_id_for
+from data_mcp.definitions.memory import InMemoryDefinitionStore
 from data_mcp.server import mcp as data_mcp
 from data_mcp.settings import Settings as DataMcpSettings
+from data_mcp.upstream.client import UpstreamClient
 from dfo_frame_grammar import Frame
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
@@ -197,7 +194,7 @@ from planner.plan import Plan as PlannerPlan
 from planner.stated_scope import TextReading
 from planner.tool_results import ProblemCode
 from planner.workflow import SelectedSource, ToolId, Workflow, WorkflowStep
-from presentation_mcp.platform_contract import RESOLVED_PAYLOAD_META_KEY
+from presentation_mcp.assembler.contract import RESOLVED_PAYLOAD_META_KEY
 from sqlalchemy import text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncEngine

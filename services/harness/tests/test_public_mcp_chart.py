@@ -28,7 +28,7 @@ from typing import Any, Protocol, cast
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
-from analysis_mcp.runner_client import DerivedUnread
+from analysis_mcp.runner.derived import DerivedUnread
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records import record_verdict
 from common.materialisation.records.mint_record import (
@@ -56,11 +56,11 @@ from common.moves.rules import MOVES_META_KEY
 from common.service.call_limit import CallDeadline, use_call_deadline
 from common.service.caller import MCP_SURFACE
 from common.service.row_budget import RowBudget
-from data_mcp import client_holder
-from data_mcp.deadline import current_call_budget
-from data_mcp.definition_store import DefinitionStoreUnavailable, StoredDefinition
-from data_mcp.definition_store import set_store as set_definition_store
-from data_mcp.definition_store.identity import IdentityMismatch
+from data_mcp.definitions.holder import set_store as set_definition_store
+from data_mcp.definitions.identity import IdentityMismatch
+from data_mcp.definitions.protocol import DefinitionStoreUnavailable, StoredDefinition
+from data_mcp.upstream import holder as client_holder
+from data_mcp.upstream.deadline import current_call_budget
 from dfo_analysis_engine.engine.aggregate import run_aggregate
 from dfo_frame_grammar import Frame
 from fastmcp import Client
@@ -126,8 +126,9 @@ from harness.rolling_cards import RollingCards, WindowUnread, holds_relative_per
 from harness.settings import Settings
 from harness.tool_contracts import HarnessCode, harness_refusal
 from mcp.types import TextContent
-from presentation_mcp.platform_contract import RESOLVED_PAYLOAD_META_KEY, Refusal
-from presentation_mcp.server import _refusal_result, _write_result, app_meta
+from presentation_mcp.assembler.contract import RESOLVED_PAYLOAD_META_KEY, Refusal
+from presentation_mcp.server import app_meta
+from presentation_mcp.tools import _refusal_result, _write_result
 
 from . import drawn_cards
 from .chart_limits import LIMITS, admit

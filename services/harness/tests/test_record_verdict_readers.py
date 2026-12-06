@@ -16,8 +16,8 @@ from typing import Any, get_args
 
 import httpx2
 import pytest
-from analysis_mcp import runner_tree
-from analysis_mcp.tool_errors import ToolRefusal as AnalysisRefusal
+from analysis_mcp.errors.refusal import ToolRefusal as AnalysisRefusal
+from analysis_mcp.runner import tree
 from common.apis.move_facts import MoveFacts
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records import record_verdict
@@ -31,12 +31,13 @@ from common.materialisation.records.record_lookup import (
 )
 from common.materialisation.records.record_verdict import RecordOutcome
 from common.materialisation.stores.holder import RecordUndecodable, StoreUnread
-from data_mcp import client_holder, export_data_tool
-from data_mcp.client import UpstreamClient
-from data_mcp.definition_store import StoredDefinition
-from data_mcp.definition_store import set_store as set_definition_store
+from data_mcp.definitions.holder import set_store as set_definition_store
+from data_mcp.definitions.protocol import StoredDefinition
+from data_mcp.export import tool as export_data_tool
+from data_mcp.refusals.refusal import ToolRefusal as DataRefusal
 from data_mcp.settings import Settings as DataMcpSettings
-from data_mcp.tool_errors import ToolRefusal as DataRefusal
+from data_mcp.upstream import holder as client_holder
+from data_mcp.upstream.client import UpstreamClient
 from harness import frame_rows, orchestrator_tools
 from harness.frame_rows import KindsUnread
 from harness.public_mcp import steps
@@ -45,8 +46,8 @@ from harness.public_mcp.macros import macro_handlers, stated_facts
 from harness.public_mcp.ops import OpResult
 from harness.rolling_cards import RollingCards, WindowUnread
 from mcp.types import TextContent
-from presentation_mcp.client import PlatformAssembler
-from presentation_mcp.platform_contract import Refusal
+from presentation_mcp.assembler.client import PlatformAssembler
+from presentation_mcp.assembler.contract import Refusal
 from presentation_mcp.settings import Settings as PresentationSettings
 
 _SPEC = "spec_" + "3" * 32
@@ -272,11 +273,11 @@ def _analysis(answer: object) -> Answer:
 
 
 async def _analysis_root() -> Answer:
-    return _analysis(await runner_tree.root_node(_REF))
+    return _analysis(await tree.root_node(_REF))
 
 
 async def _analysis_rebuild() -> Answer:
-    return _analysis(await runner_tree.spec_root(_REF))
+    return _analysis(await tree.spec_root(_REF))
 
 
 async def _export() -> Answer:
@@ -496,9 +497,9 @@ def test_every_reader_of_a_verdict_is_in_the_table() -> None:
             outcome_readers.add(name)
 
     assert readers == {
-        "services/analysis-mcp/src/analysis_mcp/runner_tree.py",
-        "services/data-mcp/src/data_mcp/export_data_tool.py",
-        "services/presentation-mcp/src/presentation_mcp/client.py",
+        "services/analysis-mcp/src/analysis_mcp/runner/tree.py",
+        "services/data-mcp/src/data_mcp/export/tool.py",
+        "services/presentation-mcp/src/presentation_mcp/assembler/client.py",
         "services/harness/src/harness/public_mcp/macros.py",
         "services/harness/src/harness/public_mcp/chart.py",
         "services/harness/src/harness/rolling_cards.py",

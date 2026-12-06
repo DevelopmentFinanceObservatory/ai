@@ -198,9 +198,10 @@ from common.service.call_limit import CallDeadline, current_call_deadline, use_c
 from common.telemetry.mcp_middleware import WRITE_TOKEN_KEY
 from fastmcp.tools.base import Tool, ToolResult
 from mcp.types import ContentBlock, TextContent, ToolAnnotations
-from presentation_mcp.client import COMPONENT_ID_PATTERN, WRITE_TOKEN_PATTERN
-from presentation_mcp.platform_contract import RESOLVED_PAYLOAD_META_KEY
-from presentation_mcp.projection import ROWLESS_NOTICE, UNKNOWN_HOST_ROWLESS_NOTICE, card_facts
+from presentation_mcp.assembler.contract import RESOLVED_PAYLOAD_META_KEY
+from presentation_mcp.assembler.refusals import COMPONENT_ID_PATTERN, WRITE_TOKEN_PATTERN
+from presentation_mcp.projection.card_facts import card_facts
+from presentation_mcp.projection.projection import ROWLESS_NOTICE, UNKNOWN_HOST_ROWLESS_NOTICE
 from presentation_mcp.server import app_meta
 from pydantic import PrivateAttr
 
@@ -2074,7 +2075,7 @@ def _require_resolved(written: OpResult, arguments: Mapping[str, Any]) -> None:
 def _component_of(written: OpResult) -> dict[str, str] | None:
     """The `{component_id, write_token}` a `write_component` reply names, with the keys it
     names, `None` for a refusal or a reply naming neither. Each is read from the place
-    presentation-mcp writes it (`presentation_mcp.server._write_result`): the top level
+    presentation-mcp writes it (`presentation_mcp.tools._write_result`): the top level
     of `structuredContent` when that carries the payload; else the payload's JSON block
     for the id and the last line of the reply's last text block, the token block, for
     the token. No other text is read, since a series label can look like either."""

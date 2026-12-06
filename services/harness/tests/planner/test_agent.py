@@ -59,11 +59,12 @@ from compiler.surface import (
     ToolSurface,
     ToolSurfaceUnavailableError,
 )
-from data_mcp.definition_store import InMemoryDefinitionStore, canonicalize, spec_id_for
-from data_mcp.definition_writes import MAX_IDENTITY_BYTES, windowed_identity
-from data_mcp.search_result import SEARCH_ENVELOPE_META_KEY
+from data_mcp.definitions.identity import canonicalize, spec_id_for
+from data_mcp.definitions.memory import InMemoryDefinitionStore
+from data_mcp.definitions.writes import MAX_IDENTITY_BYTES, windowed_identity
+from data_mcp.refusals.refusal import ToolRefusal, to_tool_result
+from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from data_mcp.server import mcp as data_mcp
-from data_mcp.tool_errors import ToolRefusal, to_tool_result
 from harness import plan_display
 from harness.graph.state import (
     ORCHESTRATOR_SEARCHES_KEY,
@@ -13412,7 +13413,7 @@ _EUR_2020_FOUND = "spec_" + "3a" * 16
 
 def _read_in(spec_id: str, unit: dict[str, Any]) -> dict[str, Any]:
     """The France to Kenya block as Search re-reads it in `unit` under `spec_id`,
-    its identity requesting the unit (`data_mcp.definition_writes.unit_identity`)."""
+    its identity requesting the unit (`data_mcp.definitions.writes.unit_identity`)."""
     block = copy.deepcopy(_FRANCE_KENYA)
     block["spec_id"] = block["definition"]["spec_id"] = spec_id
     block["definition"]["identity"]["facets"] = {"unit": {"request": unit}}

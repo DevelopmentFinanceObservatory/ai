@@ -37,7 +37,7 @@ from common.reading.held_note import (
 from common.reading.lists import joined
 from compiler.evidence import read_unit_currency, read_unit_dcid
 from compiler.sources import PROVIDER_ACCOUNT, block_concept_label, stat_var_count, warning_code
-from data_mcp.scope import ChoiceOrigin, ScopeAxis, ScopeEntry, TextOrigin
+from data_mcp.search.scope import ChoiceOrigin, ScopeAxis, ScopeEntry, TextOrigin
 from dfo_analysis_engine.place_type import FLOW_ROLE_COLUMNS
 from executor.classify import RECOVERABLE_SPEC_CODES
 from executor.ledger import RunStatus
@@ -1745,7 +1745,7 @@ def _block_name(block: Mapping[str, Any] | None) -> str | None:
 # The axis a count chip names: a part's other ways of counting its flow
 # (`SearchReading.alternatives`), which Search offers as datasets of their own
 # rather than as a scope choice of the part. No scope axis
-# (`data_mcp.scope.ScopeAxis`) takes this name, so a count choice's id
+# (`data_mcp.search.scope.ScopeAxis`) takes this name, so a count choice's id
 # (`count_choice_id`) cannot equal a scope choice's. A plan card's count row
 # names the same axis (`harness.plan_display.count_choice_id`).
 COUNT_AXIS = plan_display.COUNT_AXIS
@@ -2014,7 +2014,7 @@ def _served_name(block: Mapping[str, Any] | None) -> str | None:
     """Search's name for what `block` counts: `resolved.concept_label`, which
     states no basis, since the basis line states the measure as a clause, else
     `resolved.shape.label`, the `measure` the search digest shows the model
-    (`data_mcp.digest`), as Search composed it. `None` when the block states
+    (`data_mcp.search.digest`), as Search composed it. `None` when the block states
     neither.
     """
     concept = block_concept_label(block)

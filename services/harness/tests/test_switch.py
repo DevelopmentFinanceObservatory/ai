@@ -39,14 +39,14 @@ from compiler.surface import (
     ToolCallResult,
     ToolSchema,
 )
-from data_mcp import client_holder
-from data_mcp.client import UpstreamClient
-from data_mcp.definition_store import InMemoryDefinitionStore
-from data_mcp.definition_store.identity import canonicalize, spec_id_for
-from data_mcp.definition_writes import unit_identity, windowed_identity
-from data_mcp.search_result import SEARCH_ENVELOPE_META_KEY
+from data_mcp.definitions.identity import canonicalize, spec_id_for
+from data_mcp.definitions.memory import InMemoryDefinitionStore
+from data_mcp.definitions.writes import unit_identity, windowed_identity
+from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from data_mcp.server import mcp as data_mcp
 from data_mcp.settings import Settings as DataMcpSettings
+from data_mcp.upstream import holder as client_holder
+from data_mcp.upstream.client import UpstreamClient
 from executor.ledger import InMemoryRunLedger
 from executor.outcomes import Accepted
 from executor.run import execute_approved_plan
@@ -2493,7 +2493,7 @@ _WINDOWS = {_FK_GROSS: (2018, 2022), _OTHER: (2010, 2014)}
 def _read_in(spec_id: str, unit: Mapping[str, Any], start: int, end: int) -> dict[str, Any]:
     """The France to Kenya block as Search reads it in `unit` under
     `spec_id`, over `start` to `end`, its identity requesting the unit
-    (`data_mcp.definition_writes.unit_identity`)."""
+    (`data_mcp.definitions.writes.unit_identity`)."""
     block = copy.deepcopy(_FRANCE_KENYA)
     block["spec_id"] = block["definition"]["spec_id"] = spec_id
     identity = block["definition"]["identity"]

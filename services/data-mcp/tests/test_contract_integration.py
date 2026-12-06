@@ -18,8 +18,9 @@ from pathlib import Path
 import httpx2
 import jsonschema
 import pytest
-from data_mcp.definition_store import canonicalize, spec_id_for
-from data_mcp.graph_wire import (
+from data_mcp.definitions.identity import canonicalize, spec_id_for
+from data_mcp.search.tool import SearchContext, SearchPart, SearchSource, to_wire_request
+from data_mcp.upstream.graph_wire import (
     CountryNode,
     DatasetNode,
     NodeResponse,
@@ -27,7 +28,6 @@ from data_mcp.graph_wire import (
     SourceNode,
     StatVarNode,
 )
-from data_mcp.search_tool import SearchContext, SearchPart, SearchSource, to_wire_request
 
 _GRAPH_SCHEMA_SNAPSHOT = Path(__file__).resolve().parent / "fixtures" / "graph_api_schema.json"
 
@@ -120,7 +120,7 @@ async def test_healthz_endpoint_is_reachable() -> None:
 
 
 # Graph node door: validates a real node response against the generated wire models,
-# distinct from the fixture round-trips in test_node_lookup.py, which replay apis'
+# distinct from the fixture round-trips in upstream/test_nodes.py, which replay apis'
 # documented examples.
 
 

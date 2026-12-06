@@ -28,8 +28,9 @@ import harness.mcp_client as mcp_client_module
 import httpx2
 import mcp.types as mt
 import pytest
-from analysis_mcp.runner_client import DerivedUnread
+from analysis_mcp.runner.derived import DerivedUnread
 from common.materialisation.frame_ref import FrameRef
+from common.mcp.refusal import RetryMode
 from common.reading.period_note import period_note
 from common.service.caller import (
     conversation_caller,
@@ -50,18 +51,22 @@ from compiler.surface import (
     current_spec_uses,
     transient,
 )
-from data_mcp import client_holder, get_data_tool, mint_admission, search_tool, stat_var_list
-from data_mcp.client import UpstreamClient
-from data_mcp.definition_store import DefinitionStoreUnavailable
-from data_mcp.definition_store import set_store as set_definition_store
-from data_mcp.digest import render_answer
-from data_mcp.manifest import Manifest
-from data_mcp.operations import PollUpdate
-from data_mcp.search_result import SEARCH_DOCUMENTS_META_KEY, SEARCH_ENVELOPE_META_KEY
-from data_mcp.search_tool import SearchContext
+from data_mcp.definitions.holder import set_store as set_definition_store
+from data_mcp.definitions.protocol import DefinitionStoreUnavailable
+from data_mcp.frames import stat_var_list
+from data_mcp.frames.stat_var_list import STAT_VARS_OMITTED_KEY
+from data_mcp.get_data import admission as mint_admission
+from data_mcp.get_data import tool as get_data_tool
+from data_mcp.get_data.manifest import Manifest
+from data_mcp.search import tool as search_tool
+from data_mcp.search.answer import render_answer
+from data_mcp.search.result import SEARCH_DOCUMENTS_META_KEY, SEARCH_ENVELOPE_META_KEY
+from data_mcp.search.tool import SearchContext
 from data_mcp.server import mcp as data_mcp
 from data_mcp.settings import Settings as DataMcpSettings
-from data_mcp.stat_var_list import STAT_VARS_OMITTED_KEY
+from data_mcp.upstream import holder as client_holder
+from data_mcp.upstream.client import UpstreamClient
+from data_mcp.upstream.operations import PollUpdate
 from executor.classify import MAX_ATTEMPTS_PER_STEP
 from fastmcp import FastMCP
 from fastmcp.server.dependencies import get_context
@@ -102,14 +107,14 @@ from harness.wire import (
 from mcp import MCPError
 from mcp.types import INTERNAL_ERROR, INVALID_PARAMS, REQUEST_TIMEOUT, ErrorData
 from opentelemetry import context as otel_context
-from presentation_mcp import server as presentation_server
-from presentation_mcp.platform_contract import (
+from presentation_mcp import server as presentation_mcp_server
+from presentation_mcp import tools
+from presentation_mcp.assembler.contract import (
     PERIOD_META_KEY,
     RESOLVED_PAYLOAD_META_KEY,
     Caller,
     Ceiling,
     Refusal,
-    RetryMode,
 )
 from pydantic import TypeAdapter, ValidationError
 from testkit.clock import FakeClock, until
@@ -283,7 +288,7 @@ async def test_the_executor_refuses_an_analysis_tool_as_unknown(
 def _presentation_result(refusal: Refusal, *, tool: str = "write_component") -> SimpleNamespace:
     """`refusal` as presentation-mcp's server answers it, in the shape the
     executor's client reads."""
-    result = presentation_server._refusal_result(refusal, tool=tool)
+    result = tools._refusal_result(refusal, tool=tool)
     return SimpleNamespace(
         is_error=True,
         structured_content=result.structured_content,
@@ -3183,8 +3188,8 @@ class _ChildSees(Middleware):
             "session": _harness_call_attributes(),
             "search_context": search_tool._request_context(),
             "admission": mint_admission.requested_admission(),
-            "writer": presentation_server._transport_caller(),
-            "views": presentation_server._view_support(ctx),
+            "writer": tools._transport_caller(),
+            "views": tools._view_support(ctx),
         }
         self.seen.append(seen)
         if name == "get_data" and seen["admission"] is None:
@@ -3248,7 +3253,7 @@ def _without_clock(outcome: dict[str, Any]) -> dict[str, Any]:
 
 def _real_child(name: str) -> FastMCP:
     """The real child server `name`, which the composed app's lifespan starts."""
-    return data_mcp if name == "data-mcp" else presentation_server.mcp
+    return data_mcp if name == "data-mcp" else presentation_mcp_server.mcp
 
 
 async def test_one_turn_sends_each_child_what_its_readers_read(
@@ -3279,7 +3284,7 @@ async def test_one_turn_sends_each_child_what_its_readers_read(
     async with running_lifespan(app):
         current_conversation_id.set(_PARITY_CONVERSATION)
         current_turn_id.set(_PARITY_TURN)
-        servers = (data_mcp, presentation_server.mcp)
+        servers = (data_mcp, presentation_mcp_server.mcp)
         for server in servers:
             server.middleware.insert(0, recorder)
         resolver = McpResolver(settings=settings)
@@ -3445,7 +3450,7 @@ async def _classified_call(
     """How a call to a real child with `fault` ends, and how many times the child
     saw the call cancelled."""
     child, kind = fault.split("-", 1)
-    server = data_mcp if child == "data" else presentation_server.mcp
+    server = data_mcp if child == "data" else presentation_mcp_server.mcp
     # Short only where the call is held: a refused call's traceback is logged
     # before it answers, which can take longer.
     held = kind.startswith("hangs-past-its-deadline")
@@ -3464,7 +3469,7 @@ async def _classified_call(
             patch.setattr(search_tool, "get_client", _raising_tool)
         elif kind == "tool-raises":
             # Tests start presentation-mcp with no platform, so it mounts no tools.
-            presentation_server.mcp.tool(name="describe_frame")(_raising_describe_frame)
+            presentation_mcp_server.mcp.tool(name="describe_frame")(_raising_describe_frame)
         elif kind == "caller-unnamed":
             patch.setattr(mcp_client_module, "current_caller_turn", _unnamed_caller)
         else:
@@ -3487,7 +3492,7 @@ async def _classified_call(
                 await until(lambda: hangs.cancelled > 0, timeout=1.0)
         finally:
             if kind == "tool-raises" and child == "presentation":
-                presentation_server.mcp.local_provider.remove_tool("describe_frame")
+                presentation_mcp_server.mcp.local_provider.remove_tool("describe_frame")
             if added is not None:
                 server.middleware.remove(added)
     return classified, hangs.cancelled

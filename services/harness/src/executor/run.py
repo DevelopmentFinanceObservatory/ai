@@ -240,18 +240,18 @@ from compiler.surface import (
     step_budget,
     transient,
 )
-from data_mcp.artifact_resource import ArtifactRefusalError
-from data_mcp.graph_wire import NotHeldEntry
-from data_mcp.manifest import Manifest
-from data_mcp.node_lookup import describe_nodes
-from data_mcp.series_statistics import (
+from data_mcp.export.artifact_resource import ArtifactRefusalError
+from data_mcp.frames.series_statistics import (
     SERIES_STATISTICS_ARROW_SCHEMA,
     SeriesStatisticsSchemaError,
     continuing_method,
     fetch_series_statistics_table,
     find_statistics_artifact,
 )
-from data_mcp.stat_var_list import with_stat_var_list, without_long_stat_var_list
+from data_mcp.frames.stat_var_list import with_stat_var_list, without_long_stat_var_list
+from data_mcp.get_data.manifest import Manifest
+from data_mcp.upstream.graph_wire import NotHeldEntry
+from data_mcp.upstream.nodes import describe_nodes
 from dfo_frame_grammar import shift_period
 from fastmcp.exceptions import ResourceError
 from planner.plan import DatasetRequirement, Plan, PlanStatus, plan_revision
@@ -549,9 +549,9 @@ async def default_fetch_series_stats(manifest: Manifest) -> pa.Table | None:
     """The table `evidence_from_manifest` keeps as `RetrievalEvidence.series`.
 
     Fetched off `manifest`'s own statistics artifact through
-    `data_mcp.series_statistics` -- the same package `get_data` (data-mcp)
+    `data_mcp.frames.series_statistics` -- the same package `get_data` (data-mcp)
     itself uses, live in this process since the deployed topology runs
-    data-mcp in process with the harness today (`data_mcp.client_holder`'s
+    data-mcp in process with the harness today (`data_mcp.upstream.holder`'s
     own docstring). `execute_approved_plan`'s default `fetch_series_stats`;
     a caller whose tool surface allows no real upstream call passes its own.
 
@@ -632,7 +632,7 @@ async def default_fetch_series_stats(manifest: Manifest) -> pa.Table | None:
 
 
 async def default_label_refs(cells: Sequence[Cell]) -> Mapping[Cell, str]:
-    """The names the graph gives `cells`, through `data_mcp.node_lookup.describe_nodes`:
+    """The names the graph gives `cells`, through `data_mcp.upstream.nodes.describe_nodes`:
     `execute_approved_plan`'s default `label_refs`. A breakdown cell takes the label of a
     code of its own axis, as the figures name it (`common.reading.breakdown_labels.code_label`), and
     any other cell its node's label."""

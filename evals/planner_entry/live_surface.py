@@ -49,7 +49,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import httpx2
-from analysis_mcp.identity import OP_SPEC_HASH_PREFIX
+from analysis_mcp.opspec.identity import OP_SPEC_HASH_PREFIX
 from analysis_mcp.server import mcp as analysis_mcp
 from attribution import (
     DEGRADED_FETCH,
@@ -61,10 +61,10 @@ from common.materialisation.frame_ref import FrameRef
 from common.materialisation.stores.holder import get_store as get_frame_store
 from compiler.parent_surface import ParentSurface
 from compiler.surface import ToolCallResult, ToolSchema
-from data_mcp import resolution
-from data_mcp.get_data_digest import DEGRADED_FRAME_NOTE
-from data_mcp.node_lookup import NodeOutcome
+from data_mcp.get_data.digest import DEGRADED_FRAME_NOTE
 from data_mcp.server import mcp as data_mcp
+from data_mcp.upstream import resolution
+from data_mcp.upstream.nodes import NodeOutcome
 from dfo_frame_grammar import Frame
 from fastmcp import Client
 from harness.agents import studio_deadlines
@@ -306,7 +306,7 @@ class LiveSurface:
 
         Raises:
             LookupError: The process's store holds no frame under `ref`.
-            analysis_mcp.runner_client.DerivedUnread: dfo-apis serves no such
+            analysis_mcp.runner.client.DerivedUnread: dfo-apis serves no such
                 derived frame.
         """
         self.watchdog.raise_if_down()

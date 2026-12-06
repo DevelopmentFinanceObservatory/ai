@@ -42,8 +42,8 @@ from common.reading.periods import period_year
 from common.telemetry.tracing import end_turn_segment, start_turn_segment
 from compiler.sources import alternative_definitions, source_from_spec_block
 from compiler.surface import SpecUse
-from data_mcp.definition_store.identity import IdentityMismatch
-from data_mcp.definition_writes import IdentityUnusable, caller_definition, windowed_identity
+from data_mcp.definitions.identity import IdentityMismatch
+from data_mcp.definitions.writes import IdentityUnusable, caller_definition, windowed_identity
 from executor.ledger import RunStatus
 from fastapi.responses import JSONResponse
 from planner.plan import PlanStatus, cut_user_text
@@ -2315,7 +2315,7 @@ def _copied_sources(
     """The spec_ids of `candidates` that one of `sources` copies over another window.
 
     A copy's identity is its source's with `requested_window` replaced
-    (`data_mcp.definition_writes.windowed_identity`), so a candidate whose
+    (`data_mcp.definitions.writes.windowed_identity`), so a candidate whose
     identity over the copy's window hashes to the copy's spec_id is the one
     it copies.
     """

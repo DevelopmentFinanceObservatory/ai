@@ -35,10 +35,10 @@ from dataclasses import dataclass
 from typing import Any
 
 import httpx2
-from analysis_mcp import verbs
-from data_mcp.definition_store import StoredDefinition
-from data_mcp.definition_store import get_store as get_definition_store
-from data_mcp.definition_store.identity import verify_write
+from analysis_mcp.runner import verbs
+from data_mcp.definitions.holder import get_store as get_definition_store
+from data_mcp.definitions.identity import verify_write
+from data_mcp.definitions.protocol import StoredDefinition
 from data_mcp.settings import Settings as DataMcpSettings
 from fastmcp import Client
 from harness.combined_mcp import build_combined_mcp
@@ -151,7 +151,7 @@ def outcome(writes: list[Exchange], view: Mapping[str, Any], refused: str | None
 
 async def _searched(spec_id: str) -> None:
     """Put the definition dfo-apis' registry holds for `spec_id` in data-mcp's definition
-    store, as `search` registers each spec it returns (`data_mcp.search_tool`), so
+    store, as `search` registers each spec it returns (`data_mcp.search.tool`), so
     `/mcp` reads a frame's window from it as it does after a search."""
     async with httpx2.AsyncClient(base_url=DataMcpSettings().dfo_apis_url) as apis:
         answer = await apis.get(f"/api/datasets/{spec_id}")

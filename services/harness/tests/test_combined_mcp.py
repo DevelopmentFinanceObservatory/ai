@@ -39,17 +39,18 @@ import httpx2
 import langfuse
 import pytest
 from analysis_mcp import server as analysis_server
-from analysis_mcp import tool_errors as analysis_tool_errors
-from analysis_mcp.fixtures import seed_fixture_store
-from analysis_mcp.runner_client import RunnerClient, runner_holder
-from analysis_mcp.summary import VerbSummary
-from analysis_mcp.verbs import FOLLOWS_TREE
+from analysis_mcp.errors import codes as errors_codes
+from analysis_mcp.errors import refusal as errors_refusal
+from analysis_mcp.frames.seed import seed_fixture_store
+from analysis_mcp.runner.derived import RunnerClient, runner_holder
+from analysis_mcp.runner.verbs import FOLLOWS_TREE
+from analysis_mcp.summary.checks import VerbSummary
 from common.apis.move_facts import MoveFacts
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.mint_record import MintRecord
 from common.materialisation.stores.holder import get_store as get_frame_store
 from common.mcp import refusal as refusal_module
-from common.mcp.refusal import internal_error_message, refusal_meta
+from common.mcp.refusal import RetryMode, internal_error_message, refusal_meta
 from common.moves import jev as jev_
 from common.moves import rules as next_moves
 from common.moves.jev import JevSettings, jev_settings
@@ -61,39 +62,32 @@ from common.service.caller import supplied_caller
 from common.service.logging import JSON_FIELDS, configure_logging
 from common.telemetry import tracing as telemetry
 from common.telemetry.uri_redaction import UriRedactingExporter
-from data_mcp import (
-    artifact_resource,
-    client_holder,
-    definition_registration,
-    get_data_tool,
-    skills_resources,
-)
 from data_mcp import server as data_server
-from data_mcp import tool_errors as data_tool_errors
-from data_mcp.client import UpstreamClient
-from data_mcp.deadline import (
+from data_mcp.definitions import registration as definition_registration
+from data_mcp.definitions.holder import get_store, set_store
+from data_mcp.definitions.identity import canonicalize, spec_id_for
+from data_mcp.definitions.memory import InMemoryDefinitionStore
+from data_mcp.definitions.protocol import DefinitionStoreUnavailable, StoredDefinition
+from data_mcp.export import artifact_resource
+from data_mcp.frames.parse import frame_from_parquet_bytes
+from data_mcp.frames.register import MaterialisationOutcome, _read_outcome
+from data_mcp.get_data import mint
+from data_mcp.get_data import tool as get_data_tool
+from data_mcp.get_data.ledger import MintLedger
+from data_mcp.refusals import codes as refusals_codes
+from data_mcp.refusals import refusal as refusals_refusal
+from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
+from data_mcp.settings import Settings as DataMcpSettings
+from data_mcp.skills import resources as skills_resources
+from data_mcp.skills.extension import SKILLS_EXTENSION_ID, SkillsGetParams, SkillsListParams
+from data_mcp.upstream import holder as client_holder
+from data_mcp.upstream.client import UpstreamClient
+from data_mcp.upstream.deadline import (
     DEADLINE_RETRY_AFTER_S,
     DIRECT_CALL_BUDGET,
     EXTERNAL_CALL_BUDGET,
     CallBudget,
 )
-from data_mcp.definition_store import (
-    DefinitionStoreUnavailable,
-    InMemoryDefinitionStore,
-    StoredDefinition,
-    get_store,
-    set_store,
-)
-from data_mcp.definition_store.identity import canonicalize, spec_id_for
-from data_mcp.frame_materialisation import (
-    MaterialisationOutcome,
-    _read_outcome,
-    frame_from_parquet_bytes,
-)
-from data_mcp.mint_ledger import MintLedger
-from data_mcp.search_result import SEARCH_ENVELOPE_META_KEY
-from data_mcp.settings import Settings as DataMcpSettings
-from data_mcp.skills_extension import SKILLS_EXTENSION_ID, SkillsGetParams, SkillsListParams
 from dfo_spec_kit.registry import REGISTRY
 from fastmcp import Client, FastMCP
 from fastmcp.apps import UI_EXTENSION_ID, UI_MIME_TYPE
@@ -133,20 +127,21 @@ from opentelemetry import trace as otel_trace
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from opentelemetry.trace import SpanKind, StatusCode, format_trace_id
 from opentelemetry.util._once import Once
-from presentation_mcp import assembler_holder, theme
-from presentation_mcp import server as presentation_server
-from presentation_mcp.client import WRITE_TOKEN_HEADER, PlatformAssembler
-from presentation_mcp.platform_contract import (
+from presentation_mcp import server
+from presentation_mcp.assembler import holder
+from presentation_mcp.assembler.client import PlatformAssembler
+from presentation_mcp.assembler.contract import (
     RESOLVED_PAYLOAD_META_KEY,
     VIEW_SHELL_META_KEY,
     VIEW_STATE_META_KEY,
     Caller,
     ChartLimits,
     Refusal,
-    RetryMode,
     WriteReply,
 )
-from presentation_mcp.projection import ROWLESS_NOTICE, UNKNOWN_HOST_ROWLESS_NOTICE
+from presentation_mcp.assembler.refusals import WRITE_TOKEN_HEADER
+from presentation_mcp.projection.projection import ROWLESS_NOTICE, UNKNOWN_HOST_ROWLESS_NOTICE
+from presentation_mcp.views import theme
 from pydantic import BaseModel, ConfigDict, field_validator
 from pydantic import ValidationError as PydanticValidationError
 from sse_starlette import EventSourceResponse
@@ -162,7 +157,7 @@ TOKEN = "test-token"
 COMBINED = "/mcp/"
 # The child servers themselves, reached in memory: what each answers before the
 # combined server shapes it.
-DIRECT = (data_server.mcp, analysis_server.mcp, presentation_server.mcp)
+DIRECT = (data_server.mcp, analysis_server.mcp, server.mcp)
 PRESENTATION_TOOLS = ("write_component", "describe_frame", "describe_component")
 ROLLING_ARGUMENT_TOOLS = ("growth", "rank", "filter")
 # The verbs a `run_steps` step runs, each in its catalogue without `rolling_follows_tree`
@@ -296,7 +291,7 @@ class _StubPlatform:
 
 @pytest.fixture(autouse=True)
 def _stub_platform(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(presentation_server, "PlatformAssembler", _StubPlatform)
+    monkeypatch.setattr(server, "PlatformAssembler", _StubPlatform)
 
 
 @pytest.fixture
@@ -457,10 +452,10 @@ async def test_mcp_with_no_release_admitted_serves_everything_but_chart(
     """With no release admitted, `/mcp` lists no `chart`, and `run_steps` still runs an
     analysis step while a `chart` step, like `describe("op:chart")`, refuses as an op it
     does not run."""
-    monkeypatch.setattr(presentation_server, "PlatformAssembler", _UnreachablePlatform)
+    monkeypatch.setattr(server, "PlatformAssembler", _UnreachablePlatform)
     # Drop the suite's release, so the release presentation-mcp's lifespan admits is the
     # only one that could be held.
-    monkeypatch.setattr(assembler_holder._holder, "_release", None)
+    monkeypatch.setattr(holder._holder, "_release", None)
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
 
     async with running_lifespan(app):
@@ -499,7 +494,7 @@ async def test_the_parent_mounts_the_three_children_and_serves_only_the_public_t
     async with Client(combined):
         served = {tool.name for tool in await combined.list_tools(run_middleware=False)}
 
-    assert mounted == [data_server.mcp, analysis_server.mcp, presentation_server.mcp]
+    assert mounted == [data_server.mcp, analysis_server.mcp, server.mcp]
     # The one other provider is FastMCP's own, holding tools the parent adds itself.
     assert len(others) == 1
     assert issubclass(others[0], LocalProvider)
@@ -907,7 +902,7 @@ async def test_the_renderer_page_reads_through_the_combined_server(
 ) -> None:
     """The listed URI and any other version's, each through the request log."""
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
-    uris = (presentation_server.renderer_page_uri(), "ui://presentation-mcp/renderer-0.html")
+    uris = (server.renderer_page_uri(), "ui://presentation-mcp/renderer-0.html")
 
     async with running_lifespan(app):
         async with Client(DIRECT[2], mode=mode) as client:
@@ -926,7 +921,7 @@ async def test_the_renderer_page_reads_through_the_combined_server(
     assert [content.meta for content in read] == [direct.meta] * 2
     # Each surface's page re-reads a component with the tool that surface lists.
     assert _reread_of(direct) == theme.OWN_REREAD
-    assert [_reread_of(content) for content in read] == [presentation_server.PUBLIC_REREAD] * 2
+    assert [_reread_of(content) for content in read] == [server.PUBLIC_REREAD] * 2
     logged = [
         r.getMessage()
         for r in caplog.records
@@ -996,9 +991,9 @@ async def test_a_chart_drawn_through_mcp_is_read_again_through_describe(
                 ),
             }
 
-    monkeypatch.setattr(presentation_server, "PlatformAssembler", _Platform)
+    monkeypatch.setattr(server, "PlatformAssembler", _Platform)
     frame = {"spec_id": "spec_" + "1" * 32, "content_version": "cv_" + "2" * 32}
-    reread = presentation_server.PUBLIC_REREAD
+    reread = server.PUBLIC_REREAD
 
     async with Client(
         build_combined_mcp(settings=Settings(mcp_api_token=TOKEN)), extensions=_APPS_HOST
@@ -1078,7 +1073,7 @@ async def test_the_rate_limit_counts_tool_calls_alone(
         for _ in range(3):
             await client.list_tools()
             await client.list_resources()
-            await client.read_resource(presentation_server.renderer_page_uri())
+            await client.read_resource(server.renderer_page_uri())
             if mode == "legacy":  # the 2026-07-28 revision has no ping
                 await client.ping()
         admitted = [
@@ -1282,7 +1277,7 @@ async def _public_list(monkeypatch: pytest.MonkeyPatch) -> list[mt.Tool]:
         async def release(self) -> dict[str, Any]:
             return release
 
-    monkeypatch.setattr(presentation_server, "PlatformAssembler", _RecordedPlatform)
+    monkeypatch.setattr(server, "PlatformAssembler", _RecordedPlatform)
     async with Client(build_combined_mcp(settings=Settings(mcp_api_token=TOKEN))) as client:
         return await client.list_tools()
 
@@ -1600,7 +1595,7 @@ async def _bare_call_client(
     definition_registration._registered.clear()
     transport = httpx2.MockTransport(answer)
     monkeypatch.setattr(
-        presentation_server,
+        server,
         "PlatformAssembler",
         lambda *, settings, auth=None: PlatformAssembler(
             settings=settings, auth=auth, transport=transport
@@ -1844,7 +1839,7 @@ async def test_a_public_presentation_call_builds_a_lost_frame_again(
     (presentation-mcp's `test_the_mount_refuses_a_lost_pair_frame_unavailable`)."""
     requests: list[httpx2.Request] = []
     monkeypatch.setattr(
-        presentation_server,
+        server,
         "PlatformAssembler",
         _losing_platform(requests, lost, status=404, retryable=retryable),
     )
@@ -1856,7 +1851,7 @@ async def test_a_public_presentation_call_builds_a_lost_frame_again(
                 MintRecord(frame=frame, dataset=frame, options={})
             )
         result = await _call_public(client, name, _lost_frame_arguments(name, lost))
-        served = await presentation_server.mcp.get_tool(name)
+        served = await server.mcp.get_tool(name)
 
     assert served is not None
     assert "rebuild_lost_frames" not in public_tool(served).parameters["properties"]
@@ -1876,7 +1871,7 @@ async def test_a_public_presentation_call_passes_back_a_503_frame_unavailable(
     retryable and builds nothing."""
     requests: list[httpx2.Request] = []
     monkeypatch.setattr(
-        presentation_server,
+        server,
         "PlatformAssembler",
         _losing_platform(requests, lost, status=503, retryable=True),
     )
@@ -2056,7 +2051,7 @@ async def test_a_resource_read_that_raises_fails_with_no_trace_id_and_none_of_it
         Client(mounted_mcp_transport(app, COMBINED, token=TOKEN)) as client,
     ):
         with (
-            caplog.at_level(logging.ERROR, logger="data_mcp.artifact_resource"),
+            caplog.at_level(logging.ERROR, logger="data_mcp.export.artifact_resource"),
             pytest.raises(MCPError) as raised,
         ):
             await client.read_resource(_ARTIFACT_URI)
@@ -2067,7 +2062,7 @@ async def test_a_resource_read_that_raises_fails_with_no_trace_id_and_none_of_it
     assert message == "internal_error: " + internal_error_message(subject="Reading this resource")
     assert _KNOWN_TRACE_ID not in message
     _assert_no_secret(message)
-    _assert_logged_under(caplog, _KNOWN_TRACE_ID, logger="data_mcp.artifact_resource")
+    _assert_logged_under(caplog, _KNOWN_TRACE_ID, logger="data_mcp.export.artifact_resource")
     assert str(refused.value).startswith(
         "request_invalid: content_version 'not-a-content-version' does not look like a cv_ id"
     )
@@ -2078,14 +2073,14 @@ def test_every_server_writes_the_same_refusal_text_for_the_same_fields() -> None
     through one helper, so one set of fields gives one text."""
     message = "The frame failed its integrity check."
     fix = {"frame_ref": UNHELD_FRAME}
-    data = data_tool_errors.to_tool_result(
-        data_tool_errors.ToolRefusal(
-            code=data_tool_errors.ToolErrorCode.FRAME_INTEGRITY_FAILED, message=message, fix=fix
+    data = refusals_refusal.to_tool_result(
+        refusals_refusal.ToolRefusal(
+            code=refusals_codes.ToolErrorCode.FRAME_INTEGRITY_FAILED, message=message, fix=fix
         )
     )
-    analysis = analysis_tool_errors.to_tool_result(
-        analysis_tool_errors.ToolRefusal(
-            code=analysis_tool_errors.ToolErrorCode.FRAME_INTEGRITY_FAILED,
+    analysis = errors_refusal.to_tool_result(
+        errors_refusal.ToolRefusal(
+            code=errors_codes.ToolErrorCode.FRAME_INTEGRITY_FAILED,
             message=message,
             fix=fix,
         )
@@ -2248,7 +2243,7 @@ def stalled_upstream() -> Iterator[_StalledUpstream]:
 def empty_mint_ledger(monkeypatch: pytest.MonkeyPatch) -> MintLedger:
     """A fresh mint ledger, so a mint one test holds is not held in the next."""
     ledger = MintLedger()
-    monkeypatch.setattr(get_data_tool, "_mint_ledger", ledger)
+    monkeypatch.setattr(mint, "_mint_ledger", ledger)
     return ledger
 
 
@@ -2740,17 +2735,17 @@ def times_out() -> str:
     raise TimeoutError("the upstream read timed out")
 
 
-def _data_refusal(code: data_tool_errors.ToolErrorCode, **fields: Any) -> ToolResult:
+def _data_refusal(code: refusals_codes.ToolErrorCode, **fields: Any) -> ToolResult:
     """A refusal as data-mcp's `to_tool_result` writes it."""
-    return data_tool_errors.to_tool_result(
-        data_tool_errors.ToolRefusal(code=code, message=code.value, fix={}, **fields)
+    return refusals_refusal.to_tool_result(
+        refusals_refusal.ToolRefusal(code=code, message=code.value, fix={}, **fields)
     )
 
 
 @_PROBE.tool
 def refuses_upstream() -> ToolResult:
     """Refuses as data-mcp does when apis fails the call."""
-    return _data_refusal(data_tool_errors.ToolErrorCode.UPSTREAM_ERROR, upstream_code="bad_shape")
+    return _data_refusal(refusals_codes.ToolErrorCode.UPSTREAM_ERROR, upstream_code="bad_shape")
 
 
 @_PROBE.tool
@@ -2764,13 +2759,13 @@ def refuses_release_mismatch() -> ToolResult:
 @_PROBE.tool
 def refuses_caller() -> ToolResult:
     """Refuses as data-mcp does for a definition this deployment does not hold."""
-    return _data_refusal(data_tool_errors.ToolErrorCode.DEFINITION_NOT_HELD)
+    return _data_refusal(refusals_codes.ToolErrorCode.DEFINITION_NOT_HELD)
 
 
 @_PROBE.tool
 def still_processing() -> ToolResult:
     """Refuses as `get_data` does when its deadline passes with the mint still running."""
-    return _data_refusal(data_tool_errors.ToolErrorCode.OPERATION_STILL_PROCESSING)
+    return _data_refusal(refusals_codes.ToolErrorCode.OPERATION_STILL_PROCESSING)
 
 
 @pytest.fixture(autouse=True)
@@ -3264,7 +3259,7 @@ async def test_the_request_log_names_the_host_and_what_it_declared_about_views(
                     },
                     raise_on_error=False,
                 )
-                await client.read_resource(presentation_server.renderer_page_uri())
+                await client.read_resource(server.renderer_page_uri())
                 with pytest.raises(MCPError):
                     await client.read_resource(artifact)
 
@@ -3286,7 +3281,7 @@ async def test_the_request_log_names_the_host_and_what_it_declared_about_views(
         f"combined mcp call tool=write_component outcome=not_found revision={revision} "
         f"caller=ip:test {call_host} {user_agent}",
         f"combined mcp call resource outcome=ok revision={revision} caller=ip:test {call_host} "
-        f"uri={json.dumps(presentation_server.renderer_page_uri())} {user_agent}",
+        f"uri={json.dumps(server.renderer_page_uri())} {user_agent}",
         f"combined mcp call resource outcome=ArtifactRefusalError revision={revision} caller=ip:test "
         f'{call_host} uri="dfo://artifact" {user_agent}',
     ]
@@ -3307,7 +3302,7 @@ async def test_the_request_log_names_the_host_and_what_it_declared_about_views(
     common = {"revision": revision, "caller": "ip:test", "user_agent": "Host/2.5", **host}
     assert [{k: v for k, v in fields.items() if k != "trace_id"} for fields in call_fields] == [
         {"tool": "write_component", "outcome": "not_found", **common},
-        {"outcome": "ok", "uri": presentation_server.renderer_page_uri(), **common},
+        {"outcome": "ok", "uri": server.renderer_page_uri(), **common},
         {"outcome": "ArtifactRefusalError", "uri": "dfo://artifact", **common},
     ]
     assert all(re.fullmatch(r"[0-9a-f]{32}", fields["trace_id"]) for fields in call_fields)
@@ -3601,7 +3596,7 @@ async def test_an_artifact_uri_reaches_no_log_record_or_failure_text(
     assert len(fastmcp_lines) == 4
     assert {r.levelno for r in fastmcp_lines} == {logging.DEBUG}
     assert all(_holds_an_artifact_path(r.getMessage()) for r in fastmcp_lines)
-    [refused, raised] = [r for r in every_record if r.name == "data_mcp.artifact_resource"]
+    [refused, raised] = [r for r in every_record if r.name == "data_mcp.export.artifact_resource"]
     assert refused.levelno == logging.WARNING
     assert refused.getMessage().startswith("artifact read refused code=snapshot_not_found ")
     assert raised.levelno == logging.ERROR
@@ -3776,7 +3771,7 @@ async def test_healthz_is_degraded_when_a_child_reports_degraded_with_200(
     """presentation-mcp answers its own `/healthz` 200 with a degraded body
     when it cannot reach the platform; the combined check reads the body."""
     degraded = {"status": "degraded", "reason": "could not reach the platform: boom"}
-    monkeypatch.setattr(presentation_server, "_health", degraded)
+    monkeypatch.setattr(server, "_health", degraded)
     app = public_http_app(build_combined_mcp(settings=Settings(mcp_api_token=TOKEN)))
 
     async with httpx2.AsyncClient(
@@ -4595,7 +4590,7 @@ def _presentation_refusal_codes() -> set[str]:
     """Every literal `error=` of a `Refusal(...)` in presentation-mcp. A code
     taken from an apis problem document (`error=exc.code`) is not a literal and
     is left to the platform that wrote it."""
-    package = Path(presentation_server.__file__).parent
+    package = Path(server.__file__).parent
     return set().union(
         *(
             _keyword_string_literals(path.read_text(), keyword="error", callee="Refusal")
@@ -4612,10 +4607,8 @@ def _combined_refusal_codes() -> set[str]:
 @pytest.mark.parametrize(
     "codes",
     [
-        pytest.param({code.value for code in data_tool_errors.ToolErrorCode}, id="data-mcp"),
-        pytest.param(
-            {code.value for code in analysis_tool_errors.ToolErrorCode}, id="analysis-mcp"
-        ),
+        pytest.param({code.value for code in refusals_codes.ToolErrorCode}, id="data-mcp"),
+        pytest.param({code.value for code in errors_codes.ToolErrorCode}, id="analysis-mcp"),
         pytest.param(_presentation_refusal_codes(), id="presentation-mcp"),
         pytest.param(_combined_refusal_codes(), id="combined-mcp"),
     ],
@@ -4836,7 +4829,7 @@ async def _get_data_served(
             return httpx2.Response(200, json=manifest)
         return httpx2.Response(404, json={})
 
-    monkeypatch.setattr(get_data_tool, "materialise_and_register", materialise)
+    monkeypatch.setattr(mint, "materialise_and_register", materialise)
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
     arguments: dict[str, Any] = {"spec_id": spec_id}
     if goal is not None:
@@ -4887,7 +4880,7 @@ async def test_jev_reads_the_label_free_get_data_digest_during_the_label_read(
         reading.clear()
         return CellLabels({("stat_var_sector", "sector/x"): "Sector"})
 
-    real_render = get_data_tool.render_get_data_digest
+    real_render = mint.render_get_data_digest
 
     def render(**kwargs: Any) -> str:
         digest = real_render(**kwargs)
@@ -4910,8 +4903,8 @@ async def test_jev_reads_the_label_free_get_data_digest_during_the_label_read(
 
     monkeypatch.setattr(jev_, "_shared_client", shared)
     monkeypatch.setattr(jev_, "jev_settings", lambda: JevSettings(dfo_jev_api_key="k"))
-    monkeypatch.setattr(get_data_tool, "_fetch_cell_labels", labels)
-    monkeypatch.setattr(get_data_tool, "render_get_data_digest", render)
+    monkeypatch.setattr(mint, "_fetch_cell_labels", labels)
+    monkeypatch.setattr(mint, "render_get_data_digest", render)
     result = await _get_data_served(
         monkeypatch,
         running_lifespan,

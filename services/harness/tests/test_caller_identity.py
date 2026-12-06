@@ -22,7 +22,7 @@ from typing import Any
 import compiler.surface as surface_module
 import httpx2
 import pytest
-from analysis_mcp.runner_client import RunnerClient, runner_holder
+from analysis_mcp.runner.derived import RunnerClient, runner_holder
 from common.service.caller import (
     CALLER_HEADER,
     CALLER_PRINCIPAL_HEADER,
@@ -33,16 +33,14 @@ from common.service.caller import (
 )
 from compiler.parent_surface import ParentSurface
 from compiler.surface import current_spec_uses
-from data_mcp import client_holder, definition_registration
-from data_mcp.client import UpstreamClient
-from data_mcp.definition_store import (
-    InMemoryDefinitionStore,
-    StoredDefinition,
-    get_store,
-    set_store,
-)
-from data_mcp.definition_store.identity import canonicalize, spec_id_for
+from data_mcp.definitions import registration as definition_registration
+from data_mcp.definitions.holder import get_store, set_store
+from data_mcp.definitions.identity import canonicalize, spec_id_for
+from data_mcp.definitions.memory import InMemoryDefinitionStore
+from data_mcp.definitions.protocol import StoredDefinition
 from data_mcp.settings import Settings as DataMcpSettings
+from data_mcp.upstream import holder as client_holder
+from data_mcp.upstream.client import UpstreamClient
 from fastmcp import FastMCP
 from fastmcp.tools import ToolResult
 from harness import mcp_client
@@ -57,8 +55,9 @@ from harness.mcp_client import McpExecutor
 from harness.public_mcp.ops import vouched_executor
 from harness.server import create_app
 from harness.settings import Settings
-from presentation_mcp import server as presentation_server
-from presentation_mcp.client import WRITE_TOKEN_HEADER, PlatformAssembler
+from presentation_mcp import server
+from presentation_mcp.assembler.client import PlatformAssembler
+from presentation_mcp.assembler.refusals import WRITE_TOKEN_HEADER
 
 from .resolved_revision import resolved_revision
 
@@ -313,7 +312,7 @@ async def test_each_turn_reaches_dfo_apis_under_its_own_id_through_every_child(
     apis = _Apis()
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=_TOKEN))
     monkeypatch.setattr(
-        presentation_server,
+        server,
         "PlatformAssembler",
         lambda *, settings, auth=None: PlatformAssembler(
             settings=settings, auth=auth, transport=apis.transport("presentation")

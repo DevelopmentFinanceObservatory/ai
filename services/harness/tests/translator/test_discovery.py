@@ -31,13 +31,14 @@ from compiler.surface import (
     ToolSurface,
     ToolSurfaceUnavailableError,
 )
-from data_mcp import resolution
-from data_mcp.definition_store import DefinitionStoreUnavailable, InMemoryDefinitionStore
-from data_mcp.definition_store import set_store as set_definition_store
-from data_mcp.definition_writes import windowed_identity
-from data_mcp.errors import UpstreamError
-from data_mcp.graph_wire import CodeNode
-from data_mcp.search_result import SEARCH_ENVELOPE_META_KEY
+from data_mcp.definitions.holder import set_store as set_definition_store
+from data_mcp.definitions.memory import InMemoryDefinitionStore
+from data_mcp.definitions.protocol import DefinitionStoreUnavailable
+from data_mcp.definitions.writes import windowed_identity
+from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
+from data_mcp.upstream import resolution
+from data_mcp.upstream.errors import UpstreamError
+from data_mcp.upstream.graph_wire import CodeNode
 from harness.scope_choices import PLANNER_AXES_BLOCK_KEY, StatedDrop
 from harness.tool_contracts import resolver_digest
 from harness.turn_records import RecordedIdentity

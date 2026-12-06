@@ -13,7 +13,7 @@ and label as they were sent, `ref` as `country/<code>` -- the way the real
 server resolves what it is asked about, so a plan naming Kenya gets Kenya's
 frame and one naming Kenya and Ghana gets both. Its `describe` answers
 the real tool's output for the graph's node envelope -- built from the
-generated `data_mcp.graph_wire` models and rendered by the real digest -- for
+generated `data_mcp.upstream.graph_wire` models and rendered by the real digest -- for
 the countries and stat vars this stub can ever put in an answer, and refuses any
 other the way the real server refuses a dcid its graph does not hold (a
 spec_id is no graph node, so it is refused too), so a translator cannot
@@ -36,9 +36,12 @@ from typing import Any
 from analysis_mcp.server import mcp as analysis_mcp
 from compiler.parent_surface import ParentSurface
 from compiler.surface import ToolCallResult, ToolSchema
-from data_mcp.describe_digest import render_describe_digest
-from data_mcp.digest import render_answer
-from data_mcp.graph_wire import (
+from data_mcp.describe.digest import render_describe_digest
+from data_mcp.refusals.refusal import ToolRefusal, to_tool_result
+from data_mcp.search.answer import render_answer
+from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
+from data_mcp.server import mcp as data_mcp
+from data_mcp.upstream.graph_wire import (
     CountryNode,
     PlaceBlock,
     StatVarBlock,
@@ -47,9 +50,6 @@ from data_mcp.graph_wire import (
     UnitNode,
     VariableDefinition,
 )
-from data_mcp.search_result import SEARCH_ENVELOPE_META_KEY
-from data_mcp.server import mcp as data_mcp
-from data_mcp.tool_errors import ToolRefusal, to_tool_result
 from fastmcp import FastMCP
 from fastmcp.tools import ToolResult
 from harness.public_mcp.ops import vouched_executor
@@ -364,7 +364,7 @@ def make_discovery() -> FastMCP:
             return to_tool_result(ToolRefusal.node_not_held(dcids=unknown))
         unique_ids = list(dict.fromkeys(ids))
         outcomes = {dcid: _node(dcid) for dcid in unique_ids}
-        # The shape `describe_tool.describe` returns on success: the digest for
+        # The shape `data_mcp.describe.tool.describe` returns on success: the digest for
         # the model, the dumped envelopes in structured content for code.
         return ToolResult(
             content=render_describe_digest(dcids=ids, outcomes=outcomes),

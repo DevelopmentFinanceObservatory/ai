@@ -47,12 +47,13 @@ import executor.run as executor_run
 import httpx2
 import pytest
 import rfc8785
-from analysis_mcp import runner_client
-from analysis_mcp.runner_client import runner_holder
+from analysis_mcp.runner import derived
+from analysis_mcp.runner.derived import runner_holder
 from common.materialisation.stores.holder import set_store as set_frame_store
-from data_mcp import node_lookup, resolution
-from data_mcp.definition_store import set_store as set_definition_store
-from data_mcp.series_statistics import clear_series_statistics_cache
+from data_mcp.definitions.holder import set_store as set_definition_store
+from data_mcp.frames.series_statistics import clear_series_statistics_cache
+from data_mcp.upstream import nodes as node_lookup
+from data_mcp.upstream import resolution
 from presentation_mcp.settings import settings as presentation_settings
 
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "chart_parity_replies.json"
@@ -79,7 +80,7 @@ _KEPT_HEADERS = ("content-type", "location", "retry-after")
 _REAL_SEND = httpx2.AsyncHTTPTransport.handle_async_request
 # What the suite's conftest replaces for every test, as production calls it: the runner
 # client the analysis verbs build, and the graph reads that resolve and name entities.
-_REAL_RUNNER_CLIENT = runner_client._default_client
+_REAL_RUNNER_CLIENT = derived._default_client
 _REAL_GRAPH = (
     (resolution, "resolve_entities", resolution.resolve_entities),
     (node_lookup, "describe_nodes", node_lookup.describe_nodes),
@@ -283,7 +284,7 @@ def platform(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) ->
     monkeypatch.setenv("DFO_APIS_URL", _APIS_ORIGIN)
     presentation_settings.cache_clear()
     monkeypatch.setattr(httpx2.AsyncHTTPTransport, "handle_async_request", send)
-    monkeypatch.setattr(runner_client, "_default_client", _REAL_RUNNER_CLIENT)
+    monkeypatch.setattr(derived, "_default_client", _REAL_RUNNER_CLIENT)
     for owner, name, real in _REAL_GRAPH:
         monkeypatch.setattr(owner, name, real)
     _fresh_state()

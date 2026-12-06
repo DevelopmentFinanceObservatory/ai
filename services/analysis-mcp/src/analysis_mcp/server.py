@@ -7,12 +7,12 @@ tool per verb, each under an explicit wire name, and `resolve_anchor`, which
 finds the latest period rolling calls follow and computes no frame. Every
 registered tool (`verbs`) computes in dfo-apis' analysis runner. `filter` needs
 the explicit name because the Python function backing it cannot be called
-`filter` without shadowing the builtin (see `filter_tool.py`'s own docstring).
+`filter` without shadowing the builtin (see `tools/filter.py`'s own docstring).
 
 Refusal policy: every anticipated failure gets its own typed refusal, built
 and returned via `to_tool_result`: an op-spec that does not validate, a frame
-the runner cannot be sent (`runner_tree`), and each runner refusal
-(`runner_client`). Underneath all nine sits the
+the runner cannot be sent (`analysis_mcp.runner.tree`), and each runner refusal
+(`analysis_mcp.runner.client`). Underneath all nine sits the
 backstop: `_with_internal_error_backstop` wraps each verb at its
 registration site, so an exception the verb's own typed handling missed
 becomes an `internal_error` refusal instead of a raw traceback crossing the
@@ -38,32 +38,25 @@ from common.materialisation.store import MaterialisationStore
 from common.materialisation.stores.factory import build_store
 from common.materialisation.stores.holder import aclose_store, set_store, store_is_set
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
+from common.mcp.bootstrap import add_healthz, install_middleware, serve, start_process
 from common.mcp.declaration import declared_tool
 from common.mcp.public_shape import PublicShape
 from common.mcp.refusal import log_unexpected_error
 from common.mcp.tool_annotations import READ_ONLY_CATALOGUE
 from common.moves.jev import aclose_jev_client
-from common.service.auth import BearerTokenVerifier, apply_gate
-from common.service.logging import configure_logging
-from common.telemetry.mcp_middleware import LangfuseSessionMiddleware, LangfuseToolIoMiddleware
-from common.telemetry.tracing import init_telemetry
+from common.service.auth import BearerTokenVerifier
 from fastmcp import FastMCP
 from fastmcp.exceptions import NotFoundError, ToolError
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
 from fastmcp.tools import Tool, ToolResult
-from starlette.requests import Request
-from starlette.responses import JSONResponse
 
 # Imported for its registration of the frame store's content_version deriver, which
 # `_build_store` needs when `frame_store_verify_content_version` is set.
-import analysis_mcp.frame_ref_resolution  # noqa: F401
-from analysis_mcp.fixtures import seed_fixture_store
-from analysis_mcp.result import IMPLEMENTATION_VERSIONS, VERB_OUTPUT_SCHEMA
-from analysis_mcp.rolling_tool import RESOLVE_ANCHOR_OUTPUT_SCHEMA, RESOLVE_ANCHOR_VERSION
-from analysis_mcp.runner_client import runner_holder
-from analysis_mcp.settings import Settings
-from analysis_mcp.tool_errors import ToolRefusal, to_tool_result
-from analysis_mcp.verbs import (
+import analysis_mcp.frames.resolution  # noqa: F401
+from analysis_mcp.errors.refusal import ToolRefusal, to_tool_result
+from analysis_mcp.frames.seed import seed_fixture_store
+from analysis_mcp.runner.derived import runner_holder
+from analysis_mcp.runner.verbs import (
     FOLLOWS_TREE,
     REBUILD_LOST_FRAMES,
     aggregate,
@@ -77,6 +70,9 @@ from analysis_mcp.verbs import (
     share_of,
     sum_of,
 )
+from analysis_mcp.settings import Settings
+from analysis_mcp.summary.result import IMPLEMENTATION_VERSIONS, VERB_OUTPUT_SCHEMA
+from analysis_mcp.tools.resolve_anchor import RESOLVE_ANCHOR_OUTPUT_SCHEMA, RESOLVE_ANCHOR_VERSION
 
 logger = logging.getLogger(__name__)
 
@@ -149,7 +145,7 @@ async def _lifespan(_server: FastMCP) -> AsyncGenerator[None]:
     (`frame_store_bucket`), the dfo-apis client that resolves a frame the store holds no
     mint record for is installed too (`common.materialisation.records.record_lookup.install_record_lookup`),
     and released on shutdown, which closes it once no service of the process holds it. The runner client
-    (`runner_client.runner_holder`) and the Jev client (`common.moves.jev`) are closed
+    (`analysis_mcp.runner.client.runner_holder`) and the Jev client (`common.moves.jev`) are closed
     on shutdown too.
     """
     settings = Settings()
@@ -188,7 +184,7 @@ def _register(fn: Callable[..., Awaitable[ToolResult]], wire_name: str) -> None:
     """Register one verb under its wire name, behind the internal-error
     backstop, declaring its `_TITLES` and `IMPLEMENTATION_VERSIONS` entries and
     `VERB_OUTPUT_SCHEMA` -- the schema `result.VerbResult` derives and
-    `tool_pipeline.run_on_runner` builds every successful payload
+    `analysis_mcp.runner.pipeline.run_on_runner` builds every successful payload
     from. `-> ToolResult` on the wrapped function suppresses fastmcp's own
     schema derivation, so `output_schema` is passed explicitly here rather
     than left to be derived. The input schema is `common.mcp.declaration`'s.
@@ -276,24 +272,16 @@ class _NameUnknownVerbsMiddleware(Middleware):
             ) from exc
 
 
-mcp.add_middleware(LangfuseSessionMiddleware())
-mcp.add_middleware(LangfuseToolIoMiddleware())
+install_middleware(mcp)
 mcp.add_middleware(_NameUnknownVerbsMiddleware())
-
-
-@mcp.custom_route("/healthz", methods=["GET"])
-async def healthz(_request: Request) -> JSONResponse:
-    return JSONResponse({"status": "ok"})
+healthz = add_healthz(mcp)
 
 
 def main() -> None:
     """Console-script entry point: run analysis-mcp over streamable HTTP."""
     settings = Settings()
-    configure_logging()
-    init_telemetry(service_name="analysis-mcp")
-    apply_gate(mcp, token=settings.mcp_api_token, disabled=settings.mcp_auth_disabled)
-    logger.info("Starting analysis-mcp on port %d", settings.port)
-    mcp.run(transport="streamable-http", host="0.0.0.0", port=settings.port)
+    start_process(service_name="analysis-mcp")
+    serve(mcp, settings=settings, logger=logger, start_message="Starting analysis-mcp on port %d")
 
 
 if __name__ == "__main__":

@@ -15,7 +15,7 @@ from typing import Any, cast
 
 import pyarrow as pa
 import pytest
-from analysis_mcp.coordinates import coordinate_text
+from analysis_mcp.opspec.units import coordinate_text
 from dfo_frame_grammar import Frame, UnitCell
 from harness import frame_rows, orchestrator_tools
 from harness.chart_binding import FrameColumns, count_series, kept_points, series_bound

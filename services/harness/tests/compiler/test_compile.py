@@ -31,12 +31,12 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from analysis_mcp.op_spec import Predicate as RunnerPredicate
+from analysis_mcp.opspec.types import Predicate as RunnerPredicate
 from compiler.capabilities import CAPABILITIES, ToolCapability
 from compiler.compile import CompileIssueCode, CompileResult, compile_plan
 from compiler.sources import member_digest, outcome_from_envelope, source_from_spec_block
 from compiler.surface import ToolSchema
-from data_mcp.definition_writes import windowed_identity
+from data_mcp.definitions.writes import windowed_identity
 from dfo_analysis_engine.unit_refs import PERCENT_UNIT
 from dfo_frame_grammar.frame import Frame
 from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN
@@ -5380,7 +5380,7 @@ def test_every_issue_is_reported_in_one_pass(
 def _frame_role_columns(role_keys: Sequence[str]) -> tuple[str, ...]:
     """The role columns `Frame.build(role_keys=role_keys, rows=())` would carry, in its own order.
 
-    The same technique `data_mcp.frame_materialisation.observed_shape` uses on a
+    The same technique `data_mcp.frames.register.observed_shape` uses on a
     real frame, over an empty one built for its columns alone. `expected_role_keys`
     is checked against it, as a hand-written literal could drift from
     `grammar.normalize_role_keys`' own rules.

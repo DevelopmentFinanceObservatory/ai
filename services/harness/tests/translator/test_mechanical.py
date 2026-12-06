@@ -26,8 +26,8 @@ from analysis_mcp.server import mcp as analysis_mcp
 from compiler.parent_surface import ParentSurface
 from compiler.sources import DiscoveryStatus
 from compiler.surface import ToolSurfaceUnavailableError
-from data_mcp import resolution
 from data_mcp.server import mcp as real_data_mcp
+from data_mcp.upstream import resolution
 from fastmcp import FastMCP
 from harness.public_mcp.ops import vouched_executor
 

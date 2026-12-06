@@ -117,6 +117,7 @@ from typing import Any, Literal, NamedTuple, cast
 from weakref import WeakValueDictionary
 
 import rfc8785
+from common.apis.dcid import bare_dcid
 from common.canonical import canonical_digest
 from compiler.evidence import (
     BoundEntity,
@@ -146,14 +147,14 @@ from compiler.sources import (
     with_origin_showing_keys,
 )
 from compiler.surface import ToolCallResult, ToolSurface, ToolSurfaceUnavailableError
-from data_mcp import node_lookup, resolution
-from data_mcp.dcid import bare_dcid
-from data_mcp.definition_store import IdentityMismatch
-from data_mcp.definition_writes import IdentityUnusable, caller_definition, windowed_identity
-from data_mcp.errors import UpstreamError
-from data_mcp.graph_wire import CodeNode
-from data_mcp.node_lookup import described_variable_text
-from data_mcp.search_result import SEARCH_ENVELOPE_META_KEY
+from data_mcp.definitions.identity import IdentityMismatch
+from data_mcp.definitions.writes import IdentityUnusable, caller_definition, windowed_identity
+from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
+from data_mcp.upstream import nodes as node_lookup
+from data_mcp.upstream import resolution
+from data_mcp.upstream.errors import UpstreamError
+from data_mcp.upstream.graph_wire import CodeNode
+from data_mcp.upstream.nodes import described_variable_text
 from dfo_analysis_engine.hashed_fields import revision_content
 from harness.scope_choices import mark_searched_axes
 from planner.licence import Licence, closed_range, include_for, pin_block_held_back
@@ -1718,9 +1719,9 @@ async def _describe_ids(
     stat vars (`fetch_definitions`'s own docstring), so one unheld dcid must
     not zero every other id's definition: `describe`'s own `node_not_held`
     refusal carries `is_error=True` for the *whole* call
-    (`data_mcp.describe_tool.describe`) but names every offending dcid in
+    (`data_mcp.describe.tool.describe`) but names every offending dcid in
     `structured_content["fix"]["dcids"]`
-    (`data_mcp.tool_errors.ToolRefusal.node_not_held`) -- read here and
+    (`data_mcp.refusals.refusal.ToolRefusal.node_not_held`) -- read here and
     retried without them, rather than left unread.
 
     Bounded by `len(ids)` attempts: each retry drops at least one id, so the
@@ -1758,7 +1759,7 @@ def _definition_of(nodes: Sequence[Mapping[str, object]], dcid: str) -> str | No
     """`dcid`'s own planner line, read out of a `describe` answer's `nodes`; `None` if `dcid` is absent.
 
     The line is the variable's description, else one composed from its definition
-    (`data_mcp.node_lookup.variable_text`). Reads by `ref`, `dcid:`-stripped, rather than by
+    (`data_mcp.upstream.nodes.variable_text`). Reads by `ref`, `dcid:`-stripped, rather than by
     position: `describe` may answer fewer ids than asked, or in a different order.
     """
     target = bare_dcid(dcid)
@@ -1905,9 +1906,9 @@ type ResolveEntities = Callable[
 async def graph_resolve(
     scope: Mapping[str, Sequence[str]],
 ) -> dict[str, dict[str, resolution.ResolutionOutcome]]:
-    """`data_mcp.resolution.resolve_entities`, the door the served translation resolves through.
+    """`data_mcp.upstream.resolution.resolve_entities`, the door the served translation resolves through.
 
-    Looked up when called, so a patch of `data_mcp.resolution` reaches it.
+    Looked up when called, so a patch of `data_mcp.upstream.resolution` reaches it.
     """
     return await resolution.resolve_entities(scope)
 
@@ -2011,9 +2012,9 @@ type DescribeNodes = Callable[[Sequence[str]], Awaitable[Mapping[str, node_looku
 
 
 async def graph_describe(dcids: Sequence[str]) -> Mapping[str, node_lookup.NodeOutcome]:
-    """`data_mcp.node_lookup.describe_nodes`, the door the served translation reads codes through.
+    """`data_mcp.upstream.nodes.describe_nodes`, the door the served translation reads codes through.
 
-    Looked up when called, so a patch of `data_mcp.node_lookup` reaches it.
+    Looked up when called, so a patch of `data_mcp.upstream.nodes` reaches it.
     """
     return await node_lookup.describe_nodes(dcids)
 
@@ -2610,7 +2611,7 @@ async def resolve_definition_at(
     dropped: its places still bind, and its name is lost.
 
     `scope_entries`, the explicit and carried entries of a part's stored
-    scope choices (`data_mcp.scope.ScopeEntry` as JSON), are posted beside
+    scope choices (`data_mcp.search.scope.ScopeEntry` as JSON), are posted beside
     a part's base identity, and Search answers with the identity they
     compile to, under that identity's own spec_id. `compile_scope` posts
     them even when there are none, so Search states the identity's scope

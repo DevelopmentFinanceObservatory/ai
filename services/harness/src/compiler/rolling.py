@@ -45,8 +45,8 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from analysis_mcp.op_spec import PairingInvalidError
-from analysis_mcp.verbs import ArgumentsUnboundError, op_spec_of
+from analysis_mcp.opspec.models import PairingInvalidError
+from analysis_mcp.runner.verbs import ArgumentsUnboundError, op_spec_of
 from dfo_analysis_engine.rolling import anchor_populations, canonical_populations
 from dfo_frame_grammar import ANCHOR_RULE, shift_period
 from planner.plan import anchored_over, reached, rolling_groups
@@ -186,7 +186,7 @@ def _op_spec(
 ) -> dict[str, Any]:
     """The op-spec a `tool` call with `parameters` sends, as a stored recipe's tree
     states it: the verb and `on` of the op-spec the tool itself builds
-    (`analysis_mcp.verbs.op_spec_of`), which picks the verb from the call's
+    (`analysis_mcp.runner.verbs.op_spec_of`), which picks the verb from the call's
     `operation` and turns a difference's `on`, and every other parameter as
     written. `operation` is no op-spec parameter, so it is left out.
 
@@ -196,7 +196,7 @@ def _op_spec(
     the populations are what the walk computes.
 
     Raises:
-        analysis_mcp.op_spec.PairingInvalidError: `on` is all the op-spec refuses:
+        analysis_mcp.opspec.models.PairingInvalidError: `on` is all the op-spec refuses:
             it lists a column twice or something other than a column name, maps
             something other than column names, or pairs two columns with one, as
             the tool refuses it.

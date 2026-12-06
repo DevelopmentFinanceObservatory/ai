@@ -25,7 +25,7 @@ if TYPE_CHECKING:
 # Matches the Datasets working tier's own retention window.
 FRAME_TTL = timedelta(days=30)
 
-# Mirrors `data_mcp.definition_store.caching.DEFAULT_MAX_ENTRIES`'s own bound on a
+# Mirrors `data_mcp.definitions.caching.DEFAULT_MAX_ENTRIES`'s own bound on a
 # long-lived shared process: every `get_data` mint and every verb result adds an
 # entry here, so this store needs the same cap its sibling already has.
 DEFAULT_MAX_ENTRIES = 256
@@ -69,7 +69,7 @@ class _StoredEntry:
 class InMemoryMaterialisationStore:
     """The in-process `MaterialisationStore`: a plain dict keyed by
     `(spec_id, content_version)`, lost on process restart -- acceptable for
-    the same reason `data_mcp.definition_store.InMemoryDefinitionStore` is.
+    the same reason `data_mcp.definitions.memory.InMemoryDefinitionStore` is.
 
     Two separate things share `_entries`' `OrderedDict` but are kept apart:
     `created_at` is set once, at an entry's first `put`, and never touched again --

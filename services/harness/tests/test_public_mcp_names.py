@@ -11,11 +11,11 @@ The corpus is the recorded replies the repo holds, each served as `/mcp` serves 
   `include_projection` left at `auto`, whose projection is the one a chart's write
   carries to a host that draws views: as a chart's answer;
 - data-mcp's recorded Search answers (`resolve_*.json`, and `search_climate_finance_weak.json`
-  here), as `search`'s digest on `/mcp` (`data_mcp.digest.render_digest` with
+  here), as `search`'s digest on `/mcp` (`data_mcp.search.digest.render_digest` with
   `harness.public_parent.PUBLIC_SOURCES_POINTER`, as `shape_result` renders it);
 - the recorded mint manifests (data-mcp's `mint_composite_kenya_education.json` and
   `mint_crs_health_every_party.json`, and `mint_manifest_*.json` here), as `get_data`'s
-  digest (`data_mcp.get_data_digest.render_get_data_digest`);
+  digest (`data_mcp.get_data.statistics_digest.render_get_data_digest`);
 - dfo-apis' recorded problem documents, parsed as data-mcp's client parses them: the
   datasets service's (data-mcp's `failed_operation_problems.json`) as `get_data` and
   `export_data` refuse them, and Search's (data-mcp's `resubmit_scope_switch.json` and
@@ -40,16 +40,16 @@ import httpx2
 import pytest
 from common.materialisation.frame_ref import FrameRef
 from common.mcp.refusal import REFUSAL_META_KEY
-from data_mcp import sources_tool
-from data_mcp.client import UpstreamClient
-from data_mcp.digest import render_digest
-from data_mcp.export_data_tool import _refusal as export_refusal
-from data_mcp.get_data_digest import render_get_data_digest
-from data_mcp.manifest import strip_manifest
-from data_mcp.search_result import SEARCH_DOCUMENTS_META_KEY, SEARCH_ENVELOPE_META_KEY
+from data_mcp.export.tool import _refusal as export_refusal
+from data_mcp.get_data.manifest import strip_manifest
+from data_mcp.get_data.statistics_digest import render_get_data_digest
+from data_mcp.refusals.refusal import from_upstream_error, to_tool_result
+from data_mcp.search.digest import render_digest
+from data_mcp.search.result import SEARCH_DOCUMENTS_META_KEY, SEARCH_ENVELOPE_META_KEY
 from data_mcp.server import mcp as data_mcp
 from data_mcp.settings import Settings
-from data_mcp.tool_errors import from_upstream_error, to_tool_result
+from data_mcp.sources import named as sources_named
+from data_mcp.upstream.client import UpstreamClient
 from fastmcp.tools.base import ToolResult
 from harness.combined_mcp import CHILDREN
 from harness.public_mcp.catalogue import (
@@ -314,10 +314,10 @@ async def test_a_catalogue_answers_summaries_on_mcp_name_only_describe() -> None
     no tool, so `/mcp`, which serves no `sources`, points at `describe` alone."""
     census = {"ref": "dc/d/KenyaCensus", "label": "Kenya Census", "kind": "dataset"}
     knbs = {"ref": "dc/s/KNBS", "label": "KNBS", "kind": "source"}
-    doc = sources_tool._Documentation.model_validate(
+    doc = sources_named._Documentation.model_validate(
         {"details": {"name_of_source": "Kenya Census"}, "license": {"type": "CC BY 4.0"}}
     )
-    entry = sources_tool._CatalogueEntry.model_validate(
+    entry = sources_named._CatalogueEntry.model_validate(
         {
             "source": {"ref": knbs["ref"], "label": "KNBS"},
             "data_commons": {"id": "base", "label": "Base"},
@@ -325,10 +325,10 @@ async def test_a_catalogue_answers_summaries_on_mcp_name_only_describe() -> None
         }
     )
     documents = {
-        census["ref"]: sources_tool._documentation_summary(
+        census["ref"]: sources_named._documentation_summary(
             census["ref"], doc, today=date(2026, 12, 2)
         ),
-        knbs["ref"]: sources_tool._publisher_summary(knbs["ref"], "KNBS", [entry]),
+        knbs["ref"]: sources_named._publisher_summary(knbs["ref"], "KNBS", [entry]),
     }
     child = ToolResult(
         content="unused",

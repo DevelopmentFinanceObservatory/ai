@@ -22,7 +22,7 @@ from typing import Any, Literal
 import pytest
 from compiler.sources import outcome_from_envelope
 from compiler.surface import ToolCallResult
-from data_mcp.search_result import SEARCH_ENVELOPE_META_KEY
+from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from harness import planner_adapter
 from harness.graph.state import (
     ORCHESTRATOR_SPEC_WARNINGS_KEY,

@@ -5,7 +5,7 @@ apis writes a `get_data` Parquet artifact's `unit` column as text
 (`materialise.formats._cell_text` in apis): a unit ref as its own text, a
 converted unit as the JCS text of its `{currency, prices, base_year,
 deflation_basis}` object, the basis present exactly when prices are constant.
-`data_mcp.frame_materialisation.frame_from_parquet_bytes` decodes each cell
+`data_mcp.frames.register.frame_from_parquet_bytes` decodes each cell
 into the frame's own unit, so a converted-unit pin on `rank`, `aggregate` or
 `share_of` compares with the cell by currency, prices, base year and deflation
 basis. The verbs
@@ -29,12 +29,12 @@ from typing import Any
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
-from analysis_mcp import server as analysis_server
+from analysis_mcp import server
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.stores.holder import set_store
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.materialisation.trace import MaterialisationTrace
-from data_mcp.frame_materialisation import frame_from_parquet_bytes
+from data_mcp.frames.parse import frame_from_parquet_bytes
 from dfo_analysis_engine.unit_refs import PERCENT_UNIT
 from dfo_frame_grammar import canonical_frame_bytes
 from dfo_frame_grammar.grammar import UnitRequest
@@ -124,7 +124,7 @@ async def _register(store: InMemoryMaterialisationStore, artifact: bytes) -> dic
 
 
 async def _call(tool: str, arguments: Mapping[str, object]) -> dict[str, Any]:
-    async with Client(analysis_server.mcp) as client:
+    async with Client(server.mcp) as client:
         result = await client.call_tool(tool, dict(arguments), raise_on_error=False)
     assert result.structured_content is not None
     return result.structured_content

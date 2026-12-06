@@ -6,7 +6,7 @@ data-mcp's `get_skill`, the tool the planner reads skills through
 `read_dfo_faq` reads it once per question about DFO and holds no copy.
 
 The counts of what DFO holds come from the live search catalogue, read
-by `data_mcp.catalogue_counts.read_catalogue_counts` (`read_counts`), the reader
+by `data_mcp.upstream.catalogue_counts.read_catalogue_counts` (`read_counts`), the reader
 data-mcp's `sources` tool opens its digest with, so `explain_dfo` quotes the
 figures `describe("sources")` quotes. It calls no tool, and the source catalogue
 plays no part in it.
@@ -19,8 +19,12 @@ from dataclasses import dataclass
 
 from common.mcp.refusal import refusal_code
 from compiler.surface import ToolSurface, ToolSurfaceUnavailableError
-from data_mcp.catalogue_counts import COUNTS_UNAVAILABLE, counts_sentence, read_catalogue_counts
-from data_mcp.errors import UpstreamError
+from data_mcp.upstream.catalogue_counts import (
+    COUNTS_UNAVAILABLE,
+    counts_sentence,
+    read_catalogue_counts,
+)
+from data_mcp.upstream.errors import UpstreamError
 from planner.skills import DFO_FAQ_SKILL_ID, GET_SKILL
 
 logger = logging.getLogger(__name__)

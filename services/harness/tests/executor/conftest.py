@@ -31,9 +31,9 @@ from typing import Any
 import httpx2
 import pytest
 import rfc8785
-from analysis_mcp.runner_client import refusal_for
+from analysis_mcp.errors.refusal import to_tool_result
+from analysis_mcp.runner.client import refusal_for
 from analysis_mcp.server import mcp as analysis_mcp
-from analysis_mcp.tool_errors import to_tool_result
 from compiler.compile import compile_plan
 from compiler.parent_surface import ParentSurface
 from compiler.sources import member_digest
@@ -43,8 +43,8 @@ from compiler.surface import (
     ToolSchema,
     ToolSurfaceUnavailableError,
 )
-from data_mcp.manifest import SeriesStatisticsModel
-from data_mcp.series_statistics import series_statistics_table
+from data_mcp.frames.series_statistics import series_statistics_table
+from data_mcp.get_data.manifest import SeriesStatisticsModel
 from data_mcp.server import mcp as data_mcp
 from harness.public_mcp.ops import vouched_executor
 from mcp.types import TextContent
@@ -146,7 +146,7 @@ def _stub_fetch_series_statistics(
 ) -> None:
     """Stand in for `executor.run.fetch_series_statistics_table`: every test in this suite
     scripts `get_data`'s own manifest dict directly (`ScriptedSurface`), never a real
-    signed-URL round trip, so the real fetch -- which needs a live `client_holder` client
+    signed-URL round trip, so the real fetch -- which needs a live `data_mcp.upstream.holder` client
     and a real Parquet GET -- has nothing to reach here. Reads `_stats_by_manifest`, which
     the `manifest`/`manifest_for` factories populate by `(spec_id, content_version)`, the
     same pair `executor.run._fetch_series_stats` looks the artifact up under.

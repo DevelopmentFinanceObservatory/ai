@@ -12,10 +12,10 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from analysis_mcp.result import VerbResult
+from analysis_mcp.summary.result import VerbResult
 from common.reading.period_note import period_note
 from compiler.surface import ProgressCallback, ToolCallResult, ToolSchema
-from data_mcp.catalogue_counts import COUNTS_UNAVAILABLE
+from data_mcp.upstream.catalogue_counts import COUNTS_UNAVAILABLE
 from dfo_analysis_engine.artifact import Observation
 from executor.run import current_step_id
 from google.genai import types

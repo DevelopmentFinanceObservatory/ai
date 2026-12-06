@@ -56,8 +56,8 @@ from types import FunctionType
 from typing import Annotated, Any, Literal, Protocol, get_type_hints
 
 import httpx2
-from analysis_mcp.identity import OP_SPEC_HASH_PREFIX
-from analysis_mcp.runner_client import read_graph_nodes
+from analysis_mcp.opspec.identity import OP_SPEC_HASH_PREFIX
+from analysis_mcp.runner.derived import read_graph_nodes
 from common.materialisation.records.record_verdict import lookups_for_call
 from common.reading.breakdown_labels import CellLabels, entity_role_columns, label_cells
 from common.reading.held_note import held_lines
@@ -68,9 +68,9 @@ from compiler.sources import (
     source_from_spec_block,
 )
 from compiler.surface import ToolSurface, ToolSurfaceUnavailableError
-from data_mcp.get_data_tool import Breakdown, GetDataScope
-from data_mcp.search_tool import MAX_RAW_QUERY_CHARS, SearchContext, SearchPart
-from data_mcp.tool_errors import ToolErrorCode
+from data_mcp.get_data.models import Breakdown, GetDataScope
+from data_mcp.refusals.codes import ToolErrorCode
+from data_mcp.search.tool import MAX_RAW_QUERY_CHARS, SearchContext, SearchPart
 from mcp import MCPError
 from mcp.types import REQUEST_TIMEOUT
 from orchestrator.call import HANDED_OFF, OrchestratorCall

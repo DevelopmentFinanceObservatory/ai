@@ -25,17 +25,17 @@ from common.materialisation.stores.holder import get_store as get_frame_store
 from common.moves.rules import MOVES_META_KEY, FrameMoves, Move
 from common.service import auth as mcp_auth
 from common.service.call_limit import EXTERNAL_CALL_LIMIT_S
-from data_mcp import client_holder, get_data_tool
-from data_mcp.client import UpstreamClient
-from data_mcp.definition_store import InMemoryDefinitionStore, StoredDefinition, set_store
-from data_mcp.definition_store.identity import canonicalize
-from data_mcp.frame_materialisation import (
-    MaterialisationOutcome,
-    _read_outcome,
-    frame_from_parquet_bytes,
-)
+from data_mcp.definitions.holder import set_store
+from data_mcp.definitions.identity import canonicalize
+from data_mcp.definitions.memory import InMemoryDefinitionStore
+from data_mcp.definitions.protocol import StoredDefinition
+from data_mcp.frames.parse import frame_from_parquet_bytes
+from data_mcp.frames.register import MaterialisationOutcome, _read_outcome
+from data_mcp.get_data import mint
 from data_mcp.server import mcp as data_mcp
 from data_mcp.settings import Settings as DataMcpSettings
+from data_mcp.upstream import holder as client_holder
+from data_mcp.upstream.client import UpstreamClient
 from fastmcp import Client, FastMCP
 from fastmcp.client.transports import StreamableHttpTransport
 from harness.combined_mcp import FACETS_DESCRIPTION, PUBLIC_TOOLS, build_combined_mcp
@@ -54,8 +54,8 @@ from harness.public_parent import (
 )
 from harness.server import create_app
 from harness.settings import Settings
-from presentation_mcp import server as presentation_server
-from presentation_mcp.platform_contract import Caller, WriteReply
+from presentation_mcp import server
+from presentation_mcp.assembler.contract import Caller, WriteReply
 from presentation_mcp.server import mcp as presentation_mcp
 from testkit.clock import until
 from testkit.env import clean_env
@@ -84,7 +84,7 @@ def _recorded_platform(monkeypatch: pytest.MonkeyPatch) -> None:
         async def release(self) -> dict[str, Any]:
             return release
 
-    monkeypatch.setattr(presentation_server, "PlatformAssembler", _RecordedPlatform)
+    monkeypatch.setattr(server, "PlatformAssembler", _RecordedPlatform)
 
 
 async def _surface(client: Client, *, mode: str) -> dict[str, Any]:
@@ -255,7 +255,7 @@ async def _minting_app(
             return httpx2.Response(200, json={"artifacts": [entry]})
         return httpx2.Response(404, json={})
 
-    monkeypatch.setattr(get_data_tool, "materialise_and_register", materialise)
+    monkeypatch.setattr(mint, "materialise_and_register", materialise)
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
 
     async with running_lifespan(app):
@@ -360,7 +360,7 @@ async def test_a_text_only_client_reads_a_charts_table_from_text_alone(
     """A 2025-11-25 client that reads no structured content searches, fetches, charts
     the frame and reads the chart's table: the chart's answer names its component_id
     and `describe`, and `describe` on that id returns the table, all in text."""
-    monkeypatch.setattr(presentation_server, "PlatformAssembler", _HoldingPlatform)
+    monkeypatch.setattr(server, "PlatformAssembler", _HoldingPlatform)
     async with (
         _minting_app(monkeypatch, running_lifespan, pg_database_url) as (app, minted),
         Client(mounted_mcp_transport(app, COMBINED, token=TOKEN), mode="legacy") as client,

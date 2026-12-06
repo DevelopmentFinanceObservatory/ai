@@ -94,7 +94,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any, Literal, override
 
-from analysis_mcp.digest import LEAD_CHARS, result_warnings
+from analysis_mcp.digest.shared import LEAD_CHARS, result_warnings
 from common.apis.move_facts import MoveFacts
 from common.materialisation.records.record_verdict import RecordVerdict
 from common.mcp.refusal import (

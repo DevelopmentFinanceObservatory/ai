@@ -77,12 +77,12 @@ from typing import Literal, NamedTuple, cast
 
 import pyarrow as pa
 import pyarrow.compute as pc
+from common.apis.dcid import bare_dcid, is_dcid
 from common.reading.breakdown_labels import Cell
 from common.reading.lists import joined
 from common.reading.price_basis import price_basis_reading
-from data_mcp.dcid import bare_dcid, is_dcid
-from data_mcp.manifest import Manifest
-from data_mcp.series_statistics import continuing_method, series_index
+from data_mcp.frames.series_statistics import continuing_method, series_index
+from data_mcp.get_data.manifest import Manifest
 from dfo_frame_grammar.columnar import array_kernel, scalar_kernel, unit_codes
 from dfo_frame_grammar.grammar import DEFLATION_BASES
 from planner.parties import Party, across_party, flow_side, place_qualified_party
@@ -186,12 +186,12 @@ class RetrievalEvidence(StrictModel):
     fields does and as one that cannot state the whole family does.
 
     `series` is the manifest's statistics artifact itself, in
-    `data_mcp.series_statistics.SERIES_STATISTICS_ARROW_SCHEMA` plus a
+    `data_mcp.frames.series_statistics.SERIES_STATISTICS_ARROW_SCHEMA` plus a
     `series` column, kept as Arrow: a retrieval can carry tens of thousands
     of series, and the checks read them column by column. A row is one series
     under one method, so a series the mint's estimates continue holds two
     rows; `series` names each row's series by its head row's position
-    (`data_mcp.series_statistics.series_index`).
+    (`data_mcp.frames.series_statistics.series_index`).
 
     `open_entity_axes` are the axes the source states it left open, discovery's
     alone: a manifest names the entities it returned, and the approved
@@ -318,7 +318,7 @@ def evidence_from_manifest(
     """The evidence a `get_data` manifest gives about what was retrieved.
 
     `series_stats` is the manifest's own statistics artifact, already fetched
-    by the caller (`executor.run`, through `data_mcp.series_statistics
+    by the caller (`executor.run`, through `data_mcp.frames.series_statistics
     .fetch_series_statistics_table`) -- per-series figures live in a Parquet
     artifact rather than on the manifest, so this function does no I/O of
     its own and reads whatever the caller resolved. Entities and the unit come

@@ -1,5 +1,5 @@
 """dfo-apis' four chart limits as the release presentation-mcp admitted at
-startup states them (`presentation_mcp.assembler_holder.admitted_release`):
+startup states them (`presentation_mcp.assembler.holder.admitted_release`):
 the series a line chart draws, the series one component draws, the rows a
 table draws, and the periods one series draws.
 
@@ -21,8 +21,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from presentation_mcp.assembler_holder import admitted_release, held_release
-from presentation_mcp.platform_contract import ChartLimits
+from presentation_mcp.assembler.contract import ChartLimits
+from presentation_mcp.assembler.holder import admitted_release, held_release
 
 if TYPE_CHECKING:
     from google.genai import types

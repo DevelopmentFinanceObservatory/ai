@@ -37,7 +37,7 @@ adds it outermost first:
 - `_ToolCallRateLimit` draws each tool call's tokens from one token bucket.
 - `_CallLimit` cancels a tool call or resource read still running at
   `EXTERNAL_CALL_LIMIT_S`, 45 s, and a resource listing, which reads the
-  skill catalogue upstream (`data_mcp.skills_resources`), at
+  skill catalogue upstream (`data_mcp.skills.resources`), at
   `_SKILLS_READ_LIMIT_S`, 10 s.
 - `harness.next_line.NextLine` appends the `Next:` line of the moves a result's
   `_meta` carries, as the parent offers them (`harness.next_line.Offer`), and drops
@@ -63,7 +63,7 @@ call it refuses spends no token, and a call the bucket refuses gives its slots b
 it returns.
 
 The parent registers the Skills over MCP extension
-(`data_mcp.skills_extension.SkillsExtension`), since a mounted child's
+(`data_mcp.skills.extension.SkillsExtension`), since a mounted child's
 extensions do not reach it. Middleware sees no extension method, so
 `_guard_extension_method` wraps each of its handlers in the request span, one slot of
 the shared in-flight count, and `_SKILLS_READ_LIMIT_S`. The token bucket is left out.
@@ -82,7 +82,7 @@ failures put the code at the head of the `ResourceError` text, as
 `"<code>: <prose>"`, as data-mcp's artifact resource does.
 
 data-mcp limits the apis mint slots outside callers hold, since only it
-knows when an upstream mint has ended (`data_mcp.mint_ledger`).
+knows when an upstream mint has ended (`data_mcp.get_data.ledger`).
 """
 
 from __future__ import annotations
@@ -124,17 +124,11 @@ from common.service.caller import MCP_CLIENT_NAME_LIMIT, current_caller, current
 from common.service.logging import JSON_FIELDS
 from common.telemetry.tracing import EventLevel, RequestSpan, current_trace_id, use_request_span
 from common.telemetry.uri_redaction import loggable_uri
-from data_mcp.deadline import (
-    DEADLINE_RETRY_AFTER_S,
-    EXTERNAL_CALL_BUDGET,
-    CallBudget,
-    use_call_budget,
-)
-from data_mcp.definition_registration import register_held_definition
-from data_mcp.definition_store import get_store as get_definition_store
-from data_mcp.definition_writes import SPEC_ID_PATTERN
-from data_mcp.digest import render_digest
-from data_mcp.search_result import (
+from data_mcp.definitions.holder import get_store as get_definition_store
+from data_mcp.definitions.registration import register_held_definition
+from data_mcp.definitions.writes import SPEC_ID_PATTERN
+from data_mcp.search.digest import render_digest
+from data_mcp.search.result import (
     SEARCH_DOCUMENTS_META_KEY,
     SEARCH_ENVELOPE_META_KEY,
     SEARCH_REFUSED_META_KEY,
@@ -142,7 +136,13 @@ from data_mcp.search_result import (
 from data_mcp.server import PUBLIC_SHAPES as DATA_PUBLIC_SHAPES
 from data_mcp.server import healthz as data_healthz
 from data_mcp.server import mcp as data_mcp
-from data_mcp.skills_extension import HandlerGuard, SkillsExtension
+from data_mcp.skills.extension import HandlerGuard, SkillsExtension
+from data_mcp.upstream.deadline import (
+    DEADLINE_RETRY_AFTER_S,
+    EXTERNAL_CALL_BUDGET,
+    CallBudget,
+    use_call_budget,
+)
 from fastmcp import FastMCP
 from fastmcp.apps import UI_EXTENSION_ID
 from fastmcp.exceptions import FastMCPError, NotFoundError, ResourceError, ValidationError
@@ -160,7 +160,7 @@ from mcp_types import INTERNAL_ERROR
 from presentation_mcp.server import PUBLIC_SHAPES as PRESENTATION_PUBLIC_SHAPES
 from presentation_mcp.server import healthz as presentation_healthz
 from presentation_mcp.server import mcp as presentation_mcp
-from presentation_mcp.server import view_support
+from presentation_mcp.tools import view_support
 from pydantic import ValidationError as PydanticValidationError
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
@@ -330,7 +330,7 @@ def build_public_parent(
     refuses `tool_not_found` naming that call. `next_line` renders the `Next:` line of each result's moves as the
     parent offers them.
     `call_limit_s` is the longest a tool call or resource read runs.
-    `skills_extension` builds the Skills over MCP extension from the guard each of its
+    `data_mcp.skills.extension` builds the Skills over MCP extension from the guard each of its
     handlers runs under; by default it serves the Skills API's skills alone.
     `registered_tools` names the mounted child tools a call to which registers each bare
     `spec_` id it passes first (`_RegisterBareSpecs`); a call to any other name
@@ -531,7 +531,7 @@ class _RequestLog(Middleware):
 
     The host fields name the client (`clientInfo`'s name and version) and say
     what it declared about drawing MCP Apps views. `views` is
-    `presentation_mcp.server.view_support` of its capabilities, the reading
+    `presentation_mcp.tools.view_support` of its capabilities, the reading
     presentation-mcp's tools answer by, and `view_mime_types` the mime types
     it listed under the `io.modelcontextprotocol/ui` extension. A 2025-11-25
     client sends both on initialize, and its later requests reach this
@@ -1215,7 +1215,7 @@ def public_arguments(name: str, sent: Mapping[str, Any]) -> dict[str, Any]:
 async def register_bare_specs(name: str, arguments: Mapping[str, Any]) -> ToolResult | None:
     """Register with dfo-apis the definition of each `spec_` id `arguments` pass
     alone, before tool `name` runs with them, so an id fresh from `search` reads as
-    `get_data` would mint it (`data_mcp.definition_registration`).
+    `get_data` would mint it (`data_mcp.definitions.registration`).
 
     Each id registers once a process. A failure a retry may mend lets the call run,
     and the refusal of a registration dfo-apis refuses with a 4xx is returned, in

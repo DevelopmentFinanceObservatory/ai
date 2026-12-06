@@ -15,7 +15,7 @@ Every code either server can answer with sits in exactly one of the five sets
 below, and `tests/executor/test_classify.py` reads both servers' enums, and
 every code the code registry (`dfo_spec_kit.registry`) maps to dfo-apis'
 analysis route, which analysis-mcp passes through as the runner wrote it
-(`analysis_mcp.runner_client.RUNNER_CODES`), and fails when one is missing
+(`analysis_mcp.runner.client.RUNNER_CODES`), and fails when one is missing
 here, so adding a code means picking a side. A code left out would reach the
 stop bucket by omission:
 

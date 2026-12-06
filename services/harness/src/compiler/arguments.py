@@ -23,9 +23,9 @@ from collections.abc import Collection, Mapping
 from typing import Final, cast
 
 import rfc8785
-from analysis_mcp.identity import OpSpecIdentityError, op_spec_hash_for
-from analysis_mcp.op_spec import Verb
-from analysis_mcp.verbs import (
+from analysis_mcp.opspec.identity import OpSpecIdentityError, op_spec_hash_for
+from analysis_mcp.opspec.types import Verb
+from analysis_mcp.runner.verbs import (
     ArgumentsUnboundError,
     bind_arguments,
     build_op_spec,
@@ -140,11 +140,11 @@ def op_spec_errors(
     """Why analysis-mcp's `tool` refuses `arguments` before it calls the analysis
     runner, one message per error.
 
-    Binds `arguments` as the tool binds them (`analysis_mcp.verbs.bind_arguments`),
+    Binds `arguments` as the tool binds them (`analysis_mcp.runner.verbs.bind_arguments`),
     refuses a frame argument naming an id other than a `spec_` id alone as the tool
-    does (`analysis_mcp.verbs.frame_ref_incomplete`), and builds the op-spec the tool
-    itself builds (`analysis_mcp.verbs.build_op_spec`), then mints its
-    `op_spec_hash` (`analysis_mcp.identity.op_spec_hash_for`), whose identity step
+    does (`analysis_mcp.runner.verbs.frame_ref_incomplete`), and builds the op-spec the tool
+    itself builds (`analysis_mcp.runner.verbs.build_op_spec`), then mints its
+    `op_spec_hash` (`analysis_mcp.opspec.identity.op_spec_hash_for`), whose identity step
     refuses an array member stated twice. The `anchor_key`
     check is left out, since the compiler never writes the key. A `compare`
     call's `on` runs from the left side, so an issue names the sides the tool's
@@ -169,7 +169,7 @@ def op_spec_errors(
 
 def step_verb(op: str, arguments: Mapping[str, object], *, bound: Collection[str] = ()) -> str:
     """The verb a call of `op` with `arguments` computes, as its op-spec names it
-    (`analysis_mcp.verbs.op_spec_of`): `compare` with `operation="sum"` computes
+    (`analysis_mcp.runner.verbs.op_spec_of`): `compare` with `operation="sum"` computes
     `sum_of`, and `share_of` with `operation="quotient"` computes `quotient_of`. Each
     `bound` argument is a frame a binding fills at run time.
 

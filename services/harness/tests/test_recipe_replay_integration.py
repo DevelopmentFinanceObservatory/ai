@@ -26,10 +26,12 @@ from common.materialisation.stores.holder import get_store
 from common.service.call_limit import CallDeadline
 from compiler.parent_surface import ParentSurface
 from compiler.surface import ToolCallResult
-from data_mcp import client_holder, frame_materialisation
-from data_mcp.definition_store import InMemoryDefinitionStore, StoredDefinition
-from data_mcp.definition_store import set_store as set_definition_store
+from data_mcp.definitions.holder import set_store as set_definition_store
+from data_mcp.definitions.memory import InMemoryDefinitionStore
+from data_mcp.definitions.protocol import StoredDefinition
+from data_mcp.frames import register
 from data_mcp.server import mcp as data_mcp
+from data_mcp.upstream import holder as client_holder
 from harness.public_mcp.ops import vouched_executor
 from harness.recipe_replay import Pending, Refused, Replayed, replay_recipe
 from harness.server import create_app
@@ -60,7 +62,7 @@ _clean_env = clean_env(("DATABASE_URL", "PORT"))
 
 @pytest.fixture(autouse=True)
 async def _reset_data_mcp_client() -> AsyncIterator[None]:
-    """`data_mcp.server`'s lifespan leaves `client_holder` alone, so a client set
+    """`data_mcp.server`'s lifespan leaves `data_mcp.upstream.holder` alone, so a client set
     here would leak into later tests across the whole workspace suite."""
     yield
     client_holder.set_client(None)
@@ -121,7 +123,7 @@ async def services(
     pg_database_url: str,
 ) -> AsyncIterator[Services]:
     upstream = Upstream()
-    monkeypatch.setattr(frame_materialisation, "_fetch_artifact_bytes", upstream.fetch)
+    monkeypatch.setattr(register, "_fetch_artifact_bytes", upstream.fetch)
     client_holder.set_client(data_mcp_client(upstream.handler))
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token="test-token"))
     async with running_lifespan(app):

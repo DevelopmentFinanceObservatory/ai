@@ -73,7 +73,7 @@ from compiler.sources import (
     slot_codes,
     stat_var_reading_of,
 )
-from data_mcp.scope import ChoiceOrigin, ScopeAxis
+from data_mcp.search.scope import ChoiceOrigin, ScopeAxis
 from data_mcp.settings import Settings as DataMcpSettings
 from harness.graph.state import conversation_readings, units_reread, units_served
 from harness.plan_display import plan_words
@@ -4188,7 +4188,7 @@ def _window_pins(
     the pinned spec_id as it is (`compiler.compile`'s
     `_retrieve_arguments`). So a dataset requirement whose pin's identity is
     over another period is pinned instead to that identity over its own
-    (`data_mcp.definition_writes.windowed_identity`, the spec_id `get_data`'s
+    (`data_mcp.definitions.writes.windowed_identity`, the spec_id `get_data`'s
     `scope.window` would mint), and so is the decision that fixes the pin.
 
     The identity on record is the one a search in the conversation recorded

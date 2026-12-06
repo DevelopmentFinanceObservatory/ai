@@ -11,7 +11,7 @@ from typing import Any, cast
 
 import pytest
 from compiler.surface import ToolCallResult, ToolSurface
-from data_mcp.search_result import SEARCH_ENVELOPE_META_KEY
+from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from harness.scope_choices import PLANNER_AXES_BLOCK_KEY, planner_axes
 from planner import source_reads as planner_source_reads
 from planner.plan import PinSource, SessionState, aligned_pins, save_pin_sources

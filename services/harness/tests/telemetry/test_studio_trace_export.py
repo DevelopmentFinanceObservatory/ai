@@ -30,7 +30,7 @@ import pytest
 from common.service.logging import JSON_FIELDS
 from common.telemetry.tracing import init_telemetry
 from compiler.surface import record_tool_result
-from data_mcp.mint_admission import BACKGROUND_OUTCOME_KEY
+from data_mcp.get_data.admission import BACKGROUND_OUTCOME_KEY
 from google.genai import types
 from harness import mcp_client
 from harness.conversation import current_conversation_caller

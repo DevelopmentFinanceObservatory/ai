@@ -3,7 +3,7 @@
 Every analysis verb computes on the runner, which stores the frame it returns
 with its recipe, so the materialisation store holds no `ops_` frame. Each
 harness reader of a verb's result reads it from dfo-apis
-(`analysis_mcp.runner_client`):
+(`analysis_mcp.runner.client`):
 
 - `derived_recipe` is the frame's recipe as the runner stored it, from the
   frame's manifest. `harness.rolling_cards` replays it, and
@@ -14,7 +14,7 @@ harness reader of a verb's result reads it from dfo-apis
 - `derived_warnings` is the warnings dfo-apis serves with the frame's manifest,
   which `harness.mcp_client.McpExecutor` adds to a card drawn from the frame.
 
-All three raise `analysis_mcp.runner_client.DerivedUnread` for a frame dfo-apis does
+All three raise `analysis_mcp.runner.client.DerivedUnread` for a frame dfo-apis does
 not serve.
 """
 
@@ -26,9 +26,9 @@ from dataclasses import dataclass
 from typing import Any
 
 import pyarrow.parquet as pq
-from analysis_mcp.runner_client import read_derived_file, read_derived_manifest
+from analysis_mcp.runner.derived import read_derived_file, read_derived_manifest
 from common.materialisation.frame_ref import FrameRef
-from data_mcp.frame_materialisation import frame_from_parquet_bytes
+from data_mcp.frames.parse import frame_from_parquet_bytes
 from dfo_frame_grammar import Frame
 
 __all__ = [
@@ -54,7 +54,7 @@ class DerivedFile:
     def frame(self) -> Frame:
         """The frame the file holds. The runner serves a derived frame as it serves a
         dataset version, in the frame layout whose `unit` is text, which `get_data`
-        decodes the same way (`data_mcp.frame_materialisation`), with a quotient's
+        decodes the same way (`data_mcp.frames.register`), with a quotient's
         composed unit as JCS object text beside refs and converted units. Decodes the
         whole file."""
         return frame_from_parquet_bytes(self.data, composed_units=True)
@@ -108,7 +108,7 @@ def holds_rank_positions(tree: Mapping[str, Any]) -> bool:
 
     A verb carries that mark from any of its inputs onward, and every verb that
     would read a position as a quantity refuses it, so a step anywhere in the tree
-    marks the frame (`analysis_mcp.frame_ref_resolution.DerivedMarker.ordinal`)."""
+    marks the frame (`analysis_mcp.frames.resolution.DerivedMarker.ordinal`)."""
     if "root" in tree:
         return False
     op_spec = tree["op_spec"]

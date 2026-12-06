@@ -15,8 +15,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from presentation_mcp.server import describe_component, describe_frame, write_component
-from presentation_mcp.tool_schema import (
+from presentation_mcp.assembler.tool_schema import (
     _COMPONENT_ID_DESCRIPTION,
     _DESCRIBE_COMPONENT_ID_DESCRIPTION,
     _DESCRIBE_INCLUDE_PROJECTION_DESCRIPTION,
@@ -26,6 +25,7 @@ from presentation_mcp.tool_schema import (
     _WRITE_TOKEN_DESCRIPTION,
     write_component_schema,
 )
+from presentation_mcp.tools import describe_component, describe_frame, write_component
 
 RELEASE: dict[str, Any] = json.loads(
     (Path(__file__).parent / "fixtures" / "release.json").read_text(encoding="utf-8")
@@ -179,7 +179,12 @@ def test_write_component_schema_frame_ref_def_names_the_analysis_toolkit_result(
 
 def test_artifact_resource_docstring_states_the_bearer_property() -> None:
     doc = (
-        Path(__file__).parents[2] / "data-mcp" / "src" / "data_mcp" / "artifact_resource.py"
+        Path(__file__).parents[2]
+        / "data-mcp"
+        / "src"
+        / "data_mcp"
+        / "export"
+        / "artifact_resource.py"
     ).read_text(encoding="utf-8")
     normalized = " ".join(doc.split())
     assert "bearer credential" in normalized

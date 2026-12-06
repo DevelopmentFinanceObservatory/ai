@@ -10,8 +10,9 @@ from typing import Any, get_args
 
 import pytest
 from compiler.sources import block_groups, wire_groups
-from data_mcp.digest import MAX_NAMED_SOURCES, _dropped_cause_words
-from data_mcp.search_tool import SearchContext
+from data_mcp.search.answer import _dropped_cause_words
+from data_mcp.search.tool import SearchContext
+from data_mcp.sources.render import MAX_NAMED_SOURCES
 from harness.scope_choices import REASON_COPY, PartScope, ScopeEntry, ScopeReasonCode
 from harness.tool_contracts import CATALOGUE_POINTER, graph_envelope, reading_facts
 from planner.workflow import ResolvedGroup
@@ -1011,7 +1012,7 @@ def test_the_captured_two_country_fixture_carries_the_coverage_window() -> None:
     (`fixtures/resolve_life_expectancy_two_countries.json`) asked no time
     text at all, so the identity's `requested_window` is `{"kind": "all"}`,
     data-mcp's own vocabulary for "no specific span"
-    (`data_mcp.get_data_digest._coverage_window_text`), naming no range of
+    (`data_mcp.get_data.digest._coverage_window_text`), naming no range of
     its own. The spec-level `data_date_range` over the served members,
     `{"start": "1960", "end": "2023"}`, is the resolver's actual coverage, so `graph_envelope`
     states that instead of leaving the planner to guess."""
@@ -1146,10 +1147,10 @@ def test_a_window_that_does_not_parse_as_years_is_left_out() -> None:
 
 
 def test_tool_contracts_import_stays_a_leaf() -> None:
-    """`data_mcp.get_data_tool` drags `httpx2`, `fastmcp`, `mcp.types` and
-    `data_mcp.client` into whatever imports it -- the upstream client, fastmcp's own
+    """`data_mcp.get_data.tool` drags `httpx2`, `fastmcp`, `mcp.types` and
+    `data_mcp.upstream.client` into whatever imports it -- the upstream client, fastmcp's own
     tool machinery, and the mint call's request/response types. `harness.tool_contracts`
-    must import neither `data_mcp.get_data_tool` nor `data_mcp.search_tool`.
+    must import neither `data_mcp.get_data.tool` nor `data_mcp.search.tool`.
 
     Run in a fresh interpreter, not in this test process: by the time any test here
     runs, pytest's own collection and other harness modules may already have imported
@@ -1162,7 +1163,7 @@ def test_tool_contracts_import_stays_a_leaf() -> None:
             "-c",
             "import sys, harness.tool_contracts\n"
             "leaked = sorted(\n"
-            "    m for m in ('httpx2', 'fastmcp', 'mcp.types', 'data_mcp.client') if m in sys.modules\n"
+            "    m for m in ('httpx2', 'fastmcp', 'mcp.types', 'data_mcp.upstream.client') if m in sys.modules\n"
             ")\n"
             "print(leaked)\n",
         ],

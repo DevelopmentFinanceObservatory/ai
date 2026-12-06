@@ -80,7 +80,7 @@ from datetime import UTC, datetime
 from functools import partial
 from typing import Any, Literal, NoReturn
 
-from analysis_mcp.runner_client import DerivedUnread
+from analysis_mcp.runner.derived import DerivedUnread
 from common.apis.held_back import held_back_of
 from common.materialisation.frame_ref import FrameRef
 from common.mcp.refusal import REFUSAL_META_KEY, refusal_code
@@ -104,25 +104,25 @@ from compiler.surface import (
     record_tool_result,
     stated_spec_id,
 )
-from data_mcp.mint_admission import (
+from data_mcp.get_data.admission import (
     BACKGROUND_ADMISSION,
     MINT_ADMISSION_META_KEY,
     background_outcome,
 )
-from data_mcp.search_result import (
+from data_mcp.search.result import (
     SEARCH_CONTEXT_META_KEY,
     SEARCH_DOCUMENTS_META_KEY,
     SEARCH_ENVELOPE_META_KEY,
     SEARCH_REFUSED_META_KEY,
 )
-from data_mcp.search_tool import SearchContext
+from data_mcp.search.tool import SearchContext
 from data_mcp.server import mcp as data_mcp
 from executor.classify import MAX_ATTEMPTS_PER_STEP, Jitter, delay_before_retry
 from executor.completion import FramePublished, PublishFault
 from fastmcp import FastMCP
 from mcp import MCPError
 from mcp.types import REQUEST_TIMEOUT, ErrorData
-from presentation_mcp.platform_contract import (
+from presentation_mcp.assembler.contract import (
     PERIOD_META_KEY,
     RESOLVED_PAYLOAD_META_KEY,
     period_members,
@@ -720,14 +720,14 @@ class McpExecutor:
 
     async def get_data_in_background(self, args: dict[str, Any]) -> str:
         """One `get_data` call with `args`, its mint marked background, and the
-        outcome as a word (`data_mcp.mint_admission.background_outcome`):
+        outcome as a word (`data_mcp.get_data.admission.background_outcome`):
         data-mcp's `"minted"`, `"queued"`, `"posted"` or `"joined"` (a POST of
         the same request was already open), `"declined"` when apis had no room
         for it, or another refusal's code. data-mcp answers `"posted"` as soon as the mint POST is
         written out, so apis' own answer, a decline included, mostly arrives
         after this returns; data-mcp logs it (`background mint answered`).
 
-        The mark rides the request `_meta` (`data_mcp.mint_admission`), so apis
+        The mark rides the request `_meta` (`data_mcp.get_data.admission`), so apis
         admits the mint only while it has room and declines it at once
         otherwise, and data-mcp answers once the mint POST has been written
         out, keeping the POST itself open until apis answers. Sent

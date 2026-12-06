@@ -39,16 +39,17 @@ from typing import Any, override
 import httpx2
 import presentation_mcp
 import pytest
-from analysis_mcp.runner_client import RUNNER_CODES, refusal_for
-from analysis_mcp.tool_errors import ToolErrorCode as AnalysisCode
-from analysis_mcp.tool_errors import ToolRefusal as AnalysisRefusal
-from analysis_mcp.tool_errors import to_tool_result as analysis_result
+from analysis_mcp.errors.codes import ToolErrorCode as AnalysisCode
+from analysis_mcp.errors.refusal import ToolRefusal as AnalysisRefusal
+from analysis_mcp.errors.refusal import to_tool_result as analysis_result
+from analysis_mcp.runner.client import RUNNER_CODES, refusal_for
 from common.mcp.refusal import REFUSAL_META_KEY, RetryMode
 from common.mcp.refusal_result import refusal_result
 from common.service.call_limit import CallDeadline, use_call_deadline
-from data_mcp.tool_errors import EntityCandidate, ToolRefusal
-from data_mcp.tool_errors import ToolErrorCode as DataCode
-from data_mcp.tool_errors import to_tool_result as data_result
+from data_mcp.refusals.codes import ToolErrorCode as DataCode
+from data_mcp.refusals.refusal import ToolRefusal
+from data_mcp.refusals.refusal import to_tool_result as data_result
+from data_mcp.refusals.upstream_map import EntityCandidate
 from dfo_spec_kit.registry import REGISTRY
 from fastmcp import Client, FastMCP
 from fastmcp.tools.base import ToolResult
@@ -95,7 +96,7 @@ from harness.public_mcp.steps import STEPS_META_KEY, run_steps, schema_problems
 from harness.public_parent import public_tool
 from harness.settings import Settings
 from mcp.types import TextContent
-from presentation_mcp import server as presentation_server
+from presentation_mcp import server as presentation_mcp_server
 from presentation_mcp.server import PUBLIC_SHAPES as PRESENTATION_SHAPES
 
 from .test_combined_mcp import _RECORDED_RELEASE, _StubPlatform
@@ -148,7 +149,7 @@ def _executor_codes() -> set[str]:
 def _presentation_codes() -> set[str]:
     source = Path(presentation_mcp.__file__).parent
     built = set().union(
-        *(_keyword_strings(path, call="Refusal", keyword="error") for path in source.glob("*.py"))
+        *(_keyword_strings(path, call="Refusal", keyword="error") for path in source.rglob("*.py"))
     )
     passed = {
         entry.code
@@ -398,7 +399,7 @@ async def catalogue(monkeypatch: pytest.MonkeyPatch) -> Catalogue:
         async def release(self) -> dict[str, Any]:
             return release
 
-    monkeypatch.setattr(presentation_server, "PlatformAssembler", _RecordedPlatform)
+    monkeypatch.setattr(presentation_mcp_server, "PlatformAssembler", _RecordedPlatform)
     async with Client(build_combined_mcp(settings=Settings(mcp_api_token="t"))):
         read = await read_catalogue(CHILDREN, shape=public_tool)
     assert set(read.child_schemas) == {*DATA_TOOLS, *PRESENTATION_TOOLS}

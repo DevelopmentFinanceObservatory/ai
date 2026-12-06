@@ -7,7 +7,7 @@ from __future__ import annotations
 import copy
 from typing import Any
 
-from data_mcp.definition_store.identity import canonicalize, spec_id_for
+from data_mcp.definitions.identity import canonicalize, spec_id_for
 
 from .test_turn_records import _switchable_scope
 

@@ -1,0 +1,1072 @@
+"""Async HTTP `Assembler` implementation over apis' presentation surface.
+
+Copies `data_mcp.upstream.client.UpstreamClient`'s shape: one `httpx2.AsyncClient`
+behind a retry loop bounded by wall-clock, problem-body parsing that keeps a
+refusal's `code` intact, a span per call, injectable transport and sleep, and
+`route` kept separate from the interpolated path for span cardinality. No
+surface probe: the server's startup `release()` fetch already proves the
+surface is mounted before any tool call reaches this client.
+
+The `caller` kwarg on `create_component`/`revise_component` is
+presentation-mcp's own reading of the transport a write arrived on
+(`server._transport_caller`), and decides which caller headers the write
+carries (`PlatformAssembler._card_write_headers`). The kind itself never goes
+on the wire.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import random
+import time
+from collections.abc import Mapping, Sequence
+from dataclasses import replace
+from typing import Any, Self
+
+import httpx2
+from common.apis.auth import ApisAuthError, AuthProvider
+from common.apis.client import LiveApisClient
+from common.apis.derived_replay import ReplayBusy, ReplayFailed, ReplayPending, replay_derived
+from common.apis.errors import LiveApisError, LiveApisNotConfigured
+from common.apis.models import Current, Moved, Pending
+from common.http import default_sleep, parse_problem_json
+from common.materialisation.frame_ref import FrameRef
+from common.materialisation.records.record_verdict import frame_verdict
+from common.materialisation.rendering import record_bare_read
+from common.mcp.refusal import RetryMode
+from common.service.caller import WEBSITE_CALLER, current_caller, vouched_caller_headers
+from opentelemetry import trace
+from pydantic import ValidationError
+
+from presentation_mcp.assembler.contract import (
+    FRAME_NOTE_KEY,
+    Caller,
+    Ceiling,
+    Refusal,
+    WriteReply,
+    period_members,
+)
+from presentation_mcp.assembler.errors import PlatformError, PlatformTransportError
+from presentation_mcp.assembler.holder import held_release
+from presentation_mcp.assembler.refusals import (
+    _COMPUTED_AGAIN,
+    _FETCHED_AGAIN,
+    _RENDERED_AGAIN,
+    _WRITE_REFUSED_DETAIL,
+    _WRITE_REFUSED_FIX,
+    DEFAULT_ACCEPT_HEADER,
+    PRINCIPAL_HEADER,
+    WRITE_REFUSED,
+    WRITE_TOKEN_HEADER,
+    SleepFn,
+    _component_id_refusal,
+    _frame_lost,
+    _frame_ref_incomplete,
+    _frame_ref_or_refusal,
+    _input_version,
+    _named_frame,
+    _new_write_token,
+    _Rebuild,
+    _rebuilt_note,
+    _record_drawn_pair,
+    _Refreshed,
+    _rendering_not_recorded,
+    _replay_waits,
+    _resolves_alone,
+    _retry_shortly,
+    _Sent,
+    _verdict_refusal,
+    _write_token_refusal,
+)
+from presentation_mcp.settings import Settings
+
+logger = logging.getLogger(__name__)
+# A fixed scope name, independent of this module's path, so spans keep one
+# instrumentation scope when the module moves.
+tracer = trace.get_tracer("presentation_mcp.client")
+
+_COMPONENTS_ROUTE = "/api/presentation/components"
+_COMPONENT_ROUTE = "/api/presentation/components/{component_id}"
+_FRAME_ROUTE = "/api/presentation/frames/{spec_id}/{content_version}"
+# The newest version of a `spec_` frame, with its `spec_id` and
+# `content_version` beside the pair route's body.
+_SPEC_FRAME_ROUTE = "/api/presentation/frames/{spec_id}"
+_RELEASE_ROUTE = "/api/presentation/release"
+
+
+def _str_member(problem: Mapping[str, Any], name: str) -> str | None:
+    """The non-empty string member `name` of `problem`, else `None`."""
+    value = problem.get(name)
+    return value if isinstance(value, str) and value else None
+
+
+def _int_member(problem: Mapping[str, Any], name: str) -> int | None:
+    """The integer member `name` of `problem`, else `None`."""
+    value = problem.get(name)
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def _cause_code(problem: Mapping[str, Any]) -> str | None:
+    """The `cause.code` of the problem document `problem`, `None` without one."""
+    cause = problem.get("cause")
+    code = cause.get("code") if isinstance(cause, Mapping) else None
+    return code if isinstance(code, str) else None
+
+
+def _render_alternatives(alternatives: Sequence[Mapping[str, Any]]) -> str:
+    """Each legal value as `label (ref)`, or its ref alone where the two match.
+
+    A retry's select names values by ref (`country/USA`), so the ref rides
+    beside the label the model reads.
+    """
+    rendered = []
+    for alt in alternatives:
+        label, ref = str(alt["label"]), str(alt["ref"])
+        rendered.append(ref if label == ref else f"{label} ({ref})")
+    return ", ".join(rendered)
+
+
+def _render_fix(exc: PlatformError) -> str | None:
+    """A short, model-facing rendering of what would satisfy the request instead.
+
+    `constraint_id` names the violated rule, `alternatives` is a flat list of
+    legal values for the axis that triggered the refusal, and `issues` is one
+    such list per axis/member the refusal concerns. Each list gets its own
+    more-values-exist note from its own `truncated` flag: the top-level
+    `truncated` for `alternatives`, and each issue's own `truncated` for that
+    issue's list -- the two are computed independently on the wire and do not
+    imply one another.
+    """
+    parts: list[str] = []
+    if exc.constraint_id:
+        parts.append(f"violates constraint {exc.constraint_id!r}")
+    if exc.alternatives:
+        labels = _render_alternatives(exc.alternatives)
+        if exc.truncated:
+            labels += " (more values exist than are listed)"
+        parts.append(f"legal values: {labels}")
+    if exc.issues:
+        for issue in exc.issues:
+            axis = issue.get("axis") or issue.get("member") or issue.get("pointer") or "field"
+            alternatives = issue.get("alternatives") or []
+            if alternatives:
+                labels = _render_alternatives(alternatives)
+                if issue.get("truncated"):
+                    labels += " (more values exist than are listed)"
+                parts.append(f"{axis}: {labels}")
+    if not parts:
+        return None
+    return "; ".join(parts)
+
+
+class PlatformAssembler:
+    """`Assembler` implementation calling apis' `/api/presentation/*` surface.
+
+    Use as an async context manager or call `aclose()` directly to release
+    the connection pool.
+    """
+
+    def __init__(
+        self,
+        *,
+        settings: Settings,
+        auth: AuthProvider | None = None,
+        sleep: SleepFn = default_sleep,
+        transport: httpx2.AsyncBaseTransport | None = None,
+    ) -> None:
+        """Build a client from `settings`.
+
+        Args:
+            settings: The service's `Settings`, supplying the base URL and
+                the `upstream_*` timeout/retry knobs.
+            auth: Async credential provider, called once per call rather than
+                per attempt. The deployed assembler gets
+                `common.apis.auth.apis_auth_provider`'s Cloud Run ID token.
+                Injects nothing by default. The refresh client sends the same one.
+            sleep: Backoff sleep, which tests replace to avoid waiting.
+            transport: `httpx2` transport override, `httpx2.MockTransport` in
+                tests.
+        """
+        self._retry_budget_s = settings.upstream_retry_budget_s
+        self._max_attempts = settings.upstream_max_attempts
+        self._backoff_base_s = settings.upstream_backoff_base_s
+        self._read_timeout_s = settings.upstream_read_timeout_s
+        self._connect_timeout_s = settings.upstream_connect_timeout_s
+        self._publish_principal = settings.datasets_first_party_principal
+        self._caller_principal = (
+            None
+            if settings.dfo_caller_principal is None
+            else settings.dfo_caller_principal.get_secret_value()
+        )
+        self._auth = auth
+        self._sleep = sleep
+        self._client = httpx2.AsyncClient(
+            base_url=settings.dfo_apis_url,
+            timeout=httpx2.Timeout(
+                settings.upstream_connect_timeout_s, read=settings.upstream_read_timeout_s
+            ),
+            transport=transport,
+            headers={"Accept": DEFAULT_ACCEPT_HEADER},
+        )
+        self._live_apis = LiveApisClient(
+            base_url=settings.dfo_apis_url,
+            live_refresh_principal=(
+                None
+                if settings.live_refresh_principal is None
+                else settings.live_refresh_principal.get_secret_value()
+            ),
+            auth=auth,
+            transport=transport,
+            connect_timeout_s=settings.upstream_connect_timeout_s,
+            read_timeout_s=settings.upstream_read_timeout_s,
+            max_attempts=settings.upstream_max_attempts,
+            backoff_base_s=settings.upstream_backoff_base_s,
+            sleep=sleep,
+        )
+        # code -> RetryMode, cached from the last successful `release()`
+        # call. The server lifespan always calls `release()` before any tool
+        # call, so this is populated in practice by the time a refusal needs
+        # to compose a retry mode.
+        self._retry_modes: dict[str, RetryMode] = {}
+        # The repr of each write reply `catalog_version` `_check_catalog_version`
+        # has logged as differing from the admitted release's.
+        self._unadmitted: set[str] = set()
+
+    async def __aenter__(self) -> Self:
+        return self
+
+    async def __aexit__(self, *exc_info: object) -> None:
+        await self.aclose()
+
+    async def aclose(self) -> None:
+        """Release the underlying connection pools."""
+        await self._client.aclose()
+        await self._live_apis.aclose()
+
+    async def create_component(
+        self,
+        *,
+        intent: Mapping[str, Any],
+        caller: Caller,
+        rebuild_lost_frames: bool = False,
+    ) -> WriteReply | Refusal:
+        """Create a component, retrying transport failures and retryable 5xx replies.
+
+        The write token is minted here, once per call, and sent in the body of
+        every attempt. apis treats it as the create's idempotency key: a
+        repeat carrying the same token and intent returns the draft the first
+        attempt stored, so a create is retried like any other call. One
+        duplicate path remains: when every attempt fails, the model may call
+        `write_component` again, which mints a fresh token and can store a
+        second draft.
+
+        `caller` picks the headers that name who the card counts against
+        (`_card_write_headers`).
+
+        With `rebuild_lost_frames`, a frame_ref the platform no longer holds
+        is built again (`_rebuilt_intent`), and the reply's `frame_note` names
+        both versions. Without it, the platform's `frame_unavailable` is the
+        reply.
+        """
+        write_token = _new_write_token()
+        # A create's intent is complete. The platform resolves a `spec_` id
+        # with no content_version to its newest version and stores that pair,
+        # so only another id alone is refused. `frame_ref` is create-only, so
+        # a revise's patch naming one goes to the platform, which refuses it.
+        frame_ref = intent.get("frame_ref")
+        if (
+            isinstance(frame_ref, Mapping)
+            and isinstance(spec_id := frame_ref.get("spec_id"), str)
+            and frame_ref.get("content_version") is None
+            and not _resolves_alone(spec_id)
+        ):
+            return _frame_ref_incomplete(spec_id)
+        presentable = await self._presentable(intent)
+        if isinstance(presentable, Refusal):
+            return presentable
+        body, sent = presentable
+        try:
+            response = await self._post_create(body, write_token=write_token, caller=caller)
+        except PlatformError as exc:
+            rebuild = (
+                await self._rebuilt_intent(intent, sent, exc)
+                if rebuild_lost_frames and sent is not None
+                else None
+            )
+            if rebuild is None:
+                return self._refusal(exc)
+            if isinstance(rebuild, Refusal):
+                return rebuild
+            # The refused create stored nothing, so the same write token keys this one.
+            return await self._create_rebuilt(rebuild, write_token=write_token, caller=caller)
+        reply = self._write_reply(response.json())
+        if (
+            isinstance(frame_ref, Mapping)
+            and isinstance(bare_id := frame_ref.get("spec_id"), str)
+            and frame_ref.get("content_version") is None
+        ):
+            await _record_drawn_pair(bare_id, reply)
+        return reply
+
+    async def _create_rebuilt(
+        self, rebuild: _Rebuild, *, write_token: str, caller: Caller
+    ) -> WriteReply | Refusal:
+        """Create from `rebuild.intent`, naming both versions in `frame_note` when
+        they differ."""
+        try:
+            response = await self._post_create(
+                rebuild.intent, write_token=write_token, caller=caller
+            )
+        except PlatformError as exc:
+            return self._refusal(exc)
+        reply = self._write_reply(response.json())
+        if rebuild.same_frame:
+            return reply
+        if rebuild.read is None:
+            await _record_drawn_pair(rebuild.spec_id, reply)
+        read = rebuild.read or (
+            rebuild.spec_id,
+            _input_version(reply.resolved_payload, rebuild.spec_id),
+        )
+        note = _rebuilt_note(rebuild.spec_id, rebuild.asked, how=rebuild.how, read=read)
+        return replace(reply, frame_note=note)
+
+    async def _rebuilt_intent(
+        self, intent: Mapping[str, Any], sent: _Sent, lost: PlatformError
+    ) -> _Rebuild | Refusal | None:
+        """`intent`, its frame_ref sent as `sent`, with the frame_ref the platform refused as
+        `lost` built again, the refusal of a rebuild that could not, or `None` when the
+        refusal is no lost frame. A `spec_` frame_ref names the pair the refresh route answered, or
+        loses its content_version, which the platform reads as the Spec's newest
+        version, when that read holds its rows (`_lost_spec_frame`). An `ops_` frame_ref
+        names the pair its replay computed."""
+        frame_ref = intent.get("frame_ref")
+        if not (
+            isinstance(frame_ref, Mapping)
+            and isinstance(spec_id := frame_ref.get("spec_id"), str)
+            and isinstance(asked := frame_ref.get("content_version"), str)
+            and _frame_lost(lost, spec_id)
+        ):
+            return None
+        if _resolves_alone(spec_id):
+            stand_in = await self._lost_spec_frame(spec_id, asked, lost, sent=sent)
+            if isinstance(stand_in, Refusal):
+                return stand_in
+            if stand_in is None:
+                newest = {
+                    key: value for key, value in frame_ref.items() if key != "content_version"
+                }
+                return _Rebuild(
+                    intent={**intent, "frame_ref": newest},
+                    spec_id=spec_id,
+                    asked=asked,
+                    how=_FETCHED_AGAIN,
+                    read=None,
+                )
+            return _Rebuild(
+                intent={**intent, "frame_ref": {**frame_ref, **stand_in.frame.as_json()}},
+                spec_id=spec_id,
+                asked=asked,
+                how=_RENDERED_AGAIN,
+                read=stand_in.named,
+                same_frame=stand_in.named is None,
+            )
+        replayed = await self._replayed(spec_id, asked, lost)
+        if isinstance(replayed, Refusal):
+            return replayed
+        return _Rebuild(
+            intent={**intent, "frame_ref": {**frame_ref, **replayed.model_dump()}},
+            spec_id=spec_id,
+            asked=asked,
+            how=_COMPUTED_AGAIN,
+            read=(replayed.spec_id, replayed.content_version),
+        )
+
+    async def _lost_spec_frame(
+        self, spec_id: str, asked: str, lost: PlatformError, *, sent: _Sent
+    ) -> _Refreshed | Refusal | None:
+        """What stands for the lost `spec_` frame `spec_id`, `asked`: `None` when a read of
+        `spec_id` alone does, the refresh route's answer (`_refreshed`) when its rendering
+        is another or no record states it, or the refusal of a frame neither can build. A
+        bare read holds the frame's rows only when its mint record states the default rows.
+        A pair that is no frame's refuses as `lost`, and any other verdict as
+        `_verdict_refusal` says.
+
+        The verdict is the one read when the pair was sent (`sent.read`), so a call asks
+        dfo-apis for it once. The route does not check revocation, so it reads only
+        `sent.pair`, the pair the platform refused as `lost`."""
+        try:
+            ref = FrameRef(spec_id=spec_id, content_version=asked)
+        except ValidationError:
+            return self._refusal(lost)
+        read = sent.read
+        if (refusal := _verdict_refusal(spec_id, asked, read)) is not None:
+            return refusal
+        if (known := read.stated) is not None and known.default_rows:
+            return None
+        record = read.record
+        held = record.dataset if record else ref
+        answer = await self._refreshed(held, spec_id, asked)
+        return answer if isinstance(answer, Refusal) else await _named_frame(answer, record)
+
+    async def _refreshed(
+        self, held: FrameRef, spec_id: str, asked: str
+    ) -> Current | Moved | Refusal:
+        """The refresh route's answer for the lost `spec_` frame `spec_id`, `asked`, or the
+        refusal of a route that names no frame to read.
+
+        The route works out the rendering from dfo-apis' own records and renders an expired
+        file again, so it takes `held`, the pair dfo-apis holds. It does not
+        check revocation, so only a frame `_frame_lost` passed may reach it. A queued
+        rebuild and a retryable failure refuse retryably. Any other failure, an unknown
+        version, a rendering its records cannot say or a deployment with no
+        `live_refresh_principal`, refuses `rendering_not_recorded`.
+        """
+        unanswered = _retry_shortly(f"The frame {spec_id}, {asked} could not be rebuilt just now.")
+        try:
+            async with asyncio.timeout(max(self._retry_budget_s, self._read_timeout_s)):
+                answer = await self._live_apis.refresh_frame(
+                    spec_id=held.spec_id, content_version=held.content_version
+                )
+        except TimeoutError:
+            return unanswered
+        except LiveApisNotConfigured:
+            logger.warning("no live_refresh_principal to rebuild %s/%s", spec_id, asked)
+            return _rendering_not_recorded(spec_id, asked)
+        except LiveApisError as exc:
+            if exc.retryable:
+                return unanswered
+            logger.warning(
+                "frame refresh of %s/%s refused: status=%s code=%s",
+                held.spec_id,
+                held.content_version,
+                exc.status,
+                exc.code,
+            )
+            return _rendering_not_recorded(spec_id, asked)
+        if isinstance(answer, Pending):
+            waiting = ReplayPending(
+                retry_after_s=answer.retry_after_s, operations=(answer.operation_id,)
+            )
+            return _replay_waits(spec_id, asked, waiting)
+        return answer
+
+    async def _replayed(self, spec_id: str, asked: str, lost: PlatformError) -> FrameRef | Refusal:
+        """The pair the runner computed the lost derived frame `spec_id`, `asked`
+        again under, or the retryable refusal of a replay that must wait. A
+        replay that fails, or a pair that is no frame's, refuses as `lost`."""
+        try:
+            ref = FrameRef(spec_id=spec_id, content_version=asked)
+        except ValidationError:
+            return self._refusal(lost)
+        replayed = await replay_derived(ref, self._post_analysis, logger=logger)
+        match replayed:
+            case ReplayPending() | ReplayBusy():
+                return _replay_waits(spec_id, asked, replayed)
+            case ReplayFailed():
+                return self._refusal(lost)
+        return replayed
+
+    async def _post_analysis(self, path: str, body: Mapping[str, Any]) -> httpx2.Response | Refusal:
+        """POST `body` to apis' analysis `path` once, for `common.apis.derived_replay`.
+        Returns the response whatever its status, or `transient_unavailable` for a
+        call that got none. It names the caller and turn as analysis-mcp's own
+        analysis calls do (`vouched_caller_headers`): an `ip:` or `user:` caller with its
+        surface, user agent and MCP client name, a Studio `conversation:` caller with its turn,
+        or the surface shared work serves. It waits as long as a whole
+        presentation call may."""
+        try:
+            headers = dict(await self._auth()) if self._auth else {}
+        except ApisAuthError as exc:
+            return self._refusal(PlatformTransportError(detail=f"no dfo-apis ID token: {exc}"))
+        headers.update(vouched_caller_headers(self._caller_principal))
+        timeout = self._attempt_timeout(max(self._retry_budget_s, self._read_timeout_s))
+        try:
+            return await self._client.post(path, json=dict(body), headers=headers, timeout=timeout)
+        except httpx2.TransportError as exc:
+            return self._refusal(PlatformTransportError(detail=str(exc)))
+
+    async def _post_create(
+        self, intent: Mapping[str, Any], *, write_token: str, caller: Caller
+    ) -> httpx2.Response:
+        return await self.request(
+            "POST",
+            _COMPONENTS_ROUTE,
+            route=_COMPONENTS_ROUTE,
+            json={"intent": dict(intent), "write_token": write_token},
+            headers=self._card_write_headers(caller),
+        )
+
+    async def revise_component(
+        self,
+        *,
+        component_id: str,
+        patch: Mapping[str, Any],
+        write_token: str,
+        caller: Caller,
+    ) -> WriteReply | Refusal:
+        # `caller` picks the headers that name who the card counts against
+        # (`_card_write_headers`). A revise names the component
+        # it targets and merges the same patch into the same stored intent
+        # every time -- a repeated identical patch is the platform's
+        # structural no-op, so it is safe to retry.
+        refusal = _component_id_refusal(component_id) or _write_token_refusal(write_token)
+        if refusal is not None:
+            return refusal
+        # A patch's `frame_ref` goes as given: the field is create-only, and the platform
+        # refuses a patch naming it whatever pair it names.
+        path = _COMPONENT_ROUTE.format(component_id=component_id)
+        try:
+            response = await self.request(
+                "PATCH",
+                path,
+                route=_COMPONENT_ROUTE,
+                json={"intent": dict(patch)},
+                headers={**self._card_write_headers(caller), WRITE_TOKEN_HEADER: write_token},
+            )
+        except PlatformError as exc:
+            return self._refusal(exc)
+        body = response.json()
+        # The platform lists each patched field in `changed` on a revise it mints. One
+        # that lists none for a non-empty patch changed nothing, and answers with the
+        # stored revision under the release that minted it.
+        return self._write_reply(body, stored=bool(patch) and not body.get("changed"))
+
+    def _card_write_headers(self, caller: Caller) -> dict[str, str]:
+        """The headers that tell dfo-apis whose card allowance a create or revise spends.
+
+        A first-party write, Studio's, carries the publish principal, which
+        dfo-apis exempts. An external write carries the caller principal and
+        the caller the website named, when this process holds the principal
+        and the request's `x-dfo-caller` is an `ip:` or `user:` digest
+        (`vouched_caller_headers`, with the surface, user agent and MCP client
+        name), so dfo-apis counts that client or account. Any other external
+        write carries neither, and dfo-apis counts it against the address it
+        sees for this service.
+        """
+        if caller is Caller.FIRST_PARTY:
+            principal = self._publish_principal
+            return {} if principal is None else {PRINCIPAL_HEADER: principal}
+        named = current_caller()
+        if named is None or not WEBSITE_CALLER.fullmatch(named):
+            return {}
+        return vouched_caller_headers(self._caller_principal, caller_required=True)
+
+    async def get_frame_view(
+        self,
+        *,
+        frame_ref: Mapping[str, Any],
+        dimension: str | None = None,
+        query: str | None = None,
+        rebuild_lost_frames: bool = False,
+    ) -> Mapping[str, Any] | Refusal:
+        frame_ref_or_refusal = _frame_ref_or_refusal(frame_ref)
+        if isinstance(frame_ref_or_refusal, Refusal):
+            return frame_ref_or_refusal
+        spec_id, content_version = frame_ref_or_refusal
+        params = {
+            k: v for k, v in {"dimension": dimension, "query": query}.items() if v is not None
+        } or None
+        if content_version is None:
+            return await self._newest_frame_view(spec_id, params=params)
+        sent = await self._platform_pair(spec_id, content_version)
+        if isinstance(sent, Refusal):
+            return sent
+        platform_spec_id, platform_content_version = sent.pair
+        path = _FRAME_ROUTE.format(
+            spec_id=platform_spec_id, content_version=platform_content_version
+        )
+        try:
+            response = await self.request("GET", path, route=_FRAME_ROUTE, params=params)
+        except PlatformError as exc:
+            if rebuild_lost_frames and _frame_lost(exc, spec_id):
+                return await self._rebuilt_frame_view(
+                    spec_id, content_version, exc, sent=sent, params=params
+                )
+            return self._refusal(exc)
+        return response.json()
+
+    async def _rebuilt_frame_view(
+        self,
+        spec_id: str,
+        asked: str,
+        lost: PlatformError,
+        *,
+        sent: _Sent,
+        params: Mapping[str, str] | None,
+    ) -> Mapping[str, Any] | Refusal:
+        """The view of the frame `spec_id`, `asked`, which the platform refused as
+        `lost`, built again, with both pairs under `FRAME_NOTE_KEY` when they differ.
+        A `spec_` frame is read at its newest version when that read holds its rows and
+        otherwise at the pair the refresh route answered (`_lost_spec_frame`), an `ops_`
+        frame at the pair its replay computed."""
+        if _resolves_alone(spec_id):
+            stand_in = await self._lost_spec_frame(spec_id, asked, lost, sent=sent)
+            if isinstance(stand_in, Refusal):
+                return stand_in
+            if stand_in is None:
+                view = await self._newest_frame_view(spec_id, params=params)
+                if isinstance(view, Refusal):
+                    return view
+                how = _FETCHED_AGAIN
+                read = (view.get("spec_id"), view.get("content_version"))
+            else:
+                path = _FRAME_ROUTE.format(**stand_in.frame.as_json())
+                view = await self._frame_view(path, route=_FRAME_ROUTE, params=params)
+                if isinstance(view, Refusal) or stand_in.named is None:
+                    return view
+                how = _RENDERED_AGAIN
+                read = stand_in.named
+        else:
+            replayed = await self._replayed(spec_id, asked, lost)
+            if isinstance(replayed, Refusal):
+                return replayed
+            path = _FRAME_ROUTE.format(**replayed.model_dump())
+            view = await self._frame_view(path, route=_FRAME_ROUTE, params=params)
+            if isinstance(view, Refusal):
+                return view
+            how = _COMPUTED_AGAIN
+            read = (replayed.spec_id, replayed.content_version)
+        note = _rebuilt_note(spec_id, asked, how=how, read=read)
+        return {**view, FRAME_NOTE_KEY: note}
+
+    async def _newest_frame_view(
+        self, spec_id: str, *, params: Mapping[str, str] | None
+    ) -> Mapping[str, Any] | Refusal:
+        """The view of `spec_id` at its newest version, which apis resolves and
+        names in the body. The pair it names gets a mint record
+        (`common.materialisation.rendering.record_bare_read`), so a later call can name it."""
+        path = _SPEC_FRAME_ROUTE.format(spec_id=spec_id)
+        view = await self._frame_view(path, route=_SPEC_FRAME_ROUTE, params=params)
+        match view:
+            case {"spec_id": str(read_id), "content_version": str(version)}:
+                await record_bare_read(read_id, version, logger=logger)
+        return view
+
+    async def _frame_view(
+        self, path: str, *, route: str, params: Mapping[str, str] | None
+    ) -> Mapping[str, Any] | Refusal:
+        try:
+            response = await self.request("GET", path, route=route, params=params)
+        except PlatformError as exc:
+            return self._refusal(exc)
+        return response.json()
+
+    async def get_component(
+        self,
+        *,
+        component_id: str,
+        revision: int | None = None,
+    ) -> Mapping[str, Any] | Refusal:
+        refusal = _component_id_refusal(component_id)
+        if refusal is not None:
+            return refusal
+        path = _COMPONENT_ROUTE.format(component_id=component_id)
+        params = {"revision": revision} if revision is not None else None
+        try:
+            response = await self.request(
+                "GET",
+                path,
+                route=_COMPONENT_ROUTE,
+                params=params,
+            )
+        except PlatformError as exc:
+            return self._refusal(exc)
+        return response.json()
+
+    async def release(self) -> Mapping[str, Any]:
+        """The platform's release document, fetched fresh every call.
+
+        Raises `PlatformError`/`PlatformTransportError` on failure -- the one
+        `Assembler` call with no `Refusal` path. On success, caches this
+        document's `retry_modes` table for `_refusal` to compose a retry mode
+        from.
+        """
+        response = await self.request("GET", _RELEASE_ROUTE, route=_RELEASE_ROUTE)
+        document = response.json()
+        retry_modes = document.get("retry_modes")
+        if isinstance(retry_modes, Mapping):
+            parsed = {code: self._parse_retry_mode(mode) for code, mode in retry_modes.items()}
+            self._retry_modes = {code: mode for code, mode in parsed.items() if mode is not None}
+        return document
+
+    @staticmethod
+    def _parse_retry_mode(value: Any) -> RetryMode | None:
+        try:
+            return RetryMode(value)
+        except ValueError:
+            return None
+
+    def _write_reply(self, body: Mapping[str, Any], *, stored: bool = False) -> WriteReply:
+        """The wire's create/revise reply, mapped onto `WriteReply`.
+
+        `catalog_version`, `composition_id`, and `composition_revision` are
+        deliberately omitted from `WriteReply`. A reply that minted a revision
+        under a `catalog_version` other than the one presentation-mcp admitted
+        at startup (`held_release`) logs an ERROR, once per distinct value: the
+        harness counts charts against the admitted release's limits, which the
+        minting release may have moved. A reply with no `catalog_version`, or
+        one that returns the `stored` revision of a revise that changed
+        nothing, minted nothing and logs nothing.
+        `resolved_payload` is kept verbatim for the server to carry in the tool result's
+        `_meta`. `write_token` is present on a create's reply alone.
+
+        The wire's `affordance` is the REST door's line naming its `PATCH`
+        and `GET` routes. This service omits it too. The equivalent
+        guidance lives in `assembler/tool_schema.py`'s parameter descriptions, which
+        reach a model through `tools/list`.
+        """
+        if not stored:
+            self._check_catalog_version(body.get("catalog_version"))
+        return WriteReply(
+            component_id=body["component_id"],
+            revision=body["revision"],
+            changed=tuple(body.get("changed") or ()),
+            fact_summary=body["fact_summary"],
+            resolved_payload=body.get("resolved_payload"),
+            write_token=body.get("write_token"),
+            **period_members(body),
+        )
+
+    def _check_catalog_version(self, minted: object) -> None:
+        held = held_release()
+        # Keyed by repr, since a malformed reply may state an unhashable value.
+        if (
+            held is None
+            or minted is None
+            or minted == held.catalog_version
+            or repr(minted) in self._unadmitted
+        ):
+            return
+        self._unadmitted.add(repr(minted))
+        logger.error(
+            "platform call minted catalog_version %r, not the admitted %r; the harness "
+            "counts charts against the admitted release's limits until it restarts",
+            minted,
+            held.catalog_version,
+        )
+
+    def _refusal(self, exc: PlatformError) -> Refusal:
+        """Translate a `PlatformError` into the model-facing `Refusal`."""
+        if isinstance(exc, PlatformTransportError):
+            return Refusal(
+                error="transient_unavailable",
+                retry=RetryMode.RETRY_AFTER_DELAY,
+                detail=exc.detail or "The platform call failed before a response arrived.",
+            )
+        if exc.code is None:
+            # No problem body parsed: classified by status alone. `detail`
+            # holds prose describing the failure for an integrator to read.
+            # The status code is logged here for tracing.
+            logger.debug("platform call answered %s with no problem body", exc.status)
+            if exc.status is not None and exc.status < 500:
+                detail = exc.detail or "The platform rejected this call and returned no reason."
+                return Refusal(error="request_invalid", retry=RetryMode.DO_NOT_RETRY, detail=detail)
+            detail = exc.detail or "The platform failed to answer this call."
+            return Refusal(
+                error="transient_unavailable", retry=RetryMode.RETRY_AFTER_DELAY, detail=detail
+            )
+        retry = self._occurrence_retry_mode(exc)
+        if exc.code == WRITE_REFUSED:
+            detail, fix = _WRITE_REFUSED_DETAIL, _WRITE_REFUSED_FIX
+        else:
+            detail, fix = exc.detail or "The platform refused this call.", _render_fix(exc)
+        if isinstance(exc.trace_id, str) and exc.trace_id:
+            logger.warning(
+                "platform refused a call code=%s status=%s platform_trace_id=%s",
+                exc.code,
+                exc.status,
+                exc.trace_id,
+            )
+        return Refusal(
+            error=exc.code,
+            retry=retry,
+            detail=detail,
+            fix=fix,
+            pointer=exc.pointer,
+            limit_name=exc.limit_name,
+            ceiling=Ceiling(kind=exc.ceiling_kind, cap=exc.cap, count=exc.count)
+            if exc.ceiling_kind
+            else None,
+        )
+
+    def _occurrence_retry_mode(self, exc: PlatformError) -> RetryMode:
+        """The retry mode the problem states (`retry_mode`), when it states a known one.
+        A platform that states none answers by `retryable`, giving `DO_NOT_RETRY` when
+        false and otherwise the code's mode from the cached `release()` table
+        (`_retry_mode_for`)."""
+        stated = self._parse_retry_mode(exc.retry_mode)
+        if stated is not None:
+            return stated
+        if exc.retry_mode is not None:
+            logger.warning(
+                "platform stated an unknown retry_mode %r for code=%s", exc.retry_mode, exc.code
+            )
+        if not exc.retryable or exc.code is None:
+            return RetryMode.DO_NOT_RETRY
+        return self._retry_mode_for(exc.code)
+
+    def _retry_mode_for(self, code: str) -> RetryMode:
+        """The retry mode for a retryable `code`, from the cached `release()` table.
+
+        Falls back to `RETRY_AFTER_DELAY` for a code the table doesn't name,
+        or before the table has ever been populated.
+        """
+        return self._retry_modes.get(code, RetryMode.RETRY_AFTER_DELAY)
+
+    async def _presentable(
+        self, body: Mapping[str, Any]
+    ) -> tuple[Mapping[str, Any], _Sent | None] | Refusal:
+        """The intent `body` with its `frame_ref` turned into the pair the platform
+        holds -- `create_component`'s own hook -- with what was sent for it, `None` when nothing was looked up, or the
+        refusal of a frame_ref no pair can be sent for (`_platform_pair`). Unlike
+        `get_frame_view`'s own `frame_ref` argument, the one under `body` is
+        never locally validated at all (`assembler/contract.py`'s own
+        docstring: intents and patches stay opaque to this client, `frame_ref`
+        being the one exception `get_frame_view` reads). Reads only the two
+        fields it needs to decide whether to act -- `body` itself for anything
+        that isn't a mapping carrying both as strings, deferring entirely to
+        whatever the platform's own intent validation makes of it.
+        """
+        frame_ref = body.get("frame_ref")
+        if not isinstance(frame_ref, Mapping):
+            return body, None
+        spec_id = frame_ref.get("spec_id")
+        content_version = frame_ref.get("content_version")
+        if not isinstance(spec_id, str) or not isinstance(content_version, str):
+            return body, None
+        sent = await self._platform_pair(spec_id, content_version)
+        if isinstance(sent, Refusal):
+            return sent
+        if sent.pair == (spec_id, content_version):
+            return body, sent
+        platform_spec_id, platform_content_version = sent.pair
+        return {
+            **body,
+            "frame_ref": {
+                **frame_ref,
+                "spec_id": platform_spec_id,
+                "content_version": platform_content_version,
+            },
+        }, sent
+
+    async def _platform_pair(self, spec_id: str, content_version: str) -> _Sent | Refusal:
+        """The pair apis holds for the frame `{spec_id, content_version}`, with the verdict
+        of the record read that named it (`common.materialisation.records.record_verdict.frame_verdict`), or the
+        refusal of a frame no pair can be sent for (`_verdict_refusal`).
+
+        A record names the dataset pair (`MintRecord.dataset`); one holding an option no
+        read carries refuses `rendering_not_recorded`, since the platform holds the
+        version's own rendering under that pair, not the frame's. A pair nothing names, or
+        whose stored record does not decode, goes to the platform as given, which
+        refuses it `frame_unavailable` when it does not hold it; `get_frame_view` and
+        `create_component` with `rebuild_lost_frames` then build it again. A frame whose
+        file dfo-apis no longer serves refuses as no longer held, one read from a version
+        it took down as taken down, and a record the store or dfo-apis could not read
+        retryably, before the platform is called.
+        """
+        read = await frame_verdict(spec_id, content_version, logger=logger)
+        if (refusal := _verdict_refusal(spec_id, content_version, read)) is not None:
+            return refusal
+        return _Sent(pair=read.held or (spec_id, content_version), read=read)
+
+    async def request(
+        self,
+        method: str,
+        path: str,
+        *,
+        route: str,
+        json: Any | None = None,
+        params: Mapping[str, Any] | None = None,
+        headers: Mapping[str, str] | None = None,
+    ) -> httpx2.Response:
+        """Issue one apis presentation call, retried within a wall-clock budget.
+
+        Args:
+            method: HTTP method, e.g. "GET" or "POST".
+            path: The interpolated request path, e.g.
+                `/api/presentation/components/cmp_1`.
+            route: The path *template*, e.g.
+                `/api/presentation/components/{component_id}`. Kept separate
+                from `path` because it lands on the span as `url.template`,
+                which bounds span cardinality.
+            json: JSON request body.
+            params: Query parameters.
+            headers: Further request headers, sent on every attempt. A component
+                create and revise send their principal here
+                (`_card_write_headers`), and `revise_component` sends
+                `WRITE_TOKEN_HEADER`.
+
+        Returns:
+            The 2xx `httpx2.Response`.
+
+        Raises:
+            PlatformError: apis returned a non-2xx response.
+            PlatformTransportError: no response was ever received, or the auth
+                provider could not mint a token and nothing was sent.
+        """
+        try:
+            request_headers = dict(await self._auth()) if self._auth else {}
+        except ApisAuthError as exc:
+            raise PlatformTransportError(detail=f"no dfo-apis ID token: {exc}") from exc
+        request_headers.update(headers or {})
+        call_budget_s = max(self._retry_budget_s, self._read_timeout_s)
+
+        with tracer.start_as_current_span(
+            "platform.request",
+            attributes={"http.request.method": method, "url.template": route},
+        ) as call_span:
+            start = time.monotonic()
+            deadline = start + call_budget_s
+            attempt = 0
+            result: PlatformError | None = None
+
+            while True:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                attempt += 1
+                with tracer.start_as_current_span(
+                    "platform.attempt",
+                    attributes={"http.request.resend_count": attempt - 1},
+                ) as attempt_span:
+                    try:
+                        async with asyncio.timeout(remaining):
+                            attempted = await self._attempt(
+                                method,
+                                path,
+                                json=json,
+                                params=params,
+                                headers=request_headers,
+                                timeout=min(self._read_timeout_s, remaining),
+                            )
+                    except TimeoutError:
+                        # Builtin `TimeoutError`, distinct from
+                        # `httpx2.TimeoutException`. `asyncio.timeout` bounds
+                        # connect, write and pool as well as read, so an
+                        # attempt that keeps trickling bytes cannot outlive
+                        # the budget.
+                        attempted = PlatformTransportError(
+                            detail=f"attempt exceeded the call's {call_budget_s:.1f}s retry budget"
+                        )
+                    if isinstance(attempted, httpx2.Response):
+                        attempt_span.set_attribute(
+                            "http.response.status_code", attempted.status_code
+                        )
+                        call_span.set_attribute("http.response.status_code", attempted.status_code)
+                        call_span.set_attribute("http.request.resend_count", attempt - 1)
+                        return attempted
+                    result = attempted
+                    if result.status is not None:
+                        attempt_span.set_attribute("http.response.status_code", result.status)
+
+                should_retry = self._should_retry(result) and attempt < self._max_attempts
+                backoff = 0.0
+                if should_retry:
+                    backoff = random.uniform(0, self._backoff_base_s * (2 ** (attempt - 1)))
+                    if time.monotonic() + backoff >= deadline:
+                        should_retry = False
+
+                if not should_retry:
+                    break
+                await self._sleep(backoff)
+
+            if result is None:
+                # Only on a zero or negative budget. A typed error keeps
+                # every failure leaving here a `PlatformError`.
+                result = PlatformTransportError(
+                    detail=f"the call's {call_budget_s:.1f}s budget expired before any attempt"
+                )
+            call_span.set_attribute("http.request.resend_count", attempt - 1)
+            if result.status is not None:
+                call_span.set_attribute("http.response.status_code", result.status)
+            raise result
+
+    async def _attempt(
+        self,
+        method: str,
+        path: str,
+        *,
+        json: Any | None,
+        params: Mapping[str, Any] | None,
+        headers: Mapping[str, str],
+        timeout: float,
+    ) -> httpx2.Response | PlatformError:
+        """Issue one HTTP attempt, returning the response or a classified error.
+
+        Never raises for ordinary failure modes (transport errors, non-2xx
+        responses). Those become the return value, so `request()`'s retry
+        loop decides what to do with them.
+        """
+        try:
+            response = await self._client.request(
+                method,
+                path,
+                json=json,
+                params=params,
+                headers=headers,
+                timeout=self._attempt_timeout(timeout),
+            )
+        except httpx2.TransportError as exc:
+            return PlatformTransportError(detail=str(exc))
+        if response.is_success:
+            return response
+        return self._to_platform_error(response)
+
+    def _attempt_timeout(self, read: float) -> httpx2.Timeout:
+        """Build the per-attempt timeout, varying only the read deadline."""
+        return httpx2.Timeout(self._connect_timeout_s, read=read)
+
+    def _to_platform_error(self, response: httpx2.Response) -> PlatformError:
+        """Classify a non-2xx response into a `PlatformError`.
+
+        Falls back to treating any unparsed 5xx as retryable and any
+        unparsed 4xx as not, leaving `code` as `None` either way -- `code` is
+        only ever read off the wire.
+        """
+        problem = parse_problem_json(response.content)
+        if problem is None:
+            return PlatformError(
+                status=response.status_code,
+                code=None,
+                retryable=response.status_code >= 500,
+            )
+        over_ceiling = problem.get("code") == "over_ceiling"
+        return PlatformError(
+            status=response.status_code,
+            code=problem.get("code"),
+            retryable=bool(problem.get("retryable", False)),
+            detail=problem.get("detail"),
+            pointer=problem.get("pointer"),
+            alternatives=problem.get("alternatives"),
+            issues=problem.get("issues"),
+            constraint_id=problem.get("constraint_id"),
+            truncated=bool(problem.get("truncated", False)),
+            trace_id=problem.get("trace_id"),
+            cause_code=_cause_code(problem),
+            limit_name=_str_member(problem, "limit_name"),
+            ceiling_kind=_str_member(problem, "ceiling_kind") if over_ceiling else None,
+            cap=_int_member(problem, "cap") if over_ceiling else None,
+            count=_int_member(problem, "count") if over_ceiling else None,
+            retry_mode=problem.get("retry_mode")
+            if isinstance(problem.get("retry_mode"), str)
+            else None,
+        )
+
+    def _should_retry(self, error: PlatformError) -> bool:
+        """Whether `error` is eligible for another attempt.
+
+        Every call this client makes is safe to repeat: a read changes nothing,
+        a revise merges the same patch into the same stored intent, and a create carries its own write token, so
+        the platform answers a repeat with the draft the first attempt stored.
+        A transport error is therefore always eligible, and so is a received
+        5xx that reports `retryable: true` (a platform `timeout` 504 can arrive
+        while the worker still commits). A 4xx describes the request, so
+        repeating it reproduces it.
+        """
+        if isinstance(error, PlatformTransportError):
+            return True
+        if error.status is not None and error.status < 500:
+            return False
+        return error.retryable

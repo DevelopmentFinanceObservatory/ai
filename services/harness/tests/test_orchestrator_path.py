@@ -16,10 +16,10 @@ from pathlib import Path
 from typing import Any, cast
 
 import pytest
-from analysis_mcp import digest as analysis_digest
+from analysis_mcp.digest import shared
 from common.materialisation.frame_ref import FrameRef
 from compiler.surface import ToolCallResult
-from data_mcp import get_data_digest
+from data_mcp.get_data import digest as get_data_digest
 from dfo_analysis_engine.execution_identity import ExecutionIdentity
 from executor.completion import PublishFault
 from executor.ledger import InMemoryRunLedger
@@ -1246,7 +1246,7 @@ class _NoisySurface(ScriptedSurface):
                         operation_id="op_123", poll_attempts=2, elapsed_s=31.0
                     )
                 ),
-                analysis_digest._identity_block(
+                shared._identity_block(
                     op_spec_hash="ops_" + "1" * 32,
                     content_version="ocv_" + "1" * 32,
                     execution_identity=ExecutionIdentity(**RUNNER_EXECUTION_IDENTITY),

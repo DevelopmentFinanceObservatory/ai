@@ -36,8 +36,8 @@ from collections.abc import Mapping, Sequence
 from typing import Any, cast
 
 from compiler.surface import ToolCallResult, ToolSchema
-from data_mcp.search_result import SEARCH_CONTEXT_META_KEY, SEARCH_ENVELOPE_META_KEY
-from data_mcp.search_tool import SearchContext
+from data_mcp.search.result import SEARCH_CONTEXT_META_KEY, SEARCH_ENVELOPE_META_KEY
+from data_mcp.search.tool import SearchContext
 from data_mcp.server import mcp
 from data_mcp.settings import Settings as DataSettings
 from entry import (

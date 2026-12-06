@@ -528,7 +528,7 @@ bench-frames *args:
 
 # Regenerate data-mcp's Graph API wire models from the committed schema snapshot
 graph-models:
-    GRAPH_WIRE_UPDATE=1 uv run pytest services/data-mcp/tests/test_graph_wire.py -q
+    GRAPH_WIRE_UPDATE=1 uv run pytest services/data-mcp/tests/upstream/test_graph_wire.py -q
 
 # Reads DFO_APIS_URL (`just apis-proxy`) unless given a url.
 # Refresh the Graph API schema and capabilities snapshots from apis (then `just graph-models`)
@@ -538,11 +538,11 @@ graph-schema url=DFO_APIS_URL: (_check-apis url)
 
 # Re-measure the digest corpus and rewrite the committed baseline
 digest-baseline:
-    DIGEST_BASELINE_UPDATE=1 uv run pytest services/data-mcp/tests/test_digest_budget.py -q
+    DIGEST_BASELINE_UPDATE=1 uv run pytest services/data-mcp/tests/search/test_digest_budget.py -q
 
 # Re-measure analysis-mcp's aggregate digest corpus and rewrite its committed baseline
 analysis-digest-baseline:
-    DIGEST_BASELINE_UPDATE=1 uv run pytest services/analysis-mcp/tests/test_digest_budget.py -q
+    DIGEST_BASELINE_UPDATE=1 uv run pytest services/analysis-mcp/tests/digest/test_digest_budget.py -q
 
 # Re-measure what the served planner's model is handed and rewrite the committed
 # composition baseline. Run after any deliberate change to the planner's

@@ -34,7 +34,7 @@ A create (an intent with a `frame_ref` and no `component_id`):
    its own, which agrees with the runner's for the default rendering alone, so a
    root the store holds nothing for under the runner's pair, such as a summed
    root or one with columns, is minted again from its record
-   (`data_mcp.get_data_tool.mint_recorded_root`) and read under the pair the mint
+   (`data_mcp.get_data.mint.mint_recorded_root`) and read under the pair the mint
    names. A replay that follows takes that mint in place of its own mint of the
    root. A card whose populations cannot be built is refused
    `rolling_replay_refused`.
@@ -156,7 +156,7 @@ from dataclasses import dataclass
 from typing import Any, Final, Literal, Protocol
 
 import rfc8785
-from analysis_mcp.runner_client import DerivedUnread
+from analysis_mcp.runner.derived import DerivedUnread
 from common.apis.errors import LiveApisError, LiveApisNotConfigured, LiveApisTransportError
 from common.apis.recipe import read_roots, recipe_migration
 from common.materialisation.frame_ref import FrameRef
@@ -170,15 +170,12 @@ from common.service.call_limit import CallDeadline
 from common.service.caller import STUDIO_SURFACE
 from common.service.row_budget import RowBudgetExhausted, row_budget
 from compiler.surface import ToolSurfaceUnavailableError
-from data_mcp.deadline import EXTERNAL_CALL_BUDGET, use_call_budget
-from data_mcp.definition_store import (
-    SCHEMA_VERSION,
-    DefinitionStoreUnavailable,
-    IdentityMismatch,
-)
-from data_mcp.definition_store import get_store as definition_store
-from data_mcp.get_data_tool import RootMint, mint_recorded_root
-from data_mcp.operations import QueuedOperation
+from data_mcp.definitions.holder import get_store as definition_store
+from data_mcp.definitions.identity import IdentityMismatch
+from data_mcp.definitions.protocol import SCHEMA_VERSION, DefinitionStoreUnavailable
+from data_mcp.get_data.mint import RootMint, mint_recorded_root
+from data_mcp.upstream.deadline import EXTERNAL_CALL_BUDGET, use_call_budget
+from data_mcp.upstream.operations import QueuedOperation
 from dfo_analysis_engine.rolling import (
     anchor_populations,
     canonical_populations,
@@ -291,7 +288,7 @@ CALLER_WAIT_RETRY_S: Final = 5.0
 # before the first answer could arrive.
 MIN_CALLER_WAIT_S: Final = 2.0
 # Seconds one replay has before it starts no new step. A root mint starts only
-# with 25 s of it left (`data_mcp.deadline.EXTERNAL_CALL_BUDGET`).
+# with 25 s of it left (`data_mcp.upstream.deadline.EXTERNAL_CALL_BUDGET`).
 CARD_REPLAY_DEADLINE_S: Final = 45.0
 # How long after its deadline a replay is cancelled. The deadline stops new
 # steps; this bounds the one already in flight.
@@ -1799,7 +1796,7 @@ class RollingCards:
         names the version of its dataset its record names.
 
         Roots are minted one after another, since data-mcp admits one mint at a
-        time (`data_mcp.mint_ledger`). A root that ends pending leaves the read
+        time (`data_mcp.get_data.ledger`). A root that ends pending leaves the read
         going, so one read sends the mint of every root it lacks, and the read is
         pending once all are sent. A recipe the replay refuses before any mint
         (`harness.recipe_replay.recipe_refusal`) mints no root: the first root the
@@ -1853,7 +1850,7 @@ class RollingCards:
         runner's for the default rendering alone. A root the store holds no live
         frame for under that pair, such as a summed root, one with columns, or
         one past the store's retention, is read as a mint record, minted again
-        from it (`data_mcp.get_data_tool.mint_recorded_root`), and read under
+        from it (`data_mcp.get_data.mint.mint_recorded_root`), and read under
         the pair the mint names. Only such a root has to be a mint record, and
         it is minted only when the replay would mint it: `refused`, the
         replay's own refusal of `frame`'s recipe before any mint, withholds the

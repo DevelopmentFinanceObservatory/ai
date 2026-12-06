@@ -1,7 +1,7 @@
 """Re-resolving a part in another unit through Search, in code.
 
 A unit is a currency, a price basis and, for constant prices, a base year.
-`resubmit_unit` states it on the part's identity (`data_mcp.definition_writes.unit_identity`)
+`resubmit_unit` states it on the part's identity (`data_mcp.definitions.writes.unit_identity`)
 and posts the edited identity through data-mcp's `resolve_definition`
 (`translator.discovery.resolve_definition`), as a scope switch posts
 (`harness.graph.switch`). Search answers with the part in that unit under its
@@ -28,8 +28,8 @@ from typing import Any
 
 from compiler.sources import readable_wire_groups
 from compiler.surface import ToolSurface
-from data_mcp.definition_store import canonicalize, spec_id_for
-from data_mcp.definition_writes import unit_identity
+from data_mcp.definitions.identity import canonicalize, spec_id_for
+from data_mcp.definitions.writes import unit_identity
 from planner.workflow import ResolvedGroup
 from translator.discovery import DefinitionNotResolvedError, resolve_definition
 

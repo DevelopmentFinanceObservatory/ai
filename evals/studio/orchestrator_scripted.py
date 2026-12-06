@@ -44,8 +44,8 @@ from analysis_mcp.server import mcp as analysis_mcp
 from common.apis.models import StatedScopeEntry, StatedScopeReading
 from compiler.parent_surface import list_tool_schemas
 from compiler.surface import ToolCallResult, ToolSchema, ToolSurfaceUnavailableError
-from data_mcp.digest import render_answer
-from data_mcp.search_result import (
+from data_mcp.search.answer import render_answer
+from data_mcp.search.result import (
     SEARCH_DOCUMENTS_META_KEY,
     SEARCH_ENVELOPE_META_KEY,
     SEARCH_REFUSED_META_KEY,
@@ -83,8 +83,8 @@ from orchestrator.model import orchestrator_model
 from planner.call import PlannerCall
 from planner.settings import AgentSettings
 from planner.stated_scope import StatedScopeReader, TextReading
-from presentation_mcp import assembler_holder
-from presentation_mcp.platform_contract import AdmittedRelease, ChartLimits
+from presentation_mcp.assembler import holder
+from presentation_mcp.assembler.contract import AdmittedRelease, ChartLimits
 from sqlalchemy.ext.asyncio import AsyncEngine
 from translator.tool import Translate, build_translate
 
@@ -592,8 +592,8 @@ async def orchestrator_client(
     # The scripted studio writes through `scripted_publish_result`, so it holds
     # the release with no assembler, as presentation-mcp's lifespan would hold
     # it with one, and puts back what was held before.
-    before = assembler_holder.held()
-    assembler_holder.restore((None, _recorded_release()))
+    before = holder.held()
+    holder.restore((None, _recorded_release()))
     try:
         app = build_studio(scenario, log=log, engine=engine)
         token = app.state.settings.studio_api_token or _TOKEN
@@ -610,7 +610,7 @@ async def orchestrator_client(
                 if app.state.stated_scope is not None:
                     await app.state.stated_scope.aclose()
     finally:
-        assembler_holder.restore(before)
+        holder.restore(before)
 
 
 __all__ = ["CannedStatedScope", "Log", "build_studio", "orchestrator_client", "search_envelope"]

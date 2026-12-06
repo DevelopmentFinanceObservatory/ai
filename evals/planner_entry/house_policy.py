@@ -14,7 +14,7 @@ license an option in three ways:
 - Search's stated-scope reader (`POST /api/search/stated-scope`,
   `common.apis.client.LiveApisClient.read_stated_scopes`) reads the option from them,
   on the axes it reads (provider and measure basis);
-- an explicit entry's words (`data_mcp.scope.TextOrigin`), which Search's binder
+- an explicit entry's words (`data_mcp.search.scope.TextOrigin`), which Search's binder
   read from a search part, occur in them, as for sector and region words;
 - the task names the option in `picks` (`Pick`), for a choice the words make
   that the reader leaves unstated, such as a brief naming two options.
@@ -43,9 +43,9 @@ from typing import Any
 from common.apis.client import LiveApisClient
 from compiler.sources import readable_wire_groups
 from compiler.surface import ToolCallResult, ToolSchema
-from data_mcp.node_lookup import NodeOutcome
-from data_mcp.resolution import ResolutionOutcome
-from data_mcp.search_result import SEARCH_ENVELOPE_META_KEY
+from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
+from data_mcp.upstream.nodes import NodeOutcome
+from data_mcp.upstream.resolution import ResolutionOutcome
 from harness.scope_choices import (
     PartScope,
     ScopeChoice,

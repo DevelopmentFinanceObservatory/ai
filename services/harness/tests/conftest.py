@@ -45,7 +45,7 @@ ambiguous when the workspace root has one too.
 The autouse `runner` fixture answers every call the analysis verbs make to
 dfo-apis' analysis runner, and every read of a frame it stored, from the replies
 recorded in `fixtures/runner_replies.json`, through analysis-mcp's own replay
-(`services/analysis-mcp/tests/runner_replay.py`, which says how to record more).
+(`services/analysis-mcp/tests/support/runner_replay.py`, which says how to record more).
 
 The autouse `_admitted_release` holds `chart_limits.RELEASE` as the release
 presentation-mcp admitted, so every chart decision reads its limits;
@@ -82,12 +82,13 @@ from typing import Any, cast
 
 import httpx2
 import pytest
-from analysis_mcp.runner_client import runner_holder
+from analysis_mcp.runner.derived import runner_holder
 from common.service import auth as mcp_auth
 from common.service.caller import set_supplied_caller, set_supplied_turn
 from compiler.sources import member_digest
-from data_mcp import node_lookup, resolution
-from data_mcp.graph_wire import NotHeldEntry
+from data_mcp.upstream import nodes as node_lookup
+from data_mcp.upstream import resolution
+from data_mcp.upstream.graph_wire import NotHeldEntry
 from fastapi import FastAPI
 from fastmcp.client.transports import StreamableHttpTransport
 from harness.conversation import (
@@ -134,7 +135,13 @@ _RUNNER_REPLIES = Path(__file__).resolve().parent / "fixtures" / "runner_replies
 def _load_runner_replay() -> ModuleType:
     """analysis-mcp's `runner_replay`, loaded from its file: that suite's tests are
     no package another suite imports from."""
-    path = Path(__file__).resolve().parents[2] / "analysis-mcp" / "tests" / "runner_replay.py"
+    path = (
+        Path(__file__).resolve().parents[2]
+        / "analysis-mcp"
+        / "tests"
+        / "support"
+        / "runner_replay.py"
+    )
     spec = importlib.util.spec_from_file_location("harness_tests_runner_replay", path)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
@@ -231,7 +238,7 @@ def _no_graph_resolve(monkeypatch: pytest.MonkeyPatch) -> None:
     The translator resolves names that match no label in process
     (`translator.discovery.resolve_entity_refs`), which would otherwise reach
     whatever upstream the process holds. A test that wants outcomes patches
-    `data_mcp.resolution.resolve_entities` itself.
+    `data_mcp.upstream.resolution.resolve_entities` itself.
     """
 
     async def resolve_nothing(
@@ -270,7 +277,7 @@ def _no_graph_nodes(monkeypatch: pytest.MonkeyPatch) -> None:
     the node door in process (`translator.discovery.fetch_code_paths`), which
     would otherwise reach whatever upstream the process holds. Every dcid reads
     as not held; a test that wants nodes passes `describe_nodes` or patches
-    `data_mcp.node_lookup.describe_nodes` itself.
+    `data_mcp.upstream.nodes.describe_nodes` itself.
     """
 
     async def hold_nothing(dcids: Sequence[str]) -> dict[str, node_lookup.NodeOutcome]:

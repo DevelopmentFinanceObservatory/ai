@@ -70,11 +70,9 @@ from common.materialisation.stores.gcs import GcsMaterialisationStore
 from common.materialisation.trace import MaterialisationTrace
 from common.service.row_budget import RowBudget, row_budget, set_row_budget
 from common.service.settings import BaseServiceSettings
-from data_mcp.frame_materialisation import (
-    _verify_parse_and_register,
-    frame_from_parquet_bytes,
-)
-from data_mcp.manifest import strip_manifest
+from data_mcp.frames.parse import frame_from_parquet_bytes
+from data_mcp.frames.register import _verify_parse_and_register
+from data_mcp.get_data.manifest import strip_manifest
 from data_mcp.settings import Settings as DataSettings
 from dfo_analysis_engine.place_type import kind_column
 from dfo_frame_grammar import Frame, build_frame_from_arrow, frame_sha256

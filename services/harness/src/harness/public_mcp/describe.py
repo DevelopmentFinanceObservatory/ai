@@ -20,7 +20,7 @@ tool that explains it:
   with `revision` passed on, and `include_projection` `full`, so the reply carries the
   component's Markdown table. `describe` declares no MCP App view, so `/mcp` drops a
   result's `structuredContent`: the view shell a read returns there moves to `_meta`
-  under `presentation_mcp.platform_contract.VIEW_SHELL_META_KEY`, where a view that
+  under `presentation_mcp.assembler.contract.VIEW_SHELL_META_KEY`, where a view that
   re-reads its component through `describe` finds it. Any other `cmp_` reference is
   refused, `request_invalid`.
 - A list, and any other string: data-mcp's `describe` on those graph ids.
@@ -46,8 +46,8 @@ from common.mcp.echoed_text import truncate_value
 from common.mcp.refusal import RetryMode
 from fastmcp.tools.base import Tool, ToolResult
 from mcp.types import TextContent, ToolAnnotations
-from presentation_mcp.client import COMPONENT_ID_PATTERN
-from presentation_mcp.platform_contract import VIEW_SHELL_META_KEY
+from presentation_mcp.assembler.contract import VIEW_SHELL_META_KEY
+from presentation_mcp.assembler.refusals import COMPONENT_ID_PATTERN
 from pydantic import PrivateAttr
 
 from harness.public_mcp.catalogue import (
@@ -116,7 +116,7 @@ def _with_shell_in_meta(result: OpResult) -> OpResult:
     """A component's read with the view shell its `structuredContent` holds moved to
     `_meta[VIEW_SHELL_META_KEY]`. `describe` declares no view, so `/mcp` drops its
     `structuredContent`, and a view re-reading its component through `describe` draws
-    the shell from `_meta` (`presentation_mcp.theme.renderer_html`)."""
+    the shell from `_meta` (`presentation_mcp.views.theme.renderer_html`)."""
     shell = result.structured_content
     if (
         not result.ok

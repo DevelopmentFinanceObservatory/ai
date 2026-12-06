@@ -10,7 +10,7 @@ class Settings(FrameServiceSettings):
     """analysis-mcp config: the shared frame-service fields, plus the fixture-store
     seeding flag, the frame store and dfo-apis' analysis runner.
 
-    `seed_fixture_frames` gates `analysis_mcp.fixtures.seed_fixture_store`
+    `seed_fixture_frames` gates `analysis_mcp.frames.seed.seed_fixture_store`
     in `server.py`'s lifespan -- default off, since production has no use
     for development-finance fixture data. Set `SEED_FIXTURE_FRAMES=true` for
     local development or an eval run against a live analysis-mcp instance.
@@ -35,7 +35,7 @@ class Settings(FrameServiceSettings):
 
     `dfo_apis_url` is the base URL of dfo-apis, whose analysis runner
     (`POST /api/datasets/analysis`) computes every verb and `resolve_anchor`
-    (`runner_client`). `analysis_runner_timeout_s` bounds one runner call; it
+    (`analysis_mcp.runner.client`). `analysis_runner_timeout_s` bounds one runner call; it
     sits above the runner's own 120 s run limit, so the runner's `timeout`
     refusal arrives before this one. `derived_read_timeout_s` bounds one read of
     a frame the runner stored (`read_derived_manifest`, `read_derived_file`),

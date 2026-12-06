@@ -14,9 +14,9 @@ from collections.abc import (
 from dataclasses import dataclass, field
 from typing import Any, NamedTuple, cast
 
-from analysis_mcp import digest as analysis_digest
-from data_mcp import get_data_digest
-from data_mcp.tool_errors import ToolErrorCode
+from analysis_mcp.digest import shared
+from data_mcp.get_data import digest as get_data_digest
+from data_mcp.refusals.codes import ToolErrorCode
 from executor.classify import ExecutorCode
 from executor.ledger import RunLedger
 from executor.outcomes import Remedy, StepRecord, remedy
@@ -97,8 +97,8 @@ _PLAN_RECORD_CHARS = 2_000
 _SUMMARY_NOISE = (
     get_data_digest.FRAME_REFERENCE_PREFIX,
     get_data_digest.OPERATION_POLL_PREFIX,
-    analysis_digest.FRAME_REFERENCE_PREFIX,
-    analysis_digest.EXECUTION_IDENTITY_PREFIX,
+    shared.FRAME_REFERENCE_PREFIX,
+    shared.EXECUTION_IDENTITY_PREFIX,
 )
 
 
@@ -151,7 +151,7 @@ class StepSummary(NamedTuple):
         )
 
 
-# The analysis tools whose digest (`analysis_mcp.digest`) prints one line per
+# The analysis tools whose digest (`analysis_mcp.digest.shared`) prints one line per
 # entity. A rank block keeps its first and last row, and the others keep the
 # count.
 _RANKING_TOOL = "rank"
@@ -215,7 +215,7 @@ def _without_entity_lines(summary: StepSummary, *, whole_ranking: bool = True) -
     a limit, keeps no more rows than a card draws and its one block lists
     every one (`_lists_kept_rows`), all rows are handed back if
     `whole_ranking`. Otherwise the block is cut to its first and last rows. A
-    digest prints at most `analysis_mcp.digest._LIST_CAP` rows, so a frame that
+    digest prints at most `dfo_client_contract.analysis_summary.LIST_CAP` rows, so a frame that
     keeps more rows than the block holds keeps the first row and the count, and
     the marker says the last row is not listed. A limited rank digest with a
     block for each period has its blocks replaced by one marker, since its

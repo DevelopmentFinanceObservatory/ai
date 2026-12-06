@@ -29,9 +29,9 @@ from typing import Any
 
 from compiler.sources import readable_wire_groups
 from compiler.surface import ToolSurface
-from data_mcp.definition_store import canonicalize, spec_id_for
-from data_mcp.definition_writes import unit_identity
-from data_mcp.tool_errors import ToolErrorCode
+from data_mcp.definitions.identity import canonicalize, spec_id_for
+from data_mcp.definitions.writes import unit_identity
+from data_mcp.refusals.codes import ToolErrorCode
 from planner.plan import scope_unread
 from translator.discovery import (
     DefinitionNotResolvedError,
@@ -141,7 +141,7 @@ def series_identity(
     """`identity` with `facets`, a scope's facets by axis, each `{"ref": ...}`
     or the ref itself as a string (`facet_ref`), in place of its own when
     given, and the unit stated: `unit` as a request
-    (`data_mcp.definition_writes.unit_identity`), or, given as a facet
+    (`data_mcp.definitions.writes.unit_identity`), or, given as a facet
     binding, that binding. Returns the spec_id it hashes to and the identity.
 
     Raises:

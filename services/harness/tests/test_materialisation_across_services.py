@@ -17,9 +17,11 @@ from common.materialisation.frame_codec import frame_to_parquet_bytes
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.mint_record import MintRecord
 from common.service.call_limit import CallDeadline
-from data_mcp import client_holder, frame_materialisation, get_data_tool
-from data_mcp.deadline import EXTERNAL_CALL_BUDGET, use_call_budget
-from data_mcp.get_data_tool import RootMint, mint_recorded_root
+from data_mcp.frames import register
+from data_mcp.get_data import mint as get_data_mint
+from data_mcp.get_data.mint import RootMint, mint_recorded_root
+from data_mcp.upstream import holder as client_holder
+from data_mcp.upstream.deadline import EXTERNAL_CALL_BUDGET, use_call_budget
 from dfo_frame_grammar import Frame, frame_sha256, mint_content_version
 from harness.agents import build_studio_surface
 from harness.server import create_app
@@ -55,7 +57,7 @@ _clean_env = clean_env(("DATABASE_URL", "PORT"))
 
 @pytest.fixture(autouse=True)
 async def _reset_data_mcp_client() -> AsyncIterator[None]:
-    """Nothing in `data_mcp.server`'s own lifespan touches `client_holder` (only the
+    """Nothing in `data_mcp.server`'s own lifespan touches `data_mcp.upstream.holder` (only the
     definition store and the frame store are lifespan-managed), so a client set here
     would otherwise leak into a later test -- including one in another package
     entirely, since this workspace's whole suite runs in one process.
@@ -65,7 +67,7 @@ async def _reset_data_mcp_client() -> AsyncIterator[None]:
 
 
 def _mint_response() -> dict[str, Any]:
-    """A mint response shaped like `data-mcp`'s own `test_get_data_tool.py` fixtures,
+    """A mint response shaped like `data-mcp`'s own `get_data/test_tool.py` fixtures,
     with one difference: `content_version` here actually matches `FrameRef`'s pair
     pattern (`^cv_[0-9a-f]{32}$`) -- most of that module's own fixtures deliberately
     don't, since they stub `materialise_and_register` rather than exercising it, the
@@ -127,18 +129,18 @@ async def test_a_frame_data_mcp_registers_resolves_through_an_analysis_mcp_verb(
     composition, not two services' own unit tests asserting compatible shapes in
     isolation.
 
-    The bare signed-URL GET is the one hop nothing in `data_mcp.get_data_tool`
-    threads a test transport into (see `frame_materialisation.materialise_and_register`'s
+    The bare signed-URL GET is the one hop nothing in `data_mcp.get_data.tool`
+    threads a test transport into (see `data_mcp.frames.register.materialise_and_register`'s
     own `transport` parameter, which only `data_mcp`'s own suite exercises directly);
     patched here at `_fetch_artifact_bytes`, the same function `data-mcp`'s own
-    `test_get_data_tool.py::test_successful_get_data_call_registers_a_frame_end_to_end`
+    `get_data/test_tool.py::test_successful_get_data_call_registers_a_frame_end_to_end`
     uses to prove the tool-to-store wiring without opening a real socket.
     """
 
     async def fake_fetch(**_kwargs: Any) -> bytes:
         return _parquet_bytes()
 
-    monkeypatch.setattr(frame_materialisation, "_fetch_artifact_bytes", fake_fetch)
+    monkeypatch.setattr(register, "_fetch_artifact_bytes", fake_fetch)
 
     def mint_handler(request: httpx2.Request) -> httpx2.Response:
         if request.url.path == "/api/datasets":
@@ -231,7 +233,7 @@ async def test_a_kinds_frame_pins_the_bytes_its_analysis_root_reads(
     Studio surface the composed app builds, then sends the frame's root to the replayed runner, which keeps the request it cannot
     answer, and the file that root reads is picked by dfo-apis' rule (`_file_a_root_reads`).
     """
-    monkeypatch.setattr(get_data_tool, "KIND_COLUMNS", _KINDS_UNSORTED)
+    monkeypatch.setattr(get_data_mint, "KIND_COLUMNS", _KINDS_UNSORTED)
     # The version's file for each order of the kinds, which a root of either order reads.
     version_files: list[dict[str, Any]] = []
     file_bytes: dict[str, bytes] = {}
@@ -241,7 +243,7 @@ async def test_a_kinds_frame_pins_the_bytes_its_analysis_root_reads(
         fetched.append(file_bytes[artifact_digest])
         return file_bytes[artifact_digest]
 
-    monkeypatch.setattr(frame_materialisation, "_fetch_artifact_bytes", fake_fetch)
+    monkeypatch.setattr(register, "_fetch_artifact_bytes", fake_fetch)
 
     def mint_handler(request: httpx2.Request) -> httpx2.Response:
         if request.url.path != "/api/datasets":

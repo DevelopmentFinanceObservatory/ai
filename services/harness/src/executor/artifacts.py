@@ -14,7 +14,7 @@ from collections.abc import Iterable, Mapping
 from common.materialisation.frame_ref import FrameRef
 from compiler.capabilities import Extract
 from compiler.frame_columns import FrameColumns, frame_columns
-from data_mcp.manifest import Manifest
+from data_mcp.get_data.manifest import Manifest
 from dfo_frame_grammar.grammar import FrameError, normalize_role_keys
 from pydantic import ValidationError
 
@@ -35,7 +35,7 @@ def extract_frame_ref(
     `get_data`'s result is a definition manifest with the frame's reference beside
     it as `frame_ref`. The manifest's own pair names apis' materialisation, and
     a frame minted with extra columns is held under a `content_version` of its own
-    (`data_mcp.frame_materialisation.frame_ref_for`), so the reference later steps
+    (`common.materialisation.frame_name.frame_ref_for`), so the reference later steps
     read is `frame_ref`. `manifest_frame_ref` reads the manifest's own pair.
 
     Raises:
@@ -86,7 +86,7 @@ def declared_shape(
     structured_content: Mapping[str, object] | None,
 ) -> tuple[int | None, tuple[str, ...] | None, int | None]:
     """`(rows, role_keys, stat_var_count)` as a successful call declared them
-    in its own `structured_content` (`analysis_mcp.result.VerbResult`'s wire
+    in its own `structured_content` (`analysis_mcp.summary.result.VerbResult`'s wire
     fields), or `None` per field when the content carries none. `get_data`'s
     structured result is a `Manifest`, which declares no `rows`, with the
     frame's `role_keys` and `stat_var_count` beside it whenever data-mcp read
@@ -134,7 +134,7 @@ def declared_dropped_key_counts(
 ) -> tuple[int, int]:
     """How many keys of its first and of its second input a successful call
     declared it left out of its result
-    (`analysis_mcp.result.VerbResult.dropped_key_count` and
+    (`analysis_mcp.summary.result.VerbResult.dropped_key_count` and
     `right_dropped_key_count`): the numerator keys a keyed `quotient_of` or
     `share_of` found nothing to divide by, the entities of each side of a
     `join` that matched in no period, and the members of each side of a
@@ -157,7 +157,7 @@ def declared_dropped_key_counts(
 
 def declared_ranked_before_limit(structured_content: Mapping[str, object] | None) -> int | None:
     """How many entries a `rank` call ranked before its `limit` cut them
-    (`analysis_mcp.result.VerbResult.ranked_before_limit`), which the result
+    (`analysis_mcp.summary.result.VerbResult.ranked_before_limit`), which the result
     declares only when a limit was set. `None` for a call with no limit, for
     any other tool, and when the member is not a count."""
     count = (structured_content or {}).get("ranked_before_limit")
@@ -170,7 +170,7 @@ def declared_stat_vars_summed(
     structured_content: Mapping[str, object] | None,
 ) -> tuple[SummedRead, ...]:
     """The roots a successful call declared it read summed over several
-    StatVars (`analysis_mcp.result.VerbResult.stat_vars_summed`), or `()` when it
+    StatVars (`analysis_mcp.summary.result.VerbResult.stat_vars_summed`), or `()` when it
     declared none. An entry `SummedRead` does not read is left out and logged,
     and its retrieval is then counted as retrieved."""
     entries = (structured_content or {}).get("stat_vars_summed")
@@ -189,7 +189,7 @@ def declared_warnings(
     structured_content: Mapping[str, object] | None,
 ) -> tuple[AnalysisWarning, ...]:
     """The warnings a successful call's answer raised
-    (`analysis_mcp.result.VerbResult.warnings`), each code once, or `()` when
+    (`analysis_mcp.summary.result.VerbResult.warnings`), each code once, or `()` when
     it raised none. A code this harness does not name is kept as sent. An
     entry `AnalysisWarning` does not read is left out and logged."""
     entries = (structured_content or {}).get("warnings")

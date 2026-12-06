@@ -20,8 +20,9 @@ from typing import Any
 
 import httpx2
 import pytest
-from analysis_mcp import runner_client
-from analysis_mcp.runner_client import RunnerClient, runner_holder
+from analysis_mcp.runner import derived
+from analysis_mcp.runner.derived import RunnerClient, runner_holder
+from common.apis.derived_replay import ANALYSIS_PATH
 from common.materialisation.frame_ref import FrameRef
 from common.service.caller import (
     CALLER_HEADER,
@@ -30,7 +31,8 @@ from common.service.caller import (
     TURN_HEADER,
 )
 from compiler.surface import ToolCallResult
-from data_mcp import client_holder, frame_materialisation
+from data_mcp.frames import register
+from data_mcp.upstream import holder as client_holder
 from fastapi import FastAPI
 from harness.agents import build_studio_surface
 from harness.live_refresh import LiveRefresh
@@ -64,7 +66,7 @@ _clean_env = clean_env(("DATABASE_URL", "PORT"))
 
 @pytest.fixture(autouse=True)
 async def _reset_data_mcp_client() -> AsyncIterator[None]:
-    """`data_mcp.server`'s lifespan leaves `client_holder` alone, so a client set
+    """`data_mcp.server`'s lifespan leaves `data_mcp.upstream.holder` alone, so a client set
     here would leak into later tests across the whole workspace suite."""
     yield
     client_holder.set_client(None)
@@ -179,7 +181,7 @@ async def harness(
     pg_database_url: str,
 ) -> AsyncIterator[Harness]:
     upstream = Upstream()
-    monkeypatch.setattr(frame_materialisation, "_fetch_artifact_bytes", upstream.fetch)
+    monkeypatch.setattr(register, "_fetch_artifact_bytes", upstream.fetch)
     client_holder.set_client(data_mcp_client(upstream.handler))
     settings = Settings(
         database_url=pg_database_url,
@@ -276,7 +278,7 @@ async def test_a_refresh_names_the_website_on_its_root_mint_and_its_verbs(
         )
 
     client_holder.set_client(data_mcp_client(recording, caller_principal="caller-principal"))
-    monkeypatch.setattr(runner_client, "_default_client", runner_with_principal)
+    monkeypatch.setattr(derived, "_default_client", runner_with_principal)
     runner_holder.set(None)
 
     response = await harness.refresh(harness.service())
@@ -286,7 +288,7 @@ async def test_a_refresh_names_the_website_on_its_root_mint_and_its_verbs(
     computes = [
         request
         for request in runner_seen
-        if request.method == "POST" and request.url.path == runner_client.ANALYSIS_PATH
+        if request.method == "POST" and request.url.path == ANALYSIS_PATH
     ]
     assert mints
     assert computes

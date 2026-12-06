@@ -28,9 +28,10 @@ from typing import Any
 
 import httpx2
 import pytest
-from analysis_mcp import verbs
-from analysis_mcp.runner_client import DerivedUnread
+from analysis_mcp.runner import verbs
+from analysis_mcp.runner.derived import DerivedUnread
 from common.apis.client import LiveApisClient
+from common.materialisation.frame_name import frame_ref_for
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.mint_record import (
     DEFAULT_MINT_OPTIONS,
@@ -56,11 +57,10 @@ from common.telemetry import tracing as telemetry
 from common.telemetry.tracing import record_event, turn_segment
 from compiler.parent_surface import CallerTurn
 from compiler.surface import current_spec_uses
-from data_mcp.definition_store import StoredDefinition
-from data_mcp.definition_store import set_store as set_definition_store
-from data_mcp.frame_materialisation import frame_ref_for
-from data_mcp.get_data_tool import RootMint
-from data_mcp.operations import QueuedOperation
+from data_mcp.definitions.holder import set_store as set_definition_store
+from data_mcp.definitions.protocol import StoredDefinition
+from data_mcp.get_data.mint import RootMint
+from data_mcp.upstream.operations import QueuedOperation
 from dfo_analysis_engine.anchor import latest_period
 from dfo_analysis_engine.calls import admit
 from dfo_analysis_engine.op_spec import Populations

@@ -71,14 +71,14 @@ from common.apis.client import LiveApisClient
 from common.apis.errors import LiveApisError, LiveApisNotConfigured, LiveApisTransportError
 from common.apis.models import DatasetVersion, FramePair, RefreshResult
 from common.apis.recipe import recipe_migration
+from common.materialisation.frame_name import requests_kinds
 from common.materialisation.records.mint_record import MintRecord, read_mint_record
 from common.materialisation.stores.holder import get_store
 from common.service.call_limit import CallDeadline
 from common.service.caller import WEBSITE_SURFACE, shared_work_context
 from common.telemetry.tracing import EventLevel, use_request_span
 from compiler.surface import ToolSurface, ToolSurfaceUnavailableError
-from data_mcp.frame_materialisation import requests_kinds
-from data_mcp.get_data_tool import RootMint
+from data_mcp.get_data.mint import RootMint
 from dfo_analysis_engine.recipe import replay_key, root_identity
 from fastapi import APIRouter, Header, Request
 from fastapi.responses import JSONResponse
@@ -430,7 +430,7 @@ class _RootCheck:
 
 def _kinds_from_record(record: MintRecord) -> bool:
     """Whether a replay mints `record`'s root with party kinds. A replay mints it with
-    the recorded options (`data_mcp.get_data_tool.mint_recorded_root`), so its recorded
+    the recorded options (`data_mcp.get_data.mint.mint_recorded_root`), so its recorded
     columns decide, and a recorded stamp says yes: only a mint that asked for kinds
     keeps one (`recorded_stamp`)."""
     return record.enrichment_stamp is not None or requests_kinds(

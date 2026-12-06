@@ -21,9 +21,10 @@ import httpx2
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
-from analysis_mcp import verbs as analysis_verbs
-from analysis_mcp.runner_client import DerivedUnread, RunnerClient, runner_holder
+from analysis_mcp.runner import verbs
+from analysis_mcp.runner.derived import DerivedUnread, RunnerClient, runner_holder
 from common.apis.errors import LiveApisError
+from common.materialisation.frame_name import KIND_COLUMNS, frame_ref_for
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records import record_verdict
 from common.materialisation.records.mint_record import DEFAULT_MINT_OPTIONS, MintRecord
@@ -34,18 +35,18 @@ from common.materialisation.store import FrameExpired, FrameIntegrityError, Fram
 from common.materialisation.stores.holder import StoreUnread, set_store
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.materialisation.trace import MaterialisationTrace
+from common.mcp.refusal import RetryMode
 from common.reading import breakdown_labels
 from common.service.row_budget import RowBudget
 from compiler.evidence import EvidenceIssueCode, check_evidence, evidence_from_source
 from compiler.sources import source_from_spec_block
 from compiler.surface import ToolCallResult, ToolSurfaceUnavailableError
-from data_mcp import client_holder
-from data_mcp.catalogue_counts import COUNTS_UNAVAILABLE
-from data_mcp.definition_store import canonicalize, spec_id_for
-from data_mcp.errors import UpstreamError
-from data_mcp.frame_materialisation import KIND_COLUMNS, frame_ref_for
-from data_mcp.search_tool import MAX_PARTS, MAX_RAW_QUERY_CHARS, SearchContext
-from data_mcp.tool_errors import ToolErrorCode
+from data_mcp.definitions.identity import canonicalize, spec_id_for
+from data_mcp.refusals.codes import ToolErrorCode
+from data_mcp.search.tool import MAX_PARTS, MAX_RAW_QUERY_CHARS, SearchContext
+from data_mcp.upstream import holder as client_holder
+from data_mcp.upstream.catalogue_counts import COUNTS_UNAVAILABLE
+from data_mcp.upstream.errors import UpstreamError
 from dfo_analysis_engine.place_type import (
     PARTY_ROLES,
     class_column,
@@ -183,8 +184,8 @@ from planner.stated_scope import (
     read_stated_scope,
 )
 from planner.tool_results import ProblemCode
-from presentation_mcp import server as presentation_server
-from presentation_mcp.platform_contract import Refusal, RetryMode
+from presentation_mcp import tools as presentation_mcp_tools
+from presentation_mcp.assembler.contract import Refusal
 from submission import service as submission_service
 from translator.discovery import NoTimeLeftError
 
@@ -3139,7 +3140,7 @@ async def test_make_charts_names_every_series_of_a_quotient_with_a_composed_unit
     set_store(store)
     try:
         aid, population = await _held_per_capita_sides(store)
-        result = await analysis_verbs.quotient_of(
+        result = await verbs.quotient_of(
             frame_ref=aid.model_dump(), denominator_frame_ref=population.model_dump()
         )
         assert result.is_error is False, result.content[0].text
@@ -3191,7 +3192,7 @@ async def test_make_charts_reads_a_derived_frame_once_a_call(
     set_store(store)
     try:
         aid, population = await _held_per_capita_sides(store)
-        result = await analysis_verbs.quotient_of(
+        result = await verbs.quotient_of(
             frame_ref=aid.model_dump(), denominator_frame_ref=population.model_dump()
         )
         assert result.is_error is False, result.content[0].text
@@ -3622,7 +3623,7 @@ class WideFrameExecutor(FakeExecutor):
         """The write `args` refused with `refusal`, as `harness.mcp_client` reads it."""
         self.calls.append(("write_component", args))
         self.refusals.append(refusal)
-        result = presentation_server._refusal_result(refusal, tool="write_component")
+        result = presentation_mcp_tools._refusal_result(refusal, tool="write_component")
         return _presentation_refusal_outcome(
             result.structured_content, result.meta, fallback_text=""
         )
@@ -4612,7 +4613,7 @@ def _platform_refused(error: str, pointer: str) -> dict[str, Any]:
     refusal = Refusal(
         error=error, retry=RetryMode.CORRECT_AND_RETRY, detail="refused", pointer=pointer
     )
-    result = presentation_server._refusal_result(refusal, tool="write_component")
+    result = presentation_mcp_tools._refusal_result(refusal, tool="write_component")
     return _presentation_refusal_outcome(result.structured_content, result.meta, fallback_text="")[
         "refusal"
     ]
@@ -7844,7 +7845,7 @@ _SEARCH_CATALOGUE_BODY = {
 
 
 class _CatalogueClient:
-    """The upstream client `data_mcp.catalogue_counts` reads, answering the search
+    """The upstream client `data_mcp.upstream.catalogue_counts` reads, answering the search
     catalogue route with `body`, or raising `error`."""
 
     def __init__(self, body: object = None, error: Exception | None = None) -> None:
@@ -9117,7 +9118,7 @@ class ScriptedWrites(WideFrameExecutor):
         self.calls.append((tool, args))
         if isinstance(answer, Exception):
             raise answer
-        result = presentation_server._refusal_result(answer, tool="write_component")
+        result = presentation_mcp_tools._refusal_result(answer, tool="write_component")
         return _presentation_refusal_outcome(
             result.structured_content, result.meta, fallback_text=""
         )

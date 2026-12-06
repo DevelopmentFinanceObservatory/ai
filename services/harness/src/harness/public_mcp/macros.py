@@ -58,8 +58,8 @@ from common.apis.move_facts import MoveFacts
 from common.materialisation.records.record_verdict import RecordVerdict, frame_verdict
 from common.mcp.refusal import RetryMode
 from common.service.call_limit import current_call_deadline
-from data_mcp import client_holder
-from data_mcp.errors import UpstreamError
+from data_mcp.upstream import holder as client_holder
+from data_mcp.upstream.errors import UpstreamError
 from mcp.types import ContentBlock, TextContent
 from pydantic import ValidationError
 
