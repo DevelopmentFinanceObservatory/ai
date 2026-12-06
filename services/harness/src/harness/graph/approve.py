@@ -19,7 +19,7 @@ from common.telemetry.tracing import record_span
 from harness.agents.host.decision_pick import decision_pick
 from harness.agents.host.events import GraphEvent
 from harness.agents.host.switch_outcome import offered_slots
-from harness.agents.planner.submit.chain import statement
+from harness.agents.planner.submit.pins import statement
 from harness.graph.state import (
     APPROVE_PAUSE,
     APPROVED_RUN_KEY,

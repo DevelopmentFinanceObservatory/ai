@@ -19,14 +19,9 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any, Literal, NamedTuple, Protocol
 
-from harness.agents.planner.submit.chain import (
-    COMBINATION_OPTIONS,
-    COMBINE_OPTION,
-    Admission,
-    Combination,
-    ReferralAnswers,
-)
+from harness.agents.planner.submit.alignment.bases import Admission, Combination, ReferralAnswers
 from harness.agents.planner.submit.chain import PROPOSE_PLAN as PROPOSE_PLAN_PROPOSER
+from harness.agents.planner.submit.pins import COMBINATION_OPTIONS, COMBINE_OPTION
 from harness.graph.orchestrate import counts_chosen
 from harness.graph.state import (
     ORCHESTRATOR_SPECS_KEY,

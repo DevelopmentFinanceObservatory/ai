@@ -49,11 +49,8 @@ from harness.agents.planner import entry_ends as planner_run
 from harness.agents.planner.call import elected_spec_ids
 from harness.agents.planner.pydantic_run import PlannerAnswers
 from harness.agents.planner.session import SessionCall
-from harness.agents.planner.submit.chain import (
-    AlignedPin,
-    save_aligned_pin,
-    scope_choice_decisions,
-)
+from harness.agents.planner.submit.alignment.pins import save_aligned_pin
+from harness.agents.planner.submit.chain import scope_choice_decisions
 from harness.agents.planner.tools import load_pending_ask
 from harness.agents.planner.translate.tool import build_translate, permitted_repair
 from harness.graph import switch
@@ -113,6 +110,7 @@ from harness.plan.state.plan_slots import (
     TERMINAL_DECLINES_STATE_KEY,
     UNSUPPORTED_STATE_KEY,
     WINDOWED_PINS_STATE_KEY,
+    AlignedPin,
     FullHistory,
     PinSource,
     RefusedSpec,

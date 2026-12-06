@@ -59,7 +59,8 @@ from harness.agents.planner.session import (
     RESPONSE,
     SessionCall,
 )
-from harness.agents.planner.submit.chain import Proposal, statement
+from harness.agents.planner.submit.chain import Proposal
+from harness.agents.planner.submit.pins import statement
 from harness.agents.planner.tools import PENDING_ASK_STATE_KEY, load_pending_ask
 from harness.agents.planner.translate.tool import build_translate
 from harness.graph.planning import plan_start, planner_node

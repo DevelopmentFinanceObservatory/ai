@@ -59,7 +59,9 @@ from harness.agents.planner.call import (
 )
 from harness.agents.planner.call import Step as SessionStep
 from harness.agents.planner.reads.reading_pins import HeldReadings, pin_sources
-from harness.agents.planner.submit.chain import COMBINE_OPTION, Proposal, held_units, statement
+from harness.agents.planner.submit.chain import Proposal
+from harness.agents.planner.submit.held import held_units
+from harness.agents.planner.submit.pins import COMBINE_OPTION, statement
 from harness.graph.state import ORCHESTRATOR_BRIEF_KEY
 from harness.pipeline.contracts import reading_facts, resolver_digest
 from harness.pipeline.evidence.entities import named_members

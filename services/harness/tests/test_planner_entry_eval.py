@@ -34,7 +34,8 @@ from google.genai import Client, types
 from harness.agents.models.settings import agent_thinking_config
 from harness.agents.planner import run as minimal_agent
 from harness.agents.planner.draft.model import Readings, project
-from harness.agents.planner.submit.chain import COMBINATION_OPTIONS, Proposal
+from harness.agents.planner.submit.chain import Proposal
+from harness.agents.planner.submit.pins import COMBINATION_OPTIONS
 from harness.pipeline.surface.skills import GET_SKILL
 from harness.pipeline.surface.tool_surface import ToolSurfaceUnavailableError
 from harness.plan.model.requirements import EvidenceRequirement

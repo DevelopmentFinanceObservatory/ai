@@ -106,7 +106,7 @@ from harness.agents.host.decision_pick import picks_the_chosen_option
 from harness.agents.host.events import GraphEvent
 from harness.agents.planner.draft.model import repinned_program
 from harness.agents.planner.reads.source_reads import run_together
-from harness.agents.planner.submit.chain import part_scope, statement
+from harness.agents.planner.submit.pins import statement
 from harness.graph.interfaces import PlannerModel
 from harness.graph.orchestrate import reread_in_unit, turn_id
 from harness.graph.state import (
@@ -157,6 +157,7 @@ from harness.plan.search.scope_choices import (
     ScopeChoice,
     mark_planner_axes,
     moved_choices,
+    part_scope,
     planner_axes,
     switch_entries,
 )

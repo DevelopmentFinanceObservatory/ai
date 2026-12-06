@@ -34,12 +34,8 @@ from common.apis.client import LiveApisClient
 from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from harness import studio as studio_module
 from harness.agents.planner.reads.source_reads import _NO_ONE_DATASET, _UNANSWERED
-from harness.agents.planner.submit.chain import (
-    _ALIGNED_REASONS,
-    _scope_words,
-    save_aligned_pin,
-    searched_pins,
-)
+from harness.agents.planner.submit.alignment.pins import save_aligned_pin, searched_pins
+from harness.agents.planner.submit.chain import _ALIGNED_REASONS, _scope_words
 from harness.agents.planner.tools import load_pending_ask
 from harness.graph import approve as approve_module
 from harness.graph import planning as planning_module

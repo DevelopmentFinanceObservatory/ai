@@ -25,7 +25,7 @@ from data_mcp.definitions.identity import canonicalize, spec_id_for
 from data_mcp.definitions.writes import windowed_identity
 from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from data_mcp.server import mcp as data_mcp
-from harness.agents.planner.submit.chain import statement
+from harness.agents.planner.submit.pins import statement
 from harness.agents.planner.translate import tool as translator_tool
 from harness.agents.planner.translate.tool import _unit_not_served, build_translate
 from harness.graph.state import (

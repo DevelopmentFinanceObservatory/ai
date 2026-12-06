@@ -101,7 +101,7 @@ from harness.agents.planner.prompt.declaration import declarations
 from harness.agents.planner.prompt.instruction import INSTRUCTION
 from harness.agents.planner.pydantic_run import PlannerResponse
 from harness.agents.planner.run import MinimalRun
-from harness.agents.planner.submit.chain import save_aligned_pin
+from harness.agents.planner.submit.alignment.pins import save_aligned_pin
 from harness.agents.planner.tools import load_pending_ask
 from harness.agents.planner.translate.tool import build_translate
 from harness.graph.planning import plan_start
