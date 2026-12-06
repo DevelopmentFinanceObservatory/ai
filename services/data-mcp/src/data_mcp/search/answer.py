@@ -128,6 +128,10 @@ def _answer_part(part: Mapping[str, Any]) -> dict[str, Any]:
             for spec in _answer_specs(part)
         ],
     }
+    if departures := _part_departures(part):
+        entry["departures"] = [
+            {"code": departure.get("code"), "text": departure["text"]} for departure in departures
+        ]
     warnings = _part_warnings(part)
     if warnings:
         entry["warnings"] = [_answer_warning(warning) for warning in warnings]
@@ -421,6 +425,16 @@ def scope_sources(envelope: Mapping[str, Any]) -> list[dict[str, str]]:
 def _diagnostics_warnings(envelope: Mapping[str, Any]) -> list[Mapping[str, Any]]:
     diagnostics = envelope.get("diagnostics") or {}
     return list(diagnostics.get("warnings") or [])
+
+
+def _part_departures(part: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    """The departures Search states on `part` that carry text, in wire order.
+
+    A departure is Search's own sentence about where the answer departs from
+    the ask; it is passed on verbatim, whatever its code and whatever the
+    part's status.
+    """
+    return [d for d in part.get("departures") or [] if d.get("text")]
 
 
 def _part_warnings(part: Mapping[str, Any]) -> list[Mapping[str, Any]]:

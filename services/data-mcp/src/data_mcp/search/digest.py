@@ -39,6 +39,7 @@ from data_mcp.search.answer import (
     _dropped_scope_entries,
     _measure,
     _measure_choice,
+    _part_departures,
     _part_warnings,
     _scope_choices,
 )
@@ -98,7 +99,8 @@ def render_digest(
     envelope with none has no leading line. A part whose ask named
     sources ends its block with one line saying which it asked for and
     which it excluded (`_sources_line`). Each
-    part's own warnings render inside its block, though a refused part
+    part's departures render verbatim inside its block, each as Search's own
+    sentence, then its own warnings, though a refused part
     (`_is_refusal`) limits its warnings to those about the caller's own
     input. The skills the envelope's specs name render next, each with its
     id and description, most specific first and capped at `_SKILL_CAP`, so a
@@ -161,8 +163,10 @@ def _render_part(index: int, part: Mapping[str, Any], *, multi: bool) -> str:
         body = f"{body}\n{sources}"
     if multi:
         body = f"{_part_label(index, part)}\n{body}"
+    departures = [departure["text"] for departure in _part_departures(part)]
     warnings = [_warning_line(warning) for warning in _part_warnings(part)]
-    return "\n\n".join([body, *warnings]) if warnings else body
+    notes = [*departures, *warnings]
+    return "\n\n".join([body, *notes]) if notes else body
 
 
 def _sources_line(part: Mapping[str, Any]) -> str | None:

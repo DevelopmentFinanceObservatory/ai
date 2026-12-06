@@ -26,7 +26,7 @@ _CAPTURED = (
 _CAPTURED_BROAD = "resolve_health_spending_broad"
 
 _ANSWER_KEYS = {"kind", "status", "parts", "skills", "warnings"}
-_PART_KEYS = {"label", "status", "specs", "warnings"}
+_PART_KEYS = {"label", "status", "specs", "departures", "warnings"}
 _SPEC_KEYS = {
     "spec_id",
     "label",
@@ -207,6 +207,20 @@ def test_a_part_with_no_warnings_has_no_warnings_key() -> None:
     part = render_answer(_envelope("definite", spec=_spec()))["parts"][0]
 
     assert "warnings" not in part
+
+
+@pytest.mark.parametrize("status", ["definite", "no_data"])
+def test_a_part_states_its_departure_text_verbatim(status: str) -> None:
+    departures = [
+        {"code": "official_donors_read", "text": "Read as the official donors only."},
+        {"code": "closest_match", "text": "You asked for X; this is the closest match."},
+    ]
+    payload = {"spec": _spec()} if status == "definite" else {"no_data": {"reason": "no_series"}}
+    part = _part(status, departures=departures, **payload)
+
+    answer = render_answer(_envelope(status, parts=[part]))["parts"][0]
+
+    assert answer["departures"] == departures
 
 
 def test_diagnostics_warnings_sit_beside_the_parts() -> None:
