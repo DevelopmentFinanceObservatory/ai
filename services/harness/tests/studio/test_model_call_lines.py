@@ -23,10 +23,7 @@ from pydantic_ai.messages import ModelRequest, UserPromptPart
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from ..support.conversation_state import (
-    connection_reset,
-)
-from ..support.gemini_model import (
+from ..support.agents.gemini_model import (
     INSTRUCTION,
     PARAMETERS,
     After,
@@ -34,11 +31,8 @@ from ..support.gemini_model import (
     budget_with,
     pai,
 )
-from ..support.generative_edit import (
-    FakeClient,
-)
-from ..support.planner_host import served_planner
-from ..support.planner_node import (
+from ..support.agents.planner_host import served_planner
+from ..support.agents.planner_node import (
     QUESTION,
     ask_part,
 )
@@ -53,7 +47,10 @@ from ..support.scripted_genai import (
     usage_metadata,
 )
 from ..support.scripted_tools import CannedSearch, definite_envelope, plan_call
-from ..support.studio_app import (
+from ..support.studio.generative_edit import (
+    FakeClient,
+)
+from ..support.studio.studio_app import (
     COMPONENT,
     PRINCIPAL,
     WRITE_TOKEN,
@@ -64,12 +61,15 @@ from ..support.studio_app import (
     described_view,
     edit_body,
 )
-from ..support.studio_routes import (
+from ..support.studio.studio_routes import (
     CLIENT_FEATURES,
     orchestrator_app,
     stream,
     studio_client,
     turn_body,
+)
+from ..support.turn.conversation_state import (
+    connection_reset,
 )
 
 pytestmark = pytest.mark.usefixtures("hydrogen_studio")

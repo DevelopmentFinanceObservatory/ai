@@ -151,26 +151,14 @@ from sqlalchemy import exc as sa_exc
 from sqlalchemy.dialects.postgresql.asyncpg import AsyncAdapt_asyncpg_dbapi
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from ...support.failure_text import classed_sentence, is_user_sentence
-from ...support.graph_turns import opening_graph
-from ...support.plan_display import (
+from ...support.agents.planner_host import PlannerHarness, planner_answers, served_planner
+from ...support.cards.plan_display import (
     donor_rank_plan,
     fixing_measure,
     recorded_payload,
     recorded_plan,
 )
-from ...support.plan_path import (
-    describes,
-)
-from ...support.plan_turns import approve_answer, plan_nodes
-from ...support.planner_host import PlannerHarness, planner_answers, served_planner
-from ...support.resolved_revision import resolved_revision
-from ...support.scripted_genai import Reply, Request, ScriptedGenai, call_part, reply, text_part
-from ...support.scripted_genai import held as held_until
-from ...support.scripted_tools import plan_call, scripted_orchestrator
-from ...support.translating import Relay, translated
-from ...support.turn_driver import TurnDriver, scripted_models, unconnected_store
-from ...support.turn_records import (
+from ...support.cards.turn_records import (
     EXAMPLE_LINE,
     example_part,
     fetched_part,
@@ -178,6 +166,18 @@ from ...support.turn_records import (
     served_identity,
     switchable_scope,
 )
+from ...support.graph.graph_turns import opening_graph
+from ...support.graph.plan_path import (
+    describes,
+)
+from ...support.graph.plan_turns import approve_answer, plan_nodes
+from ...support.resolved_revision import resolved_revision
+from ...support.scripted_genai import Reply, Request, ScriptedGenai, call_part, reply, text_part
+from ...support.scripted_genai import held as held_until
+from ...support.scripted_tools import plan_call, scripted_orchestrator
+from ...support.studio.failure_text import classed_sentence, is_user_sentence
+from ...support.studio.translating import Relay, translated
+from ...support.turn.turn_driver import TurnDriver, scripted_models, unconnected_store
 
 # The recorders these tests drive run with no Studio work around them (`in_a_segment`).
 pytestmark = pytest.mark.usefixtures("in_a_segment")

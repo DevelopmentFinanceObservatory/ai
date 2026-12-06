@@ -36,7 +36,7 @@ from harness.plan.search.envelope import DiscoveryStatus
 from harness.plan.state.plan_slots import PLAN_STATE_KEY
 from harness.plan.terms.workflow import SelectedSource
 
-from ...support.tool_result_keys import ENVELOPE_KEYS, flat_keys
+from ...support.pipeline.tool_result_keys import ENVELOPE_KEYS, flat_keys
 
 ContextHolding = Callable[[Plan], Any]
 DraftFactory = Callable[..., Plan]

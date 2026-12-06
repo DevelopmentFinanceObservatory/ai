@@ -8,8 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from .support import planner_expectations
-from .support.planner_expectations import expect, shared
+from .support.agents import planner_expectations
+from .support.agents.planner_expectations import expect, shared
 
 
 @pytest.fixture

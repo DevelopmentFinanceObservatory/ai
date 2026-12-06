@@ -54,7 +54,7 @@ from harness.plan.terms.records import (
 )
 from harness.plan.terms.workflow import SelectedSource
 
-from ...support.requirement_builders import filter_of, growth_of
+from ...support.plan.requirement_builders import filter_of, growth_of
 from .conftest import ScriptedSurface, ok, refusal
 
 LAST_FIVE = RollingWindow(

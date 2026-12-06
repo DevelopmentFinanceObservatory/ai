@@ -24,7 +24,7 @@ from harness.turn.slots.keys import ORCHESTRATOR_PRICE_DECISIONS_KEY, ORCHESTRAT
 from harness.turn.slots.units import price_decision
 from harness.wire.units import UnitChoice, WindowChange
 
-from ...support.apply_unit import (
+from ...support.studio.apply_unit import (
     CONSTANT_2023,
     ENVELOPE,
     SPEC,
@@ -33,7 +33,7 @@ from ...support.apply_unit import (
     change_move,
     default_series,
 )
-from ...support.orchestrator_tools import (
+from ...support.tools.orchestrator_tools import (
     _CONSTANT_2024,
     _TREND,
     _US_TOTAL,

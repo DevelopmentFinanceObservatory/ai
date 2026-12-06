@@ -79,7 +79,7 @@ from harness.turn.slots.keys import (
 )
 from pydantic import ValidationError
 
-from ...support.planner_entry import (
+from ...support.agents.planner_entry import (
     MALAWI,
     MALAWI_PROGRAM,
     MALAWI_SPEC,

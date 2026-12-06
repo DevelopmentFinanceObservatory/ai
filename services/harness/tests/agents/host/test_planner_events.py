@@ -1,10 +1,10 @@
 """The records the planner stores equal the conversation's stored expectation.
 
 Each conversation runs on one script of a scripted google-genai client, through
-the served planner (`tests.support.planner_host.served_planner`) as `tests.test_planner_node`
+the served planner (`tests.support.agents.planner_host.served_planner`) as `tests.test_planner_node`
 runs it. The planner serves the real `ask_user` and `get_skill`, and a `plan` call
 the server refuses. Each stored turn is then checked against the conversation's
-stored expectation (`tests.support.planner_expectations`) on what its readers read: what
+stored expectation (`tests.support.agents.planner_expectations`) on what its readers read: what
 `session_steps` reads from the turn's transcript, and its state.
 """
 
@@ -29,10 +29,18 @@ from harness.plan.texts import PLANNER_ASK
 from harness.turn import transcript
 from harness.turn.store import AgentRecord
 
-from ...support.planner_expectations import expect, expectation_name
-from ...support.planner_host import PlannerHarness, ask_call, planner_calls, served_planner
-from ...support.planner_node import (
+from ...support.agents.planner_expectations import expect, expectation_name
+from ...support.agents.planner_host import PlannerHarness, ask_call, planner_calls, served_planner
+from ...support.agents.planner_node import (
     steps,
+)
+from ...support.agents.session_events import (
+    model_response,
+    one_answer,
+    tool_answers,
+    tool_call,
+    turn_pause,
+    user_answer,
 )
 from ...support.scripted_genai import (
     Reply,
@@ -42,14 +50,6 @@ from ...support.scripted_genai import (
     text_part,
     thought_part,
     usage_metadata,
-)
-from ...support.session_events import (
-    model_response,
-    one_answer,
-    tool_answers,
-    tool_call,
-    turn_pause,
-    user_answer,
 )
 
 _QUESTION = "How much aid did Ghana receive?"

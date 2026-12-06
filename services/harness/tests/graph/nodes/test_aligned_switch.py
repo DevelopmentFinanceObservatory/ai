@@ -65,7 +65,7 @@ from harness.plan.terms.records import EvidenceIssueCode, Period, Reduction
 from harness.plan.terms.workflow import ResolvedGroup
 from harness.turn.slots.keys import ORCHESTRATOR_SEARCHES_KEY
 
-from ...support.basis_alignment import (
+from ...support.agents.basis_alignment import (
     HEALTH,
     TOTAL,
     TOTAL_GROSS_BILATERAL,
@@ -75,8 +75,8 @@ from ...support.basis_alignment import (
     provider_block,
     us_2023_block,
 )
-from ...support.decision_drafts import drafts
-from ...support.planner_agent import (
+from ...support.agents.decision_drafts import drafts
+from ...support.agents.planner_agent import (
     _COMPARE,
     DecisionFactory,
     _difference,
@@ -84,15 +84,15 @@ from ...support.planner_agent import (
     _reduced,
     _show_blocks,
 )
-from ...support.planner_aligned import (
+from ...support.agents.planner_aligned import (
     _GROSS,
     _NET,
     _gross_compared_with_net_average,
     _gross_compiles,
     _left_on_net,
 )
-from ...support.planner_host import node_ctx, served_planner
-from ...support.planner_tools import PROPOSE_PLAN, call_planner_tool, planner_tools
+from ...support.agents.planner_host import node_ctx, served_planner
+from ...support.agents.planner_tools import PROPOSE_PLAN, call_planner_tool, planner_tools
 from ...support.scripted_genai import ScriptedGenai
 
 _GRANT_EQUIVALENT = f"spec_{'9' * 32}"

@@ -56,7 +56,13 @@ from harness.plan.terms.workflow import (
     SelectedSource,
 )
 
-from ...support.evidence_manifest import _family_trace, _manifest, _series_stats, _stat, _trace
+from ...support.pipeline.evidence_manifest import (
+    _family_trace,
+    _manifest,
+    _series_stats,
+    _stat,
+    _trace,
+)
 
 RequirementFactory = Callable[..., DatasetRequirement]
 SourceFactory = Callable[..., SelectedSource]

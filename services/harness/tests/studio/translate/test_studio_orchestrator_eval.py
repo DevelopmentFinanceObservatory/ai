@@ -40,9 +40,15 @@ from ...support.scripted_tools import (
     make_charts_call,
     search_call,
 )
-from ...support.studio_routes import frame_for, orchestrator_app, stream, studio_client, turn_body
-from ...support.translating import translated
-from ...support.turn_driver import unconnected_store
+from ...support.studio.studio_routes import (
+    frame_for,
+    orchestrator_app,
+    stream,
+    studio_client,
+    turn_body,
+)
+from ...support.studio.translating import translated
+from ...support.turn.turn_driver import unconnected_store
 
 STUDIO_EVAL_DIR = Path(__file__).resolve().parents[5] / "evals" / "studio"
 FIXTURES = Path(__file__).parents[2] / "fixtures"

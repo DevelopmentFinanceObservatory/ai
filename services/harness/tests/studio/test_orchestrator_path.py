@@ -2,8 +2,8 @@
 scripted model: ask, plan, and what the agent reads after each.
 
 Each turn runs the real nodes a plan call passes through
-(`tests.support.plan_turns.plan_nodes`), the orchestrator on its real tools over a
-scripted Gemini client, on Postgres (`tests.support.turn_driver.TurnDriver`).
+(`tests.support.graph.plan_turns.plan_nodes`), the orchestrator on its real tools over a
+scripted Gemini client, on Postgres (`tests.support.turn.turn_driver.TurnDriver`).
 """
 
 from __future__ import annotations
@@ -65,19 +65,19 @@ from harness.wiring import handing_back_planner_failures
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from ..support.graph_turns import agent_read, given, opening_graph
-from ..support.plan_path import (
+from ..support.agents.planner_host import FailingPlanner, RefusingPlanner, served_planner
+from ..support.graph.graph_turns import agent_read, given, opening_graph
+from ..support.graph.plan_path import (
     SCRIPTED_SPEC,
     AskingPlanner,
     RefusingGetDataSurface,
     describes,
 )
-from ..support.plan_turns import approve_answer, plan_nodes
-from ..support.planner_host import FailingPlanner, RefusingPlanner, served_planner
+from ..support.graph.plan_turns import approve_answer, plan_nodes
 from ..support.replay_support import RUNNER_EXECUTION_IDENTITY
 from ..support.scripted_genai import ScriptedGenai, call_part, reply, text_part
 from ..support.scripted_tools import no_executor, no_resolver, scripted_orchestrator
-from ..support.turn_driver import CONVERSATION, SegmentRun, TurnDriver, scripted_models
+from ..support.turn.turn_driver import CONVERSATION, SegmentRun, TurnDriver, scripted_models
 
 
 def call(name: str, **args: Any) -> types.Part:
@@ -237,7 +237,7 @@ def handed_back(model: ScriptedGenai) -> tuple[str, dict[str, Any]]:
 
 
 def request_text(request: Any) -> str:
-    """`request` as the agent reads it (`tests.support.graph_turns.agent_read`)."""
+    """`request` as the agent reads it (`tests.support.graph.graph_turns.agent_read`)."""
     return agent_read(request)
 
 

@@ -145,7 +145,7 @@ from testkit.clock import until
 from testkit.env import clean_env
 
 from ...support.chart_limits import admit
-from ...support.public_mcp_server import (
+from ...support.public_mcp.public_mcp_server import (
     COMBINED,
     STUB_RELEASE,
     TOKEN,
@@ -154,7 +154,7 @@ from ...support.public_mcp_server import (
     minted_with_a_scalar_rank_by,
     recorded_release_platform,
 )
-from ...support.public_mcp_skills import (
+from ...support.public_mcp.public_mcp_skills import (
     ADVERTISED,
     SKILL_MAX_AGE_S,
     SKILL_MD,

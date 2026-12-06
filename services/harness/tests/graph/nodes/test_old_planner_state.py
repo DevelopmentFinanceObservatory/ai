@@ -48,7 +48,7 @@ from harness.turn.slots.keys import ORCHESTRATOR_SPECS_KEY
 from harness.turn.store import AgentRecord
 from harness.turn.transcript import Transcript
 
-from ...support.planner_host import KEY
+from ...support.agents.planner_host import KEY
 
 EVAL_DIR = Path(__file__).resolve().parents[5] / "evals" / "planner_entry"
 FIXTURES = Path(__file__).resolve().parents[2] / "fixtures" / "old_planner_state"

@@ -67,7 +67,7 @@ from harness.plan.terms.workflow import (
     WorkflowStep,
 )
 
-from ...support.requirement_builders import aggregate_of, filter_of
+from ...support.plan.requirement_builders import aggregate_of, filter_of
 from .conftest import (
     ANCHOR_KEY,
     LEFT_OUT,

@@ -1,20 +1,20 @@
 """Tests for `harness.planner_adapter`, the planner entry both planners share:
 opening and ending an entry, asks, pauses and resumes, refusals and revisions.
 
-Model-free. The served planner's adapter (`tests.support.planner_host.served_planner`) runs
+Model-free. The served planner's adapter (`tests.support.agents.planner_host.served_planner`) runs
 each entry, its model calls answered by a scripted google-genai client
 (`tests.support.scripted_genai.ScriptedGenai`) in the served planner's reply shape: a `plan`
-call (`tests.support.planner_host.plan_call`), an ask (`ask_call`), a skill read, or words.
+call (`tests.support.agents.planner_host.plan_call`), an ask (`ask_call`), a skill read, or words.
 A plan that compiles comes from the recorded Malawi ranking task
 (`evals/planner_entry`), whose recording answers every tool the draft calls. What
 admission and translation make of a model's draft is tested at the function
 boundary: `propose_plan` called on the state an entry opened, as the served
-planner calls it (`tests.support.planner_tools`). Whether the real model plans well is the
+planner calls it (`tests.support.agents.planner_tools`). Whether the real model plans well is the
 eval sets' question (`evals/README.md`).
 
 `PlannerAdapter` runs the planner in the `planner` node's task, over the turn's
 state and transcript, so every entry runs on a `NodeCtx`.
-`tests.support.planner_host.PlannerHarness` runs one turn's `planner` node segment by
+`tests.support.agents.planner_host.PlannerHarness` runs one turn's `planner` node segment by
 segment, as the turn loop would.
 """
 
@@ -160,7 +160,7 @@ from harness.turn.slots.keys import (
 from harness.turn.store import AgentRecord
 from harness.wiring import handing_back_planner_failures
 
-from ...support.basis_alignment import (
+from ...support.agents.basis_alignment import (
     HEALTH,
     TOTAL,
     TOTAL_GROSS,
@@ -170,17 +170,16 @@ from ...support.basis_alignment import (
     basis_block,
     derived_answer,
 )
-from ...support.evidence_manifest import _manifest, _series_stats, _stat
-from ...support.host_adapter import (
+from ...support.agents.host_adapter import (
     sector_switched,
 )
-from ...support.minimal_planner import (
+from ...support.agents.minimal_planner import (
     UNKNOWN_READ,
     _priced,
 )
-from ...support.planner_entry import MALAWI, MALAWI_PROGRAM, MALAWI_SPEC, validate
-from ...support.planner_entry import entry as planner_entry
-from ...support.planner_host import (
+from ...support.agents.planner_entry import MALAWI, MALAWI_PROGRAM, MALAWI_SPEC, validate
+from ...support.agents.planner_entry import entry as planner_entry
+from ...support.agents.planner_host import (
     KEY,
     PlannerHarness,
     ask_call,
@@ -191,13 +190,25 @@ from ...support.planner_host import (
     planner_answers,
     served_planner,
 )
-from ...support.planner_tools import (
+from ...support.agents.planner_tools import (
     GET_SKILL,
     PROPOSE_PLAN,
     call_planner_tool,
     planner_tools,
     serve_planner_tool,
 )
+from ...support.agents.session_events import (
+    model_response,
+    one_answer,
+    tool_answers,
+    tool_call,
+    user_answer,
+)
+from ...support.agents.translated_plan import _translated_plan
+from ...support.cards.turn_records import (
+    switchable_scope,
+)
+from ...support.pipeline.evidence_manifest import _manifest, _series_stats, _stat
 from ...support.scripted_genai import (
     Reply,
     Request,
@@ -209,17 +220,6 @@ from ...support.scripted_genai import (
     text_part,
 )
 from ...support.search_results import search_result_parts
-from ...support.session_events import (
-    model_response,
-    one_answer,
-    tool_answers,
-    tool_call,
-    user_answer,
-)
-from ...support.translated_plan import _translated_plan
-from ...support.turn_records import (
-    switchable_scope,
-)
 
 SPEC = "spec_" + "a" * 32
 SPEC_B = "spec_" + "b" * 32

@@ -4,9 +4,9 @@ and `plan_done` handing back what it computed, plus `plan_done`'s own
 rendering of a hand-back.
 
 The turns run the real `approve`, `execute` and `plan_done` nodes over the
-scripted planner (`tests.support.plan_turns.plan_nodes`) and the orchestrator on
+scripted planner (`tests.support.graph.plan_turns.plan_nodes`) and the orchestrator on
 its real tools over a scripted Gemini client, on Postgres
-(`tests.support.turn_driver.TurnDriver`).
+(`tests.support.turn.turn_driver.TurnDriver`).
 """
 
 from __future__ import annotations
@@ -73,18 +73,18 @@ from harness.turn.store import TurnStatus
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ..support.chart_limits import LIMITS, admit
-from ..support.graph_turns import agent_read, opening_graph, visited
-from ..support.plan_path import (
+from ..support.graph.graph_turns import agent_read, opening_graph, visited
+from ..support.graph.plan_path import (
     SCRIPTED_SPEC,
     AskingPlanner,
     RefusingGetDataSurface,
     describes,
 )
-from ..support.plan_turns import approve_answer, approve_turn, plan_nodes
+from ..support.graph.plan_turns import approve_answer, approve_turn, plan_nodes
 from ..support.replay_support import RUNNER_EXECUTION_IDENTITY
 from ..support.scripted_genai import reply, text_part
 from ..support.scripted_tools import ask_user_call, plan_call, scripted_orchestrator
-from ..support.turn_driver import (
+from ..support.turn.turn_driver import (
     CONVERSATION,
     PRINCIPAL,
     ScriptedModels,

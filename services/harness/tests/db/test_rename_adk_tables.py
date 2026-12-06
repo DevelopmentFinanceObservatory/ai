@@ -10,7 +10,7 @@ from harness.db.migrate import apply_pending
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
-from ..support.adk_tables import (
+from ..support.db.adk_tables import (
     ADK_ROWS,
     ADK_TABLES,
     ADK_V1_DDL,

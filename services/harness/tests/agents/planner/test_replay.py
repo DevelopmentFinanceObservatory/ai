@@ -31,7 +31,7 @@ from harness.plan.model.plan import load_plan
 from harness.settings import Settings
 from harness.wiring import build_planner
 
-from ...support.planner_entry import (
+from ...support.agents.planner_entry import (
     MALAWI,
     MALAWI_PROGRAM,
     base_program,

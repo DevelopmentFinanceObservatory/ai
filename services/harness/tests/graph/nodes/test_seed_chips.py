@@ -3,7 +3,7 @@ turn loop over Postgres.
 
 The turn opens with the chip (`harness.graph.state.APPLY_CHOICE_STATE_KEY`)
 and the reading an earlier turn stored, and the real `seed`, `orchestrate`
-and `ask` nodes run in a test-only graph (`tests.support.graph_turns`). The chip's
+and `ask` nodes run in a test-only graph (`tests.support.graph.graph_turns`). The chip's
 resubmit reaches data-mcp in process over a `SearchStub`, and its fetch is
 the orchestrator's own `fetch` tool (`harness.graph.seed.chip_fetch`).
 """
@@ -35,8 +35,8 @@ from harness.turn.slots.keys import (
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ...support.data_mcp_definitions import DataMcpDefinitions, SearchStub
-from ...support.graph_turns import agent_read, opening_graph, opening_nodes
-from ...support.scope_scenarios import (
+from ...support.graph.graph_turns import agent_read, opening_graph, opening_nodes
+from ...support.graph.scope_scenarios import (
     _AFRICA_TOTAL,
     _AFRICA_UNKNOWN_CLASS,
     _AFRICA_UNPOSTABLE,
@@ -45,7 +45,7 @@ from ...support.scope_scenarios import (
 )
 from ...support.scripted_genai import ScriptedGenai, reply, text_part
 from ...support.scripted_tools import no_resolver, search_call
-from ...support.turn_driver import TurnDriver, scripted_models
+from ...support.turn.turn_driver import TurnDriver, scripted_models
 
 
 class _RecordingExecutor(scripted.ScriptedExecutor):

@@ -71,7 +71,7 @@ from harness.turn.slots.frames import frame_id_for
 from harness.turn.slots.keys import ORCHESTRATOR_FRAMES_KEY
 from pydantic import JsonValue
 
-from ...support.requirement_builders import growth_of
+from ...support.plan.requirement_builders import growth_of
 from .conftest import (
     CONTENT_VERSION,
     RESULT_FRAME,

@@ -20,8 +20,8 @@ from harness.plan.state.plan_slots import pin_sources
 from harness.plan.terms.workflow import Workflow
 from harness.public_mcp.ops.ops import vouched_executor
 
-from ...support.decision_drafts import drafts
-from ...support.planner_agent import (
+from ...support.agents.decision_drafts import drafts
+from ...support.agents.planner_agent import (
     _SHARE,
     _SUM_BLOCKS,
     _US_MULTILATERAL,
@@ -34,7 +34,7 @@ from ...support.planner_agent import (
     _share,
     _show_blocks,
 )
-from ...support.planner_tools import call_planner_tool, planner_tools
+from ...support.agents.planner_tools import call_planner_tool, planner_tools
 
 
 async def _compiled(ctx: _FakeToolContext) -> Workflow:

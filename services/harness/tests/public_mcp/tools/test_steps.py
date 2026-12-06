@@ -46,7 +46,7 @@ from harness.settings import Settings
 from mcp.types import TextContent
 from testkit.clock import until
 
-from ...support.public_mcp_server import (  # noqa: F401  # the autouse fixture
+from ...support.public_mcp.public_mcp_server import (  # noqa: F401  # the autouse fixture
     COMBINED,
     serve_recorded_release,
 )

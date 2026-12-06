@@ -34,7 +34,7 @@ from pydantic_ai.messages import (
 )
 from pydantic_ai.models import ModelRequestParameters
 
-from ...support.gemini_model import (
+from ...support.agents.gemini_model import (
     INSTRUCTION,
     MODEL,
     PARAMETERS,

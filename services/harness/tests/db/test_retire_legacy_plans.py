@@ -1,7 +1,7 @@
 """`harness.db.retire_legacy_plans` over conversations an earlier release stored.
 
 Each conversation is `test_plan_rewrite`'s seeded one, written as the earlier
-writers stored it (`tests.support.legacy_plans.store_legacy`): every plan in one legacy
+writers stored it (`tests.support.db.legacy_plans.store_legacy`): every plan in one legacy
 form, keyed and hashed by its own revision, and, for the forms that reached
 run submissions, each submission too.
 """
@@ -27,24 +27,24 @@ from harness.turn.ledger import store_plan_on
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from ..support.legacy_plans import (
+from ..support.db.legacy_plans import (
     accepting_provider_difference,
     bound_refs_as_a_map,
     rolling_past_the_data,
     store_legacy,
     whole_over_the_sector,
 )
-from ..support.plan_rewrite import (
+from ..support.db.plan_rewrite import (
     APPROVED_AT,
     MOVED,
     entry_naming,
     plan_snapshot,
     seed,
 )
-from ..support.plan_rewrite import (
+from ..support.db.plan_rewrite import (
     run_rewrite as _rewrite,
 )
-from ..support.store_clock import StoreClock
+from ..support.studio.store_clock import StoreClock
 
 type _Json = dict[str, Any]
 

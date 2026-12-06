@@ -44,16 +44,16 @@ from harness.turn.store import TurnStatus
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from ..support.graph_turns import agent_read
-from ..support.run_completion import (
+from ..support.graph.graph_turns import agent_read
+from ..support.pipeline.run_completion import (
     FlakyPublisher,
 )
 from ..support.scripted_tools import chart, make_charts_call, plan_call
-from ..support.store_clock import StoreClock
-from ..support.studio_routes import AUTH, orchestrator_app, stream, studio_client, turn_body
-from ..support.turn_driver import CONVERSATION
+from ..support.studio.store_clock import StoreClock
+from ..support.studio.studio_routes import AUTH, orchestrator_app, stream, studio_client, turn_body
+from ..support.turn.turn_driver import CONVERSATION
 
-# The principal `tests.support.studio_routes.AUTH`'s token names.
+# The principal `tests.support.studio.studio_routes.AUTH`'s token names.
 PRINCIPAL = "u_" + hashlib.sha256(b"test-token").hexdigest()[:16]
 
 

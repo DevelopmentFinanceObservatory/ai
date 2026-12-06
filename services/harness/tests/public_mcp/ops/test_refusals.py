@@ -100,8 +100,8 @@ from mcp.types import TextContent
 from presentation_mcp import server as presentation_mcp_server
 from presentation_mcp.server import PUBLIC_SHAPES as PRESENTATION_SHAPES
 
-from ...support.public_mcp_macros import stated_move_facts
-from ...support.public_mcp_server import recorded_release_platform
+from ...support.public_mcp.public_mcp_macros import stated_move_facts
+from ...support.public_mcp.public_mcp_server import recorded_release_platform
 
 # The platform routes presentation-mcp calls, as the code registry names them.
 _PRESENTATION_ENDPOINTS = frozenset(

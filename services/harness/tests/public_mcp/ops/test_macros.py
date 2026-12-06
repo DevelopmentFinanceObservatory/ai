@@ -47,8 +47,8 @@ from harness.server import create_app
 from harness.settings import Settings
 from mcp.types import TextContent
 
-from ...support.move_facts_cases import move_facts_cases
-from ...support.public_mcp_macros import (
+from ...support.public_mcp.move_facts_cases import move_facts_cases
+from ...support.public_mcp.public_mcp_macros import (
     DIGEST,
     ETH,
     PROVIDER,
@@ -64,7 +64,7 @@ from ...support.public_mcp_macros import (
     snapshot_entry,
     stated_move_facts,
 )
-from ...support.public_mcp_server import (  # noqa: F401  # the autouse fixture
+from ...support.public_mcp.public_mcp_server import (  # noqa: F401  # the autouse fixture
     COMBINED,
     serve_recorded_release,
 )

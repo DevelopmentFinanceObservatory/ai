@@ -77,7 +77,7 @@ from harness.plan.terms.workflow import ResolvedEntity, SelectedSource
 from harness.public_mcp.ops.ops import vouched_executor
 from mcp.types import TextContent
 
-from ...support.requirement_builders import (
+from ...support.plan.requirement_builders import (
     aggregate_of,
     comparison_of,
     filter_of,

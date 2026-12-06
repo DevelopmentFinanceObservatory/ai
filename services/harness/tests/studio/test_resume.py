@@ -62,15 +62,15 @@ from ..support.scripted_tools import (
     plan_call,
     search_call,
 )
-from ..support.store_clock import StoreClock
-from ..support.studio_resume import (
+from ..support.studio.store_clock import StoreClock
+from ..support.studio.studio_resume import (
     DEADLINE_S,
     decoded_frames,
     leave_once,
     post_then_leave,
     resume_body,
 )
-from ..support.studio_routes import (
+from ..support.studio.studio_routes import (
     AUTH,
     frame_for,
     orchestrator_app,
@@ -78,7 +78,7 @@ from ..support.studio_routes import (
     studio_client,
     turn_body,
 )
-from ..support.turn_driver import CONVERSATION
+from ..support.turn.turn_driver import CONVERSATION
 
 # The principal `AUTH`'s bearer token resolves to.
 PRINCIPAL = "u_" + hashlib.sha256(b"test-token").hexdigest()[:16]

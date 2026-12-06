@@ -2,8 +2,8 @@
 publish into published, retryable and final, and how a planned turn whose
 publication is unfinished hands back `pending` and the next turn carries it on.
 
-The turns run on the turn loop (`tests.support.turn_driver.TurnDriver`) over the
-plan path's nodes (`tests.support.plan_turns.plan_nodes`); the Studio routes'
+The turns run on the turn loop (`tests.support.turn.turn_driver.TurnDriver`) over the
+plan path's nodes (`tests.support.graph.plan_turns.plan_nodes`); the Studio routes'
 own run in `test_run_completion_routes.py`.
 """
 
@@ -37,15 +37,15 @@ from harness.studio.store.standing import ConversationStale
 from harness.studio.translate.recording import _RecordingSurface
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from ...support.graph_turns import agent_read, opening_graph
-from ...support.plan_turns import approve_turn, plan_nodes
-from ...support.run_completion import (
+from ...support.graph.graph_turns import agent_read, opening_graph
+from ...support.graph.plan_turns import approve_turn, plan_nodes
+from ...support.pipeline.run_completion import (
     REPLAY_KEY,
     FlakyPublisher,
 )
 from ...support.scripted_genai import Step, reply, text_part
 from ...support.scripted_tools import plan_call, scripted_orchestrator
-from ...support.turn_driver import ScriptedModels, TurnDriver, scripted_models
+from ...support.turn.turn_driver import ScriptedModels, TurnDriver, scripted_models
 
 DERIVED = FrameRef(spec_id="ops_" + "2" * 32, content_version="ocv_" + "3" * 32)
 PUBLISH_PATH = "/api/datasets/frames/publish"

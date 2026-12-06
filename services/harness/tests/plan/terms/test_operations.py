@@ -41,7 +41,7 @@ from harness.plan.terms.records import (
 )
 from pydantic import TypeAdapter, ValidationError
 
-from ...support.requirement_builders import (
+from ...support.plan.requirement_builders import (
     aggregate_of,
     comparison_of,
     filter_of,

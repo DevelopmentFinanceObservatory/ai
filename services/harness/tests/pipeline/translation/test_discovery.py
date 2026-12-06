@@ -143,8 +143,8 @@ from harness.plan.terms.workflow import (
 )
 
 from ...support.data_mcp_definitions import DataMcpDefinitions, GroupsSearchStub
-from ...support.requirement_builders import aggregate_of, growth_of, share_of, sum_of
-from ...support.unreachable_surface import unreachable_surface
+from ...support.pipeline.unreachable_surface import unreachable_surface
+from ...support.plan.requirement_builders import aggregate_of, growth_of, share_of, sum_of
 from .conftest import _spec
 
 DraftFactory = Callable[..., Plan]
