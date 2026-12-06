@@ -148,7 +148,7 @@ from harness.agents.planner.reads.reading_pins import HeldReadings, pin_sources
 from harness.agents.planner.submit.chain import Proposal, refused_in_force
 from harness.agents.planner.tools import PROPOSE_PLAN
 from harness.agents.planner.translate.tool import Translate
-from harness.graph.state import ORCHESTRATOR_BRIEF_KEY
+from harness.graph.state import ORCHESTRATOR_BRIEF_KEY, AskQuestion
 from harness.pipeline.contracts import resolver_digest
 from harness.pipeline.results import Outcome, ProblemCode
 from harness.pipeline.stated_scope import StatedScopeReader
@@ -173,9 +173,9 @@ from harness.plan.state.plan_slots import (
     save_plan_rounds,
     windowed_origins,
 )
+from harness.plan.texts import ASK_USER_NAME, GET_SKILL_NAME
 from harness.sentences import StopCode
 from harness.settings import ThinkingLevelName
-from harness.tools.shared import ASK_USER_NAME, GET_SKILL_NAME, AskQuestion
 from harness.turn_budget import TurnBudget, current_turn_budget
 from harness.turn_records import named_spec_ids, newest_per_spec_id
 
@@ -1333,16 +1333,10 @@ __all__ = [
     "NO_CALL_NUDGE",
     "PLAN_CALLS_SPENT",
     "DraftCall",
-    "EntryKind",
     "Generation",
     "MinimalRun",
     "SkillRead",
-    "card_lines",
-    "lowered_draft",
     "on_record",
-    "patched_whole",
-    "proposal_arguments",
     "refuse_vertex_ai",
     "run_minimal_planner",
-    "search_part",
 ]

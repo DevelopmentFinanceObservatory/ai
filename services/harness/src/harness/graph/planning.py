@@ -10,7 +10,6 @@ from collections.abc import Mapping
 from typing import Any, cast
 
 from harness.agents.host import switch_outcome
-from harness.agents.host.decision_pick import DecisionPick
 from harness.agents.host.events import GraphEvent, PlannerStarted
 from harness.agents.planner.session import ASKED_CALL_ID, PLANNER_ASK_PAUSE
 from harness.graph import switch as switch_module
@@ -34,8 +33,8 @@ from harness.graph.state import (
 from harness.graph.switch import SwitchFailedError
 from harness.pipeline.results import ProblemCode
 from harness.plan.model.decisions import PlanStatus, UnreadablePickError
+from harness.plan.model.plan import DecisionPick, pick_of, save_decision_pick
 from harness.plan.model.plan import Plan as PlannerPlan
-from harness.plan.model.plan import pick_of, save_decision_pick
 from harness.plan.model.text import MAX_QUESTION_CHARS, cut_user_text
 from harness.plan.state.plan_slots import (
     ASK_BREAKDOWNS_STATE_KEY,

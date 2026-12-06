@@ -99,9 +99,9 @@ from harness.plan.state.plan_slots import (
     current_recorded_identity,
     save_plan_rounds,
 )
+from harness.plan.texts import ASK_USER_NAME
 from harness.settings import Settings
 from harness.studio_state import ConversationState
-from harness.tools.shared import ASK_USER_NAME
 from harness.turn_budget import TurnBudget, current_turn_budget
 
 MINIMUM_TASKS = 60

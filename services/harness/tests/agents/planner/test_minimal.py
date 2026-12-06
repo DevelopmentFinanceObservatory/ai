@@ -68,6 +68,7 @@ from harness.pipeline.compilation.issues import CompileIssueCode
 from harness.pipeline.results import Outcome, ProblemCode
 from harness.pipeline.surface.tool_surface import ToolCallResult
 from harness.pipeline.translation.referral import ReferralKind
+from harness.plan import texts as plan_texts
 from harness.plan.model.plan import Plan, load_plan
 from harness.plan.state.plan_slots import current_earlier_blocks
 from harness.public_mcp.catalogue import compact_json
@@ -1005,15 +1006,15 @@ def test_ask_user_and_get_skill_are_the_shared_objects() -> None:
     own objects, as the orchestrator serves them, and validates an ask with the
     shared `AskQuestion`."""
     for built, name, description in (
-        (ask_user_declaration(), shared_tools.ASK_USER_NAME, shared_tools.ASK_USER_DESCRIPTION),
-        (get_skill_declaration(), shared_tools.GET_SKILL_NAME, shared_tools.GET_SKILL_DESCRIPTION),
+        (ask_user_declaration(), plan_texts.ASK_USER_NAME, plan_texts.ASK_USER_DESCRIPTION),
+        (get_skill_declaration(), plan_texts.GET_SKILL_NAME, plan_texts.GET_SKILL_DESCRIPTION),
     ):
         assert built.model_dump(mode="json") == _served(name).model_dump(mode="json")
         assert built.description is description
     assert agent.AskQuestion is shared_tools.AskQuestion
     assert (agent.ASK_USER_NAME, agent.GET_SKILL_NAME) == (
-        shared_tools.ASK_USER_NAME,
-        shared_tools.GET_SKILL_NAME,
+        plan_texts.ASK_USER_NAME,
+        plan_texts.GET_SKILL_NAME,
     )
 
 
@@ -1022,7 +1023,7 @@ def test_a_changed_shared_text_reaches_the_planners_declarations(
 ) -> None:
     monkeypatch.setitem(shared_tools.GET_SKILL_PARAM_DESCRIPTIONS, "path", "Changed path.")
     monkeypatch.setitem(
-        shared_tools.ASK_USER_PARAM_DESCRIPTIONS, "questions.question", "Changed question."
+        plan_texts.ASK_USER_PARAM_DESCRIPTIONS, "questions.question", "Changed question."
     )
 
     get_skill = get_skill_declaration().parameters_json_schema

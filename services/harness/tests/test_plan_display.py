@@ -21,7 +21,7 @@ from typing import Any
 
 import pytest
 from harness import plan_display
-from harness.agents.host.decision_pick import DecisionPick, decision_pick
+from harness.agents.host.decision_pick import decision_pick
 from harness.agents.planner.submit.alignment.bases import SourceReadings
 from harness.agents.planner.submit.chain import _card_names
 from harness.graph.plan_done import _stop_causes
@@ -37,7 +37,7 @@ from harness.plan.model.decisions import (
     search_pin_slot,
 )
 from harness.plan.model.phrasing import CONSTANT_PRICES, CURRENT_PRICES
-from harness.plan.model.plan import Plan, covered, frame_shapes, split_of
+from harness.plan.model.plan import DecisionPick, Plan, covered, frame_shapes, split_of
 from harness.plan.model.requirements import (
     AggregateRequirement,
     ComparisonRequirement,

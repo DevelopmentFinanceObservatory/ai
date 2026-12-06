@@ -31,11 +31,12 @@ from google.genai import errors as genai_errors
 from google.genai import types
 from harness import studio_store
 from harness import studio_translate as studio_translate_module
-from harness.agents.host.adapter import PlannerAdapter, PlannerAdapterError
+from harness.agents.host.adapter import PlannerAdapter
 from harness.agents.host.decision_pick import decision_pick
 from harness.agents.host.events import PlannerStarted, SeedWritten, StepProgress, StepSettled
 from harness.agents.host.switch_outcome import offered_slots
 from harness.agents.orchestrator.run import ModelResponded, TextDelta, ToolsAnswered
+from harness.agents.planner.entry_ends import PlannerAdapterError
 from harness.agents.planner.prompt.declaration import NOT_RUN, PLAN_NAME
 from harness.agents.planner.pydantic_run import PlannerAnswers, PlannerResponse
 from harness.agents.planner.session import PLANNER_ASK_PAUSE, session_steps

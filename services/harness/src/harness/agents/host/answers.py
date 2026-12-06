@@ -12,7 +12,6 @@ from datetime import UTC, datetime
 from typing import Any, Literal, NamedTuple, cast
 
 from harness import plan_display
-from harness.agents.host.decision_pick import DecisionPick
 from harness.agents.host.events import GraphEvent
 from harness.agents.host.switch_outcome import Applied, Redraft
 from harness.agents.planner.call import CallSession, Step
@@ -42,7 +41,7 @@ from harness.pipeline.translation.mechanical import clear_compile_failures
 from harness.pipeline.translation.referral import ReferralKind
 from harness.pipeline.translation.stated_drop import STATED_DROP_STATUS
 from harness.plan.model.decisions import ResolvedBy
-from harness.plan.model.plan import Plan, load_plan, save_decision_pick
+from harness.plan.model.plan import DecisionPick, Plan, load_plan, save_decision_pick
 from harness.plan.model.requirements import Unit, UnsupportedOperation
 from harness.plan.model.text import MAX_QUESTION_CHARS, cut_user_text
 from harness.plan.state.plan_slots import (

@@ -7,8 +7,8 @@ from __future__ import annotations
 from collections.abc import Collection, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Protocol
 
-from harness.agents.host.decision_pick import DecisionPick
 from harness.pipeline.surface.tool_surface import ProgressCallback
+from harness.plan.model.plan import DecisionPick
 
 if TYPE_CHECKING:
     from harness.agents.host.events import GraphEvent

@@ -42,7 +42,7 @@ from harness.agents.planner.draft.model import (
     session_steps,
 )
 from harness.agents.planner.draft.program import drop_program, load_program
-from harness.agents.planner.entry_ends import closing_refusal
+from harness.agents.planner.entry_ends import PlannerAdapterError, closing_refusal
 from harness.agents.planner.prompt.brief import MAX_READINGS, Brief
 from harness.agents.planner.prompt.instruction import INSTRUCTION
 from harness.agents.planner.pydantic_run import PlannerAnswers, PlannerResponse
@@ -1813,7 +1813,7 @@ async def test_a_ready_plan_not_awaiting_approval_fails_the_entry(
 
     monkeypatch.setattr(planner_adapter, "run_minimal_planner", drafting)
 
-    with pytest.raises(planner_adapter.PlannerAdapterError):
+    with pytest.raises(PlannerAdapterError):
         await turn.run()
 
 

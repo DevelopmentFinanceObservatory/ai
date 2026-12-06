@@ -27,13 +27,8 @@ from data_mcp.skills.tool import get_skill as _data_mcp_get_skill
 from pydantic.fields import FieldInfo
 from pydantic_core import PydanticUndefined
 
-from harness.graph.state import AskOption, AskQuestion
+from harness.graph.state import AskQuestion
 from harness.plan.texts import (
-    ASK_USER_DESCRIPTION,
-    ASK_USER_NAME,
-    ASK_USER_PARAM_DESCRIPTIONS,
-    GET_SKILL_DESCRIPTION,
-    GET_SKILL_NAME,
     GET_SKILL_PARAM_DESCRIPTIONS,
 )
 
@@ -70,14 +65,6 @@ def get_skill_fields() -> dict[str, tuple[Any, FieldInfo]]:
 
 
 __all__ = [
-    "ASK_USER_DESCRIPTION",
-    "ASK_USER_NAME",
-    "ASK_USER_PARAM_DESCRIPTIONS",
-    "GET_SKILL_DESCRIPTION",
-    "GET_SKILL_NAME",
-    "GET_SKILL_PARAM_DESCRIPTIONS",
-    "AskOption",
-    "AskQuestion",
     "ask_user_fields",
     "get_skill_fields",
 ]

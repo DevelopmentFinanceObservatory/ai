@@ -122,7 +122,6 @@ from harness.agents.host.answers import (
     pick_change,
     store_searched_pin_readings,
 )
-from harness.agents.host.decision_pick import DecisionPick
 from harness.agents.host.events import GraphEvent
 from harness.agents.host.surface import build_studio_surface
 from harness.agents.host.switch_outcome import (
@@ -161,7 +160,7 @@ from harness.pipeline.translation.discovery.resolution import resolving_once
 from harness.pipeline.translation.stated_drop import accept_stated_drops
 from harness.plan.checks.references import AnswerMode
 from harness.plan.model.decisions import PlanStatus
-from harness.plan.model.plan import Plan, load_plan, save_plan
+from harness.plan.model.plan import DecisionPick, Plan, load_plan, save_plan
 from harness.plan.model.requirements import Unit
 from harness.plan.state.plan_slots import (
     PICKS_WARNED_ONE_TOTAL_STATE_KEY,
@@ -821,5 +820,4 @@ class PlannerAdapter:
 
 __all__ = [
     "PlannerAdapter",
-    "PlannerAdapterError",
 ]

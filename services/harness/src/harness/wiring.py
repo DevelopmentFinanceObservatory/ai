@@ -10,7 +10,8 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from harness.agents.host.adapter import PlannerAdapter, PlannerAdapterError
+from harness.agents.host.adapter import PlannerAdapter
+from harness.agents.planner.entry_ends import PlannerAdapterError
 from harness.graph.interfaces import PlannerModel
 from harness.pipeline.stated_scope import (
     ApisStatedScopeReader,

@@ -13,17 +13,16 @@ from typing import Any
 
 import pytest
 from harness.agents.orchestrator.declarations import described_declaration, tool_declaration
-from harness.tools.build import TOOL_NAMES, build_orchestrator_tools
-from harness.tools.shared import (
+from harness.plan.texts import (
     ASK_USER_DESCRIPTION,
     ASK_USER_NAME,
     ASK_USER_PARAM_DESCRIPTIONS,
     GET_SKILL_DESCRIPTION,
     GET_SKILL_NAME,
     GET_SKILL_PARAM_DESCRIPTIONS,
-    ask_user_fields,
-    get_skill_fields,
 )
+from harness.tools.build import TOOL_NAMES, build_orchestrator_tools
+from harness.tools.shared import ask_user_fields, get_skill_fields
 
 _RECORDED = Path(__file__).parents[2] / "fixtures" / "agents" / "orchestrator_requests"
 
