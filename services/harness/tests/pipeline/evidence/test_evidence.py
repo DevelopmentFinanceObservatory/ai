@@ -239,38 +239,6 @@ def test_a_role_phrase_on_the_same_side_as_the_column_is_not_flagged(
     assert not any(code.startswith("entity_role") for code in codes)
 
 
-def test_a_role_phrase_on_the_other_side_of_the_flow_from_the_column_is_an_error(
-    requirement: RequirementFactory, source: SourceFactory
-) -> None:
-    kenya_debtor = ResolvedEntity(role="debtor", ref="country/KEN", label="Kenya")
-    issues = check_evidence(
-        requirement(entities=[Entity(name="Kenya", role="creditor")]),
-        evidence_from_source(source(entities=(kenya_debtor,))),
-    )
-
-    (issue,) = errors(issues)
-    assert issue.code is EvidenceIssueCode.ENTITY_ROLE_MISMATCH
-    assert issue.found == "debtor"
-    assert issue.required == "creditor"
-
-
-@pytest.mark.parametrize(("phrase", "column"), [("from", "destination"), ("to", "origin")])
-def test_a_directional_phrase_on_the_other_side_from_where_search_places_it_is_an_error(
-    requirement: RequirementFactory, source: SourceFactory, phrase: str, column: str
-) -> None:
-    # `search` places `from` on `origin` and `to` on `destination`, so Kenya
-    # under the other column was not bound from the phrase.
-    kenya = ResolvedEntity(role=column, ref="country/KEN", label="Kenya")
-    issues = check_evidence(
-        requirement(entities=[Entity(name="Kenya", role=phrase)]),
-        evidence_from_source(source(entities=(kenya,))),
-    )
-
-    (issue,) = errors(issues)
-    assert issue.code is EvidenceIssueCode.ENTITY_ROLE_MISMATCH
-    assert (issue.found, issue.required) == (column, phrase)
-
-
 def test_a_role_phrase_the_lexicon_cannot_place_is_unverified(
     requirement: RequirementFactory, source: SourceFactory
 ) -> None:
@@ -382,7 +350,18 @@ def test_a_party_word_answers_the_search_role_column_on_its_side(
     assert not any(code.startswith("entity_role") for code in codes)
 
 
-@pytest.mark.parametrize(("phrase", "column"), [("donor", "destination"), ("recipient", "origin")])
+@pytest.mark.parametrize(
+    ("phrase", "column"),
+    [
+        ("donor", "destination"),
+        ("recipient", "origin"),
+        ("creditor", "debtor"),
+        # `search` places `from` on `origin` and `to` on `destination`, so Kenya
+        # under the other column was not bound from the phrase.
+        ("from", "destination"),
+        ("to", "origin"),
+    ],
+)
 def test_a_party_word_against_the_search_role_column_across_the_flow_is_an_error(
     requirement: RequirementFactory, source: SourceFactory, phrase: str, column: str
 ) -> None:
@@ -819,18 +798,19 @@ def test_an_identity_requesting_only_the_latest_observation_can_never_cover_the_
     assert issue.found == {"kind": "latest"}
 
 
-def test_an_identity_requesting_all_years_says_nothing_about_the_window(
-    requirement: RequirementFactory, source: SourceFactory
+@pytest.mark.parametrize(
+    "window",
+    [
+        {"kind": "all"},
+        {"kind": "range", "start_year": 2010, "end_year": 2024},
+        {"kind": "range"},
+    ],
+    ids=["all-years", "range-covering-the-period", "range-without-its-years"],
+)
+def test_an_identity_window_holding_the_period_or_no_years_says_nothing(
+    requirement: RequirementFactory, source: SourceFactory, window: dict[str, Any]
 ) -> None:
-    identity = _identity(requested_window={"kind": "all"})
-
-    assert _scope_codes(requirement(), source(identity=identity)) == []
-
-
-def test_an_identity_range_covering_the_period_says_nothing(
-    requirement: RequirementFactory, source: SourceFactory
-) -> None:
-    identity = _identity(requested_window={"kind": "range", "start_year": 2010, "end_year": 2024})
+    identity = _identity(requested_window=window)
 
     assert _scope_codes(requirement(), source(identity=identity)) == []
 
@@ -859,14 +839,6 @@ def test_an_identity_range_disjoint_from_the_period_is_an_error_whatever_the_cov
     assert issue.required == {"start": 2015, "end": 2024}
 
 
-def test_an_identity_range_without_its_years_says_nothing(
-    requirement: RequirementFactory, source: SourceFactory
-) -> None:
-    identity = _identity(requested_window={"kind": "range"})
-
-    assert _scope_codes(requirement(), source(identity=identity)) == []
-
-
 @pytest.mark.parametrize(
     ("start_year", "expected"),
     [
@@ -890,23 +862,23 @@ def test_an_identity_range_with_no_end_year_is_short_only_when_it_starts_late(
     assert _scope_codes(requirement(period_end_open=True), source(identity=identity)) == expected
 
 
+@pytest.mark.parametrize(
+    "unit",
+    [
+        {},
+        {"unit_ref": "US$", "unit_label": None},
+        # `_` is a word character, so a word-boundary match could not see this
+        # USD and read a matching unit as unverified.
+        {"unit_ref": "SDG_CU_USD_M", "unit_label": None},
+    ],
+    ids=["source-default", "us-dollar-symbol", "code-inside-an-underscored-ref"],
+)
 def test_a_unit_naming_the_required_currency_matches(
-    requirement: RequirementFactory, source: SourceFactory
-) -> None:
-    issues = check_evidence(
-        requirement(unit=Unit(currency="USD", prices="current")), evidence_from_source(source())
-    )
-
-    (issue,) = [i for i in issues if i.code is EvidenceIssueCode.UNIT_MATCHES]
-    assert issue.severity is Severity.INFO
-
-
-def test_a_us_dollar_symbol_maps_to_usd_and_matches(
-    requirement: RequirementFactory, source: SourceFactory
+    requirement: RequirementFactory, source: SourceFactory, unit: dict[str, Any]
 ) -> None:
     issues = check_evidence(
         requirement(unit=Unit(currency="USD", prices="current")),
-        evidence_from_source(source(unit_ref="US$", unit_label=None)),
+        evidence_from_source(source(**unit)),
     )
 
     (issue,) = [i for i in issues if i.code is EvidenceIssueCode.UNIT_MATCHES]
@@ -925,20 +897,6 @@ def test_a_unit_naming_a_different_currency_is_a_mismatch(
     assert issue.code is EvidenceIssueCode.UNIT_MISMATCH
     assert issue.found == "EUR"
     assert issue.required == "USD"
-
-
-def test_a_currency_code_inside_an_underscored_unit_ref_is_seen(
-    requirement: RequirementFactory, source: SourceFactory
-) -> None:
-    # `_` is a word character, so a word-boundary match could not see this
-    # USD and read a matching unit as unverified.
-    issues = check_evidence(
-        requirement(unit=Unit(currency="USD", prices="current")),
-        evidence_from_source(source(unit_ref="SDG_CU_USD_M", unit_label=None)),
-    )
-
-    (issue,) = [i for i in issues if i.code is EvidenceIssueCode.UNIT_MATCHES]
-    assert issue.severity is Severity.INFO
 
 
 def test_a_source_unit_label_naming_ppp_is_not_us_dollars(
@@ -1090,227 +1048,105 @@ def test_a_pinned_source_spec_id_the_evidence_does_not_match_is_an_error(
     assert issue.required == SPEC_OTHER
 
 
+@pytest.mark.parametrize(
+    ("stated", "ref", "label"),
+    [
+        pytest.param("OECD DAC CRS", "worldbank/ids", "World Bank IDS", id="other-source"),
+        # "CSU" folds from "ČSÚ" as one token, not the bare "s" an ASCII-only
+        # tokenizer would have left after dropping "Č" and "Ú".
+        pytest.param("ČSÚ", None, "S Bank", id="accented-acronym-vs-one-ascii-letter"),
+        # NFKD decomposes the voiced kana "が" into the unvoiced base "か" plus a
+        # combining sound mark; folding must leave that mark alone since its
+        # base is not Latin, so the two kana stay distinct words.
+        pytest.param("が", None, "か", id="hiragana-voiced-mark"),
+        # The semi-voiced mark separates "パ" from "ハ".
+        pytest.param("パ", None, "ハ", id="katakana-semi-voiced-mark"),
+        # "ά" (alpha with tonos) NFKD-decomposes to "α" plus a combining acute  # noqa: RUF003
+        # accent with the same non-zero combining class a Latin accent uses;
+        # folding must not strip it, since accented and unaccented Greek are
+        # different words.
+        pytest.param("ά", None, "α", id="greek-accent"),  # noqa: RUF001
+        # "क़" (qa) NFKD-decomposes to "क" (ka) plus a combining nukta, and the
+        # pair is a composition exclusion: NFC never recomposes it back to one
+        # code point, so the mark reaches `_tokens` as its own character. A
+        # word-character scan alone would drop it (it is not itself a word
+        # character) and merge two unrelated consonants into one token.
+        pytest.param("क़", None, "क", id="devanagari-nukta"),
+        # "ida" falls consecutively inside "guidance" ("gu-ida-nce"), so a blob
+        # comparison with punctuation and spacing dropped would match "IDA" to
+        # it. Tokenised, "guidance" is one word.
+        pytest.param("IDA", "dc/base/PolicyGuidanceNotes", None, id="acronym-inside-a-word"),
+        # Every normalised side is empty, so neither containment direction holds.
+        pytest.param("---", "/", ".", id="punctuation-alone"),
+    ],
+)
 def test_a_stated_source_not_named_by_the_provenance_is_a_mismatch(
-    requirement: RequirementFactory, source: SourceFactory
+    requirement: RequirementFactory,
+    source: SourceFactory,
+    stated: str,
+    ref: str | None,
+    label: str | None,
 ) -> None:
     issues = check_evidence(
-        requirement(source="OECD DAC CRS"),
-        evidence_from_source(
-            source(provenance_ref="worldbank/ids", provenance_label="World Bank IDS")
-        ),
+        requirement(source=stated),
+        evidence_from_source(source(provenance_ref=ref, provenance_label=label)),
     )
 
     (issue,) = errors(issues)
     assert issue.code is EvidenceIssueCode.SOURCE_MISMATCH
-    assert issue.required == "OECD DAC CRS"
-
-
-def test_a_stated_source_named_by_the_provenance_label_is_not_flagged(
-    requirement: RequirementFactory, source: SourceFactory
-) -> None:
-    issues = check_evidence(
-        requirement(source="OECD DAC"),
-        evidence_from_source(
-            source(provenance_ref="oecd/dac/crs", provenance_label="OECD DAC CRS table 2a")
-        ),
-    )
-
-    assert errors(issues) == []
-
-
-def test_a_stated_source_named_only_by_the_provenance_ref_is_not_flagged(
-    requirement: RequirementFactory, source: SourceFactory
-) -> None:
-    # The label names a different table, so the ref alone has to carry the match.
-    # `oecd/dac/crs` and "OECD DAC" coincide once punctuation and spacing go.
-    issues = check_evidence(
-        requirement(source="OECD DAC"),
-        evidence_from_source(source(provenance_ref="oecd/dac/crs", provenance_label="Table 2a")),
-    )
-
-    assert errors(issues) == []
-
-
-def test_a_stated_source_matches_a_provenance_label_spelled_without_spaces(
-    requirement: RequirementFactory, source: SourceFactory
-) -> None:
-    # data-mcp serves the unspaced form of the name, which a requirement written
-    # by a human spells with spaces.
-    issues = check_evidence(
-        requirement(source="World Development Indicators"),
-        evidence_from_source(
-            source(provenance_ref=None, provenance_label="WorldDevelopmentIndicators")
-        ),
-    )
-
-    assert errors(issues) == []
-
-
-def test_a_stated_source_matches_a_provenance_ref_carrying_a_path_prefix(
-    requirement: RequirementFactory, source: SourceFactory
-) -> None:
-    issues = check_evidence(
-        requirement(source="World Development Indicators"),
-        evidence_from_source(
-            source(provenance_ref="dc/base/WorldDevelopmentIndicators", provenance_label=None)
-        ),
-    )
-
-    assert errors(issues) == []
-
-
-def test_a_stated_source_matches_a_provenance_label_split_at_an_acronym_boundary(
-    requirement: RequirementFactory, source: SourceFactory
-) -> None:
-    # The camel-case rule alone splits on a lower-to-upper transition, which
-    # "UNICEFData" never has -- the run stays all-uppercase until "Data"
-    # starts. The acronym-to-word rule catches that boundary too.
-    issues = check_evidence(
-        requirement(source="UNICEF Data"),
-        evidence_from_source(source(provenance_ref=None, provenance_label="UNICEFData")),
-    )
-
-    assert errors(issues) == []
+    assert issue.required == stated
 
 
 @pytest.mark.parametrize(
-    ("stated", "label"),
-    [("OECD DAC2a", "OECD DAC2A"), ("Covid19 Deaths", "Covid19Deaths")],
-    ids=["table-letter-in-either-case", "digit-before-a-word"],
+    ("stated", "ref", "label"),
+    [
+        pytest.param("OECD DAC", "oecd/dac/crs", "OECD DAC CRS table 2a", id="by-label"),
+        # The label names a different table, so the ref alone has to carry the
+        # match. `oecd/dac/crs` and "OECD DAC" coincide once punctuation and
+        # spacing go.
+        pytest.param("OECD DAC", "oecd/dac/crs", "Table 2a", id="by-ref-alone"),
+        # data-mcp serves the unspaced form of the name, which a requirement
+        # written by a human spells with spaces.
+        pytest.param(
+            "World Development Indicators",
+            None,
+            "WorldDevelopmentIndicators",
+            id="label-without-spaces",
+        ),
+        pytest.param(
+            "World Development Indicators",
+            "dc/base/WorldDevelopmentIndicators",
+            None,
+            id="ref-with-a-path-prefix",
+        ),
+        # The camel-case rule alone splits on a lower-to-upper transition, which
+        # "UNICEFData" never has -- the run stays all-uppercase until "Data"
+        # starts. The acronym-to-word rule catches that boundary too.
+        pytest.param("UNICEF Data", None, "UNICEFData", id="acronym-boundary"),
+        # Search labels the DAC2a provenance "OECD DAC2A", and a requirement
+        # copies the search sentence's "OECD DAC2a".
+        pytest.param("OECD DAC2a", None, "OECD DAC2A", id="table-letter-in-either-case"),
+        pytest.param("Covid19 Deaths", None, "Covid19Deaths", id="digit-before-a-word"),
+        # The requirement is typed with Czech diacritics; the provenance spells
+        # the same name in plain ASCII camel case, as data-mcp serves it.
+        pytest.param(
+            "Český statistický úřad", None, "CeskyStatistickyUrad", id="accented-and-plain"
+        ),
+    ],
 )
-def test_a_stated_source_matches_a_provenance_label_with_a_digit_before_a_capital(
-    requirement: RequirementFactory, source: SourceFactory, stated: str, label: str
+def test_a_stated_source_named_by_the_provenance_is_not_flagged(
+    requirement: RequirementFactory,
+    source: SourceFactory,
+    stated: str,
+    ref: str | None,
+    label: str | None,
 ) -> None:
-    # Search labels the DAC2a provenance "OECD DAC2A", and a requirement copies
-    # the search sentence's "OECD DAC2a".
     issues = check_evidence(
         requirement(source=stated),
-        evidence_from_source(source(provenance_ref=None, provenance_label=label)),
+        evidence_from_source(source(provenance_ref=ref, provenance_label=label)),
     )
 
     assert errors(issues) == []
-
-
-def test_a_stated_source_matches_a_provenance_label_across_accented_and_plain_spellings(
-    requirement: RequirementFactory, source: SourceFactory
-) -> None:
-    # The requirement is typed with Czech diacritics; the provenance spells
-    # the same name in plain ASCII camel case, as data-mcp serves it.
-    issues = check_evidence(
-        requirement(source="Český statistický úřad"),
-        evidence_from_source(source(provenance_ref=None, provenance_label="CeskyStatistickyUrad")),
-    )
-
-    assert errors(issues) == []
-
-
-def test_an_accented_acronym_does_not_match_a_single_ascii_letter_it_folds_near(
-    requirement: RequirementFactory, source: SourceFactory
-) -> None:
-    # "CSU" folds from "ČSÚ" as one token, not the bare "s" an ASCII-only
-    # tokenizer would have left after dropping "Č" and "Ú".
-    issues = check_evidence(
-        requirement(source="ČSÚ"),
-        evidence_from_source(source(provenance_ref=None, provenance_label="S Bank")),
-    )
-
-    (issue,) = errors(issues)
-    assert issue.code is EvidenceIssueCode.SOURCE_MISMATCH
-    assert issue.required == "ČSÚ"
-
-
-def test_a_hiragana_voiced_mark_does_not_fold_to_its_unvoiced_base(
-    requirement: RequirementFactory, source: SourceFactory
-) -> None:
-    # NFKD decomposes the voiced kana "が" into the unvoiced base "か" plus a
-    # combining sound mark; folding must leave that mark alone since its
-    # base is not Latin, so the two kana stay distinct words.
-    issues = check_evidence(
-        requirement(source="が"),
-        evidence_from_source(source(provenance_ref=None, provenance_label="か")),
-    )
-
-    (issue,) = errors(issues)
-    assert issue.code is EvidenceIssueCode.SOURCE_MISMATCH
-
-
-def test_a_katakana_semi_voiced_mark_does_not_fold_to_its_unvoiced_base(
-    requirement: RequirementFactory, source: SourceFactory
-) -> None:
-    # Same shape as the hiragana case, with the semi-voiced mark that
-    # separates "パ" from "ハ".
-    issues = check_evidence(
-        requirement(source="パ"),
-        evidence_from_source(source(provenance_ref=None, provenance_label="ハ")),
-    )
-
-    (issue,) = errors(issues)
-    assert issue.code is EvidenceIssueCode.SOURCE_MISMATCH
-
-
-def test_a_greek_accent_does_not_fold_to_its_unaccented_base(
-    requirement: RequirementFactory, source: SourceFactory
-) -> None:
-    # "ά" (alpha with tonos) NFKD-decomposes to "α" plus a combining acute  # noqa: RUF003
-    # accent with the same non-zero combining class a Latin accent uses;
-    # folding must not strip it, since accented and unaccented Greek are
-    # different words.
-    issues = check_evidence(
-        requirement(source="ά"),
-        evidence_from_source(source(provenance_ref=None, provenance_label="α")),  # noqa: RUF001
-    )
-
-    (issue,) = errors(issues)
-    assert issue.code is EvidenceIssueCode.SOURCE_MISMATCH
-
-
-def test_a_devanagari_nukta_does_not_fold_to_its_base_consonant(
-    requirement: RequirementFactory, source: SourceFactory
-) -> None:
-    # "क़" (qa) NFKD-decomposes to "क" (ka) plus a combining nukta, and the
-    # pair is a composition exclusion: NFC never recomposes it back to one
-    # code point, so the mark reaches `_tokens` as its own character. A
-    # word-character scan alone would drop it (it is not itself a word
-    # character) and merge two unrelated consonants into one token.
-    issues = check_evidence(
-        requirement(source="क़"),
-        evidence_from_source(source(provenance_ref=None, provenance_label="क")),
-    )
-
-    (issue,) = errors(issues)
-    assert issue.code is EvidenceIssueCode.SOURCE_MISMATCH
-
-
-def test_a_short_acronym_does_not_match_letters_inside_an_unrelated_word(
-    requirement: RequirementFactory, source: SourceFactory
-) -> None:
-    # "ida" falls consecutively inside "guidance" ("gu-ida-nce"), so a blob
-    # comparison with punctuation and spacing dropped would match "IDA" to
-    # it. Tokenised, "guidance" is one word.
-    issues = check_evidence(
-        requirement(source="IDA"),
-        evidence_from_source(
-            source(provenance_ref="dc/base/PolicyGuidanceNotes", provenance_label=None)
-        ),
-    )
-
-    (issue,) = errors(issues)
-    assert issue.code is EvidenceIssueCode.SOURCE_MISMATCH
-    assert issue.required == "IDA"
-
-
-def test_a_source_name_of_punctuation_alone_matches_nothing(
-    requirement: RequirementFactory, source: SourceFactory
-) -> None:
-    # Every normalised side is empty, so neither containment direction holds.
-    issues = check_evidence(
-        requirement(source="---"),
-        evidence_from_source(source(provenance_ref="/", provenance_label=".")),
-    )
-
-    (issue,) = errors(issues)
-    assert issue.code is EvidenceIssueCode.SOURCE_MISMATCH
-    assert issue.required == "---"
 
 
 def test_a_stated_source_with_no_provenance_known_is_unverified(
@@ -2256,19 +2092,41 @@ def test_a_differing_spec_id_alone_is_drift(
     assert EvidenceIssueCode.SOURCE_DRIFT in [i.code for i in errors(issues)]
 
 
+@pytest.mark.parametrize(
+    ("stated", "citation"),
+    [
+        pytest.param(
+            "World Bank IDS",
+            {
+                "text": "World Bank",
+                "sources": [{"ref": "worldbank/ids", "label": "World Bank IDS"}],
+            },
+            id="same-words",
+        ),
+        pytest.param(
+            "World Development Indicators",
+            {
+                "text": "World Development Indicators",
+                "sources": [
+                    {
+                        "ref": "dc/base/WorldDevelopmentIndicators",
+                        "label": "WorldDevelopmentIndicators",
+                    }
+                ],
+            },
+            id="spelled-without-spaces",
+        ),
+    ],
+)
 def test_a_manifest_citation_matching_the_stated_source_is_not_flagged(
-    requirement: RequirementFactory, source: SourceFactory
+    requirement: RequirementFactory,
+    source: SourceFactory,
+    stated: str,
+    citation: dict[str, Any],
 ) -> None:
-    manifest = _manifest(
-        citation={
-            "text": "World Bank",
-            "sources": [{"ref": "worldbank/ids", "label": "World Bank IDS"}],
-        }
-    )
-
     issues = check_evidence(
-        requirement(source="World Bank IDS"),
-        evidence_from_manifest(manifest, series_stats=_default_series_stats()),
+        requirement(source=stated),
+        evidence_from_manifest(_manifest(citation=citation), series_stats=_default_series_stats()),
         approved=source(),
     )
 
@@ -2294,27 +2152,6 @@ def test_a_manifest_citation_contradicting_the_stated_source_is_a_mismatch(
     (issue,) = errors(issues)
     assert issue.code is EvidenceIssueCode.SOURCE_MISMATCH
     assert issue.found == "oecd/dac/crs OECD DAC CRS"
-
-
-def test_a_manifest_citation_spelled_without_spaces_matches_the_stated_source(
-    requirement: RequirementFactory, source: SourceFactory
-) -> None:
-    manifest = _manifest(
-        citation={
-            "text": "World Development Indicators",
-            "sources": [
-                {"ref": "dc/base/WorldDevelopmentIndicators", "label": "WorldDevelopmentIndicators"}
-            ],
-        }
-    )
-
-    issues = check_evidence(
-        requirement(source="World Development Indicators"),
-        evidence_from_manifest(manifest, series_stats=_default_series_stats()),
-        approved=source(),
-    )
-
-    assert errors(issues) == []
 
 
 def test_a_manifest_without_a_unit_is_an_error_when_the_requirement_states_one(

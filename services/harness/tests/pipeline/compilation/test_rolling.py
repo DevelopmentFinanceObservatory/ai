@@ -254,16 +254,27 @@ def _population_decision(decision: DecisionFactory) -> Decision:
 
 
 def _newest_year_pair(
-    *, input_id: str = "annual_debt_service", reads: str = "debt", extra: tuple[Any, ...] = ()
+    *,
+    input_id: str = "annual_debt_service",
+    reads: str = "debt",
+    extra: tuple[Any, ...] = (),
+    predicates: tuple[Any, ...] | None = None,
 ) -> tuple[FilterRequirement, FilterOperation]:
-    """A filter keeping the newest year, as a requirement and its operation."""
-    predicates = (PeriodThreshold(op="eq", year=2024, rolling=RelativePeriod(offset=0)), *extra)
+    """A filter keeping the newest year, or `predicates` in its place, as a
+    requirement and its operation."""
+    if predicates is None:
+        predicates = (PeriodThreshold(op="eq", year=2024, rolling=RelativePeriod(offset=0)),)
+    predicates = (*predicates, *extra)
     return (
         FilterRequirement(
             id="newest", decision_ids=["measure"], input_id=input_id, predicates=predicates
         ),
         FilterOperation(id="newest", requirement_id="newest", input=reads, predicates=predicates),
     )
+
+
+# The last six years, so a growth over the last five reading it stands on one period.
+_LAST_SIX_YEARS = (PeriodThreshold(op="gte", year=2019, rolling=RelativePeriod(offset=-5)),)
 
 
 def _step(result: CompileResult, step_id: str) -> WorkflowStep:
@@ -1053,43 +1064,17 @@ def test_chains_that_keep_no_series_of_a_retrieval_leave_no_population(
     assert result.issues[0].requirement_id == "annual_debt_service"
 
 
-def test_a_walk_the_engine_refuses_leaves_no_population(
-    build: Compile,
-    decision: DecisionFactory,
-    requirement: RequirementFactory,
-    wide_source: SourceFactory,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A refusal of the engine's walk is reported on the plan's first rolling step, as
-    a fault of the compiler, which no revision of the plan repairs, and compiles no workflow."""
-
-    def refuse(*args: Any, **kwargs: Any) -> Any:
-        del args, kwargs
-        raise AnalysisRefused(EngineRefusal.op_spec_invalid(detail="a predicate is no object"))
-
-    monkeypatch.setattr(compiler_rolling, "anchor_populations", refuse)
-    newest_req, newest = _newest_year_pair()
-
-    result = build(
-        [requirement(period_end_open=True), newest_req],
-        [_retrieve(), newest],
-        terminal=["newest"],
-        decisions=[decision()],
-        discovered={"annual_debt_service": wide_source()},
-    )
-
-    assert _codes(result) == [CompileIssueCode.ROLLING_STEPS_REFUSED]
-    assert result.issues[0].operation_id == "newest"
-    assert result.workflow is None
-
-
 @pytest.mark.parametrize(
     ("seam", "error"),
     [
+        (
+            "anchor_populations",
+            AnalysisRefused(EngineRefusal.op_spec_invalid(detail="a predicate is no object")),
+        ),
         ("anchor_populations", PairingKeysUnstatedError()),
         ("_op_spec", PairingInvalidError("on names a column twice")),
     ],
-    ids=["keys-unstated", "pairing-invalid"],
+    ids=["engine-refuses", "keys-unstated", "pairing-invalid"],
 )
 def test_a_pairing_the_walk_cannot_read_leaves_no_population(
     build: Compile,
@@ -1100,9 +1085,10 @@ def test_a_pairing_the_walk_cannot_read_leaves_no_population(
     seam: str,
     error: Exception,
 ) -> None:
-    """A pairing the engine cannot key, or an `on` that pairs no columns member by
-    member, is reported on the plan's first rolling step as a population the
-    compiler cannot state, and compiles no workflow."""
+    """A refusal of the engine's walk, a pairing the engine cannot key, or an `on`
+    that pairs no columns member by member, is reported on the plan's first rolling
+    step as a population the compiler cannot state, a fault no revision of the plan
+    repairs, and compiles no workflow."""
 
     def unreadable(*args: Any, **kwargs: Any) -> Any:
         del args, kwargs
@@ -1129,11 +1115,7 @@ def test_rolling_steps_carrying_different_populations_are_a_fault(
 ) -> None:
     # The growth reads a rolling filter of the last six years, so the two stand
     # on one period.
-    since = (PeriodThreshold(op="gte", year=2019, rolling=RelativePeriod(offset=-5)),)
-    newest_req = FilterRequirement(
-        id="newest", decision_ids=["measure"], input_id="annual_debt_service", predicates=since
-    )
-    newest = FilterOperation(id="newest", requirement_id="newest", input="debt", predicates=since)
+    newest_req, newest = _newest_year_pair(predicates=_LAST_SIX_YEARS)
     growth_req, change = _growth_pair(input_id="newest", reads="newest")
     result = build(
         [requirement(period_end_open=True), newest_req, growth_req],
@@ -2100,11 +2082,7 @@ def test_a_step_the_walk_cannot_build_after_its_check_is_reported_on_the_group_s
         return built(tool, parameters, **kwargs)
 
     monkeypatch.setattr(compiler_rolling, "_op_spec", unbuilt)
-    since = (PeriodThreshold(op="gte", year=2019, rolling=RelativePeriod(offset=-5)),)
-    newest_req = FilterRequirement(
-        id="newest", decision_ids=["measure"], input_id="annual_debt_service", predicates=since
-    )
-    newest = FilterOperation(id="newest", requirement_id="newest", input="debt", predicates=since)
+    newest_req, newest = _newest_year_pair(predicates=_LAST_SIX_YEARS)
     growth_req, change = _growth_pair(input_id="newest", reads="newest")
 
     result = build(
@@ -2149,11 +2127,7 @@ def test_the_chains_walked_beside_a_refused_one_check_the_group_s_other_steps(
         "change",
         lambda arguments: {**arguments, "rolling": {**arguments["rolling"], "of": 1}},
     )
-    since = (PeriodThreshold(op="gte", year=2019, rolling=RelativePeriod(offset=-5)),)
-    newest_req = FilterRequirement(
-        id="newest", decision_ids=["measure"], input_id="annual_debt_service", predicates=since
-    )
-    newest = FilterOperation(id="newest", requirement_id="newest", input="debt", predicates=since)
+    newest_req, newest = _newest_year_pair(predicates=_LAST_SIX_YEARS)
     growth_req, change = _growth_pair(input_id="newest", reads="newest")
     growth2_req = growth_req.model_copy(update={"id": "growth_of_debt2"})
     change2 = change.model_copy(update={"id": "change2", "requirement_id": "growth_of_debt2"})

@@ -659,11 +659,24 @@ def test_germany_s_bilateral_oda_from_2005_filters_the_summed_frame_then_totals_
     assert _step_args(result, "yearly_total")["group_by"] == ["time_period"]
 
 
+@pytest.mark.parametrize(
+    "block",
+    [
+        pytest.param(lambda: _source("france_education_grants"), id="family"),
+        # One member confirmed and no membership settled: the retrieval asks
+        # apis for the family's sum, so the frame holds one StatVar whichever
+        # members hold data, and the yearly total reads it.
+        pytest.param(
+            lambda: source_from_spec_block(_one_confirmed("france_education_grants")),
+            id="one-member-confirmed",
+        ),
+    ],
+)
 def test_total_education_grants_from_france_sum_the_family_then_total_each_year(
-    compile_question: Callable[..., CompileResult],
+    compile_question: Callable[..., CompileResult], block: Callable[[], SelectedSource]
 ) -> None:
     """ "total education grants from France in 2020-2024"."""
-    source = _source("france_education_grants")
+    source = block()
     grants = _dataset(
         "grants",
         [Entity(name="France", role="donor")],
@@ -681,6 +694,7 @@ def test_total_education_grants_from_france_sum_the_family_then_total_each_year(
         sources={"grants": source},
     )
 
+    assert result.issues == ()
     assert _step_args(result, "grants_op") == _retrieval(source, "sum") | {
         "without_party_totals": True
     }
@@ -688,36 +702,6 @@ def test_total_education_grants_from_france_sum_the_family_then_total_each_year(
         "aggregation": "sum",
         "group_by": ["time_period"],
     }
-
-
-def test_a_family_confirming_one_member_asks_for_its_sum_and_feeds_a_single_measure_verb(
-    compile_question: Callable[..., CompileResult],
-) -> None:
-    """France's education grants with one member confirmed and no membership
-    settled: the retrieval asks apis for the family's sum, so the frame
-    holds one StatVar whichever members hold data, and the yearly total reads it."""
-    source = source_from_spec_block(_one_confirmed("france_education_grants"))
-    grants = _dataset(
-        "grants",
-        [Entity(name="France", role="donor")],
-        Period(start=2020, end=2024),
-        measure="education grants",
-    )
-
-    result = compile_question(
-        [grants, _yearly_total("grants")],
-        [
-            RetrieveOperation(id="grants_op", requirement_id="grants", spec_id=source.spec_id),
-            _yearly_total_op("grants_op"),
-        ],
-        terminal=["yearly_total"],
-        sources={"grants": source},
-    )
-
-    assert _step_args(result, "grants_op") == _retrieval(source, "sum") | {
-        "without_party_totals": True
-    }
-    assert result.issues == ()
 
 
 def test_chart_germany_s_oda_to_kenya_retrieves_the_sum_as_the_answer(
