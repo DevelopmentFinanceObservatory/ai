@@ -65,7 +65,7 @@ from harness.plan.terms.records import EvidenceIssueCode, Period, Reduction
 from harness.plan.terms.workflow import ResolvedGroup
 from harness.turn.slots.keys import ORCHESTRATOR_SEARCHES_KEY
 
-from ..support.basis_alignment import (
+from ...support.basis_alignment import (
     HEALTH,
     TOTAL,
     TOTAL_GROSS_BILATERAL,
@@ -75,8 +75,8 @@ from ..support.basis_alignment import (
     provider_block,
     us_2023_block,
 )
-from ..support.decision_drafts import drafts
-from ..support.planner_agent import (
+from ...support.decision_drafts import drafts
+from ...support.planner_agent import (
     _COMPARE,
     DecisionFactory,
     _difference,
@@ -84,16 +84,16 @@ from ..support.planner_agent import (
     _reduced,
     _show_blocks,
 )
-from ..support.planner_aligned import (
+from ...support.planner_aligned import (
     _GROSS,
     _NET,
     _gross_compared_with_net_average,
     _gross_compiles,
     _left_on_net,
 )
-from ..support.planner_host import node_ctx, served_planner
-from ..support.planner_tools import PROPOSE_PLAN, call_planner_tool, planner_tools
-from ..support.scripted_genai import ScriptedGenai
+from ...support.planner_host import node_ctx, served_planner
+from ...support.planner_tools import PROPOSE_PLAN, call_planner_tool, planner_tools
+from ...support.scripted_genai import ScriptedGenai
 
 _GRANT_EQUIVALENT = f"spec_{'9' * 32}"
 
@@ -1332,7 +1332,7 @@ async def test_a_switch_on_a_closed_share_moves_both_inputs_to_copies_over_its_p
 # latest year, and the total compiled gross (the fixture's `comment` key says where
 # the data came from).
 _KENYA = json.loads(
-    (Path(__file__).parents[1] / "fixtures" / "share_kenya_health_2024.json").read_text()
+    (Path(__file__).parents[2] / "fixtures" / "share_kenya_health_2024.json").read_text()
 )
 
 # The plan for that question as `propose_plan` receives it: health aid summed over

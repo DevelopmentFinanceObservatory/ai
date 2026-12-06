@@ -34,18 +34,18 @@ from harness.turn.slots.keys import (
 )
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from ..support.data_mcp_definitions import DataMcpDefinitions, SearchStub
-from ..support.graph_turns import agent_read, opening_graph, opening_nodes
-from ..support.scope_scenarios import (
+from ...support.data_mcp_definitions import DataMcpDefinitions, SearchStub
+from ...support.graph_turns import agent_read, opening_graph, opening_nodes
+from ...support.scope_scenarios import (
     _AFRICA_TOTAL,
     _AFRICA_UNKNOWN_CLASS,
     _AFRICA_UNPOSTABLE,
     _hashed_scope,
     _switched_answer,
 )
-from ..support.scripted_genai import ScriptedGenai, reply, text_part
-from ..support.scripted_tools import no_resolver, search_call
-from ..support.turn_driver import TurnDriver, scripted_models
+from ...support.scripted_genai import ScriptedGenai, reply, text_part
+from ...support.scripted_tools import no_resolver, search_call
+from ...support.turn_driver import TurnDriver, scripted_models
 
 
 class _RecordingExecutor(scripted.ScriptedExecutor):

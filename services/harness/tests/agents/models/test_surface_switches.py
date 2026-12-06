@@ -41,8 +41,8 @@ from presentation_mcp.assembler import holder
 from presentation_mcp.assembler.contract import ChartLimits
 
 from ...support.chart_limits import admit
+from ...support.pai_runs import DIGESTS, TODAY
 from ...support.scripted_genai import Request, ScriptedGenai, reply, text_part
-from ..orchestrator.pai_runs import DIGESTS, TODAY
 
 # A retired model's name, which Studio refuses.
 _FLASH = "gemini-3.8-flash"

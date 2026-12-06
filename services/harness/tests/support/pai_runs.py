@@ -28,9 +28,9 @@ from harness.scripted import SCRIPTED_SPEC
 from harness.tools.build import build_orchestrator_tools
 from harness.turn.budget import TurnBudget
 
-from ...support.scripted_genai import ScriptedGenai, Step, call_part, reply, text_part, thought_part
+from .scripted_genai import ScriptedGenai, Step, call_part, reply, text_part, thought_part
 
-RECORDED = Path(__file__).parents[2] / "fixtures" / "agents" / "orchestrator_requests"
+RECORDED = Path(__file__).parents[1] / "fixtures" / "agents" / "orchestrator_requests"
 TODAY = date(2026, 11, 17)
 DIGESTS = {
     "canvas_digest": json.dumps({"cards": 2, "hidden": 0}),
