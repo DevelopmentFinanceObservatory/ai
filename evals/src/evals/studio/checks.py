@@ -73,7 +73,7 @@ _DRAWN_MIN_SIGNIFICANT_FIGURES = 4
 # A reply rounds a figure to this many significant figures, as the platform's
 # fact summary does. A number written to fewer states a figure only when it
 # is the figure's whole value.
-_REPLY_SIGNIFICANT_FIGURES = 3
+REPLY_SIGNIFICANT_FIGURES = 3
 
 
 def validate_frames(frames: list[dict[str, Any]]) -> list[str]:
@@ -188,7 +188,7 @@ def check_conversation(
 
 
 @dataclass(frozen=True)
-class _Citation:
+class Citation:
     """One number narration cites. `decimals` and `figures` come from the
     written digits, so "1.260" keeps the zero a float would drop."""
 
@@ -199,17 +199,17 @@ class _Citation:
     figures: int
 
 
-def _numbers_in_text(text: str) -> list[_Citation]:
+def _numbers_in_text(text: str) -> list[Citation]:
     """Numeric claims in narration text: "7.60 million" is value 7.6 at scale
     1e6, written to 2 decimals and 3 significant figures. Integers up to the
     floor are exempt (structural counts) -- unless written as a percentage or
     with a scale word, which are always quantitative claims. Known residual
     gaps, accepted: scientific notation, and malformed thousands separators
     ("1,2" reads as 12)."""
-    return [citation for _, citation, structural in _cited(text) if not structural]
+    return [citation for _, citation, structural in cited(text) if not structural]
 
 
-def _cited(text: str) -> Iterator[tuple[int, _Citation, bool]]:
+def cited(text: str) -> Iterator[tuple[int, Citation, bool]]:
     """Every number `text` writes, with where it starts and whether it is a
     structural count (a bare integer up to the grounding floor)."""
     for match in _NUMBER_TOKEN.finditer(text):
@@ -230,7 +230,7 @@ def _cited(text: str) -> Iterator[tuple[int, _Citation, bool]]:
             and abs(value) <= _GROUNDING_INT_FLOOR
         )
         whole, _, fraction = digits.partition(".")
-        citation = _Citation(
+        citation = Citation(
             written=written,
             value=value,
             scale=scale,
@@ -317,7 +317,7 @@ def _drawn_periods(frame: dict[str, Any]) -> set[float]:
     }
 
 
-def _round_significant(value: float, figures: int) -> float:
+def round_significant(value: float, figures: int) -> float:
     if value == 0:
         return 0.0
     return round(value, figures - 1 - math.floor(math.log10(abs(value))))
@@ -331,7 +331,7 @@ def _drawn_ends(frame: dict[str, Any]) -> set[float]:
     whichever series it is of."""
     component = (frame.get("payload") or {}).get("component") or {}
     return {
-        abs(_round_significant(value, _REPLY_SIGNIFICANT_FIGURES))
+        abs(round_significant(value, REPLY_SIGNIFICANT_FIGURES))
         for series in drawn_series(component, frame.get("fact_summary") or {})
         for _, value in series_ends(series) or ()
     }
@@ -354,14 +354,14 @@ def _card_counts(frame: dict[str, Any]) -> set[float]:
     return {float(len(drawn)), *(float(count) for count in (cut.groups() if cut else ()))}
 
 
-def _matches(citation: _Citation, facts: Set[float]) -> bool:
+def _matches(citation: Citation, facts: Set[float]) -> bool:
     if citation.value * citation.scale in facts:
         return True
     return any(round(fact / citation.scale, citation.decimals) == citation.value for fact in facts)
 
 
 def _grounded(
-    citation: _Citation,
+    citation: Citation,
     corpus: Set[float],
     *,
     drawn: Set[float] = frozenset(),
