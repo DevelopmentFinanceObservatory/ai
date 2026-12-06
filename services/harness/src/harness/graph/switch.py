@@ -104,18 +104,14 @@ from pydantic import ValidationError
 
 from harness.agents.host.decision_pick import picks_the_chosen_option
 from harness.agents.host.events import GraphEvent
+from harness.agents.host.switch_outcome import _restorable_state, _restore, _statement_of
 from harness.agents.planner.draft.program import repinned_program
 from harness.agents.planner.reads.source_reads import run_together
-from harness.agents.planner.submit.pins import statement
 from harness.graph.interfaces import PlannerModel
 from harness.graph.orchestrate import reread_in_unit, turn_id
 from harness.graph.state import (
     ORCHESTRATOR_APPLIED_KEY,
-    ORCHESTRATOR_SEARCHES_KEY,
-    ORCHESTRATOR_SPEC_WARNINGS_KEY,
     ORCHESTRATOR_SPECS_KEY,
-    ORCHESTRATOR_UNIT_REREAD_KEY,
-    ORCHESTRATOR_UNIT_SETTLED_KEY,
     conversation_readings,
     counted_from,
     own_block,
@@ -140,8 +136,6 @@ from harness.pipeline.prices import (
 from harness.pipeline.results import ProblemCode
 from harness.pipeline.surface.tool_surface import ToolSurface
 from harness.pipeline.translation.discovery.deadline import (
-    RESOLVED_AT_STATE_PREFIX,
-    RESOLVED_STATE_PREFIX,
     DefinitionNotResolvedError,
 )
 from harness.pipeline.translation.discovery.resolution import resolve_definition, resolving_once
@@ -225,34 +219,6 @@ _RETRYABLE_REVISION_CODES = frozenset(
         ProblemCode.STATED_SCOPE_UNAVAILABLE.value,
     }
 )
-
-# The state the planner adapter and the translator keep while drafting, which a
-# revision that fails leaves as it found. The parts Search answered this turn
-# (`RESOLVED_STATE_PREFIX`) and the times they were answered
-# (`RESOLVED_AT_STATE_PREFIX`) are not drafting state. Each holds whatever the
-# switch's outcome, so a failed switch keeps them.
-_DRAFTING_PREFIXES = ("planner:", "translator:")
-# The other state a revision writes, which a switch that fails or is stopped
-# puts back too: the plan, and the readings `store_search` stores for the
-# switched sources and for the datasets the revision searches
-# (`harness.agents.host.adapter.store_searched_pin_readings`), with their blocks. Each
-# maps to the value it is put back as when unset, since the readers take the
-# readings and blocks as a list and a mapping. The blocks are the turn's whole
-# spec mapping, which the turn store writes as given (`harness.turn.store`), so
-# a block the revision added is deleted and one it rewrote is put back. A unit
-# row's switch also settles each series it re-read (`harness.graph.orchestrate.
-# reread_in_unit`), so a switch that fails leaves those unsettled, and records
-# what it read the row's unread parts as (`record_units_reread`), which a
-# stopped switch takes back.
-_RESTORED_KEYS: Mapping[str, Any] = {
-    "plan": None,
-    ORCHESTRATOR_SEARCHES_KEY: [],
-    ORCHESTRATOR_SPECS_KEY: {},
-    ORCHESTRATOR_SPEC_WARNINGS_KEY: {},
-    ORCHESTRATOR_UNIT_SETTLED_KEY: [],
-    ORCHESTRATOR_UNIT_REREAD_KEY: {},
-}
-
 
 # The tool name and step id the Activity feed shows a chip's application under.
 APPLY_CHOICE_STEP_TOOL = "apply_choice"
@@ -1100,16 +1066,6 @@ def _count_spec_ids(ctx: NodeCtx[GraphEvent], pin: str) -> dict[str, str]:
     return {}
 
 
-def _statement_of(plan: PlannerPlan, state: SessionState) -> PlannerPlan:
-    """`plan` as the planner states it (`submission.service.statement`), read with
-    the windowed copies and alignments `state` holds."""
-    return statement(
-        plan,
-        to_origin={copy.spec_id: copy.windowed_from for copy in windowed_pins(state).values()},
-        alignments=alignments(state),
-    )
-
-
 def _moved_entries(
     plan: PlannerPlan,
     switched: Sequence[_Switched],
@@ -1532,32 +1488,6 @@ def _pin_source(
     if replaced is None:
         return PinSource(block=block, settled=True, asked_roles=reading.asked_roles)
     return replaced.model_copy(update={"block": block, "earlier_turn": False, "warnings": ()})
-
-
-def _restorable_state(ctx: NodeCtx[GraphEvent]) -> dict[str, Any]:
-    """A copy of the state a switch that fails or is stopped puts back:
-    the drafting state (`_DRAFTING_PREFIXES`, less the resolved parts and their times) and
-    `_RESTORED_KEYS`."""
-    state = ctx.state
-    kept = {key: value for key, value in state.items() if _drafting(key)}
-    kept |= {key: state.get(key, unset) for key, unset in _RESTORED_KEYS.items()}
-    return json.loads(json.dumps(kept))
-
-
-def _restore(ctx: NodeCtx[GraphEvent], before: Mapping[str, Any]) -> None:
-    """Put the state back as `before` holds it, clearing any drafting key written since."""
-    for key in list(ctx.state):
-        if _drafting(key) and key not in before:
-            ctx.state[key] = None
-    for key, value in before.items():
-        ctx.state[key] = value
-
-
-def _drafting(key: str) -> bool:
-    """Whether `key` is drafting state a failed switch puts back (`_DRAFTING_PREFIXES`)."""
-    return key.startswith(_DRAFTING_PREFIXES) and not key.startswith(
-        (RESOLVED_STATE_PREFIX, RESOLVED_AT_STATE_PREFIX)
-    )
 
 
 async def apply_stored_choice(

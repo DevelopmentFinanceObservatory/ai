@@ -154,7 +154,6 @@ from harness.agents.planner.submit.chain import PROPOSE_PLAN as PROPOSE_PLAN_PRO
 from harness.agents.planner.submit.chain import Proposal, submit
 from harness.agents.planner.tools import PROPOSE_PLAN, declare_ready, load_pending_ask
 from harness.agents.planner.translate.tool import Translate, build_translate
-from harness.graph import switch as switch_module
 from harness.pipeline.results import Outcome, ProblemCode
 from harness.pipeline.stated_scope import StatedScopeReader, read_stated_scope
 from harness.pipeline.surface.tool_surface import ToolSurface
@@ -497,7 +496,7 @@ class PlannerAdapter:
         if entry.pick is not None:
             card = entry.seeded
             assert card is not None, "a pick replans the plan on the card"
-            stated = switch_module._statement_of(card, state)
+            stated = switch_outcome._statement_of(card, state)
             if not entry.resuming and (
                 served := await self._picked(ctx, card, entry.pick, prepared)
             ):
@@ -553,13 +552,13 @@ class PlannerAdapter:
         (`Applied.may_redraft`, a part's prices on a plan whose redraft keeps the
         user's picks): the planner drafts it, and the state the revision wrote is put
         back as the switch node puts back a failed switch
-        (`harness.graph.switch._restore`). Every `Applied` refused is logged with its
+        (`harness.agents.host.switch_outcome._restore`). Every `Applied` refused is logged with its
         stage."""
         outcome = prepared.outcome
         if isinstance(outcome, Redraft):
             return None
         assert isinstance(outcome, Applied)
-        before = switch_module._restorable_state(ctx)
+        before = switch_outcome._restorable_state(ctx)
         revised = await self.revise(
             ctx=ctx, prior_plan=card.model_dump(mode="json"), inherits={}, **outcome.revision
         )
@@ -583,7 +582,7 @@ class PlannerAdapter:
         )
         if refusal.get("final") or not outcome.may_redraft or refusal.get("stage") != "admission":
             return revised
-        switch_module._restore(ctx, before)
+        switch_outcome._restore(ctx, before)
         logger.info("card pick of %s not applied by the server; the planner drafts it", pick.slot)
         return None
 
