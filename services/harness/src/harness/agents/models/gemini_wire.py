@@ -75,7 +75,14 @@ from pydantic_ai.exceptions import ModelAPIError
 from harness.agents.models.surface import surface_fingerprint
 from harness.cards.plan_card.sentence_tables import StopCode
 from harness.pipeline.surface.context import ModelRole, current_history, note_model_usage
-from harness.turn.budget import Chunk, Closing, TurnBudget, bounded_by
+from harness.turn.budget import (
+    Chunk,
+    Closing,
+    TurnBudget,
+    bounded_by,
+    chunk_parts,
+    has_answer_text,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -157,8 +164,8 @@ class _Relay:
             self.usage = chunk.usage_metadata
         if chunk.candidates and (reason := chunk.candidates[0].finish_reason) is not None:
             self.finish_reason = reason.value
-        self.calling = self.calling or any(part.function_call for part in _parts(chunk))
-        if not self.passes_text or self.calling or not (self.passed or _has_answer_text(chunk)):
+        self.calling = self.calling or any(part.function_call for part in chunk_parts(chunk))
+        if not self.passes_text or self.calling or not (self.passed or has_answer_text(chunk)):
             self.held.append(chunk)
             return []
         passing = [*self.held, chunk]
@@ -373,7 +380,7 @@ def _id_less_calls(chunk: Chunk) -> list[types.FunctionCall]:
     """The function calls of `chunk`'s first candidate that carry no id."""
     return [
         part.function_call
-        for part in _parts(chunk)
+        for part in chunk_parts(chunk)
         if part.function_call is not None and not part.function_call.id
     ]
 
@@ -626,19 +633,6 @@ def _chunk(content: types.Content, *, usage: Usage | None) -> Chunk:
         candidates=[types.Candidate(content=content, finish_reason=types.FinishReason.STOP)],
         usage_metadata=usage,
     )
-
-
-def _parts(chunk: Chunk) -> list[types.Part]:
-    """The parts of `chunk`'s first candidate, the one Pydantic AI reads."""
-    if not chunk.candidates or chunk.candidates[0].content is None:
-        return []
-    return chunk.candidates[0].content.parts or []
-
-
-def _has_answer_text(chunk: Chunk) -> bool:
-    """Whether `chunk` carries answer text, which the user reads, as opposed to
-    thought summaries."""
-    return any(part.text and not part.thought for part in _parts(chunk))
 
 
 def wrapped_client(client: Client, stream: GeminiStream) -> Client:
