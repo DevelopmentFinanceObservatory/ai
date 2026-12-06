@@ -24,6 +24,7 @@ from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from google.genai import types
 from harness import plan_display
 from harness.agents.host import adapter as planner_adapter
+from harness.agents.host import answers as answers_
 from harness.agents.host import switch_outcome
 from harness.agents.host.adapter import PlannerAdapter
 from harness.agents.host.decision_pick import decision_pick
@@ -1096,14 +1097,14 @@ async def test_a_plan_holding_picks_no_program_states_is_refused_and_keeps_them(
         assert isinstance(paused, Pause)
         asked = load_pending_ask(turn.state)
         assert asked is not None
-        turn.state[planner_adapter._PAUSED_KEEP_STATE_KEY] = {
+        turn.state[answers_._PAUSED_KEEP_STATE_KEY] = {
             "asked_call_id": asked.call_id,
             "asked": [[MALAWI_SPEC, "published"]],
             "proposal": None,
         }
     requests = len(turn.model.requests)
     steps = copy.deepcopy(turn.state.get(SESSION_STEPS_KEY))
-    keep = copy.deepcopy(turn.state.get(planner_adapter._PAUSED_KEEP_STATE_KEY))
+    keep = copy.deepcopy(turn.state.get(answers_._PAUSED_KEEP_STATE_KEY))
     answers: list[dict[str, Any]] = []
     call = PlannerAdapter.__call__
 
@@ -1130,7 +1131,7 @@ async def test_a_plan_holding_picks_no_program_states_is_refused_and_keeps_them(
         {"code": ProblemCode.USER_PICK_NOT_HELD.value, "detail": {}}
     )
     assert turn.state.get(SESSION_STEPS_KEY) == steps
-    assert turn.state.get(planner_adapter._PAUSED_KEEP_STATE_KEY) == keep
+    assert turn.state.get(answers_._PAUSED_KEEP_STATE_KEY) == keep
 
 
 @pytest.mark.parametrize(
@@ -1749,7 +1750,7 @@ async def test_a_resume_on_the_minimal_planner_clears_the_keep_question_slot() -
     assert isinstance(paused, Pause)
     asked = load_pending_ask(turn.state)
     assert asked is not None
-    turn.state[planner_adapter._PAUSED_KEEP_STATE_KEY] = {
+    turn.state[answers_._PAUSED_KEEP_STATE_KEY] = {
         "asked_call_id": asked.call_id,
         "asked": [[MALAWI_SPEC, "published"]],
         "proposal": None,
@@ -1758,7 +1759,7 @@ async def test_a_resume_on_the_minimal_planner_clears_the_keep_question_slot() -
     done = await turn.resume({}, _text_answer("Keep them."))
 
     assert isinstance(done, Next) and done.label == "ok"
-    assert turn.state[planner_adapter._PAUSED_KEEP_STATE_KEY] is None
+    assert turn.state[answers_._PAUSED_KEEP_STATE_KEY] is None
     assert "Keep them." in turn.brief(1)
 
 

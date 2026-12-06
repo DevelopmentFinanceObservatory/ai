@@ -21,7 +21,7 @@ from typing import Any
 import httpx2
 from fastapi import FastAPI
 from google.genai import types
-from harness.agents.host.adapter import content_on_spans
+from harness.agents.host.answers import content_on_spans
 from harness.agents.models.orchestrator_model import orchestrator_model
 from harness.agents.orchestrator.agent import orchestrator_agent
 from harness.graph.state import frame_id_for, frame_store_keys

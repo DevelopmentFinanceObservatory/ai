@@ -29,6 +29,7 @@ from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from google.genai import types
 from harness import plan_display
 from harness.agents.host import adapter as planner_adapter
+from harness.agents.host import answers
 from harness.agents.orchestrator.declarations import tool_declaration
 from harness.agents.planner import carried
 from harness.agents.planner import run as agent
@@ -333,7 +334,7 @@ def test_a_result_scope_refusal_offers_a_total_or_a_figure_per_member(
 def _ends(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
     """How each run the entry makes ends (`planner_adapter._ended`), in order."""
     ends: list[Any] = []
-    ended = planner_adapter._ended
+    ended = answers._ended
 
     def recorded(run: Any) -> Any:
         ends.append(ended(run))

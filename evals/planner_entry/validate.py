@@ -77,7 +77,7 @@ from entry import (
     stray_recordings,
 )
 from google.genai import Client, types
-from harness.agents.host.adapter import store_searched_pin_readings
+from harness.agents.host.answers import store_searched_pin_readings
 from harness.agents.planner import tools as planner_tools
 from harness.agents.planner.call import PlannerCall
 from harness.agents.planner.call import Step as SessionStep

@@ -51,7 +51,8 @@ from data_mcp.search.result import (
 from data_mcp.server import mcp as data_mcp
 from fastapi import FastAPI
 from google.genai import types
-from harness.agents.host.adapter import PlannerAdapter, content_on_spans
+from harness.agents.host.adapter import PlannerAdapter
+from harness.agents.host.answers import content_on_spans
 from harness.agents.host.events import GraphEvent
 from harness.agents.models.orchestrator_model import orchestrator_model
 from harness.agents.models.settings import AgentSettings

@@ -31,7 +31,7 @@ from starlette.applications import Starlette
 from starlette.routing import Route
 
 from harness import __version__
-from harness.agents.host.adapter import content_on_spans
+from harness.agents.host.answers import content_on_spans
 from harness.agents.host.events import GraphEvent
 from harness.agents.host.surface import build_studio_surface
 from harness.agents.models.orchestrator_model import orchestrator_model
