@@ -26,12 +26,8 @@ from harness.pipeline.execution.entry import execute_approved_plan
 from harness.pipeline.execution.outcomes import Accepted, RefusalKind
 from harness.pipeline.results import ProblemCode
 from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSchema
-from harness.pipeline.translation.discovery.discover_source import (
-    DiscoveryRecord,
-    load_log,
-    requirement_revision,
-    save_log,
-)
+from harness.pipeline.translation.discovery.describe import requirement_revision
+from harness.pipeline.translation.discovery.log import DiscoveryRecord, load_log, save_log
 from harness.pipeline.translation.mechanical import build_translation
 from harness.pipeline.translation.referral import ReferralKind
 from harness.plan.model.decisions import Decision, PlanStatus

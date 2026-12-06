@@ -67,7 +67,7 @@ from harness.pipeline.surface.tool_surface import (
     ToolCallResult,
     ToolSurfaceUnavailableError,
 )
-from harness.pipeline.translation.discovery.discover_source import current_cut_calls
+from harness.pipeline.translation.discovery.deadline import current_cut_calls
 from harness.pipeline.translation.mechanical import COMPILE_FAILURES_STATE_KEY
 from harness.pipeline.translation.referral import ReferralKind
 from harness.plan.checks.references import AnswerMode

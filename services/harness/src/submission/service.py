@@ -85,12 +85,12 @@ from harness.pipeline.stated_scope import (
     stated_uncompiled,
     turn_licence,
 )
-from harness.pipeline.translation.discovery.discover_source import (
-    load_log,
-    narrowed_pin,
+from harness.pipeline.translation.discovery.describe import requirement_revision
+from harness.pipeline.translation.discovery.log import load_log
+from harness.pipeline.translation.discovery.pins import narrowed_pin
+from harness.pipeline.translation.discovery.search import (
     requirement_open_roles,
     requirement_parties,
-    requirement_revision,
     search_part,
 )
 from harness.pipeline.translation.referral import (

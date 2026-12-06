@@ -45,7 +45,8 @@ _NO_TOOL_ID = (
             "planner/minimal/agent.py",
             "harness/pipeline/surface/skills.py",
             "planner/source_reads.py",
-            "harness/pipeline/translation/discovery/discover_source.py",
+            "harness/pipeline/translation/discovery/deadline.py",
+            "harness/pipeline/translation/discovery/definitions.py",
         )
     ),
     *(

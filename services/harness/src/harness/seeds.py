@@ -25,13 +25,13 @@ from data_mcp.definitions.writes import IdentityUnusable, caller_definition
 from pydantic import ValidationError
 
 from harness.pipeline.surface.tool_surface import ToolSurface
-from harness.pipeline.translation.discovery.discover_source import (
-    DefinitionNotResolvedError,
+from harness.pipeline.translation.discovery.deadline import DefinitionNotResolvedError
+from harness.pipeline.translation.discovery.pins import (
     PartFault,
     PartNotResolvedError,
-    resolve_definition,
     resolved_spec,
 )
+from harness.pipeline.translation.discovery.resolution import resolve_definition
 from harness.plan.terms.workflow import ResolvedGroup
 from harness.wire import (
     Seed,

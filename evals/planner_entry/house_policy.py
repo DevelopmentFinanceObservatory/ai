@@ -46,11 +46,9 @@ from data_mcp.upstream.nodes import NodeOutcome
 from data_mcp.upstream.resolution import ResolutionOutcome
 from harness.pipeline.contracts import resolver_digest
 from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSchema
-from harness.pipeline.translation.discovery.discover_source import (
-    SEARCH,
-    DefinitionNotResolvedError,
-    resolve_definition_at,
-)
+from harness.pipeline.translation.discovery.deadline import DefinitionNotResolvedError
+from harness.pipeline.translation.discovery.discover_source import SEARCH
+from harness.pipeline.translation.discovery.resolution import resolve_definition_at
 from harness.plan.model.plan import load_plan
 from harness.plan.search.groups import readable_wire_groups
 from harness.plan.search.scope_choices import (

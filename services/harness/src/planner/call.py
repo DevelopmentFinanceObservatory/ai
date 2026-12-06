@@ -43,7 +43,7 @@ from harness.pipeline.prices import (
     save_absorbed_rows,
 )
 from harness.pipeline.results import ProblemCode
-from harness.pipeline.translation.discovery.discover_source import load_log
+from harness.pipeline.translation.discovery.log import load_log
 from harness.pipeline.translation.referral import clear_referral
 from harness.plan.model.plan import (
     DecisionPick,

@@ -170,12 +170,9 @@ from harness.pipeline.stated_scope import (
 from harness.pipeline.surface.context import current_user_message
 from harness.pipeline.surface.skills import GET_SKILL
 from harness.pipeline.surface.tool_surface import ToolSurface, ToolSurfaceUnavailableError
-from harness.pipeline.translation.discovery.discover_source import (
-    DefinitionNotResolvedError,
-    PartNotResolvedError,
-    resolve_definition,
-    resolved_spec,
-)
+from harness.pipeline.translation.discovery.deadline import DefinitionNotResolvedError
+from harness.pipeline.translation.discovery.pins import PartNotResolvedError, resolved_spec
+from harness.pipeline.translation.discovery.resolution import resolve_definition
 from harness.plan.model.requirements import MAX_PLAN_ASKS
 from harness.plan.model.text import MAX_ASK_CHARS
 from harness.plan.search.envelope import source_from_spec_block
