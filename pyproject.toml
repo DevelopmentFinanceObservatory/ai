@@ -187,6 +187,51 @@ type = "layers"
 containers = ["harness.agents"]
 layers = ["host", "planner", "orchestrator", "models"]
 
+[[tool.importlinter.contracts]]
+name = "service servers stay at the edge"
+type = "forbidden"
+source_modules = [
+    "harness.wire",
+    "harness.plan",
+    "harness.pipeline",
+    "harness.db",
+    "harness.cards",
+    "harness.turn",
+    "harness.tools",
+    "harness.graph",
+]
+forbidden_modules = [
+    "data_mcp.server",
+    "analysis_mcp.server",
+    "presentation_mcp.server",
+]
+
+[[tool.importlinter.contracts]]
+name = "studio interior"
+type = "layers"
+containers = ["harness.studio"]
+layers = [
+    "routes",
+    "runner",
+    "edit | stream",
+    "translate",
+    "store | clients",
+    "refresh",
+    "fatal_codes | auth | answers",
+]
+
+[[tool.importlinter.contracts]]
+name = "planner interior"
+type = "layers"
+containers = ["harness.agents.planner"]
+layers = [
+    "run",
+    "tools | carried",
+    "prompt",
+    "draft",
+    "reads",
+]
+
 [tool.ruff]
 target-version = "py313"
 line-length = 100
