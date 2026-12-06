@@ -71,7 +71,7 @@ FRAME_REFERENCE_PREFIX = "frame reference: spec_id="
 EXECUTION_IDENTITY_PREFIX = "execution_identity: "
 
 
-def _format_number(value: float) -> str:
+def format_number(value: float) -> str:
     """Exact, minimal, reproducible: `repr`'s own round-trip string, with a
     bare trailing `.0` dropped. `-0.0` normalises to `0.0` first --
     IEEE-754 addition of `-0.0 + 0.0` is defined to produce positive zero,
@@ -83,7 +83,7 @@ def _format_number(value: float) -> str:
     return text[:-2] if text.endswith(".0") else text
 
 
-def _unit_text(unit: UnitCell | None) -> str:
+def unit_text(unit: UnitCell | None) -> str:
     """`unit` named as `units.unit_name` names it (a converted unit as
     "converted to <price basis>", a composed unit as "<numerator> per
     <denominator>"), capped the same way `truncate_value` caps
@@ -96,7 +96,7 @@ def _unit_text(unit: UnitCell | None) -> str:
 
 
 # The label `_cell` names a cell by, from `render_summary_digest`'s labels while it renders.
-_cell_label: ContextVar[Callable[[str, str], str | None]] = ContextVar(
+cell_label: ContextVar[Callable[[str, str], str | None]] = ContextVar(
     "cell_label", default=NO_LABELS.label
 )
 
@@ -138,7 +138,7 @@ def _cell(column: str, value: str) -> str:
     """The text of the cell `value` of `column`: a cell's label with its value after it
     where one was read (`_cell_label`), else the value, escaped and capped
     (`common.reading.breakdown_labels.cell_text`)."""
-    return cell_text(_cell_label.get()(column, value), value)
+    return cell_text(cell_label.get()(column, value), value)
 
 
 # Follows a rank key pair whose party the frame's `{role}_party_class` column marks
@@ -146,7 +146,7 @@ def _cell(column: str, value: str) -> str:
 PRIVATE_TAG = " (party_class=private)"
 
 
-def _key_text(
+def key_text(
     key: Sequence[tuple[str, str]], *, private: frozenset[tuple[str, str]] = frozenset()
 ) -> str:
     """The `column=value, ...` text for an entity/group key tuple, each cell
@@ -166,19 +166,19 @@ def _key_text(
 # A pool of members beside whole totals names the totals `whole total` on every role. The
 # origin-axis roles share their nouns: CRS's `financingProvider` and IATI's
 # `financingExtender`, the agency that extends the funds.
-_ORIGIN_ROLES = party_roles_on("origin")
-_MEMBER_NOUNS: dict[str, tuple[str, str]] = dict.fromkeys(_ORIGIN_ROLES, ("provider", "providers"))
-_OTHER_MEMBER_NOUNS = ("party", "parties")
+ORIGIN_ROLES = party_roles_on("origin")
+_MEMBER_NOUNS: dict[str, tuple[str, str]] = dict.fromkeys(ORIGIN_ROLES, ("provider", "providers"))
+OTHER_MEMBER_NOUNS = ("party", "parties")
 _PRIVATE_MEMBER_NOUNS: dict[str, tuple[str, str]] = dict.fromkeys(
-    _ORIGIN_ROLES, ("private donor", "private donors")
+    ORIGIN_ROLES, ("private donor", "private donors")
 )
 _OTHER_PRIVATE_MEMBER_NOUNS = ("private party", "private parties")
 _WHOLE_TOTAL_NOUNS: dict[str, tuple[str, str]] = dict.fromkeys(
-    _ORIGIN_ROLES, ("whole total of providers", "whole totals of providers")
+    ORIGIN_ROLES, ("whole total of providers", "whole totals of providers")
 )
 _WHOLE_TOTALS = ("whole total", "whole totals")
 _PRIVATE_TOTAL_NOUNS: dict[str, tuple[str, str]] = dict.fromkeys(
-    _ORIGIN_ROLES, ("total of private donors", "totals of private donors")
+    ORIGIN_ROLES, ("total of private donors", "totals of private donors")
 )
 _OTHER_PRIVATE_TOTAL_NOUNS = ("private total", "private totals")
 
@@ -192,7 +192,7 @@ def _pool_text(pooled: PooledParties, *, qualifier: str = "") -> str:
     """`3 providers`, `2 whole totals of providers`, or `1 whole total and 1 provider`: the
     parties a sum pooled, members and whole totals counted apart."""
     members = pooled.count - pooled.total_count
-    member_nouns = _MEMBER_NOUNS.get(pooled.role, _OTHER_MEMBER_NOUNS)
+    member_nouns = _MEMBER_NOUNS.get(pooled.role, OTHER_MEMBER_NOUNS)
     if not pooled.total_count:
         return _counted(members, member_nouns, qualifier=qualifier)
     if not members:
@@ -227,12 +227,12 @@ def _private_clause(pooled: PooledParties, count: int) -> str:
     out, and the count stands alone."""
     if pooled.private_value is None:
         return _private_count_text(pooled, count)
-    value = _format_number(pooled.private_value)
+    value = format_number(pooled.private_value)
     over = f" over {pooled.periods} periods" if pooled.periods > 1 else ""
     return f"{_private_count_text(pooled, count)} ({value}{over})"
 
 
-def _private_lines(pooled: Sequence[PooledParties], *, subject: str) -> list[str]:
+def private_lines(pooled: Sequence[PooledParties], *, subject: str) -> list[str]:
     """One line per pooled role that held private parties: `subject` is the sum the line
     describes, and the private parties are in it because they sum like any other. A role whose
     frame carries no class column gets no line."""
@@ -243,7 +243,7 @@ def _private_lines(pooled: Sequence[PooledParties], *, subject: str) -> list[str
     ]
 
 
-def _unshown_pools_lines(pooled: Bounded[PooledParties], *, subject: str) -> list[str]:
+def unshown_pools_lines(pooled: Bounded[PooledParties], *, subject: str) -> list[str]:
     """The line counting the pooled roles a cut `pooled` does not show, so `_private_lines`
     over its shown roles never reads as every role the sum pooled; no line when it is whole."""
     if pooled.complete:
@@ -251,15 +251,15 @@ def _unshown_pools_lines(pooled: Bounded[PooledParties], *, subject: str) -> lis
     return [f"{subject} pools {pooled.count - len(pooled.shown)} more role(s) not shown."]
 
 
-def _two_sided_pooled_lines(
+def two_sided_pooled_lines(
     result: QuotientOfFacts | ShareOfFacts, *, keyed_roles: frozenset[str] = frozenset()
 ) -> list[str]:
     """The private-party lines of a two-input verb's sums. A denominator that pools a role the
     numerator is keyed by ("each donor's share") divides by the sum of the listed parties, and
     says so, whether or not private parties are among them."""
     lines = [
-        *_private_lines(result.numerator_pooled.shown, subject="The numerator sum"),
-        *_unshown_pools_lines(result.numerator_pooled, subject="The numerator sum"),
+        *private_lines(result.numerator_pooled.shown, subject="The numerator sum"),
+        *unshown_pools_lines(result.numerator_pooled, subject="The numerator sum"),
     ]
     listed = [entry for entry in result.denominator_pooled.shown if entry.role in keyed_roles]
     for entry in listed:
@@ -268,19 +268,19 @@ def _two_sided_pooled_lines(
             text += f", which includes {_private_count_text(entry, entry.private_count)}"
         lines.append(f"{text}.")
     lines.extend(
-        _private_lines(
+        private_lines(
             [entry for entry in result.denominator_pooled.shown if entry not in listed],
             subject="The denominator sum",
         )
     )
-    lines.extend(_unshown_pools_lines(result.denominator_pooled, subject="The denominator sum"))
+    lines.extend(unshown_pools_lines(result.denominator_pooled, subject="The denominator sum"))
     return lines
 
 
-_MAGNITUDE_SELECTION = "kept the largest-magnitude entries"
+MAGNITUDE_SELECTION = "kept the largest-magnitude entries"
 
 
-def _truncation_note(shown: Sequence[object], total: int, *, selection: str) -> str:
+def truncation_note(shown: Sequence[object], total: int, *, selection: str) -> str:
     """A fixed-shape truncation note, at constant cost regardless of the
     true count. A larger candidate pool still changes *which* entries a
     magnitude-selecting renderer keeps, and a wider-magnitude entry costs
@@ -392,7 +392,7 @@ def _exclusions_block(
     return "\n".join(["exclusions:", *lines])
 
 
-def _absent_clause(interval: Interval) -> str:
+def absent_clause(interval: Interval) -> str:
     """`; every period in the span is present` when `interval.contiguous`,
     `; contiguity is unknown` when it's `None`, else `; {absent, and
     absent} absent` -- with a trailing `(N total)` whenever `absent` is a
@@ -408,7 +408,7 @@ def _absent_clause(interval: Interval) -> str:
     return clause
 
 
-def _time_line(time: Time | None, *, per_item_note: str = "") -> str | None:
+def time_line(time: Time | None, *, per_item_note: str = "") -> str | None:
     """`time: labels stand for the span {start} to {end}...` when `time` is
     an `Interval`, covering which periods the union spans and, via
     `_absent_clause`, which are missing. `per_item_note` points to a
@@ -420,10 +420,10 @@ def _time_line(time: Time | None, *, per_item_note: str = "") -> str | None:
     text = f"time: labels stand for the span {time.start} to {time.end}"
     if per_item_note:
         text += f"; {per_item_note}"
-    return text + _absent_clause(time)
+    return text + absent_clause(time)
 
 
-def _artifact_sections(
+def artifact_sections(
     *,
     exclusions: Sequence[Exclusion] | None,
     exclusion_counts: Sequence[ExclusionCount] | None = None,
@@ -443,7 +443,7 @@ def _artifact_sections(
     return sections
 
 
-def _derived_note(derived: Mapping[str, object] | None) -> str | None:
+def derived_note(derived: Mapping[str, object] | None) -> str | None:
     """A fixed-size statement naming which of this result's own inherited
     fields have become unreliable after transformation, or `None` when the
     result carries no derived marker or none of its flags makes a field
@@ -471,7 +471,7 @@ def _derived_note(derived: Mapping[str, object] | None) -> str | None:
     return "derived result -- do not reuse as if genuine: " + "; ".join(dishonest) + "."
 
 
-def _identity_block(
+def identity_block(
     *, op_spec_hash: str, content_version: str, execution_identity: ExecutionIdentity
 ) -> str:
     """The identity block every verb's digest ends with, in the same shape
@@ -485,7 +485,7 @@ def _identity_block(
     )
 
 
-def _finish_sections(
+def finish_sections(
     sections: Sequence[str],
     *,
     exclusions: Sequence[Exclusion] | None,
@@ -497,12 +497,12 @@ def _finish_sections(
 ) -> str:
     """The digest of `sections` followed by the `_artifact_sections`, the `_derived_note`
     when there is one, and the `_identity_block`, joined by blank lines."""
-    finished = [*sections, *_artifact_sections(exclusions=exclusions, time_line=time_line)]
-    derived_note = _derived_note(derived)
-    if derived_note is not None:
-        finished.append(derived_note)
+    finished = [*sections, *artifact_sections(exclusions=exclusions, time_line=time_line)]
+    note = derived_note(derived)
+    if note is not None:
+        finished.append(note)
     finished.append(
-        _identity_block(
+        identity_block(
             op_spec_hash=op_spec_hash,
             content_version=content_version,
             execution_identity=execution_identity,
@@ -511,12 +511,12 @@ def _finish_sections(
     return "\n\n".join(finished)
 
 
-def _rows(count: int) -> str:
+def rows(count: int) -> str:
     """How many input rows a line's value sums or ranks over, as "1 row" or "3 rows"."""
     return f"{count} row" if count == 1 else f"{count} rows"
 
 
-def _points_places(unit: UnitCell | None, derived: Mapping[str, object] | None) -> int | None:
+def points_places(unit: UnitCell | None, derived: Mapping[str, object] | None) -> int | None:
     """How many places a difference of two values in `unit` moves to read in percentage
     points: 2 for a fraction in `RELATIVE_CHANGE_UNIT`, or with no unit on a
     `dimensionless` input, as a runner before that unit wrote a relative growth; 0 for
@@ -533,7 +533,7 @@ def _points_places(unit: UnitCell | None, derived: Mapping[str, object] | None) 
 _EXACT = Context(prec=400)
 
 
-def _per_cent_figure(value: float, *, places: int) -> str:
+def per_cent_figure(value: float, *, places: int) -> str:
     """The figure a per cent or a percentage-point difference reads as: `value` moved
     `places` places on its shortest decimal form, rounded half away from zero to one
     decimal, a trailing ".0" dropped. This is presentation-mcp's `per_cent_text` rule
@@ -547,13 +547,13 @@ def _per_cent_figure(value: float, *, places: int) -> str:
     return "0" if text == "-0" else text
 
 
-def _signed_figure(figure: str) -> str:
+def signed_figure(figure: str) -> str:
     """`figure` with a leading `+` unless it is negative or zero, so the sign comes
     from the rounded figure: a rise that rounds to zero reads `0`."""
     return figure if figure == "0" or figure.startswith("-") else f"+{figure}"
 
 
-def _points_text(difference: float, *, places: int, signed: bool = False) -> str:
+def points_text(difference: float, *, places: int, signed: bool = False) -> str:
     """A difference of two per-cent-kind values in percentage points, its figure read
     by `_per_cent_figure` after moving `places` places (`_points_places`), with its
     sign where `signed` asks (`_signed_figure`). The stored number follows in
@@ -561,23 +561,23 @@ def _points_text(difference: float, *, places: int, signed: bool = False) -> str
     exact number: 0.4 between two relative growths reads `40 percentage points (value
     0.4)`, 12.3456 between two shares `12.3 percentage points (value 12.3456)`, -7e-15
     `0 percentage points (value -7e-15)`, and 5 `5 percentage points`."""
-    points = _per_cent_figure(difference, places=places)
-    stored = _format_number(difference)
+    points = per_cent_figure(difference, places=places)
+    stored = format_number(difference)
     suffix = "" if stored == points else f" (value {stored})"
-    figure = _signed_figure(points) if signed else points
+    figure = signed_figure(points) if signed else points
     return f"{figure} percentage points{suffix}"
 
 
-def _compared_points_places(left: UnitCell | None, right: UnitCell | None) -> int | None:
+def compared_points_places(left: UnitCell | None, right: UnitCell | None) -> int | None:
     """`_points_places` of a compare's two sides when they share a per-cent-kind unit,
     else `None`."""
-    return _points_places(left, None) if left == right else None
+    return points_places(left, None) if left == right else None
 
 
 type _SideKeys = tuple[frozenset[str], frozenset[str]]
 
 
-def _sides_label(result: SidedFacts, *, summed: bool, keys: _SideKeys) -> str:
+def sides_label(result: SidedFacts, *, summed: bool, keys: _SideKeys) -> str:
     """What `result`'s StatVar measures, from two facts read apart: the entity columns
     on which the sides differ (`_differing_entities`), named whenever any does, and
     whether each cell pairs one StatVar with itself (`stat_var_pairing`).
@@ -696,7 +696,7 @@ def _stat_vars_text(refs: Bounded[str], *, named_cap: int) -> str:
     return f"{refs.count} StatVars ({named})"
 
 
-def _period_range_text(periods: Bounded[str]) -> str:
+def period_range_text(periods: Bounded[str]) -> str:
     """`first to last` of sorted `periods`, or the one period alone. A list of periods
     shows its first and its latest however it is cut."""
     shown = periods.shown
@@ -733,7 +733,7 @@ def _source_text(source: str) -> str:
     return text[: _SOURCE_CHARS - len(_CUT)] + _CUT
 
 
-def _sources_clause(result: QuotientOfFacts | ShareOfFacts, *, head: str) -> str:
+def sources_clause(result: QuotientOfFacts | ShareOfFacts, *, head: str) -> str:
     """The clause a two-sided header puts after `head`, its start, when its sides were
     read from different sources (`_two_sources`), such as a sector's flows over another
     dataset's total, naming each. Empty when they share one, when the names as shown no
@@ -749,7 +749,7 @@ def _sources_clause(result: QuotientOfFacts | ShareOfFacts, *, head: str) -> str
     return clause
 
 
-def _shown_warnings(result: QuotientOfFacts | ShareOfFacts, *, clause: str) -> tuple[str, ...]:
+def shown_warnings(result: QuotientOfFacts | ShareOfFacts, *, clause: str) -> tuple[str, ...]:
     """The result's warnings, less the engine's warning that the sides' sources differ
     when the header's `clause` names both (`_sources_clause`): the one that opens with
     that axis and quotes both sources."""
@@ -764,7 +764,7 @@ def _shown_warnings(result: QuotientOfFacts | ShareOfFacts, *, clause: str) -> t
     )
 
 
-def _dropped_line_covers(exclusion: Exclusion) -> bool:
+def dropped_line_covers(exclusion: Exclusion) -> bool:
     """Whether a `share_of` or `quotient_of` digest's own left-out lines
     cover `exclusion`, so its exclusions block leaves the record out. The
     dropped-keys line names the first `NAMED_CAP` unmatched keys and gives
@@ -778,7 +778,7 @@ def _dropped_line_covers(exclusion: Exclusion) -> bool:
     )
 
 
-def _named[T](
+def named[T](
     items: Sequence[T], text: Callable[[T], str] = str, *, total: int | None = None
 ) -> str:
     """Up to `NAMED_CAP` of `items`, each as its `text`, then how many there are in
@@ -789,7 +789,7 @@ def _named[T](
     return f"{named} ({count} total)" if count > NAMED_CAP else named
 
 
-def _periods_left_out_lines(result: QuotientOfFacts | ShareOfFacts) -> list[str]:
+def periods_left_out_lines(result: QuotientOfFacts | ShareOfFacts) -> list[str]:
     """A line for the periods one side reports and the other reports under
     no key, and one for the (key, period) pairs one side alone reports under
     a key that has rows, when there are any. A key's one-sided period goes
@@ -802,12 +802,12 @@ def _periods_left_out_lines(result: QuotientOfFacts | ShareOfFacts) -> list[str]
         ("denominator", result.denominator_unmatched_periods, result.denominator_only_periods),
     )
     one_sided = [
-        f"only the {side} reports {_named(periods.shown, total=periods.count)}"
+        f"only the {side} reports {named(periods.shown, total=periods.count)}"
         for side, periods, _ in sides
         if periods.count
     ]
     one_sided_pairs = [
-        f"only the {side} reports {_named(pairs.shown, _pair_text, total=pairs.count)}"
+        f"only the {side} reports {named(pairs.shown, pair_text, total=pairs.count)}"
         for side, _, pairs in sides
         if pairs.count
     ]
@@ -819,43 +819,43 @@ def _periods_left_out_lines(result: QuotientOfFacts | ShareOfFacts) -> list[str]
     return lines
 
 
-def _pair_text(pair: OneSidedPair) -> str:
+def pair_text(pair: OneSidedPair) -> str:
     """A key and the periods one side alone reports under it: the first and the last,
     or the one alone, and how many."""
     span = pair.first if pair.period_count == 1 else f"{pair.first} to {pair.last}"
-    return f"{_key_text(pair.key)} {span} ({pair.period_count})"
+    return f"{key_text(pair.key)} {span} ({pair.period_count})"
 
 
-def _coverage_line(result: QuotientOfFacts | ShareOfFacts, *, keyed: bool) -> str:
+def coverage_line(result: QuotientOfFacts | ShareOfFacts, *, keyed: bool) -> str:
     """The periods divided over, each side's offered periods, and each
     side's coverage. A keyed call's coverage counts cells, so a period some
     keys lack lowers it while every period still appears in the ranges."""
     coverage_of = "coverage of (key, period) cells:" if keyed else "coverage"
     return (
-        f"divided over {_period_range_text(result.matched_periods)}, the periods both sides "
-        f"report (numerator offered {_period_range_text(result.numerator_periods)}, denominator "
-        f"{_period_range_text(result.denominator_periods)}); {coverage_of} numerator "
+        f"divided over {period_range_text(result.matched_periods)}, the periods both sides "
+        f"report (numerator offered {period_range_text(result.numerator_periods)}, denominator "
+        f"{period_range_text(result.denominator_periods)}); {coverage_of} numerator "
         f"{result.numerator_coverage_fraction:.1%}, denominator "
         f"{result.denominator_coverage_fraction:.1%}"
     )
 
 
-def _dropped_keys_lines(dropped: Sequence[tuple[str, Bounded[KeyPairs]]]) -> list[str]:
+def dropped_keys_lines(dropped: Sequence[tuple[str, Bounded[KeyPairs]]]) -> list[str]:
     """A line naming the numerator keys a two-sided result holds no row for,
     each `(why, keys)` of `dropped` that has keys, or no line when none has."""
-    named = [
-        f"{keys.count} {why} ({_named(keys.shown, _key_text, total=keys.count)})"
+    names = [
+        f"{keys.count} {why} ({named(keys.shown, key_text, total=keys.count)})"
         for why, keys in dropped
         if keys.count
     ]
-    return [f"numerator keys left out: {'; '.join(named)}"] if named else []
+    return [f"numerator keys left out: {'; '.join(names)}"] if names else []
 
 
-# Why `_dropped_keys_lines` names a key with no denominator group, and one
+# Why `dropped_keys_lines` names a key with no denominator group, and one
 # sharing no period with its group.
-_NO_DENOMINATOR_MATCH = "with no denominator match"
-_NO_SHARED_PERIOD = "sharing no period with the denominator"
+NO_DENOMINATOR_MATCH = "with no denominator match"
+NO_SHARED_PERIOD = "sharing no period with the denominator"
 
 
-def _side_text(stat_var: str, unit: UnitCell | None) -> str:
-    return f"{truncate_value(stat_var)} (unit: {_unit_text(unit)})"
+def side_text(stat_var: str, unit: UnitCell | None) -> str:
+    return f"{truncate_value(stat_var)} (unit: {unit_text(unit)})"

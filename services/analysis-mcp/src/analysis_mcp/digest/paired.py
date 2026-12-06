@@ -8,19 +8,19 @@ from dfo_analysis_engine.artifact import Exclusion, Time
 from dfo_analysis_engine.execution_identity import ExecutionIdentity
 
 from analysis_mcp.digest.shared import (
-    _MAGNITUDE_SELECTION,
-    _compared_points_places,
-    _finish_sections,
-    _format_number,
-    _key_text,
-    _named,
-    _pair_text,
-    _period_range_text,
-    _points_text,
-    _sides_label,
-    _time_line,
-    _unit_text,
+    MAGNITUDE_SELECTION,
+    compared_points_places,
+    finish_sections,
+    format_number,
+    key_text,
+    named,
+    pair_text,
+    period_range_text,
+    points_text,
     result_warnings_block,
+    sides_label,
+    time_line,
+    unit_text,
 )
 from analysis_mcp.summary.models import KeyPairs, OneSidedPair, PairedCell, PairedFacts
 
@@ -32,17 +32,17 @@ def _paired_label(result: PairedFacts, *, summed: bool, on: Mapping[str, str]) -
     and the other side on its values, as dfo-apis reads each side's members."""
     data, other = frozenset(on), frozenset(on.values())
     keys = (data, other) if result.data_side == "left" else (other, data)
-    return _sides_label(result, summed=summed, keys=keys)
+    return sides_label(result, summed=summed, keys=keys)
 
 
 def _paired_line(cell: PairedCell, *, compare: bool, points_places: int | None = None) -> str:
     """A paired cell's two values and their delta or sum; a delta between two values of
     a per-cent kind in percentage points (`points_places`, `_points_text`)."""
     left, right, value = (
-        _format_number(number) for number in (cell.left_value, cell.right_value, cell.value)
+        format_number(number) for number in (cell.left_value, cell.right_value, cell.value)
     )
     if compare:
-        delta = value if points_places is None else _points_text(cell.value, places=points_places)
+        delta = value if points_places is None else points_text(cell.value, places=points_places)
         return f"  {cell.time_period}: {left} -> {right} (delta {delta})"
     return f"  {cell.time_period}: {left} + {right} = {value}"
 
@@ -66,15 +66,15 @@ def _paired_left_out_lines(result: PairedFacts, *, on: Mapping[str, str]) -> lis
         ("of the right side with no partner", result.right_unmatched_keys),
         ("paired but sharing no period", result.keys_without_shared_period),
     )
-    named = [
-        f"{keys.count} {why} ({_named(keys.shown, _key_text, total=keys.count)})"
+    names = [
+        f"{keys.count} {why} ({named(keys.shown, key_text, total=keys.count)})"
         for why, keys in dropped
         if keys.count
     ]
-    lines = [f"members left out: {'; '.join(named)}"] if named else []
+    lines = [f"members left out: {'; '.join(names)}"] if names else []
     one_sided = [
         f"only the {side} reports "
-        f"{_named([own(side, pair) for pair in by_key.shown], _pair_text, total=by_key.count)}"
+        f"{named([own(side, pair) for pair in by_key.shown], pair_text, total=by_key.count)}"
         for side, by_key in (
             ("left", result.left_only_periods),
             ("right", result.right_only_periods),
@@ -130,14 +130,14 @@ def render_paired_digest(
         f"{_paired_label(result, summed=not compare, on=on)}, member by member"
     )
     points_places = (
-        _compared_points_places(result.left_resolved_unit, result.right_resolved_unit)
+        compared_points_places(result.left_resolved_unit, result.right_resolved_unit)
         if compare
         else None
     )
     cells_block = "\n\n".join(
         "\n".join(
             [
-                f"{_key_text(key)}:",
+                f"{key_text(key)}:",
                 *(
                     _paired_line(cell, compare=compare, points_places=points_places)
                     for cell in cells
@@ -147,32 +147,32 @@ def render_paired_digest(
         for key, cells in grouped.items()
     )
     if (left_out := result.cells.count - len(shown)) > 0:
-        cells_block += f"\n  ... {left_out} more cell(s) not shown ({_MAGNITUDE_SELECTION})"
+        cells_block += f"\n  ... {left_out} more cell(s) not shown ({MAGNITUDE_SELECTION})"
     coverage_line = (
-        f"over {_period_range_text(result.intersected_periods)}, the periods paired members "
-        f"share (left offered {_period_range_text(result.left_periods)}, right "
-        f"{_period_range_text(result.right_periods)}); coverage of (member, period) cells: "
+        f"over {period_range_text(result.intersected_periods)}, the periods paired members "
+        f"share (left offered {period_range_text(result.left_periods)}, right "
+        f"{period_range_text(result.right_periods)}); coverage of (member, period) cells: "
         f"left {result.left_coverage_fraction:.1%}, right {result.right_coverage_fraction:.1%}"
     )
     unit_line = (
-        f"left unit: {_unit_text(result.left_resolved_unit)}, "
-        f"right unit: {_unit_text(result.right_resolved_unit)}"
+        f"left unit: {unit_text(result.left_resolved_unit)}, "
+        f"right unit: {unit_text(result.right_resolved_unit)}"
         if compare
-        else f"unit: {_unit_text(result.unit)}"
+        else f"unit: {unit_text(result.unit)}"
     )
 
     sections = [header, label_line, *_paired_left_out_lines(result, on=on)]
     sections += [cells_block, coverage_line, unit_line]
     if result.warnings:
         sections.append(result_warnings_block(result.warnings))
-    return _finish_sections(
+    return finish_sections(
         sections,
         exclusions=[
             exclusion
             for exclusion in exclusions
             if exclusion.reason not in _PAIRED_LEFT_OUT_REASONS
         ],
-        time_line=_time_line(time),
+        time_line=time_line(time),
         derived=derived,
         op_spec_hash=op_spec_hash,
         content_version=content_version,

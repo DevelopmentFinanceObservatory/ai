@@ -20,12 +20,12 @@ from analysis_mcp.digest.rank import render_rank_digest
 from analysis_mcp.digest.row_ops import render_filter_digest, render_join_digest
 from analysis_mcp.digest.share_of import render_share_of_digest
 from analysis_mcp.digest.shared import (
-    _artifact_sections,
-    _cell_label,
-    _derived_note,
-    _identity_block,
-    _time_line,
+    artifact_sections,
+    cell_label,
+    derived_note,
+    identity_block,
     result_warnings_block,
+    time_line,
 )
 from analysis_mcp.summary.checks import RecomputedInput, Rolling, VerbSummary
 from analysis_mcp.summary.models import (
@@ -139,13 +139,13 @@ def digest_cells(summary: VerbSummary, *, heading: str | None = None) -> tuple[s
     def record(column: str, value: str) -> None:
         named.append((column, value))
 
-    token = _cell_label.set(record)
+    token = cell_label.set(record)
     named_token = _named_cells.set(named)
     try:
         return _render_summary_digest(summary, heading=heading), named
     finally:
         _named_cells.reset(named_token)
-        _cell_label.reset(token)
+        cell_label.reset(token)
 
 
 def render_summary_digest(
@@ -167,13 +167,13 @@ def render_summary_digest(
     value. `decided` says `digest_cells` already settled that the verb digest fits
     with every named cell at its widest labelled text, so only the final length is
     checked against `DIGEST_MAX_CHARS`."""
-    token = _cell_label.set(labels.label)
+    token = cell_label.set(labels.label)
     try:
         if decided:
             return _render_summary_digest(summary, heading=heading, decided=True)
         return _render_summary_digest(summary, heading=heading)
     finally:
-        _cell_label.reset(token)
+        cell_label.reset(token)
 
 
 # The line a digest states in place of a result past the summary's byte ceiling.
@@ -242,20 +242,20 @@ def render_header_digest(summary: VerbSummary, *, heading: str | None = None) ->
             block += f"\n  ... {total} warnings in all"
         sections.append(block)
     sections.extend(
-        _artifact_sections(
+        artifact_sections(
             exclusions=summary.exclusions,
             exclusion_counts=summary.exclusion_counts,
-            time_line=_time_line(summary.time),
+            time_line=time_line(summary.time),
         )
     )
-    derived_note = _derived_note(summary.derived)
-    if derived_note is not None:
-        sections.append(derived_note)
+    note = derived_note(summary.derived)
+    if note is not None:
+        sections.append(note)
     unstated = _unstated_line(summary)
     if unstated is not None:
         sections.append(unstated)
     sections.append(
-        _identity_block(
+        identity_block(
             op_spec_hash=summary.spec_id,
             content_version=summary.content_version,
             execution_identity=summary.execution_identity,

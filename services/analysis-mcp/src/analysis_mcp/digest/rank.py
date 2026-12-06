@@ -11,16 +11,16 @@ from dfo_analysis_engine.time_grain import span_label
 from dfo_client_contract.analysis_summary import LIST_CAP
 
 from analysis_mcp.digest.shared import (
-    _ORIGIN_ROLES,
-    _OTHER_MEMBER_NOUNS,
-    _absent_clause,
-    _finish_sections,
-    _format_number,
-    _key_text,
-    _rows,
-    _truncation_note,
-    _unit_text,
+    ORIGIN_ROLES,
+    OTHER_MEMBER_NOUNS,
+    absent_clause,
+    finish_sections,
+    format_number,
+    key_text,
     result_warnings_block,
+    rows,
+    truncation_note,
+    unit_text,
 )
 from analysis_mcp.summary.models import (
     BlockRanks,
@@ -37,7 +37,7 @@ from analysis_mcp.summary.models import (
 # What a rank's pooled party count calls the parties of a role: the origin roles' members,
 # the destination role's recipients, and `parties` for any other role.
 _POOLED_NOUNS: dict[str, str] = {
-    **dict.fromkeys(_ORIGIN_ROLES, "providers"),
+    **dict.fromkeys(ORIGIN_ROLES, "providers"),
     **dict.fromkeys(party_roles_on("destination"), "recipients"),
 }
 
@@ -46,7 +46,7 @@ def _pooled_clause(pooled: Bounded[PooledParties]) -> str:
     """`, pooling up to 3 recipients`: the most parties of each role a rank's kept value
     pools, each count a maximum; empty when no entry is shown."""
     parts = [
-        f"up to {entry.count} {_POOLED_NOUNS.get(entry.role, _OTHER_MEMBER_NOUNS[1])}"
+        f"up to {entry.count} {_POOLED_NOUNS.get(entry.role, OTHER_MEMBER_NOUNS[1])}"
         for entry in pooled.shown
     ]
     return f", pooling {' and '.join(parts)}" if parts else ""
@@ -88,7 +88,7 @@ def _rank_time_line(
     text = (
         f"time: rows are labelled {span_label(shown)}; real periods span {time.start} to {time.end}"
     )
-    return text + _absent_clause(time)
+    return text + absent_clause(time)
 
 
 def _rank_line(
@@ -101,8 +101,8 @@ def _rank_line(
     columns its partition's heading names."""
     own = tuple(pair for pair in rank.entity_key if pair[0] not in within)
     return (
-        f"  #{rank.rank} {_key_text(own, private=private)}: {_format_number(rank.value)} "
-        f"[{_rows(rank.row_count)}, coverage={rank.coverage_fraction:.0%}]"
+        f"  #{rank.rank} {key_text(own, private=private)}: {format_number(rank.value)} "
+        f"[{rows(rank.row_count)}, coverage={rank.coverage_fraction:.0%}]"
     )
 
 
@@ -127,14 +127,14 @@ def _partitioned_rank_block(
     for partition in block.partitions:
         group = groups.get(partition.key, [])
         lines.append(
-            f"  {_key_text(partition.key, private=private)} "
+            f"  {key_text(partition.key, private=private)} "
             f"({len(group)} of {partition.count} shown):"
         )
         lines.extend("  " + _rank_line(rank, private=private, within=within) for rank in group)
     omitted = block.omitted_partitions
     if omitted.count:
         named = "; ".join(
-            f"{_key_text(partition.key, private=private)} ({partition.count} ranked)"
+            f"{key_text(partition.key, private=private)} ({partition.count} ranked)"
             for partition in omitted.shown
         )
         more_count = omitted.count - len(omitted.shown)
@@ -162,7 +162,7 @@ def _rank_block(
         return _partitioned_rank_block(ranks, block, partition_by=partition_by, private=private)
     lines = [_rank_line(rank, private=private) for rank in ranks]
     text = "\n".join([f"{block.count} ranked entit(y/ies):", *lines])
-    return text + _truncation_note(ranks, block.count, selection=_RANK_ORDER_SELECTION)
+    return text + truncation_note(ranks, block.count, selection=_RANK_ORDER_SELECTION)
 
 
 def _rank_blocks(
@@ -299,7 +299,7 @@ def render_rank_digest(
     private = frozenset(result.private_parties)
     ranks_block = _rank_blocks(result, blocks, private=private, partition_by=partition_by)
 
-    unit_line = f"unit: {_unit_text(result.resolved_unit)}"
+    unit_line = f"unit: {unit_text(result.resolved_unit)}"
     coverage_line = f"overall coverage: {result.overall_coverage_fraction:.1%}"
 
     sections = [header, ranks_block, unit_line, coverage_line]
@@ -308,7 +308,7 @@ def render_rank_digest(
     time_line = _rank_time_line(
         time, per_period=result.per_period, periods_in_window=result.periods_in_window
     )
-    return _finish_sections(
+    return finish_sections(
         sections,
         exclusions=exclusions,
         time_line=time_line,

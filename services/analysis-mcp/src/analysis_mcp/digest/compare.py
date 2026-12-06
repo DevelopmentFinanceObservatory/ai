@@ -9,17 +9,17 @@ from dfo_analysis_engine.artifact import Exclusion, Time
 from dfo_analysis_engine.execution_identity import ExecutionIdentity
 
 from analysis_mcp.digest.shared import (
-    _MAGNITUDE_SELECTION,
-    _compared_points_places,
-    _finish_sections,
-    _format_number,
-    _period_range_text,
-    _points_text,
-    _sides_label,
-    _time_line,
-    _truncation_note,
-    _unit_text,
+    MAGNITUDE_SELECTION,
+    compared_points_places,
+    finish_sections,
+    format_number,
+    period_range_text,
+    points_text,
     result_warnings_block,
+    sides_label,
+    time_line,
+    truncation_note,
+    unit_text,
 )
 from analysis_mcp.summary.models import (
     Bounded,
@@ -34,26 +34,26 @@ def _comparison_line(comparison: PeriodComparison, *, points_places: int | None 
     """A compared period's two values and their delta, in percentage points between
     two values of a per-cent kind (`points_places`, `_points_text`)."""
     delta = (
-        _format_number(comparison.delta)
+        format_number(comparison.delta)
         if points_places is None
-        else _points_text(comparison.delta, places=points_places)
+        else points_text(comparison.delta, places=points_places)
     )
     return (
-        f"  {comparison.time_period}: {_format_number(comparison.left_value)} -> "
-        f"{_format_number(comparison.right_value)} (delta {delta})"
+        f"  {comparison.time_period}: {format_number(comparison.left_value)} -> "
+        f"{format_number(comparison.right_value)} (delta {delta})"
     )
 
 
 def _difference_label(result: CompareFacts) -> str:
     """What an un-keyed `compare` result's StatVar measures, in the order `delta`
     subtracts: right minus left (`_sides_label`)."""
-    return _sides_label(result, summed=False, keys=(frozenset(), frozenset()))
+    return sides_label(result, summed=False, keys=(frozenset(), frozenset()))
 
 
 def _sum_label(result: SumOfFacts) -> str:
     """What an un-keyed `sum_of` result's StatVar measures, left plus right
     (`_sides_label`)."""
-    return _sides_label(result, summed=True, keys=(frozenset(), frozenset()))
+    return sides_label(result, summed=True, keys=(frozenset(), frozenset()))
 
 
 def render_compare_digest(
@@ -80,10 +80,10 @@ def render_compare_digest(
     # to "in which years did these two match?"
     shown = result.period_comparisons.shown
     count = result.period_comparisons.count
-    points_places = _compared_points_places(result.left_resolved_unit, result.right_resolved_unit)
+    points_places = compared_points_places(result.left_resolved_unit, result.right_resolved_unit)
     lines = [_comparison_line(comparison, points_places=points_places) for comparison in shown]
     comparisons_block = "\n".join([f"{count} compared period(s):", *lines])
-    comparisons_block += _truncation_note(shown, count, selection=_MAGNITUDE_SELECTION)
+    comparisons_block += truncation_note(shown, count, selection=MAGNITUDE_SELECTION)
 
     coverage_line = (
         f"period overlap: left {result.left_coverage_fraction:.1%}, "
@@ -91,17 +91,17 @@ def render_compare_digest(
         "periods that the other side also covers)"
     )
     unit_line = (
-        f"left unit: {_unit_text(result.left_resolved_unit)}, "
-        f"right unit: {_unit_text(result.right_resolved_unit)}"
+        f"left unit: {unit_text(result.left_resolved_unit)}, "
+        f"right unit: {unit_text(result.right_resolved_unit)}"
     )
 
     sections = [header, label_line, comparisons_block, coverage_line, unit_line]
     if result.warnings:
         sections.append(result_warnings_block(result.warnings))
-    return _finish_sections(
+    return finish_sections(
         sections,
         exclusions=exclusions,
-        time_line=_time_line(time),
+        time_line=time_line(time),
         derived=derived,
         op_spec_hash=op_spec_hash,
         content_version=content_version,
@@ -111,8 +111,8 @@ def render_compare_digest(
 
 def _sum_line(entry: PeriodSum) -> str:
     return (
-        f"  {entry.time_period}: {_format_number(entry.left_value)} + "
-        f"{_format_number(entry.right_value)} = {_format_number(entry.value)}"
+        f"  {entry.time_period}: {format_number(entry.left_value)} + "
+        f"{format_number(entry.right_value)} = {format_number(entry.value)}"
     )
 
 
@@ -126,7 +126,7 @@ def _left_out_block(result: SumOfFacts) -> str:
     shown = result.left_out.shown
     lines = [
         f"  {entry.time_period}: not in the sum; only the {entry.side} side "
-        f"({_side_refs(measured[entry.side])}) reports it: {_format_number(entry.value)}"
+        f"({_side_refs(measured[entry.side])}) reports it: {format_number(entry.value)}"
         for entry in shown
     ]
     block = "\n".join([f"{count} period(s) left out of the sum:", *lines])
@@ -171,23 +171,23 @@ def render_sum_of_digest(
     shown = result.period_sums.shown
     count = result.period_sums.count
     sums_block = "\n".join([f"{count} summed period(s):", *(_sum_line(entry) for entry in shown)])
-    sums_block += _truncation_note(shown, count, selection=_MAGNITUDE_SELECTION)
+    sums_block += truncation_note(shown, count, selection=MAGNITUDE_SELECTION)
 
     coverage_line = (
-        f"sum over {_period_range_text(result.intersected_periods)}, the periods both sides "
-        f"report (left offered {_period_range_text(result.left_periods)}, right "
-        f"{_period_range_text(result.right_periods)}); coverage left "
+        f"sum over {period_range_text(result.intersected_periods)}, the periods both sides "
+        f"report (left offered {period_range_text(result.left_periods)}, right "
+        f"{period_range_text(result.right_periods)}); coverage left "
         f"{result.left_coverage_fraction:.1%}, right {result.right_coverage_fraction:.1%}"
     )
 
     sections = [header, label_line, _left_out_block(result)]
-    sections += [sums_block, coverage_line, f"unit: {_unit_text(result.unit)}"]
+    sections += [sums_block, coverage_line, f"unit: {unit_text(result.unit)}"]
     if result.warnings:
         sections.append(result_warnings_block(result.warnings))
-    return _finish_sections(
+    return finish_sections(
         sections,
         exclusions=exclusions,
-        time_line=_time_line(time),
+        time_line=time_line(time),
         derived=derived,
         op_spec_hash=op_spec_hash,
         content_version=content_version,

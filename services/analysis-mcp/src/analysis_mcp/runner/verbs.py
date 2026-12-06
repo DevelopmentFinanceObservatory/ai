@@ -596,8 +596,7 @@ async def resolve_anchor(populations: Any, roots: Any) -> ToolResult:
     if isinstance(request, ToolResult):
         return request
     if (
-        refusal := tools_resolve_anchor._too_many(request)
-        or tools_resolve_anchor._unmatched(request)
+        refusal := tools_resolve_anchor.too_many(request) or tools_resolve_anchor.unmatched(request)
     ) is not None:
         return refusal
 

@@ -242,7 +242,7 @@ from dfo_analysis_engine.place_type import (
 )
 from fastmcp.tools import ToolResult
 
-from analysis_mcp.errors.codes import _RETRY_MODE_BY_CODE, ToolErrorCode
+from analysis_mcp.errors.codes import RETRY_MODE_BY_CODE, ToolErrorCode
 
 # The codes of a refusal whose caller frames the runner no longer holds.
 _LOST_CODES = frozenset(
@@ -304,7 +304,7 @@ class ToolRefusal:
             # A runner refusal that was not retryable names no delay to wait.
             return RetryMode.DO_NOT_RETRY
         if isinstance(self.code, ToolErrorCode):
-            return _RETRY_MODE_BY_CODE[self.code]
+            return RETRY_MODE_BY_CODE[self.code]
         # A runner code this module does not define, whose problem document stated
         # no retry mode.
         return RetryMode.DO_NOT_RETRY

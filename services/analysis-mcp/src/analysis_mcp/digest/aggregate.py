@@ -9,19 +9,19 @@ from dfo_analysis_engine.execution_identity import ExecutionIdentity
 from dfo_analysis_engine.time_grain import span_label
 
 from analysis_mcp.digest.shared import (
-    _MAGNITUDE_SELECTION,
-    _artifact_sections,
-    _derived_note,
-    _format_number,
-    _identity_block,
-    _key_text,
-    _private_lines,
-    _rows,
-    _time_line,
-    _truncation_note,
-    _unit_text,
-    _unshown_pools_lines,
+    MAGNITUDE_SELECTION,
+    artifact_sections,
+    derived_note,
+    format_number,
+    identity_block,
+    key_text,
+    private_lines,
     result_warnings_block,
+    rows,
+    time_line,
+    truncation_note,
+    unit_text,
+    unshown_pools_lines,
 )
 from analysis_mcp.summary.models import AggregateFacts, GroupSummary
 
@@ -43,12 +43,12 @@ def _own_window_differs(summary: GroupSummary, period_label: str | None) -> bool
 def _group_line(summary: GroupSummary, *, period_label: str | None) -> str:
     """One group's line. The group's own window shows unless it equals the
     call-wide `period_label` the header states."""
-    key_text = _key_text(summary.group_key)
+    key_words = key_text(summary.group_key)
     window = f"{_time_window_text(summary)}, " if _own_window_differs(summary, period_label) else ""
-    value_text = _format_number(summary.value)
+    value_text = format_number(summary.value)
     if summary.value_period is not None:
         value_text = f"{value_text} ({summary.value_period})"
-    return f"  {key_text} [{window}{_rows(summary.row_count)}]: {value_text}"
+    return f"  {key_words} [{window}{rows(summary.row_count)}]: {value_text}"
 
 
 def render_aggregate_digest(
@@ -88,9 +88,9 @@ def render_aggregate_digest(
     count = result.group_summaries.count
     group_lines = [_group_line(summary, period_label=result.period_label) for summary in shown]
     groups_block = "\n".join([f"{count} group(s):", *group_lines])
-    groups_block += _truncation_note(shown, count, selection=_MAGNITUDE_SELECTION)
+    groups_block += truncation_note(shown, count, selection=MAGNITUDE_SELECTION)
 
-    unit_line = f"unit: {_unit_text(result.resolved_unit)}"
+    unit_line = f"unit: {unit_text(result.resolved_unit)}"
     coverage_line = (
         f"coverage: {result.realised_coverage_fraction:.1%} "
         f"({result.present_cell_count}/{result.expected_cell_count} expected grid cells present, "
@@ -99,8 +99,8 @@ def render_aggregate_digest(
 
     sections = [header, groups_block, unit_line, coverage_line]
     if aggregation == "sum":
-        sections.extend(_private_lines(result.pooled_parties.shown, subject="This sum"))
-        sections.extend(_unshown_pools_lines(result.pooled_parties, subject="This sum"))
+        sections.extend(private_lines(result.pooled_parties.shown, subject="This sum"))
+        sections.extend(unshown_pools_lines(result.pooled_parties, subject="This sum"))
 
     if result.warnings:
         sections.append(result_warnings_block(result.warnings))
@@ -111,14 +111,14 @@ def render_aggregate_digest(
         per_item_note = "a group whose own periods cover less shows its window on its line"
     else:
         per_item_note = ""
-    time_line = _time_line(time, per_item_note=per_item_note)
-    sections.extend(_artifact_sections(exclusions=exclusions, time_line=time_line))
-    derived_note = _derived_note(derived)
-    if derived_note is not None:
-        sections.append(derived_note)
+    time_words = time_line(time, per_item_note=per_item_note)
+    sections.extend(artifact_sections(exclusions=exclusions, time_line=time_words))
+    note = derived_note(derived)
+    if note is not None:
+        sections.append(note)
 
     sections.append(
-        _identity_block(
+        identity_block(
             op_spec_hash=op_spec_hash,
             content_version=content_version,
             execution_identity=execution_identity,

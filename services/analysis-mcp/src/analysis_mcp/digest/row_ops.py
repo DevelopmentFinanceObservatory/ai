@@ -8,25 +8,25 @@ from dfo_analysis_engine.artifact import Exclusion, Time
 from dfo_analysis_engine.execution_identity import ExecutionIdentity
 
 from analysis_mcp.digest.shared import (
-    _MAGNITUDE_SELECTION,
-    _artifact_sections,
-    _derived_note,
-    _format_number,
-    _identity_block,
-    _key_text,
-    _time_line,
-    _truncation_note,
-    _unit_text,
+    MAGNITUDE_SELECTION,
+    artifact_sections,
+    derived_note,
+    format_number,
+    identity_block,
+    key_text,
     result_warnings_block,
+    time_line,
+    truncation_note,
+    unit_text,
 )
 from analysis_mcp.summary.models import FilterFacts, FilterRowSummary, JoinFacts, MatchedKey
 
 
 def _matched_key_line(matched: MatchedKey) -> str:
-    key_text = _key_text(matched.key)
+    key_words = key_text(matched.key)
     return (
-        f"  {key_text} [{matched.time_period}]: left={_format_number(matched.left_value)}, "
-        f"right={_format_number(matched.right_value)}"
+        f"  {key_words} [{matched.time_period}]: left={format_number(matched.left_value)}, "
+        f"right={format_number(matched.right_value)}"
     )
 
 
@@ -64,21 +64,21 @@ def render_join_digest(
     count = result.matched_keys.count
     lines = [_matched_key_line(matched) for matched in shown]
     matches_block = "\n".join([f"{count} matched key(s):", *lines])
-    matches_block += _truncation_note(shown, count, selection=_MAGNITUDE_SELECTION)
+    matches_block += truncation_note(shown, count, selection=MAGNITUDE_SELECTION)
 
-    left_unit_text = _unit_text(result.left_resolved_unit)
-    right_unit_text = _unit_text(result.right_resolved_unit)
+    left_unit_text = unit_text(result.left_resolved_unit)
+    right_unit_text = unit_text(result.right_resolved_unit)
     unit_line = f"left unit: {left_unit_text}, right unit: {right_unit_text}"
 
     sections = [header, matches_block, unit_line]
     if result.warnings:
         sections.append(result_warnings_block(result.warnings))
-    sections.extend(_artifact_sections(exclusions=exclusions, time_line=_time_line(time)))
-    derived_note = _derived_note(derived)
-    if derived_note is not None:
-        sections.append(derived_note)
+    sections.extend(artifact_sections(exclusions=exclusions, time_line=time_line(time)))
+    note = derived_note(derived)
+    if note is not None:
+        sections.append(note)
     sections.append(
-        _identity_block(
+        identity_block(
             op_spec_hash=op_spec_hash,
             content_version=content_version,
             execution_identity=execution_identity,
@@ -88,9 +88,9 @@ def render_join_digest(
 
 
 def _filter_row_line(summary: FilterRowSummary) -> str:
-    key_text = _key_text(summary.row_key)
-    unit_text = _unit_text(summary.unit)
-    return f"  {key_text}: {_format_number(summary.value)} [{unit_text}]"
+    key_words = key_text(summary.row_key)
+    unit_words = unit_text(summary.unit)
+    return f"  {key_words}: {format_number(summary.value)} [{unit_words}]"
 
 
 def render_filter_digest(
@@ -120,15 +120,15 @@ def render_filter_digest(
     count = result.kept_row_summaries.count
     lines = [_filter_row_line(summary) for summary in shown]
     rows_block = "\n".join([f"{count} kept row(s):", *lines])
-    rows_block += _truncation_note(shown, count, selection=_MAGNITUDE_SELECTION)
+    rows_block += truncation_note(shown, count, selection=MAGNITUDE_SELECTION)
 
     sections = [header, rows_block]
-    sections.extend(_artifact_sections(exclusions=exclusions, time_line=_time_line(time)))
-    derived_note = _derived_note(derived)
-    if derived_note is not None:
-        sections.append(derived_note)
+    sections.extend(artifact_sections(exclusions=exclusions, time_line=time_line(time)))
+    note = derived_note(derived)
+    if note is not None:
+        sections.append(note)
     sections.append(
-        _identity_block(
+        identity_block(
             op_spec_hash=op_spec_hash,
             content_version=content_version,
             execution_identity=execution_identity,

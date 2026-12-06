@@ -77,7 +77,7 @@ class ToolErrorCode(StrEnum):
 # `RetryMode.REFRESH_THEN_RETRY` (the data the call read changed upstream: find
 # it again, then retry) is absent from this table. Only a runner refusal takes
 # it (`analysis_mcp.runner.client._FIXED_MODES`).
-_RETRY_MODE_BY_CODE: dict[ToolErrorCode, RetryMode] = {
+RETRY_MODE_BY_CODE: dict[ToolErrorCode, RetryMode] = {
     ToolErrorCode.OP_SPEC_INVALID: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.STAT_VAR_UNRESOLVED: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.ROLE_AMBIGUOUS: RetryMode.CORRECT_AND_RETRY,
@@ -123,7 +123,7 @@ _RETRY_MODE_BY_CODE: dict[ToolErrorCode, RetryMode] = {
     ToolErrorCode.UPSTREAM_ERROR: RetryMode.RETRY_AFTER_DELAY,
     ToolErrorCode.INTERNAL_ERROR: RetryMode.DO_NOT_RETRY,
 }
-if set(_RETRY_MODE_BY_CODE) != set(ToolErrorCode):
+if set(RETRY_MODE_BY_CODE) != set(ToolErrorCode):
     # A plain `raise`, not `assert` -- `python -O` strips asserts, and this
     # import-time guard should hold even under `-O`.
-    raise AssertionError("every ToolErrorCode needs exactly one _RETRY_MODE_BY_CODE entry")
+    raise AssertionError("every ToolErrorCode needs exactly one RETRY_MODE_BY_CODE entry")

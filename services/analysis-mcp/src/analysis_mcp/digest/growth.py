@@ -9,18 +9,18 @@ from dfo_analysis_engine.execution_identity import ExecutionIdentity
 from dfo_analysis_engine.unit_refs import PERCENT_UNIT, RELATIVE_CHANGE_UNIT
 
 from analysis_mcp.digest.shared import (
-    _MAGNITUDE_SELECTION,
-    _finish_sections,
-    _format_number,
-    _key_text,
-    _per_cent_figure,
-    _points_places,
-    _points_text,
-    _signed_figure,
-    _time_line,
-    _truncation_note,
-    _unit_text,
+    MAGNITUDE_SELECTION,
+    finish_sections,
+    format_number,
+    key_text,
+    per_cent_figure,
+    points_places,
+    points_text,
     result_warnings_block,
+    signed_figure,
+    time_line,
+    truncation_note,
+    unit_text,
 )
 from analysis_mcp.summary.models import EntityGrowth, GrowthFacts
 
@@ -31,7 +31,7 @@ def _signed_number_text(value: float) -> str:
     so nothing is added there. Used for an absolute growth's difference,
     where the sign is the point (an increase vs. a decrease) and a relative
     growth's per cent reading does not apply."""
-    text = _format_number(value)
+    text = format_number(value)
     return text if text.startswith("-") else f"+{text}"
 
 
@@ -56,7 +56,7 @@ def _places_text(value: float) -> str:
 def _growth_line(
     growth: EntityGrowth, *, change: str, ordinal: bool, points_places: int | None = None
 ) -> str:
-    key_text = _key_text(growth.entity_key)
+    key_words = key_text(growth.entity_key)
     # `ordinal`: the input carried a rank position, so the difference reads
     # in places, in words -- see `_places_text`. `change == "relative"`: a
     # fraction of the start value, read in per cent and followed by the
@@ -68,17 +68,17 @@ def _growth_line(
     if ordinal:
         value_text = _places_text(growth.growth_rate)
     elif change == "relative":
-        figure = _signed_figure(_per_cent_figure(growth.growth_rate, places=2))
-        value_text = f"{figure}% (value {_format_number(growth.growth_rate)})"
+        figure = signed_figure(per_cent_figure(growth.growth_rate, places=2))
+        value_text = f"{figure}% (value {format_number(growth.growth_rate)})"
     elif points_places is not None:
         # A difference of two values of a per-cent kind, such as two years of a
         # share or of a growth rate, in percentage points.
-        value_text = _points_text(growth.growth_rate, places=points_places, signed=True)
+        value_text = points_text(growth.growth_rate, places=points_places, signed=True)
     else:
         value_text = _signed_number_text(growth.growth_rate)
     return (
-        f"  {key_text}: {value_text} "
-        f"({_format_number(growth.value_start)} -> {_format_number(growth.value_end)})"
+        f"  {key_words}: {value_text} "
+        f"({format_number(growth.value_start)} -> {format_number(growth.value_end)})"
     )
 
 
@@ -115,15 +115,13 @@ def render_growth_digest(
     ordinal = bool(derived and derived.get("ordinal"))
     shown = result.entity_growths.shown
     count = result.entity_growths.count
-    points_places = (
-        _points_places(result.resolved_unit, derived) if result.change == "absolute" else None
-    )
+    places = points_places(result.resolved_unit, derived) if result.change == "absolute" else None
     lines = [
-        _growth_line(growth, change=result.change, ordinal=ordinal, points_places=points_places)
+        _growth_line(growth, change=result.change, ordinal=ordinal, points_places=places)
         for growth in shown
     ]
     entities_block = "\n".join([f"{count} entit(y/ies):", *lines])
-    entities_block += _truncation_note(shown, count, selection=_MAGNITUDE_SELECTION)
+    entities_block += truncation_note(shown, count, selection=MAGNITUDE_SELECTION)
 
     if ordinal:
         unit_line = "unit: absolute change (places)"
@@ -131,7 +129,7 @@ def render_growth_digest(
         # A rate is a fraction of the start value, whatever the input was
         # measured in.
         input_text = (
-            f"input in {_unit_text(result.resolved_unit)}"
+            f"input in {unit_text(result.resolved_unit)}"
             if result.resolved_unit is not None
             else "the input declared no unit"
         )
@@ -151,15 +149,15 @@ def render_growth_digest(
             "0.02 is 2 percentage points)"
         )
     else:
-        unit_line = f"unit: absolute change ({_unit_text(result.resolved_unit)})"
+        unit_line = f"unit: absolute change ({unit_text(result.resolved_unit)})"
 
     sections = [header, entities_block, unit_line]
     if result.warnings:
         sections.append(result_warnings_block(result.warnings))
-    return _finish_sections(
+    return finish_sections(
         sections,
         exclusions=exclusions,
-        time_line=_time_line(time),
+        time_line=time_line(time),
         derived=derived,
         op_spec_hash=op_spec_hash,
         content_version=content_version,
