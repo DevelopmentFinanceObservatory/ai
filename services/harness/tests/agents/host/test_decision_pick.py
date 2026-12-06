@@ -58,7 +58,7 @@ from ...basis_alignment import HEALTH, TOTAL, provider_block
 from ...decision_drafts import drafts
 from ...planner_tools import call_planner_tool, planner_tools
 from ...session_events import response_event, user_answer
-from ..planner.test_agent import (
+from ...support.planner_agent import (
     _CONSTANT_GROSS,
     _EUR,
     _EUR_READ,
