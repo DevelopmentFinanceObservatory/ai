@@ -3648,7 +3648,9 @@ def test_a_numerator_population_is_the_denominators_by_its_identity_not_its_word
 # Search's parts and the wholes it derives from them, as dfo-apis answered the `whole`
 # request.
 _SEARCH_WHOLES: dict[str, Any] = json.loads(
-    (Path(__file__).parents[2] / "fixtures" / "share_wholes_through_search.json").read_text()
+    (
+        Path(__file__).parents[2] / "fixtures" / "turn" / "share_wholes_through_search.json"
+    ).read_text()
 )
 
 
@@ -3781,7 +3783,7 @@ def test_a_declared_whole_is_named_off_its_source_and_never_the_planners_measure
 ) -> None:
     """The bilateral share of US ODA with its total declared the part's whole over
     every provider, under the planner's measure "Total aid to the world", read from
-    Search's answer for it (`fixtures/share_wholes_through_search.json`): the whole's
+    Search's answer for it (`fixtures/turn/share_wholes_through_search.json`): the whole's
     labels name what Search states its source fetches, and never that measure, and
     each side names the provider option its own source counts, so the share never
     reads as a share of itself. The whole's source reads the same built from any

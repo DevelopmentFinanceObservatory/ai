@@ -2189,7 +2189,7 @@ def test_a_reading_of_every_place_ranks_its_countries() -> None:
     and holds its place axis open: the read covers every country, through the
     place-level filter, which the rank reads, so no region or World total ranks."""
     question = "Which countries had the largest GDP in 2022?"
-    readings = _searched("search_gdp_every_place_2022.json", question)
+    readings = _searched("agents/search_gdp_every_place_2022.json", question)
     [(spec, reading)] = readings.readings.items()
     draft = Draft(
         steps=(
@@ -2229,7 +2229,7 @@ def test_a_plan_over_every_place_converts_only_as_lowering_writes_it(
     entities nor `across` is no requirement (`DatasetRequirement`), so no plan was
     stored with one."""
     question = "Which countries had the largest GDP in 2022?"
-    readings = _searched("search_gdp_every_place_2022.json", question)
+    readings = _searched("agents/search_gdp_every_place_2022.json", question)
     [spec] = readings.readings
     draft = Draft(
         steps=(
@@ -2258,7 +2258,7 @@ def test_a_reading_whose_open_place_axis_holds_one_place_reads_no_countries() ->
     The dev answer is "GDP across 210 places in 2022" with its defaulted scope
     cut to `Earth`; no recorded dev answer defaults to one place."""
     readings = _searched(
-        "search_gdp_every_place_2022.json", "What was GDP in 2022?", places=[_WORLD]
+        "agents/search_gdp_every_place_2022.json", "What was GDP in 2022?", places=[_WORLD]
     )
     [spec] = readings.readings
     draft = Draft(steps=(Step(id="gdp", op="read", spec=spec, ask=(0,)),))
@@ -2273,7 +2273,7 @@ def test_a_reading_whose_open_place_axis_is_uncounted_is_refused_by_name() -> No
     """A place scope Search states no member list for reads every country, and the
     compiler refuses it by name: the source cannot show it holds every country."""
     question = "What was GDP in 2022?"
-    readings = _searched("search_gdp_every_place_2022.json", question, uncounted=True)
+    readings = _searched("agents/search_gdp_every_place_2022.json", question, uncounted=True)
     [(spec, reading)] = readings.readings.items()
     draft = Draft(steps=(Step(id="gdp", op="read", spec=spec, ask=(0,)),))
 
@@ -2293,7 +2293,7 @@ def test_a_latest_reading_with_no_headline_lowers_on_its_one_year() -> None:
     no headline: the year each mint writes is their window, so GDP per person
     lowers on it."""
     question = "What is Guatemala's latest GDP per person?"
-    readings = _searched("search_gdp_population_guatemala_latest.json", question)
+    readings = _searched("agents/search_gdp_population_guatemala_latest.json", question)
     gdp, population = readings.readings
     draft = Draft(
         steps=(
@@ -2423,8 +2423,10 @@ async def test_every_legacy_plan_projects_to_a_program(legacy: dict[str, Any]) -
 # through one index of the earlier turns' ledger.
 
 _FIXTURES = Path(__file__).resolve().parents[3] / "fixtures"
-_BLOCK = json.loads((_FIXTURES / "dac2a_inclusive_spec_block.json").read_text())
-_OTHER_BLOCK = json.loads((_FIXTURES / "crs_inclusive_bound_purpose_spec_block.json").read_text())
+_BLOCK = json.loads((_FIXTURES / "agents" / "dac2a_inclusive_spec_block.json").read_text())
+_OTHER_BLOCK = json.loads(
+    (_FIXTURES / "agents" / "crs_inclusive_bound_purpose_spec_block.json").read_text()
+)
 # The stored planner states holding a search reading.
 _STORED_STATES = [
     path

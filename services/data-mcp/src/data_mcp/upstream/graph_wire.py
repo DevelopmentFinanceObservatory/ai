@@ -1,4 +1,4 @@
-# Generated from services/data-mcp/tests/fixtures/graph_api_schema.json by
+# Generated from services/data-mcp/tests/fixtures/upstream/graph_api_schema.json by
 # `just graph-models`. Do not edit by hand.
 
 from __future__ import annotations

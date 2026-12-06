@@ -1518,7 +1518,7 @@ def test_digest_length_does_not_track_frame_breadth() -> None:
 
 
 _COMPOSITE_MANIFEST = (
-    Path(__file__).parent.parent / "fixtures" / "mint_composite_kenya_education.json"
+    Path(__file__).parent.parent / "fixtures" / "get_data" / "mint_composite_kenya_education.json"
 )
 
 

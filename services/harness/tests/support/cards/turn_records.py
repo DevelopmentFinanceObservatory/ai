@@ -14,7 +14,7 @@ from harness.plan.model.plan import Plan
 from harness.plan.search.scope_choices import served_facts
 
 FIXTURE = json.loads(
-    (Path(__file__).parents[2] / "fixtures" / "turn_records_recorded.json").read_text()
+    (Path(__file__).parents[2] / "fixtures" / "cards" / "turn_records_recorded.json").read_text()
 )
 
 
@@ -37,7 +37,7 @@ def scoped_part() -> dict[str, Any]:
     scope = json.loads(
         (
             Path(__file__).parents[4]
-            / "data-mcp/tests/fixtures/scope_choices_us_health_africa.json"
+            / "data-mcp/tests/fixtures/definitions/scope_choices_us_health_africa.json"
         ).read_text()
     )
     labels = {

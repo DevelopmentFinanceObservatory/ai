@@ -1369,7 +1369,7 @@ async def test_every_part_can_retry_with_text_after_a_corrected_role(surface_nam
 
 # A recorded definite part: education aid to Kenya, 2015 to 2023, every donor open.
 ROLE_OPEN_SPEC = json.loads(
-    (Path(__file__).parents[1] / "fixtures" / "search_spec_role_open.json").read_text()
+    (Path(__file__).parents[1] / "fixtures" / "pipeline" / "search_spec_role_open.json").read_text()
 )["spec"]
 ROLE_OPEN_ID = ROLE_OPEN_SPEC["spec_id"]
 GUESSED = {"code": "time_text_not_parsed", "severity": "degraded", "message": "time guessed"}
@@ -1630,7 +1630,9 @@ async def test_fetch_of_a_chosen_candidate_adds_a_reading_for_it():
 # A recorded search for "climate finance": three SDG worldwide series, offered
 # as candidates under `retrieval_score_weak`.
 CLIMATE_ENVELOPE = json.loads(
-    (Path(__file__).parents[1] / "fixtures" / "search_climate_finance_weak.json").read_text()
+    (
+        Path(__file__).parents[1] / "fixtures" / "public_mcp" / "search_climate_finance_weak.json"
+    ).read_text()
 )
 CLIMATE_TOTAL = "spec_8380f22015251b410d800a2774893073"
 
@@ -6725,6 +6727,7 @@ async def test_search_names_the_count_it_chose_and_the_others_by_spec_id(constan
             / "data-mcp"
             / "tests"
             / "fixtures"
+            / "definitions"
             / "resolve_aid_france_kenya.json"
         ).read_text()
     )
@@ -9238,7 +9241,9 @@ async def test_a_refusal_on_another_limit_is_relayed_as_the_platform_gave_it(
 # dev Search's block for US bilateral ODA, 2010 to 2023, in current US
 # dollars, from the same recording as `_US_TOTAL`.
 _US_BILATERAL = json.loads(
-    (Path(__file__).parents[1] / "fixtures" / "share_wholes_through_search.json").read_text()
+    (
+        Path(__file__).parents[1] / "fixtures" / "turn" / "share_wholes_through_search.json"
+    ).read_text()
 )["us_bilateral"]["part"]
 
 
@@ -9604,7 +9609,9 @@ async def test_a_chip_turn_takes_the_default() -> None:
 # which binds its provenance (`provenance/ONEDAC2aBilateral`), from the same
 # recording as `_US_TOTAL`.
 _US_TO_KENYA = json.loads(
-    (Path(__file__).parents[1] / "fixtures" / "share_wholes_through_search.json").read_text()
+    (
+        Path(__file__).parents[1] / "fixtures" / "turn" / "share_wholes_through_search.json"
+    ).read_text()
 )["us_to_kenya"]["part"]
 
 

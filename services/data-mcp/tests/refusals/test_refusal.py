@@ -198,7 +198,9 @@ async def _refusal_from_body(problem: dict[str, Any]) -> ToolRefusal:
 # ceiling fields. `legacy_over_ceiling` is the poll's body for a row with no stored
 # refusal, the only shape an upstream without `datasets.operation.refusal` serves.
 _FAILED_OPERATION_PROBLEMS: dict[str, dict[str, dict[str, Any]]] = json.loads(
-    (Path(__file__).parent.parent / "fixtures" / "failed_operation_problems.json").read_text()
+    (
+        Path(__file__).parent.parent / "fixtures" / "definitions" / "failed_operation_problems.json"
+    ).read_text()
 )
 
 

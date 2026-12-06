@@ -1176,7 +1176,7 @@ def test_a_fetch_keeps_the_components_of_a_composite_frame() -> None:
     manifest = json.loads(
         (
             Path(__file__).parents[4]
-            / "data-mcp/tests/fixtures/mint_composite_kenya_education.json"
+            / "data-mcp/tests/fixtures/get_data/mint_composite_kenya_education.json"
         ).read_text()
     )
 
@@ -2219,9 +2219,11 @@ def test_a_stored_reading_carrying_a_category_reads_back() -> None:
 # dev Search's block for US total ODA, net disbursements, 2010 to 2023, in
 # current US dollars, with the units it converts into: US dollars in constant
 # prices at a base year from 1960 to 2025, completing to 2024
-# (`fixtures/share_wholes_through_search.json`).
+# (`fixtures/turn/share_wholes_through_search.json`).
 _US_TOTAL = json.loads(
-    (Path(__file__).parents[2] / "fixtures" / "share_wholes_through_search.json").read_text()
+    (
+        Path(__file__).parents[2] / "fixtures" / "turn" / "share_wholes_through_search.json"
+    ).read_text()
 )["us_total"]["part"]
 _TREND = {"start": 2010, "end": 2022, "source": "requested"}
 

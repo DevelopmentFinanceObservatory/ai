@@ -10,10 +10,10 @@ figure and the user's words part (`_provider_line`). Search's reader reads the t
 words once (`planner.stated_scope`).
 
 The reader answers each text as dfo-apis' route recorded it
-(`fixtures/stated_scope_readings.json`), through `LiveApisClient`. The G7 blocks are
+(`fixtures/agents/stated_scope_readings.json`), through `LiveApisClient`. The G7 blocks are
 the ones dev Search answered for "Show G7 aid to Africa as a share of G7 aid to all
 developing countries each year from 1970 to 2024, including imputed multilateral aid"
-(`fixtures/g7_inclusive_share_spec_blocks.json`); the US blocks are `basis_alignment`'s.
+(`fixtures/agents/g7_inclusive_share_spec_blocks.json`); the US blocks are `basis_alignment`'s.
 """
 
 from __future__ import annotations
@@ -116,11 +116,11 @@ from ....support.agents.planner_tools import call_planner_tool, planner_tools
 
 _FIXTURES = Path(__file__).parents[3] / "fixtures"
 _RECORDED: dict[str, Any] = json.loads(
-    (_FIXTURES / "g7_inclusive_share_spec_blocks.json").read_text()
+    (_FIXTURES / "agents" / "g7_inclusive_share_spec_blocks.json").read_text()
 )
-_READINGS: dict[str, Any] = json.loads((_FIXTURES / "stated_scope_readings.json").read_text())[
-    "readings"
-]
+_READINGS: dict[str, Any] = json.loads(
+    (_FIXTURES / "agents" / "stated_scope_readings.json").read_text()
+)["readings"]
 
 _G7 = _RECORDED["proposal"]["question"]
 _G7_AMENDED = f"{_G7}\n(then: Start in 1980.)"
@@ -2375,8 +2375,10 @@ async def test_a_planner_draft_on_the_unpublished_caveats_slot_gives_way_to_code
 
 # --- a declared whole ------------------------------------------------------
 
-# Search's parts and the wholes it derives from them (`fixtures/share_wholes_through_search.json`).
-_WHOLES: dict[str, Any] = json.loads((_FIXTURES / "share_wholes_through_search.json").read_text())
+# Search's parts and the wholes it derives from them (`fixtures/turn/share_wholes_through_search.json`).
+_WHOLES: dict[str, Any] = json.loads(
+    (_FIXTURES / "turn" / "share_wholes_through_search.json").read_text()
+)
 
 
 class _Wholes:
@@ -3014,7 +3016,7 @@ async def test_a_whole_search_answers_for_no_whole_of_the_pinned_part_is_refused
 # aid" in constant 2024 USD: the bilateral series, with the stated provider:inclusive
 # dropped (`provider_not_offered`, why `constant_prices`).
 _CONSTANT_ENVELOPE: dict[str, Any] = json.loads(
-    (_FIXTURES / "g7_africa_constant_stated_drop.json").read_text()
+    (_FIXTURES / "agents" / "g7_africa_constant_stated_drop.json").read_text()
 )["envelope"]
 _CONSTANT_BLOCK: dict[str, Any] = _CONSTANT_ENVELOPE["parts"][0]["spec"]
 _INCLUSIVE_WORDS = "net ODA including imputed multilateral aid"

@@ -39,7 +39,7 @@ from harness.plan.terms.records import (
 )
 from harness.plan.terms.workflow import SelectedSource
 
-_PART = Path(__file__).parents[2] / "fixtures" / "search_part_three_recipients.json"
+_PART = Path(__file__).parents[2] / "fixtures" / "pipeline" / "search_part_three_recipients.json"
 
 SPEC_THREE = "spec_7c3168c2ab0de66325025c37b3c0e924"
 RECIPIENTS = ("Afghanistan", "Somalia", "Haiti")

@@ -1,6 +1,6 @@
 """dfo-apis' HTTP replies for `test_chart_intent_parity`, replayed or recorded.
 
-`fixtures/chart_parity_replies.json` maps each HTTP request the in-process servers send
+`fixtures/cards/chart_parity_replies.json` maps each HTTP request the in-process servers send
 dfo-apis (data-mcp's mints, artifact and graph reads, presentation-mcp's frame views and
 writes, analysis-mcp's runner calls, the harness's recipe reads) to the replies deployed
 dev gave it, in the order dev gave them. `platform` patches `httpx2.AsyncHTTPTransport`,
@@ -57,7 +57,7 @@ from data_mcp.upstream import resolution
 from data_mcp.upstream.holder import set_client as set_data_client
 from presentation_mcp.settings import settings as presentation_settings
 
-FIXTURE = Path(__file__).resolve().parents[2] / "fixtures" / "chart_parity_replies.json"
+FIXTURE = Path(__file__).resolve().parents[2] / "fixtures" / "cards" / "chart_parity_replies.json"
 RECORD_ENV = "CHART_PARITY_RECORD"
 # dfo-apis' origin as every service's settings default it, which recording reaches dev
 # through and the key leaves out.

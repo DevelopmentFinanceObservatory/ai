@@ -1857,13 +1857,15 @@ def _dac2a_provider_blocks() -> tuple[dict[str, Any], dict[str, Any]]:
     card shows and the inclusive block Search answers its provider switch with.
 
     Both are read from the block dfo-apis serves for the inclusive answer
-    (`tests/fixtures/dac2a_inclusive_spec_block.json`), its recipient left open
+    (`tests/fixtures/agents/dac2a_inclusive_spec_block.json`), its recipient left open
     (`_recipient_open`). The bilateral block is its bilateral component: the
     composite's first component identity, one StatVar served, no composite flag,
     the provider row on bilateral flows as the user's words chose. The inclusive
     block is the composite compiled from that base."""
     recorded = json.loads(
-        (Path(__file__).parents[2] / "fixtures" / "dac2a_inclusive_spec_block.json").read_text()
+        (
+            Path(__file__).parents[2] / "fixtures" / "agents" / "dac2a_inclusive_spec_block.json"
+        ).read_text()
     )
     scope = recorded["resolved"]["scope_choices"]
     bilateral_component, _ = scope["compiled"]["components"]
@@ -2036,7 +2038,8 @@ async def test_a_search_after_a_provider_switch_posts_the_switched_provider_to_s
     ctx, inclusive = await _provider_switched(real_schemas)
     envelope = json.loads(
         (
-            Path(__file__).parents[4] / "data-mcp/tests/fixtures/resolve_aid_france_kenya.json"
+            Path(__file__).parents[4]
+            / "data-mcp/tests/fixtures/definitions/resolve_aid_france_kenya.json"
         ).read_text()
     )
     posted: list[dict[str, Any]] = []

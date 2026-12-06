@@ -72,7 +72,9 @@ TASKS = recordings.load_tasks()
 # Stored plans with no program, one for each of the eval's payloads
 # (`legacy_compiled_plans.json`), as open conversations hold them.
 LEGACY_PLANS = json.loads(
-    (Path(__file__).resolve().parents[2] / "fixtures" / "legacy_compiled_plans.json").read_text()
+    (
+        Path(__file__).resolve().parents[2] / "fixtures" / "plan" / "legacy_compiled_plans.json"
+    ).read_text()
 )
 # Each task as the fixture's capture proposed it: a plan-change amendment as the
 # first turn its re-draft is proposed in (`entry.plan_change_task`).

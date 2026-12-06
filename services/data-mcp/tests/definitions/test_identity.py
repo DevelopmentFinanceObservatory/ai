@@ -92,7 +92,7 @@ def test_a_real_captured_envelope_round_trips_byte_exactly() -> None:
     `spec_id` apis minted, which is exactly the guarantee `data_mcp.search.tool`'s
     write path leans on.
     """
-    captured = json.loads((_FIXTURES / "captured_definition.json").read_text())
+    captured = json.loads((_FIXTURES / "definitions" / "captured_definition.json").read_text())
 
     canonical_bytes = verify_write(captured["identity"], captured["spec_id"])
 

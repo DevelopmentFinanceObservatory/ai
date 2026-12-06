@@ -2911,7 +2911,9 @@ def test_a_requirement_naming_an_entity_and_a_population_checks_both(
 
 def _recorded_role_open_source() -> SelectedSource:
     """dev `search`'s own source for education aid to Kenya, 2015 to 2023, every donor left open."""
-    fixture = Path(__file__).parent.parent.parent / "fixtures" / "search_spec_role_open.json"
+    fixture = (
+        Path(__file__).parent.parent.parent / "fixtures" / "pipeline" / "search_spec_role_open.json"
+    )
     return source_from_spec_block(json.loads(fixture.read_text())["spec"])
 
 
@@ -2958,7 +2960,10 @@ def _donor_stats(*entities: dict[str, str]) -> pa.Table:
 # each property's flow axis.
 _RECORDED_DONOR_MINT: dict[str, Any] = json.loads(
     (
-        Path(__file__).parent.parent.parent / "fixtures" / "mint_manifest_donor_open_axis.json"
+        Path(__file__).parent.parent.parent
+        / "fixtures"
+        / "public_mcp"
+        / "mint_manifest_donor_open_axis.json"
     ).read_text()
 )
 _FLOW_DIMENSIONS: list[dict[str, Any]] = _RECORDED_DONOR_MINT["manifest"]["coverage"]["dimensions"]
@@ -3371,10 +3376,12 @@ _FIXTURES = Path(__file__).parent.parent.parent / "fixtures"
 def test_member_digest_matches_the_digest_dfo_apis_computed() -> None:
     """The recorded "education grants from France, 2020-2024" block states a 183-member
     family digest, and the recorded mint's trace serves those 183 members."""
-    block = json.loads((_FIXTURES / "family_spec_blocks.json").read_text())[
+    block = json.loads((_FIXTURES / "turn" / "family_spec_blocks.json").read_text())[
         "france_education_grants"
     ]["parts"][0]["spec"]
-    trace = json.loads((_FIXTURES / "mint_trace_france_education_grants.json").read_text())
+    trace = json.loads(
+        (_FIXTURES / "cards" / "mint_trace_france_education_grants.json").read_text()
+    )
     approved = source_from_spec_block(block)
     entries = trace["trace"]["resolved_stat_vars"]
 
@@ -4078,7 +4085,9 @@ def test_a_group_restated_by_its_registered_name_names_the_members_search_bound_
 
 # Dev Search's parts for named sets, keyed by task (`searches`).
 _NAMED_SETS = json.loads(
-    (Path(__file__).parent.parent.parent / "fixtures" / "search_named_sets.json").read_text()
+    (
+        Path(__file__).parent.parent.parent / "fixtures" / "agents" / "search_named_sets.json"
+    ).read_text()
 )["searches"]
 
 

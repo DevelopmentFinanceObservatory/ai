@@ -1820,8 +1820,8 @@ async def test_a_short_series_entity_the_source_labels_none_for_is_named_by_the_
 # Graph nodes recorded from the nodes route: a CRS purpose code, whose label carries its
 # code system after it, and a node of another kind.
 _NODES = Path(__file__).resolve().parents[4] / "data-mcp" / "tests" / "fixtures"
-_CODE_NODE = CodeNode.model_validate_json((_NODES / "node_code.json").read_text())
-_OTHER_NODE = OtherNode.model_validate_json((_NODES / "node_other.json").read_text())
+_CODE_NODE = CodeNode.model_validate_json((_NODES / "upstream" / "node_code.json").read_text())
+_OTHER_NODE = OtherNode.model_validate_json((_NODES / "upstream" / "node_other.json").read_text())
 
 
 @pytest.mark.parametrize(

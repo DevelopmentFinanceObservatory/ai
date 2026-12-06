@@ -400,6 +400,7 @@ def france_kenya_converted() -> dict[str, Any]:
             / "data-mcp"
             / "tests"
             / "fixtures"
+            / "definitions"
             / "resolve_aid_france_kenya.json"
         ).read_text()
     )

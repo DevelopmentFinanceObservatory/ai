@@ -518,20 +518,22 @@ async def test_a_declared_wholes_dataset_reaches_a_later_turn_under_the_wholes_o
     assert "US aid to health" not in line
 
 
-# The France block `fixtures/aligned_total_plan_stored.json` was recorded against.
+# The France block `fixtures/graph/aligned_total_plan_stored.json` was recorded against.
 _STORED_FRANCE = _another_part(_US_MULTILATERAL)
 
 
 async def test_a_paused_plan_stored_before_the_change_approves_on_its_revision(
     pg_engine: AsyncEngine,
 ) -> None:
-    """`fixtures/aligned_total_plan_stored.json` holds the session state the comparison
+    """`fixtures/graph/aligned_total_plan_stored.json` holds the session state the comparison
     above leaves, stored before a requirement recorded what alignment did: the plan,
     its total moved onto the multilateral row, and that compile held as an aligned
     pin. The plan loads under the revision it was stored with, and, paused on its
     card, approves under the revision the card shows."""
     recorded = json.loads(
-        (Path(__file__).parents[1] / "fixtures" / "aligned_total_plan_stored.json").read_text()
+        (
+            Path(__file__).parents[1] / "fixtures" / "graph" / "aligned_total_plan_stored.json"
+        ).read_text()
     )
     stored = {
         **recorded["state"],

@@ -1746,7 +1746,7 @@ def test_a_figure_at_a_named_past_year_grounds_once_the_case_lists_it() -> None:
 def test_a_card_of_24_series_gives_its_smallest_and_a_series_past_its_twelfth() -> None:
     """A recorded bar chart of the 24 largest donors to Malawi, whose fact
     summary lists twelve. Iceland is fifteenth."""
-    drawn = json.loads((HARNESS_FIXTURES / "drawn_bar_of_24_donors.json").read_text())
+    drawn = json.loads((HARNESS_FIXTURES / "cards" / "drawn_bar_of_24_donors.json").read_text())
     frame = {
         "event": "component.created",
         "payload": {"component": {key: drawn[key] for key in ("type", "title", "series")}},
@@ -1778,7 +1778,7 @@ def test_a_card_of_24_series_gives_its_smallest_and_a_series_past_its_twelfth() 
 def test_a_cards_counts_ground_the_reply_that_cites_them() -> None:
     """The card draws 24 series and its title says they are the largest of
     70. No step frame is here to repeat the title."""
-    drawn = json.loads((HARNESS_FIXTURES / "drawn_bar_of_24_donors.json").read_text())
+    drawn = json.loads((HARNESS_FIXTURES / "cards" / "drawn_bar_of_24_donors.json").read_text())
     title = {"text": drawn["title"], "authorship": "model"}
     frame = {
         "event": "component.created",
@@ -1820,7 +1820,7 @@ def test_a_reply_listing_a_ranking_under_the_period_note_is_held_value_by_value(
     """The case lists no figure and the card's own figures are its largest
     and smallest, so each listed value is held to the point drawn for its
     series in 2024. Iceland is past the twelve series the summary lists."""
-    drawn = json.loads((HARNESS_FIXTURES / "drawn_bar_of_24_donors.json").read_text())
+    drawn = json.loads((HARNESS_FIXTURES / "cards" / "drawn_bar_of_24_donors.json").read_text())
     frame = {
         "event": "component.created",
         "payload": {"component": {key: drawn[key] for key in ("type", "title", "series")}},
@@ -1842,7 +1842,7 @@ def test_a_value_of_a_series_called_by_another_name_is_undecided() -> None:
     """The reply shortens "United States of America", which no label matches,
     so its value sits beside a label that is not its own. Once the message
     spells the label out elsewhere, the value is held to the label beside it."""
-    drawn = json.loads((HARNESS_FIXTURES / "drawn_bar_of_24_donors.json").read_text())
+    drawn = json.loads((HARNESS_FIXTURES / "cards" / "drawn_bar_of_24_donors.json").read_text())
     frame = {
         "event": "component.created",
         "payload": {"component": {key: drawn[key] for key in ("type", "title", "series")}},

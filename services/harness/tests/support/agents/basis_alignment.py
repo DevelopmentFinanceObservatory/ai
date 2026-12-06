@@ -25,6 +25,7 @@ _FRANCE_KENYA = json.loads(
         / "data-mcp"
         / "tests"
         / "fixtures"
+        / "definitions"
         / "resolve_aid_france_kenya.json"
     ).read_text()
 )["parts"][0]["spec"]
@@ -266,7 +267,7 @@ class ProviderCompiles:
 # parts' wholes and a grants part with no sector choice, each a one-part
 # envelope's part, by name.
 US_2023: dict[str, dict[str, Any]] = json.loads(
-    (Path(__file__).parents[2] / "fixtures" / "share_whole_us_2023.json").read_text()
+    (Path(__file__).parents[2] / "fixtures" / "agents" / "share_whole_us_2023.json").read_text()
 )
 
 

@@ -6615,7 +6615,7 @@ def _dac_humanitarian_searched() -> SelectedSource:
     return outcome_from_envelope({"parts": [part]}).sources[0]
 
 
-_NAMED_SETS = Path(__file__).parent.parent.parent / "fixtures" / "search_named_sets.json"
+_NAMED_SETS = Path(__file__).parent.parent.parent / "fixtures" / "agents" / "search_named_sets.json"
 
 
 @pytest.mark.parametrize(
@@ -10753,7 +10753,9 @@ def test_a_whole_its_source_leaves_open_on_both_sides_is_summed_keeping_the_part
 
 
 _RECORDED_CARDS = json.loads(
-    (Path(__file__).parent.parent.parent / "fixtures" / "plan_card_recorded.json").read_text()
+    (
+        Path(__file__).parent.parent.parent / "fixtures" / "cards" / "plan_card_recorded.json"
+    ).read_text()
 )
 
 
@@ -10787,7 +10789,9 @@ def test_a_recorded_share_of_a_donor_s_total_holds_its_part(
 
 
 _UK_ODA = json.loads(
-    (Path(__file__).parent.parent.parent / "fixtures" / "prices_decision_uk_oda.json").read_text()
+    (
+        Path(__file__).parent.parent.parent / "fixtures" / "agents" / "prices_decision_uk_oda.json"
+    ).read_text()
 )
 
 

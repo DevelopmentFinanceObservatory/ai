@@ -1375,7 +1375,7 @@ def test_a_target_year_outside_search_s_bounds_refuses_its_seed(target_year: obj
 
 def _region_members_block() -> dict[str, Any]:
     """The spec block for health expenditure per capita over Africa's countries."""
-    fixture = Path(__file__).parents[1] / "fixtures" / "search_spec_region_members.json"
+    fixture = Path(__file__).parents[1] / "fixtures" / "turn" / "search_spec_region_members.json"
     return json.loads(fixture.read_text())["spec"]
 
 
@@ -1496,7 +1496,9 @@ def test_a_set_within_search_s_own_bounds_seeds_whole(group: dict[str, Any]) -> 
 def test_a_seed_takes_every_key_search_serves_on_a_set(case: str) -> None:
     """DAC countries' total as Search serves it, with its registry id, its members and
     whether it holds a multilateral, seeds with every key it was served."""
-    fixture = Path(__file__).parents[1] / "fixtures" / "share_whole_dac_donor_wholes.json"
+    fixture = (
+        Path(__file__).parents[1] / "fixtures" / "agents" / "share_whole_dac_donor_wholes.json"
+    )
     block = json.loads(fixture.read_text())[case]["whole"]
 
     seed = Seed.model_validate({"spec": block, "operations": []})

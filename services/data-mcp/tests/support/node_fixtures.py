@@ -22,7 +22,7 @@ from data_mcp.upstream.nodes import HeldNode
 
 from .upstream_client import SyncHandler
 
-_FIXTURES_DIR = Path(__file__).parent.parent / "fixtures"
+_FIXTURES_DIR = Path(__file__).parent.parent / "fixtures" / "upstream"
 
 NODE_FIXTURES = (
     "node_stat_var",

@@ -1596,7 +1596,7 @@ async def test_an_approval_for_a_superseded_revision_routes_to_amend(
 # workflow is pinned to the schemas `ScriptedSurface` served at that commit,
 # which it still serves.
 _BASE_FORMAT_PLAN: dict[str, Any] = json.loads(
-    (Path(__file__).parents[1] / "fixtures" / "revision_base_plans.json").read_text()
+    (Path(__file__).parents[1] / "fixtures" / "graph" / "revision_base_plans.json").read_text()
 )["aggregate"]
 
 
@@ -1683,7 +1683,7 @@ async def test_a_saved_plan_whose_retrieval_posts_its_spec_id_alone_runs_as_save
 # A population rank as the code at commit 2563638 compiled it against the tool
 # schemas the servers declared then.
 _BASE_FORMAT_LIVE_PLAN: dict[str, Any] = json.loads(
-    (Path(__file__).parents[1] / "fixtures" / "revision_base_plans.json").read_text()
+    (Path(__file__).parents[1] / "fixtures" / "graph" / "revision_base_plans.json").read_text()
 )["rank"]
 
 
@@ -1983,7 +1983,7 @@ _VALUE_AND_GROWTH = next(
     PlannerPlan.model_validate(row["plan"])
     for row in json.loads(
         (
-            Path(__file__).resolve().parents[1] / "fixtures" / "legacy_compiled_plans.json"
+            Path(__file__).resolve().parents[1] / "fixtures" / "plan" / "legacy_compiled_plans.json"
         ).read_text()
     )
     if row["id"] == "growth-decline-german-oda/reference"

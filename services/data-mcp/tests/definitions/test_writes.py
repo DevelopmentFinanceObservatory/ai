@@ -52,7 +52,7 @@ def _spec(fixture: str) -> dict[str, Any]:
 
 
 async def test_a_searched_definition_is_stored_as_its_identity_alone() -> None:
-    spec = _spec("resolve_health_spending_broad.json")
+    spec = _spec("definitions/resolve_health_spending_broad.json")
 
     definition = stored_definition(spec)
     assert definition is not None
@@ -67,14 +67,14 @@ async def test_a_searched_definition_is_stored_as_its_identity_alone() -> None:
 
 
 def test_a_block_without_a_definition_stores_nothing() -> None:
-    spec = _spec("resolve_population_guatemala.json")
+    spec = _spec("definitions/resolve_population_guatemala.json")
 
     assert stored_definition({**spec, "definition": None}) is None
     assert stored_definition({**spec, "definition": {"schema_version": 1}}) is None
 
 
 def test_a_definition_that_does_not_hash_to_its_spec_id_is_refused() -> None:
-    spec = copy.deepcopy(_spec("resolve_population_guatemala.json"))
+    spec = copy.deepcopy(_spec("definitions/resolve_population_guatemala.json"))
     spec["definition"]["identity"]["requested_window"] = {"kind": "latest"}
 
     with pytest.raises(IdentityMismatch) as refused:
@@ -85,7 +85,7 @@ def test_a_definition_that_does_not_hash_to_its_spec_id_is_refused() -> None:
 
 async def test_an_unreachable_store_refuses_retryably() -> None:
     set_store(_FailingStore())
-    definition = stored_definition(_spec("resolve_population_guatemala.json"))
+    definition = stored_definition(_spec("definitions/resolve_population_guatemala.json"))
     assert definition is not None
 
     result = await put_definitions([definition])
@@ -102,13 +102,13 @@ async def test_nothing_to_write_never_reaches_the_store() -> None:
 
 
 def test_a_searched_definition_is_its_identity_alone() -> None:
-    spec = _spec("resolve_health_spending_broad.json")
+    spec = _spec("definitions/resolve_health_spending_broad.json")
 
     assert stored_definition(spec) == caller_definition(spec["definition"])
 
 
 def test_a_caller_definition_that_does_not_hash_to_its_spec_id_is_refused() -> None:
-    spec = copy.deepcopy(_spec("resolve_population_guatemala.json"))
+    spec = copy.deepcopy(_spec("definitions/resolve_population_guatemala.json"))
     spec["definition"]["identity"]["requested_window"] = {"kind": "latest"}
 
     with pytest.raises(IdentityMismatch):
@@ -155,7 +155,7 @@ def test_a_caller_identity_with_no_canonical_form_is_refused() -> None:
 
 
 def test_a_windowed_identity_hashes_as_the_scope_surgery_would() -> None:
-    spec = _spec("resolve_health_spending_broad.json")
+    spec = _spec("definitions/resolve_health_spending_broad.json")
     window = {"kind": "range", "start_year": 2024, "end_year": 2024}
 
     spec_id, identity = windowed_identity(spec["definition"]["identity"], window)
@@ -170,7 +170,7 @@ def test_a_windowed_identity_hashes_as_the_scope_surgery_would() -> None:
 
 @pytest.mark.parametrize(
     "answer",
-    json.loads((_FIXTURES / "scoped_mint_2024.json").read_text())["answers"],
+    json.loads((_FIXTURES / "definitions" / "scoped_mint_2024.json").read_text())["answers"],
     ids=["education-aid-to-kenya", "education-aid-every-donor"],
 )
 def test_a_windowed_identity_is_the_one_dfo_apis_mints_for_the_scoped_seed(
@@ -183,7 +183,7 @@ def test_a_windowed_identity_is_the_one_dfo_apis_mints_for_the_scoped_seed(
     only its spec_id is recorded: the dev registry answers 422 for that id,
     and 404 for one it never registered.
     """
-    window = json.loads((_FIXTURES / "scoped_mint_2024.json").read_text())["window"]
+    window = json.loads((_FIXTURES / "definitions" / "scoped_mint_2024.json").read_text())["window"]
 
     spec_id, identity = windowed_identity(answer["seed"]["identity"], window)
 
@@ -195,8 +195,16 @@ def test_a_windowed_identity_is_the_one_dfo_apis_mints_for_the_scoped_seed(
 @pytest.mark.parametrize(
     ("fixture", "start_year", "minted"),
     [
-        ("resolve_health_spending_broad.json", 2000, "spec_45564d96005936f5ee6d649e84d6df64"),
-        ("resolve_gdp_per_capita_guatemala.json", 1990, "spec_184dd9f8d800d0a2059882c1c381b50f"),
+        (
+            "definitions/resolve_health_spending_broad.json",
+            2000,
+            "spec_45564d96005936f5ee6d649e84d6df64",
+        ),
+        (
+            "definitions/resolve_gdp_per_capita_guatemala.json",
+            1990,
+            "spec_184dd9f8d800d0a2059882c1c381b50f",
+        ),
     ],
 )
 def test_an_identity_over_a_range_with_no_end_year_is_the_one_dfo_apis_serves(
@@ -223,7 +231,7 @@ def test_an_identity_over_a_range_with_no_end_year_is_the_one_dfo_apis_serves(
 
 def test_a_unit_identity_is_the_one_dfo_apis_serves_for_a_unit_resubmit() -> None:
     """Recorded from the dev API: `unitAid` resubmitted with `facets.unit` EUR, constant, 2024."""
-    recorded = json.loads((_FIXTURES / "unit_conversion_aid.json").read_text())
+    recorded = json.loads((_FIXTURES / "definitions" / "unit_conversion_aid.json").read_text())
 
     spec_id, identity = unit_identity(recorded["identity"], recorded["unit"])
 

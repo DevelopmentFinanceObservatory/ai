@@ -4222,7 +4222,7 @@ def test_every_decision_fixes_field_is_declared_by_a_requirement_class() -> None
 # --- Limits on the plan's text and collections -----------------------------------------
 
 _RECORDED_PLANS_FILE = (
-    Path(__file__).resolve().parents[2] / "fixtures" / "harness-translator-v1.evalset.json"
+    Path(__file__).resolve().parents[2] / "fixtures" / "plan" / "harness-translator-v1.evalset.json"
 )
 
 
@@ -6022,7 +6022,12 @@ def test_a_copy_of_a_recorded_dataset_over_another_window_keeps_the_set_its_plac
 ):
     # A recorded dataset over Africa's countries, copied over the
     # question's own years, still names Africa, so the copy's resubmit asks for it.
-    fixture = Path(__file__).parent.parent.parent / "fixtures" / "search_spec_region_members.json"
+    fixture = (
+        Path(__file__).parent.parent.parent
+        / "fixtures"
+        / "turn"
+        / "search_spec_region_members.json"
+    )
     africa = source_from_spec_block(json.loads(fixture.read_text())["spec"])
     assert africa.identity is not None
     window = {"kind": "range", "start_year": 2010, "end_year": 2020}

@@ -55,7 +55,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from ..studio.store_clock import StoreClock
 
 CORPUS = json.loads(
-    (Path(__file__).parents[2] / "fixtures" / "legacy_compiled_plans.json").read_text()
+    (Path(__file__).parents[2] / "fixtures" / "plan" / "legacy_compiled_plans.json").read_text()
 )
 
 

@@ -1153,7 +1153,7 @@ async def test_a_resolved_series_is_kept_as_a_fetch_keeps_it() -> None:
 
 
 _NAMED_SETS = json.loads(
-    (Path(__file__).parents[2] / "fixtures" / "search_named_sets.json").read_text()
+    (Path(__file__).parents[2] / "fixtures" / "agents" / "search_named_sets.json").read_text()
 )
 
 

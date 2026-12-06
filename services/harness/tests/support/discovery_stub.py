@@ -1,7 +1,7 @@
 """A canned data-mcp for the translator's discovery, with the real servers' schemas.
 
 `test_eval_outcomes.py` runs the translator over the cases of
-`fixtures/harness-translator-v1.evalset.json`. It grades what translation does
+`fixtures/plan/harness-translator-v1.evalset.json`. It grades what translation does
 with what discovery finds, not the search backend, so `search` here answers by
 the ask: one debt service source, one population source, one exports source,
 one official development assistance source, two aid candidates, and nothing for

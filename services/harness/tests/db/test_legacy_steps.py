@@ -1,6 +1,6 @@
 """Stored plans, submissions and run records rewritten from the legacy step shape.
 
-`fixtures/legacy_compiled_plans.json` holds 108 plans the planner-entry eval's
+`fixtures/plan/legacy_compiled_plans.json` holds 108 plans the planner-entry eval's
 recordings compile to, each with its workflow as the compiler wrote it while a
 step named its tool as `{server, name}`, and the revision that code computed.
 `planner.legacy_steps` rewrites each step to name its op by its bare name, and
@@ -70,7 +70,7 @@ from pydantic import BaseModel
 from pydantic_core import to_jsonable_python
 
 _CORPUS: list[dict[str, Any]] = json.loads(
-    (Path(__file__).parents[1] / "fixtures" / "legacy_compiled_plans.json").read_text()
+    (Path(__file__).parents[1] / "fixtures" / "plan" / "legacy_compiled_plans.json").read_text()
 )
 _IDS = [entry["id"] for entry in _CORPUS]
 _PINS = ("implementation_version", "input_schema_hash", "output_schema_hash")

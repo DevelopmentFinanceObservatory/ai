@@ -1,6 +1,6 @@
 """`matches_subset`: how a translation case's expected outcome is matched.
 
-A case in `fixtures/harness-translator-v1.evalset.json` states the outcome it expects
+A case in `fixtures/plan/harness-translator-v1.evalset.json` states the outcome it expects
 as a `tool_responses` entry of its turn's `intermediate_data`, named for the
 response it describes: `{"name": "translation", "response": {"outcome":
 "ok", "steps": [...], "sources": [...]}}` for a plan that has to compile, or

@@ -2589,7 +2589,7 @@ def test_propose_plan_accepts_a_set_larger_than_the_entity_limit_named_once(
 ) -> None:
     # Africa holds more members than a requirement may list, so a question about
     # African countries names the set once and asks for its members.
-    fixture = Path(__file__).parents[2] / "fixtures" / "search_spec_region_members.json"
+    fixture = Path(__file__).parents[2] / "fixtures" / "turn" / "search_spec_region_members.json"
     africa = json.loads(fixture.read_text())["spec"]["resolved"]["entities"]
     assert len(africa) > MAX_ENTITIES
     tools = planner_tools()
@@ -3545,7 +3545,7 @@ def test_a_pin_of_an_aid_measure_states_how_the_flow_is_counted(
 # Japan to Kenya: the same gross disbursements source offering net, the
 # netting basis named by the first query and elected by the engine for the second.
 _MEASURE_NAMED = json.loads(
-    (Path(__file__).parents[2] / "fixtures" / "search_measure_named.json").read_text()
+    (Path(__file__).parents[2] / "fixtures" / "agents" / "search_measure_named.json").read_text()
 )["blocks"]
 
 
@@ -8212,7 +8212,9 @@ _KENYA_ODA_NO_DONOR: dict[str, Any] = json.loads(
 # dfo-apis's offline engine answering the resubmit `compile_whole` posts for a DAC1 or
 # DAC2a donor's whole over every donor (`share_whole_dac_donor_wholes.json`).
 _DAC_DONOR_WHOLES: dict[str, Any] = json.loads(
-    (Path(__file__).parents[2] / "fixtures" / "share_whole_dac_donor_wholes.json").read_text()
+    (
+        Path(__file__).parents[2] / "fixtures" / "agents" / "share_whole_dac_donor_wholes.json"
+    ).read_text()
 )
 _AFRICA_PART = f"spec_{'a' * 32}"
 # The spec_id Search answers each whole with, by the axis it opens.
@@ -9179,7 +9181,9 @@ def test_a_part_with_no_scope_record_counts_the_recipients_its_definition_binds(
 # Search's parts and the wholes it derives from them, as dfo-apis answered the
 # `whole` request (`share_wholes_through_search.json`).
 _SEARCH_WHOLES: dict[str, Any] = json.loads(
-    (Path(__file__).parents[2] / "fixtures" / "share_wholes_through_search.json").read_text()
+    (
+        Path(__file__).parents[2] / "fixtures" / "turn" / "share_wholes_through_search.json"
+    ).read_text()
 )
 
 
@@ -11308,7 +11312,7 @@ def test_sides_on_one_series_before_alignment_move_together(decision: DecisionFa
 # search over every year with data, the second the spec_id a later search
 # minted for 1960-2024. They differ only in `requested_window`.
 _GDP_ALL, _GDP_1960_2024 = json.loads(
-    (Path(__file__).parents[2] / "fixtures" / "gdp_guatemala_definitions.json").read_text()
+    (Path(__file__).parents[2] / "fixtures" / "turn" / "gdp_guatemala_definitions.json").read_text()
 )
 
 
@@ -17450,7 +17454,9 @@ def test_a_period_rolling_open_over_a_pin_with_no_identity_on_record(
     ctx = _FakeToolContext()
     pin, block = _AID_SPEC, None
     if past_cap:
-        fixture = Path(__file__).parents[2] / "fixtures" / "search_spec_region_members.json"
+        fixture = (
+            Path(__file__).parents[2] / "fixtures" / "turn" / "search_spec_region_members.json"
+        )
         block = json.loads(fixture.read_text())["spec"]
         identity = block["definition"]["identity"]
         identity["padding"] = "x" * MAX_IDENTITY_BYTES
@@ -18474,7 +18480,7 @@ def test_a_shown_block_puts_its_identity_and_sets_on_record(
     unknown class puts no pin on record, and nor does an identity past
     `MAX_IDENTITY_BYTES` as compact JSON, since data-mcp's `resolve_definition`
     would refuse a copy of it (`caller_definition`)."""
-    fixture = Path(__file__).parents[2] / "fixtures" / "search_spec_region_members.json"
+    fixture = Path(__file__).parents[2] / "fixtures" / "turn" / "search_spec_region_members.json"
     block = json.loads(fixture.read_text())["spec"]
     identity = block["definition"]["identity"]
     if change == "unknown-class":

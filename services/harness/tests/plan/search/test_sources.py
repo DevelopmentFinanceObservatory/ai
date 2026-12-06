@@ -43,15 +43,17 @@ SPEC_KENYA = "spec_" + "a" * 32
 SPEC_OTHER = "spec_" + "b" * 32
 
 _PLACE_SCOPE_BLOCK = (
-    Path(__file__).parent.parent.parent / "fixtures" / "search_spec_place_scope.json"
+    Path(__file__).parent.parent.parent / "fixtures" / "pipeline" / "search_spec_place_scope.json"
 )
 
 
-_ROLE_OPEN_BLOCK = Path(__file__).parent.parent.parent / "fixtures" / "search_spec_role_open.json"
+_ROLE_OPEN_BLOCK = (
+    Path(__file__).parent.parent.parent / "fixtures" / "pipeline" / "search_spec_role_open.json"
+)
 
 
 _MEASURE_NAMED_BLOCKS = (
-    Path(__file__).parent.parent.parent / "fixtures" / "search_measure_named.json"
+    Path(__file__).parent.parent.parent / "fixtures" / "agents" / "search_measure_named.json"
 )
 
 

@@ -13706,7 +13706,9 @@ async def test_a_seed_past_the_size_cap_fails_its_step_and_the_turn_answers_the_
 # The Spec block the dev Search API served for "top 5 donors of education aid
 # to Kenya": a CRS flow with Kenya bound under `destination`.
 _KENYA_SPEC = json.loads(
-    (Path(__file__).parents[1] / "fixtures" / "seed_education_aid_kenya.json").read_text()
+    (
+        Path(__file__).parents[1] / "fixtures" / "studio" / "seed_education_aid_kenya.json"
+    ).read_text()
 )["spec"]
 
 

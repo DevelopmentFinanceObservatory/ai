@@ -49,7 +49,9 @@ def test_stat_var_count_is_what_alias_recorded_and_none_for_a_retrieval() -> Non
 
 
 _FRANCE_EDUCATION_GRANTS: dict[str, Any] = json.loads(
-    (Path(__file__).parents[2] / "fixtures" / "mint_trace_france_education_grants.json").read_text()
+    (
+        Path(__file__).parents[2] / "fixtures" / "cards" / "mint_trace_france_education_grants.json"
+    ).read_text()
 )
 
 

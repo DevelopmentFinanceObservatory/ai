@@ -54,8 +54,10 @@ from ..support.get_data_tool import (
 from ..support.upstream_client import text_of
 
 _FIXTURES = Path(__file__).parent.parent / "fixtures"
-_COMPOSITE = json.loads((_FIXTURES / "mint_composite_kenya_education.json").read_text())
-_EVERY_PARTY = json.loads((_FIXTURES / "mint_crs_health_every_party.json").read_text())
+_COMPOSITE = json.loads(
+    (_FIXTURES / "get_data" / "mint_composite_kenya_education.json").read_text()
+)
+_EVERY_PARTY = json.loads((_FIXTURES / "get_data" / "mint_crs_health_every_party.json").read_text())
 
 _MANIFESTS: dict[str, dict[str, Any]] = {
     "kenya-education-composite": _COMPOSITE,
@@ -63,7 +65,7 @@ _MANIFESTS: dict[str, dict[str, Any]] = {
 }
 
 
-_KINDS_FRAME = (_FIXTURES / "mint_crs_health_every_party_kinds.parquet").read_bytes()
+_KINDS_FRAME = (_FIXTURES / "get_data" / "mint_crs_health_every_party_kinds.parquet").read_bytes()
 
 
 def _parquet(table: pa.Table) -> bytes:

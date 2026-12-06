@@ -1,6 +1,6 @@
 """The revision format: what `plan_revision` and `requirement_revision` hash.
 
-`fixtures/revision_base_plans.json` holds two plans as the code at commit
+`fixtures/graph/revision_base_plans.json` holds two plans as the code at commit
 2563638 serialised them, each beside the revisions that code computed: the
 scripted plan with a decision that fixes its reduction (`aggregate`), and a
 population rank compiled against the tool schemas the servers declared at
@@ -55,7 +55,7 @@ from pydantic import BaseModel
 
 _FIXTURES = Path(__file__).parents[2] / "fixtures"
 _RECORDED: dict[str, dict[str, Any]] = json.loads(
-    (_FIXTURES / "revision_base_plans.json").read_text()
+    (_FIXTURES / "graph" / "revision_base_plans.json").read_text()
 )
 _BASE_FIELDS: dict[str, list[str]] = json.loads(
     (_FIXTURES / "plan" / "revision_base_fields.json").read_text()

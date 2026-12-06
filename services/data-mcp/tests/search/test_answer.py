@@ -17,7 +17,7 @@ from data_mcp.search.digest import render_digest
 from ..support.digest_corpus import CASES
 from ..support.search_digest import _envelope, _part, _skill, _spec, _with_skills
 
-_FIXTURES = Path(__file__).parent.parent / "fixtures"
+_FIXTURES = Path(__file__).parent.parent / "fixtures" / "definitions"
 _CAPTURED = (
     "resolve_population_guatemala",
     "resolve_gdp_per_capita_guatemala",
