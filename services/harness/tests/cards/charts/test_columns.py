@@ -18,7 +18,7 @@ import pytest
 from analysis_mcp.opspec.units import coordinate_text
 from dfo_frame_grammar import Frame, UnitCell
 from harness.cards.charts.binding import FrameColumns, count_series, kept_points, series_bound
-from harness.cards.charts.intent import latest_window
+from harness.cards.charts.facts import latest_window
 from harness.cards.frames import rows as frame_rows
 from harness.cards.frames.reply_figures import DrawnSeries, Point, drawn_series
 from harness.tools import charts

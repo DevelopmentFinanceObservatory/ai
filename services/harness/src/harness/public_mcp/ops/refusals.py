@@ -48,7 +48,7 @@ from typing import Any, Literal
 
 from common.mcp.refusal import RetryMode
 
-from harness.cards.charts.intent import pointer_root
+from harness.cards.charts.revise import pointer_root
 from harness.public_mcp.catalogue import (
     DATA_TOOLS,
     MACROS,

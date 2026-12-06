@@ -26,22 +26,23 @@ from harness.cards.charts.binding import (
     enriched_member,
     frame_span,
 )
-from harness.cards.charts.intent import (
-    PLACEMENT_FAULT,
+from harness.cards.charts.facts import (
     ChartFacts,
     ChartIntent,
     ChartRefusal,
     ChartRequest,
     Order,
     Placement,
-    change_refused,
-    decide_with_reads,
     latest_window,
+)
+from harness.cards.charts.limits import LINE_CHART_SERIES, SERIES_PER_COMPONENT, TABLE_ROWS
+from harness.cards.charts.read_protocol import PLACEMENT_FAULT, decide_with_reads
+from harness.cards.charts.revise import (
+    change_refused,
     new_headline_change,
     pointer_root,
     same_select,
 )
-from harness.cards.charts.limits import LINE_CHART_SERIES, SERIES_PER_COMPONENT, TABLE_ROWS
 from harness.cards.frames.reply_figures import (
     DrawnSeries,
     card_result,

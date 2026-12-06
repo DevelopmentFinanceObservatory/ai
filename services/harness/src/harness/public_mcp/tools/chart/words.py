@@ -11,7 +11,8 @@ from typing import Any
 from common.mcp.refusal import RetryMode
 from common.reading.lists import joined
 
-from harness.cards.charts.intent import DERIVED_SUFFIXES, NON_SERIES, ChartRefusal, ChartType
+from harness.cards.charts.facts import ChartRefusal, ChartType
+from harness.cards.charts.revise import DERIVED_SUFFIXES, NON_SERIES
 from harness.pipeline.contracts import HarnessCode
 
 # Each recipe's presentation-mcp member type, one to one.

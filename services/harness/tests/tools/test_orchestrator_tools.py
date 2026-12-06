@@ -58,10 +58,10 @@ from harness.agents.planner.reads import reading_pins
 from harness.agents.planner.submit import chain as submission_service
 from harness.agents.planner.submit import held as held_
 from harness.cards.charts import binding as chart_binding
-from harness.cards.charts import intent as chart_intent
 from harness.cards.charts import limits as model_facing_limits
+from harness.cards.charts import read_protocol
 from harness.cards.charts.binding import ChartLimits, empty_select_refusal
-from harness.cards.charts.intent import ChartIntent, ChartRefusal, Reads, latest_window
+from harness.cards.charts.facts import ChartIntent, ChartRefusal, Reads, latest_window
 from harness.cards.frames import derived as derived_frames
 from harness.cards.frames import rows as frame_rows
 from harness.cards.frames.derived import DerivedFile
@@ -6279,7 +6279,7 @@ async def test_a_decision_asking_past_its_reads_refuses_that_chart_and_logs(
         answered.append(query)
         return frame_rows.PlacementFacts(select=None)
 
-    monkeypatch.setattr(chart_intent, "decide", asks_again)
+    monkeypatch.setattr(read_protocol, "decide", asks_again)
     monkeypatch.setattr(charts_, "placement_facts", answer)
     chart = charts_.Chart.model_validate(
         _wide_chart(type="line_chart") | {"frame": frame_id_for(_DERIVED_REF)}
@@ -6292,7 +6292,7 @@ async def test_a_decision_asking_past_its_reads_refuses_that_chart_and_logs(
 
     assert isinstance(decided, ChartRefusal)
     assert decided.refusal["code"] == "chart_not_drawn"
-    assert len(answered) == chart_intent.MOST_READS
+    assert len(answered) == read_protocol.MOST_READS
     assert [record.levelno for record in caplog.records] == [logging.ERROR]
 
 

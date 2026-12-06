@@ -203,18 +203,22 @@ from pydantic import PrivateAttr
 
 from harness.cards.charts import limits as model_facing_limits
 from harness.cards.charts.binding import frame_span
-from harness.cards.charts.intent import (
-    CLEARED,
+from harness.cards.charts.facts import (
     ChartFacts,
     ChartIntent,
     ChartRefusal,
     ChartRequest,
-    Edit,
-    Named,
     Order,
     Placement,
+    stored_stated_change,
+)
+from harness.cards.charts.intent import window_of
+from harness.cards.charts.read_protocol import decide_with_reads
+from harness.cards.charts.revise import (
+    CLEARED,
+    Edit,
+    Named,
     change_refused,
-    decide_with_reads,
     frame_moves_periods,
     members_order,
     new_headline_change,
@@ -225,8 +229,6 @@ from harness.cards.charts.intent import (
     same_select,
     shown_select,
     stored_compare,
-    stored_stated_change,
-    window_of,
 )
 from harness.cards.frames.rows import (
     KindsUnread,

@@ -52,19 +52,25 @@ from pydantic import BaseModel
 
 from harness.cards.charts import limits as model_facing_limits
 from harness.cards.charts.binding import frame_span, period_inside
-from harness.cards.charts.intent import (
-    CLEARED,
+from harness.cards.charts.facts import (
     ChangeDropped,
     ChartFacts,
     ChartIntent,
     ChartRefusal,
     ChartRequest,
     ChartType,
-    Edit,
-    Named,
     Order,
     Placement,
-    decide_with_reads,
+    series_unit,
+    stated_change,
+    stored_stated_change,
+)
+from harness.cards.charts.intent import window_of
+from harness.cards.charts.read_protocol import decide_with_reads
+from harness.cards.charts.revise import (
+    CLEARED,
+    Edit,
+    Named,
     frame_moves_periods,
     members_order,
     new_headline_change,
@@ -72,11 +78,7 @@ from harness.cards.charts.intent import (
     revised_change,
     revised_request,
     same_select,
-    series_unit,
-    stated_change,
     stored_order,
-    stored_stated_change,
-    window_of,
 )
 from harness.cards.frames.provenance import (
     CARD_FRAME_KEY,

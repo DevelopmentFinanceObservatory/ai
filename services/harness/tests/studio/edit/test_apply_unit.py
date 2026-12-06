@@ -33,13 +33,9 @@ from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from dfo_analysis_engine.place_type import IDENTITY_KEY_AXES
 from dfo_frame_grammar import Frame
 from harness.cards.charts.binding import FrameColumns
-from harness.cards.charts.intent import (
-    ChartFacts,
-    ChartIntent,
-    Placement,
-    decide_with_reads,
-    revised_request,
-)
+from harness.cards.charts.facts import ChartFacts, ChartIntent, Placement
+from harness.cards.charts.read_protocol import decide_with_reads
+from harness.cards.charts.revise import revised_request
 from harness.cards.frames import rows as frame_rows
 from harness.cards.frames.provenance import (
     CARD_LINEAGE_KEY,
