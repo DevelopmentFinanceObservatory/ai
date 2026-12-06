@@ -37,7 +37,6 @@ _NO_TOOL_ID = (
             "harness/tools/reference.py",
             "harness/live_refresh.py",
             "harness/mcp_client.py",
-            "harness/tools/build.py",
             "harness/recipe_replay.py",
             "harness/scripted.py",
             "harness/studio_edit.py",

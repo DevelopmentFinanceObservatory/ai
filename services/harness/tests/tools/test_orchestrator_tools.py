@@ -151,7 +151,6 @@ from harness.studio_state import (
 from harness.studio_store import keep_turn_records
 from harness.studio_translate import _RecordingExecutor, _Translator, current_segment
 from harness.tools import budgets
-from harness.tools import build as orchestrator_tools
 from harness.tools import charts as charts_
 from harness.tools import texts as texts_
 from harness.tools.build import build_orchestrator_tools
@@ -2620,19 +2619,19 @@ async def test_a_card_whose_figures_cannot_be_read_keeps_its_entry_and_the_chart
 ) -> None:
     """Building a card's figures runs after the card is on the canvas, so a
     failure there costs that card's figures alone."""
-    read = orchestrator_tools.card_result
+    read = charts_.card_result
 
     def unreadable_once(series: Any, **asked: Any) -> dict[str, Any]:
-        monkeypatch.setattr(orchestrator_tools, "card_result", read)
+        monkeypatch.setattr(charts_, "card_result", read)
         raise TypeError("'<' not supported between instances of 'NoneType' and 'int'")
 
-    monkeypatch.setattr(orchestrator_tools, "card_result", unreadable_once)
+    monkeypatch.setattr(charts_, "card_result", unreadable_once)
     executor = FakeExecutor()
     tools, ctx = _tools(executor=executor)
     await tools["fetch"](SPEC_LIFE, ctx)
     chart = _one_chart(frame_id_for(REF))[0]
 
-    with caplog.at_level(logging.ERROR, logger=orchestrator_tools.__name__):
+    with caplog.at_level(logging.ERROR, logger=charts_.__name__):
         drawn = await tools["make_charts"](
             [chart | {"title": "Unread"}, chart | {"type": "table"}], ctx
         )
@@ -2739,7 +2738,7 @@ async def test_a_table_of_breakdown_codes_names_its_series_by_their_labels(
         frame_reads.append(ref)
         return frame_rows.FrameUnread(reason="failed")
 
-    monkeypatch.setattr(orchestrator_tools, "frame_work", frame_work)
+    monkeypatch.setattr(charts_, "frame_work", frame_work)
     monkeypatch.setattr(frame_rows, "read_frame", read_frame)
     tools, ctx = _tools(executor=executor)
     await tools["fetch"](SPEC_LIFE, ctx)
@@ -2852,7 +2851,7 @@ async def test_a_card_whose_name_read_fails_keeps_its_ids(
     ]
     executor = FakeExecutor()
     executor.written = drawn_cards.write_reply(envelope)
-    monkeypatch.setattr(orchestrator_tools, "read_graph_nodes", read)
+    monkeypatch.setattr(charts_, "read_graph_nodes", read)
     monkeypatch.setattr(breakdown_labels, "LABELS_READ_DEADLINE_S", 0.05)
     tools, ctx = _tools(executor=executor)
     await tools["fetch"](SPEC_LIFE, ctx)
@@ -2892,8 +2891,8 @@ async def test_a_coordinate_the_frame_adds_is_named_by_its_place() -> None:
     chart = _one_chart(frame_id_for(REF))[0] | {"state_values_for": ["Ukraine"]}
 
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(orchestrator_tools, "read_graph_nodes", read)
-        patch.setattr(orchestrator_tools, "frame_work", frame_work)
+        patch.setattr(charts_, "read_graph_nodes", read)
+        patch.setattr(charts_, "frame_work", frame_work)
         (card,) = (await tools["make_charts"]([chart], ctx))["charts"]
 
     assert asked == [["country/UKR"]]
@@ -4623,7 +4622,7 @@ async def test_a_stat_card_whose_change_the_platform_refuses_is_written_without_
     await tools["fetch"](SPEC_LIFE, ctx)
     card = _wide_chart(type="stat_card", select_json=_KENYA_SELECT, **chart)
 
-    with caplog.at_level(logging.WARNING, logger="harness.tools.build"):
+    with caplog.at_level(logging.WARNING, logger="harness.tools.charts"):
         (drawn,) = (await tools["make_charts"]([card], ctx))["charts"]
 
     intents = _intents(executor.executor)
@@ -4707,7 +4706,7 @@ async def test_a_change_the_platform_leaves_out_lands_once_with_its_caveat_alone
     tools, ctx = _tools(executor=executor)
     await tools["fetch"](SPEC_LIFE, ctx)
 
-    with caplog.at_level(logging.WARNING, logger="harness.tools.build"):
+    with caplog.at_level(logging.WARNING, logger="harness.tools.charts"):
         result = await tools["make_charts"](
             [_wide_chart(type="stat_card", select_json=_KENYA_SELECT)], ctx
         )
@@ -6726,7 +6725,6 @@ async def test_make_charts_keeps_the_cap_refusal_when_the_frame_cannot_be_ranked
     (refused,) = result["charts"]
     loggers = {record.name for record in caplog.records} & {
         frame_rows.__name__,
-        orchestrator_tools.__name__,
         charts_.__name__,
     }
     assert loggers == ({frame_rows.__name__} if warned else set())
@@ -8890,7 +8888,7 @@ async def test_a_chart_over_its_limit_ends_cut_or_refused(
     (`harness.frame_rows.frame_work`)."""
     cell = _CUT_CASES[case]
     store = _Counted(cell.make())
-    read, read_rows = orchestrator_tools.frame_work, frame_rows.read_frame
+    read, read_rows = charts_.frame_work, frame_rows.read_frame
     returned: list[Any] = []
 
     async def reading(ref: Any, work: Any) -> Any:
@@ -8901,7 +8899,7 @@ async def test_a_chart_over_its_limit_ends_cut_or_refused(
         returned.append(await read_rows(ref, work))
         return returned[-1]
 
-    monkeypatch.setattr(orchestrator_tools, "frame_work", reading)
+    monkeypatch.setattr(charts_, "frame_work", reading)
     monkeypatch.setattr(frame_rows, "read_frame", reading_rows)
     refusal = _LINE_SERIES_REFUSAL if cell.type_ == "line_chart" else _TABLE_ROWS_REFUSAL
     monkeypatch.setattr(frame_rows, "read_derived_marker", _marker_of)
