@@ -20,7 +20,7 @@ from analysis_mcp.digest.quotient_of import render_quotient_of_digest
 from analysis_mcp.digest.rank import render_rank_digest
 from analysis_mcp.digest.row_ops import render_filter_digest, render_join_digest
 from analysis_mcp.digest.share_of import render_share_of_digest
-from analysis_mcp.digest.shared import _cell_label
+from analysis_mcp.digest.shared import cell_label
 from analysis_mcp.summary.checks import VerbSummary
 from analysis_mcp.summary.models import (
     AggregateFacts,
@@ -60,11 +60,11 @@ def render_full_summary_digest(
 ) -> str:
     """`render_summary_digest` of `summary` before its `DIGEST_MAX_CHARS` backstop: the
     text the budget gate (`test_digest_budget.py`) measures."""
-    token = _cell_label.set(labels.label)
+    token = cell_label.set(labels.label)
     try:
         return _render_verb_digest(summary, heading=heading)
     finally:
-        _cell_label.reset(token)
+        cell_label.reset(token)
 
 
 _EI = ExecutionIdentity(

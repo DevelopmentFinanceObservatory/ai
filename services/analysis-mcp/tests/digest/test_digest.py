@@ -19,9 +19,9 @@ from analysis_mcp.digest.row_ops import render_filter_digest, render_join_digest
 from analysis_mcp.digest.share_of import render_share_of_digest
 from analysis_mcp.digest.shared import (
     LEAD_CHARS,
-    _absent_clause,
-    _format_number,
-    _two_sided_pooled_lines,
+    absent_clause,
+    format_number,
+    two_sided_pooled_lines,
 )
 from analysis_mcp.summary.models import (
     AggregateFacts,
@@ -100,7 +100,7 @@ def _summary(
     ids=["negative-zero", "bare-trailing-dot-zero", "fractional-precision"],
 )
 def test_format_number_drops_float_noise_and_keeps_precision(value: float, text: str) -> None:
-    assert _format_number(value) == text
+    assert format_number(value) == text
 
 
 def test_digest_names_the_group_by_and_aggregation() -> None:
@@ -1210,7 +1210,7 @@ def test_a_rank_digest_tags_each_private_pair_beside_itself(
 
 def test_a_rank_digest_tags_a_labelled_private_pair_after_its_dcid() -> None:
     """A labelled cell reads `label (value)`, and the tag follows the whole cell."""
-    token = shared._cell_label.set(
+    token = shared.cell_label.set(
         lambda column, value: "Gates Foundation" if value == "GatesFoundation" else None
     )
     try:
@@ -1221,7 +1221,7 @@ def test_a_rank_digest_tags_a_labelled_private_pair_after_its_dcid() -> None:
             private=((PROVIDER, "GatesFoundation"),),
         )
     finally:
-        shared._cell_label.reset(token)
+        shared.cell_label.reset(token)
 
     assert _private_tags(digest) == [(PROVIDER, "Gates Foundation (GatesFoundation)")]
 
@@ -1276,11 +1276,11 @@ def test_a_digest_names_only_the_cells_it_shows(render: Callable[[], str]) -> No
     def record(column: str, value: str) -> None:
         named.append((column, value))
 
-    token = shared._cell_label.set(record)
+    token = shared.cell_label.set(record)
     try:
         digest = render()
     finally:
-        shared._cell_label.reset(token)
+        shared.cell_label.reset(token)
 
     assert named
     assert [cell for cell in named if f"{cell[0]}={cell[1]}" not in digest] == []
@@ -1296,13 +1296,13 @@ def test_a_digest_names_only_the_cells_it_shows(render: Callable[[], str]) -> No
 def test_a_long_label_is_cut_and_its_dcid_is_shown_whole(label: str, shown: str) -> None:
     """A label and its dcid share the 200-character cap, the dcid first: ` (dcid:R0)` takes
     10, so a label past 190 is cut and the dcid a selection binds survives."""
-    token = shared._cell_label.set(
+    token = shared.cell_label.set(
         lambda column, value: label if (column, value) == ("recipient", "dcid:R0") else None
     )
     try:
         digest = _zero_denominator_digest(1)
     finally:
-        shared._cell_label.reset(token)
+        shared.cell_label.reset(token)
 
     assert f"recipient={shown} (dcid:R0)" in digest
 
@@ -1986,7 +1986,7 @@ def test_absent_clause_names_every_absent_period_when_the_sample_is_exhaustive()
     interval = Interval(
         start="2021", end="2022", contiguous=False, absent=("2022",), absent_count=1
     )
-    assert _absent_clause(interval) == "; 2022 absent"
+    assert absent_clause(interval) == "; 2022 absent"
 
 
 def test_absent_clause_names_the_true_total_when_the_sample_is_truncated() -> None:
@@ -1996,14 +1996,14 @@ def test_absent_clause_names_the_true_total_when_the_sample_is_truncated() -> No
     """
     absent = tuple(str(year) for year in range(2001, 2011))
     interval = Interval(start="2000", end="2020", contiguous=False, absent=absent, absent_count=19)
-    clause = _absent_clause(interval)
+    clause = absent_clause(interval)
     assert clause.startswith("; 2001, 2002")
     assert clause.endswith("(19 total)")
 
 
 def test_absent_clause_says_every_period_is_present_when_contiguous() -> None:
     interval = Interval(start="2021", end="2022", contiguous=True)
-    assert _absent_clause(interval) == "; every period in the span is present"
+    assert absent_clause(interval) == "; every period in the span is present"
 
 
 # Exclusions block: which reasons render ---------------------------------------
@@ -2337,8 +2337,8 @@ def test_a_two_sided_sum_counts_the_pooled_roles_it_does_not_show(
     whole = {"numerator_pooled": _pools(1), "denominator_pooled": _pools(1)}
     cut = model.model_construct(**{**whole, member: _pools(LIST_CAP + 3)})
 
-    assert _two_sided_pooled_lines(model.model_construct(**whole)) == []
-    assert _two_sided_pooled_lines(cut) == [f"{subject} pools 3 more role(s) not shown."]
+    assert two_sided_pooled_lines(model.model_construct(**whole)) == []
+    assert two_sided_pooled_lines(cut) == [f"{subject} pools 3 more role(s) not shown."]
 
 
 def test_an_aggregate_sum_counts_the_pooled_roles_it_does_not_show() -> None:

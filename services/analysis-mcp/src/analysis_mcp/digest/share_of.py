@@ -10,24 +10,24 @@ from dfo_analysis_engine.unit_refs import PERCENT_UNIT
 from dfo_client_contract.analysis_summary import LIST_CAP
 
 from analysis_mcp.digest.shared import (
-    _MAGNITUDE_SELECTION,
-    _NO_DENOMINATOR_MATCH,
-    _NO_SHARED_PERIOD,
-    _coverage_line,
-    _dropped_keys_lines,
-    _dropped_line_covers,
-    _finish_sections,
-    _format_number,
-    _key_text,
-    _periods_left_out_lines,
-    _shown_warnings,
-    _side_text,
-    _sources_clause,
-    _time_line,
-    _truncation_note,
-    _two_sided_pooled_lines,
-    _unit_text,
+    MAGNITUDE_SELECTION,
+    NO_DENOMINATOR_MATCH,
+    NO_SHARED_PERIOD,
+    coverage_line,
+    dropped_keys_lines,
+    dropped_line_covers,
+    finish_sections,
+    format_number,
+    key_text,
+    periods_left_out_lines,
     result_warnings_block,
+    shown_warnings,
+    side_text,
+    sources_clause,
+    time_line,
+    truncation_note,
+    two_sided_pooled_lines,
+    unit_text,
 )
 from analysis_mcp.summary.models import PeriodShare, ShareOfFacts
 
@@ -39,8 +39,8 @@ def _percent_text(share: PeriodShare) -> str:
 
 def _share_line(share: PeriodShare) -> str:
     return (
-        f"  {share.time_period}: {_format_number(share.numerator_value)} / "
-        f"{_format_number(share.denominator_value)} = {_percent_text(share)}"
+        f"  {share.time_period}: {format_number(share.numerator_value)} / "
+        f"{format_number(share.denominator_value)} = {_percent_text(share)}"
     )
 
 
@@ -62,15 +62,15 @@ def _key_share_block(
     more than the `count` shares shown states how many it has, and its largest share,
     which the summary keeps beside its first and its latest and which can fall in a
     period no other shown share is near."""
-    key_text = _key_text(key)
+    key_words = key_text(key)
     lines = [_share_line(share) for share in shares]
     if count == len(shares):
         first_latest = _first_latest_text(shares[0], shares[-1], count=len(shares))
-        return "\n".join([f"{key_text} [{len(shares)} period(s)], {first_latest}:", *lines])
+        return "\n".join([f"{key_words} [{len(shares)} period(s)], {first_latest}:", *lines])
     # `max` keeps the earliest of equal shares, as the summary's rule picks it.
     largest = max(shares, key=lambda share: abs(share.percent))
     heading = (
-        f"{key_text} [{count:,} period(s), {len(shares)} shown], "
+        f"{key_words} [{count:,} period(s), {len(shares)} shown], "
         f"first {shares[0].time_period}: {_percent_text(shares[0])}; "
         f"largest {largest.time_period}: {_percent_text(largest)}; "
         f"latest {shares[-1].time_period}: {_percent_text(shares[-1])}:"
@@ -88,13 +88,13 @@ def _key_share_heading(
     """One key's heading with no period lines: its share count and its first, largest
     and latest share, or its one share. The summary keeps a key's largest share among
     those it shows, so `max` over them is the key's largest."""
-    key_text = _key_text(key)
+    key_words = key_text(key)
     if count == 1:
-        return f"{key_text} [1 period(s)], {_first_latest_text(shares[0], shares[0], count=1)}"
+        return f"{key_words} [1 period(s)], {_first_latest_text(shares[0], shares[0], count=1)}"
     # `max` keeps the earliest of equal shares, as the summary's rule picks it.
     largest = max(shares, key=lambda share: abs(share.percent))
     return (
-        f"{key_text} [{count:,} period(s)], "
+        f"{key_words} [{count:,} period(s)], "
         f"first {shares[0].time_period}: {_percent_text(shares[0])}; "
         f"largest {largest.time_period}: {_percent_text(largest)}; "
         f"latest {shares[-1].time_period}: {_percent_text(shares[-1])}"
@@ -129,7 +129,7 @@ def render_share_of_digest(
     heading alone, with its share count and its first, largest and latest
     share, and no period lines.
     """
-    unit_text = _unit_text(PERCENT_UNIT)
+    unit_words = unit_text(PERCENT_UNIT)
     shares = result.period_shares
     keyed = any(share.key for share in shares.shown)
     lead: list[str] = []
@@ -155,8 +155,8 @@ def render_share_of_digest(
                     "shares",
                 ]
             )
-        shares_block += _truncation_note(
-            list(grouped), result.key_count, selection=_MAGNITUDE_SELECTION
+        shares_block += truncation_note(
+            list(grouped), result.key_count, selection=MAGNITUDE_SELECTION
         )
     else:
         head = f"share_of: {shares.count} matched period(s)"
@@ -169,16 +169,16 @@ def render_share_of_digest(
         # which periods was this share near zero?"
         lines = [_share_line(share) for share in shares.shown]
         shares_block = "\n".join([f"{shares.count} period share(s):", *lines])
-        shares_block += _truncation_note(shares.shown, shares.count, selection=_MAGNITUDE_SELECTION)
+        shares_block += truncation_note(shares.shown, shares.count, selection=MAGNITUDE_SELECTION)
 
-    clause = _sources_clause(result, head=head)
-    header = f"{head}{clause}, in per cent ({unit_text})"
+    clause = sources_clause(result, head=head)
+    header = f"{head}{clause}, in per cent ({unit_words})"
     label_line = (
         f"stat_var {result.stat_var}: "
-        f"{_side_text(result.numerator_stat_var, result.numerator_resolved_unit)} as a share of "
-        f"{_side_text(result.denominator_stat_var, result.denominator_resolved_unit)}"
+        f"{side_text(result.numerator_stat_var, result.numerator_resolved_unit)} as a share of "
+        f"{side_text(result.denominator_stat_var, result.denominator_resolved_unit)}"
     )
-    coverage_line = _coverage_line(result, keyed=keyed)
+    coverage = coverage_line(result, keyed=keyed)
 
     # What the share leaves out comes straight after the header, the first
     # and latest share and the label, as `render_quotient_of_digest` places
@@ -187,26 +187,26 @@ def render_share_of_digest(
         header,
         *lead,
         label_line,
-        *_two_sided_pooled_lines(
+        *two_sided_pooled_lines(
             result,
             keyed_roles=frozenset(role for share in shares.shown for role, _ in share.key),
         ),
-        *_periods_left_out_lines(result),
-        *_dropped_keys_lines(
+        *periods_left_out_lines(result),
+        *dropped_keys_lines(
             (
-                (_NO_DENOMINATOR_MATCH, result.unmatched_keys),
-                (_NO_SHARED_PERIOD, result.keys_without_shared_period),
+                (NO_DENOMINATOR_MATCH, result.unmatched_keys),
+                (NO_SHARED_PERIOD, result.keys_without_shared_period),
             )
         ),
         shares_block,
-        coverage_line,
+        coverage,
     ]
-    if warnings := _shown_warnings(result, clause=clause):
+    if warnings := shown_warnings(result, clause=clause):
         sections.append(result_warnings_block(warnings))
-    return _finish_sections(
+    return finish_sections(
         sections,
-        exclusions=[exclusion for exclusion in exclusions if not _dropped_line_covers(exclusion)],
-        time_line=_time_line(time),
+        exclusions=[exclusion for exclusion in exclusions if not dropped_line_covers(exclusion)],
+        time_line=time_line(time),
         derived=derived,
         op_spec_hash=op_spec_hash,
         content_version=content_version,

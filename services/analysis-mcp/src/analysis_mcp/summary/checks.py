@@ -24,20 +24,20 @@ from dfo_client_contract.analysis_summary import (
 from pydantic import BaseModel, ConfigDict, Field, create_model, model_validator
 
 from analysis_mcp.summary.models import (
-    _CAPS,
-    _FACTS_BY_KIND,
-    _PARTITION_BY,
+    CAPS,
+    FACTS_BY_KIND,
     FACTS_BY_VERB,
+    PARTITION_BY,
     Caps,
     DetailOmitted,
     ExclusionCount,
+    Facts,
     RankFacts,
     ResultFacts,
     SummaryExclusion,
     SummaryTime,
-    _Facts,
-    _folded,
-    _refusal,
+    folded,
+    refusal,
 )
 from analysis_mcp.summary.result import AnalysisWarning, StatVarsSummed, VerbResult
 
@@ -60,12 +60,12 @@ def _wire_summary(summary: Mapping[str, Any]) -> Mapping[str, Any]:
     except MalformedSummaryError as exc:
         # The error's text is its loc and its message; the refusal places the loc.
         message = str(exc).removeprefix(f"{'/'.join(map(str, exc.loc))}: ")
-        raise _refusal(exc.loc, message, None, code=exc.code) from None
+        raise refusal(exc.loc, message, None, code=exc.code) from None
     return summary
 
 
 def _validated_call(
-    summary: Mapping[str, Any], *, kind: str, parameters: _Facts, caps: Caps
+    summary: Mapping[str, Any], *, kind: str, parameters: Facts, caps: Caps
 ) -> _Call:
     """`summary`'s bounded result and its checked `parameters`, read into the facts of
     its `kind`, each list folded with its count and its stamped cap (`_folded`).
@@ -75,18 +75,18 @@ def _validated_call(
     """
     stated = summary.get(BOUNDED_MEMBER)
     result = (
-        {**_folded(stated, SUMMARY_TABLE[kind], caps), "caps": caps}
+        {**folded(stated, SUMMARY_TABLE[kind], caps), "caps": caps}
         if isinstance(stated, Mapping)
         else stated
     )
     partition_by = _ranked_within(parameters)
     return _CALL_BY_KIND[kind].model_validate(
         {"result": result, "parameters": parameters},
-        context={_PARTITION_BY: partition_by, _CAPS: caps},
+        context={PARTITION_BY: partition_by, CAPS: caps},
     )
 
 
-def _parameters(summary: Mapping[str, Any], kind: str) -> _Facts:
+def _parameters(summary: Mapping[str, Any], kind: str) -> Facts:
     """`summary`'s parameters checked against those its `kind`'s digest reads
     (`summary_kind`), checked before any cut reads them, an error placed under
     `parameters`.
@@ -100,43 +100,43 @@ def _parameters(summary: Mapping[str, Any], kind: str) -> _Facts:
     return checked.parameters
 
 
-def _ranked_within(parameters: _Facts) -> tuple[str, ...]:
+def _ranked_within(parameters: Facts) -> tuple[str, ...]:
     return parameters.partition_by if isinstance(parameters, RankParameters) else ()
 
 
-class AggregateParameters(_Facts):
+class AggregateParameters(Facts):
     aggregation: str
     group_by: tuple[str, ...] = ()
 
 
-class GrowthParameters(_Facts):
+class GrowthParameters(Facts):
     window_start: str
     window_end: str
     entity_by: tuple[str, ...] = ()
 
 
-class RankParameters(_Facts):
+class RankParameters(Facts):
     rank_by: tuple[str, ...] = ()
     partition_by: tuple[str, ...] = ()
 
 
-class FilterParameters(_Facts):
+class FilterParameters(Facts):
     predicates: tuple[Any, ...] = ()
 
 
-class PairedParameters(_Facts):
+class PairedParameters(Facts):
     """The canonical `on` of a paired call: each `data`-side column to the other
     side's column holding the same entities."""
 
     on: dict[str, str] = Field(min_length=1)
 
 
-class _NoParameters(_Facts):
+class _NoParameters(Facts):
     pass
 
 
 # The canonical op-spec parameters each kind's digest reads (`summary_kind`).
-_PARAMETERS_BY_KIND: Mapping[str, type[_Facts]] = {
+_PARAMETERS_BY_KIND: Mapping[str, type[Facts]] = {
     "aggregate": AggregateParameters,
     "growth": GrowthParameters,
     "rank": RankParameters,
@@ -145,7 +145,7 @@ _PARAMETERS_BY_KIND: Mapping[str, type[_Facts]] = {
 }
 
 
-class _Call(_Facts):
+class _Call(Facts):
     """The part of a summary checked against its verb's facts and parameters, so a
     field error is placed under `result` or `parameters`."""
 
@@ -153,7 +153,7 @@ class _Call(_Facts):
     parameters: Any
 
 
-class _ParametersCall(_Facts):
+class _ParametersCall(Facts):
     """A summary's parameters, checked against its verb's, so a field error is placed
     under `parameters`."""
 
@@ -166,7 +166,7 @@ _PARAMETERS_CALL_BY_KIND: Mapping[str, type[_ParametersCall]] = {
         __base__=_ParametersCall,
         parameters=(_PARAMETERS_BY_KIND.get(kind, _NoParameters), ...),
     )
-    for kind, facts in _FACTS_BY_KIND.items()
+    for kind, facts in FACTS_BY_KIND.items()
 }
 
 _CALL_BY_KIND: Mapping[str, type[_Call]] = {
@@ -176,7 +176,7 @@ _CALL_BY_KIND: Mapping[str, type[_Call]] = {
         result=(facts, ...),
         parameters=(_PARAMETERS_BY_KIND.get(kind, _NoParameters), ...),
     )
-    for kind, facts in _FACTS_BY_KIND.items()
+    for kind, facts in FACTS_BY_KIND.items()
 }
 
 

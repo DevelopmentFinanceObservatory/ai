@@ -93,7 +93,7 @@ def _content(population: Population) -> str:
     return population.model_dump_json()
 
 
-def _too_many(request: _AnchorRequest) -> ToolResult | None:
+def too_many(request: _AnchorRequest) -> ToolResult | None:
     """The refusal for populations of more than `MAX_DISTINCT_POPULATIONS`
     distinct entries, `None` otherwise. A repeated entry is walked once."""
     seen: set[str] = set()
@@ -115,7 +115,7 @@ def _too_many(request: _AnchorRequest) -> ToolResult | None:
     return None
 
 
-def _unmatched(request: _AnchorRequest) -> ToolResult | None:
+def unmatched(request: _AnchorRequest) -> ToolResult | None:
     """The refusal for a flat population or a root frame with no counterpart,
     `None` when each has one."""
     flat = list(_flat(request.populations))

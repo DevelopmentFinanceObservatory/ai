@@ -34,9 +34,9 @@ from pydantic import (
     with_config,
 )
 
-_MAX_COLUMN_NAME_CHARS = 200
-_MAX_CATEGORY_VALUE_CHARS = 500
-_MAX_AGGREGATION_NAME_CHARS = 64
+MAX_COLUMN_NAME_CHARS = 200
+MAX_CATEGORY_VALUE_CHARS = 500
+MAX_AGGREGATION_NAME_CHARS = 64
 # The longest period the frame grammar accepts is a day-grain span,
 # YYYY-MM-DD/YYYY-MM-DD, so an interval operand at any grain reaches the
 # filter's typed interval refusal.
@@ -147,10 +147,10 @@ class RootPopulation(BaseModel):
     spec_id: str = Field(pattern=r"^spec_[0-9a-f]{32}$")
     bindings: Annotated[
         dict[
-            Annotated[str, Field(min_length=1, max_length=_MAX_COLUMN_NAME_CHARS)],
+            Annotated[str, Field(min_length=1, max_length=MAX_COLUMN_NAME_CHARS)],
             Annotated[
                 tuple[
-                    Annotated[str, Field(min_length=1, max_length=_MAX_CATEGORY_VALUE_CHARS)], ...
+                    Annotated[str, Field(min_length=1, max_length=MAX_CATEGORY_VALUE_CHARS)], ...
                 ],
                 Field(min_length=1),
             ],
@@ -158,12 +158,12 @@ class RootPopulation(BaseModel):
         AfterValidator(canonical_bindings),
     ] = Field(default_factory=dict)
     levels: Annotated[
-        dict[Annotated[str, Field(min_length=1, max_length=_MAX_COLUMN_NAME_CHARS)], PlaceLevel],
+        dict[Annotated[str, Field(min_length=1, max_length=MAX_COLUMN_NAME_CHARS)], PlaceLevel],
         AfterValidator(canonical_levels),
         HASHED_WHEN_SET,
     ] = Field(default_factory=dict)
     strict_levels: Annotated[
-        tuple[Annotated[str, Field(min_length=1, max_length=_MAX_COLUMN_NAME_CHARS)], ...],
+        tuple[Annotated[str, Field(min_length=1, max_length=MAX_COLUMN_NAME_CHARS)], ...],
         AfterValidator(canonical_strict_levels),
         HASHED_WHEN_SET,
     ] = ()
@@ -217,8 +217,8 @@ class PairingPopulation(BaseModel):
     ]
     keys: Annotated[
         dict[
-            Annotated[str, Field(min_length=1, max_length=_MAX_COLUMN_NAME_CHARS)],
-            Annotated[str, Field(min_length=1, max_length=_MAX_COLUMN_NAME_CHARS)],
+            Annotated[str, Field(min_length=1, max_length=MAX_COLUMN_NAME_CHARS)],
+            Annotated[str, Field(min_length=1, max_length=MAX_COLUMN_NAME_CHARS)],
         ],
         Field(min_length=1),
         AfterValidator(canonical_keys),
@@ -299,7 +299,7 @@ def _implied_anchor(literal: str, ref: RollingRef) -> str:
     return shift_period(literal, -ref.offset)
 
 
-def _check_window_rolling(
+def check_window_rolling(
     rolling: WindowRolling | None,
     *,
     window_start: str | RelativeYear | None,
@@ -329,7 +329,7 @@ def _check_window_rolling(
         )
 
 
-def _window_order(start: str | RelativeYear | None, end: str | RelativeYear | None) -> int | None:
+def window_order(start: str | RelativeYear | None, end: str | RelativeYear | None) -> int | None:
     """How many years `end` lies after `start`, `None` when that is unknown here:
     a bound is unset, or one is a year and the other relative."""
     if isinstance(start, RelativeYear) and isinstance(end, RelativeYear):
@@ -358,7 +358,7 @@ class OrderedThresholdPredicate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     kind: Literal["ordered_threshold"] = "ordered_threshold"
-    column: str = Field(min_length=1, max_length=_MAX_COLUMN_NAME_CHARS)
+    column: str = Field(min_length=1, max_length=MAX_COLUMN_NAME_CHARS)
     op: Literal["gt", "gte", "lt", "lte", "eq", "ne"]
     value: (
         float
@@ -426,10 +426,10 @@ class CategoryMatchPredicate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     kind: Literal["category_match"] = "category_match"
-    column: str = Field(min_length=1, max_length=_MAX_COLUMN_NAME_CHARS)
-    values: tuple[
-        Annotated[str, Field(min_length=1, max_length=_MAX_CATEGORY_VALUE_CHARS)], ...
-    ] = Field(min_length=1)
+    column: str = Field(min_length=1, max_length=MAX_COLUMN_NAME_CHARS)
+    values: tuple[Annotated[str, Field(min_length=1, max_length=MAX_CATEGORY_VALUE_CHARS)], ...] = (
+        Field(min_length=1)
+    )
 
     @field_validator("values")
     @classmethod
@@ -458,7 +458,7 @@ class PlaceLevelPredicate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     kind: Literal["place_level"] = "place_level"
-    column: str = Field(min_length=1, max_length=_MAX_COLUMN_NAME_CHARS)
+    column: str = Field(min_length=1, max_length=MAX_COLUMN_NAME_CHARS)
     level: PlaceLevel
     strict: Annotated[bool, HASHED_WHEN_SET] = False
 

@@ -168,43 +168,43 @@ def _stamped_cap(bound: FieldBound, caps: Caps) -> int:
     raise AssertionError(f"the rule's {bound.name} names no stamped cap")
 
 
-def _folded(stated: Mapping[str, Any], table: Sequence[FieldBound], caps: Caps) -> dict[str, Any]:
+def folded(stated: Mapping[str, Any], table: Sequence[FieldBound], caps: Caps) -> dict[str, Any]:
     """`stated`, a bounded result, with each list `table` counts folded with its count
     and its stamped cap into one `Bounded` input. A list stated without its count is
     left without one, and refused when read."""
-    folded = dict(stated)
+    merged = dict(stated)
     for bound in table:
         if bound.rule == "object":
-            if isinstance(inner := folded.get(bound.name), Mapping):
-                folded[bound.name] = _folded(inner, bound.fields, caps)
+            if isinstance(inner := merged.get(bound.name), Mapping):
+                merged[bound.name] = folded(inner, bound.fields, caps)
             continue
-        if bound.count is None or bound.name not in folded:
+        if bound.count is None or bound.name not in merged:
             continue
-        folded[bound.name] = {
-            "shown": folded[bound.name],
-            "count": folded.pop(bound.count, None),
+        merged[bound.name] = {
+            "shown": merged[bound.name],
+            "count": merged.pop(bound.count, None),
             "cap": _stamped_cap(bound, caps),
         }
-    return folded
+    return merged
 
 
 _DECLARED_REASONS = frozenset(get_args(ExclusionReason))
 _DECLARED_SIDES = frozenset({None, *get_args(ExclusionSide)})
 
 # The validation context keys naming the call's `partition_by` and the summary's caps.
-_PARTITION_BY = "partition_by"
-_CAPS = "caps"
+PARTITION_BY = "partition_by"
+CAPS = "caps"
 
 
 def _caps_of(info: ValidationInfo) -> Caps:
-    return (info.context or {}).get(_CAPS) or Caps()
+    return (info.context or {}).get(CAPS) or Caps()
 
 
-class _Facts(BaseModel):
+class Facts(BaseModel):
     model_config = ConfigDict(extra="ignore", frozen=True)
 
 
-class _BoundedFacts(_Facts):
+class _BoundedFacts(Facts):
     """A verb's result facts, in the bounded shape: each list holding the entries the
     rule shows of it beside its count (`_check_bounded`), cut to the summary's stamped
     `caps`. A rank result's blocks are checked against the call's `partition_by` when
@@ -218,7 +218,7 @@ class _BoundedFacts(_Facts):
         if isinstance(self, RankFacts):
             blocks = ranks_by_block(self)
             _check_ranks(self, blocks)
-            check_rank_blocks(blocks, partition_by=(info.context or {}).get(_PARTITION_BY))
+            check_rank_blocks(blocks, partition_by=(info.context or {}).get(PARTITION_BY))
         return self
 
 
@@ -239,7 +239,7 @@ class SummaryExclusion(Exclusion):
         return self.reason in _DECLARED_REASONS and self.side in _DECLARED_SIDES
 
 
-class ExclusionCount(_Facts):
+class ExclusionCount(Facts):
     """The rows a summary's minimal header states left out for one reason on one side,
     in place of its exclusions."""
 
@@ -248,7 +248,7 @@ class ExclusionCount(_Facts):
     rows: int = Field(ge=0)
 
 
-class DetailOmitted(_Facts):
+class DetailOmitted(Facts):
     """What a summary states in place of its result past the rule's byte ceiling."""
 
     code: str
@@ -276,7 +276,7 @@ class SummaryInterval(Interval):
 SummaryTime = Annotated[SummaryObservation | SummaryInterval, Field(discriminator="kind")]
 
 
-class FacetPick(_Facts):
+class FacetPick(Facts):
     """One facet axis a side resolved to one declared value (`ref`), such as the
     `provenance` it was read from."""
 
@@ -284,7 +284,7 @@ class FacetPick(_Facts):
     ref: str
 
 
-class PooledParties(_Facts):
+class PooledParties(Facts):
     role: str
     count: int
     total_count: int
@@ -294,7 +294,7 @@ class PooledParties(_Facts):
     private_value: float | None = None
 
 
-class GroupSummary(_Facts):
+class GroupSummary(Facts):
     group_key: KeyPairs
     value: ReadNumber
     row_count: int
@@ -315,7 +315,7 @@ class AggregateFacts(_BoundedFacts):
     pooled_parties: Bounded[PooledParties] = Field(default_factory=_none)
 
 
-class EntityGrowth(_Facts):
+class EntityGrowth(Facts):
     entity_key: KeyPairs
     value_start: float
     value_end: float
@@ -329,7 +329,7 @@ class GrowthFacts(_BoundedFacts):
     change: Literal["relative", "absolute"]
 
 
-class EntityRank(_Facts):
+class EntityRank(Facts):
     entity_key: ReadKey
     value: float
     rank: ReadInteger
@@ -338,14 +338,14 @@ class EntityRank(_Facts):
     time_period: ReadText
 
 
-class RankPartition(_Facts):
+class RankPartition(Facts):
     """A partition of a rank block: its key and how many entries it ranks."""
 
     key: KeyPairs
     count: int = Field(ge=1)
 
 
-class RankBlock(_Facts):
+class RankBlock(Facts):
     """One block of a rank digest: one period's ranks when ranked per period
     (`time_period`), else every rank within the limit. `count` is the ranks it
     holds. Partitioned, `partitions` are those it shows, with their sizes, and
@@ -422,7 +422,7 @@ class RankFacts(_BoundedFacts):
     pooled_parties: Bounded[PooledParties] = Field(default_factory=_none)
 
 
-class PeriodComparison(_Facts):
+class PeriodComparison(Facts):
     time_period: str
     left_value: float
     right_value: float
@@ -450,14 +450,14 @@ class CompareFacts(_BoundedFacts):
     period_comparisons: Bounded[PeriodComparison]
 
 
-class PeriodSum(_Facts):
+class PeriodSum(Facts):
     time_period: str
     left_value: float
     right_value: float
     value: ReadNumber
 
 
-class PeriodLeftOut(_Facts):
+class PeriodLeftOut(Facts):
     time_period: str
     side: Literal["left", "right"]
     value: float
@@ -486,7 +486,7 @@ class SumOfFacts(_BoundedFacts):
     left_out: Bounded[PeriodLeftOut]
 
 
-class OneSidedPair(_Facts):
+class OneSidedPair(Facts):
     """A key under which one side alone reports periods: how many, and the first and
     the last of them."""
 
@@ -504,7 +504,7 @@ class OneSidedPair(_Facts):
         return self
 
 
-class PairedCell(_Facts):
+class PairedCell(Facts):
     """One paired member and period: both sides' values and the result's, `key`
     naming the member as the call's `data` side names it."""
 
@@ -559,7 +559,7 @@ class PairedFacts(_BoundedFacts):
     right_only_periods: Bounded[OneSidedPair]
 
 
-class PeriodShare(_Facts):
+class PeriodShare(Facts):
     time_period: str
     numerator_value: float
     denominator_value: float
@@ -599,7 +599,7 @@ class _TwoSidedFacts(_BoundedFacts):
     denominator_pooled: Bounded[PooledParties] = Field(default_factory=_none)
 
 
-class KeyShareCount(_Facts):
+class KeyShareCount(Facts):
     """A key a keyed share_of shows, and how many shares it has in the whole result."""
 
     key: ReadKey
@@ -619,7 +619,7 @@ class ShareOfFacts(_TwoSidedFacts):
     latest_share: PeriodShare | None = None
 
 
-class PeriodQuotient(_Facts):
+class PeriodQuotient(Facts):
     time_period: str
     numerator_value: float
     denominator_value: float
@@ -639,7 +639,7 @@ class QuotientOfFacts(_TwoSidedFacts):
     zero_denominator_periods: Bounded[str]
 
 
-class MatchedKey(_Facts):
+class MatchedKey(Facts):
     key: KeyPairs
     time_period: str
     left_value: ReadNumber
@@ -660,7 +660,7 @@ class JoinFacts(_BoundedFacts):
     right_dropped_key_count: int
 
 
-class FilterRowSummary(_Facts):
+class FilterRowSummary(Facts):
     row_key: KeyPairs
     value: ReadNumber
     unit: Unit = None
@@ -703,7 +703,7 @@ FACTS_BY_VERB: Mapping[str, type[ResultFacts]] = {
 }
 
 # The facts model of each kind (`summary_kind`): a verb's, and `PairedFacts`.
-_FACTS_BY_KIND: Mapping[str, type[ResultFacts]] = {**FACTS_BY_VERB, PAIRED: PairedFacts}
+FACTS_BY_KIND: Mapping[str, type[ResultFacts]] = {**FACTS_BY_VERB, PAIRED: PairedFacts}
 
 
 # The bounded shape. Each facts model checks the cross-field facts its digest lines
@@ -972,7 +972,7 @@ def check_rank_blocks(blocks: BlockRanks, *, partition_by: Sequence[str] | None)
 # its result folded into the facts model of its kind.
 
 
-def _refusal(
+def refusal(
     loc: tuple[str | int, ...], message: str, value: object, *, code: str | None = None
 ) -> ValidationError:
     """The refusal of `message` at `loc`; `code`, spec-kit's reason, rides in its context."""

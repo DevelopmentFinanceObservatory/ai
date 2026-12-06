@@ -1244,7 +1244,7 @@ class _NoisySurface(ScriptedSurface):
                         operation_id="op_123", poll_attempts=2, elapsed_s=31.0
                     )
                 ),
-                shared._identity_block(
+                shared.identity_block(
                     op_spec_hash="ops_" + "1" * 32,
                     content_version="ocv_" + "1" * 32,
                     execution_identity=ExecutionIdentity(**RUNNER_EXECUTION_IDENTITY),

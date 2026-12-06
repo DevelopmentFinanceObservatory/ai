@@ -66,9 +66,9 @@ from pydantic import (
 )
 
 from analysis_mcp.opspec.types import (
-    _MAX_AGGREGATION_NAME_CHARS,
-    _MAX_CATEGORY_VALUE_CHARS,
-    _MAX_COLUMN_NAME_CHARS,
+    MAX_AGGREGATION_NAME_CHARS,
+    MAX_CATEGORY_VALUE_CHARS,
+    MAX_COLUMN_NAME_CHARS,
     MAX_RANK_LIMIT,
     ConvertedUnit,
     FilterRolling,
@@ -77,8 +77,8 @@ from analysis_mcp.opspec.types import (
     Verb,
     WindowRolling,
     WindowYear,
-    _check_window_rolling,
-    _window_order,
+    check_window_rolling,
+    window_order,
 )
 from analysis_mcp.opspec.units import unit_json
 
@@ -106,8 +106,8 @@ def _parse_pinned_unit(value: object) -> UnitCell:
     if isinstance(value, (UnitRequest, ComposedUnitCell)):
         return value
     if isinstance(value, str):
-        if len(value) > _MAX_COLUMN_NAME_CHARS:
-            raise ValueError(f"a unit ref has at most {_MAX_COLUMN_NAME_CHARS} characters")
+        if len(value) > MAX_COLUMN_NAME_CHARS:
+            raise ValueError(f"a unit ref has at most {MAX_COLUMN_NAME_CHARS} characters")
         return value
     if isinstance(value, Mapping):
         unit = unit_cell_from_json(value)
@@ -115,9 +115,9 @@ def _parse_pinned_unit(value: object) -> UnitCell:
         if isinstance(unit, ComposedUnitCell):
             for part in (unit.numerator, unit.denominator):
                 ref = part.stat_var if isinstance(part, StatVarPartCell) else part
-                if isinstance(ref, str) and len(ref) > _MAX_COLUMN_NAME_CHARS:
+                if isinstance(ref, str) and len(ref) > MAX_COLUMN_NAME_CHARS:
                     raise ValueError(
-                        f"a composed unit's ref has at most {_MAX_COLUMN_NAME_CHARS} characters"
+                        f"a composed unit's ref has at most {MAX_COLUMN_NAME_CHARS} characters"
                     )
         return unit
     raise ValueError(
@@ -132,7 +132,7 @@ PinnedUnit = Annotated[
     UnitCell,
     PlainValidator(
         _parse_pinned_unit,
-        json_schema_input_type=Annotated[str, Field(max_length=_MAX_COLUMN_NAME_CHARS)]
+        json_schema_input_type=Annotated[str, Field(max_length=MAX_COLUMN_NAME_CHARS)]
         | ConvertedUnit
         | _ComposedUnitPin,
     ),
@@ -173,15 +173,13 @@ class AggregateOpSpec(_OpSpecBase):
     """
 
     verb: Literal[Verb.AGGREGATE] = Verb.AGGREGATE
-    group_by: tuple[
-        Annotated[str, Field(min_length=1, max_length=_MAX_COLUMN_NAME_CHARS)], ...
-    ] = ()
-    aggregation: str = Field(min_length=1, max_length=_MAX_AGGREGATION_NAME_CHARS)
+    group_by: tuple[Annotated[str, Field(min_length=1, max_length=MAX_COLUMN_NAME_CHARS)], ...] = ()
+    aggregation: str = Field(min_length=1, max_length=MAX_AGGREGATION_NAME_CHARS)
     unit: PinnedUnit | None = None
     allow_sparse_breakdowns: Annotated[bool, HASHED_WHEN_SET] = False
 
 
-_Column = Annotated[str, Field(min_length=1, max_length=_MAX_COLUMN_NAME_CHARS)]
+_Column = Annotated[str, Field(min_length=1, max_length=MAX_COLUMN_NAME_CHARS)]
 
 
 class PairingInvalidError(ValueError):
@@ -251,12 +249,12 @@ class _SlicePairOpSpec(_OpSpecBase):
 
     right_frame_ref: FrameRef | None = None
     left_entity: dict[
-        Annotated[str, Field(max_length=_MAX_COLUMN_NAME_CHARS)],
-        Annotated[str, Field(max_length=_MAX_CATEGORY_VALUE_CHARS)],
+        Annotated[str, Field(max_length=MAX_COLUMN_NAME_CHARS)],
+        Annotated[str, Field(max_length=MAX_CATEGORY_VALUE_CHARS)],
     ] = Field(default_factory=dict)
     right_entity: dict[
-        Annotated[str, Field(max_length=_MAX_COLUMN_NAME_CHARS)],
-        Annotated[str, Field(max_length=_MAX_CATEGORY_VALUE_CHARS)],
+        Annotated[str, Field(max_length=MAX_COLUMN_NAME_CHARS)],
+        Annotated[str, Field(max_length=MAX_CATEGORY_VALUE_CHARS)],
     ] = Field(default_factory=dict)
     left_unit: PinnedUnit | None = None
     right_unit: PinnedUnit | None = None
@@ -327,7 +325,7 @@ class GrowthOpSpec(_OpSpecBase):
     window_start: WindowYear
     window_end: WindowYear
     entity_by: tuple[
-        Annotated[str, Field(min_length=1, max_length=_MAX_COLUMN_NAME_CHARS)], ...
+        Annotated[str, Field(min_length=1, max_length=MAX_COLUMN_NAME_CHARS)], ...
     ] = ()
     unit: PinnedUnit | None = None
     change: Literal["relative", "absolute"] = "relative"
@@ -335,14 +333,14 @@ class GrowthOpSpec(_OpSpecBase):
 
     @model_validator(mode="after")
     def _window_is_ordered(self) -> GrowthOpSpec:
-        order = _window_order(self.window_start, self.window_end)
+        order = window_order(self.window_start, self.window_end)
         if order is not None and order <= 0:
             raise ValueError("window_end must be a later year than window_start")
         return self
 
     @model_validator(mode="after")
     def _rolling_agrees_with_the_window(self) -> GrowthOpSpec:
-        _check_window_rolling(
+        check_window_rolling(
             self.rolling, window_start=self.window_start, window_end=self.window_end
         )
         return self
@@ -390,10 +388,10 @@ class RankOpSpec(_OpSpecBase):
     """
 
     verb: Literal[Verb.RANK] = Verb.RANK
-    rank_by: tuple[Annotated[str, Field(min_length=1, max_length=_MAX_COLUMN_NAME_CHARS)], ...] = (
+    rank_by: tuple[Annotated[str, Field(min_length=1, max_length=MAX_COLUMN_NAME_CHARS)], ...] = (
         Field(min_length=1)
     )
-    aggregation: str | None = Field(default=None, max_length=_MAX_AGGREGATION_NAME_CHARS)
+    aggregation: str | None = Field(default=None, max_length=MAX_AGGREGATION_NAME_CHARS)
     window_start: WindowYear | None = None
     window_end: WindowYear | None = None
     unit: PinnedUnit | None = None
@@ -402,7 +400,7 @@ class RankOpSpec(_OpSpecBase):
     limit: Annotated[int | None, HASHED_WHEN_SET] = Field(default=None, ge=1, le=MAX_RANK_LIMIT)
     rolling: Annotated[WindowRolling | None, HASHED_WHEN_SET] = None
     partition_by: Annotated[
-        tuple[Annotated[str, Field(min_length=1, max_length=_MAX_COLUMN_NAME_CHARS)], ...],
+        tuple[Annotated[str, Field(min_length=1, max_length=MAX_COLUMN_NAME_CHARS)], ...],
         HASHED_WHEN_SET,
     ] = ()
     allow_sparse_breakdowns: Annotated[bool, HASHED_WHEN_SET] = False
@@ -417,14 +415,14 @@ class RankOpSpec(_OpSpecBase):
     def _window_bounds_are_paired(self) -> RankOpSpec:
         if (self.window_start is None) != (self.window_end is None):
             raise ValueError("window_start and window_end must both be set, or both be None")
-        order = _window_order(self.window_start, self.window_end)
+        order = window_order(self.window_start, self.window_end)
         if order is not None and order < 0:
             raise ValueError("window_end must not be earlier than window_start")
         return self
 
     @model_validator(mode="after")
     def _rolling_agrees_with_the_window(self) -> RankOpSpec:
-        _check_window_rolling(
+        check_window_rolling(
             self.rolling, window_start=self.window_start, window_end=self.window_end
         )
         return self
@@ -439,21 +437,21 @@ class _TwoSidedOpSpec(_OpSpecBase):
 
     denominator_frame_ref: FrameRef | None = None
     numerator_entity: dict[
-        Annotated[str, Field(max_length=_MAX_COLUMN_NAME_CHARS)],
-        Annotated[str, Field(max_length=_MAX_CATEGORY_VALUE_CHARS)],
+        Annotated[str, Field(max_length=MAX_COLUMN_NAME_CHARS)],
+        Annotated[str, Field(max_length=MAX_CATEGORY_VALUE_CHARS)],
     ] = Field(default_factory=dict)
     denominator_entity: dict[
-        Annotated[str, Field(max_length=_MAX_COLUMN_NAME_CHARS)],
-        Annotated[str, Field(max_length=_MAX_CATEGORY_VALUE_CHARS)],
+        Annotated[str, Field(max_length=MAX_COLUMN_NAME_CHARS)],
+        Annotated[str, Field(max_length=MAX_CATEGORY_VALUE_CHARS)],
     ] = Field(default_factory=dict)
     numerator_unit: PinnedUnit | None = None
     denominator_unit: PinnedUnit | None = None
     numerator_by: tuple[
-        Annotated[str, Field(min_length=1, max_length=_MAX_COLUMN_NAME_CHARS)], ...
+        Annotated[str, Field(min_length=1, max_length=MAX_COLUMN_NAME_CHARS)], ...
     ] = ()
     denominator_by: dict[
-        Annotated[str, Field(min_length=1, max_length=_MAX_COLUMN_NAME_CHARS)],
-        Annotated[str, Field(min_length=1, max_length=_MAX_COLUMN_NAME_CHARS)],
+        Annotated[str, Field(min_length=1, max_length=MAX_COLUMN_NAME_CHARS)],
+        Annotated[str, Field(min_length=1, max_length=MAX_COLUMN_NAME_CHARS)],
     ] = Field(default_factory=dict)
 
     @model_validator(mode="after")
@@ -567,12 +565,12 @@ class JoinOpSpec(_OpSpecBase):
     verb: Literal[Verb.JOIN] = Verb.JOIN
     right_frame_ref: FrameRef
     join_keys: tuple[
-        Annotated[str, Field(min_length=1, max_length=_MAX_COLUMN_NAME_CHARS)], ...
+        Annotated[str, Field(min_length=1, max_length=MAX_COLUMN_NAME_CHARS)], ...
     ] = ()
     right_keys: Annotated[
         dict[
-            Annotated[str, Field(min_length=1, max_length=_MAX_COLUMN_NAME_CHARS)],
-            Annotated[str, Field(min_length=1, max_length=_MAX_COLUMN_NAME_CHARS)],
+            Annotated[str, Field(min_length=1, max_length=MAX_COLUMN_NAME_CHARS)],
+            Annotated[str, Field(min_length=1, max_length=MAX_COLUMN_NAME_CHARS)],
         ],
         HASHED_WHEN_SET,
     ] = Field(default_factory=dict)

@@ -8,34 +8,34 @@ from dfo_analysis_engine.artifact import Exclusion, Time
 from dfo_analysis_engine.execution_identity import ExecutionIdentity
 
 from analysis_mcp.digest.shared import (
-    _MAGNITUDE_SELECTION,
-    _NO_DENOMINATOR_MATCH,
-    _NO_SHARED_PERIOD,
-    _coverage_line,
-    _dropped_keys_lines,
-    _dropped_line_covers,
-    _finish_sections,
-    _format_number,
-    _key_text,
-    _named,
-    _periods_left_out_lines,
-    _shown_warnings,
-    _side_text,
-    _sources_clause,
-    _time_line,
-    _truncation_note,
-    _two_sided_pooled_lines,
-    _unit_text,
+    MAGNITUDE_SELECTION,
+    NO_DENOMINATOR_MATCH,
+    NO_SHARED_PERIOD,
+    coverage_line,
+    dropped_keys_lines,
+    dropped_line_covers,
+    finish_sections,
+    format_number,
+    key_text,
+    named,
+    periods_left_out_lines,
     result_warnings_block,
+    shown_warnings,
+    side_text,
+    sources_clause,
+    time_line,
+    truncation_note,
+    two_sided_pooled_lines,
+    unit_text,
 )
 from analysis_mcp.summary.models import PeriodQuotient, QuotientOfFacts
 
 
 def _quotient_line(entry: PeriodQuotient) -> str:
-    label = f"{_key_text(entry.key)}, {entry.time_period}" if entry.key else entry.time_period
+    label = f"{key_text(entry.key)}, {entry.time_period}" if entry.key else entry.time_period
     return (
-        f"  {label}: {_format_number(entry.numerator_value)} / "
-        f"{_format_number(entry.denominator_value)} = {_format_number(entry.quotient)}"
+        f"  {label}: {format_number(entry.numerator_value)} / "
+        f"{format_number(entry.denominator_value)} = {format_number(entry.quotient)}"
     )
 
 
@@ -44,11 +44,11 @@ def _quotient_left_out_lines(result: QuotientOfFacts) -> list[str]:
     any: the periods and pairs `_periods_left_out_lines` names, the
     numerator keys the result holds no row for, by why, and cells whose
     denominator sums to zero."""
-    lines = _periods_left_out_lines(result)
-    lines += _dropped_keys_lines(
+    lines = periods_left_out_lines(result)
+    lines += dropped_keys_lines(
         (
-            (_NO_DENOMINATOR_MATCH, result.unmatched_keys),
-            (_NO_SHARED_PERIOD, result.keys_without_shared_period),
+            (NO_DENOMINATOR_MATCH, result.unmatched_keys),
+            (NO_SHARED_PERIOD, result.keys_without_shared_period),
             (
                 "with a zero denominator in every matched period",
                 result.keys_with_zero_denominator,
@@ -57,7 +57,7 @@ def _quotient_left_out_lines(result: QuotientOfFacts) -> list[str]:
     )
     if result.zero_denominator_cell_count:
         zero = result.zero_denominator_periods
-        periods = _named(zero.shown, total=zero.count)
+        periods = named(zero.shown, total=zero.count)
         lines.append(
             f"zero denominators: {result.zero_denominator_cell_count} matched cell(s) left out, "
             f"the denominator summing to zero there, in {periods}"
@@ -90,7 +90,7 @@ def render_quotient_of_digest(
     """
     quotients = result.period_quotients.shown
     count = result.period_quotients.count
-    unit_text = _unit_text(result.unit)
+    unit_words = unit_text(result.unit)
     keyed = any(entry.key for entry in quotients)
     counted = (
         f"{result.key_count} key(s), {count} matched (key, period) pair(s)"
@@ -98,35 +98,35 @@ def render_quotient_of_digest(
         else f"{count} matched period(s)"
     )
     head = f"{heading}: {counted}"
-    clause = _sources_clause(result, head=head)
-    header = f"{head}{clause}, in {unit_text}"
+    clause = sources_clause(result, head=head)
+    header = f"{head}{clause}, in {unit_words}"
     label_line = (
         f"stat_var {result.stat_var}: "
-        f"{_side_text(result.numerator_stat_var, result.numerator_resolved_unit)} divided by "
-        f"{_side_text(result.denominator_stat_var, result.denominator_resolved_unit)}"
+        f"{side_text(result.numerator_stat_var, result.numerator_resolved_unit)} divided by "
+        f"{side_text(result.denominator_stat_var, result.denominator_resolved_unit)}"
     )
 
     # The facts hold the largest quotients across every (key, period), as
     # `render_share_of_digest`'s hold its shares.
     quotients_block = "\n".join(
         [
-            f"{count} quotient(s), numerator / denominator, in {unit_text}:",
+            f"{count} quotient(s), numerator / denominator, in {unit_words}:",
             *(_quotient_line(entry) for entry in quotients),
         ]
     )
-    quotients_block += _truncation_note(quotients, count, selection=_MAGNITUDE_SELECTION)
+    quotients_block += truncation_note(quotients, count, selection=MAGNITUDE_SELECTION)
 
-    coverage_line = _coverage_line(result, keyed=keyed)
+    coverage = coverage_line(result, keyed=keyed)
 
-    sections = [header, label_line, *_two_sided_pooled_lines(result)]
+    sections = [header, label_line, *two_sided_pooled_lines(result)]
     sections += _quotient_left_out_lines(result)
-    sections += [quotients_block, coverage_line]
-    if warnings := _shown_warnings(result, clause=clause):
+    sections += [quotients_block, coverage]
+    if warnings := shown_warnings(result, clause=clause):
         sections.append(result_warnings_block(warnings))
-    return _finish_sections(
+    return finish_sections(
         sections,
-        exclusions=[exclusion for exclusion in exclusions if not _dropped_line_covers(exclusion)],
-        time_line=_time_line(time),
+        exclusions=[exclusion for exclusion in exclusions if not dropped_line_covers(exclusion)],
+        time_line=time_line(time),
         derived=derived,
         op_spec_hash=op_spec_hash,
         content_version=content_version,
