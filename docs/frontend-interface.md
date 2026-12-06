@@ -2,7 +2,7 @@
 
 This document tells you how to connect the Studio frontend to the agent
 service. It is the one document you need. The source of truth for every
-shape is `services/harness/src/harness/wire.py`, and
+shape is `services/harness/src/harness/wire/frames.py`, and
 `services/harness/tests/wire_fixtures/studio/` holds one example of each
 frame and request. This document agrees with both.
 
@@ -901,7 +901,7 @@ from (`min_catalog_version` currently equals it).
 ## 12. Prompt gallery and test material
 
 Each row is a real prompt and the behavior it causes. Every frame
-validates against the models in `services/harness/src/harness/wire.py`,
+validates against the models in `services/harness/src/harness/wire/frames.py`,
 and `services/harness/tests/wire_fixtures/studio/` holds one static
 example of each frame and request.
 

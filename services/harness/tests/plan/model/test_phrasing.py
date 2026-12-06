@@ -13,6 +13,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 import pytest
+from harness.cards.plan_card.display import requirement_rows
 from harness.plan.model import phrasing
 from harness.plan.model.decisions import Decision, DecisionFixes
 from harness.plan.model.plan import Plan
@@ -32,7 +33,6 @@ from harness.plan.terms.records import (
     Reduction,
     ValueThreshold,
 )
-from harness.plan_display import requirement_rows
 
 from ...support.requirement_builders import aggregate_of, filter_of, quotient_of, share_of
 

@@ -12,14 +12,14 @@ from __future__ import annotations
 from collections.abc import Collection, Mapping
 
 from harness.agents.planner.submit.pins import statement
-from harness.plan.model.plan import DecisionPick, Plan
-from harness.plan.model.requirements import AlignedInput
-from harness.plan_display import (
+from harness.cards.plan_card.display import (
     DECISION_CHOICE_PREFIX,
     chosen_count_decision,
     decision_option_id,
     switchable_decision,
 )
+from harness.plan.model.plan import DecisionPick, Plan
+from harness.plan.model.requirements import AlignedInput
 
 
 def is_decision_choice(choice_id: str) -> bool:

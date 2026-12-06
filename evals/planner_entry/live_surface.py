@@ -66,7 +66,7 @@ from data_mcp.upstream.nodes import NodeOutcome
 from dfo_frame_grammar import Frame
 from fastmcp import Client
 from harness.agents.host.surface import studio_deadlines
-from harness.derived_frames import derived_file
+from harness.cards.frames.derived import derived_file
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSchema
 from harness.pipeline.translation.discovery.definitions import graph_describe, graph_resolve

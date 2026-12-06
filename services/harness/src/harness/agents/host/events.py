@@ -22,7 +22,7 @@ from harness.agents.orchestrator.run import ModelResponded, TextDelta, ToolsAnsw
 
 if TYPE_CHECKING:
     # `harness.agents.planner.pydantic_run` reaches this module through `harness.agents.planner.call` and
-    # `harness.graph.orchestrate`, so its names are read for typing only.
+    # `harness.graph.nodes.orchestrate`, so its names are read for typing only.
     from harness.agents.planner.pydantic_run import PlannerAnswers, PlannerResponse
     from harness.pipeline.surface.tool_surface import ToolCallResult
 

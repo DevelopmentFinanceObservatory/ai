@@ -17,7 +17,28 @@ from data_mcp.search.tool import SearchPart
 from mcp import MCPError
 from mcp.types import REQUEST_TIMEOUT
 
-from harness.graph.state import (
+from harness.cards.records.plan import SearchReading, SiblingReading
+from harness.pipeline.contracts import HarnessCode, chosen_part
+from harness.pipeline.surface.tool_surface import ToolSurface, ToolSurfaceUnavailableError
+from harness.pipeline.translation.discovery.deadline import DefinitionNotResolvedError
+from harness.pipeline.translation.discovery.pins import PartNotResolvedError, resolved_spec
+from harness.pipeline.translation.discovery.resolution import resolve_definition
+from harness.plan.search.envelope import source_from_spec_block
+from harness.plan.search.families import default_reading, is_family
+from harness.plan.state.plan_slots import earlier_block, recorded_identity, scope_unread
+from harness.plan.state.standing import with_blocks
+from harness.plan.terms.parties import open_party, party_role
+from harness.tools.budgets import (
+    _held_entry,
+    _licensed_window,
+    _period_note_entry,
+    _spend,
+    _stated_frames,
+    _within,
+)
+from harness.tools.call import OrchestratorCall
+from harness.turn.price_gate import serve_part
+from harness.turn.slots.keys import (
     ORCHESTRATOR_FRAMES_KEY,
     ORCHESTRATOR_PRIOR_LEDGER_KEY,
     ORCHESTRATOR_READINGS_KEY,
@@ -31,27 +52,6 @@ from harness.graph.state import (
     stored_mapping,
     stored_sequence,
 )
-from harness.pipeline.contracts import HarnessCode, chosen_part
-from harness.pipeline.surface.tool_surface import ToolSurface, ToolSurfaceUnavailableError
-from harness.pipeline.translation.discovery.deadline import DefinitionNotResolvedError
-from harness.pipeline.translation.discovery.pins import PartNotResolvedError, resolved_spec
-from harness.pipeline.translation.discovery.resolution import resolve_definition
-from harness.plan.search.envelope import source_from_spec_block
-from harness.plan.search.families import default_reading, is_family
-from harness.plan.state.plan_slots import earlier_block, recorded_identity, scope_unread
-from harness.plan.state.standing import with_blocks
-from harness.plan.terms.parties import open_party, party_role
-from harness.price_gate import serve_part
-from harness.tools.budgets import (
-    _held_entry,
-    _licensed_window,
-    _period_note_entry,
-    _spend,
-    _stated_frames,
-    _within,
-)
-from harness.tools.call import OrchestratorCall
-from harness.turn_records import SearchReading, SiblingReading
 
 if TYPE_CHECKING:
     from harness.tools.build import ToolContext
@@ -503,7 +503,7 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
 
         # The part keeps its name in the result and on its reading. Its data
         # is read through the price gate, which reads the decision on its
-        # prices before anything else (`harness.price_gate.serve_part`):
+        # prices before anything else (`harness.turn.price_gate.serve_part`):
         # `get_data` gets the part as asked, or the series that serves it in
         # the unit decided.
 

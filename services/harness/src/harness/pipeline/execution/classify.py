@@ -318,7 +318,7 @@ STOP_CODES = frozenset(
 OPERATOR_GATED_CODES = frozenset({"recipe_not_migrated"})
 
 # How many times one call is attempted before its failure is final: a plan
-# step's in `harness.pipeline.execution.run`, and one call of `harness.mcp_client.McpExecutor`.
+# step's in `harness.pipeline.execution.run`, and one call of `harness.studio.clients.executor.McpExecutor`.
 MAX_ATTEMPTS_PER_STEP = 3
 
 # Seconds to wait before a retry when the refusal names no delay of its own,

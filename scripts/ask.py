@@ -30,7 +30,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import httpx2
-from harness.wire import (
+from harness.wire.frames import (
     STUDIO_FRAME_ADAPTER,
     ActivityStep,
     ComponentCreated,

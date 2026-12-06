@@ -15,7 +15,7 @@ from mcp.types import TextContent
 from presentation_mcp.assembler.contract import RESOLVED_PAYLOAD_META_KEY
 from presentation_mcp.assembler.refusals import COMPONENT_ID_PATTERN, WRITE_TOKEN_PATTERN
 
-from harness.chart_intent import (
+from harness.cards.charts.intent import (
     CLEARED,
     DERIVED_SUFFIXES,
     PLACEMENT_FAULT,
@@ -328,7 +328,7 @@ def _decide_refused(
 
 
 # `decide`'s refusals in the chart's words, by the rule that refused
-# (`harness.chart_intent.RefusalRule`), from the facts the refusal carries: a list over
+# (`harness.cards.charts.intent.RefusalRule`), from the facts the refusal carries: a list over
 # the cap as `show_over_cap`, offering to leave `show` out only where `decide` found a cut
 # would follow (`ChartRefusal.cuts_without_show`); a moving chart over the cap, and a
 # compare past it with nothing to bind beside it, as `show_over_cap`, naming `show`; a

@@ -9,7 +9,7 @@ from typing import Any
 
 from data_mcp.definitions.identity import canonicalize, spec_id_for
 
-from .test_turn_records import _switchable_scope
+from .cards.records.test_turn_records import _switchable_scope
 
 
 def _hashed_scope() -> dict[str, Any]:

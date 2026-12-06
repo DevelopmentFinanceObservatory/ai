@@ -37,10 +37,11 @@ from data_mcp.get_data.manifest import SeriesStatisticsModel
 from data_mcp.get_data.mint import RootMint
 from data_mcp.server import mcp as data_mcp
 from data_mcp.upstream import holder as client_holder
-from harness.derived_frames import derived_recipe
+from harness.cards.frames.derived import derived_recipe
+from harness.cards.frames.provenance import ProvenanceStore, data_artifact
+from harness.cards.rolling.recipe_replay import Pending, Replayed, replay_recipe
+from harness.cards.rolling.recipe_replay import Refused as ReplayRefused
 from harness.graph.answer import answer_frames, link_evidence_to_terminal_frames
-from harness.graph.state import ORCHESTRATOR_FRAMES_KEY, frame_id_for, register_frames
-from harness.mcp_client import McpExecutor
 from harness.pipeline.compilation.compile import compile_plan
 from harness.pipeline.contracts import HarnessCode
 from harness.pipeline.execution.completion import ResultPublisher
@@ -97,15 +98,14 @@ from harness.plan.terms.records import (
     RollingWindow,
 )
 from harness.plan.terms.workflow import OpenEntityAxis, ResolvedEntity, SelectedSource
-from harness.provenance import ProvenanceStore, data_artifact
 from harness.public_mcp.ops.ops import vouched_executor
-from harness.recipe_replay import Pending, Replayed, replay_recipe
-from harness.recipe_replay import Refused as ReplayRefused
 from harness.server import create_app
 from harness.settings import Settings
-from harness.studio_translate import _RecordingSurface
+from harness.studio.clients.executor import McpExecutor
+from harness.studio.translate.translator import _RecordingSurface
 from harness.tools.build import build_orchestrator_tools
 from harness.tools.call import OrchestratorCall
+from harness.turn.slots.keys import ORCHESTRATOR_FRAMES_KEY, frame_id_for, register_frames
 from presentation_mcp.assembler.contract import RESOLVED_PAYLOAD_META_KEY
 from testkit.env import clean_env
 
@@ -2657,7 +2657,7 @@ async def test_a_retrieval_that_ends_a_plan_is_described_and_drawn_on_dfo_apis_c
         assert plan.workflow is not None
         link_evidence_to_terminal_frames(recording, outcome, workflow=plan.workflow)
 
-        # As `harness.graph.execute` hands the answer frames to `plan_done`, which
+        # As `harness.graph.nodes.execute` hands the answer frames to `plan_done`, which
         # describes each and registers it for `make_charts`.
         (answer,) = answer_frames(outcome).values()
         executor = McpExecutor(settings=Settings(), provenance=provenance)

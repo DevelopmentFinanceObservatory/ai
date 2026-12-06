@@ -38,39 +38,39 @@ from harness.agents.models.gemini_model import gemini_model
 from harness.agents.models.settings import AgentSettings
 from harness.agents.models.surface import check_studio_models, resolved_model_name
 from harness.agents.orchestrator.agent import orchestrator_agent
+from harness.cards.frames.provenance import ProvenanceStore
 from harness.db.adk_archive import PREFIX, archive_state, ledger_resolves, live_adk_tables
 from harness.db.engine import DatabaseHandle, build_database
 from harness.db.migrate import MigrationChecksumError, apply_pending
-from harness.generative import GeminiEdit
-from harness.graph.state import frame_store_keys
 from harness.graph.workflow import studio_graph
-from harness.live_refresh import build_live_refresh, create_live_refresh_router
-from harness.mcp_client import McpExecutor, McpResolver
 from harness.pipeline.early_mint import EarlyMints
-from harness.provenance import ProvenanceStore
 from harness.public_mcp.server.combined import build_combined_mcp
 from harness.public_mcp.server.parent import children_start_once, public_http_app
-from harness.run_ledger import StudioRunLedger
 from harness.settings import (
     COMBINED_MCP_MOUNT_PATH,
     PRESENTATION_MCP_MOUNT_PATH,
     HistorySettings,
     Settings,
 )
-from harness.studio import StudioRunner, create_studio_router
-from harness.studio_state import (
+from harness.studio.clients.executor import McpExecutor, McpResolver
+from harness.studio.edit.generative import GeminiEdit
+from harness.studio.refresh import build_live_refresh, create_live_refresh_router
+from harness.studio.routes import StudioRunner, create_studio_router
+from harness.studio.store.store import StudioStore
+from harness.tools.build import build_orchestrator_tools
+from harness.turn.budget import current_turn_budget
+from harness.turn.conversation.state import (
     make_canvas_cards,
     make_canvas_series,
     make_carried_history,
     make_recall_part,
     make_remove_cards,
 )
-from harness.studio_store import StudioStore
-from harness.tools.build import build_orchestrator_tools
+from harness.turn.ledger import StudioRunLedger
 from harness.turn.loop import Graph
+from harness.turn.slots.keys import frame_store_keys
 from harness.turn.store import FrameLineage, TurnStore
-from harness.turn_budget import current_turn_budget
-from harness.wire import TURN_INDEX_HEADER
+from harness.wire.frames import TURN_INDEX_HEADER
 from harness.wiring import (
     build_place_options_reader,
     build_planner,
@@ -317,7 +317,7 @@ async def _lifespan(app: FastAPI) -> AsyncGenerator[None]:
     # The owners of Studio streams still running finish their closing writes
     # before anything they use closes. Past a graceful-shutdown timeout the
     # server stops waiting for their responses, and the event loop's teardown
-    # would cancel an owner mid-write (`harness.studio_stream.LiveOwners`).
+    # would cancel an owner mid-write (`harness.studio.stream.stream.LiveOwners`).
     try:
         await app.state.studio.owners.wait()
     except Exception:
@@ -482,7 +482,7 @@ def create_app(
     # Shared with `StudioRunner` below (`provenance=provenance`), so the
     # approved-plan path's `get_data` writer (`_RecordingSurface`) and
     # `McpExecutor`'s own direct-fetch writer land in the same store
-    # component assembly reads from -- see `harness.provenance`.
+    # component assembly reads from -- see `harness.cards.frames.provenance`.
     provenance = ProvenanceStore()
     # The store exists before the executor, which reads the lineage stored
     # with each card through it, and before the graph, because the recall
@@ -529,7 +529,7 @@ def create_app(
         return genai.Client()
 
     def model() -> GoogleModel:
-        # One per orchestrator run, on the turn's budget (`harness.turn_budget`).
+        # One per orchestrator run, on the turn's budget (`harness.turn.budget`).
         return gemini_model(
             model_name,
             client=genai_client(),

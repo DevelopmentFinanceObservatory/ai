@@ -29,12 +29,13 @@ from harness.agents.planner.submit.pins import statement
 from harness.agents.planner.translate import core
 from harness.agents.planner.translate.repairs import _unit_not_served
 from harness.agents.planner.translate.tool import build_translate
-from harness.graph.state import (
-    ORCHESTRATOR_PRICE_DECISIONS_KEY,
-    ORCHESTRATOR_PRIOR_LEDGER_KEY,
-    ORCHESTRATOR_SPECS_KEY,
-    price_decision,
+from harness.cards.units.price_decisions import (
+    PRICES_BEFORE_DECISIONS,
+    Part,
+    decided,
+    part_identity,
 )
+from harness.cards.units.series import Served, resolve_series, series_identity
 from harness.pipeline.compilation.compile import compile_plan
 from harness.pipeline.compilation.issues import CompileIssueCode
 from harness.pipeline.contracts import resolver_digest
@@ -68,8 +69,10 @@ from harness.plan.state.plan_slots import (
 )
 from harness.plan.terms.operations import RetrieveOperation, Translation
 from harness.plan.terms.records import GroupBy, Period, Reduction
-from harness.price_decisions import PRICES_BEFORE_DECISIONS, Part, decided, part_identity
-from harness.price_gate import (
+from harness.public_mcp.ops.ops import vouched_executor
+from harness.tools.call import OrchestratorCall
+from harness.turn.conversation.state import ConversationState
+from harness.turn.price_gate import (
     PRICE_SERIES_KEY,
     PartUnit,
     UnitNotServed,
@@ -78,11 +81,13 @@ from harness.price_gate import (
     _series_source,
     _Why,
 )
-from harness.public_mcp.ops.ops import vouched_executor
-from harness.studio_state import ConversationState
-from harness.tools.call import OrchestratorCall
-from harness.unit_series import Served, resolve_series, series_identity
-from harness.wire import UnitChoice
+from harness.turn.slots.keys import (
+    ORCHESTRATOR_PRICE_DECISIONS_KEY,
+    ORCHESTRATOR_PRIOR_LEDGER_KEY,
+    ORCHESTRATOR_SPECS_KEY,
+    price_decision,
+)
+from harness.wire.frames import UnitChoice
 
 from .planner_tools import PROPOSE_PLAN, PlannerTool, call_planner_tool, planner_tools
 from .search_results import search_result_parts
@@ -1445,7 +1450,7 @@ async def test_a_series_search_answers_as_no_one_dataset_is_refused_for_that_fau
     """Search answers the series of the decided part with no one dataset:
     the plan is referred back for that fault, not for another dataset."""
     conversation = await _conversation(_US_TOTAL, fetches={_US_TOTAL["spec_id"]: _TREND})
-    from harness.unit_series import PART_FAULTS  # noqa: PLC0415 -- see below
+    from harness.cards.units.series import PART_FAULTS  # noqa: PLC0415 -- see below
 
     # Imported here so the rest of this module runs on a tree without it.
     conversation.translation.undefinite = True

@@ -46,14 +46,14 @@ from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, S
 from dataclasses import dataclass
 from typing import Any
 
-from harness.reply_figures import (
+from harness.cards.frames.reply_figures import (
     DrawnSeries,
     card_result,
     drawn_series,
     point_figure,
     series_ends,
 )
-from harness.wire import STUDIO_FRAME_ADAPTER
+from harness.wire.frames import STUDIO_FRAME_ADAPTER
 from pydantic import ValidationError
 
 TERMINAL_EVENTS = frozenset({"done", "error", "plan.proposed", "elicitation.request"})

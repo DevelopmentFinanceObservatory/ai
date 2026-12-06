@@ -86,9 +86,9 @@ from harness.agents.models.gemini_agent import (
 from harness.agents.models.gemini_wire import StreamResumedError, resumed_over_output
 from harness.agents.orchestrator.agent import Orchestrator, OrchestratorDeps
 from harness.agents.orchestrator.instructions import INSTRUCTION
-from harness.graph.state import ORCHESTRATOR_SPECS_KEY
 from harness.tools.asks import removal_reply
 from harness.tools.charts import drawn_cards
+from harness.turn.slots.keys import ORCHESTRATOR_SPECS_KEY
 
 logger = logging.getLogger(__name__)
 

@@ -31,7 +31,7 @@ from harness.plan.search.envelope import bound_refs, resolved_source_mentions, w
 from harness.plan.search.families import DESCRIBED_SHAPE_KIND, open_entity_axes_of
 from harness.plan.search.groups import readable_groups, readable_wire_groups, total_reading
 from harness.plan.search.scope_choices import PartScope, planner_axes
-from harness.wire import RetryMode
+from harness.wire.frames import RetryMode
 
 logger = logging.getLogger(__name__)
 
@@ -64,23 +64,23 @@ class ResolverError(RuntimeError):
 class HarnessCode(StrEnum):
     """The `code` of a failure the harness mints itself."""
 
-    # `harness.chart_binding`: a chart select that is malformed.
+    # `harness.cards.charts.binding`: a chart select that is malformed.
     SELECT_INVALID = "select_invalid"
-    # `harness.chart_intent.decide`: a chart listing more members of a
+    # `harness.cards.charts.intent.decide`: a chart listing more members of a
     # dimension than it draws; one leaving a dimension unbound over that count
     # on a period that moves with the data, or with rows that give no ranking
     # (`uncut_over_cap`); or a compare with no column of one value to bind
     # beside it (`compare_unbindable`).
     SHOW_OVER_CAP = "show_over_cap"
-    # `harness.chart_intent.decide`: a chart counted over a chart limit on
+    # `harness.cards.charts.intent.decide`: a chart counted over a chart limit on
     # several dimensions, or on a facet, or whose window spans more periods
     # than one series draws.
     CHART_OVER_LIMIT = "chart_over_limit"
-    # `harness.chart_intent.decide`: a chart a frame of one span period cannot
+    # `harness.cards.charts.intent.decide`: a chart a frame of one span period cannot
     # draw: a line chart, a bar chart of one series, or a window holding only
     # part of the span, or none of it.
     FRAME_HOLDS_ONE_SPAN = "frame_holds_one_span"
-    # `harness.rolling_cards`: what a card whose period moves can meet before
+    # `harness.cards.rolling.cards`: what a card whose period moves can meet before
     # it is written.
     TITLE_QUOTES_ROLLING_PERIOD = "title_quotes_rolling_period"
     ROLLING_REPLAY_PENDING = "rolling_replay_pending"
@@ -88,7 +88,7 @@ class HarnessCode(StrEnum):
     ROLLING_REPLAY_NOT_CONFIGURED = "rolling_replay_not_configured"
     ROLLING_SELECT_NEEDS_NEW_FRAME = "rolling_select_needs_new_frame"
     RELATIVE_PERIOD_ON_CLOSED_WINDOW = "relative_period_on_closed_window"
-    # `harness.mcp_client`: a tool the executor does not route, a card the
+    # `harness.studio.clients.executor`: a tool the executor does not route, a card the
     # platform stored with no revision to draw or no source to state, a search
     # with no parts, and a refusal that arrived with no code.
     UNKNOWN_TOOL = "unknown_tool"
@@ -101,7 +101,7 @@ class HarnessCode(StrEnum):
     EMPTY_RESULT = "empty_result"
     TRANSIENT_UNAVAILABLE = "transient_unavailable"
     DEADLINE_EXCEEDED = "deadline_exceeded"
-    # A read of a part decided in a unit (`harness.price_gate.serve_part`),
+    # A read of a part decided in a unit (`harness.turn.price_gate.serve_part`),
     # by the user or by default, that could not be served in it: its scope
     # names another unit, or no series serves it in that unit.
     UNIT_NOT_SERVED = "unit_not_served"
@@ -127,7 +127,7 @@ class HarnessCode(StrEnum):
     FIGURES_UNREAD = "figures_unread"
     # A turn whose state could not be saved.
     STATE_NOT_SAVED = "state_not_saved"
-    # `harness.graph.execute`: a step whose source has to be found again.
+    # `harness.graph.nodes.execute`: a step whose source has to be found again.
     REDISCOVERY_NEEDED = "rediscovery_needed"
     # A chart that names a frame no `fetch` of the turn returned.
     FRAME_UNKNOWN = "frame_unknown"
@@ -140,11 +140,11 @@ class HarnessCode(StrEnum):
     TOOL_NOT_CONFIGURED = "tool_not_configured"
     # A card removal that names no card of the conversation.
     CARD_NOT_FOUND = "card_not_found"
-    # `harness.graph.resume`: a run whose stored submission cannot be read,
+    # `harness.graph.nodes.resume`: a run whose stored submission cannot be read,
     # and one that raised while it was carried on.
     RUN_RECORD_UNREADABLE = "run_record_unreadable"
     RESUME_FAILED = "resume_failed"
-    # `harness.mcp_client.McpExecutor.publish_result`: why a derived frame was
+    # `harness.studio.clients.executor.McpExecutor.publish_result`: why a derived frame was
     # not published. dfo-apis holds no recipe for the frame, or no such frame.
     RECIPE_UNBUILDABLE = "recipe_unbuildable"
     REPLAY_UNAVAILABLE = "replay_unavailable"

@@ -37,8 +37,8 @@ from harness.agents.planner.entry_ends import PlannerAdapterError
 from harness.agents.planner.prompt.declaration import PLAN_NAME
 from harness.agents.planner.session import ANSWERS, RESPONSE
 from harness.agents.planner.translate.tool import Translate, build_translate
-from harness.graph import switch
-from harness.graph.planning import planner_ask_pause
+from harness.graph.nodes import switch
+from harness.graph.nodes.planning import planner_ask_pause
 from harness.pipeline.stated_scope import StatedScopeReader
 from harness.pipeline.surface.tool_surface import FixtureSurface, ToolSurface
 from harness.plan.state.plan_slots import (
@@ -50,8 +50,8 @@ from harness.plan.state.plan_slots import (
 )
 from harness.plan.texts import ASK_USER_NAME
 from harness.settings import Settings
-from harness.studio_state import _wire_id
 from harness.turn import transcript
+from harness.turn.conversation.state import _wire_id
 from harness.turn.node import NodeCtx, StopScope, TurnKey
 from harness.turn.store import AgentRecord
 from harness.turn.transcript import Transcript

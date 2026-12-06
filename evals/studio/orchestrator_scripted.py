@@ -81,13 +81,13 @@ from harness.scripted import (
 )
 from harness.scripted_plan import scripted_fetch_series_stats
 from harness.settings import HistorySettings, Settings
-from harness.studio import StudioRunner, create_studio_router
-from harness.studio_state import make_carried_history
-from harness.studio_store import StudioStore
+from harness.studio.routes import StudioRunner, create_studio_router
+from harness.studio.store.store import StudioStore
 from harness.tools.build import build_orchestrator_tools
+from harness.turn.budget import current_turn_budget
+from harness.turn.conversation.state import make_carried_history
 from harness.turn.loop import Graph
 from harness.turn.store import TurnStore
-from harness.turn_budget import current_turn_budget
 from harness.wiring import handing_back_planner_failures
 from presentation_mcp.assembler import holder
 from presentation_mcp.assembler.contract import AdmittedRelease, ChartLimits

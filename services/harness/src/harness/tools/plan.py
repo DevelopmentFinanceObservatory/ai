@@ -5,7 +5,6 @@ from __future__ import annotations
 from types import FunctionType
 from typing import TYPE_CHECKING, Any
 
-from harness.graph.state import ORCHESTRATOR_GIVEN_BACK_ASKS_KEY, PendingPlan
 from harness.tools.asks import (
     AskedOutput,
     _ask_breakdowns,
@@ -16,6 +15,7 @@ from harness.tools.asks import (
 )
 from harness.tools.budgets import _spend
 from harness.tools.call import OrchestratorCall
+from harness.turn.slots.keys import ORCHESTRATOR_GIVEN_BACK_ASKS_KEY, PendingPlan
 
 if TYPE_CHECKING:
     from harness.tools.build import ToolContext

@@ -29,7 +29,7 @@ from common.telemetry.tracing import (
 from harness.agents.models.gemini_model import gemini_model
 from harness.agents.models.settings import AgentSettings
 from harness.agents.planner.run import MINIMAL_AGENT_NAME as AGENT_NAME
-from harness.turn_budget import COMPLETION_START_TIME, TurnBudget
+from harness.turn.budget import COMPLETION_START_TIME, TurnBudget
 from opentelemetry import trace
 from opentelemetry.sdk.trace import ReadableSpan
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter

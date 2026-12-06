@@ -73,9 +73,9 @@ from opentelemetry import trace
 from pydantic_ai.exceptions import ModelAPIError
 
 from harness.agents.models.surface import surface_fingerprint
+from harness.cards.plan_card.sentences import StopCode
 from harness.pipeline.surface.context import ModelRole, current_history, note_model_usage
-from harness.sentences import StopCode
-from harness.turn_budget import Chunk, Closing, TurnBudget, bounded_by
+from harness.turn.budget import Chunk, Closing, TurnBudget, bounded_by
 
 logger = logging.getLogger(__name__)
 

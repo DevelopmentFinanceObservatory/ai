@@ -17,6 +17,7 @@ from typing import Any, cast
 
 import pytest
 from data_mcp.definitions.identity import canonicalize, spec_id_for
+from harness.cards.records.plan import RecordedIdentity
 from harness.pipeline.results import Outcome, ProblemCode
 from harness.pipeline.stated_scope import (
     LICENCE_STATE_KEY,
@@ -49,11 +50,10 @@ from harness.plan.state.plan_slots import (
     windowed_pins,
 )
 from harness.plan.terms.records import Period
-from harness.studio import _turn_opening
-from harness.studio_state import ConversationState
-from harness.studio_store import keep_turn_records
-from harness.turn_records import RecordedIdentity
-from harness.wire import TurnRequest
+from harness.studio.routes import _turn_opening
+from harness.studio.store.store import keep_turn_records
+from harness.turn.conversation.state import ConversationState
+from harness.wire.frames import TurnRequest
 
 from ...decision_drafts import drafts
 from ...planner_tools import call_planner_tool, planner_tools

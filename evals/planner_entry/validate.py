@@ -87,7 +87,6 @@ from harness.agents.planner.run import DraftCall, note_answer
 from harness.agents.planner.submit.chain import PROPOSE_PLAN
 from harness.agents.planner.submit.pins import COMBINATION_OPTIONS, COMBINE_OPTION
 from harness.agents.planner.translate.tool import build_translate
-from harness.graph.state import ORCHESTRATOR_SPECS_KEY
 from harness.pipeline.results import ProblemCode
 from harness.pipeline.surface.context import current_user_message
 from harness.pipeline.surface.parent import list_tool_schemas
@@ -102,8 +101,9 @@ from harness.plan.state.plan_slots import (
 )
 from harness.plan.texts import ASK_USER_NAME
 from harness.settings import Settings
-from harness.studio_state import ConversationState
-from harness.turn_budget import TurnBudget, current_turn_budget
+from harness.turn.budget import TurnBudget, current_turn_budget
+from harness.turn.conversation.state import ConversationState
+from harness.turn.slots.keys import ORCHESTRATOR_SPECS_KEY
 
 MINIMUM_TASKS = 60
 

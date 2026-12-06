@@ -141,7 +141,7 @@ from harness.public_mcp.server.request_log import _RequestLog
 # Each mounted child with its own `/healthz` handler, which the parent's `/healthz`
 # calls in process. An outside client reaches `write_component` only through `chart`,
 # which holds each write to the rules for a card whose period follows the latest data
-# (`harness.rolling_cards`) as `harness.mcp_client.McpExecutor` does for Studio's.
+# (`harness.cards.rolling.cards`) as `harness.studio.clients.executor.McpExecutor` does for Studio's.
 _CHILDREN: tuple[tuple[FastMCP, Callable[[Request], Awaitable[Response]]], ...] = (
     (data_mcp, data_healthz),
     (analysis_mcp, analysis_healthz),

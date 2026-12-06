@@ -392,7 +392,7 @@ sync:
 # The real workflow and the served planner run with scripted models, and every model
 # request is recorded and checked. Cases marked xfail hold a known gap (see
 # evals/studio/README.md). CI runs the same battery via
-# services/harness/tests/test_studio_orchestrator_eval.py.
+# services/harness/tests/studio/translate/test_studio_orchestrator_eval.py.
 # The studio's model-free contract: deterministic, in-process, no key.
 eval-studio-contract: pg-up
     uv run --package harness python evals/studio/run.py --mode scripted

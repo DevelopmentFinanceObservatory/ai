@@ -42,7 +42,7 @@ _CONNECTOR_DRIVER = "asyncpg"
 # asyncpg's `command_timeout`, in seconds, on every connection of the runtime
 # engine (`DatabaseHandle.engine`): the longest any statement may wait for the
 # server, a COMMIT included, before the call raises `TimeoutError`. A COMMIT that a write runs
-# to the end under cancellation (`harness.studio_store`) would otherwise wait
+# to the end under cancellation (`harness.studio.store.store`) would otherwise wait
 # on a stalled connection until TCP gives up. A call that passes its own
 # `timeout` replaces it: `harness.db.migrate.apply_pending` passes
 # `MIGRATION_CALL_TIMEOUT_S` on every call, so a migration file, sent as one
@@ -53,7 +53,7 @@ COMMAND_TIMEOUT_S = 90.0
 # overflow, for the card lineage reads and the turn frame lineage restores of
 # the turns that resume at once. A read that finds it busy waits at most
 # `pool_timeout`, inside its caller's budget
-# (`harness.mcp_client._LINEAGE_READ_BUDGET_S` and
+# (`harness.studio.clients.executor._LINEAGE_READ_BUDGET_S` and
 # `harness.turn.store._FRAME_LINEAGE_READ_BUDGET_S`, 2 s each), which lets
 # the caller go on without it.
 _LINEAGE_POOL: dict[str, Any] = {"pool_size": 3, "max_overflow": 0, "pool_timeout": 1.5}

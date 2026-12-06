@@ -65,15 +65,15 @@ from dfo_analysis_engine.engine.aggregate import run_aggregate
 from dfo_frame_grammar import Frame
 from fastmcp import Client
 from fastmcp.tools.base import ToolResult
-from harness import chart_intent, frame_rows, rolling_cards, studio_edit
-from harness.chart_binding import (
+from harness.cards.charts import intent as chart_intent
+from harness.cards.charts.binding import (
     ChartLimits,
     FrameColumns,
     chart_draws,
     frame_latest_shared_period,
     window_periods,
 )
-from harness.chart_intent import (
+from harness.cards.charts.intent import (
     ChartFacts,
     ChartIntent,
     ChartRefusal,
@@ -83,9 +83,11 @@ from harness.chart_intent import (
     latest_window,
     previous_period,
 )
-from harness.derived_frames import DerivedFile
-from harness.frame_rows import PlacementQuery
-from harness.mcp_client import McpExecutor
+from harness.cards.frames import rows as frame_rows
+from harness.cards.frames.derived import DerivedFile
+from harness.cards.frames.rows import PlacementQuery
+from harness.cards.rolling import cards as rolling_cards
+from harness.cards.rolling.cards import RollingCards, WindowUnread, holds_relative_period
 from harness.pipeline.contracts import HarnessCode, harness_refusal
 from harness.public_mcp.catalogue import (
     CHART,
@@ -116,8 +118,9 @@ from harness.public_mcp.tools.chart.run import (
 )
 from harness.public_mcp.tools.describe import DescribeTool, describe_ref
 from harness.public_mcp.tools.steps.run import STEPS_META_KEY, RunStepsTool, run_steps
-from harness.rolling_cards import RollingCards, WindowUnread, holds_relative_period
 from harness.settings import Settings
+from harness.studio.clients.executor import McpExecutor
+from harness.studio.edit import change as studio_edit
 from harness.tools import budgets
 from mcp.types import TextContent
 from presentation_mcp.assembler.contract import RESOLVED_PAYLOAD_META_KEY, Refusal
@@ -125,18 +128,18 @@ from presentation_mcp.server import app_meta
 from presentation_mcp.tools import _refusal_result, _write_result
 
 from ... import drawn_cards
-from ...chart_limits import LIMITS, admit
-from ...replay_support import REPORTERS, STAT_VAR
-from ...runner_frames import hold_root
-from ...test_chart_binding import COVERAGES
-from ...test_recipe_replay import Scene
-from ...test_rolling_cards import (
+from ...cards.charts.test_binding import COVERAGES
+from ...cards.rolling.test_cards import (
     Platform,
     Replays,
     WindowDefinitions,
     apis_definitions,
     one_reporter_ahead,
 )
+from ...cards.rolling.test_recipe_replay import Scene
+from ...chart_limits import LIMITS, admit
+from ...replay_support import REPORTERS, STAT_VAR
+from ...runner_frames import hold_root
 
 # The most series or bars each recipe draws under the suite's admitted limits.
 CAPS = recipe_caps(LIMITS)

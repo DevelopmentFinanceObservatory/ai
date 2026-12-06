@@ -95,7 +95,7 @@ current_history: ContextVar[TurnHistory | None] = ContextVar("studio_history", d
 
 
 # The agent a model call serves: the orchestrator, the planner, the minimal planner
-# (`harness.agents.planner.run`), or the Edit Card (`harness.generative.GeminiEdit`).
+# (`harness.agents.planner.run`), or the Edit Card (`harness.studio.edit.generative.GeminiEdit`).
 type ModelRole = Literal["orchestrator", "planner", "minimal_planner", "edit"]
 
 
@@ -109,7 +109,7 @@ class ModelCall(NamedTuple):
 
 
 # Where the current Studio turn hears each model call it makes, set by
-# `harness.studio` for each request that runs a turn. It is `None` outside one,
+# `harness.studio.routes` for each request that runs a turn. It is `None` outside one,
 # where nothing is heard.
 current_model_usage: ContextVar[Callable[[ModelCall], None] | None] = ContextVar(
     "studio_model_usage", default=None

@@ -12,6 +12,7 @@ from typing import Any
 
 from harness.agents.host.adapter import PlannerAdapter
 from harness.agents.planner.entry_ends import PlannerAdapterError
+from harness.cards.units.place_options import ApisPlaceOptions
 from harness.graph.interfaces import PlannerModel
 from harness.pipeline.stated_scope import (
     ApisStatedScopeReader,
@@ -19,7 +20,6 @@ from harness.pipeline.stated_scope import (
     apis_stated_scope_reader,
 )
 from harness.pipeline.surface.tool_surface import ToolSurface
-from harness.place_options import ApisPlaceOptions
 from harness.settings import Settings
 
 logger = logging.getLogger(__name__)

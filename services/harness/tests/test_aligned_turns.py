@@ -22,15 +22,9 @@ from data_mcp.server import mcp as data_mcp
 from harness.agents.host.adapter import PlannerAdapter
 from harness.agents.planner.reads import reading_pins
 from harness.agents.planner.translate.tool import Translate, build_translate
-from harness.graph.execute import record_served_scopes
-from harness.graph.plan_done import record_plan
-from harness.graph.state import (
-    ORCHESTRATOR_BRIEF_KEY,
-    ORCHESTRATOR_PLAN_RECORDS_KEY,
-    ORCHESTRATOR_PRIOR_LEDGER_KEY,
-    ORCHESTRATOR_SEARCHES_KEY,
-    ORCHESTRATOR_SPECS_KEY,
-)
+from harness.cards.records.plan import PlanRecord, SearchReading, basis_line, loose_match_notes
+from harness.graph.nodes.execute import record_served_scopes
+from harness.graph.nodes.plan_done import record_plan
 from harness.pipeline.compilation.compile import compile_plan
 from harness.pipeline.execution.outcomes import Accepted, EvidenceRecord
 from harness.pipeline.surface.parent import ParentSurface
@@ -54,11 +48,26 @@ from harness.plan.state.plan_slots import (
 )
 from harness.plan.terms.records import Period
 from harness.public_mcp.ops.ops import vouched_executor
-from harness.studio_state import ConversationState
-from harness.turn_records import PlanRecord, SearchReading, basis_line, loose_match_notes
+from harness.turn.conversation.state import ConversationState
+from harness.turn.slots.keys import (
+    ORCHESTRATOR_BRIEF_KEY,
+    ORCHESTRATOR_PLAN_RECORDS_KEY,
+    ORCHESTRATOR_PRIOR_LEDGER_KEY,
+    ORCHESTRATOR_SEARCHES_KEY,
+    ORCHESTRATOR_SPECS_KEY,
+)
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from .basis_alignment import WholeCompiles, us_2023_block
+from .graph.test_graph import (
+    APPROVE_PAUSE,
+    _ManifestSurface,
+    _output_of,
+    _plan_runner,
+    _Planner,
+    _resume,
+    _start,
+)
 from .plan_turns import approve_answer
 from .planner_host import PlannerHarness, plan_call, served_planner
 from .planner_tools import PROPOSE_PLAN, call_planner_tool, planner_tools
@@ -77,15 +86,6 @@ from .support.planner_agent import (
     _us_2023,
 )
 from .support.planner_aligned import _multilateral_compiles
-from .test_graph import (
-    APPROVE_PAUSE,
-    _ManifestSurface,
-    _output_of,
-    _plan_runner,
-    _Planner,
-    _resume,
-    _start,
-)
 
 _FRANCE = _french_dac1(_US_MULTILATERAL)
 _MULTILATERAL = _US_MULTILATERAL["spec_id"]
@@ -420,7 +420,7 @@ async def test_a_turn_two_restatement_of_the_comparison_moves_the_total_again(
         translate=build_translate(surface=cast(ToolSurface, surface)),
     )
     # The Studio runs each segment with the conversation's record of identities
-    # (`harness.studio`), which holds turn 1's compile.
+    # (`harness.studio.routes`), which holds turn 1's compile.
     token = current_recorded_identity.set(conversation.recorded_identity)
     caplog.clear()
     try:

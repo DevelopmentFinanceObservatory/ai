@@ -10,15 +10,15 @@ import pytest
 from google.genai import types
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from .planner_host import RefusingPlanner
-from .scripted_tools import CannedSearch, fetch_call, plan_call
-from .studio_routes import orchestrator_app, stream, studio_client, turn_body
-from .test_seed_resolution import (  # noqa: F401 -- `definition_store` is a fixture
+from .graph.test_seed_resolution import (  # noqa: F401 -- `definition_store` is a fixture
     _KENYA,
     _QUESTION,
     _seeds,
     definition_store,
 )
+from .planner_host import RefusingPlanner
+from .scripted_tools import CannedSearch, fetch_call, plan_call
+from .studio_routes import orchestrator_app, stream, studio_client, turn_body
 
 
 @pytest.mark.usefixtures("definition_store")

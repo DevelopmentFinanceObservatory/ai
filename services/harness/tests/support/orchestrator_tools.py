@@ -13,14 +13,14 @@ from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.mint_record import DEFAULT_MINT_OPTIONS, MintRecord
 from data_mcp.definitions.identity import canonicalize, spec_id_for
 from data_mcp.refusals.codes import ToolErrorCode
-from harness.graph.state import ORCHESTRATOR_PRIOR_LEDGER_KEY, PlanStepRef
 from harness.pipeline.contracts import resolver_digest
 from harness.pipeline.surface.tool_surface import ToolCallResult
 from harness.plan.state.plan_slots import current_earlier_blocks, current_recorded_identity
-from harness.studio_state import ConversationState
-from harness.studio_store import keep_turn_records
+from harness.studio.store.store import keep_turn_records
 from harness.tools.build import build_orchestrator_tools
 from harness.tools.call import OrchestratorCall
+from harness.turn.conversation.state import ConversationState
+from harness.turn.slots.keys import ORCHESTRATOR_PRIOR_LEDGER_KEY, PlanStepRef
 
 from .. import drawn_cards
 from ..search_results import search_result_parts

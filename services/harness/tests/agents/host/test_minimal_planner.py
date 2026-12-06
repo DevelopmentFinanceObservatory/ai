@@ -18,7 +18,6 @@ from typing import Any, cast
 import pytest
 from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from google.genai import types
-from harness import plan_display
 from harness.agents.host import adapter as planner_adapter
 from harness.agents.host import answers as answers_
 from harness.agents.host import switch_outcome
@@ -58,14 +57,10 @@ from harness.agents.planner.session import (
 from harness.agents.planner.submit.pins import statement
 from harness.agents.planner.tools import PENDING_ASK_STATE_KEY, load_pending_ask
 from harness.agents.planner.translate.tool import build_translate
-from harness.graph.state import (
-    NEW_QUESTION_KEY,
-    ORCHESTRATOR_BRIEF_KEY,
-    ORCHESTRATOR_PRIOR_LEDGER_KEY,
-    ORCHESTRATOR_SEARCHES_KEY,
-    ORCHESTRATOR_SKILL_DESCRIPTIONS_KEY,
-    ORCHESTRATOR_SPECS_KEY,
-)
+from harness.cards.plan_card import display as plan_display
+from harness.cards.plan_card.display import card_questions, decision_option_id, switchable_decision
+from harness.cards.plan_card.sentences import StopCode, refusal_reason, refusal_sentence
+from harness.cards.records.plan import SearchReading
 from harness.pipeline.results import ProblemCode
 from harness.pipeline.surface.context import ModelCall, current_model_usage
 from harness.pipeline.surface.tool_surface import FixtureSurface, ToolCallResult
@@ -98,16 +93,21 @@ from harness.plan.state.plan_slots import (
     save_plan_rounds,
     windowed_origins,
 )
-from harness.plan_display import card_questions, decision_option_id, switchable_decision
-from harness.sentences import StopCode, refusal_reason, refusal_sentence
-from harness.studio_state import ConversationState
-from harness.studio_store import keep_turn_records
-from harness.studio_translate import _planner_question, _RecordingExecutor, _Translator
+from harness.studio.store.store import keep_turn_records
+from harness.studio.translate.translator import _planner_question, _RecordingExecutor, _Translator
 from harness.turn import transcript
+from harness.turn.budget import TurnBudget, current_turn_budget
+from harness.turn.conversation.state import ConversationState
 from harness.turn.events import NodeDone
 from harness.turn.node import Next, Pause
-from harness.turn_budget import TurnBudget, current_turn_budget
-from harness.turn_records import SearchReading
+from harness.turn.slots.keys import (
+    NEW_QUESTION_KEY,
+    ORCHESTRATOR_BRIEF_KEY,
+    ORCHESTRATOR_PRIOR_LEDGER_KEY,
+    ORCHESTRATOR_SEARCHES_KEY,
+    ORCHESTRATOR_SKILL_DESCRIPTIONS_KEY,
+    ORCHESTRATOR_SPECS_KEY,
+)
 
 from ...planner_host import PlannerHarness, plan_call, served_planner
 from ...scripted_genai import ScriptedGenai, reply, text_part

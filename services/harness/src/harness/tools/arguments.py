@@ -13,7 +13,6 @@ from typing import Any, get_type_hints
 from data_mcp.search.tool import SearchPart
 from pydantic import TypeAdapter, ValidationError
 
-from harness.graph.state import count_call
 from harness.pipeline.contracts import HarnessCode
 from harness.plan.state.plan_slots import SessionState
 from harness.tools.budgets import _budgets, _failed, _used
@@ -24,6 +23,7 @@ from harness.tools.texts import (
     NEXT_STEP_YEAR_UNAVAILABLE,
     RETRY_WITH_TEXT,
 )
+from harness.turn.slots.keys import count_call
 
 logger = logging.getLogger(__name__)
 

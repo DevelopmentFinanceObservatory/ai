@@ -30,20 +30,21 @@ from harness.agents.planner.run import MINIMAL_AGENT_NAME
 from harness.agents.planner.session import ANSWERS, RESPONSE, session_steps
 from harness.agents.planner.submit.chain import scope_choice_decisions
 from harness.agents.planner.translate.tool import Translate
-from harness.graph.state import ORCHESTRATOR_BRIEF_KEY
+from harness.cards.plan_card.sentences import StopCode
 from harness.pipeline.surface.tool_surface import FixtureSurface, ToolCallResult, ToolSurface
 from harness.plan.model.decisions import PlanStatus
 from harness.plan.model.plan import Plan, load_plan, save_plan
 from harness.plan.model.requirements import DatasetRequirement
 from harness.plan.state.plan_slots import PinSource, SessionState, save_pin_sources
-from harness.sentences import StopCode
 from harness.settings import Settings
+from harness.turn.budget import TurnBudget, current_turn_budget
+from harness.turn.slots.keys import ORCHESTRATOR_BRIEF_KEY
 from harness.turn.store import AgentRecord
-from harness.turn_budget import TurnBudget, current_turn_budget
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from .agents.host.test_adapter import _sector_switched
 from .agents.models.test_gemini_model import _HangingGenai
+from .cards.records.test_turn_records import _switchable_scope
 from .planner_host import (
     PlannerHarness,
     ask_call,
@@ -67,7 +68,6 @@ from .scripted_genai import (
     usage_metadata,
 )
 from .support.translated_plan import _translated_plan
-from .test_turn_records import _switchable_scope
 from .turn_driver import numbered_call_ids as _numbered_call_ids
 
 # The planner model the tests name.
@@ -562,8 +562,8 @@ async def _studio_frames(planner: PlannerAdapter, engine: AsyncEngine) -> list[A
     # Studio's wiring is imported by the Studio tests alone, so the entry
     # tests above load apart from it.
     from .scripted_tools import plan_call as orchestrator_plan  # noqa: PLC0415
+    from .studio.test_routes import _app, _text  # noqa: PLC0415
     from .studio_routes import stream, studio_client, turn_body  # noqa: PLC0415
-    from .test_studio import _app, _text  # noqa: PLC0415
 
     app = _app(orchestrator_plan(_QUESTION), _text("Planned."), planner=planner, engine=engine)
     async with studio_client(app) as client:

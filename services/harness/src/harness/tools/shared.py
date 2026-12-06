@@ -27,10 +27,10 @@ from data_mcp.skills.tool import get_skill as _data_mcp_get_skill
 from pydantic.fields import FieldInfo
 from pydantic_core import PydanticUndefined
 
-from harness.graph.state import AskQuestion
 from harness.plan.texts import (
     GET_SKILL_PARAM_DESCRIPTIONS,
 )
+from harness.turn.slots.keys import AskQuestion
 
 
 def ask_user_fields() -> dict[str, tuple[Any, FieldInfo]]:

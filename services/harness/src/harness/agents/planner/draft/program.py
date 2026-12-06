@@ -27,7 +27,7 @@ from harness.plan.model.plan import Plan, authored
 
 # The draft the plan on record was compiled from, keyed on the plan
 # (`store_program`, `load_program`). A `planner:` key, so a switch that fails puts it
-# back as it stood (`harness.graph.switch._restore`).
+# back as it stood (`harness.graph.nodes.switch._restore`).
 PROGRAM_STATE_KEY = "planner:program"
 
 logger = logging.getLogger(__name__)

@@ -561,11 +561,11 @@ class PartScope(StrictModel):
 # with the planner's words and no message of the user's
 # (`harness.agents.planner.reads.source_reads.pin_by_search`). The block is the one source of truth.
 # `harness.pipeline.contracts.reading_facts` copies it to the stored reading
-# (`harness.turn_records.SearchReading.planner_axes`), which
+# (`harness.cards.records.plan.SearchReading.planner_axes`), which
 # `carried_entries`' callers read; `harness.agents.planner.submit.chain._input_bases` and
 # `harness.agents.planner.submit.chain.scope_choice_decisions` read it off the pin's block. A
 # block Search answers afresh carries none, so a switch on the plan card
-# drops the switched axis from it and keeps the others (`harness.graph.switch`).
+# drops the switched axis from it and keeps the others (`harness.graph.nodes.switch`).
 PLANNER_AXES_BLOCK_KEY = "_planner_axes"
 
 

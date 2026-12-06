@@ -61,12 +61,11 @@ from harness.agents.planner.draft.program import edited, load_program, prices_si
 from harness.agents.planner.draft.project import project
 from harness.agents.planner.submit.chain import Proposal
 from harness.agents.planner.submit.pins import statement
-from harness.graph.state import (
-    ORCHESTRATOR_SEARCHES_KEY,
-    ORCHESTRATOR_SPEC_WARNINGS_KEY,
-    ORCHESTRATOR_SPECS_KEY,
-    ORCHESTRATOR_UNIT_REREAD_KEY,
-    ORCHESTRATOR_UNIT_SETTLED_KEY,
+from harness.cards.plan_card.display import (
+    DECISION_CHOICE_PREFIX,
+    decision_option_id,
+    offerable_kind,
+    shown_plan,
 )
 from harness.pipeline.prices import PRICES_BY_LABEL, PRICES_SLOT_PREFIX
 from harness.pipeline.translation.discovery.deadline import (
@@ -83,13 +82,14 @@ from harness.plan.state.plan_slots import (
     windowed_origins,
     windowed_pins,
 )
-from harness.plan_display import (
-    DECISION_CHOICE_PREFIX,
-    decision_option_id,
-    offerable_kind,
-    shown_plan,
-)
 from harness.turn.node import NodeCtx
+from harness.turn.slots.keys import (
+    ORCHESTRATOR_SEARCHES_KEY,
+    ORCHESTRATOR_SPEC_WARNINGS_KEY,
+    ORCHESTRATOR_SPECS_KEY,
+    ORCHESTRATOR_UNIT_REREAD_KEY,
+    ORCHESTRATOR_UNIT_SETTLED_KEY,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -633,7 +633,7 @@ _DRAFTING_PREFIXES = ("planner:", "translator:")
 # readings and blocks as a list and a mapping. The blocks are the turn's whole
 # spec mapping, which the turn store writes as given (`harness.turn.store`), so
 # a block the revision added is deleted and one it rewrote is put back. A unit
-# row's switch also settles each series it re-read (`harness.graph.orchestrate.
+# row's switch also settles each series it re-read (`harness.graph.nodes.orchestrate.
 # reread_in_unit`), so a switch that fails leaves those unsettled, and records
 # what it read the row's unread parts as (`record_units_reread`), which a
 # stopped switch takes back.

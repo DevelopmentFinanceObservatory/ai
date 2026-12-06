@@ -148,7 +148,8 @@ from harness.agents.planner.reads.reading_pins import HeldReadings, pin_sources
 from harness.agents.planner.submit.chain import Proposal, refused_in_force
 from harness.agents.planner.tools import PROPOSE_PLAN
 from harness.agents.planner.translate.tool import Translate
-from harness.graph.state import ORCHESTRATOR_BRIEF_KEY, AskQuestion
+from harness.cards.plan_card.sentences import StopCode
+from harness.cards.records.plan import named_spec_ids, newest_per_spec_id
 from harness.pipeline.contracts import resolver_digest
 from harness.pipeline.results import Outcome, ProblemCode
 from harness.pipeline.stated_scope import StatedScopeReader
@@ -174,10 +175,9 @@ from harness.plan.state.plan_slots import (
     windowed_origins,
 )
 from harness.plan.texts import ASK_USER_NAME, GET_SKILL_NAME
-from harness.sentences import StopCode
 from harness.settings import ThinkingLevelName
-from harness.turn_budget import TurnBudget, current_turn_budget
-from harness.turn_records import named_spec_ids, newest_per_spec_id
+from harness.turn.budget import TurnBudget, current_turn_budget
+from harness.turn.slots.keys import ORCHESTRATOR_BRIEF_KEY, AskQuestion
 
 logger = logging.getLogger(__name__)
 

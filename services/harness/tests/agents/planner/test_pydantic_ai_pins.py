@@ -662,7 +662,7 @@ async def test_every_request_reaches_the_clients_streamed_call_with_three_keywor
 async def test_the_clients_call_runs_inside_the_chat_span_of_the_conversation(
     exported_spans: InMemorySpanExporter,
 ) -> None:
-    # `harness.turn_budget.bounded_by` stamps `dfo.model.*` on the span current when the
+    # `harness.turn.budget.bounded_by` stamps `dfo.model.*` on the span current when the
     # call is made. That span has to be the generation's, which Pydantic AI opens
     # under the planner's run span.
     scripted = ScriptedGenai([reply(text_part("done"))])

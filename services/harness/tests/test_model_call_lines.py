@@ -17,8 +17,8 @@ import pytest
 from common.service.logging import JSON_FIELDS
 from google.genai import types
 from harness.agents.models.gemini_model import gemini_model
-from harness.generative import GeminiEdit
 from harness.pipeline.surface.context import current_model_usage, shared_work_context
+from harness.studio.edit.generative import GeminiEdit
 from pydantic_ai.messages import ModelRequest, UserPromptPart
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -43,10 +43,8 @@ from .scripted_genai import (
     usage_metadata,
 )
 from .scripted_tools import CannedSearch, definite_envelope, plan_call
-from .studio_routes import CLIENT_FEATURES, orchestrator_app, stream, studio_client, turn_body
-from .test_generative import _FakeClient
-from .test_planner_node import _QUESTION, _ask
-from .test_studio import (
+from .studio.edit.test_generative import _FakeClient
+from .studio.test_routes import (
     COMPONENT,
     PRINCIPAL,
     WRITE_TOKEN,
@@ -57,7 +55,9 @@ from .test_studio import (
     _edit_body,
     _search,
 )
-from .test_studio_state import _connection_reset
+from .studio_routes import CLIENT_FEATURES, orchestrator_app, stream, studio_client, turn_body
+from .test_planner_node import _QUESTION, _ask
+from .turn.conversation.test_state import _connection_reset
 
 pytestmark = pytest.mark.usefixtures("hydrogen_studio")
 
@@ -147,7 +147,7 @@ async def test_every_model_call_attempt_of_a_turn_writes_one_line(
         engine=pg_engine,
     )
 
-    with caplog.at_level(logging.INFO, logger="harness.studio_store"):
+    with caplog.at_level(logging.INFO, logger="harness.studio.store.store"):
         async with studio_client(app) as client:
             drawn = await stream(client, "/api/studio/turn", _body("Aid to Kenya"))
             assert drawn[-1]["event"] == "done"
@@ -217,7 +217,7 @@ async def test_a_turn_resumed_on_another_instance_sums_both_segments_once(
         engine=pg_engine,
     )
 
-    with caplog.at_level(logging.INFO, logger="harness.studio_store"):
+    with caplog.at_level(logging.INFO, logger="harness.studio.store.store"):
         async with studio_client(first) as client:
             paused = await stream(client, "/api/studio/turn", _body("Compare them"))
         assert paused[-1]["event"] == "elicitation.request"

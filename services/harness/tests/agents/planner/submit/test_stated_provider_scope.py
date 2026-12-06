@@ -32,17 +32,17 @@ import httpx2
 import pytest
 from common.apis.client import LiveApisClient
 from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
-from harness import studio as studio_module
 from harness.agents.planner.reads.source_reads import _NO_ONE_DATASET, _UNANSWERED
 from harness.agents.planner.submit.alignment.pins import save_aligned_pin, searched_pins
 from harness.agents.planner.submit.chain import _ALIGNED_REASONS, _scope_words
 from harness.agents.planner.tools import load_pending_ask
-from harness.graph import approve as approve_module
-from harness.graph import planning as planning_module
-from harness.graph import switch as switch_module
+from harness.cards.plan_card.display import choice_id
+from harness.cards.plan_card.sentences import FAILURE_CLASS, FailureClass
 from harness.graph.answer import stored_run_plan
-from harness.graph.state import readable_plan
-from harness.graph.switch import SwitchFailedError
+from harness.graph.nodes import approve as approve_module
+from harness.graph.nodes import planning as planning_module
+from harness.graph.nodes import switch as switch_module
+from harness.graph.nodes.switch import SwitchFailedError
 from harness.pipeline.results import Outcome, ProblemCode
 from harness.pipeline.stated_scope import (
     LICENCE_STATE_KEY,
@@ -96,8 +96,8 @@ from harness.plan.state.plan_slots import (
     windowed_pins,
 )
 from harness.plan.terms.licence import Licence
-from harness.plan_display import choice_id
-from harness.sentences import FAILURE_CLASS, FailureClass
+from harness.studio import routes as studio_module
+from harness.turn.slots.keys import readable_plan
 from harness.turn.store import AgentRecord
 
 from ....basis_alignment import (

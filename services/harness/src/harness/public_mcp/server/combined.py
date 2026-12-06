@@ -68,6 +68,7 @@ from fastmcp.tools.tool_transform import ToolTransformConfig
 from presentation_mcp.assembler.holder import held_release
 from presentation_mcp.server import mcp as presentation_mcp
 
+from harness.cards.rolling.cards import CardReplay, RollingCards
 from harness.public_mcp.catalogue import (
     CHART,
     DESCRIBE,
@@ -102,7 +103,6 @@ from harness.public_mcp.tools.chart.run import ChartTool, chart_handler
 from harness.public_mcp.tools.describe import DescribeTool
 from harness.public_mcp.tools.steps.run import RUN_STEPS_COST, RunStepsListing, RunStepsTool
 from harness.public_mcp.tools.steps.validate import RUN_STEPS
-from harness.rolling_cards import CardReplay, RollingCards
 from harness.settings import Settings
 
 logger = logging.getLogger("harness.combined_mcp")

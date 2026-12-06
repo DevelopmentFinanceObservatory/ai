@@ -49,7 +49,7 @@ from harness.plan.terms.records import (
     RankDirection,
 )
 
-# How a plan card and `harness.turn_records.open_prices` word each prices
+# How a plan card and `harness.cards.records.plan.open_prices` word each prices
 # basis, the labels of a part's prices decision when the user chose no
 # whole unit (`harness.pipeline.prices.PricesChoice.label`).
 CURRENT_PRICES = "current prices"

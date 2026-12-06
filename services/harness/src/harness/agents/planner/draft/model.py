@@ -49,7 +49,7 @@ from harness.agents.planner.call import Step as SessionStep
 from harness.agents.planner.reads.reading_pins import HeldReadings, pin_sources
 from harness.agents.planner.submit.held import held_units
 from harness.agents.planner.submit.pins import statement
-from harness.graph.state import ORCHESTRATOR_BRIEF_KEY
+from harness.cards.records.plan import SearchReading, named_spec_ids
 from harness.pipeline.contracts import reading_facts, resolver_digest
 from harness.pipeline.prices import USER_PRICES_SLOT_PREFIXES
 from harness.pipeline.stated_scope import StatedOption, stated_scope_record, stated_uncompiled
@@ -65,7 +65,7 @@ from harness.plan.state.plan_slots import (
     windowed_origins,
 )
 from harness.plan.terms.workflow import SelectedSource
-from harness.turn_records import SearchReading, named_spec_ids
+from harness.turn.slots.keys import ORCHESTRATOR_BRIEF_KEY
 
 __all__ = [
     "PICKED_FIXES",

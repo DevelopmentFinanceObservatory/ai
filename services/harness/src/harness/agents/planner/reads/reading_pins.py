@@ -14,14 +14,7 @@ from collections.abc import Collection, Generator, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from harness.graph.state import (
-    ORCHESTRATOR_PRIOR_LEDGER_KEY,
-    ORCHESTRATOR_SEARCHES_KEY,
-    ORCHESTRATOR_SPEC_WARNINGS_KEY,
-    ORCHESTRATOR_SPECS_KEY,
-    stored_mapping,
-    stored_sequence,
-)
+from harness.cards.records.plan import SETTLED_STATUSES, SearchReading, named_spec_ids
 from harness.plan.state.plan_slots import (
     EarlierBlocks,
     PinSource,
@@ -30,7 +23,14 @@ from harness.plan.state.plan_slots import (
     earlier_blocks,
     warning_codes,
 )
-from harness.turn_records import SETTLED_STATUSES, SearchReading, named_spec_ids
+from harness.turn.slots.keys import (
+    ORCHESTRATOR_PRIOR_LEDGER_KEY,
+    ORCHESTRATOR_SEARCHES_KEY,
+    ORCHESTRATOR_SPEC_WARNINGS_KEY,
+    ORCHESTRATOR_SPECS_KEY,
+    stored_mapping,
+    stored_sequence,
+)
 
 
 @dataclass(frozen=True)

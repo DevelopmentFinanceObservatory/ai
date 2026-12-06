@@ -23,12 +23,12 @@ from harness.agents.orchestrator.run import (
     StoredHistory,
     run_orchestrator,
 )
-from harness.graph.state import ORCHESTRATOR_PENDING_KEY, ORCHESTRATOR_SPECS_KEY
 from harness.scripted import SCRIPTED_SPEC
 from harness.turn import transcript as entries
 from harness.turn.events import NodeDone
 from harness.turn.loop import END, Graph, Outcome
 from harness.turn.node import Next, Node, NodeCtx, Pause
+from harness.turn.slots.keys import ORCHESTRATOR_PENDING_KEY, ORCHESTRATOR_SPECS_KEY
 from harness.turn.store import TurnStatus
 from sqlalchemy.ext.asyncio import AsyncEngine
 

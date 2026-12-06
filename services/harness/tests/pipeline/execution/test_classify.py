@@ -14,7 +14,6 @@ from data_mcp.refusals.codes import CeilingKind
 from data_mcp.refusals.codes import ToolErrorCode as DataCode
 from data_mcp.refusals.refusal import ToolRefusal, from_upstream_error, to_tool_result
 from data_mcp.upstream.errors import UpstreamError
-from harness.mcp_client import _presentation_refusal_outcome
 from harness.pipeline.execution.classify import (
     BACKOFF_SECONDS,
     COMPILER_PROVABLE_CODES,
@@ -36,6 +35,7 @@ from harness.pipeline.execution.classify import (
     parse_tool_failure,
     retry_delay,
 )
+from harness.studio.clients.executor import _presentation_refusal_outcome
 from presentation_mcp.assembler.contract import Ceiling, Refusal
 from presentation_mcp.tools import _refusal_result
 

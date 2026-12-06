@@ -37,7 +37,6 @@ from data_mcp.definitions.identity import canonicalize, spec_id_for
 from data_mcp.definitions.writes import windowed_identity
 from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from google.genai import types
-from harness import plan_display
 from harness.agents.host import adapter as planner_adapter
 from harness.agents.host import answers as answers_
 from harness.agents.host import switch_outcome
@@ -53,18 +52,17 @@ from harness.agents.planner.submit.chain import scope_choice_decisions
 from harness.agents.planner.tools import load_pending_ask
 from harness.agents.planner.translate.repairs import permitted_repair
 from harness.agents.planner.translate.tool import build_translate
-from harness.graph import switch
-from harness.graph.execute import _refusal_shape
-from harness.graph.planning import plan_start
-from harness.graph.state import (
-    ORCHESTRATOR_PENDING_KEY,
-    ORCHESTRATOR_PRIOR_LEDGER_KEY,
-    ORCHESTRATOR_SEARCHES_KEY,
-    ORCHESTRATOR_SPEC_WARNINGS_KEY,
-    ORCHESTRATOR_SPECS_KEY,
-    pending_action,
-    stored_mapping,
+from harness.cards.plan_card import display as plan_display
+from harness.cards.plan_card.display import decision_option_id
+from harness.cards.plan_card.sentences import (
+    StopCode,
+    referral_reason,
+    refusal_sentence,
 )
+from harness.cards.records.plan import RecordedIdentity, SearchReading
+from harness.graph.nodes import switch
+from harness.graph.nodes.execute import _refusal_shape
+from harness.graph.nodes.planning import plan_start
 from harness.pipeline.compilation.issues import CompileIssueCode
 from harness.pipeline.contracts import reading_facts, resolver_digest
 from harness.pipeline.evidence.check import check_evidence, errors
@@ -149,18 +147,20 @@ from harness.plan.terms.workflow import (
     ToolId,
 )
 from harness.plan.texts import ASK_USER_NAME, PLANNER_ASK
-from harness.plan_display import decision_option_id
-from harness.sentences import (
-    StopCode,
-    referral_reason,
-    refusal_sentence,
-)
-from harness.studio_state import ConversationState
 from harness.tools.search import _search_context
+from harness.turn.budget import TurnBudget, current_turn_budget
+from harness.turn.conversation.state import ConversationState
 from harness.turn.node import NodeCtx
+from harness.turn.slots.keys import (
+    ORCHESTRATOR_PENDING_KEY,
+    ORCHESTRATOR_PRIOR_LEDGER_KEY,
+    ORCHESTRATOR_SEARCHES_KEY,
+    ORCHESTRATOR_SPEC_WARNINGS_KEY,
+    ORCHESTRATOR_SPECS_KEY,
+    pending_action,
+    stored_mapping,
+)
 from harness.turn.store import AgentRecord
-from harness.turn_budget import TurnBudget, current_turn_budget
-from harness.turn_records import RecordedIdentity, SearchReading
 from harness.wiring import handing_back_planner_failures
 
 from ...basis_alignment import (
@@ -173,6 +173,7 @@ from ...basis_alignment import (
     basis_block,
     derived_answer,
 )
+from ...cards.records.test_turn_records import _switchable_scope
 from ...planner_host import (
     KEY,
     PlannerHarness,
@@ -211,7 +212,6 @@ from ...support.minimal_planner import (
 from ...support.planner_entry import MALAWI, MALAWI_PROGRAM, MALAWI_SPEC, validate
 from ...support.planner_entry import entry as planner_entry
 from ...support.translated_plan import _translated_plan
-from ...test_turn_records import _switchable_scope
 
 SPEC = "spec_" + "a" * 32
 SPEC_B = "spec_" + "b" * 32

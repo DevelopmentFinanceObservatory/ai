@@ -21,15 +21,15 @@ from typing import Any
 from google.genai import types
 from harness.agents.orchestrator.agent import Orchestrator
 from harness.graph.interfaces import Executor
-from harness.graph.orchestrate import ask_node, orchestrate_node
-from harness.graph.resume import ResumeRuns
-from harness.graph.seed import Fetch, seed_node
-from harness.graph.state import ORCHESTRATOR_SPECS_KEY
+from harness.graph.nodes.orchestrate import ask_node, orchestrate_node
+from harness.graph.nodes.resume import ResumeRuns
+from harness.graph.nodes.seed import Fetch, seed_node
 from harness.graph.workflow import EDGES, START
 from harness.pipeline.surface.tool_surface import ToolSurface
 from harness.turn.events import NodeDone, TurnEvent
 from harness.turn.loop import END, Graph
 from harness.turn.node import Next, Node, NodeCtx, TurnKey
+from harness.turn.slots.keys import ORCHESTRATOR_SPECS_KEY
 
 from .data_mcp_definitions import DataMcpDefinitions
 from .scripted_genai import Request

@@ -15,10 +15,6 @@ from data_mcp.definitions.writes import windowed_identity
 from harness.agents.planner.submit.pins import (
     COMBINATION_OPTIONS,
 )
-from harness.graph.state import (
-    record_unit_read,
-    record_unit_served,
-)
 from harness.pipeline.results import Outcome, ProblemCode
 from harness.pipeline.translation.discovery.log import (
     DiscoveryRecord,
@@ -69,8 +65,12 @@ from harness.plan.terms.workflow import (
     SelectedSource,
 )
 from harness.plan.texts import PLANNER_ASK
+from harness.turn.slots.keys import (
+    record_unit_read,
+    record_unit_served,
+)
 from harness.turn.store import AgentRecord
-from harness.wire import UnitChoice
+from harness.wire.frames import UnitChoice
 
 from ..basis_alignment import (
     dac1_multilateral,

@@ -22,9 +22,10 @@ from data_mcp.definitions.identity import canonicalize, spec_id_for
 from data_mcp.definitions.writes import windowed_identity
 from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from harness.agents.planner.submit.pins import statement
-from harness.graph import switch as switch_module
-from harness.graph.state import ORCHESTRATOR_SEARCHES_KEY
-from harness.graph.switch import SwitchFailedError
+from harness.cards.plan_card.display import choice_id, shown_decisions
+from harness.cards.records.plan import SearchReading
+from harness.graph.nodes import switch as switch_module
+from harness.graph.nodes.switch import SwitchFailedError
 from harness.pipeline.evidence.check import check_evidence
 from harness.pipeline.evidence.entities import RetrievalEvidence
 from harness.pipeline.results import Outcome, ProblemCode
@@ -62,8 +63,7 @@ from harness.plan.state.plan_slots import (
 from harness.plan.state.standing import held_sources
 from harness.plan.terms.records import EvidenceIssueCode, Period, Reduction
 from harness.plan.terms.workflow import ResolvedGroup
-from harness.plan_display import choice_id, shown_decisions
-from harness.turn_records import SearchReading
+from harness.turn.slots.keys import ORCHESTRATOR_SEARCHES_KEY
 
 from .basis_alignment import (
     HEALTH,

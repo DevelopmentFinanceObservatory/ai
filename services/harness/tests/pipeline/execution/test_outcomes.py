@@ -16,7 +16,8 @@ from data_mcp.refusals.codes import ToolErrorCode as DataCode
 from data_mcp.refusals.refusal import ToolRefusal as DataRefusal
 from data_mcp.refusals.refusal import from_upstream_error
 from data_mcp.upstream.errors import UpstreamError
-from harness.graph.plan_done import _user_sentence
+from harness.cards.plan_card.sentences import FAILURE_CLASS, FailureClass, failure_sentence
+from harness.graph.nodes.plan_done import _user_sentence
 from harness.pipeline.execution.classify import (
     _DATA_DETAILS,
     Disposition,
@@ -49,7 +50,6 @@ from harness.pipeline.execution.outcomes import (
 )
 from harness.plan.terms.records import EvidenceIssue, EvidenceIssueCode, Period, Severity
 from harness.plan.terms.workflow import ToolId
-from harness.sentences import FAILURE_CLASS, FailureClass, failure_sentence
 from pydantic import ValidationError
 
 
@@ -193,7 +193,7 @@ def test_a_stop_that_is_not_a_transport_failure_ignores_the_retryable_mark() -> 
 
 
 # The run ledger's failure codes for a run, which no refusal carries
-# (`harness.pipeline.execution.ledger`, `harness.pipeline.execution.completion`, `harness.run_ledger`), so none
+# (`harness.pipeline.execution.ledger`, `harness.pipeline.execution.completion`, `harness.turn.ledger`), so none
 # reaches `failed_step`.
 _LEDGER_CODES = {
     ExecutorCode.CANCELLED,

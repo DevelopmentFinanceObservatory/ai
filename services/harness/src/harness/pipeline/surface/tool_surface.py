@@ -287,7 +287,7 @@ def mcp_progress_handler(on_progress: ProgressCallback | None) -> ProgressHandle
 # `get_data` call retrieved and its caller accepted (`harness.pipeline.execution.run` once an
 # approved plan's step passes its evidence check, `McpExecutor._get_data` on
 # the direct-fetch path), `"drawn"` for a spec a card drawn on the canvas rests
-# on. `harness.studio` sets it for each Studio request that runs a turn;
+# on. `harness.studio.routes` sets it for each Studio request that runs a turn;
 # outside one it is `None` and nothing is heard.
 type SpecUse = Literal["fetched", "drawn"]
 current_spec_uses: ContextVar[Callable[[SpecUse, str], None] | None] = ContextVar(

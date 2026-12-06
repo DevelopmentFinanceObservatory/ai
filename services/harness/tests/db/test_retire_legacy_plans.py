@@ -23,7 +23,7 @@ from harness.db.plan_rewrite import Mode
 from harness.plan.model.plan import Plan, plan_revision
 from harness.plan.state.plan_slots import PLAN_STATE_KEY
 from harness.plan_card import plan_card
-from harness.run_ledger import store_plan_on
+from harness.turn.ledger import store_plan_on
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 

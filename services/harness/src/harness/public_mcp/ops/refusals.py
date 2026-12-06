@@ -48,7 +48,7 @@ from typing import Any, Literal
 
 from common.mcp.refusal import RetryMode
 
-from harness.chart_intent import pointer_root
+from harness.cards.charts.intent import pointer_root
 from harness.public_mcp.catalogue import (
     DATA_TOOLS,
     MACROS,
@@ -677,7 +677,7 @@ def _rows(messages: Mapping[str, str | Row]) -> dict[str, Row]:
     }
 
 
-# The rows of every refusal `harness.rolling_cards.RollingCards.admit` raises, as `chart`
+# The rows of every refusal `harness.cards.rolling.cards.RollingCards.admit` raises, as `chart`
 # holds each write to the rules for a card whose period follows the latest data
 # (`harness.public_mcp.tools.chart.run._Run.write`), with the retry mode each states there
 # (`harness.public_mcp.tools.chart.run._WITHHELD_RETRY`). The refusals of a window that is not stated

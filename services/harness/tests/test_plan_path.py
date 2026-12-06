@@ -25,11 +25,14 @@ from analysis_mcp.summary.models import EntityRank, RankFacts
 from data_mcp.refusals.codes import ToolErrorCode as DataCode
 from data_mcp.refusals.refusal import ToolRefusal as DataRefusal
 from dfo_analysis_engine.execution_identity import ExecutionIdentity
-from harness import model_facing_limits
 from harness.agents.host.events import StepProgress
-from harness.graph import plan_done as plan_done_module
-from harness.graph.approve import APPROVE_MESSAGE
-from harness.graph.plan_done import (
+from harness.cards.charts import limits as model_facing_limits
+from harness.cards.plan_card.display import card_rows
+from harness.cards.plan_card.sentences import DECLINE_REASONS, failure_cause, failure_sentence
+from harness.cards.records.plan import PlanAsk, PlanRecord
+from harness.graph.nodes import plan_done as plan_done_module
+from harness.graph.nodes.approve import APPROVE_MESSAGE
+from harness.graph.nodes.plan_done import (
     HandBack,
     StepSummary,
     _ask_status,
@@ -37,14 +40,6 @@ from harness.graph.plan_done import (
     _retry_note,
     _stop_causes,
     _stopped_asks,
-)
-from harness.graph.state import (
-    ORCHESTRATOR_BRIEF_KEY,
-    ORCHESTRATOR_CALLS_KEY,
-    ORCHESTRATOR_FRAMES_KEY,
-    ORCHESTRATOR_PLAN_RECORDS_KEY,
-    ORCHESTRATOR_RETRY_NOTE_KEY,
-    ORCHESTRATOR_UNAVAILABLE_KEY,
 )
 from harness.pipeline.execution import classify as classify_module
 from harness.pipeline.execution.ledger import (
@@ -61,15 +56,20 @@ from harness.plan.model.decisions import PlanStatus
 from harness.plan.model.plan import Plan
 from harness.plan.model.requirements import AskAnswer, Decline, UnsupportedOperation
 from harness.plan.state.plan_slots import AskBreakdown, load_asks
-from harness.plan_display import card_rows
-from harness.run_ledger import StudioRunLedger
 from harness.scripted import ScriptedPlannerModel, ScriptedSurface
-from harness.sentences import DECLINE_REASONS, failure_cause, failure_sentence
-from harness.studio_state import ConversationState, SegmentLost
+from harness.turn.conversation.state import ConversationState, SegmentLost
 from harness.turn.events import NodeDone, Paused
+from harness.turn.ledger import StudioRunLedger
 from harness.turn.loop import Outcome, run_segment
+from harness.turn.slots.keys import (
+    ORCHESTRATOR_BRIEF_KEY,
+    ORCHESTRATOR_CALLS_KEY,
+    ORCHESTRATOR_FRAMES_KEY,
+    ORCHESTRATOR_PLAN_RECORDS_KEY,
+    ORCHESTRATOR_RETRY_NOTE_KEY,
+    ORCHESTRATOR_UNAVAILABLE_KEY,
+)
 from harness.turn.store import TurnStatus
-from harness.turn_records import PlanAsk, PlanRecord
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from .chart_limits import LIMITS, admit

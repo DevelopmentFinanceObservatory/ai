@@ -15,8 +15,8 @@ from harness.agents.models.gemini_wire import model_retry_options
 from harness.agents.orchestrator.agent import orchestrator_agent
 from harness.agents.orchestrator.instructions import INSTRUCTION
 from harness.agents.orchestrator.run import Opening, run_orchestrator
-from harness.graph.state import BUDGETS
 from harness.tools.build import build_orchestrator_tools
+from harness.turn.slots.keys import BUDGETS
 
 from ...scripted_genai import ScriptedGenai, reply, text_part
 

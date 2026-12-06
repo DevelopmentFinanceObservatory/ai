@@ -416,7 +416,7 @@ class Referral(StrictModel):
     stale_pins: tuple[StalePin, ...] = ()
     withheld: tuple[WithheldSource, ...] = ()
     # The requirements whose units a `unit_not_served` referral's requirement
-    # was paired with (`harness.price_gate.UnitNotServed.partners`).
+    # was paired with (`harness.turn.price_gate.UnitNotServed.partners`).
     partners: tuple[Identifier, ...] = Field(default=(), exclude_if=lambda partners: not partners)
 
     @property

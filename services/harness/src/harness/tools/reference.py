@@ -35,7 +35,7 @@ from harness.pipeline.surface.skills import DFO_FAQ_SKILL_ID, GET_SKILL
 from harness.pipeline.surface.tool_surface import ToolSurface, ToolSurfaceUnavailableError
 from harness.tools.budgets import _failed, _service_failed, _spend
 from harness.tools.call import OrchestratorCall
-from harness.wire import RetryMode
+from harness.wire.frames import RetryMode
 
 if TYPE_CHECKING:
     from harness.tools.build import ToolContext

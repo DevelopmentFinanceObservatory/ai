@@ -3,7 +3,7 @@
 The eval set for the studio surface. It scores two things at once:
 
 - **Contract adherence** (mechanical, model-free): every SSE frame validates
-  against `harness.wire`, and the stream obeys the invariants
+  against `harness.wire.frames`, and the stream obeys the invariants
   `docs/frontend-interface.md` promises the frontend — `seq` starts at 0 per
   turn and strictly increases across resumed segments, a turn ends on `done`
   or `error` and nothing follows, composition revisions strictly increase,
@@ -51,7 +51,7 @@ turn graph, the real orchestrator agent and tools and the served planner
 (`harness.agents.host.adapter.PlannerAdapter`), and scripts what a model or an
 upstream would answer. Both agents' model calls are answered by scripted google-genai
 clients (`harness.scripted.scripted_client`). CI runs the same battery via
-`services/harness/tests/test_studio_orchestrator_eval.py`. A case's `scenario` (inline,
+`services/harness/tests/studio/translate/test_studio_orchestrator_eval.py`. A case's `scenario` (inline,
 or the name of an entry in the file's `scenarios`) holds:
 
 - `orchestrator`: the orchestrator model's replies, one per model call across every
@@ -114,7 +114,7 @@ reused as an answer, and an unchanged failed step is not repeated.
 Every turn's closing message is held to the figures its cards supplied
 (`check_reply` in `checks.py`). The stream carries each card and no tool result,
 so the runner rebuilds a card from its `component.created` frame as `make_charts`
-reads it (`harness.reply_figures`). The check gives a case one of three verdicts:
+reads it (`harness.cards.frames.reply_figures`). The check gives a case one of three verdicts:
 
 - `fail`: some closing message breaks a rule below. The case fails.
 - `undecided`: no rule is broken, and the check cannot pair some stated value
@@ -267,6 +267,6 @@ judge wording with a rubric. Rubric text follows the lessons in
 independent, and leave the judge no route to excuse a miss.
 
 What the set deliberately does not cover: cancel and client-disconnect
-(timing-dependent; proven in `services/harness/tests/test_studio.py` and
+(timing-dependent; proven in `services/harness/tests/studio/test_routes.py` and
 against real uvicorn), and heartbeat cadence (no `seq`, ignored by
 clients).

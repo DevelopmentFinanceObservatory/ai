@@ -128,7 +128,7 @@ class GeminiModel(GoogleModel):
 # retry.
 UNLIMITED_RETRIES = sys.maxsize
 
-# The turn budget bounds a run's model calls (`harness.turn_budget`), so Pydantic
+# The turn budget bounds a run's model calls (`harness.turn.budget`), so Pydantic
 # AI's own default cap of 50 requests is lifted.
 NO_REQUEST_LIMIT = UsageLimits(request_limit=None)
 

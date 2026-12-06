@@ -201,9 +201,9 @@ from presentation_mcp.projection.projection import ROWLESS_NOTICE, UNKNOWN_HOST_
 from presentation_mcp.server import app_meta
 from pydantic import PrivateAttr
 
-from harness import model_facing_limits
-from harness.chart_binding import frame_span
-from harness.chart_intent import (
+from harness.cards.charts import limits as model_facing_limits
+from harness.cards.charts.binding import frame_span
+from harness.cards.charts.intent import (
     CLEARED,
     ChartFacts,
     ChartIntent,
@@ -228,7 +228,7 @@ from harness.chart_intent import (
     stored_stated_change,
     window_of,
 )
-from harness.frame_rows import (
+from harness.cards.frames.rows import (
     KindsUnread,
     PlacementFacts,
     PlacementQuery,
@@ -237,6 +237,17 @@ from harness.frame_rows import (
     member_kinds,
     placement_facts,
     reads_kinds,
+)
+from harness.cards.rolling.cards import (
+    WINDOW_RETRY_S,
+    AdmittedWrite,
+    CardWithheld,
+    DrawnPeriods,
+    RollingCards,
+    WindowUnread,
+    drawn_period_window,
+    recipe_pending,
+    resolved_basis,
 )
 from harness.public_mcp.catalogue import (
     CHART,
@@ -308,17 +319,6 @@ from harness.public_mcp.tools.steps.run import (
     DEFAULT_DEADLINE_S,
     CatalogueSource,
     argument_problems,
-)
-from harness.rolling_cards import (
-    WINDOW_RETRY_S,
-    AdmittedWrite,
-    CardWithheld,
-    DrawnPeriods,
-    RollingCards,
-    WindowUnread,
-    drawn_period_window,
-    recipe_pending,
-    resolved_basis,
 )
 
 logger = logging.getLogger(__name__)

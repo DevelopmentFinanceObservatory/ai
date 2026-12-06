@@ -17,8 +17,8 @@ _EVALS = _HARNESS.parents[1] / "evals"
 
 _SURFACE_PARAMETERS = ("op", "arguments", "on_progress")
 # The analysis `CallTool`, keyword `name`: its implementations and its callers.
-_NAMED_DEFINITIONS = {"harness/live_refresh.py"}
-_NAMED_CALLS = {"harness/recipe_replay.py"}
+_NAMED_DEFINITIONS = {"harness/studio/refresh.py"}
+_NAMED_CALLS = {"harness/cards/rolling/recipe_replay.py"}
 # MCP clients and FastMCP servers, which take the tool name positionally.
 _POSITIONAL_CALLS = {"harness/public_mcp/ops/ops.py", "planner_entry/record.py"}
 # Floors on what the guard reads; fewer means a surface or a caller left its
@@ -35,12 +35,12 @@ _NO_TOOL_ID = (
             "harness/pipeline/surface/tool_surface.py",
             "harness/pipeline/surface/parent.py",
             "harness/tools/reference.py",
-            "harness/live_refresh.py",
-            "harness/mcp_client.py",
-            "harness/recipe_replay.py",
+            "harness/studio/refresh.py",
+            "harness/studio/clients/executor.py",
+            "harness/cards/rolling/recipe_replay.py",
             "harness/scripted.py",
-            "harness/studio_edit.py",
-            "harness/studio_translate.py",
+            "harness/studio/edit/change.py",
+            "harness/studio/translate/translator.py",
             "harness/agents/planner/run.py",
             "harness/pipeline/surface/skills.py",
             "harness/agents/planner/reads/source_reads.py",
