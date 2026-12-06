@@ -942,9 +942,9 @@ async def test_a_foreground_mint_joined_to_an_open_post_raises_its_failure() -> 
     assert not get_data_mint._open_mint_posts
 
 
-async def test_a_foreground_mint_joined_to_a_cancelled_post_refuses_without_posting() -> None:
-    """apis may still run a POST whose caller went away, so the call that joined it
-    refuses `mint_unanswered`, retryable, and posts nothing."""
+async def test_a_foreground_mint_joined_to_a_post_whose_caller_went_away_takes_its_answer() -> None:
+    """The POST outlives the call that sent it while another call waits on it, so the
+    joined call takes apis' answer and nothing is posted twice."""
     apis = _ApisFirstPostOpen(httpx2.Response(200, json={}))
 
     async with UpstreamClient(settings=_settings(), transport=apis) as upstream:
@@ -961,14 +961,107 @@ async def test_a_foreground_mint_joined_to_a_cancelled_post_refuses_without_post
             )
             await asyncio.sleep(0.05)
             open_post.cancel()
-            refused = await joined
+            await asyncio.sleep(0.05)
+            apis.answer.set()
+            answered = await joined
+
+    assert open_post.cancelled()
+    assert isinstance(answered, httpx2.Response)
+    assert answered.status_code == 200
+    assert apis.posts == 1
+    assert not get_data_mint._open_mint_posts
+
+
+class _ApisAnswersAfter(httpx2.AsyncBaseTransport):
+    """apis answering 200 to each mint POST `answer_s` after its body is written out,
+    recording each POST closed before it answered."""
+
+    def __init__(self, answer_s: float) -> None:
+        self.answer_s = answer_s
+        self.posts = 0
+        self.closed = 0
+
+    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
+        self.posts += 1
+        await _body_written(request)
+        try:
+            await asyncio.sleep(self.answer_s)
+        except asyncio.CancelledError:
+            self.closed += 1
+            raise
+        return httpx2.Response(200, json={})
+
+
+# A budget whose POST may run 5 s, far past the 0.4 s a starter has left.
+_LONG_POST_BUDGET = CallBudget(
+    deadline_s=None,
+    pre_mint_reserve_s=0.3,
+    mint_timeout_s=5.0,
+    min_mint_timeout_s=0.1,
+    post_mint_reserve_s=0.1,
+)
+
+
+def _post_mint_within(
+    upstream: UpstreamClient, seconds: float
+) -> asyncio.Task[httpx2.Response | ToolResult]:
+    """A `_post_mint` of `_REQUEST_BODY` under `_LONG_POST_BUDGET` with `seconds` left."""
+    with use_call_budget(_LONG_POST_BUDGET):
+        return asyncio.create_task(
+            get_data_mint._post_mint(
+                upstream,
+                _REQUEST_BODY,
+                spec_id="spec",
+                settings=_settings(),
+                deadline=CallDeadline.after(seconds),
+            )
+        )
+
+
+async def test_a_joined_mint_with_time_left_takes_the_answer_after_the_senders_deadline() -> None:
+    """The call that sent the POST refuses at its own deadline, while the call that
+    joined it, with time left, takes apis' answer that arrives after."""
+    apis = _ApisAnswersAfter(0.6)
+
+    async with UpstreamClient(settings=_settings(), transport=apis) as upstream:
+        async with asyncio.timeout(5):
+            sender = _post_mint_within(upstream, 0.4)
+            while apis.posts == 0:
+                await asyncio.sleep(0.01)
+            joined = _post_mint_within(upstream, 5.0)
+            refused, answered = await asyncio.gather(sender, joined)
 
     assert isinstance(refused, ToolResult)
-    refusal = refused.structured_content or {}
-    assert refusal["code"] == "service_unavailable"
-    assert refusal["retry_mode"] == "retry_after_delay"
-    assert "waited_s" in refusal["fix"]
+    assert (refused.structured_content or {})["code"] == "service_unavailable"
+    assert isinstance(answered, httpx2.Response), answered
+    assert answered.status_code == 200
     assert apis.posts == 1
+    assert apis.closed == 0
+    assert not get_data_mint._open_mint_posts
+
+
+@pytest.mark.parametrize("how", ["deadline", "cancelled"])
+async def test_a_post_no_call_waits_on_is_closed_when_its_sender_stops_waiting(how: str) -> None:
+    """A POST outlives its sender only while another call waits on it. Alone, it is
+    closed at the sender's deadline or cancellation, long before its own bound."""
+    apis = _ApisAnswersAfter(_LONG_POST_BUDGET.mint_timeout_s)
+
+    async with UpstreamClient(settings=_settings(), transport=apis) as upstream:
+        async with asyncio.timeout(2):
+            sender = _post_mint_within(upstream, 0.4 if how == "deadline" else 5.0)
+            while apis.posts == 0:
+                await asyncio.sleep(0.01)
+            if how == "cancelled":
+                sender.cancel()
+            ended = await asyncio.gather(sender, return_exceptions=True)
+            closed_when_sender_ended = apis.closed
+
+    if how == "deadline":
+        assert isinstance(ended[0], ToolResult)
+        assert (ended[0].structured_content or {})["code"] == "service_unavailable"
+    else:
+        assert isinstance(ended[0], asyncio.CancelledError)
+    assert closed_when_sender_ended == 1
     assert not get_data_mint._open_mint_posts
 
 
@@ -3356,11 +3449,12 @@ async def test_entity_resolution_past_its_share_of_the_deadline_refuses_before_m
     assert paths == ["/api/graph/resolve"]
 
 
-async def test_the_mint_post_keeps_the_reserve_for_what_follows_it(
+async def test_the_mint_post_gets_its_own_cap_whatever_the_call_has_left(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Resolution spends 20s of the 165s deadline; the mint POST then gets
-    165 - 20 - 30 = 115s, not its 125s cap."""
+    """Resolution spends 20s of the 165s deadline. The call waits on its POST only
+    165 - 20 - 30 = 115s, but the POST gets its whole 125s cap, so a call that joins
+    it with more time left can still take apis' answer."""
     clock = FakeClock()
     monkeypatch.setattr(get_data_tool, "_deadline_clock", clock)
     stored = _stored_definition()
@@ -3382,7 +3476,7 @@ async def test_the_mint_post_keeps_the_reserve_for_what_follows_it(
     )
 
     assert result.is_error is False
-    assert mint_read_timeouts == [pytest.approx(115.0, abs=0.01)]
+    assert mint_read_timeouts == [pytest.approx(DIRECT_CALL_BUDGET.mint_timeout_s)]
 
 
 async def test_a_mint_post_cut_by_the_deadline_refuses_as_unanswered(
