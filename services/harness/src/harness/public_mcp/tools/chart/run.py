@@ -175,16 +175,14 @@ where `describe` on the component returns the table (`_PUBLIC_NOTICES`).
 
 from __future__ import annotations
 
-import asyncio
 import dataclasses
 import functools
 import json
 import logging
-from collections.abc import Awaitable, Callable, Iterable, Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, override
 
-import pyarrow as pa
 from common.materialisation.records.record_verdict import (
     RecordVerdict,
     Verdict,
@@ -193,9 +191,7 @@ from common.materialisation.records.record_verdict import (
 )
 from common.mcp.echoed_text import truncate_value
 from common.mcp.refusal import RetryMode
-from common.reading.lists import joined
 from common.service.call_limit import CallDeadline, current_call_deadline, use_call_deadline
-from common.telemetry.mcp_middleware import WRITE_TOKEN_KEY
 from fastmcp.tools.base import Tool, ToolResult
 from mcp.types import ContentBlock, TextContent, ToolAnnotations
 from presentation_mcp.assembler.contract import RESOLVED_PAYLOAD_META_KEY
@@ -209,15 +205,10 @@ from harness import model_facing_limits
 from harness.chart_binding import frame_span
 from harness.chart_intent import (
     CLEARED,
-    DERIVED_SUFFIXES,
-    NON_SERIES,
-    PLACEMENT_FAULT,
-    ChangeDropped,
     ChartFacts,
     ChartIntent,
     ChartRefusal,
     ChartRequest,
-    ChartType,
     Edit,
     Named,
     Order,
@@ -237,7 +228,6 @@ from harness.chart_intent import (
     window_of,
 )
 from harness.frame_rows import (
-    FrameUnread,
     KindsUnread,
     PlacementFacts,
     PlacementQuery,
@@ -247,7 +237,6 @@ from harness.frame_rows import (
     placement_facts,
     reads_kinds,
 )
-from harness.pipeline.contracts import HarnessCode, harness_refusal
 from harness.public_mcp.catalogue import (
     CHART,
     CHART_DESCRIPTION,
@@ -273,7 +262,48 @@ from harness.public_mcp.ops.refusals import (
     narrowed,
     pointer_root,
 )
-from harness.public_mcp.ops.stated import PickRefusal, resolve
+from harness.public_mcp.tools.chart.readers import (
+    _DESCRIBE_COMPONENT,
+    _WRITE,
+    _WRITE_RESERVE_S,
+    _in_time,
+    _ReadOnce,
+    _reads_out_of_time,
+    _retry_after,
+    _withheld,
+    _within_reserve,
+)
+from harness.public_mcp.tools.chart.revise import (
+    _LISTED_VALUES,
+    _RECREATED,
+    _check_window,
+    _checked_pair,
+    _ChildRefusedError,
+    _component_of,
+    _decide_refused,
+    _Drawn,
+    _edit_of,
+    _handles,
+    _intent_of,
+    _named_by_select,
+    _note,
+    _one_series,
+    _placed_or_fault,
+    _require_resolved,
+    _stored_body,
+    _stored_intent,
+    _stored_pair,
+    _stored_revision,
+    bind,
+    frame_view,
+)
+from harness.public_mcp.tools.chart.words import (
+    _READS_RETRY_S,
+    MEMBER,
+    RECIPE_OF,
+    ChartRefusalError,
+    FrameView,
+)
 from harness.public_mcp.tools.steps.run import (
     DEFAULT_DEADLINE_S,
     CatalogueSource,
@@ -283,7 +313,6 @@ from harness.rolling_cards import (
     WINDOW_RETRY_S,
     AdmittedWrite,
     CardWithheld,
-    ClosedWindow,
     DrawnPeriods,
     RollingCards,
     WindowUnread,
@@ -294,24 +323,7 @@ from harness.rolling_cards import (
 
 logger = logging.getLogger(__name__)
 
-# Each recipe's presentation-mcp member type, one to one.
-MEMBER: dict[str, ChartType] = {
-    "trend": "line_chart",
-    "ranked_bar": "bar_chart",
-    "headline": "stat_card",
-    "table": "table",
-}
-RECIPE_OF = {member: recipe for recipe, member in MEMBER.items()}
 DEFAULT_RECIPE = "trend"
-
-# Words for the period axis, which no column names.
-_TIME_WORDS = frozenset({"time_period", "time", "period", "periods", "year", "years", "date"})
-# The most values of a dimension a refusal lists.
-_LISTED_VALUES = 10
-# The longest value a chart's select names, the write grammar's bound on a select value
-# (`intent.v0.json`, 1 to 200 characters). A value outside it fails the platform's schema
-# check, which the chart reads as DFO's fault, so `_shown` refuses it as the caller's.
-_SELECT_VALUE_CHARS = 200
 # The chart argument that can set each top-level key of a `write_component` intent, and
 # whether the value a write sends is the one that argument, as the call gave it, set
 # (`_sent`). `order` and `change` are DFO's alone.
@@ -341,16 +353,8 @@ def _sent(intent: Mapping[str, Any], arguments: Mapping[str, Any]) -> dict[str, 
     return sent
 
 
-_WRITE = "write_component"
-_DESCRIBE_COMPONENT = "describe_component"
-# Seconds of the call's deadline kept for the write that follows the card's rules.
-_WRITE_RESERVE_S = 10.0
 # The child calls that bind a chart, which its expansion leaves out.
 _READS = frozenset({"describe_frame", "describe_component"})
-_RECREATED = {
-    "frame": "a revise cannot change a chart's frame_ref",
-    "type": "a revise cannot change a chart's type",
-}
 # presentation-mcp's notices in place of a data table a view host draws, each with the
 # words for `/mcp`, where `describe` on the component returns the table.
 _PUBLIC_NOTICES = {
@@ -363,217 +367,6 @@ _PUBLIC_NOTICES = {
         "the component as a view. `describe` on its component_id returns the table."
     ),
 }
-
-
-class ChartRefusalError(Exception):
-    """A refusal the chart issues itself, before or between its child calls."""
-
-    def __init__(
-        self,
-        code: str,
-        message: str,
-        fix: dict[str, Any] | None = None,
-        *,
-        retry_mode: RetryMode = RetryMode.CORRECT_AND_RETRY,
-        retry_after_s: float | None = None,
-    ) -> None:
-        super().__init__(message)
-        self.code = code
-        self.message = message
-        self.fix = fix or {}
-        self.retry_mode = retry_mode
-        self.retry_after_s = retry_after_s
-
-
-class _ChildRefusedError(Exception):
-    """A child call the chart sent refused: `result` is its answer, and `argument` the
-    chart's argument the call read, `None` for none."""
-
-    def __init__(self, result: OpResult, *, argument: str | None = None) -> None:
-        super().__init__(result.code)
-        self.result = result
-        self.argument = argument
-
-
-# ----------------------------------------------------------------------------
-# Frame views
-
-
-@dataclass(frozen=True)
-class Dimension:
-    """One column of a frame as `describe_frame` lists it."""
-
-    name: str
-    values: list[str]
-    total_count: int
-    truncated: bool
-
-
-@dataclass(frozen=True)
-class FrameView:
-    """A frame's dimensions, period coverage and series count, from `describe_frame`."""
-
-    frame: Mapping[str, str]
-    dimensions: dict[str, Dimension]
-    coverage: tuple[str, str] | None
-    series_count: int | None
-    # Whether the view says the frame's periods move with the latest data, as Studio reads it.
-    rolling: bool = False
-    # The `describe_frame` view as it was read, which `harness.chart_intent.decide` takes.
-    raw: Mapping[str, Any] = dataclasses.field(default_factory=dict)
-
-    @classmethod
-    def parse(cls, frame: Mapping[str, str], text: str) -> FrameView:
-        data = json.loads(text)
-        dimensions = {
-            d["name"]: Dimension(
-                name=d["name"],
-                values=[str(v) for v in d.get("values", [])],
-                total_count=int(d.get("total_count", len(d.get("values", [])))),
-                truncated=bool(d.get("truncated")),
-            )
-            for d in data.get("dimensions", [])
-        }
-        coverage = data.get("coverage")
-        return cls(
-            frame=dict(frame),
-            dimensions=dimensions,
-            coverage=(str(coverage[0]), str(coverage[1])) if coverage else None,
-            series_count=data.get("series_count"),
-            rolling=bool(data.get("rolling")),
-            raw=data,
-        )
-
-    def plural_dims(self) -> list[Dimension]:
-        """The dimensions that name a series and hold more than one value."""
-        return [
-            d
-            for name, d in self.dimensions.items()
-            if d.total_count > 1 and not name.endswith(DERIVED_SUFFIXES) and name not in NON_SERIES
-        ]
-
-    def determining(self) -> list[str]:
-        """The plural dimensions holding one value per series, so each value names one
-        series and binds every other dimension."""
-        if not self.series_count:
-            return []
-        return [d.name for d in self.plural_dims() if d.total_count == self.series_count]
-
-
-async def frame_view(
-    frame: Mapping[str, str], executor: OpExecutor, *, argument: str | None = None
-) -> FrameView:
-    """The view `describe_frame` gives of `frame`, which the chart's `argument` names,
-    `None` for a frame no argument names, such as a ranked one.
-
-    Raises:
-        _ChildRefusedError: `describe_frame` refused.
-        ChartRefusalError: `describe_frame` answered in a shape it cannot read.
-    """
-    read = await executor.call("describe_frame", {"frame_ref": dict(frame)})
-    if not read.ok:
-        raise _ChildRefusedError(read, argument=argument)
-    try:
-        return FrameView.parse(frame, read.text)
-    except (json.JSONDecodeError, KeyError, TypeError, ValueError, IndexError):
-        pass
-    raise ChartRefusalError(
-        "frame_unreadable",
-        f"The frame {frame.get('spec_id')} could not be read. Pass a frame a get_data or "
-        "analysis result returned.",
-        {"frame_ref": dict(frame)},
-    )
-
-
-def resolve_role(word: str, view: FrameView) -> str:
-    """`word`, a column of the frame or a role word naming one, as that column."""
-    column = resolve(word, list(view.dimensions))
-    if not isinstance(column, PickRefusal):
-        return column
-    columns = [d for d in view.dimensions if not d.endswith(DERIVED_SUFFIXES)]
-    raise ChartRefusalError(
-        "role_unresolved",
-        f"{word!r} names no column of this frame. Its columns: {', '.join(columns)}.",
-        {"columns": columns},
-    )
-
-
-# ----------------------------------------------------------------------------
-# Binding and compiling
-
-
-def _unbound_fix(dimensions: Iterable[Dimension]) -> dict[str, Any]:
-    """The `fix` of `chart_dimension_unbound`: each dimension's name mapped to the first
-    values the frame lists of it."""
-    return {"dimensions": {d.name: d.values[:10] for d in dimensions}}
-
-
-def bind(view: FrameView, *, recipe: str, compare: str | None) -> str | None:
-    """The dimension drawn as series: the one named, else the only plural one, else the
-    one that names each series by itself (`stat_var` first).
-
-    A time word names the period axis, which is no column, so it binds nothing.
-
-    Raises:
-        ChartRefusalError: Several dimensions could be the series, or one is left unbound.
-    """
-    plural = view.plural_dims()
-    determining = view.determining()
-    if compare is not None and compare not in view.dimensions and compare.lower() in _TIME_WORDS:
-        compare = None
-    if compare is not None:
-        compare = resolve_role(compare, view)
-    elif recipe != "headline" and len(plural) > 1:
-        if "stat_var" in determining:
-            compare = "stat_var"
-        elif len(determining) == 1:
-            compare = determining[0]
-        else:
-            raise ChartRefusalError(
-                "chart_compare_ambiguous",
-                "Several dimensions hold more than one value: "
-                + ", ".join(f"{d.name} ({d.total_count})" for d in plural)
-                + ". Name one as compare and narrow the others with filter first.",
-                {"compare": [d.name for d in plural]},
-            )
-    elif recipe != "headline":
-        compare = plural[0].name if plural else None
-    unbound = [] if compare in determining else [d for d in plural if d.name != compare]
-    if unbound:
-        raise ChartRefusalError(
-            "chart_dimension_unbound",
-            "A chart draws one dimension as its series; "
-            + ", ".join(f"{d.name} holds {d.total_count} values" for d in unbound)
-            + ". Narrow it with filter, or chart it as compare.",
-            _unbound_fix(unbound),
-        )
-    return compare
-
-
-def _one_series(view: FrameView) -> dict[str, Any]:
-    """The select of a chart naming no compare: the frame's one StatVar, else `{}`,
-    which asks `harness.chart_intent.decide` for every series."""
-    stat_var = view.dimensions.get("stat_var")
-    return {"stat_var": stat_var.values[0]} if stat_var and stat_var.values else {}
-
-
-def _check_window(window: Mapping[str, Any] | None) -> None:
-    """Refuse a window end counted from the latest whose offset is no whole number.
-
-    Raises:
-        ChartRefusalError: `window_invalid`.
-    """
-    for end in (window or {}).values():
-        if not (isinstance(end, Mapping) and end.get("anchor") == "latest"):
-            continue
-        offset = end.get("offset", 0)
-        if not isinstance(offset, int) or isinstance(offset, bool):
-            raise ChartRefusalError(
-                "window_invalid",
-                f"A window's offset counts whole years back from the latest; {offset!r} is "
-                'not one. Send an integer such as -1, or a year such as "2020".',
-                {"argument": "window", "offset": offset},
-            )
 
 
 # ----------------------------------------------------------------------------
@@ -790,76 +583,6 @@ def _window_unread(unread: WindowUnread) -> Exception:
     envelope = {"code": code, "retry_mode": RetryMode.CORRECT_AND_RETRY.value, "fix": {}}
     child = narrowed(CHART_WINDOW, envelope, upstream_code=None)
     return _ChildRefusedError(OpResult(op=_WRITE, content=[], child=child), argument="window")
-
-
-class _ReadOnce:
-    """An executor that answers a second `describe_frame` of a frame, or a second
-    `describe_component` of a component, from the first read. A frame the public profile
-    rebuilt as it was read is not rebuilt again by the read a rolling card's rules make,
-    and a revise's stored read is the one the card's rules use. A refused read is not
-    kept."""
-
-    def __init__(self, inner: OpExecutor) -> None:
-        self._inner = inner
-        self._read: dict[str, OpResult] = {}
-
-    async def call(self, tool: str, arguments: Mapping[str, Any]) -> OpResult:
-        if tool not in {"describe_frame", _DESCRIBE_COMPONENT}:
-            return await self._inner.call(tool, arguments)
-        key = tool + json.dumps(arguments, sort_keys=True)
-        if key not in self._read:
-            result = await self._inner.call(tool, arguments)
-            if not result.ok:
-                return result
-            self._read[key] = result
-        return self._read[key]
-
-
-# The retry mode `/mcp` states for each refusal of `RollingCards.admit`: a pending latest
-# period is repeated after a delay, a title or a frame the caller can change is corrected,
-# and the rest repeat as they are.
-_WITHHELD_RETRY = {
-    HarnessCode.ROLLING_REPLAY_PENDING: RetryMode.RETRY_AFTER_DELAY,
-    HarnessCode.ROLLING_REPLAY_REFUSED: RetryMode.DO_NOT_RETRY,
-    HarnessCode.ROLLING_REPLAY_NOT_CONFIGURED: RetryMode.DO_NOT_RETRY,
-    HarnessCode.TITLE_QUOTES_ROLLING_PERIOD: RetryMode.CORRECT_AND_RETRY,
-    HarnessCode.ROLLING_SELECT_NEEDS_NEW_FRAME: RetryMode.CORRECT_AND_RETRY,
-    HarnessCode.RELATIVE_PERIOD_ON_CLOSED_WINDOW: RetryMode.CORRECT_AND_RETRY,
-}
-
-
-# The chart argument each refusal of `RollingCards.admit` concerns, where one does.
-_WITHHELD_ARGUMENT = {
-    HarnessCode.TITLE_QUOTES_ROLLING_PERIOD: "title",
-    HarnessCode.ROLLING_SELECT_NEEDS_NEW_FRAME: "component_id",
-    HarnessCode.RELATIVE_PERIOD_ON_CLOSED_WINDOW: "frame_ref",
-}
-
-
-def _withheld(withheld: CardWithheld, *, stored: Mapping[str, str] | None = None) -> OpResult:
-    """`withheld`, a refusal of `RollingCards.admit`, as `write_component`'s refusal,
-    which `public_refusal` words for `/mcp`: with the retry mode `/mcp` states
-    (`_WITHHELD_RETRY`), the wait a pending latest period is held for as `retry_after_s`,
-    the period a title names, the year a window ends at (`ClosedWindow.end_year`), the
-    handle of the card already `stored` when its title is refused after its write, and
-    the chart argument it concerns."""
-    code = HarnessCode(withheld.refusal["code"])
-    fix: dict[str, Any] = dict(withheld.refusal.get("fix") or {})
-    if isinstance(withheld, ClosedWindow):
-        fix["end_year"] = withheld.end_year
-    if code == HarnessCode.TITLE_QUOTES_ROLLING_PERIOD and stored:
-        fix.update(stored)
-    if (argument := _WITHHELD_ARGUMENT.get(code)) is not None:
-        fix["argument"] = argument
-    envelope: dict[str, Any] = {
-        "code": code.value,
-        "retry_mode": _WITHHELD_RETRY[code].value,
-        "fix": fix,
-    }
-    if code == HarnessCode.ROLLING_REPLAY_PENDING:
-        envelope["retry_after_s"] = withheld.held_for_s
-    child = narrowed(_WRITE, envelope, upstream_code=None)
-    return OpResult(op=_WRITE, content=[], child=child)
 
 
 def _drawn_periods(written: OpResult) -> DrawnPeriods | None:
@@ -1174,25 +897,6 @@ async def _drawn_of(
     )
 
 
-@dataclass(frozen=True, kw_only=True)
-class _Drawn:
-    """What a chart draws: the `write_component` `intent`, the `compare` it binds, the
-    `note` on how its values were chosen, and the change it asked for, in the
-    derivation the series' unit states it in (`asked_change`,
-    `harness.chart_intent.ChartIntent.asked_change`), with why `decide` dropped it
-    (`change_dropped`). A headline written with a change carries the intent of the
-    same card without it (`unchanged_intent`), which a write the platform refuses
-    that change on sends."""
-
-    intent: dict[str, Any]
-    unchanged_intent: dict[str, Any] | None = None
-    compare: str | None
-    note: str
-    asked_change: dict[str, Any] | None = None
-    change_dropped: ChangeDropped | None = None
-    span: str | None = None
-
-
 def _refuses_change(drawn: _Drawn, refusal: ChildRefusal | None) -> bool:
     """Whether `refusal`, of the write of `drawn`, refuses the change `drawn` asked
     for, so it is written once more without it (`harness.chart_intent.change_refused`)."""
@@ -1206,95 +910,6 @@ def _refuses_change(drawn: _Drawn, refusal: ChildRefusal | None) -> bool:
             window=drawn.intent.get("window"),
         )
     )
-
-
-def _intent_of(
-    request: ChartRequest, view: FrameView, decided: ChartIntent, *, title: str | None
-) -> dict[str, Any]:
-    """The `write_component` intent of the card `decide` gave."""
-    intent: dict[str, Any] = {
-        "type": request.type,
-        "frame_ref": dict(view.frame),
-        "select": decided.select,
-    }
-    for key in ("window", "order", "change"):
-        if (value := getattr(decided, key)) is not None:
-            intent[key] = value
-    if title:
-        intent["title"] = title
-    return intent
-
-
-# The faults placing a chart meets that a later attempt may not: memory running short
-# for a frame's rows, and a connection or a read that failed or ran out.
-_TRANSIENT = (pa.ArrowMemoryError, MemoryError, ConnectionError, TimeoutError)
-
-
-async def _placed_or_fault(
-    deciding: Awaitable[ChartIntent | ChartRefusal | None], *, view: FrameView
-) -> ChartIntent | ChartRefusal | None:
-    """What `deciding` gives, or for a fault raised placing the chart, logged with its
-    trace, the refusal `placement_fault`, which the table words `chart_not_drawn`, not
-    to repeat, as Studio's `make_charts` refuses that chart alone. A fault a later
-    attempt may not meet (`_TRANSIENT`), memory running short included, is
-    `placement_transient`, worded `service_unavailable`, to repeat after a wait."""
-    try:
-        return await deciding
-    except (ChartRefusalError, _ChildRefusedError):
-        # A read's own refusal, such as a recipe not yet worked out or a read past
-        # the reserve, reaches the caller as it is.
-        raise
-    except _TRANSIENT as fault:
-        logger.warning("chart: placing a chart on %s met %r", view.frame, fault)
-        refusal = harness_refusal(code=HarnessCode.CHART_NOT_DRAWN, message=PLACEMENT_FAULT)
-        return ChartRefusal(refusal=refusal, rule="placement_transient")
-    except Exception:
-        logger.exception("chart: placing a chart on %s failed", view.frame)
-        refusal = harness_refusal(code=HarnessCode.CHART_NOT_DRAWN, message=PLACEMENT_FAULT)
-        return ChartRefusal(refusal=refusal, rule="placement_fault")
-
-
-def _note(
-    request: ChartRequest,
-    decided: ChartIntent,
-    *,
-    compare: str | None,
-    span: str | None,
-    window_named: bool,
-) -> str:
-    """How a chart's values were chosen, when that is not every value it was asked for:
-    a cut names how many of how many it drew and the period it ranked them at, a bar
-    the period it is drawn at, and a headline whose change was dropped for a value that is
-    not positive says so; any other dropped change is DFO's own default left out, as
-    the caller asked for none. A window left out on a frame of the one `span`
-    (`ChartIntent.window_dropped`) is said after it, only when the call named that window
-    (`window_named`; a revise's stored one is no call's), and the bar's period is stated
-    whenever the card is written with none."""
-    dropped = decided.window_dropped is not None and window_named
-    lead = ""
-    if decided.cut is not None:
-        cut = decided.cut
-        lead = (
-            f"Drew the {len(cut.members)} largest of the {cut.holding} {compare} with a "
-            f"value in {cut.period}."
-        )
-    elif decided.change_dropped == "not_positive":
-        lead = (
-            "Drew the value with no change: the frame holds no positive value at the "
-            "period it would be compared against."
-        )
-    elif (
-        decided.members == "every"
-        and request.type == "bar_chart"
-        and compare
-        and decided.period
-        and (request.window is None or decided.window is None)
-    ):
-        lead = f"Drew every {compare} at {decided.period}."
-    if not dropped:
-        return lead
-    left_out = f"This frame holds the one period {span}, so the window was left out."
-    return f"{lead} {left_out}".strip()
 
 
 async def _shown(view: FrameView, compare: str, *, show: Any, run: _Run) -> list[str] | None:
@@ -1351,226 +966,6 @@ async def _shown(view: FrameView, compare: str, *, show: Any, run: _Run) -> list
             {"argument": "show"},
         )
     return None
-
-
-def _named_by_select(values: list[str], compare: str) -> list[str]:
-    """`values`, each of 1 to `_SELECT_VALUE_CHARS` characters, as a select names a value.
-
-    Raises:
-        ChartRefusalError: `show_not_in_frame` for a value outside that length, which no
-            chart can draw whether or not the frame holds it.
-    """
-    unnamable = [value for value in values if not 0 < len(value) <= _SELECT_VALUE_CHARS]
-    if unnamable:
-        raise ChartRefusalError(
-            "show_not_in_frame",
-            f"A chart names a value of {compare} in 1 to {_SELECT_VALUE_CHARS} characters, "
-            f"and show names {len(unnamable)} outside that length, the first "
-            f"{len(unnamable[0])} characters long. Leave those values out of show.",
-            {"argument": "show"},
-        )
-    return values
-
-
-def _shown_over_cap(
-    *, recipe: str, compare: str, count: int, cap: int, cuts: bool, kept: bool | None = None
-) -> ChartRefusalError:
-    """The refusal of a list naming `count` values of `compare`, more than `recipe`
-    draws, offering a cut to the largest only where `decide` found the chart would then
-    be cut (`cuts`, `harness.chart_intent.ChartRefusal.cuts_without_show`). On a create
-    the list is the call's `show`, and leaving it out cuts. On an in-place revise
-    (`kept` not None) leaving `show` out keeps the stored list, so the cut is asked
-    for by `compare` alone; a list the call did not send (`kept`) is the stored
-    chart's."""
-    if kept is None:
-        leave = ", or leave show out to draw the largest" if cuts else ""
-        message = f"A {recipe} draws at most {cap} values of {compare}, and show names {count}. "
-        message += f"Name fewer{leave}."
-    else:
-        alone = ", or send compare alone to draw the largest" if cuts else ""
-        if kept:
-            message = (
-                f"The stored chart lists {count} values of {compare}, more than the {cap} a "
-                f"{recipe} draws. Send show with at most {cap} of them{alone}."
-            )
-        else:
-            message = (
-                f"A {recipe} draws at most {cap} values of {compare}, and show names "
-                f"{count}. Name fewer{alone}."
-            )
-    return ChartRefusalError("show_over_cap", message, {"argument": "show", "cap": cap})
-
-
-def _decide_refused(
-    decided: ChartRefusal, *, recipe: str, view: FrameView, kept: bool | None = None
-) -> ChartRefusalError:
-    """`decide`'s refusal in the chart's words, by the rule that refused it
-    (`_REFUSAL_WORDS`); a rule the table holds no words for refuses with decide's own
-    code, message, fix and retry mode. A list over the cap on an in-place revise
-    (`kept` not None) is worded as a revise (`_shown_over_cap`)."""
-    if decided.rule == "listed_over_cap" and kept is not None and recipe != "headline":
-        return _listed_words(decided, recipe, view, kept=kept)
-    words = _REFUSAL_WORDS.get(decided.rule)
-    if words is not None:
-        return words(decided, recipe, view)
-    refusal = decided.refusal
-    return ChartRefusalError(
-        str(refusal.get("code")),
-        str(refusal.get("message")),
-        dict(refusal.get("fix") or {}),
-        retry_mode=RetryMode(refusal.get("retry_mode", RetryMode.CORRECT_AND_RETRY)),
-    )
-
-
-# The recipe drawing each type a frame of one span draws, in `decide`'s order.
-_SPAN_RECIPES = {
-    "bar_chart": "ranked_bar with a compare",
-    "table": "table",
-    "stat_card": "headline",
-}
-
-
-def _one_span_words(decided: ChartRefusal, recipe: str, view: FrameView) -> ChartRefusalError:
-    """A chart a frame of one span cannot draw, in the chart's arguments: a type
-    refusal names `recipe` and the recipes that draw the frame; a window refusal
-    keeps decide's own words, which name `window`."""
-    refusal = decided.refusal
-    fix = dict(refusal.get("fix") or {})
-    if fix.get("argument") != "type":
-        return ChartRefusalError(str(refusal.get("code")), str(refusal.get("message")), fix)
-    span = fix.get("span")
-    recipes = [RECIPE_OF[one] for one in fix.get("types") or []]
-    named = [_SPAN_RECIPES[one] for one in fix.get("types") or []]
-    shown = joined(named, conjunction="or")
-    drawn = (
-        "has no run of periods to draw"
-        if MEMBER[recipe] == "line_chart"
-        else "of one series draws one bar"
-    )
-    return ChartRefusalError(
-        str(refusal.get("code")),
-        f"Every row of this frame covers the one period {span}, so a {recipe} chart "
-        f"{drawn}. Chart it as {shown}.",
-        {"argument": "recipe", "span": span, "recipes": recipes},
-    )
-
-
-def _listed_words(
-    decided: ChartRefusal, recipe: str, view: FrameView, *, kept: bool | None = None
-) -> ChartRefusalError:
-    if recipe == "headline":
-        # A headline's list over its one series is a headline naming no one value.
-        return _unshown_words(decided, recipe, view)
-    fix = decided.refusal.get("fix") or {}
-    return _shown_over_cap(
-        recipe=recipe,
-        compare=str(fix.get("dimension")),
-        count=int(fix.get("listed") or 0),
-        cap=int(fix.get("cap") or 0),
-        cuts=decided.cuts_without_show,
-        kept=kept,
-    )
-
-
-def _unshown_words(decided: ChartRefusal, recipe: str, view: FrameView) -> ChartRefusalError:
-    compare = str((decided.refusal.get("fix") or {}).get("dimension"))
-    return ChartRefusalError(
-        "headline_needs_one_series",
-        f"A headline draws one series; show one value of {compare}.",
-        {"compare": compare},
-    )
-
-
-def _unbindable_words(decided: ChartRefusal, recipe: str, view: FrameView) -> ChartRefusalError:
-    fix = decided.refusal.get("fix") or {}
-    compare, cap = str(fix.get("dimension")), int(fix.get("cap") or 0)
-    count = view.dimensions[compare].total_count if compare in view.dimensions else 0
-    return ChartRefusalError(
-        "show_over_cap",
-        f"{compare} holds {count} values, more than a {recipe} draws, and no other column "
-        f"of this frame holds one value to draw them beside. Pass show with at most {cap} "
-        f"values of {compare}.",
-        {"argument": "show", "cap": cap},
-    )
-
-
-def _moving_words(decided: ChartRefusal, recipe: str, view: FrameView) -> ChartRefusalError:
-    cap = int((decided.refusal.get("fix") or {}).get("cap") or 0)
-    return ChartRefusalError(
-        "show_over_cap",
-        f"This chart's period moves with the latest data, so a list of its largest values "
-        f"chosen today would not follow it. Pass show with at most {cap} values.",
-        {"argument": "show", "cap": cap},
-    )
-
-
-def _uncovered_words(decided: ChartRefusal, recipe: str, view: FrameView) -> ChartRefusalError:
-    plural = view.plural_dims()
-    return ChartRefusalError(
-        "chart_dimension_unbound",
-        "No one dimension of this frame names each of its series, so a chart of it draws "
-        "none by itself. Name one as compare: "
-        + ", ".join(f"{d.name} holds {d.total_count} values" for d in plural)
-        + ".",
-        _unbound_fix(plural),
-    )
-
-
-def _unread_words(decided: ChartRefusal, recipe: str, view: FrameView) -> ChartRefusalError:
-    return ChartRefusalError(
-        "service_unavailable",
-        "The frame's rows could not be read just now to find the series to draw. Repeat "
-        "the call after retry_after_s, or name compare.",
-        {},
-        retry_mode=RetryMode.RETRY_AFTER_DELAY,
-        retry_after_s=_READS_RETRY_S,
-    )
-
-
-def _transient_words(decided: ChartRefusal, recipe: str, view: FrameView) -> ChartRefusalError:
-    return ChartRefusalError(
-        "service_unavailable",
-        "The chart could not read its frame just now. Repeat the call after retry_after_s.",
-        {},
-        retry_mode=RetryMode.RETRY_AFTER_DELAY,
-        retry_after_s=_READS_RETRY_S,
-    )
-
-
-def _exhausted_words(decided: ChartRefusal, recipe: str, view: FrameView) -> ChartRefusalError:
-    return ChartRefusalError(
-        HarnessCode.CHART_NOT_DRAWN,
-        "DFO could not place this chart on its frame. This is a fault inside DFO, not in "
-        "the call's arguments: the same call meets the same fault.",
-        retry_mode=RetryMode.DO_NOT_RETRY,
-    )
-
-
-# `decide`'s refusals in the chart's words, by the rule that refused
-# (`harness.chart_intent.RefusalRule`), from the facts the refusal carries: a list over
-# the cap as `show_over_cap`, offering to leave `show` out only where `decide` found a cut
-# would follow (`ChartRefusal.cuts_without_show`); a moving chart over the cap, and a
-# compare past it with nothing to bind beside it, as `show_over_cap`, naming `show`; a
-# headline naming no one value as `headline_needs_one_series`; an empty select no select
-# names every series of as `chart_dimension_unbound`, with `fix.dimensions` mapping each
-# plural dimension to its first values as `bind` gives it; an empty select whose rows
-# could not be read as `service_unavailable`, to repeat after `_READS_RETRY_S`; a decision
-# past its reads as `chart_not_drawn`, not to repeat; a type a frame of one span cannot
-# draw as `frame_holds_one_span`, naming `recipe` and the recipes that draw it. A shape
-# the platform refuses (`select_shape`) keeps decide's own words, as does a window a
-# frame of one span holds nothing of, which names `window`.
-_REFUSAL_WORDS: dict[str, Callable[[ChartRefusal, str, FrameView], ChartRefusalError]] = {
-    "headline_unshown": _unshown_words,
-    "compare_unbindable": _unbindable_words,
-    "reads_exhausted": _exhausted_words,
-    "placement_fault": _exhausted_words,
-    "placement_transient": _transient_words,
-    "listed_over_cap": _listed_words,
-    "moving_over_cap": _moving_words,
-    "no_covering_select": _uncovered_words,
-    "rows_unread": _unread_words,
-    "one_span": _one_span_words,
-}
 
 
 async def _decided(
@@ -1670,90 +1065,6 @@ class _McpReader:
         except KindsUnread as unread:
             logger.warning("chart: the kinds of %s were not read: %s", self.frame, unread)
             raise _reads_out_of_time(unread.retry_after_s or _READS_RETRY_S) from None
-
-
-# How long a caller waits before repeating a call whose reads ran out of time.
-_READS_RETRY_S = 5.0
-
-
-# The reads `_in_time` started, held until they end, whether the chart waited on
-# them to the end, ran out of time, or was cancelled.
-_READS_LEFT_RUNNING: set[asyncio.Task[Any]] = set()
-
-
-def _read_ended(task: asyncio.Task[Any]) -> None:
-    _READS_LEFT_RUNNING.discard(task)
-    if not task.cancelled():
-        task.exception()
-
-
-async def _in_time[T](read: Awaitable[T], *, late: Callable[[], Exception] | None = None) -> T:
-    """`read`'s answer, waited on no later than the call's deadline less
-    `_WRITE_RESERVE_S`, so every read before the write leaves the write its time.
-
-    The read is shielded, as `harness.rolling_cards` shields the work it shares: a read
-    still running then goes on to its end, so a retry that joins work in flight, such as
-    the recipe read `RollingCards.frame` shares, finds it going or done.
-
-    Raises:
-        ChartRefusalError: `service_unavailable`, to repeat after `_READS_RETRY_S`, for
-            a read still running then, unless `late` gives the read's own refusal.
-    """
-    current = current_call_deadline()
-    left = None if current is None else current.reserving(_WRITE_RESERVE_S).remaining()
-    task = asyncio.ensure_future(read)
-    _READS_LEFT_RUNNING.add(task)
-    task.add_done_callback(_read_ended)
-    try:
-        async with asyncio.timeout(left):
-            return await asyncio.shield(task)
-    except TimeoutError:
-        logger.warning("chart: a read before the write ran past the call's deadline")
-        if late is not None:
-            raise late() from None
-        raise _reads_out_of_time() from None
-
-
-def _reads_out_of_time(retry_after_s: float = _READS_RETRY_S) -> ChartRefusalError:
-    """The refusal of a chart whose reads did not end before the write, to repeat
-    after `retry_after_s`."""
-    return ChartRefusalError(
-        "service_unavailable",
-        "The chart's reads of its frame did not end before the write. Repeat the call "
-        "after retry_after_s.",
-        {},
-        retry_mode=RetryMode.RETRY_AFTER_DELAY,
-        retry_after_s=retry_after_s,
-    )
-
-
-def _retry_after(read: OpResult) -> float | None:
-    """The seconds after which a child call refused for now may be repeated: its
-    `retry_after_s`, else `_READS_RETRY_S`. None for a call that answered or was
-    refused for good."""
-    if read.child is not None:
-        mode, after = read.child.retry_mode, read.child.retry_after_s
-    elif read.refusal is not None:
-        mode, after = read.refusal.get("retry_mode"), read.refusal.get("retry_after_s")
-    else:
-        return None
-    if mode != RetryMode.RETRY_AFTER_DELAY.value:
-        return None
-    return float(after) if isinstance(after, int | float) else _READS_RETRY_S
-
-
-async def _within_reserve[T](read: Awaitable[T | FrameUnread | None]) -> T | None:
-    """`read`'s answer, None for a frame left unread or a read still running at the
-    call's deadline less `_WRITE_RESERVE_S`."""
-    current = current_call_deadline()
-    left = None if current is None else current.reserving(_WRITE_RESERVE_S).remaining()
-    try:
-        async with asyncio.timeout(left):
-            done = await read
-    except TimeoutError:
-        logger.warning("chart: the frame read ran past the call's deadline less its write")
-        return None
-    return None if isinstance(done, FrameUnread) else done
 
 
 async def _served_pairs(run: _Run, arguments: dict[str, Any]) -> list[dict[str, Any]] | None:
@@ -1902,33 +1213,6 @@ async def _revise(arguments: Mapping[str, Any], run: _Run) -> OpResult:
     return run.answer(f"{lead} {note}".strip(), written, component=handle)
 
 
-def _edit_of(
-    arguments: Mapping[str, Any], stored: Mapping[str, Any], *, recipe: str, new_frame: bool
-) -> Edit:
-    """The `harness.chart_intent.Edit` a revise's `arguments` name of the `stored` intent,
-    read before any frame: a type only when `recipe`'s differs from the stored one, the
-    call's compare and raw `show`, and its window (`_window_edit`). `/mcp` names no
-    order: a ranked bar drawn anew is ordered largest first (`_bound_edit`)."""
-    show = arguments.get("show")
-    type_ = MEMBER[recipe]
-    return Edit(
-        type=type_ if type_ != stored.get("type") else None,
-        compare=arguments.get("compare"),
-        show=tuple(map(str, show)) if isinstance(show, list) else show,
-        window=_window_edit(arguments.get("window")),
-        new_frame=new_frame,
-    )
-
-
-def _window_edit(window: Any) -> Named[dict[str, Any]]:
-    """A revise's `window` as an `Edit` names it: absent or null, not named; one naming
-    neither end (`{}`), cleared, so the chart is drawn as one created with no window;
-    any other, set, its null ends dropped (`harness.chart_intent.window_of`)."""
-    if window is None:
-        return None
-    return window_of(window) or CLEARED
-
-
 async def _bound_edit(
     edit: Edit,
     arguments: Mapping[str, Any],
@@ -1983,138 +1267,6 @@ async def _bound_edit(
             if shown is not None and same_select(stored.get("select") or {}, shown):
                 order = None
     return dataclasses.replace(edit, compare=compare, show=show, order=order)
-
-
-def _stored_revision(read: OpResult) -> int | None:
-    """The revision a `describe_component` reply's JSON block names."""
-    for block in read.content:
-        if not isinstance(block, TextContent):
-            continue
-        try:
-            body = json.loads(block.text)
-        except json.JSONDecodeError:
-            continue
-        if isinstance(body, dict) and isinstance(revision := body.get("revision"), int):
-            return revision
-    return None
-
-
-def _stored_body(read: OpResult) -> dict[str, Any] | None:
-    """The JSON body a `describe_component` reply carries, the block holding the stored
-    intent."""
-    for block in read.content:
-        if not isinstance(block, TextContent):
-            continue
-        try:
-            body = json.loads(block.text)
-        except json.JSONDecodeError:
-            continue
-        if isinstance(body, dict) and isinstance(body.get("stored_intent"), dict):
-            return body
-    return None
-
-
-def _stored_intent(read: OpResult) -> dict[str, Any] | None:
-    """The stored intent a `describe_component` reply carries in its JSON block."""
-    body = _stored_body(read)
-    return body["stored_intent"] if body is not None else None
-
-
-def _stored_pair(value: Any) -> dict[str, str] | None:
-    """The `{spec_id, content_version}` pair a stored intent's `frame_ref` names, `None`
-    when it names none."""
-    if not isinstance(value, Mapping):
-        return None
-    return frame_pair({key: value.get(key) for key in ("spec_id", "content_version")})
-
-
-def _checked_pair(value: Any, *, argument: str = "frame_ref") -> dict[str, str]:
-    if (pair := frame_pair(value)) is None:
-        raise ChartRefusalError(
-            "frame_invalid",
-            f"{argument} is the {{spec_id, content_version}} pair a get_data or analysis "
-            "result returned.",
-            {"argument": argument},
-        )
-    return pair
-
-
-def _require_resolved(written: OpResult, arguments: Mapping[str, Any]) -> None:
-    """Withhold a reply that stored a card but carries no resolved revision to draw it from,
-    as Studio does (`McpExecutor._write`).
-
-    The stored card's handle goes back in `fix`, from the reply and else from the call's own
-    `component_id` and `write_token`, so the caller revises it. A reply and a call that name
-    no component leave nothing to revise, and the refusal says nothing about creating again.
-    The log names the component and the intent's frame, never the token.
-
-    Raises:
-        ChartRefusalError: `resolved_revision_unavailable`.
-    """
-    envelope = (written.meta or {}).get(RESOLVED_PAYLOAD_META_KEY)
-    if not written.ok or (
-        isinstance(envelope, dict) and isinstance(envelope.get("component"), dict)
-    ):
-        return
-    handle = dict(_component_of(written) or {})
-    for key in ("component_id", "write_token"):
-        if key not in handle and arguments.get(key):
-            handle[key] = str(arguments[key])
-    intent = arguments.get("intent")
-    logger.warning(
-        "write_component returned no resolved revision for component_id=%r, frame_ref=%r",
-        handle.get("component_id"),
-        intent.get("frame_ref") if isinstance(intent, Mapping) else None,
-    )
-    message = "The platform returned no resolved revision, so the chart was withheld."
-    if handle:
-        message = (
-            "The platform stored the card but returned no resolved revision, so the chart "
-            "was withheld. Revise the stored component with its component_id and "
-            "write_token to draw it; do not create it again."
-        )
-    raise ChartRefusalError(HarnessCode.RESOLVED_REVISION_UNAVAILABLE, message, handle)
-
-
-def _component_of(written: OpResult) -> dict[str, str] | None:
-    """The `{component_id, write_token}` a `write_component` reply names, with the keys it
-    names, `None` for a refusal or a reply naming neither. Each is read from the place
-    presentation-mcp writes it (`presentation_mcp.tools._write_result`): the top level
-    of `structuredContent` when that carries the payload; else the payload's JSON block
-    for the id and the last line of the reply's last text block, the token block, for
-    the token. No other text is read, since a series label can look like either."""
-    if not written.ok:
-        return None
-    structured = written.structured_content or {}
-    component_id = structured.get("component_id")
-    token = structured.get(WRITE_TOKEN_KEY)
-    texts = [block.text for block in written.content if isinstance(block, TextContent)]
-    if component_id is None:
-        for text in texts:
-            try:
-                body = json.loads(text)
-            except ValueError:
-                continue
-            if isinstance(body, dict) and "component_id" in body:
-                component_id = body["component_id"]
-                break
-    if token is None and texts:
-        key, _, value = texts[-1].rsplit("\n", 1)[-1].partition(": ")
-        token = value.strip() if key == WRITE_TOKEN_KEY else None
-    handle = {}
-    if isinstance(component_id, str) and COMPONENT_ID_PATTERN.fullmatch(component_id):
-        handle["component_id"] = component_id
-    if isinstance(token, str) and WRITE_TOKEN_PATTERN.fullmatch(token):
-        handle["write_token"] = token
-    return handle or None
-
-
-def _handles(written: OpResult) -> str:
-    """The component_id and write_token a `write_component` reply names."""
-    if not written.ok:
-        return "the write refused"
-    handle = _component_of(written) or {}
-    return ", ".join(f"{key}={value}" for key, value in handle.items()) or "written"
 
 
 # ----------------------------------------------------------------------------

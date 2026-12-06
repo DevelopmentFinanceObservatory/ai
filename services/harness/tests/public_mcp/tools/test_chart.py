@@ -106,6 +106,8 @@ from harness.public_mcp.server import combined as combined_mcp
 from harness.public_mcp.server.admission import _ExternalCallBudget, external_deadline_s
 from harness.public_mcp.server.combined import CHILDREN, build_combined_mcp
 from harness.public_mcp.server.middleware import public_tool, shape_result
+from harness.public_mcp.tools.chart import readers, words
+from harness.public_mcp.tools.chart import revise as revise_
 from harness.public_mcp.tools.chart import run as chart
 from harness.public_mcp.tools.chart.run import (
     ChartTool,
@@ -3784,13 +3786,13 @@ def _codes_admit_can_raise() -> set[HarnessCode]:
 def test_every_code_admit_can_raise_has_a_public_row_and_a_retry_mode() -> None:
     """A code `RollingCards.admit` raises that `/mcp` has no row for would answer the
     generic message, so a new code fails here until its row and retry mode are written."""
-    assert _codes_admit_can_raise() == set(chart._WITHHELD_RETRY)
-    for code, retry in chart._WITHHELD_RETRY.items():
+    assert _codes_admit_can_raise() == set(readers._WITHHELD_RETRY)
+    for code, retry in readers._WITHHELD_RETRY.items():
         refusal = rolling_cards.CardWithheld(
             harness_refusal(code=code, message="in Studio's words")
         )
 
-        answer = public_refusal(chart._withheld(refusal), name=CHART)
+        answer = public_refusal(readers._withheld(refusal), name=CHART)
 
         assert answer.refusal is not None
         assert answer.refusal["code"] == code
@@ -3905,6 +3907,7 @@ async def test_a_replay_a_caller_stopped_waiting_on_runs_on_and_draws_the_next_c
     nothing, so the next call finds the frame the replay kept and draws it."""
     monkeypatch.setattr(rolling_cards, "MIN_CALLER_WAIT_S", 0.0)
     monkeypatch.setattr(chart, "_WRITE_RESERVE_S", 0.0)
+    monkeypatch.setattr(readers, "_WRITE_RESERVE_S", 0.0)
     ref, _ = await rolling_scene.rolling()
     replay = _Gated(Replays(rolling_scene))
     cards = RollingCards(replay=replay, surface=MCP_SURFACE)
@@ -3934,6 +3937,7 @@ async def test_a_caller_with_no_time_left_starts_no_work_and_holds_nothing_again
     replay starts, and no hold is kept against the frame's series, so a caller with time
     draws the card."""
     monkeypatch.setattr(chart, "_WRITE_RESERVE_S", 0.0)
+    monkeypatch.setattr(readers, "_WRITE_RESERVE_S", 0.0)
     ref, _ = await rolling_scene.rolling()
     replay = _Gated(Replays(rolling_scene))
     replay.gate.set()
@@ -4364,6 +4368,7 @@ async def test_the_reads_a_chart_makes_before_its_write_count_against_the_write_
     less the write's reserve, so the chart answers before `deadline - reserve`, not
     after it."""
     monkeypatch.setattr(chart, "_WRITE_RESERVE_S", 0.4)
+    monkeypatch.setattr(readers, "_WRITE_RESERVE_S", 0.4)
     monkeypatch.setattr(rolling_cards, "MIN_CALLER_WAIT_S", 0.0)
     ref, _ = await rolling_scene.rolling()
     real = rolling_cards.derived_recipe
@@ -4444,6 +4449,7 @@ async def test_a_caller_nearly_out_of_time_writes_a_card_whose_replay_is_kept(
     joined. A card whose frame the earlier call kept is written however little time its
     caller has left."""
     monkeypatch.setattr(chart, "_WRITE_RESERVE_S", 0.0)
+    monkeypatch.setattr(readers, "_WRITE_RESERVE_S", 0.0)
     ref, _ = await rolling_scene.rolling()
     cards = RollingCards(replay=Replays(rolling_scene), surface=MCP_SURFACE)
     arguments = {**_FRANCE_ONLY, "frame_ref": ref.model_dump()}
@@ -5013,11 +5019,11 @@ async def test_studio_and_mcp_admit_a_card_the_same_way(
         # `/mcp`.
         mcp_executor = _Rolling()
         cards = RollingCards(replay=Replays(rolling_scene), surface=MCP_SURFACE)
-        run = chart._Run(executor=chart._ReadOnce(mcp_executor), rolling=cards)
+        run = chart._Run(executor=readers._ReadOnce(mcp_executor), rolling=cards)
         try:
             await run.write({"intent": intent})
             mcp_answer: tuple[str, Any] = ("sent", mcp_executor.sent("write_component"))
-        except chart._ChildRefusedError as refused:
+        except revise_._ChildRefusedError as refused:
             assert refused.result.child is not None
             mcp_answer = ("refused", refused.result.child.code)
     finally:
@@ -5424,7 +5430,7 @@ async def test_a_read_before_the_write_that_runs_past_the_reserve_refuses_to_rep
     )
     started = time.monotonic()
 
-    with use_call_deadline(CallDeadline.after(chart._WRITE_RESERVE_S + 0.2)):
+    with use_call_deadline(CallDeadline.after(readers._WRITE_RESERVE_S + 0.2)):
         result = await run_chart(arguments, executor, rolling=rolling)  # ty: ignore[invalid-argument-type]
 
     assert time.monotonic() - started < 2.0
@@ -5568,7 +5574,7 @@ async def test_a_chart_of_every_series_whose_rows_are_unread_refuses_to_repeat()
     assert executor.tools() == ["describe_frame"]
 
 
-_TWO_DIMENSIONS = chart.FrameView.parse(
+_TWO_DIMENSIONS = words.FrameView.parse(
     DEU,
     json.dumps(
         {
@@ -5638,7 +5644,7 @@ def test_a_refusal_decide_gives_is_worded_by_its_rule(
     empty select no select names every series of becomes `chart_dimension_unbound`,
     with the fix `bind` gives that code, naming the plural dimensions alone; a shape the platform refuses keeps its own
     `select_invalid` and words, and every rule keeps the retry mode it gives."""
-    error = chart._decide_refused(
+    error = revise_._decide_refused(
         ChartRefusal(refusal=refusal, rule=rule),  # ty: ignore[invalid-argument-type]
         recipe="trend",
         view=_TWO_DIMENSIONS,
@@ -5683,7 +5689,7 @@ async def test_a_read_the_chart_stops_waiting_on_runs_on_to_its_end() -> None:
         await asyncio.sleep(0.5)
         ended.set()
 
-    with use_call_deadline(CallDeadline.after(chart._WRITE_RESERVE_S + 0.1)):
+    with use_call_deadline(CallDeadline.after(readers._WRITE_RESERVE_S + 0.1)):
         result = await run_chart(
             _headline(_MEMBERS[0]),
             _Slow(0.0),
@@ -6329,7 +6335,7 @@ def _kinds_refusal(retry_mode: RetryMode, retry_after_s: float | None) -> ChildR
         (
             _kinds_refusal(RetryMode.RETRY_AFTER_DELAY, None),
             "service_unavailable",
-            chart._READS_RETRY_S,
+            words._READS_RETRY_S,
         ),
         (_kinds_refusal(RetryMode.DO_NOT_RETRY, None), "show_over_cap", None),
     ],
