@@ -36,7 +36,7 @@ Secrets come from Secret Manager in `dev-fin-observatory`:
 
 Everything else (`MODEL_NAME`, `DFO_APIS_URL`, `LANGFUSE_BASE_URL`, `PORT`) is a committed default in `.env.example`, so git distributes it. `just env` carries new keys into an existing `.env` on the next run, and `just doctor` reports when yours has fallen behind.
 
-Each key resolves in order: a value already in `.env`, then an exported shell variable, then Secret Manager. Existing values survive, so re-running `just env` after an edit is safe, and a one-off override needs no file edit. The harness refuses to start on a `MODEL_NAME` or `PLANNER_MODEL_NAME` that `harness.surface.MODEL_SURFACES` does not name.
+Each key resolves in order: a value already in `.env`, then an exported shell variable, then Secret Manager. Existing values survive, so re-running `just env` after an edit is safe, and a one-off override needs no file edit. The harness refuses to start on a `MODEL_NAME` or `PLANNER_MODEL_NAME` that `harness.agents.models.surface.MODEL_SURFACES` does not name.
 
 `just dev` runs Studio under `STUDIO_HISTORY=split`, the code default, so a new conversation takes the `digest` or the `full` history arm by a hash of its id. `just studio-live` runs `digest` unless the shell or `.env` sets `STUDIO_HISTORY`. Set `STUDIO_HISTORY=digest` or `full` to run one arm; [services/harness/README.md](../services/harness/README.md) describes both arms and the setting.
 
@@ -54,7 +54,7 @@ To rotate a credential, add a new version to the secret in Secret Manager, delet
 
 `data-mcp`'s digest corpus (`services/data-mcp/tests/support/digest_corpus.py`) measures the model-facing character cost of every semantic status the search door can render, against a committed baseline and a per-status budget. The budgets fail only when a status grows past its budget. A deliberate digest change that moves the recorded numbers means running `just digest-baseline`, so the committed record stays current. Reviewers read the regenerated diff to `digest_baseline.json`. `just analysis-digest-baseline` does the same for `analysis-mcp`.
 
-`services/harness/tests/context_baseline.json` records what the planner model is handed. Regenerate it with `just context-baseline` after a deliberate change to the planner's instructions, tool surface, or history handling.
+`services/harness/tests/fixtures/agents/context_baseline.json` records what the planner model is handed. Regenerate it with `just context-baseline` after a deliberate change to the planner's instructions, tool surface, or history handling.
 
 ## Definition store in deployment
 

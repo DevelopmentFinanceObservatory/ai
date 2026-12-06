@@ -44,6 +44,8 @@ from typing import Any
 
 import pytest
 from data_mcp.upstream.nodes import described_variable_text
+from harness.agents.planner.translate.core import build_translator_core
+from harness.agents.planner.translate.tool import build_translate
 from harness.pipeline.translation.mechanical import TranslatorCore
 from harness.pipeline.translation.referral import ReferralKind
 from harness.plan.model.decisions import PlanStatus
@@ -71,13 +73,12 @@ from harness.plan.terms.operations import (
     Translation,
 )
 from harness.plan.terms.workflow import ArtifactKind, Binding, WorkflowStep
-from translator.tool import build_translate, build_translator_core
 
 from .decision_drafts import drafts
 from .pipeline.translation.conftest import FakeCall
 from .planner_tools import PROPOSE_PLAN, call_planner_tool, planner_tools
-from .translator.discovery_stub import EvalSurface
-from .translator.outcome_metric import matches_subset
+from .support.discovery_stub import EvalSurface
+from .support.outcome_metric import matches_subset
 
 _TRANSLATOR_CASES_FILE = Path(__file__).parent / "fixtures" / "harness-translator-v1.evalset.json"
 

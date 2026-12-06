@@ -38,13 +38,14 @@ from data_mcp.refusals.refusal import ToolRefusal as DataRefusal
 from data_mcp.settings import Settings as DataMcpSettings
 from data_mcp.upstream import holder as client_holder
 from data_mcp.upstream.client import UpstreamClient
-from harness import frame_rows, orchestrator_tools
+from harness import frame_rows
 from harness.frame_rows import KindsUnread
-from harness.public_mcp import steps
-from harness.public_mcp.chart import run_chart
-from harness.public_mcp.macros import macro_handlers, stated_facts
-from harness.public_mcp.ops import OpResult
+from harness.public_mcp.ops.macros import macro_handlers, stated_facts
+from harness.public_mcp.ops.ops import OpResult
+from harness.public_mcp.tools.chart.run import run_chart
+from harness.public_mcp.tools.steps import run as steps
 from harness.rolling_cards import RollingCards, WindowUnread
+from harness.tools import charts
 from mcp.types import TextContent
 from presentation_mcp.assembler.client import PlatformAssembler
 from presentation_mcp.assembler.contract import Refusal
@@ -412,7 +413,7 @@ async def _chart_kinds() -> Answer:
     except _ProceededError:
         answer = None
     except KindsUnread:
-        refusal = orchestrator_tools._kinds_unread().refusal
+        refusal = charts._kinds_unread().refusal
         answer = refusal["code"], refusal["retry_mode"]
     else:
         assert kinds is None
@@ -500,8 +501,8 @@ def test_every_reader_of_a_verdict_is_in_the_table() -> None:
         "services/analysis-mcp/src/analysis_mcp/runner/tree.py",
         "services/data-mcp/src/data_mcp/export/tool.py",
         "services/presentation-mcp/src/presentation_mcp/assembler/client.py",
-        "services/harness/src/harness/public_mcp/macros.py",
-        "services/harness/src/harness/public_mcp/chart.py",
+        "services/harness/src/harness/public_mcp/ops/macros.py",
+        "services/harness/src/harness/public_mcp/tools/chart/run.py",
         "services/harness/src/harness/rolling_cards.py",
         "services/harness/src/harness/frame_rows.py",
         "packages/common/src/common/materialisation/records/record_verdict.py",

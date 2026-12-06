@@ -1,7 +1,7 @@
 """What one streamed model call of the orchestrator puts on the wire.
 
 A Studio turn runs the orchestrator's agent on its real model
-(`orchestrator.model.orchestrator_model`) against a scripted genai client; only
+(`harness.agents.models.gemini_model.gemini_model`) against a scripted genai client; only
 the Langfuse server is fake (`fake_langfuse`). The agent's `chat` span carries
 the stream's timing, which a hand-built span in `test_turn_budget.py` cannot
 show.

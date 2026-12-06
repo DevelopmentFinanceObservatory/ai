@@ -10,10 +10,9 @@ import logging
 from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
 
-from orchestrator.call import OrchestratorCall
 from pydantic import ValidationError
 
-from harness.graph.events import GraphEvent, SeedWritten
+from harness.agents.host.events import GraphEvent, SeedWritten
 from harness.graph.interfaces import (
     Executor,
 )
@@ -26,7 +25,6 @@ from harness.graph.state import (
     turn_budgets,
 )
 from harness.graph.switch import apply_stored_choice
-from harness.orchestrator_tools import raised_answer
 from harness.pipeline.contracts import (
     resolver_digest,
 )
@@ -45,6 +43,8 @@ from harness.seeds import (
     seeds_received,
     take_seeds,
 )
+from harness.tools.arguments import raised_answer
+from harness.tools.call import OrchestratorCall
 from harness.turn.node import Next, Node, NodeCtx
 
 logger = logging.getLogger(__name__)
@@ -59,7 +59,7 @@ def _seed_hand_back(hand_back: dict[str, str]) -> dict[str, Any]:
 
 
 # The orchestrator's `fetch` tool, called with its arguments and the call
-# (`harness.orchestrator_tools.build_orchestrator_tools`).
+# (`harness.tools.build.build_orchestrator_tools`).
 type Fetch = Callable[..., Awaitable[dict[str, Any]]]
 
 

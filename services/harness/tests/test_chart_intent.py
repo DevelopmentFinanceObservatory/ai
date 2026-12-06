@@ -24,7 +24,7 @@ import pyarrow as pa
 import pyarrow.compute as pc
 import pytest
 from dfo_frame_grammar import Frame
-from harness import chart_intent, frame_rows, orchestrator_tools
+from harness import chart_intent, frame_rows
 from harness.chart_binding import (
     ChartLimits,
     FrameColumns,
@@ -59,6 +59,7 @@ from harness.chart_intent import (
 from harness.frame_rows import HeldUnit, PlacementFacts, PlacementQuery
 from harness.graph.state import ORCHESTRATOR_FRAMES_KEY, stored_mapping
 from harness.pipeline.contracts import HarnessCode
+from harness.tools import charts
 
 from .chart_limits import LIMITS
 from .chart_parity import surfaces
@@ -79,12 +80,12 @@ async def _studio_decision(
     async with surfaces(platform) as s:
         held = await _frame(s, row.frame)
         studio, _ = _requests(row, held)
-        chart = orchestrator_tools.Chart.model_validate({"frame": held.frame, **studio})
+        chart = charts.Chart.model_validate({"frame": held.frame, **studio})
         frame = stored_mapping(s.call.state, ORCHESTRATOR_FRAMES_KEY)[held.frame]
         select = json.loads(chart.select_json)
-        decided = await orchestrator_tools._decided(
+        decided = await charts._decided(
             chart,
-            orchestrator_tools._chart_request(chart, select),
+            charts._chart_request(chart, select),
             frame,
             s.call.state,
             s.studio,

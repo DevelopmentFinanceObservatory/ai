@@ -38,12 +38,13 @@ sys.path.insert(0, str(HERE))
 import entry  # noqa: E402  # ty: ignore[import-not-found]  # on sys.path above
 import replay_drafts  # noqa: E402  # ty: ignore[import-not-found]  # on sys.path above
 import validate  # noqa: E402  # ty: ignore[import-not-found]  # on sys.path above
+from harness.agents.planner.draft.model import InexpressibleError, Readings  # noqa: E402
+from harness.agents.planner.draft.project import project  # noqa: E402
+from harness.agents.planner.reads.reading_pins import HeldReadings  # noqa: E402
+from harness.agents.planner.submit.chain import Proposal  # noqa: E402
 from harness.graph.state import ORCHESTRATOR_SPECS_KEY  # noqa: E402
 from harness.plan.model.plan import load_plan  # noqa: E402
-from harness.reading_pins import HeldReadings  # noqa: E402
 from harness.turn_records import SearchReading  # noqa: E402
-from planner.draft import InexpressibleError, Readings, project  # noqa: E402
-from submission.service import Proposal  # noqa: E402
 from x1host.read_form import SEARCH_FIELDS, spec_only  # noqa: E402
 
 _FROM_STATE = HeldReadings.from_state.__func__

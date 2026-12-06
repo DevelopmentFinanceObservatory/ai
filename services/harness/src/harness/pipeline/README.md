@@ -11,14 +11,14 @@ decisions out, and has the compiler build and check the result. What cannot be
 carried out goes back to the planner as a typed referral rather than being
 approximated.
 
-Translation lives in `harness.pipeline.translation`, with its tool in `translator.tool`. Its tests live in `services/harness/tests/pipeline/translation/`.
+Translation lives in `harness.pipeline.translation`, with its tool in `harness.agents.planner.translate.tool`. Its tests live in `services/harness/tests/pipeline/translation/`.
 
 ### What it does
 
-One function, built by `translator.tool.build_translate()` and handed to the
-planner's run by `harness.planner_adapter.PlannerAdapter`. Each `plan` call lowers
+One function, built by `harness.agents.planner.translate.tool.build_translate()` and handed to the
+planner's run by `harness.agents.host.adapter.PlannerAdapter`. Each `plan` call lowers
 the model's draft program to a plan and admits it as a `propose_plan` call
-(`planner.tools.propose_and_translate`), which runs translation on every plan it
+(`harness.agents.planner.tools.propose_and_translate`), which runs translation on every plan it
 records. Admission writes the plan
 to session state (`harness.plan.model.plan.save_plan`, keyed on `PLAN_STATE_KEY`), and
 translation reads it back itself (`harness.pipeline.translation.discovery.describe.current_draft`,
@@ -57,7 +57,7 @@ the planner already re-asks the user with the question in hand.
 Every referral carries an `outcome` from the planner's own `Outcome`
 vocabulary (`harness.pipeline.translation.referral.OUTCOME_OF`): `choice_required`,
 `invalid_input` for input the planner can repair, `unsupported`, `transient`
-and `internal`. `translator.tool.issue_resolution` maps every
+and `internal`. `harness.agents.planner.translate.tool.issue_resolution` maps every
 `CompileIssueCode` to one resolution: discover the source again, refer the
 requirement for repair (naming the `constraint` and the permitted `repair`),
 refer it as unmeetable or unsupported, or close as an `internal_failure`,
@@ -583,7 +583,7 @@ must declare (`harness.pipeline.surface.frame_columns`). A filter must declare e
 column of its input; every other verb the columns its arguments name. A role
 the frame carries no column for is `column_unbound`, before the call.
 
-**A step's StatVar count is bounded by the frame it reads.** A family retrieval read separately holds one StatVar per member the source has data for, which only the minted frame states. Which inputs a verb reads is decided in two places. The compiler (`harness.plan.shapes.roles`) refuses a several-StatVar input only where dfo-apis' analysis runner can never accept it: a frame a step such as a filter computed, whose stored recipe the runner reads unsummed, or a family apis may not sum over every axis it varies along. A retrieval no step has read, of a family apis may sum, goes to the runner whole, and the runner sums it into one StatVar before the verb runs, or refuses `stat_var_unresolved` with the fix. A rolling step over an open period is refused where a step under it reads such a retrieval of a flow source, its party totals cut, and the source counts more than one StatVar or Search did not settle its membership: the sum of a cut frame is a dataset version of its own that the step's newest year was not resolved over, so the plan reads that family summed at retrieval (`stat_vars='sum'`) or drops the step's `rolling` for fixed years (`harness.pipeline.compilation.shapes._rolls_over_a_cut_sum`). Read summed, every step gives the same figures except a filter and the retrieval itself, which show the total in place of each StatVar. dfo-apis names no base version for a sum over a cut rendering. A user's pick of `separate` on the plan card holds in the replan (`submission.service._picked_decision`), so the family cannot be read summed. The replan can drop the step's `rolling` only where the step's requirement cites the picked decision (`submission.service._outside_pick`); otherwise the entry ends `plan_not_ready`. After the call, `get_data` and every analysis verb declare their frame's `stat_var_count`, and a non-empty result must declare at least one StatVar and at most its verb's bound (`harness.pipeline.surface.frame_columns.bound_stat_var_count`):
+**A step's StatVar count is bounded by the frame it reads.** A family retrieval read separately holds one StatVar per member the source has data for, which only the minted frame states. Which inputs a verb reads is decided in two places. The compiler (`harness.plan.shapes.roles`) refuses a several-StatVar input only where dfo-apis' analysis runner can never accept it: a frame a step such as a filter computed, whose stored recipe the runner reads unsummed, or a family apis may not sum over every axis it varies along. A retrieval no step has read, of a family apis may sum, goes to the runner whole, and the runner sums it into one StatVar before the verb runs, or refuses `stat_var_unresolved` with the fix. A rolling step over an open period is refused where a step under it reads such a retrieval of a flow source, its party totals cut, and the source counts more than one StatVar or Search did not settle its membership: the sum of a cut frame is a dataset version of its own that the step's newest year was not resolved over, so the plan reads that family summed at retrieval (`stat_vars='sum'`) or drops the step's `rolling` for fixed years (`harness.pipeline.compilation.shapes._rolls_over_a_cut_sum`). Read summed, every step gives the same figures except a filter and the retrieval itself, which show the total in place of each StatVar. dfo-apis names no base version for a sum over a cut rendering. A user's pick of `separate` on the plan card holds in the replan (`harness.agents.planner.submit.chain._picked_decision`), so the family cannot be read summed. The replan can drop the step's `rolling` only where the step's requirement cites the picked decision (`harness.agents.planner.submit.chain._outside_pick`); otherwise the entry ends `plan_not_ready`. After the call, `get_data` and every analysis verb declare their frame's `stat_var_count`, and a non-empty result must declare at least one StatVar and at most its verb's bound (`harness.pipeline.surface.frame_columns.bound_stat_var_count`):
 
 | Verb                                                               | Compiler refuses a several-StatVar input       | Runner over a retrieval it may sum | Most StatVars declared |
 | ------------------------------------------------------------------ | ---------------------------------------------- | ---------------------------------- | ---------------------- |

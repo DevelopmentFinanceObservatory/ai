@@ -406,7 +406,7 @@ async def get_data(
         ),
     ] = None,
     # Read by the combined server, which orders the digest's `Next:` line for it
-    # (`harness.next_line`).
+    # (`harness.public_mcp.server.next_line`).
     goal: Annotated[str | None, Field(default=None, description=GOAL_DESCRIPTION)] = None,
     *,
     ctx: Context,

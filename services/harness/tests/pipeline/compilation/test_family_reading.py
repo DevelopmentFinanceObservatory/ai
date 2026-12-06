@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from harness.agents.planner.submit.alignment import derivations
 from harness.pipeline.compilation.compile import compile_plan
 from harness.pipeline.compilation.issues import CompileIssueCode, CompileResult
 from harness.pipeline.surface.capabilities import ToolCapability
@@ -73,7 +74,6 @@ from harness.plan.terms.records import (
 )
 from harness.plan.terms.workflow import OpenAxis, ReadingSetBy, SelectedSource
 from harness.plan_display import _reading_clause, card_choice_text
-from submission import service as submission_service
 
 _BLOCKS: dict[str, Any] = json.loads(
     (Path(__file__).parent.parent.parent / "fixtures" / "family_spec_blocks.json").read_text()
@@ -769,7 +769,7 @@ def test_a_yearly_sum_passes_its_input_through_only_where_the_compiler_reads_one
     )
     requirements = {"oda": dataset, "yearly_total": _yearly_total("oda")}
 
-    through = submission_service._passed_through(
+    through = derivations._passed_through(
         requirements["yearly_total"], requirements, {source.spec_id: source}.get
     )
 

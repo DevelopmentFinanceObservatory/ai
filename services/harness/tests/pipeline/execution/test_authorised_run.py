@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 from common.materialisation.frame_ref import FrameRef
-from harness.graph.events import StepSettled
+from harness.agents.host.events import StepSettled
 from harness.graph.resume import run_resumer
 from harness.graph.state import ORCHESTRATOR_FRAMES_KEY, frame_id_for
 from harness.pipeline.compilation.compile import compile_plan

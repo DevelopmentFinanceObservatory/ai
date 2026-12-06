@@ -17,10 +17,11 @@ import pyarrow as pa
 import pytest
 from analysis_mcp.opspec.units import coordinate_text
 from dfo_frame_grammar import Frame, UnitCell
-from harness import frame_rows, orchestrator_tools
+from harness import frame_rows
 from harness.chart_binding import FrameColumns, count_series, kept_points, series_bound
 from harness.chart_intent import latest_window
 from harness.reply_figures import DrawnSeries, Point, drawn_series
+from harness.tools import charts
 
 from . import row_binding
 from .chart_limits import LIMITS
@@ -221,7 +222,7 @@ def test_the_columnar_passes_decide_as_the_row_passes(seed: int) -> None:
                 )
     series = _drawn(rng, frame)
     placing = {"series": series, "select": rng.choice(selects), "view": _view(rng)}
-    assert orchestrator_tools._coordinate_rows(held, **placing) == (
+    assert charts._coordinate_rows(held, **placing) == (
         row_binding.coordinate_rows(held, **placing)
     )
 
@@ -258,7 +259,7 @@ def test_a_drawn_series_is_placed_across_cells_that_key_no_series(
     }
     series = [DrawnSeries(id=None, label="C1", unit=None, points=(("2023", 10.0), ("2024", 11.0)))]
 
-    placed = orchestrator_tools._coordinate_rows(held, series=series, select={}, view=view)
+    placed = charts._coordinate_rows(held, series=series, select={}, view=view)
 
     assert [one.coordinates for one in placed] == [
         {"stat_var": "dcid:ODA", _RECIPIENT: "country/C1"}
@@ -325,7 +326,7 @@ def test_the_columnar_coordinates_place_the_recorded_bar_of_24_donors() -> None:
         "select": {},
         "view": {"dimensions": [{"name": name} for name in ("stat_var", *_ROLES, "unit")]},
     }
-    placed = orchestrator_tools._coordinate_rows(held, **placing)
+    placed = charts._coordinate_rows(held, **placing)
 
     assert placed == row_binding.coordinate_rows(held, **placing)
     assert unplaced

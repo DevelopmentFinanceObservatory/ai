@@ -9,11 +9,10 @@ import logging
 from collections.abc import Mapping
 from typing import Any, cast
 
-from planner.session import ASKED_CALL_ID, PLANNER_ASK_PAUSE
-
-from harness.decision_pick import DecisionPick
+from harness.agents.host import switch_outcome
+from harness.agents.host.events import GraphEvent, PlannerStarted
+from harness.agents.planner.session import ASKED_CALL_ID, PLANNER_ASK_PAUSE
 from harness.graph import switch as switch_module
-from harness.graph.events import GraphEvent, PlannerStarted
 from harness.graph.interfaces import PlannerModel
 from harness.graph.state import (
     NEW_QUESTION_KEY,
@@ -34,8 +33,8 @@ from harness.graph.state import (
 from harness.graph.switch import SwitchFailedError
 from harness.pipeline.results import ProblemCode
 from harness.plan.model.decisions import PlanStatus, UnreadablePickError
+from harness.plan.model.plan import DecisionPick, pick_of, save_decision_pick
 from harness.plan.model.plan import Plan as PlannerPlan
-from harness.plan.model.plan import pick_of, save_decision_pick
 from harness.plan.model.text import MAX_QUESTION_CHARS, cut_user_text
 from harness.plan.state.plan_slots import (
     ASK_BREAKDOWNS_STATE_KEY,
@@ -171,7 +170,7 @@ async def _draft(
     # `PENDING_APPROVAL` right before the `approve` node offers it again.
     # A later `plan` call in the same turn finds the earlier call's plan on
     # record. Withholding it here lets
-    # `harness.planner_adapter.PlannerAdapter.__call__` see a genuine first
+    # `harness.agents.host.adapter.PlannerAdapter.__call__` see a genuine first
     # draft and clear its own `planner:plan` drafting state. Otherwise it
     # would read a continuing call on a plan already drafted this turn,
     # which admission holds to amending that stale plan, the turn's question
@@ -427,7 +426,7 @@ def _pick_snapshot(ctx: NodeCtx[GraphEvent], *, resuming: bool) -> dict[str, Any
     held = ctx.state.get(PICK_REPLAN_KEY)
     if resuming and isinstance(held, dict):
         return held
-    return switch_module._restorable_state(ctx)
+    return switch_outcome._restorable_state(ctx)
 
 
 def _end_pick_entry(ctx: NodeCtx[GraphEvent], *, before: dict[str, Any] | None = None) -> None:
@@ -436,7 +435,7 @@ def _end_pick_entry(ctx: NodeCtx[GraphEvent], *, before: dict[str, Any] | None =
     the pick so no later entry or revision of the plan holds it, and clear
     the snapshot a pause recorded."""
     if before is not None:
-        switch_module._restore(ctx, before)
+        switch_outcome._restore(ctx, before)
     save_decision_pick(cast(SessionState, ctx.state), None)
     ctx.state[PICK_REPLAN_KEY] = None
 

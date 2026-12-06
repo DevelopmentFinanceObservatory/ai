@@ -22,9 +22,6 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastmcp.utilities.lifespan import combine_lifespans
 from google import genai
-from orchestrator.agent import orchestrator_agent
-from orchestrator.model import orchestrator_model
-from planner.settings import AgentSettings
 from presentation_mcp.server import mcp as presentation_mcp
 from presentation_mcp.server import theme_css
 from pydantic_ai.models.google import GoogleModel
@@ -34,22 +31,25 @@ from starlette.applications import Starlette
 from starlette.routing import Route
 
 from harness import __version__
-from harness.agents import build_studio_surface
-from harness.combined_mcp import build_combined_mcp
+from harness.agents.host.answers import content_on_spans
+from harness.agents.host.events import GraphEvent
+from harness.agents.host.surface import build_studio_surface
+from harness.agents.models.gemini_model import gemini_model
+from harness.agents.models.settings import AgentSettings
+from harness.agents.models.surface import check_surface_models, resolved_model_name
+from harness.agents.orchestrator.agent import orchestrator_agent
 from harness.db.adk_archive import PREFIX, archive_state, ledger_resolves, live_adk_tables
 from harness.db.engine import DatabaseHandle, build_database
 from harness.db.migrate import MigrationChecksumError, apply_pending
 from harness.generative import GeminiEdit
-from harness.graph.events import GraphEvent
 from harness.graph.state import frame_store_keys
 from harness.graph.workflow import studio_graph
 from harness.live_refresh import build_live_refresh, create_live_refresh_router
 from harness.mcp_client import McpExecutor, McpResolver
-from harness.orchestrator_tools import build_orchestrator_tools
 from harness.pipeline.early_mint import EarlyMints
-from harness.planner_adapter import content_on_spans
 from harness.provenance import ProvenanceStore
-from harness.public_parent import children_start_once, public_http_app
+from harness.public_mcp.server.combined import build_combined_mcp
+from harness.public_mcp.server.parent import children_start_once, public_http_app
 from harness.run_ledger import StudioRunLedger
 from harness.settings import (
     COMBINED_MCP_MOUNT_PATH,
@@ -66,7 +66,7 @@ from harness.studio_state import (
     make_remove_cards,
 )
 from harness.studio_store import StudioStore
-from harness.surface import check_surface_models, resolved_model_name
+from harness.tools.build import build_orchestrator_tools
 from harness.turn.loop import Graph
 from harness.turn.store import FrameLineage, TurnStore
 from harness.turn_budget import current_turn_budget
@@ -385,7 +385,7 @@ def create_app(
     configure_logging()
     # Runs before the agents are built. A backend coming up says whether
     # their spans carry message content (`common.telemetry.tracing`), which the
-    # planner reads as it is built (`harness.planner_adapter.PlannerAdapter`).
+    # planner reads as it is built (`harness.agents.host.adapter.PlannerAdapter`).
     init_telemetry(service_name=SERVICE_NAME)
     resolved_settings = settings or Settings()
     # Read once. An unknown value or a share outside [0, 1] refuses startup,
@@ -393,7 +393,7 @@ def create_app(
     history = HistorySettings()
     model_name = resolved_model_name(resolved_settings.model_name)
     # Both models run on the one surface every agent's texts follow
-    # (`harness.surface`). An unmapped model refuses startup.
+    # (`harness.agents.models.surface`). An unmapped model refuses startup.
     check_surface_models(
         model_name=resolved_settings.model_name,
         planner_model_name=AgentSettings().planner_model_name,
@@ -462,8 +462,8 @@ def create_app(
     # keyless. A missing
     # GOOGLE_API_KEY fails the first turn, visibly, as a stream-fatal error
     # frame. The planner node is the planner with
-    # `translator.tool.build_translate`'s translation run on each `plan` call,
-    # behind `harness.planner_adapter.PlannerAdapter`.
+    # `harness.agents.planner.translate.tool.build_translate`'s translation run on each `plan` call,
+    # behind `harness.agents.host.adapter.PlannerAdapter`.
     # The server allows exactly the origins listed in STUDIO_CORS_ORIGINS (a
     # browser page on another port during local testing); with the list
     # empty it sends no CORS headers, which is the deployed posture.
@@ -543,10 +543,12 @@ def create_app(
 
     def model() -> GoogleModel:
         # One per orchestrator run, on the turn's budget (`harness.turn_budget`).
-        return orchestrator_model(
+        return gemini_model(
             model_name,
             client=genai_client(),
             budget=current_turn_budget.get(),
+            role="orchestrator",
+            passes_text=True,
         )
 
     # Runs are kept in the conversation's `runs` table, and a run completes

@@ -175,7 +175,7 @@ Refusals use the shared envelope. A CSV or xlsx request over 250,000 rows refuse
 
 ### resolve_definition
 
-The `resolve_definition` tool resolves one identity again through the upstream Search API's `dataset_resubmit` door, so the caller reads Search's own answer for it. A caller passing the Spec's `entity_groups` has them posted beside the identity, so Search names a set a role's places were asked for as again. The harness calls it, in process, for each Search result a Studio turn starts from and for a seed's identity over the years a plan retrieves (`windowed_identity`), and takes every label, sentence and population fact the turn uses from the answer. The combined server outside clients reach does not list it (`harness.combined_mcp.PUBLIC_TOOLS`).
+The `resolve_definition` tool resolves one identity again through the upstream Search API's `dataset_resubmit` door, so the caller reads Search's own answer for it. A caller passing the Spec's `entity_groups` has them posted beside the identity, so Search names a set a role's places were asked for as again. The harness calls it, in process, for each Search result a Studio turn starts from and for a seed's identity over the years a plan retrieves (`windowed_identity`), and takes every label, sentence and population fact the turn uses from the answer. The combined server outside clients reach does not list it (`harness.public_mcp.server.combined.PUBLIC_TOOLS`).
 
 #### Parameters
 
@@ -239,7 +239,7 @@ Both results carry `resultType: "complete"`, `ttlMs` (the `Cache-Control: max-ag
 
 On `skills/get` a malformed URI or an unknown skill fails with `-32602`. Every other failure, every `skills/list` failure included, an unmounted Skills API or an index still building among them, fails with `-32603`. The message reads `<code>: <prose>`, as a resource error does, so `skill_not_found: No skill has the id 'x'.` answers an unknown skill.
 
-A mounted server's extensions do not reach the server that mounts it, so the harness registers the extension on the combined server at `/mcp/` (`harness.combined_mcp`). That server wraps each method in its request span, its in-flight cap, and a time limit.
+A mounted server's extensions do not reach the server that mounts it, so the harness registers the extension on the combined server at `/mcp/` (`harness.public_mcp.server.combined`). That server wraps each method in its request span, its in-flight cap, and a time limit.
 
 ## Frame materialisation
 

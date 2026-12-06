@@ -15,10 +15,11 @@ from datetime import datetime
 from typing import Any, cast
 
 from common.telemetry.tracing import record_span
-from submission.service import statement
 
-from harness.decision_pick import decision_pick
-from harness.graph.events import GraphEvent
+from harness.agents.host.decision_pick import decision_pick
+from harness.agents.host.events import GraphEvent
+from harness.agents.host.switch_outcome import offered_slots
+from harness.agents.planner.submit.pins import statement
 from harness.graph.state import (
     APPROVE_PAUSE,
     APPROVED_RUN_KEY,
@@ -30,7 +31,6 @@ from harness.pipeline.early_mint import EarlyMints
 from harness.plan.model.decisions import PlanStatus
 from harness.plan.model.plan import Plan, plan_revision, rests_on_stale_whole, stored_plan
 from harness.plan.state.plan_slots import SessionState, alignments, windowed_origins
-from harness.switch_outcome import offered_slots
 from harness.turn.node import Next, Node, NodeCtx, Pause
 from harness.wire import UnitOffer
 

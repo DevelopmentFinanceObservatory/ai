@@ -5,7 +5,7 @@ a model or an upstream would answer:
 
 - the orchestrator agent is the real Pydantic AI agent
   (`orchestrator.agent.orchestrator_agent`) on its real model
-  (`orchestrator.model.orchestrator_model`), whose google-genai client
+  (`harness.agents.models.gemini_model.gemini_model`), whose google-genai client
   (`harness.scripted.scripted_client`) answers from a script of tool calls
   and text, one entry per model call, across every turn of a case;
 - the planner is the served one (`harness.planner_adapter.PlannerAdapter`),
@@ -51,9 +51,16 @@ from data_mcp.search.result import (
 from data_mcp.server import mcp as data_mcp
 from fastapi import FastAPI
 from google.genai import types
-from harness.graph.events import GraphEvent
+from harness.agents.host.adapter import PlannerAdapter
+from harness.agents.host.answers import content_on_spans
+from harness.agents.host.events import GraphEvent
+from harness.agents.models.gemini_model import gemini_model
+from harness.agents.models.settings import AgentSettings
+from harness.agents.models.surface import check_surface_models
+from harness.agents.orchestrator.agent import orchestrator_agent
+from harness.agents.planner.call import PlannerCall
+from harness.agents.planner.translate.tool import Translate, build_translate
 from harness.graph.workflow import studio_graph
-from harness.orchestrator_tools import build_orchestrator_tools
 from harness.pipeline.contracts import ResolverError, resolver_digest
 from harness.pipeline.execution.ledger import InMemoryRunLedger
 from harness.pipeline.execution.statistics import no_label_refs
@@ -65,7 +72,6 @@ from harness.pipeline.surface.tool_surface import (
     ToolSchema,
     ToolSurfaceUnavailableError,
 )
-from harness.planner_adapter import PlannerAdapter, content_on_spans
 from harness.scripted import (
     ModelRequest,
     ScriptedExecutor,
@@ -78,19 +84,14 @@ from harness.settings import HistorySettings, Settings
 from harness.studio import StudioRunner, create_studio_router
 from harness.studio_state import make_carried_history
 from harness.studio_store import StudioStore
-from harness.surface import check_surface_models
+from harness.tools.build import build_orchestrator_tools
 from harness.turn.loop import Graph
 from harness.turn.store import TurnStore
 from harness.turn_budget import current_turn_budget
 from harness.wiring import handing_back_planner_failures
-from orchestrator.agent import orchestrator_agent
-from orchestrator.model import orchestrator_model
-from planner.call import PlannerCall
-from planner.settings import AgentSettings
 from presentation_mcp.assembler import holder
 from presentation_mcp.assembler.contract import AdmittedRelease, ChartLimits
 from sqlalchemy.ext.asyncio import AsyncEngine
-from translator.tool import Translate, build_translate
 
 # What a model says once its script runs out. The run records the exhaustion
 # (`Log.exhausted`) and reports the case as under-scripted, so a turn nothing
@@ -507,7 +508,7 @@ def build_studio(scenario: Mapping[str, Any], *, log: Log, engine: AsyncEngine) 
     """The studio for one case, its conversations and turns stored on `engine`."""
     settings = Settings()
     # `MODEL_NAME` and `PLANNER_MODEL_NAME` run on the surface the scripted
-    # agents read as served (`harness.surface`).
+    # agents read as served (`harness.agents.models.surface`).
     check_surface_models(
         model_name=settings.model_name,
         planner_model_name=AgentSettings().planner_model_name,
@@ -549,8 +550,12 @@ def build_studio(scenario: Mapping[str, Any], *, log: Log, engine: AsyncEngine) 
             planner=planner,
             orchestrator=orchestrator_agent(tools, include_content=content_on_spans()),
             # One model per orchestrator run, on the turn's budget, as served.
-            model=lambda: orchestrator_model(
-                _ORCHESTRATOR_MODEL, client=orchestrator_genai, budget=current_turn_budget.get()
+            model=lambda: gemini_model(
+                _ORCHESTRATOR_MODEL,
+                client=orchestrator_genai,
+                budget=current_turn_budget.get(),
+                role="orchestrator",
+                passes_text=True,
             ),
             # Read at call time, once `store` below is bound.
             carried=make_carried_history(store),

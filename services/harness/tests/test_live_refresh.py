@@ -41,7 +41,7 @@ from harness.live_refresh import (
 )
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import ToolSurfaceUnavailableError
-from harness.public_mcp.ops import ChildExecutor, vouched_executor
+from harness.public_mcp.ops.ops import ChildExecutor, vouched_executor
 from harness.recipe_replay import Pending, Refused, Replayed
 from harness.server import create_app
 from harness.settings import (

@@ -20,12 +20,13 @@ from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
 
 from google.genai import types
+from harness.agents.orchestrator.agent import Orchestrator, orchestrator_agent
 from harness.graph.interfaces import Executor
-from harness.orchestrator_tools import Resolver, build_orchestrator_tools
 from harness.pipeline.contracts import ResolverError, resolver_digest
 from harness.pipeline.surface.tool_surface import ToolSurface
 from harness.scripted import SCRIPTED_SPEC
-from orchestrator.agent import Orchestrator, orchestrator_agent
+from harness.tools.build import build_orchestrator_tools
+from harness.tools.search import Resolver
 
 from .scripted_genai import call_part
 

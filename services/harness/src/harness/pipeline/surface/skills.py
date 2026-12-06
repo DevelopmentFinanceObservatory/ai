@@ -21,7 +21,7 @@ from harness.pipeline.surface.tool_surface import ToolSurface, ToolSurfaceUnavai
 GET_SKILL = "get_skill"
 # The skill a question about DFO itself is answered from. The planner's
 # instruction names it, and the orchestrator's `explain_dfo` loads it
-# (`harness.dfo_faq`).
+# (`harness.tools.reference`).
 DFO_FAQ_SKILL_ID = "dfo-faq"
 
 logger = logging.getLogger(__name__)

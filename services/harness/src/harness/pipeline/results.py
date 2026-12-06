@@ -84,14 +84,14 @@ class ProblemCode(StrEnum):
     SEARCH_REFUSED = "search_refused"
     SURFACE_UNAVAILABLE = "surface_unavailable"
     # Reading the newest year a plan's rolling years count from, before
-    # approval, stopped where the plan's run would (`translator.tool`).
+    # approval, stopped where the plan's run would (`harness.agents.planner.translate.tool`).
     RUN_WOULD_STOP = "run_would_stop"
     NO_CANDIDATES_RECORDED = "no_candidates_recorded"
     ASK_NOT_UNDERSTOOD = "ask_not_understood"
     # Search answered a search in the planner's words with a part that left out a scope
     # choice those words state, so the answer counts another option than they ask for
     # (`harness.plan.search.scope_choices.measure_changing_drops`; `harness.pipeline.translation.discovery.discover_source`,
-    # `submission.service._aligned_bases`).
+    # `harness.agents.planner.submit.chain._aligned_bases`).
     STATED_CHOICE_NOT_APPLIED = "stated_choice_not_applied"
     SOURCE_NOT_OFFERED = "source_not_offered"
     COMBINATION_UNASKED = "combination_unasked"
@@ -107,7 +107,7 @@ class ProblemCode(StrEnum):
     # A plan reading a year a source holds back that the user's words do not
     # license: a partly reported one they did not name, or a projected one
     # when they neither named it nor asked about the future
-    # (`submission.service._held_back_years_read`).
+    # (`harness.agents.planner.submit.chain._held_back_years_read`).
     PERIOD_PARTIAL_UNNAMED = "period_partial_unnamed"
     PERIOD_PROJECTED_UNASKED = "period_projected_unasked"
     USER_DECISION_CONTRADICTED = "user_decision_contradicted"
@@ -119,33 +119,33 @@ class ProblemCode(StrEnum):
     PRICES_UNSERVED = "prices_unserved"
     # The plan does not state the option the user picked for a decision on
     # the plan card, which the entry replanning for that pick holds
-    # (`submission.service._picked_decision`).
+    # (`harness.agents.planner.submit.chain._picked_decision`).
     USER_PICK_NOT_HELD = "user_pick_not_held"
     # A calculation's inputs are counted on different measure bases or
     # provider scopes, and an input still needs compiling on the options they
-    # share (`submission.service._aligned_bases`).
+    # share (`harness.agents.planner.submit.chain._aligned_bases`).
     BASES_UNALIGNED = "bases_unaligned"
     # An input of a calculation pins no dataset while another input carries
     # a basis choice, so the input is searched for before the plan records
-    # (`submission.service._aligned_bases`).
+    # (`harness.agents.planner.submit.chain._aligned_bases`).
     BASIS_UNKNOWN = "basis_unknown"
     # An input of an aligning calculation pins a candidate Search offered with
     # no scope choices, so its scope is read before the plan records
-    # (`submission.service._aligned_bases`).
+    # (`harness.agents.planner.submit.chain._aligned_bases`).
     SCOPE_UNREAD = "scope_unread"
     # A whole the planner declared (`harness.plan.model.plan.DatasetRequirement.whole_of`)
     # cannot be compiled from its part's own dataset with the axis left open
-    # (`submission.service.share_whole_underivable`).
+    # (`harness.agents.planner.submit.chain.share_whole_underivable`).
     SHARE_WHOLE_UNDERIVABLE = "share_whole_underivable"
     # A comparison, share, quotient or sum reads an input its dataset does not serve on the
     # provider scope of its other inputs, which the planner repairs
-    # (`submission.service._providers_unaligned`).
+    # (`harness.agents.planner.submit.chain._providers_unaligned`).
     PROVIDERS_UNALIGNED = "providers_unaligned"
     # A dataset requirement declares a provider option its pin cannot count
-    # (`submission.service._declared_claims`).
+    # (`harness.agents.planner.submit.chain._declared_claims`).
     STATED_PROVIDER_DROPPED = "stated_provider_dropped"
     # Some dataset inputs of a share, quotient or comparison declare a provider option
-    # and some do not (`submission.service._half_declared`).
+    # and some do not (`harness.agents.planner.submit.chain._half_declared`).
     STATED_SCOPE_UNATTRIBUTED = "stated_scope_unattributed"
     # Search's reader of the provider scope the user's words state refused the read for a
     # reason no retry changes, so no plan can be admitted on a reading
@@ -157,11 +157,11 @@ class ProblemCode(StrEnum):
     STATED_SCOPE_UNAVAILABLE = "stated_scope_unavailable"
     # A compile of a pin on the provider scope the user's words state cannot reach
     # Search, and no retry changes that, so no plan counting it can be admitted
-    # (`planner.source_reads.compile_on_basis`).
+    # (`harness.agents.planner.reads.source_reads.compile_on_basis`).
     STATED_COMPILE_UNREACHABLE = "stated_compile_unreachable"
     # A share or quotient whose two sides read one series over the same years and
     # entities, which divides a figure by itself
-    # (`submission.service._share_of_itself`).
+    # (`harness.agents.planner.submit.chain._share_of_itself`).
     SHARE_OF_ITSELF = "share_of_itself"
     MEASURE_FIXED_BY_PIN = "measure_fixed_by_pin"
 

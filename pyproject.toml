@@ -68,10 +68,6 @@ root_packages = [
     "analysis_mcp",
     "presentation_mcp",
     "harness",
-    "planner",
-    "translator",
-    "submission",
-    "orchestrator",
 ]
 exclude_type_checking_imports = true
 
@@ -85,10 +81,6 @@ forbidden_modules = [
     "analysis_mcp",
     "presentation_mcp",
     "harness",
-    "planner",
-    "translator",
-    "submission",
-    "orchestrator",
 ]
 
 [[tool.importlinter.contracts]]
@@ -103,10 +95,6 @@ source_modules = ["data_mcp", "analysis_mcp", "presentation_mcp"]
 forbidden_modules = [
     "harness",
     "testkit",
-    "planner",
-    "translator",
-    "submission",
-    "orchestrator",
 ]
 
 [[tool.importlinter.contracts]]
@@ -118,16 +106,12 @@ forbidden_modules = [
     "analysis_mcp",
     "presentation_mcp",
     "harness",
-    "planner",
-    "translator",
-    "submission",
-    "orchestrator",
 ]
 
 [[tool.importlinter.contracts]]
 name = "harness imports no test kit"
 type = "forbidden"
-source_modules = ["harness", "planner", "translator", "submission", "orchestrator"]
+source_modules = ["harness"]
 forbidden_modules = ["testkit"]
 
 [[tool.importlinter.contracts]]
@@ -143,14 +127,15 @@ containers = ["harness.pipeline"]
 layers = ["translation | execution", "compilation", "evidence", "surface"]
 
 [[tool.importlinter.contracts]]
+name = "the tool layer and the public MCP are independent"
+type = "independence"
+modules = ["harness.tools", "harness.public_mcp"]
+
+[[tool.importlinter.contracts]]
 name = "pipeline and plan import no other harness module"
 type = "forbidden"
 source_modules = ["harness.pipeline", "harness.plan"]
 forbidden_modules = [
-    "orchestrator",
-    "planner",
-    "submission",
-    "translator",
     "harness.agents",
     "harness.approval",
     "harness.auth",
@@ -158,34 +143,23 @@ forbidden_modules = [
     "harness.chart_binding",
     "harness.chart_intent",
     "harness.cli",
-    "harness.combined_mcp",
     "harness.db",
-    "harness.decision_pick",
     "harness.derived_frames",
-    "harness.dfo_faq",
     "harness.fatal_codes",
     "harness.frame_rows",
-    "harness.gemini_agent",
-    "harness.gemini_wire",
     "harness.generative",
     "harness.graph",
     "harness.langfuse_export",
     "harness.live_refresh",
     "harness.mcp_client",
     "harness.model_facing_limits",
-    "harness.next_line",
-    "harness.orchestrator_tools",
     "harness.place_options",
     "harness.plan_card",
     "harness.plan_display",
-    "harness.planner_adapter",
-    "harness.planner_run",
     "harness.price_decisions",
     "harness.price_gate",
     "harness.provenance",
     "harness.public_mcp",
-    "harness.public_parent",
-    "harness.reading_pins",
     "harness.recipe_replay",
     "harness.reply_figures",
     "harness.rolling_cards",
@@ -195,7 +169,6 @@ forbidden_modules = [
     "harness.seeds",
     "harness.sentences",
     "harness.server",
-    "harness.shared_tools",
     "harness.studio",
     "harness.studio_edit",
     "harness.studio_relay",
@@ -203,15 +176,13 @@ forbidden_modules = [
     "harness.studio_store",
     "harness.studio_stream",
     "harness.studio_translate",
-    "harness.surface",
-    "harness.switch_outcome",
+    "harness.tools",
     "harness.turn",
     "harness.turn_budget",
     "harness.turn_records",
     "harness.unit_offer",
     "harness.unit_series",
     "harness.unit_switch",
-    "harness.usage",
     "harness.wiring",
 ]
 

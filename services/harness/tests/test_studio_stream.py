@@ -46,6 +46,7 @@ import pytest
 from google.genai import types
 from harness import studio as studio_module
 from harness import studio_stream
+from harness.agents.orchestrator.run import ModelResponded, ToolsAnswered
 from harness.fatal_codes import wire_error
 from harness.pipeline.contracts import HarnessCode, harness_refusal
 from harness.pipeline.surface.context import current_conversation_id
@@ -86,7 +87,6 @@ from harness.wire import (
     StepStatus,
     ToolError,
 )
-from orchestrator.run import ModelResponded, ToolsAnswered
 from pydantic import BaseModel
 from starlette.types import Message
 

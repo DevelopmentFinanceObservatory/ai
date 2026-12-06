@@ -40,7 +40,7 @@ from harness.pipeline.surface.tool_surface import (
     schema_hash_error,
     transient,
 )
-from harness.public_mcp.ops import vouched_executor
+from harness.public_mcp.ops.ops import vouched_executor
 
 from ...unreachable_surface import refusing_data_mcp, unreachable_surface
 

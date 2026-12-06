@@ -65,7 +65,7 @@ from harness.pipeline.surface.context import ledger_conversation_id
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import ToolSchema, schema_matches_pin
 from harness.plan.model.plan import Plan
-from harness.public_mcp.ops import vouched_executor
+from harness.public_mcp.ops.ops import vouched_executor
 from pydantic import BaseModel
 from pydantic_core import to_jsonable_python
 
@@ -398,7 +398,7 @@ def test_the_frozen_shapes_hold_every_live_model_field_and_default() -> None:
 
 
 def test_the_migration_reads_no_live_model() -> None:
-    first_party = ("analysis_mcp", "data_mcp", "dfo_", "harness", "planner")
+    first_party = ("analysis_mcp", "data_mcp", "dfo_", "harness")
     imported = {
         (node.module, alias.name)
         for node in ast.walk(ast.parse(Path(legacy_steps.__file__).read_text()))

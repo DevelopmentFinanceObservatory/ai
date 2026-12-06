@@ -21,8 +21,7 @@ from common.materialisation.frame_ref import FrameRef
 from common.telemetry.mcp_middleware import WRITE_TOKEN_KEY
 from google.genai import Client, types
 
-from harness.decision_pick import DecisionPick
-from harness.graph.events import GraphEvent
+from harness.agents.host.events import GraphEvent
 from harness.pipeline.execution.completion import FramePublished
 from harness.pipeline.surface.tool_surface import (
     ProgressCallback,
@@ -32,7 +31,7 @@ from harness.pipeline.surface.tool_surface import (
     ToolSurfaceUnavailableError,
     deliver_progress,
 )
-from harness.plan.model.plan import plan_revision
+from harness.plan.model.plan import DecisionPick, plan_revision
 from harness.plan.model.requirements import Unit
 from harness.scripted_plan import (
     SCRIPTED_TOOL_SCHEMAS,
@@ -286,7 +285,7 @@ def scripted_client(answer: ScriptedAnswer) -> Client:
     one (a `full`-arm chain whose calls report none resets). Everything else a model class reads off a client is a
     real `Client`'s, so the planner takes it as `harness.planner_adapter.PlannerAdapter`'s
     `client`, and the orchestrator's model as its genai client
-    (`orchestrator.model.orchestrator_model`), each driven by one script over
+    (`harness.agents.models.gemini_model.gemini_model`), each driven by one script over
     the requests it puts on the wire.
     """
     client = Client(api_key="scripted")

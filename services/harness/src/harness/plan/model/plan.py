@@ -1163,7 +1163,7 @@ class Plan(StrictModel):
         exclude_if=lambda sums: not sums,
     )
     # The provider options the user's words name, as the latest turn naming one
-    # stated them (`submission.service.scope_words`); the planner cannot set it.
+    # stated them (`harness.agents.planner.submit.chain.scope_words`); the planner cannot set it.
     scope_words: Annotated[ScopeWords | None, HASHED_WHEN_SET] = Field(
         default=None, exclude_if=lambda words: words is None
     )

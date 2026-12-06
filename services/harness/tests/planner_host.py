@@ -32,6 +32,11 @@ from dataclasses import dataclass
 from typing import Any
 
 from google.genai import types
+from harness.agents.host.adapter import PlannerAdapter
+from harness.agents.planner.entry_ends import PlannerAdapterError
+from harness.agents.planner.prompt.declaration import PLAN_NAME
+from harness.agents.planner.session import ANSWERS, RESPONSE
+from harness.agents.planner.translate.tool import Translate, build_translate
 from harness.graph import switch
 from harness.graph.planning import planner_ask_pause
 from harness.pipeline.stated_scope import StatedScopeReader
@@ -44,17 +49,12 @@ from harness.plan.state.plan_slots import (
     load_asks_across_years,
 )
 from harness.plan.texts import ASK_USER_NAME
-from harness.planner_adapter import PlannerAdapter
-from harness.planner_run import PlannerAdapterError
 from harness.settings import Settings
 from harness.studio_state import _wire_id
 from harness.turn import transcript
 from harness.turn.node import NodeCtx, StopScope, TurnKey
 from harness.turn.store import AgentRecord
 from harness.turn.transcript import Transcript
-from planner.minimal.declaration import PLAN_NAME
-from planner.session import ANSWERS, RESPONSE
-from translator.tool import Translate, build_translate
 
 from .scripted_genai import ScriptedGenai, call_part
 

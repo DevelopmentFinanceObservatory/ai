@@ -96,6 +96,7 @@ from data_mcp.upstream.graph_wire import NotHeldEntry
 from data_mcp.upstream.holder import set_client as set_upstream_client
 from fastapi import FastAPI
 from fastmcp.client.transports import StreamableHttpTransport
+from harness.agents.models.settings import AgentSettings
 from harness.db.migrate import apply_pending
 from harness.pipeline.surface.context import (
     NO_CONVERSATION,
@@ -118,7 +119,6 @@ from harness.plan.terms.workflow import ResolvedEntity, SelectedSource
 from harness.settings import Settings
 from harness.studio_translate import _Records, current_segment
 from mcp.shared._httpx_utils import McpHttpClientFactory
-from planner.settings import AgentSettings
 from presentation_mcp.settings import settings as presentation_settings
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from testkit.asgi import run_lifespan

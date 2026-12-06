@@ -20,7 +20,7 @@ _SURFACE_PARAMETERS = ("op", "arguments", "on_progress")
 _NAMED_DEFINITIONS = {"harness/live_refresh.py"}
 _NAMED_CALLS = {"harness/recipe_replay.py"}
 # MCP clients and FastMCP servers, which take the tool name positionally.
-_POSITIONAL_CALLS = {"harness/public_mcp/ops.py", "planner_entry/record.py"}
+_POSITIONAL_CALLS = {"harness/public_mcp/ops/ops.py", "planner_entry/record.py"}
 # Floors on what the guard reads; fewer means a surface or a caller left its
 # sight, such as one renamed from `call_tool`.
 _MIN_DEFINITIONS = 15
@@ -34,17 +34,16 @@ _NO_TOOL_ID = (
         for path in (
             "harness/pipeline/surface/tool_surface.py",
             "harness/pipeline/surface/parent.py",
-            "harness/dfo_faq.py",
+            "harness/tools/reference.py",
             "harness/live_refresh.py",
             "harness/mcp_client.py",
-            "harness/orchestrator_tools.py",
             "harness/recipe_replay.py",
             "harness/scripted.py",
             "harness/studio_edit.py",
             "harness/studio_translate.py",
-            "planner/minimal/agent.py",
+            "harness/agents/planner/run.py",
             "harness/pipeline/surface/skills.py",
-            "planner/source_reads.py",
+            "harness/agents/planner/reads/source_reads.py",
             "harness/pipeline/translation/discovery/deadline.py",
             "harness/pipeline/translation/discovery/definitions.py",
         )

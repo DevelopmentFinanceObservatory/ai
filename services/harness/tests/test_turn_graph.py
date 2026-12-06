@@ -12,8 +12,9 @@ from collections.abc import Callable
 from typing import Any
 
 import pytest
-from harness.gemini_agent import EmptyResponseError
-from harness.graph.events import AgentStatus
+from harness.agents.host.events import AgentStatus
+from harness.agents.models.gemini_agent import EmptyResponseError
+from harness.agents.orchestrator.run import ModelResponded, TextDelta, ToolsAnswered
 from harness.graph.orchestrate import turn_id
 from harness.graph.resume import Resumed
 from harness.graph.state import (
@@ -30,7 +31,6 @@ from harness.turn.events import NodeDone, Paused, TurnFailed
 from harness.turn.loop import END, Outcome
 from harness.turn.node import Next, Node, NodeCtx
 from harness.turn.store import TurnStatus
-from orchestrator.run import ModelResponded, TextDelta, ToolsAnswered
 from pydantic_ai.exceptions import UnexpectedModelBehavior
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine

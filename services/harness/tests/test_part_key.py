@@ -24,7 +24,7 @@ from harness.unit_offer import alternatives, definition_unit
 from harness.unit_series import series_identity, sibling_identity
 from harness.wire import UnitChoice
 
-from .test_orchestrator_tools import _sibling_part
+from .support.orchestrator_tools import _sibling_part
 
 _ROOT = Path(__file__).parents[3]
 # Where the recorded spec blocks are: the planner-entry recordings and the

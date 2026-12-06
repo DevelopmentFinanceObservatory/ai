@@ -19,7 +19,9 @@ import pytest
 from analysis_mcp.server import mcp as analysis_mcp
 from common.materialisation.frame_ref import FrameRef
 from data_mcp.server import mcp as data_mcp
-from harness import reading_pins
+from harness.agents.host.adapter import PlannerAdapter
+from harness.agents.planner.reads import reading_pins
+from harness.agents.planner.translate.tool import Translate, build_translate
 from harness.graph.execute import record_served_scopes
 from harness.graph.plan_done import record_plan
 from harness.graph.state import (
@@ -51,16 +53,17 @@ from harness.plan.state.plan_slots import (
     save_pin_sources,
 )
 from harness.plan.terms.records import Period
-from harness.planner_adapter import PlannerAdapter
-from harness.public_mcp.ops import vouched_executor
+from harness.public_mcp.ops.ops import vouched_executor
 from harness.studio_state import ConversationState
 from harness.turn_records import PlanRecord, SearchReading, basis_line, loose_match_notes
 from sqlalchemy.ext.asyncio import AsyncEngine
-from translator.tool import Translate, build_translate
 
 from .basis_alignment import WholeCompiles, us_2023_block
 from .plan_turns import approve_answer
-from .planner.test_agent import (
+from .planner_host import PlannerHarness, plan_call, served_planner
+from .planner_tools import PROPOSE_PLAN, call_planner_tool, planner_tools
+from .scripted_genai import ScriptedGenai, reply, text_part
+from .support.planner_agent import (
     _US_MULTILATERAL,
     _US_TOTAL,
     DecisionFactory,
@@ -73,10 +76,7 @@ from .planner.test_agent import (
     _show_blocks,
     _us_2023,
 )
-from .planner.test_aligned_identity import _multilateral_compiles
-from .planner_host import PlannerHarness, plan_call, served_planner
-from .planner_tools import PROPOSE_PLAN, call_planner_tool, planner_tools
-from .scripted_genai import ScriptedGenai, reply, text_part
+from .support.planner_aligned import _multilateral_compiles
 from .test_graph import (
     APPROVE_PAUSE,
     _ManifestSurface,

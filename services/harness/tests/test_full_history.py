@@ -28,6 +28,7 @@ from typing import Any
 
 import pytest
 from common.service.logging import JSON_FIELDS
+from harness.agents.orchestrator.run import StoredHistory
 from harness.generative import GeminiEdit
 from harness.graph.orchestrate import _carried_opening, carried_record
 from harness.graph.state import ORCHESTRATOR_CARRIES_KEY, ORCHESTRATOR_CHAIN_RESET_KEY, CarriedRef
@@ -45,7 +46,6 @@ from harness.studio_store import Renewal, SegmentClose, StudioStore, record_clos
 from harness.turn.node import TurnKey
 from harness.turn.store import Cursor, TurnStatus
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
-from orchestrator.run import StoredHistory
 from pydantic import ValidationError
 from pydantic_ai import Conversation
 from pydantic_ai.messages import (

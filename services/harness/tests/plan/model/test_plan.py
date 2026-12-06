@@ -14,6 +14,8 @@ from typing import Any, get_args
 import pytest
 from data_mcp.search.tool import SearchSource
 from dfo_analysis_engine.hashed_fields import revision_content
+from harness.agents.host.switch_outcome import as_authored
+from harness.agents.planner.submit.chain import _Patch
 from harness.pipeline.translation.mechanical import build_translation
 from harness.plan.checks.references import (
     AnswerMode,
@@ -160,9 +162,7 @@ from harness.plan.terms.workflow import (
     Workflow,
     WorkflowStep,
 )
-from harness.switch_outcome import as_authored
 from pydantic import TypeAdapter, ValidationError
-from submission.service import _Patch
 
 from ...context_probe import field_limits_record, plan_record, record_chars, unbounded_paths
 from ...support.requirement_builders import (

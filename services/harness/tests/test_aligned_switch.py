@@ -21,6 +21,7 @@ import pytest
 from data_mcp.definitions.identity import canonicalize, spec_id_for
 from data_mcp.definitions.writes import windowed_identity
 from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
+from harness.agents.planner.submit.pins import statement
 from harness.graph import switch as switch_module
 from harness.graph.state import ORCHESTRATOR_SEARCHES_KEY
 from harness.graph.switch import SwitchFailedError
@@ -63,7 +64,6 @@ from harness.plan.terms.records import EvidenceIssueCode, Period, Reduction
 from harness.plan.terms.workflow import ResolvedGroup
 from harness.plan_display import choice_id, shown_decisions
 from harness.turn_records import SearchReading
-from submission.service import statement
 
 from .basis_alignment import (
     HEALTH,
@@ -76,7 +76,10 @@ from .basis_alignment import (
     us_2023_block,
 )
 from .decision_drafts import drafts
-from .planner.test_agent import (
+from .planner_host import node_ctx, served_planner
+from .planner_tools import PROPOSE_PLAN, call_planner_tool, planner_tools
+from .scripted_genai import ScriptedGenai
+from .support.planner_agent import (
     _COMPARE,
     DecisionFactory,
     _difference,
@@ -84,16 +87,13 @@ from .planner.test_agent import (
     _reduced,
     _show_blocks,
 )
-from .planner.test_aligned_identity import (
+from .support.planner_aligned import (
     _GROSS,
     _NET,
     _gross_compared_with_net_average,
     _gross_compiles,
     _left_on_net,
 )
-from .planner_host import node_ctx, served_planner
-from .planner_tools import PROPOSE_PLAN, call_planner_tool, planner_tools
-from .scripted_genai import ScriptedGenai
 
 _GRANT_EQUIVALENT = f"spec_{'9' * 32}"
 

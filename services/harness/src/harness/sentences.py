@@ -238,7 +238,7 @@ DECLINE_REASONS: Mapping[UnsupportedOperation, str] = {
 DROPPED_REASON = "you removed it from the plan"
 
 # A problem the planner's model repairs within its entry, which ends a
-# revision in code (`harness.planner_adapter.PlannerAdapter.revise`), where no model
+# revision in code (`harness.agents.host.adapter.PlannerAdapter.revise`), where no model
 # is there to repair it.
 _NOT_DRAFTED = (
     "The plan could not be drafted{at}, a fault in the system rather than in the request, "

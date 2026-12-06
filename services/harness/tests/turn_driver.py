@@ -10,8 +10,8 @@ one and answer it on the other.
 
 `ScriptedModels` holds one scripted google-genai client per agent
 (`tests.scripted_genai.ScriptedGenai`), so each agent runs its real Pydantic
-AI code over `harness.gemini_wire.GeminiStream`: `orchestrator_model` and
-`planner_model` build the agents' models on the scripted clients, and each
+AI code over `harness.gemini_wire.GeminiStream`: `gemini_model`
+builds the agents' models on the scripted clients, and each
 client records the requests it was sent. `numbered_call_ids` makes the ids
 given calls the model sent without one stable across runs, and
 `request_text` reads a recorded request back as text.
@@ -30,15 +30,14 @@ from dataclasses import dataclass, field
 from typing import Any
 from unittest import mock
 
-from harness import gemini_wire
+from harness.agents.models import gemini_wire
+from harness.agents.models.gemini_model import gemini_model
 from harness.studio_store import StudioStore
 from harness.turn import transcript as entries
 from harness.turn.events import Paused, TurnEvent
 from harness.turn.loop import Answer, Graph, Outcome, run_segment
 from harness.turn.store import AgentRecord, Cursor, TurnStore
 from harness.turn_budget import TurnBudget
-from orchestrator.model import orchestrator_model
-from planner.model import planner_model
 from pydantic_ai.models.google import GoogleModel
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
@@ -60,14 +59,20 @@ class ScriptedModels:
     planner: ScriptedGenai
 
     def orchestrator_model(self, *, budget: TurnBudget | None = None) -> GoogleModel:
-        """The orchestrator's model (`orchestrator.model.orchestrator_model`)
+        """The orchestrator's model (`harness.agents.models.gemini_model.gemini_model`)
         on the orchestrator's scripted client."""
-        return orchestrator_model(MODEL, client=self.orchestrator.client, budget=budget)
+        return gemini_model(
+            MODEL,
+            client=self.orchestrator.client,
+            budget=budget,
+            role="orchestrator",
+            passes_text=True,
+        )
 
     def planner_model(self, *, budget: TurnBudget | None = None) -> GoogleModel:
-        """The planner's model (`planner.model.planner_model`) on the
+        """The planner's model (`harness.agents.models.gemini_model.gemini_model`) on the
         planner's scripted client."""
-        return planner_model(MODEL, client=self.planner.client, budget=budget)
+        return gemini_model(MODEL, client=self.planner.client, budget=budget, role="planner")
 
 
 def scripted_models(
