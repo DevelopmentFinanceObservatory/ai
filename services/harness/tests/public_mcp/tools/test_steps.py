@@ -39,8 +39,8 @@ from harness.public_mcp.tools.steps.run import (
     plan_cost,
     render_plan,
     run_steps,
-    validate_plan,
 )
+from harness.public_mcp.tools.steps.validate import validate_plan
 from harness.server import create_app
 from harness.settings import Settings
 from mcp.types import TextContent
