@@ -427,7 +427,7 @@ def check_names(names: object, *, label: str) -> list[str]:
     if not isinstance(names, list) or not names:
         return [f"{label}: checks must be a non-empty list of check names"]
     return [
-        f"{label}: {name!r} is not a check checks.py defines"
+        f"{label}: {name!r} is not a check case_checks.py defines"
         for name in names
         if name not in CASE_CHECKS
     ]
