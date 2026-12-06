@@ -32,6 +32,7 @@ from harness.chart_intent import (
     decide_with_reads,
     latest_window,
     new_headline_change,
+    pointer_root,
     same_select,
 )
 from harness.frame_rows import (
@@ -57,7 +58,6 @@ from harness.graph.state import (
 from harness.model_facing_limits import LINE_CHART_SERIES, SERIES_PER_COMPONENT, TABLE_ROWS
 from harness.pipeline.contracts import HarnessCode, harness_refusal
 from harness.price_gate import turn_time_left
-from harness.public_mcp.ops.refusals import pointer_root
 from harness.reply_figures import (
     DrawnSeries,
     card_result,
