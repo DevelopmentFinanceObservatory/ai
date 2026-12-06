@@ -24,7 +24,7 @@ from collections.abc import Mapping
 # The `extra` key whose mapping `_CloudRunFormatter` writes into the entry.
 JSON_FIELDS = "json_fields"
 
-_UVICORN_LOGGERS = ("uvicorn", "uvicorn.error", "uvicorn.access")
+UVICORN_LOGGERS = ("uvicorn", "uvicorn.error", "uvicorn.access")
 _TEXT_FORMAT = "%(asctime)s %(levelname)s %(name)s %(message)s"
 
 # https://cloud.google.com/logging/docs/reference/v2/rest/v2/LogEntry#LogSeverity
@@ -39,7 +39,7 @@ _LEVEL_TO_SEVERITY: dict[str, str] = {
     "NOTSET": "DEFAULT",
 }
 
-_configured = False
+configured = False
 
 
 def _str_keys(value: object) -> object:
@@ -105,10 +105,10 @@ def configure_logging(*, level: int = logging.INFO) -> None:
 
     Idempotent -- safe to call multiple times, e.g. across lifespan reloads.
     """
-    global _configured  # noqa: PLW0603 -- deliberate idempotent-init flag
-    if _configured:
+    global configured  # noqa: PLW0603 -- deliberate idempotent-init flag
+    if configured:
         return
-    _configured = True
+    configured = True
 
     handler = logging.StreamHandler()
     handler.setFormatter(_CloudRunFormatter() if _use_json() else logging.Formatter(_TEXT_FORMAT))
@@ -120,7 +120,7 @@ def configure_logging(*, level: int = logging.INFO) -> None:
     # uvicorn installs its own handlers with propagate=False; clear them and
     # re-enable propagation so its records (including startup tracebacks)
     # flow through our formatter instead of uvicorn's multi-line default.
-    for name in _UVICORN_LOGGERS:
+    for name in UVICORN_LOGGERS:
         uvicorn_logger = logging.getLogger(name)
         uvicorn_logger.handlers = []
         uvicorn_logger.propagate = True
