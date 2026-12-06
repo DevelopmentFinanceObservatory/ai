@@ -55,8 +55,8 @@ from harness.pipeline.surface.context import current_conversation_key
 from harness.plan.model.decisions import PlanStatus
 from harness.plan.search.envelope import source_from_spec_block
 from harness.plan.terms.workflow import SelectedSource
-from harness.studio.answers import _answers_refusal, _resume_answer
-from harness.studio.edit.decide import _record_revision, _refresh_block
+from harness.studio.answers import _answers_refusal, resume_answer
+from harness.studio.edit.decide import record_revision, refresh_block
 from harness.studio.store import serialize, turn_lines, writes
 from harness.studio.store import store as studio_store
 from harness.studio.store.standing import (
@@ -2310,9 +2310,9 @@ def test_a_pause_and_an_approved_plan_are_stored_as_a_rolled_back_release_reads_
     state.record_approved(approved)
     state.turns = [{"user": "q", "approved": list(state.turn_approved)}]
 
-    stored = json.loads(json.dumps(serialize._serialize_durable(state)))
+    stored = json.loads(json.dumps(serialize.serialize_durable(state)))
     reloaded = ConversationState(conversation_id=CONVERSATION)
-    serialize._apply_delta(reloaded, stored)
+    serialize.apply_delta(reloaded, stored)
 
     entry = stored["pending"]["int_1"]
     record = stored["turn:0"]
@@ -2359,16 +2359,16 @@ def test_a_pause_and_an_approved_plan_are_stored_as_a_rolled_back_release_reads_
     state.turn_approved = [
         {**first, "steps": [{**step, "id": f"x{n}"} for n, step in enumerate(first["steps"])]}
     ]
-    changed = serialize._changed_since(
-        json.loads(json.dumps(serialize._serialize_durable(state))), stored
+    changed = serialize.changed_since(
+        json.loads(json.dumps(serialize.serialize_durable(state))), stored
     )
-    serialize._apply_delta(reloaded, changed)
+    serialize.apply_delta(reloaded, changed)
     assert reloaded.turn_approved == state.turn_approved
     # A rolled-back release that approves another plan rewrites the approved
     # plans and leaves the members kept beside them, which stay off its plan.
     other = {**stored["turn_approved"][0], "revision": "rev_other"}
     after_rollback = ConversationState(conversation_id=CONVERSATION)
-    serialize._apply_delta(after_rollback, {**stored, "turn_approved": [other]})
+    serialize.apply_delta(after_rollback, {**stored, "turn_approved": [other]})
     assert after_rollback.turn_approved == [other]
 
 
@@ -2422,7 +2422,7 @@ def test_a_stored_unit_question_is_kept_in_its_whole_units_form() -> None:
     pick = OptionAnswer(kind="option", option_id=whole[-1])
     assert _answers_refusal(restored.questions, {"q1": pick}) is None
     unit = whole_units(asked.questions[0].unit)[whole[-1]]
-    assert _resume_answer(restored.questions[0], pick) == {
+    assert resume_answer(restored.questions[0], pick) == {
         "kind": "unit",
         **unit.model_dump(mode="json", exclude_none=True),
     }
@@ -2720,7 +2720,7 @@ async def test_save_appends_only_the_keys_that_changed(new_store) -> None:
     await store.save("principal", CONVERSATION)
 
     assert len(calls) == 2
-    assert calls[1] == {serialize._KEY_TURN_INDEX: 2}
+    assert calls[1] == {serialize.KEY_TURN_INDEX: 2}
 
     # a save with nothing changed appends no event at all
     await store.save("principal", CONVERSATION)
@@ -3301,7 +3301,7 @@ async def test_a_closing_write_saves_the_segment_and_closes_a_turn_a_stop_is_liv
     assert await _computing_runs(pg_engine) == (0 if stopped else 1)
     assert not await new_store(clock=clock).stop_live("principal", CONVERSATION)
     assert not (await store.renew("principal", CONVERSATION, segment_id)).held
-    assert serialize._serialize_durable(state) == serialize._serialize_durable(stored)
+    assert serialize.serialize_durable(state) == serialize.serialize_durable(stored)
 
 
 @pytest.mark.parametrize(
@@ -3810,13 +3810,13 @@ async def test_a_card_lands_without_a_lineage_that_cannot_be_stored(
         )
 
     inserts: list[object] = []
-    insert = writes._insert_card_lineage
+    insert = writes.insert_card_lineage
 
     async def counted(*args: Any) -> None:
         inserts.append(args)
         await insert(*args)
 
-    monkeypatch.setattr(studio_store, "_insert_card_lineage", counted)
+    monkeypatch.setattr(studio_store, "insert_card_lineage", counted)
 
     with caplog.at_level(logging.ERROR, logger="harness.studio.store"):
         landed = await store.change_canvas(
@@ -4203,7 +4203,7 @@ async def test_a_lineage_read_on_a_stalled_statement_gives_the_one_connection_ba
     and nobody waits for it. The statement bound ends A, so read B, waiting
     for the connection, gets it and reads the card's lineage."""
     monkeypatch.setattr(engine_module, "_LINEAGE_COMMAND_TIMEOUT_S", 0.3)
-    stalling = writes._SELECT_CARD_LINEAGE.text.replace(
+    stalling = writes.SELECT_CARD_LINEAGE.text.replace(
         "SELECT component_id",
         "WITH stall AS (SELECT pg_sleep(CASE WHEN CAST(:spec_id AS text) = 'stall' "
         "THEN 30 ELSE 0 END)) SELECT component_id",
@@ -4211,7 +4211,7 @@ async def test_a_lineage_read_on_a_stalled_statement_gives_the_one_connection_ba
     ).replace("FROM conversation_card_lineage", "FROM conversation_card_lineage, stall", 1)
     monkeypatch.setattr(
         studio_store,
-        "_SELECT_CARD_LINEAGE",
+        "SELECT_CARD_LINEAGE",
         text(stalling).bindparams(bindparam("skipped", type_=ARRAY(Text))),
     )
     engine = create_async_engine(pg_database_url)
@@ -4426,8 +4426,8 @@ async def test_overlapping_canvas_changes_each_land_once_when_the_first_lost_its
 
 def _revise_card(work: ConversationState) -> bool:
     """The Edit Card route's revise of `_CARD` to revision 2."""
-    _record_revision(work, component_id="cmp_two", component=_CARD, revision=2, title="Renamed")
-    return _refresh_block(work, component_id="cmp_two", revision=2, title="Renamed")
+    record_revision(work, component_id="cmp_two", component=_CARD, revision=2, title="Renamed")
+    return refresh_block(work, component_id="cmp_two", revision=2, title="Renamed")
 
 
 def _land_cards(*component_ids: str) -> Callable[[ConversationState], None]:
@@ -4636,7 +4636,7 @@ async def test_a_block_refresh_whose_commit_lost_its_acknowledgement_mints_one_r
     await store.change_canvas(
         "principal",
         CONVERSATION,
-        lambda work: _refresh_block(work, component_id="cmp_two", revision=2, title="Renamed"),
+        lambda work: refresh_block(work, component_id="cmp_two", revision=2, title="Renamed"),
     )
 
     assert faults == [1]
@@ -4851,7 +4851,7 @@ def test_a_turns_choice_baseline_reloads_on_another_instance() -> None:
     state.turn_choice_baseline = {"aid:sector": "health (CRS 120)"}
     reloaded = ConversationState(conversation_id=CONVERSATION)
 
-    serialize._apply_delta(reloaded, serialize._serialize_durable(state))
+    serialize.apply_delta(reloaded, serialize.serialize_durable(state))
 
     assert reloaded.turn_choice_baseline == state.turn_choice_baseline
 
@@ -5383,7 +5383,7 @@ async def test_a_closing_write_whose_bookkeeping_raises_after_it_landed_returns_
     def assign_raising(*_args: Any) -> None:
         raise RuntimeError("the bookkeeping failed")
 
-    monkeypatch.setattr(studio_store, "_assign_changed", assign_raising)
+    monkeypatch.setattr(studio_store, "assign_changed", assign_raising)
     with caplog.at_level(logging.INFO, logger="harness.studio.store"):
         closed = await store.close_segment("principal", CONVERSATION, segment_id)
 
@@ -5910,7 +5910,7 @@ def test_a_stored_usage_reads_only_for_the_turn_it_names(
     }
     state = ConversationState(conversation_id=CONVERSATION)
 
-    serialize._apply_delta(state, stored)
+    serialize.apply_delta(state, stored)
 
     assert state.turn_usage == TurnUsage(
         trace_id="tr_current", caller=caller, started_at=started_at

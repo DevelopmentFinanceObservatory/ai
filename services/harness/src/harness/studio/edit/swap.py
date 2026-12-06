@@ -13,31 +13,31 @@ from harness.cards.frames.provenance import CARD_FRAME_KEY
 from harness.cards.units.card import CARD_UNIT_KEY, UnitCard
 from harness.pipeline.contracts import HarnessCode, harness_refusal
 from harness.studio.edit.decide import (
-    _DECIDED_KEYS,
-    _decided_edit,
-    _described,
-    _drafted_edit,
-    _EditDecided,
-    _merge_patch,
-    _named_patch,
-    _record_revision,
-    _refresh_block,
-    _retyped,
-    _revised_card,
-    _stated_draft,
-    _view_of,
+    DECIDED_KEYS,
+    EditDecided,
+    decided_edit,
+    described,
+    drafted_edit,
+    merge_patch,
+    named_patch,
+    record_revision,
+    refresh_block,
+    retyped,
+    revised_card,
+    stated_draft,
+    view_of,
 )
 from harness.studio.edit.events import CanvasChange, EditClosed, EditEvent, EditFailed
 from harness.studio.edit.reads import (
-    _CHART_TYPES,
-    _close,
-    _closing,
-    _held_line,
-    _refused,
-    _step,
-    _swapped,
+    CHART_TYPES,
+    close,
+    closing,
+    held_line,
+    refused,
+    step,
+    swapped,
 )
-from harness.studio.translate.recording import _RecordingExecutor
+from harness.studio.translate.recording import RecordingExecutor
 from harness.turn.conversation.digest import _block_title, card_runs
 from harness.turn.conversation.state import ConversationState
 from harness.wire.frames import StepProduced, component_revised
@@ -71,7 +71,7 @@ _REBUILT_TEXT = (
 
 async def edit_events(
     *,
-    recorder: _RecordingExecutor,
+    recorder: RecordingExecutor,
     edit_model: Any,
     conversation: ConversationState,
     component_id: str,
@@ -105,7 +105,7 @@ async def edit_events(
 
 async def _edit_flow(  # noqa: PLR0911 -- one ending per refusal of the edit
     *,
-    recorder: _RecordingExecutor,
+    recorder: RecordingExecutor,
     edit_model: Any,
     conversation: ConversationState,
     component_id: str,
@@ -129,23 +129,23 @@ async def _edit_flow(  # noqa: PLR0911 -- one ending per refusal of the edit
     """
     c = conversation
 
-    described = await recorder(tool="describe_component", args={"component_id": component_id})
-    if described.get("outcome") != "ok":
-        for frame in _refused("e1", "Read the card", "I couldn't open that card.", described):
+    description = await recorder(tool="describe_component", args={"component_id": component_id})
+    if description.get("outcome") != "ok":
+        for frame in refused("e1", "Read the card", "I couldn't open that card.", description):
             yield frame
         return
-    body = described.get("component_body") or {}
+    body = description.get("component_body") or {}
     stored = body.get("stored_intent") or {}
     current_revision = int(body.get("revision") or 1)
-    yield _step("e1", "Read the card")
+    yield step("e1", "Read the card")
 
     viewed: dict[str, Any] | None = None
     if isinstance(stored.get("frame_ref"), Mapping):
-        viewed = await _described(recorder, stored["frame_ref"])
-    frame_view = _view_of(viewed) or {}
+        viewed = await described(recorder, stored["frame_ref"])
+    frame_view = view_of(viewed) or {}
 
     if edit_model is None:
-        for frame in _close("Card edits are not enabled on this deployment."):
+        for frame in close("Card edits are not enabled on this deployment."):
             yield frame
         return
     drafted = await edit_model(message=message, stored_intent=stored, frame_view=frame_view)
@@ -153,25 +153,25 @@ async def _edit_flow(  # noqa: PLR0911 -- one ending per refusal of the edit
     recreate = drafted.get("recreate")
     text = str(drafted.get("text") or "")
     if not patch and not recreate:
-        for frame in _close(text or "That edit isn't possible for this card's data."):
+        for frame in close(text or "That edit isn't possible for this card's data."):
             yield frame
         return
     if recreate and not patch:
-        recreate = _retyped(recreate, stored)
-    edit = _drafted_edit(stored, patch=patch, recreate=None if patch else recreate)
+        recreate = retyped(recreate, stored)
+    edit = drafted_edit(stored, patch=patch, recreate=None if patch else recreate)
     if patch:
-        patch = _named_patch(patch, edit)
+        patch = named_patch(patch, edit)
         if not patch:
             # The patch named only an order the card cannot take.
-            for frame in _close("That edit isn't possible for this card's data."):
+            for frame in close("That edit isn't possible for this card's data."):
                 yield frame
             return
 
-    decided: _EditDecided | None = None
+    decided: EditDecided | None = None
     # A narration note or a source card draws no chart, so its draft goes to the
     # platform as drafted, which states what such a card takes.
-    if edit.draws and stored.get("type") in _CHART_TYPES:
-        made = await _decided_edit(
+    if edit.draws and stored.get("type") in CHART_TYPES:
+        made = await decided_edit(
             recorder,
             component_id=component_id,
             stored=stored,
@@ -181,8 +181,8 @@ async def _edit_flow(  # noqa: PLR0911 -- one ending per refusal of the edit
             viewed=viewed,
             write_deadline_s=write_deadline_s,
         )
-        if made is not None and not isinstance(made, _EditDecided):
-            for frame in _refused("e2", "Apply the edit", _EDIT_REFUSED, made):
+        if made is not None and not isinstance(made, EditDecided):
+            for frame in refused("e2", "Apply the edit", _EDIT_REFUSED, made):
                 yield frame
             return
         decided = made
@@ -192,14 +192,14 @@ async def _edit_flow(  # noqa: PLR0911 -- one ending per refusal of the edit
                 # canvas behind it up (`_canvas_is_behind`).
                 key: stored.get(key)
                 for key in patch
-                if key in (*_DECIDED_KEYS, "title")
+                if key in (*DECIDED_KEYS, "title")
             }
     if decided is None and patch:
         # Written as drafted, so the patch states its change itself: one it names from
         # the stored frame's view, and for an edit drawing nothing, such as a title
         # alone, the stored change as `/mcp`'s `chart` states it on a title revise.
         if edit.draws or "change" in patch:
-            patch = _stated_draft(patch, patch.get("select", stored.get("select")), frame_view)
+            patch = stated_draft(patch, patch.get("select", stored.get("select")), frame_view)
         elif (change := stored_stated_change(stored, body.get("fact_summary"))) is not None:
             patch["change"] = change
     sentence = decided.sentence if decided is not None else ""
@@ -224,7 +224,7 @@ async def _edit_flow(  # noqa: PLR0911 -- one ending per refusal of the edit
         ) == HarnessCode.ROLLING_SELECT_NEEDS_NEW_FRAME
     if patch and write_token and not moved:
         if written.get("outcome") != "ok" or not written.get("component"):
-            frames = _refused(
+            frames = refused(
                 "e2",
                 "Apply the edit",
                 _refused_lead(written, unreadable=_UNREADABLE_REVISE_LEAD),
@@ -234,15 +234,13 @@ async def _edit_flow(  # noqa: PLR0911 -- one ending per refusal of the edit
             conversation, component_id, written["component"]
         ):
             # The platform treats an effectively-equal patch as a no-op.
-            yield _step("e2", "Apply the edit")
-            frames = _close(
-                _closing("The card already looks like that; nothing changed.", sentence)
-            )
+            yield step("e2", "Apply the edit")
+            frames = close(closing("The card already looks like that; nothing changed.", sentence))
         else:
             component = written["component"]
             token = recorder.write_token(component)
             revised = component_revised(component, component_id, patch)
-            yield _step(
+            yield step(
                 "e2",
                 "Apply the edit",
                 produced=StepProduced(component_id=component_id, revision=revised.revision),
@@ -251,12 +249,12 @@ async def _edit_flow(  # noqa: PLR0911 -- one ending per refusal of the edit
             title = _block_title(component) if caught_up else patch.get("title")
             lineage = recorder.card_lineage(component)
             runs = card_runs(component, lineage)
-            offered = _revised_card(
+            offered = revised_card(
                 c,
                 component_id,
                 component,
                 lineage,
-                _merge_patch(stored, patch),
+                merge_patch(stored, patch),
                 places=places,
                 cut=cut,
             )
@@ -266,7 +264,7 @@ async def _edit_flow(  # noqa: PLR0911 -- one ending per refusal of the edit
             def revise(work: ConversationState) -> bool:
                 if token:
                     work.write_tokens = {**work.write_tokens, component_id: token}
-                _record_revision(
+                record_revision(
                     work,
                     component_id=component_id,
                     component=component,
@@ -279,19 +277,19 @@ async def _edit_flow(  # noqa: PLR0911 -- one ending per refusal of the edit
                     entry.pop(CARD_UNIT_KEY, None)
                 else:
                     entry[CARD_UNIT_KEY] = offered.card
-                return _refresh_block(
+                return refresh_block(
                     work, component_id=component_id, revision=revised.revision, title=title
                 )
 
             frames.append(CanvasChange(revise, lineage=lineage))
-            held_line = _held_line(
+            held_text = held_line(
                 conversation,
                 component_id=component_id,
                 runs=runs,
-                reframed=_reframes(stored, _merge_patch(stored, patch)),
+                reframed=_reframes(stored, merge_patch(stored, patch)),
             )
-            closing = _closing(text or "Done -- the card was updated.", sentence)
-            frames.append(EditClosed(closing, held_line=held_line))
+            closing_text = closing(text or "Done -- the card was updated.", sentence)
+            frames.append(EditClosed(closing_text, held_line=held_text))
         for frame in frames:
             yield frame
         return
@@ -303,41 +301,43 @@ async def _edit_flow(  # noqa: PLR0911 -- one ending per refusal of the edit
                 code=HarnessCode.FIELD_CREATE_ONLY,
                 message=f"{named!r} is create-only and cannot be revised",
             )
-            for frame in _refused("e2", "Apply the edit", _EDIT_REFUSED, {"refusal": create_only}):
+            for frame in refused("e2", "Apply the edit", _EDIT_REFUSED, {"refusal": create_only}):
                 yield frame
             return
-        intent = decided.written if decided is not None else _merge_patch(stored, patch)
+        intent = decided.written if decided is not None else merge_patch(stored, patch)
         if moved:
             step_label = "Rebuild the card"
-            closing = _closing(text or "Done -- the card was rebuilt with your change.", sentence)
+            closing_text = closing(
+                text or "Done -- the card was rebuilt with your change.", sentence
+            )
         else:
             step_label = "Rebuild as a new card"
             # The model drafted `text` for an in-place revise; this is a new card.
-            closing = _closing(_REBUILT_TEXT, sentence)
+            closing_text = closing(_REBUILT_TEXT, sentence)
     else:
         if decided is not None:
             intent = decided.written
         else:
             intent = {
-                **_stated_draft(recreate, recreate.get("select"), frame_view),
+                **stated_draft(recreate, recreate.get("select"), frame_view),
                 "frame_ref": stored.get("frame_ref"),
             }
         step_label = "Rebuild the card"
-        closing = _closing(text or "Done -- the card was rebuilt with your change.", sentence)
+        closing_text = closing(text or "Done -- the card was rebuilt with your change.", sentence)
     written = await recorder(tool="write_component", args={"intent": intent})
     if written.get("outcome") != "ok" or not written.get("component"):
         lead = _refused_lead(written, unreadable=_UNREADABLE_LEAD)
-        for frame in _refused("e2", step_label, lead, written):
+        for frame in refused("e2", step_label, lead, written):
             yield frame
         return
-    yield _swapped(
+    yield swapped(
         recorder,
         c,
         component=written["component"],
         old_component_id=component_id,
         step_id="e2",
         step_label=step_label,
-        closed=EditClosed(closing),
+        closed=EditClosed(closing_text),
         places=places,
         reframed=_reframes(stored, intent),
         # The rebuild draws the old card's frame, so it reads what the old

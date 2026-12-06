@@ -64,7 +64,7 @@ def _timeout_refusal(conversation: ConversationState, *, tool: str, key: str) ->
 STREAM_RETRY_AFTER_S = 30
 
 
-def _stream_fatal(conversation: ConversationState, exc: Exception) -> ErrorFrame:
+def stream_fatal(conversation: ConversationState, exc: Exception) -> ErrorFrame:
     """The stream-fatal error frame for `exc`, the error a turn ended on
     (`_fatal_frame`): the refusal it states, the MCP call whose pinned
     timeout it hit (`timeout_tool`/`timeout_key`, set by

@@ -13,7 +13,7 @@ from pydantic import BaseModel
 from harness.cards.frames.provenance import CardLineage
 from harness.pipeline.surface.context import current_conversation_key
 from harness.studio.store.store import StudioStore
-from harness.studio.translate.fatal import _stream_fatal, closed_on_reply
+from harness.studio.translate.fatal import closed_on_reply, stream_fatal
 from harness.turn.conversation.state import ConversationState
 from harness.wire.frames import ActivityStep, ComponentCreated, CompositionUpdated
 
@@ -127,7 +127,7 @@ async def edit_event_frames(  # noqa: PLR0911 -- one ending per kind of event
         case EditClosed():
             return _closed_frames(c, event)
         case EditFailed(error=error):
-            return [_stream_fatal(c, error)]
+            return [stream_fatal(c, error)]
         case CanvasChange(change=change, lineage=lineage, specs=specs):
             key = current_conversation_key.get()
             assert key is not None, "an edit runs only inside a conversation's stream"

@@ -36,37 +36,37 @@ from harness.settings import Settings
 # left its `dfo.tool_result` observation; `_recorded_get_data` sets it once it
 # has. An attempt the deadline cancels before then is recorded as `timeout` by
 # `_retried`.
-_attempt_recorded: ContextVar[bool] = ContextVar("_attempt_recorded", default=False)
+attempt_recorded: ContextVar[bool] = ContextVar("_attempt_recorded", default=False)
 
 # The deadline budget `_retried` runs a retried attempt under, or `None` for a
 # first attempt. A cancel that budget made is the attempt's `timeout`, which
 # `_retried` records; `_recorded_get_data` records any other cancel as
 # `cancelled`.
-_attempt_budget: ContextVar[asyncio.Timeout | None] = ContextVar("_attempt_budget", default=None)
+attempt_budget: ContextVar[asyncio.Timeout | None] = ContextVar("_attempt_budget", default=None)
 
 # The root an early mint's `dfo.tool_result` goes into when the mint ends after
-# the segment of the stream that offered it (`_record_get_data`).
+# the segment of the stream that offered it (`record_get_data`).
 EARLY_MINT_SPAN_NAME = "turn.early_mint"
 
 
 # A `describe_frame` whose frame's recipe could not be read just now.
-_DESCRIBE_PENDING_MESSAGE = (
+DESCRIBE_PENDING_MESSAGE = (
     "Whether this frame follows the latest data could not be worked out just now, so it "
     "was not described. Asking again shortly may work."
 )
 # A `describe_frame` whose frame follows the latest data with no latest period stored.
-_DESCRIBE_REFUSED_MESSAGE = (
+DESCRIBE_REFUSED_MESSAGE = (
     "The latest period of this frame's series could not be worked out, so it was not "
     "described, and no card can be drawn on it."
 )
 
 # A card stating a relative period whose frame's window could not be read just now
 # (`RollingCards.window`), and one whose window no stored object states.
-_WINDOW_PENDING_MESSAGE = (
+WINDOW_PENDING_MESSAGE = (
     "The years this data was fetched for could not be read just now, so a chart counted "
     "from the latest period was not drawn. Asking again shortly may work."
 )
-_WINDOW_UNKNOWN_MESSAGE = (
+WINDOW_UNKNOWN_MESSAGE = (
     "The years this data was fetched for could not be read, so name the chart's periods "
     "outright or fetch the data again."
 )
@@ -74,20 +74,20 @@ _WINDOW_UNKNOWN_MESSAGE = (
 # The longest one read of a card's stored lineage may take
 # (`McpExecutor._read_card_lineage`). The read is best effort and sits in front
 # of the write, so it is bounded on its own, well inside the write's budget.
-_LINEAGE_READ_BUDGET_S = 2.0
+LINEAGE_READ_BUDGET_S = 2.0
 
 # The source the card names when neither the manifest nor the chart names one.
-_UNKNOWN_SOURCE = "Unknown source"
+UNKNOWN_SOURCE = "Unknown source"
 
 # The licence a card's source states when its manifest citation carries none.
-_LICENCE_NOT_STATED = "not stated by the platform"
+LICENCE_NOT_STATED = "not stated by the platform"
 
 # The last line of the content block presentation-mcp appends to a create's
 # text, the same token as the structured content's `WRITE_TOKEN_KEY`.
 _WRITE_TOKEN_LINE = re.compile(rf"{WRITE_TOKEN_KEY}: \S+\s*$")
 
 
-def _without_write_token_text(content: list[Any]) -> list[Any]:
+def without_write_token_text(content: list[Any]) -> list[Any]:
     """`content` without the text block that carries a create's write token
     on its last line, so no summary or refusal text read from the content
     can repeat the token."""
@@ -133,7 +133,7 @@ def _raise_call_tool_error(exc: BaseException, *, tool: str, arguments: dict[str
     raise exc
 
 
-def _record_get_data(record: Callable[..., None], *, background: bool) -> None:
+def record_get_data(record: Callable[..., None], *, background: bool) -> None:
     """Add a `get_data` call's `dfo.tool_result` with `record`. A background
     call (an early mint) can finish after the stream that offered it ended
     its segment, so its observation goes into a short-lived root on the
@@ -161,7 +161,7 @@ def _child_server(name: _ChildName) -> FastMCP:
     return data_mcp if name == "data-mcp" else presentation_mcp
 
 
-class _InProcessCalls:
+class InProcessCalls:
     """Calls one child server's tools in process (`compiler.parent_surface.
     call_child`): each bounded by its tool's deadline
     (`CallDeadlines.call_timeout_s`), named for the current conversation turn
@@ -213,7 +213,7 @@ class McpResolver:
     (`harness.orchestrator_tools`)."""
 
     def __init__(self, *, settings: Settings) -> None:
-        self._calls = _InProcessCalls("data-mcp", deadlines=studio_deadlines(settings=settings))
+        self._calls = InProcessCalls("data-mcp", deadlines=studio_deadlines(settings=settings))
 
     async def __call__(
         self,

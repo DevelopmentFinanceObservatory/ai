@@ -45,7 +45,7 @@ from harness.plan.state.plan_slots import (
     AskBreakdown,
     load_asks,
 )
-from harness.studio.translate.recording import _RecordingSurface
+from harness.studio.translate.recording import RecordingSurface
 from harness.tools.call import HANDED_OFF
 from harness.turn.events import Paused, TurnEvent, TurnFailed
 from harness.turn.slots.frames import PlanStepRef, frame_plan_ref
@@ -1492,10 +1492,10 @@ async def test_a_pending_run_admitted_again_on_a_fresh_surface_keeps_its_retriev
     """The process that computed the run is gone with its provenance store:
     the retrieved terminal it hands back rests on the retrievals it sealed."""
     ledger = InMemoryRunLedger(scope=current_conversation_id.get)
-    first = _RecordingSurface(ScriptedSurface(), provenance=ProvenanceStore())
+    first = RecordingSurface(ScriptedSurface(), provenance=ProvenanceStore())
     await _approved_two_asks(pg_engine, first, publisher=_publication_pending, run_ledger=ledger)
     provenance = ProvenanceStore()
-    second = _RecordingSurface(ScriptedSurface(), provenance=provenance)
+    second = RecordingSurface(ScriptedSurface(), provenance=provenance)
     model, _ = await _approved_two_asks(
         pg_engine, second, publisher=_publication_pending, run_ledger=ledger, turn_index=2
     )

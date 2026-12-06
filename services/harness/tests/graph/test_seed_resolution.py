@@ -36,7 +36,7 @@ from harness.pipeline.execution.ledger import InMemoryRunLedger
 from harness.pipeline.translation.discovery.pins import resolved_spec
 from harness.plan.search.envelope import source_from_spec_block
 from harness.plan.search.groups import wire_groups
-from harness.studio.clients.summaries import _refusal_outcome
+from harness.studio.clients.summaries import refusal_outcome
 from harness.tools.call import OrchestratorCall
 from harness.turn.loop import Outcome
 from harness.turn.node import NodeCtx, StopScope, TurnKey
@@ -745,7 +745,7 @@ class _DataMcpGetData(_Steps):
             client_holder.set_client(None)
         assert result.is_error, result
         assert result.structured_content is not None
-        return _refusal_outcome(result.structured_content)
+        return refusal_outcome(result.structured_content)
 
 
 async def test_a_seed_is_stored_in_the_data_mcp_whose_get_data_retrieves_it(

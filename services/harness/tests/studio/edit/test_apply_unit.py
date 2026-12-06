@@ -62,10 +62,10 @@ from harness.pipeline.surface.tool_surface import (
 )
 from harness.studio.edit import decide, gate
 from harness.studio.edit import reads as reads_
-from harness.studio.edit.decide import _redrawn, _redrawn_edit
-from harness.studio.edit.gate import _redrawn_intent
+from harness.studio.edit.decide import _redrawn_edit, redrawn
+from harness.studio.edit.gate import redrawn_intent
 from harness.studio.edit.reads import FETCHED_KEY
-from harness.studio.edit.titles import _changed_title, _composed_title
+from harness.studio.edit.titles import _composed_title, changed_title
 from harness.studio.store.store import StudioStore
 from harness.studio.translate.fatal import failure_detail
 from harness.tools import charts
@@ -841,7 +841,7 @@ def test_a_card_replaces_another_only_on_the_edit_routes_which_never_pause() -> 
     assert setting == {
         "harness/studio/routes.py:_stored_card",
         "harness/studio/edit/events.py:_swap_frames",
-        "harness/studio/edit/reads.py:_swapped",
+        "harness/studio/edit/reads.py:swapped",
     }
     assert not named & _PAUSING_FRAMES
 
@@ -963,7 +963,7 @@ _RECORDED_TITLES = _recorded_card_titles()
 def test_a_changed_cards_title_names_only_its_new_years(title: str) -> None:
     """Over every recorded card title, a change to 2010 to 2024 ends the title
     on the new period, and the title names no other year."""
-    retitled = _changed_title(
+    retitled = changed_title(
         title, change_move(title, WindowChange(kind="window", start_year=2010, end_year=2024))
     )
 
@@ -977,7 +977,7 @@ def test_a_changed_cards_title_names_only_its_new_places(title: str) -> None:
     """Over every recorded card title, a change of Kenya to Uganda names
     Uganda and not Kenya, keeping the period the title ended on."""
     change = PlacesChange(kind="places", role="destination", entities=["country/UGA"])
-    retitled = _changed_title(title, change_move(title, change))
+    retitled = changed_title(title, change_move(title, change))
 
     assert "Uganda" in retitled
     assert "Kenya" not in retitled
@@ -1042,7 +1042,7 @@ def test_a_changed_cards_title_names_only_its_new_places(title: str) -> None:
 def test_a_changed_cards_title_is_built_from_its_parts(
     title: str, change: Any, retitled: str
 ) -> None:
-    assert _changed_title(title, change_move(title, change)) == retitled
+    assert changed_title(title, change_move(title, change)) == retitled
 
 
 def _unit_step(created: Mapping[str, Any]) -> dict[str, Any]:
@@ -2671,7 +2671,7 @@ def test_a_change_of_places_names_the_new_places_in_the_select(
     )
     stored = {"type": "line_chart", "title": "Aid", "select": select}
 
-    intent, _ = _redrawn_intent(stored, {"spec_id": "s", "content_version": "c"}, move)
+    intent, _ = redrawn_intent(stored, {"spec_id": "s", "content_version": "c"}, move)
 
     assert intent["select"] == reselected
 
@@ -3012,8 +3012,8 @@ def test_a_changed_cards_unit_words_keep_their_base_year() -> None:
     }
     move = replace(move, block=block)
 
-    title = _changed_title("Aid to Kenya in constant 2023 US dollars, 2015 to 2023", move)
-    _, rewrite = _redrawn_intent({"type": "line_chart", "title": "t"}, REF, move)
+    title = changed_title("Aid to Kenya in constant 2023 US dollars, 2015 to 2023", move)
+    _, rewrite = redrawn_intent({"type": "line_chart", "title": "t"}, REF, move)
 
     assert title == "Aid to Kenya in constant 2023 US dollars, 2010 to 2024"
     assert rewrite("y_label", "Constant 2023 USD") == "Constant 2023 USD"
@@ -3184,7 +3184,7 @@ def test_a_revise_keeps_a_places_only_card_whether_or_not_places_answers(places:
     conversation, component, lineage = _places_only()
     intent = described_component("cmp_1", REF, "Aid to Kenya")["component_body"]["stored_intent"]
 
-    revised = decide._revised_card(conversation, "cmp_1", component, lineage, intent, places=places)
+    revised = decide.revised_card(conversation, "cmp_1", component, lineage, intent, places=places)
 
     assert revised.card is not None
     assert (revised.changes is not None) is places
@@ -3399,9 +3399,9 @@ def test_unit_words_keep_their_base_year_on_a_card_whose_unit_cannot_change() ->
         "unit": {"request": {"currency": "USD", "prices": "constant", "base_year": 2023}}
     }
     move = replace(move, block=block)
-    _, rewrite = _redrawn_intent({"type": "line_chart", "title": "t"}, REF, move)
+    _, rewrite = redrawn_intent({"type": "line_chart", "title": "t"}, REF, move)
 
-    assert _changed_title("Aid in constant 2023 prices, 2015 to 2023", move) == (
+    assert changed_title("Aid in constant 2023 prices, 2015 to 2023", move) == (
         "Aid in constant 2023 prices, 2010 to 2024"
     )
     assert rewrite("y_label", "USD, constant 2023 prices") == "USD, constant 2023 prices"
@@ -3836,7 +3836,7 @@ def test_a_changed_sums_title_keeps_its_measure_as_a_plain_cards_does(
         move = _in_constant_2024_dollars_through_2020(move)
     stored = {"title": title, "type": "line_chart", "frame_ref": dict(_SUM_OPS)}
 
-    intent, _ = _redrawn_intent(stored, dict(_SUM_OPS), move)
+    intent, _ = redrawn_intent(stored, dict(_SUM_OPS), move)
 
     assert intent["title"] == redrawn
 
@@ -3872,7 +3872,7 @@ def test_a_changed_sums_title_and_labels_count_no_members(change: Any, title: st
     move = replace(move, card=replace(move.card, total=_SUMMED_CARD))
     stored = {"title": title, "type": "line_chart", "frame_ref": dict(_SUM_OPS)}
 
-    intent, rewrite = _redrawn_intent(stored, dict(_SUM_OPS), move)
+    intent, rewrite = redrawn_intent(stored, dict(_SUM_OPS), move)
 
     assert not {"32", "36", "8"} & set(re.findall(r"\d+", intent["title"]))
     assert intent["title"].startswith(what)
@@ -4127,7 +4127,7 @@ def test_a_recorded_sums_redraw_selects_only_what_its_new_frame_holds(
     move = replace(move, card=replace(move.card, total=total))
     frame_ref = {"spec_id": manifest["spec_id"], "content_version": manifest["content_version"]}
 
-    intent, _ = _redrawn_intent(
+    intent, _ = redrawn_intent(
         stored, frame_ref, move, family=(old["spec_id"], recorded["served"]["spec_id"])
     )
 
@@ -4174,7 +4174,7 @@ async def test_a_recorded_sums_redraw_decides_the_family_its_new_frame_holds(
     )
     move = replace(move, card=replace(move.card, total=total))
     frame_ref = {"spec_id": manifest["spec_id"], "content_version": manifest["content_version"]}
-    draft, _ = _redrawn_intent(
+    draft, _ = redrawn_intent(
         stored, frame_ref, move, family=(old["spec_id"], recorded["served"]["spec_id"])
     )
     view = recorded["view"]
@@ -4209,14 +4209,14 @@ async def test_a_years_change_written_over_unread_rows_drops_its_change(
     stored = {**_HEADLINE, "select": {}}
     move = change_move(stored["title"], WindowChange(kind="window", start_year=2020, end_year=2020))
     frame_ref = {"spec_id": "spec_" + "2" * 32, "content_version": "cv_" + "2" * 32}
-    draft, _ = _redrawn_intent(stored, frame_ref, move)
+    draft, _ = redrawn_intent(stored, frame_ref, move)
 
     async def recorder(*, tool: str, args: dict[str, Any], **_: Any) -> dict[str, Any]:
         assert tool == "describe_frame", tool
         view = _fetched_view(["country/KEN"], 2020, 2020)
         return {"outcome": "ok", "frame_refs": [], "view": view}
 
-    decided = await _redrawn(
+    decided = await redrawn(
         recorder,  # ty: ignore[invalid-argument-type] -- the one tool the redraw calls
         stored=stored,
         draft=draft,
@@ -4226,7 +4226,7 @@ async def test_a_years_change_written_over_unread_rows_drops_its_change(
         write_deadline_s=30.0,
     )
 
-    assert isinstance(decided, decide._EditDecided), decided
+    assert isinstance(decided, decide.EditDecided), decided
     assert "change" not in decided.written
     assert "window" not in decided.written
     assert decided.written["select"] == {}
@@ -4332,7 +4332,7 @@ def test_a_change_of_a_recorded_recipient_writes_the_select_the_live_redraw_wrot
     stored, move = _recorded_move("debt_kenya", "destination", ["country/KEN"], ["country/UGA"])
     assert "financingRecipient" not in stored["select"]
 
-    intent, _ = _redrawn_intent(stored, dict(REF), move)
+    intent, _ = redrawn_intent(stored, dict(REF), move)
 
     assert intent["select"] == _RECORDED_CARDS["debt_uganda_after_change"]["written_select"]
 
@@ -4362,7 +4362,7 @@ def test_a_change_of_one_role_beside_another_listed_dimension_rewrites_its_colum
     shown = chosen if chosen is not None else recorded["financingProvider"]
     stored, move = _recorded_move("health_aid_kenya_by_provider", role, shown, entities)
 
-    intent, _ = _redrawn_intent(stored, dict(REF), move)
+    intent, _ = redrawn_intent(stored, dict(REF), move)
 
     assert intent["select"][column] == written
     assert {k: v for k, v in intent["select"].items() if k != column} == {
@@ -4379,7 +4379,7 @@ def test_a_change_of_places_leaves_another_role_naming_the_same_place() -> None:
     )
     stored["select"] = {**stored["select"], "financingProvider": ["country/KEN"]}
 
-    intent, _ = _redrawn_intent(stored, dict(REF), move)
+    intent, _ = redrawn_intent(stored, dict(REF), move)
 
     assert intent["select"]["financingRecipient"] == "country/UGA"
     assert intent["select"]["financingProvider"] == ["country/KEN"]
@@ -4494,7 +4494,7 @@ def test_a_gated_change_redraws_the_card_without_a_unit_it_no_longer_serves(
     )
     link = {"part": SPEC, "unit": CONSTANT_2023, "sibling": None, "facets": None}
     series = default_series()
-    read = reads_._Read(
+    read = reads_.Read(
         spec_id=series,
         scope=dict(_TREND),
         specs={},
@@ -4503,7 +4503,7 @@ def test_a_gated_change_redraws_the_card_without_a_unit_it_no_longer_serves(
         served=Served(series, None, dict(_TREND), link),
     )
 
-    redrawn = gate._gated_card(card, read, lambda _spec: None)
+    redrawn = gate.gated_card(card, read, lambda _spec: None)
 
     assert (redrawn.spec_id, redrawn.scope) == (series, _TREND)
     assert redrawn.facets == (
@@ -4530,15 +4530,15 @@ async def test_a_change_of_a_card_drawn_in_another_unit_follows_the_users_pick()
     )
     search = Search()
     changer = Changer(search=search)
-    read = await gate._read_change(search, move, conversation)  # ty: ignore[invalid-argument-type] -- Search's resolve alone
-    assert isinstance(read, reads_._Read)
+    read = await gate.read_change(search, move, conversation)  # ty: ignore[invalid-argument-type] -- Search's resolve alone
+    assert isinstance(read, reads_.Read)
 
-    gated = await gate._gated_fetch(
+    gated = await gate.gated_fetch(
         search,  # ty: ignore[invalid-argument-type] -- Search's resolve alone
         changer,  # ty: ignore[invalid-argument-type] -- the one tool a change calls
         conversation,
         move,
-        gate._changed_card(move, read),
+        gate.changed_card(move, read),
         read,
         {"unit": {"ref": "CurrencyUSD"}},
     )
@@ -4842,15 +4842,15 @@ async def test_a_years_change_of_a_card_drawn_on_the_part_follows_its_default() 
     )
     search = Search()
     changer = Changer(search=search)
-    read = await gate._read_change(search, move, conversation)  # ty: ignore[invalid-argument-type] -- Search's resolve alone
-    assert isinstance(read, reads_._Read)
+    read = await gate.read_change(search, move, conversation)  # ty: ignore[invalid-argument-type] -- Search's resolve alone
+    assert isinstance(read, reads_.Read)
 
-    gated = await gate._gated_fetch(
+    gated = await gate.gated_fetch(
         search,  # ty: ignore[invalid-argument-type] -- Search's resolve alone
         changer,  # ty: ignore[invalid-argument-type] -- the one tool a change calls
         conversation,
         move,
-        gate._changed_card(move, read),
+        gate.changed_card(move, read),
         read,
         None,
     )
@@ -5614,7 +5614,7 @@ async def test_a_widened_fetch_of_a_part_refused_a_default_asks_the_same_unit(
     conversation.turns = [
         {"specs": {SPEC: part}, "price_decisions": {part_identity(part, SPEC): decision}}
     ]
-    move, _ = reads_._basis_move(
+    move, _ = reads_.basis_move(
         _key_number_move(_TO_2020_CHANGE), _HEADLINE, conversation, drawn=drawn
     )
     window = {"kind": "range", "start_year": start, "end_year": 2020}
@@ -5622,15 +5622,15 @@ async def test_a_widened_fetch_of_a_part_refused_a_default_asks_the_same_unit(
     assert move.scope["window"] == window
     search = Search()
     changer = Changer(search=search)
-    read = await gate._read_change(search, move, conversation)
-    assert isinstance(read, reads_._Read)
+    read = await gate.read_change(search, move, conversation)
+    assert isinstance(read, reads_.Read)
 
-    gated = await gate._gated_fetch(
+    gated = await gate.gated_fetch(
         search,
         changer,  # ty: ignore[invalid-argument-type] -- the one tool a change calls
         conversation,
         move,
-        gate._changed_card(move, read),
+        gate.changed_card(move, read),
         read,
         None,
     )
@@ -5690,13 +5690,13 @@ def test_a_key_numbers_fetch_widens_only_at_a_year_it_can_bound(
     if linked is not None:
         unit = UnitChoice(currency="USD", prices="current")
         monkeypatch.setattr(
-            reads_, "_default_of", lambda *_: ({"part": SPEC, "facets": linked}, {}, unit)
+            reads_, "default_of", lambda *_: ({"part": SPEC, "facets": linked}, {}, unit)
         )
     move = _key_number_move(_TO_2020_CHANGE)
     move = replace(move, card=replace(move.card, **card))
     conversation = ConversationState(conversation_id="c1")
 
-    moved, drawn_at = reads_._basis_move(move, stored, conversation, drawn=drawn)
+    moved, drawn_at = reads_.basis_move(move, stored, conversation, drawn=drawn)
 
     if start is None:
         assert (moved, drawn_at) == (move, None)

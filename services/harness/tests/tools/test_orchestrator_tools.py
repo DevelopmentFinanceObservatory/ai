@@ -114,11 +114,11 @@ from harness.plan.terms.parties import PartyRole
 from harness.plan.terms.records import EvidenceIssueCode, Period
 from harness.settings import Settings
 from harness.studio.clients.executor import McpExecutor
-from harness.studio.clients.summaries import _presentation_refusal_outcome
-from harness.studio.edit.decide import _record_revision
+from harness.studio.clients.summaries import presentation_refusal_outcome
+from harness.studio.edit.decide import record_revision
 from harness.studio.store.writes import keep_turn_records
-from harness.studio.translate.recording import _RecordingExecutor, current_segment
-from harness.studio.translate.translator import _Translator
+from harness.studio.translate.recording import RecordingExecutor, current_segment
+from harness.studio.translate.translator import Translator
 from harness.tools import budgets
 from harness.tools import charts as charts_
 from harness.tools import texts as texts_
@@ -3511,7 +3511,7 @@ class WideFrameExecutor(FakeExecutor):
         self.calls.append(("write_component", args))
         self.refusals.append(refusal)
         result = presentation_mcp_tools._refusal_result(refusal, tool="write_component")
-        return _presentation_refusal_outcome(
+        return presentation_refusal_outcome(
             result.structured_content, result.meta, fallback_text=""
         )
 
@@ -4496,7 +4496,7 @@ def _platform_refused(error: str, pointer: str) -> dict[str, Any]:
         error=error, retry=RetryMode.CORRECT_AND_RETRY, detail="refused", pointer=pointer
     )
     result = presentation_mcp_tools._refusal_result(refusal, tool="write_component")
-    return _presentation_refusal_outcome(result.structured_content, result.meta, fallback_text="")[
+    return presentation_refusal_outcome(result.structured_content, result.meta, fallback_text="")[
         "refusal"
     ]
 
@@ -4605,13 +4605,11 @@ async def test_studio_shows_a_retried_stat_card_as_one_drawn_step(
     segment = object()
     current_segment.set(segment)
     view = {**_YEARS_VIEW, "rolling": True}
-    recorder = _RecordingExecutor(
+    recorder = RecordingExecutor(
         _ChangeRefused(refusal, providers=1, view=view), store=unconnected_store()
     )
     recorder.open_segment("c1", segment)
-    translator = _Translator(
-        conversation=ConversationState(conversation_id="c1"), recorder=recorder
-    )
+    translator = Translator(conversation=ConversationState(conversation_id="c1"), recorder=recorder)
 
     async def held(*_: Any, **__: Any) -> str:
         return "held"
@@ -5573,7 +5571,7 @@ async def test_make_charts_draws_again_a_card_revised_since_it_was_drawn(
     await tools["make_charts"]([_wide_chart()], ctx)
     revised = executor.cards["cmp_01"] | {"revision": executor.cards["cmp_01"]["revision"] + 1}
     patch = {"title": "Renamed"}
-    _record_revision(
+    record_revision(
         executor.state,
         component_id="cmp_01",
         component=revised,
@@ -6253,7 +6251,7 @@ async def test_a_cut_of_a_dataset_frame_reads_its_kinds_through_the_studio_execu
         return {"outcome": "ok", "frame_refs": [WIDE_REF], "store_refs": [KINDS_STORE_REF]}
 
     monkeypatch.setattr(studio, "_get_data", get_data)
-    executor = _RecordingExecutor(studio, store=unconnected_store())
+    executor = RecordingExecutor(studio, store=unconnected_store())
     frame_id = frame_id_for(WIDE_REF)
     view = copy.deepcopy(WIDE_VIEW)
     view["dimensions"][1]["total_count"] = 30
@@ -8967,7 +8965,7 @@ class ScriptedWrites(WideFrameExecutor):
         if isinstance(answer, Exception):
             raise answer
         result = presentation_mcp_tools._refusal_result(answer, tool="write_component")
-        return _presentation_refusal_outcome(
+        return presentation_refusal_outcome(
             result.structured_content, result.meta, fallback_text=""
         )
 

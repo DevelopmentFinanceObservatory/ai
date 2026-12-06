@@ -55,37 +55,37 @@ from harness.cards.units.offer import unit_words
 from harness.cards.units.price_decisions import merged_links
 from harness.cards.units.switch import UnitRefused
 from harness.pipeline.surface.tool_surface import ToolSurface
-from harness.studio.edit.decide import _EditDecided, _redrawn
+from harness.studio.edit.decide import EditDecided, redrawn
 from harness.studio.edit.events import ChangeRecorded, EditClosed, EditEvent, EditFailed, SwapLanded
 from harness.studio.edit.gate import (
-    _MIXED_BASIS,
-    _OTHER_BASIS,
-    _UNIT_UNCHANGED,
-    _UNTYPED_CARD,
-    _changed_card,
-    _gated_card,
-    _gated_fetch,
-    _read_change,
-    _redrawn_intent,
-    _served_words,
+    MIXED_BASIS,
+    OTHER_BASIS,
+    UNIT_UNCHANGED,
+    UNTYPED_CARD,
+    changed_card,
+    gated_card,
+    gated_fetch,
+    read_change,
+    redrawn_intent,
+    served_words,
 )
 from harness.studio.edit.reads import (
-    _CHART_TYPES,
-    _NO_DATA,
-    _SUM_UNREAD,
-    _basis_move,
-    _close,
-    _closing,
-    _drawn_period,
-    _drawn_readings,
-    _refused,
-    _served_retrieval,
-    _step,
-    _summed_again,
-    _swapped,
-    _with_years,
+    CHART_TYPES,
+    NO_DATA,
+    SUM_UNREAD,
+    basis_move,
+    close,
+    closing,
+    drawn_period,
+    drawn_readings,
+    refused,
+    served_retrieval,
+    step,
+    summed_again,
+    swapped,
+    with_years,
 )
-from harness.studio.translate.recording import _RecordingExecutor
+from harness.studio.translate.recording import RecordingExecutor
 from harness.turn.conversation.state import ConversationState, _block_index
 from harness.turn.slots.frames import frame_store_ref
 
@@ -94,7 +94,7 @@ logger = logging.getLogger(__name__)
 
 async def change_events(
     *,
-    recorder: _RecordingExecutor,
+    recorder: RecordingExecutor,
     surface: ToolSurface | None,
     conversation: ConversationState,
     move: UnitMove | ChangeMove,
@@ -185,7 +185,7 @@ async def change_events(
 
 async def _change_flow(  # noqa: PLR0911 -- one ending per step that can refuse the change
     *,
-    recorder: _RecordingExecutor,
+    recorder: RecordingExecutor,
     surface: ToolSurface | None,
     conversation: ConversationState,
     move: UnitMove | ChangeMove,
@@ -195,47 +195,47 @@ async def _change_flow(  # noqa: PLR0911 -- one ending per step that can refuse 
 ) -> AsyncGenerator[EditEvent]:
     """`change_events`' steps, their frames numbered by `edit_event_frames`."""
     if surface is None:
-        for event in _close("Changing a card in place is not enabled on this deployment."):
+        for event in close("Changing a card in place is not enabled on this deployment."):
             yield event
         return
     described = await recorder(tool="describe_component", args={"component_id": move.component_id})
     if described.get("outcome") != "ok":
-        for event in _refused("u1", "Read the card", _UNIT_UNCHANGED, described):
+        for event in refused("u1", "Read the card", UNIT_UNCHANGED, described):
             yield event
         return
     stored = (described.get("component_body") or {}).get("stored_intent") or {}
-    if stored.get("type") not in _CHART_TYPES:
+    if stored.get("type") not in CHART_TYPES:
         # The card is redrawn as a create of its stored chart, which names its type.
         logger.warning(
             "card change: %s stores no chart type (%r)", move.component_id, stored.get("type")
         )
-        yield _step("u1", "Read the card", failed=_UNTYPED_CARD)
-        for event in _close(f"{_UNIT_UNCHANGED} {_UNTYPED_CARD}"):
+        yield step("u1", "Read the card", failed=UNTYPED_CARD)
+        for event in close(f"{UNIT_UNCHANGED} {UNTYPED_CARD}"):
             yield event
         return
-    yield _step("u1", "Read the card")
+    yield step("u1", "Read the card")
 
-    move, drawn_at = _basis_move(move, stored, conversation, drawn=_drawn_period(described))
-    read = await _read_change(surface, move, conversation)
+    move, drawn_at = basis_move(move, stored, conversation, drawn=drawn_period(described))
+    read = await read_change(surface, move, conversation)
     if isinstance(read, UnitRefused):
         if isinstance(move, UnitMove):
             words = unit_words(move.unit, move.offer)
             label = f"Read the data in {words[:1].lower()}{words[1:]}"
         else:
             label = f"Read the data for {move.words}"
-        yield _step("u2", label, failed=read.reason)
-        for event in _close(f"{_UNIT_UNCHANGED} {read.reason}"):
+        yield step("u2", label, failed=read.reason)
+        for event in close(f"{UNIT_UNCHANGED} {read.reason}"):
             yield event
         return
     label = f"Read the data {read.phrase}"
     # A unit change binds the card's other facets on the spec Search answered
     # (`resubmit_unit`); a change of years or places binds them all on the
     # fetch, so the data API elects none of them again.
-    card = _changed_card(move, read)
+    card = changed_card(move, read)
     # The years held over the new places depend on the spec and its scope
     # alone, so Search reads them while the data is fetched. A change refused
     # meanwhile drops them with the card.
-    years = asyncio.create_task(_with_years(surface, conversation, card, read))
+    years = asyncio.create_task(with_years(surface, conversation, card, read))
     years.add_done_callback(lambda task: task.cancelled() or task.exception())
     try:
         if card.total is not None:
@@ -248,9 +248,9 @@ async def _change_flow(  # noqa: PLR0911 -- one ending per step that can refuse 
             view = viewed.get("view") if viewed.get("outcome") == "ok" else None
             kept = root_facets(card, view) if isinstance(view, Mapping) else None
             if kept is None:
-                refused = _SUM_UNREAD if not isinstance(view, Mapping) else _OTHER_BASIS
-                yield _step("u2", label, failed=refused)
-                for event in _close(f"{_UNIT_UNCHANGED} {refused}"):
+                refusal = SUM_UNREAD if not isinstance(view, Mapping) else OTHER_BASIS
+                yield step("u2", label, failed=refusal)
+                for event in close(f"{UNIT_UNCHANGED} {refusal}"):
                     yield event
                 return
             card = replace(card, facets=kept or None)
@@ -261,14 +261,14 @@ async def _change_flow(  # noqa: PLR0911 -- one ending per step that can refuse 
             if isinstance(move, ChangeMove)
             else None
         )
-        gated = await _gated_fetch(surface, recorder, conversation, move, card, read, facets)
+        gated = await gated_fetch(surface, recorder, conversation, move, card, read, facets)
         if isinstance(gated, str):
-            yield _step("u2", label, failed=gated)
-            for event in _close(f"{_UNIT_UNCHANGED} {gated}"):
+            yield step("u2", label, failed=gated)
+            for event in close(f"{UNIT_UNCHANGED} {gated}"):
                 yield event
             return
         fetched, read = gated
-        card = _gated_card(
+        card = gated_card(
             card,
             read,
             lambda spec_id: (
@@ -278,17 +278,17 @@ async def _change_flow(  # noqa: PLR0911 -- one ending per step that can refuse 
         )
         frame_refs = fetched.get("frame_refs") or []
         if fetched.get("outcome") != "ok" or not frame_refs:
-            for event in _refused("u2", label, _UNIT_UNCHANGED, fetched):
+            for event in refused("u2", label, UNIT_UNCHANGED, fetched):
                 yield event
             return
         if fetched.get("rows") == 0:
-            yield _step("u2", label, failed=_NO_DATA)
-            for event in _close(f"{_UNIT_UNCHANGED} {_NO_DATA}"):
+            yield step("u2", label, failed=NO_DATA)
+            for event in close(f"{UNIT_UNCHANGED} {NO_DATA}"):
                 yield event
             return
         frame_ref = frame_refs[0]
         # The spec each retrieval is served under, whose family ref a summed
-        # retrieval's series carry (`_redrawn_intent`).
+        # retrieval's series carry (`redrawn_intent`).
         family = (
             move.card.total.served[0]
             if move.card.total is not None
@@ -304,13 +304,13 @@ async def _change_flow(  # noqa: PLR0911 -- one ending per step that can refuse 
             view = viewed.get("view") if viewed.get("outcome") == "ok" else None
             unlike = unlike_series(card, view) if isinstance(view, Mapping) else "unread"
             summed = (
-                {"mixed": _MIXED_BASIS, "other": _OTHER_BASIS, "unread": _SUM_UNREAD}[unlike]
+                {"mixed": MIXED_BASIS, "other": OTHER_BASIS, "unread": SUM_UNREAD}[unlike]
                 if unlike is not None
-                else await _summed_again(surface, provenance, card.total, fetched)
+                else await summed_again(surface, provenance, card.total, fetched)
             )
             if isinstance(summed, str):
-                yield _step("u2", label, failed=summed)
-                for event in _close(f"{_UNIT_UNCHANGED} {summed}"):
+                yield step("u2", label, failed=summed)
+                for event in close(f"{UNIT_UNCHANGED} {summed}"):
                     yield event
                 return
             frame_ref, total = summed
@@ -318,18 +318,18 @@ async def _change_flow(  # noqa: PLR0911 -- one ending per step that can refuse 
         card = replace(card, years=(await years).years)
     finally:
         years.cancel()
-    yield _step("u2", label)
+    yield step("u2", label)
 
     # The card left the canvas while its data was read. The change is
     # refused as the route refuses a card off the canvas, and nothing is
     # written.
-    gone = (_step("u3", "Redraw the card", failed=UNIT_GONE_NOTE), EditClosed(UNIT_GONE_NOTE))
+    gone = (step("u3", "Redraw the card", failed=UNIT_GONE_NOTE), EditClosed(UNIT_GONE_NOTE))
     if _block_index(conversation.composition, move.component_id) is None:
         for event in gone:
             yield event
         return
 
-    draft, retitle = _redrawn_intent(stored, frame_ref, move, family=family)
+    draft, retitle = redrawn_intent(stored, frame_ref, move, family=family)
     # A retrieval's rows are read at the pair the store holds them under, as
     # `make_charts` reads a fetched frame's; a sum's at its own pair.
     store_refs = fetched.get("store_refs") or [None]
@@ -338,7 +338,7 @@ async def _change_flow(  # noqa: PLR0911 -- one ending per step that can refuse 
         if card.total is None
         else dict(frame_ref)
     )
-    decided = await _redrawn(
+    decided = await redrawn(
         recorder,
         stored=stored,
         draft=draft,
@@ -349,23 +349,23 @@ async def _change_flow(  # noqa: PLR0911 -- one ending per step that can refuse 
         drawn_at=drawn_at,
     )
     if isinstance(decided, str):
-        yield _step("u3", "Redraw the card", failed=decided)
-        for event in _close(f"{_UNIT_UNCHANGED} {decided}"):
+        yield step("u3", "Redraw the card", failed=decided)
+        for event in close(f"{UNIT_UNCHANGED} {decided}"):
             yield event
         return
-    if not isinstance(decided, _EditDecided):
-        for event in _refused("u3", "Redraw the card", _UNIT_UNCHANGED, decided):
+    if not isinstance(decided, EditDecided):
+        for event in refused("u3", "Redraw the card", UNIT_UNCHANGED, decided):
             yield event
         return
     intent = decided.written
     written = await recorder(tool="write_component", args={"intent": intent})
     if written.get("outcome") != "ok" or not written.get("component"):
-        for event in _refused("u3", "Redraw the card", _UNIT_UNCHANGED, written):
+        for event in refused("u3", "Redraw the card", UNIT_UNCHANGED, written):
             yield event
         return
     if strayed_facets(card, written["component"].get("fact_summary")):
-        yield _step("u3", "Redraw the card", failed=_OTHER_BASIS)
-        for event in _close(f"{_UNIT_UNCHANGED} {_OTHER_BASIS}"):
+        yield step("u3", "Redraw the card", failed=OTHER_BASIS)
+        for event in close(f"{UNIT_UNCHANGED} {OTHER_BASIS}"):
             yield event
         return
     # A fetch widened to the periods a key number's change compares can hold
@@ -374,8 +374,8 @@ async def _change_flow(  # noqa: PLR0911 -- one ending per step that can refuse 
     # naming the year asked. A stat card always states the year it draws, so
     # one that states none is refused too.
     if drawn_at is not None and drawn_year(written["component"]) != drawn_at:
-        yield _step("u3", "Redraw the card", failed=_NO_DATA)
-        for event in _close(f"{_UNIT_UNCHANGED} {_NO_DATA}"):
+        yield step("u3", "Redraw the card", failed=NO_DATA)
+        for event in close(f"{UNIT_UNCHANGED} {NO_DATA}"):
             yield event
         return
     shown = read.phrase.removeprefix("in ").removeprefix("for ")
@@ -398,7 +398,7 @@ async def _change_flow(  # noqa: PLR0911 -- one ending per step that can refuse 
     # card's arguments, and the turn keeps its identity, as the card is
     # written, so a turn cut after the card lands still names it.
     served = (
-        _served_retrieval(recorder.card_lineage(written["component"]))
+        served_retrieval(recorder.card_lineage(written["component"]))
         if read.scope is not None and read.part is None
         else None
     )
@@ -414,7 +414,7 @@ async def _change_flow(  # noqa: PLR0911 -- one ending per step that can refuse 
         record_line = (
             f"Changed {move.title} to {shown} "
             f"(get_data {json.dumps(fetched_with, sort_keys=True)}{summed_with}; "
-            f"{_served_words(unit_served)})."
+            f"{served_words(unit_served)})."
         )
     elif fetched_with is not None:
         record_line = line(fetched_with)
@@ -460,14 +460,14 @@ async def _change_flow(  # noqa: PLR0911 -- one ending per step that can refuse 
     # The card shows the change. The record keeps the sentence and the
     # spec_id for the next turn's model, and a state read shows neither.
     closed = EditClosed(
-        _closing(f"The card now shows {shown}.", decided.sentence),
+        closing(f"The card now shows {shown}.", decided.sentence),
         shown=False,
         user_display=display_line,
     )
     landed: asyncio.Future[SwapLanded] | None = (
         asyncio.get_running_loop().create_future() if held else None
     )
-    swap = _swapped(
+    swap = swapped(
         recorder,
         conversation,
         component=written["component"],
@@ -500,7 +500,7 @@ async def _change_flow(  # noqa: PLR0911 -- one ending per step that can refuse 
         yield ChangeRecorded(closed=swap.closed)
         return
     title = intent.get("title")
-    drawn = await _drawn_readings(
+    drawn = await drawn_readings(
         surface,
         spec_id=spec_id,
         identity=identity,

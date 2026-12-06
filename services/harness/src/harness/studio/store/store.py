@@ -113,26 +113,26 @@ from harness.db.engine import DATABASE_NOW
 from harness.pipeline.execution.ledger import RunStatus
 from harness.pipeline.surface.tool_surface import transient
 from harness.studio.store.serialize import (
-    _COMPONENT_ITEM_PREFIX,
-    _KEY_SEGMENT,
-    _KEY_TURN_INDEX,
-    _KEY_TURN_RECORDED,
-    _NO_BASELINE_VALUE,
-    _apply_delta,
-    _assign_changed,
-    _changed_since,
-    _deserialize_segment,
-    _keep_chain_reset,
-    _refold_turn_cards,
-    _serialize_durable,
-    _serialize_segment,
-    _shallow_copy,
+    COMPONENT_ITEM_PREFIX,
+    KEY_SEGMENT,
+    KEY_TURN_INDEX,
+    KEY_TURN_RECORDED,
+    NO_BASELINE_VALUE,
+    apply_delta,
+    assign_changed,
+    changed_since,
+    deserialize_segment,
+    keep_chain_reset,
+    refold_turn_cards,
+    serialize_durable,
+    serialize_segment,
+    shallow_copy,
 )
 from harness.studio.store.standing import (
-    _STAMP_STOP,
-    _STOP_TURN_ATTEMPTS,
-    _TURN_INDEX_SQL,
-    _TURN_PAUSE,
+    STAMP_STOP,
+    STOP_TURN_ATTEMPTS,
+    TURN_INDEX_SQL,
+    TURN_PAUSE,
     ConversationExists,
     ConversationStale,
     Renewal,
@@ -141,25 +141,25 @@ from harness.studio.store.standing import (
     StoredConversation,
     TurnLease,
     TurnMoved,
-    _stop_state,
     record_status,
     recorded_close_error,
+    stop_state,
 )
-from harness.studio.store.turn_lines import _committed_lines, _write_turn_lines, retry_delays
+from harness.studio.store.turn_lines import committed_lines, retry_delays, write_turn_lines
 from harness.studio.store.writes import (
-    _CONVERSATION_COLUMNS,
-    _ITEM_TABLES,
-    _SELECT_CARD_LINEAGE,
-    _CanvasWrite,
-    _card_lineage_row,
-    _insert_card_lineage,
-    _jsonb,
-    _row_flat,
-    _row_segment,
-    _write_delta,
-    _Written,
+    CONVERSATION_COLUMNS,
+    ITEM_TABLES,
+    SELECT_CARD_LINEAGE,
+    CanvasWrite,
+    Written,
+    card_lineage_row,
+    insert_card_lineage,
+    jsonb,
     keep_turn_records,
     record_closed_turn,
+    row_flat,
+    row_segment,
+    write_delta,
 )
 from harness.turn.conversation.segment import (
     SEGMENT_TTL_S,
@@ -192,8 +192,8 @@ _OWNER_ID = uuid.uuid4().hex[:12]
 # Identity, the process-local runtime objects, and the turn's spec blocks
 # (`turn_specs`, held by the open turn's `turn_specs` rows,
 # `harness.turn.store.TurnStore.specs`), and the conversation the open turn's
-# orchestrator closed on (`turn_carried`), which `_serialize_durable` and
-# `_apply_delta` skip.
+# orchestrator closed on (`turn_carried`), which `serialize_durable` and
+# `apply_delta` skip.
 _PROCESS_LOCAL_FIELDS = frozenset(
     {
         "conversation_id",
@@ -269,7 +269,7 @@ class _RuntimeEntry:
     baseline: dict[str, Any] = field(default_factory=dict)
     draft: tuple[ConversationState, ConversationState] | None = None
     claimed: asyncio.Event = field(default_factory=asyncio.Event)
-    canvas_pending: list[_CanvasWrite] = field(default_factory=list)
+    canvas_pending: list[CanvasWrite] = field(default_factory=list)
 
 
 class StudioStore:
@@ -307,11 +307,11 @@ class StudioStore:
         self._time_sql = time_sql
         # Each read of the row carries the database clock's reading with it.
         self._select_conversation = text(
-            f"SELECT {_CONVERSATION_COLUMNS}, {time_sql} AS db_now FROM conversations "
+            f"SELECT {CONVERSATION_COLUMNS}, {time_sql} AS db_now FROM conversations "
             "WHERE principal = :principal AND conversation_id = :conversation_id"
         )
         self._lock_conversation = text(
-            f"SELECT {_CONVERSATION_COLUMNS}, {time_sql} AS db_now, "
+            f"SELECT {CONVERSATION_COLUMNS}, {time_sql} AS db_now, "
             "pg_current_xact_id()::text AS xact FROM conversations "
             "WHERE id = :pk FOR UPDATE"
         )
@@ -347,9 +347,9 @@ class StudioStore:
         interrupt copied too, since an answer is marked on its entry."""
         entry = self._runtime[(principal, conversation_id)]
         assert entry.state is not None
-        work = _shallow_copy(entry.state)
+        work = shallow_copy(entry.state)
         work.pending = {key: copy.copy(pending) for key, pending in work.pending.items()}
-        entry.draft = (work, _shallow_copy(entry.state))
+        entry.draft = (work, shallow_copy(entry.state))
         return work
 
     def drop_draft(self, principal: str, conversation_id: str) -> None:
@@ -401,14 +401,14 @@ class StudioStore:
         *,
         seq_reserved: int | None = None,
         claim: bool = False,
-    ) -> _Written:
+    ) -> Written:
         """Write `delta` to the turn state, the canvas, the lease and the item
         rows, and `seq_reserved` when given, and return the row's new version
         and lease expiry (`_write_delta`). With `claim`, the segment `delta`
         carries expires `SEGMENT_TTL_S` past the database clock's reading at
         this write, and the canvas write ids recorded under earlier leases
         (`_CanvasWrite`) are cleared."""
-        written = await _write_delta(conn, pk, delta, lease_clock=self._time_sql if claim else None)
+        written = await write_delta(conn, pk, delta, lease_clock=self._time_sql if claim else None)
         if claim:
             await conn.execute(
                 text("UPDATE conversations SET canvas_writes = '[]'::jsonb WHERE id = :pk"),
@@ -431,7 +431,7 @@ class StudioStore:
                 "UPDATE conversations SET composition = CAST(:composition AS jsonb), "
                 "updated_at = now() WHERE id = :pk"
             ),
-            {"pk": pk, "composition": _jsonb(composition)},
+            {"pk": pk, "composition": jsonb(composition)},
         )
 
     async def create(self, principal: str, conversation_id: str) -> ConversationState:
@@ -483,18 +483,18 @@ class StudioStore:
                 ).first()
                 if row is None:
                     return None
-                flat = _row_flat(row)
-                for prefix, items in _ITEM_TABLES.items():
+                flat = row_flat(row)
+                for prefix, items in ITEM_TABLES.items():
                     for ident, value in await conn.execute(items.select(), {"pk": row.id}):
                         flat[f"{prefix}{ident}"] = value
                 if not row.turn_index:
                     return row, flat, None, None
                 at = (
-                    await conn.execute(_TURN_PAUSE, {"pk": row.id, "turn_index": row.turn_index})
+                    await conn.execute(TURN_PAUSE, {"pk": row.id, "turn_index": row.turn_index})
                 ).first()
                 status = (TurnStatus(at.status), at.interrupt_id) if at is not None else None
                 disagrees = status is not None and (status[0] in CLOSED) != bool(
-                    flat.get(_KEY_TURN_RECORDED)
+                    flat.get(KEY_TURN_RECORDED)
                 )
                 cursor = await cursor_at(conn, row.id, row.turn_index) if disagrees else None
         return row, flat, cursor, status
@@ -542,8 +542,8 @@ class StudioStore:
         row, flat, disagreeing, at = stored
         status, pause_id = at if at is not None else (None, None)
         state = ConversationState(conversation_id=conversation_id)
-        _apply_delta(state, flat)
-        lease = _row_segment(row)
+        apply_delta(state, flat)
+        lease = row_segment(row)
         live = lease is not None and lease.expires_at > row.db_now
         if not live and state.turn_index and not state.turn_recorded:
             if disagreeing is not None:
@@ -567,9 +567,9 @@ class StudioStore:
             return None
         row, flat, disagreeing, _ = stored
         durable = ConversationState(conversation_id=conversation_id)
-        _apply_delta(durable, flat)
+        apply_delta(durable, flat)
         version = row.version
-        lease = _row_segment(row)
+        lease = row_segment(row)
         if disagreeing is not None and (lease is None or lease.expires_at <= row.db_now):
             if durable.turn_recorded:
                 await self._close_recorded_cursor(row.id, row.version, durable, disagreeing)
@@ -588,7 +588,7 @@ class StudioStore:
             for f in dataclasses.fields(ConversationState):
                 if f.name not in _PROCESS_LOCAL_FIELDS:
                     setattr(entry.state, f.name, getattr(durable, f.name))
-        entry.baseline = _serialize_durable(entry.state)
+        entry.baseline = serialize_durable(entry.state)
         if held is not None and held.trace_id == entry.state.trace_id:
             # Specs the turn noted after its last save, during a pause, say,
             # are this process's alone. A turn this instance holds keeps them,
@@ -598,7 +598,7 @@ class StudioStore:
             for spec_id in held.drawn_specs:
                 entry.state.note_spec_use("drawn", spec_id)
             # So is a chain reset its orchestrator recorded as it opened.
-            _keep_chain_reset(entry.state.turn_usage, held)
+            keep_chain_reset(entry.state.turn_usage, held)
         segment = entry.state.segment
         if segment is None or segment.id != entry.held:
             entry.held = None
@@ -621,15 +621,15 @@ class StudioStore:
         and whose transaction committed included (`_committing_lines`).
         Returns the copy and the row's new version, `None` when it recorded
         nothing."""
-        recorded = _shallow_copy(durable)
+        recorded = shallow_copy(durable)
         error = record_closed_turn(recorded, cursor)
-        before = _serialize_durable(durable)
-        delta = _changed_since(_serialize_durable(recorded), before)
-        lines = _committed_lines(delta, stored=before)
+        before = serialize_durable(durable)
+        delta = changed_since(serialize_durable(recorded), before)
+        lines = committed_lines(delta, stored=before)
 
         async def write(conn: AsyncConnection) -> tuple[str | None, Callable[[], int | None]]:
             row = (await conn.execute(self._lock_conversation, {"pk": pk})).first()
-            lease = _row_segment(row) if row is not None else None
+            lease = row_segment(row) if row is not None else None
             if (
                 row is None
                 or row.version != version
@@ -639,7 +639,7 @@ class StudioStore:
             written = (await self._write(conn, pk, delta)).version
 
             def committed() -> int:
-                _write_turn_lines(durable.conversation_id, lines)
+                write_turn_lines(durable.conversation_id, lines)
                 return written
 
             return row.xact, committed
@@ -675,7 +675,7 @@ class StudioStore:
 
         async def write(conn: AsyncConnection) -> bool:
             row = (await conn.execute(self._lock_conversation, {"pk": pk})).first()
-            lease = _row_segment(row) if row is not None else None
+            lease = row_segment(row) if row is not None else None
             if (
                 row is None
                 or row.version != version
@@ -757,7 +757,7 @@ class StudioStore:
         )
         target.segment = segment
         entry.lease_stamp = entry.read_stamp
-        resumes = target.turn_index == entry.baseline.get(_KEY_TURN_INDEX)
+        resumes = target.turn_index == entry.baseline.get(KEY_TURN_INDEX)
         target.seq = entry.seq_reserved if resumes else 0
         entry.claimed_reserved = target.seq + SEQ_BLOCK
         return segment.id
@@ -814,19 +814,19 @@ class StudioStore:
             row = (await conn.execute(self._lock_conversation, {"pk": entry.pk})).first()
             if row is None:
                 raise ConversationStale(conversation_id)
-            stored_lease = _row_segment(row)
+            stored_lease = row_segment(row)
             if stored_lease is not None and stored_lease.expires_at > row.db_now:
                 raise ConversationStale(conversation_id)
             if after_turn is not None and row.turn_index != after_turn:
                 raise TurnMoved(conversation_id, latest=row.turn_index)
-            if (await _stop_state(conn, row, lease_live=False)).live:
+            if (await stop_state(conn, row, lease_live=False)).live:
                 raise StopPending(conversation_id)
             claimed = (
                 await conn.execute(
                     text(
                         "UPDATE conversations SET lease_segment_id = :segment_id, "
                         "lease_owner = :owner, "
-                        f"lease_expires_at = {self._time_sql} + :ttl, {_STAMP_STOP}, "
+                        f"lease_expires_at = {self._time_sql} + :ttl, {STAMP_STOP}, "
                         "canvas_writes = '[]'::jsonb "
                         "WHERE id = :pk RETURNING lease_expires_at"
                     ),
@@ -935,11 +935,11 @@ class StudioStore:
         assert entry.pk is not None and entry.state is not None
         target = state if state is not None else entry.state
         async with entry.write_lock:
-            delta = _changed_since(_serialize_durable(target), entry.baseline)
+            delta = changed_since(serialize_durable(target), entry.baseline)
             if not delta and alongside is None:
                 self._take_draft(entry, target)
                 return False
-            claimed = _deserialize_segment(delta.get(_KEY_SEGMENT))
+            claimed = deserialize_segment(delta.get(KEY_SEGMENT))
             reserved = entry.claimed_reserved if claimed is not None else seq_reserved
             # A segment `claim_segment` claimed, which reserved its frame
             # numbers; its expiry is set at the write.
@@ -952,7 +952,7 @@ class StudioStore:
                 row = (await conn.execute(self._lock_conversation, {"pk": entry.pk})).first()
                 if row is None or row.version != entry.version:
                     raise ConversationStale(conversation_id)
-                stored_lease = _row_segment(row)
+                stored_lease = row_segment(row)
                 if (
                     stored_lease is not None
                     and stored_lease.expires_at > row.db_now
@@ -961,32 +961,32 @@ class StudioStore:
                     raise ConversationStale(conversation_id)
                 if claimed is not None and not stopping:
                     lease_live = stored_lease is not None and stored_lease.expires_at > row.db_now
-                    if (await _stop_state(conn, row, lease_live=lease_live)).live:
+                    if (await stop_state(conn, row, lease_live=lease_live)).live:
                         raise StopPending(conversation_id)
                 if alongside is not None:
                     await alongside(conn, entry.pk)
-                    changed = _changed_since(_serialize_durable(target), entry.baseline)
-                lines = _committed_lines(changed, stored=entry.baseline)
+                    changed = changed_since(serialize_durable(target), entry.baseline)
+                lines = committed_lines(changed, stored=entry.baseline)
                 written = (
                     await self._write(
                         conn, entry.pk, changed, seq_reserved=reserved, claim=claiming
                     )
                     if changed
-                    else _Written(row.version, row.lease_expires_at)
+                    else Written(row.version, row.lease_expires_at)
                 )
 
                 def committed() -> bool:
                     nonlocal claimed
                     # The lines first: they hold for the committed write
                     # whatever the bookkeeping below does.
-                    wrote_lines = _write_turn_lines(conversation_id, lines)
+                    wrote_lines = write_turn_lines(conversation_id, lines)
                     entry.version = written.version
                     entry.baseline.update(changed)
                     if claimed is not None and claiming:
                         assert written.lease_expires_at is not None
                         claimed = dataclasses.replace(claimed, expires_at=written.lease_expires_at)
                         target.segment = claimed
-                        entry.baseline[_KEY_SEGMENT] = _serialize_segment(claimed)
+                        entry.baseline[KEY_SEGMENT] = serialize_segment(claimed)
                         entry.lease_stamp = stamp
                     self._take_draft(entry, target)
                     if claimed is not None:
@@ -1014,7 +1014,7 @@ class StudioStore:
         work, base = entry.draft
         entry.draft = None
         assert entry.state is not None
-        _assign_changed(entry.state, work, base)
+        assign_changed(entry.state, work, base)
 
     async def mutate_composition(
         self,
@@ -1047,7 +1047,7 @@ class StudioStore:
         already holds a later revision.
         """
         entry = self._entry(principal, conversation_id)
-        components_table = _ITEM_TABLES[_COMPONENT_ITEM_PREFIX]
+        components_table = ITEM_TABLES[COMPONENT_ITEM_PREFIX]
         async with entry.write_lock:
             async with self._transaction() as conn:
                 row = (
@@ -1131,8 +1131,8 @@ class StudioStore:
         segment_id = state.segment.id if state.segment is not None else None
         if segment_id is None:
             raise SegmentLost(f"conversation {conversation_id!r} holds no segment")
-        row = _card_lineage_row(lineage) if lineage is not None else None
-        write = _CanvasWrite()
+        row = card_lineage_row(lineage) if lineage is not None else None
+        write = CanvasWrite()
         return await self._retrying(
             entry,
             conversation_id,
@@ -1193,7 +1193,7 @@ class StudioStore:
         *,
         lineage_row: Mapping[str, Any] | None = None,
         landed: Callable[[T], bool] = bool,
-        write: _CanvasWrite | None = None,
+        write: CanvasWrite | None = None,
     ) -> T:
         """`change_canvas`'s one write. Under the row lock
         and fenced on `segment_id`, run `change` on a one-level copy of the live
@@ -1245,22 +1245,22 @@ class StudioStore:
                 if entry.canvas_pending and await self._resolve_canvas_writes(
                     conn, entry, state, row, stored
                 ):
-                    _refold_turn_cards(state, entry.baseline)
+                    refold_turn_cards(state, entry.baseline)
                 if write is not None and write.landed:
                     landed_result = write.result
                     return lambda: landed_result
-                fenced = _row_segment(row)
+                fenced = row_segment(row)
                 if fenced is None or fenced.id != segment_id:
                     raise SegmentLost(
                         f"conversation {conversation_id!r} segment {segment_id!r} is not the lease"
                     )
-                base = _shallow_copy(state)
-                work = _shallow_copy(state)
+                base = shallow_copy(state)
+                work = shallow_copy(state)
                 work.composition = stored
                 result = change(work)
-                durable = _changed_since(_serialize_durable(work), _serialize_durable(base))
-                changed = _changed_since(durable, entry.baseline)
-                lines = _committed_lines(changed, stored=entry.baseline)
+                durable = changed_since(serialize_durable(work), serialize_durable(base))
+                changed = changed_since(durable, entry.baseline)
+                lines = committed_lines(changed, stored=entry.baseline)
                 if work.composition is not stored:
                     await self._write_composition(
                         conn,
@@ -1273,7 +1273,7 @@ class StudioStore:
                     (await self._write(conn, entry.pk, changed)).version if changed else row.version
                 )
                 if lineage_row is not None and landed(result):
-                    await _insert_card_lineage(conn, entry.pk, lineage_row)
+                    await insert_card_lineage(conn, entry.pk, lineage_row)
                 if write is not None:
                     await conn.execute(
                         text(
@@ -1289,12 +1289,12 @@ class StudioStore:
                 def committed() -> T:
                     # The lines first: they hold for the committed write
                     # whatever the bookkeeping below does.
-                    _write_turn_lines(conversation_id, lines)
+                    write_turn_lines(conversation_id, lines)
                     if write is not None and write in entry.canvas_pending:
                         entry.canvas_pending.remove(write)
                     entry.version = version
                     entry.baseline.update(changed)
-                    _assign_changed(state, work, base)
+                    assign_changed(state, work, base)
                     return result
 
                 return committed
@@ -1332,8 +1332,8 @@ class StudioStore:
         landed = [write for write in entry.canvas_pending if write.id in row.canvas_writes]
         flat: dict[str, Any] = {}
         if landed:
-            flat = _row_flat(row)
-            for prefix, items in _ITEM_TABLES.items():
+            flat = row_flat(row)
+            for prefix, items in ITEM_TABLES.items():
                 for ident, value in await conn.execute(items.select(), {"pk": row.id}):
                     flat[f"{prefix}{ident}"] = value
         # No await from here on: a write leaves the pending list only once
@@ -1346,18 +1346,18 @@ class StudioStore:
                 state.conversation_id,
                 write.id,
             )
-            before = _serialize_durable(write.base)
+            before = serialize_durable(write.base)
             # In the order the write produced them, so new per-item keys
             # land in the live state in that order.
             owned = [
                 key
-                for key, value in _serialize_durable(write.work).items()
-                if before.get(key, _NO_BASELINE_VALUE) != value and key in flat
+                for key, value in serialize_durable(write.work).items()
+                if before.get(key, NO_BASELINE_VALUE) != value and key in flat
             ]
-            _apply_delta(state, {key: flat[key] for key in owned})
-            _write_turn_lines(
+            apply_delta(state, {key: flat[key] for key in owned})
+            write_turn_lines(
                 state.conversation_id,
-                _committed_lines(write.changed, stored=entry.baseline),
+                committed_lines(write.changed, stored=entry.baseline),
             )
             entry.baseline.update({key: flat[key] for key in write.changed if key in flat})
             for name in _PROCESS_LOCAL_FIELDS:
@@ -1423,12 +1423,12 @@ class StudioStore:
                         await conn.execute(
                             text(
                                 "UPDATE conversations"
-                                f" SET lease_expires_at = {self._time_sql} + :ttl, {_STAMP_STOP}"
+                                f" SET lease_expires_at = {self._time_sql} + :ttl, {STAMP_STOP}"
                                 " WHERE principal = :principal"
                                 " AND conversation_id = :conversation_id"
                                 " AND lease_segment_id = :segment_id"
                                 " RETURNING id, lease_owner, lease_expires_at, lease_cancel,"
-                                f" stop_id, stop_turn, {_TURN_INDEX_SQL} AS turn_index"
+                                f" stop_id, stop_turn, {TURN_INDEX_SQL} AS turn_index"
                             ),
                             {
                                 "principal": principal,
@@ -1441,7 +1441,7 @@ class StudioStore:
                     ).first()
                     if row is None:
                         return Renewal(held=False, stop_id=None)
-                    stop = await _stop_state(conn, row, lease_live=True)
+                    stop = await stop_state(conn, row, lease_live=True)
                 entry.lease_stamp = max(entry.lease_stamp, stamp)
                 self._note_segment(
                     entry,
@@ -1452,7 +1452,7 @@ class StudioStore:
     def _note_segment(self, entry: _RuntimeEntry, segment: Segment) -> None:
         """Record a lease write in this instance's baseline, and in its live
         state when that still holds the same segment."""
-        entry.baseline[_KEY_SEGMENT] = _serialize_segment(segment)
+        entry.baseline[KEY_SEGMENT] = serialize_segment(segment)
         live = entry.state
         if live is not None and live.segment is not None and live.segment.id == segment.id:
             live.segment = segment
@@ -1583,7 +1583,7 @@ class StudioStore:
         async def write(conn: AsyncConnection) -> tuple[str | None, Callable[[], SegmentClose]]:
             assert entry.pk is not None
             row = (await conn.execute(self._lock_conversation, {"pk": entry.pk})).first()
-            lease = _row_segment(row) if row is not None else None
+            lease = row_segment(row) if row is not None else None
             if row is None or lease is None or lease.id != segment_id:
                 logger.warning(
                     "studio store: conversation %s segment %s is not the lease; its closing "
@@ -1597,14 +1597,14 @@ class StudioStore:
                     CompositionManifest.model_validate(row.composition) if row.composition else None
                 )
                 if await self._resolve_canvas_writes(conn, entry, state, row, stored):
-                    _refold_turn_cards(state, entry.baseline)
-            stop = await _stop_state(conn, row, lease_live=True)
+                    refold_turn_cards(state, entry.baseline)
+            stop = await stop_state(conn, row, lease_live=True)
             # A Stop on this segment's own lease is live for it whatever
             # the cursor. A turn with no cursor (an Edit Card's) is open
             # until its record closes.
             stopped = stop.live and (stop.cursor_status is not None or not state.turn_recorded)
-            base = _shallow_copy(state)
-            work = _shallow_copy(state)
+            base = shallow_copy(state)
+            work = shallow_copy(state)
             work.composition = (
                 CompositionManifest.model_validate(row.composition) if row.composition else None
             )
@@ -1635,8 +1635,8 @@ class StudioStore:
                     )
             elif work.turn_recorded and work.turn_index:
                 await self._close_cursor_with_record(conn, row.id, work, segment_id)
-            changed = _changed_since(_serialize_durable(work), entry.baseline)
-            lines = _committed_lines(changed, stored=entry.baseline)
+            changed = changed_since(serialize_durable(work), entry.baseline)
+            lines = committed_lines(changed, stored=entry.baseline)
             version = (
                 (await self._write(conn, entry.pk, changed)).version if changed else row.version
             )
@@ -1646,9 +1646,9 @@ class StudioStore:
                 # committed write whatever the bookkeeping below does.
                 closed = SegmentClose.STOPPED if stopped else SegmentClose.SAVED
                 landed.append(closed)
-                _write_turn_lines(conversation_id, lines)
+                write_turn_lines(conversation_id, lines)
                 try:
-                    _assign_changed(state, work, base)
+                    assign_changed(state, work, base)
                     entry.version = version
                     entry.baseline.update(changed)
                 except Exception:
@@ -1683,7 +1683,7 @@ class StudioStore:
         not encode say, records the turn failed and leaves the cursor
         running; this keeps the two together, so a committed record always
         comes with a closed cursor."""
-        at = (await conn.execute(_TURN_PAUSE, {"pk": pk, "turn_index": work.turn_index})).first()
+        at = (await conn.execute(TURN_PAUSE, {"pk": pk, "turn_index": work.turn_index})).first()
         if at is None or TurnStatus(at.status) in CLOSED:
             return
         cursor = await cursor_at(conn, pk, work.turn_index)
@@ -1798,7 +1798,7 @@ class StudioStore:
                     await conn.execute(
                         text(
                             "UPDATE conversations SET lease_segment_id = NULL, "
-                            f"lease_owner = NULL, lease_expires_at = NULL, {_STAMP_STOP} "
+                            f"lease_owner = NULL, lease_expires_at = NULL, {STAMP_STOP} "
                             "WHERE principal = :principal "
                             "AND conversation_id = :conversation_id "
                             "AND lease_segment_id = :segment_id"
@@ -1812,7 +1812,7 @@ class StudioStore:
                     )
                 if entry.held == segment_id:
                     entry.held = None
-                    entry.baseline[_KEY_SEGMENT] = None
+                    entry.baseline[KEY_SEGMENT] = None
                 live = entry.state
                 if live is not None and live.segment is not None and live.segment.id == segment_id:
                     live.segment = None
@@ -1867,16 +1867,16 @@ class StudioStore:
             assign, guard, values = "lease_cancel = true", "", keys
         else:
             assign = "stop_id = :minted, stop_turn = :turn_index"
-            guard = f"AND {_TURN_INDEX_SQL} = :turn_index "
+            guard = f"AND {TURN_INDEX_SQL} = :turn_index "
             values = {**keys, "minted": _wire_id("stop"), "turn_index": turn_index}
         update = text(
             f"UPDATE conversations SET {assign} {live}{guard}"
             "RETURNING lease_segment_id, lease_owner, lease_expires_at"
         )
-        held_turn = text(f"SELECT {_TURN_INDEX_SQL} AS turn_index FROM conversations {live}")
+        held_turn = text(f"SELECT {TURN_INDEX_SQL} AS turn_index FROM conversations {live}")
         async with entry.write_lock:
             async with self._transaction() as conn:
-                for _ in range(_STOP_TURN_ATTEMPTS):
+                for _ in range(STOP_TURN_ATTEMPTS):
                     row = (await conn.execute(update, values)).first()
                     if row is not None or turn_index is None:
                         break
@@ -1910,7 +1910,7 @@ class StudioStore:
             row = (
                 await conn.execute(
                     text(
-                        f"SELECT {_CONVERSATION_COLUMNS}, {self._time_sql} AS db_now "
+                        f"SELECT {CONVERSATION_COLUMNS}, {self._time_sql} AS db_now "
                         "FROM conversations WHERE principal = :principal "
                         "AND conversation_id = :conversation_id FOR SHARE"
                     ),
@@ -1919,9 +1919,9 @@ class StudioStore:
             ).first()
             if row is None:
                 return False
-            lease = _row_segment(row)
+            lease = row_segment(row)
             live_lease = lease is not None and lease.expires_at > row.db_now
-            return (await _stop_state(conn, row, lease_live=live_lease)).live
+            return (await stop_state(conn, row, lease_live=live_lease)).live
 
     def claimed_event(self, principal: str, conversation_id: str) -> asyncio.Event:
         """An event set when the next claim save on this instance commits
@@ -1987,7 +1987,7 @@ class StudioStore:
             while True:
                 row = (
                     await conn.execute(
-                        _SELECT_CARD_LINEAGE,
+                        SELECT_CARD_LINEAGE,
                         {
                             "pk": entry.pk,
                             "component_id": component_id,

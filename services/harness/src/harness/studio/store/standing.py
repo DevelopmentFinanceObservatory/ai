@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from harness.pipeline.contracts import HarnessCode
 from harness.studio.fatal_codes import recorded_code
-from harness.studio.store.serialize import _KEY_TURN_INDEX
+from harness.studio.store.serialize import KEY_TURN_INDEX
 from harness.turn.conversation.pending import _PendingInterrupt
 from harness.turn.conversation.state import ConversationState
 from harness.turn.store import Cursor, TurnStatus
@@ -306,20 +306,20 @@ class StopState:
 # How many times `StudioStore.request_cancel` runs its update for a named turn
 # while each read after it finds a lease on that turn gone live since. Each
 # repeat needs another lease to land between two statements, so a few suffice.
-_STOP_TURN_ATTEMPTS = 3
+STOP_TURN_ATTEMPTS = 3
 
 # The row's turn index, as stored in its turn state.
-_TURN_INDEX_SQL = f"COALESCE((turn_state ->> '{_KEY_TURN_INDEX}')::int, 0)"
+TURN_INDEX_SQL = f"COALESCE((turn_state ->> '{KEY_TURN_INDEX}')::int, 0)"
 # Turns a set `lease_cancel` into a fresh Stop id naming the row's turn index
 # as stored before the write, and clears the flag, in the statement that
 # writes the lease columns.
-_STAMP_STOP = (
+STAMP_STOP = (
     "stop_id = CASE WHEN lease_cancel THEN :minted ELSE stop_id END, "
-    f"stop_turn = CASE WHEN lease_cancel THEN {_TURN_INDEX_SQL} ELSE stop_turn END, "
+    f"stop_turn = CASE WHEN lease_cancel THEN {TURN_INDEX_SQL} ELSE stop_turn END, "
     "lease_cancel = false"
 )
 # The status of a conversation's turn's cursor, and its pause's interrupt id.
-_TURN_PAUSE = text(
+TURN_PAUSE = text(
     "SELECT status, interrupt_id FROM turn_cursors "
     "WHERE conversation = :pk AND turn_index = :turn_index"
 )
@@ -329,7 +329,7 @@ _TURN_AT = text(
 )
 
 
-async def _stop_state(conn: AsyncConnection, row: Any, *, lease_live: bool) -> StopState:
+async def stop_state(conn: AsyncConnection, row: Any, *, lease_live: bool) -> StopState:
     """The Stop state of `row`, a `conversations` row the caller locked,
     with the cursor of its turn read in this later statement so that it
     sees every cursor write committed before the lock."""

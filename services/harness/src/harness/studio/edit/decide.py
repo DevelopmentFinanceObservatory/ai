@@ -61,9 +61,9 @@ from harness.db.best_effort import bounded_read
 from harness.pipeline.contracts import REFUSAL_ORIGIN_HARNESS, HarnessCode, harness_refusal
 from harness.pipeline.surface.context import current_conversation_key
 from harness.pipeline.surface.tool_surface import ToolSurfaceUnavailableError, transient
-from harness.studio.edit.reads import _CHART_TYPES, _NO_DATA
-from harness.studio.translate.details import _cut_sentence
-from harness.studio.translate.recording import _RecordingExecutor
+from harness.studio.edit.reads import CHART_TYPES, NO_DATA
+from harness.studio.translate.details import cut_sentence
+from harness.studio.translate.recording import RecordingExecutor
 from harness.tools.budgets import _served_pairs
 from harness.turn.conversation.digest import _digest_entry, _turn_component_entry, drawn_series_ids
 from harness.turn.conversation.state import ConversationState, _next_manifest
@@ -78,7 +78,7 @@ logger = logging.getLogger(__name__)
 _ORDERED_TYPES = frozenset({"line_chart", "bar_chart", "table"})
 
 
-def _merge_patch(stored: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]:
+def merge_patch(stored: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]:
     """`patch` applied to `stored` as apis `assembler.merge.merge_intent`
     applies a revise patch (RFC 7386 as the platform names it), at the top
     level only: absent keys survive, `null` deletes, and any other value
@@ -93,7 +93,7 @@ def _merge_patch(stored: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any
 
 
 # The intent fields `decide` works out on an edit; the edit's other fields go around it.
-_DECIDED_KEYS = ("select", "window", "order", "change")
+DECIDED_KEYS = ("select", "window", "order", "change")
 
 # The longest one read before an edit's write may take: the card's lineage, or its
 # frame's rows; a kinds read runs under `_time_before_writes` instead. The edit
@@ -190,7 +190,7 @@ def _patched[T](patch: Mapping[str, Any], key: str, value: T | None) -> Named[T]
     return value
 
 
-def _retyped(recreate: Mapping[str, Any], stored: Mapping[str, Any]) -> Mapping[str, Any]:
+def retyped(recreate: Mapping[str, Any], stored: Mapping[str, Any]) -> Mapping[str, Any]:
     """`recreate`, a draft rebuilding the `stored` card, with the change a stat card built
     from another type states (`harness.chart_intent.new_headline_change`), as `/mcp`'s
     headline recipe does: the one the draft names, none for a draft naming `change`
@@ -205,7 +205,7 @@ def _retyped(recreate: Mapping[str, Any], stored: Mapping[str, Any]) -> Mapping[
     return {**recreate, "change": new_headline_change(named)}
 
 
-def _stated_draft(draft: Mapping[str, Any], select: Any, view: Mapping[str, Any]) -> dict[str, Any]:
+def stated_draft(draft: Mapping[str, Any], select: Any, view: Mapping[str, Any]) -> dict[str, Any]:
     """`draft`, an intent or patch written as drafted with no `decide`, with the change
     it names stated in the unit `view`, the view of the frame it is written on, gives
     `select` (`harness.chart_intent.stated_change`, `series_unit`); as it is when it
@@ -217,7 +217,7 @@ def _stated_draft(draft: Mapping[str, Any], select: Any, view: Mapping[str, Any]
     return {**draft, "change": stated_change(change, unit)}
 
 
-def _drafted_edit(
+def drafted_edit(
     stored: Mapping[str, Any],
     *,
     patch: Mapping[str, Any] | None,
@@ -243,7 +243,7 @@ def _drafted_edit(
         if (
             "order" not in patch
             and isinstance(select, Mapping)
-            and type_ in _CHART_TYPES
+            and type_ in CHART_TYPES
             and not same_select(stored.get("select") or {}, select)
         ):
             named = members_order(stored, type_=type_)
@@ -312,7 +312,7 @@ def _redrawn_edit(
     )
 
 
-def _named_patch(patch: Mapping[str, Any], edit: Edit) -> dict[str, Any]:
+def named_patch(patch: Mapping[str, Any], edit: Edit) -> dict[str, Any]:
     """`patch` less an order `edit` leaves unnamed: one the card's type cannot take."""
     if "order" in patch and patch["order"] is not None and edit.order is None:
         return {key: value for key, value in patch.items() if key != "order"}
@@ -332,7 +332,7 @@ def _decided_intent(
     intent = {
         key: value
         for key, value in carried.items()
-        if value is not None and key not in (*_DECIDED_KEYS, "type", "frame_ref")
+        if value is not None and key not in (*DECIDED_KEYS, "type", "frame_ref")
     }
     intent |= {"type": type_, "frame_ref": dict(frame_ref), "select": card.select}
     for key in ("window", "order", "change"):
@@ -381,7 +381,7 @@ def _row_pair(frame_ref: Mapping[str, Any], lineage: CardLineage | None) -> dict
 
 
 async def _stored_lineage(
-    recorder: _RecordingExecutor, component_id: str, *, write_deadline_s: float
+    recorder: RecordingExecutor, component_id: str, *, write_deadline_s: float
 ) -> CardLineage | None:
     """The lineage card `component_id`'s write committed, read once within
     `_read_bound`; None when none is stored, or the read fails, runs out or has no
@@ -415,7 +415,7 @@ class _EditReader:
     frame_ref: Mapping[str, Any]
     pair: Mapping[str, Any]
     view: Mapping[str, Any]
-    recorder: _RecordingExecutor
+    recorder: RecordingExecutor
     write_deadline_s: float
     unread: list[str] = field(default_factory=list)
 
@@ -512,7 +512,7 @@ def _kinds_unread() -> dict[str, Any]:
 
 
 @dataclass(frozen=True, kw_only=True)
-class _EditDecided:
+class EditDecided:
     """An edit `decide` drew. `patch` is what a revise in place sends, and `written`
     the intent every path writes: the stored intent with `patch` merged in as the
     platform merges a revise (`_merge_patch`), on the frame it was decided over, which
@@ -564,13 +564,13 @@ def _written_edit(
         span=span,
     )
     if recreate:
-        others = (set(intent) | set(stored)) - {"select", "frame_ref", *_DECIDED_KEYS, "title"}
+        others = (set(intent) | set(stored)) - {"select", "frame_ref", *DECIDED_KEYS, "title"}
         patch |= {key: intent.get(key) for key in others if intent.get(key) != stored.get(key)}
     else:
         patch |= {
-            key: value for key, value in drafted.items() if key not in (*_DECIDED_KEYS, "title")
+            key: value for key, value in drafted.items() if key not in (*DECIDED_KEYS, "title")
         }
-    written = {**_merge_patch(dict(stored), patch), "frame_ref": dict(frame_ref)}
+    written = {**merge_patch(dict(stored), patch), "frame_ref": dict(frame_ref)}
     return patch, written
 
 
@@ -675,8 +675,8 @@ def _edit_refused(refusal: Mapping[str, Any], *, sentence: str | None = None) ->
     return {"refusal": dict(refusal), **({"sentence": sentence} if sentence else {})}
 
 
-async def _decided_edit(
-    recorder: _RecordingExecutor,
+async def decided_edit(
+    recorder: RecordingExecutor,
     *,
     component_id: str,
     stored: Mapping[str, Any],
@@ -685,7 +685,7 @@ async def _decided_edit(
     recreate: bool,
     viewed: Mapping[str, Any] | None,
     write_deadline_s: float,
-) -> _EditDecided | dict[str, Any] | None:
+) -> EditDecided | dict[str, Any] | None:
     """The card `edit` draws of the `stored` intent, decided over its frame's rows as a
     create is (`harness.chart_intent.revised_request`, `decide_with_reads`); the result
     whose refusal stops the edit before any write; or None for an edit written as
@@ -712,7 +712,7 @@ async def _decided_edit(
       which rebuilds the card with the draft merged in, on the frame the executor
       picks. Its order and cut mark are the draft's."""
     stored_ref = stored.get("frame_ref")
-    view = _view_of(viewed)
+    view = view_of(viewed)
     if not isinstance(stored_ref, Mapping) or view is None:
         logger.warning(
             "card edit: %s on frame %s has no view to decide over (%s)",
@@ -735,8 +735,8 @@ async def _decided_edit(
         return None
     frame_ref = _edit_frame_ref(stored_ref, lineage, other_members=other_members)
     if frame_ref != dict(stored_ref):
-        viewed = await _described(recorder, frame_ref)
-        view = _view_of(viewed)
+        viewed = await described(recorder, frame_ref)
+        view = view_of(viewed)
         if view is None:
             logger.warning(
                 "card edit: %s's rolling frame %s has no view to decide over",
@@ -773,7 +773,7 @@ async def _decided_edit(
 
 
 async def _decided_on(
-    recorder: _RecordingExecutor,
+    recorder: RecordingExecutor,
     *,
     component_id: str,
     stored: Mapping[str, Any],
@@ -787,7 +787,7 @@ async def _decided_on(
     write_deadline_s: float,
     periods_moved: bool = False,
     worded: Callable[[ChartRefusal], bool] | None = None,
-) -> _EditDecided | dict[str, Any] | None:
+) -> EditDecided | dict[str, Any] | None:
     """The card `request` draws, `edit` of the `stored` intent drafted as `drafted`,
     decided by `decide_with_reads` over `frame_ref`, which `view` describes and whose
     rows the store holds under `pair` (`_EditReader`); the result whose refusal stops
@@ -866,7 +866,7 @@ async def _decided_on(
     if card.cut is not None:
         cut = card.cut
         sentences.append(
-            _cut_sentence(
+            cut_sentence(
                 {
                     "drawn": len(cut.members),
                     "with_a_value": cut.holding,
@@ -903,11 +903,11 @@ async def _decided_on(
         mark = False
     else:
         mark = None
-    return _EditDecided(patch=patch, written=written, cut=mark, sentence=" ".join(sentences))
+    return EditDecided(patch=patch, written=written, cut=mark, sentence=" ".join(sentences))
 
 
-async def _redrawn(
-    recorder: _RecordingExecutor,
+async def redrawn(
+    recorder: RecordingExecutor,
     *,
     stored: Mapping[str, Any],
     draft: Mapping[str, Any],
@@ -916,7 +916,7 @@ async def _redrawn(
     pair: Mapping[str, Any],
     write_deadline_s: float,
     drawn_at: int | None = None,
-) -> _EditDecided | dict[str, Any] | str:
+) -> EditDecided | dict[str, Any] | str:
     """The card a change `move` redraws of the `stored` intent on `frame_ref`, the new
     frame, decided as a create of the same request is: `draft` (`_redrawn_intent`) as
     `_redrawn_edit` names it, over the frame's view and its rows, which the store holds
@@ -946,8 +946,8 @@ async def _redrawn(
     sentence for a period the data does not hold, or for data covering one period,
     where it misses one. The card's other periods are judged by `frame_moves_periods`
     as on any change."""
-    viewed = await _described(recorder, frame_ref)
-    view = _view_of(viewed)
+    viewed = await described(recorder, frame_ref)
+    view = view_of(viewed)
     if view is None:
         logger.warning(
             "card change: %s's new frame %s has no view to decide over (%s)",
@@ -962,7 +962,7 @@ async def _redrawn(
     coverage = [str(label) for label in view.get("coverage") or []]
     last = coverage[1][:4] if len(coverage) == 2 else ""
     if drawn_at is not None and last.isdigit() and int(last) < drawn_at:
-        return _NO_DATA
+        return NO_DATA
     edit = _redrawn_edit(stored, draft, move, drawn_at=drawn_at)
     request = revised_request(stored, edit, view)
     assert request is not None, "a redraw on a new frame gives a request"
@@ -1017,7 +1017,7 @@ async def _redrawn(
         periods_moved=change_moved,
         worded=_change_sentence,
     )
-    if isinstance(decided, _EditDecided) and unheld:
+    if isinstance(decided, EditDecided) and unheld:
         return replace(decided, sentence=" ".join(filter(None, (decided.sentence, unheld))))
     if decided is not None:
         return decided
@@ -1041,7 +1041,7 @@ async def _redrawn(
     sentence = unheld or (
         f"The card shows its value with no change: {_CHANGE_DROPPED['unread']}." if dropped else ""
     )
-    return _EditDecided(patch={}, written=written, cut=None, sentence=sentence)
+    return EditDecided(patch={}, written=written, cut=None, sentence=sentence)
 
 
 def _fixed_ends(stored: Mapping[str, Any]) -> list[str]:
@@ -1063,7 +1063,7 @@ def _without_basis(stored: Mapping[str, Any]) -> dict[str, Any]:
     return {**stored, "change": {key: value for key, value in change.items() if key != "basis"}}
 
 
-async def _described(recorder: _RecordingExecutor, frame_ref: Mapping[str, Any]) -> dict[str, Any]:
+async def described(recorder: RecordingExecutor, frame_ref: Mapping[str, Any]) -> dict[str, Any]:
     """`describe_frame`'s reply for `frame_ref`. A call that fails is answered as a
     refusal: one `compiler.surface.transient` reads as transient, a wrapped one
     included, such as fastmcp's `RuntimeError` over a refused connection, refuses to
@@ -1095,7 +1095,7 @@ async def _described(recorder: _RecordingExecutor, frame_ref: Mapping[str, Any])
         return {"outcome": "refusal", "refusal": refusal}
 
 
-def _view_of(viewed: Mapping[str, Any] | None) -> dict[str, Any] | None:
+def view_of(viewed: Mapping[str, Any] | None) -> dict[str, Any] | None:
     """The view a `describe_frame` reply carries, None for a refusal or an empty one."""
     if viewed is None or viewed.get("outcome") != "ok":
         return None
@@ -1113,7 +1113,7 @@ class _RevisedOffers:
     changes: CardChanges | None
 
 
-def _revised_card(
+def revised_card(
     conversation: ConversationState,
     component_id: str,
     component: dict[str, Any],
@@ -1151,7 +1151,7 @@ def _revised_card(
     return _RevisedOffers(card=card.as_json(), changes=changes)
 
 
-def _record_revision(
+def record_revision(
     conversation: ConversationState,
     *,
     component_id: str,
@@ -1185,7 +1185,7 @@ def _record_revision(
     )
 
 
-def _refresh_block(
+def refresh_block(
     conversation: ConversationState,
     *,
     component_id: str,

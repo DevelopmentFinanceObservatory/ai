@@ -23,9 +23,9 @@ from evals.studio import case_checks, checks, orchestrator_scripted, reply_check
 from google.genai import types
 from harness.agents.orchestrator.run import ModelResponded, ToolsAnswered
 from harness.cards.frames.reply_figures import card_result
-from harness.studio.translate.details import _FACTS_DETAIL_CAP, _search_detail, _sources_detail
-from harness.studio.translate.recording import _RecordingExecutor
-from harness.studio.translate.translator import _Translator
+from harness.studio.translate.details import _FACTS_DETAIL_CAP, search_detail, sources_detail
+from harness.studio.translate.recording import RecordingExecutor
+from harness.studio.translate.translator import Translator
 from harness.turn.conversation.state import ConversationState
 from sqlalchemy.ext.asyncio import AsyncEngine
 from testkit.harness.scripted_tools import (
@@ -888,9 +888,9 @@ async def test_a_count_explain_dfo_read_grounds_the_reply_that_quotes_it() -> No
     """The counts reach the reply only through the model, so the translator's
     `explain_dfo` step carries them for the grounding check to read."""
     counts = "DFO holds 108,905 indicators in 92 datasets from 42 publishers."
-    translator = _Translator(
+    translator = Translator(
         conversation=ConversationState(conversation_id="c1"),
-        recorder=_RecordingExecutor(_no_executor, store=unconnected_store()),
+        recorder=RecordingExecutor(_no_executor, store=unconnected_store()),
     )
     call = types.FunctionCall(id="call_1", name="explain_dfo", args={})
     read = types.FunctionResponse(
@@ -910,9 +910,9 @@ async def test_a_count_explain_dfo_read_grounds_the_reply_that_quotes_it() -> No
 
 
 async def _answered_frames(name: str, args: dict[str, object], answer: dict[str, object]):
-    translator = _Translator(
+    translator = Translator(
         conversation=ConversationState(conversation_id="c1"),
-        recorder=_RecordingExecutor(_no_executor, store=unconnected_store()),
+        recorder=RecordingExecutor(_no_executor, store=unconnected_store()),
     )
     call = types.FunctionCall(id="call_1", name=name, args=args)
     read = types.FunctionResponse(id="call_1", name=name, response=answer)
@@ -1004,7 +1004,7 @@ def _long_catalogue(lines: int) -> str:
 
 
 def test_a_sources_detail_keeps_whole_facts_within_the_cap_counts_first() -> None:
-    detail = _sources_detail({"catalogue": _long_catalogue(80)})
+    detail = sources_detail({"catalogue": _long_catalogue(80)})
 
     assert detail is not None
     assert len(detail) <= _FACTS_DETAIL_CAP
@@ -1022,7 +1022,7 @@ def test_a_sources_detail_keeps_a_parenthesised_licence_whole(tail: str) -> None
         f"- Census [dc/d/C] (2009-2019; Decennial; CC BY 4.0 (attribution)){tail}"
     )
 
-    detail = _sources_detail({"catalogue": catalogue})
+    detail = sources_detail({"catalogue": catalogue})
 
     assert detail is not None
     assert detail.endswith("Census (2009-2019; Decennial; CC BY 4.0 (attribution))")
@@ -1043,7 +1043,7 @@ def test_a_catalogue_search_detail_puts_the_named_dataset_before_the_listing() -
         ],
     }
 
-    detail = _search_detail("census", answer)
+    detail = search_detail("census", answer)
 
     assert detail is not None
     assert len(detail) <= _FACTS_DETAIL_CAP
@@ -1074,7 +1074,7 @@ def test_a_catalogue_search_detail_states_each_named_source_once() -> None:
         ],
     }
 
-    detail = _search_detail("census", answer)
+    detail = search_detail("census", answer)
 
     assert detail is not None
     assert detail.split(" \u00b7 ") == [

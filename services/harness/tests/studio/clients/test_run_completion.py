@@ -33,7 +33,7 @@ from harness.settings import Settings
 from harness.studio.clients import executor as mcp_client
 from harness.studio.clients.executor import McpExecutor
 from harness.studio.store.standing import ConversationStale
-from harness.studio.translate.recording import _RecordingSurface
+from harness.studio.translate.recording import RecordingSurface
 from sqlalchemy.ext.asyncio import AsyncEngine
 from testkit.harness.scripted import ScriptedSurface
 from testkit.harness.scripted_genai import Step, reply, text_part
@@ -368,7 +368,7 @@ async def test_a_run_carried_on_after_a_restart_keeps_its_frames_provenance(
     driver = _driver(
         pg_engine,
         _planned("It is pending."),
-        tool_surface=_RecordingSurface(ScriptedSurface(), provenance=ProvenanceStore()),
+        tool_surface=RecordingSurface(ScriptedSurface(), provenance=ProvenanceStore()),
         executor=_describes,
         publisher=publisher,
         run_ledger=ledger,
@@ -381,7 +381,7 @@ async def test_a_run_carried_on_after_a_restart_keeps_its_frames_provenance(
     restarted = _driver(
         pg_engine,
         models,
-        tool_surface=_RecordingSurface(ScriptedSurface(), provenance=provenance),
+        tool_surface=RecordingSurface(ScriptedSurface(), provenance=provenance),
         executor=_describes,
         publisher=publisher,
         run_ledger=ledger,
@@ -419,10 +419,10 @@ async def test_a_completed_run_admitted_again_on_a_fresh_surface_keeps_its_prove
         await approve_turn(driver, _QUESTION, turn_index=turn_index)
         return _hand_back_body(models)
 
-    first = _RecordingSurface(ScriptedSurface(), provenance=ProvenanceStore())
+    first = RecordingSurface(ScriptedSurface(), provenance=ProvenanceStore())
     ran = await approved_turn(first, turn_index=1)
     provenance = ProvenanceStore()
-    second = _RecordingSurface(ScriptedSurface(), provenance=provenance)
+    second = RecordingSurface(ScriptedSurface(), provenance=provenance)
     again = await approved_turn(second, turn_index=2)
 
     assert again["run"] == ran["run"]

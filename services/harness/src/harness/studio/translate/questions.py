@@ -14,7 +14,7 @@ from harness.wire.requests import ClientFeature
 from harness.wire.units import UnitOffer
 
 
-def _plan_from_payload(payload: dict[str, Any]) -> PlannerPlan:
+def plan_from_payload(payload: dict[str, Any]) -> PlannerPlan:
     """The plan card `payload` (`harness.plan_card.plan_card`) as a
     `planner.plan.Plan`, the keys a card adds (`PLAN_CARD_KEYS`) taken out.
     The node that offered the card validated its plan, so this only ever
@@ -28,7 +28,7 @@ def _plan_from_payload(payload: dict[str, Any]) -> PlannerPlan:
     return PlannerPlan.model_validate(fields)
 
 
-def _asked_question(
+def asked_question(
     question: Mapping[str, Any], *, skippable: bool, features: frozenset[ClientFeature]
 ) -> ElicitationQuestion:
     """One question of the `ask` node's pause as the frame asks it: a unit
@@ -78,7 +78,7 @@ def _asked_question(
     )
 
 
-def _kept_question(asked: ElicitationQuestion, entry: Mapping[str, Any] | None) -> _PendingQuestion:
+def kept_question(asked: ElicitationQuestion, entry: Mapping[str, Any] | None) -> _PendingQuestion:
     """`asked` as `/interrupt` checks its answer, `entry` the `ask` node's
     question it was built from (`None` for the planner's ask). A unit question
     keeps its offer, and one sent in another form than its own keeps that form
@@ -107,7 +107,7 @@ def _kept_question(asked: ElicitationQuestion, entry: Mapping[str, Any] | None) 
     )
 
 
-def _planner_question(args: dict[str, Any]) -> ElicitationQuestion:
+def planner_question(args: dict[str, Any]) -> ElicitationQuestion:
     """The planner's ask as the frame's one question, `q1`. Its call's
     arguments, which its tool accepted (`planner.tools.ask_refusal`) and
     the planner node's pause carries as its `payload`, are the question directly:

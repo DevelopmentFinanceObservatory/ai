@@ -32,7 +32,7 @@ def period_words(start: int, end: int) -> str:
     return str(start) if start == end else f"{start} to {end}"
 
 
-def _unit_said(move: ChangeMove) -> str | None:
+def unit_said(move: ChangeMove) -> str | None:
     """The pattern of the phrases that name the unit the card is served in
     (`harness.card_unit.unit_pattern`), so the year in "constant 2023 US
     dollars" reads as no period. It names the unit by the offer's words where
@@ -69,7 +69,7 @@ def _cut_words(text: str, room: int) -> str:
     return cut if len(cut) <= room else text[: max(room, 0)]
 
 
-def _changed_title(title: Any, move: ChangeMove) -> str:
+def changed_title(title: Any, move: ChangeMove) -> str:
     """The title of the card `move` redraws, so it names no year or place the
     card no longer shows.
 
@@ -90,7 +90,7 @@ def _changed_title(title: Any, move: ChangeMove) -> str:
     summed = move.card.total is not None and _counts_members(text, move)
     if isinstance(move.change, WindowChange):
         period = period_words(move.change.start_year, move.change.end_year)
-        subject = _title_subject(text, _unit_said(move)) if text and not summed else None
+        subject = _title_subject(text, unit_said(move)) if text and not summed else None
         if subject:
             return f"{_cut_words(subject, _TITLE_CHARS - len(period) - 2)}, {period}"
         return _composed_title(move.block, card, period)
@@ -116,7 +116,7 @@ def _counts_members(title: str, move: ChangeMove) -> bool:
     a number other than a year the card's offer spans: a count ("32 donors",
     "8 largest of 36") that another sum may not share."""
     subject = _PERIOD_TAIL.sub("", title)
-    if (unit := _unit_said(move)) is not None:
+    if (unit := unit_said(move)) is not None:
         subject = re.sub(unit, " ", subject, flags=re.IGNORECASE)
     window = move.offer.window
     years = range(window.first_year, window.last_year + 1) if window is not None else range(0)
@@ -248,12 +248,12 @@ def _places_words(
     return counted if count and len(counted) <= room else None
 
 
-def _shown_labels(move: ChangeMove) -> set[str]:
+def shown_labels(move: ChangeMove) -> set[str]:
     """The labels of every place the card showed before `move`."""
     return {o.label for p in move.offer.places or () for o in p.chosen} | set(move.old)
 
 
-def _changed_meta(
+def changed_meta(
     name: str, text: str, *, shown: set[str], unit: str | None = None, summed: bool = False
 ) -> str | None:
     """A word of the card's meta after a change of years or places: the

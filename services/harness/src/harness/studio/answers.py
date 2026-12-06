@@ -58,7 +58,7 @@ from harness.wire.requests import (
 from harness.wire.units import ApplyChoice, PlacesChange, UnitChoice, UnitOffer
 
 # The wire decision on a plan interrupt, as the record `/interrupt` keeps of it.
-_APPROVAL_DECISION = {
+APPROVAL_DECISION = {
     InterruptDecision.APPROVE: ApprovalDecision.APPROVED,
     InterruptDecision.AMEND: ApprovalDecision.AMENDED,
     InterruptDecision.REJECT: ApprovalDecision.REJECTED,
@@ -150,7 +150,7 @@ def _elicitation_refusal(pending: _PendingInterrupt, body: InterruptResponse) ->
     return _answers_refusal(pending.questions, body.answers)
 
 
-def _interrupt_refusal(
+def interrupt_refusal(
     pending_by_id: dict[str, _PendingInterrupt], body: InterruptResponse
 ) -> JSONResponse | None:
     """Everything that can be wrong with an interrupt.response, as one HTTP
@@ -229,7 +229,7 @@ def _row_unit_offer(pending: _PendingInterrupt, choice_id: str) -> UnitOffer | N
     return next((d.unit for d in decisions if d.choice_id == choice_id), None)
 
 
-def _switch_answer(body: InterruptResponse) -> dict[str, Any]:
+def switch_answer(body: InterruptResponse) -> dict[str, Any]:
     """What a `switch` answer hands the paused `approve` node under `switch`
     (`harness.graph.approve.decide`): the row and option, and the unit a
     unit row's switch names, when it names one."""
@@ -390,7 +390,7 @@ def _count_chip_refusal(
     return other.label
 
 
-async def _card_move(
+async def card_move(
     conversation: ConversationState,
     body: TurnRequest,
     *,
@@ -419,7 +419,7 @@ async def _card_move(
         move: UnitMove | ChangeMove | tuple[str, str] = unit_move(conversation, body.apply_unit)
     elif body.apply_change is not None:
         if places_gated and isinstance(body.apply_change.change, PlacesChange):
-            return _places_not_served_response()
+            return places_not_served_response()
         move = await change_move(conversation, body.apply_change, reader=places, listed=listed)
     else:
         return None
@@ -427,9 +427,9 @@ async def _card_move(
         return move
     constraint, detail = move
     if constraint == PLACES_NOT_SERVED:
-        return _places_not_served_response()
+        return places_not_served_response()
     if constraint == "place_options_unavailable":
-        return _places_unavailable_response(detail, pointer="/apply_change")
+        return places_unavailable_response(detail, pointer="/apply_change")
     if body.apply_change is not None:
         pointer = "/apply_change"
     else:
@@ -446,7 +446,7 @@ async def _card_move(
     )
 
 
-def _places_unavailable_response(detail: str, *, pointer: str) -> JSONResponse:
+def places_unavailable_response(detail: str, *, pointer: str) -> JSONResponse:
     """The 503 for a read of Search's places door that failed or missed its
     deadline (`harness.place_options.read_role_places`): retry shortly."""
     return _tool_error_response(
@@ -462,7 +462,7 @@ def _places_unavailable_response(detail: str, *, pointer: str) -> JSONResponse:
     )
 
 
-def _places_refusal(constraint: str, detail: str, *, pointer: str) -> JSONResponse:
+def places_refusal(constraint: str, detail: str, *, pointer: str) -> JSONResponse:
     """A 422 refusal of `GET /api/studio/places`."""
     return _tool_error_response(
         ToolError(
@@ -476,7 +476,7 @@ def _places_refusal(constraint: str, detail: str, *, pointer: str) -> JSONRespon
     )
 
 
-def _change_request_line(move: UnitMove | ChangeMove) -> str:
+def change_request_line(move: UnitMove | ChangeMove) -> str:
     """The history record's text for a card change until it lands:
     "Change Aid to Kenya to constant 2023 US dollars.", "Change Aid to Kenya
     to 2010 to 2024."."""
@@ -486,7 +486,7 @@ def _change_request_line(move: UnitMove | ChangeMove) -> str:
     return f"Change {move.title} to {words[:1].lower()}{words[1:]}."
 
 
-def _turn_refusal_or_chip(
+def turn_refusal_or_chip(
     conversation: ConversationState, body: TurnRequest
 ) -> JSONResponse | str | None:
     """The refusal of `body` on `conversation`, else the label of the option
@@ -516,7 +516,7 @@ def _turn_refusal_or_chip(
     return _chip_label(conversation, body.apply_choice)
 
 
-def _turn_opening(
+def turn_opening(
     conversation: ConversationState,
     body: TurnRequest,
     chip_label: str | None,
@@ -628,7 +628,7 @@ def _native_answer(question: _PendingQuestion, answer: ElicitationAnswer) -> Eli
     return answer
 
 
-def _resume_answer(question: _PendingQuestion, answer: ElicitationAnswer) -> dict[str, Any]:
+def resume_answer(question: _PendingQuestion, answer: ElicitationAnswer) -> dict[str, Any]:
     """One answer to `question` as the graph reads it
     (`harness.graph.state.resume_answers`): a pick names its candidate id,
     several picks theirs, a unit its parts, each in the form of the
@@ -677,7 +677,7 @@ def _answered_lines(pending: _PendingInterrupt, answers: dict[str, ElicitationAn
     return lines
 
 
-def _answer_turn_lines(
+def answer_turn_lines(
     pending: _PendingInterrupt, body: InterruptResponse
 ) -> list[tuple[str, bool]]:
     """The lines an answer adds to the turn's record, each with whether the
@@ -717,7 +717,7 @@ def _answer_turn_lines(
     return []
 
 
-def _composition_refusal(
+def composition_refusal(
     manifest: CompositionManifest | None, body: CompositionMutation
 ) -> JSONResponse | None:
     """Everything that can already be wrong with a composition.mutate on a
@@ -758,7 +758,7 @@ def _composition_refusal(
     return None
 
 
-def _places_not_served_response() -> JSONResponse:
+def places_not_served_response() -> JSONResponse:
     """The 503 `capability_unavailable` of a deployment whose cards offer no
     change of places, by its setting or because apis serves no options door."""
     return _tool_error_response(

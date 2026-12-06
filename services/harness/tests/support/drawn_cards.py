@@ -14,7 +14,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from typing import Any
 
-from harness.studio.clients.summaries import _wire_fact_summary
+from harness.studio.clients.summaries import wire_fact_summary
 
 from .resolved_revision import resolved_revision
 
@@ -137,7 +137,7 @@ def write_reply(
         "revision": envelope["revision"],
         "type": component["type"],
         "payload": envelope,
-        "fact_summary": _wire_fact_summary(
+        "fact_summary": wire_fact_summary(
             platform_facts,
             component=component,
             component_id=envelope["component_id"],

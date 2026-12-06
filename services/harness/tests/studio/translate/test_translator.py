@@ -101,16 +101,16 @@ from harness.studio.store import serialize
 from harness.studio.store.store import StudioStore
 from harness.studio.translate import details
 from harness.studio.translate import translator as studio_translate_module
-from harness.studio.translate.details import _choice_members, plan_approved
-from harness.studio.translate.fatal import _stream_fatal, _timeout_refusal
-from harness.studio.translate.questions import _planner_question
+from harness.studio.translate.details import choice_members, plan_approved
+from harness.studio.translate.fatal import _timeout_refusal, stream_fatal
+from harness.studio.translate.questions import planner_question
 from harness.studio.translate.recording import (
-    _ExecutorRecord,
-    _RecordingExecutor,
-    _RecordingSurface,
+    ExecutorRecord,
+    RecordingExecutor,
+    RecordingSurface,
     _Records,
 )
-from harness.studio.translate.translator import _EventRecords, _Translator
+from harness.studio.translate.translator import EventRecords, Translator
 from harness.tools.search import _search_context
 from harness.turn.conversation.segment import _wire_id
 from harness.turn.conversation.state import (
@@ -195,10 +195,10 @@ async def _dummy_executor(*, tool: str, args: dict[str, object]) -> dict[str, ob
     return {"outcome": "ok"}
 
 
-def _translator() -> _Translator:
-    return _Translator(
+def _translator() -> Translator:
+    return Translator(
         conversation=ConversationState(conversation_id="c1"),
-        recorder=_RecordingExecutor(_dummy_executor, store=unconnected_store()),
+        recorder=RecordingExecutor(_dummy_executor, store=unconnected_store()),
     )
 
 
@@ -685,7 +685,7 @@ def test_a_plan_decision_says_what_it_settles(
     )
     plan = scripted_plan("kenya life expectancy", spec_id=None)
 
-    assert details._decision_kind(decision, plan, {}) == kind
+    assert details.decision_kind(decision, plan, {}) == kind
 
 
 def _pricing_part(plan: Plan) -> Plan:
@@ -1147,7 +1147,7 @@ def test_an_approved_plan_states_the_card_the_user_saw() -> None:
         )
 
     def planner(slot: str, question: str, held: str, other: str) -> PlanDecision:
-        # The row the card gives a switchable planner decision, as `_choice_members` builds it.
+        # The row the card gives a switchable planner decision, as `choice_members` builds it.
         decision = Decision(
             slot=slot,
             description=question,
@@ -1295,9 +1295,9 @@ def test_a_regressed_version_is_logged_and_does_not_move_latest_backwards(
     version 3 is the case that guard is meant to prevent, exercised here
     directly against `_interrupt_frames`."""
     conversation = ConversationState(conversation_id="c1")
-    translator = _Translator(
+    translator = Translator(
         conversation=conversation,
-        recorder=_RecordingExecutor(_dummy_executor, store=unconnected_store()),
+        recorder=RecordingExecutor(_dummy_executor, store=unconnected_store()),
     )
     (first,) = translator._interrupt_frames(_card(_plan_payload(version=1)))
     translator._interrupt_frames(_card(_plan_payload(version=2)))
@@ -1320,9 +1320,9 @@ def test_a_second_plan_call_in_one_turn_starts_a_new_plan_lineage(
     the id the first call's version 2 was given. The turn's first card does not say it
     starts a plan."""
     conversation = ConversationState(conversation_id="c1")
-    translator = _Translator(
+    translator = Translator(
         conversation=conversation,
-        recorder=_RecordingExecutor(_dummy_executor, store=unconnected_store()),
+        recorder=RecordingExecutor(_dummy_executor, store=unconnected_store()),
     )
     first = translator._interrupt_frames(_card(_plan_payload(version=1, new_plan=True)))[-1]
     amended = translator._interrupt_frames(_card(_plan_payload(version=2)))[-1]
@@ -1385,9 +1385,9 @@ def test_a_restarted_plan_opens_a_new_line_of_plan_versions(
     version 1 already shown. It supersedes the last card shown under an id of
     its own, and an amendment of it supersedes it in turn."""
     conversation = ConversationState(conversation_id="c1")
-    translator = _Translator(
+    translator = Translator(
         conversation=conversation,
-        recorder=_RecordingExecutor(_dummy_executor, store=unconnected_store()),
+        recorder=RecordingExecutor(_dummy_executor, store=unconnected_store()),
     )
     shown = [
         translator._interrupt_frames(_card(_plan_payload(version=version)))[-1]
@@ -1503,20 +1503,20 @@ def _refused_call(code: str, retry_mode: str, fix: dict[str, Any] | None = None)
     )
 
 
-def _surface_record(step_id: str, result: dict[str, Any]) -> _ExecutorRecord:
-    return _ExecutorRecord(
+def _surface_record(step_id: str, result: dict[str, Any]) -> ExecutorRecord:
+    return ExecutorRecord(
         tool="get_data", args={}, result=result, duration_ms=1, conversation="c1", step_id=step_id
     )
 
 
 def _progress_translator(
     card_steps: dict[str, str] | None = None,
-) -> tuple[_Translator, _RecordingSurface]:
+) -> tuple[Translator, RecordingSurface]:
     """A translator whose conversation showed plan version 1 as `plan_a`, a
     card whose steps `card_steps` maps each workflow step to, by default
     one for each step these tests run."""
     current_conversation_id.set("c1")
-    surface_recorder = _RecordingSurface(_UnreachableSurface())
+    surface_recorder = RecordingSurface(_UnreachableSurface())
     surface_recorder.set_step_labels(
         "c1",
         card_steps=card_steps
@@ -1526,9 +1526,9 @@ def _progress_translator(
     conversation = ConversationState(conversation_id="c1")
     conversation.plan_version_ids = {1: "plan_a"}
     conversation.latest_plan_version = 1
-    translator = _Translator(
+    translator = Translator(
         conversation=conversation,
-        recorder=_RecordingExecutor(_dummy_executor, store=unconnected_store()),
+        recorder=RecordingExecutor(_dummy_executor, store=unconnected_store()),
         surface_recorder=surface_recorder,
     )
     return translator, surface_recorder
@@ -2019,9 +2019,9 @@ async def test_a_plan_step_opens_its_running_line_before_its_call_answers(
     )
     driver = TurnDriver(pg_engine, graph=opening_graph(nodes))
     card = (await driver.turn("kenya life expectancy")).pause
-    translator = _Translator(
+    translator = Translator(
         conversation=ConversationState(conversation_id="s"),
-        recorder=_RecordingExecutor(_dummy_executor, store=unconnected_store()),
+        recorder=RecordingExecutor(_dummy_executor, store=unconnected_store()),
     )
     relay = Relay(translator)
     driver.observe = relay.emit
@@ -2044,7 +2044,7 @@ async def test_a_plan_step_opens_its_running_line_before_its_call_answers(
     ]
 
 
-def _record_call(translator: _Translator, step_id: str) -> None:
+def _record_call(translator: Translator, step_id: str) -> None:
     """Record a call outside the plan's steps, with an Activity line of its
     own, as the executor's recorder takes it."""
     translator._recorder.record_step(
@@ -2103,7 +2103,7 @@ def test_the_end_of_a_segment_s_stream_owner_drops_the_conversation_s_counts() -
         current_conversation_id.set(conversation)
         recorder.record_step(tool="get_data", args={}, result={"outcome": "ok"}, step_id="s")
         surface_recorder._records.append(
-            _ExecutorRecord(
+            ExecutorRecord(
                 tool="get_data", args={}, result={}, duration_ms=1, conversation=conversation
             )
         )
@@ -2126,7 +2126,7 @@ async def test_a_call_recorded_after_a_drain_shows_after_the_events_marked_befor
     records its next one, and the second event, marked before that call,
     still shows its own frames first."""
     translator, surface_recorder = _progress_translator()
-    marks = _EventRecords(translator._recorder, surface_recorder)
+    marks = EventRecords(translator._recorder, surface_recorder)
     _record_call(translator, "first")
     approved = marks.recorded(NodeDone("approve", "approved", {"v": 1}))
     executed = marks.recorded(NodeDone("execute", "ok", {"frame_refs": []}))
@@ -2182,7 +2182,7 @@ async def test_a_failed_turn_ends_on_the_sentence_of_its_fault() -> None:
 
     (frame,) = await translated(translator, TurnFailed(node="orchestrate", error=fault))
 
-    expected = _stream_fatal(ConversationState(conversation_id="c1"), fault)
+    expected = stream_fatal(ConversationState(conversation_id="c1"), fault)
     assert frame.event == "error"
     assert frame.error == expected.error
 
@@ -2448,7 +2448,7 @@ class _HangingSurface(_UnreachableSurface):
         raise AssertionError("unreachable")
 
 
-async def _cancel_mid_call(surface_recorder: _RecordingSurface, *, step_id: str) -> None:
+async def _cancel_mid_call(surface_recorder: RecordingSurface, *, step_id: str) -> None:
     """Start `step_id`'s call through `surface_recorder`, then cancel it
     before it returns, as a step budget, a Stop or a disconnect does."""
 
@@ -2467,7 +2467,7 @@ async def test_a_call_abandoned_mid_flight_leaves_nothing_once_its_segment_drain
     """A Stop or a disconnect cancels the call and ends the segment, whose
     `finally` drains the recorder. Nothing of the abandoned call is left for
     a later segment to report."""
-    surface_recorder = _RecordingSurface(_HangingSurface())
+    surface_recorder = RecordingSurface(_HangingSurface())
     current_conversation_id.set("c1")
 
     await _cancel_mid_call(surface_recorder, step_id="debt")
@@ -2557,7 +2557,7 @@ def _written_component(
 
 
 async def _component_frames_of(
-    translator: _Translator,
+    translator: Translator,
     component: dict[str, Any],
     *,
     land: bool,
@@ -2578,8 +2578,8 @@ async def test_component_frames_lands_and_appends(pg_engine: AsyncEngine) -> Non
     """`land=True`: an append, which also streams both frames."""
     current_conversation_id.set("c1")
     store, conversation = await _stored_conversation(pg_engine)
-    translator = _Translator(
-        conversation=conversation, recorder=_RecordingExecutor(_dummy_executor, store=store)
+    translator = Translator(
+        conversation=conversation, recorder=RecordingExecutor(_dummy_executor, store=store)
     )
     await store.mutate_composition(
         "principal",
@@ -2619,8 +2619,8 @@ async def test_a_step_that_removes_a_card_and_draws_one_streams_each_write_s_own
             ),
         )
     start = conversation.composition.revision
-    recorder = _RecordingExecutor(executor, store=store)
-    translator = _Translator(conversation=conversation, recorder=recorder)
+    recorder = RecordingExecutor(executor, store=store)
+    translator = Translator(conversation=conversation, recorder=recorder)
     calls = {"remove_cards": {"removed": ["cmp_01"]}, "make_charts": {"charts": [{"title": "t"}]}}
 
     await store.mutate_composition(
@@ -2686,7 +2686,7 @@ def _call(tool: str, args: Mapping[str, Any] | None = None) -> ModelResponded:
 _DRAWING = _call("make_charts", {"charts": [{"frame": "f", "type": "stat_card", "title": "Aid"}]})
 
 
-async def _held_removal(engine: AsyncEngine) -> tuple[StudioStore, _Translator, list[Any]]:
+async def _held_removal(engine: AsyncEngine) -> tuple[StudioStore, Translator, list[Any]]:
     """A translator for a request with `hold_removals` whose agent removed
     `cmp_01` of two cards, and the frames up to the answer of that removal,
     which hold its canvas update."""
@@ -2701,9 +2701,9 @@ async def _held_removal(engine: AsyncEngine) -> tuple[StudioStore, _Translator, 
                 lambda held=held: land_component(conversation, _written_component(held)),
             ),
         )
-    translator = _Translator(
+    translator = Translator(
         conversation=conversation,
-        recorder=_RecordingExecutor(_dummy_executor, store=store),
+        recorder=RecordingExecutor(_dummy_executor, store=store),
         hold_removals=True,
     )
     frames = await translated(translator, _call("remove_cards"))
@@ -2820,9 +2820,9 @@ async def test_a_held_removal_waits_through_responses_that_draw_nothing(
                 lambda held=held: land_component(conversation, _written_component(held)),
             ),
         )
-    translator = _Translator(
+    translator = Translator(
         conversation=conversation,
-        recorder=_RecordingExecutor(_dummy_executor, store=store),
+        recorder=RecordingExecutor(_dummy_executor, store=store),
         hold_removals=True,
     )
 
@@ -2892,15 +2892,15 @@ async def test_a_held_removal_stays_owed_when_the_replacing_cards_write_raises(
                 conversation, lambda: remove_cards(conversation, ["cmp_01"], all_cards=False)
             ),
         )
-        translator = _Translator(
-            conversation=conversation, recorder=_RecordingExecutor(_dummy_executor, store=store)
+        translator = Translator(
+            conversation=conversation, recorder=RecordingExecutor(_dummy_executor, store=store)
         )
 
     async def lost(*args: object, **kwargs: object) -> list[Any]:
         raise ConnectionError("the database connection dropped")
 
     monkeypatch.setattr(translator, "_component_frames", lost)
-    landing = _ExecutorRecord(
+    landing = ExecutorRecord(
         tool="write_component",
         args={"intent": {}},
         result={"outcome": "ok", "component": _written_component("cmp_03")},
@@ -2915,9 +2915,9 @@ async def test_a_held_removal_stays_owed_when_the_replacing_cards_write_raises(
         owed = translator.release_removal()
     else:
         assert translator.release_removal() == []
-        following = _Translator(
+        following = Translator(
             conversation=translator._conversation,
-            recorder=_RecordingExecutor(_dummy_executor, store=store),
+            recorder=RecordingExecutor(_dummy_executor, store=store),
         )
         owed = [f for f in await following._record_frames([]) if f.event == "composition.updated"]
 
@@ -2973,8 +2973,8 @@ async def test_component_frames_land_true_holds_when_auto_add_is_off(
     write token its create returned are stored at once, with no block."""
     current_conversation_id.set("c1")
     store, conversation = await _stored_conversation(pg_engine)
-    translator = _Translator(
-        conversation=conversation, recorder=_RecordingExecutor(_dummy_executor, store=store)
+    translator = Translator(
+        conversation=conversation, recorder=RecordingExecutor(_dummy_executor, store=store)
     )
     conversation.auto_add = False
 
@@ -2999,8 +2999,8 @@ async def test_component_frames_store_a_cards_lineage_only_when_it_lands_on_the_
     card, which writes no block, stores none."""
     current_conversation_id.set("c1")
     store, conversation = await _stored_conversation(pg_engine)
-    translator = _Translator(
-        conversation=conversation, recorder=_RecordingExecutor(_dummy_executor, store=store)
+    translator = Translator(
+        conversation=conversation, recorder=RecordingExecutor(_dummy_executor, store=store)
     )
     conversation.auto_add = auto_add
     lineage = CardLineage(
@@ -3034,7 +3034,7 @@ async def test_component_frames_land_false_emits_only_component_created() -> Non
     assert translator._conversation.turn_components == []
 
 
-# --- `_RecordingExecutor.land_component`: stamps the record, decides nothing -
+# --- `RecordingExecutor.land_component`: stamps the record, decides nothing -
 
 
 def test_land_component_stamps_land_on_the_matching_record() -> None:
@@ -3042,10 +3042,10 @@ def test_land_component_stamps_land_on_the_matching_record() -> None:
     exact component object (found by identity) -- it never resolves a
     conversation and never mutates a canvas; `_component_frames`, draining
     later, is what does the real work from what it stamps."""
-    recorder = _RecordingExecutor(_dummy_executor, store=unconnected_store())
+    recorder = RecordingExecutor(_dummy_executor, store=unconnected_store())
     component = _written_component("cmp_two", labels=("Nigeria", "Guatemala"))
     recorder._records.append(
-        _ExecutorRecord(
+        ExecutorRecord(
             tool="write_component",
             args={"intent": {}},
             result={"outcome": "ok", "component": component},
@@ -3066,7 +3066,7 @@ def test_land_component_is_a_silent_no_op_with_no_matching_record() -> None:
     """A component with no matching record (this capability called
     directly, not through `__call__` first) leaves nothing to stamp and
     raises nothing."""
-    recorder = _RecordingExecutor(_dummy_executor, store=unconnected_store())
+    recorder = RecordingExecutor(_dummy_executor, store=unconnected_store())
 
     recorder.land_component(_written_component("cmp_two"))
 
@@ -3094,9 +3094,9 @@ async def test_a_card_on_a_plan_steps_frame_names_the_plan_and_the_step() -> Non
             )
         )
     reloaded = ConversationState(conversation_id="c1")
-    serialize._apply_delta(reloaded, serialize._serialize_durable(conversation))
-    recorder = _RecordingExecutor(_dummy_executor, store=unconnected_store())
-    translator = _Translator(conversation=reloaded, recorder=recorder)
+    serialize.apply_delta(reloaded, serialize.serialize_durable(conversation))
+    recorder = RecordingExecutor(_dummy_executor, store=unconnected_store())
+    translator = Translator(conversation=reloaded, recorder=recorder)
     ref = {"spec_id": "spec_total", "content_version": "cv_1"}
     for name, step in (
         ("total", PlanStepRef("rev_2", "sum")),
@@ -3105,7 +3105,7 @@ async def test_a_card_on_a_plan_steps_frame_names_the_plan_and_the_step() -> Non
         ("earlier_turn", PlanStepRef("rev_gone", "sum")),
     ):
         recorder._records.append(
-            _ExecutorRecord(
+            ExecutorRecord(
                 tool="write_component",
                 args={"intent": {"type": "line_chart", "frame_ref": ref}},
                 result={"outcome": "ok", "component": _written_component(f"cmp_{name}")},
@@ -3130,7 +3130,7 @@ async def test_a_card_on_a_plan_steps_frame_names_the_plan_and_the_step() -> Non
     }
 
 
-# --- `_RecordingExecutor.__call__`: write tokens --------------------------
+# --- `RecordingExecutor.__call__`: write tokens --------------------------
 
 
 def _returning(result: dict[str, object]) -> Any:
@@ -3153,9 +3153,7 @@ async def test_a_create_that_returns_no_write_token_is_logged_at_error_level(
     current_conversation_id.set("alice/c1")
     await store.create("alice", "c1")
     component = _written_component("cmp_tokenless")
-    recorder = _RecordingExecutor(
-        _returning({"outcome": "ok", "component": component}), store=store
-    )
+    recorder = RecordingExecutor(_returning({"outcome": "ok", "component": component}), store=store)
 
     with caplog.at_level(logging.ERROR, logger="harness.studio.translate.recording"):
         await recorder(tool="write_component", args={"intent": {"title": "x"}})
@@ -3173,7 +3171,7 @@ async def test_a_revise_returning_no_write_token_logs_nothing(
     store = StudioStore(pg_engine)
     current_conversation_key.set(("alice", "c1"))
     await store.create("alice", "c1")
-    recorder = _RecordingExecutor(
+    recorder = RecordingExecutor(
         _returning({"outcome": "ok", "component": _written_component("cmp_one", revision=2)}),
         store=store,
     )
@@ -3194,7 +3192,7 @@ async def test_the_record_of_a_revise_leaves_the_write_token_out(
     current_conversation_key.set(("alice", "c1"))
     current_conversation_id.set("alice/c1")
     await store.create("alice", "c1")
-    recorder = _RecordingExecutor(
+    recorder = RecordingExecutor(
         _returning({"outcome": "ok", "component": _written_component("cmp_one", revision=2)}),
         store=store,
     )
@@ -3222,7 +3220,7 @@ async def test_a_refused_write_never_reaches_component_frames() -> None:
     before = translator._conversation.composition
 
     translator._recorder._records.append(
-        _ExecutorRecord(
+        ExecutorRecord(
             tool="write_component",
             args={"intent": {}},
             result={
@@ -3407,7 +3405,7 @@ _SKILL_REFUSED = {
 
 
 async def _skill_read(
-    translator: _Translator, call_id: str, args: dict[str, Any], answer: Any
+    translator: Translator, call_id: str, args: dict[str, Any], answer: Any
 ) -> list:
     """The frames a `get_skill` call and its answer make."""
     frames = await translated(translator, _orchestrator_call(call_id, "get_skill", **args))
@@ -3740,7 +3738,7 @@ async def _asked_through_the_adapter(
     returned: list[Any] | None = None,
     answer: dict[str, Any] | None = None,
     records: list[AgentRecord] | None = None,
-) -> tuple[_Translator, list[Any], ScriptedGenai]:
+) -> tuple[Translator, list[Any], ScriptedGenai]:
     """`ask`, with the calls `beside` it, as the planner's first model
     response in a run of the served planner, and each of `then` as a later
     response, every event through the translator, then the segment's end.
@@ -3788,7 +3786,7 @@ async def _asked_through_the_adapter(
         if answer is None or not translator.paused:
             break
         answering, answer = answer, None
-        translator = _Translator(
+        translator = Translator(
             conversation=translator._conversation, recorder=translator._recorder
         )
     if records is not None:
@@ -3839,7 +3837,7 @@ async def test_an_ask_the_planner_s_tool_accepts_pauses_on_its_question() -> Non
     assert [f.event for f in frames].count("elicitation.request") == 1
     assert "done" not in [f.event for f in frames]
     (question,) = frames[-1].questions
-    assert question == _planner_question(_SOURCE_ASK)
+    assert question == planner_question(_SOURCE_ASK)
     (pending,) = translator._conversation.pending.values()
     assert pending.questions[0].options == {"spec_a": "reading A", "spec_b": "reading B"}
 
@@ -3888,7 +3886,7 @@ async def test_an_ask_made_beside_another_call_loses_none_of_that_call_s_activit
     assert len(llm.requests) == 1
     assert translator.paused is True
     assert frames[-1].event == "elicitation.request"
-    assert frames[-1].questions == [_planner_question(_SOURCE_ASK)]
+    assert frames[-1].questions == [planner_question(_SOURCE_ASK)]
     steps = [(f.label, f.status) for f in frames if f.event == "activity.step"]
     # The run alone goes on to the model's next response, which the ask ends.
     through = [(f.label, f.status) for f in alone if f.event == "activity.step"]
@@ -3940,7 +3938,7 @@ async def test_a_second_ask_in_the_same_response_is_refused() -> None:
     ]
     assert [a.get("status", a["outcome"]) for a in answers] == ["asked", NOT_RUN]
     (asked,) = [f for f in frames if f.event == "elicitation.request"]
-    assert asked.questions == [_planner_question(_SOURCE_ASK)]
+    assert asked.questions == [planner_question(_SOURCE_ASK)]
     assert len(returned) == 1
     assert translator.paused is False
 
@@ -3955,7 +3953,7 @@ async def test_an_ask_after_a_refused_ask_pauses_on_its_question() -> None:
     assert len(llm.requests) == 2
     assert translator.paused is True
     (asked,) = [f for f in frames if f.event == "elicitation.request"]
-    assert asked.questions == [_planner_question(_FREE_TEXT_ASK)]
+    assert asked.questions == [planner_question(_FREE_TEXT_ASK)]
 
 
 def _timed_out(tool: str) -> Exception:
@@ -4052,7 +4050,7 @@ def test_a_stream_fatal_error_reads_as_the_sentence_of_its_code(
     conversation = ConversationState(conversation_id="c1")
     conversation.begin_turn()
 
-    *_, frame = [_stream_fatal(conversation, exc) for exc in raised]
+    *_, frame = [stream_fatal(conversation, exc) for exc in raised]
 
     assert (frame.error.error.value, frame.error.retry.value) == (error, retry)
     assert frame.error.detail == classed_sentence(code, retry)
@@ -4312,7 +4310,7 @@ def test_a_stream_fatal_error_is_retried_only_for_a_fault_a_later_turn_may_not_m
     conversation = ConversationState(conversation_id="c1")
     conversation.begin_turn()
 
-    frame = _stream_fatal(conversation, exc)
+    frame = stream_fatal(conversation, exc)
 
     expected = (
         ("transient_unavailable", "retry_after_delay", HarnessCode.RAISED)
@@ -4343,7 +4341,7 @@ def test_only_a_card_write_that_timed_out_is_unconfirmed() -> None:
         ("transient_unavailable", "do_not_retry"),
     ]
     frames = [
-        _stream_fatal(conversation, _timed_out(tool)) for tool in ("write_component", "search")
+        stream_fatal(conversation, _timed_out(tool)) for tool in ("write_component", "search")
     ]
     assert frames[0].error.detail != frames[1].error.detail
 
@@ -4547,7 +4545,7 @@ async def _answered(
     held: Sequence[Sequence[Mapping[str, Any]]] = (),
     specs: Mapping[str, Any] | None = None,
     projection_asked: bool = False,
-) -> tuple[_Translator, list[Any]]:
+) -> tuple[Translator, list[Any]]:
     """A translator that closed a turn answering with `readings` and the frames it
     sent. Earlier responses each streamed one of `narrations` beside a call, and with
     `cards` the turn drew a card. Each entry of `held` is a further card the turn
@@ -5215,8 +5213,8 @@ async def test_a_chart_batch_reads_its_cards_sums_together_under_one_deadline(
         del tool, args, on_progress
         return {"outcome": "ok", "component": drawn.pop(0)}
 
-    recorder = _RecordingExecutor(executor, store=store)
-    translator = _Translator(conversation=conversation, recorder=recorder)
+    recorder = RecordingExecutor(executor, store=store)
+    translator = Translator(conversation=conversation, recorder=recorder)
     started = 0
     both = asyncio.Event()
     summed = object()
@@ -5294,7 +5292,7 @@ def test_a_named_source_with_no_documentation_or_datasets_adds_no_label_to_a_sea
         ],
     }
 
-    detail = details._search_detail(None, answer)
+    detail = details.search_detail(None, answer)
 
     assert detail is not None
     assert "Kenya Census" in detail
@@ -5305,7 +5303,7 @@ def test_a_named_source_with_no_documentation_or_datasets_adds_no_label_to_a_sea
 def test_a_plan_step_that_holds_no_decision_adds_no_choice_members() -> None:
     plan = scripted_plan("kenya life expectancy", spec_id=None)
 
-    assert _choice_members(None, plan, str, {}) == {}
+    assert choice_members(None, plan, str, {}) == {}
 
 
 async def test_the_seed_nodes_writes_reach_the_turn_before_any_tool_answers() -> None:

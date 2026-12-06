@@ -458,7 +458,7 @@ class _OpenLines:
         ]
 
 
-class _Events[E]:
+class Events[E]:
     """The one queue from a drive to its owner: the events the drive
     emitted and the owner has not taken, in order, by key (`Emit`). An
     event emitted with no key takes a key of its own."""
@@ -541,7 +541,7 @@ class _Owner[E, R]:
         self._segment_id = segment_id
         self._channel = channel
         self._gone = gone
-        self._events: _Events[E] = _Events()
+        self._events: Events[E] = Events()
         self._task: asyncio.Task[R] | None = None
         self._held: EndingFrame | None = None
         # Whether nothing went on the channel since the work sent the held

@@ -24,7 +24,7 @@ from harness.settings import (
     Settings,
 )
 from harness.studio.stream.stream import SHUTDOWN_WAIT_S
-from harness.studio.translate.recording import _RecordingSurface
+from harness.studio.translate.recording import RecordingSurface
 from harness.wire.frames import TURN_INDEX_HEADER
 from presentation_mcp import tools
 from presentation_mcp.views.theme import THEME_CSS, THEME_HASH
@@ -227,7 +227,7 @@ def test_the_execute_node_runs_against_the_recorded_surface(
     app = create_app(settings=Settings(database_url=pg_database_url))
 
     surface_recorder = app.state.studio.surface_recorder
-    assert isinstance(surface_recorder, _RecordingSurface)
+    assert isinstance(surface_recorder, RecordingSurface)
     assert captured["tool_surface"] is surface_recorder
 
 

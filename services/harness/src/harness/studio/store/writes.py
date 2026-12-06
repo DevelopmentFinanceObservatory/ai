@@ -21,46 +21,46 @@ from harness.pipeline.stated_scope import (
     StatedScopeRecord,
 )
 from harness.studio.store.serialize import (
-    _ADDED_MEMBERS,
-    _APPROVAL_ITEM_PREFIX,
-    _COMPONENT_ITEM_PREFIX,
-    _KEY_AUTO_ADD,
-    _KEY_CARRIED_HISTORY,
-    _KEY_CLIENT_FEATURES,
-    _KEY_COMPOSITION,
-    _KEY_HISTORY_ASSIGNMENT,
-    _KEY_LATEST_PLAN_VERSION,
-    _KEY_LICENCE,
-    _KEY_PENDING,
-    _KEY_PLAN_VERSION_IDS,
-    _KEY_SEGMENT,
-    _KEY_SEQ,
-    _KEY_TIMED_OUT_CALLS,
-    _KEY_TRACE_ID,
-    _KEY_TURN_APPLIED_CHOICE,
-    _KEY_TURN_APPROVED,
-    _KEY_TURN_CARD_CHANGE,
-    _KEY_TURN_CHOICE_BASELINE,
-    _KEY_TURN_COMPONENTS,
-    _KEY_TURN_FINAL_TEXT,
-    _KEY_TURN_IDENTITIES,
-    _KEY_TURN_INDEX,
-    _KEY_TURN_PLANS,
-    _KEY_TURN_PRICE_DECISIONS,
-    _KEY_TURN_PROJECTION_ASKED,
-    _KEY_TURN_READINGS,
-    _KEY_TURN_RECORDED,
-    _KEY_TURN_SKILLS,
-    _KEY_TURN_UNIT_DEFAULTS,
-    _KEY_TURN_USAGE,
-    _KEY_TURN_USER_MESSAGE,
-    _KEY_TURN_USER_WORDS,
-    _TURN_ITEM_PREFIX,
-    _WRITE_TOKEN_ITEM_PREFIX,
-    _deserialize_segment,
-    _serialize_segment,
+    ADDED_MEMBERS,
+    APPROVAL_ITEM_PREFIX,
+    COMPONENT_ITEM_PREFIX,
+    KEY_AUTO_ADD,
+    KEY_CARRIED_HISTORY,
+    KEY_CLIENT_FEATURES,
+    KEY_COMPOSITION,
+    KEY_HISTORY_ASSIGNMENT,
+    KEY_LATEST_PLAN_VERSION,
+    KEY_LICENCE,
+    KEY_PENDING,
+    KEY_PLAN_VERSION_IDS,
+    KEY_SEGMENT,
+    KEY_SEQ,
+    KEY_TIMED_OUT_CALLS,
+    KEY_TRACE_ID,
+    KEY_TURN_APPLIED_CHOICE,
+    KEY_TURN_APPROVED,
+    KEY_TURN_CARD_CHANGE,
+    KEY_TURN_CHOICE_BASELINE,
+    KEY_TURN_COMPONENTS,
+    KEY_TURN_FINAL_TEXT,
+    KEY_TURN_IDENTITIES,
+    KEY_TURN_INDEX,
+    KEY_TURN_PLANS,
+    KEY_TURN_PRICE_DECISIONS,
+    KEY_TURN_PROJECTION_ASKED,
+    KEY_TURN_READINGS,
+    KEY_TURN_RECORDED,
+    KEY_TURN_SKILLS,
+    KEY_TURN_UNIT_DEFAULTS,
+    KEY_TURN_USAGE,
+    KEY_TURN_USER_MESSAGE,
+    KEY_TURN_USER_WORDS,
+    TURN_ITEM_PREFIX,
+    WRITE_TOKEN_ITEM_PREFIX,
+    deserialize_segment,
+    serialize_segment,
 )
-from harness.studio.store.standing import _STAMP_STOP, _TURN_INDEX_SQL, closed_turn_error
+from harness.studio.store.standing import STAMP_STOP, TURN_INDEX_SQL, closed_turn_error
 from harness.turn.conversation.segment import SEGMENT_TTL_S, Segment, _wire_id
 from harness.turn.conversation.state import CHAIN_RESET_CLOSE_FAILED, ConversationState
 from harness.turn.slots.keys import (
@@ -81,52 +81,52 @@ logger = logging.getLogger(__name__)
 
 _SCALAR_KEYS = frozenset(
     {
-        _KEY_TURN_INDEX,
-        _KEY_TRACE_ID,
-        _KEY_PENDING,
-        _KEY_PLAN_VERSION_IDS,
-        _KEY_LATEST_PLAN_VERSION,
-        _KEY_AUTO_ADD,
-        _KEY_CLIENT_FEATURES,
-        _KEY_TIMED_OUT_CALLS,
-        _KEY_LICENCE,
-        _KEY_CARRIED_HISTORY,
-        _KEY_HISTORY_ASSIGNMENT,
-        _KEY_TURN_USER_MESSAGE,
-        _KEY_TURN_USER_WORDS,
-        _KEY_TURN_FINAL_TEXT,
-        _KEY_TURN_COMPONENTS,
-        _KEY_TURN_RECORDED,
-        _KEY_TURN_PLANS,
-        _KEY_TURN_PROJECTION_ASKED,
-        _KEY_TURN_READINGS,
-        _KEY_TURN_SKILLS,
-        _KEY_TURN_PRICE_DECISIONS,
-        _KEY_TURN_UNIT_DEFAULTS,
-        _KEY_TURN_APPLIED_CHOICE,
-        _KEY_TURN_CARD_CHANGE,
-        _KEY_TURN_IDENTITIES,
-        _KEY_TURN_CHOICE_BASELINE,
-        _KEY_TURN_APPROVED,
-        *(f"{_KEY_TURN_APPROVED}_{layer}" for layer in _ADDED_MEMBERS),
-        _KEY_TURN_USAGE,
+        KEY_TURN_INDEX,
+        KEY_TRACE_ID,
+        KEY_PENDING,
+        KEY_PLAN_VERSION_IDS,
+        KEY_LATEST_PLAN_VERSION,
+        KEY_AUTO_ADD,
+        KEY_CLIENT_FEATURES,
+        KEY_TIMED_OUT_CALLS,
+        KEY_LICENCE,
+        KEY_CARRIED_HISTORY,
+        KEY_HISTORY_ASSIGNMENT,
+        KEY_TURN_USER_MESSAGE,
+        KEY_TURN_USER_WORDS,
+        KEY_TURN_FINAL_TEXT,
+        KEY_TURN_COMPONENTS,
+        KEY_TURN_RECORDED,
+        KEY_TURN_PLANS,
+        KEY_TURN_PROJECTION_ASKED,
+        KEY_TURN_READINGS,
+        KEY_TURN_SKILLS,
+        KEY_TURN_PRICE_DECISIONS,
+        KEY_TURN_UNIT_DEFAULTS,
+        KEY_TURN_APPLIED_CHOICE,
+        KEY_TURN_CARD_CHANGE,
+        KEY_TURN_IDENTITIES,
+        KEY_TURN_CHOICE_BASELINE,
+        KEY_TURN_APPROVED,
+        *(f"{KEY_TURN_APPROVED}_{layer}" for layer in ADDED_MEMBERS),
+        KEY_TURN_USAGE,
     }
 )
 
 
-def _jsonb(value: Any) -> str | None:
+def jsonb(value: Any) -> str | None:
     """`value` as a jsonb parameter: JSON text, or SQL NULL for `None`."""
     return None if value is None else to_json_param(value)
 
 
-_CONVERSATION_COLUMNS = (
+CONVERSATION_COLUMNS = (
     "id, version, turn_state, composition, lease_segment_id, lease_owner, "
     "lease_expires_at, stop_id, stop_turn, lease_cancel, seq_next, seq_reserved, canvas_writes, "
-    f"{_TURN_INDEX_SQL} AS turn_index"
+    f"{TURN_INDEX_SQL} AS turn_index"
 )
 
 
-def _row_segment(row: Any) -> Segment | None:
+def row_segment(row: Any) -> Segment | None:
     if row.lease_segment_id is None:
         return None
     return Segment(
@@ -136,14 +136,14 @@ def _row_segment(row: Any) -> Segment | None:
     )
 
 
-def _row_flat(row: Any) -> dict[str, Any]:
+def row_flat(row: Any) -> dict[str, Any]:
     """The flat keys `conversations` holds in its own columns."""
-    segment = _row_segment(row)
+    segment = row_segment(row)
     return {
         **row.turn_state,
-        _KEY_SEQ: row.seq_next,
-        _KEY_COMPOSITION: row.composition,
-        _KEY_SEGMENT: _serialize_segment(segment) if segment is not None else None,
+        KEY_SEQ: row.seq_next,
+        KEY_COMPOSITION: row.composition,
+        KEY_SEGMENT: serialize_segment(segment) if segment is not None else None,
     }
 
 
@@ -183,16 +183,16 @@ class _ItemTable:
         )
 
 
-_ITEM_TABLES = {
-    _TURN_ITEM_PREFIX: _ItemTable(
+ITEM_TABLES = {
+    TURN_ITEM_PREFIX: _ItemTable(
         "conversation_turns", "position", "record", "position", positional=True
     ),
     # `seq` keeps first-insertion order, which the canvas digest's
     # hidden-card list reads as "oldest first".
-    _COMPONENT_ITEM_PREFIX: _ItemTable(
+    COMPONENT_ITEM_PREFIX: _ItemTable(
         "conversation_components", "component_id", "entry", "seq", positional=False
     ),
-    _WRITE_TOKEN_ITEM_PREFIX: _ItemTable(
+    WRITE_TOKEN_ITEM_PREFIX: _ItemTable(
         "conversation_write_tokens",
         "component_id",
         "token",
@@ -200,7 +200,7 @@ _ITEM_TABLES = {
         positional=False,
         json_value=False,
     ),
-    _APPROVAL_ITEM_PREFIX: _ItemTable(
+    APPROVAL_ITEM_PREFIX: _ItemTable(
         "conversation_approvals", "position", "record", "position", positional=True
     ),
 }
@@ -242,12 +242,12 @@ def _delta_write(delta: dict[str, Any], *, lease_clock: str | None = None) -> _D
     if scalars:
         sets.append("turn_state = turn_state || CAST(:scalars AS jsonb)")
         params["scalars"] = to_json_param(scalars)
-    if _KEY_SEQ in delta:
-        _check_column(_KEY_SEQ, delta[_KEY_SEQ], int)
+    if KEY_SEQ in delta:
+        _check_column(KEY_SEQ, delta[KEY_SEQ], int)
         sets.append("seq_next = :seq_next")
-        params["seq_next"] = delta[_KEY_SEQ]
-    if _KEY_SEGMENT in delta:
-        segment = _deserialize_segment(delta[_KEY_SEGMENT])
+        params["seq_next"] = delta[KEY_SEQ]
+    if KEY_SEGMENT in delta:
+        segment = deserialize_segment(delta[KEY_SEGMENT])
         if segment is not None:
             _check_column("segment id", segment.id, str)
             _check_column("segment owner", segment.owner, str)
@@ -256,7 +256,7 @@ def _delta_write(delta: dict[str, Any], *, lease_clock: str | None = None) -> _D
         expires = f"{lease_clock} + :ttl" if clocked else ":expires_at"
         sets.append(
             "lease_segment_id = :segment_id, lease_owner = :owner, "
-            f"lease_expires_at = {expires}, {_STAMP_STOP}"
+            f"lease_expires_at = {expires}, {STAMP_STOP}"
         )
         params |= {
             "minted": _wire_id("stop"),
@@ -269,12 +269,12 @@ def _delta_write(delta: dict[str, Any], *, lease_clock: str | None = None) -> _D
             params["expires_at"] = segment.expires_at if segment else None
     rows: dict[str, list[dict[str, Any]]] = {}
     for key, value in delta.items():
-        if key in _SCALAR_KEYS or key in (_KEY_SEQ, _KEY_SEGMENT):
+        if key in _SCALAR_KEYS or key in (KEY_SEQ, KEY_SEGMENT):
             continue
-        prefix = next((prefix for prefix in _ITEM_TABLES if key.startswith(prefix)), None)
+        prefix = next((prefix for prefix in ITEM_TABLES if key.startswith(prefix)), None)
         if prefix is None:
             raise ValueError(f"studio store: no column or row holds key {key!r}")
-        items = _ITEM_TABLES[prefix]
+        items = ITEM_TABLES[prefix]
         ident = key.removeprefix(prefix)
         if not items.json_value:
             _check_column(key, value, str)
@@ -287,7 +287,7 @@ def _delta_write(delta: dict[str, Any], *, lease_clock: str | None = None) -> _D
     return _DeltaWrite(sets=tuple(sets), params=params, rows=rows)
 
 
-class _Written(NamedTuple):
+class Written(NamedTuple):
     """The row's turn-state version and lease expiry after a delta write."""
 
     version: int
@@ -295,7 +295,7 @@ class _Written(NamedTuple):
 
 
 @dataclass(eq=False)
-class _CanvasWrite:
+class CanvasWrite:
     """One `change_canvas` call's write id and what its latest attempt to
     reach the write computed (`_fenced_save`): the working copy and the live
     snapshot taken with it, the changed durable keys and `change`'s result.
@@ -313,9 +313,9 @@ class _CanvasWrite:
     landed: bool = False
 
 
-async def _write_delta(
+async def write_delta(
     conn: AsyncConnection, pk: int, delta: dict[str, Any], *, lease_clock: str | None = None
-) -> _Written:
+) -> Written:
     """Write `delta`'s flat keys to their columns and rows (`_delta_write`),
     bump the turn state's version, and return the new version and the
     stored lease expiry. The caller holds the row lock and decided the
@@ -323,7 +323,7 @@ async def _write_delta(
     return await _run_delta_write(conn, pk, _delta_write(delta, lease_clock=lease_clock))
 
 
-async def _run_delta_write(conn: AsyncConnection, pk: int, write: _DeltaWrite) -> _Written:
+async def _run_delta_write(conn: AsyncConnection, pk: int, write: _DeltaWrite) -> Written:
     """Run `write`'s statements on row `pk` and return the row's new
     version and lease expiry (`_write_delta`)."""
     written = (
@@ -336,8 +336,8 @@ async def _run_delta_write(conn: AsyncConnection, pk: int, write: _DeltaWrite) -
         )
     ).one()
     for prefix, rows in write.rows.items():
-        await conn.execute(_ITEM_TABLES[prefix].upsert(), [{**row, "pk": pk} for row in rows])
-    return _Written(written.version, written.lease_expires_at)
+        await conn.execute(ITEM_TABLES[prefix].upsert(), [{**row, "pk": pk} for row in rows])
+    return Written(written.version, written.lease_expires_at)
 
 
 _INSERT_CARD_LINEAGE = text(
@@ -355,7 +355,7 @@ _INSERT_CARD_LINEAGE = text(
 # else one whose write named that frame, the latest written first among equals,
 # leaving out the cards in `:skipped`, whose rows did not decode.
 # Cards on one frame share one lineage, so any of them serves.
-_SELECT_CARD_LINEAGE = text(
+SELECT_CARD_LINEAGE = text(
     "SELECT component_id, spec_id, content_version, requested_spec_id, "
     "requested_content_version, members, stat_var_count, warnings "
     "FROM conversation_card_lineage WHERE conversation = :pk AND ("
@@ -370,7 +370,7 @@ _SELECT_CARD_LINEAGE = text(
 ).bindparams(bindparam("skipped", type_=ARRAY(Text)))
 
 
-def _card_lineage_row(lineage: CardLineage) -> dict[str, Any] | None:
+def card_lineage_row(lineage: CardLineage) -> dict[str, Any] | None:
     """`lineage` as the parameters of its row, its members as JSON text, or
     `None`, logged at error, when JSON cannot hold them (a NaN or an
     infinity among a manifest's values, which `json` would write as a bare
@@ -399,7 +399,7 @@ def _card_lineage_row(lineage: CardLineage) -> dict[str, Any] | None:
     }
 
 
-async def _insert_card_lineage(conn: AsyncConnection, pk: int, row: Mapping[str, Any]) -> None:
+async def insert_card_lineage(conn: AsyncConnection, pk: int, row: Mapping[str, Any]) -> None:
     """Store a card's lineage `row` (`_card_lineage_row`) on conversation `pk`,
     in a savepoint, so a failed insert leaves the card's write to commit. A
     card's lineage is written once: its frame never changes, and a write

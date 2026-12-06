@@ -1050,7 +1050,7 @@ def _answer_data_calls(monkeypatch: pytest.MonkeyPatch, data: _SlowDataClient) -
     async def call(self: object, tool: str, arguments: dict[str, Any], **_: Any) -> Any:
         return await data.call_tool(tool, arguments)
 
-    monkeypatch.setattr(resolver_._InProcessCalls, "call", call)
+    monkeypatch.setattr(resolver_.InProcessCalls, "call", call)
 
 
 async def test_an_early_mint_that_ends_during_the_settle_wait_is_not_logged_unsent(

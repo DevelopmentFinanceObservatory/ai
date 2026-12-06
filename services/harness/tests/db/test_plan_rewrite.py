@@ -50,7 +50,7 @@ from harness.plan.state.plan_slots import PLAN_STATE_KEY
 from harness.plan.terms.workflow import Workflow
 from harness.studio.store.standing import ConversationStale
 from harness.studio.store.store import StudioStore
-from harness.studio.translate.questions import _plan_from_payload
+from harness.studio.translate.questions import plan_from_payload
 from harness.turn.conversation.segment import SegmentLost
 from harness.turn.ledger import store_plan_on
 from harness.turn.node import NodeCtx, StopScope, TurnKey
@@ -760,7 +760,7 @@ async def test_a_plan_card_is_read_as_its_plan_and_moves_with_it(
         "revision": revision,
         "refusal_note": REAPPROVE_NOTE,
     }
-    assert plan_revision(_plan_from_payload(payload)) == revision
+    assert plan_revision(plan_from_payload(payload)) == revision
 
 
 # --- what an apply records -------------------------------------------------------

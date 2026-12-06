@@ -133,36 +133,36 @@ from harness.pipeline.surface.tool_surface import (
 from harness.plan.search.scope_choices import served_facts
 from harness.settings import Settings
 from harness.studio.clients.resolver import (
-    _DESCRIBE_PENDING_MESSAGE,
-    _DESCRIBE_REFUSED_MESSAGE,
-    _LINEAGE_READ_BUDGET_S,
-    _attempt_budget,
-    _attempt_recorded,
-    _InProcessCalls,
+    DESCRIBE_PENDING_MESSAGE,
+    DESCRIBE_REFUSED_MESSAGE,
+    LINEAGE_READ_BUDGET_S,
+    InProcessCalls,
     _McpTimeoutError,
-    _record_get_data,
-    _without_write_token_text,
+    attempt_budget,
+    attempt_recorded,
+    record_get_data,
+    without_write_token_text,
 )
 from harness.studio.clients.summaries import (
-    _card_withheld_words,
-    _complete_frame,
-    _derived_frame_warnings,
-    _envelope_partial_period,
-    _envelope_title,
-    _manifest_stat_vars,
-    _manifest_summary,
-    _presentation_refusal_outcome,
-    _refusal_of,
-    _refusal_outcome,
-    _requested_spec,
-    _resolved_frame,
-    _result_text,
-    _safe_to_repeat,
-    _served_spec_ids,
-    _wire_fact_summary,
-    _wire_provenance,
-    _withheld_card,
-    _Written,
+    Written,
+    card_withheld_words,
+    complete_frame,
+    derived_frame_warnings,
+    envelope_partial_period,
+    envelope_title,
+    manifest_stat_vars,
+    manifest_summary,
+    presentation_refusal_outcome,
+    refusal_of,
+    refusal_outcome,
+    requested_spec,
+    resolved_frame,
+    result_text,
+    safe_to_repeat,
+    served_spec_ids,
+    wire_fact_summary,
+    wire_provenance,
+    withheld_card,
 )
 from harness.wire.frames import STREAM_PERIOD_KEY
 
@@ -307,8 +307,8 @@ class McpExecutor:
         # The rules for a card whose period follows the latest data, with the
         # frames and replays they have found, shared by every conversation.
         self._rolling_cards = RollingCards(replay=card_replay, clock=clock)
-        self._data_calls = _InProcessCalls("data-mcp", deadlines=self._deadlines)
-        self._presentation_calls = _InProcessCalls("presentation-mcp", deadlines=self._deadlines)
+        self._data_calls = InProcessCalls("data-mcp", deadlines=self._deadlines)
+        self._presentation_calls = InProcessCalls("presentation-mcp", deadlines=self._deadlines)
 
     async def publish_result(self, frame: FrameRef) -> FramePublished | PublishFault:
         """See that the derived `frame` is published to apis with its replay
@@ -338,7 +338,7 @@ class McpExecutor:
         the refusal no retry follows, comes back as it is.
         """
         if tool == "write_component":
-            hint = _complete_frame({"frame_ref": args.get(CARD_FRAME_KEY)})
+            hint = complete_frame({"frame_ref": args.get(CARD_FRAME_KEY)})
             args = {key: value for key, value in args.items() if key != CARD_FRAME_KEY}
             restored = await self._restore_card_lineage(args, hint=hint)
             named = restored.named
@@ -350,7 +350,7 @@ class McpExecutor:
                 )
                 outcome = (
                     await self._drawn(sent, read=restored.read)
-                    if isinstance(sent, _Written)
+                    if isinstance(sent, Written)
                     else sent
                 )
                 card = outcome.pop(CARD_LINEAGE_KEY, None)
@@ -372,10 +372,10 @@ class McpExecutor:
                     log=logger,
                 )
             except CardWithheld as withheld:
-                return {"outcome": "refusal", "refusal": _card_withheld_words(withheld)}
+                return {"outcome": "refusal", "refusal": card_withheld_words(withheld)}
         return await self._retried(tool, args, on_progress=on_progress, call=self._attempt)
 
-    async def _retried[T: Mapping[str, Any] | _Written](
+    async def _retried[T: Mapping[str, Any] | Written](
         self,
         tool: str,
         args: dict[str, Any],
@@ -389,8 +389,8 @@ class McpExecutor:
         started = self._clock()
         outcome = await call(tool, args, on_progress=on_progress)
         for attempt in range(MAX_ATTEMPTS_PER_STEP - 1):
-            refusal = _refusal_of(outcome)
-            if refusal is None or not _safe_to_repeat(tool, refusal):
+            refusal = refusal_of(outcome)
+            if refusal is None or not safe_to_repeat(tool, refusal):
                 return outcome
             delay_s = delay_before_retry(refusal, attempt, jitter=self._jitter)
             if delay_s is None or self._clock() - started + delay_s > deadline_s:
@@ -418,18 +418,18 @@ class McpExecutor:
             await self._sleep(delay_s)
             # The client's own timeout restarts on every request, so the
             # retry runs under what is left of the call's deadline.
-            _attempt_recorded.set(False)
+            attempt_recorded.set(False)
             try:
                 async with asyncio.timeout(deadline_s - (self._clock() - started)) as budget:
-                    token = _attempt_budget.set(budget)
+                    token = attempt_budget.set(budget)
                     try:
                         outcome = await call(tool, args, on_progress=on_progress)
                     finally:
-                        _attempt_budget.reset(token)
+                        attempt_budget.reset(token)
             except TimeoutError as exc:
                 if not budget.expired():
                     raise
-                if tool == "get_data" and not _attempt_recorded.get():
+                if tool == "get_data" and not attempt_recorded.get():
                     # The budget's cancel passes through `_recorded_get_data`
                     # without reaching its own recording, so the attempt is
                     # recorded here, unless it already left an observation.
@@ -496,7 +496,7 @@ class McpExecutor:
         """
         component_id = args.get("component_id")
         revise = isinstance(component_id, str) and bool(component_id)
-        named = hint if revise else _complete_frame(args.get("intent"))
+        named = hint if revise else complete_frame(args.get("intent"))
         key = current_conversation_key.get()
         if self._card_lineages is None or key is None:
             return _Restore(named=named, carry=not revise)
@@ -540,7 +540,7 @@ class McpExecutor:
         assert self._card_lineages is not None
         return await bounded_read(
             self._card_lineages.card_lineage(*key, component_id=component_id, frame=frame),
-            budget_s=_LINEAGE_READ_BUDGET_S,
+            budget_s=LINEAGE_READ_BUDGET_S,
             held=self._abandoned_reads,
             logger=logger,
             what=lambda: (
@@ -549,7 +549,7 @@ class McpExecutor:
             ),
         )
 
-    async def _drawn(self, written: _Written, *, read: tuple[str, str] | None) -> dict[str, Any]:
+    async def _drawn(self, written: Written, *, read: tuple[str, str] | None) -> dict[str, Any]:
         """The outcome of a `write_component` the platform stored, once
         `_retried` and its deadline are done with: the card assembled on the
         lineage the store holds for the frame the platform resolved it to
@@ -562,7 +562,7 @@ class McpExecutor:
         frame. The write was sent, so a read that fails is logged and the card
         is judged on what the store holds."""
         envelope = written.envelope
-        frame = _resolved_frame(envelope)
+        frame = resolved_frame(envelope)
         key = current_conversation_key.get()
         if (
             self._card_lineages is not None
@@ -578,12 +578,12 @@ class McpExecutor:
             reply=written.body, envelope=envelope, period=written.period
         )
         component = assembled.component if assembled is not None else None
-        if (withheld := _withheld_card(component, written.args)) is not None:
+        if (withheld := withheld_card(component, written.args)) is not None:
             return withheld
         assert assembled is not None and component is not None
-        for spec_id in _served_spec_ids(assembled.lineage):
+        for spec_id in served_spec_ids(assembled.lineage):
             note_spec_use("drawn", spec_id)
-        title = (written.args.get("intent") or {}).get("title") or _envelope_title(envelope)
+        title = (written.args.get("intent") or {}).get("title") or envelope_title(envelope)
         summary = f"{component['type']}: {title}" if title else None
         outcome = {"outcome": "ok", "frame_refs": [], "component": component, "summary": summary}
         if isinstance(written.write_token, str) and written.write_token:
@@ -676,29 +676,29 @@ class McpExecutor:
                 "get_data", args, on_progress=on_progress, meta=meta
             )
         except _McpTimeoutError:
-            _record_get_data(
+            record_get_data(
                 partial(record_tool_failure, "get_data", outcome="timeout"),
                 background=background,
             )
-            _attempt_recorded.set(True)
+            attempt_recorded.set(True)
             raise
         except asyncio.CancelledError:
-            budget = _attempt_budget.get()
+            budget = attempt_budget.get()
             if budget is None or not budget.expired():
-                _record_get_data(
+                record_get_data(
                     partial(record_tool_failure, "get_data", outcome="cancelled"),
                     background=background,
                 )
-                _attempt_recorded.set(True)
+                attempt_recorded.set(True)
             raise
         except Exception:
-            _record_get_data(
+            record_get_data(
                 partial(record_tool_failure, "get_data", outcome="transport_failed"),
                 background=background,
             )
-            _attempt_recorded.set(True)
+            attempt_recorded.set(True)
             raise
-        _record_get_data(
+        record_get_data(
             partial(
                 record_tool_result,
                 "get_data",
@@ -707,7 +707,7 @@ class McpExecutor:
             ),
             background=background,
         )
-        _attempt_recorded.set(True)
+        attempt_recorded.set(True)
         return result
 
     async def _get_data(
@@ -715,7 +715,7 @@ class McpExecutor:
     ) -> dict[str, Any]:
         result = await self._recorded_get_data(args, on_progress=on_progress)
         if result.is_error:
-            return _refusal_outcome(result.structured_content, fallback_text=_result_text(result))
+            return refusal_outcome(result.structured_content, fallback_text=result_text(result))
         manifest = await manifest_with_stat_vars(result.structured_content or {})
         # The frame goes straight to describe_frame and charts, which read it from
         # apis under the pair `put_retrieval` returns. The materialisation
@@ -723,7 +723,7 @@ class McpExecutor:
         ref = self._provenance.put_retrieval(
             conversation=current_conversation_id.get(),
             manifest=manifest,
-            requested_spec_id=_requested_spec(args),
+            requested_spec_id=requested_spec(args),
         )
         store_ref = retrieval_frame_ref(manifest)
         coverage = manifest.get("coverage") or {}
@@ -739,7 +739,7 @@ class McpExecutor:
             "outcome": "ok",
             "frame_refs": [ref],
             "store_refs": [store_ref],
-            "summary": _manifest_summary(manifest),
+            "summary": manifest_summary(manifest),
             "rows": coverage.get("rows"),
             "warnings": manifest.get("warnings") or [],
             **({"period_note": note} if (note := period_note(coverage)) else {}),
@@ -765,12 +765,12 @@ class McpExecutor:
         except CardWithheld as withheld:
             if withheld.refusal["code"] != HarnessCode.ROLLING_REPLAY_PENDING:
                 refusal = harness_refusal(
-                    code=HarnessCode.ROLLING_REPLAY_REFUSED, message=_DESCRIBE_REFUSED_MESSAGE
+                    code=HarnessCode.ROLLING_REPLAY_REFUSED, message=DESCRIBE_REFUSED_MESSAGE
                 )
                 return {"outcome": "refusal", "refusal": refusal}
             refusal = harness_refusal(
                 code=HarnessCode.TRANSIENT_UNAVAILABLE,
-                message=_DESCRIBE_PENDING_MESSAGE,
+                message=DESCRIBE_PENDING_MESSAGE,
                 retry_mode=WireRetryMode.RETRY_AFTER_DELAY,
             )
             return {"outcome": "refusal", "refusal": refusal}
@@ -793,7 +793,7 @@ class McpExecutor:
         # before anything reads it, and handed on only beside the component.
         body = result.structured_content or {}
         write_token = body.pop(WRITE_TOKEN_KEY, None)
-        result.content = _without_write_token_text(result.content)
+        result.content = without_write_token_text(result.content)
         return result, body, write_token
 
     async def _presentation(
@@ -802,8 +802,8 @@ class McpExecutor:
         """A `describe_frame` or `describe_component` call, in the outcome grammar."""
         result, body, _ = await self._presentation_call(tool, args, on_progress=on_progress)
         if result.is_error:
-            return _presentation_refusal_outcome(
-                body, result.meta, fallback_text=_result_text(result)
+            return presentation_refusal_outcome(
+                body, result.meta, fallback_text=result_text(result)
             )
         if tool == "describe_frame":
             return await self._described_frame(args, body)
@@ -819,7 +819,7 @@ class McpExecutor:
 
     async def _write(
         self, tool: str, args: dict[str, Any], *, on_progress: ProgressCallback | None = None
-    ) -> dict[str, Any] | _Written:
+    ) -> dict[str, Any] | Written:
         """One `write_component` call: the refusal in the outcome grammar, or
         the stored write (`_Written`) for `__call__` to assemble once
         `_retried` returns, so restoring the resolved frame's lineage and the
@@ -828,8 +828,8 @@ class McpExecutor:
             tool, args, on_progress=on_progress
         )
         if result.is_error:
-            return _presentation_refusal_outcome(
-                body, result.meta, fallback_text=_result_text(result)
+            return presentation_refusal_outcome(
+                body, result.meta, fallback_text=result_text(result)
             )
         envelope = (result.meta or {}).get(RESOLVED_PAYLOAD_META_KEY)
         if not isinstance(envelope, dict) or not isinstance(envelope.get("component"), dict):
@@ -850,7 +850,7 @@ class McpExecutor:
                 ),
             }
         period = (result.meta or {}).get(PERIOD_META_KEY)
-        return _Written(
+        return Written(
             body=body,
             envelope=envelope,
             write_token=write_token,
@@ -938,7 +938,7 @@ class McpExecutor:
             spec_id=frame_ref.get("spec_id"),
             content_version=frame_ref.get("content_version"),
         )
-        frame_warnings = [*await _derived_frame_warnings(frame_ref), *step_warnings]
+        frame_warnings = [*await derived_frame_warnings(frame_ref), *step_warnings]
         component = {
             "component_id": component_id,
             "revision": revision,
@@ -946,7 +946,7 @@ class McpExecutor:
             "catalog_version": catalog_version,
             "min_catalog_version": catalog_version,
             "payload": envelope,
-            "fact_summary": _wire_fact_summary(
+            "fact_summary": wire_fact_summary(
                 platform_facts,
                 component=envelope["component"],
                 component_id=component_id,
@@ -955,15 +955,15 @@ class McpExecutor:
                 indicator_count=(
                     frame_stat_var_count
                     if frame_stat_var_count is not None
-                    else summed_stat_var_count(manifest) or len(_manifest_stat_vars(manifest))
+                    else summed_stat_var_count(manifest) or len(manifest_stat_vars(manifest))
                 ),
             ),
-            "provenance": _wire_provenance(
+            "provenance": wire_provenance(
                 frame_ref=frame_ref,
                 lineage=lineage,
                 manifest=manifest,
                 platform_facts=platform_facts,
-                partial_period=_envelope_partial_period(envelope),
+                partial_period=envelope_partial_period(envelope),
                 drawn=platform_facts.get("window") or axis_window(envelope["component"]),
                 frame_warnings=frame_warnings,
             ),

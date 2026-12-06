@@ -23,7 +23,7 @@ from harness.pipeline.execution.ledger import (
     new_run,
 )
 from harness.pipeline.surface.context import current_conversation_key
-from harness.studio.store.serialize import _assign_changed, _shallow_copy
+from harness.studio.store.serialize import assign_changed, shallow_copy
 from harness.studio.store.standing import ConversationStale, Renewal
 from harness.studio.store.store import StudioStore
 from harness.turn.conversation.state import ConversationState, _next_manifest
@@ -230,13 +230,13 @@ def test_a_canvas_write_keeps_the_spec_uses_its_turn_noted_meanwhile() -> None:
     noted while the copy was out is kept beside the copy's own."""
     live = ConversationState(conversation_id="conv-usage")
     live.turn_usage = TurnUsage(trace_id="tr_1", fetched_specs=["spec_a"])
-    work, base = _shallow_copy(live), _shallow_copy(live)
+    work, base = shallow_copy(live), shallow_copy(live)
     live.note_spec_use("fetched", "spec_b")
     live.note_spec_use("drawn", "spec_c")
     work.note_spec_use("fetched", "spec_d")
     work.turn_usage = dataclasses.replace(work.turn_usage, carried_tokens=7)
 
-    _assign_changed(live, work, base)
+    assign_changed(live, work, base)
 
     assert live.turn_usage.carried_tokens == 7
     assert live.turn_usage.fetched_specs == ["spec_a", "spec_d", "spec_b"]
@@ -249,12 +249,12 @@ def test_a_canvas_write_keeps_the_chain_reset_its_turn_noted_meanwhile() -> None
     line names the opening its request sent."""
     live = ConversationState(conversation_id="conv-reset")
     live.turn_usage = TurnUsage(trace_id="tr_1", history_chain="extended", carried_tokens=9040)
-    work, base = _shallow_copy(live), _shallow_copy(live)
+    work, base = shallow_copy(live), shallow_copy(live)
     live.turn_usage.history_chain = "reset:model_changed"
     live.turn_usage.carried_tokens = None
     work.note_spec_use("fetched", "spec_a")
 
-    _assign_changed(live, work, base)
+    assign_changed(live, work, base)
 
     assert live.turn_usage.fetched_specs == ["spec_a"]
     assert (live.turn_usage.history_chain, live.turn_usage.carried_tokens) == (

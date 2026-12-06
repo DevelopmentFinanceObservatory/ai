@@ -32,10 +32,10 @@ from harness.pipeline.contracts import (
     harness_refusal,
 )
 from harness.studio.clients.resolver import (
-    _LICENCE_NOT_STATED,
-    _UNKNOWN_SOURCE,
-    _WINDOW_PENDING_MESSAGE,
-    _WINDOW_UNKNOWN_MESSAGE,
+    LICENCE_NOT_STATED,
+    UNKNOWN_SOURCE,
+    WINDOW_PENDING_MESSAGE,
+    WINDOW_UNKNOWN_MESSAGE,
 )
 from harness.wire.frames import log_unreadable_card, stored_card_fault
 
@@ -45,7 +45,7 @@ _DERIVED_PREFIX = "ops_"
 
 
 @dataclasses.dataclass(frozen=True)
-class _Written:
+class Written:
     """A `write_component` the platform stored, before its card is
     assembled: the result's model vocabulary, its resolved revision, the
     create's write token, the arguments sent and the period members the
@@ -60,21 +60,21 @@ class _Written:
     period: dict[str, Any] = dataclasses.field(default_factory=dict)
 
 
-def _refusal_of(outcome: Mapping[str, Any] | _Written) -> dict[str, Any] | None:
+def refusal_of(outcome: Mapping[str, Any] | Written) -> dict[str, Any] | None:
     """The refusal `outcome` states, or `None` for any other outcome."""
-    if isinstance(outcome, _Written) or outcome.get("outcome") != "refusal":
+    if isinstance(outcome, Written) or outcome.get("outcome") != "refusal":
         return None
     return outcome.get("refusal")
 
 
-def _resolved_frame(envelope: Mapping[str, Any]) -> tuple[str, str] | None:
+def resolved_frame(envelope: Mapping[str, Any]) -> tuple[str, str] | None:
     """The frame the platform resolved a written card to, the complete pair
     its resolved revision names first (`provenance.inputs[0]`), or `None`."""
     inputs = (envelope.get("provenance") or {}).get("inputs") or []
-    return _complete_frame({"frame_ref": inputs[0] if inputs else None})
+    return complete_frame({"frame_ref": inputs[0] if inputs else None})
 
 
-def _complete_frame(intent: Any) -> tuple[str, str] | None:
+def complete_frame(intent: Any) -> tuple[str, str] | None:
     """The `(spec_id, content_version)` of the frame `intent` names, or `None`
     when it names no frame or not both members, such as a bare `spec_` id
     the platform resolves to a pair itself."""
@@ -92,7 +92,7 @@ def _complete_frame(intent: Any) -> tuple[str, str] | None:
     return None
 
 
-def _served_spec_ids(lineage: Lineage | None) -> list[str]:
+def served_spec_ids(lineage: Lineage | None) -> list[str]:
     """The spec_id the datasets door serves each retrieval in `lineage`
     under (`ProvenanceInput.served_ref`), once each, so a card drawn from a
     derived frame names the retrievals behind it."""
@@ -100,7 +100,7 @@ def _served_spec_ids(lineage: Lineage | None) -> list[str]:
     return list(dict.fromkeys(spec_id for spec_id in served if spec_id))
 
 
-def _withheld_card(component: dict[str, Any] | None, args: dict[str, Any]) -> dict[str, Any] | None:
+def withheld_card(component: dict[str, Any] | None, args: dict[str, Any]) -> dict[str, Any] | None:
     """The refusal for a `write_component` result the platform accepted and the
     harness will not pass on, or `None` when `component` (as
     `McpExecutor._assemble_component` built it, `None` when no manifest is
@@ -143,18 +143,18 @@ def _withheld_card(component: dict[str, Any] | None, args: dict[str, Any]) -> di
     return {"outcome": "refusal", "refusal": refusal}
 
 
-def _card_withheld_words(withheld: CardWithheld) -> dict[str, Any]:
+def card_withheld_words(withheld: CardWithheld) -> dict[str, Any]:
     """The refusal of a card the rolling-card rules withheld, in Studio's words. A rule's
     own refusal carries them; a window read that failed (`WindowUnread`) is worded here,
     since its code is the store's or dfo-apis'."""
     if not isinstance(withheld, WindowUnread):
         return withheld.refusal
     pending = withheld.code == "service_unavailable"
-    message = _WINDOW_PENDING_MESSAGE if pending else _WINDOW_UNKNOWN_MESSAGE
+    message = WINDOW_PENDING_MESSAGE if pending else WINDOW_UNKNOWN_MESSAGE
     return {**withheld.refusal, "message": message}
 
 
-def _safe_to_repeat(tool: str, refusal: dict[str, Any]) -> bool:
+def safe_to_repeat(tool: str, refusal: dict[str, Any]) -> bool:
     """Whether a refused `tool` call may be made again.
 
     `write_component` mints a fresh write token per call, so repeating it after
@@ -169,20 +169,20 @@ def _safe_to_repeat(tool: str, refusal: dict[str, Any]) -> bool:
     return isinstance(fix, dict) and "rows_requested" in fix
 
 
-def _envelope_title(envelope: dict[str, Any]) -> str | None:
+def envelope_title(envelope: dict[str, Any]) -> str | None:
     """The resolved component's title text, or `None` for a member that
     carries no title (a note, a source card)."""
     title = envelope["component"].get("title")
     return title.get("text") if isinstance(title, dict) else None
 
 
-def _requested_spec(args: Mapping[str, Any]) -> str | None:
+def requested_spec(args: Mapping[str, Any]) -> str | None:
     """The spec_id a `get_data` call's `args` ask for, `None` when they name none."""
     spec_id = args.get("spec_id")
     return spec_id if isinstance(spec_id, str) and spec_id else None
 
 
-def _refusal_outcome(
+def refusal_outcome(
     structured: dict[str, Any] | None, *, fallback_text: str = "", advice: str | None = None
 ) -> dict[str, Any]:
     """A service refusal as the executor's `{"outcome": "refusal", ...}`.
@@ -212,7 +212,7 @@ def _refusal_outcome(
     return {"outcome": "refusal", "refusal": refusal}
 
 
-def _presentation_refusal_outcome(
+def presentation_refusal_outcome(
     structured: dict[str, Any] | None, meta: dict[str, Any] | None, *, fallback_text: str
 ) -> dict[str, Any]:
     """A presentation-mcp refusal as `_refusal_outcome` states it.
@@ -233,7 +233,7 @@ def _presentation_refusal_outcome(
     body = structured or {}
     parts = (meta or {}).get(REFUSAL_META_KEY) or {}
     detail, advice, values = parts.get("detail"), parts.get("advice"), parts.get("values")
-    outcome = _refusal_outcome(
+    outcome = refusal_outcome(
         {
             **body,
             "message": detail if isinstance(detail, str) else body.get("message"),
@@ -259,7 +259,7 @@ def _first_line(text: str, *, limit: int = 160) -> str | None:
     return line if len(line) <= limit else line[: limit - 1] + "\u2026"
 
 
-def _manifest_summary(manifest: dict[str, Any]) -> str | None:
+def manifest_summary(manifest: dict[str, Any]) -> str | None:
     """A one-line human result for the Activity feed ("64 observations,
     1960\u20132023 \u00b7 WorldDevelopmentIndicators"), read off the wire
     manifest's coverage, series count and citation, with no model involved."""
@@ -283,14 +283,14 @@ def _manifest_summary(manifest: dict[str, Any]) -> str | None:
     return _first_line(" \u00b7 ".join(parts)) if parts else None
 
 
-def _result_text(result: Any) -> str:
+def result_text(result: Any) -> str:
     """Plain text of a tool result's content blocks, for refusal fallback."""
     return " ".join(
         text for block in (result.content or []) if (text := getattr(block, "text", ""))
     )
 
 
-def _wire_fact_summary(
+def wire_fact_summary(
     platform_facts: dict[str, Any],
     *,
     component: dict[str, Any],
@@ -330,7 +330,7 @@ def _wire_fact_summary(
         for entry in platform_facts.get("series") or []
     ]
     citation = (manifest or {}).get("citation") or {}
-    source_label = citation.get("text") or _platform_source(platform_facts) or _UNKNOWN_SOURCE
+    source_label = citation.get("text") or _platform_source(platform_facts) or UNKNOWN_SOURCE
     total = max(indicator_count, 1)
     summary: dict[str, Any] = {
         "component_id": component_id,
@@ -385,7 +385,7 @@ def _endpoint_periods(component: dict[str, Any]) -> dict[str, dict[str, str]]:
     return periods
 
 
-def _manifest_stat_vars(manifest: dict[str, Any] | None) -> list[str]:
+def manifest_stat_vars(manifest: dict[str, Any] | None) -> list[str]:
     """The distinct StatVar refs the manifest resolved (manifests may repeat one)."""
     entries = ((manifest or {}).get("trace") or {}).get("resolved_stat_vars") or []
     return list(dict.fromkeys(str(entry["ref"]) for entry in entries if entry.get("ref")))
@@ -399,7 +399,7 @@ def _platform_source(platform_facts: dict[str, Any]) -> str | None:
     return None
 
 
-def _envelope_partial_period(envelope: Mapping[str, Any]) -> bool:
+def envelope_partial_period(envelope: Mapping[str, Any]) -> bool:
     """Whether the resolved revision `envelope` states that a row its card draws
     lies in a period its source marked partial.
 
@@ -473,7 +473,7 @@ def _data_through(manifest: Mapping[str, Any], lineage: Lineage) -> str:
     return str(min(last_actual, window_year) if window_year is not None else last_actual)
 
 
-async def _derived_frame_warnings(frame_ref: Mapping[str, Any]) -> list[dict[str, Any]]:
+async def derived_frame_warnings(frame_ref: Mapping[str, Any]) -> list[dict[str, Any]]:
     """The warnings dfo-apis serves for the derived (`ops_`) frame `frame_ref`
     (`harness.derived_frames.derived_warnings`), one read per card. Empty for a
     retrieval's frame or a pair that is not complete.
@@ -527,7 +527,7 @@ def _wire_warnings(
     ]
 
 
-def _wire_provenance(
+def wire_provenance(
     *,
     frame_ref: dict[str, Any],
     lineage: Lineage,
@@ -595,7 +595,7 @@ def _wire_provenance(
             {
                 "id": str(source.get("ref") or source.get("label") or "unknown"),
                 "name": str(source.get("label") or source.get("ref") or "unknown"),
-                "licence": str(source.get("license") or "").strip() or _LICENCE_NOT_STATED,
+                "licence": str(source.get("license") or "").strip() or LICENCE_NOT_STATED,
             }
             for source in citation.get("sources") or [{}]
         ],

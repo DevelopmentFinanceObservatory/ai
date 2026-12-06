@@ -93,66 +93,66 @@ from harness.plan.model.plan import Plan as PlannerPlan
 from harness.plan.state.plan_slots import PLAN_STATE_KEY
 from harness.studio.store.writes import keep_turn_records
 from harness.studio.translate.details import (
-    _CHART_TYPES,
-    _LINE_DETAIL_CAP,
-    _LOOKING_AT_DATA,
-    _READING_ABOUT_DFO,
-    _READING_CANVAS,
-    _READING_DFO_HOLDINGS,
-    _READING_LABELS,
-    _READING_STAGES,
-    _STEP_DETAIL_CAP,
-    _UNSHOWN_RECORDED_TOOLS,
-    _WORKING_ON_PLAN,
-    _WORKING_OUT_NEXT_STEP,
-    _answer_failure,
-    _asked_charts,
-    _asks_correction,
-    _asks_detail,
-    _caveats,
-    _ChartKey,
-    _charts_detail,
-    _charts_outcome,
-    _charts_to_correct,
-    _choice_members,
-    _cut_at_word,
-    _data_phrase,
-    _decision_kind,
-    _explain_detail,
-    _facts,
-    _is_canvas_listing,
-    _listed_charts,
-    _offered_text,
-    _plan_step_detail,
-    _search_default,
-    _search_detail,
-    _search_limits,
-    _searched_for,
-    _searches_part_again,
-    _sources_detail,
-    _step_label,
-    _switch_failed,
-    _switchable,
-    _tool_call_label,
-    _year_span,
+    CHART_TYPES,
+    LINE_DETAIL_CAP,
+    LOOKING_AT_DATA,
+    READING_ABOUT_DFO,
+    READING_CANVAS,
+    READING_DFO_HOLDINGS,
+    READING_LABELS,
+    READING_STAGES,
+    STEP_DETAIL_CAP,
+    UNSHOWN_RECORDED_TOOLS,
+    WORKING_ON_PLAN,
+    WORKING_OUT_NEXT_STEP,
+    ChartKey,
+    answer_failure,
+    asked_charts,
+    asks_correction,
+    asks_detail,
+    caveats,
+    charts_detail,
+    charts_outcome,
+    charts_to_correct,
+    choice_members,
+    cut_at_word,
+    data_phrase,
+    decision_kind,
+    explain_detail,
+    facts,
+    is_canvas_listing,
+    listed_charts,
+    offered_text,
     plan_approved,
+    plan_step_detail,
+    search_default,
+    search_detail,
+    search_limits,
+    searched_for,
+    searches_part_again,
+    sources_detail,
+    step_label,
+    switch_failed,
+    switchable,
+    tool_call_label,
+    year_span,
 )
-from harness.studio.translate.fatal import _stream_fatal, failure_detail
+from harness.studio.translate.fatal import failure_detail, stream_fatal
 from harness.studio.translate.questions import (
-    _asked_question,
-    _kept_question,
-    _plan_from_payload,
-    _planner_question,
+    asked_question,
+    kept_question,
+    plan_from_payload,
+    planner_question,
 )
 from harness.studio.translate.recording import (
-    _ExecutorRecord,
-    _failed_detail,
-    _record_detail,
-    _record_label,
-    _RecordingExecutor,
-    _RecordingSurface,
-    _refused_detail,
-    _settled_detail,
+    ExecutorRecord,
+    RecordingExecutor,
+    RecordingSurface,
+    failed_detail,
+    record_detail,
+    record_label,
+    refused_detail,
+    settled_detail,
 )
 from harness.tools.call import HANDED_OFF
 from harness.tools.charts import cut_cards
@@ -223,7 +223,7 @@ _RESOLVED_BY_TO_WIRE = {"planner_default": "default", "user": "user"}
 # the line's duration covers it. The label stays generic: a call's arguments
 # are a patch on the recorded plan, so they name only the datasets the patch
 # changes, and the recorded plan is not yet the one being checked. The
-# closing frame's `detail` names the recorded plan's data (`_data_phrase`),
+# closing frame's `detail` names the recorded plan's data (`data_phrase`),
 # which Studio shows as the line's summary.
 _CHECKING = "Checking the plan against the data"
 
@@ -266,7 +266,7 @@ type SegmentEvent = GraphEvent | TurnEvent
 type RecordMarks = tuple[int, int | None] | None
 
 
-class _EventRecords:
+class EventRecords:
     """The half of a segment's translation that runs in the task running
     the segment. It marks each event with how many calls the recorders
     held for the conversation as it was emitted (`RecordMarks`), and reads
@@ -274,7 +274,7 @@ class _EventRecords:
     the event (`_Translator.translate_recorded`)."""
 
     def __init__(
-        self, recorder: _RecordingExecutor, surface_recorder: _RecordingSurface | None = None
+        self, recorder: RecordingExecutor, surface_recorder: RecordingSurface | None = None
     ) -> None:
         self._recorder = recorder
         self._surface_recorder = surface_recorder
@@ -299,7 +299,7 @@ class _PlanStepIds(TypedDict, total=False):
     plan_step_id: str
 
 
-class _Translator:
+class Translator:
     """One turn segment's translation of its events into wire frames.
 
     Stateful over the segment: `paused` is set when a pausing frame
@@ -362,8 +362,8 @@ class _Translator:
         self,
         *,
         conversation: ConversationState,
-        recorder: _RecordingExecutor,
-        surface_recorder: _RecordingSurface | None = None,
+        recorder: RecordingExecutor,
+        surface_recorder: RecordingSurface | None = None,
         approving: PlanProposed | None = None,
         restored: Sequence[PlanApproved] = (),
         places: bool = False,
@@ -389,7 +389,7 @@ class _Translator:
         # segment, which this segment sends again, under fresh `seq`s, before
         # its first frame of its own (`_take_restored`).
         self._restored = list(restored)
-        # The wire `step_id` each step (`_ExecutorRecord.step_id`) was given
+        # The wire `step_id` each step (`ExecutorRecord.step_id`) was given
         # at its first frame, so its later frames update the same line.
         self._wire_step_ids: dict[str, str] = {}
         # The label each step's line opened with, beside its wire id, which the
@@ -436,7 +436,7 @@ class _Translator:
         # corrected chart, each with the number of calls made before it and
         # the `_chart_key` of those charts: a later call that completes and
         # asks for every one of them again corrects it.
-        self._unredrawn: list[tuple[int, frozenset[_ChartKey], _FailedStep]] = []
+        self._unredrawn: list[tuple[int, frozenset[ChartKey], _FailedStep]] = []
         # Quiet calls refused as ones to correct, by `_correction_key`, each
         # with the number of calls made before it and its failure sentence:
         # shown at the segment's end unless a later call under the key
@@ -478,7 +478,7 @@ class _Translator:
             frame.model_copy(update={"seq": self._conversation.next_seq()}) for frame in restored
         ]
 
-    async def _translate(self, event: SegmentEvent, records: list[_ExecutorRecord]) -> list[Any]:
+    async def _translate(self, event: SegmentEvent, records: list[ExecutorRecord]) -> list[Any]:
         """The frames of `event`: those of `records`, the calls recorded
         before it, then its own."""
         # A paused segment ends on its pause frame.
@@ -486,7 +486,7 @@ class _Translator:
             return []
         match event:
             case StepProgress():
-                # A report takes no records (`_EventRecords`): the step
+                # A report takes no records (`EventRecords`): the step
                 # endings that follow the run take them.
                 return [*self._close_starting(), self._running_step(event)]
             case TurnFailed(error=error):
@@ -496,7 +496,7 @@ class _Translator:
                 # sentence: the run raised with no ending for it.
                 frames = await self._record_frames(records)
                 closing = self._close_running_steps("")
-                fatal = _stream_fatal(self._conversation, error)
+                fatal = stream_fatal(self._conversation, error)
                 detail = fatal.error.detail
                 return [
                     *frames,
@@ -586,7 +586,7 @@ class _Translator:
                 if not pick:
                     self._conversation.turn_choice_baseline = {}
                 frames.extend(
-                    self._open_status("Revising the plan" if revising else _WORKING_ON_PLAN)
+                    self._open_status("Revising the plan" if revising else WORKING_ON_PLAN)
                 )
             case StepSettled():
                 frames.extend(self._settled(event))
@@ -651,7 +651,7 @@ class _Translator:
             self._line_labels.clear()
         return frames
 
-    def _plan_of(self, record: _ExecutorRecord) -> PlanLink | None:
+    def _plan_of(self, record: ExecutorRecord) -> PlanLink | None:
         """The plan step whose frame the card `record` wrote draws, as
         `make_charts` read it off the frame's registration
         (`_ExecutorRecord.plan_step`): the wire id of the approved plan of its
@@ -718,7 +718,7 @@ class _Translator:
             return []
         if outcome == Outcome.OK:
             detail = (
-                _data_phrase(PlannerPlan.model_validate_json(recorded))
+                data_phrase(PlannerPlan.model_validate_json(recorded))
                 if isinstance(recorded, str)
                 else None
             )
@@ -834,9 +834,7 @@ class _Translator:
             else {}
         )
         step_id = self._wire_step_id(step, seq=seq)
-        label = self._line_labels.setdefault(
-            step, _step_label(progress.verb, plan_labels.get(step))
-        )
+        label = self._line_labels.setdefault(step, step_label(progress.verb, plan_labels.get(step)))
         self._running_plan_steps.setdefault(step, (step_id, label, tool, time.monotonic()))
         return ActivityStep(
             event="activity.step",
@@ -845,7 +843,7 @@ class _Translator:
             label=label,
             status=StepStatus.RUNNING,
             tool=tool or None,
-            detail=_plan_step_detail(progress),
+            detail=plan_step_detail(progress),
             **self._plan_step(step),
         )
 
@@ -906,7 +904,7 @@ class _Translator:
         if step == self._answer_step:
             answer_label = plan_labels.get(step)
             self._answer_detail = (
-                _cut_at_word(answer_label, _LINE_DETAIL_CAP)
+                cut_at_word(answer_label, LINE_DETAIL_CAP)
                 if event.complete and answer_label
                 else None
             )
@@ -923,12 +921,12 @@ class _Translator:
                 seq=seq,
                 step_id=self._wire_step_id(step, seq=seq),
                 label=self._line_labels.setdefault(
-                    step, _step_label(event.verb, plan_labels.get(step))
+                    step, step_label(event.verb, plan_labels.get(step))
                 ),
                 status=StepStatus.COMPLETE if event.complete else StepStatus.FAILED,
                 tool=event.tool or None,
                 duration_ms=duration_ms,
-                detail=_settled_detail(event) if event.complete else _failed_detail(event),
+                detail=settled_detail(event) if event.complete else failed_detail(event),
                 **self._plan_step(step),
             )
         )
@@ -940,7 +938,7 @@ class _Translator:
         """Frames for every call recorded since the last drain."""
         return await self._record_frames(self._take_records())
 
-    def _take_records(self, marks: tuple[int, int | None] | None = None) -> list[_ExecutorRecord]:
+    def _take_records(self, marks: tuple[int, int | None] | None = None) -> list[ExecutorRecord]:
         """The calls recorded since the last drain, the surface's first:
         every one, or those recorded before `marks` (`_EventRecords`)."""
         conversation = current_conversation_id.get()
@@ -953,7 +951,7 @@ class _Translator:
             records = [*self._surface_recorder.drain(conversation, surface_mark), *records]
         return records
 
-    async def _record_frames(self, records: list[_ExecutorRecord]) -> list[Any]:
+    async def _record_frames(self, records: list[ExecutorRecord]) -> list[Any]:
         """Frames for `records`, after one `composition.updated` for each
         removal since the last drain. Every record of one step, retries
         included, shares that step's wire id.
@@ -972,7 +970,7 @@ class _Translator:
                 self._conversation.mark_removal_unreported()
             raise
 
-    async def _drained_frames(self, records: list[_ExecutorRecord], *, removal: bool) -> list[Any]:
+    async def _drained_frames(self, records: list[ExecutorRecord], *, removal: bool) -> list[Any]:
         """The frames `_record_frames` builds, with `removal` saying whether
         that drain took a removal no frame reported."""
         plan_labels = (
@@ -1030,11 +1028,11 @@ class _Translator:
                     event="activity.step",
                     seq=seq,
                     step_id=step_id,
-                    label=_record_label(record, plan_labels),
+                    label=record_label(record, plan_labels),
                     status=StepStatus.FAILED if refused else StepStatus.COMPLETE,
                     tool=record.tool,
                     duration_ms=record.duration_ms,
-                    detail=_refused_detail(record) if refused else _record_detail(record),
+                    detail=refused_detail(record) if refused else record_detail(record),
                     produced=(
                         StepProduced(
                             component_id=component["component_id"],
@@ -1080,7 +1078,7 @@ class _Translator:
         return frames
 
     async def _summed_frames(
-        self, records: Sequence[_ExecutorRecord]
+        self, records: Sequence[ExecutorRecord]
     ) -> dict[int, SummedFrame | None]:
         """The sum each card of `records` that lands a block rests on, by the
         record's `id`, read together within `SUMMED_READ_DEADLINE_S`. A read
@@ -1410,7 +1408,7 @@ class _Translator:
                         )
                     )
                 conversation.latest_plan_version = version
-            plan = _plan_from_payload(payload)
+            plan = plan_from_payload(payload)
             unit_offers = card_unit_offers(pause.state, payload.get("revision"))
             # The planner decisions whose switch the server applies, read by a dry run
             # of each, whose time the plan card's span carries.
@@ -1443,7 +1441,7 @@ class _Translator:
             # current_step_id` sets and each step's `StepProgress` and
             # `StepSettled` carry (`plan_display.card_rows` reads the same ids off the same
             # steps to build `steps` above); the fallback covers a plan
-            # whose workflow this payload's `_plan_from_payload` parse
+            # whose workflow this payload's `plan_from_payload` parse
             # somehow left unset. Recorded on the pending interrupt below,
             # beside the labels `/interrupt` restores on whichever instance
             # resumes the turn.
@@ -1507,15 +1505,15 @@ class _Translator:
                         ),
                         # A reason saying only that Search's default holds says nothing.
                         "reason": ""
-                        if _search_default(held)
+                        if search_default(held)
                         else named(decision.get("rationale", ""), decision=held),
                         "resolved_by": _RESOLVED_BY_TO_WIRE.get(
                             decision.get("resolved_by", ""), "default"
                         ),
                         "step_ids": decision_steps.get(decision["slot"]),
-                        "kind": _decision_kind(held, plan, unit_offers),
+                        "kind": decision_kind(held, plan, unit_offers),
                         # A unit row words its choice and alternatives as its options.
-                        **_choice_members(
+                        **choice_members(
                             held,
                             plan,
                             functools.partial(option_named, decision=held, options=offered),
@@ -1529,7 +1527,7 @@ class _Translator:
                 for held in [by_slot.get(decision["slot"])]
                 for offered in [decision.get("options") or ()]
             ]
-            choices = _switchable(decisions)
+            choices = switchable(decisions)
             card = PlanProposed(
                 event="plan.proposed",
                 seq=conversation.next_seq(),
@@ -1553,8 +1551,8 @@ class _Translator:
                 moved=[PlanMoved.model_validate(moved) for moved in payload["moved"]]
                 if payload.get("moved")
                 else None,
-                switch_failed=_switch_failed(payload),
-                caveats=_caveats(plan),
+                switch_failed=switch_failed(payload),
+                caveats=caveats(plan),
                 new_plan=True if new_plan else None,
             )
             frames.append(card)
@@ -1576,17 +1574,17 @@ class _Translator:
         # is dismissed with the whole pause. Each of several may be left to
         # the agent. The planner node's pause on the planner's ask carries
         # the ask call's arguments as `payload`, one question
-        # (`_planner_question`).
+        # (`planner_question`).
         asked = payload.get("questions")
         if asked:
             several = len(asked) > 1
             questions = [
-                _asked_question(question, skippable=several, features=conversation.client_features)
+                asked_question(question, skippable=several, features=conversation.client_features)
                 for question in asked
             ]
             skippable = not several
         else:
-            questions = [_planner_question(payload)]
+            questions = [planner_question(payload)]
             skippable = True
         frame = ElicitationRequest(
             event="elicitation.request",
@@ -1599,7 +1597,7 @@ class _Translator:
             adk_id=wire_id,
             kind="elicitation",
             questions=tuple(
-                _kept_question(question, entry)
+                kept_question(question, entry)
                 for question, entry in zip(questions, asked or [None], strict=True)
             ),
             skippable=skippable,
@@ -1651,11 +1649,11 @@ class _Translator:
         """The failed `make_charts` steps that a completed call of it, the
         `order`th made with `args`, corrects: those refused before it was made
         whose refused charts it asks for again, every one."""
-        corrected = self._redraws(_listed_charts(args), order)
+        corrected = self._redraws(listed_charts(args), order)
         self._unredrawn = [entry for entry in self._unredrawn if entry[2] not in corrected]
         return corrected
 
-    def _redraws(self, listed: frozenset[_ChartKey], order: int) -> list[_FailedStep]:
+    def _redraws(self, listed: frozenset[ChartKey], order: int) -> list[_FailedStep]:
         """The failed `make_charts` steps a call, the `order`th made, asking
         for the charts `listed` draws again: those refused before it was made
         whose refused charts are all among `listed`."""
@@ -1674,7 +1672,7 @@ class _Translator:
             for step_id, label, tool in steps
         ]
 
-    def _unshown(self, record: _ExecutorRecord) -> bool:
+    def _unshown(self, record: ExecutorRecord) -> bool:
         """A refused write `make_charts` sent once more
         (`_RecordingExecutor.supersede_write`), or a successful call no plan
         step made, to a tool whose work an agent tool call's own line already
@@ -1684,7 +1682,7 @@ class _Translator:
             return True
         return (
             record.step_id is None
-            and record.tool in _UNSHOWN_RECORDED_TOOLS
+            and record.tool in UNSHOWN_RECORDED_TOOLS
             and record.result.get("outcome") != "refusal"
         )
 
@@ -1767,7 +1765,7 @@ class _Translator:
                 self._quiet_calls[call.id or ""] = (name, args)
                 continue
             measure = self._measure(args.get("spec_id")) if name == "fetch" else None
-            label = _tool_call_label(name, args, measure)
+            label = tool_call_label(name, args, measure)
             detail = self._call_detail(name, args)
             frame = self._step(None, label, StepStatus.RUNNING, tool=name, detail=detail)
             self._open_calls[call.id or frame.step_id] = (
@@ -1801,13 +1799,13 @@ class _Translator:
         if not call_id:
             return []
         coming = []
-        for index, chart in enumerate(_asked_charts(args)[:MAX_CHARTS_PER_CALL]):
+        for index, chart in enumerate(asked_charts(args)[:MAX_CHARTS_PER_CALL]):
             if not isinstance(chart, Mapping):
                 continue
             kind, title = chart.get("type"), chart.get("title")
             # The arguments are the model's, read before the tool validates
             # them, so a type of any other kind is left to that check.
-            if not isinstance(kind, str) or kind not in _CHART_TYPES or not isinstance(title, str):
+            if not isinstance(kind, str) or kind not in CHART_TYPES or not isinstance(title, str):
                 continue
             placeholder = f"{step_id}.{index}"
             self._coming[(call_id, index)] = placeholder
@@ -1840,7 +1838,7 @@ class _Translator:
         return responses
 
     async def _agent_answers(
-        self, responses: list[types.FunctionResponse], records: list[_ExecutorRecord]
+        self, responses: list[types.FunctionResponse], records: list[ExecutorRecord]
     ) -> list[Any]:
         """The frames of `records`, the calls the answered tools made, then
         each of `responses` closing its call's step, then the status line the
@@ -1868,10 +1866,10 @@ class _Translator:
             if quiet is not None:
                 name, args = quiet
                 if name == "plan" and not failed:
-                    planned = _asks_detail(args)
-                if failed and _asks_correction(answer):
+                    planned = asks_detail(args)
+                if failed and asks_correction(answer):
                     self._held.setdefault(_correction_key(name, args), []).append(
-                        (self._calls, _answer_failure(answer))
+                        (self._calls, answer_failure(answer))
                     )
                 elif failed:
                     frames.append(
@@ -1879,10 +1877,10 @@ class _Translator:
                             _retry_key(name, args),
                             self._step(
                                 None,
-                                _tool_call_label(name, {}),
+                                tool_call_label(name, {}),
                                 StepStatus.FAILED,
                                 tool=name,
-                                detail=_answer_failure(answer),
+                                detail=answer_failure(answer),
                             ),
                         )
                     )
@@ -1900,11 +1898,11 @@ class _Translator:
                 }
             step_id, label, args, started, running = opened
             if failed:
-                status, detail = StepStatus.FAILED, _answer_failure(answer)
+                status, detail = StepStatus.FAILED, answer_failure(answer)
             else:
                 status, detail = self._outcome(response.name or "", args, answer)
                 if response.name == "search":
-                    self._offered_text |= _offered_text(args, answer)
+                    self._offered_text |= offered_text(args, answer)
             # Studio closes a `pending` line only on a frame with a duration;
             # every other status closes it by itself.
             timed = (
@@ -1915,7 +1913,7 @@ class _Translator:
             frame = self._step(step_id, label, status, tool=response.name, detail=detail, **timed)
             key = _retry_key(response.name or "", args)
             charted = response.name == "make_charts"
-            to_correct = _charts_to_correct(args, answer) if charted else frozenset()
+            to_correct = charts_to_correct(args, answer) if charted else frozenset()
             if status is StepStatus.FAILED and to_correct:
                 self._unredrawn.append((self._calls, to_correct, (step_id, label, response.name)))
                 frames.append(frame)
@@ -1923,7 +1921,7 @@ class _Translator:
                 correction = _correction_key(response.name or "", args)
                 frames.append(
                     self._failed_step(
-                        key, frame, correction=correction if _asks_correction(answer) else None
+                        key, frame, correction=correction if asks_correction(answer) else None
                     )
                 )
             else:
@@ -1933,7 +1931,7 @@ class _Translator:
                     if charted:
                         corrected += self._redrawn(args, order)
                     frames.extend(self._recover(key, corrected=corrected))
-            if response.name in _READING_STAGES:
+            if response.name in READING_STAGES:
                 kept = None if status is StepStatus.FAILED else running
                 read.append((response.name or "", args, answer, failed, kept))
         if not responses:
@@ -1941,7 +1939,7 @@ class _Translator:
         if handed_off == "plan":
             # The planner node opens this same line as it starts, which
             # keeps this one running through the hand-off.
-            frames.extend(self._open_status(_WORKING_ON_PLAN, detail=planned))
+            frames.extend(self._open_status(WORKING_ON_PLAN, detail=planned))
         elif handed_off is None:
             responded = {response.name or "" for response in responses}
             frames.extend(self._reading_status(read, records, responded))
@@ -1956,21 +1954,21 @@ class _Translator:
         result offered that search for (`_searches_part_again`), and the
         charts a `make_charts` call draws (`_charts_detail`)."""
         if name == "search":
-            searched = _searched_for(args)
+            searched = searched_for(args)
             if not searched:
                 return None
-            again = _searches_part_again(args, offered=self._offered_text)
-            return _cut_at_word(f"again: {searched}" if again else searched, _LINE_DETAIL_CAP)
+            again = searches_part_again(args, offered=self._offered_text)
+            return cut_at_word(f"again: {searched}" if again else searched, LINE_DETAIL_CAP)
         if name == "make_charts":
-            listed = _listed_charts(args)
+            listed = listed_charts(args)
             again = bool(listed) and bool(self._redraws(listed, self._calls))
-            return _charts_detail(args, again=again)
+            return charts_detail(args, again=again)
         return None
 
     def _reading_status(
         self,
         read: list[tuple[str, dict[str, Any], dict[str, Any], bool, str | None]],
-        records: list[_ExecutorRecord],
+        records: list[ExecutorRecord],
         responded: set[str],
     ) -> list[ActivityStep]:
         """The status line the agent's next model call runs under, naming
@@ -1985,39 +1983,39 @@ class _Translator:
         `make_charts` call that succeeded drew, as that call's line did, and
         no detail when every one failed."""
         names = {name for name, *_ in read}
-        stage = next((stage for stage in _READING_STAGES if stage in names), None)
+        stage = next((stage for stage in READING_STAGES if stage in names), None)
         if stage is None:
             if "explain_dfo" in responded:
-                return self._open_status(_READING_ABOUT_DFO)
+                return self._open_status(READING_ABOUT_DFO)
             if "sources" in responded:
-                return self._open_status(_READING_DFO_HOLDINGS)
+                return self._open_status(READING_DFO_HOLDINGS)
             if responded - _SKILL_READS:
-                return self._open_status(_WORKING_OUT_NEXT_STEP)
+                return self._open_status(WORKING_OUT_NEXT_STEP)
             return []
         results = [
             (args, answer, failed) for name, args, answer, failed, _ in read if name == stage
         ]
         if stage == "make_charts":
-            label = _READING_LABELS[stage]
+            label = READING_LABELS[stage]
             detail = next(
                 (running for name, *_, running in read if name == stage and running), None
             )
         elif stage == "fetch":
             label, detail = self._looking_at(results, records)
         elif stage == "search":
-            label = _READING_LABELS[stage]
-            limits = (_search_limits(answer) for _, answer, failed in results if not failed)
+            label = READING_LABELS[stage]
+            limits = (search_limits(answer) for _, answer, failed in results if not failed)
             detail = "; ".join(limit for limit in limits if limit)
-        elif stage == "recall" and all(_is_canvas_listing(stage, args) for args, *_ in results):
-            label, detail = _READING_CANVAS, None
+        elif stage == "recall" and all(is_canvas_listing(stage, args) for args, *_ in results):
+            label, detail = READING_CANVAS, None
         else:
-            label, detail = _READING_LABELS[stage], None
-        return self._open_status(label, detail=detail[:_STEP_DETAIL_CAP] if detail else None)
+            label, detail = READING_LABELS[stage], None
+        return self._open_status(label, detail=detail[:STEP_DETAIL_CAP] if detail else None)
 
     def _looking_at(
         self,
         fetched: list[tuple[dict[str, Any], dict[str, Any], bool]],
-        records: list[_ExecutorRecord],
+        records: list[ExecutorRecord],
     ) -> tuple[str, str | None]:
         """The line and detail for a batch of fetches. One fetch names its
         measure, and the years its data covers when its retrieval states
@@ -2027,7 +2025,7 @@ class _Translator:
             args, answer, failed = fetched[0]
             measure = None if failed else self._measure(args.get("spec_id"))
             if measure is None:
-                return _LOOKING_AT_DATA, None
+                return LOOKING_AT_DATA, None
             years = self._fetched_years(records).get(str(args.get("spec_id")))
             label = f"Looking at {measure}, {years}" if years else f"Looking at {measure}"
             summary = answer.get("summary")
@@ -2038,9 +2036,9 @@ class _Translator:
                 continue
             pieces = (self._measure(args.get("spec_id")), answer.get("summary"))
             lines.append(": ".join(str(piece) for piece in pieces if piece))
-        return _LOOKING_AT_DATA, "; ".join(line for line in lines if line) or None
+        return LOOKING_AT_DATA, "; ".join(line for line in lines if line) or None
 
-    def _fetched_years(self, records: list[_ExecutorRecord]) -> dict[str, str]:
+    def _fetched_years(self, records: list[ExecutorRecord]) -> dict[str, str]:
         """The years each fetch's retrieval in `records` covers, such as 2000-2023,
         by spec_id, read off the manifest the retrieval recorded. Empty with
         no surface recorder to read manifests through."""
@@ -2059,7 +2057,7 @@ class _Translator:
                 window = (manifest.get("coverage") or {}).get("window") or {}
                 start, end = window.get("start_year"), window.get("end_year")
                 if isinstance(start, int) and isinstance(end, int):
-                    years[str(record.args.get("spec_id"))] = _year_span(start, end)
+                    years[str(record.args.get("spec_id"))] = year_span(start, end)
         return years
 
     def _outcome(
@@ -2067,15 +2065,15 @@ class _Translator:
     ) -> tuple[StepStatus, str | None]:
         """A call that returned no error or refusal: its status and detail."""
         if name == "search":
-            return StepStatus.COMPLETE, _search_detail(_searched_for(args), answer)
+            return StepStatus.COMPLETE, search_detail(searched_for(args), answer)
         if name == "fetch":
-            return StepStatus.COMPLETE, _facts(answer.get("summary"), answer.get("period_note"))
+            return StepStatus.COMPLETE, facts(answer.get("summary"), answer.get("period_note"))
         if name == "make_charts":
-            return _charts_outcome(args, answer)
+            return charts_outcome(args, answer)
         if name == "explain_dfo":
-            return StepStatus.COMPLETE, _explain_detail(answer)
+            return StepStatus.COMPLETE, explain_detail(answer)
         if name == "sources":
-            return StepStatus.COMPLETE, _sources_detail(answer)
+            return StepStatus.COMPLETE, sources_detail(answer)
         return StepStatus.COMPLETE, None
 
     def _measure(self, spec_id: Any) -> str | None:
@@ -2188,9 +2186,7 @@ class _Translator:
         ]
         # A held refusal no later call corrected is a failed step after all.
         frames.extend(
-            self._step(
-                None, _tool_call_label(tool, {}), StepStatus.FAILED, tool=tool, detail=detail
-            )
+            self._step(None, tool_call_label(tool, {}), StepStatus.FAILED, tool=tool, detail=detail)
             for (tool, _), held in self._held.items()
             for _, detail in held
         )

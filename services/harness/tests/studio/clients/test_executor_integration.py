@@ -102,7 +102,7 @@ from harness.public_mcp.ops.ops import vouched_executor
 from harness.server import create_app
 from harness.settings import Settings
 from harness.studio.clients.executor import McpExecutor
-from harness.studio.translate.recording import _RecordingSurface
+from harness.studio.translate.recording import RecordingSurface
 from harness.tools.build import build_orchestrator_tools
 from harness.tools.call import OrchestratorCall
 from harness.turn.slots.frames import frame_id_for, register_frames
@@ -1830,7 +1830,7 @@ async def _studio_session(
         executor = McpExecutor(settings=Settings(), provenance=provenance, card_replay=card_replay)
         # The plan's steps run as the Studio runs them, so the final frame has
         # the provenance a card on it must cite.
-        recording = _RecordingSurface(surface, provenance=provenance)
+        recording = RecordingSurface(surface, provenance=provenance)
         schemas = {schema.name: schema for schema in await surface.list_tools()}
         plan = plan_of(schemas)
         _, outcome = await execute_approved_plan(plan, surface=recording)
@@ -2650,7 +2650,7 @@ async def test_a_retrieval_that_ends_a_plan_is_described_and_drawn_on_dfo_apis_c
     async with running_lifespan(app):
         surface = ParentSurface(servers=(data_mcp, analysis_mcp), executor=vouched_executor)
         provenance = ProvenanceStore()
-        recording = _RecordingSurface(surface, provenance=provenance)
+        recording = RecordingSurface(surface, provenance=provenance)
         schemas = {schema.name: schema for schema in await surface.list_tools()}
         plan = _kenya_donors_approved_plan(decision, schemas)
         _, outcome = await execute_approved_plan(plan, surface=recording, publisher=publisher)

@@ -52,8 +52,8 @@ from harness.pipeline.surface.tool_surface import (
 from harness.plan.model.plan import Plan
 from harness.plan.search.families import member_digest
 from harness.plan.terms.workflow import OpenAxis, SelectedSource
-from harness.studio.translate.recording import _RecordingExecutor, _RecordingSurface
-from harness.studio.translate.translator import _Translator
+from harness.studio.translate.recording import RecordingExecutor, RecordingSurface
+from harness.studio.translate.translator import Translator
 from harness.turn.conversation.state import ConversationState
 from harness.wire.frames import ActivityStep, StepStatus
 from testkit.harness.translating import translated
@@ -474,7 +474,7 @@ _BEFORE_ENDINGS = {
 }
 
 
-def _translator(surface: _RecordingSurface, plan: Plan) -> _Translator:
+def _translator(surface: RecordingSurface, plan: Plan) -> Translator:
     """A translator for conversation `c1`, whose plan card shows plan version 1,
     `plan`, a row for each of its steps."""
     assert plan.workflow is not None
@@ -482,9 +482,9 @@ def _translator(surface: _RecordingSurface, plan: Plan) -> _Translator:
     conversation = ConversationState(conversation_id="c1")
     conversation.plan_version_ids = {1: "plan_a"}
     conversation.latest_plan_version = 1
-    return _Translator(
+    return Translator(
         conversation=conversation,
-        recorder=_RecordingExecutor(_unused_executor, store=unconnected_store()),
+        recorder=RecordingExecutor(_unused_executor, store=unconnected_store()),
         surface_recorder=surface,
     )
 
@@ -513,7 +513,7 @@ async def test_each_kind_of_stop_closes_its_steps_line_with_its_sentence(
     del real_schemas
     current_conversation_id.set("c1")
     ran = scenario(request)
-    surface = _RecordingSurface(ran.surface)
+    surface = RecordingSurface(ran.surface)
     started: list[str] = []
     recorded: dict[str, StepEnding] = {}
     translator = _translator(surface, ran.plan)
