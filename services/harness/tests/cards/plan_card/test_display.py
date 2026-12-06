@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from evals.planner_entry.entry import RECORDINGS_DIR
+from evals.planner_entry.recordings import RECORDINGS_DIR
 from harness.agents.host.decision_pick import decision_pick
 from harness.agents.planner.submit.alignment.bases import SourceReadings
 from harness.agents.planner.submit.chain import _card_names

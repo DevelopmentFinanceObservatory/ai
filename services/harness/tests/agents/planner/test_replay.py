@@ -17,7 +17,7 @@ from typing import Any
 import pytest
 from common.apis.errors import LiveApisError
 from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
-from evals.planner_entry import entry, minimal_entry, replay_drafts, validate
+from evals.planner_entry import entry, minimal_entry, recordings, replay_drafts, run_types, validate
 from harness.agents.host import switch_outcome
 from harness.agents.host.adapter import PlannerAdapter
 from harness.agents.planner import carried
@@ -45,7 +45,7 @@ async def test_a_replay_skips_a_second_plan_call_the_planner_refused_unread(
     task_id = "rank-top-five-donors-ethiopia"
     record = {
         "task": task_id,
-        "schema": entry.RECORD_SCHEMA,
+        "schema": run_types.RECORD_SCHEMA,
         "arm": "baseline",
         "rep": 0,
         "output": {"drafts": [{"steps": []}, {"steps": []}]},
@@ -53,7 +53,7 @@ async def test_a_replay_skips_a_second_plan_call_the_planner_refused_unread(
     }
     (tmp_path / "records.jsonl").write_text(json.dumps(record) + "\n")
 
-    rows = await replay_drafts.replay([tmp_path], entry.RECORDINGS_DIR)
+    rows = await replay_drafts.replay([tmp_path], recordings.RECORDINGS_DIR)
 
     assert [(row.call, row.stage) for row in rows] == [(0, "lower")]
 
@@ -63,7 +63,7 @@ async def test_a_replay_skips_a_second_plan_call_the_planner_refused_unread(
 # it was written under.
 @pytest.mark.parametrize(
     ("schema", "arm", "prefix"),
-    [(entry.RECORD_SCHEMA, "baseline", ""), (7, "baseline", "minimal_"), (5, "m0", "m0_")],
+    [(run_types.RECORD_SCHEMA, "baseline", ""), (7, "baseline", "minimal_"), (5, "m0", "m0_")],
     ids=["current-schema", "schema-7-minimal-prefix", "schema-5-arm-prefix"],
 )
 async def test_a_replay_of_a_record_keeping_no_skill_call_stops_at_the_skill_read(
@@ -83,7 +83,7 @@ async def test_a_replay_of_a_record_keeping_no_skill_call_stops_at_the_skill_rea
     }
     (tmp_path / "records.jsonl").write_text(json.dumps(record) + "\n")
 
-    rows = await replay_drafts.replay([tmp_path], entry.RECORDINGS_DIR, arms=frozenset({arm}))
+    rows = await replay_drafts.replay([tmp_path], recordings.RECORDINGS_DIR, arms=frozenset({arm}))
 
     assert [(row.call, row.stage) for row in rows] == [(0, "unreplayable")]
     assert replay_drafts.UNKEPT.format(drafts=1) in replay_drafts.report(rows)
@@ -102,11 +102,11 @@ RECORDED_DRAFTS = json.loads((FIXTURES / "agents" / "minimal_planner_drafts.json
 )
 async def test_a_recorded_draft_lowers_to_a_plan_admission_admits(recorded: dict[str, Any]) -> None:
     entry.quiet_logs()
-    task = next(task for task in entry.load_every_task() if task.id == recorded["task"])
-    recording = entry.load_recording(task.recording_id)
+    task = next(task for task in recordings.load_every_task() if task.id == recorded["task"])
+    recording = recordings.load_recording(task.recording_id)
     record = {
         "task": task.id,
-        "schema": entry.RECORD_SCHEMA,
+        "schema": run_types.RECORD_SCHEMA,
         "arm": "baseline",
         "output": {"drafts": [recorded["draft"]]},
     }
@@ -132,11 +132,11 @@ async def test_a_replayed_change_removing_an_ask_goes_as_a_patch_of_the_prior_pl
     task_id = "amend-plan-comparison-uganda-health-education-aid"
     program = await base_program(task_id)
     program["removed_asks"] = [1]
-    task = next(task for task in entry.load_every_task() if task.id == task_id)
-    recording = entry.load_recording(task.recording_id)
+    task = next(task for task in recordings.load_every_task() if task.id == task_id)
+    recording = recordings.load_recording(task.recording_id)
     record = {
         "task": task_id,
-        "schema": entry.RECORD_SCHEMA,
+        "schema": run_types.RECORD_SCHEMA,
         "arm": "baseline",
         "output": {"drafts": [program]},
     }
@@ -254,7 +254,7 @@ async def test_a_replay_serves_each_tool_call_the_run_recorded_verbatim(
         calls = [*calls, searched]
     record = {
         "task": MALAWI,
-        "schema": entry.RECORD_SCHEMA,
+        "schema": run_types.RECORD_SCHEMA,
         "arm": "baseline",
         "rep": 0,
         "output": run.output,
@@ -264,7 +264,7 @@ async def test_a_replay_serves_each_tool_call_the_run_recorded_verbatim(
     (tmp_path / "records.jsonl").write_text(json.dumps(record) + "\n")
     replayed = _replayed_runs(monkeypatch)
 
-    rows = await replay_drafts.replay([tmp_path], entry.RECORDINGS_DIR)
+    rows = await replay_drafts.replay([tmp_path], recordings.RECORDINGS_DIR)
 
     assert [(row.call, row.stage) for row in rows] == [(0, stage)]
     if stage == "admission":
@@ -282,9 +282,9 @@ _STATED = "share-g7-africa-of-g7-developing-inclusive"
 
 async def _reference_program(task_id: str) -> dict[str, Any]:
     """The program the reference payload of `task_id` projects to."""
-    task = next(task for task in entry.load_tasks() if task.id == task_id)
+    task = next(task for task in recordings.load_tasks() if task.id == task_id)
     payload = validate.task_payloads(task)[0]
-    admitted = await validate.accepted_run(task, entry.load_recording(task.id), payload)
+    admitted = await validate.accepted_run(task, recordings.load_recording(task.id), payload)
     draft = project(Proposal(**payload.body), Readings.from_state(admitted.state))
     return draft.model_dump(mode="json", by_alias=True, exclude_defaults=True)
 
@@ -293,16 +293,16 @@ async def _stated_scope_record(read: Any) -> tuple[Any, dict[str, Any]]:
     """`_STATED`'s entry on its reference program with `read` as the stated-scope
     reader, and the record a run writes of it."""
     entry.quiet_logs()
-    task = next(task for task in entry.load_every_task() if task.id == _STATED)
-    recording = entry.load_recording(task.recording_id)
+    task = next(task for task in recordings.load_every_task() if task.id == _STATED)
+    recording = recordings.load_recording(task.recording_id)
     surface = entry.recorded_surface(recording, schemas=await validate.tool_schemas())
     model = validate.ScriptedModel([[("plan", await _reference_program(_STATED))]])
-    settings = entry.EntrySettings(client=model.client, stated_scope=read)
+    settings = run_types.EntrySettings(client=model.client, stated_scope=read)
     run = await minimal_entry.minimal_entry(task, recording, surface, settings=settings)
     assert run.error is None, run.error
     record = {
         "task": _STATED,
-        "schema": entry.RECORD_SCHEMA,
+        "schema": run_types.RECORD_SCHEMA,
         "arm": "baseline",
         "rep": 0,
         "output": run.output,
@@ -335,10 +335,12 @@ async def test_a_replay_serves_each_stated_scope_read_the_run_recorded(
     assert live == "stated_scope_unreadable"
     if kept == "none":
         record["tool_calls"] = [c for c in record["tool_calls"] if c is not read]
-    task = next(task for task in entry.load_every_task() if task.id == _STATED)
+    task = next(task for task in recordings.load_every_task() if task.id == _STATED)
     replayed = _replayed_runs(monkeypatch)
 
-    rows = await replay_drafts.replay_record(task, record, entry.load_recording(task.recording_id))
+    rows = await replay_drafts.replay_record(
+        task, record, recordings.load_recording(task.recording_id)
+    )
 
     assert [stage_ for _, stage_, _ in rows] == [stage]
     if stage == "admission":
@@ -380,9 +382,9 @@ async def test_the_replay_passes_the_adapter_every_door(monkeypatch: pytest.Monk
             super().__init__(**kwargs)
 
     monkeypatch.setattr(minimal_entry, "PlannerAdapter", Watched)
-    task = next(task for task in entry.load_every_task() if task.id == _STATED)
+    task = next(task for task in recordings.load_every_task() if task.id == _STATED)
 
-    await replay_drafts.replay_record(task, record, entry.load_recording(task.recording_id))
+    await replay_drafts.replay_record(task, record, recordings.load_recording(task.recording_id))
 
     (kwargs,) = built
     assert {door for door in minimal_entry.DOORS if kwargs.get(door) is not None} == (
@@ -441,7 +443,7 @@ async def test_an_ask_the_record_holds_no_arguments_for_stops_the_replay(
     in the call's place."""
     record = {
         "task": MALAWI,
-        "schema": entry.RECORD_SCHEMA,
+        "schema": run_types.RECORD_SCHEMA,
         "arm": "baseline",
         "rep": 0,
         "output": {"drafts": [MALAWI_PROGRAM]},
@@ -449,7 +451,7 @@ async def test_an_ask_the_record_holds_no_arguments_for_stops_the_replay(
     }
     (tmp_path / "records.jsonl").write_text(json.dumps(record) + "\n")
 
-    rows = await replay_drafts.replay([tmp_path], entry.RECORDINGS_DIR)
+    rows = await replay_drafts.replay([tmp_path], recordings.RECORDINGS_DIR)
 
     assert [(row.call, row.stage) for row in rows] == [(0, "unreplayable")]
 
@@ -481,10 +483,10 @@ async def test_a_run_a_raise_ended_keeps_its_rows(
     The draft the raise cut off stops at `raised` where the record ended on the same
     raise, its type and first line, and at `diverged` where the record holds another
     raise or none."""
-    task = next(task for task in entry.load_every_task() if task.id == MALAWI)
+    task = next(task for task in recordings.load_every_task() if task.id == MALAWI)
     record = {
         "task": MALAWI,
-        "schema": entry.RECORD_SCHEMA,
+        "schema": run_types.RECORD_SCHEMA,
         "arm": "baseline",
         "rep": 0,
         "output": {"drafts": [MALAWI_PROGRAM, MALAWI_PROGRAM]},
@@ -515,7 +517,7 @@ def test_a_record_naming_more_plan_calls_than_drafts_ends_its_script() -> None:
     """A generation calling `plan` past the record's last draft ends the script there,
     so the drafts after it are `unreplayable`."""
     record = {
-        "schema": entry.RECORD_SCHEMA,
+        "schema": run_types.RECORD_SCHEMA,
         "arm": "baseline",
         "output": {"drafts": [MALAWI_PROGRAM]},
         "generations": [{"called": ["plan"]}, {"called": ["plan"]}],

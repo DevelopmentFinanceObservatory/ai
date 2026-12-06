@@ -15,7 +15,17 @@ from typing import Any
 import httpx
 import pytest
 from data_mcp.get_data.digest import DEGRADED_FRAME_NOTE
-from evals.planner_entry import attribution, cells, decide, entry, minimal_entry, run, validate
+from evals.planner_entry import (
+    attribution,
+    cells,
+    decide,
+    entry,
+    minimal_entry,
+    recordings,
+    run,
+    run_types,
+    validate,
+)
 from evals.planner_entry import live_surface as live
 from evals.planner_entry import score_result as score
 from google.genai import errors as genai_errors
@@ -108,7 +118,7 @@ async def _matches_when_compiled(task: Any, run_: Any) -> Any:
 async def _program(task: Any) -> dict[str, Any]:
     """The task's reference payload as a program of the served planner
     (`planner.draft.project`), over the readings the task's entry opens on."""
-    served = await validate.served_state(task, entry.load_recording(task.recording_id))
+    served = await validate.served_state(task, recordings.load_recording(task.recording_id))
     proposal = Proposal(**task.reference_payload)
     return project(proposal, Readings.from_state(served.state)).model_dump(
         mode="json", by_alias=True, exclude_defaults=True
@@ -134,7 +144,7 @@ async def _cells(
     the answers `degrade` says: its records, and how many requests the model got."""
     entry.quiet_logs()
     tmp_path.mkdir(parents=True, exist_ok=True)
-    task = next(t for t in entry.load_tasks() if t.id == PLAIN)
+    task = next(t for t in recordings.load_tasks() if t.id == PLAIN)
     steps = [[("get_skill", {"skill_id": "oda-dac2a"})], [("plan", await _program(task))]]
     model = validate.ScriptedModel(steps * 3)
     if model_error is not None:
@@ -150,7 +160,7 @@ async def _cells(
     monkeypatch.setattr(minimal_entry, "live_client", lambda: model.client)
     monkeypatch.setattr(run, "read_texts", no_texts)
     monkeypatch.setattr(run, "departures", lambda *_: [])
-    dev = _Dev(entry.load_recording(task.id), await run.tool_schemas(), degrade, hang)
+    dev = _Dev(recordings.load_recording(task.id), await run.tool_schemas(), degrade, hang)
     dev.down = down
     dev.down_at = down_at
     if devs is not None:
@@ -361,7 +371,7 @@ def test_two_arms_that_compile_one_workflow_run_it_once_and_share_its_verdict(
 
 def _cell_record(arm: str, task: str, rep: int, verdict: str = "match") -> dict[str, Any]:
     return {
-        "schema": entry.RECORD_SCHEMA,
+        "schema": run_types.RECORD_SCHEMA,
         "arm": arm,
         "task": task,
         "rep": rep,
@@ -462,7 +472,7 @@ def _raising(fault: bool) -> Any:
     async def entry_(task: Any, recording: Any, surface: Any, *, settings: Any) -> Any:
         if fault:
             surface.tools.faults.append({"kind": "transport_failure", "detail": "call_tool"})
-        return entry.EntryRun(
+        return run_types.EntryRun(
             inputs="",
             stop_reason="error",
             error="ValueError: the model refused the request",
@@ -504,7 +514,7 @@ def _reporting(draft_faults: int) -> Any:
         faulted = left[0] > 0
         left[0] -= 1
         fault = {"kind": "transient_answer", "detail": "translation 1: transient"}
-        return entry.EntryRun(
+        return run_types.EntryRun(
             inputs="",
             stop_reason="no_plan",
             error=None,
@@ -558,7 +568,7 @@ async def test_an_unscored_run_stage_is_run_again_with_no_translation_and_keeps_
 
 def test_a_snapshot_is_kept_only_for_an_unscored_translation() -> None:
     def record(match: Any) -> Any:
-        found = entry.EntryRun(
+        found = run_types.EntryRun(
             inputs="",
             stop_reason="accepted",
             error=None,
@@ -572,7 +582,7 @@ def test_a_snapshot_is_kept_only_for_an_unscored_translation() -> None:
             snapshot={"state": 1},
             result_match=match,
         )
-        return entry.entry_record(
+        return run_types.entry_record(
             task=SimpleNamespace(id="t"),
             run=found,
             arm="a",
@@ -895,7 +905,7 @@ def _translation_failed(snapshot: Any) -> Any:
     """An arm whose translation raised, with `snapshot` the state it could translate again."""
 
     async def entry_(task: Any, recording: Any, surface: Any, *, settings: Any) -> Any:
-        return entry.EntryRun(
+        return run_types.EntryRun(
             inputs="",
             stop_reason="accepted",
             error=None,
@@ -988,7 +998,7 @@ def test_a_run_directory_decide_cannot_read_is_undecidable_with_the_traceback(
 
 def test_decide_exits_one_when_the_arm_is_not_adopted(tmp_path: Path) -> None:
     # `main` reads each task's kind from the task files, so the cells name real tasks.
-    names = {f"t{i}": t.id for i, t in enumerate(entry.load_every_task()[:32])}
+    names = {f"t{i}": t.id for i, t in enumerate(recordings.load_every_task()[:32])}
     real = [{**r, "task": names[r["task"]]} for r in _three_arms()]
     lost = [
         {**r, "result_match": {"verdict": "mismatch"}}

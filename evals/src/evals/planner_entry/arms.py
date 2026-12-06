@@ -16,15 +16,10 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from evals.planner_entry.entry import (
-    Entry,
-    EntryRun,
-    EntrySettings,
-    EntrySurface,
-    RequestEdit,
-    Task,
-    eval_module,
-)
+from evals.planner_entry.entry import eval_module
+from evals.planner_entry.recordings import Task
+from evals.planner_entry.request_edits import RequestEdit
+from evals.planner_entry.run_types import Entry, EntryRun, EntrySettings, EntrySurface
 
 
 async def served(

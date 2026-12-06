@@ -7,6 +7,7 @@ import contextlib
 from collections.abc import Iterator, Sequence
 from typing import Any
 
+from evals.planner_entry import recordings
 from harness.agents.host.adapter import PlannerAdapter
 from harness.agents.host.decision_pick import decision_pick
 from harness.agents.planner.translate.tool import build_translate
@@ -49,8 +50,8 @@ class _Turn:
     @classmethod
     async def open(cls, task_id: str) -> _Turn:
         entry.quiet_logs()
-        task = next(task for task in entry.load_every_task() if task.id == task_id)
-        recording = entry.load_recording(task.recording_id)
+        task = next(task for task in recordings.load_every_task() if task.id == task_id)
+        recording = recordings.load_recording(task.recording_id)
         state = await entry.orchestrator_state(task, entry.RecordedResolver(recording["searches"]))
         action = pending_action(state)
         state.pop(ORCHESTRATOR_PENDING_KEY, None)

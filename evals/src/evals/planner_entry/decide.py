@@ -36,7 +36,7 @@ from typing import Any
 from evals.planner_entry.arms import BASELINE, REPLICA
 from evals.planner_entry.attribution import STAGE_ATTEMPTS
 from evals.planner_entry.cells import ERRORED, MISSED, UNSCORED, scored_cells, unscored_record
-from evals.planner_entry.entry import load_every_task
+from evals.planner_entry.recordings import load_every_task
 from evals.planner_entry.score_result import EXECUTE_RUNS_MAX, REPRODUCED_STOPS
 from evals.planner_entry.summarise import percentile, read_records
 

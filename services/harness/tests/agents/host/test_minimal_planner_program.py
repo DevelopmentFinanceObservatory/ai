@@ -17,7 +17,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 import pytest
-from evals.planner_entry import entry, validate
+from evals.planner_entry import entry, recordings, validate
 from harness.agents.host import adapter as planner_adapter
 from harness.agents.host import switch_outcome
 from harness.agents.host.adapter import PlannerAdapter
@@ -1252,7 +1252,7 @@ async def test_every_switch_the_card_offers_on_a_legacy_plan_passes_admission(
     task_id, label = legacy["id"].split("/")
     task = _LEGACY_VIEWS[task_id]
     payload = next(p for p in validate.task_payloads(task) if p.label.replace(" ", "-") == label)
-    recording = entry.load_recording(task.recording_id)
+    recording = recordings.load_recording(task.recording_id)
     surface = entry.recorded_surface(recording, schemas=await validate.tool_schemas())
     run = await validate.accepted_run(task, recording, payload, surface.translation)
     assert run.error is None, run.error

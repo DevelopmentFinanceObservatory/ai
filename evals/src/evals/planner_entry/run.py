@@ -78,22 +78,9 @@ from evals.planner_entry.attribution import (
 )
 from evals.planner_entry.cells import UNSCORED, latest, scored_cells, unscored_record
 from evals.planner_entry.entry import (
-    EVAL_DIR,
-    PLANNER_RUNNER,
-    RECORDINGS_DIR,
     TRANSLATION_CANCELLED,
-    Entry,
-    EntryRun,
-    EntrySettings,
-    EntrySurface,
-    ResultScorer,
-    Task,
-    entry_record,
-    load_every_task,
-    load_recording,
     quiet_logs,
     recorded_surface,
-    run_from_record,
     translate_snapshot,
     with_translation,
 )
@@ -106,7 +93,24 @@ from evals.planner_entry.live_surface import (
     apis_url,
     open_live_surface,
 )
+from evals.planner_entry.recordings import (
+    EVAL_DIR,
+    RECORDINGS_DIR,
+    Task,
+    load_every_task,
+    load_recording,
+)
 from evals.planner_entry.refresh import oldest_day, today
+from evals.planner_entry.run_types import (
+    PLANNER_RUNNER,
+    Entry,
+    EntryRun,
+    EntrySettings,
+    EntrySurface,
+    ResultScorer,
+    entry_record,
+    run_from_record,
+)
 from evals.planner_entry.score_result import (
     REFERENCE_DIR,
     REFERENCE_SET_DIR,

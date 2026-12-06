@@ -77,17 +77,10 @@ from harness.pipeline.surface.tool_surface import (
     ToolSurfaceUnavailableError,
 )
 
-from evals.planner_entry.entry import (
-    EntrySettings,
-    EntrySurface,
-    Task,
-    TranslationCalls,
-    load_every_task,
-    load_recording,
-    quiet_logs,
-    surface_key,
-)
+from evals.planner_entry.entry import TranslationCalls, quiet_logs, surface_key
 from evals.planner_entry.minimal_entry import STATED_SCOPE_READ, minimal_entry
+from evals.planner_entry.recordings import Task, load_every_task, load_recording
+from evals.planner_entry.run_types import EntrySettings, EntrySurface
 from evals.planner_entry.validate import SCRIPTED_USAGE, ScriptedModel
 
 # The arm whose records' drafts a replay reads unless told others (`arms.BASELINE`).

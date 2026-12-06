@@ -86,8 +86,9 @@ from evals.planner_entry.attribution import (
 from evals.planner_entry.live_surface import FaultWatch
 
 if TYPE_CHECKING:
-    from evals.planner_entry.entry import EntryRun, ResultScorer, Task
     from evals.planner_entry.live_surface import LiveSurface
+    from evals.planner_entry.recordings import Task
+    from evals.planner_entry.run_types import EntryRun, ResultScorer
 
 REFERENCE_DIR = Path(__file__).resolve().parent / "reference_results"
 # Where a dated recording set (`refresh.py`) keeps the references it recorded.

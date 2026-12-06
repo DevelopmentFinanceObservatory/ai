@@ -25,7 +25,7 @@ from typing import Any, cast
 
 import pytest
 import rfc8785
-from evals.planner_entry import entry, validate
+from evals.planner_entry import entry, recordings, validate
 from harness.agents.host.switch_outcome import _user_picks, program_of
 from harness.agents.planner import run as minimal_agent
 from harness.agents.planner.carried import lower_settling
@@ -161,7 +161,7 @@ def arguments(proposal: Proposal) -> dict[str, Any]:
 
 async def admitted(task: Any, payload: Any) -> dict[str, Any]:
     """The entry's state once `propose_plan` admits `payload`, translation not run."""
-    run = await validate.accepted_run(task, entry.load_recording(task.id), payload)
+    run = await validate.accepted_run(task, recordings.load_recording(task.id), payload)
     assert run.plan is not None, run.calls[-1]["response"]
     return run.state
 
@@ -169,7 +169,9 @@ async def admitted(task: Any, payload: Any) -> dict[str, Any]:
 async def compiled(task: Any, payload: Any, translation: Any) -> tuple[str, dict[str, Any]]:
     """The canonical revision of the workflow `payload` compiles to, and the entry's state."""
     translation.misses.clear()
-    run = await validate.accepted_run(task, entry.load_recording(task.id), payload, translation)
+    run = await validate.accepted_run(
+        task, recordings.load_recording(task.id), payload, translation
+    )
     assert run.error is None, run.error
     assert run.plan is not None, run.calls[-1]["response"]
     assert validate.translation_faults(run, translation) == []
@@ -195,7 +197,7 @@ def test_the_pins_name_eighteen_payloads_of_the_corpus() -> None:
 @pytest.mark.parametrize("task", TASKS, ids=[task.id for task in TASKS])
 async def test_each_payload_lowers_to_its_own_workflow(task: Any) -> None:
     entry.quiet_logs()
-    held = entry.load_recording(task.id).get("translation") or {}
+    held = recordings.load_recording(task.id).get("translation") or {}
     translation = entry.TranslationCalls(held, schemas=await validate.tool_schemas())
     for payload in validate.task_payloads(task):
         label = f"{task.id}/{payload.label}"
@@ -2397,7 +2399,7 @@ async def test_every_legacy_plan_projects_to_a_program(legacy: dict[str, Any]) -
     task_id, label = legacy["id"].split("/")
     task = _LEGACY_VIEWS[task_id]
     payload = next(p for p in validate.task_payloads(task) if p.label.replace(" ", "-") == label)
-    recording = entry.load_recording(task.recording_id)
+    recording = recordings.load_recording(task.recording_id)
     translation = entry.TranslationCalls(
         recording.get("translation") or {}, schemas=await validate.tool_schemas()
     )
