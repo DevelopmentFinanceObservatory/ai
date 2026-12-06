@@ -46,7 +46,10 @@ from harness.settings import Settings
 from mcp.types import TextContent
 from testkit.clock import until
 
-from ..server.test_parent import COMBINED, _recorded_platform  # noqa: F401  # the autouse fixture
+from ...support.public_mcp_server import (  # noqa: F401  # the autouse fixture
+    COMBINED,
+    serve_recorded_release,
+)
 
 TOKEN = "test-token"
 SPEC = "spec_" + "1" * 32

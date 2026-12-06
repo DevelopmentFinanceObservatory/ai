@@ -4,7 +4,7 @@ Each MCP test runs once per protocol revision: `mode="legacy"` negotiates
 2025-11-25 through the initialize handshake, and `"2026-07-28"` adopts the
 sessionless revision directly.
 
-Every test runs presentation-mcp against `_StubPlatform` in place of apis,
+Every test runs presentation-mcp against `StubPlatform` in place of apis,
 so its three tools mount whatever listens on the platform's address.
 """
 
@@ -44,8 +44,6 @@ from analysis_mcp.errors import refusal as errors_refusal
 from analysis_mcp.frames.seed import seed_fixture_store
 from analysis_mcp.runner.derived import RunnerClient, runner_holder
 from analysis_mcp.runner.verbs import FOLLOWS_TREE
-from analysis_mcp.summary.checks import VerbSummary
-from common.apis.move_facts import MoveFacts
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.mint_record import MintRecord
 from common.materialisation.stores.holder import get_store as get_frame_store
@@ -54,12 +52,12 @@ from common.mcp.refusal import RetryMode, internal_error_message, refusal_meta
 from common.moves import jev as jev_
 from common.moves import rules as next_moves
 from common.moves.jev import JevSettings, jev_settings
-from common.moves.rules import MOVES_META_KEY, FrameFacts, FrameMoves
+from common.moves.rules import MOVES_META_KEY, FrameMoves
 from common.reading.breakdown_labels import CellLabels
 from common.service import auth as mcp_auth
 from common.service.call_limit import EXTERNAL_CALL_LIMIT_S
 from common.service.caller import supplied_caller
-from common.service.logging import JSON_FIELDS, configure_logging
+from common.service.logging import JSON_FIELDS
 from common.telemetry import tracing as telemetry
 from common.telemetry.uri_redaction import UriRedactingExporter
 from data_mcp import server as data_server
@@ -79,7 +77,7 @@ from data_mcp.refusals import refusal as refusals_refusal
 from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from data_mcp.settings import Settings as DataMcpSettings
 from data_mcp.skills import resources as skills_resources
-from data_mcp.skills.extension import SKILLS_EXTENSION_ID, SkillsGetParams, SkillsListParams
+from data_mcp.skills.extension import SKILLS_EXTENSION_ID
 from data_mcp.upstream import holder as client_holder
 from data_mcp.upstream.client import UpstreamClient
 from data_mcp.upstream.deadline import (
@@ -98,7 +96,7 @@ from fastmcp.skills import SkillsClientExtension
 from fastmcp.tools.base import ToolResult
 from fastmcp.utilities.lifespan import combine_lifespans
 from harness.public_mcp.catalogue import DESCRIBE_SCHEMA, read_catalogue
-from harness.public_mcp.ops.ops import ChildExecutor, OpResult, Profile, as_tool_result
+from harness.public_mcp.ops.ops import ChildExecutor, Profile
 from harness.public_mcp.ops.refusals import public_message
 from harness.public_mcp.server import admission, middleware, request_log
 from harness.public_mcp.server import combined as combined_mcp
@@ -133,15 +131,12 @@ from presentation_mcp.assembler.contract import (
     RESOLVED_PAYLOAD_META_KEY,
     VIEW_SHELL_META_KEY,
     VIEW_STATE_META_KEY,
-    Caller,
     ChartLimits,
-    Refusal,
-    WriteReply,
 )
 from presentation_mcp.assembler.refusals import WRITE_TOKEN_HEADER
 from presentation_mcp.projection.projection import ROWLESS_NOTICE, UNKNOWN_HOST_ROWLESS_NOTICE
 from presentation_mcp.views import theme
-from pydantic import BaseModel, ConfigDict, field_validator
+from pydantic import BaseModel, field_validator
 from pydantic import ValidationError as PydanticValidationError
 from sse_starlette import EventSourceResponse
 from starlette.applications import Starlette
@@ -151,9 +146,29 @@ from testkit.env import clean_env
 
 from ...chart_limits import admit
 from ...resolved_revision import resolved_revision
+from ...support.public_mcp_server import (
+    COMBINED,
+    STUB_RELEASE,
+    TOKEN,
+    StubPlatform,
+    envelope_of,
+    minted_with_a_scalar_rank_by,
+    recorded_release_platform,
+)
+from ...support.public_mcp_skills import (
+    ADVERTISED,
+    SKILL_MAX_AGE_S,
+    SKILL_MD,
+    SKILL_REFERENCE,
+    SKILL_REFERENCE_MD,
+    extension_request,
+    skills_api,
+    skills_building,
+    skills_refusal,
+    skills_unmounted,
+    skills_upstream,
+)
 
-TOKEN = "test-token"
-COMBINED = "/mcp/"
 # The child servers themselves, reached in memory: what each answers before the
 # combined server shapes it.
 DIRECT = (data_server.mcp, analysis_server.mcp, server.mcp)
@@ -203,102 +218,15 @@ _clean_env = clean_env(
 )
 
 
-# The least release document presentation-mcp's lifespan admits and assembles
-# its tool schemas from: one member type whose shared `$defs` carries a
-# `frame_ref`, and the four chart limits.
-_RELEASE: dict[str, Any] = {
-    "schema_version": 1,
-    "catalog_version": "test",
-    "intent_schemas_tolerant": {
-        "line_chart": {
-            "$defs": {
-                "frame_ref": {
-                    "type": "object",
-                    "properties": {
-                        "spec_id": {"type": "string"},
-                        "content_version": {"type": "string"},
-                    },
-                }
-            },
-            "type": "object",
-            "properties": {
-                "type": {"const": "line_chart"},
-                "frame_ref": {"$ref": "#/$defs/frame_ref"},
-            },
-        }
-    },
-    "limits": {
-        "MAX_LINE_CHART_SERIES": 8,
-        "MAX_SERIES_PER_COMPONENT": 24,
-        "MAX_TABLE_ROWS": 2000,
-        "MAX_POINTS_PER_SERIES": 500,
-    },
-}
-
 LINE_CHART_INTENT = {
     "type": "line_chart",
     "frame_ref": {"spec_id": "spec_1", "content_version": "cv_1"},
 }
 
 
-class _StubPlatform:
-    """Stands in for `presentation_mcp.server.PlatformAssembler`: serves `_RELEASE`,
-    mints `cmp_1` and its write token for any create, refuses `not_found` for
-    any revise, and answers any describe `transient_unavailable`, as the
-    assembler does when the platform cannot be reached."""
-
-    def __init__(self, *, settings: object, auth: object = None) -> None:
-        del settings, auth
-
-    async def release(self) -> dict[str, Any]:
-        return _RELEASE
-
-    async def create_component(
-        self, *, intent: dict[str, Any], caller: Caller, rebuild_lost_frames: bool = False
-    ) -> WriteReply:
-        del intent, caller, rebuild_lost_frames
-        return WriteReply(
-            component_id="cmp_1",
-            revision=1,
-            fact_summary={},
-            resolved_payload=resolved_revision("line_chart", component_id="cmp_1", revision=1),
-            write_token="cmw_stub1",
-        )
-
-    async def revise_component(
-        self, *, component_id: str, patch: dict[str, Any], write_token: str, caller: Caller
-    ) -> Refusal:
-        del patch, write_token, caller
-        return Refusal(
-            error="not_found",
-            retry=RetryMode.CORRECT_AND_RETRY,
-            detail=f"Component {component_id!r} is not held by this assembler.",
-            fix="Use an id a previous reply returned.",
-        )
-
-    async def get_component(self, *, component_id: str, revision: int | None) -> Refusal:
-        del component_id, revision
-        return Refusal(
-            error="transient_unavailable",
-            retry=RetryMode.RETRY_AFTER_DELAY,
-            detail="The platform call failed before a response arrived.",
-        )
-
-    async def aclose(self) -> None:
-        pass
-
-
 @pytest.fixture(autouse=True)
 def _stub_platform(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(server, "PlatformAssembler", _StubPlatform)
-
-
-@pytest.fixture
-def logging_configured() -> None:
-    """Run `create_app`'s `configure_logging` before the test body. It replaces
-    the root logger's handlers the first time it runs in a process; run during
-    setup, it leaves the handler `caplog` adds for the test body in place."""
-    configure_logging()
+    monkeypatch.setattr(server, "PlatformAssembler", StubPlatform)
 
 
 def _described(tools: list[mt.Tool]) -> dict[str, tuple[str | None, dict[str, Any]]]:
@@ -375,7 +303,7 @@ async def test_mcp_states_the_admitted_release_chart_limits_from_its_first_reque
         "MAX_TABLE_ROWS",
         "MAX_POINTS_PER_SERIES",
     )
-    monkeypatch.setitem(_RELEASE, "limits", dict(zip(names, limits, strict=True)))
+    monkeypatch.setitem(STUB_RELEASE, "limits", dict(zip(names, limits, strict=True)))
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
 
     async with (
@@ -405,7 +333,7 @@ async def test_mcp_restarted_under_another_release_states_the_new_chart_limits(
     combined = build_combined_mcp(settings=Settings(mcp_api_token=TOKEN))
 
     async def started_under(limits: dict[str, int]) -> tuple[str, str]:
-        monkeypatch.setitem(_RELEASE, "limits", limits)
+        monkeypatch.setitem(STUB_RELEASE, "limits", limits)
         admit(monkeypatch, ChartLimits.from_mapping(limits))
         async with Client(combined) as client:
             listed = {tool.name: tool for tool in await client.list_tools()}
@@ -435,7 +363,7 @@ async def test_mcp_restarted_under_another_release_states_the_new_chart_limits(
     assert [_RECIPE_TODAY in part for part in lowered] == [False, False]
 
 
-class _UnreachablePlatform(_StubPlatform):
+class _UnreachablePlatform(StubPlatform):
     """A platform whose release cannot be fetched, so presentation-mcp starts without its
     tools when its release is not required."""
 
@@ -532,15 +460,6 @@ async def test_the_combined_server_refuses_as_the_direct_mounts_do(
     assert '"code":"request_invalid"' in pairs[0][1].content[0].text
 
 
-def _envelope(result: Any) -> dict[str, Any]:
-    """The refusal envelope a model reads: the last line of the result's text. A
-    child's refusal `ChildExecutor` answers is read as a public tool of the child's
-    name answers it (`as_tool_result`)."""
-    if isinstance(result, OpResult):
-        result = as_tool_result(result, tool=result.op, accepted=())
-    return json.loads(result.content[0].text.splitlines()[-1])
-
-
 def _one_step(op: str, arguments: dict[str, Any]) -> dict[str, Any]:
     """The `run_steps` plan of one `op` step with `arguments`, the call an outside
     client makes to run an analysis verb on `/mcp/`."""
@@ -615,7 +534,7 @@ async def test_a_tool_a_child_adds_is_neither_listed_nor_called(
         data_server.mcp.local_provider.remove_tool("tally")
 
     assert listed == set(PUBLIC_TOOLS)
-    assert _envelope(result)["code"] == "tool_not_found"
+    assert envelope_of(result)["code"] == "tool_not_found"
 
 
 async def test_a_tool_the_parent_serves_is_shaped_without_being_named(
@@ -852,7 +771,7 @@ async def test_a_charts_refusal_to_a_view_host_is_the_charts_own(
             charted = await client.call_tool("chart", arguments, raise_on_error=False)
 
     assert charted.is_error is True
-    envelope = _envelope(charted)
+    envelope = envelope_of(charted)
     assert (envelope["code"], envelope["fix"]["tool"]) == ("transient_unavailable", "chart")
     assert charted.structured_content is not None
     assert charted.structured_content["message"] == public_message(
@@ -963,7 +882,6 @@ async def test_a_chart_drawn_through_mcp_is_read_again_through_describe(
     """A view drawn by `/mcp`'s `chart` re-reads its component with `PUBLIC_REREAD`, a
     call to a public tool its schema admits, and the answer carries the view's shell in
     `_meta` alone, since `describe` declares no view."""
-    release = json.loads(_RECORDED_RELEASE.read_text())
     view = {
         "dimensions": [
             {"name": "stat_var", "values": ["dcid:Oda"], "total_count": 1},
@@ -973,11 +891,7 @@ async def test_a_chart_drawn_through_mcp_is_read_again_through_describe(
         "series_count": 1,
     }
 
-    class _Platform(_StubPlatform):
-        @override
-        async def release(self) -> dict[str, Any]:
-            return release
-
+    class _Platform(recorded_release_platform()):
         async def get_frame_view(self, **_: Any) -> dict[str, Any]:
             return view
 
@@ -1083,8 +997,8 @@ async def test_the_rate_limit_counts_tool_calls_alone(
         ]
         refused = await client.call_tool("get_data", CONTRADICTORY_GET_DATA, raise_on_error=False)
 
-    assert {_envelope(answer)["code"] for answer in admitted} == {"request_invalid"}
-    assert _envelope(refused)["code"] == "rate_limited"
+    assert {envelope_of(answer)["code"] for answer in admitted} == {"request_invalid"}
+    assert envelope_of(refused)["code"] == "rate_limited"
 
 
 @REVISIONS
@@ -1111,7 +1025,7 @@ async def test_an_unknown_tool_refuses_with_the_tools_the_server_serves(
     assert result.content[0].text.startswith(
         f"No tool is named 'summarise'. Call one of: {tools[0]}"
     )
-    assert _envelope(result) == {
+    assert envelope_of(result) == {
         "code": "tool_not_found",
         "retry_mode": "correct_and_retry",
         "fix": {"tools": tools},
@@ -1145,9 +1059,9 @@ async def test_an_outside_client_cannot_call_a_harness_only_tool(
                 )
     direct, combined = results
 
-    assert _envelope(direct)["code"] == "request_invalid"
-    assert _envelope(combined)["code"] == "tool_not_found"
-    assert "resolve_definition" not in _envelope(combined)["fix"]["tools"]
+    assert envelope_of(direct)["code"] == "request_invalid"
+    assert envelope_of(combined)["code"] == "tool_not_found"
+    assert "resolve_definition" not in envelope_of(combined)["fix"]["tools"]
 
 
 @REVISIONS
@@ -1178,7 +1092,7 @@ async def test_arguments_that_fail_the_input_schema_refuse_in_the_envelope(
     assert combined.content[0].text.startswith(
         "The arguments to export_data do not match its input schema: "
     )
-    envelope = _envelope(combined)
+    envelope = envelope_of(combined)
     assert (envelope["code"], envelope["retry_mode"]) == ("request_invalid", "correct_and_retry")
     assert envelope["fix"]["tool"] == "export_data"
     assert [problem.split(":")[0] for problem in envelope["fix"]["problems"]] == ["frame_ref"]
@@ -1212,8 +1126,8 @@ async def test_an_operation_outside_the_enum_names_the_values_it_takes(
         )
         long_name = await client.call_tool("x" * 5000, {}, raise_on_error=False)
 
-    assert _envelope(product)["code"] == "request_invalid"
-    assert _envelope(product)["fix"]["problems"] == [
+    assert envelope_of(product)["code"] == "request_invalid"
+    assert envelope_of(product)["fix"]["problems"] == [
         "format: must be one of csv, xlsx, parquet, not 'product'"
     ]
     assert "...(truncated)" in long_format.content[0].text
@@ -1253,7 +1167,7 @@ async def test_a_merged_name_refuses_naming_the_listed_call(
         result = await client.call_tool(name, {"frame_ref": UNHELD_FRAME}, raise_on_error=False)
 
     assert result.is_error is True
-    assert _envelope(result) == {
+    assert envelope_of(result) == {
         "code": "tool_not_found",
         "retry_mode": "correct_and_retry",
         "fix": fix,
@@ -1261,24 +1175,10 @@ async def test_a_merged_name_refuses_naming_the_listed_call(
     assert result.content[0].text.startswith(f"No tool is named {name!r}. Call {fix['tool']} ")
 
 
-# presentation-mcp's recorded release document, whose `write_component` schema is the
-# size the deployed one is.
-_RECORDED_RELEASE = Path(__file__).resolve().parents[4] / (
-    "presentation-mcp/tests/fixtures/release.json"
-)
-
-
 async def _public_list(monkeypatch: pytest.MonkeyPatch) -> list[mt.Tool]:
     """The combined server's `tools/list`, presentation-mcp's tools assembled from
-    `_RECORDED_RELEASE`."""
-    release = json.loads(_RECORDED_RELEASE.read_text())
-
-    class _RecordedPlatform(_StubPlatform):
-        @override
-        async def release(self) -> dict[str, Any]:
-            return release
-
-    monkeypatch.setattr(server, "PlatformAssembler", _RecordedPlatform)
+    `RECORDED_RELEASE`."""
+    monkeypatch.setattr(server, "PlatformAssembler", recorded_release_platform())
     async with Client(build_combined_mcp(settings=Settings(mcp_api_token=TOKEN))) as client:
         return await client.list_tools()
 
@@ -1454,10 +1354,10 @@ async def test_mcp_refuses_the_vouched_rolling_argument() -> None:
     finally:
         analysis_server.mcp.middleware.remove(forwarded)
 
-    assert _envelope(direct)["code"] == "request_invalid"
-    assert _envelope(direct)["fix"]["tool"] == "growth"
-    assert _envelope(step)["code"] == "steps_invalid"
-    assert [(p["step"], p["field"]) for p in _envelope(step)["fix"]["problems"]] == [
+    assert envelope_of(direct)["code"] == "request_invalid"
+    assert envelope_of(direct)["fix"]["tool"] == "growth"
+    assert envelope_of(step)["code"] == "steps_invalid"
+    assert [(p["step"], p["field"]) for p in envelope_of(step)["fix"]["problems"]] == [
         ("s", "args.rolling")
     ]
     assert forwarded.arguments == [{**admitted, FOLLOWS_TREE: True, "rebuild_lost_frames": True}]
@@ -1496,7 +1396,7 @@ def _losing_platform(
     requests: list[httpx2.Request], lost: dict[str, str], *, status: int, retryable: bool
 ) -> Callable[..., PlatformAssembler]:
     """A factory for `presentation_mcp.server.PlatformAssembler` over a platform that
-    serves `_RELEASE`, refuses `lost` as `frame_unavailable` with `status` and
+    serves `STUB_RELEASE`, refuses `lost` as `frame_unavailable` with `status` and
     `retryable`, and holds `_rebuilt_pair` of it. That is the Spec's newest version,
     read or drawn when the spec_id comes alone, or the pair the analysis runner's
     replay computes. `requests` records every call but the release."""
@@ -1515,7 +1415,7 @@ def _losing_platform(
 
     def handler(request: httpx2.Request) -> httpx2.Response:
         if request.url.path == "/api/presentation/release":
-            return httpx2.Response(200, json=_RELEASE)
+            return httpx2.Response(200, json=STUB_RELEASE)
         requests.append(request)
         if request.method == "GET":
             if request.url.path.endswith(lost["content_version"]):
@@ -1590,7 +1490,7 @@ async def _bare_call_client(
 
     def answer(request: httpx2.Request) -> httpx2.Response:
         if request.url.path == "/api/presentation/release":
-            return httpx2.Response(200, json=_RELEASE)
+            return httpx2.Response(200, json=STUB_RELEASE)
         return handler(request)
 
     definition_registration._registered.clear()
@@ -1671,7 +1571,7 @@ async def test_a_spec_dfo_apis_will_not_register_refuses_in_the_calling_tools_na
     async with _bare_call_client(handler, monkeypatch) as client:
         result = await _call_public(client, "aggregate", arguments)
 
-    envelope = _envelope(result)
+    envelope = envelope_of(result)
     assert (envelope["code"], envelope["fix"]["tool"]) == ("upstream_error", "aggregate")
     assert [request.url.path for request in requests] == ["/api/datasets/register"]
 
@@ -1726,7 +1626,7 @@ async def test_mcps_own_tools_check_a_bare_spec_before_any_registration(
     async with _bare_call_client(handler, monkeypatch) as client:
         result = await client.call_tool(name, arguments, raise_on_error=False)
 
-    envelope = _envelope(result)
+    envelope = envelope_of(result)
     assert (envelope["code"], envelope["fix"].get("tool")) == (code, tool)
     assert requests == []
 
@@ -1812,7 +1712,7 @@ async def test_a_spec_this_service_cannot_read_is_left_for_dfo_apis_to_answer(
         )
 
     assert [request.url.path for request in requests] == ["/api/datasets/analysis"]
-    assert _envelope(result)["code"] == "frame_not_held"
+    assert envelope_of(result)["code"] == "frame_not_held"
 
 
 @pytest.mark.parametrize("name", ["describe_frame", "write_component"])
@@ -1880,7 +1780,7 @@ async def test_a_public_presentation_call_passes_back_a_503_frame_unavailable(
     async with Client(build_combined_mcp(settings=Settings(mcp_api_token=TOKEN))) as client:
         result = await _call_public(client, name, _lost_frame_arguments(name, lost))
 
-    envelope = _envelope(result)
+    envelope = envelope_of(result)
     assert (envelope["code"], envelope["retry_mode"]) == ("frame_unavailable", "retry_after_delay")
     first = requests[0]
     assert all(
@@ -2012,7 +1912,7 @@ async def test_a_tool_that_raises_refuses_with_no_trace_id_and_none_of_its_text(
     assert direct.is_error is True
     assert direct.content[0].text == f"Error calling tool 'explode': {_SECRET_FAILURE}"
     assert combined.is_error is True
-    envelope = _envelope(combined)
+    envelope = envelope_of(combined)
     assert envelope == {
         "code": "internal_error",
         "retry_mode": "do_not_retry",
@@ -2166,7 +2066,7 @@ async def test_a_tool_call_over_the_rate_limit_refuses_in_the_envelope(
                 "get_data", CONTRADICTORY_GET_DATA, raise_on_error=False
             )
 
-    assert _envelope(results[0])["code"] == "request_invalid"
+    assert envelope_of(results[0])["code"] == "request_invalid"
     assert (
         results[-1]
         .content[0]
@@ -2174,13 +2074,13 @@ async def test_a_tool_call_over_the_rate_limit_refuses_in_the_envelope(
             "This server is receiving more calls than it accepts across all of its callers."
         )
     )
-    assert _envelope(results[-1]) == {
+    assert envelope_of(results[-1]) == {
         "code": "rate_limited",
         "retry_mode": "retry_after_delay",
         "fix": {},
         "retry_after_s": 1000.0,
     }
-    assert _envelope(direct)["code"] == "request_invalid"
+    assert envelope_of(direct)["code"] == "request_invalid"
 
 
 # A call limit short enough for a test to reach, in place of `EXTERNAL_CALL_LIMIT_S`.
@@ -2325,7 +2225,7 @@ async def test_a_stalled_search_is_stopped_at_the_limit_on_the_combined_server_a
         f"search did not finish within the {LIMIT_S:g}s this server allows a call, so the "
         "call was stopped. Repeat it unchanged after 5s."
     )
-    assert _envelope(stopped) == _stopped_envelope("search")
+    assert envelope_of(stopped) == _stopped_envelope("search")
     assert LIMIT_S <= stopped_after < LIMIT_S + 1.0
     assert cancelled == ["/api/search/resolve"]
     assert still_running is True
@@ -2379,12 +2279,12 @@ async def test_a_get_data_mint_stopped_at_the_limit_keeps_its_mint_ledger_slot(
             "get_data", {"spec_id": _UNSTORED_SPEC}, raise_on_error=False
         )
 
-    assert _envelope(stopped) == _stopped_envelope("get_data")
+    assert envelope_of(stopped) == _stopped_envelope("get_data")
     assert stalled_upstream.cancelled == ["/api/datasets"]
     assert len(empty_mint_ledger._held) == 1
     assert repeated.structured_content is not None
-    assert _envelope(repeated)["code"] == "service_unavailable"
-    assert _envelope(repeated)["fix"]["spec_id"] == _UNSTORED_SPEC
+    assert envelope_of(repeated)["code"] == "service_unavailable"
+    assert envelope_of(repeated)["fix"]["spec_id"] == _UNSTORED_SPEC
 
 
 def _unstored_spec(index: int) -> str:
@@ -2454,13 +2354,13 @@ async def test_mint_waiters_leave_in_flight_slots_for_a_search_at_the_default_se
     finally:
         client_holder.set_client(None)
 
-    assert _envelope(searched)["code"] == "upstream_error"
+    assert envelope_of(searched)["code"] == "upstream_error"
     assert "/api/search/resolve" in paths
     assert waiting == 4
     assert len(refused) == 11
-    assert {_envelope(result)["code"] for result in refused} == {"service_unavailable"}
+    assert {envelope_of(result)["code"] for result in refused} == {"service_unavailable"}
     if not same_request:
-        assert {_envelope(result)["fix"].get("waiting_ahead") for result in refused} == {4}
+        assert {envelope_of(result)["fix"].get("waiting_ahead") for result in refused} == {4}
 
 
 class _JumpingClock:
@@ -2534,10 +2434,10 @@ async def test_get_data_refuses_on_its_own_deadline_before_the_limit_stops_it(
         client_holder.set_client(None)
 
     if outcome == "stopped":
-        assert _envelope(result) == _stopped_envelope("get_data", limit_s)
+        assert envelope_of(result) == _stopped_envelope("get_data", limit_s)
         assert answered_after >= limit_s
     else:
-        assert _envelope(result)["code"] == "operation_still_processing"
+        assert envelope_of(result)["code"] == "operation_still_processing"
         assert answered_after < limit_s
 
 
@@ -2559,7 +2459,7 @@ async def test_get_data_at_a_short_limit_refuses_on_its_own_deadline(
             "get_data", {"spec_id": _UNSTORED_SPEC}, raise_on_error=False
         )
 
-    envelope = _envelope(refused)
+    envelope = envelope_of(refused)
     assert envelope != _stopped_envelope("get_data")
     assert envelope["code"] == "service_unavailable"
     assert envelope["fix"]["spec_id"] == _UNSTORED_SPEC
@@ -2661,7 +2561,7 @@ async def test_the_in_flight_cap_refuses_the_next_call_at_once_and_admits_after_
         "This server is already running as many calls as it runs at once (2). Repeat the "
         "call unchanged after 5s."
     )
-    assert _envelope(refused) == {
+    assert envelope_of(refused) == {
         "code": "rate_limited",
         "retry_mode": "retry_after_delay",
         "fix": {"max_in_flight": 2},
@@ -2792,9 +2692,9 @@ async def test_the_in_flight_count_returns_to_zero_after_a_stopped_and_a_raised_
         after_raised = in_flight.count
         admitted = await client.call_tool("quick", {}, raise_on_error=False)
 
-    assert _envelope(stopped) == _stopped_envelope("hold")
+    assert envelope_of(stopped) == _stopped_envelope("hold")
     assert after_stopped == 0
-    assert _envelope(raised)["code"] == "internal_error"
+    assert envelope_of(raised)["code"] == "internal_error"
     assert after_raised == 0
     assert admitted.is_error is False
     assert in_flight.count == 0
@@ -2860,8 +2760,8 @@ async def test_a_timeout_error_a_tool_raises_itself_is_an_internal_error(
     ):
         result = await client.call_tool("times_out", {}, raise_on_error=False)
 
-    assert _envelope(result)["code"] == "internal_error"
-    assert _envelope(result)["fix"]["tool"] == "times_out"
+    assert envelope_of(result)["code"] == "internal_error"
+    assert envelope_of(result)["fix"]["tool"] == "times_out"
 
 
 def _logged_trace_id(caplog: pytest.LogCaptureFixture) -> str:
@@ -2892,7 +2792,7 @@ async def test_an_internal_errors_logged_trace_id_is_the_calls_recorded_trace(
         with caplog.at_level(logging.ERROR, logger="harness.combined_mcp"):
             result = await client.call_tool("explode", {}, raise_on_error=False)
 
-    assert "trace_id" not in _envelope(result)["fix"]
+    assert "trace_id" not in envelope_of(result)["fix"]
     trace_id = _logged_trace_id(caplog)
     [server_span] = [
         span
@@ -2935,7 +2835,7 @@ async def test_without_a_tracer_provider_the_logged_exception_and_the_request_li
         with caplog.at_level(logging.INFO, logger="harness.combined_mcp"):
             result = await client.call_tool("explode", {}, raise_on_error=False)
 
-    assert "trace_id" not in _envelope(result)["fix"]
+    assert "trace_id" not in envelope_of(result)["fix"]
     trace_id = _logged_trace_id(caplog)
     assert re.fullmatch(r"[0-9a-f]{32}", trace_id)
     [request_line] = [
@@ -3964,140 +3864,6 @@ async def test_startup_refuses_a_parent_that_mounts_a_second_copy_of_a_child() -
 # Skills: the `skill://` resources data-mcp serves, and the Skills over MCP
 # extension the parent registers.
 
-_SKILL_MD = "---\nname: oda-concepts\ndescription: Core ODA concepts.\n---\n\n# ODA concepts\n"
-_SKILL_MAX_AGE_S = 300
-
-
-# `oda-guide`'s SKILL.md, whose quoted mark parses to the Skills API's string.
-_ADVERTISED_MD = (
-    "---\nname: oda-guide\ndescription: Core ODA concepts.\n"
-    'metadata:\n  dfo-advertised: "true"\n---\n\n# DFO\n'
-)
-_SKILL_REFERENCE = "references/flows.md"
-_SKILL_REFERENCE_MD = "# Flows\n\nGrant equivalents count loans.\n"
-_ADVERTISED = {"metadata": {"dfo-advertised": "true"}}
-
-
-def _skill_entry(
-    skill_id: str, *, attached: bool = True, excluded: bool = False, advertised: bool = False
-) -> dict[str, Any]:
-    """One Skills API list entry, whose manifest holds `SKILL.md` and one reference,
-    and whose `frontmatter_text` is the front matter of the `SKILL.md` its door serves."""
-    skill_md = _ADVERTISED_MD if skill_id == "oda-guide" else _SKILL_MD
-    return {
-        "id": skill_id,
-        "frontmatter_text": skill_md.split("\n\n", 1)[0] + "\n",
-        "frontmatter": {
-            "name": skill_id,
-            "description": "Core ODA concepts.",
-            **(_ADVERTISED if advertised else {}),
-        },
-        "attached": attached,
-        "excluded": excluded,
-        "resources": [
-            {
-                "path": path,
-                "size": len(text.encode()),
-                "digest": "sha256:" + digit * 64,
-                "media_type": "text/markdown",
-            }
-            for path, text, digit in (
-                ("SKILL.md", _SKILL_MD, "a"),
-                (_SKILL_REFERENCE, _SKILL_REFERENCE_MD, "b"),
-            )
-        ],
-    }
-
-
-# `oda-guide` alone is advertised. `oda-concepts`, attached and readable, is not. The
-# parent serves its own `dfo` skill beside them.
-_SKILL_CATALOGUE = [
-    _skill_entry("oda-guide", attached=False, advertised=True),
-    _skill_entry("dfo-faq", attached=False),
-    _skill_entry("oda-channels", excluded=True),
-    _skill_entry("oda-concepts"),
-]
-
-
-def _skills_api(request: httpx2.Request) -> httpx2.Response:
-    """A Skills API serving `_SKILL_CATALOGUE`, whose `oda-concepts` reads in full
-    and whose `oda-guide` answers its skill door."""
-    cache = {"cache-control": f"public, max-age={_SKILL_MAX_AGE_S}"}
-    path = request.url.path
-    if path == "/api/skills":
-        return httpx2.Response(
-            200, json={"skills": _SKILL_CATALOGUE, "warnings": []}, headers=cache
-        )
-    skill_doors = {
-        "/api/skills/oda-concepts": {**_skill_entry("oda-concepts"), "content_text": _SKILL_MD},
-        "/api/skills/oda-guide": {
-            **_skill_entry("oda-guide", attached=False, advertised=True),
-            "content_text": _ADVERTISED_MD,
-        },
-    }
-    if path in skill_doors:
-        return httpx2.Response(200, json=skill_doors[path], headers=cache)
-    files = dict(zip(("SKILL.md", _SKILL_REFERENCE), (_SKILL_MD, _SKILL_REFERENCE_MD), strict=True))
-    for index, (file_path, text) in enumerate(files.items()):
-        if path == f"/api/skills/oda-concepts/resources/{file_path}":
-            body = {
-                "skill_id": "oda-concepts",
-                **_skill_entry("oda-concepts")["resources"][index],
-                "content_text": text,
-            }
-            return httpx2.Response(200, json=body, headers=cache)
-    if path == "/api/skills/healthz":
-        return httpx2.Response(200, json={"status": "ok"})
-    if path.startswith("/api/skills/oda-concepts/resources/"):
-        return _skills_refusal(404, "skill_resource_not_found")
-    return _skills_refusal(404, "skill_not_found")
-
-
-def _skills_refusal(status: int, code: str) -> httpx2.Response:
-    return httpx2.Response(
-        status,
-        json={"code": code, "title": "refused", "detail": "because", "retryable": status >= 500},
-        headers={"content-type": "application/problem+json"},
-    )
-
-
-def _skills_unmounted(request: httpx2.Request) -> httpx2.Response:
-    del request
-    return _skills_refusal(404, "not_found")
-
-
-def _skills_building(request: httpx2.Request) -> httpx2.Response:
-    del request
-    return _skills_refusal(503, "service_unavailable")
-
-
-@contextmanager
-def _skills_upstream(handler: Callable[[httpx2.Request], httpx2.Response]) -> Iterator[None]:
-    """data-mcp's upstream client, answering through `handler`."""
-    client_holder.set_client(
-        UpstreamClient(settings=DataMcpSettings(), transport=httpx2.MockTransport(handler))
-    )
-    try:
-        yield
-    finally:
-        client_holder.set_client(None)
-
-
-class _AnyResult(BaseModel):
-    """Any result, every field kept as sent."""
-
-    model_config = ConfigDict(extra="allow")
-
-
-async def _extension_request(client: Client, method: str, **params: Any) -> dict[str, Any]:
-    """`method` sent as its SEP-2640 params model, without the result's `_meta`."""
-    params_type = SkillsGetParams if method == "skills/get" else SkillsListParams
-    result = await client.session.send_request(
-        mt.Request(method=method, params=params_type.model_validate(params)),
-        _AnyResult,
-    )
-    return {key: value for key, value in (result.model_extra or {}).items() if key != "_meta"}
-
 
 @REVISIONS
 async def test_the_combined_server_lists_only_advertised_skills_and_reads_any(
@@ -4109,7 +3875,7 @@ async def test_the_combined_server_lists_only_advertised_skills_and_reads_any(
 ) -> None:
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
 
-    with _skills_upstream(_skills_api):
+    with skills_upstream(skills_api):
         async with (
             running_lifespan(app),
             Client(mounted_mcp_transport(app, COMBINED, token=TOKEN), mode=mode) as client,
@@ -4117,7 +3883,7 @@ async def test_the_combined_server_lists_only_advertised_skills_and_reads_any(
             assert client.protocol_version == revision
             listed = [str(r.uri) for r in await client.list_resources()]
             [skill_md] = await client.read_resource("skill://oda-concepts/SKILL.md")
-            [reference] = await client.read_resource(f"skill://oda-concepts/{_SKILL_REFERENCE}")
+            [reference] = await client.read_resource(f"skill://oda-concepts/{SKILL_REFERENCE}")
             loaded = await client.call_tool("get_skill", {"skill_id": "oda-concepts"})
 
     # The Skills API's advertised skill, then the parent's own `dfo` skill
@@ -4129,12 +3895,12 @@ async def test_the_combined_server_lists_only_advertised_skills_and_reads_any(
         "skill://dfo/_manifest",
     ]
     assert isinstance(skill_md, mt.TextResourceContents)
-    assert (skill_md.text, skill_md.mime_type) == (_SKILL_MD, "text/markdown")
+    assert (skill_md.text, skill_md.mime_type) == (SKILL_MD, "text/markdown")
     assert isinstance(reference, mt.TextResourceContents)
-    assert reference.text == _SKILL_REFERENCE_MD
+    assert reference.text == SKILL_REFERENCE_MD
     assert loaded.is_error is False
     assert isinstance(loaded.content[0], mt.TextContent)
-    assert loaded.content[0].text.startswith(_SKILL_MD)
+    assert loaded.content[0].text.startswith(SKILL_MD)
 
 
 @REVISIONS
@@ -4142,23 +3908,23 @@ async def test_the_combined_server_lists_only_advertised_skills_and_reads_any(
     ("handler", "uri", "message"),
     [
         (
-            _skills_api,
+            skills_api,
             "skill://no-such-skill/SKILL.md",
             "skill_not_found: No skill has the id 'no-such-skill'.",
         ),
         (
-            _skills_api,
+            skills_api,
             "skill://oda-concepts/references/missing.md",
             "skill_resource_not_found: Skill 'oda-concepts' has no file "
             "'references/missing.md'; get_skill lists its files.",
         ),
         (
-            _skills_unmounted,
+            skills_unmounted,
             "skill://oda-concepts/_manifest",
             "capability_unavailable: This deployment serves no skills.",
         ),
         (
-            _skills_building,
+            skills_building,
             "skill://oda-concepts/SKILL.md",
             "service_unavailable: The skill catalogue is still loading; retry shortly.",
         ),
@@ -4177,7 +3943,7 @@ async def test_each_skills_api_refusal_reaches_an_outside_client_as_written(
 ) -> None:
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
 
-    with _skills_upstream(handler):
+    with skills_upstream(handler):
         async with (
             running_lifespan(app),
             Client(mounted_mcp_transport(app, COMBINED, token=TOKEN), mode=mode) as client,
@@ -4241,27 +4007,25 @@ async def test_skills_list_and_skills_get_answer_through_the_combined_server(
                 {
                     "uri": f"skill://{skill_id}/SKILL.md",
                     "digest": "sha256:" + "a" * 64,
-                    "size": len(_SKILL_MD.encode()),
+                    "size": len(SKILL_MD.encode()),
                 },
                 {
-                    "uri": f"skill://{skill_id}/{_SKILL_REFERENCE}",
+                    "uri": f"skill://{skill_id}/{SKILL_REFERENCE}",
                     "digest": "sha256:" + "b" * 64,
-                    "size": len(_SKILL_REFERENCE_MD.encode()),
+                    "size": len(SKILL_REFERENCE_MD.encode()),
                 },
             ],
         }
 
-    cache = {"ttlMs": _SKILL_MAX_AGE_S * 1000, "cacheScope": "public"}
+    cache = {"ttlMs": SKILL_MAX_AGE_S * 1000, "cacheScope": "public"}
 
-    with _skills_upstream(_skills_api):
+    with skills_upstream(skills_api):
         async with (
             running_lifespan(app),
             Client(mounted_mcp_transport(app, COMBINED, token=TOKEN), mode="2026-07-28") as client,
         ):
-            listed = await _extension_request(client, "skills/list")
-            got = await _extension_request(
-                client, "skills/get", uri="skill://oda-concepts/SKILL.md"
-            )
+            listed = await extension_request(client, "skills/list")
+            got = await extension_request(client, "skills/get", uri="skill://oda-concepts/SKILL.md")
 
     # The parent's own `dfo` skill comes first (`test_public_mcp_skill`). `oda-concepts`
     # is not advertised, so skills/list leaves it out and skills/get serves it.
@@ -4269,7 +4033,7 @@ async def test_skills_list_and_skills_get_answer_through_the_combined_server(
     assert dfo["uri"] == "skill://dfo/SKILL.md"
     assert {**listed, "skills": skills} == {
         "resultType": "complete",
-        "skills": [entry("oda-guide", **_ADVERTISED)],
+        "skills": [entry("oda-guide", **ADVERTISED)],
         **cache,
     }
     assert got == {"resultType": "complete", "skill": entry("oda-concepts"), **cache}
@@ -4285,7 +4049,7 @@ _TYPED_SKILL_MD = (
 
 def _typed_frontmatter_skills_api(request: httpx2.Request) -> httpx2.Response:
     """A Skills API holding one advertised skill, `_TYPED_SKILL_MD` and its real digest."""
-    cache = {"cache-control": f"public, max-age={_SKILL_MAX_AGE_S}"}
+    cache = {"cache-control": f"public, max-age={SKILL_MAX_AGE_S}"}
     manifest = {
         "path": "SKILL.md",
         "size": len(_TYPED_SKILL_MD.encode()),
@@ -4298,7 +4062,7 @@ def _typed_frontmatter_skills_api(request: httpx2.Request) -> httpx2.Response:
             "name": "oda-concepts",
             "description": "Core ODA concepts.",
             "version": "1.10",
-            **_ADVERTISED,
+            **ADVERTISED,
         },
         "frontmatter_text": _TYPED_SKILL_MD.split("\n\n", 1)[0] + "\n",
         "attached": True,
@@ -4317,7 +4081,7 @@ def _typed_frontmatter_skills_api(request: httpx2.Request) -> httpx2.Response:
     }
     if request.url.path in bodies:
         return httpx2.Response(200, json=bodies[request.url.path], headers=cache)
-    return _skills_refusal(404, "skill_not_found")
+    return skills_refusal(404, "skill_not_found")
 
 
 async def test_fastmcps_skills_client_reads_a_listed_skill_through_the_combined_server(
@@ -4330,7 +4094,7 @@ async def test_fastmcps_skills_client_reads_a_listed_skill_through_the_combined_
     # parse gives them.
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
 
-    with _skills_upstream(_typed_frontmatter_skills_api):
+    with skills_upstream(_typed_frontmatter_skills_api):
         async with (
             running_lifespan(app),
             Client(
@@ -4354,22 +4118,22 @@ async def test_fastmcps_skills_client_reads_a_listed_skill_through_the_combined_
     ("handler", "method", "uri", "code", "refusal"),
     [
         (
-            _skills_api,
+            skills_api,
             "skills/get",
             "skill://oda-concepts/_manifest",
             INVALID_PARAMS,
             "request_invalid",
         ),
         (
-            _skills_api,
+            skills_api,
             "skills/get",
             "skill://no-such-skill/SKILL.md",
             INVALID_PARAMS,
             "skill_not_found",
         ),
-        (_skills_unmounted, "skills/list", None, INTERNAL_ERROR, "capability_unavailable"),
+        (skills_unmounted, "skills/list", None, INTERNAL_ERROR, "capability_unavailable"),
         (
-            _skills_building,
+            skills_building,
             "skills/get",
             "skill://oda-concepts/SKILL.md",
             INTERNAL_ERROR,
@@ -4390,13 +4154,13 @@ async def test_the_extension_fails_with_the_json_rpc_code_sep_2640_names(
 ) -> None:
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
 
-    with _skills_upstream(handler):
+    with skills_upstream(handler):
         async with (
             running_lifespan(app),
             Client(mounted_mcp_transport(app, COMBINED, token=TOKEN), mode="2026-07-28") as client,
         ):
             with pytest.raises(MCPError) as refused:
-                await _extension_request(client, method, **({"uri": uri} if uri else {}))
+                await extension_request(client, method, **({"uri": uri} if uri else {}))
 
     # The message leads with the refusal code data-mcp wrote, passed through as written.
     assert refused.value.code == code
@@ -4410,7 +4174,7 @@ async def test_an_extension_method_over_the_in_flight_cap_fails_at_once(
     """The extension shares the in-flight cap tool calls and resource reads count against."""
     app, _ = _probe_app(max_in_flight=1)
 
-    with _skills_upstream(_skills_api):
+    with skills_upstream(skills_api):
         async with (
             running_lifespan(app),
             Client(
@@ -4422,7 +4186,7 @@ async def test_an_extension_method_over_the_in_flight_cap_fails_at_once(
             held = asyncio.create_task(client.call_tool("hold", {}, raise_on_error=False))
             await until(lambda: _PROBE_STARTED == ["hold"])
             with pytest.raises(MCPError) as refused:
-                await _extension_request(client, "skills/list")
+                await extension_request(client, "skills/list")
             held.cancel()
 
     assert (refused.value.code, refused.value.message) == (
@@ -4629,188 +4393,6 @@ def test_every_refusal_code_a_server_writes_is_in_the_pinned_registry(codes: set
     assert unmapped == set()
 
 
-_NEXT_SPEC = FrameRef(
-    spec_id="spec_9f2e41a7c03b58d2a4c1f6b2e8d35790",
-    content_version="cv_f4a81c22d9075e3ba61c2ee98f83b405",
-)
-_NEXT_OPS = FrameRef(
-    spec_id="ops_0a1b2c3d4e5f60718293a4b5c6d7e8f9",
-    content_version="ocv_00112233445566778899aabbccddeeff",
-)
-
-
-def _next_facts(
-    frame_ref: FrameRef,
-    rows: int,
-    *,
-    roles: dict[str, int],
-    first: str,
-    through: str,
-    calls: list[dict[str, Any]],
-    ordinal: bool = False,
-) -> FrameFacts:
-    """A frame whose move facts state `calls`, each one that runs, as the engine states
-    them (`common.apis.move_facts`)."""
-    return FrameFacts(
-        frame_ref=frame_ref,
-        rows=rows,
-        move_facts=MoveFacts.model_validate(
-            {
-                "version": 2,
-                "periods": {
-                    "count": int(through) - int(first) + 1,
-                    "first": first,
-                    "last": through,
-                    "complete_through": through,
-                },
-                "units": 1,
-                "stat_vars": 1,
-                "facets_uniform": True,
-                "additive_across_entities": not ordinal,
-                "dimensionless": False,
-                "ordinal": ordinal,
-                "composed_unit": False,
-                "sum_all": None,
-                "roles": [
-                    {"column": column, "count": count, "sum_over": None}
-                    for column, count in roles.items()
-                ],
-                "calls": [{**call, "code": None} for call in calls],
-            }
-        ),
-    )
-
-
-def _next_rank(role: str, year: str) -> dict[str, Any]:
-    return {
-        "verb": "rank",
-        "arguments": {
-            "rank_by": [role],
-            "aggregation": "sum",
-            "window_start": year,
-            "window_end": year,
-        },
-    }
-
-
-def _next_growth(*roles: str, change: str = "relative") -> dict[str, Any]:
-    return {
-        "verb": "growth",
-        "arguments": {
-            "window_start": "2015",
-            "window_end": "2022",
-            "entity_by": list(roles),
-            "change": change,
-        },
-    }
-
-
-# One frame per complete-call shape: rank, growth with `entity_by` and without, and
-# growth of a relative and an absolute change. No frame offers a complete aggregate.
-_NEXT_FRAMES = {
-    "many-roles-many-years": _next_facts(
-        _NEXT_SPEC,
-        240,
-        roles={"financingProvider": 30, "financingRecipient": 12},
-        first="2015",
-        through="2022",
-        calls=[
-            _next_rank("financingProvider", "2022"),
-            _next_rank("financingRecipient", "2022"),
-            _next_growth("financingProvider", "financingRecipient"),
-        ],
-    ),
-    "one-role-no-entity-growth": _next_facts(
-        _NEXT_SPEC,
-        8,
-        roles={"financingProvider": 1},
-        first="2015",
-        through="2022",
-        calls=[_next_rank("financingProvider", "2022"), _next_growth()],
-    ),
-    "derived-one-year-rank": _next_facts(
-        _NEXT_OPS,
-        30,
-        roles={"financingProvider": 30, "financingRecipient": 1},
-        first="2022",
-        through="2022",
-        calls=[_next_rank("financingProvider", "2022"), _next_rank("financingRecipient", "2022")],
-    ),
-    "ordinal-growth-with-change": _next_facts(
-        _NEXT_OPS,
-        60,
-        roles={"financingProvider": 30, "financingRecipient": 12},
-        first="2015",
-        through="2022",
-        ordinal=True,
-        calls=[_next_growth("financingProvider", "financingRecipient", change="absolute")],
-    ),
-}
-
-
-_ANALYSIS_REPLIES = (
-    Path(__file__).resolve().parents[4]
-    / "analysis-mcp"
-    / "tests"
-    / "fixtures"
-    / "runner_replies.json"
-)
-
-
-def _recorded_summaries() -> list[VerbSummary]:
-    """The summary of every runner reply analysis-mcp's tests replay, with the move
-    facts dfo-apis' runner recorded for its result."""
-    replies = json.loads(_ANALYSIS_REPLIES.read_text())
-    # The revisions the replies were recorded at, which analysis-mcp's
-    # `runner_replay.recorded_replies` leaves out the same way.
-    replies.pop("recorded_with", None)
-    return [
-        VerbSummary.parse(reply["body"]["summary"])
-        for reply in replies.values()
-        if isinstance(reply["body"], dict) and "summary" in reply["body"]
-    ]
-
-
-_DATA_FIXTURES = Path(__file__).resolve().parents[4] / "data-mcp" / "tests" / "fixtures"
-
-
-def _minted_with_a_scalar_rank_by() -> tuple[dict[str, Any], bytes]:
-    """data-mcp's recorded every-party mint and its kinds frame, stating a `rank` whose
-    `rank_by` is one column where the public `rank` takes a list."""
-    manifest = json.loads((_DATA_FIXTURES / "mint_crs_health_every_party.json").read_text())[
-        "kinds"
-    ]["manifest"]
-    manifest["move_facts"] = {
-        "version": 2,
-        "rows": manifest["coverage"]["rows"],
-        "periods": {"count": 1, "first": "2023", "last": "2023", "complete_through": "2023"},
-        "units": 1,
-        "stat_vars": 1,
-        "facets_uniform": True,
-        "additive_across_entities": True,
-        "dimensionless": False,
-        "ordinal": False,
-        "composed_unit": False,
-        "summed_read": None,
-        "sum_all": None,
-        "roles": None,
-        "calls": [
-            {
-                "verb": "rank",
-                "arguments": {
-                    "rank_by": "financingProvider",
-                    "aggregation": "sum",
-                    "window_start": "2023",
-                    "window_end": "2023",
-                },
-                "code": None,
-            }
-        ],
-    }
-    frame = (_DATA_FIXTURES / "mint_crs_health_every_party_kinds.parquet").read_bytes()
-    return manifest, frame
-
-
 async def _get_data_served(
     monkeypatch: pytest.MonkeyPatch,
     running_lifespan: Callable[..., Any],
@@ -4819,8 +4401,8 @@ async def _get_data_served(
     *,
     goal: str | None = None,
 ) -> Any:
-    """`get_data` of `_minted_with_a_scalar_rank_by`'s mint, called on `/mcp/`."""
-    manifest, frame = _minted_with_a_scalar_rank_by()
+    """`get_data` of `minted_with_a_scalar_rank_by`'s mint, called on `/mcp/`."""
+    manifest, frame = minted_with_a_scalar_rank_by()
     identity = manifest["definition"]["identity"]
     spec_id = manifest["definition"]["spec_id"]
     ref = FrameRef.model_construct(spec_id=spec_id, content_version=manifest["content_version"])

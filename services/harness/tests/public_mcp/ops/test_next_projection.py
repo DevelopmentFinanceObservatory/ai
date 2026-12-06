@@ -9,9 +9,11 @@ import json
 import logging
 from collections import Counter
 from collections.abc import Mapping
+from pathlib import Path
 from typing import Any
 
 import pytest
+from analysis_mcp.summary.checks import VerbSummary
 from analysis_mcp.summary.output_shape import output_shape
 from common.apis.move_facts import MoveFacts
 from common.materialisation.frame_ref import FrameRef
@@ -41,22 +43,19 @@ from harness.settings import Settings
 from mcp.types import TextContent
 
 from ...move_facts_cases import AXES, move_facts_cases
-from ..server.test_combined import _NEXT_FRAMES, _recorded_summaries
-from ..server.test_parent import _recorded_platform  # noqa: F401  # the autouse fixture
-from .test_macros import (  # noqa: F401  # `apis` and `records` are fixtures
+from ...support.public_mcp_macros import (
     DIGEST,
     ETH,
     RENDERING,
-    _entry,
-    _of,
-    _oracle_runs,
-    _path,
-    _record,
-    _Recorded,
-    _snapshot_body,
-    apis,
-    records,
+    RecordingExecutor,
+    apis_path,
+    facts_source,
+    oracle_runs,
+    rendering_record,
+    snapshot_body,
+    snapshot_entry,
 )
+from ...support.public_mcp_server import serve_recorded_release  # noqa: F401  # the autouse fixture
 
 TOKEN = "test-token"
 PAIR = {"spec_id": "ops_" + "1" * 32, "content_version": "ocv_" + "1" * 32}
@@ -302,6 +301,148 @@ def _plan_of(step: Mapping[str, Any]) -> dict[str, Any]:
     return {"steps": [{"id": "s1", **step}]}
 
 
+_NEXT_SPEC = FrameRef(
+    spec_id="spec_9f2e41a7c03b58d2a4c1f6b2e8d35790",
+    content_version="cv_f4a81c22d9075e3ba61c2ee98f83b405",
+)
+_NEXT_OPS = FrameRef(
+    spec_id="ops_0a1b2c3d4e5f60718293a4b5c6d7e8f9",
+    content_version="ocv_00112233445566778899aabbccddeeff",
+)
+
+
+def _next_facts(
+    frame_ref: FrameRef,
+    rows: int,
+    *,
+    roles: dict[str, int],
+    first: str,
+    through: str,
+    calls: list[dict[str, Any]],
+    ordinal: bool = False,
+) -> FrameFacts:
+    """A frame whose move facts state `calls`, each one that runs, as the engine states
+    them (`common.apis.move_facts`)."""
+    return FrameFacts(
+        frame_ref=frame_ref,
+        rows=rows,
+        move_facts=MoveFacts.model_validate(
+            {
+                "version": 2,
+                "periods": {
+                    "count": int(through) - int(first) + 1,
+                    "first": first,
+                    "last": through,
+                    "complete_through": through,
+                },
+                "units": 1,
+                "stat_vars": 1,
+                "facets_uniform": True,
+                "additive_across_entities": not ordinal,
+                "dimensionless": False,
+                "ordinal": ordinal,
+                "composed_unit": False,
+                "sum_all": None,
+                "roles": [
+                    {"column": column, "count": count, "sum_over": None}
+                    for column, count in roles.items()
+                ],
+                "calls": [{**call, "code": None} for call in calls],
+            }
+        ),
+    )
+
+
+def _next_rank(role: str, year: str) -> dict[str, Any]:
+    return {
+        "verb": "rank",
+        "arguments": {
+            "rank_by": [role],
+            "aggregation": "sum",
+            "window_start": year,
+            "window_end": year,
+        },
+    }
+
+
+def _next_growth(*roles: str, change: str = "relative") -> dict[str, Any]:
+    return {
+        "verb": "growth",
+        "arguments": {
+            "window_start": "2015",
+            "window_end": "2022",
+            "entity_by": list(roles),
+            "change": change,
+        },
+    }
+
+
+# One frame per complete-call shape: rank, growth with `entity_by` and without, and
+# growth of a relative and an absolute change. No frame offers a complete aggregate.
+_NEXT_FRAMES = {
+    "many-roles-many-years": _next_facts(
+        _NEXT_SPEC,
+        240,
+        roles={"financingProvider": 30, "financingRecipient": 12},
+        first="2015",
+        through="2022",
+        calls=[
+            _next_rank("financingProvider", "2022"),
+            _next_rank("financingRecipient", "2022"),
+            _next_growth("financingProvider", "financingRecipient"),
+        ],
+    ),
+    "one-role-no-entity-growth": _next_facts(
+        _NEXT_SPEC,
+        8,
+        roles={"financingProvider": 1},
+        first="2015",
+        through="2022",
+        calls=[_next_rank("financingProvider", "2022"), _next_growth()],
+    ),
+    "derived-one-year-rank": _next_facts(
+        _NEXT_OPS,
+        30,
+        roles={"financingProvider": 30, "financingRecipient": 1},
+        first="2022",
+        through="2022",
+        calls=[_next_rank("financingProvider", "2022"), _next_rank("financingRecipient", "2022")],
+    ),
+    "ordinal-growth-with-change": _next_facts(
+        _NEXT_OPS,
+        60,
+        roles={"financingProvider": 30, "financingRecipient": 12},
+        first="2015",
+        through="2022",
+        ordinal=True,
+        calls=[_next_growth("financingProvider", "financingRecipient", change="absolute")],
+    ),
+}
+
+
+_ANALYSIS_REPLIES = (
+    Path(__file__).resolve().parents[4]
+    / "analysis-mcp"
+    / "tests"
+    / "fixtures"
+    / "runner_replies.json"
+)
+
+
+def _recorded_summaries() -> list[VerbSummary]:
+    """The summary of every runner reply analysis-mcp's tests replay, with the move
+    facts dfo-apis' runner recorded for its result."""
+    replies = json.loads(_ANALYSIS_REPLIES.read_text())
+    # The revisions the replies were recorded at, which analysis-mcp's
+    # `runner_replay.recorded_replies` leaves out the same way.
+    replies.pop("recorded_with", None)
+    return [
+        VerbSummary.parse(reply["body"]["summary"])
+        for reply in replies.values()
+        if isinstance(reply["body"], dict) and "summary" in reply["body"]
+    ]
+
+
 def _recorded_facts() -> list[FrameFacts]:
     """The facts of every result analysis-mcp's recorded runner replies hold, and the
     frames `/mcp`'s line tests read."""
@@ -353,8 +494,8 @@ async def test_every_offered_macro_step_sends_a_stated_call_that_runs(
         for move in offered_moves(carried, facts=carried.facts, catalogue=catalogue):
             if move.label not in MACROS or move.arguments is None:
                 continue
-            executor = _Recorded()
-            handler = macro_handlers(facts_of=_of(carried.facts))[move.label]
+            executor = RecordingExecutor()
+            handler = macro_handlers(facts_of=facts_source(carried.facts))[move.label]
             result = await handler(json.loads(json.dumps(dict(move.arguments))), executor)
 
             assert result.ok, result.refusal
@@ -394,8 +535,8 @@ def _restating(verb: str, call: Mapping[str, Any]) -> dict[str, Any] | None:
 async def _sent(op: str, args: Mapping[str, Any], facts: MoveFacts | None) -> list[Any]:
     """The calls the macro `op`'s handler sends for `args`, read as JSON as a model pastes
     them."""
-    executor = _Recorded()
-    handler = macro_handlers(facts_of=_of(facts))[op]
+    executor = RecordingExecutor()
+    handler = macro_handlers(facts_of=facts_source(facts))[op]
     await handler(json.loads(json.dumps(dict(args))), executor)
     return executor.calls
 
@@ -404,7 +545,7 @@ async def test_every_offered_macro_sends_the_stated_call(catalogue: Catalogue) -
     """Over seeded facts payloads, malformed ones included, each macro step the line
     offers for a complete move, run through the macro's handler, sends exactly that
     move's call. Each macro the line names sends, from the arguments that name it, some
-    call the raw facts state and say runs (`_oracle_runs`), a rank's with `top_n`'s
+    call the raw facts state and say runs (`oracle_runs`), a rank's with `top_n`'s
     default `limit`. The cases draw every value on every axis (`AXES`)."""
     faults: list[tuple[str, Any, Any]] = []
     seen: Counter[str] = Counter()
@@ -428,7 +569,7 @@ async def test_every_offered_macro_sends_the_stated_call(catalogue: Catalogue) -
                 faults.append((step.label, step.arguments, sent))
             seen[step.label] += 1
 
-        runs = _oracle_runs(case.payload)
+        runs = oracle_runs(case.payload)
         offered = offered_moves(carried, facts=carried.facts, catalogue=catalogue)
         # Jev ranks the moves offered without facts while `get_data`'s facts are read
         # (`fetched_offer`), so the facts never change which verbs the line names.
@@ -497,8 +638,8 @@ _RAW = [{"op": "growth"}, "aggregate", "compare", "rank", "share_of", "filter", 
 async def test_get_datas_line_offers_only_macros_that_send_the_moves_call_through_stated_facts(
     # The catalogue's server sets the process's frame store, so it comes before `records`.
     catalogue: Catalogue,
-    apis: Any,  # noqa: F811  # the fixture imported above
-    records: Any,  # noqa: F811  # the fixture imported above
+    apis: Any,  # the fixture imported above
+    records: Any,  # the fixture imported above
     record: bool,
     file_facts: MoveFacts | None,
     offered: list[Any],
@@ -507,8 +648,8 @@ async def test_get_datas_line_offers_only_macros_that_send_the_moves_call_throug
     macro step it offers, run through the real handler, sends the move's own call. A
     frame whose facts cannot be read is offered every move under its own verb."""
     if record:
-        await records.put_mint_record(_record(RENDERING, DIGEST))
-    apis({_path(ETH): _snapshot_body([_entry(DIGEST, file_facts)])})
+        await records.put_mint_record(rendering_record(RENDERING, DIGEST))
+    apis({apis_path(ETH): snapshot_body([snapshot_entry(DIGEST, file_facts)])})
     frame = FrameFacts(frame_ref=FrameRef.model_validate(RENDERING), rows=240, move_facts=_CARRIED)
     carried = frame_moves(json.loads(json.dumps(moves_meta(frame))))
     assert carried is not None
@@ -524,7 +665,7 @@ async def test_get_datas_line_offers_only_macros_that_send_the_moves_call_throug
     for move in moves:
         if move.label not in MACROS or move.arguments is None:
             continue
-        executor = _Recorded()
+        executor = RecordingExecutor()
         handler = macro_handlers(facts_of=stated_facts)[move.label]
         result = await handler(json.loads(json.dumps(dict(move.arguments))), executor)
         assert result.ok, result.refusal
@@ -674,7 +815,7 @@ async def test_each_returned_frame_ends_with_its_own_line_ordered_for_the_goal(
 
 async def test_a_returned_frames_line_reads_the_facts_a_later_call_reads(
     catalogue: Catalogue,
-    apis: Any,  # noqa: F811  # the fixture imported above
+    apis: Any,  # the fixture imported above
 ) -> None:
     """Inside the plan, `top_n` over step `a`'s frame reads the facts `a`'s result
     carried, in which the rank runs, and asks dfo-apis for nothing. The line ending `a`'s
@@ -684,13 +825,13 @@ async def test_a_returned_frames_line_reads_the_facts_a_later_call_reads(
     noted = _NoteSchema.of(catalogue)
     frame = _frame_of("a")
     requested = apis(
-        {_path(frame, derived=True): {**frame, "move_facts": _FILE.model_dump(mode="json")}}
+        {apis_path(frame, derived=True): {**frame, "move_facts": _FILE.model_dump(mode="json")}}
     )
 
     async def source() -> Catalogue:
         return noted
 
-    executor = _Recorded()
+    executor = RecordingExecutor()
     plan = {
         "steps": [
             {"id": "a", "op": "filter", "args": {"frame_ref": PAIR, "note": "a"}},
@@ -708,7 +849,7 @@ async def test_a_returned_frames_line_reads_the_facts_a_later_call_reads(
 
     assert result.is_error is False, result.content
     assert executor.calls == [("rank", {"frame_ref": frame, **_RANK, "limit": 10})]
-    assert requested == [_path(frame, derived=True)]
+    assert requested == [apis_path(frame, derived=True)]
     [block] = result.content
     assert isinstance(block, TextContent)
     line = block.text.rpartition("\n\n")[2]
