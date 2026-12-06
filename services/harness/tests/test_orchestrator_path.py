@@ -27,7 +27,7 @@ from harness.agents.planner.entry_ends import PlannerAdapterError
 from harness.agents.planner.session import SessionCall
 from harness.cards.frames.provenance import ProvenanceStore
 from harness.cards.plan_card import steps
-from harness.cards.plan_card.sentences import DECLINE_REASONS
+from harness.cards.plan_card.sentence_tables import DECLINE_REASONS
 from harness.cards.records.plan import PlanRecord
 from harness.graph.nodes import execute as execute_module
 from harness.graph.nodes.plan_done import _DROPPED

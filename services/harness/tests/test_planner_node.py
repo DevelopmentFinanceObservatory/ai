@@ -30,7 +30,7 @@ from harness.agents.planner.run import MINIMAL_AGENT_NAME
 from harness.agents.planner.session import ANSWERS, RESPONSE, session_steps
 from harness.agents.planner.submit.chain import scope_choice_decisions
 from harness.agents.planner.translate.tool import Translate
-from harness.cards.plan_card.sentences import StopCode
+from harness.cards.plan_card.sentence_tables import StopCode
 from harness.pipeline.surface.tool_surface import FixtureSurface, ToolCallResult, ToolSurface
 from harness.plan.model.decisions import PlanStatus
 from harness.plan.model.plan import Plan, load_plan, save_plan

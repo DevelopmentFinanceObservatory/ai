@@ -37,7 +37,8 @@ from harness.cards.charts.binding import (
     series_bound,
 )
 from harness.cards.plan_card.display import decision_option_id
-from harness.cards.plan_card.sentences import FAILURE_SENTENCES, FailureClass, failure_cause
+from harness.cards.plan_card.sentence_tables import FAILURE_SENTENCES, FailureClass
+from harness.cards.plan_card.sentences import failure_cause
 from harness.cards.records.chips import basis_line
 from harness.cards.records.text import SearchReading
 from harness.graph import answer as answer_module

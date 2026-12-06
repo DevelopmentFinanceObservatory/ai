@@ -88,7 +88,7 @@ from harness.cards.frames.provenance import (
 )
 from harness.cards.frames.rows import KindsUnread
 from harness.cards.plan_card.display import decision_option_id
-from harness.cards.plan_card.sentences import FAILURE_CLASS, StopCode, refusal_sentence
+from harness.cards.plan_card.sentence_tables import FAILURE_CLASS, StopCode, refusal_sentence
 from harness.cards.records.text import SearchReading
 from harness.db import retire_legacy_plans
 from harness.db.plan_rewrite import Mode

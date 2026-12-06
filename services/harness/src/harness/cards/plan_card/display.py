@@ -61,7 +61,7 @@ import typing
 from collections import Counter, defaultdict
 from collections.abc import Collection, Mapping, Sequence
 
-from harness.cards.plan_card.sentences import PlanWords
+from harness.cards.plan_card.sentence_tables import PlanWords
 from harness.cards.plan_card.steps import (
     _REDUCTION_WORDS,
     _axis_word,

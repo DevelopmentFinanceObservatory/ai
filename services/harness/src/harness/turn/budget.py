@@ -56,7 +56,7 @@ from google.genai import types
 from opentelemetry import trace
 from opentelemetry.trace import Status, StatusCode
 
-from harness.cards.plan_card.sentences import StopCode, refusal_sentence
+from harness.cards.plan_card.sentence_tables import StopCode, refusal_sentence
 from harness.settings import Settings
 
 # `langfuse.LangfuseOtelSpanAttributes.OBSERVATION_COMPLETION_START_TIME`: Langfuse

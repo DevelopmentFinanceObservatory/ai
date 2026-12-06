@@ -3,7 +3,8 @@
 import re
 from collections.abc import Mapping
 
-from harness.cards.plan_card.sentences import FAILURE_CLASS, MAX_SENTENCE_CHARS, failure_sentence
+from harness.cards.plan_card.sentence_tables import FAILURE_CLASS, MAX_SENTENCE_CHARS
+from harness.cards.plan_card.sentences import failure_sentence
 
 # An identifier: a code, tool or field name joined by an underscore, a spec
 # or dcid reference, or a run of hexadecimal digits such as a trace id.

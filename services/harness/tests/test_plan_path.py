@@ -28,7 +28,8 @@ from dfo_analysis_engine.execution_identity import ExecutionIdentity
 from harness.agents.host.events import StepProgress
 from harness.cards.charts import limits as model_facing_limits
 from harness.cards.plan_card.display import card_rows
-from harness.cards.plan_card.sentences import DECLINE_REASONS, failure_cause, failure_sentence
+from harness.cards.plan_card.sentence_tables import DECLINE_REASONS
+from harness.cards.plan_card.sentences import failure_cause, failure_sentence
 from harness.cards.records.plan import PlanAsk, PlanRecord
 from harness.graph.nodes import plan_done as plan_done_module
 from harness.graph.nodes.approve import APPROVE_MESSAGE

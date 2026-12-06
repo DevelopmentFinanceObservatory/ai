@@ -21,7 +21,7 @@ from harness.agents.models.gemini_wire import (
     in_canonical_form,
     model_retry_options,
 )
-from harness.cards.plan_card.sentences import StopCode, refusal_sentence
+from harness.cards.plan_card.sentence_tables import StopCode, refusal_sentence
 from harness.turn.budget import TurnBudget
 from opentelemetry import trace
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter

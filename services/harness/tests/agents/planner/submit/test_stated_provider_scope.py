@@ -37,7 +37,7 @@ from harness.agents.planner.submit.alignment.pins import save_aligned_pin, searc
 from harness.agents.planner.submit.chain import _ALIGNED_REASONS, _scope_words
 from harness.agents.planner.tools import load_pending_ask
 from harness.cards.plan_card.display import choice_id
-from harness.cards.plan_card.sentences import FAILURE_CLASS, FailureClass
+from harness.cards.plan_card.sentence_tables import FAILURE_CLASS, FailureClass
 from harness.graph.answer import stored_run_plan
 from harness.graph.nodes import approve as approve_module
 from harness.graph.nodes import planning as planning_module

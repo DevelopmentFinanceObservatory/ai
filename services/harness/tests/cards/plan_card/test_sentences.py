@@ -16,11 +16,8 @@ from common.mcp.refusal import RetryMode
 from data_mcp.refusals.codes import CeilingKind
 from data_mcp.refusals.codes import ToolErrorCode as DataCode
 from data_mcp.refusals.refusal import ToolRefusal as DataRefusal
-from harness.cards.plan_card.sentences import (
+from harness.cards.plan_card.sentence_tables import (
     _CLASS_CODES,
-    _FILL_KEYS,
-    _RETRY_ADVICE,
-    CEILING_SENTENCES,
     CODE_SENTENCES,
     COMPILE_REASONS,
     DECLINE_REASONS,
@@ -28,17 +25,22 @@ from harness.cards.plan_card.sentences import (
     FAILURE_SENTENCES,
     MAX_SENTENCE_CHARS,
     REFERRAL_REASONS,
-    RETRY_MODE_SENTENCES,
     STOP_REASONS,
     STOP_SENTENCES,
     FailureClass,
     PlanWords,
     StopCode,
-    failure_cause,
-    failure_sentence,
     referral_reason,
     refusal_reason,
     refusal_sentence,
+)
+from harness.cards.plan_card.sentences import (
+    _FILL_KEYS,
+    _RETRY_ADVICE,
+    CEILING_SENTENCES,
+    RETRY_MODE_SENTENCES,
+    failure_cause,
+    failure_sentence,
 )
 from harness.pipeline.compilation.issues import CompileIssueCode
 from harness.pipeline.contracts import HarnessCode, harness_refusal

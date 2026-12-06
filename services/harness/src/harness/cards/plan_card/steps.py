@@ -7,7 +7,7 @@ import typing
 from collections import defaultdict
 from collections.abc import Collection, Iterator, Mapping, Sequence
 
-from harness.cards.plan_card.sentences import DECLINE_REASONS
+from harness.cards.plan_card.sentence_tables import DECLINE_REASONS
 from harness.pipeline.compilation.shapes import breakdown_level
 from harness.pipeline.evidence.entities import open_axes_for
 from harness.plan.model.decisions import Decision, ResolvedBy, is_scope_choice, is_search_pin
