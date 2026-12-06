@@ -1,7 +1,7 @@
 """The served planner's model, requests and transcript over entries that amend and replay.
 
 Each test runs a script on a scripted google-genai client through the adapter, as
-the turn's `planner` node runs it (`tests.planner_host.PlannerHarness`). The
+the turn's `planner` node runs it (`tests.support.planner_host.PlannerHarness`). The
 scripts end a run on an ask, a refused `plan` call or text; the requests the
 model received, the steps `session_steps` reads from the turn's transcript and
 the stored state are checked as `tests.test_planner_node` checks them.
@@ -24,10 +24,9 @@ from harness.pipeline.surface.tool_surface import FixtureSurface
 from harness.plan.model.plan import Plan
 from harness.settings import Settings
 
-from ...context_probe import prefix_key
-from ...planner_expectations import expect, expectation_name, expected, shared
-from ...planner_host import PlannerHarness, planner_calls
-from ...scripted_genai import Request, ScriptedGenai, call_part, reply
+from ...support.context_probe import prefix_key
+from ...support.planner_expectations import expect, expectation_name, expected, shared
+from ...support.planner_host import PlannerHarness, planner_calls
 from ...support.planner_node import (
     MODEL,
     QUESTION,
@@ -37,6 +36,7 @@ from ...support.planner_node import (
     run_planner_entry,
     texts,
 )
+from ...support.scripted_genai import Request, ScriptedGenai, call_part, reply
 from ...support.translated_plan import _translated_plan
 
 # Gemini's documented placeholder for a first function call sent unsigned.

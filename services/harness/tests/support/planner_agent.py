@@ -69,14 +69,14 @@ from harness.turn.slots.units import record_unit_read, record_unit_served
 from harness.turn.store import AgentRecord
 from harness.wire.units import UnitChoice
 
-from ..basis_alignment import (
+from .basis_alignment import (
     dac1_multilateral,
     dac1_with_contributions,
     total_without_bilateral,
     us_2023_block,
 )
-from ..decision_drafts import drafts
-from ..session_events import (
+from .decision_drafts import drafts
+from .session_events import (
     model_response,
     one_answer,
     response_event,

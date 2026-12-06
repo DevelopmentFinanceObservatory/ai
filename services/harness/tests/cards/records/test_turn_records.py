@@ -54,7 +54,7 @@ from harness.plan.search.scope_choices import (
 from harness.plan.state.plan_slots import RefusedSpec
 from harness.wire.units import UnitChoice, UnitPrices
 
-from ...split_plan import SPEC_DEBT, stored_split_plan
+from ...support.split_plan import SPEC_DEBT, stored_split_plan
 from ...support.turn_records import (
     EXAMPLE_LINE,
     FIXTURE,

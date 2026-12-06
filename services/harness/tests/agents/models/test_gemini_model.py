@@ -34,7 +34,16 @@ from pydantic_ai.messages import (
 )
 from pydantic_ai.models import ModelRequestParameters
 
-from ...scripted_genai import (
+from ...support.gemini_model import (
+    INSTRUCTION,
+    MODEL,
+    PARAMETERS,
+    After,
+    HangingGenai,
+    budget_with,
+    pai,
+)
+from ...support.scripted_genai import (
     Reply,
     ScriptedGenai,
     call_part,
@@ -44,15 +53,6 @@ from ...scripted_genai import (
     text_part,
     thought_part,
     usage_metadata,
-)
-from ...support.gemini_model import (
-    INSTRUCTION,
-    MODEL,
-    PARAMETERS,
-    After,
-    HangingGenai,
-    budget_with,
-    pai,
 )
 
 

@@ -27,8 +27,8 @@ from harness.plan.model.requirements import AskAnswer, DatasetRequirement, Entit
 from harness.plan.state.plan_slots import ASKS_STATE_KEY, PinSource, save_pin_sources
 from harness.plan.terms.records import Period, RankAmong, RankDirection
 
-from ...decision_drafts import drafts
-from ...planner_tools import call_planner_tool, planner_tools
+from ...support.decision_drafts import drafts
+from ...support.planner_tools import call_planner_tool, planner_tools
 
 _RECORDINGS = Path(__file__).parents[5] / "evals" / "planner_entry" / "recordings"
 

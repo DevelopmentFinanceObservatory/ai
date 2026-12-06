@@ -18,7 +18,7 @@ from harness.plan.search.scope_choices import REASON_COPY, PartScope, ScopeEntry
 from harness.plan.terms.workflow import ResolvedGroup
 from pydantic import ValidationError
 
-from ..basis_alignment import dac1_with_contributions
+from ..support.basis_alignment import dac1_with_contributions
 
 _DATA_MCP_FIXTURES = Path(__file__).parents[3] / "data-mcp" / "tests" / "fixtures"
 

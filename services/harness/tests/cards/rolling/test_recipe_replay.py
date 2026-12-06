@@ -46,7 +46,14 @@ from harness.pipeline.surface.context import (
 from harness.pipeline.surface.parent import CallerTurn
 from testkit.clock import FakeClock
 
-from ...replay_support import (
+from ...support.recipe_replay import (
+    BESIDE,
+    Scene,
+    Wire,
+    shared_wire,
+    wire_identity,
+)
+from ...support.replay_support import (
     FIRST,
     FIRST_VALUES,
     OPTIONS,
@@ -56,13 +63,6 @@ from ...replay_support import (
     SPEC,
     reporter_rows,
     yearly,
-)
-from ...support.recipe_replay import (
-    BESIDE,
-    Scene,
-    Wire,
-    shared_wire,
-    wire_identity,
 )
 
 

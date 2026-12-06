@@ -12,7 +12,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-_FIXTURES = Path(__file__).parent / "fixtures" / "resolved_revision"
+_FIXTURES = Path(__file__).parents[1] / "fixtures" / "resolved_revision"
 
 
 def resolved_revision(

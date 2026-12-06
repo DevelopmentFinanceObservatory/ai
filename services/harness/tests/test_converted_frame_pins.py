@@ -40,7 +40,7 @@ from dfo_frame_grammar import canonical_frame_bytes
 from dfo_frame_grammar.grammar import UnitRequest
 from fastmcp import Client
 
-from .runner_frames import result_table
+from .support.runner_frames import result_table
 
 EUR_CURRENT = {"currency": "EUR", "prices": "current"}
 USD_CONSTANT_2024 = {

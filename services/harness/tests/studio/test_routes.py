@@ -2,7 +2,7 @@
 
 Everything runs against a FastAPI app through httpx2's ASGI transport, with
 real routing, real SSE streaming and the real turn engine's run and resume,
-on the turn graph `tests.studio_routes.orchestrator_app` wires as
+on the turn graph `tests.support.studio_routes.orchestrator_app` wires as
 `harness.server` does. The agent's model answers from a script, and search,
 the executor, the planner and the plan's tool surface are scripted (no
 model, no MCP server). Every frame read off the wire is also validated
@@ -181,21 +181,22 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncEngine
 from starlette.requests import ClientDisconnect
 
-from ..data_mcp_definitions import DataMcpDefinitions, SearchStub
-from ..failure_text import classed_sentence, is_user_sentence
-from ..graph_turns import agent_read
-from ..legacy_plans import (
+from ..support.data_mcp_definitions import DataMcpDefinitions, SearchStub
+from ..support.failure_text import classed_sentence, is_user_sentence
+from ..support.graph_turns import agent_read
+from ..support.legacy_plans import (
     bound_refs_as_a_map,
     rolling_past_the_data,
     store_legacy,
     whole_over_the_sector,
 )
-from ..planner_host import served_planner
-from ..resolved_revision import resolved_revision
-from ..runner_frames import hold_root
-from ..scope_scenarios import _hashed_scope, _switched_answer
-from ..scripted_genai import ScriptedGenai, call_part, empty_reply, reply, text_part
-from ..scripted_tools import (
+from ..support.orchestrator_tools import FRANCE_KENYA, FRANCE_KENYA_NET, _net_family_envelope
+from ..support.planner_host import served_planner
+from ..support.resolved_revision import resolved_revision
+from ..support.runner_frames import hold_root
+from ..support.scope_scenarios import _hashed_scope, _switched_answer
+from ..support.scripted_genai import ScriptedGenai, call_part, empty_reply, reply, text_part
+from ..support.scripted_tools import (
     CannedSearch,
     chart,
     definite_envelope,
@@ -204,13 +205,8 @@ from ..scripted_tools import (
     plan_call,
     search_call,
 )
-from ..stand_in_child import serve_children
-from ..store_clock import StoreClock
-from ..studio_routes import (
-    AUTH,
-    ScriptLlm,
-)
-from ..support.orchestrator_tools import FRANCE_KENYA, FRANCE_KENYA_NET, _net_family_envelope
+from ..support.stand_in_child import serve_children
+from ..support.store_clock import StoreClock
 from ..support.studio_app import (
     COMPONENT,
     FRAME_A,
@@ -246,10 +242,14 @@ from ..support.studio_app import (
     turn_endpoint,
     view_with,
 )
+from ..support.studio_routes import (
+    AUTH,
+    ScriptLlm,
+)
+from ..support.turn_driver import CONVERSATION
 from ..support.turn_records import (
     top_donors_plan,
 )
-from ..turn_driver import CONVERSATION
 
 # The frame `ScriptedSurface`'s plan hands back to the agent once it has run.
 PLAN_FRAME = frame_id_for({"spec_id": "ops_" + "9" * 32, "content_version": "ocv_" + "9" * 32})

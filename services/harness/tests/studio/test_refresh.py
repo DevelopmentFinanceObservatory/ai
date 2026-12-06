@@ -50,7 +50,7 @@ from harness.studio.refresh import (
     create_live_refresh_router,
 )
 
-from ..live_refresh_support import (
+from ..support.live_refresh_support import (
     CARD,
     DATASET_CARD,
     LIVE_PRINCIPAL,
@@ -59,7 +59,7 @@ from ..live_refresh_support import (
     problem,
     refuse_mcp_http,
 )
-from ..replay_support import (
+from ..support.replay_support import (
     FIRST,
     OPTIONS,
     PRINCIPAL,

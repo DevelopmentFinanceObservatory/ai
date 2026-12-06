@@ -295,7 +295,7 @@ from harness.wire.units import UnitChoice
 from pydantic import ValidationError
 from pydantic_core import to_jsonable_python
 
-from ...basis_alignment import (
+from ...support.basis_alignment import (
     HEALTH,
     TOTAL,
     TOTAL_BILATERAL,
@@ -312,28 +312,9 @@ from ...basis_alignment import (
     total_without_bilateral,
     us_2023_block,
 )
-from ...context_probe import plan_record
-from ...data_mcp_definitions import DataMcpDefinitions
-from ...decision_drafts import drafts
-from ...planner_tools import (
-    PlannerTool,
-    call_planner_tool,
-    end_run_on,
-    planner_tools,
-    serve_planner_tool,
-    session_call,
-)
-from ...session_events import (
-    merged,
-    model_response,
-    one_answer,
-    response_event,
-    tool_answers,
-    tool_call,
-    turn_pause,
-    user_answer,
-)
-from ...split_plan import split_draft
+from ...support.context_probe import plan_record
+from ...support.data_mcp_definitions import DataMcpDefinitions
+from ...support.decision_drafts import drafts
 from ...support.planner_agent import (
     _AID_AND_DEBT,
     _ASK_PAUSE_ID,
@@ -395,11 +376,30 @@ from ...support.planner_agent import (
     _us_2023,
     _us_block,
 )
+from ...support.planner_tools import (
+    PlannerTool,
+    call_planner_tool,
+    end_run_on,
+    planner_tools,
+    serve_planner_tool,
+    session_call,
+)
+from ...support.session_events import (
+    merged,
+    model_response,
+    one_answer,
+    response_event,
+    tool_answers,
+    tool_call,
+    turn_pause,
+    user_answer,
+)
+from ...support.split_plan import split_draft
+from ...support.turn_driver import unconnected_store
 from ...support.turn_records import (
     switchable_scope,
 )
-from ...turn_driver import unconnected_store
-from ...unreachable_surface import unreachable_surface
+from ...support.unreachable_surface import unreachable_surface
 
 DerivedRequirementFactory = Callable[..., AggregateRequirement]
 RequirementPair = tuple[EvidenceRequirement, ...]

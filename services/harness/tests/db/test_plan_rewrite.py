@@ -58,7 +58,6 @@ from harness.turn.transcript import Transcript
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from ..store_clock import StoreClock
 from ..support.plan_rewrite import (
     APPROVED_AT,
     CORPUS,
@@ -75,6 +74,7 @@ from ..support.plan_rewrite import (
     run_rewrite,
     seed,
 )
+from ..support.store_clock import StoreClock
 
 
 def _resumes(was: int, becomes: int) -> Callable[[Json], Json]:

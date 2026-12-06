@@ -1,12 +1,12 @@
 """Turns that run a plan on the turn loop, for tests.
 
 `plan_nodes` builds every node a plan call passes through: `seed`,
-`orchestrate` and `ask` (`tests.graph_turns.opening_nodes`), then
+`orchestrate` and `ask` (`tests.support.graph_turns.opening_nodes`), then
 `plan_start`, `planner`, `approve`, `switch`, `execute` and `plan_done`,
 each the real node, the planner drafting and revising with a
 `ScriptedPlannerModel` by default, and `seed` carrying runs on through the
-real run resumer. Build the graph with `tests.graph_turns.opening_graph`
-and run it with `tests.turn_driver.TurnDriver`.
+real run resumer. Build the graph with `tests.support.graph_turns.opening_graph`
+and run it with `tests.support.turn_driver.TurnDriver`.
 
 `approve_answer` is the answer approving a card, and `approve_turn` runs a
 question to its card and approves it on the same instance.

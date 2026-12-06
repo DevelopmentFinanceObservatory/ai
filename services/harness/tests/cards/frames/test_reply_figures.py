@@ -18,8 +18,8 @@ from harness.cards.frames.reply_figures import (
     unplaced_names,
 )
 
-from ... import drawn_cards
-from ...resolved_revision import resolved_revision
+from ...support import drawn_cards
+from ...support.resolved_revision import resolved_revision
 
 KENYA = {"country/KEN": {"2000": 52.0, "2010": 58.0, "2024": 63.8}}
 # Uganda has no 2010 value and Tanzania starts in 2005 and ends lower.

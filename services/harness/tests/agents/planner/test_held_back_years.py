@@ -55,8 +55,8 @@ from harness.studio.store.writes import keep_turn_records
 from harness.turn.conversation.state import ConversationState
 from harness.wire.requests import TurnRequest
 
-from ...decision_drafts import drafts
-from ...planner_tools import call_planner_tool, planner_tools
+from ...support.decision_drafts import drafts
+from ...support.planner_tools import call_planner_tool, planner_tools
 
 ASK = "how much aid Kenya received"
 WORDS = "How much aid did Kenya receive?"

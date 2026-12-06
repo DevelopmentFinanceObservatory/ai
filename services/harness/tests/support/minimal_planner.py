@@ -27,8 +27,8 @@ from harness.turn.node import Next, Pause
 from harness.turn.slots.budgets import pending_action
 from harness.turn.slots.keys import ORCHESTRATOR_PENDING_KEY, ORCHESTRATOR_SPECS_KEY
 
-from ..planner_host import node_ctx
 from .planner_entry import MALAWI, MALAWI_PROGRAM, MALAWI_SPEC, entry, validate
+from .planner_host import node_ctx
 
 # A program that lowers to no plan: a read of a spec no reading holds.
 UNKNOWN_READ = {"steps": [{"id": "x", "op": "read", "spec": "spec_" + "0" * 32, "ask": [0]}]}

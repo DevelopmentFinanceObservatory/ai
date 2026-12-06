@@ -57,7 +57,7 @@ from data_mcp.upstream import resolution
 from data_mcp.upstream.holder import set_client as set_data_client
 from presentation_mcp.settings import settings as presentation_settings
 
-FIXTURE = Path(__file__).resolve().parent / "fixtures" / "chart_parity_replies.json"
+FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "chart_parity_replies.json"
 RECORD_ENV = "CHART_PARITY_RECORD"
 # dfo-apis' origin as every service's settings default it, which recording reaches dev
 # through and the key leaves out.

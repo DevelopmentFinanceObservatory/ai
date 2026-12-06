@@ -42,7 +42,7 @@ from harness.pipeline.surface.tool_surface import (
 )
 from harness.public_mcp.ops.ops import vouched_executor
 
-from ...unreachable_surface import refusing_data_mcp, unreachable_surface
+from ...support.unreachable_surface import refusing_data_mcp, unreachable_surface
 
 
 def _real_surface() -> ParentSurface:

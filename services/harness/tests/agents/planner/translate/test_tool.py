@@ -131,12 +131,12 @@ from harness.plan.terms.records import (
 )
 from harness.plan.terms.workflow import BoundEntity, SelectedSource
 
-from ....described_nodes import stat_var_node
 from ....pipeline.translation import conftest as translation_fixtures
 from ....pipeline.translation.conftest import FakeCall, _spec
-from ....split_plan import SPEC_DEBT_HISTORY, split_draft
+from ....support.described_nodes import stat_var_node
 from ....support.planner_translation import GOOD_TRANSLATION, SPEC_KENYA, SPEC_OTHER, SPEC_THIRD
-from ....unreachable_surface import unreachable_surface
+from ....support.split_plan import SPEC_DEBT_HISTORY, split_draft
+from ....support.unreachable_surface import unreachable_surface
 
 DraftFactory = Callable[..., Plan]
 RequirementFactory = Callable[..., DatasetRequirement]

@@ -53,8 +53,8 @@ from opentelemetry.proto.trace.v1.trace_pb2 import Span
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from ..scripted_tools import plan_call, search_call
-from ..studio_routes import orchestrator_app
+from ..support.scripted_tools import plan_call, search_call
+from ..support.studio_routes import orchestrator_app
 from .conftest import Quiescence
 
 CONVERSATION = "conv_trace_export_01"

@@ -12,7 +12,7 @@ from harness.public_mcp.ops.ops import OpResult, as_tool_result
 from presentation_mcp import server
 from presentation_mcp.assembler.contract import Caller, Refusal, WriteReply
 
-from ..resolved_revision import resolved_revision
+from .resolved_revision import resolved_revision
 
 TOKEN = "test-token"
 COMBINED = "/mcp/"

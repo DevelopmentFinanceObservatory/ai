@@ -144,8 +144,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from testkit.clock import until
 from testkit.env import clean_env
 
-from ...chart_limits import admit
-from ...resolved_revision import resolved_revision
+from ...support.chart_limits import admit
 from ...support.public_mcp_server import (
     COMBINED,
     STUB_RELEASE,
@@ -168,6 +167,7 @@ from ...support.public_mcp_skills import (
     skills_unmounted,
     skills_upstream,
 )
+from ...support.resolved_revision import resolved_revision
 
 # The child servers themselves, reached in memory: what each answers before the
 # combined server shapes it.

@@ -40,7 +40,7 @@ from typing import Any
 
 import pytest
 
-PLANNER_RUNS = Path(__file__).parent / "fixtures" / "planner_runs"
+PLANNER_RUNS = Path(__file__).parents[1] / "fixtures" / "planner_runs"
 _SHARED = PLANNER_RUNS / "shared"
 _WRITING = os.environ.get("PLANNER_EXPECTATIONS") == "write"
 

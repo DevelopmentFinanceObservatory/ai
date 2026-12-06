@@ -29,7 +29,7 @@ from harness.settings import Settings
 from testkit.asgi import run_lifespan
 from testkit.env import clean_env
 
-from .replay_support import data_mcp_client
+from .support.replay_support import data_mcp_client
 
 _SPEC_ID = "spec_" + "5" * 32
 

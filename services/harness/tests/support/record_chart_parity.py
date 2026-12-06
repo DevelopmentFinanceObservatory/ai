@@ -1,8 +1,8 @@
-"""Record dev's replies for `test_chart_intent_parity` into `fixtures/chart_parity_replies.json`.
+"""Record dev's replies for `cards/charts/test_intent_parity.py` into `fixtures/chart_parity_replies.json`.
 
     gcloud run services proxy dfo-dev-apis --project dev-fin-observatory \\
         --region northamerica-northeast1 --port 8083
-    uv run --package harness python services/harness/tests/record_chart_parity.py [--fresh]
+    uv run --package harness python services/harness/tests/support/record_chart_parity.py [--fresh]
 
 The parity tests run serially with `CHART_PARITY_RECORD=1`, so each request with no
 recorded reply goes to dev's dfo-apis through the proxy and its reply joins the fixture
@@ -19,7 +19,7 @@ import sys
 import urllib.request
 from pathlib import Path
 
-_TESTS = Path(__file__).resolve().parent
+_TESTS = Path(__file__).resolve().parents[1]
 _WORKSPACE = _TESTS.parents[2]
 _FIXTURE = _TESTS / "fixtures" / "chart_parity_replies.json"
 _DEV_APIS = "http://localhost:8083"
@@ -35,7 +35,7 @@ def main() -> int:
     if args.fresh:
         _FIXTURE.unlink(missing_ok=True)
     env = {**os.environ, "CHART_PARITY_RECORD": "1"}
-    test = _TESTS / "test_chart_intent_parity.py"
+    test = _TESTS / "cards" / "charts" / "test_intent_parity.py"
     return subprocess.run(
         [sys.executable, "-m", "pytest", str(test), "-n", "0", "-p", "no:randomly", "-q"],
         cwd=_WORKSPACE,

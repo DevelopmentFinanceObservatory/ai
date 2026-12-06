@@ -1,4 +1,4 @@
-"""The scripted turn driver (`tests.turn_driver`) runs the real orchestrator
+"""The scripted turn driver (`tests.support.turn_driver`) runs the real orchestrator
 through the turn loop on Postgres.
 
 The orchestrator sits in a one-node graph built here: the node runs
@@ -32,15 +32,15 @@ from harness.turn.slots.keys import ORCHESTRATOR_PENDING_KEY, ORCHESTRATOR_SPECS
 from harness.turn.store import TurnStatus
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from .scripted_genai import reply, text_part
-from .scripted_tools import (
+from ...support.scripted_genai import reply, text_part
+from ...support.scripted_tools import (
     CannedSearch,
     ask_user_call,
     definite_envelope,
     scripted_orchestrator,
     search_call,
 )
-from .turn_driver import (
+from ...support.turn_driver import (
     ScriptedModels,
     TurnDriver,
     numbered_call_ids,

@@ -83,9 +83,9 @@ from harness.public_mcp.ops.ops import vouched_executor
 
 from ....pipeline.translation import conftest as translation_fixtures
 from ....pipeline.translation.conftest import _envelope, _spec
-from ....split_plan import stored_split_plan
 from ....support.planner_translation import GOOD_TRANSLATION, SPEC_KENYA, SPEC_OTHER, SPEC_THIRD
 from ....support.requirement_builders import aggregate_of, share_of
+from ....support.split_plan import stored_split_plan
 
 # The translation tests' fixtures these tests take, found by name.
 context_holding = translation_fixtures.context_holding

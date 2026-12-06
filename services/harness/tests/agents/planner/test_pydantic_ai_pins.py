@@ -66,8 +66,8 @@ from pydantic_ai.models.google import GoogleModel
 from pydantic_ai.providers.google import GoogleProvider
 from pydantic_ai.usage import UsageLimits
 
-from ...context_probe import prefix_key
-from ...scripted_genai import (
+from ...support.context_probe import prefix_key
+from ...support.scripted_genai import (
     Reply,
     Request,
     ScriptedGenai,

@@ -89,9 +89,7 @@ from harness.turn.slots.keys import (
 from harness.turn.slots.units import price_decision
 from harness.wire.units import UnitChoice
 
-from .planner_tools import PROPOSE_PLAN, PlannerTool, call_planner_tool, planner_tools
-from .search_results import search_result_parts
-from .support.orchestrator_tools import (
+from ...support.orchestrator_tools import (
     _CONSTANT_2024,
     _TREND,
     _US_TOTAL,
@@ -100,7 +98,9 @@ from .support.orchestrator_tools import (
     _sibling_part,
     _UnitSearch,
 )
-from .support.planner_agent import _FakeToolContext
+from ...support.planner_agent import _FakeToolContext
+from ...support.planner_tools import PROPOSE_PLAN, PlannerTool, call_planner_tool, planner_tools
+from ...support.search_results import search_result_parts
 
 _CURRENT = Unit(currency="USD", prices="current")
 _CURRENT_CHOICE = UnitChoice.model_validate({"currency": "USD", "prices": "current"})
@@ -1148,7 +1148,7 @@ async def test_a_resolved_series_is_kept_as_a_fetch_keeps_it() -> None:
 
 
 _NAMED_SETS = json.loads(
-    (Path(__file__).parent / "fixtures" / "search_named_sets.json").read_text()
+    (Path(__file__).parents[2] / "fixtures" / "search_named_sets.json").read_text()
 )
 
 

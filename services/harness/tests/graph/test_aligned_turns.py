@@ -61,20 +61,17 @@ from harness.turn.slots.keys import (
 )
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from .basis_alignment import WholeCompiles, us_2023_block
-from .plan_cards import _Planner
-from .plan_turns import approve_answer
-from .planner_host import PlannerHarness, plan_call, served_planner
-from .planner_tools import PROPOSE_PLAN, call_planner_tool, planner_tools
-from .scripted_genai import ScriptedGenai, reply, text_part
-from .support.graph_runs import (
+from ..support.basis_alignment import WholeCompiles, us_2023_block
+from ..support.graph_runs import (
     ManifestSurface,
     output_of,
     plan_runner,
     resume,
     start_graph,
 )
-from .support.planner_agent import (
+from ..support.plan_cards import _Planner
+from ..support.plan_turns import approve_answer
+from ..support.planner_agent import (
     _US_MULTILATERAL,
     _US_TOTAL,
     DecisionFactory,
@@ -87,7 +84,10 @@ from .support.planner_agent import (
     _show_blocks,
     _us_2023,
 )
-from .support.planner_aligned import _multilateral_compiles
+from ..support.planner_aligned import _multilateral_compiles
+from ..support.planner_host import PlannerHarness, plan_call, served_planner
+from ..support.planner_tools import PROPOSE_PLAN, call_planner_tool, planner_tools
+from ..support.scripted_genai import ScriptedGenai, reply, text_part
 
 _FRANCE = _french_dac1(_US_MULTILATERAL)
 _MULTILATERAL = _US_MULTILATERAL["spec_id"]
@@ -531,7 +531,7 @@ async def test_a_paused_plan_stored_before_the_change_approves_on_its_revision(
     pin. The plan loads under the revision it was stored with, and, paused on its
     card, approves under the revision the card shows."""
     recorded = json.loads(
-        (Path(__file__).parent / "fixtures" / "aligned_total_plan_stored.json").read_text()
+        (Path(__file__).parents[1] / "fixtures" / "aligned_total_plan_stored.json").read_text()
     )
     stored = {
         **recorded["state"],

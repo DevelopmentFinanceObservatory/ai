@@ -40,8 +40,8 @@ from opentelemetry import trace
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from presentation_mcp.assembler import holder
 
-from ...chart_limits import admit
-from ...scripted_genai import Request, ScriptedGenai, reply, text_part
+from ...support.chart_limits import admit
+from ...support.scripted_genai import Request, ScriptedGenai, reply, text_part
 from ..orchestrator.pai_runs import DIGESTS, TODAY
 
 # A retired model's name, which Studio refuses.

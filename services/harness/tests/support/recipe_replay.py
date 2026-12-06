@@ -20,7 +20,7 @@ from dfo_frame_grammar import Frame, frame_sha256, mint_content_version
 from fastmcp.tools import ToolResult
 from harness.cards.rolling.recipe_replay import Pending, Refused, Replayed, replay_recipe
 
-from ..replay_support import (
+from .replay_support import (
     FIRST,
     FIRST_VALUES,
     OPTIONS,
@@ -29,7 +29,7 @@ from ..replay_support import (
     reporter_frame,
     reporter_rows,
 )
-from ..runner_frames import result_table
+from .runner_frames import result_table
 
 _TOOLS = {
     "filter": verbs.filter_verb,

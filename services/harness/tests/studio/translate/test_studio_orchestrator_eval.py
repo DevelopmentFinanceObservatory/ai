@@ -32,7 +32,7 @@ from harness.studio.translate.translator import _Translator
 from harness.turn.conversation.state import ConversationState
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from ...scripted_tools import (
+from ...support.scripted_tools import (
     CannedSearch,
     chart,
     definite_envelope,
@@ -40,9 +40,9 @@ from ...scripted_tools import (
     make_charts_call,
     search_call,
 )
-from ...studio_routes import frame_for, orchestrator_app, stream, studio_client, turn_body
-from ...translating import translated
-from ...turn_driver import unconnected_store
+from ...support.studio_routes import frame_for, orchestrator_app, stream, studio_client, turn_body
+from ...support.translating import translated
+from ...support.turn_driver import unconnected_store
 
 STUDIO_EVAL_DIR = Path(__file__).resolve().parents[5] / "evals" / "studio"
 FIXTURES = Path(__file__).parents[2] / "fixtures"

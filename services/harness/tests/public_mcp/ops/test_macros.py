@@ -47,7 +47,7 @@ from harness.server import create_app
 from harness.settings import Settings
 from mcp.types import TextContent
 
-from ...move_facts_cases import move_facts_cases
+from ...support.move_facts_cases import move_facts_cases
 from ...support.public_mcp_macros import (
     DIGEST,
     ETH,

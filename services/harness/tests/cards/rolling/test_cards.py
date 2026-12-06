@@ -97,14 +97,6 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 from pydantic import TypeAdapter
 from testkit.clock import FakeClock
 
-from ...replay_support import (
-    OPTIONS,
-    REPORTERS,
-    SPEC,
-    STAT_VAR,
-    reporter_rows,
-    yearly,
-)
 from ...support.recipe_replay import (
     BESIDE,
     SHARED_WIRE,
@@ -112,6 +104,14 @@ from ...support.recipe_replay import (
     Wire,
     shared_wire,
     wire_identity,
+)
+from ...support.replay_support import (
+    OPTIONS,
+    REPORTERS,
+    SPEC,
+    STAT_VAR,
+    reporter_rows,
+    yearly,
 )
 from ...support.rolling_cards import (
     BRITAIN,

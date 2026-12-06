@@ -2,8 +2,8 @@
 scripted model: ask, plan, and what the agent reads after each.
 
 Each turn runs the real nodes a plan call passes through
-(`tests.plan_turns.plan_nodes`), the orchestrator on its real tools over a
-scripted Gemini client, on Postgres (`tests.turn_driver.TurnDriver`).
+(`tests.support.plan_turns.plan_nodes`), the orchestrator on its real tools over a
+scripted Gemini client, on Postgres (`tests.support.turn_driver.TurnDriver`).
 """
 
 from __future__ import annotations
@@ -65,19 +65,19 @@ from harness.wiring import handing_back_planner_failures
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from .graph_turns import agent_read, given, opening_graph
-from .plan_turns import approve_answer, plan_nodes
-from .planner_host import FailingPlanner, RefusingPlanner, served_planner
-from .replay_support import RUNNER_EXECUTION_IDENTITY
-from .scripted_genai import ScriptedGenai, call_part, reply, text_part
-from .scripted_tools import no_executor, no_resolver, scripted_orchestrator
-from .support.plan_path import (
+from ..support.graph_turns import agent_read, given, opening_graph
+from ..support.plan_path import (
     SCRIPTED_SPEC,
     AskingPlanner,
     RefusingGetDataSurface,
     describes,
 )
-from .turn_driver import CONVERSATION, SegmentRun, TurnDriver, scripted_models
+from ..support.plan_turns import approve_answer, plan_nodes
+from ..support.planner_host import FailingPlanner, RefusingPlanner, served_planner
+from ..support.replay_support import RUNNER_EXECUTION_IDENTITY
+from ..support.scripted_genai import ScriptedGenai, call_part, reply, text_part
+from ..support.scripted_tools import no_executor, no_resolver, scripted_orchestrator
+from ..support.turn_driver import CONVERSATION, SegmentRun, TurnDriver, scripted_models
 
 
 def call(name: str, **args: Any) -> types.Part:
@@ -237,7 +237,7 @@ def handed_back(model: ScriptedGenai) -> tuple[str, dict[str, Any]]:
 
 
 def request_text(request: Any) -> str:
-    """`request` as the agent reads it (`tests.graph_turns.agent_read`)."""
+    """`request` as the agent reads it (`tests.support.graph_turns.agent_read`)."""
     return agent_read(request)
 
 
@@ -257,7 +257,7 @@ def _answers(**answers: dict[str, Any]) -> dict[str, Any]:
 # Kenya": gross disbursements in current prices, offering net disbursements.
 _FRANCE_KENYA = json.loads(
     (
-        Path(__file__).parents[2]
+        Path(__file__).parents[3]
         / "data-mcp"
         / "tests"
         / "fixtures"
@@ -885,7 +885,7 @@ class _CountingSurface(ScriptedSurface):
 # hold `stat_vars`, `stat_var_truncated` and `pinned`, which
 # `harness.plan.terms.workflow.SelectedSource` no longer has.
 _PLANS_WITH_MEMBER_LISTS: dict[str, Any] = json.loads(
-    (Path(__file__).parent / "fixtures" / "plans_with_member_lists.json").read_text()
+    (Path(__file__).parents[1] / "fixtures" / "plans_with_member_lists.json").read_text()
 )
 _UNREADABLE_PLAN = json.dumps(_PLANS_WITH_MEMBER_LISTS["aggregate"]["plan"])
 

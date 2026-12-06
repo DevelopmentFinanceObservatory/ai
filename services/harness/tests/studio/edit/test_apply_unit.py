@@ -88,13 +88,6 @@ from harness.wire.units import (
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from ...chart_limits import LIMITS, admit
-from ...data_mcp_definitions import DataMcpDefinitions, SearchStub
-from ...failure_text import classed_sentence
-from ...scope_scenarios import _hashed_scope, _switched_answer
-from ...scripted_genai import call_part, text_part
-from ...scripted_tools import CannedSearch, chart, fetch_call, make_charts_call, search_call
-from ...studio_routes import AUTH
 from ...support.apply_unit import (
     BASE_IDENTITY,
     CONSTANT_2023,
@@ -119,7 +112,13 @@ from ...support.apply_unit import (
     first_turn_results,
     written_component,
 )
+from ...support.chart_limits import LIMITS, admit
+from ...support.data_mcp_definitions import DataMcpDefinitions, SearchStub
+from ...support.failure_text import classed_sentence
 from ...support.orchestrator_tools import FRANCE_KENYA_NET, _net_family_envelope
+from ...support.scope_scenarios import _hashed_scope, _switched_answer
+from ...support.scripted_genai import call_part, text_part
+from ...support.scripted_tools import CannedSearch, chart, fetch_call, make_charts_call, search_call
 from ...support.studio_app import (
     PRINCIPAL,
     VIEW,
@@ -138,7 +137,8 @@ from ...support.studio_app import (
     turn_endpoint,
     view_with,
 )
-from ...turn_driver import CONVERSATION
+from ...support.studio_routes import AUTH
+from ...support.turn_driver import CONVERSATION
 
 
 async def test_a_card_drawn_on_a_converted_spec_offers_its_units(pg_engine: AsyncEngine) -> None:

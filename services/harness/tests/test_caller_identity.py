@@ -59,7 +59,7 @@ from presentation_mcp import server
 from presentation_mcp.assembler.client import PlatformAssembler
 from presentation_mcp.assembler.refusals import WRITE_TOKEN_HEADER
 
-from .resolved_revision import resolved_revision
+from .support.resolved_revision import resolved_revision
 
 _SPEC_ID = "spec_" + "1" * 32
 _AGGREGATE = "aggregate"

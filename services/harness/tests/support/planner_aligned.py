@@ -25,9 +25,8 @@ from harness.plan.state.plan_slots import (
 from harness.plan.terms.records import Period, Reduction
 from harness.public_mcp.ops.ops import vouched_executor
 
-from ..basis_alignment import us_2023_block
-from ..decision_drafts import drafts
-from ..planner_tools import call_planner_tool, planner_tools
+from .basis_alignment import us_2023_block
+from .decision_drafts import drafts
 from .planner_agent import (
     _COMPARE,
     _US_MULTILATERAL,
@@ -37,6 +36,7 @@ from .planner_agent import (
     _FakeToolContext,
     _reduced,
 )
+from .planner_tools import call_planner_tool, planner_tools
 
 
 def _stated_gross() -> dict[str, Any]:

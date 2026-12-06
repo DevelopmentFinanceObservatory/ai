@@ -23,8 +23,8 @@ from harness.turn.conversation.state import ConversationState
 from harness.turn.slots.frames import PlanStepRef
 from harness.turn.slots.keys import ORCHESTRATOR_PRIOR_LEDGER_KEY
 
-from .. import drawn_cards
-from ..search_results import search_result_parts
+from . import drawn_cards
+from .search_results import search_result_parts
 
 SPEC_LIFE = "spec_" + "b" * 32
 REF = {"spec_id": SPEC_LIFE, "content_version": "cv_1"}
