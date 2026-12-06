@@ -29,19 +29,12 @@ from data_mcp.get_data.manifest import Manifest, SeriesStatisticsModel
 from harness.pipeline.compilation.compile import compile_plan
 from harness.pipeline.surface.capabilities import CAPABILITIES, ToolCapability
 from harness.pipeline.surface.tool_surface import ToolSchema
-from harness.plan.model.plan import (
-    MAX_QUESTION_CHARS,
-    AggregateRequirement,
-    DatasetRequirement,
-    Decision,
-    Entity,
-    Period,
-    Plan,
-    ResolvedBy,
-    cut_user_text,
-)
+from harness.plan.model.decisions import Decision, ResolvedBy
+from harness.plan.model.plan import Plan
+from harness.plan.model.requirements import AggregateRequirement, DatasetRequirement, Entity
+from harness.plan.model.text import MAX_QUESTION_CHARS, cut_user_text
 from harness.plan.terms.operations import AggregateOperation, RetrieveOperation, Translation
-from harness.plan.terms.records import GroupBy, Reduction
+from harness.plan.terms.records import GroupBy, Period, Reduction
 from harness.plan.terms.workflow import ResolvedEntity, SelectedSource
 
 # The requirement, the retrieval operation and the aggregate operation the

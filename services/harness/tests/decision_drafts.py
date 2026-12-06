@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
-from harness.plan.model.plan import Decision, DecisionDraft
+from harness.plan.model.decisions import Decision, DecisionDraft
 
 
 def drafts(decisions: Iterable[Decision | object]) -> list[object]:

@@ -22,7 +22,7 @@ from harness.graph.state import (
     stored_mapping,
     stored_sequence,
 )
-from harness.plan.model.plan import (
+from harness.plan.state.plan_slots import (
     EarlierBlocks,
     PinSource,
     SessionState,

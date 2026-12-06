@@ -38,11 +38,10 @@ from typing import Any, NamedTuple, cast
 from pydantic import JsonValue
 
 from harness.plan.model.phrasing import entities_phrase
-from harness.plan.model.plan import (
+from harness.plan.model.requirements import (
     DatasetRequirement,
     Entity,
     EvidenceRequirement,
-    SessionState,
     Unit,
     inputs_of,
 )
@@ -52,6 +51,7 @@ from harness.plan.search.scope_choices import (
     measure_changing_drops,
     part_scope,
 )
+from harness.plan.state.plan_slots import SessionState
 from harness.plan.terms.parties import flow_side
 
 # The status a search held for an unpinned input states when its definite part left

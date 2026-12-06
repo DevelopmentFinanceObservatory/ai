@@ -12,7 +12,7 @@ from harness.pipeline.surface.tool_surface import ProgressCallback
 
 if TYPE_CHECKING:
     from harness.graph.events import GraphEvent
-    from harness.plan.model.plan import Unit
+    from harness.plan.model.requirements import Unit
     from harness.turn.node import NodeCtx
 
 

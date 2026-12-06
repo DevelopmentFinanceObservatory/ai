@@ -46,19 +46,19 @@ import pytest
 from data_mcp.upstream.nodes import described_variable_text
 from harness.pipeline.translation.mechanical import TranslatorCore
 from harness.pipeline.translation.referral import ReferralKind
-from harness.plan.model.plan import (
-    PLAN_STATE_KEY,
+from harness.plan.model.decisions import PlanStatus
+from harness.plan.model.plan import Plan
+from harness.plan.model.requirements import (
     AggregateRequirement,
     ComparisonRequirement,
     DatasetRequirement,
     EvidenceRequirement,
     GrowthRequirement,
-    Plan,
-    PlanStatus,
     QuotientRequirement,
     ShareOfRequirement,
     inputs_of,
 )
+from harness.plan.state.plan_slots import PLAN_STATE_KEY
 from harness.plan.terms.operations import (
     AggregateOperation,
     CompareOperation,

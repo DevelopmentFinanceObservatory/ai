@@ -43,22 +43,25 @@ from harness.pipeline.surface.capabilities import CAPABILITIES, ToolCapability
 from harness.pipeline.surface.tool_surface import ToolSchema
 from harness.pipeline.translation.mechanical import build_translation
 from harness.pipeline.translation.referral import ReferralKind
-from harness.plan.model.plan import (
-    AggregateRequirement,
-    AnswerMode,
-    AskAnswer,
-    ComparisonRequirement,
-    DatasetRequirement,
+from harness.plan.checks.references import AnswerMode, WholeSum
+from harness.plan.model.decisions import (
     Decision,
     DecisionDraft,
     DecisionFixes,
+    PlanStatus,
+    settle_decisions,
+)
+from harness.plan.model.plan import Plan, frame_shapes
+from harness.plan.model.requirements import (
+    AggregateRequirement,
+    AskAnswer,
+    ComparisonRequirement,
+    DatasetRequirement,
     Entity,
     EvidenceRequirement,
     FilterRequirement,
     GrowthRequirement,
     JoinRequirement,
-    Plan,
-    PlanStatus,
     QuotientRequirement,
     RankRequirement,
     RequirementSide,
@@ -66,9 +69,6 @@ from harness.plan.model.plan import (
     SumOfRequirement,
     Unit,
     WholeOf,
-    WholeSum,
-    frame_shapes,
-    settle_decisions,
     with_whole_sums,
 )
 from harness.plan.search.envelope import outcome_from_envelope, source_from_spec_block

@@ -5,7 +5,8 @@ and `planner.proof.mismatches` (whether an operation carries out a requirement).
 from __future__ import annotations
 
 import pytest
-from harness.plan.model.plan import (
+from harness.plan.model.proof import mismatches
+from harness.plan.model.requirements import (
     AggregateRequirement,
     ComparisonRequirement,
     DatasetRequirement,
@@ -13,13 +14,11 @@ from harness.plan.model.plan import (
     FilterRequirement,
     GrowthRequirement,
     JoinRequirement,
-    Period,
     QuotientRequirement,
     RankRequirement,
     RequirementSide,
     ShareOfRequirement,
 )
-from harness.plan.model.proof import mismatches
 from harness.plan.terms.operations import (
     AggregateOperation,
     CompareOperation,
@@ -40,6 +39,7 @@ from harness.plan.terms.records import (
     MAX_RANK_LIMIT,
     DenominatorScope,
     EntityIn,
+    Period,
     RankAmong,
     RankDirection,
     TaggedModel,

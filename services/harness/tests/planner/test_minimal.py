@@ -41,7 +41,8 @@ from harness.pipeline.compilation.compile import CompileIssueCode
 from harness.pipeline.results import Outcome, ProblemCode
 from harness.pipeline.surface.tool_surface import ToolCallResult
 from harness.pipeline.translation.referral import ReferralKind
-from harness.plan.model.plan import Plan, current_earlier_blocks, load_plan
+from harness.plan.model.plan import Plan, load_plan
+from harness.plan.state.plan_slots import current_earlier_blocks
 from harness.public_mcp.catalogue import compact_json
 from harness.sentences import StopCode
 from harness.turn_budget import current_turn_budget

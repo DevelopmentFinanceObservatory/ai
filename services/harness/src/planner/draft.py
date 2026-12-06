@@ -47,23 +47,24 @@ from harness.pipeline.evidence.check import named_members
 from harness.pipeline.prices import PRICES_SLOT_PREFIX, USER_PRICES_SLOT_PREFIXES
 from harness.pipeline.results import ProblemCode
 from harness.pipeline.stated_scope import StatedOption, stated_scope_record, stated_uncompiled
-from harness.plan.model.plan import (
-    PLAN_STATE_KEY,
-    AnswerMode,
+from harness.plan.checks.references import AnswerMode
+from harness.plan.model.plan import Plan, authored
+from harness.plan.model.requirements import (
     DatasetRequirement,
     EvidenceRequirement,
-    Plan,
     UnsupportedOperation,
-    alignments,
     answer_mode_of,
-    authored,
     inputs_of,
+)
+from harness.plan.search.envelope import readable_source
+from harness.plan.search.scope_choices import PROVIDER_AXIS, part_scope
+from harness.plan.state.plan_slots import (
+    PLAN_STATE_KEY,
+    alignments,
     load_asks,
     load_asks_across_years,
     windowed_origins,
 )
-from harness.plan.search.envelope import readable_source
-from harness.plan.search.scope_choices import PROVIDER_AXIS, part_scope
 from harness.plan.terms.workflow import SelectedSource
 from harness.reading_pins import HeldReadings, pin_sources
 from harness.turn_records import SearchReading, named_spec_ids

@@ -20,7 +20,7 @@ from harness.graph.state import (
     ORCHESTRATOR_PRIOR_LEDGER_KEY,
     price_decision,
 )
-from harness.plan.model.plan import PinSource, save_pin_sources
+from harness.plan.state.plan_slots import PinSource, save_pin_sources
 from harness.price_decisions import decided, part_identity
 from harness.price_gate import serve_part
 from harness.studio_state import ConversationState

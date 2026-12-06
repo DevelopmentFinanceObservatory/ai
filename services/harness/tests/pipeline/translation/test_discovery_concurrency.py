@@ -38,22 +38,17 @@ from harness.pipeline.translation.discovery.discover_source import (
     requirement_revision,
     save_log,
 )
-from harness.plan.model.plan import (
+from harness.plan.model.decisions import Decision, PlanStatus, ResolvedBy
+from harness.plan.model.plan import Plan, plan_revision
+from harness.plan.model.requirements import (
     AggregateRequirement,
     DatasetRequirement,
-    Decision,
     Entity,
     EvidenceRequirement,
-    GroupBy,
-    Period,
-    Plan,
-    PlanStatus,
-    Reduction,
-    ResolvedBy,
     Unit,
-    plan_revision,
 )
 from harness.plan.search.envelope import DiscoveryStatus
+from harness.plan.terms.records import GroupBy, Period, Reduction
 from harness.plan.terms.workflow import SelectedSource
 from harness.public_mcp.ops import vouched_executor
 

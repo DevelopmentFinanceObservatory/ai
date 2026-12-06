@@ -49,24 +49,21 @@ from harness.pipeline.execution.outcomes import (
 from harness.pipeline.surface.arguments import step_verbs
 from harness.pipeline.surface.frame_columns import FRAME_PARAMETER
 from harness.pipeline.surface.tool_surface import ToolSurface
+from harness.plan.model.decisions import Decision, ResolvedBy
 from harness.plan.model.phrasing import pluralize
-from harness.plan.model.plan import (
+from harness.plan.model.plan import Plan as PlannerPlan
+from harness.plan.model.plan import authored, frame_shapes, stored_plan
+from harness.plan.model.requirements import (
     ComparisonRequirement,
     DatasetRequirement,
-    Decision,
     EvidenceRequirement,
     JoinRequirement,
     QuotientRequirement,
     RequirementSide,
-    ResolvedBy,
     ShareOfRequirement,
     SumOfRequirement,
-    authored,
     copy_origins,
-    frame_shapes,
-    stored_plan,
 )
-from harness.plan.model.plan import Plan as PlannerPlan
 from harness.plan.search.groups import MembersAnswer, members_reading, total_reading
 from harness.plan.shapes.rules import PLACE_PHRASE, join_key_pairs
 from harness.plan.terms.parties import singular

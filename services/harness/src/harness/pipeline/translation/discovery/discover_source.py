@@ -162,53 +162,32 @@ from harness.pipeline.translation.stated_drop import (
     offers_current_prices,
     stated_drop_answer,
 )
+from harness.plan.model.decisions import PlanStatus
 from harness.plan.model.plan import (
-    FOUND_BY_BLOCK_KEY,
-    AggregateRequirement,
-    AlignedInput,
-    AlignedPin,
-    CompileKey,
-    DatasetRequirement,
-    Entity,
-    PinSource,
-    PinVerdict,
     Plan,
-    PlanStatus,
-    QuotientRequirement,
-    RankRequirement,
-    RecordedDefinition,
-    SessionState,
-    ShareOfRequirement,
-    Unit,
-    WindowedPin,
-    aligned_entry,
-    aligned_pins,
-    alignments,
     authored,
-    compile_warnings,
-    dataset_of,
-    discovery_time_left,
-    found_sources,
     frame_shapes,
-    held_blocks,
-    identity_on_record,
-    include_block,
-    inputs_of,
     licensed_include,
     load_plan,
-    pin_sources,
-    pin_verdicts,
     plan_revision,
-    retrieves_period,
     save_plan,
-    save_searched_sources,
-    scope_unread,
-    side_entities,
     split_of,
-    standing_block,
-    windowed_pins,
     with_authored_requirements,
 )
+from harness.plan.model.requirements import (
+    AggregateRequirement,
+    AlignedInput,
+    DatasetRequirement,
+    Entity,
+    QuotientRequirement,
+    RankRequirement,
+    ShareOfRequirement,
+    Unit,
+    aligned_entry,
+    inputs_of,
+    side_entities,
+)
+from harness.plan.model.text import save_searched_sources
 from harness.plan.search.envelope import (
     EXACT_COVERAGE,
     SOURCE_CODE_REFUSALS,
@@ -227,6 +206,33 @@ from harness.plan.search.families import (
 )
 from harness.plan.search.groups import named_by_part, wire_groups
 from harness.plan.search.scope_choices import mark_searched_axes
+from harness.plan.state.plan_slots import (
+    AlignedPin,
+    CompileKey,
+    PinSource,
+    PinVerdict,
+    RecordedDefinition,
+    SessionState,
+    WindowedPin,
+    aligned_pins,
+    alignments,
+    dataset_of,
+    discovery_time_left,
+    found_sources,
+    identity_on_record,
+    pin_sources,
+    pin_verdicts,
+    retrieves_period,
+    scope_unread,
+    windowed_pins,
+)
+from harness.plan.state.standing import (
+    FOUND_BY_BLOCK_KEY,
+    compile_warnings,
+    held_blocks,
+    include_block,
+    standing_block,
+)
 from harness.plan.terms.licence import Licence, closed_range, include_for, pin_block_held_back
 from harness.plan.terms.parties import FlowSide, across_party, flow_side, party_role
 from harness.plan.terms.records import (

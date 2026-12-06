@@ -55,7 +55,8 @@ from harness.pipeline.execution.ledger import (
 )
 from harness.pipeline.execution.run import ApprovedWork, Submission, approved_work, run_candidate
 from harness.pipeline.surface.context import ledger_conversation_id
-from harness.plan.model.plan import PLAN_STATE_KEY, Plan, plan_revision
+from harness.plan.model.plan import Plan, plan_revision
+from harness.plan.state.plan_slots import PLAN_STATE_KEY
 from harness.plan.terms.workflow import Workflow
 from harness.plan_card import PLAN_CARD_KEYS, plan_card
 from harness.run_ledger import admit_on, store_plan_on

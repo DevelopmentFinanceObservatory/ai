@@ -53,16 +53,15 @@ from harness.graph.state import (
 from harness.pipeline.execution.classify import ExecutorCode
 from harness.pipeline.execution.ledger import RunLedger
 from harness.pipeline.execution.outcomes import Remedy, StepRecord, remedy
-from harness.plan.model.plan import (
-    Plan,
+from harness.plan.model.plan import Plan, split_of
+from harness.plan.model.text import authored_text
+from harness.plan.state.plan_slots import (
     SessionState,
     aligned_pins,
     aligned_stated_pins,
-    authored_text,
     load_ask_breakdowns,
     load_asks,
     load_asks_across_years,
-    split_of,
     windowed_pins,
 )
 from harness.sentences import DECLINE_REASONS, failure_cause, failure_sentence

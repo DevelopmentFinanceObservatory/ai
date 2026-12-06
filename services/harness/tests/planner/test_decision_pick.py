@@ -29,28 +29,26 @@ from harness.pipeline.compilation.compile import compile_plan
 from harness.pipeline.results import Outcome, ProblemCode
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.translation.mechanical import build_translation
-from harness.plan.model.plan import (
-    ASKS_STATE_KEY,
-    DECISION_PICK_STATE_KEY,
+from harness.plan.checks.references import AnswerMode
+from harness.plan.model.decisions import Decision, DecisionFixes, ResolvedBy
+from harness.plan.model.plan import load_plan, save_decision_pick
+from harness.plan.model.requirements import (
     AggregateRequirement,
-    AnswerMode,
     DatasetRequirement,
-    Decision,
-    DecisionFixes,
     Entity,
-    Period,
     RankRequirement,
     RequirementSide,
-    ResolvedBy,
     ShareOfRequirement,
     Unit,
-    current_recorded_identity,
-    load_plan,
-    save_decision_pick,
-    windowed_pins,
 )
 from harness.plan.search.envelope import source_from_spec_block
-from harness.plan.terms.records import GroupBy, RankAmong, RankDirection, Reduction
+from harness.plan.state.plan_slots import (
+    ASKS_STATE_KEY,
+    DECISION_PICK_STATE_KEY,
+    current_recorded_identity,
+    windowed_pins,
+)
+from harness.plan.terms.records import GroupBy, Period, RankAmong, RankDirection, Reduction
 from harness.plan_display import decision_option_id, switchable_decision
 from harness.public_mcp.ops import vouched_executor
 from harness.studio_state import _turn_identities

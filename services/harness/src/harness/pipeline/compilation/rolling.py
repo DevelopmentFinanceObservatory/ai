@@ -61,7 +61,8 @@ from harness.pipeline.surface.frame_columns import (
     ROLLING_PARAMETER,
     rolling_population,
 )
-from harness.plan.model.plan import anchored_over, reached, rolling_groups
+from harness.plan.model.requirements import reached, rolling_groups
+from harness.plan.model.text import anchored_over
 from harness.plan.terms.records import RelativePeriod, RollingWindow
 from harness.plan.terms.workflow import Binding, Workflow, WorkflowStep
 

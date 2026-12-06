@@ -162,35 +162,28 @@ from harness.pipeline.translation.discovery.discover_source import (
 from harness.pipeline.translation.mechanical import clear_compile_failures
 from harness.pipeline.translation.referral import ReferralKind
 from harness.pipeline.translation.stated_drop import STATED_DROP_STATUS, accept_stated_drops
-from harness.plan.model.plan import (
-    MAX_QUESTION_CHARS,
+from harness.plan.checks.references import AnswerMode
+from harness.plan.model.decisions import PlanStatus, ResolvedBy
+from harness.plan.model.plan import Plan, load_plan, save_decision_pick, save_plan
+from harness.plan.model.requirements import Unit, UnsupportedOperation
+from harness.plan.model.text import MAX_QUESTION_CHARS, cut_user_text
+from harness.plan.state.plan_slots import (
     PICKS_WARNED_ONE_TOTAL_STATE_KEY,
     PICKS_WARNED_STATE_KEY,
-    AnswerMode,
-    Plan,
-    PlanStatus,
     RefusedSpec,
-    ResolvedBy,
     SessionState,
-    Unit,
-    UnsupportedOperation,
     clear_plan,
     clear_unsupported,
     current_discovery_time_left,
-    cut_user_text,
-    held_sources,
-    load_plan,
     load_refused_specs,
     record_optional_decline,
     record_unsupported,
     save_amendment_entry,
-    save_decision_pick,
-    save_plan,
     save_plan_rounds,
     save_refused_specs,
-    standing_block,
     windowed_origins,
 )
+from harness.plan.state.standing import held_sources, standing_block
 from harness.plan.terms.operations import OperationKind
 from harness.plan.terms.records import EvidenceIssueCode, Severity
 from harness.plan.terms.workflow import SelectedSource

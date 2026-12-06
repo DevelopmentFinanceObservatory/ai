@@ -73,43 +73,21 @@ from harness.pipeline.translation.stated_drop import (
     load_stated_drop,
     offers_current_prices,
 )
-from harness.plan.model.plan import (
-    FOUND_BY_BLOCK_KEY,
-    PLAN_STATE_KEY,
-    READ_ROWS_BLOCK_KEY,
-    SCOPE_UNREAD_BLOCK_KEY,
+from harness.plan.model.decisions import Decision, PlanStatus, ResolvedBy
+from harness.plan.model.plan import Plan, keep_found_sources, plan_revision
+from harness.plan.model.requirements import (
     AggregateRequirement,
     DatasetRequirement,
-    Decision,
     Entity,
     EvidenceRequirement,
     FirstYear,
     GrowthRequirement,
-    PinSource,
-    PinVerdict,
-    Plan,
-    PlanStatus,
     RequirementSide,
-    ResolvedBy,
     ShareOfRequirement,
     SumOfRequirement,
     Unit,
-    WindowedPin,
-    current_discovery_time_left,
-    current_earlier_blocks,
-    current_recorded_identity,
-    found_sources,
-    held_sources,
-    keep_found_sources,
-    pin_sources,
-    plan_revision,
-    save_found_sources,
-    save_pin_sources,
-    save_pin_verdicts,
-    save_read_sources,
-    save_searched_sources,
-    save_windowed_pins,
 )
+from harness.plan.model.text import save_read_sources, save_searched_sources
 from harness.plan.search.envelope import (
     DiscoveryStatus,
     outcome_from_envelope,
@@ -117,6 +95,27 @@ from harness.plan.search.envelope import (
 )
 from harness.plan.search.families import pinned_stat_var
 from harness.plan.search.scope_choices import PLANNER_AXES_BLOCK_KEY, StatedDrop
+from harness.plan.state.plan_slots import (
+    PLAN_STATE_KEY,
+    SCOPE_UNREAD_BLOCK_KEY,
+    PinSource,
+    PinVerdict,
+    WindowedPin,
+    current_discovery_time_left,
+    current_earlier_blocks,
+    current_recorded_identity,
+    found_sources,
+    pin_sources,
+    save_pin_sources,
+    save_pin_verdicts,
+    save_windowed_pins,
+)
+from harness.plan.state.standing import (
+    FOUND_BY_BLOCK_KEY,
+    READ_ROWS_BLOCK_KEY,
+    held_sources,
+    save_found_sources,
+)
 from harness.plan.terms.records import (
     Breakdown,
     BreakdownDimension,

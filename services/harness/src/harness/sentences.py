@@ -54,8 +54,9 @@ from harness.pipeline.contracts import HarnessCode
 from harness.pipeline.execution.classify import ExecutorCode
 from harness.pipeline.results import ProblemCode
 from harness.pipeline.translation.referral import ReferralKind
-from harness.plan.model.plan import MAX_PLAN_ROUNDS, UnsupportedOperation
+from harness.plan.model.requirements import UnsupportedOperation
 from harness.plan.search.scope_choices import option_axis
+from harness.plan.state.plan_slots import MAX_PLAN_ROUNDS
 from harness.wire import RetryMode
 
 logger = logging.getLogger(__name__)

@@ -31,9 +31,9 @@ from harness import planner_adapter
 from harness.decision_pick import decision_pick
 from harness.graph.planning import planner_node
 from harness.graph.state import ORCHESTRATOR_SPECS_KEY
-from harness.plan.model.plan import (
-    Plan,
-    PlanStatus,
+from harness.plan.model.decisions import PlanStatus
+from harness.plan.model.plan import Plan
+from harness.plan.state.plan_slots import (
     alignments,
     current_earlier_blocks,
     current_recorded_identity,

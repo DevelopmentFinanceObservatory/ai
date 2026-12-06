@@ -38,21 +38,19 @@ from harness.pipeline.surface.tool_surface import (
     ToolSurfaceUnavailableError,
 )
 from harness.pipeline.translation.mechanical import build_translation
-from harness.plan.model.plan import (
-    PLAN_STATE_KEY,
-    DatasetRequirement,
-    Period,
-    Plan,
-    ResolvedBy,
-    current_earlier_blocks,
-    current_recorded_identity,
-    load_plan,
-    pin_sources,
-    plan_revision,
-    save_pin_sources,
-)
+from harness.plan.model.decisions import ResolvedBy
+from harness.plan.model.plan import Plan, load_plan, plan_revision
+from harness.plan.model.requirements import DatasetRequirement
 from harness.plan.search.envelope import source_from_spec_block
 from harness.plan.search.scope_choices import planner_axes
+from harness.plan.state.plan_slots import (
+    PLAN_STATE_KEY,
+    current_earlier_blocks,
+    current_recorded_identity,
+    pin_sources,
+    save_pin_sources,
+)
+from harness.plan.terms.records import Period
 from harness.planner_adapter import PlannerAdapter
 from harness.public_mcp.ops import vouched_executor
 from harness.studio_state import ConversationState

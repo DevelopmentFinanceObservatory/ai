@@ -62,14 +62,10 @@ from harness.pipeline.execution.run import (
     resume_run,
 )
 from harness.pipeline.surface.tool_surface import ProgressCallback, ToolCallResult, ToolSchema
-from harness.plan.model.plan import (
-    AnswerMode,
-    DatasetRequirement,
-    Decision,
-    GrowthRequirement,
-    Plan,
-    PlanStatus,
-)
+from harness.plan.checks.references import AnswerMode
+from harness.plan.model.decisions import Decision, PlanStatus
+from harness.plan.model.plan import Plan
+from harness.plan.model.requirements import DatasetRequirement, GrowthRequirement
 from harness.plan.terms.operations import GrowthOperation, RetrieveOperation, Translation
 from harness.plan.terms.workflow import SelectedSource
 from harness.studio_state import SegmentLost

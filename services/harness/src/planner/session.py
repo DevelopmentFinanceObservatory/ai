@@ -31,7 +31,7 @@ from typing import Any
 
 from google.genai import types
 from harness.pipeline.results import Outcome
-from harness.plan.model.plan import SessionState
+from harness.plan.state.plan_slots import SessionState
 from harness.plan.texts import PLANNER_ASK
 from harness.turn import transcript
 from harness.turn.store import AgentRecord

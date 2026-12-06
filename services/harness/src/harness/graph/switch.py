@@ -148,25 +148,10 @@ from harness.pipeline.translation.discovery.discover_source import (
     resolve_definition,
     resolving_once,
 )
-from harness.plan.model.plan import (
-    AlignedInput,
-    DatasetRequirement,
-    Decision,
-    PinSource,
-    SessionState,
-    alignments,
-    compiled_pin,
-    earlier_block,
-    earlier_blocks,
-    exact_codes,
-    held_sources,
-    is_scope_choice,
-    pin_sources,
-    repinned,
-    save_pin_sources,
-    windowed_pins,
-)
+from harness.plan.model.decisions import Decision, is_scope_choice
 from harness.plan.model.plan import Plan as PlannerPlan
+from harness.plan.model.plan import exact_codes, repinned
+from harness.plan.model.requirements import AlignedInput, DatasetRequirement
 from harness.plan.search.envelope import source_from_spec_block
 from harness.plan.search.groups import readable_wire_groups
 from harness.plan.search.scope_choices import (
@@ -177,6 +162,18 @@ from harness.plan.search.scope_choices import (
     planner_axes,
     switch_entries,
 )
+from harness.plan.state.plan_slots import (
+    PinSource,
+    SessionState,
+    alignments,
+    compiled_pin,
+    earlier_block,
+    earlier_blocks,
+    pin_sources,
+    save_pin_sources,
+    windowed_pins,
+)
+from harness.plan.state.standing import held_sources
 from harness.plan.terms.workflow import ResolvedGroup
 from harness.plan_card import plan_card
 from harness.plan_display import (

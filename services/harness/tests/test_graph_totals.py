@@ -49,29 +49,29 @@ from harness.pipeline.execution.outcomes import (
 from harness.pipeline.surface.context import current_conversation_id
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import ToolSchema, ToolSurface
-from harness.plan.model.plan import (
-    AggregateRequirement,
-    AnswerMode,
-    ComparisonRequirement,
-    DatasetRequirement,
+from harness.plan.checks.references import AnswerMode
+from harness.plan.model.decisions import (
     Decision,
     DecisionDraft,
     DecisionFixes,
+    PlanStatus,
+    ResolvedBy,
+    settle_decisions,
+)
+from harness.plan.model.plan import Plan
+from harness.plan.model.requirements import (
+    AggregateRequirement,
+    ComparisonRequirement,
+    DatasetRequirement,
     Entity,
     EvidenceRequirement,
     FilterRequirement,
     JoinRequirement,
-    Plan,
-    PlanStatus,
     QuotientRequirement,
-    RankAmong,
-    RankDirection,
     RankRequirement,
     RequirementSide,
-    ResolvedBy,
     ShareOfRequirement,
     SumOfRequirement,
-    settle_decisions,
 )
 from harness.plan.search.envelope import source_from_spec_block
 from harness.plan.terms.operations import (
@@ -95,6 +95,8 @@ from harness.plan.terms.records import (
     GroupBy,
     Period,
     PeriodThreshold,
+    RankAmong,
+    RankDirection,
     Reduction,
     SeriesEntity,
     Severity,

@@ -107,26 +107,29 @@ from harness.pipeline.translation.referral import (
     save_referral,
 )
 from harness.plan.model.plan import (
-    DatasetRequirement,
-    HistorySplit,
     Plan,
-    Restatement,
-    SessionState,
-    UnsupportedOperation,
-    authored_text,
-    discovery_time_left,
     load_plan,
-    origin_of,
     plan_revision,
-    record_optional_decline,
-    record_unsupported,
     restated_to_anchors,
     restated_translation,
     restatements,
     save_plan,
     split_of,
 )
+from harness.plan.model.requirements import (
+    DatasetRequirement,
+    HistorySplit,
+    UnsupportedOperation,
+    origin_of,
+)
+from harness.plan.model.text import Restatement, authored_text
 from harness.plan.shapes.roles import pooling_remedy
+from harness.plan.state.plan_slots import (
+    SessionState,
+    discovery_time_left,
+    record_optional_decline,
+    record_unsupported,
+)
 from harness.plan.terms.operations import Translation
 from harness.plan.terms.records import (
     AmbiguousEntityReading,

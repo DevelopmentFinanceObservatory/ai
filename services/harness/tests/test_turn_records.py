@@ -17,19 +17,10 @@ from typing import Any, get_args
 
 import pytest
 from harness.pipeline.contracts import reading_facts
-from harness.plan.model.plan import (
-    CUT_MARKER,
-    AskAnswer,
-    Decision,
-    DecisionFixes,
-    Decline,
-    Plan,
-    RefusedSpec,
-    ResolvedBy,
-    UnsupportedOperation,
-    plan_revision,
-    search_pin_slot,
-)
+from harness.plan.model.decisions import Decision, DecisionFixes, ResolvedBy, search_pin_slot
+from harness.plan.model.plan import Plan, plan_revision
+from harness.plan.model.requirements import AskAnswer, Decline, UnsupportedOperation
+from harness.plan.model.text import CUT_MARKER
 from harness.plan.search.scope_choices import (
     REASON_COPY,
     SERVED_OTHERWISE,
@@ -39,6 +30,7 @@ from harness.plan.search.scope_choices import (
     ServedScope,
     served_facts,
 )
+from harness.plan.state.plan_slots import RefusedSpec
 from harness.plan_display import requirement_rows
 from harness.turn_records import (
     CandidateReading,

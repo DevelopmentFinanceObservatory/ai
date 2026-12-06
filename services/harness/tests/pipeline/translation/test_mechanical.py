@@ -52,29 +52,24 @@ from harness.pipeline.translation.referral import (
     load_referral,
     save_referral,
 )
-from harness.plan.model.plan import (
+from harness.plan.checks.references import AnswerMode
+from harness.plan.model.decisions import Decision, PlanStatus
+from harness.plan.model.plan import Plan, load_plan, plan_revision, save_plan
+from harness.plan.model.proof import mismatches
+from harness.plan.model.requirements import (
     AggregateRequirement,
-    AnswerMode,
     AskAnswer,
     DatasetRequirement,
-    Decision,
     FilterRequirement,
     GrowthRequirement,
     JoinRequirement,
-    PinSource,
-    Plan,
-    PlanStatus,
     QuotientRequirement,
     RankRequirement,
     RequirementSide,
     ShareOfRequirement,
-    load_plan,
-    plan_revision,
-    save_pin_sources,
-    save_plan,
 )
-from harness.plan.model.proof import mismatches
 from harness.plan.search.envelope import DiscoveryStatus
+from harness.plan.state.plan_slots import PinSource, save_pin_sources
 
 # The key set and the walker that hold the model-facing boundary, shared
 # with the module that established it on the discovery and refusal paths.

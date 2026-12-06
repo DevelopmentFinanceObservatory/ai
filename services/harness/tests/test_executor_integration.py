@@ -54,20 +54,17 @@ from harness.pipeline.surface.tool_surface import (
     ToolSchema,
 )
 from harness.pipeline.translation.mechanical import build_translation
-from harness.plan.model.plan import (
+from harness.plan.model.decisions import Decision, DecisionFixes, PlanStatus, ResolvedBy
+from harness.plan.model.plan import Plan
+from harness.plan.model.requirements import (
     AggregateRequirement,
     DatasetRequirement,
-    Decision,
-    DecisionFixes,
     Entity,
     FilterRequirement,
     FirstYear,
     GrowthRequirement,
-    Plan,
-    PlanStatus,
     RankRequirement,
     RequirementSide,
-    ResolvedBy,
     ShareOfRequirement,
     SumOfRequirement,
     Unit,

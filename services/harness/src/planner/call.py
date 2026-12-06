@@ -47,20 +47,21 @@ from harness.pipeline.translation.discovery.discover_source import load_log
 from harness.pipeline.translation.referral import clear_referral
 from harness.plan.model.plan import (
     DecisionPick,
-    SessionState,
-    Unit,
-    UnsupportedOperation,
     decision_pick,
-    earlier_blocks,
     keep_found_sources,
     load_plan,
+    save_plan,
+)
+from harness.plan.model.requirements import Unit, UnsupportedOperation
+from harness.plan.state.plan_slots import (
+    SessionState,
+    earlier_blocks,
     pin_sources,
     record_optional_decline,
     record_reduction_refused_asks,
     record_unsupported,
     save_alignments,
     save_pin_verdicts,
-    save_plan,
     save_plan_rounds,
     save_windowed_pins,
 )

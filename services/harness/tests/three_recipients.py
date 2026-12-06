@@ -16,24 +16,27 @@ import json
 from pathlib import Path
 from typing import Any
 
-from harness.plan.model.plan import (
-    AnswerMode,
+from harness.plan.checks.references import AnswerMode
+from harness.plan.model.decisions import PlanStatus
+from harness.plan.model.plan import Plan
+from harness.plan.model.requirements import (
     AskAnswer,
-    AskBreakdown,
     DatasetRequirement,
     Entity,
     EvidenceRequirement,
     FilterRequirement,
-    Period,
-    Plan,
-    PlanStatus,
-    RankAmong,
-    RankDirection,
     RankRequirement,
-    Reduction,
 )
 from harness.plan.search.envelope import outcome_from_envelope
-from harness.plan.terms.records import EntityIn, ValueThreshold
+from harness.plan.state.plan_slots import AskBreakdown
+from harness.plan.terms.records import (
+    EntityIn,
+    Period,
+    RankAmong,
+    RankDirection,
+    Reduction,
+    ValueThreshold,
+)
 from harness.plan.terms.workflow import SelectedSource
 
 _PART = Path(__file__).parent / "fixtures" / "search_part_three_recipients.json"

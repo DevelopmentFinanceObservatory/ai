@@ -24,7 +24,9 @@ from harness.pipeline.surface.tool_surface import (
     ToolSchema,
     ToolSurfaceUnavailableError,
 )
-from harness.plan.model.plan import CUT_MARKER, MAX_QUESTION_CHARS, Plan, PlanStatus, cut_user_text
+from harness.plan.model.decisions import PlanStatus
+from harness.plan.model.plan import Plan
+from harness.plan.model.text import CUT_MARKER, MAX_QUESTION_CHARS, cut_user_text
 from harness.scripted import (
     SCRIPTED_SPEC,
     ScriptedPlannerModel,

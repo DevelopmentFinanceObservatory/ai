@@ -25,7 +25,10 @@ from harness.pipeline.execution.outcomes import Accepted
 from harness.pipeline.execution.run import execute_approved_plan
 from harness.pipeline.surface.context import current_conversation_id
 from harness.pipeline.surface.tool_surface import ToolSchema
-from harness.plan.model.plan import AnswerMode, DatasetRequirement, Decision, Plan, PlanStatus
+from harness.plan.checks.references import AnswerMode
+from harness.plan.model.decisions import Decision, PlanStatus
+from harness.plan.model.plan import Plan
+from harness.plan.model.requirements import DatasetRequirement
 from harness.plan.search.families import member_digest
 from harness.plan.terms.operations import RetrieveOperation, Translation
 from harness.plan.terms.workflow import SelectedSource

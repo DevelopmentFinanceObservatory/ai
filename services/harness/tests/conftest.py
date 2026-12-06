@@ -98,21 +98,16 @@ from harness.pipeline.surface.context import (
     current_history,
     current_turn_id,
 )
-from harness.plan.model.plan import (
+from harness.plan.model.decisions import Decision, DecisionFixes, ResolvedBy
+from harness.plan.model.requirements import (
     AggregateRequirement,
     DatasetRequirement,
-    Decision,
-    DecisionFixes,
     Entity,
     EvidenceRequirement,
-    GroupBy,
-    Period,
-    Reduction,
-    ResolvedBy,
-    SpecId,
     Unit,
 )
 from harness.plan.search.families import member_digest
+from harness.plan.terms.records import GroupBy, Period, Reduction, SpecId
 from harness.plan.terms.workflow import ResolvedEntity, SelectedSource
 from harness.settings import Settings
 from harness.studio_translate import _Records, current_segment

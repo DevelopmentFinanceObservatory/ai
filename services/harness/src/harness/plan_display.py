@@ -67,6 +67,14 @@ from common.reading.lists import joined
 
 from harness.pipeline.compilation.shapes import breakdown_level
 from harness.pipeline.evidence.check import open_axes_for, resolve_group, resolve_name
+from harness.plan.model.decisions import (
+    Decision,
+    DecisionFixes,
+    ResolvedBy,
+    is_code_written,
+    is_scope_choice,
+    is_search_pin,
+)
 from harness.plan.model.phrasing import (
     CONSTANT_PRICES,
     CURRENT_PRICES,
@@ -83,41 +91,37 @@ from harness.plan.model.phrasing import (
     shared_place_phrase,
 )
 from harness.plan.model.plan import (
+    Plan,
+    answering_results,
+    compiled_source,
+    covered,
+    frame_shapes,
+    unsplit,
+)
+from harness.plan.model.requirements import (
     AggregateRequirement,
     ComparisonRequirement,
     DatasetRequirement,
-    Decision,
-    DecisionFixes,
     Entity,
     EvidenceRequirement,
     FilterRequirement,
     GrowthRequirement,
     JoinRequirement,
-    Plan,
     QuotientRequirement,
     RankRequirement,
     RequirementSide,
-    ResolvedBy,
     ShareOfRequirement,
     SumOfRequirement,
     Unit,
-    answering_results,
-    authored_text,
-    compiled_source,
     copy_origins,
-    covered,
-    dataset_of,
-    frame_shapes,
     inputs_of,
-    is_code_written,
-    is_scope_choice,
-    is_search_pin,
     side_entities,
-    unsplit,
 )
+from harness.plan.model.text import authored_text
 from harness.plan.search.families import stat_var_count
 from harness.plan.search.scope_choices import PROVIDER_AXIS
 from harness.plan.shapes.rules import FrameShape, RoleDimension, TimeLabel, ValueKind
+from harness.plan.state.plan_slots import dataset_of
 from harness.plan.terms.parties import across_party, flow_side, party_role, role_party, singular
 from harness.plan.terms.records import (
     Breakdown,

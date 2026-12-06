@@ -22,20 +22,12 @@ from harness.graph.approve import decide
 from harness.graph.state import ORCHESTRATOR_UNIT_SERVED_KEY, ServedUnit, conversation_readings
 from harness.pipeline.prices import unit_slot
 from harness.pipeline.results import ProblemCode
+from harness.plan.checks.references import AnswerMode
+from harness.plan.model.decisions import Decision, DecisionFixes, ResolvedBy, is_code_written
 from harness.plan.model.phrasing import CONSTANT_PRICES, CURRENT_PRICES
-from harness.plan.model.plan import (
-    ASKS_ACROSS_YEARS_STATE_KEY,
-    AnswerMode,
-    Decision,
-    DecisionFixes,
-    DecisionPick,
-    Plan,
-    ResolvedBy,
-    Unit,
-    alignments,
-    is_code_written,
-    windowed_origins,
-)
+from harness.plan.model.plan import DecisionPick, Plan
+from harness.plan.model.requirements import Unit
+from harness.plan.state.plan_slots import ASKS_ACROSS_YEARS_STATE_KEY, alignments, windowed_origins
 from harness.planner_adapter import PlannerAdapter
 from harness.settings import Settings
 from harness.switch_outcome import Applied, Refused, as_authored, offered_slots, switch_context

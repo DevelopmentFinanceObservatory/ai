@@ -36,7 +36,7 @@ from harness.graph import switch
 from harness.graph.planning import planner_ask_pause
 from harness.pipeline.stated_scope import StatedScopeReader
 from harness.pipeline.surface.tool_surface import FixtureSurface, ToolSurface
-from harness.plan.model.plan import (
+from harness.plan.state.plan_slots import (
     AskBreakdown,
     SessionState,
     load_ask_breakdowns,
