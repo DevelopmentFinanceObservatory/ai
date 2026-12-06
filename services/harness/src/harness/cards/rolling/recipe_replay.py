@@ -94,7 +94,7 @@ from common.materialisation.store import (
     MaterialisationStore,
 )
 from common.service.call_limit import CallDeadline
-from common.service.caller import shared_work_context
+from common.service.caller import in_shared_work, shared_work_context
 from data_mcp.get_data.mint import RootMint, mint_recorded_root
 from data_mcp.refusals.codes import ToolErrorCode
 from data_mcp.upstream.deadline import EXTERNAL_CALL_BUDGET, CallBudget, use_call_budget
@@ -608,12 +608,15 @@ class _Replay:
             return self.root_frames[node["root"]]
         key = rfc8785.dumps(node).decode()
         if key not in self._nodes:
-            # Every slot reaching the node joins this task, so it names no
-            # caller or turn, only the replay's surface: neither its in-process
-            # dfo-apis calls nor its MCP calls, whose clients read the shared
-            # surface through `harness.pipeline.surface.context.current_caller_turn`.
+            # Every slot of this replay reaching the node joins this task, and no
+            # one else does. Inside the work the replay's callers join
+            # (`RollingCards`, `LiveRefresh`) the task copies that work's context:
+            # no caller or turn, the replay's surface, and the work's own spans.
+            # A replay run outside shared work starts its nodes in shared work of
+            # its surface, so their calls still name no caller.
             self._nodes[key] = asyncio.create_task(
-                self._derived(node), context=shared_work_context(surface=self.surface)
+                self._derived(node),
+                context=None if in_shared_work() else shared_work_context(surface=self.surface),
             )
         return await self._nodes[key]
 

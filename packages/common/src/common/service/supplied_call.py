@@ -61,15 +61,6 @@ def supplied_progress() -> ProgressSink | None:
     return _progress.get()
 
 
-def clear_supplied_call() -> None:
-    """End any in-process call for the rest of the current context: the mark off,
-    no `_meta` and no progress sink. For work several requests join
-    (`common.service.caller.shared_work_context`), which belongs to no one call."""
-    _in_process.set(False)
-    _call_meta.set(None)
-    _progress.set(None)
-
-
 @contextmanager
 def supplying_call(
     *, meta: Mapping[str, Any] | None, on_progress: ProgressSink | None

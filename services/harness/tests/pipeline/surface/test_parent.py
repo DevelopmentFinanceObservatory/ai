@@ -42,7 +42,12 @@ from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
 from fastmcp.tools import Tool, ToolResult
 from harness.agents.host.surface import build_studio_surface
 from harness.pipeline.surface.capabilities import call_timeouts
-from harness.pipeline.surface.context import current_conversation_id, current_turn_id
+from harness.pipeline.surface.context import (
+    current_caller_turn,
+    current_conversation_id,
+    current_turn_id,
+    shared_work_context,
+)
 from harness.pipeline.surface.parent import CallDeadlines, CallerTurn, ParentSurface
 from harness.pipeline.surface.tool_surface import (
     ToolCallResult,
@@ -724,12 +729,15 @@ async def test_a_public_executor_makes_no_harness_call() -> None:
         await ChildExecutor(servers=(data_server.mcp,)).raw_call("get_data", {})
 
 
+@pytest.mark.parametrize("shared", [False, True], ids=["caller", "shared-work"])
 async def test_an_in_process_call_records_its_io_on_its_own_span(
-    exported_spans: InMemorySpanExporter,
+    exported_spans: InMemorySpanExporter, shared: bool
 ) -> None:
     """The child's Langfuse middleware writes the call's arguments and result on a
     SERVER span the call opens, as fastmcp's HTTP seam opens one for a request, and
-    leaves the harness span the call runs under as the harness wrote it."""
+    leaves the harness span the call runs under as the harness wrote it. Inside shared
+    work the call nests under the span the work opened, as Studio's surface names the
+    shared caller (`current_caller_turn`)."""
     analysis = FastMCP(name="analysis-mcp")
     analysis.add_middleware(LangfuseToolIoMiddleware())
 
@@ -737,11 +745,22 @@ async def test_an_in_process_call_records_its_io_on_its_own_span(
     async def aggregate(frame_ref: str) -> ToolResult:
         return ToolResult(content=f"summed {frame_ref}")
 
-    surface = ParentSurface(servers=(analysis,), executor=vouched_executor)
-    with trace.get_tracer(__name__).start_as_current_span("step") as step:
-        step.set_attribute(OBSERVATION_INPUT, "the step's input")
-        await surface.call_tool(op="aggregate", arguments={"frame_ref": "fr_1"})
-        step.set_attribute(OBSERVATION_OUTPUT, "the step's output")
+    surface = ParentSurface(
+        servers=(analysis,), executor=vouched_executor, caller=current_caller_turn
+    )
+
+    async def run() -> trace.Span:
+        with trace.get_tracer(__name__).start_as_current_span("step") as step:
+            step.set_attribute(OBSERVATION_INPUT, "the step's input")
+            await surface.call_tool(op="aggregate", arguments={"frame_ref": "fr_1"})
+            step.set_attribute(OBSERVATION_OUTPUT, "the step's output")
+        return step
+
+    step = await (
+        asyncio.create_task(run(), context=shared_work_context(surface="studio"))
+        if shared
+        else run()
+    )
 
     spans = {span.name: span for span in exported_spans.get_finished_spans()}
     call = spans["tools/call aggregate"]

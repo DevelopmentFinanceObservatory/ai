@@ -31,9 +31,10 @@ import asyncio
 import logging
 from collections.abc import Generator
 from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Literal, get_args
+from typing import Any, Literal, get_args
 
 from common.materialisation.records.mint_record import MintRecord
 from common.materialisation.records.record_lookup import (
@@ -49,7 +50,14 @@ from common.materialisation.stores.holder import (
     StoreUnread,
     frame_mint_record,
 )
-from common.service.caller import call_verdicts
+
+# The verdict of each frame pair read in the call running now, `None` outside one
+# (`lookups_for_call`). Work several requests join starts with none
+# (`common.service.caller.shared_work_context`), since the call that started it
+# cancels its reads when it ends.
+call_verdicts: ContextVar[dict[tuple[str, str], asyncio.Task[Any]] | None] = ContextVar(
+    "record_verdicts_for_call", default=None
+)
 
 
 class Verdict(StrEnum):

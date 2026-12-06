@@ -12,6 +12,7 @@ runner stored from it. The real services and data-mcp's real mint are in
 
 from __future__ import annotations
 
+import asyncio
 import copy
 import logging
 import subprocess
@@ -42,8 +43,10 @@ from harness.pipeline.surface.context import (
     current_caller_turn,
     current_conversation_id,
     current_turn_id,
+    shared_work_context,
 )
 from harness.pipeline.surface.parent import CallerTurn
+from opentelemetry import trace
 from testkit.clock import FakeClock
 
 from ...support.cards.recipe_replay import (
@@ -121,30 +124,45 @@ async def test_a_replay_on_moved_data_gives_the_new_frame_under_the_same_normal_
 async def test_a_replays_verbs_name_no_caller_or_turn_of_the_request_that_started_it(
     scene: Scene, surface: str
 ) -> None:
-    """Every slot reaching a node joins one task, so the verbs it calls carry no
-    caller or turn, supplied or from the conversation the harness's child calls
-    read: neither belongs to the shared work. They name the surface the replay
-    serves to the child servers and to dfo-apis, `website` for a share the website refreshes,
-    and nothing to a door that names the caller."""
+    """A replay runs in the work its callers join (`RollingCards`, `LiveRefresh`), so the
+    verbs it calls carry no caller or turn, supplied or from the conversation the
+    harness's child calls read. They name the surface the replay serves to the child
+    servers and to dfo-apis, `website` for a share the website refreshes, and nothing to
+    a door that names the caller. Each node's task belongs to that work, so its verbs
+    record under the span the work opened."""
     _, recipe = await scene.fixed()
     scene.dataset.move(SECOND_VALUES)
     seen: list[tuple[str, str | None, str | None, CallerTurn, Wire]] = []
-    scene.tools.after = lambda name: seen.append(
-        (name, current_caller(), current_turn(), current_caller_turn(), wire_identity())
-    )
+    traces: list[int] = []
+
+    def after(name: str) -> None:
+        seen.append(
+            (name, current_caller(), current_turn(), current_caller_turn(), wire_identity())
+        )
+        traces.append(trace.get_current_span().get_span_context().trace_id)
+
+    scene.tools.after = after
     set_supplied_caller(conversation_caller("user-1/conv-a"))
     set_supplied_turn("tr_" + "1" * 16)
     current_conversation_id.set("user-1/conv-a")
     current_turn_id.set("tr_" + "1" * 16)
     assert current_caller_turn().caller is not None  # the control: the request names it
 
-    replayed = await scene.replay(recipe, surface=surface)
+    async def shared() -> tuple[Any, int]:
+        with trace.get_tracer(__name__).start_as_current_span("work") as work:
+            replayed = await scene.replay(recipe, surface=surface)
+        return replayed, work.get_span_context().trace_id
+
+    replayed, work = await asyncio.create_task(
+        shared(), context=shared_work_context(surface=surface)
+    )
 
     assert isinstance(replayed, Replayed), replayed
     assert seen == [
         ("filter", None, None, CallerTurn(None, None, surface), shared_wire(surface)),
         ("growth", None, None, CallerTurn(None, None, surface), shared_wire(surface)),
     ]
+    assert traces == [work, work]
 
 
 @pytest.mark.parametrize(

@@ -11,6 +11,7 @@ from typing import Any, cast
 
 import httpx2
 import pytest
+from common.materialisation.records.record_verdict import call_verdicts
 from common.service.caller import (
     ANONYMOUS_WRITER,
     CALLER_HEADER,
@@ -22,7 +23,6 @@ from common.service.caller import (
     TURN_HEADER,
     USER_AGENT_HEADER,
     WEBSITE_CALLER,
-    call_verdicts,
     conversation_caller,
     current_caller,
     current_mcp_client,
