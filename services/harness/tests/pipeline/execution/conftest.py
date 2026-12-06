@@ -61,18 +61,23 @@ from harness.plan.terms.operations import (
     AggregateOperation,
     CompareOperation,
     FilterOperation,
-    GroupBy,
     GrowthOperation,
     JoinOperation,
     Operation,
     QuotientOfOperation,
-    Reduction,
     RetrieveOperation,
     ShareOfOperation,
     Side,
     Translation,
 )
-from harness.plan.terms.records import Period, PeriodThreshold, RelativePeriod, RollingWindow
+from harness.plan.terms.records import (
+    GroupBy,
+    Period,
+    PeriodThreshold,
+    Reduction,
+    RelativePeriod,
+    RollingWindow,
+)
 from harness.plan.terms.workflow import ResolvedEntity, SelectedSource
 from harness.public_mcp.ops.ops import vouched_executor
 from mcp.types import TextContent

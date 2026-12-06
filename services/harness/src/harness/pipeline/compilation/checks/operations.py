@@ -28,7 +28,6 @@ from harness.plan.terms.operations import (
     AggregateOperation,
     CompareOperation,
     FilterOperation,
-    GroupBy,
     GrowthOperation,
     JoinOperation,
     Operation,
@@ -39,7 +38,7 @@ from harness.plan.terms.operations import (
     Side,
     SumOfOperation,
 )
-from harness.plan.terms.records import EntityIn, Period
+from harness.plan.terms.records import EntityIn, GroupBy, Period
 from harness.plan.terms.workflow import SelectedSource
 
 if TYPE_CHECKING:

@@ -18,14 +18,13 @@ from harness.plan.shapes.rules import PLACE_PHRASE, role_named
 from harness.plan.terms.operations import (
     AggregateOperation,
     CompareOperation,
-    GroupBy,
     Operation,
     QuotientOfOperation,
     RankOperation,
     ShareOfOperation,
     SumOfOperation,
 )
-from harness.plan.terms.records import RankAmong, Reduction
+from harness.plan.terms.records import GroupBy, RankAmong, Reduction
 from harness.plan.terms.workflow import SelectedSource, ToolId
 
 # What a `population` rank does with the parties a column folds into each entity it
