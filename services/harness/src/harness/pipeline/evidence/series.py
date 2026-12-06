@@ -18,15 +18,15 @@ from dfo_frame_grammar.columnar import array_kernel, scalar_kernel, unit_codes
 from dfo_frame_grammar.grammar import DEFLATION_BASES
 from pydantic import JsonValue, ValidationError
 
-from harness.pipeline.evidence.entities import RetrievalEvidence, StatedUnit, _coverage_severity
-from harness.pipeline.evidence.period_scope import _asked_for, _held_period
-from harness.pipeline.evidence.source_checks import _SERIES_CODES
+from harness.pipeline.evidence.entities import RetrievalEvidence, StatedUnit, coverage_severity
+from harness.pipeline.evidence.period_scope import asked_for, held_period
+from harness.pipeline.evidence.source_checks import SERIES_CODES
 from harness.pipeline.evidence.units import (
-    _UNREADABLE_UNIT_CHARS,
+    UNREADABLE_UNIT_CHARS,
     UnitReading,
-    _describe_unit,
-    _read_unit,
-    _unit_wording,
+    describe_unit,
+    read_unit,
+    unit_wording,
 )
 from harness.plan.model.requirements import DatasetRequirement, Unit
 from harness.plan.model.text import truncate
@@ -150,11 +150,11 @@ def evidence_from_manifest(
         unit_ref=unit if isinstance(unit, str) else None,
         stated_unit=unit if isinstance(unit, StatedUnit) else None,
         unreadable_unit=(
-            truncate(read.unreadable[0], _UNREADABLE_UNIT_CHARS) if read.unreadable else None
+            truncate(read.unreadable[0], UNREADABLE_UNIT_CHARS) if read.unreadable else None
         ),
         unit_disagreement=len(read.units) > 1,
         disagreeing_units=(
-            tuple(sorted(_unit_wording(one) for one in read.units))
+            tuple(sorted(unit_wording(one) for one in read.units))
             if len(read.units) > 1 or (read.units and read.unreadable)
             else ()
         ),
@@ -176,7 +176,7 @@ def read_source_unit(source: SelectedSource) -> UnitReading:
     """What `source`'s own unit states, read as `check_evidence` reads it: by the
     unit id's structure, then by the unit's text for whatever that leaves unstated."""
     evidence = evidence_from_source(source)
-    return _read_unit(evidence, _describe_unit(evidence))
+    return read_unit(evidence, describe_unit(evidence))
 
 
 def series_rank(finding: EvidenceIssue) -> tuple[bool, float, str, tuple[str, ...]]:
@@ -209,7 +209,7 @@ def unlabelled_series_cells(findings: Iterable[EvidenceIssue], *, limit: int) ->
     """
     cells: dict[Cell, None] = {}
     for finding in sorted(
-        (one for one in findings if one.code in _SERIES_CODES and one.entities), key=series_rank
+        (one for one in findings if one.code in SERIES_CODES and one.entities), key=series_rank
     ):
         for entity in finding.entities:
             if len(cells) == limit:
@@ -235,13 +235,13 @@ def with_series_labels(
         finding.model_copy(
             update={"entities": tuple(labelled(entity) for entity in finding.entities)}
         )
-        if finding.code in _SERIES_CODES
+        if finding.code in SERIES_CODES
         else finding
         for finding in findings
     ]
 
 
-def _series_issues(
+def series_issues(
     requirement: DatasetRequirement,
     evidence: RetrievalEvidence,
     approved: SelectedSource | None = None,
@@ -293,7 +293,7 @@ def _series_issues(
         ]
     issues: list[EvidenceIssue] = []
     period = requirement.period
-    held = _held_period(requirement, evidence)
+    held = held_period(requirement, evidence)
     labels = (
         {bare_dcid(one.ref): one.label for one in approved.entities} if approved is not None else {}
     )
@@ -305,7 +305,7 @@ def _series_issues(
                 EvidenceIssue(
                     code=EvidenceIssueCode.WINDOW_SHORT,
                     # A series covering the period as stated meets it.
-                    severity=Severity.WARNING if met else _coverage_severity(requirement),
+                    severity=Severity.WARNING if met else coverage_severity(requirement),
                     requirement_id=requirement.id,
                     detail=(
                         f"series {one.stat_var} for {[entity.ref for entity in one.entities]!r} covers "
@@ -313,7 +313,7 @@ def _series_issues(
                         + (
                             f"short of {held.end}, the newest year its retrieval holds"
                             if met
-                            else _asked_for(period, evidence)
+                            else asked_for(period, evidence)
                         )
                     ),
                     found=reach.model_dump(),
@@ -328,7 +328,7 @@ def _series_issues(
             issues.append(
                 EvidenceIssue(
                     code=EvidenceIssueCode.COVERAGE_GAPS,
-                    severity=_coverage_severity(requirement),
+                    severity=coverage_severity(requirement),
                     requirement_id=requirement.id,
                     detail=(
                         f"series {one.stat_var} for {[entity.ref for entity in one.entities]!r} has "
@@ -503,7 +503,7 @@ def _log_unreadable_units(spec_id: SpecId, read: _SeriesUnits) -> None:
             len(read.unreadable),
             spec_id,
             read.unreadable_stat_var,
-            truncate(read.unreadable[0], _UNREADABLE_UNIT_CHARS),
+            truncate(read.unreadable[0], UNREADABLE_UNIT_CHARS),
         )
 
 

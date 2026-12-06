@@ -6,7 +6,7 @@ from collections.abc import Mapping
 
 from pydantic import JsonValue
 
-from harness.pipeline.evidence.entities import RetrievalEvidence, _coverage_severity, named_members
+from harness.pipeline.evidence.entities import RetrievalEvidence, coverage_severity, named_members
 from harness.plan.model.requirements import DatasetRequirement
 from harness.plan.search.groups import identity_side
 from harness.plan.terms.records import EvidenceIssue, EvidenceIssueCode, Period, Severity
@@ -14,7 +14,7 @@ from harness.plan.terms.records import EvidenceIssue, EvidenceIssueCode, Period,
 # --- Period -------------------------------------------------------------------
 
 
-def _period_issues(
+def period_issues(
     requirement: DatasetRequirement, evidence: RetrievalEvidence
 ) -> list[EvidenceIssue]:
     period = requirement.period
@@ -30,7 +30,7 @@ def _period_issues(
         return [
             EvidenceIssue(
                 code=EvidenceIssueCode.PERIOD_UNVERIFIED,
-                severity=_coverage_severity(requirement),
+                severity=coverage_severity(requirement),
                 requirement_id=requirement.id,
                 detail="the source reports no coverage window",
                 required=period.model_dump(),
@@ -40,11 +40,11 @@ def _period_issues(
         return [
             EvidenceIssue(
                 code=EvidenceIssueCode.WINDOW_SHORT,
-                severity=_coverage_severity(requirement),
+                severity=coverage_severity(requirement),
                 requirement_id=requirement.id,
                 detail=(
                     f"the source covers {evidence.window.start}-{evidence.window.end}, "
-                    f"{_asked_for(period, evidence)}"
+                    f"{asked_for(period, evidence)}"
                 ),
                 found=evidence.window.model_dump(),
                 required=period.model_dump(),
@@ -53,7 +53,7 @@ def _period_issues(
     return []
 
 
-def _held_period(requirement: DatasetRequirement, evidence: RetrievalEvidence) -> Period:
+def held_period(requirement: DatasetRequirement, evidence: RetrievalEvidence) -> Period:
     """The years `_series_issues` holds each series to: `requirement.period`,
     running on, where its end is open (`period_end_open`), to the newest year
     the retrieval holds (`RetrievalEvidence.window`), so a series the rest
@@ -65,7 +65,7 @@ def _held_period(requirement: DatasetRequirement, evidence: RetrievalEvidence) -
     return Period(start=period.start, end=window.end)
 
 
-def _asked_for(period: Period, evidence: RetrievalEvidence) -> str:
+def asked_for(period: Period, evidence: RetrievalEvidence) -> str:
     """What a `window_short` finding says the retrieval was asked for.
 
     That is the requirement's `period`, and also the years the retrieval
@@ -88,7 +88,7 @@ def _asked_for(period: Period, evidence: RetrievalEvidence) -> str:
 # --- Scope: what the definition itself binds ---------------------------------
 
 
-def _scope_issues(
+def scope_issues(
     requirement: DatasetRequirement, evidence: RetrievalEvidence
 ) -> list[EvidenceIssue]:
     """Compare the identity document's own scope with the requirement.
@@ -265,7 +265,7 @@ def _scope_window_issues(
     return [
         EvidenceIssue(
             code=EvidenceIssueCode.SCOPE_WINDOW_SHORT,
-            severity=Severity.ERROR if disjoint else _coverage_severity(requirement),
+            severity=Severity.ERROR if disjoint else coverage_severity(requirement),
             requirement_id=requirement.id,
             detail=(
                 f"the definition requests {asked}, "

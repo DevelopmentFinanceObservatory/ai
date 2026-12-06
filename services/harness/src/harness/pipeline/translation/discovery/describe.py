@@ -9,7 +9,7 @@ from common.canonical import canonical_digest
 from dfo_analysis_engine.hashed_fields import revision_content
 
 from harness.pipeline.results import Outcome, ProblemCode, problem
-from harness.pipeline.translation.discovery.deadline import _canonical
+from harness.pipeline.translation.discovery.deadline import canonical
 from harness.pipeline.translation.discovery.search import requirement_open_roles
 from harness.plan.model.decisions import PlanStatus
 from harness.plan.model.plan import Plan, load_plan
@@ -121,7 +121,7 @@ def described_sources(sources: Sequence[SelectedSource]) -> list[dict[str, objec
     first_of: dict[bytes, dict[str, object]] = {}
     for source in sources:
         compact = compact_source(source)
-        dataset = _canonical(
+        dataset = canonical(
             {"identity": dataset_of(source.identity)}
             if source.identity is not None
             else {

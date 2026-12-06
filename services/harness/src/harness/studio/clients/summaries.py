@@ -25,10 +25,10 @@ from harness.cards.frames.derived import derived_warnings
 from harness.cards.frames.provenance import Lineage, data_artifact
 from harness.cards.rolling.cards import CardWithheld, WindowUnread, axis_window
 from harness.pipeline.contracts import (
-    _SEVERITY_TO_WIRE,
     REFUSAL_ORIGIN_SERVICE,
+    SEVERITY_TO_WIRE,
     HarnessCode,
-    _float_or_none,
+    float_or_none,
     harness_refusal,
 )
 from harness.studio.clients.resolver import (
@@ -323,8 +323,8 @@ def _wire_fact_summary(
                 for key, value in (entry.get("coordinates") or {}).items()
                 if isinstance(value, str)
             },
-            "first": _float_or_none(entry.get("first_value")),
-            "last": _float_or_none(entry.get("last_value")),
+            "first": float_or_none(entry.get("first_value")),
+            "last": float_or_none(entry.get("last_value")),
             **periods.get(str(entry.get("id", "")), {}),
         }
         for entry in platform_facts.get("series") or []
@@ -519,7 +519,7 @@ def _wire_warnings(
     return [
         {
             "code": str(warning.get("code", "unspecified")),
-            "severity": _SEVERITY_TO_WIRE.get(str(warning.get("severity", "")), "warn"),
+            "severity": SEVERITY_TO_WIRE.get(str(warning.get("severity", "")), "warn"),
             "message": str(warning.get("message", "")),
             **({"spec_id": str(warning["spec_id"])} if warning.get("spec_id") else {}),
         }

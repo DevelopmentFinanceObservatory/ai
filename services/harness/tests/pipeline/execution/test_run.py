@@ -863,8 +863,8 @@ async def test_a_slow_statistics_fetch_stops_the_step_as_transient_before_its_bu
     the fetch ever starts, which would not tell `default_fetch_series_stats`'s own deadline
     apart from a deadline of zero.
     """
-    monkeypatch.setattr("harness.pipeline.execution.statistics._EVIDENCE_DEADLINE_MARGIN_S", 0.01)
-    monkeypatch.setattr("harness.pipeline.execution.run._EVIDENCE_DEADLINE_MARGIN_S", 0.01)
+    monkeypatch.setattr("harness.pipeline.execution.statistics.EVIDENCE_DEADLINE_MARGIN_S", 0.01)
+    monkeypatch.setattr("harness.pipeline.execution.run.EVIDENCE_DEADLINE_MARGIN_S", 0.01)
 
     async def slow_fetch_series_statistics(*, deadline: Any, **_kwargs: Any) -> None:
         async with asyncio.timeout(deadline.remaining() if deadline is not None else None):
@@ -2783,8 +2783,8 @@ async def test_default_fetch_series_stats_bounds_the_deadline_by_the_smaller_of_
     )
     monkeypatch.setattr("harness.pipeline.execution.records.EVIDENCE_ALLOWANCE_S", 10.0)
     monkeypatch.setattr("harness.pipeline.execution.statistics.EVIDENCE_ALLOWANCE_S", 10.0)
-    monkeypatch.setattr("harness.pipeline.execution.statistics._EVIDENCE_DEADLINE_MARGIN_S", 1.0)
-    monkeypatch.setattr("harness.pipeline.execution.run._EVIDENCE_DEADLINE_MARGIN_S", 1.0)
+    monkeypatch.setattr("harness.pipeline.execution.statistics.EVIDENCE_DEADLINE_MARGIN_S", 1.0)
+    monkeypatch.setattr("harness.pipeline.execution.run.EVIDENCE_DEADLINE_MARGIN_S", 1.0)
     stripped = strip_manifest(manifest())
 
     # Plenty left on the step deadline: the allowance, minus the margin, wins.

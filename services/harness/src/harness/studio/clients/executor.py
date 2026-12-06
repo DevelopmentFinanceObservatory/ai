@@ -117,7 +117,7 @@ from harness.cards.rolling.cards import (
     resolved_basis,
 )
 from harness.db.best_effort import bounded_read
-from harness.pipeline.contracts import _PRESENTATION_TOOLS, HarnessCode, harness_refusal
+from harness.pipeline.contracts import PRESENTATION_TOOLS, HarnessCode, harness_refusal
 from harness.pipeline.execution.classify import MAX_ATTEMPTS_PER_STEP, Jitter, delay_before_retry
 from harness.pipeline.execution.completion import FramePublished, PublishFault
 from harness.pipeline.surface.context import current_conversation_id, current_conversation_key
@@ -648,7 +648,7 @@ class McpExecutor:
         """One call of `tool`, in the outcome grammar."""
         if tool == "get_data":
             return await self._get_data(args, on_progress=on_progress)
-        if tool in _PRESENTATION_TOOLS and tool != "write_component":
+        if tool in PRESENTATION_TOOLS and tool != "write_component":
             return await self._presentation(tool, args, on_progress=on_progress)
         return {
             "outcome": "refusal",

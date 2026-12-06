@@ -8,13 +8,13 @@ from typing import NamedTuple
 
 from harness.pipeline.surface.tool_surface import ToolSurface
 from harness.pipeline.translation.discovery.describe import current_draft
-from harness.pipeline.translation.discovery.discover_source import _pin_source, _record_honoured_pin
+from harness.pipeline.translation.discovery.discover_source import pin_source, record_honoured_pin
 from harness.pipeline.translation.discovery.log import (
-    _divides_its_member_by_itself,
-    _group_named,
-    _holds_closed,
-    _ranked_sides,
-    _summed_by_every_reader,
+    divides_its_member_by_itself,
+    group_named,
+    holds_closed,
+    ranked_sides,
+    summed_by_every_reader,
 )
 from harness.plan.model.plan import (
     Plan,
@@ -135,7 +135,7 @@ async def name_pinned_groups(
         return ()
     save_plan(state, plan)
     for requirement, source in honoured:
-        await _record_honoured_pin(state, plan=plan, requirement=requirement, source=source)
+        await record_honoured_pin(state, plan=plan, requirement=requirement, source=source)
     return tuple(named)
 
 
@@ -192,8 +192,8 @@ async def _groups_named(
     the pin's source cannot be read, leaves every side `across` asks for
     open, or holds none of them to one group.
     """
-    summed = _summed_by_every_reader(plan, requirement.id)
-    ranked = frozenset() if summed else _ranked_sides(plan, requirement.id)
+    summed = summed_by_every_reader(plan, requirement.id)
+    ranked = frozenset() if summed else ranked_sides(plan, requirement.id)
     roles = [
         (word, role)
         for word in requirement.across
@@ -201,7 +201,7 @@ async def _groups_named(
     ]
     if not roles:
         return None
-    read = await _pin_source(
+    read = await pin_source(
         state,
         plan=plan,
         revision=revision,
@@ -212,14 +212,14 @@ async def _groups_named(
     if read is None or isinstance(read, dict):
         return None
     source, honoured = read
-    if not _holds_closed(requirement, source) or _divides_its_member_by_itself(
+    if not holds_closed(requirement, source) or divides_its_member_by_itself(
         plan, requirement, source
     ):
         return None
     groups = tuple(
         NamedGroup(requirement.id, entity, word)
         for word, role in roles
-        if (entity := _group_named(source, word, role, members=not summed)) is not None
+        if (entity := group_named(source, word, role, members=not summed)) is not None
     )
     if not groups:
         return None

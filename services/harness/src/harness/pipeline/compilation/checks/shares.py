@@ -7,9 +7,9 @@ from collections.abc import Collection
 from typing import TYPE_CHECKING
 
 from harness.pipeline.compilation.issues import CompileIssueCode
-from harness.pipeline.compilation.readings import Upstream, _keyed_axes, _Parties
+from harness.pipeline.compilation.readings import Parties, Upstream, keyed_axes
 from harness.pipeline.compilation.shapes import ResolvedRole
-from harness.pipeline.compilation.state import _BuildBase
+from harness.pipeline.compilation.state import BuildBase
 from harness.pipeline.evidence.entities import named_members
 from harness.plan.model.requirements import DatasetRequirement
 from harness.plan.search.families import countries_apart
@@ -37,11 +37,11 @@ from harness.plan.terms.workflow import SelectedSource
 logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
-    from harness.pipeline.compilation.compile import _Build
+    from harness.pipeline.compilation.compile import Build
 
 
-class ShareChecks(_BuildBase):
-    def _role_upstream(self: _Build, role: ResolvedRole) -> Upstream | None:
+class ShareChecks(BuildBase):
+    def _role_upstream(self: Build, role: ResolvedRole) -> Upstream | None:
         """The source and dataset requirement `role`'s column came from, or `None` if either is missing."""
         source = self._role_source(role)
         requirement = self.requirements.get(role.requirement_id)
@@ -49,7 +49,7 @@ class ShareChecks(_BuildBase):
             return None
         return source, requirement
 
-    def _check_share_holds_part(self: _Build, operation: ShareOfOperation) -> None:
+    def _check_share_holds_part(self: Build, operation: ShareOfOperation) -> None:
         """Report `SHARE_PART_OUTSIDE_WHOLE` for a share whose denominator shows it
         does not hold a party its numerator keeps.
 
@@ -100,7 +100,7 @@ class ShareChecks(_BuildBase):
                 operation.id,
             )
             return
-        keyed_axis = _keyed_axes(operation)[1]
+        keyed_axis = keyed_axes(operation)[1]
         keyed = (
             self._key_column(operation.denominator, keyed_axis) if keyed_axis is not None else None
         )
@@ -196,7 +196,7 @@ class ShareChecks(_BuildBase):
             operation_id=operation.id,
         )
 
-    def _side_parties(self: _Build, op_id: str, side: Side) -> _Parties | None:
+    def _side_parties(self: Build, op_id: str, side: Side) -> Parties | None:
         """The parties `side` of the two-sided operation `op_id` keeps: those of its
         input (`_parties_behind`), narrowed to the entity it names. `None` where they
         are unknown, whether or not the side names an entity, or where the name does
@@ -209,7 +209,7 @@ class ShareChecks(_BuildBase):
             return None
         return self._narrowed_parties(side.input, parties, side=side)
 
-    def _parties_behind(self: _Build, op_id: str) -> _Parties | None:
+    def _parties_behind(self: Build, op_id: str) -> Parties | None:
         """The parties the frame at `op_id` still holds on the donor and recipient
         columns, folded once per operation over the operations it rests on; `None`
         where they are unknown.
@@ -229,7 +229,7 @@ class ShareChecks(_BuildBase):
             self._parties[op_id] = self._fold_parties(op_id)
         return self._parties[op_id]
 
-    def _fold_parties(self: _Build, op_id: str) -> _Parties | None:
+    def _fold_parties(self: Build, op_id: str) -> Parties | None:
         """`_parties_behind` for one operation, from the parties of its inputs."""
         match self.operations.get(op_id):
             case RetrieveOperation() as operation:
@@ -250,11 +250,11 @@ class ShareChecks(_BuildBase):
                 kept = dict(left_parties.kept)
                 for key, refs in right_parties.kept.items():
                     kept[key] = kept.get(key, frozenset()) | refs
-                return _Parties({**left_parties.sources, **right_parties.sources}, kept)
+                return Parties({**left_parties.sources, **right_parties.sources}, kept)
             case _:
                 return None
 
-    def _retrieved_parties(self, operation: RetrieveOperation) -> _Parties | None:
+    def _retrieved_parties(self, operation: RetrieveOperation) -> Parties | None:
         """`_parties_behind` for a retrieval: every entity its source resolves on each
         donor or recipient column its frame carries and does not leave open."""
         source = self.sources.get(operation.id)
@@ -268,11 +268,11 @@ class ShareChecks(_BuildBase):
             and not role.open
             and (refs := _resolved_refs(source, role.column))
         }
-        return _Parties({operation.requirement_id: source}, kept)
+        return Parties({operation.requirement_id: source}, kept)
 
     def _narrowed_parties(
-        self: _Build, op_id: str, parties: _Parties, *, side: Side | None = None
-    ) -> _Parties:
+        self: Build, op_id: str, parties: Parties, *, side: Side | None = None
+    ) -> Parties:
         """`parties`, each column the frame at `op_id` carries narrowed to the members
         still there and, when `side` is given, to the entity it names
         (`_column_members`)."""
@@ -331,7 +331,7 @@ class ShareChecks(_BuildBase):
         )
 
     def _check_side(
-        self: _Build, op_id: str, side: Side, *, keyed: str | None = None
+        self: Build, op_id: str, side: Side, *, keyed: str | None = None
     ) -> DatasetRequirement | None:
         """Check what `side` reads, and return the one dataset requirement it rests on, if one."""
         if side.entity is None:
@@ -340,7 +340,7 @@ class ShareChecks(_BuildBase):
             self._check_names_known(op_id, side.input, [side.entity])
         return self._requirement_upstream(side.input)
 
-    def _check_whole_side(self: _Build, op_id: str, side: Side, *, keyed: str | None) -> None:
+    def _check_whole_side(self: Build, op_id: str, side: Side, *, keyed: str | None) -> None:
         """Report `ENTITY_REQUIRED` when a side naming no entity still holds several series.
 
         A side keyed by an axis (`_keyed_axes`) reads one series per member
@@ -471,7 +471,7 @@ def _resolved_refs(source: SelectedSource, column: str) -> frozenset[str]:
 
 
 def _held_side(
-    whole: _Parties, requirement_id: str, column: str, narrowed: Collection[tuple[str, str]]
+    whole: Parties, requirement_id: str, column: str, narrowed: Collection[tuple[str, str]]
 ) -> WholeSide | None:
     """What the source of `requirement_id` behind the denominator `whole` holds on
     `column`, for `_Build._check_share_holds_part`: what its identity binds and the

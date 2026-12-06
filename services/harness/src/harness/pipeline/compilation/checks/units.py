@@ -10,15 +10,15 @@ from pydantic import JsonValue, ValidationError
 
 from harness.pipeline.compilation.issues import CompileIssueCode
 from harness.pipeline.compilation.readings import (
-    _SINGLE_INPUT,
+    SINGLE_INPUT,
+    ComposedUnit,
     FrameUnit,
-    _ComposedUnit,
-    _frame_unit,
+    Ratio,
+    StatVarPart,
     _PerRowUnit,
-    _Ratio,
-    _StatVarPart,
+    frame_unit,
 )
-from harness.pipeline.compilation.state import _BuildBase
+from harness.pipeline.compilation.state import BuildBase
 from harness.pipeline.compilation.unit_pairs import (
     Carried,
     Composed,
@@ -40,11 +40,11 @@ from harness.plan.terms.operations import (
 from harness.plan.terms.workflow import SelectedSource
 
 if TYPE_CHECKING:
-    from harness.pipeline.compilation.compile import _Build
+    from harness.pipeline.compilation.compile import Build
 
 
-class UnitChecks(_BuildBase):
-    def _check_frame_units(self: _Build, op_id: str, left: Side, right: Side) -> None:
+class UnitChecks(BuildBase):
+    def _check_frame_units(self: Build, op_id: str, left: Side, right: Side) -> None:
         """Report two sides whose frames declare their units differently.
 
         analysis-mcp pairs two slices only when their `unit` cells are equal
@@ -108,19 +108,19 @@ class UnitChecks(_BuildBase):
         """
         shares = isinstance(self.operations[op_id], ShareOfOperation)
         if shares and any(
-            self._ratio_held(side.input) in (_Ratio.SHARE, _Ratio.CHANGE) for side in (left, right)
+            self._ratio_held(side.input) in (Ratio.SHARE, Ratio.CHANGE) for side in (left, right)
         ):
             # `_check_ratio_sides` reports a share of a ratio.
             return
-        units: list[JsonValue | _ComposedUnit] = []
-        ratios: list[_Ratio | None] = []
+        units: list[JsonValue | ComposedUnit] = []
+        ratios: list[Ratio | None] = []
         for side in (left, right):
             resolved = self.shapes.get(side.input)
             if resolved is None:
                 return
             ratio = self._ratio_held(side.input)
             ratios.append(ratio)
-            if ratio is _Ratio.UNITLESS:
+            if ratio is Ratio.UNITLESS:
                 units.append(None)
                 continue
             if (
@@ -145,22 +145,20 @@ class UnitChecks(_BuildBase):
             return
         self._report_derived_units(op_id, (left, right), units, held, shares=shares)
 
-    def _source_held(self, op_id: str, unit: JsonValue | _ComposedUnit) -> bool:
+    def _source_held(self, op_id: str, unit: JsonValue | ComposedUnit) -> bool:
         """Whether `unit`, the frame unit at `op_id` (`_side_unit`), is the one its single
         upstream source declares (`_frame_unit`), so a change to that source's
         requirement changes it."""
         source = self._source_upstream(op_id)
         return (
-            source is not None
-            and not isinstance(unit, _ComposedUnit)
-            and _frame_unit(source) == unit
+            source is not None and not isinstance(unit, ComposedUnit) and frame_unit(source) == unit
         )
 
     def _report_derived_units(
-        self: _Build,
+        self: Build,
         op_id: str,
         sides: tuple[Side, Side],
-        units: list[JsonValue | _ComposedUnit],
+        units: list[JsonValue | ComposedUnit],
         held: list[bool],
         *,
         shares: bool,
@@ -182,14 +180,14 @@ class UnitChecks(_BuildBase):
         left_words, right_words = (
             self._unit_words(side.input, unit) for side, unit in zip(sides, units, strict=True)
         )
-        if not any(isinstance(unit, _ComposedUnit) for unit in units):
+        if not any(isinstance(unit, ComposedUnit) for unit in units):
             if None in units and not shares:
                 (unbound, unbound_held), (bound, bound_unit) = (
                     ((left, held[0]), (right, units[1]))
                     if units[0] is None
                     else ((right, held[1]), (left, units[0]))
                 )
-                assert not isinstance(bound_unit, _ComposedUnit)
+                assert not isinstance(bound_unit, ComposedUnit)
                 bound_denoted = self._side_denoted(bound.input, bound_unit)
                 self._report_unit_unbound(
                     op_id,
@@ -223,11 +221,11 @@ class UnitChecks(_BuildBase):
             operation_id=op_id,
         )
 
-    def _side_denoted(self, op_id: str, unit: JsonValue | _ComposedUnit) -> Unit | None:
+    def _side_denoted(self, op_id: str, unit: JsonValue | ComposedUnit) -> Unit | None:
         """What `unit`, the frame unit at `op_id` (`_side_unit`), denotes (`_denoted_unit`),
         read through every source the frame rests on; `None` for a composed unit, or
         when the sources read it differently or none is known."""
-        if isinstance(unit, _ComposedUnit):
+        if isinstance(unit, ComposedUnit):
             return None
         readings = [
             _denoted_unit(source, unit)
@@ -243,7 +241,7 @@ class UnitChecks(_BuildBase):
         op_id: str,
         denoted: Unit,
         sides: tuple[Side, Side],
-        units: Sequence[JsonValue | _ComposedUnit],
+        units: Sequence[JsonValue | ComposedUnit],
     ) -> bool:
         """Report `FRAME_UNIT_FORMS_DIFFER` for two sides whose units both denote
         `denoted` in different forms, a ref against a request.
@@ -283,7 +281,7 @@ class UnitChecks(_BuildBase):
         return True
 
     def _report_ratio_side_units(
-        self, op_id: str, sides: list[tuple[Side, _Ratio | None, JsonValue | _ComposedUnit]]
+        self, op_id: str, sides: list[tuple[Side, Ratio | None, JsonValue | ComposedUnit]]
     ) -> None:
         """Report `FRAME_UNIT_UNBOUND` for two sides in different units, one holding a ratio.
 
@@ -301,13 +299,13 @@ class UnitChecks(_BuildBase):
         )
         held = (
             "a rank position, which has no unit"
-            if ratio is _Ratio.UNITLESS
+            if ratio is Ratio.UNITLESS
             else f"in {self._unit_words(ratio_side.input, ratio_unit)}"
         )
         tool = self.operations[op_id].kind.value
         requirement = (
             self._requirement_upstream(other.input)
-            if other_ratio is None and ratio is not _Ratio.CHANGE
+            if other_ratio is None and ratio is not Ratio.CHANGE
             else None
         )
         other_side = (
@@ -315,7 +313,7 @@ class UnitChecks(_BuildBase):
         )
         clears = (
             f"; a source for {other_side} that declares "
-            f"{'no unit' if ratio is _Ratio.UNITLESS else ratio_unit} would also clear it"
+            f"{'no unit' if ratio is Ratio.UNITLESS else ratio_unit} would also clear it"
             if requirement is not None
             else ""
         )
@@ -330,7 +328,7 @@ class UnitChecks(_BuildBase):
             requirement_id=requirement.id if requirement is not None else None,
         )
 
-    def _ratio_held(self, op_id: str) -> _Ratio | None:
+    def _ratio_held(self, op_id: str) -> Ratio | None:
         """The ratio the frame at `op_id` holds, or `None` when it holds none.
 
         `_Ratio.UNITLESS` for a rank position. `_Ratio.CHANGE` for a frame in
@@ -342,12 +340,12 @@ class UnitChecks(_BuildBase):
         if resolved is None:
             return None
         if resolved.shape.value is ValueKind.ORDINAL:
-            return _Ratio.UNITLESS
+            return Ratio.UNITLESS
         unit = self._side_unit(op_id)
         if unit == RELATIVE_CHANGE_UNIT:
-            return _Ratio.CHANGE
+            return Ratio.CHANGE
         if unit == PERCENT_UNIT and self._reads_share(op_id, seen=frozenset()):
-            return _Ratio.SHARE
+            return Ratio.SHARE
         return None
 
     def _reads_share(self, op_id: str, *, seen: frozenset[str]) -> bool:
@@ -369,13 +367,13 @@ class UnitChecks(_BuildBase):
                     self._reads_share(side.input, seen=seen)
                     for side in (operation.left, operation.right)
                 )
-            if not isinstance(operation, _SINGLE_INPUT):
+            if not isinstance(operation, SINGLE_INPUT):
                 return False
             op_id = operation.input
         return False
 
     def _report_source_units(
-        self: _Build, op_id: str, left: Side, right: Side, *, shares: bool
+        self: Build, op_id: str, left: Side, right: Side, *, shares: bool
     ) -> None:
         """Report two sides whose sources declare different units, for `_check_frame_units`.
 
@@ -386,7 +384,7 @@ class UnitChecks(_BuildBase):
         for side in (left, right):
             source = self._source_upstream(side.input)
             assert source is not None
-            unit = _frame_unit(source)
+            unit = frame_unit(source)
             assert unit is not _PerRowUnit.PER_ROW
             denoted = _denoted_unit(source, unit)
             read.append(
@@ -493,7 +491,7 @@ class UnitChecks(_BuildBase):
 
     def _side_unit(  # noqa: PLR0911 -- one branch per operation kind
         self, op_id: str, *, seen: frozenset[str] = frozenset()
-    ) -> FrameUnit | _ComposedUnit:
+    ) -> FrameUnit | ComposedUnit:
         """The unit the frame at `op_id` declares in its `unit` cells, as far as it is known ahead.
 
         Where the unit comes from is `compiler.unit_pairs.frame_unit_source`'s,
@@ -519,7 +517,7 @@ class UnitChecks(_BuildBase):
         source = frame_unit_source(operation)
         if isinstance(source, Retrieved):
             upstream = self._source_upstream(op_id)
-            return _frame_unit(upstream) if upstream is not None else _PerRowUnit.PER_ROW
+            return frame_unit(upstream) if upstream is not None else _PerRowUnit.PER_ROW
         if isinstance(source, Carried):
             if isinstance(operation, SumOfOperation):
                 return self._summed_unit(operation, seen=walked)
@@ -536,7 +534,7 @@ class UnitChecks(_BuildBase):
 
     def _summed_unit(
         self, operation: SumOfOperation, *, seen: frozenset[str]
-    ) -> FrameUnit | _ComposedUnit:
+    ) -> FrameUnit | ComposedUnit:
         """The unit of `operation`'s result, read from its two sides' units.
 
         `sum_of` writes its left side's unit and refuses two sides whose units
@@ -549,16 +547,16 @@ class UnitChecks(_BuildBase):
         )
         return left if left == right else _PerRowUnit.PER_ROW
 
-    def _quotient_unit(self, operation: QuotientOfOperation) -> _ComposedUnit | _PerRowUnit:
+    def _quotient_unit(self, operation: QuotientOfOperation) -> ComposedUnit | _PerRowUnit:
         """The composed unit of `operation`'s result, `_PerRowUnit.PER_ROW` when a part of
         it cannot be named (`_composed_part`)."""
         numerator = self._composed_part(operation.numerator.input)
         denominator = self._composed_part(operation.denominator.input)
         if numerator is None or denominator is None:
             return _PerRowUnit.PER_ROW
-        return _ComposedUnit(numerator=numerator, denominator=denominator)
+        return ComposedUnit(numerator=numerator, denominator=denominator)
 
-    def _composed_part(self, op_id: str) -> JsonValue | _StatVarPart:
+    def _composed_part(self, op_id: str) -> JsonValue | StatVarPart:
         """What a quotient names the side read from `op_id` by: its unit, or its StatVar when it declares none.
 
         `None` when the side has no shape, its unit cannot be known ahead, it
@@ -568,17 +566,17 @@ class UnitChecks(_BuildBase):
         if op_id not in self.shapes:
             return None
         unit = self._side_unit(op_id)
-        if unit is _PerRowUnit.PER_ROW or isinstance(unit, _ComposedUnit):
+        if unit is _PerRowUnit.PER_ROW or isinstance(unit, ComposedUnit):
             return None
         if unit is not None:
             return unit
         source = self._source_upstream(op_id)
         stat_var = pinned_stat_var(source.identity) if source is not None else None
-        return _StatVarPart(stat_var) if stat_var is not None else None
+        return StatVarPart(stat_var) if stat_var is not None else None
 
-    def _unit_words(self, op_id: str, unit: JsonValue | _ComposedUnit) -> str:
+    def _unit_words(self, op_id: str, unit: JsonValue | ComposedUnit) -> str:
         """`unit`, the unit of the frame at `op_id`, in words for an issue's reason."""
-        if isinstance(unit, _ComposedUnit):
+        if isinstance(unit, ComposedUnit):
             return f"{_part_words(unit.numerator)} per {_part_words(unit.denominator)}"
         if unit is None:
             return "no unit"
@@ -590,7 +588,7 @@ class UnitChecks(_BuildBase):
                     "read in percentage points"
                 )
             return "a fraction of the start value, as a relative growth"
-        if self._ratio_held(op_id) is _Ratio.SHARE:
+        if self._ratio_held(op_id) is Ratio.SHARE:
             return "per cent, as a share"
         return _unit_cell(unit, self._side_denoted(op_id, unit))
 
@@ -609,9 +607,9 @@ class UnitChecks(_BuildBase):
         )
 
 
-def _part_words(part: JsonValue | _StatVarPart) -> str:
+def _part_words(part: JsonValue | StatVarPart) -> str:
     """One part of a composed unit, in words for an issue's reason."""
-    if isinstance(part, _StatVarPart):
+    if isinstance(part, StatVarPart):
         return f"StatVar {part.stat_var!r}"
     return f"unit {part!r}"
 

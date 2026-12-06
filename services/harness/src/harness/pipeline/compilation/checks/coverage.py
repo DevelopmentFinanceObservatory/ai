@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 from harness.pipeline.compilation.issues import (
-    _MEMBERS_NOT_READ,
+    MEMBERS_NOT_READ,
     CompileIssueCode,
-    _unusable_findings,
+    unusable_findings,
 )
 from harness.pipeline.compilation.shapes import (
     BREAKDOWN_CODE_SYSTEMS,
@@ -15,7 +15,7 @@ from harness.pipeline.compilation.shapes import (
     sum_unstated,
     unsummable_axes,
 )
-from harness.pipeline.compilation.state import _BuildBase
+from harness.pipeline.compilation.state import BuildBase
 from harness.pipeline.evidence.check import check_evidence, errors
 from harness.pipeline.evidence.series import evidence_from_source
 from harness.plan.model.proof import mismatches
@@ -27,7 +27,7 @@ from harness.plan.terms.records import StatVarReading
 from harness.plan.terms.workflow import SelectedSource
 
 
-class CoverageChecks(_BuildBase):
+class CoverageChecks(BuildBase):
     def _check_requirements_satisfied(self) -> None:
         """Reject a translation where a requirement is not carried out exactly once, rightly.
 
@@ -192,9 +192,9 @@ class CoverageChecks(_BuildBase):
             # A whole's entities are its part's (`harness.plan.model.plan.whole_read`), so
             # the planner has no entities on it to repair.
             own_entities = not (isinstance(stated, DatasetRequirement) and stated.whole_of)
-            for code, detail in _unusable_findings(errors(findings)):
+            for code, detail in unusable_findings(errors(findings)):
                 served = f"source {source.spec_id} cannot serve requirement {requirement.id!r}"
-                if code in _MEMBERS_NOT_READ and own_entities:
+                if code in MEMBERS_NOT_READ and own_entities:
                     # The finding names the entity first, so a reader cutting the
                     # reason keeps which name failed.
                     self._issue(

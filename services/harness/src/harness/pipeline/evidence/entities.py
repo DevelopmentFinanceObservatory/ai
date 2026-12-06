@@ -182,7 +182,7 @@ def resolve_entity(entity: Entity, resolved: Sequence[ResolvedEntity]) -> Resolv
     wanted = entity.name.casefold()
     matches = [one for one in resolved if one.label.casefold() == wanted]
     if len(matches) > 1:
-        matches = [one for one in matches if _role_fits(entity.role, one.role)]
+        matches = [one for one in matches if role_fits(entity.role, one.role)]
     return matches[0] if len(matches) == 1 else None
 
 
@@ -210,7 +210,7 @@ def bound_refs_of(entity: Entity, source: SelectedSource | RetrievalEvidence) ->
     by_text = [row for row in source.bound_refs if row.text.casefold() == wanted]
 
     def fitting(rows: list[BoundEntity]) -> list[BoundEntity]:
-        return [row for row in rows if row.role is None or _role_fits(entity.role, row.role)]
+        return [row for row in rows if row.role is None or role_fits(entity.role, row.role)]
 
     return _refs_of(fitting(by_identity) or fitting(by_text) or by_identity or by_text)
 
@@ -276,7 +276,7 @@ def _one_by_ref(
     """The one of `resolved` whose ref is among `refs`, told apart by `entity`'s role; `None` when none or several are."""
     matches = [one for one in resolved if one.ref in refs]
     if len(matches) > 1:
-        matches = [one for one in matches if _role_fits(entity.role, one.role)]
+        matches = [one for one in matches if role_fits(entity.role, one.role)]
     return matches[0] if len(matches) == 1 else None
 
 
@@ -308,7 +308,7 @@ def resolve_group(
     matches = [
         group
         for group in source.groups
-        if _role_fits(entity.role, group.role)
+        if role_fits(entity.role, group.role)
         and (
             _binds_group(bound, group, source)
             if bound
@@ -406,7 +406,7 @@ def named_on_open_axes(
     )
 
 
-def _role_fits(role: str | None, column: str) -> bool:
+def role_fits(role: str | None, column: str) -> bool:
     """Whether the requirement's `role` phrase, `None` when unstated, allows the role `column`."""
     if role is None or role.casefold() == column.casefold():
         return True
@@ -414,7 +414,7 @@ def _role_fits(role: str | None, column: str) -> bool:
     return side is not None and flow_side(column) == side
 
 
-def _coverage_severity(requirement: DatasetRequirement) -> Severity:
+def coverage_severity(requirement: DatasetRequirement) -> Severity:
     """How a gap the evidence cannot rule out bears on `requirement`."""
     return Severity.ERROR if requirement.coverage.on_missing == "fail" else Severity.WARNING
 
@@ -764,7 +764,7 @@ def _read_as_one_issue(
     )
 
 
-def _entity_issues(
+def entity_issues(
     requirement: DatasetRequirement,
     evidence: RetrievalEvidence,
     approved: SelectedSource | None = None,
@@ -934,7 +934,7 @@ def _named_entity_issues(
             issues.append(
                 EvidenceIssue(
                     code=EvidenceIssueCode.ENTITY_UNVERIFIED,
-                    severity=_coverage_severity(requirement),
+                    severity=coverage_severity(requirement),
                     requirement_id=requirement.id,
                     detail="the source resolves no entities, so none of the required ones can be confirmed",
                     required=[entity.name for entity in unverified],

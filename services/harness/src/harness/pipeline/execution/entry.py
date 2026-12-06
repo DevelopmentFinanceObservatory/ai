@@ -56,14 +56,14 @@ from harness.pipeline.execution.records import (
     FetchSeriesStats,
     HeldAnchor,
     LabelRefs,
+    Runtime,
     Sleep,
     StepEndedCallback,
     StepProgressCallback,
+    Stopped,
     Submission,
-    _Runtime,
-    _Stopped,
 )
-from harness.pipeline.execution.run import _Run
+from harness.pipeline.execution.run import Run
 from harness.pipeline.execution.statistics import (
     default_fetch_series_stats,
     default_label_refs,
@@ -143,7 +143,7 @@ async def execute_authorised(
         RunAbandonedError: a defect stopped the run's computation; the run is
             recorded failed.
     """
-    runtime = _Runtime(
+    runtime = Runtime(
         surface=surface,
         capabilities=capabilities,
         sleep=sleep,
@@ -255,7 +255,7 @@ async def resume_run(
     keeps failing meets `MAX_PUBLICATION_RESUMES`. `on_step_ended` is
     `execute_approved_plan`'s; no progress is reported. Raises as
     `execute_authorised` does."""
-    runtime = _Runtime(
+    runtime = Runtime(
         surface=surface,
         capabilities=capabilities,
         sleep=sleep,
@@ -282,7 +282,7 @@ async def _carry_out(
     submission: Submission,
     *,
     ledger: RunLedger,
-    runtime: _Runtime,
+    runtime: Runtime,
     resumed: bool,
 ) -> RunOutcome:
     """Take `run` to its outcome, or, when this process is already carrying
@@ -331,7 +331,7 @@ async def _drive(
     submission: Submission,
     *,
     ledger: RunLedger,
-    runtime: _Runtime,
+    runtime: Runtime,
     resumed: bool,
 ) -> RunOutcome:
     """Take run `run_id` from where the ledger holds it to its outcome:
@@ -384,7 +384,7 @@ async def _compute(
     submission: Submission,
     *,
     ledger: RunLedger,
-    runtime: _Runtime,
+    runtime: Runtime,
     resumed: bool,
 ) -> tuple[RunRecord | None, RunOutcome]:
     """Run `run_id`'s computation from where the ledger holds it, returning
@@ -753,7 +753,7 @@ async def execute_approved_plan(
 
 
 async def _run_workflow(
-    submission: Submission, *, run_id: str, ledger: RunLedger, runtime: _Runtime
+    submission: Submission, *, run_id: str, ledger: RunLedger, runtime: Runtime
 ) -> RunOutcome:
     """Run `submission`'s workflow as run `run_id` and return what came of it.
 
@@ -768,15 +768,15 @@ async def _run_workflow(
         the rest of its wave's stops, wave order, when there were any. Each
         carries `run_id`.
     """
-    run = _Run(submission, run_id=run_id, ledger=ledger, runtime=runtime)
+    run = Run(submission, run_id=run_id, ledger=ledger, runtime=runtime)
     try:
         return await run.execute()
-    except _Stopped as stopped:
+    except Stopped as stopped:
         run.end_stopped(stopped)
         return _stop_outcome(stopped)
 
 
-def _stop_outcome(stopped: _Stopped) -> MethodChoiceNeeded | Refused | RediscoveryNeeded:
+def _stop_outcome(stopped: Stopped) -> MethodChoiceNeeded | Refused | RediscoveryNeeded:
     """The outcome `stopped` carries, its own `also_stopped` naming the rest of its wave's stops."""
     if not stopped.siblings:
         return stopped.outcome
@@ -818,7 +818,7 @@ async def read_anchors(
         retrieval, on a retrieval whose stop names no step, or on a step
         reading only entities the retrievals left out.
     """
-    runtime = _Runtime(
+    runtime = Runtime(
         surface=surface,
         capabilities=capabilities,
         sleep=sleep,
@@ -834,8 +834,8 @@ async def read_anchors(
     submission = Submission.model_construct(
         revision=revision, workflow=workflow, requirements=tuple(requirements)
     )
-    run = _Run(submission, run_id=None, ledger=None, runtime=runtime)
+    run = Run(submission, run_id=None, ledger=None, runtime=runtime)
     try:
         return await run.read_anchors(held={anchor.key: anchor for anchor in held})
-    except _Stopped as stopped:
+    except Stopped as stopped:
         return _stop_outcome(stopped)

@@ -15,7 +15,7 @@ from harness.plan.model.text import truncate
 from harness.plan.terms.records import EvidenceIssue, EvidenceIssueCode, Severity
 
 # The longest stretch of an unreadable unit's JSON quoted in an issue.
-_UNREADABLE_UNIT_CHARS = 200
+UNREADABLE_UNIT_CHARS = 200
 
 
 # --- Unit ---------------------------------------------------------------------
@@ -80,7 +80,7 @@ class UnitReading(NamedTuple):
     base_year: int | None = None
 
 
-def _read_unit(evidence: RetrievalEvidence, described: str) -> UnitReading:
+def read_unit(evidence: RetrievalEvidence, described: str) -> UnitReading:
     """Read the unit `evidence` states: what `_structured_reading` reads, and
     whatever that leaves unstated from the unit's text."""
     structured = _structured_reading(evidence)
@@ -175,7 +175,7 @@ def _detect_price_basis(text: str) -> tuple[PriceBasis | None, int | None]:
     return basis, int(years[0]) if len(years) == 1 else None
 
 
-def _unit_issues(
+def unit_issues(
     requirement: DatasetRequirement, evidence: RetrievalEvidence
 ) -> list[EvidenceIssue]:
     """The findings on whether the unit `evidence` states is the one `requirement` asks for,
@@ -183,8 +183,8 @@ def _unit_issues(
     unit = requirement.unit
     if unit is None:
         return []
-    described = _describe_unit(evidence)
-    currency, basis, base_year = _read_unit(evidence, described)
+    described = describe_unit(evidence)
+    currency, basis, base_year = read_unit(evidence, described)
     issues: list[EvidenceIssue] = []
     if currency == unit.currency:
         stated = f" in {basis} prices" if basis is not None else ""
@@ -224,7 +224,7 @@ def _unit_issues(
                 requirement_id=requirement.id,
                 detail=_unverified_detail(evidence, described),
                 found=described
-                or truncate("; ".join(evidence.disagreeing_units), _UNREADABLE_UNIT_CHARS)
+                or truncate("; ".join(evidence.disagreeing_units), UNREADABLE_UNIT_CHARS)
                 or None,
                 required=unit.model_dump(),
             )
@@ -256,7 +256,7 @@ def _unverified_detail(evidence: RetrievalEvidence, described: str) -> str:
     return " and ".join(reasons) or "the source states no unit"
 
 
-def _unit_wording(unit: str | StatedUnit) -> str:
+def unit_wording(unit: str | StatedUnit) -> str:
     """A unit as the issues quote it, without a basis the frame grammar does not name."""
     if isinstance(unit, str):
         return unit
@@ -268,12 +268,12 @@ def _unit_wording(unit: str | StatedUnit) -> str:
     )
 
 
-def _describe_unit(evidence: RetrievalEvidence) -> str:
+def describe_unit(evidence: RetrievalEvidence) -> str:
     """The unit `evidence` states, as the issues quote it. The wording omits a
     basis the frame grammar does not name, and says so when series were deflated
     by different parties' prices."""
     if (stated := evidence.stated_unit) is not None:
-        reading = _unit_wording(stated)
+        reading = unit_wording(stated)
         return (
             f"{reading}, deflated by different parties' prices"
             if evidence.mixed_deflation
@@ -370,11 +370,11 @@ def _prices_words(unit: Unit) -> str:
 # --- Source -------------------------------------------------------------------
 
 
-_WORD_CHAR = re.compile(r"[^\W_]", re.UNICODE)
-_CAMEL_BOUNDARY = re.compile(r"(?<=[a-z])(?=[A-Z])|(?<=[A-Z0-9])(?=[A-Z][a-z])")
+WORD_CHAR = re.compile(r"[^\W_]", re.UNICODE)
+CAMEL_BOUNDARY = re.compile(r"(?<=[a-z])(?=[A-Z])|(?<=[A-Z0-9])(?=[A-Z][a-z])")
 
 # Unicode general categories for a combining mark: nonspacing (Mn), spacing
 # combining (Mc), and enclosing (Me). Python's `re` has no `\p{M}` class, so
 # `_words` below scans `unicodedata.category` directly rather than folding
 # marks into a regex.
-_COMBINING_CATEGORIES = frozenset({"Mn", "Mc", "Me"})
+COMBINING_CATEGORIES = frozenset({"Mn", "Mc", "Me"})

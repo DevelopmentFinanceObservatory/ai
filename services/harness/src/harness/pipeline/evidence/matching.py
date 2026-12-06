@@ -6,7 +6,7 @@ import unicodedata
 
 from harness.pipeline.evidence.entities import RetrievalEvidence
 from harness.pipeline.evidence.series import evidence_from_source
-from harness.pipeline.evidence.units import _CAMEL_BOUNDARY, _COMBINING_CATEGORIES, _WORD_CHAR
+from harness.pipeline.evidence.units import CAMEL_BOUNDARY, COMBINING_CATEGORIES, WORD_CHAR
 from harness.plan.model.requirements import DatasetRequirement
 from harness.plan.search.envelope import source_constraint_matches
 from harness.plan.terms.records import EvidenceIssue, EvidenceIssueCode, Severity
@@ -74,8 +74,8 @@ def _words(text: str) -> list[str]:
     words: list[str] = []
     current: list[str] = []
     for char in text:
-        if _WORD_CHAR.fullmatch(char) is not None or (
-            current and unicodedata.category(char) in _COMBINING_CATEGORIES
+        if WORD_CHAR.fullmatch(char) is not None or (
+            current and unicodedata.category(char) in COMBINING_CATEGORIES
         ):
             current.append(char)
         elif current:
@@ -114,7 +114,7 @@ def _tokens(text: str) -> tuple[str, ...]:
     by letter.
     """
     folded = _fold_accents(text)
-    tokens = [piece.casefold() for word in _words(folded) for piece in _CAMEL_BOUNDARY.split(word)]
+    tokens = [piece.casefold() for word in _words(folded) for piece in CAMEL_BOUNDARY.split(word)]
     return tuple(token for token in tokens if token)
 
 
@@ -156,10 +156,10 @@ def source_requirement_matches(*, requirement: DatasetRequirement, source: Selec
     """
     if requirement.source_code is not None and requirement.source_code not in source.exact_codes:
         return False
-    return not _source_issues(requirement, evidence_from_source(source))
+    return not source_issues(requirement, evidence_from_source(source))
 
 
-def _source_issues(
+def source_issues(
     requirement: DatasetRequirement,
     evidence: RetrievalEvidence,
     approved: SelectedSource | None = None,

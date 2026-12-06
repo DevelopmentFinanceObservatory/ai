@@ -41,7 +41,7 @@ class CompileIssueCode(StrEnum):
     SOURCE_PIN_VIOLATED = "source_pin_violated"
     SOURCE_UNUSABLE = "source_unusable"
     # A dataset requirement asks for a set's members and its source binds the
-    # name as one entity or as the set's published total (`_MEMBERS_NOT_READ`),
+    # name as one entity or as the set's published total (`MEMBERS_NOT_READ`),
     # which the planner repairs by naming the members or stating `across`.
     MEMBERS_NOT_READ = "members_not_read"
     SOURCE_WIDER_THAN_REQUIREMENT = "source_wider_than_requirement"
@@ -107,12 +107,12 @@ class CompileIssue(StrictModel):
 # stating its own entities they compile to `MEMBERS_NOT_READ`, a repair the
 # planner makes; on a whole, and for every other blocking finding, to
 # `SOURCE_UNUSABLE`.
-_MEMBERS_NOT_READ = frozenset(
+MEMBERS_NOT_READ = frozenset(
     {EvidenceIssueCode.GROUP_READ_AS_ENTITY, EvidenceIssueCode.GROUP_READ_AS_TOTAL}
 )
 
 
-def _unusable_findings(
+def unusable_findings(
     findings: Sequence[EvidenceIssue],
 ) -> list[tuple[EvidenceIssueCode, str]]:
     """Each blocking evidence finding of one requirement as the code and detail

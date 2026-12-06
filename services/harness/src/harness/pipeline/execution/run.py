@@ -262,24 +262,24 @@ from harness.pipeline.execution.outcomes import (
     stop_terms,
 )
 from harness.pipeline.execution.records import (
+    Anchored,
     AnchorRead,
+    CallEnd,
     HeldAnchor,
     LabelRefs,
     LeftOutEntity,
+    Runtime,
+    Stopped,
     Submission,
-    _Anchored,
-    _CallEnd,
-    _ms_since,
-    _Runtime,
-    _Stopped,
-    _waves,
     current_step_deadline,
     current_step_id,
+    dependency_waves,
+    ms_since,
     planned_anchor,
     step_budget_s,
 )
 from harness.pipeline.execution.statistics import (
-    _EVIDENCE_DEADLINE_MARGIN_S,
+    EVIDENCE_DEADLINE_MARGIN_S,
     LABEL_ALLOWANCE_S,
     LABELLED_REFS,
     RESULT_RECEIVED,
@@ -323,7 +323,7 @@ from harness.plan.terms.workflow import (
 logger = logging.getLogger(__name__)
 
 # What the user reads when a retrieval asked to sum its family of StatVars
-# returns them unsummed (`_Run._check_summed_retrieval`): why there is no
+# returns them unsummed (`Run._check_summed_retrieval`): why there is no
 # total, and what to ask instead.
 _FAMILY_NOT_SUMMED_MESSAGE = (
     "The data service returned this measure's component series side by side and did "
@@ -384,7 +384,7 @@ async def _series_labels(label_refs: LabelRefs, cells: Sequence[Cell]) -> Mappin
     """
     allowance_s = LABEL_ALLOWANCE_S
     if (step_deadline := current_step_deadline.get()) is not None:
-        allowance_s = min(step_deadline.remaining() - _EVIDENCE_DEADLINE_MARGIN_S, allowance_s)
+        allowance_s = min(step_deadline.remaining() - EVIDENCE_DEADLINE_MARGIN_S, allowance_s)
     if allowance_s <= 0:
         return {}
     # Whatever an injected dependency raises, only the names go unread, so the catch is broad.
@@ -396,7 +396,7 @@ async def _series_labels(label_refs: LabelRefs, cells: Sequence[Cell]) -> Mappin
         return {}
 
 
-class _Run:
+class Run:
     """One run's working state.
 
     A read made before any run is admitted (`read_anchors`) has no `run_id`
@@ -409,7 +409,7 @@ class _Run:
         *,
         run_id: str | None,
         ledger: RunLedger | None,
-        runtime: _Runtime,
+        runtime: Runtime,
     ) -> None:
         workflow = submission.workflow
         self.workflow = workflow
@@ -429,11 +429,11 @@ class _Run:
         self.calling: dict[str, float] = {}
         # Each step's last call of its own tool that returned or failed on
         # the transport, by step id (`_call`).
-        self.last_calls: dict[str, _CallEnd] = {}
+        self.last_calls: dict[str, CallEnd] = {}
         # The `resolve_anchor` call each group's first step made before its
         # own, by that step's id (`_resolve_anchor`), kept apart from the
         # step's own calls (`_stopped_ending`).
-        self.anchor_calls: dict[str, _CallEnd] = {}
+        self.anchor_calls: dict[str, CallEnd] = {}
         # Bounds how many steps of one wave may have their tool call in
         # flight at once, acquired in `_attempt` around `_run_step`; a wave
         # wider than the bound queues at the point of call rather than
@@ -504,8 +504,8 @@ class _Run:
         self.group_of: dict[str, AnchorGroup] = {
             step_id: group for group in self.anchor_groups for step_id in group.steps
         }
-        self.anchored: dict[str, _Anchored] = {}
-        self._resolutions: dict[str, _Anchored] = {}
+        self.anchored: dict[str, Anchored] = {}
+        self._resolutions: dict[str, Anchored] = {}
         # The input each retrieval read and the `get_data` result it was
         # read from, its long StatVar list left out, by step id, and whether
         # the run has sealed them (`_seal`).
@@ -515,24 +515,24 @@ class _Run:
 
     async def execute(self) -> Accepted:
         schemas = await self._surface_as_compiled()
-        for wave in _waves(self.workflow):
+        for wave in dependency_waves(self.workflow):
             # Every retrieval reads no frame, so it runs in the first wave;
             # the first wave holding a derived step seals what they read.
             if not self.sealed and not all(self._retrieves(s) for s in wave):
                 await self._seal()
                 self._check_left_out_narrowings()
             # Every retrieval of a group is in a wave before the group's first
-            # step (`_waves`), and the wave's steps start only once these return.
+            # step (`dependency_waves`), and the wave's steps start only once these return.
             for group, first in self._groups_starting(wave):
                 anchor = await self._resolve_group(group, first, schemas)
                 try:
                     self._check_anchor_held(group, first, anchor)
-                except _Stopped as stopped:
-                    raise _Stopped(self._restamped(stopped.outcome)) from stopped
+                except Stopped as stopped:
+                    raise Stopped(self._restamped(stopped.outcome)) from stopped
             await self._run_wave(wave, schemas)
         answers, refused = self._answers(self.workflow.terminal_steps)
         if refused is not None:
-            raise _Stopped(self._restamped(refused.outcome))
+            raise Stopped(self._restamped(refused.outcome))
         if not self.sealed:
             await self._seal()
         return Accepted(
@@ -590,7 +590,7 @@ class _Run:
         stops: dict[str, MethodChoiceNeeded | Refused | RediscoveryNeeded] = {}
         try:
             await self._run_wave(tuple(s for s in self.workflow.steps if s.id in roots), schemas)
-        except _Stopped as stopped:
+        except Stopped as stopped:
             for outcome in (stopped.outcome, *stopped.siblings):
                 if outcome.step_id is None:
                     raise
@@ -601,7 +601,7 @@ class _Run:
         if not stops:
             self._check_left_out_narrowings()
         read: list[AnchorRead] = []
-        for wave in _waves(self.workflow):
+        for wave in dependency_waves(self.workflow):
             for group, first in self._groups_starting(wave):
                 if any(read_group.steps == group.steps for read_group in read):
                     continue
@@ -659,7 +659,7 @@ class _Run:
         """`_resolve_group`'s period for `group`, or the stop it raised."""
         try:
             return await self._resolve_group(group, first, schemas)
-        except _Stopped as stopped:
+        except Stopped as stopped:
             return stopped.outcome
 
     def _groups_starting(
@@ -679,8 +679,8 @@ class _Run:
         """`_resolve_anchor` for `group` under `first`, a stop carrying what the run finished."""
         try:
             return await self._resolve_anchor(group, first, schemas[_RESOLVE_ANCHOR.name])
-        except _Stopped as stopped:
-            raise _Stopped(self._restamped(stopped.outcome)) from stopped
+        except Stopped as stopped:
+            raise Stopped(self._restamped(stopped.outcome)) from stopped
 
     async def _run_wave(
         self, wave: Sequence[WorkflowStep], schemas: Mapping[str, ToolSchema]
@@ -692,7 +692,7 @@ class _Run:
         # `return_exceptions=True` lets every step in the wave run to
         # completion when one of them raises something `_attempt` did not
         # catch. Such an exception is a defect, since `_attempt` returns
-        # `_Stopped` and never raises it, and ending the wave at once would
+        # `Stopped` and never raises it, and ending the wave at once would
         # abandon that wave's other in-flight steps unawaited. A step
         # that ends with `CancelledError` is captured the same way and
         # raised below: when this task was cancelled the cancellation
@@ -702,13 +702,13 @@ class _Run:
             *(self._attempt(step, schemas[step.tool.name]) for step in wave),
             return_exceptions=True,
         )
-        stopped: _Stopped | None = None
+        stopped: Stopped | None = None
         other_stops: list[MethodChoiceNeeded | Refused | RediscoveryNeeded] = []
         for outcome in outcomes:
-            # `_attempt` returns `_Stopped`, an `Exception` subclass, and
+            # `_attempt` returns `Stopped`, an `Exception` subclass, and
             # never raises it, so it is read off first, before the general
             # `BaseException` check below that re-raises anything else.
-            if isinstance(outcome, _Stopped):
+            if isinstance(outcome, Stopped):
                 if stopped is None:
                     stopped = outcome
                 else:
@@ -732,7 +732,7 @@ class _Run:
             # answers. Re-stamp the outcome, and every sibling stop,
             # with those rather than whatever each saw at the moment it
             # stopped.
-            raise _Stopped(
+            raise Stopped(
                 self._restamped(stopped.outcome),
                 siblings=tuple(self._restamped(sibling) for sibling in other_stops),
             )
@@ -768,7 +768,7 @@ class _Run:
 
     async def _attempt(
         self, step: WorkflowStep, schema: ToolSchema
-    ) -> tuple[StepRecord, EvidenceRecord | None] | _Stopped:
+    ) -> tuple[StepRecord, EvidenceRecord | None] | Stopped:
         """Run one step, returning its own `_Stopped` rather than raising it.
 
         Lets `execute` gather a whole wave to completion before any one
@@ -782,7 +782,7 @@ class _Run:
         async with self.concurrency:
             try:
                 finished = await self._run_step(step, schema)
-            except _Stopped as stopped:
+            except Stopped as stopped:
                 self._end(self._stopped_ending(step.id, stopped.outcome))
                 return stopped
             except LedgerUnavailableError:
@@ -803,7 +803,7 @@ class _Run:
             self._end(self._finished_ending(step.id))
         return finished
 
-    def end_stopped(self, stopped: _Stopped) -> None:
+    def end_stopped(self, stopped: Stopped) -> None:
         """End each step a stop of `stopped`, its outcome and each sibling,
         names and that has no ending yet: a stop raised outside the step's own
         run (`_attempt`), before the step ran, as `_surface_as_compiled`,
@@ -859,7 +859,7 @@ class _Run:
         terms = stop_terms(stop)
         started = self.calling.get(step_id)
         if started is not None:
-            return StepEnding(step_id, "cut_off", duration_ms=_ms_since(started), terms=terms)
+            return StepEnding(step_id, "cut_off", duration_ms=ms_since(started), terms=terms)
         last = self.last_calls.get(step_id)
         if last is None and (anchor := self.anchor_calls.get(step_id)) is not None:
             last = anchor if anchor.result is None else None
@@ -870,7 +870,7 @@ class _Run:
         return StepEnding(step_id, "refused", duration_ms=last.duration_ms, terms=terms)
 
     @staticmethod
-    def _refused_call_ending(step_id: str, last: _CallEnd) -> StepEnding:
+    def _refused_call_ending(step_id: str, last: CallEnd) -> StepEnding:
         """Step `step_id`'s ending told by `last`, its call the tool refused
         or the transport failed."""
         return StepEnding(
@@ -922,13 +922,13 @@ class _Run:
             }
         )
 
-    def _answers(self, step_ids: Iterable[str]) -> tuple[dict[str, FrameRef], _Stopped | None]:
+    def _answers(self, step_ids: Iterable[str]) -> tuple[dict[str, FrameRef], Stopped | None]:
         """The frame of each of `step_ids` (terminal steps) that stands as an
         answer (`_answer_refusal`), by step id in the order given, and the
         first refusal when one does not stand.
         """
         answers: dict[str, FrameRef] = {}
-        refused: _Stopped | None = None
+        refused: Stopped | None = None
         for step_id in step_ids:
             refusal = self._answer_refusal(step_id, self.records.get(step_id))
             if refusal is None:
@@ -937,7 +937,7 @@ class _Run:
                 refused = refusal
         return answers, refused
 
-    def _answer_refusal(self, step_id: str, record: StepRecord | None) -> _Stopped | None:
+    def _answer_refusal(self, step_id: str, record: StepRecord | None) -> Stopped | None:
         """Why terminal step `step_id`'s frame does not stand as an answer: it
         produced none (no `record`), or its `record` fails its answer check
         (`executor.outcomes.answer_refusal`). `None` when the frame stands.
@@ -1125,7 +1125,7 @@ class _Run:
                 f"{_RESOLVE_ANCHOR.name!r} answered with no newest period the run can read: {exc}",
                 step_id=step.id,
             ) from exc
-        anchored = _Anchored(result=anchor, columns=roots)
+        anchored = Anchored(result=anchor, columns=roots)
         self._resolutions[sent] = anchored
         self.anchored.update(dict.fromkeys(group.steps, anchored))
         return anchor
@@ -1167,7 +1167,7 @@ class _Run:
             ),
         )
 
-    def _stopped_by_anchor_refusal(self, step: WorkflowStep, result: ToolCallResult) -> _Stopped:
+    def _stopped_by_anchor_refusal(self, step: WorkflowStep, result: ToolCallResult) -> Stopped:
         """The stop for a `resolve_anchor` call the tool refused.
 
         A refusal that states a fact of the data keeps its code and carries a
@@ -1188,7 +1188,7 @@ class _Run:
             )
         return self._step_refused(step.id, _RESOLVE_ANCHOR, result, failure)
 
-    def _anchor_fault(self, step: WorkflowStep, failure: ToolFailure) -> _Stopped:
+    def _anchor_fault(self, step: WorkflowStep, failure: ToolFailure) -> Stopped:
         """The stop for a refusal saying the run's own newest period is not in order.
 
         The populations, root frames, key and periods a rolling call carries
@@ -1617,7 +1617,7 @@ class _Run:
                 RefusalKind.STEP_RESULT_UNUSABLE, str(exc), step_id=step.id
             ) from exc
 
-    def _column_unbound(self, step: WorkflowStep, exc: UnboundColumnError) -> _Stopped:
+    def _column_unbound(self, step: WorkflowStep, exc: UnboundColumnError) -> Stopped:
         return self._refused(
             RefusalKind.COLUMN_UNBOUND,
             f"step {step.id!r} cannot call {step.tool.name!r}: {exc}",
@@ -1706,7 +1706,7 @@ class _Run:
             last = attempt + 1 == MAX_ATTEMPTS_PER_STEP
             try:
                 await self._record_attempt(step_id, tool)
-            except _Stopped:
+            except Stopped:
                 # The stop is the ledger's, not the last attempt's refusal.
                 calls.pop(step_id, None)
                 raise
@@ -1719,9 +1719,9 @@ class _Run:
                 )
             except ToolSurfaceUnavailableError as exc:
                 self.calling.pop(step_id, None)
-                calls[step_id] = _CallEnd(
+                calls[step_id] = CallEnd(
                     tool.name,
-                    _ms_since(started),
+                    ms_since(started),
                     terms={
                         "code": RefusalKind.TRANSPORT_FAILED.value,
                         "retry_mode": "retry_after_delay" if exc.retryable else "do_not_retry",
@@ -1746,7 +1746,7 @@ class _Run:
                 )
                 continue
             self.calling.pop(step_id, None)
-            calls[step_id] = _CallEnd(tool.name, _ms_since(started), result=result)
+            calls[step_id] = CallEnd(tool.name, ms_since(started), result=result)
             if on_progress is not None:
                 deliver_progress(
                     on_progress,
@@ -1814,14 +1814,14 @@ class _Run:
             )
         await self.sleep(delay_s)
 
-    def _stopped_by_refusal(self, step: WorkflowStep, result: ToolCallResult) -> _Stopped:
+    def _stopped_by_refusal(self, step: WorkflowStep, result: ToolCallResult) -> Stopped:
         payload = result.structured_content or {}
         failure = parse_tool_failure(payload)
         if is_anchor_fault(failure):
             return self._anchor_fault(step, failure)
         disposition = classify_refusal(failure)
         if disposition is Disposition.METHOD_CHOICE:
-            return _Stopped(
+            return Stopped(
                 MethodChoiceNeeded(
                     revision=self.revision,
                     run_id=self.run_id,
@@ -1836,7 +1836,7 @@ class _Run:
             )
         binding = self.evidence_bindings.get(step.id)
         if disposition is Disposition.REDISCOVER and binding is not None:
-            return _Stopped(
+            return Stopped(
                 RediscoveryNeeded(
                     revision=self.revision,
                     run_id=self.run_id,
@@ -1856,7 +1856,7 @@ class _Run:
 
     def _step_refused(
         self, step_id: str, tool: ToolId, result: ToolCallResult, failure: ToolFailure
-    ) -> _Stopped:
+    ) -> Stopped:
         """The plain stop for a call `tool` refused, carrying `failure` as its payload.
 
         The detail reaches the planner's replan prompt. A refusal's text ends
@@ -1961,8 +1961,8 @@ class _Run:
         payload: ToolFailure | None = None,
         issues: tuple[EvidenceIssue, ...] = (),
         retryable: bool = True,
-    ) -> _Stopped:
-        return _Stopped(
+    ) -> Stopped:
+        return Stopped(
             Refused(
                 revision=self.revision,
                 run_id=self.run_id,

@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Collection, Iterator, Mapping, Sequence
 
 from harness.pipeline.compilation.issues import CompileIssue, CompileIssueCode
-from harness.pipeline.compilation.readings import Upstream, _canonical_key, _Parties
+from harness.pipeline.compilation.readings import Parties, Upstream, canonical_key
 from harness.pipeline.compilation.shapes import ResolvedShape, operation_inputs
 from harness.pipeline.evidence.entities import named_members
 from harness.pipeline.surface.capabilities import ToolCapability
@@ -88,7 +88,7 @@ def sources_named_by_parts(
     return named
 
 
-class _BuildBase:
+class BuildBase:
     def __init__(
         self,
         plan: Plan,
@@ -127,7 +127,7 @@ class _BuildBase:
         self.sources: dict[str, SelectedSource] = {}
         self.shapes: dict[str, ResolvedShape] = {}
         self._retrieve_by_requirement: dict[str, str] = {}
-        self._parties: dict[str, _Parties | None] = {}
+        self._parties: dict[str, Parties | None] = {}
         self.tools: dict[str, tuple[ToolCapability, ToolSchema]] = {}
         self.steps: dict[str, WorkflowStep] = {}
 
@@ -322,7 +322,7 @@ class _BuildBase:
                 return
             state[op_id] = 1
             inputs = [i for i in operation_inputs(self.operations[op_id]) if i in self.operations]
-            for input_id in sorted(inputs, key=lambda i: _canonical_key(self.operations[i])):
+            for input_id in sorted(inputs, key=lambda i: canonical_key(self.operations[i])):
                 visit(input_id, [*path, op_id])
             state[op_id] = 2
             order.append(op_id)

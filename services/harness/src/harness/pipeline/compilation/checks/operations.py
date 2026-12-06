@@ -7,17 +7,17 @@ from typing import TYPE_CHECKING
 
 from harness.pipeline.compilation.issues import CompileIssue, CompileIssueCode
 from harness.pipeline.compilation.readings import (
-    _SINGLE_INPUT,
+    SINGLE_INPUT,
+    ComposedUnit,
+    Ratio,
     Upstream,
-    _axis_phrases,
-    _ComposedUnit,
-    _frame_unit,
-    _keyed_axes,
     _PerRowUnit,
-    _Ratio,
+    axis_phrases,
+    frame_unit,
+    keyed_axes,
 )
 from harness.pipeline.compilation.shapes import ResolvedShape, retrieved_with_a_fixed_end, rolls
-from harness.pipeline.compilation.state import _BuildBase
+from harness.pipeline.compilation.state import BuildBase
 from harness.pipeline.compilation.unit_pairs import paired_sides
 from harness.plan.model.plan import stated_names, unknown_names
 from harness.plan.model.requirements import DatasetRequirement
@@ -42,11 +42,11 @@ from harness.plan.terms.records import EntityIn, GroupBy, Period
 from harness.plan.terms.workflow import SelectedSource
 
 if TYPE_CHECKING:
-    from harness.pipeline.compilation.compile import _Build
+    from harness.pipeline.compilation.compile import Build
 
 
-class OperationChecks(_BuildBase):
-    def _check_operations(self: _Build) -> None:
+class OperationChecks(BuildBase):
+    def _check_operations(self: Build) -> None:
         for operation in self.operations.values():
             if isinstance(operation, RetrieveOperation):
                 continue
@@ -76,7 +76,7 @@ class OperationChecks(_BuildBase):
                     operation.id,
                     operation.numerator,
                     operation.denominator,
-                    keyed=_keyed_axes(operation),
+                    keyed=keyed_axes(operation),
                     any_units=paired_sides(operation) is None,
                 )
                 self._check_key_axes(operation)
@@ -87,7 +87,7 @@ class OperationChecks(_BuildBase):
                     operation.id,
                     operation.numerator,
                     operation.denominator,
-                    keyed=_keyed_axes(operation),
+                    keyed=keyed_axes(operation),
                     any_units=paired_sides(operation) is None,
                 )
                 self._check_key_axes(operation)
@@ -250,7 +250,7 @@ class OperationChecks(_BuildBase):
             )
         return _family_overlap_issue(left, right)
 
-    def _check_rank(self: _Build, operation: RankOperation) -> None:
+    def _check_rank(self: Build, operation: RankOperation) -> None:
         source = self._source_upstream(operation.input)
         if source is not None and not source.entities and not self._states_across(operation.input):
             self._issue(
@@ -261,7 +261,7 @@ class OperationChecks(_BuildBase):
             )
         upstream = self.shapes.get(operation.input)
         if upstream is not None and operation.axis is None and len(upstream.shape.roles) > 1:
-            names = _axis_phrases(upstream.columns)
+            names = axis_phrases(upstream.columns)
             self._issue(
                 CompileIssueCode.RANK_AXIS_REQUIRED,
                 f"operation {operation.id!r} ranks a frame carrying several roles {names!r} and "
@@ -295,7 +295,7 @@ class OperationChecks(_BuildBase):
                 requirement_id=operation.requirement_id,
             )
 
-    def _check_ratio_sides(self: _Build, operation: ShareOfOperation | QuotientOfOperation) -> None:
+    def _check_ratio_sides(self: Build, operation: ShareOfOperation | QuotientOfOperation) -> None:
         """Report `FRAME_UNIT_UNBOUND` for the first side of a `share_of` or `quotient_of`
         that holds a ratio already (`_ratio_held`): a share, or a relative growth in
         `RELATIVE_CHANGE_UNIT` or a change of one. Neither is an amount to
@@ -315,11 +315,11 @@ class OperationChecks(_BuildBase):
             if resolved is None or resolved.shape.value is ValueKind.RATIO:
                 continue
             ratio = self._ratio_held(side.input)
-            if ratio not in (_Ratio.SHARE, _Ratio.CHANGE):
+            if ratio not in (Ratio.SHARE, Ratio.CHANGE):
                 continue
             unit = self._side_unit(side.input)
             # A ratio is read from its unit (`_ratio_held`), so it has one.
-            assert not isinstance(unit, _ComposedUnit | _PerRowUnit)
+            assert not isinstance(unit, ComposedUnit | _PerRowUnit)
             tool = operation.kind.value
             self._issue(
                 CompileIssueCode.FRAME_UNIT_UNBOUND,
@@ -355,7 +355,7 @@ class OperationChecks(_BuildBase):
                 continue
             sources = [self._source_of(root) for root in self._root_requirement_ids(summed)]
             if not sources or any(
-                source is None or _frame_unit(source) is not None for source in sources
+                source is None or frame_unit(source) is not None for source in sources
             ):
                 continue
             self._issue(
@@ -379,7 +379,7 @@ class OperationChecks(_BuildBase):
             operation = self.operations.get(op_id)
             if isinstance(operation, kind):
                 return op_id
-            if not isinstance(operation, _SINGLE_INPUT):
+            if not isinstance(operation, SINGLE_INPUT):
                 return None
             op_id = operation.input
         return None
@@ -449,7 +449,7 @@ class OperationChecks(_BuildBase):
         )
         return False
 
-    def _check_filter(self: _Build, operation: FilterOperation) -> None:
+    def _check_filter(self: Build, operation: FilterOperation) -> None:
         for predicate in operation.predicates:
             if not isinstance(predicate, EntityIn):
                 continue
@@ -463,7 +463,7 @@ class OperationChecks(_BuildBase):
                     self.issues.append(found)
 
     def _check_two_sided(
-        self: _Build,
+        self: Build,
         op_id: str,
         left: Side,
         right: Side,

@@ -6,9 +6,9 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
 from harness.pipeline.compilation.issues import CompileIssueCode
-from harness.pipeline.compilation.readings import _SINGLE_INPUT, _axis_phrases, _keyed_axes
+from harness.pipeline.compilation.readings import SINGLE_INPUT, axis_phrases, keyed_axes
 from harness.pipeline.compilation.shapes import ResolvedRole, ResolvedShape
-from harness.pipeline.compilation.state import _BuildBase
+from harness.pipeline.compilation.state import BuildBase
 from harness.pipeline.evidence.entities import named_members
 from harness.plan.model.requirements import Entity
 from harness.plan.shapes.rules import join_key_pairs, role_named, roles_named
@@ -24,11 +24,11 @@ from harness.plan.terms.records import EntityIn
 from harness.plan.terms.workflow import OpenEntityAxis, SelectedSource
 
 if TYPE_CHECKING:
-    from harness.pipeline.compilation.compile import _Build
+    from harness.pipeline.compilation.compile import Build
 
 
-class KeyChecks(_BuildBase):
-    def _open_axes_unkept(self: _Build, op_id: str, read: ResolvedShape) -> list[OpenEntityAxis]:
+class KeyChecks(BuildBase):
+    def _open_axes_unkept(self: Build, op_id: str, read: ResolvedShape) -> list[OpenEntityAxis]:
         """The open axes of the retrieval `op_id` reads through filters that `read` keeps no column of.
 
         A retrieval returns a row for each member of every axis its source
@@ -50,7 +50,7 @@ class KeyChecks(_BuildBase):
             if axis.column not in kept and axis.member_count != 1
         ]
 
-    def _check_key_axes(self: _Build, operation: ShareOfOperation | QuotientOfOperation) -> None:
+    def _check_key_axes(self: Build, operation: ShareOfOperation | QuotientOfOperation) -> None:
         """Report a side whose key cannot resolve to a literal column.
 
         `SHARE_KEY_UNKNOWN` for a share, `QUOTIENT_KEY_UNKNOWN` for a quotient.
@@ -70,13 +70,13 @@ class KeyChecks(_BuildBase):
             return
         self._check_keys_overlap(operation)
         sides = (("numerator", operation.numerator), ("denominator", operation.denominator))
-        for (name, side), axis in zip(sides, _keyed_axes(operation), strict=True):
+        for (name, side), axis in zip(sides, keyed_axes(operation), strict=True):
             resolved = self.shapes.get(side.input)
             if axis is None or resolved is None:
                 continue
             if role_named(resolved.columns, axis) is not None:
                 continue
-            roles = _axis_phrases(resolved.columns)
+            roles = axis_phrases(resolved.columns)
             self._issue(
                 CompileIssueCode.SHARE_KEY_UNKNOWN
                 if isinstance(operation, ShareOfOperation)
@@ -86,9 +86,7 @@ class KeyChecks(_BuildBase):
                 operation_id=operation.id,
             )
 
-    def _check_keys_overlap(
-        self: _Build, operation: ShareOfOperation | QuotientOfOperation
-    ) -> None:
+    def _check_keys_overlap(self: Build, operation: ShareOfOperation | QuotientOfOperation) -> None:
         """Report `KEYS_DISJOINT` when two keyed sides hold no entity in common.
 
         A division keyed on both sides pairs each numerator key with the
@@ -98,7 +96,7 @@ class KeyChecks(_BuildBase):
         reach the side (`_key_members`). A side whose key column is open, or
         whose members cannot be read, is left to analysis-mcp.
         """
-        numerator_axis, denominator_axis = _keyed_axes(operation)
+        numerator_axis, denominator_axis = keyed_axes(operation)
         if numerator_axis is None or denominator_axis is None:
             return
         numerator = self._key_members(operation.numerator, numerator_axis)
@@ -114,7 +112,7 @@ class KeyChecks(_BuildBase):
             operation_id=operation.id,
         )
 
-    def _key_members(self: _Build, side: Side, axis: str) -> dict[str, str]:
+    def _key_members(self: Build, side: Side, axis: str) -> dict[str, str]:
         """The label of each entity `side` holds under the column `axis` keys it by, by ref.
 
         Empty when the key resolves to no column, the column is open, or its
@@ -249,7 +247,7 @@ class KeyChecks(_BuildBase):
         ]
         if not pooled:
             return
-        roles = _axis_phrases(pooled)
+        roles = axis_phrases(pooled)
         code, verb, noun = (
             (CompileIssueCode.SHARE_AXIS_REQUIRED, "shares", "share")
             if isinstance(operation, ShareOfOperation)
@@ -308,7 +306,7 @@ class KeyChecks(_BuildBase):
                 retained = _narrowed_by_side(operation.numerator, role, source, retained)
                 op_id = operation.numerator.input
                 continue
-            if not isinstance(operation, _SINGLE_INPUT):
+            if not isinstance(operation, SINGLE_INPUT):
                 break
             op_id = operation.input
         return retained

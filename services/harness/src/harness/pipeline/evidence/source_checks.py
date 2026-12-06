@@ -14,7 +14,7 @@ from harness.plan.terms.workflow import SelectedSource
 # --- Run time: what was retrieved against what was approved -------------------
 
 
-def _drift_issues(
+def drift_issues(
     requirement: DatasetRequirement,
     evidence: RetrievalEvidence,
     approved: SelectedSource,
@@ -232,4 +232,4 @@ def _membership_unverified(
 
 
 # The findings that name one retrieved series (`EvidenceIssue.entities`).
-_SERIES_CODES = frozenset({EvidenceIssueCode.WINDOW_SHORT, EvidenceIssueCode.COVERAGE_GAPS})
+SERIES_CODES = frozenset({EvidenceIssueCode.WINDOW_SHORT, EvidenceIssueCode.COVERAGE_GAPS})
