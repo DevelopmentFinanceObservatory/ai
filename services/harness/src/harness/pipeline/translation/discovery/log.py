@@ -74,7 +74,7 @@ _LOCKS: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
 # found for the requirement. A pin of a series the planner was shown, a
 # nearest series the orchestrator fetched included, is honoured from its
 # block or its identity before any search (`_source_from_resolve_pin`).
-_PIN_HONOURING = frozenset({DiscoveryStatus.DEFINITE, DiscoveryStatus.CANDIDATES})
+PIN_HONOURING = frozenset({DiscoveryStatus.DEFINITE, DiscoveryStatus.CANDIDATES})
 
 
 # The tools whose records hold the wording of the sources they record
@@ -211,7 +211,7 @@ def _select_definite(
     for record in reversed(records):
         if pinned_spec_id is not None:
             if (
-                record.status in _PIN_HONOURING
+                record.status in PIN_HONOURING
                 and not record.blocked
                 and pinned_spec_id in record.spec_ids
             ):
@@ -431,7 +431,7 @@ class DiscoveryLog(StrictModel):
             if (
                 record.requirement_key == requirement_key
                 and record.requirement_id == requirement_id
-                and record.status in _PIN_HONOURING
+                and record.status in PIN_HONOURING
                 and not record.blocked
             ):
                 found = self.sources.get(requirement_id, {})
@@ -501,13 +501,13 @@ class DiscoveryLog(StrictModel):
         held = self.set_aside_pin(requirement_revision(requirement), requirement.id)
         if held is None:
             return ScopeKept(offered=tuple(sources))
-        if not _holds_closed(requirement, held):
+        if not holds_closed(requirement, held):
             columns = _kept_columns(plan, requirement, held)
             kept = _split_by_scope(held, sources, columns=columns)
             if not kept.withheld:
                 return kept
-            return kept._replace(repair=kept_scope_repair(_kept_scope(plan, requirement, held)))
-        if _divides_its_member_by_itself(plan, requirement, held):
+            return kept._replace(repair=kept_scope_repair(kept_scope(plan, requirement, held)))
+        if divides_its_member_by_itself(plan, requirement, held):
             return ScopeKept(offered=tuple(sources))
         summed = _sums_its_sides_away(plan, requirement.id)
         if not summed and not _ranks_its_group_members(plan, requirement, held):
@@ -530,7 +530,7 @@ class DiscoveryLog(StrictModel):
         (`compiler.evidence.named_on_open_axes`).
         """
         held = self.set_aside_pin(requirement_revision(requirement), requirement.id)
-        return None if held is None or _holds_closed(requirement, held) else held
+        return None if held is None or holds_closed(requirement, held) else held
 
     def recorded_source(self, spec_id: str) -> SelectedSource | None:
         """The source a record of this log last named `spec_id` with, holding that
@@ -664,7 +664,7 @@ class DiscoveryLog(StrictModel):
             ):
                 continue
             if (
-                record.status not in _PIN_HONOURING
+                record.status not in PIN_HONOURING
                 or record.blocked
                 or pinned_spec_id in record.spec_ids
             ):
@@ -890,7 +890,7 @@ def save_log(state: SessionState, log: DiscoveryLog) -> None:
     }
 
 
-def _session_token(state: SessionState) -> str:
+def session_token(state: SessionState) -> str:
     """This session's own token, minting one when absent.
 
     Synchronous on purpose: it reads the session's token and writes one back
@@ -909,7 +909,7 @@ def _session_token(state: SessionState) -> str:
 
 def discovery_lock(state: SessionState) -> asyncio.Lock:
     """The lock serialising this session's budget reservations and log read-modify-writes."""
-    token = _session_token(state)
+    token = session_token(state)
     lock = _LOCKS.get(token)
     if lock is None:
         lock = asyncio.Lock()
@@ -947,7 +947,7 @@ def _kept_columns(
     return frozenset(column for column, side in closed.items() if side not in dividing)
 
 
-def _kept_scope(
+def kept_scope(
     plan: Plan, requirement: DatasetRequirement, held: SelectedSource
 ) -> list[dict[str, object]]:
     """The parties `held`, a pin set aside, holds its kept columns to (`_kept_columns`), as `search` entities.
@@ -982,7 +982,7 @@ def _kept_scope(
     return kept
 
 
-def _holds_closed(requirement: DatasetRequirement, source: SelectedSource) -> bool:
+def holds_closed(requirement: DatasetRequirement, source: SelectedSource) -> bool:
     """Whether `source` fails to leave open a side of a flow `requirement`'s `across` asks every member of."""
     return bool(requirement_open_roles(requirement)) and isinstance(
         open_axes_for(requirement.across, source.open_entity_axes), str
@@ -1004,11 +1004,11 @@ def _ranks_its_group_members(
     `_sums_its_sides_away` judges it. The group is the one `_group_named`
     names for its members on an `across` word of that side.
     """
-    ranked = _ranked_sides(authored(plan), _origin_id(plan, requirement.id))
+    ranked = ranked_sides(authored(plan), _origin_id(plan, requirement.id))
     return any(
         flow_side(word) in ranked
         and (role := party_role(word)) is not None
-        and _group_named(held, word, role, members=True) is not None
+        and group_named(held, word, role, members=True) is not None
         for word in requirement.across
     )
 
@@ -1020,10 +1020,10 @@ def _sums_its_sides_away(plan: Plan, requirement_id: str) -> bool:
     requirement's whole history (`Plan.rolling_copies`) is judged with the
     readers of the requirement it copies, as `name_pinned_groups` judges it.
     """
-    return _summed_by_every_reader(authored(plan), _origin_id(plan, requirement_id))
+    return summed_by_every_reader(authored(plan), _origin_id(plan, requirement_id))
 
 
-def _divides_its_member_by_itself(
+def divides_its_member_by_itself(
     plan: Plan, requirement: DatasetRequirement, pinned: SelectedSource
 ) -> bool:
     """Whether `pinned`, `requirement`'s pinned source, binds an open side to the members a numerator dividing by `requirement` names, and to no others.
@@ -1087,7 +1087,7 @@ def _dividers(
     return tuple(found)
 
 
-def _summed_by_every_reader(plan: Plan, requirement_id: str) -> bool:
+def summed_by_every_reader(plan: Plan, requirement_id: str) -> bool:
     """Whether every requirement reading `requirement_id` is an aggregate grouped by no entity.
 
     Such an aggregate sums every role away, so it computes the same figure
@@ -1104,7 +1104,7 @@ def _summed_by_every_reader(plan: Plan, requirement_id: str) -> bool:
     )
 
 
-def _ranked_sides(plan: Plan, requirement_id: str) -> frozenset[FlowSide]:
+def ranked_sides(plan: Plan, requirement_id: str) -> frozenset[FlowSide]:
     """The sides of a flow every requirement reading `requirement_id` ranks over, empty unless each is such a rank.
 
     A rank orders the members of its `axis` side one by one, whether that
@@ -1140,7 +1140,7 @@ def _sole_role(plan: Plan, requirement_id: str) -> str | None:
     return shape.roles[0].role
 
 
-def _group_named(source: SelectedSource, word: str, role: str, *, members: bool) -> Entity | None:
+def group_named(source: SelectedSource, word: str, role: str, *, members: bool) -> Entity | None:
     """The entity naming the one group `source` holds the `across` word's side to, or `None`.
 
     The group is `translator.referral.closing_group`'s. Named whole, it is

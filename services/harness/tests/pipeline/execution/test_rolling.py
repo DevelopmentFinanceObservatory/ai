@@ -33,7 +33,7 @@ from harness.pipeline.execution.outcomes import (
     RefusalKind,
     Refused,
 )
-from harness.pipeline.execution.records import _waves
+from harness.pipeline.execution.records import dependency_waves
 from harness.pipeline.execution.run import _NAMED_YEARS_REMEDY, _first_year_kept
 from harness.pipeline.surface.capabilities import CAPABILITIES
 from harness.pipeline.surface.tool_surface import (
@@ -166,7 +166,7 @@ def test_a_rolling_step_runs_after_every_retrieval_of_its_group_and_a_fixed_one_
         terminal_steps=("both",),
     )
 
-    assert [tuple(step.id for step in wave) for wave in _waves(workflow)] == waves
+    assert [tuple(step.id for step in wave) for wave in dependency_waves(workflow)] == waves
 
 
 async def test_the_newest_period_is_resolved_once_over_the_retrievals_the_rolling_steps_read(

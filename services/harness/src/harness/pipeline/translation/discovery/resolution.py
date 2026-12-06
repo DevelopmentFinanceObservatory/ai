@@ -22,8 +22,8 @@ from harness.pipeline.translation.discovery.deadline import (
     RESOLVED_STATE_PREFIX,
     DefinitionNotResolvedError,
     NoTimeLeftError,
-    _canonical,
     call_within_entry,
+    canonical,
 )
 from harness.plan.search.envelope import with_origin_showing_keys
 from harness.plan.search.groups import wire_groups
@@ -151,7 +151,7 @@ async def answered_once_at(
         at = datetime.now(UTC)
         return Answered(await call(), at)
     invocation, state, retryable = resolving
-    key = (op, _canonical(arguments))
+    key = (op, canonical(arguments))
     stored_key = _resolved_key(arguments) if op == RESOLVE_DEFINITION else None
     async with invocation.locks.setdefault(key, asyncio.Lock()):
         kept = invocation.answers.get(key)

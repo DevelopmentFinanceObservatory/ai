@@ -36,7 +36,7 @@ logger = logging.getLogger(__name__)
 # cancellation reach `_check_evidence` as a bare `CancelledError` instead of
 # the `TimeoutError` `default_fetch_series_stats` reports as
 # `StatisticsUnreachableError`.
-_EVIDENCE_DEADLINE_MARGIN_S = 1.0
+EVIDENCE_DEADLINE_MARGIN_S = 1.0
 
 # The most entity cells one evidence check asks names for: two requests of
 # `describe_nodes`' 50. The largest short series' come first
@@ -135,7 +135,7 @@ async def default_fetch_series_stats(manifest: Manifest) -> pa.Table | None:
     step_deadline = current_step_deadline.get()
     remaining_s = step_deadline.remaining() if step_deadline is not None else EVIDENCE_ALLOWANCE_S
     fetch_deadline = CallDeadline.after(
-        max(0.0, min(remaining_s, EVIDENCE_ALLOWANCE_S) - _EVIDENCE_DEADLINE_MARGIN_S)
+        max(0.0, min(remaining_s, EVIDENCE_ALLOWANCE_S) - EVIDENCE_DEADLINE_MARGIN_S)
     )
     try:
         return await fetch_series_statistics_table(

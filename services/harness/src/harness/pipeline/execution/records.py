@@ -127,7 +127,7 @@ type StepEndedCallback = Callable[[StepEnding], None]
 type CancelEndsRun = Callable[[], bool]
 
 
-class _Stopped(Exception):  # noqa: N818 -- a control-flow signal carrying an outcome, not an error
+class Stopped(Exception):  # noqa: N818 -- a control-flow signal carrying an outcome, not an error
     """Carries the outcome that ends a run out of the step loop.
 
     `siblings` holds the other stops the same wave produced, wave order,
@@ -147,7 +147,7 @@ class _Stopped(Exception):  # noqa: N818 -- a control-flow signal carrying an ou
 
 
 @dataclass(frozen=True, slots=True)
-class _CallEnd:
+class CallEnd:
     """A step's call that returned, or that the transport failed: the tool
     `called`, how long the call took, and its `result`, or for a transport
     failure the `terms` its user's sentence reads (`StepEnding`)."""
@@ -163,13 +163,13 @@ class _CallEnd:
         return self.result is None or self.result.is_error
 
 
-def _ms_since(started: float) -> int:
+def ms_since(started: float) -> int:
     """The whole milliseconds since `started`, a `time.monotonic()` reading."""
     return int((time.monotonic() - started) * 1000)
 
 
 @dataclass(frozen=True, slots=True)
-class _Anchored:
+class Anchored:
     """The newest period of one group of rolling steps, as the run resolved it.
 
     `columns` holds the columns of each retrieved frame of the group, by the
@@ -181,7 +181,7 @@ class _Anchored:
     columns: dict[str, list[FrameColumns | None]]
 
 
-def _waves(workflow: Workflow) -> list[tuple[WorkflowStep, ...]]:
+def dependency_waves(workflow: Workflow) -> list[tuple[WorkflowStep, ...]]:
     """Group `workflow`'s steps into the dependency levels their bindings state.
 
     Level 0 holds every step with no frame binding; level `n` holds every
@@ -238,7 +238,7 @@ class Submission(StrictModel):
 
 
 @dataclass(frozen=True, kw_only=True)
-class _Runtime:
+class Runtime:
     """What every run of one call shares: where it dispatches, how it waits,
     and where it publishes."""
 

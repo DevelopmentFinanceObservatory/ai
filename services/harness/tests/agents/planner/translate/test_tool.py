@@ -2320,10 +2320,10 @@ async def test_a_whole_is_settled_only_on_a_pin_compiled_from_its_parts_dataset(
             return {"outcome": Outcome.TRANSIENT.value, "code": "surface_unavailable"}
 
         monkeypatch.setattr(
-            harness.pipeline.translation.discovery.discover_source, "_pin_source", unavailable
+            harness.pipeline.translation.discovery.discover_source, "pin_source", unavailable
         )
         monkeypatch.setattr(
-            harness.pipeline.translation.discovery.groups, "_pin_source", unavailable
+            harness.pipeline.translation.discovery.groups, "pin_source", unavailable
         )
     origin = _SPEC_ELSEWHERE if elsewhere else SPEC_G7_AFRICA
     save_alignments(
@@ -2544,7 +2544,7 @@ async def test_a_group_a_pin_holds_is_named_on_a_dataset_and_its_whole_history_c
     )
     context = context_holding(recorded)
     save_pin_sources(context.state, {SPEC_AFRICA: PinSource(block=_AFRICA_BLOCK, settled=True)})
-    pin_source = harness.pipeline.translation.discovery.discover_source._pin_source
+    pin_source = harness.pipeline.translation.discovery.discover_source.pin_source
     revisions: list[str] = []
 
     async def reading(*args: Any, revision: str, **kwargs: Any) -> Any:
@@ -2552,9 +2552,9 @@ async def test_a_group_a_pin_holds_is_named_on_a_dataset_and_its_whole_history_c
         return await pin_source(*args, revision=revision, **kwargs)
 
     monkeypatch.setattr(
-        harness.pipeline.translation.discovery.discover_source, "_pin_source", reading
+        harness.pipeline.translation.discovery.discover_source, "pin_source", reading
     )
-    monkeypatch.setattr(harness.pipeline.translation.discovery.groups, "_pin_source", reading)
+    monkeypatch.setattr(harness.pipeline.translation.discovery.groups, "pin_source", reading)
 
     named = await name_pinned_groups(context.state, surface=FixtureSurface(schemas=real_schemas))
 

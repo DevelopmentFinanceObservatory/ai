@@ -818,7 +818,7 @@ class _Wanted(NamedTuple):
     exact: bool = False
 
 
-def _wanted(
+def wanted(
     pin: str | None, currency: str | None, part: str, choice: PricesChoice, parts: Parts
 ) -> _Wanted:
     """The unit, and the series, a requirement pinning `pin` states in `choice`'s prices.
@@ -1020,17 +1020,17 @@ def prices_decisions(
         reading = read.by_part[part]
         for requirement in reading:
             unit = requirement.unit
-            wanted = _wanted(
+            want = wanted(
                 read.pin(requirement),
                 unit.currency if unit is not None else None,
                 part,
                 choice,
                 parts,
             )
-            if read.row_of.get(requirement.id) == (part, True) and not wanted.exact:
+            if read.row_of.get(requirement.id) == (part, True) and not want.exact:
                 # It cites the row: the plan holds its pin to the row's unit.
                 assert choice.unit is not None
-                wanted = _Wanted(choice.unit, exact=True)
+                want = _Wanted(choice.unit, exact=True)
             if unit is None:
                 code, opening = ProblemCode.USER_DECISION_DROPPED, "states no `unit`"
             elif unit.prices != choice.prices:
@@ -1039,12 +1039,12 @@ def prices_decisions(
             elif choice.held_currency not in (None, unit.currency):
                 code = ProblemCode.USER_DECISION_CONTRADICTED
                 opening = f"states `unit` in {unit.currency}"
-            elif wanted.exact and unit != wanted.unit:
+            elif want.exact and unit != want.unit:
                 code = ProblemCode.USER_DECISION_CONTRADICTED
                 opening = f"states `unit` {unit.model_dump(mode='json', exclude_none=True)}"
-            elif wanted.unit is None or wanted.pin is not None:
+            elif want.unit is None or want.pin is not None:
                 code = ProblemCode.USER_DECISION_CONTRADICTED
-                other = "another unit" if wanted.exact else "other prices"
+                other = "another unit" if want.exact else "other prices"
                 opening = f"pins {requirement.source_spec_id}, a series in {other}"
             else:
                 continue
@@ -1057,7 +1057,7 @@ def prices_decisions(
                 reading=read.pin(requirement),
                 choice=choice,
                 requirement_id=requirement.id,
-                wanted=wanted,
+                wanted=want,
                 propose=propose,
                 outcome=Outcome.REFUSED,
             )
@@ -1267,7 +1267,7 @@ def base_year_refusal(
             reading=pin,
             choice=choice,
             requirement_id=raw.get("id"),
-            wanted=_wanted(
+            wanted=wanted(
                 pin, currency if isinstance(currency, str) else None, part, choice, parts
             ),
             propose=propose,

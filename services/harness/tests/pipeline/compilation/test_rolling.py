@@ -1743,7 +1743,7 @@ def test_each_step_whose_arguments_form_no_op_spec_is_refused_as_bad_args_alone(
     step's with a placeholder population, so each step that forms no op-spec is
     refused as `BAD_ARGS`, and the walk, which would read it, is left out and adds
     no rolling issue. `newest` is a rolling filter under the `share_of` `two`."""
-    arguments = compiler_compile._Build._arguments
+    arguments = compiler_compile.Build._arguments
 
     def written(build: Any, operation: Operation) -> Any:
         built = arguments(build, operation)
@@ -1751,7 +1751,7 @@ def test_each_step_whose_arguments_form_no_op_spec_is_refused_as_bad_args_alone(
             return built
         return _BAD_ARGUMENTS[operation.id](built[0]), built[1]
 
-    monkeypatch.setattr(compiler_compile._Build, "_arguments", written)
+    monkeypatch.setattr(compiler_compile.Build, "_arguments", written)
 
     result = _debt_against_gdp(
         build, decision, requirement, source, kind="share_of", rolling="below"
@@ -1839,7 +1839,7 @@ def _written_badly(
     monkeypatch: pytest.MonkeyPatch, step_id: str, bad: Callable[[dict[str, Any]], Any]
 ) -> None:
     """Make the compiler write `bad(arguments)` for the step `step_id`."""
-    arguments = compiler_compile._Build._arguments
+    arguments = compiler_compile.Build._arguments
 
     def written(build: Any, operation: Operation) -> Any:
         built = arguments(build, operation)
@@ -1847,7 +1847,7 @@ def _written_badly(
             return built
         return bad(built[0]), built[1]
 
-    monkeypatch.setattr(compiler_compile._Build, "_arguments", written)
+    monkeypatch.setattr(compiler_compile.Build, "_arguments", written)
 
 
 def test_a_compare_whose_on_pairs_no_columns_beside_a_rolling_growth_is_refused_alone(

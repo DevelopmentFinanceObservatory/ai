@@ -36,7 +36,7 @@ from harness.pipeline.compilation.checks.width import WidthChecks
 from harness.pipeline.compilation.issues import CompileIssueCode, CompileResult
 from harness.pipeline.compilation.program.arguments import ArgumentWriter
 from harness.pipeline.compilation.program.steps import StepBuilder
-from harness.pipeline.compilation.readings import _canonical_key
+from harness.pipeline.compilation.readings import canonical_key
 from harness.pipeline.compilation.rolling import anchor_groups
 from harness.pipeline.surface.capabilities import CAPABILITIES, ToolCapability
 from harness.pipeline.surface.tool_surface import ToolSchema
@@ -68,7 +68,7 @@ def compile_plan(
     Returns:
         A `CompileResult` carrying the workflow, or every issue found.
     """
-    build = _Build(plan, translation, schemas, discovered, capabilities)
+    build = Build(plan, translation, schemas, discovered, capabilities)
     build.run()
     # Sorted, like the steps, so that two translations naming the same
     # operations compile to the same workflow and so the same revision.
@@ -87,7 +87,7 @@ def compile_plan(
     return CompileResult(workflow=workflow, warnings=warnings)
 
 
-class _Build(
+class Build(
     CoverageChecks,
     OperationChecks,
     KeyChecks,
@@ -174,7 +174,7 @@ class _Build(
                 continue
             self.operations[operation.id] = operation
         self.operations = dict(
-            sorted(self.operations.items(), key=lambda item: _canonical_key(item[1]))
+            sorted(self.operations.items(), key=lambda item: canonical_key(item[1]))
         )
 
 

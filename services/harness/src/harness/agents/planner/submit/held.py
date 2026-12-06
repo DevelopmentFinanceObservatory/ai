@@ -23,10 +23,10 @@ from harness.pipeline.prices import (
     Parts,
     PricesAnswers,
     PricesChoice,
-    _wanted,
     absorbed_rows,
     plan_held_choices,
     row_members_left,
+    wanted,
 )
 from harness.pipeline.results import Action, Outcome, ProblemCode, problem
 from harness.plan.model.decisions import (
@@ -70,9 +70,9 @@ def held_units(view: SessionView, previous: Plan | None) -> dict[str, Unit]:
     ).priced_by(chosen)
     units: dict[str, Unit] = {}
     for part, choice in chosen.items():
-        wanted = _wanted(part, None, part, choice, parts)
-        if wanted.unit is not None and wanted.pin is None:
-            units[part] = wanted.unit
+        want = wanted(part, None, part, choice, parts)
+        if want.unit is not None and want.pin is None:
+            units[part] = want.unit
     return units
 
 

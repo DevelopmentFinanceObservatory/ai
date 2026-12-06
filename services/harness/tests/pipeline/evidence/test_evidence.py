@@ -34,7 +34,7 @@ from harness.pipeline.evidence.series import (
     unlabelled_series_cells,
     with_series_labels,
 )
-from harness.pipeline.evidence.units import _UNREADABLE_UNIT_CHARS
+from harness.pipeline.evidence.units import UNREADABLE_UNIT_CHARS
 from harness.plan.model.requirements import Coverage, DatasetRequirement, Entity, Unit, open_window
 from harness.plan.model.text import truncate
 from harness.plan.search.envelope import bound_refs, outcome_from_envelope, source_from_spec_block
@@ -2262,12 +2262,12 @@ _BOTH_UNITS = "current prices, US dollars; current prices, euros"
 _UNREADABLE = {"currency": {"role": "destination"}, "prices": "current"}
 _LONG_UNREADABLE = {"currency": {"role": "x" * 500}}
 _LONG_UNREADABLE_QUOTED = truncate(
-    json.dumps(_LONG_UNREADABLE, sort_keys=True), _UNREADABLE_UNIT_CHARS
+    json.dumps(_LONG_UNREADABLE, sort_keys=True), UNREADABLE_UNIT_CHARS
 )
 
 _MANY_REFS = [{"ref": f"unit/{'x' * 40}{n}"} for n in range(10)]
 _MANY_REFS_FOUND = truncate(
-    "; ".join(sorted(str(unit["ref"]) for unit in _MANY_REFS)), _UNREADABLE_UNIT_CHARS
+    "; ".join(sorted(str(unit["ref"]) for unit in _MANY_REFS)), UNREADABLE_UNIT_CHARS
 )
 
 
@@ -2343,7 +2343,7 @@ def test_the_warning_names_the_first_unreadable_facet_and_counts_distinct_units(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     other = {"currency": {"role": "origin"}}
-    # Two units that share their first `_UNREADABLE_UNIT_CHARS` characters
+    # Two units that share their first `UNREADABLE_UNIT_CHARS` characters
     # (`role` sorts first) count twice.
     long_a = {"currency": {"role": "x" * 500, "z": "a"}}
     long_b = {"currency": {"role": "x" * 500, "z": "b"}}

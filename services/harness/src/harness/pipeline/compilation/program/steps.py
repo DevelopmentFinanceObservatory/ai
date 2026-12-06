@@ -26,7 +26,7 @@ from harness.pipeline.compilation.rolling import (
     step_groups,
     with_population,
 )
-from harness.pipeline.compilation.state import _BuildBase
+from harness.pipeline.compilation.state import BuildBase
 from harness.pipeline.evidence.entities import named_members
 from harness.pipeline.surface.arguments import (
     literal_argument_errors,
@@ -44,13 +44,13 @@ from harness.plan.terms.workflow import ArtifactKind, Binding, WorkflowStep
 logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
-    from harness.pipeline.compilation.compile import _Build
+    from harness.pipeline.compilation.compile import Build
 
 
-class StepBuilder(_BuildBase):
+class StepBuilder(BuildBase):
     # -- building --------------------------------------------------------------------
 
-    def _build_steps(self: _Build) -> None:
+    def _build_steps(self: Build) -> None:
         """Build a step for each operation whose arguments can be written.
 
         A rolling step's arguments name the population the newest period is
@@ -128,7 +128,7 @@ class StepBuilder(_BuildBase):
         )
 
     def _populations(
-        self: _Build, written: Mapping[str, Arguments], *, refused: Collection[str]
+        self: Build, written: Mapping[str, Arguments], *, refused: Collection[str]
     ) -> dict[str, GroupPopulation]:
         """The population each rolling step carries, by step id, for the groups whose
         population can be built, in whole or in part.
@@ -226,7 +226,7 @@ class StepBuilder(_BuildBase):
                 )
         return populations
 
-    def _root(self: _Build, operation: RetrieveOperation, args: Mapping[str, JsonValue]) -> Root:
+    def _root(self: Build, operation: RetrieveOperation, args: Mapping[str, JsonValue]) -> Root:
         """`operation`'s retrieval as a population reads it.
 
         Its columns are the ones a binding the compiler writes may name, which

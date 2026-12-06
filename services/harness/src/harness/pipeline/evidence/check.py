@@ -69,15 +69,15 @@ from __future__ import annotations
 
 from harness.pipeline.evidence.entities import (
     RetrievalEvidence,
-    _coverage_severity,
-    _entity_issues,
-    _role_fits,
+    coverage_severity,
+    entity_issues,
+    role_fits,
 )
-from harness.pipeline.evidence.matching import _source_issues
-from harness.pipeline.evidence.period_scope import _period_issues, _scope_issues
-from harness.pipeline.evidence.series import _series_issues
-from harness.pipeline.evidence.source_checks import _drift_issues
-from harness.pipeline.evidence.units import _unit_issues
+from harness.pipeline.evidence.matching import source_issues
+from harness.pipeline.evidence.period_scope import period_issues, scope_issues
+from harness.pipeline.evidence.series import series_issues
+from harness.pipeline.evidence.source_checks import drift_issues
+from harness.pipeline.evidence.units import unit_issues
 from harness.plan.model.requirements import DatasetRequirement, Entity
 from harness.plan.terms.records import EvidenceIssue, EvidenceIssueCode, Severity
 from harness.plan.terms.workflow import ResolvedGroup, SelectedSource
@@ -122,7 +122,7 @@ def check_evidence(
         issues.append(
             EvidenceIssue(
                 code=EvidenceIssueCode.DATA_UNVERIFIED,
-                severity=_coverage_severity(requirement),
+                severity=coverage_severity(requirement),
                 requirement_id=rid,
                 detail=f"source {evidence.spec_id} states no coverage, so whether it holds data cannot be confirmed",
             )
@@ -139,16 +139,16 @@ def check_evidence(
             )
         )
     if approved is not None:
-        issues.extend(_drift_issues(requirement, evidence, approved))
+        issues.extend(drift_issues(requirement, evidence, approved))
     if not at_discovery:
-        issues.extend(_series_issues(requirement, evidence, approved))
-    issues.extend(_entity_issues(requirement, evidence, approved))
-    issues.extend(_period_issues(requirement, evidence))
-    issues.extend(_scope_issues(requirement, evidence))
+        issues.extend(series_issues(requirement, evidence, approved))
+    issues.extend(entity_issues(requirement, evidence, approved))
+    issues.extend(period_issues(requirement, evidence))
+    issues.extend(scope_issues(requirement, evidence))
     if at_discovery or evidence.has_data is not False:
         # A retrieval with no rows says nothing about its source's unit.
-        issues.extend(_unit_issues(requirement, evidence))
-    issues.extend(_source_issues(requirement, evidence, approved))
+        issues.extend(unit_issues(requirement, evidence))
+    issues.extend(source_issues(requirement, evidence, approved))
     return issues
 
 
@@ -162,4 +162,4 @@ def sets_on_role(
 ) -> tuple[ResolvedGroup, ...]:
     """The named sets of `source` on a role column `entity`'s role allows, the sets
     `resolve_group` may name it by."""
-    return tuple(group for group in source.groups if _role_fits(entity.role, group.role))
+    return tuple(group for group in source.groups if role_fits(entity.role, group.role))

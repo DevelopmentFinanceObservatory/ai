@@ -5,9 +5,9 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 
 from harness.pipeline.compilation.issues import CompileIssueCode
-from harness.pipeline.compilation.readings import _axis_column, _keyed_axes
+from harness.pipeline.compilation.readings import axis_column, keyed_axes
 from harness.pipeline.compilation.shapes import ResolvedRole
-from harness.pipeline.compilation.state import _BuildBase
+from harness.pipeline.compilation.state import BuildBase
 from harness.pipeline.evidence.entities import named_by_column, named_members
 from harness.pipeline.surface.arguments import unusable_schema_reason
 from harness.pipeline.surface.capabilities import SchemaDrift, capabilities_for, schema_drift
@@ -37,7 +37,7 @@ _RANK_FOLDS: Mapping[Reduction, str] = {
 }
 
 
-class WidthChecks(_BuildBase):
+class WidthChecks(BuildBase):
     def _check_source_width(self) -> None:
         """Report a source resolving entities the requirement never named, folded in or ranked alongside.
 
@@ -89,7 +89,7 @@ class WidthChecks(_BuildBase):
                 )
                 continue
             resolved = self.shapes.get(operation.input)
-            axis = _axis_column(resolved.columns, operation.axis) if resolved else None
+            axis = axis_column(resolved.columns, operation.axis) if resolved else None
             if axis is None or operation.reduction is None:
                 # `RANK_AXIS_REQUIRED`, `INPUT_SHAPE_UNSUPPORTED` or
                 # `RANK_REDUCTION_REQUIRED` reports the rank first.
@@ -336,7 +336,7 @@ def _pooled_sides(operation: Operation) -> tuple[tuple[str, str | None], ...]:
     if isinstance(operation, CompareOperation | SumOfOperation):
         sides = ((operation.left, None), (operation.right, None))
     elif isinstance(operation, ShareOfOperation | QuotientOfOperation):
-        numerator_axis, denominator_axis = _keyed_axes(operation)
+        numerator_axis, denominator_axis = keyed_axes(operation)
         sides = ((operation.numerator, numerator_axis), (operation.denominator, denominator_axis))
     else:
         return ()

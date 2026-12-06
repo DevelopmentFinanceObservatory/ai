@@ -141,7 +141,7 @@ async def call_within_entry(
         except TimeoutError as exc:
             raise _cut_off(op, time_left) from exc
 
-    key = _canonical({"tool": op, "arguments": dict(arguments)})
+    key = canonical({"tool": op, "arguments": dict(arguments)})
     task = cut_calls.take(key)
     if task is not None and task.done():
         return task.result()
@@ -201,7 +201,7 @@ RESOLVED_STATE_PREFIX = "translator:resolved:"
 RESOLVED_AT_STATE_PREFIX = "translator:resolved_at:"
 
 
-def _canonical(value: Mapping[str, Any]) -> bytes:
+def canonical(value: Mapping[str, Any]) -> bytes:
     """`value` as RFC 8785 canonical JSON. Tool arguments are typed `object`, which
     `rfc8785.dumps`'s JSON type cannot admit statically; it refuses a value that is
     not JSON when it runs."""

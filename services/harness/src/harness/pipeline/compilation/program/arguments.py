@@ -10,7 +10,7 @@ from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN, VALUE_COLUMN
 from pydantic import JsonValue
 
 from harness.pipeline.compilation.issues import CompileIssue, CompileIssueCode
-from harness.pipeline.compilation.readings import Arguments, _axis_column, _keyed_axes
+from harness.pipeline.compilation.readings import Arguments, axis_column, keyed_axes
 from harness.pipeline.compilation.rolling import rolling_ref, window_overlay
 from harness.pipeline.compilation.shapes import (
     BREAKDOWN_CODE_SYSTEMS,
@@ -18,7 +18,7 @@ from harness.pipeline.compilation.shapes import (
     breakdown_level,
     rolls,
 )
-from harness.pipeline.compilation.state import _BuildBase
+from harness.pipeline.compilation.state import BuildBase
 from harness.pipeline.evidence.entities import named_members
 from harness.pipeline.surface.frame_columns import ROLLING_PARAMETER
 from harness.plan.model.plan import entities_named, keeps_one_level
@@ -53,11 +53,11 @@ from harness.plan.terms.records import (
 from harness.plan.terms.workflow import ArtifactKind, Binding, ResolvedEntity, SelectedSource
 
 if TYPE_CHECKING:
-    from harness.pipeline.compilation.compile import _Build
+    from harness.pipeline.compilation.compile import Build
 
 
-class ArgumentWriter(_BuildBase):
-    def _arguments(self: _Build, operation: Operation) -> Arguments | None:
+class ArgumentWriter(BuildBase):
+    def _arguments(self: Build, operation: Operation) -> Arguments | None:
         """Write the tool arguments for `operation`, or `None` if a dependency was refused."""
         writers: dict[type, Callable[[Any], Arguments | None]] = {
             RetrieveOperation: self._retrieve_arguments,
@@ -178,10 +178,10 @@ class ArgumentWriter(_BuildBase):
             args[ROLLING_PARAMETER] = window_overlay(operation.rolling)
         return args, {"frame_ref": _frame_from(operation.input)}
 
-    def _compare_arguments(self: _Build, operation: CompareOperation) -> Arguments | None:
+    def _compare_arguments(self: Build, operation: CompareOperation) -> Arguments | None:
         return self._two_sided_arguments(operation.id, operation.left, operation.right)
 
-    def _two_sided_arguments(self: _Build, op_id: str, left: Side, right: Side) -> Arguments | None:
+    def _two_sided_arguments(self: Build, op_id: str, left: Side, right: Side) -> Arguments | None:
         """The frames and entity bindings of a two-slice verb, `compare` or `sum_of`."""
         args: dict[str, JsonValue] = {}
         bindings = {"frame_ref": _frame_from(left.input)}
@@ -196,7 +196,7 @@ class ArgumentWriter(_BuildBase):
             args[parameter] = {resolved.role: resolved.ref}
         return args, bindings
 
-    def _sum_of_arguments(self: _Build, operation: SumOfOperation) -> Arguments | None:
+    def _sum_of_arguments(self: Build, operation: SumOfOperation) -> Arguments | None:
         """`_compare_arguments`' sides, plus each side's unit pin (`_unit_pins`).
 
         analysis-mcp checks the two resolved units agree whether or not a
@@ -211,7 +211,7 @@ class ArgumentWriter(_BuildBase):
         )
         return args, bindings
 
-    def _unit_pins(self: _Build, sides: Sequence[tuple[str, Side]]) -> dict[str, JsonValue]:
+    def _unit_pins(self: Build, sides: Sequence[tuple[str, Side]]) -> dict[str, JsonValue]:
         """Each side's unit parameter, pinned to the unit ref its fetched frame declares (`_frame_unit`).
 
         A pin narrows a side to the rows in that unit, so a frame holding
@@ -232,7 +232,7 @@ class ArgumentWriter(_BuildBase):
         return pins
 
     def _divided_arguments(
-        self: _Build, operation: ShareOfOperation | QuotientOfOperation
+        self: Build, operation: ShareOfOperation | QuotientOfOperation
     ) -> Arguments | None:
         """The frames, entity bindings and keys of a dividing verb, `share_of` or `quotient_of`."""
         args: dict[str, JsonValue] = {}
@@ -255,7 +255,7 @@ class ArgumentWriter(_BuildBase):
         args.update(keyed)
         return args, bindings
 
-    def _quotient_of_arguments(self: _Build, operation: QuotientOfOperation) -> Arguments | None:
+    def _quotient_of_arguments(self: Build, operation: QuotientOfOperation) -> Arguments | None:
         """`_divided_arguments`, plus each side's unit pin (`_unit_pins`).
 
         The two pins may differ: a quotient takes any pair of units and
@@ -287,7 +287,7 @@ class ArgumentWriter(_BuildBase):
         whole writes no `denominator_by`, so every key divides by its one
         total, the engine's own default.
         """
-        numerator_axis, denominator_axis = _keyed_axes(operation)
+        numerator_axis, denominator_axis = keyed_axes(operation)
         if numerator_axis is None:
             return {}
         numerator_role = self._key_column(operation.numerator, numerator_axis)
@@ -306,7 +306,7 @@ class ArgumentWriter(_BuildBase):
         resolved = self.shapes.get(side.input)
         return None if resolved is None else role_named(resolved.columns, axis)
 
-    def _side_entity(self: _Build, op_id: str, side: Side) -> ResolvedEntity | None:
+    def _side_entity(self: Build, op_id: str, side: Side) -> ResolvedEntity | None:
         """Resolve `side.entity` on the frame the side reads, or `None` if no argument can be built for it.
 
         Only called once `side.entity is not None`. Reports the issue that
@@ -336,14 +336,14 @@ class ArgumentWriter(_BuildBase):
         upstream = self.shapes.get(operation.input)
         if upstream is None:
             return None
-        axis_column = _axis_column(upstream.columns, operation.axis)
-        if axis_column is None:
+        column = axis_column(upstream.columns, operation.axis)
+        if column is None:
             # Already reported: `RANK_AXIS_REQUIRED` (several roles, none
             # named) or `INPUT_SHAPE_UNSUPPORTED` (an axis naming nothing
             # the input carries).
             return None
         args: dict[str, JsonValue] = {
-            "rank_by": [axis_column.column],
+            "rank_by": [column.column],
             "ascending": operation.direction is RankDirection.LOWEST_FIRST,
         }
         if operation.reduction is not None:
@@ -389,7 +389,7 @@ class ArgumentWriter(_BuildBase):
         }
         return args, bindings
 
-    def _filter_arguments(self: _Build, operation: FilterOperation) -> Arguments | None:
+    def _filter_arguments(self: Build, operation: FilterOperation) -> Arguments | None:
         predicates: list[JsonValue] = []
         for predicate in operation.predicates:
             if isinstance(predicate, ValueThreshold):
@@ -461,7 +461,7 @@ class ArgumentWriter(_BuildBase):
         return candidates[0].column
 
     def _entity_in_argument(
-        self: _Build, operation: FilterOperation, predicate: EntityIn
+        self: Build, operation: FilterOperation, predicate: EntityIn
     ) -> dict[str, JsonValue] | None:
         columns: set[str] = set()
         refs: list[JsonValue] = []
@@ -487,7 +487,7 @@ class ArgumentWriter(_BuildBase):
         return {"kind": "category_match", "column": column, "values": refs}
 
     def _frame_entity(
-        self: _Build, op_id: str, input_id: str, name: str, *, role: str | None = None
+        self: Build, op_id: str, input_id: str, name: str, *, role: str | None = None
     ) -> tuple[ResolvedEntity, ...] | CompileIssue | None:
         """Resolve `name` to the entities it names on the frame at `input_id`, one role column.
 

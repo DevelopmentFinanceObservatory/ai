@@ -121,15 +121,15 @@ from harness.pipeline.translation.discovery.describe import (
     requirement_revision,
 )
 from harness.pipeline.translation.discovery.log import (
-    _PIN_HONOURING,
+    PIN_HONOURING,
     DiscoveryLog,
     DiscoveryRecord,
-    _holds_closed,
-    _kept_scope,
-    _session_token,
     discovery_lock,
+    holds_closed,
+    kept_scope,
     load_log,
     save_log,
+    session_token,
 )
 from harness.pipeline.translation.discovery.pins import (
     BLOCKING_WARNING_CODES,
@@ -263,7 +263,7 @@ _RESERVATIONS: WeakValueDictionary[str, _Reservations] = WeakValueDictionary()
 
 def _reservations(state: SessionState) -> _Reservations:
     """This session's in-flight search counters; see `discovery_lock` and `_Reservations`."""
-    token = _session_token(state)
+    token = session_token(state)
     reservations = _RESERVATIONS.get(token)
     if reservations is None:
         reservations = _Reservations()
@@ -904,7 +904,7 @@ async def _source_from_resolve_pin(
         referred := _whole_referral(state, plan=plan, requirement=requirement)
     ):
         return referred
-    read = await _pin_source(
+    read = await pin_source(
         state,
         plan=plan,
         revision=plan_revision(plan),
@@ -917,7 +917,7 @@ async def _source_from_resolve_pin(
     if read is None or isinstance(read, dict):
         return read
     source, honoured = read
-    if _holds_closed(requirement, source):
+    if holds_closed(requirement, source):
         reason = f"it holds closed a side `across` {list(requirement.across)!r} asks for"
     elif unbound := named_on_open_axes(requirement, source):
         reason = f"it leaves open the side {[entity.name for entity in unbound]!r} sit on"
@@ -939,7 +939,7 @@ async def _source_from_resolve_pin(
             log = load_log(state)
             save_log(state, log.with_record(set_aside, (source,)))
         return None
-    log = await _record_honoured_pin(state, plan=plan, requirement=requirement, source=source)
+    log = await record_honoured_pin(state, plan=plan, requirement=requirement, source=source)
     return ok(
         requirement_id=requirement_id,
         status=DiscoveryStatus.DEFINITE.value,
@@ -992,7 +992,7 @@ async def _settled_whole(
             "those years",
         )
     source, _ = read
-    log = await _record_honoured_pin(state, plan=plan, requirement=requirement, source=source)
+    log = await record_honoured_pin(state, plan=plan, requirement=requirement, source=source)
     return ok(
         requirement_id=requirement.id,
         status=DiscoveryStatus.DEFINITE.value,
@@ -1093,7 +1093,7 @@ def _settled_part_pins(records: _PinRecords, plan: Plan, part_id: str) -> set[st
     return {part.source_spec_id, *((copy.windowed_from,) if copy is not None else ())}
 
 
-async def _pin_source(
+async def pin_source(
     state: SessionState,
     *,
     plan: Plan,
@@ -1186,7 +1186,7 @@ def _unbound_sets(requirement: DatasetRequirement, source: SelectedSource) -> tu
     )
 
 
-async def _record_honoured_pin(
+async def record_honoured_pin(
     state: SessionState,
     *,
     plan: Plan,
@@ -1480,7 +1480,7 @@ def build_discover_source(*, surface: ToolSurface) -> Callable[..., Awaitable[di
         part = search_part(
             requirement,
             variable,
-            kept=() if held is None else _kept_scope(plan, requirement, held),
+            kept=() if held is None else kept_scope(plan, requirement, held),
         )
 
         async def _finish(
@@ -1670,7 +1670,7 @@ def build_discover_source(*, surface: ToolSurface) -> Callable[..., Awaitable[di
         # turns up among a `no_data` answer's nearest series has not been
         # found: saying otherwise sends the model back for a source discovery
         # will not hand it.
-        honoured = {s.spec_id for s in sources} if outcome.status in _PIN_HONOURING else set[str]()
+        honoured = {s.spec_id for s in sources} if outcome.status in PIN_HONOURING else set[str]()
         pin_honoured = (
             requirement.source_spec_id is not None and requirement.source_spec_id in honoured
         )

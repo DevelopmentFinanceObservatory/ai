@@ -33,10 +33,10 @@ Upstream = tuple[SelectedSource, DatasetRequirement]
 
 # Operations that read exactly one other operation, and so can be walked
 # through to find the dataset requirement (or source) a chain rests on.
-_SINGLE_INPUT = (AggregateOperation, GrowthOperation, RankOperation, FilterOperation)
+SINGLE_INPUT = (AggregateOperation, GrowthOperation, RankOperation, FilterOperation)
 
 
-class _Parties(NamedTuple):
+class Parties(NamedTuple):
     """The parties a frame still holds on the donor and recipient columns
     (`_Build._parties_behind`).
 
@@ -49,7 +49,7 @@ class _Parties(NamedTuple):
     kept: Mapping[tuple[str, str], frozenset[str]]
 
 
-class _Ratio(Enum):
+class Ratio(Enum):
     """The ratio a frame holds (`_Build._ratio_held`): a share, in `PERCENT_UNIT`; a
     relative growth, a fraction in `RELATIVE_CHANGE_UNIT`, or a change of one; or a rank
     position, which has no unit."""
@@ -66,29 +66,29 @@ class _PerRowUnit(Enum):
 
 
 @dataclass(frozen=True, slots=True)
-class _StatVarPart:
+class StatVarPart:
     """The part of a composed unit a side declaring no unit gives: its StatVar."""
 
     stat_var: str
 
 
 @dataclass(frozen=True, slots=True)
-class _ComposedUnit:
+class ComposedUnit:
     """The unit of a `quotient_of` result: each side's unit, or its StatVar when it declares none.
 
     A part is never `None`.
     """
 
-    numerator: JsonValue | _StatVarPart
-    denominator: JsonValue | _StatVarPart
+    numerator: JsonValue | StatVarPart
+    denominator: JsonValue | StatVarPart
 
 
-# The unit cells of a frame, as `_frame_unit` reads them ahead of the fetch:
+# The unit cells of a frame, as `frame_unit` reads them ahead of the fetch:
 # one value, `None` when its source declares no unit, or a unit per row.
 type FrameUnit = JsonValue | Literal[_PerRowUnit.PER_ROW]
 
 
-def _axis_phrases(columns: Sequence[ResolvedRole]) -> list[str]:
+def axis_phrases(columns: Sequence[ResolvedRole]) -> list[str]:
     """The phrase the plan writes to name each of `columns`, sorted, for an issue's reason.
 
     A column's phrase is its role. A place column whose entities state no
@@ -104,7 +104,7 @@ def _axis_phrases(columns: Sequence[ResolvedRole]) -> list[str]:
     )
 
 
-def _keyed_axes(
+def keyed_axes(
     operation: ShareOfOperation | QuotientOfOperation,
 ) -> tuple[str | None, str | None]:
     """The role phrase each side of a dividing verb is keyed by: the numerator's, then the denominator's.
@@ -128,7 +128,7 @@ def _keyed_axes(
     return operation.axis, operation.axis if per_axis else None
 
 
-def _frame_unit(source: SelectedSource) -> FrameUnit:
+def frame_unit(source: SelectedSource) -> FrameUnit:
     """The unit a frame fetched from `source` declares, as far as it is known ahead.
 
     A definition that binds its unit by request (`facets.unit.request` in its
@@ -153,12 +153,12 @@ def _frame_unit(source: SelectedSource) -> FrameUnit:
     return converted.model_dump(exclude_none=True)
 
 
-def _canonical_key(operation: Operation) -> tuple[str, str]:
+def canonical_key(operation: Operation) -> tuple[str, str]:
     """The order operations compile in: by requirement, then by id, which is unique once indexed."""
     return operation.requirement_id, operation.id
 
 
-def _axis_column(columns: Sequence[ResolvedRole], axis: str | None) -> ResolvedRole | None:
+def axis_column(columns: Sequence[ResolvedRole], axis: str | None) -> ResolvedRole | None:
     """The literal column `axis` names among `columns`, or the lone one when `axis` is `None`.
 
     A column-for-column mirror of `planner.shapes._select_role` over the

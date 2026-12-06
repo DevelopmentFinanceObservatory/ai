@@ -35,7 +35,7 @@ from harness.plan.search.scope_choices import PartScope, planner_axes
 
 logger = logging.getLogger(__name__)
 
-_PRESENTATION_TOOLS = frozenset({"describe_frame", "write_component", "describe_component"})
+PRESENTATION_TOOLS = frozenset({"describe_frame", "write_component", "describe_component"})
 
 # Who minted a refusal an executor returns: an MCP service, or the harness
 # itself (a decision it took after the service answered, or a routing defect).
@@ -46,7 +46,7 @@ REFUSAL_ORIGIN_HARNESS = "harness"
 # The platform states warning severities as info/warning/degraded; the wire
 # vocabulary is info/warn/degraded. Anything unrecognised maps to "warn" --
 # an unknown severity reads as a caution.
-_SEVERITY_TO_WIRE = {"info": "info", "warn": "warn", "warning": "warn", "degraded": "degraded"}
+SEVERITY_TO_WIRE = {"info": "info", "warn": "warn", "warning": "warn", "degraded": "degraded"}
 
 
 class ResolverError(RuntimeError):
@@ -192,7 +192,7 @@ def harness_refusal(
     }
 
 
-def _float_or_none(value: Any) -> float | None:
+def float_or_none(value: Any) -> float | None:
     try:
         return float(value)
     except (TypeError, ValueError):
@@ -203,7 +203,7 @@ def _wire_warnings(warnings: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [
         {
             "code": warning_code(warning),
-            "severity": _SEVERITY_TO_WIRE.get(str(warning.get("severity", "")), "warn"),
+            "severity": SEVERITY_TO_WIRE.get(str(warning.get("severity", "")), "warn"),
             "message": str(warning.get("message", "")),
         }
         for warning in warnings
