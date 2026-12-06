@@ -88,7 +88,7 @@ from harness.cards.plan_card.display import (
 )
 from harness.cards.plan_card.sentence_tables import PlanWords, refusal_reason, refusal_sentence
 from harness.cards.records.plan import RecordedIdentity
-from harness.cards.records.text import SearchReading, _periods
+from harness.cards.records.text import SearchReading, periods
 from harness.pipeline.compilation.compile import compile_plan
 from harness.pipeline.compilation.issues import CompileIssueCode
 from harness.pipeline.compilation.state import sources_named_by_parts, wholes_on_their_sources
@@ -11546,7 +11546,7 @@ def test_a_decision_naming_its_fields_records_the_plan_its_values_would(
     assert recorded.decisions == stated.decisions
     assert plan_revision(recorded) == plan_revision(stated)
     # The plan record reads the period decision off `fixes`.
-    (period,) = _periods(recorded)
+    (period,) = periods(recorded)
     assert (period.decision, period.assumed) == ("window", True)
 
 

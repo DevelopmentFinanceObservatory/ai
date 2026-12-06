@@ -701,14 +701,14 @@ def drawn_year(component: Mapping[str, Any] | None) -> int | None:
     if not isinstance(drawn, Mapping):
         return None
     if drawn.get("type") == "stat_card":
-        return _year(drawn.get("period"))
+        return year(drawn.get("period"))
     axis = drawn.get("category_axis")
     if (
         drawn.get("type") == "bar_chart"
         and isinstance(axis, Mapping)
         and axis.get("mode") == "entity"
     ):
-        return _year(axis.get("period"))
+        return year(axis.get("period"))
     return None
 
 
@@ -1073,7 +1073,7 @@ def _read_nouns(stored: Any) -> dict[str, dict[str, str]] | None:
     return nouns or None
 
 
-def _open_roles_left_open(base: Mapping[str, Any], bound: Iterable[str]) -> list[str]:
+def open_roles_left_open(base: Mapping[str, Any], bound: Iterable[str]) -> list[str]:
     """`base`'s `open_roles` less each one whose flow axis a key of `bound`
     names, an axis label or a known role on it (`creditor` names `origin`),
     as the datasets API closes them (`datasets_api.surgery.open_roles_left_open`)."""
@@ -1129,7 +1129,7 @@ def _scope_over(base: Any, served: Any, *, bound: Mapping[str, str]) -> dict[str
         }
         expected["entities"] = entities
         expected.pop("open_roles", None)
-        if left := _open_roles_left_open(base, entities):
+        if left := open_roles_left_open(base, entities):
             expected["open_roles"] = left
     window = served.get("requested_window")
     if window != base.get("requested_window") and isinstance(window, Mapping):
@@ -1202,7 +1202,7 @@ class ConversationBlocks(Mapping[str, Mapping[str, Any]]):
         return len(self._all())
 
 
-def _year(value: Any) -> int | None:
+def year(value: Any) -> int | None:
     """The calendar year `value`, a fact summary's period, names: its first
     four digits when it opens on them, else `None`."""
     return period_year(str(value)) if isinstance(value, int | str) else None

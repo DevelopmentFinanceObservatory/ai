@@ -288,7 +288,7 @@ class _KindsUnknown(Exception):  # noqa: N818 -- named for the state, as `_Rolls
 
 
 @dataclass(frozen=True, kw_only=True)
-class _Known:
+class Known:
     """What `decide` knows of the frame: whether its members' kinds can be read and
     whether it rolls, each as `ChartFacts` states it or else as a `ReadsKinds` or
     `ReadsRolls` read answered it (`Placement`). Reading either before it is known
@@ -365,7 +365,7 @@ def _stated_text(request: ChartRequest, view: Mapping[str, Any]) -> str | None:
     return _latest_text(1 - offset, view) if offset <= 0 else None
 
 
-def _stated_period(
+def stated_period(
     request: ChartRequest,
     *,
     view: Mapping[str, Any],
@@ -388,11 +388,11 @@ def _stated_period(
     return (drawn if at_one else _stated_text(request, view)), dict(request.window)
 
 
-def _card_period(
+def card_period(
     request: ChartRequest,
     *,
     view: Mapping[str, Any],
-    facts: _Known,
+    facts: Known,
     select: dict[str, Any],
     cut: TopMembers | None,
     drawn: str | None,
@@ -427,16 +427,16 @@ def _card_period(
     return drawn, {"start": drawn, "end": drawn} if pinned else None
 
 
-def _reads_period(
-    request: ChartRequest, select: Mapping[str, Any], view: Mapping[str, Any], *, facts: _Known
+def reads_period(
+    request: ChartRequest, select: Mapping[str, Any], view: Mapping[str, Any], *, facts: Known
 ) -> bool:
     """Whether an uncut card drawing `select` states the period read from its
     frame's rows (`_card_period`), or a headline's change is checked against
     them (`_headline_change`)."""
-    return drawn_at_one(request.type, select) and _reads_periods(request, view, facts=facts)
+    return drawn_at_one(request.type, select) and reads_periods(request, view, facts=facts)
 
 
-def _reads_periods(request: ChartRequest, view: Mapping[str, Any], *, facts: _Known) -> bool:
+def reads_periods(request: ChartRequest, view: Mapping[str, Any], *, facts: Known) -> bool:
     """Whether a card's periods are read from its frame's rows: on a frame of
     several periods, for a chart whose periods do not count from the latest."""
     if request.relative:
@@ -493,7 +493,7 @@ class _Dropped:
     reason: ChangeDropped
 
 
-type _Basis = _Relative | _Labels | _Drawn | _Dropped
+type Basis = _Relative | _Labels | _Drawn | _Dropped
 
 
 def _latest_ends() -> list[dict[str, Any]]:
@@ -501,7 +501,7 @@ def _latest_ends() -> list[dict[str, Any]]:
     return [{"anchor": "latest", "offset": -1}, {"anchor": "latest", "offset": 0}]
 
 
-def _basis_of(request: ChartRequest, view: Mapping[str, Any], facts: _Known) -> _Basis | None:
+def basis_of(request: ChartRequest, view: Mapping[str, Any], facts: Known) -> Basis | None:
     """The basis of the change a stat card states, chosen once before any read,
     which decides what is read for it (`_query`); None for a card asked for no
     change. The basis is the one asked, else the ends of the stated window, an
@@ -535,15 +535,15 @@ def _basis_of(request: ChartRequest, view: Mapping[str, Any], facts: _Known) -> 
     return _Labels(labels=[str(end) for end in ends])
 
 
-def _reads_values(basis: _Basis | None) -> bool:
+def reads_values(basis: Basis | None) -> bool:
     """Whether a stat card's values are read from its frame's rows to check the
     change its `basis` states."""
     return isinstance(basis, _Labels | _Drawn)
 
 
-def _asked_change(
+def asked_change(
     request: ChartRequest,
-    basis: _Basis | None,
+    basis: Basis | None,
     view: Mapping[str, Any],
     select: Mapping[str, Any],
     read: PlacementFacts | None,
@@ -562,9 +562,9 @@ def _asked_change(
     return stated_change(asked, unit)
 
 
-def _headline_change(
+def headline_change(
     asked: dict[str, Any] | None,
-    basis: _Basis | None,
+    basis: Basis | None,
     select: Mapping[str, Any],
     read: PlacementFacts | None,
     window: dict[str, Any] | None,

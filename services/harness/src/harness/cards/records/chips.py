@@ -11,14 +11,14 @@ from pydantic import ValidationError
 from harness.cards.plan_card import display as plan_display
 from harness.cards.records.search import newest_per_spec_id
 from harness.cards.records.text import (
-    _BASIS_LEAD,
-    _CLAUSE_JOIN,
+    BASIS_LEAD,
+    CLAUSE_JOIN,
     RoleNarrowing,
     SearchReading,
-    _aligned_bases,
-    _newest_narrowings,
-    _used_readings,
+    aligned_bases,
+    newest_narrowings,
     part_name,
+    used_readings,
 )
 from harness.plan.search.scope_choices import (
     PROVIDER_STREAMS,
@@ -81,11 +81,11 @@ def basis_line(
     used = newest_per_spec_id(
         [
             reading
-            for reading in _used_readings(readings, plans=plans)
+            for reading in used_readings(readings, plans=plans)
             if reading.scope is not None or reading.counted_as
         ]
     )
-    narrowed = _newest_narrowings(plans)
+    narrowed = newest_narrowings(plans)
     own_choices = {
         choice["id"]
         for reading in readings
@@ -114,7 +114,7 @@ def basis_line(
                 part_name(reading, specs.get(reading.spec_id or ""))
             )
     scoped = {reading.spec_id for reading in used if reading.scope is not None}
-    for basis in _aligned_bases(plans, read=scoped):
+    for basis in aligned_bases(plans, read=scoped):
         clauses = _scope_clauses(basis.scope, basis.served, own_choices=own_choices)
         if clauses:
             parts.setdefault(clauses, []).append(basis.name)
@@ -128,12 +128,12 @@ def basis_line(
         remainder = tuple(clause for clause in clauses if clause not in shared)
         if remainder:
             remainders.setdefault(remainder, []).extend(names)
-    pieces = [_CLAUSE_JOIN.join(shared)] if shared else []
+    pieces = [CLAUSE_JOIN.join(shared)] if shared else []
     pieces += [
-        f"{' and '.join(names)}: {_CLAUSE_JOIN.join(remainder)}"
+        f"{' and '.join(names)}: {CLAUSE_JOIN.join(remainder)}"
         for remainder, names in remainders.items()
     ]
-    return f"{_BASIS_LEAD}{'; '.join(pieces)}."
+    return f"{BASIS_LEAD}{'; '.join(pieces)}."
 
 
 # The axis a count chip names: a part's other ways of counting its flow

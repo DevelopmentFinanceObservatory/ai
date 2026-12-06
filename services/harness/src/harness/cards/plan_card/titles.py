@@ -9,20 +9,20 @@ from collections.abc import Callable, Mapping, Sequence
 from common.reading.lists import joined
 
 from harness.cards.plan_card.steps import (
-    _FOLLOWING,
-    _SPEC_ID,
-    _THRESHOLD_WORDS,
-    _axis_role,
-    _axis_word,
-    _breakdown_of,
-    _governing,
-    _measure_of,
-    _place_level_word,
-    _population_count,
-    _selected_source,
-    _side_groups,
-    _source,
+    FOLLOWING,
+    SPEC_ID,
+    THRESHOLD_WORDS,
+    axis_role,
+    axis_word,
+    breakdown_of,
+    governing,
+    measure_of,
+    place_level_word,
+    population_count,
+    selected_source,
     shown_plan,
+    side_groups,
+    source,
 )
 from harness.plan.model.decisions import Decision, DecisionFixes
 from harness.plan.model.phrasing import (
@@ -61,7 +61,7 @@ from harness.plan.terms.records import (
 from harness.plan.terms.workflow import SelectedSource
 
 
-def _answer_requirement(plan: Plan, shown: Plan) -> str | None:
+def answer_requirement(plan: Plan, shown: Plan) -> str | None:
     """The requirement `answer_step` carries out, the last answering one in
     `_step_order` of `shown`, `plan` folded (`shown_plan`), or `None` before
     compile."""
@@ -93,7 +93,7 @@ def card_title(plan: Plan) -> str:
     user's words with its first letter raised; the first ask when that step answers
     none by name; `_PLAN_TITLE` for a plan given no asks, or whose ask holds no
     words."""
-    requirement_id = _answer_requirement(plan, shown_plan(plan))
+    requirement_id = answer_requirement(plan, shown_plan(plan))
     number = answering_results(plan).get(requirement_id) if requirement_id else None
     if number is None and plan.asks:
         number = 0
@@ -120,7 +120,7 @@ def card_summary(plan: Plan) -> str | None:
     compile.
     """
     shown = shown_plan(plan)
-    requirement_id = _answer_requirement(plan, shown)
+    requirement_id = answer_requirement(plan, shown)
     if requirement_id is None:
         return None
     requirement = _ratio_beneath(shown.requirement(requirement_id), shown)
@@ -218,10 +218,10 @@ def _counted(requirement: DatasetRequirement, plan: Plan) -> _Counted:
     figures are published in (`SelectedSource.published_tables`), else by its
     provenance label.
     """
-    governing = _governing(requirement, plan)
-    source = _selected_source(requirement.id, plan)
-    basis = governing.get("measure_basis")
-    sector = governing.get("sector")
+    governor = governing(requirement, plan)
+    source = selected_source(requirement.id, plan)
+    basis = governor.get("measure_basis")
+    sector = governor.get("sector")
     if basis is not None:
         measure = basis.chosen
     elif source is not None and source.measure_label is not None:
@@ -231,12 +231,12 @@ def _counted(requirement: DatasetRequirement, plan: Plan) -> _Counted:
     start, end = requirement.period.start, requirement.period.end
     years = f"in {start}" if start == end else f"from {start} to {end}"
     if requirement.period_end_open:
-        years += _FOLLOWING
+        years += FOLLOWING
     provenance = (source.published_tables or source.provenance_label) if source else None
     return _Counted(
         basis=measure,
         sector=_sector_concept(sector, source),
-        who=_who(requirement, plan),
+        who=who(requirement, plan),
         years=years,
         source=f"from the {provenance}" if provenance else None,
     )
@@ -253,7 +253,7 @@ def _sector_concept(sector: Decision | None, source: SelectedSource | None) -> s
     return sector.chosen
 
 
-def _who(
+def who(
     requirement: DatasetRequirement,
     plan: Plan,
     *,
@@ -269,15 +269,15 @@ def _who(
     read "for Kenya". A plan not compiled reads its source off `sources`
     (`_source`).
     """
-    region = _governing(requirement, plan).get("region")
-    source = _source(requirement.id, plan, sources)
+    region = governing(requirement, plan).get("region")
+    picked = source(requirement.id, plan, sources)
     sides: dict[str | None, list[str]] = {"giving": [], "receiving": [], None: []}
     for entity in covered(requirement, plan).entities:
         side = flow_side(entity.role) if entity.role else None
         name = region.chosen if entity.members and region is not None else entities_phrase([entity])
         sides[side].append(name)
-    if source is not None:
-        _source_parties(source, sides)
+    if picked is not None:
+        _source_parties(picked, sides)
     return _sides_phrase(sides)
 
 
@@ -285,7 +285,7 @@ def _source_parties(source: SelectedSource, sides: dict[str | None, list[str]]) 
     """Name each side of the flow `sides` leaves empty from `source`: the named
     set it binds there (`SelectedSource.groups`), else how many members it
     holds on its open axis there, when two or more."""
-    for side, label in _side_groups(source):
+    for side, label in side_groups(source):
         if not sides[side]:
             sides[side].append(label)
     for axis in source.open_entity_axes or ():
@@ -299,7 +299,7 @@ def _source_parties(source: SelectedSource, sides: dict[str | None, list[str]]) 
 def _sides_phrase(sides: Mapping[str | None, Sequence[str]]) -> str:
     """The parties `sides` names, by the side of the flow each is on: "from
     United States to Kenya", "for Kenya"."""
-    joined = {side: _joined(names) for side, names in sides.items() if names}
+    joined = {side: joined_once(names) for side, names in sides.items() if names}
     return " ".join(
         f"{preposition} {joined[side]}"
         for side, preposition in (("giving", "from"), ("receiving", "to"), (None, "for"))
@@ -330,17 +330,17 @@ def _entity_whole_concept(
     )
 
 
-def _joined(names: Sequence[str]) -> str:
+def joined_once(names: Sequence[str]) -> str:
     """`names` as "a", "a and b" or "a, b and c", each once."""
     return joined(list(dict.fromkeys(names)), oxford=False)
 
 
 def _sentence_case(text: str) -> str:
     """`text` with its first letter raised and a full stop at its end."""
-    return _full_stop(f"{text[0].upper()}{text[1:]}")
+    return full_stop(f"{text[0].upper()}{text[1:]}")
 
 
-def _full_stop(text: str) -> str:
+def full_stop(text: str) -> str:
     """`text` stripped, ending in a full stop."""
     stated = text.strip()
     return stated if stated.endswith(".") else f"{stated}."
@@ -505,26 +505,24 @@ def _agreed[T](values: Sequence[T]) -> T | None:
 
 def _ranked(requirement: RankRequirement, plan: Plan) -> _Ranked:
     """What `requirement` compares, its count as `_sentence_rank` counts it."""
-    role = _axis_role(requirement, plan)
+    role = axis_role(requirement, plan)
     datasets = datasets_of(requirement, plan)
     covering = next((d for d in datasets if role is not None and role in d.across), None)
     source = next(
         (
             s
             for d in ([covering] if covering is not None else datasets)
-            if (s := _selected_source(d.id, plan)) is not None
+            if (s := selected_source(d.id, plan)) is not None
         ),
         None,
     )
     count = (
-        _population_count(covering, role, plan)
-        if covering is not None
-        and role is not None
-        and _place_level_word(requirement, plan) is None
+        population_count(covering, role, plan)
+        if covering is not None and role is not None and place_level_word(requirement, plan) is None
         else None
     )
     return _Ranked(
-        party=_axis_word(requirement, plan),
+        party=axis_word(requirement, plan),
         source=(source.published_tables or source.provenance_label) if source else None,
         count=count,
         kept=_kept_on_axis(requirement, role, plan),
@@ -585,7 +583,7 @@ def _rank_named(plan: Plan, decision: Decision) -> str | None:
     ranked, party = ranks
     kept = _agreed([r.kept for r in ranked])
     if kept and len(kept) <= _NAMED_SHOWN:
-        return f"only {_joined(kept)}"
+        return f"only {joined_once(kept)}"
     if kept:
         return f"only the {len(kept)} {party} the filter keeps"
     return f"only {party} picked by name"
@@ -617,7 +615,7 @@ def _share_divides_by(
     drops rows, which only its quoted step label names
     (`denominator_scope_phrase`)."""
     denominator = plan.requirement(requirement.denominator.input_id)
-    measure = _measure_of(denominator, plan)
+    measure = measure_of(denominator, plan)
     if scope is DenominatorScope.PER_AXIS:
         return f"each divided by its own total of {measure}"
     if (entity := requirement.denominator.entity) is not None:
@@ -648,7 +646,7 @@ def _by_party(plan: Plan, decision: Decision) -> str | None:
     if not kept:
         return None
     parties = [singular(role) for role in kept if role is not None]
-    return f"by {_joined([*parties, *(['each place named'] if None in kept else [])])}"
+    return f"by {joined_once([*parties, *(['each place named'] if None in kept else [])])}"
 
 
 def _spliced(plan: Plan, decision: Decision) -> str | None:
@@ -674,7 +672,7 @@ def _by_breakdown(plan: Plan, decision: Decision) -> str | None:
     `decision` reads a breakdown of (`_breakdown_of`), as the step sentence
     names it; `None` where they read different ones or none."""
     breakdown = _agreed(
-        [_breakdown_of(r, plan) for r in _citing(plan, decision, AggregateRequirement)]
+        [breakdown_of(r, plan) for r in _citing(plan, decision, AggregateRequirement)]
     )
     return f"by {breakdown.dimension.value}" if breakdown is not None else None
 
@@ -754,7 +752,7 @@ FIXED_VALUE_WORDS: Mapping[str, Mapping[str, _Words]] = {
     "predicates.level": {
         level: _Words(place_level_words(level), _place_level_built(level)) for level in PlaceType
     },
-    "predicates.op": {op: _Words(words) for op, words in _THRESHOLD_WORDS.items()},
+    "predicates.op": {op: _Words(words) for op, words in THRESHOLD_WORDS.items()},
 }
 
 
@@ -814,7 +812,7 @@ def concept_name(
     return concept_label or sector or measure_label or measure
 
 
-def _concept(
+def concept(
     requirement: DatasetRequirement,
     plan: Plan,
     *,
@@ -835,20 +833,20 @@ def _concept(
     source off `sources` (`_source`)."""
     part = plan.requirement(requirement.whole_of.part) if requirement.whole_of is not None else None
     if isinstance(part, DatasetRequirement):
-        sector = _governing(requirement, plan).get("sector") or _governing(part, plan).get("sector")
+        sector = governing(requirement, plan).get("sector") or governing(part, plan).get("sector")
         return _entity_whole_concept(
-            source=_source(requirement.id, plan, sources),
-            part=_source(part.id, plan, sources),
+            source=source(requirement.id, plan, sources),
+            part=source(part.id, plan, sources),
             sector=sector.chosen if sector is not None else None,
             measure=part.measure,
         )
-    sector = _governing(requirement, plan).get("sector")
-    source = _source(requirement.id, plan, sources)
+    sector = governing(requirement, plan).get("sector")
+    picked = source(requirement.id, plan, sources)
     return concept_name(
         requirement.measure,
-        concept_label=source.concept_label if source is not None else None,
+        concept_label=picked.concept_label if picked is not None else None,
         sector=sector.chosen if sector is not None else None,
-        measure_label=source.measure_label if source is not None else None,
+        measure_label=picked.measure_label if picked is not None else None,
     )
 
 
@@ -862,4 +860,4 @@ def with_source_names(text: str, plan: Plan) -> str:
     """
     sources = plan.workflow.sources if plan.workflow is not None else ()
     names = {source.spec_id: source.provenance_label or source.sentence for source in sources}
-    return _SPEC_ID.sub(lambda match: names.get(match.group(), "another source"), text)
+    return SPEC_ID.sub(lambda match: names.get(match.group(), "another source"), text)

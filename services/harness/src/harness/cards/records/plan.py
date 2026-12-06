@@ -42,15 +42,15 @@ from harness.cards.records.text import (
     SearchReading,
     WindowReading,
     YearSpan,
-    _args,
-    _cut,
-    _first_line,
-    _narrowed,
-    _period_basis,
-    _periods,
-    _reading,
-    _step_text,
-    _str_or_none,
+    args,
+    cut,
+    first_line,
+    narrowed,
+    period_basis,
+    periods,
+    reading,
+    step_text,
+    str_or_none,
 )
 from harness.pipeline.contracts import requested_range
 from harness.pipeline.execution.ledger import RunStatus
@@ -276,8 +276,8 @@ class PlanRecord(StrictModel):
             PlanStep(
                 id=str(row["id"]),
                 label=str(row["label"]),
-                spec_id=_str_or_none(_args(row).get("spec_id")),
-                reading=_reading(_args(row).get("stat_vars")),
+                spec_id=str_or_none(args(row).get("spec_id")),
+                reading=reading(args(row).get("stat_vars")),
                 failed=row["id"] in failed_steps,
             )
             for row in steps_.step_rows(plan)
@@ -287,7 +287,7 @@ class PlanRecord(StrictModel):
             status=plan.status,
             revision=plan_revision(plan),
             approved_revision=plan.approved_revision,
-            periods=_periods(shown),
+            periods=periods(shown),
             sources=_sources(
                 shown,
                 searched=searched,
@@ -300,7 +300,7 @@ class PlanRecord(StrictModel):
                     slot=decision.slot,
                     chosen=titles.with_source_names(decision.chosen, plan),
                     resolved_by=decision.resolved_by,
-                    rationale=titles.with_source_names(_first_line(decision.rationale), plan),
+                    rationale=titles.with_source_names(first_line(decision.rationale), plan),
                 )
                 for decision in plan_display.shown_decisions(plan)
             ),
@@ -310,7 +310,7 @@ class PlanRecord(StrictModel):
                 PlanWarning(
                     code=str(issue.code.value),
                     requirement_id=issue.requirement_id,
-                    detail=_first_line(issue.detail),
+                    detail=first_line(issue.detail),
                 )
                 for issue in shown.workflow.warnings
             ),
@@ -341,11 +341,9 @@ class PlanRecord(StrictModel):
         characters; each source by spec_id and name with its coverage and
         origin; each decline with its code. Unbounded, since the digest cuts it.
         """
-        segments = [
-            "; ".join(f"period {p.start}-{p.end}, {_period_basis(p)}" for p in self.periods)
-        ]
+        segments = ["; ".join(f"period {p.start}-{p.end}, {period_basis(p)}" for p in self.periods)]
         assumed = [
-            f"{d.slot} = {d.chosen}: {_cut(d.rationale, _RATIONALE_CUT)}"
+            f"{d.slot} = {d.chosen}: {cut(d.rationale, _RATIONALE_CUT)}"
             for d in self.decisions
             if d.resolved_by is ResolvedBy.PLANNER_DEFAULT
         ]
@@ -447,7 +445,7 @@ class PlanRecord(StrictModel):
             f'"{self.question}"'
         )
         for period in self.periods:
-            yield f"period {period.start}-{period.end}, {_period_basis(period)}"
+            yield f"period {period.start}-{period.end}, {period_basis(period)}"
         if self.asks:
             yield "asks:"
         for number, ask in enumerate(self.asks):
@@ -495,7 +493,7 @@ class PlanRecord(StrictModel):
             or step.failed
             or ("fold_outputs" not in shed and step.id in self.outputs)
         ]
-        yield from (f"- {_step_text(step)}" for step in shown)
+        yield from (f"- {step_text(step)}" for step in shown)
         if folded := len(self.steps) - len(shown):
             yield f"- and {_count(folded, 'more step')}" if shown else f"- {_count(folded, 'step')}"
 
@@ -524,7 +522,7 @@ _SHED = (
 
 
 def _detail(text: str, shed: frozenset[str]) -> str:
-    return _cut(text, _RATIONALE_CUT) if "cut_details" in shed else text
+    return cut(text, _RATIONALE_CUT) if "cut_details" in shed else text
 
 
 def _count(number: int, noun: str) -> str:
@@ -584,7 +582,7 @@ def _sources(
             windowed_from=windowed_from.get(source.spec_id),
             aligned_from=tuple(sorted(aligned_from.get(compiled, ()))),
             aligned_basis=aligned_bases.get(compiled) if compiled in aligned_from else None,
-            narrowed=_narrowed(plan, source.spec_id),
+            narrowed=narrowed(plan, source.spec_id),
         )
     return tuple(seen.values())
 
