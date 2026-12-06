@@ -114,7 +114,7 @@ from harness.plan.terms.workflow import (
     WorkflowStep,
 )
 from harness.public_mcp.ops.ops import vouched_executor
-from harness.studio.translate.translator import _RecordingSurface
+from harness.studio.translate.recording import _RecordingSurface
 
 from ..split_plan import FIRST_YEAR, SPEC_DEBT_HISTORY, stored_split_plan
 

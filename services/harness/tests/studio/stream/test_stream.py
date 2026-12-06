@@ -63,10 +63,8 @@ from harness.studio.stream.stream import (
     ending,
     own_segment,
 )
-from harness.studio.translate.translator import (
-    _RecordingExecutor,
-    recorded_fatal,
-)
+from harness.studio.translate.fatal import recorded_fatal
+from harness.studio.translate.recording import _RecordingExecutor
 from harness.turn.conversation.state import (
     ConversationState,
     SegmentLost,

@@ -46,7 +46,7 @@ from harness.plan.state.plan_slots import (
     load_asks,
 )
 from harness.scripted import ScriptedPlannerModel, ScriptedSurface, scripted_publish_result
-from harness.studio.translate.translator import _RecordingSurface
+from harness.studio.translate.recording import _RecordingSurface
 from harness.tools.call import HANDED_OFF
 from harness.turn.events import Paused, TurnEvent, TurnFailed
 from harness.turn.slots.keys import (

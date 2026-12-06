@@ -74,7 +74,7 @@ from harness.studio.edit.change import (
     _redrawn_intent,
 )
 from harness.studio.store.store import StudioStore
-from harness.studio.translate.translator import failure_detail
+from harness.studio.translate.fatal import failure_detail
 from harness.tools import charts
 from harness.turn.conversation.state import PLAN_LINK_KEY, ConversationState, DatabaseUnavailable
 from harness.turn.slots.keys import frame_id_for, price_decision

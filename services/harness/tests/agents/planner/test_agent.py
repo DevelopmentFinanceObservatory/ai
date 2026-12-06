@@ -278,7 +278,8 @@ from harness.plan.terms.workflow import (
 )
 from harness.plan.texts import PLANNER_ASK
 from harness.public_mcp.ops.ops import vouched_executor
-from harness.studio.translate.translator import _RecordingExecutor, _Translator
+from harness.studio.translate.recording import _RecordingExecutor
+from harness.studio.translate.translator import _Translator
 from harness.tools.search import _search_context
 from harness.turn import transcript
 from harness.turn.conversation.state import ConversationState, _turn_identities, _wire_id

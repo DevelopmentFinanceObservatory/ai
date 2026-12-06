@@ -100,20 +100,18 @@ from harness.studio.routes import _closed_turn
 from harness.studio.runner import _close_work
 from harness.studio.store import store as studio_store
 from harness.studio.store.store import StudioStore
+from harness.studio.translate import details
 from harness.studio.translate import translator as studio_translate_module
-from harness.studio.translate.translator import (
-    _choice_members,
-    _EventRecords,
+from harness.studio.translate.details import _choice_members, plan_approved
+from harness.studio.translate.fatal import _stream_fatal, _timeout_refusal
+from harness.studio.translate.questions import _planner_question
+from harness.studio.translate.recording import (
     _ExecutorRecord,
-    _planner_question,
     _RecordingExecutor,
     _RecordingSurface,
     _Records,
-    _stream_fatal,
-    _timeout_refusal,
-    _Translator,
-    plan_approved,
 )
+from harness.studio.translate.translator import _EventRecords, _Translator
 from harness.tools.search import _search_context
 from harness.turn.conversation.state import (
     ConversationState,
@@ -680,7 +678,7 @@ def test_a_plan_decision_says_what_it_settles(
     )
     plan = scripted_plan("kenya life expectancy", spec_id=None)
 
-    assert studio_translate_module._decision_kind(decision, plan, {}) == kind
+    assert details._decision_kind(decision, plan, {}) == kind
 
 
 def _pricing_part(plan: Plan) -> Plan:
@@ -3152,7 +3150,7 @@ async def test_a_create_that_returns_no_write_token_is_logged_at_error_level(
         _returning({"outcome": "ok", "component": component}), store=store
     )
 
-    with caplog.at_level(logging.ERROR, logger="harness.studio.translate.translator"):
+    with caplog.at_level(logging.ERROR, logger="harness.studio.translate.recording"):
         await recorder(tool="write_component", args={"intent": {"title": "x"}})
 
     errors = [record for record in caplog.records if record.levelno == logging.ERROR]
@@ -3173,7 +3171,7 @@ async def test_a_revise_returning_no_write_token_logs_nothing(
         store=store,
     )
 
-    with caplog.at_level(logging.ERROR, logger="harness.studio.translate.translator"):
+    with caplog.at_level(logging.ERROR, logger="harness.studio.translate.recording"):
         await recorder(
             tool="write_component",
             args={"intent": {"title": "x"}, "component_id": "cmp_one", "write_token": "cmw_x"},
@@ -5289,7 +5287,7 @@ def test_a_named_source_with_no_documentation_or_datasets_adds_no_label_to_a_sea
         ],
     }
 
-    detail = studio_translate_module._search_detail(None, answer)
+    detail = details._search_detail(None, answer)
 
     assert detail is not None
     assert "Kenya Census" in detail

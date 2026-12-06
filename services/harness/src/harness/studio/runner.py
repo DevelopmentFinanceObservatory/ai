@@ -29,18 +29,18 @@ from harness.studio.edit.change import (
 )
 from harness.studio.store.store import StudioStore, set_aside_question, write_pause_line
 from harness.studio.stream.stream import Emit, LiveOwners
+from harness.studio.translate.fatal import _stream_fatal, closed_on_reply, recorded_fatal
+from harness.studio.translate.recording import (
+    _RecordingExecutor,
+    _RecordingSurface,
+    current_segment,
+)
 from harness.studio.translate.translator import (
     RecordMarks,
     SegmentEvent,
     _EventRecords,
-    _RecordingExecutor,
-    _RecordingSurface,
-    _stream_fatal,
     _Translator,
-    closed_on_reply,
-    current_segment,
     keep_turn_records,
-    recorded_fatal,
 )
 from harness.turn.conversation.state import HEARTBEAT_INTERVAL_S, ConversationState
 from harness.turn.events import Paused, TurnEvent, TurnFailed, pause_state

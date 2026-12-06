@@ -165,13 +165,9 @@ from harness.pipeline.translation.discovery.pins import PartNotResolvedError, re
 from harness.pipeline.translation.discovery.resolution import resolve_definition
 from harness.plan.search.scope_choices import mark_planner_axes
 from harness.studio.store.store import StudioStore
-from harness.studio.translate.translator import (
-    _cut_sentence,
-    _RecordingExecutor,
-    _stream_fatal,
-    closed_on_reply,
-    failure_detail,
-)
+from harness.studio.translate.details import _cut_sentence
+from harness.studio.translate.fatal import _stream_fatal, closed_on_reply, failure_detail
+from harness.studio.translate.recording import _RecordingExecutor
 from harness.tools.budgets import _served_pairs
 from harness.turn.conversation.state import (
     PLAN_LINK_KEY,
